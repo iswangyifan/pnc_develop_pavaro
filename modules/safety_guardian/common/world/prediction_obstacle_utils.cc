@@ -10,6 +10,36 @@
 
 namespace deepway {
 namespace safety_guardian {
+bool SampleSelectedPredictionTrajectory(
+    const WorldModelObstacle::PredictionTrajectory& trajectory, double time_sec,
+    WorldModelObstacle::TrajectoryPoint* point) {
+  if (point == nullptr || trajectory.points.empty() || !std::isfinite(time_sec))
+    return false;
+  const auto& points = trajectory.points;
+  auto next = std::lower_bound(points.begin(), points.end(), time_sec,
+      [](const WorldModelObstacle::TrajectoryPoint& p, double t) {
+        return p.relative_time < t;
+      });
+  if (next == points.begin()) *point = points.front();
+  else if (next == points.end()) *point = points.back();
+  else {
+    const auto& a = *(next - 1);
+    const auto& b = *next;
+    const double dt = b.relative_time - a.relative_time;
+    if (!(dt > 0.0)) return false;
+    const double r = (time_sec - a.relative_time) / dt;
+    *point = a;
+    point->x = a.x + r * (b.x - a.x);
+    point->y = a.y + r * (b.y - a.y);
+    const double angle = b.theta - a.theta;
+    point->theta = a.theta + r * std::atan2(std::sin(angle), std::cos(angle));
+    point->v = a.v + r * (b.v - a.v);
+    point->a = a.a + r * (b.a - a.a);
+  }
+  point->relative_time = time_sec;
+  return std::isfinite(point->x) && std::isfinite(point->y) &&
+      std::isfinite(point->theta);
+}
 namespace {
 
 constexpr double kEps = 1.0e-6;
@@ -71,23 +101,13 @@ WorldModelObstacle::PredictionTrajectory BuildKinematicTrajectory(
 
   const double horizon = std::max(0.0, horizon_sec);
   const double dt = sample_dt_sec > kEps ? sample_dt_sec : horizon;
-  const double vx = std::isfinite(obstacle.vx) ? obstacle.vx : 0.0;
-  const double vy = std::isfinite(obstacle.vy) ? obstacle.vy : 0.0;
-  const double ax = (obstacle.has_acceleration && std::isfinite(obstacle.ax))
-                        ? obstacle.ax
-                        : 0.0;
-  const double ay = (obstacle.has_acceleration && std::isfinite(obstacle.ay))
-                        ? obstacle.ay
-                        : 0.0;
+  const double vx =
+      std::isfinite(obstacle.native_vx) ? obstacle.native_vx : 0.0;
+  const double vy =
+      std::isfinite(obstacle.native_vy) ? obstacle.native_vy : 0.0;
   const double speed0 = std::hypot(vx, vy);
   const double theta0 =
       speed0 > kEps ? std::atan2(vy, vx) : obstacle.heading;
-  const double v2 = vx * vx + vy * vy;
-  const double a_dot_v = ax * vx + ay * vy;
-  double t_stop = horizon;
-  if (v2 > kEps && a_dot_v < -kEps) {
-    t_stop = std::min(horizon, -v2 / a_dot_v);
-  }
 
   const int sample_count =
       horizon <= kEps ? 1
@@ -96,19 +116,12 @@ WorldModelObstacle::PredictionTrajectory BuildKinematicTrajectory(
   for (int i = 0; i < sample_count; ++i) {
     const double t =
         (i + 1 >= sample_count) ? horizon : static_cast<double>(i) * dt;
-    const double te = std::min(t, t_stop);
-    const double vtx = vx + ax * te;
-    const double vty = vy + ay * te;
     WorldModelObstacle::TrajectoryPoint point;
-    point.x = obstacle.x + vx * te + 0.5 * ax * te * te;
-    point.y = obstacle.y + vy * te + 0.5 * ay * te * te;
-    point.v = (t <= t_stop + kEps) ? std::hypot(vtx, vty) : 0.0;
-    point.a = (t <= t_stop + kEps) ? std::hypot(ax, ay) : 0.0;
-    if (point.v > kEps) {
-      point.theta = std::atan2(vty, vtx);
-    } else {
-      point.theta = theta0;
-    }
+    point.x = obstacle.x + vx * t;
+    point.y = obstacle.y + vy * t;
+    point.v = speed0;
+    point.a = 0.0;
+    point.theta = theta0;
     point.relative_time = t;
     trajectory.points.emplace_back(point);
     if (t >= horizon - kEps) {
@@ -121,7 +134,7 @@ WorldModelObstacle::PredictionTrajectory BuildKinematicTrajectory(
     point.y = obstacle.y;
     point.theta = theta0;
     point.v = speed0;
-    point.a = std::hypot(ax, ay);
+    point.a = 0.0;
     point.relative_time = 0.0;
     trajectory.points.emplace_back(point);
   }

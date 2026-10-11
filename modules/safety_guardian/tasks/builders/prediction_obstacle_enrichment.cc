@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "common/geometry/geometry2d.h"
+#include "common/logger.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -20,9 +21,6 @@ namespace {
 namespace geom = geometry;
 
 constexpr double kEps = 1.0e-6;
-// Path-clamped projections beyond the predicted-path terminus use this
-// sentinel SL_s so FCW / nearby windows do not treat far obstacles as near.
-constexpr double kBeyondPathSlSentinelM = 150.0;
 
 struct EgoFrameAxes {
   double cos_h = 1.0;
@@ -115,7 +113,7 @@ double ObstacleLongitudinalHalfExtent(double heading_rel_rad, double length,
 
 struct PathProjection {
   bool valid = false;
-  bool beyond_path_end = false;
+  bool clamped_to_endpoint = false;
   double s = 0.0;
   double l = 0.0;
   double distance_m = std::numeric_limits<double>::infinity();
@@ -134,10 +132,11 @@ bool ProjectPointToPath(
   }
 
   PathProjection best;
+  std::size_t best_segment = 0;
+  double best_raw_t = 0.0;
   double best_distance_sq = std::numeric_limits<double>::infinity();
   const bool use_s_window =
       std::isfinite(s_min) && std::isfinite(s_max) && s_max >= s_min;
-  const std::size_t last_seg = path.size() - 1U;
 
   for (std::size_t i = 1; i < path.size(); ++i) {
     const auto& start = path[i - 1];
@@ -174,9 +173,9 @@ bool ProjectPointToPath(
 
     const double length = std::sqrt(length_sq);
     best.valid = true;
-    // Only the last segment with raw_t > 1 is path-end clamp (not a true
-    // on-path point that happens to sit near the terminus).
-    best.beyond_path_end = (i == last_seg) && (raw_t > 1.0 + kEps);
+    best.clamped_to_endpoint = raw_t < 0.0 || raw_t > 1.0;
+    best_segment = i;
+    best_raw_t = raw_t;
     best.s = start.s + t * (end.s - start.s);
     best.tangent_x = dx / length;
     best.tangent_y = dy / length;
@@ -190,6 +189,16 @@ bool ProjectPointToPath(
   if (!best.valid) {
     return false;
   }
+  // Select the nearest finite segment first. Only then extend a true path
+  // endpoint, so a distant tangent ray cannot override an interior projection.
+  // Keep distance_m as distance to the finite path for coverage checks.
+  if (!use_s_window &&
+      ((best_segment == 1U && best_raw_t < 0.0) ||
+       (best_segment == path.size() - 1U && best_raw_t > 1.0))) {
+    const auto& endpoint = best_raw_t < 0.0 ? path.front() : path.back();
+    best.s = endpoint.s + (px - endpoint.x) * best.tangent_x +
+             (py - endpoint.y) * best.tangent_y;
+  }
   *projection = best;
   return true;
 }
@@ -198,7 +207,7 @@ bool AcceptLocalFrenetProjection(const PathProjection& projection,
                                  double prev_sl_s,
                                  const PredictionObstacleEnrichmentOptions&
                                      options) {
-  if (!projection.valid) {
+  if (!projection.valid || projection.clamped_to_endpoint) {
     return false;
   }
   if (std::fabs(projection.s - prev_sl_s) >
@@ -814,8 +823,58 @@ bool AppendObstacleHistorySample(
   sample.ego_world_heading = ego.world_heading;
   sample.obstacle_x = obstacle.x;
   sample.obstacle_y = obstacle.y;
+  sample.raw_obstacle_x = obstacle.x;
+  sample.raw_obstacle_y = obstacle.y;
   sample.length = obstacle.length;
   sample.width = obstacle.width;
+  // Detect backward jumps in world coordinates, never in ego-relative x.
+  // Keep temporal displacement by aligning the old predicted position to the
+  // new measurement, rather than aligning the last point to the measurement.
+  if (history->has_trend_velocity && history->samples.size() >= 3U) {
+    const auto& last = history->samples.back();
+    const double dt = timestamp_sec - last.t;
+    const double vx = history->trend_world_vx;
+    const double vy = history->trend_world_vy;
+    const double speed = std::hypot(vx, vy);
+    const double measured_speed = std::hypot(obstacle.native_vx, obstacle.native_vy);
+    const auto measured_world = EgoVectorToWorld(
+        obstacle.native_vx, obstacle.native_vy, MakeAxes(ego.world_heading));
+    const bool consistent = speed > 10.0 / 3.6 &&
+        measured_speed > 10.0 / 3.6 &&
+        (vx * measured_world.x + vy * measured_world.y) /
+            (speed * measured_speed) >= std::cos(M_PI / 6.0) &&
+        last.length > 0.0 && last.width > 0.0 &&
+        std::abs(sample.length - last.length) <= 0.2 * last.length &&
+        std::abs(sample.width - last.width) <= 0.2 * last.width;
+    if (consistent && dt > kEps && dt <= options.history_max_sample_gap_sec) {
+      const double old_c = std::cos(last.ego_world_heading);
+      const double old_s = std::sin(last.ego_world_heading);
+      const double new_c = std::cos(sample.ego_world_heading);
+      const double new_s = std::sin(sample.ego_world_heading);
+      const double old_x = last.ego_world_x + old_c * last.obstacle_x -
+                           old_s * last.obstacle_y;
+      const double old_y = last.ego_world_y + old_s * last.obstacle_x +
+                           old_c * last.obstacle_y;
+      const double new_x = sample.ego_world_x + new_c * sample.obstacle_x -
+                           new_s * sample.obstacle_y;
+      const double new_y = sample.ego_world_y + new_s * sample.obstacle_x +
+                           new_c * sample.obstacle_y;
+      const double retreat = ((old_x - new_x) * vx + (old_y - new_y) * vy) / speed;
+      if (std::isfinite(retreat) && retreat > 0.6) {
+        const double shift_x = new_x - (old_x + vx * dt);
+        const double shift_y = new_y - (old_y + vy * dt);
+        for (auto& point : history->samples) {
+          const double c = std::cos(point.ego_world_heading);
+          const double s = std::sin(point.ego_world_heading);
+          point.obstacle_x += c * shift_x + s * shift_y;
+          point.obstacle_y += -s * shift_x + c * shift_y;
+        }
+        AINFO << "HISTORY_POSITION_SHIFT id=" << obstacle.id
+              << " retreat=" << retreat << " dx=" << shift_x
+              << " dy=" << shift_y << " dt=" << dt;
+      }
+    }
+  }
   history->samples.push_back(sample);
 
   const double window = std::max(0.0, options.history_window_sec);
@@ -1147,6 +1206,15 @@ void EnrichPredictionObstacle(
       history);
   if (history != nullptr && !obstacle->history_fit_skipped) {
     FitObstacleVelocityFromHistory(ego, *history, options, obstacle);
+    if (obstacle->has_fitted_velocity) {
+      history->has_trend_velocity = true;
+      const auto trend_world = EgoVectorToWorld(
+          obstacle->fitted_vx, obstacle->fitted_vy, MakeAxes(ego.world_heading));
+      history->trend_world_vx = trend_world.x;
+      history->trend_world_vy = trend_world.y;
+    } else {
+      history->has_trend_velocity = false;
+    }
     UpdateHistoryMotionState(new_sample, options, history, obstacle);
   }
   UpdateObstacleKinematicFilter(ego, timestamp_sec, options, accel_filter,
@@ -1179,8 +1247,7 @@ void EnrichPredictionObstacle(
   // Local window around previous SL_s when available; validate |Δs|,
   // otherwise fall back to a full-path projection.
   if (has_frenet) {
-    obstacle->sl_coordinate.SL_s =
-        projection.beyond_path_end ? kBeyondPathSlSentinelM : projection.s;
+    obstacle->sl_coordinate.SL_s = projection.s;
     obstacle->sl_coordinate.SL_l = projection.l;
     // Path is in the current vehicle frame, so use ego-relative velocity.
     obstacle->sl_coordinate.SL_s_dot =

@@ -57,6 +57,41 @@ WorldModelObstacle MakeObstacle(uint32_t id, double length, double width,
   return obstacle;
 }
 
+void TestNativePredictionWithoutEgoEnrichment() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  auto* world = frame.mutable_world_model();
+  world->has_prediction_obstacles = true;
+  auto obstacle = MakeObstacle(36737, 11.760439, 2.790323, false);
+  obstacle.x = 9.350401;
+  obstacle.y = 7.220993;
+  obstacle.vx = 8.111773;
+  obstacle.vy = -0.384497;
+  obstacle.has_acceleration = true;
+  obstacle.ax = -5.236367;
+  world->prediction_obstacles.push_back(obstacle);
+  PredictionObstacleProcessTask task(MakeInjector());
+  ExpectTrue(task.Execute(&frame, nullptr), "native fallback without ego executes");
+  ExpectTrue(world->processed_prediction_obstacles.size() == 1,
+             "native fallback keeps obstacle without ego enrichment");
+  if (world->processed_prediction_obstacles.size() != 1) return;
+  const auto& processed = world->processed_prediction_obstacles.front();
+  ExpectTrue(processed.native_vx == obstacle.vx &&
+                 processed.native_vy == obstacle.vy,
+             "raw velocity snapshot exists even when enrichment is skipped");
+  ExpectTrue(!processed.collision_prediction_trajectories.empty(),
+             "native fallback trajectory exists without ego enrichment");
+  if (processed.collision_prediction_trajectories.empty()) return;
+  const auto& last =
+      processed.collision_prediction_trajectories.front().points.back();
+  ExpectTrue(std::fabs(last.x - obstacle.x -
+                       obstacle.vx * last.relative_time) < 1e-9 &&
+                 std::fabs(last.y - obstacle.y -
+                           obstacle.vy * last.relative_time) < 1e-9 &&
+                 last.a == 0.0,
+             "fallback keeps native CV despite input acceleration");
+}
+
 void TestFiltersInvalidDimensionsAndPreservesActualSize() {
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -958,6 +993,7 @@ int main() {
     }
   }
   deepway::safety_guardian::TestFrenetRearRangeAndLowEgoSpeed();
+  deepway::safety_guardian::TestNativePredictionWithoutEgoEnrichment();
   deepway::safety_guardian::TestShadowFitDoesNotChangeProductionKinematics();
   deepway::safety_guardian::
       TestFiltersInvalidDimensionsAndPreservesActualSize();

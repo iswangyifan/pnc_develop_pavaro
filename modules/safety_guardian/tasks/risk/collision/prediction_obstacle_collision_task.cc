@@ -480,14 +480,16 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
           : 0.0;
   const bool run_yaw_rate_pass =
       yaw_rate_horizon_sec > 0.0 && yaw_rate_trajectory.HasTimeTrajectory();
-  const auto predicted_config =
-      ConfigWithHorizon(config, config.future_trajectory_horizon_sec);
-  const auto yaw_rate_config =
-      ConfigWithHorizon(config, yaw_rate_horizon_sec);
 
   std::vector<CollisionEventDebug> collision_events;
 
   for (auto& obstacle : world_model->processed_prediction_obstacles) {
+    auto obstacle_config = config;
+    obstacle_config.obstacle_buffer_m = PredictionObstacleBufferM(config, obstacle);
+    const auto predicted_config = ConfigWithHorizon(
+        obstacle_config, config.future_trajectory_horizon_sec);
+    const auto yaw_rate_config =
+        ConfigWithHorizon(obstacle_config, yaw_rate_horizon_sec);
     obstacle.collision_info = WorldModelObstacle::CollisionInfo{};
     TagObstacleFusionSource(&obstacle);
     ++debug->obstacle_count;
@@ -505,7 +507,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
       continue;
     }
     Polygon2D obstacle_polygon;
-    if (BuildPredictionObstaclePolygon(obstacle, config.obstacle_buffer_m,
+    if (BuildPredictionObstaclePolygon(obstacle, obstacle_config.obstacle_buffer_m,
                              &obstacle_polygon) &&
         collision_rear_filter::IsEntirelyBehindIgnoreZone(
             collision_rear_filter::MaxPolygonX(obstacle_polygon), rear_x,

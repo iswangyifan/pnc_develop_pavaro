@@ -19,8 +19,10 @@
 #include "common/ego/planning_path_collision.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/geometry/collision_buffer.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
+#include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/geometry/trailer_kinematics.h"
 #include "common/guardian/guardian_output.h"
 #include "common/input/input_snapshot.h"
@@ -662,6 +664,75 @@ void TestRefineContactRegionSideOvershootIsFront() {
              "side contact whose last-clear projection is ahead of the side "
              "is FRONT");
   ExpectNear(annotated.point.x, 2.0, 2.0e-2, "front contact world x");
+}
+
+void TestDiagonalContactRetainsFrontCorner() {
+  // Frame 570: a diagonal vehicle first overlaps both the tractor front and
+  // left face at 1.15s. Its long edge extends far behind that actual contact.
+  // Mirror the fixture to also cover the front-right corner.
+  for (const double side : {1.0, -1.0}) {
+    EgoGeometryConfig geometry;
+    geometry.ego_front_offset_m = 6.521;
+    geometry.ego_rear_offset_m = 1.454;
+    geometry.ego_half_width_m = 1.275;
+    geometry.collision_buffer_m = 0.2;
+    const auto shape = MakeCollisionTractorShape(geometry, "body");
+
+    EgoPredictedTrajectory ego;
+    ego.trajectory_valid = true;
+    EgoPredictedTrajectorySample clear;
+    clear.relative_time = 1.0;
+    clear.path_s = 5.894632;
+    clear.x = 5.894516;
+    clear.y = side * -0.036879;
+    clear.theta = side * -0.005804;
+    EgoPredictedTrajectorySample hit = clear;
+    hit.relative_time = 1.2;
+    hit.path_s = 7.073558;
+    hit.x = 7.073423;
+    hit.y = side * -0.043566;
+    hit.theta = side * -0.005411;
+    for (auto sample : {clear, hit}) {
+      sample.tractor_polygon = geom::BuildVehicleBoxFromReference(
+          {sample.x, sample.y}, sample.theta, shape.ego_front_offset_m,
+          shape.ego_rear_offset_m, shape.ego_half_width_m);
+      ego.trajectory_samples.push_back(sample);
+    }
+
+    WorldModelObstacle obstacle;
+    obstacle.id = 4732;
+    obstacle.length = 6.813969;
+    obstacle.width = 2.572496;
+    obstacle.collision_prediction_cached = true;
+    WorldModelObstacle::PredictionTrajectory trajectory;
+    trajectory.probability = 1.0;
+    WorldModelObstacle::TrajectoryPoint start;
+    start.relative_time = 1.0;
+    start.x = 15.072801;
+    start.y = side * 1.603537;
+    start.theta = side * -1.008945;
+    WorldModelObstacle::TrajectoryPoint end = start;
+    end.relative_time = 1.2;
+    end.x = 15.528323;
+    end.y = side * 0.936949;
+    end.theta = side * -1.008938;
+    trajectory.points = {start, end};
+    obstacle.collision_prediction_trajectories = {trajectory};
+    PredictionObstacleCollisionConfig config;
+    config.obstacle_buffer_m = 0.2;
+    const auto result = EvaluatePredictionObstacleFutureCollision(
+        obstacle, ego, geometry, config, TrailerCollisionConfig{}, false,
+        nullptr);
+    ExpectTrue(result.valid && result.body_clearance_m <= geom::kEpsilon,
+               "diagonal front contact should overlap");
+    const auto& contact = result.contact_detail;
+    ExpectTrue(contact.region == (side > 0.0
+                                     ? CollisionContactRegion::FRONT_LEFT
+                                     : CollisionContactRegion::FRONT_RIGHT),
+               "diagonal edge must retain the front-corner contact");
+    ExpectTrue((contact.overlap_face_mask & kEgoOverlapFaceFront) != 0,
+               "front face must be present in the contact mask");
+  }
 }
 
 void TestCollisionQueryLeftSideEntryIsLeft() {
@@ -4825,6 +4896,7 @@ int main() {
   deepway::safety_guardian::TestCollisionQueryClassifiesFrontThenLeftAsFront();
   deepway::safety_guardian::TestCollisionQueryStartOverlapKeepsCurrentRegion();
   deepway::safety_guardian::TestRefineContactRegionSideOvershootIsFront();
+  deepway::safety_guardian::TestDiagonalContactRetainsFrontCorner();
   deepway::safety_guardian::TestCollisionQueryLeftSideEntryIsLeft();
   deepway::safety_guardian::TestCollisionQueryBuildsArticulatedTrailerTrajectory();
   deepway::safety_guardian::TestDefaultTractorGeometryAcrossRiskAndDebug();

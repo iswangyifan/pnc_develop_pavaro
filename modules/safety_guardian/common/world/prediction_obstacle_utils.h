@@ -13,6 +13,12 @@
 namespace deepway {
 namespace safety_guardian {
 
+// Read an already selected trajectory. Interpolates pose; never reselects or
+// performs a new velocity/acceleration prediction. Endpoints are clamped.
+bool SampleSelectedPredictionTrajectory(
+    const WorldModelObstacle::PredictionTrajectory& trajectory, double time_sec,
+    WorldModelObstacle::TrajectoryPoint* point);
+
 // PerceptionObstacle.fusion_state bitmask: 1=fuod, 2=radar, 4=lod, 8=occ,
 // 16=v2v, 32=camera.
 // Exact 8 (OCC only) and 10 (OCC|radar) are ingested as OCC polygons from
@@ -30,12 +36,12 @@ bool IsStaticPredictionObstacle(const WorldModelObstacle& obstacle,
                                 double static_speed_threshold_mps,
                                 double static_displacement_threshold_m);
 
-// UNKNOWN(0) / STATIONARY(1) use kinematic (v, a) from the current state;
+// UNKNOWN(0) / STATIONARY(1) use constant native velocity from the current state;
 // other maneuver types keep the prediction polyline.
 bool UsePredictionTrajectoryByManeuver(uint32_t maneuver_type);
 
-// Samples p(t)=p+v t+0.5 a t^2 using Kalman ax/ay when has_acceleration.
-// If the velocity would reverse along its initial direction, the object stops.
+// Samples p(t)=p+native_v*t, with constant speed/direction and zero acceleration.
+// A stationary native velocity keeps the current body heading.
 WorldModelObstacle::PredictionTrajectory BuildKinematicTrajectory(
     const WorldModelObstacle& obstacle, double horizon_sec,
     uint32_t maneuver_type, double sample_dt_sec = 0.5);

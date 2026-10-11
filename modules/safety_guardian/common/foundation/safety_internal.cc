@@ -10,6 +10,11 @@ namespace safety_guardian {
 void SafetyInternal::Init() {
   sequence_num_ = 0;
   guardian_state_ = GuardianState::OBSERVE;
+  tight_curve_brake_only = false;
+  lateral_avoidance_started = false;
+  tight_curve_clear_since = -1.0;
+  tight_curve_last_time = -1.0;
+  tight_curve_has_sequence = false;
   reset_search_fsm();
 }
 

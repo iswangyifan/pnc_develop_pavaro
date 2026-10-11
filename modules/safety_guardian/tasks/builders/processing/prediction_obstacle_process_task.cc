@@ -513,6 +513,9 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     }
 
     world_model->processed_prediction_obstacles.emplace_back(obstacle);
+    auto& processed = world_model->processed_prediction_obstacles.back();
+    processed.native_vx = obstacle.vx;
+    processed.native_vy = obstacle.vy;
   }
 
   world_model->has_processed_prediction_obstacles =

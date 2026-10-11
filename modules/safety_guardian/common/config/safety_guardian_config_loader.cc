@@ -1209,6 +1209,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.vru_obstacle_buffer_m, line_num,
                        error_message);
   }
+  if (key == "collision.truck_obstacle_buffer_m") {
+    return ApplyDouble(key, value, &collision.truck_obstacle_buffer_m, line_num,
+                       error_message);
+  }
   if (key == "collision.max_consider_distance_m") {
     return ApplyDouble(key, value, &collision.max_consider_distance_m, line_num,
                        error_message);
@@ -1459,6 +1463,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.side_squeeze.critical_ttc_lat_sec") {
     return ApplyDouble(key, value, &side_squeeze.critical_ttc_lat_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.side_coll_max_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.side_coll_max_gap_m, line_num,
                        error_message);
   }
   if (key == "classified_risk.side_squeeze.imminent_ttc_coll_sec" ||
@@ -1939,6 +1947,30 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "lateral_escape.occupied_obstacle_buffer_m") {
     return ApplyDouble(key, value, &lateral_escape.occupied_obstacle_buffer_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.tight_curve_brake_only.enabled") {
+    return ApplyBool(key, value, &lateral_escape.tight_curve_brake_only_enabled,
+                     line_num, error_message);
+  }
+  if (key == "lateral_escape.tight_curve_brake_only.enter_radius_m") {
+    return ApplyDouble(key, value, &lateral_escape.tight_curve_enter_radius_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.tight_curve_brake_only.exit_radius_m") {
+    return ApplyDouble(key, value, &lateral_escape.tight_curve_exit_radius_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.tight_curve_brake_only.lookahead_sec") {
+    return ApplyDouble(key, value, &lateral_escape.tight_curve_lookahead_sec,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.tight_curve_brake_only.min_curve_duration_sec") {
+    return ApplyDouble(key, value, &lateral_escape.tight_curve_min_duration_sec,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.tight_curve_brake_only.exit_hold_sec") {
+    return ApplyDouble(key, value, &lateral_escape.tight_curve_exit_hold_sec,
                        line_num, error_message);
   }
   if (key == "lateral_escape.planning_clear_confirm_frames") {

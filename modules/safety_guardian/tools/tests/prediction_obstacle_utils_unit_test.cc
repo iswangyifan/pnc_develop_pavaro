@@ -6,6 +6,7 @@
 #include <iostream>
 #include <string>
 
+#include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "common/world/world_model.h"
 
@@ -32,6 +33,8 @@ WorldModelObstacle MakeMoving(double x, double vx, double ax) {
   obstacle.y = 0.0;
   obstacle.vx = vx;
   obstacle.vy = 0.0;
+  obstacle.native_vx = vx;
+  obstacle.native_vy = 0.0;
   obstacle.ax = ax;
   obstacle.ay = 0.0;
   obstacle.has_acceleration = true;
@@ -61,39 +64,120 @@ void TestZeroAccelMatchesConstantVelocity() {
   ExpectNear(p2->a, 0.0, 1.0e-6, "a stays 0 without accel");
 }
 
-void TestUsesKalmanAcceleration() {
+void TestNativeVelocityOverridesSelectedSpeedAndAcceleration() {
   auto obstacle = MakeMoving(0.0, 10.0, -2.0);
+  obstacle.native_vx = 3.0;
+  obstacle.native_vy = -0.5;
+  obstacle.vy = 4.0;
+  obstacle.ay = 5.0;
   const auto trajectory =
       BuildKinematicTrajectory(obstacle, 2.0, 0, 0.5);
   const auto* p1 = PointAt(trajectory, 1.0);
-  ExpectTrue(p1 != nullptr, "CA sample at 1s exists");
-  // x = 10*1 + 0.5*(-2)*1^2 = 9
-  ExpectNear(p1->x, 9.0, 1.0e-6, "x uses 0.5 a t^2");
-  ExpectNear(p1->v, 8.0, 1.0e-6, "v = v0 + a t");
+  ExpectTrue(p1 != nullptr, "native CV sample at 1s exists");
+  if (p1 == nullptr) return;
+  ExpectNear(p1->x, 3.0, 1.0e-6, "x uses native vx instead of selected vx");
+  ExpectNear(p1->y, -0.5, 1.0e-6, "y uses native vy instead of selected vy");
+  ExpectNear(p1->v, std::hypot(3.0, -0.5), 1.0e-6, "native speed is constant");
+  ExpectNear(p1->a, 0.0, 1.0e-6, "acceleration is ignored on both axes");
 }
 
-void TestBrakeDoesNotReverse() {
-  // v=4, a=-4 → stop at t=1s. Horizon 3s must stay at stop pose.
+void TestAccelerationDoesNotStopOrReversePrediction() {
   auto obstacle = MakeMoving(0.0, 4.0, -4.0);
   const auto trajectory =
       BuildKinematicTrajectory(obstacle, 3.0, 0, 0.5);
-  const auto* p_stop = PointAt(trajectory, 1.0);
+  const auto* p1 = PointAt(trajectory, 1.0);
   const auto* p_late = PointAt(trajectory, 3.0);
-  ExpectTrue(p_stop != nullptr && p_late != nullptr, "brake samples exist");
-  // x_stop = 4*1 + 0.5*(-4)*1 = 2
-  ExpectNear(p_stop->x, 2.0, 1.0e-5, "stop pose at t_stop");
-  ExpectNear(p_late->x, 2.0, 1.0e-5, "must not reverse after stop");
-  ExpectNear(p_late->v, 0.0, 1.0e-6, "speed is zero after stop");
+  ExpectTrue(p1 != nullptr && p_late != nullptr, "CV samples exist");
+  if (p1 == nullptr || p_late == nullptr) return;
+  ExpectNear(p1->x, 4.0, 1.0e-6, "brake estimate does not change position");
+  ExpectNear(p_late->x, 12.0, 1.0e-6, "native velocity continues to horizon");
+  ExpectNear(p_late->v, 4.0, 1.0e-6, "brake estimate does not change speed");
 }
 
-void TestIgnoresAccelWhenFlagFalse() {
+void TestZeroNativeVelocityKeepsPose() {
   auto obstacle = MakeMoving(0.0, 10.0, -4.0);
-  obstacle.has_acceleration = false;
+  obstacle.native_vx = 0.0;
+  obstacle.heading = 0.3;
   const auto trajectory =
       BuildKinematicTrajectory(obstacle, 1.0, 0, 0.5);
   const auto* p1 = PointAt(trajectory, 1.0);
   ExpectTrue(p1 != nullptr, "sample exists");
-  ExpectNear(p1->x, 10.0, 1.0e-6, "without has_acceleration keep CV");
+  if (p1 == nullptr) return;
+  ExpectNear(p1->x, 0.0, 1.0e-6, "zero native speed keeps current position");
+  ExpectNear(p1->v, 0.0, 1.0e-6, "zero native speed stays stationary");
+  ExpectNear(p1->theta, 0.3, 1.0e-6, "stationary prediction keeps body heading");
+}
+
+void Test36737FallbackDoesNotInventFrontCollision() {
+  auto obstacle = MakeMoving(9.350401, 8.111773, -5.236367);
+  obstacle.y = 7.220993;
+  obstacle.native_vy = -0.384497;
+  obstacle.vy = -0.384497;
+  obstacle.heading = -0.007763;
+  obstacle.length = 11.760439;
+  obstacle.width = 2.790323;
+  obstacle.frenet_fit.reason = "outside_roi";
+  PredictionObstacleCollisionConfig config;
+  config.obstacle_trajectory_source = "history_fit";
+  config.future_trajectory_horizon_sec = 4.0;
+  config.obstacle_buffer_m = 0.3;
+  std::string source, reason;
+  obstacle.collision_prediction_trajectories =
+      SelectCollisionTrajectories(obstacle, config, &source, &reason);
+  obstacle.collision_prediction_cached = true;
+  ExpectTrue(source == "kinematic" &&
+                 reason == "history_unavailable_or_incomplete:outside_roi",
+             "outside ROI uses kinematic fallback");
+  for (const auto& point : obstacle.collision_prediction_trajectories[0].points) {
+    ExpectNear(point.theta, std::atan2(-0.384497, 8.111773), 1.0e-6,
+               "36737 retains native direction through the horizon");
+    ExpectNear(point.a, 0.0, 1.0e-6, "36737 ignores filtered acceleration");
+  }
+  EgoPredictedTrajectory ego;
+  ego.trajectory_valid = true;
+  for (int i = 0; i <= 20; ++i) {
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = i * 0.2;
+    sample.x = 9.551448 * sample.relative_time -
+               0.5 * 0.963496 * sample.relative_time * sample.relative_time;
+    sample.path_s = sample.x;
+    // Frame 578's buffered tractor on the nearly straight ego path.
+    sample.tractor_polygon = {{sample.x + 6.721, 1.475},
+                              {sample.x + 6.721, -1.475},
+                              {sample.x - 1.654, -1.475},
+                              {sample.x - 1.654, 1.475}};
+    ego.trajectory_samples.push_back(sample);
+  }
+  const auto collision = EvaluatePredictionObstacleFutureCollision(
+      obstacle, ego, EgoGeometryConfig{}, config, TrailerCollisionConfig{},
+      false, nullptr);
+  ExpectTrue(collision.severity == RiskSeverity::NONE,
+             "36737 native CV fallback does not invent FRONT_LEFT collision");
+}
+
+void TestNativeLateralMotionStillDetectsCollision() {
+  auto obstacle = MakeMoving(5.0, 0.0, 0.0);
+  obstacle.y = 5.0;
+  obstacle.native_vy = -2.0;
+  obstacle.vy = 10.0;
+  obstacle.ay = 4.0;
+  obstacle.length = 4.0;
+  obstacle.width = 2.0;
+  obstacle.collision_prediction_cached = true;
+  obstacle.collision_prediction_trajectories = {
+      BuildKinematicTrajectory(obstacle, 2.0, 0)};
+  EgoPredictedTrajectory ego;
+  ego.trajectory_valid = true;
+  EgoPredictedTrajectorySample sample;
+  sample.relative_time = 2.0;
+  sample.tractor_polygon = {{6.721, 1.475}, {6.721, -1.475},
+                            {-1.654, -1.475}, {-1.654, 1.475}};
+  ego.trajectory_samples.push_back(sample);
+  const auto collision = EvaluatePredictionObstacleFutureCollision(
+      obstacle, ego, EgoGeometryConfig{}, PredictionObstacleCollisionConfig{},
+      TrailerCollisionConfig{}, false, nullptr);
+  ExpectTrue(collision.severity != RiskSeverity::NONE,
+             "native lateral motion still detects a real cut-in collision");
 }
 
 void TestPredictionOccConsumedFusionStates() {
@@ -117,9 +201,12 @@ void TestLeadVehicleMessageSources() {
 
 int main() {
   deepway::safety_guardian::TestZeroAccelMatchesConstantVelocity();
-  deepway::safety_guardian::TestUsesKalmanAcceleration();
-  deepway::safety_guardian::TestBrakeDoesNotReverse();
-  deepway::safety_guardian::TestIgnoresAccelWhenFlagFalse();
+  deepway::safety_guardian::
+      TestNativeVelocityOverridesSelectedSpeedAndAcceleration();
+  deepway::safety_guardian::TestAccelerationDoesNotStopOrReversePrediction();
+  deepway::safety_guardian::TestZeroNativeVelocityKeepsPose();
+  deepway::safety_guardian::Test36737FallbackDoesNotInventFrontCollision();
+  deepway::safety_guardian::TestNativeLateralMotionStillDetectsCollision();
   deepway::safety_guardian::TestPredictionOccConsumedFusionStates();
   deepway::safety_guardian::TestLeadVehicleMessageSources();
   if (deepway::safety_guardian::g_failures != 0) {

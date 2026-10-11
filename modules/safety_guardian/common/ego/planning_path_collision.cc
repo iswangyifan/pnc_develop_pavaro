@@ -76,7 +76,8 @@ bool QueryObjectOnPredictedPath(
 bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
                                    const Frame& frame,
                                    const SafetyGuardianConfig& config,
-                                   double imminent_ttc_sec, bool include_occ) {
+                                   double imminent_ttc_sec, bool include_occ,
+                                   bool exclude_currently_behind_ego = false) {
   if (!predicted.HasTimeTrajectory()) {
     return false;
   }
@@ -97,7 +98,7 @@ bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
   // write obstacle.collision_info.
   if (HasImminentPredictionObstacleCollision(
           predicted, prediction_obstacles, trailer_jointed, config,
-          imminent_ttc_sec)) {
+          imminent_ttc_sec, exclude_currently_behind_ego)) {
     return true;
   }
 
@@ -113,6 +114,11 @@ bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
     CollisionQueryObject object;
     object.id = "occ/" + std::to_string(i);
     object.index = i;
+    if (exclude_currently_behind_ego &&
+        collision_rear_filter::MaxPolygonX(
+            OccPolygonToQueryPolygon(occ_polygons[i])) < rear_x) {
+      continue;
+    }
     object.polygon = geom::InflatePolygon(
         OccPolygonToQueryPolygon(occ_polygons[i]),
         CollisionBufferOrZero(occ_config.collision_buffer_m));
@@ -142,6 +148,8 @@ SafetyGuardianConfig MakePlanningClearCollisionConfig(
       escape.planning_obstacle_buffer_m;
   planning_config.prediction_obstacle_collision.vru_obstacle_buffer_m =
       escape.planning_vru_obstacle_buffer_m;
+  // Planning-clear checks keep their independent obstacle buffer.
+  planning_config.prediction_obstacle_collision.truck_obstacle_buffer_m = -1.0;
   return planning_config;
 }
 
@@ -169,7 +177,7 @@ bool PlanningPathHasImminentCollision(const Frame& frame,
       frame.ego_model().planning_ego_predicted_trajectory, frame,
       MakePlanningClearCollisionConfig(config),
       PlanningCollisionTtcSec(config),
-      config.lateral_escape.planning_path_occ_enabled);
+      config.lateral_escape.planning_path_occ_enabled, true);
 }
 
 bool EscapePathHasImminentCollision(const Frame& frame,
@@ -213,10 +221,84 @@ bool HasRiskAtLeastImminent(const Frame& frame) {
          static_cast<int>(RiskSeverity::IMMINENT);
 }
 
+bool UpdateTightCurveBrakeOnly(const Frame& frame, SafetyInternal* internal) {
+  if (internal == nullptr) return false;
+  if (internal->tight_curve_has_sequence &&
+      internal->tight_curve_sequence == frame.sequence_num()) {
+    return internal->tight_curve_brake_only && !internal->lateral_avoidance_started;
+  }
+  internal->tight_curve_has_sequence = true;
+  internal->tight_curve_sequence = frame.sequence_num();
+  const auto& root = internal->config();
+  const auto& cfg = root.lateral_escape;
+  const double now = frame.timestamp_sec();
+  if (now < internal->tight_curve_last_time) {
+    internal->tight_curve_clear_since = -1.0;
+  }
+  internal->tight_curve_last_time = now;
+  if (!cfg.tight_curve_brake_only_enabled) {
+    internal->tight_curve_brake_only = false;
+    internal->tight_curve_clear_since = -1.0;
+    return false;
+  }
+  const auto& planning = frame.input_snapshot().planning_snapshot;
+  const double age = now - planning.timestamp_sec;
+  bool valid = planning.has_message && std::isfinite(age) &&
+      age <= root.planning_trajectory_sanity.topic_timeout_sec && age >= -0.5 &&
+      cfg.tight_curve_enter_radius_m > 0.0 &&
+      cfg.tight_curve_exit_radius_m > cfg.tight_curve_enter_radius_m;
+  double run_start = -1.0, previous_t = -1.0;
+  double min_radius = 1.0e9;
+  int count = 0;
+  bool enter = false, clear = true;
+  for (const auto& point : planning.trajectory_points) {
+    const double t = point.relative_time - std::max(0.0, age);
+    if (!std::isfinite(t) || !std::isfinite(point.kappa)) {
+      valid = false;
+      run_start = -1.0;
+      continue;
+    }
+    if (t < 0.0 || t > cfg.tight_curve_lookahead_sec) continue;
+    if (previous_t >= 0.0 &&
+        (t <= previous_t ||
+         t - previous_t > root.planning_trajectory_sanity.max_time_gap_sec)) {
+      valid = false;
+      run_start = -1.0;
+    }
+    previous_t = t;
+    ++count;
+    const double radius = std::abs(point.kappa) > 1.0e-9
+        ? 1.0 / std::abs(point.kappa) : 1.0e9;
+    min_radius = std::min(min_radius, radius);
+    clear = clear && radius > cfg.tight_curve_exit_radius_m;
+    if (radius < cfg.tight_curve_enter_radius_m) {
+      if (run_start < 0.0) run_start = t;
+      if (t - run_start + 1.0e-6 >= cfg.tight_curve_min_duration_sec) enter = true;
+    } else {
+      run_start = -1.0;
+    }
+  }
+  valid = valid && count >= 2;
+  internal->tight_curve_min_radius_m = count > 0 ? min_radius : 0.0;
+  if (valid && enter) {
+    internal->tight_curve_brake_only = true;
+    internal->tight_curve_clear_since = -1.0;
+  } else if (valid && clear) {
+    if (internal->tight_curve_clear_since < 0.0)
+      internal->tight_curve_clear_since = now;
+    if (now - internal->tight_curve_clear_since + 1.0e-6 >= cfg.tight_curve_exit_hold_sec)
+      internal->tight_curve_brake_only = false;
+  } else {
+    internal->tight_curve_clear_since = -1.0;
+  }
+  return internal->tight_curve_brake_only && !internal->lateral_avoidance_started;
+}
+
 SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
   if (internal == nullptr) {
     return SearchFsmState::IDLE;
   }
+  UpdateTightCurveBrakeOnly(frame, internal);
   if (!internal->begin_search_fsm_update(frame.sequence_num())) {
     return internal->search_fsm_state();
   }

@@ -207,26 +207,9 @@ WorldModelObstacle::TrajectoryPoint InterpolatePredictionPoint(
 }
 
 bool SamplePredictionTrajectory(
-    const WorldModelObstacle::PredictionTrajectory& trajectory,
-    double time_sec,
+    const WorldModelObstacle::PredictionTrajectory& trajectory, double time_sec,
     WorldModelObstacle::TrajectoryPoint* sample) {
-  if (sample == nullptr || trajectory.points.empty()) {
-    return false;
-  }
-  if (time_sec <= trajectory.points.front().relative_time + geom::kEpsilon) {
-    *sample = trajectory.points.front();
-    sample->relative_time = time_sec;
-    return true;
-  }
-  for (std::size_t i = 1; i < trajectory.points.size(); ++i) {
-    const auto& start = trajectory.points[i - 1];
-    const auto& end = trajectory.points[i];
-    if (time_sec <= end.relative_time + geom::kEpsilon) {
-      *sample = InterpolatePredictionPoint(start, end, time_sec);
-      return true;
-    }
-  }
-  return false;
+  return SampleSelectedPredictionTrajectory(trajectory, time_sec, sample);
 }
 
 RiskSeverity ClassifyBodyOverlapSeverity(
@@ -372,17 +355,8 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
   if (!predicted_path.HasTimeTrajectory()) {
     return best;
   }
-  std::string source, reason;
-  const bool use_cached = obstacle.collision_prediction_cached &&
-      obstacle.collision_prediction_config_source == config.obstacle_trajectory_source &&
-      obstacle.collision_prediction_config_kinematic == config.use_kinematic_trajectory &&
-      obstacle.collision_prediction_horizon_sec == config.future_trajectory_horizon_sec;
-  std::vector<WorldModelObstacle::PredictionTrajectory> fallback_trajectories;
-  if (!use_cached) {
-    fallback_trajectories = SelectCollisionTrajectories(obstacle, config, &source, &reason);
-  }
-  const auto& trajectories = use_cached ? obstacle.collision_prediction_trajectories
-                                        : fallback_trajectories;
+  if (!obstacle.collision_prediction_cached) return best;
+  const auto& trajectories = obstacle.collision_prediction_trajectories;
 
   std::vector<const EgoPredictedTrajectorySample*> horizon_samples;
   horizon_samples.reserve(predicted_path.trajectory_samples.size());
@@ -593,7 +567,8 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
 bool HasImminentPredictionObstacleCollision(
     const EgoPredictedTrajectory& predicted,
     const std::vector<WorldModelObstacle>& obstacles, bool trailer_jointed,
-    const SafetyGuardianConfig& config, double imminent_ttc_sec) {
+    const SafetyGuardianConfig& config, double imminent_ttc_sec,
+    bool exclude_currently_behind_ego) {
   if (!predicted.HasTimeTrajectory()) {
     return false;
   }
@@ -604,25 +579,20 @@ bool HasImminentPredictionObstacleCollision(
       trailer_jointed, trailer_config, ego_geometry.ego_rear_offset_m);
   const double ignore_behind_m = tractor_config.ignore_behind_trailer_rear_m;
 
-  auto resolve_obstacle_buffer_m =
-      [](const PredictionObstacleCollisionConfig& cfg,
-         const WorldModelObstacle& obstacle) {
-        using Type = WorldModelObstacle::ObstacleType;
-        const bool is_vru = obstacle.type == Type::PEDESTRIAN ||
-                            obstacle.type == Type::BICYCLE;
-        if (is_vru && cfg.vru_obstacle_buffer_m >= 0.0) {
-          return cfg.vru_obstacle_buffer_m;
-        }
-        return cfg.obstacle_buffer_m;
-      };
-
   for (const auto& obstacle : obstacles) {
+    if (exclude_currently_behind_ego) {
+      geometry::Polygon2D current_body;
+      if (BuildPredictionObstaclePolygon(obstacle, 0.0, &current_body) &&
+          collision_rear_filter::MaxPolygonX(current_body) < rear_x) {
+        continue;
+      }
+    }
     if (obstacle.x > tractor_config.max_consider_distance_m) {
       continue;
     }
     PredictionObstacleCollisionConfig obs_config = tractor_config;
     obs_config.obstacle_buffer_m =
-        resolve_obstacle_buffer_m(tractor_config, obstacle);
+        PredictionObstacleBufferM(tractor_config, obstacle);
     geometry::Polygon2D obstacle_polygon;
     if (!BuildPredictionObstaclePolygon(obstacle, obs_config.obstacle_buffer_m,
                                         &obstacle_polygon)) {

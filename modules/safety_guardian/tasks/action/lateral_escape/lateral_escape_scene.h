@@ -18,6 +18,10 @@ namespace safety_guardian {
 
 struct LateralEscapeObstaclePolygon {
   geometry::Polygon2D polygon;
+  const WorldModelObstacle::PredictionTrajectory* selected_trajectory = nullptr;
+  double prediction_half_length_m = 0.0;
+  double prediction_half_width_m = 0.0;
+  bool prediction_unavailable = false;
   // Prediction id as decimal string, or "occ_polygon:<index>".
   std::string source_id;
   bool has_velocity = false;

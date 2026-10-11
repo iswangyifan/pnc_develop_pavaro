@@ -39,6 +39,10 @@ struct CollisionQueryObject {
   std::string id;
   std::size_t index = 0;
   geometry::Polygon2D polygon;
+  // Non-owning frame-local selected trajectory; null for independent OCC.
+  const WorldModelObstacle::PredictionTrajectory* selected_trajectory = nullptr;
+  double prediction_half_length_m = 0.0;
+  double prediction_half_width_m = 0.0;
   bool has_velocity = false;
   double vx = 0.0;
   double vy = 0.0;
