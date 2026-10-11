@@ -20,6 +20,31 @@
 
 namespace deepway {
 namespace safety_guardian {
+inline double PredictionObstacleBufferM(
+    const PredictionObstacleCollisionConfig& config,
+    const WorldModelObstacle& obstacle) {
+  using Type = WorldModelObstacle::ObstacleType;
+  using SubType = WorldModelObstacle::ObstacleSubType;
+  if ((obstacle.type == Type::PEDESTRIAN || obstacle.type == Type::BICYCLE) &&
+      config.vru_obstacle_buffer_m >= 0.0) {
+    return config.vru_obstacle_buffer_m;
+  }
+  switch (obstacle.sub_type) {
+    case SubType::ST_LIGHT_TRUCK:
+    case SubType::ST_TOW_TRUCK:
+    case SubType::ST_TRAILER:
+    case SubType::ST_FREIGHT_HAULER:
+    case SubType::ST_ENGINEERING_TRUCK:
+    case SubType::ST_FIRE_ENGINE:
+      if (config.truck_obstacle_buffer_m >= 0.0) {
+        return config.truck_obstacle_buffer_m;
+      }
+      break;
+    default:
+      break;
+  }
+  return config.obstacle_buffer_m;
+}
 
 struct PredictionObstaclePathClearance {
   bool valid = false;
@@ -75,7 +100,8 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
 bool HasImminentPredictionObstacleCollision(
     const EgoPredictedTrajectory& predicted,
     const std::vector<WorldModelObstacle>& obstacles, bool trailer_jointed,
-    const SafetyGuardianConfig& config, double imminent_ttc_sec);
+    const SafetyGuardianConfig& config, double imminent_ttc_sec,
+    bool exclude_currently_behind_ego = false);
 
 }  // namespace safety_guardian
 }  // namespace deepway

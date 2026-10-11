@@ -149,6 +149,26 @@ void ExpectNear(double value, double expected, double tol,
   ExpectTrue(std::abs(value - expected) <= tol, message);
 }
 
+void TestFrenetEndpointExtension() {
+  const EgoState ego = MakeEgo();
+  const std::vector<WorldModelTrajectoryPoint> path = {
+      PathPt(0.0, 0.0, 0.0), PathPt(5.0, 0.0, 5.0),
+      PathPt(10.0, 0.0, 10.0), PathPt(15.02, 0.0, 15.02)};
+  PredictionObstacleEnrichmentOptions options;
+  options.frenet_local_window_m = 1.0;
+  options.frenet_max_s_jump_m = 100.0;
+  const double prev_s = 5.0;
+  for (const double x : {-20.0, 7.0, 77.368214}) {
+    auto obstacle = MakeBoxObstacle(7907, x, 0.4, 13.1, 2.64);
+    EnrichPredictionObstacle(ego, 1.0, 1.0, path, nullptr, options,
+                             nullptr, &prev_s, &obstacle);
+    ExpectNear(obstacle.sl_coordinate.SL_s, x, 1.0e-6,
+               "endpoint extension / local window fallback preserves s");
+    ExpectNear(obstacle.sl_coordinate.SL_l, 0.4, 1.0e-6,
+               "endpoint extension preserves lateral offset");
+  }
+}
+
 void TestFrenetOnPredictedPath() {
   std::vector<WorldModelTrajectoryPoint> predicted = {
       PathPt(0.0, 0.0, 0.0), PathPt(10.0, 0.0, 10.0), PathPt(30.0, 0.0, 30.0)};
@@ -197,7 +217,7 @@ void TestFrenetRearOnEgoHistory() {
              "faster rear SL_s_dot is relative along history");
 }
 
-void TestFrenetBeyondPathEndUsesSentinelSlS() {
+void TestFrenetBeyondPathEndKeepsExtendedSlS() {
   // Predicted path ends at s=30; obstacle far ahead projects past terminus.
   std::vector<WorldModelTrajectoryPoint> predicted = {
       PathPt(0.0, 0.0, 0.0), PathPt(10.0, 0.0, 10.0), PathPt(30.0, 0.0, 30.0)};
@@ -214,8 +234,8 @@ void TestFrenetBeyondPathEndUsesSentinelSlS() {
   EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr,
                            PredictionObstacleEnrichmentOptions{}, nullptr,
                            nullptr, &far);
-  ExpectNear(far.sl_coordinate.SL_s, 150.0, 1.0e-6,
-             "beyond-path-end SL_s must be sentinel 150");
+  ExpectNear(far.sl_coordinate.SL_s, 82.0, 1.0e-6,
+             "beyond-path-end SL_s must preserve extended distance");
 }
 
 void TestFrenetAtPathEndWithoutBeyondKeepsRealSlS() {
@@ -237,8 +257,6 @@ void TestFrenetAtPathEndWithoutBeyondKeepsRealSlS() {
                            nullptr, &near_end);
   ExpectNear(near_end.sl_coordinate.SL_s, 29.5, 0.2,
              "on-path near terminus must keep real SL_s");
-  ExpectTrue(std::abs(near_end.sl_coordinate.SL_s - 150.0) > 1.0,
-             "on-path near terminus must not use sentinel 150");
 }
 
 std::vector<WorldModelTrajectoryPoint> MakeStraightPath(double v_mps) {
@@ -778,10 +796,80 @@ void TestHistorySamplingDedupRollbackAndInvalidTime() {
              "invalid time clears history and static evidence");
 }
 
+void TestBackwardJumpTranslatesHistory() {
+  for (const double heading : {0.0, 2.541033, -1.5707963267948966}) {
+    for (int mode = 0; mode < 4; ++mode) {
+      const double speed = mode == 2 ? 2.0 : 5.0;
+      const double displacement = mode == 0 ? -0.61 : mode == 1 ? -0.59 :
+                                  mode == 2 ? -1.0 : 0.5;
+      ObstacleHistoryBuffer history;
+      history.has_last_sample = true;
+      history.last_sample_time_sec = 100.2;
+      history.has_trend_velocity = true;
+      history.trend_world_vx = speed * std::cos(heading);
+      history.trend_world_vy = speed * std::sin(heading);
+      for (int i = 0; i < 3; ++i) {
+        ObstacleHistorySample p;
+        p.t = 100.0 + i * 0.1;
+        p.ego_world_heading = heading;
+        p.obstacle_x = p.raw_obstacle_x = 20.0 + speed * i * 0.1;
+        p.length = 4.0;
+        p.width = 2.0;
+        history.samples.push_back(p);
+      }
+      const double old_last = history.samples.back().obstacle_x;
+      EgoState ego = MakeEgo();
+      ego.world_heading = heading;
+      ego.world_x = 10.0 * std::cos(heading);
+      ego.world_y = 10.0 * std::sin(heading);
+      auto obstacle = MakeBoxObstacle(990, old_last + displacement - 10.0,
+                                      0.0, 4.0, 2.0);
+      obstacle.vx = speed;
+      obstacle.vy = 0.0;
+      PredictionObstacleEnrichmentOptions options;
+      options.history_window_sec = 2.0;
+      EnrichPredictionObstacle(ego, 4.0, 100.3, MakeStraightPath(10.0), nullptr,
+                               options, nullptr, nullptr, &obstacle, nullptr,
+                               &history);
+      const double expected_shift = mode == 0 ? displacement - speed * 0.1 : 0.0;
+      ExpectTrue(std::abs(history.samples[0].obstacle_x -
+                          (20.0 + expected_shift)) < 1e-8,
+                 "only fast backward retreat exceeding 0.6m translates history");
+      ExpectTrue(std::abs(history.samples[0].raw_obstacle_x - 20.0) < 1e-8,
+                 "original history measurement remains unchanged");
+      if (mode == 0) {
+        ExpectTrue(std::abs(history.samples[1].obstacle_x -
+                            history.samples[0].obstacle_x - speed * 0.1) < 1e-8,
+                   "translation retains prior displacement and speed trend");
+      }
+      if (obstacle.has_fitted_velocity) {
+        ExpectNear(history.trend_world_vx,
+                   obstacle.fitted_vx * std::cos(heading) -
+                       obstacle.fitted_vy * std::sin(heading), 1e-8,
+                   "stored trend x is in world coordinates");
+        ExpectNear(history.trend_world_vy,
+                   obstacle.fitted_vx * std::sin(heading) +
+                       obstacle.fitted_vy * std::cos(heading), 1e-8,
+                   "stored trend y is in world coordinates");
+      }
+    }
+  }
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+int main(int argc, char** argv) {
+  deepway::safety_guardian::TestFrenetEndpointExtension();
+  deepway::safety_guardian::TestFrenetBeyondPathEndKeepsExtendedSlS();
+  deepway::safety_guardian::TestFrenetAtPathEndWithoutBeyondKeepsRealSlS();
+  if (argc > 1 && std::string(argv[1]) == "--projection-only") {
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
+  deepway::safety_guardian::TestBackwardJumpTranslatesHistory();
+  if (argc > 1 && std::string(argv[1]) == "--history-shift-only") {
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   deepway::safety_guardian::TestSoftTtcSubtractsSafetyMargin();
   deepway::safety_guardian::TestSoftTtcZeroWhenInsideSafetyMargin();
   deepway::safety_guardian::TestTractorOverlapIsExclusiveEgoBody();
@@ -791,8 +879,6 @@ int main() {
   deepway::safety_guardian::TestFrontBlindWithoutBodyStillClassifies();
   deepway::safety_guardian::TestFrenetOnPredictedPath();
   deepway::safety_guardian::TestFrenetRearOnEgoHistory();
-  deepway::safety_guardian::TestFrenetBeyondPathEndUsesSentinelSlS();
-  deepway::safety_guardian::TestFrenetAtPathEndWithoutBeyondKeepsRealSlS();
   deepway::safety_guardian::TestVirtualObstacleMatchesRealKinematics();
   deepway::safety_guardian::TestInternalKalmanIgnoresPerceptionAccel();
   deepway::safety_guardian::TestKalmanPrefersPositionOverRadarLateralSpeed();

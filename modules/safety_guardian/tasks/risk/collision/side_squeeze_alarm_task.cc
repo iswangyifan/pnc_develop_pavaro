@@ -135,9 +135,11 @@ bool EgoLonExtent(const EgoRegionMap& regions,
   }
   double min_x = std::numeric_limits<double>::infinity();
   double max_x = -std::numeric_limits<double>::infinity();
-  const bool any_body =
-      ExpandPolygonX(regions.tractor_polygon, &min_x, &max_x) ||
+  const bool has_tractor =
+      ExpandPolygonX(regions.tractor_polygon, &min_x, &max_x);
+  const bool has_trailer =
       ExpandPolygonX(regions.trailer_polygon, &min_x, &max_x);
+  const bool any_body = has_tractor || has_trailer;
   if (any_body) {
     *rear_x = min_x;
     *front_x = max_x;
@@ -266,9 +268,78 @@ bool IsLongitudinallyDeparting(const WorldModelObstacle& obstacle,
   return gap_rate > min_departing_mps;
 }
 
+// Compare body edges at the same longitudinal station, not independent AABBs.
+double CurrentOverlapGap(const WorldModelObstacle& obstacle, const EgoState& ego,
+                         const EgoRegionMap& regions, double rear_x,
+                         double front_x, double half_width) {
+  using geometry::Polygon2D;
+  auto box = geometry::BuildOrientedBox(
+      {obstacle.x, obstacle.y}, obstacle.heading,
+      obstacle.length * 0.5, obstacle.width * 0.5);
+  if (HasBoxCorners(obstacle.box_corners)) {
+    const auto& c = obstacle.box_corners;
+    box = {{c.box_lt_x, c.box_lt_y}, {c.box_rt_x, c.box_rt_y},
+           {c.box_rb_x, c.box_rb_y}, {c.box_lb_x, c.box_lb_y}};
+  }
+  for (auto& p : box) {
+    const double dx = p.x - ego.loc_x;
+    const double dy = p.y - ego.loc_y;
+    p.x = dx * std::cos(ego.loc_heading) + dy * std::sin(ego.loc_heading);
+    p.y = -dx * std::sin(ego.loc_heading) + dy * std::cos(ego.loc_heading);
+  }
+  auto slice = [](const Polygon2D& polygon, double x, double* low, double* high) {
+    *low = std::numeric_limits<double>::infinity();
+    *high = -std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < polygon.size(); ++i) {
+      const auto& a = polygon[i];
+      const auto& b = polygon[(i + 1) % polygon.size()];
+      if (x < std::min(a.x, b.x) - 1e-9 ||
+          x > std::max(a.x, b.x) + 1e-9) continue;
+      if (std::fabs(b.x - a.x) < 1e-9) {
+        *low = std::min(*low, std::min(a.y, b.y));
+        *high = std::max(*high, std::max(a.y, b.y));
+      } else {
+        const double y = a.y + (x - a.x) / (b.x - a.x) * (b.y - a.y);
+        *low = std::min(*low, y);
+        *high = std::max(*high, y);
+      }
+    }
+    return std::isfinite(*low) && std::isfinite(*high);
+  };
+  const Polygon2D fallback = {{rear_x, half_width}, {front_x, half_width},
+                             {front_x, -half_width}, {rear_x, -half_width}};
+  double gap = std::numeric_limits<double>::infinity();
+  auto compare = [&](const Polygon2D& body) {
+    if (body.empty()) return;
+    double obs_min = std::numeric_limits<double>::infinity();
+    double obs_max = -obs_min;
+    double body_min = obs_min;
+    double body_max = obs_max;
+    for (const auto& p : box) ExpandX(p.x, &obs_min, &obs_max);
+    for (const auto& p : body) ExpandX(p.x, &body_min, &body_max);
+    if (std::min(obs_max, body_max) <= std::max(obs_min, body_min)) return;
+    auto sample = [&](double x) {
+      double ol, oh, el, eh;
+      if (slice(box, x, &ol, &oh) && slice(body, x, &el, &eh)) {
+        gap = std::min(gap, obstacle.sl_coordinate.SL_l >= 0.0
+                               ? ol - eh : el - oh);
+      }
+    };
+    for (const auto& p : box) sample(p.x);
+    for (const auto& p : body) sample(p.x);
+  };
+  if (regions.tractor_polygon.empty()) compare(fallback);
+  else compare(regions.tractor_polygon);
+  compare(regions.trailer_polygon);
+  return gap;
+}
+
 RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
                               bool right, const SideSqueezeAlarmConfig& config,
-                              double ego_half_width_m, double* gap_m_out,
+                              double ego_half_width_m, bool past_ego_front,
+                              bool past_ego_rear,
+                              double occupancy_gap_m,
+                              double* gap_m_out,
                               double* v_close_out, double* ttc_lat_out) {
   double gap_m = SideGapM(obstacle, ego_half_width_m);
   if (!std::isfinite(gap_m)) {
@@ -314,22 +385,27 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
     ttc_coll = obstacle.collision_info.ttc_sec;
   }
 
-  const bool close_side_collision = side_coll && std::isfinite(gap_m) &&
-                                    gap_m < 1.0 && std::isfinite(ttc_coll) &&
-                                    ttc_coll < config.imminent_ttc_coll_sec;
+  const double collision_ttc_limit = past_ego_front
+      ? config.imminent_ttc_coll_sec
+      : std::min(0.1, config.imminent_ttc_coll_sec);
+  const bool close_side_collision = side_coll && past_ego_rear &&
+                                    std::isfinite(gap_m) &&
+                                    gap_m < config.side_coll_max_gap_m &&
+                                    std::isfinite(ttc_coll) &&
+                                    ttc_coll < collision_ttc_limit;
   if (close_side_collision &&
       ttc_coll < config.critical_ttc_coll_sec) {
     return RiskSeverity::CRITICAL;
   }
-  if (OccupancyGapEligible(gap_m, config.critical_gap_m) &&
-      v_close >= config.critical_closing_mps) {
+  if (OccupancyGapEligible(occupancy_gap_m, config.critical_gap_m)) {
+    if (gap_m_out != nullptr) *gap_m_out = occupancy_gap_m;
     return RiskSeverity::CRITICAL;
   }
   if (close_side_collision) {
     return RiskSeverity::IMMINENT;
   }
-  if (OccupancyGapEligible(gap_m, config.imminent_gap_m) &&
-      v_close >= config.imminent_closing_mps) {
+  if (OccupancyGapEligible(occupancy_gap_m, config.imminent_gap_m)) {
+    if (gap_m_out != nullptr) *gap_m_out = occupancy_gap_m;
     return RiskSeverity::IMMINENT;
   }
 
@@ -527,8 +603,19 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     // occupancy (left_area/right_area may both be false).
     const bool grade_left = left_area || left_high_risk;
     const bool grade_right = right_area || right_high_risk;
+    double obstacle_rear_x = 0.0;
+    double obstacle_front_x = 0.0;
+    // Current box extent in the ego frame, never a predicted future box.
+    const bool has_lon_extent =
+        ObstacleLonExtent(obstacle, ego, &obstacle_rear_x, &obstacle_front_x);
+    const bool past_ego_front = has_lon_extent && obstacle_front_x > ego_front_x;
+    const bool past_ego_rear =
+        has_lon_extent && obstacle_front_x > ego_rear_x + kEps;
     RiskSeverity severity = GradeSideSqueeze(
-        obstacle, grade_left, grade_right, config, ego_half_width_m, &gap_m,
+        obstacle, grade_left, grade_right, config, ego_half_width_m,
+        past_ego_front, past_ego_rear,
+        CurrentOverlapGap(obstacle, ego, frame->world_model().QueryEgoRegionMap(),
+                          ego_rear_x, ego_front_x, ego_half_width_m), &gap_m,
         &v_close, &ttc_lat);
 
     const double vel_y_rel = EffectiveVelYRel(obstacle);
@@ -580,12 +667,19 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         gap_hit && right_occupancy_area && on_right &&
         LateralDepartingFromEgo(false, vel_y_rel) <=
             config.warning_max_lat_departing_mps;
+    const double collision_ttc_limit = past_ego_front
+        ? config.imminent_ttc_coll_sec
+        : std::min(0.5, config.imminent_ttc_coll_sec);
     const bool left_coll =
-        std::isfinite(gap_m) && gap_m < 1.0 && HasLeftBodyCollision(obstacle) &&
-        PassesSideCollisionTtc(obstacle, config.imminent_ttc_coll_sec);
+        past_ego_rear && std::isfinite(gap_m) &&
+        gap_m < config.side_coll_max_gap_m &&
+        HasLeftBodyCollision(obstacle) &&
+        PassesSideCollisionTtc(obstacle, collision_ttc_limit);
     const bool right_coll =
-        std::isfinite(gap_m) && gap_m < 1.0 && HasRightBodyCollision(obstacle) &&
-        PassesSideCollisionTtc(obstacle, config.imminent_ttc_coll_sec);
+        past_ego_rear && std::isfinite(gap_m) &&
+        gap_m < config.side_coll_max_gap_m &&
+        HasRightBodyCollision(obstacle) &&
+        PassesSideCollisionTtc(obstacle, collision_ttc_limit);
     // A/C still require wide side area; B (left_gap/right_gap) does not.
     const bool left_hit = (left_area && (left_soft || left_coll)) || left_gap;
     const bool right_hit =
@@ -600,15 +694,13 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         HasSideCollisionTtc(obstacle, left_area, right_area,
                             config.critical_ttc_coll_sec)) {
       gate = "critical_coll";
-    } else if (OccupancyGapEligible(gap_m, config.critical_gap_m) &&
-               v_close >= config.critical_closing_mps) {
+    } else if (OccupancyGapEligible(gap_m, config.critical_gap_m)) {
       gate = "critical_gap";
     } else if ((left_coll || right_coll) &&
                HasSideCollisionTtc(obstacle, left_area, right_area,
                                    config.imminent_ttc_coll_sec)) {
       gate = "imminent_coll";
-    } else if (OccupancyGapEligible(gap_m, config.imminent_gap_m) &&
-               v_close >= config.imminent_closing_mps) {
+    } else if (OccupancyGapEligible(gap_m, config.imminent_gap_m)) {
       gate = "imminent_gap";
     } else if (soft_ttc) {
       gate = "ttc_lat";

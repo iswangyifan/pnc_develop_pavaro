@@ -253,7 +253,7 @@ struct EgoGeometryConfig {
   double ego_rear_offset_m = 1.454;
   // Four-side inflate of predicted occupancy (tractor + trailer) used by
   // collision queries and occupancy visualization. Not region-map geometry.
-  double collision_buffer_m = 0.3;
+  double collision_buffer_m = 0.2;
   TrailerCollisionConfig trailer;
 };
 
@@ -390,9 +390,11 @@ struct PredictionObstacleCollisionConfig {
   bool collision_enabled = true;
   // Four-side inflate of prediction-obstacle boxes at collision query.
   double obstacle_buffer_m = 0.2;
+  // Truck subtypes override the generic buffer; negative disables override.
+  double truck_obstacle_buffer_m = 0.3;
   // If >= 0, PEDESTRIAN/BICYCLE use this instead of obstacle_buffer_m.
-  // < 0 means disabled (always obstacle_buffer_m). Risk path leaves it < 0.
-  double vru_obstacle_buffer_m = -1.0;
+  // < 0 means disabled (always obstacle_buffer_m).
+  double vru_obstacle_buffer_m = 0.3;
   double max_consider_distance_m = 50.0;
   // Skip if entirely behind active rear by more than this; <=0 disables.
   double ignore_behind_trailer_rear_m = 10.0;
@@ -489,8 +491,8 @@ struct SideSqueezeAlarmConfig {
   double min_ego_speed_mps = 0.2;
   // WARNING: lateral TTC (needs min_lat_closing) or occupancy in
   // [0, warning_gap] with slow departing. IMMINENT / CRITICAL:
-  //   side-body CollisionInfo TTC ≤ imminent/critical_ttc_coll_sec, OR
-  //   gap in [0, imminent/critical_gap] with v_close ≥ closing floor.
+  //   side-body CollisionInfo TTC < imminent/critical_ttc_coll_sec, OR
+  //   gap in [0, imminent/critical_gap], independent of closing speed.
   // Negative SideGapM is not occupancy.
   // is_static zeros lateral closing so residual vy cannot make TTC.
   // Suppress occupancy when lateral departing speed is too high (not a squeeze).
@@ -505,17 +507,19 @@ struct SideSqueezeAlarmConfig {
   // default 184°~225°; right crossing_min~(180-this) default 45°~176°.
   // Occupancy skips heading. 0 disables.
   double min_inward_heading_deg = 4.0;
-  // Gap IMMINENT needs v_close >= imminent_closing_mps.
+  // Legacy conf compatibility; no longer gates gap-based upgrades.
   double imminent_closing_mps = 0.05;
-  // Gap CRITICAL needs v_close >= critical_closing_mps.
+  // Legacy conf compatibility; no longer gates gap-based upgrades.
   double critical_closing_mps = 0.1;
   double warning_ttc_lat_sec = 3.0;
   // Kept for conf compatibility; squeeze IMMINENT/CRITICAL no longer use lat TTC.
   double imminent_ttc_lat_sec = 1.5;
   double critical_ttc_lat_sec = 0.8;
-  // Side-body collision requires gap < 1m and TTC strictly below the ceiling.
-  double imminent_ttc_coll_sec = 1.5;
-  double critical_ttc_coll_sec = 1.5;
+  // Side-body collision requires gap strictly below this limit (meters).
+  double side_coll_max_gap_m = 1.0;
+  // TTC must also be strictly below the applicable ceiling.
+  double imminent_ttc_coll_sec = 0.8;
+  double critical_ttc_coll_sec = 0.8;
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.50;
@@ -573,10 +577,10 @@ struct SideVruAlarmConfig {
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // Presence in ego_*_high_risk_area is WARNING. IMMINENT / CRITICAL upgrade
-  // via gap+closing or side/corner CollisionInfo TTC.
-  // Gap IMMINENT needs v_close >= imminent_closing_mps.
+  // via gap alone or side/corner CollisionInfo TTC.
+  // Legacy conf compatibility; no longer gates gap-based upgrades.
   double imminent_closing_mps = 0.05;
-  // Gap CRITICAL needs v_close >= critical_closing_mps.
+  // Legacy conf compatibility; no longer gates gap-based upgrades.
   double critical_closing_mps = 0.1;
   double imminent_gap_m = 0.50;
   double critical_gap_m = 0.30;
@@ -765,6 +769,12 @@ struct LonBrakeConfig {
 
 struct LateralEscapeConfig {
   bool enabled = true;
+  bool tight_curve_brake_only_enabled = true;
+  double tight_curve_enter_radius_m = 100.0;
+  double tight_curve_exit_radius_m = 120.0;
+  double tight_curve_lookahead_sec = 2.0;
+  double tight_curve_min_duration_sec = 0.3;
+  double tight_curve_exit_hold_sec = 0.5;
   double max_consider_path_s_m = 40.0;
   // Candidate-path collision horizon (s) for moving polygons. Independent of
   // planning_collision_ttc_sec and ego_predicted_trajectory.max_horizon_sec.

@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "safety_guardian.h"
+#include "common/ego/planning_path_collision.h"
 
 #include <chrono>
 #include <cmath>
@@ -410,6 +411,13 @@ bool SafetyGuardian::ApplyOutputGuards(const Frame& frame,
                                        GuardianOutput* output) const {
   if (output == nullptr) {
     return false;
+  }
+  if (UpdateTightCurveBrakeOnly(frame, injector_->internal().get())) {
+    // Withdraw the safety steering override; normal PNC continues steering
+    // through the curve. Do not command the wheels back to zero.
+    output->emergency_steering_required = false;
+    output->steering_isvalid = false;
+    output->reason += "; tight planning curve: safety steering inhibited";
   }
   const bool requested_brake = output->emergency_brake_required ||
                                output->decelerate_isvalid;

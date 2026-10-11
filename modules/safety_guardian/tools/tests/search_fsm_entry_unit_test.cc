@@ -5,8 +5,23 @@
 #include "common/ego/planning_path_collision.h"
 #include "common/frame/frame.h"
 #include "common/foundation/safety_internal.h"
+#include "tasks/action/trajectory_search_task.h"
+#include "common/world/prediction_obstacle_utils.h"
+#include "common/guardian/guardian_output.h"
 
 using namespace deepway::safety_guardian;
+namespace deepway {
+namespace safety_guardian {
+class TrajectorySearchTaskTestPeer {
+ public:
+  static double Update(TrajectorySearchTask* task, const Frame& frame,
+                       bool active = true) {
+    task->UpdateSqueezeSeparationBrake(frame, active);
+    return task->squeeze_brake_mps2_;
+  }
+};
+}  // namespace safety_guardian
+}  // namespace deepway
 int main() {
   SafetyInternal internal;
   internal.Init();
@@ -35,5 +50,139 @@ int main() {
   internal.reset_search_fsm();
   frame.set_sequence_num(5);
   check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "reset clears entry confirmation");
+  SafetyInternal curve_internal;
+  curve_internal.Init();
+  uint64_t sequence = 20;
+  auto curve = [&](double now, double kappa, bool spike = false,
+                   bool far = false, bool missing = false) {
+    InputSnapshot input;
+    input.planning_snapshot.has_message = !missing;
+    input.planning_snapshot.timestamp_sec = now;
+    for (int i = 0; i <= 30; ++i) {
+      PlanningTrajectoryPointSnapshot point;
+      point.relative_time = i * 0.1;
+      point.kappa = spike ? (i == 5 ? kappa : 0.0) :
+                    far ? (i > 20 ? kappa : 0.0) : kappa;
+      input.planning_snapshot.trajectory_points.push_back(point);
+    }
+    Frame current;
+    current.Init(sequence++, now, input);
+    return UpdateTightCurveBrakeOnly(current, &curve_internal);
+  };
+  check(!curve(1.0, 0.01), "radius exactly 100m does not enter");
+  check(!curve(1.1, 0.02, true), "single curvature spike does not enter");
+  check(!curve(1.2, 0.02, false, true), "far future curve does not enter");
+  check(curve(1.3, -0.02), "sustained negative curvature enters brake-only");
+  check(curve(1.4, 0.0, false, false, true), "missing planning retains inhibition");
+  check(curve(1.5, 0.009), "radius between thresholds retains inhibition");
+  check(curve(1.6, 0.0), "clear curve begins exit hold");
+  check(curve(2.0, 0.0), "exit needs 0.5s continuous clear");
+  check(!curve(2.1, 0.0), "clear for 0.5s releases inhibition");
+  check(curve(2.2, 0.02), "positive tight curve re-enters");
+  check(curve(1.0, 0.0), "time rollback does not bypass exit hold");
+  curve_internal.set_search_fsm_state(SearchFsmState::ACTIVE);
+  FollowedEscapePath ongoing;
+  ongoing.valid = true;
+  ongoing.type = ResponseTrajectoryType::LATERAL_RIGHT;
+  curve_internal.set_followed_escape_path(ongoing);
+  check(!curve(3.0, 0.02), "already started lateral avoidance ignores tight curve gate");
+  curve_internal.clear_followed_escape_path();
+  check(!curve(3.1, 0.02), "exemption survives path rebuild in same avoidance episode");
+  curve_internal.set_search_fsm_state(SearchFsmState::IDLE);
+  check(curve(3.2, 0.02), "next avoidance episode again checks tight curve admission");
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
+  injector->internal()->set_search_fsm_mode(SearchFsmMode::HOLD);
+  InputSnapshot input;
+  input.planning_snapshot.has_message = true;
+  input.planning_snapshot.timestamp_sec = 10.0;
+  for (int i = 0; i <= 20; ++i) {
+    PlanningTrajectoryPointSnapshot point;
+    point.relative_time = i * 0.1;
+    point.kappa = 0.02;
+    input.planning_snapshot.trajectory_points.push_back(point);
+  }
+  Frame active_frame;
+  active_frame.Init(100, 10.0, input);
+  auto* ego = active_frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 10.0;
+  RiskEvidence evidence;
+  evidence.type = RiskType::SIDE_SQUEEZE;
+  evidence.severity = RiskSeverity::IMMINENT;
+  active_frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+  TrajectorySearchTask search(injector);
+  GuardianOutput output;
+  check(search.Execute(&active_frame, &output), "tight curve search executes");
+  const auto& selected = active_frame.safety_codriver_model()
+                             .action_workspace.selected_trajectory();
+  check(injector->internal()->search_fsm_mode() == SearchFsmMode::BRAKE_ONLY,
+        "tight curve replaces hold with brake-only");
+  check(selected.valid &&
+        (selected.type == ResponseTrajectoryType::BRAKE ||
+         selected.type == ResponseTrajectoryType::EMERGENCY_BRAKE),
+        "tight curve selects longitudinal response");
+  Frame no_risk_frame;
+  no_risk_frame.Init(101, 10.0, input);
+  no_risk_frame.mutable_ego_model()->has_state = true;
+  no_risk_frame.mutable_ego_model()->state.valid = true;
+  no_risk_frame.mutable_ego_model()->state.speed_mps = 10.0;
+  check(search.Execute(&no_risk_frame, &output), "active tight curve without risk executes");
+  const auto& no_risk_selected = no_risk_frame.safety_codriver_model()
+      .action_workspace.selected_trajectory();
+  check(!no_risk_selected.valid && no_risk_selected.deceleration_mps2 == 0.0,
+        "ACTIVE tight curve alone cannot force maximum brake without evidence");
+  auto separation_injector = std::make_shared<DependencyInjector>();
+  separation_injector->internal()->Init();
+  TrajectorySearchTask separation_task(separation_injector);
+  auto separation_frame = [&](double time, double x, double vx, uint32_t id) {
+    Frame sample;
+    sample.Init(static_cast<uint64_t>(time * 10), time, InputSnapshot{});
+    sample.mutable_ego_model()->has_state = true;
+    sample.mutable_ego_model()->state.valid = true;
+    sample.mutable_ego_model()->state.speed_mps = 10.0;
+    WorldModelObstacle target;
+    target.id = id;
+    target.x = x;
+    target.y = 3.0;
+    target.length = 4.0;
+    target.width = 2.0;
+    target.vx = vx;
+    sample.mutable_world_model()->processed_prediction_obstacles.push_back(target);
+    RiskEvidence evidence;
+    evidence.type = RiskType::SIDE_SQUEEZE;
+    evidence.severity = RiskSeverity::IMMINENT;
+    ObstacleNearDetails details;
+    details.obstacle_id = id;
+    evidence.details = details;
+    sample.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+    return TrajectorySearchTaskTestPeer::Update(&separation_task, sample);
+  };
+  check(separation_frame(0.9, 0.0, 12.0, 7711) == 0.0,
+        "pure lateral faster squeeze does not force separation braking");
+  check(separation_frame(1.0, 7.0, 9.0, 7711) == 3.0,
+        "slower side-front vehicle also acquires separation brake");
+  check(separation_frame(1.1, 7.0, 12.0, 7711) == 3.0,
+        "faster side squeeze requires 3mps2 before body separation");
+  check(separation_frame(1.2, 30.0, 12.0, 8822) == 3.0,
+        "different evidence target cannot release locked target brake");
+  const double release_x = separation_injector->internal()->config()
+      .ego_geometry.ego_front_offset_m + 2.0 + 3.5;
+  check(separation_frame(1.25, release_x - 0.01, 12.0, 7711) == 3.0,
+        "body gap below 3.5m retains brake");
+  check(separation_frame(1.3, release_x, 12.0, 7711) == 3.0,
+        "first frame at 3.5m still retains brake");
+  const double released = separation_frame(1.4, release_x, 12.0, 7711);
+  check(released < 3.0 && released > 2.7,
+        "confirmed body separation smoothly releases braking floor");
+  check(separation_frame(1.5, 10.0, 12.0, 7711) == 3.0,
+        "separation lost restores minimum brake");
+  check(separation_frame(1.55, 0.0, 12.0, 7711) == 0.0,
+        "locked target becoming purely lateral removes separation braking");
+  separation_task.Reset();
+  check(separation_frame(1.6, 0.0, 12.0, 7711) == 0.0,
+        "episode reset clears locked target and brake floor");
   return failures ? 1 : 0;
 }

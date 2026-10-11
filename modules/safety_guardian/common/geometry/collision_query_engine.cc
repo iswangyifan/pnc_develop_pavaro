@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "common/geometry/collision_query_engine.h"
+#include "common/world/prediction_obstacle_utils.h"
 
 #include <algorithm>
 #include <chrono>
@@ -164,6 +165,7 @@ WorldModelTrajectoryPoint ShiftPoint(const WorldModelTrajectoryPoint& point,
 }
 
 bool IsDynamicObject(const CollisionQueryObject& object) {
+  if (object.selected_trajectory != nullptr) return true;
   const bool moving_v =
       object.has_velocity && std::hypot(object.vx, object.vy) > 0.2;
   const bool moving_a =
@@ -557,6 +559,63 @@ EgoFaceHits ComputeEgoFaceHits(const geom::Polygon2D& object_polygon,
   return hits;
 }
 
+LocalPolygonBounds ComputeFaceContactBounds(
+    const geom::Polygon2D& object_polygon,
+    const CollisionContactDetail& contact, EgoContactFace face,
+    const CollisionQueryVehicleShape& shape) {
+  const double front = std::max(0.0, shape.ego_front_offset_m);
+  const double rear = std::max(0.0, shape.ego_rear_offset_m);
+  const double half_width =
+      std::max(0.0, shape.ego_half_width_m + shape.lateral_buffer_m);
+  geom::Point2D local_begin;
+  geom::Point2D local_end;
+  if (face == EgoContactFace::kFront || face == EgoContactFace::kRear) {
+    const double x = face == EgoContactFace::kFront ? front : -rear;
+    local_begin = {x, -half_width};
+    local_end = {x, half_width};
+  } else {
+    const double y = face == EgoContactFace::kLeft ? half_width : -half_width;
+    local_begin = {-rear, y};
+    local_end = {front, y};
+  }
+  const auto begin = LocalToWorld(contact.ego_reference, contact.ego_heading,
+                                local_begin);
+  const auto end = LocalToWorld(contact.ego_reference, contact.ego_heading,
+                              local_end);
+  LocalPolygonBounds bounds;
+  const auto include = [&](const geom::Point2D& point) {
+    const auto local = WorldToLocal(contact.ego_reference, contact.ego_heading,
+                                    point);
+    bounds.valid = true;
+    bounds.min_x = std::min(bounds.min_x, local.x);
+    bounds.max_x = std::max(bounds.max_x, local.x);
+    bounds.min_y = std::min(bounds.min_y, local.y);
+    bounds.max_y = std::max(bounds.max_y, local.y);
+  };
+  if (geom::IsPointInsidePolygon(begin, object_polygon)) {
+    include(begin);
+  }
+  if (geom::IsPointInsidePolygon(end, object_polygon)) {
+    include(end);
+  }
+  for (std::size_t i = 0; i < object_polygon.size(); ++i) {
+    const auto& a = object_polygon[i];
+    const auto& b = object_polygon[(i + 1U) % object_polygon.size()];
+    geom::Point2D intersection;
+    if (SegmentIntersectionPoint(begin, end, a, b, &intersection)) {
+      include(intersection);
+    }
+    // A collinear edge can cover more than the one returned intersection.
+    if (geom::IsPointOnSegment(a, begin, end)) {
+      include(a);
+    }
+    if (geom::IsPointOnSegment(b, begin, end)) {
+      include(b);
+    }
+  }
+  return bounds;
+}
+
 std::vector<std::size_t> TouchingObstacleEdgeIndices(
     const geom::Polygon2D& object_polygon, const geom::Point2D& side_begin,
     const geom::Point2D& side_end) {
@@ -651,7 +710,8 @@ EgoContactFace FaceFromRegion(CollisionContactRegion region) {
 
 CollisionContactRegion ClassifySideProjection(
     bool hit_left, const EgoFaceHits& hit_faces, double proj_min_x,
-    double proj_max_x, const CollisionQueryVehicleShape& shape) {
+    double proj_max_x, const LocalPolygonBounds& side_contact_bounds,
+    const CollisionQueryVehicleShape& shape) {
   const double front = std::max(0.0, shape.ego_front_offset_m);
   const double rear = std::max(0.0, shape.ego_rear_offset_m);
   constexpr double kOnSegmentTolM = 1.0e-3;
@@ -662,8 +722,15 @@ CollisionContactRegion ClassifySideProjection(
   if (proj_max_x < -rear - kOnSegmentTolM) {
     return CollisionContactRegion::REAR;
   }
-  const double overlap_min = std::max(proj_min_x, -rear);
-  const double overlap_max = std::min(proj_max_x, front);
+  // The last-clear edge projection distinguishes entry ahead/behind the body.
+  // Corner proximity must use the actual overlap with the side face, rather
+  // than the full endpoints of a long diagonal obstacle edge.
+  const double overlap_min = side_contact_bounds.valid
+                                 ? side_contact_bounds.min_x
+                                 : std::max(proj_min_x, -rear);
+  const double overlap_max = side_contact_bounds.valid
+                                 ? side_contact_bounds.max_x
+                                 : std::min(proj_max_x, front);
   const bool near_front = overlap_min >= front - kCornerTolM;
   const bool near_rear = overlap_max <= -rear + kCornerTolM;
   if (hit_faces.front && near_front && !near_rear) {
@@ -792,7 +859,15 @@ CollisionContactDetail RefineFirstOverlap(
   const double duration_sec =
       std::fabs(end.relative_time - start.relative_time);
   double object_motion_m = 0.0;
-  if (object.has_velocity || object.has_acceleration) {
+  if (object.selected_trajectory != nullptr) {
+    const auto begin_polygon = ProjectCollisionObjectPolygon(object, start.relative_time);
+    const auto end_polygon = ProjectCollisionObjectPolygon(object, end.relative_time);
+    for (std::size_t i = 0; i < std::min(begin_polygon.size(), end_polygon.size()); ++i) {
+      object_motion_m = std::max(object_motion_m, std::hypot(
+          end_polygon[i].x - begin_polygon[i].x,
+          end_polygon[i].y - begin_polygon[i].y));
+    }
+  } else if (object.has_velocity || object.has_acceleration) {
     const double ax = object.has_acceleration ? object.ax : 0.0;
     const double ay = object.has_acceleration ? object.ay : 0.0;
     const double dx =
@@ -1056,6 +1131,13 @@ geom::Polygon2D BuildCollisionSweptVehiclePolygon(
 geom::Polygon2D ProjectCollisionObjectPolygon(
     const CollisionQueryObject& object,
     double time_sec) {
+  if (object.selected_trajectory != nullptr) {
+    WorldModelObstacle::TrajectoryPoint pose;
+    if (!SampleSelectedPredictionTrajectory(*object.selected_trajectory,
+                                            time_sec, &pose)) return {};
+    return geom::BuildOrientedBox({pose.x, pose.y}, pose.theta,
+        object.prediction_half_length_m, object.prediction_half_width_m);
+  }
   if (!IsDynamicObject(object) || !geom::IsFinite(time_sec) ||
       time_sec <= 0.0) {
     return object.polygon;
@@ -1240,8 +1322,12 @@ bool RefineContactRegion(
     double proj_max_x = 0.0;
     if (ProjectObstacleOntoSideX(lower_object, upper_object, touching_edges,
                                  lower_contact, &proj_min_x, &proj_max_x)) {
+      const auto side_contact_bounds = ComputeFaceContactBounds(
+          upper_object, upper_contact,
+          hit_left ? EgoContactFace::kLeft : EgoContactFace::kRight, shape);
       first_region = ClassifySideProjection(hit_left, hits, proj_min_x,
-                                            proj_max_x, shape);
+                                            proj_max_x, side_contact_bounds,
+                                            shape);
     } else {
       first_region =
           hit_left ? CollisionContactRegion::LEFT : CollisionContactRegion::RIGHT;

@@ -34,6 +34,9 @@ bool EscapePathHasImminentCollision(const Frame& frame,
                                     const SafetyInternal& internal);
 
 bool HasRiskAtLeastImminent(const Frame& frame);
+// Effective lateral admission gate; existing lateral avoidance is exempt
+// until its IDLE transition. Curvature freshness/hysteresis still updates.
+bool UpdateTightCurveBrakeOnly(const Frame& frame, SafetyInternal* internal);
 
 // Search FSM outer IDLE/ACTIVE, once per frame.sequence_num() (C1/C2).
 // SEARCH/HOLD/BRAKE_ONLY inside ACTIVE is decided by TrajectorySearchTask.

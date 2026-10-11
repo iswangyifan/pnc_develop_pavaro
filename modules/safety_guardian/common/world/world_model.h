@@ -243,11 +243,11 @@ struct WorldModelObstacle {
   Region region;
 
   // 速度/加速度，自车系（x 前、y 左；loc 原点在车上时与 loc 同一套）。
-  // vx/vy：本帧真正给碰撞、横搜、Frenet、静动分类用的速度，由
+  // vx/vy：本帧给 Frenet、静动分类等使用的速度，由
   // collision.obstacle_velocity_source 从 native / kalman / fitted 里选一套。
   double vx = 0.0;
   double vy = 0.0;
-  // 感知原始速度（Kalman、拟合改写之前的快照）。
+  // 感知原始速度（Kalman、拟合改写之前的快照），用于运动学匀速预测。
   double native_vx = 0.0;
   double native_vy = 0.0;
   // 车体系 CA Kalman 写回后的速度。虚拟目标和真实目标同一套滤波。

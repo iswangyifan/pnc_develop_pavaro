@@ -20,6 +20,8 @@ class TrajectorySearchTask : public Task {
   bool Execute(Frame* frame, GuardianOutput* output) override;
 
  private:
+  friend class TrajectorySearchTaskTestPeer;
+  void UpdateSqueezeSeparationBrake(const Frame& frame, bool active);
   void ClearTargetLSlewState();
   bool PrevCurrentTargetL(const SelectedTrajectory& selected,
                           double* prev_l) const;
@@ -37,6 +39,11 @@ class TrajectorySearchTask : public Task {
   double current_target_l_m_ = 0.0;
   bool has_slew_timestamp_ = false;
   double last_slew_timestamp_sec_ = 0.0;
+  bool squeeze_target_valid_ = false;
+  uint32_t squeeze_target_id_ = 0;
+  int squeeze_separated_frames_ = 0;
+  double squeeze_brake_mps2_ = 0.0;
+  double squeeze_brake_timestamp_sec_ = -1.0;
 };
 
 }  // namespace safety_guardian

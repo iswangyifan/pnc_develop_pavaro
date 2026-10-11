@@ -299,6 +299,26 @@ void TestSideVruLatches() {
              "left high-risk vru must light left_warn only");
 }
 
+void TestSideVruGapWithoutClosingSpeed() {
+  for (double gap : {0.2, 0.4}) {
+    auto config = MakeConfig();
+    SideVruAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoSpeed(&frame, 5.0);
+    auto obstacle = MakeVru(590);
+    PlaceLeftHighRisk(&obstacle);
+    obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
+        obstacle.width * 0.5 + gap;
+    obstacle.vel_y_rel = 0.0;
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3), "VRU zero closing execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+    ExpectTrue(evidence != nullptr && evidence->severity ==
+        (gap < 0.3 ? RiskSeverity::CRITICAL : RiskSeverity::IMMINENT),
+        "VRU gap upgrade no longer requires closing speed");
+  }
+}
+
 void TestSideVruIgnoresVehicle() {
   SideVruAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -2017,7 +2037,12 @@ void TestWrongWayStaticWithInterceptStillLatches() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc > 1 && std::string(argv[1]) == "--gap-only") {
+    deepway::safety_guardian::TestSideVruGapWithoutClosingSpeed();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
+  deepway::safety_guardian::TestSideVruGapWithoutClosingSpeed();
   deepway::safety_guardian::TestSideVruLatches();
   deepway::safety_guardian::TestSideVruIgnoresVehicle();
   deepway::safety_guardian::TestSideVruIgnoresFreightLabeledAsPedestrian();

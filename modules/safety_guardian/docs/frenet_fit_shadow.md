@@ -7,6 +7,8 @@
 
 History Fit 模式优先使用可靠的 Frenet 轨迹，其次使用可靠的 XY 拟合。
 历史不足、拟合无效或参考线不能覆盖完整预测时域时，整条轨迹回退运动学。
+运动学回退只用原始感知 `native_vx/native_vy` 匀速外推，不使用加速度。
+速度和运动方向在整个预测时域内保持不变；原始速度为零时保留当前车身朝向。
 Frenet 车身朝向随曲线转动，保留初始车身与运动方向的夹角；XY 保持初始朝向。
 静态障碍物、软 TTC 和横向判据保持已有逻辑。
 调试字段 `collision_prediction_source`、`collision_prediction_reason` 和

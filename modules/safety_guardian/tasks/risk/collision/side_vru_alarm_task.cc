@@ -144,8 +144,7 @@ RiskSeverity GradeSideVru(const WorldModelObstacle& obstacle, bool left,
       ttc_coll <= config.critical_ttc_coll_sec) {
     return RiskSeverity::CRITICAL;
   }
-  if (gap_m <= config.critical_gap_m &&
-      v_close >= config.critical_closing_mps) {
+  if (gap_m <= config.critical_gap_m) {
     return RiskSeverity::CRITICAL;
   }
 
@@ -153,8 +152,7 @@ RiskSeverity GradeSideVru(const WorldModelObstacle& obstacle, bool left,
       ttc_coll <= config.imminent_ttc_coll_sec) {
     return RiskSeverity::IMMINENT;
   }
-  if (gap_m <= config.imminent_gap_m &&
-      v_close >= config.imminent_closing_mps) {
+  if (gap_m <= config.imminent_gap_m) {
     return RiskSeverity::IMMINENT;
   }
 
@@ -350,11 +348,9 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const char* gate = "high_risk";
     if ((left_coll || right_coll) && coll_action) {
       gate = "coll";
-    } else if (gap_m <= config.critical_gap_m &&
-               v_close >= config.critical_closing_mps) {
+    } else if (gap_m <= config.critical_gap_m) {
       gate = "critical_gap";
-    } else if (gap_m <= config.imminent_gap_m &&
-               v_close >= config.imminent_closing_mps) {
+    } else if (gap_m <= config.imminent_gap_m) {
       gate = "imminent_gap";
     }
 

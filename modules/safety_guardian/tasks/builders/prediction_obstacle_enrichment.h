@@ -132,6 +132,9 @@ struct ObstacleHistorySample {
   double ego_world_heading = 0.0;
   double obstacle_x = 0.0;
   double obstacle_y = 0.0;
+  // Original measurement retained when fitting coordinates are translated.
+  double raw_obstacle_x = 0.0;
+  double raw_obstacle_y = 0.0;
   double length = 0.0;
   double width = 0.0;
 };
@@ -145,6 +148,9 @@ struct ObstacleHistoryBuffer {
   bool has_last_sample = false;
   double last_sample_time_sec = 0.0;
   std::string motion_state_source = "unknown";
+  bool has_trend_velocity = false;
+  double trend_world_vx = 0.0;
+  double trend_world_vy = 0.0;
 };
 
 using ObstacleHistoryMap = std::unordered_map<uint32_t, ObstacleHistoryBuffer>;

@@ -18,7 +18,7 @@
 - 按尺寸和融合状态从原始列表筛一份 processed，**不改**原始 `prediction_obstacles`。
 - 自车状态有效时，给每个留下的目标补盒子、滤波后的 `v/a`、相对运动、Frenet、`ttc_sec`/`thw_sec`、`region.*`。
 - 记下感知原 `vx/vy`，用约 1 s 历史位置（变到本帧自车系）拟合一套 `fitted_vx/vy`，再按 `collision.obstacle_velocity_source` 写给下游用的 `vx/vy`。
-- 按 `maneuver_type` 决定预测折线保留还是改写成当前状态的常加速轨迹。
+- 按 `maneuver_type` 决定预测折线保留还是改写成原始感知速度的匀速轨迹。
 - 重写 `is_static`。感知已经标静的保持静。
 
 不做：
@@ -180,7 +180,7 @@ Frenet 折线：丢掉非有限点；与上一点距离 `≤ 0.2 m` 丢掉。`s`
 
 ## 4. 速度：native / 历史拟合 / 卡尔曼
 
-盒子之后、相对速度之前。感知 `vx/vy` 先存成 `native_vx/native_vy`。每个目标（含虚拟）更新 1 s 位置历史并拟合 `fitted_*`，然后跑卡尔曼（覆盖内部 `vx/vy/ax/ay`）。最后按 `collision.obstacle_velocity_source` 把真正给下游的 `vx/vy` 写回去。`vel_*_rel`、Frenet 点速、TTC、静动、运动学折线都用开关之后的值。
+盒子之后、相对速度之前。感知 `vx/vy` 先存成 `native_vx/native_vy`。每个目标（含虚拟）更新 1 s 位置历史并拟合 `fitted_*`，然后跑卡尔曼（覆盖内部 `vx/vy/ax/ay`）。最后按 `collision.obstacle_velocity_source` 把给下游的 `vx/vy` 写回去。`vel_*_rel`、Frenet 点速、TTC、静动用开关之后的值；运动学折线始终用 `native_vx/native_vy`。
 
 OCC 不拟合。下游碰撞/横搜继续只读 `vx/vy`。
 
@@ -359,7 +359,7 @@ thw = ego_speed > 1e-6 ? min(25, gap / ego_speed) : 25
 - 有 Frenet 时 `|SL_l| ≥ kinematic_zero_ay_abs_l_m`；没有 Frenet 时用 `|y|`。阈值 `≤ 0` 则这道门关闭。
 - `ego_left_area` 或 `ego_right_area` 为真。侧区门不受阈值 `≤ 0` 影响。
 
-`accel_y_rel` 保持抑制前的值。目的是运动学外推不要把邻道目标吸进自车道。
+`accel_y_rel` 保持抑制前的值。该抑制不影响运动学匀速轨迹，轨迹不使用加速度。
 
 然后 `confidence = 80`。这不是感知置信度。
 
@@ -369,7 +369,7 @@ thw = ego_speed > 1e-6 ? min(25, gap / ego_speed) : 25
 
 | 值 | 名称 | 折线 |
 |---|---|---|
-| 0 | `UNKNOWN` | 丢掉原折线，改成当前状态常加速 |
+| 0 | `UNKNOWN` | 丢掉原折线，改成原始感知速度匀速外推 |
 | 1 | `STATIONARY` | 同上 |
 | 2 | `MOVING` | 原样保留 |
 | 3 | `LEFT_CHANGE` | 原样保留 |
@@ -381,22 +381,16 @@ thw = ego_speed > 1e-6 ? min(25, gap / ego_speed) : 25
 运动学折线：`probability = 1`，`maneuver_type` 保留原值。采样步长 0.5 s，时域为 `collision.future_trajectory_horizon_sec`（当前 5 s）。时刻 `0, 0.5, …`，最后一点强制为时域终点。
 
 ```text
-te = min(t, t_stop)
-x = x0 + vx te + ½ ax te²
-y 同理
+x = x0 + native_vx * t
+y = y0 + native_vy * t
+v = hypot(native_vx, native_vy)
+a = 0
 ```
 
-`has_acceleration` 为假或 `ax/ay` 非有限时，该轴加速度当 0。自车无效、富化没跑时才会落到这条。
-
-初速方向上的制动不倒车：`v² > 1e-6` 且 `a·v < −1e-6` 时
-
-```text
-t_stop = min(horizon, −v² / (a·v))
-```
-
-`t > t_stop` 的点停在 `t_stop` 的位置，`v = 0`，`a = 0`，航向保持初速航向（初速约 0 时用 `obstacle.heading`）。`a·v ≥ 0` 不提前停车，加速远离或匀速都跑完时域。
-
-这一步在清 `ay` 之后，所以邻道目标的运动学折线没有横向加速度。第 6 节的 TTC 已经用过抑制前的 `ay`，不要为了让两处一致而把清 `ay` 提前，除非本文件同时改。
+`native_vx/native_vy` 在筛选后拷贝感知目标时保存，富化跳过时也可用。
+非有限的原始速度分量按 0 处理。运动学预测不使用选用的 Kalman/拟合速度、
+`ax/ay` 或 `has_acceleration`，也不预测停车。运动方向始终为
+`atan2(native_vy, native_vx)`；速率约 0 时保持 `obstacle.heading`。
 
 ## 10. 静动分类
 
@@ -447,7 +441,7 @@ t_stop = min(horizon, −v² / (a·v))
 | 下游 | 读什么 |
 |---|---|
 | 分类预警 | 只遍历 processed。类型、`region.*`、`SL_s/l`、`vel_*_rel`、`ttc_sec`/`thw_sec`、姿态和 `v/a` 都用本 Task 写好的，现场不重算 |
-| `PredictionObstacleCollisionTask` | 只扫 processed，不回退原始列表。外推用当前 `vx/vy`（由 `obstacle_velocity_source` 选定）。`collision.use_kinematic_trajectory == true`（当前默认）时碰撞自己再用当前 `v/a` 建一条运动学轨迹，不读这里改写后的折线。`false` 时才读 `prediction_trajectories`，空则同样兜底 |
+| `PredictionObstacleCollisionTask` | 只扫 processed，不回退原始列表，复用缓存的 `collision_prediction_trajectories`。History Fit 可用时选择拟合轨迹；运动学分支只用 `native_vx/native_vy` 匀速外推，不使用加速度。`collision.use_kinematic_trajectory == false` 且非 History Fit 时优先读 `prediction_trajectories`，空则同样兜底 |
 | `FreeSpaceTask` | 只扣 `is_static == true` 的 processed。动态留给碰撞按时间处理 |
 | `SearchSpaceTask` | 只占 processed 且 `is_debug_obstacle == 1`，不回退原始列表。`is_static` 只投 `t = 0`，前向路程 `v×3 s`；运动目标在 `t = 0..2 s` 上取样**概率最高的非空**预测折线，前向仍 `v×0.5 s`。另占 OCC 铁栏杆（`type=3`/`sub_type=28`），其它 OCC 不占。`UNKNOWN`/`STATIONARY` 因此走本 Task 的运动学折线（概率被写成 1） |
 
@@ -457,4 +451,4 @@ t_stop = min(horizon, −v² / (a·v))
 
 ## 自车无效时留下什么
 
-自车状态无效时，processed 里仍是筛过的拷贝：没有盒子、没有滤波、没有 SL、没有区域、TTC 保持拷贝时的默认 25。轨迹改写和静动仍发生。感知来的 `ax/ay` 只有在 `has_acceleration` 仍为真时才会进运动学折线；富化没跑，感知加速度不会被清掉。
+自车状态无效时，processed 里仍是筛过的拷贝并保留原始速度快照：没有盒子、没有滤波、没有 SL、没有区域、TTC 保持拷贝时的默认 25。轨迹改写和静动仍发生，运动学折线只使用原始速度，不使用感知加速度。

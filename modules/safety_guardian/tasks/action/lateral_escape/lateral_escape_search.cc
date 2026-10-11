@@ -102,6 +102,9 @@ double ComputeClearanceToPolygons(
   if (trajectory_points.empty() || obstacle_polygons.empty()) {
     return std::numeric_limits<double>::infinity();
   }
+  for (const auto& obstacle : obstacle_polygons) {
+    if (obstacle.prediction_unavailable) return 0.0;
+  }
   if (SearchTimedOut(deadline)) {
     return 0.0;
   }
@@ -115,6 +118,9 @@ double ComputeClearanceToPolygons(
                     : obstacle.source_id;
     object.index = objects.size();
     object.polygon = obstacle.polygon;
+    object.selected_trajectory = obstacle.selected_trajectory;
+    object.prediction_half_length_m = obstacle.prediction_half_length_m;
+    object.prediction_half_width_m = obstacle.prediction_half_width_m;
     object.has_velocity = obstacle.has_velocity;
     object.vx = obstacle.vx;
     object.vy = obstacle.vy;

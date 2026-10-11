@@ -3,6 +3,8 @@
  *****************************************************************************/
 
 #include "tasks/action/lateral_escape/lateral_escape_scene.h"
+#include "common/world/prediction_obstacle_utils.h"
+#include "common/geometry/prediction_obstacle_path_collision.h"
 
 #include <algorithm>
 #include <cmath>
@@ -101,6 +103,7 @@ void AppendOccPolygonsForLateralEscape(
 }
 
 bool IsDynamicObstaclePolygon(const LateralEscapeObstaclePolygon& obstacle) {
+  if (obstacle.selected_trajectory != nullptr) return true;
   const bool moving_v =
       obstacle.has_velocity && std::hypot(obstacle.vx, obstacle.vy) > 0.2;
   const bool moving_a =
@@ -119,6 +122,13 @@ Polygon2D TranslatePolygon(const Polygon2D& polygon, double dx, double dy) {
 
 Polygon2D ObstaclePolygonAtTime(const LateralEscapeObstaclePolygon& obstacle,
                                 double time_sec) {
+  if (obstacle.selected_trajectory != nullptr) {
+    WorldModelObstacle::TrajectoryPoint pose;
+    if (!SampleSelectedPredictionTrajectory(*obstacle.selected_trajectory,
+                                            time_sec, &pose)) return {};
+    return geom::BuildOrientedBox({pose.x, pose.y}, pose.theta,
+        obstacle.prediction_half_length_m, obstacle.prediction_half_width_m);
+  }
   if (!IsDynamicObstaclePolygon(obstacle) || !geom::IsFinite(time_sec) ||
       time_sec <= 0.0) {
     return obstacle.polygon;
@@ -170,6 +180,13 @@ Bounds2D ComputeObstacleSearchBounds(
     const LateralEscapeObstaclePolygon& obstacle,
     double horizon_sec) {
   Bounds2D bounds = ComputePolygonBounds(obstacle.polygon);
+  if (obstacle.selected_trajectory != nullptr) {
+    for (const auto& point : obstacle.selected_trajectory->points) {
+      if (point.relative_time > horizon_sec) break;
+      const auto polygon = ObstaclePolygonAtTime(obstacle, point.relative_time);
+      for (const auto& p : polygon) IncludePointInBounds(p, &bounds);
+    }
+  }
   if (IsDynamicObstaclePolygon(obstacle) && geom::IsFinite(horizon_sec) &&
       horizon_sec > 0.0) {
     const auto future_polygon =
@@ -292,18 +309,38 @@ CollectLateralEscapeObstaclePolygons(const WorldModel& world_model,
         obstacle.collision_info.ttc_sec <= geom::kEpsilon) {
       continue;
     }
-    if (!BuildObstaclePolygon(obstacle, config.prediction_obstacle_collision
-                                            .obstacle_buffer_m,
+    const double buffer = PredictionObstacleBufferM(
+        config.prediction_obstacle_collision, obstacle);
+    if (!BuildObstaclePolygon(obstacle, buffer,
                               &debug_obstacle.polygon)) {
       continue;
     }
     debug_obstacle.source_id = std::to_string(obstacle.id);
+    if (!obstacle.is_static) {
+      if (!obstacle.collision_prediction_cached ||
+          obstacle.collision_prediction_trajectories.empty()) {
+        debug_obstacle.prediction_unavailable = true;
+        polygons.push_back(std::move(debug_obstacle));
+        continue;
+      }
+      debug_obstacle.prediction_half_length_m = obstacle.length * 0.5 + buffer;
+      debug_obstacle.prediction_half_width_m = obstacle.width * 0.5 + buffer;
+      for (const auto& trajectory : obstacle.collision_prediction_trajectories) {
+        if (trajectory.points.empty()) continue;
+        auto selected = debug_obstacle;
+        selected.has_velocity = true;
+        selected.selected_trajectory = &trajectory;
+        selected.polygon = ObstaclePolygonAtTime(selected, 0.0);
+        polygons.push_back(std::move(selected));
+      }
+      continue;
+    }
     debug_obstacle.has_velocity = !obstacle.is_static;
     if (debug_obstacle.has_velocity) {
       debug_obstacle.vx = obstacle.vx;
       debug_obstacle.vy = obstacle.vy;
     }
-    debug_obstacle.has_acceleration = obstacle.has_acceleration;
+    debug_obstacle.has_acceleration = !obstacle.is_static && obstacle.has_acceleration;
     if (debug_obstacle.has_acceleration) {
       debug_obstacle.ax = obstacle.ax;
       debug_obstacle.ay = obstacle.ay;
