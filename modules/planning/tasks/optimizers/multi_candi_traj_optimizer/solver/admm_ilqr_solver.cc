@@ -143,7 +143,7 @@ bool AdmmIlqrSolver::Solve(
   // 碰撞多边形 + 每步安全半平面按 X_ref 建一次，ADMM 内不变：迭代中重新线性化
   // 会产生极限环。详见设计文档 §4.3。
   constraints_.BuildStepConstraints(frame, reference_line_info, X_ref_);
-  // 种子穿过无车道线的并排车时先挪回原侧再跟踪，热启动和代价按新种子重做。
+  // 种子往挤压车身上走时先挪回原侧再跟踪，热启动和代价按新种子重做。
   if (constraints_.ShapeReference(&X_ref_)) {
     RolloutTowardReference(U_init);
     admm_data_.z_u = U_;

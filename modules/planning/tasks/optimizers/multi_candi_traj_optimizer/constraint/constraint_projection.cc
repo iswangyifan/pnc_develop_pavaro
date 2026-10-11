@@ -693,21 +693,6 @@ ConstraintProjection::DetermineObstaclePassDirection(
     }
   }
 
-  // 无车道线时的并排车：参考线跟着领航车变道挪进它的车道，看着像它切进来、
-  // 像让不开，其实自车待在原侧就行。守在自车现在这一侧，只留并排净距；不当
-  // 切入，也不退到它后面，它就在旁边，退不过去。
-  if (obs.alongside) {
-    const Position t0(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
-    const Position r0 = obs.prediction[0].head<2>() - X_ref[0].head<2>();
-    const bool on_left = t0(0) * r0(1) - t0(1) * r0(0) > 0.0;
-    *style = WallStyle::kParallel;
-    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
-           << " alongside without lanes, "
-           << (body_conflict ? "conflicts" : "crowds the margin")
-           << " -> hold on the " << (on_left ? "right" : "left");
-    return on_left ? PassDecision::kEvadeRight : PassDecision::kEvadeLeft;
-  }
-
   if (!body_conflict) {
     // 冲突开始那一步它不在自车前面：谁在超谁，谁负责横向。判据与上面 skip
     // 同一口径，geo_polys 已含自车轮廓，比的是它的尾沿。
@@ -733,13 +718,21 @@ ConstraintProjection::DetermineObstaclePassDirection(
       if (dv > 0.0 || std::abs(dv) * horizon_ * dt_ < span) {
         wall = WallStyle::kParallel;
       }
+      // 无车道线时它从后面超上来：横向是它的事，自车不让。没有车道线截住避让
+      // 量，按并排净距让会一路把自车推向另一侧；弯道里两辆长车按刚体算，净距
+      // 还会少算几十厘米。
+      const bool no_lane = frame != nullptr && frame->ego_lane_id().empty();
       // 剩下的是自车在超它：横向责任在自车，按完整余量让
       ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
              << " not ahead, crowds the margin by " << crowding
              << "m from step " << first_idx << ", dv=" << dv << "m/s, span="
              << span << "m -> "
-             << (wall == WallStyle::kParallel ? "parallel margin"
-                                              : "ego overtakes, push out");
+             << (no_lane && dv > 0.0 ? "overtakes without lanes, ignored"
+                 : wall == WallStyle::kParallel ? "parallel margin"
+                                                : "ego overtakes, push out");
+      if (no_lane && dv > 0.0) {
+        return PassDecision::kNoConflict;
+      }
     }
     if (wall != WallStyle::kPushOut) {
       *style = wall;
@@ -859,7 +852,7 @@ void ConstraintProjection::BuildStepConstraints(
   step_half_planes_.assign(horizon_ + 1, {});
   step_relaxed_b_.assign(horizon_ + 1, {});
   step_obstacle_planes_.assign(horizon_ + 1, 0);
-  step_alongside_planes_.assign(horizon_ + 1, {});
+  step_squeeze_planes_.assign(horizon_ + 1, {});
   infeasible_steps_ = 0;
   worst_infeasibility_ = 0.0;
   initial_road_violation_.setZero();
@@ -980,7 +973,7 @@ double ConstraintProjection::MaxWallViolation(
 bool ConstraintProjection::ShapeReference(
     std::vector<State>* const X_ref) const {
   if (X_ref == nullptr || static_cast<int>(X_ref->size()) != horizon_ + 1 ||
-      static_cast<int>(step_alongside_planes_.size()) != horizon_ + 1) {
+      static_cast<int>(step_squeeze_planes_.size()) != horizon_ + 1) {
     return false;
   }
   constexpr int kSweeps = 8;
@@ -991,7 +984,7 @@ bool ConstraintProjection::ShapeReference(
   double max_shift = 0.0;
   for (int i = 1; i <= horizon_; ++i) {
     hs.clear();
-    for (const int j : step_alongside_planes_[i]) {
+    for (const int j : step_squeeze_planes_[i]) {
       hs.push_back(step_half_planes_[i][j]);
     }
     if (hs.empty()) {
@@ -1024,7 +1017,7 @@ bool ConstraintProjection::ShapeReference(
       (*X_ref)[i](2) = std::atan2(d(1), d(0));
     }
   }
-  ADEBUG << "[MultiCandiOpt] reference shaped off alongside obstacles from "
+  ADEBUG << "[MultiCandiOpt] reference shaped off squeezing obstacles from "
          << "step " << first << ", max shift " << max_shift << "m at step "
          << worst;
   return true;
@@ -1056,17 +1049,11 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     const double brake_s = v0 * tb - 0.5 * kLonDecelLimit * tb * tb;
     retreat[i] = std::max(0.0, seed_s - brake_s);
   }
-  // 并排净距。无车道线时没有车道线把两车隔开，按随车速的完整横向余量留。
-  const double parallel_margin =
-      obs.alongside
-          ? SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3))
-          : kParallelLatMargin;
-  // 并排车此刻的车身净距，封顶到并排净距。
-  const bool hold = obs.alongside || obs.squeeze;
+  // 挤压车此刻的车身净距，封顶到并排净距。
   const double hold_clear =
-      hold && obs.geo_polys[0].valid
+      obs.squeeze && obs.geo_polys[0].valid
           ? pnc::Clamp(SignedDistance(obs.geo_polys[0], X_ref[0].head<2>()),
-                       0.0, parallel_margin)
+                       0.0, kParallelLatMargin)
           : 0.0;
 
   for (int i = 1; i <= horizon_; ++i) {
@@ -1085,10 +1072,6 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     const Position n_ego(-t_ego(1), t_ego(0));
     const ConvexCollisionPoly& geo =
         obs.geo_polys[i].valid ? obs.geo_polys[i] : full;
-    // 无车道线并排车只在并排时守侧：它车尾过了自车车头就是前车，交给纵向。
-    if (obs.alongside && -SupportValue(geo, -t_ego) > t_ego.dot(p_ref)) {
-      continue;
-    }
 
     // 半平面与退让下界成对写入，下标要对得上。沿法向外扩 r 等价于支撑值加 r。
     // 斜墙的可达距离按横纵分量摊。
@@ -1151,17 +1134,17 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     // 后方来车和并行车不按完整余量推，只保车身间的并排净距。
     double support = SupportValue(full, n);
     if (style == WallStyle::kParallel) {
-      support = std::min(support, SupportValue(geo, n) + parallel_margin);
+      support = std::min(support, SupportValue(geo, n) + kParallelLatMargin);
     }
 
     append(n, support);
-    if (hold) {
-      // 并排车不能比现在更近。可达量从种子算，种子往它那边走时近端的墙也跟
+    if (obs.squeeze) {
+      // 挤压车不能比现在更近。可达量从种子算，种子往它那边走时近端的墙也跟
       // 着让，这里按当前净距托住。
       HalfPlane& h = step_half_planes_[i].back();
       h.b = std::max(h.b,
                      std::min(support, SupportValue(geo, n) + hold_clear));
-      step_alongside_planes_[i].push_back(
+      step_squeeze_planes_[i].push_back(
           static_cast<int>(step_half_planes_[i].size()) - 1);
     }
   }
@@ -1538,15 +1521,15 @@ void ConstraintProjection::UseRawPrediction(ConstraintObstacle* const obs) {
 
 void ConstraintProjection::MarkSqueezing(Frame* const frame,
                                          const std::vector<State>& X_ref) {
-  // 没有车道线时并排车走 alongside 那套
-  if (frame == nullptr || ObstacleSelector::NoSeparatingLane(frame)) {
+  // 没有车道线时没有"挤进自车车道"可言
+  if (frame == nullptr || frame->ego_lane_id().empty()) {
     return;
   }
   const Position p0 = X_ref[0].head<2>();
   const Position t0(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
   const double along = t0.dot(p0);
   for (auto& obs : obstacles_) {
-    if (obs.alongside || obs.obstacle_ptr == nullptr ||
+    if (obs.obstacle_ptr == nullptr ||
         obs.obstacle_ptr->is_occ() || obs.geo_polys.empty() ||
         !obs.geo_polys[0].valid) {
       continue;

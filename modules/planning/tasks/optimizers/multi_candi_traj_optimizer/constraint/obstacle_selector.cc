@@ -98,26 +98,9 @@ State ObstacleSelector::RawPredictionAt(const Obstacle& obs, const double t,
   return state;
 }
 
-bool ObstacleSelector::NoSeparatingLane(Frame* const frame) {
-  if (frame->ego_lane_id().empty() || frame->ego_lane_departs_leader()) {
-    return true;
-  }
-  const auto ego_ref = frame->FindReferenceLineInfoById(frame->ego_lane_id());
-  if (ego_ref == nullptr) {
-    return true;
-  }
-  // 和 lane_decider 同一个阈值。变道途中 Frame 在 2.7 m 内保持原车道，按
-  // 半个车道宽判会在变道中途来回翻；超过这个距离还选它，说明不在任何车道里。
-  constexpr double kOffLaneDist = 3.5;  // m
-  const auto& p = frame->planning_start_point().path_point();
-  pnc::SLPoint sl;
-  return ego_ref->reference_line().XYToSL(pnc::Vec2d(p.x(), p.y()), &sl) &&
-         std::abs(sl.l()) > kOffLaneDist;
-}
-
 bool ObstacleSelector::UseShortPrediction(
     const ReferenceLineInfo& ref_line_info, const Obstacle& obs,
-    const State& ego, const bool no_lane) {
+    const State& ego) {
   // 约两个半车道，按中心横向距离算
   constexpr double kFarLateralDist = 9.0;  // m
   pnc::SLPoint ego_sl;
@@ -125,14 +108,9 @@ bool ObstacleSelector::UseShortPrediction(
                                              &ego_sl)) {
     return false;
   }
-  // 无车道线时没有车道把两车隔开，贴着挂车并行的车不算后方车，按挂车尾判。
-  const double rear_s =
-      no_lane
-          ? ego_sl.s() - MaxRearReach(pnc::TruckConfigProvider::GetConfig())
-          : ego_sl.s();
   const SLBoundary& sl = obs.sl_boundary();
   const double obs_l = 0.5 * (sl.start_l() + sl.end_l());
-  return sl.end_s() < rear_s ||
+  return sl.end_s() < ego_sl.s() ||
          std::abs(obs_l - ego_sl.l()) > kFarLateralDist;
 }
 
@@ -168,14 +146,6 @@ bool ObstacleSelector::Select(
   const auto& obstacles =
       reference_line_info->path_decision()->obstacles().Items();
   double ego_start_s = reference_line_info->tractor_sl_boundary().start_s();
-  // 无车道线时后方车按挂车尾判，理由同 UseShortPrediction。
-  const bool no_lane = NoSeparatingLane(frame);
-  double behind_s = ego_start_s;
-  pnc::SLPoint ego_rear_sl;
-  if (no_lane && reference_line_info->reference_line().XYToSL(
-                     pnc::Vec2d(X_ref[0](0), X_ref[0](1)), &ego_rear_sl)) {
-    behind_s = ego_rear_sl.s() - MaxRearReach(truck_config_);
-  }
   SLBoundary leader_sl;
   bool has_leader_sl = false;
   const auto* lead_vehicle = LeadVehicle::Instance();
@@ -230,7 +200,7 @@ bool ObstacleSelector::Select(
 
     // 后方障碍物只有拿得到 EUDM 交互推演时才进约束
     const EudmTrajectory* eudm_traj = FindEudmPrediction(obs_ptr);
-    const bool is_behind_ego = sl_boundary.end_s() < behind_s;
+    const bool is_behind_ego = sl_boundary.end_s() < ego_start_s;
     if (is_behind_ego && eudm_traj == nullptr) {
       ADEBUG << "obstacle[" << obs_ptr->id()
              << "] is behind ego without eudm prediction, skip";
@@ -338,30 +308,17 @@ bool ObstacleSelector::Select(
       selected->push_back(std::move(obs));
       continue;
     }
-    const bool short_pred = UseShortPrediction(*reference_line_info, *obs_ptr,
-                                               X_ref[0], no_lane);
-    // 无车道线时和自车车身纵向有重叠的并排车，用原始预测并取满整个时域。EUDM
-    // 推演假设它会让自车并进去，可它就在旁边，让不出来；预测只取一段，后面没
-    // 有墙，种子就带着轨迹并过去。
-    obs.alongside = no_lane && !short_pred &&
-                    sl_boundary.start_s() <=
-                        reference_line_info->tractor_sl_boundary().end_s();
+    const bool short_pred =
+        UseShortPrediction(*reference_line_info, *obs_ptr, X_ref[0]);
     const double pred_time =
-        obs.alongside ? horizon_ * dt_
-        : short_pred  ? config_.constraint_config().rear_far_pred_time()
-                      : config_.constraint_config().normal_pred_time();
+        short_pred ? config_.constraint_config().rear_far_pred_time()
+                   : config_.constraint_config().normal_pred_time();
     obs.last_step =
         std::min(horizon_, static_cast<int>(pred_time / dt_ + 1e-6));
     if (short_pred) {
       ADEBUG << "obstacle[" << obs_ptr->id()
              << "] is behind or far aside, prediction cut at step "
              << obs.last_step;
-    }
-    const bool eudm_pred =
-        use_eudm_pred && eudm_traj != nullptr && !obs.alongside;
-    if (obs.alongside) {
-      ADEBUG << "obstacle[" << obs_ptr->id()
-             << "] is alongside ego without lanes, use raw prediction";
     }
     // 预测末点时刻：GetPointAtTime 超出末点会返回末点本身，读它的
     // relative_time 就拿到有效长度，预测长过 horizon 时正好等于 horizon
@@ -370,7 +327,7 @@ bool ObstacleSelector::Select(
     for (int i = 0; i <= horizon_; ++i) {
       const double t = i * dt_;
       State pred_state;
-      if (eudm_pred &&
+      if (use_eudm_pred && eudm_traj != nullptr &&
           InterpolateEudmState(*eudm_traj, eudm_t0_ + t, &pred_state)) {
         obs.prediction.emplace_back(pred_state);
         continue;
@@ -379,12 +336,9 @@ bool ObstacleSelector::Select(
           *obs_ptr, t, dt_, pred_end,
           obs.prediction.empty() ? nullptr : &obs.prediction.back()));
     }
-    if (obs.alongside) {
-      PreferStraightNearTerm(*obs_ptr, X_ref, &obs.prediction);
-    }
 
     // EUDM 推演与原始预测的偏差
-    if (eudm_pred) {
+    if (use_eudm_pred && eudm_traj != nullptr) {
       double max_dev = 0.0;
       for (int i = 0; i <= horizon_; ++i) {
         const pnc::TrajectoryPoint p = obs_ptr->GetPointAtTime(i * dt_);
@@ -405,40 +359,6 @@ bool ObstacleSelector::Select(
   }
 
   return true;
-}
-
-void ObstacleSelector::PreferStraightNearTerm(
-    const Obstacle& obs, const std::vector<State>& X_ref,
-    std::vector<State>* const prediction) const {
-  // 再往后直线外推和实际偏得多，交还给预测
-  constexpr double kStraightTime = 2.0;  // s
-  if (prediction->empty()) {
-    return;
-  }
-  // 起点取预测第 0 步，和预测接得上；方向和速度取感知的
-  const Position p0 = prediction->front().head<2>();
-  const double heading = obs.perception_obstacle().heading();
-  const double v = obs.speed();
-  const Position dir(std::cos(heading), std::sin(heading));
-  const int last =
-      std::min({horizon_, static_cast<int>(prediction->size()) - 1,
-                static_cast<int>(kStraightTime / dt_ + 1e-6)});
-  int replaced = 0;
-  for (int i = 1; i <= last; ++i) {
-    const Position p_line = p0 + v * i * dt_ * dir;
-    const Position n_ref(-std::sin(X_ref[i](2)), std::cos(X_ref[i](2)));
-    State& pred = (*prediction)[i];
-    if (std::abs(n_ref.dot(p_line - X_ref[i].head<2>())) <
-        std::abs(n_ref.dot(pred.head<2>() - X_ref[i].head<2>()))) {
-      pred << p_line(0), p_line(1), heading, v;
-      ++replaced;
-    }
-  }
-  if (replaced > 0) {
-    ADEBUG << "[MultiCandiOpt] obst " << obs.id()
-           << " straight line is closer than prediction on " << replaced
-           << "/" << last << " steps";
-  }
 }
 
 void ObstacleSelector::FillLeadFlags(Frame* const frame,
