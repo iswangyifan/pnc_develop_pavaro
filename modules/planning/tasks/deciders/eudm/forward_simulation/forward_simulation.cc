@@ -697,6 +697,36 @@ void ForwardSimulation::FindGapVehicles(
     *gap_lane_id = target_lane_id_val;
   }
 
+  // 自车车道或目标车道是虚拟车道线（收费广场等，地上没有线），不按车道找 gap、
+  // 偏移参考线，照常跟领航车线。
+  {
+    constexpr double kPreviewDist = 10.0;  // m，同 lane_decider
+    auto is_virtual_lane =
+        [&](const std::shared_ptr<ReferenceLineInfo>& ref_line) {
+          pnc::SLPoint sl;
+          if (ref_line == nullptr ||
+              !ref_line->reference_line().XYToSL(ego_xy, &sl)) {
+            return false;
+          }
+          pnc::LaneMarkingType left, right;
+          ref_line->reference_line().GetLaneMarkingType(sl.s() + kPreviewDist,
+                                                        &left, &right);
+          return left == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
+                 right == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL;
+        };
+    const std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
+    if (is_virtual_lane(ego_target_ref_line) ||
+        (!ego_lane_id.empty() &&
+         is_virtual_lane(frame->FindReferenceLineInfoById(ego_lane_id)))) {
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] FindGap: virtual lane marking on lane "
+              << target_lane_id_val << " or ego lane " << ego_lane_id
+              << ", return";
+      }
+      return;
+    }
+  }
+
   // If the target lane is the platoon follow reference line, the gap lookup is
   // normally not needed.  Exception: the leader lane-change scenario, where the
   // ego still needs the gap lookup so that `ApplyGapBasedPlanning` can hold /
