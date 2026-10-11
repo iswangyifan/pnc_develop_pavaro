@@ -12,6 +12,7 @@
 
 #include "common/geometry/collision_buffer.h"
 #include "common/geometry/geometry2d.h"
+#include "common/world/prediction_obstacle_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -402,58 +403,19 @@ void AppendDownsampledOccGuardrail(const WorldModelOccPolygon& polygon,
 }
 
 bool SampleMovingPose(const WorldModelObstacle& obstacle, double time_sec,
+                      const WorldModelObstacle::PredictionTrajectory* trajectory,
                       SamplePose* pose) {
-  if (pose == nullptr) {
+  if (pose == nullptr) return false;
+  if (obstacle.is_static) {
+    *pose = {obstacle.x, obstacle.y, obstacle.heading};
+    return true;
+  }
+  WorldModelObstacle::TrajectoryPoint point;
+  if (trajectory == nullptr ||
+      !SampleSelectedPredictionTrajectory(*trajectory, time_sec, &point))
     return false;
-  }
-  const WorldModelObstacle::PredictionTrajectory* best = nullptr;
-  for (const auto& trajectory : obstacle.prediction_trajectories) {
-    if (trajectory.points.empty()) {
-      continue;
-    }
-    if (best == nullptr || trajectory.probability > best->probability) {
-      best = &trajectory;
-    }
-  }
-  if (best != nullptr) {
-    const auto& points = best->points;
-    if (time_sec <= points.front().relative_time) {
-      pose->x = points.front().x;
-      pose->y = points.front().y;
-      pose->heading = points.front().theta;
-      return std::isfinite(pose->x) && std::isfinite(pose->y);
-    }
-    if (time_sec >= points.back().relative_time) {
-      const auto& last = points.back();
-      const double dt = time_sec - last.relative_time;
-      const double speed = std::isfinite(last.v) ? last.v : 0.0;
-      pose->x = last.x + speed * std::cos(last.theta) * dt;
-      pose->y = last.y + speed * std::sin(last.theta) * dt;
-      pose->heading = last.theta;
-      return std::isfinite(pose->x) && std::isfinite(pose->y);
-    }
-    for (std::size_t i = 1; i < points.size(); ++i) {
-      const auto& prev = points[i - 1];
-      const auto& next = points[i];
-      if (time_sec > next.relative_time) {
-        continue;
-      }
-      const double span = next.relative_time - prev.relative_time;
-      const double ratio =
-          span > kMinIntervalM ? (time_sec - prev.relative_time) / span : 0.0;
-      pose->x = prev.x + ratio * (next.x - prev.x);
-      pose->y = prev.y + ratio * (next.y - prev.y);
-      pose->heading = prev.theta + ratio * geom::NormalizeAngle(next.theta - prev.theta);
-      return std::isfinite(pose->x) && std::isfinite(pose->y);
-    }
-  }
-  const double ax = obstacle.has_acceleration ? obstacle.ax : 0.0;
-  const double ay = obstacle.has_acceleration ? obstacle.ay : 0.0;
-  pose->x = obstacle.x + obstacle.vx * time_sec + 0.5 * ax * time_sec * time_sec;
-  pose->y = obstacle.y + obstacle.vy * time_sec + 0.5 * ay * time_sec * time_sec;
-  pose->heading = obstacle.heading;
-  return std::isfinite(pose->x) && std::isfinite(pose->y) &&
-         std::isfinite(pose->heading);
+  *pose = {point.x, point.y, point.theta};
+  return true;
 }
 
 void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
@@ -461,9 +423,10 @@ void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
                           double time_sec, double ego_speed_mps, double s_min,
                           double s_max, double obstacle_buffer_m,
                           double lateral_domain_m,
-                          std::vector<LateralLInterval>* occupied) {
+                          std::vector<LateralLInterval>* occupied,
+                          const WorldModelObstacle::PredictionTrajectory* trajectory = nullptr) {
   SamplePose pose;
-  if (!SampleMovingPose(obstacle, time_sec, &pose)) {
+  if (!SampleMovingPose(obstacle, time_sec, trajectory, &pose)) {
     return;
   }
   // Predictions are in the current vehicle frame with absolute motion. Rewind
@@ -640,6 +603,11 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
     if (obstacle.is_static) {
       static_obstacles.push_back(&obstacle);
     } else {
+      if (!obstacle.collision_prediction_cached ||
+          obstacle.collision_prediction_trajectories.empty()) {
+        result.invalid_reason = "selected obstacle prediction unavailable";
+        return result;
+      }
       moving.push_back(&obstacle);
     }
   }
@@ -661,9 +629,11 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   for (int index = 0; index < sample_count; ++index) {
     const double time_sec = index * kSampleDtSec;
     for (const auto* obstacle : moving) {
-      OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,
-                           s_max, result.obstacle_buffer_m,
-                           result.lateral_domain_m, &occupied);
+      for (const auto& trajectory : obstacle->collision_prediction_trajectories) {
+        OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,
+                             s_max, result.obstacle_buffer_m,
+                             result.lateral_domain_m, &occupied, &trajectory);
+      }
     }
   }
   result.occupied = MergeOccupied(std::move(occupied));

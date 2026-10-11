@@ -28,6 +28,7 @@
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_ledger.h"
 #include "common/safety_codriver/alarm_output.h"
+#include "common/world/world_model.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
@@ -213,17 +214,21 @@ void ApplyOccDirectionLights(CollisionContactRegion region,
     return;
   }
   // FRONT / FRONT_LEFT / FRONT_RIGHT all light front only (no side dual-light).
+  // Also raise reserved_1 as the OCC collision function bit for HMI.
   switch (region) {
     case CollisionContactRegion::FRONT:
     case CollisionContactRegion::FRONT_LEFT:
     case CollisionContactRegion::FRONT_RIGHT:
       alarms->front_warn.active = true;
+      alarms->reserved_1.active = true;
       break;
     case CollisionContactRegion::LEFT:
       alarms->left_warn.active = true;
+      alarms->reserved_1.active = true;
       break;
     case CollisionContactRegion::RIGHT:
       alarms->right_warn.active = true;
+      alarms->reserved_1.active = true;
       break;
     default:
       break;
@@ -248,6 +253,9 @@ const WorldModelOccPolygon* SelectOccWarningHit(
     const OccCollisionConfig& config) {
   const WorldModelOccPolygon* selected = nullptr;
   for (const auto& polygon : polygons) {
+    if (IsOccGuardrail(polygon)) {
+      continue;
+    }
     const auto& collision = polygon.collision_info;
     if (!collision.has_collision ||
         !classified_alarm::HasMeaningfulTtc(collision.ttc_sec) ||
@@ -377,6 +385,11 @@ void CollectOccPolygonsForCollision(
   for (std::size_t index = 0;
        index < world_model.QueryProcessedOccPolygons().size(); ++index) {
     const auto &polygon = world_model.QueryProcessedOccPolygons()[index];
+    // Guardrails (type=3/sub_type=28) are road-boundary geometry; road
+    // departure already covers them — do not duplicate as OCC collision.
+    if (IsOccGuardrail(polygon)) {
+      continue;
+    }
     IndexedOccPolygon indexed_polygon;
     if (!BuildIndexedOccPolygon(polygon, index, &indexed_polygon)) {
       continue;

@@ -131,6 +131,17 @@ void TestRiskConfirmationConfiguration() {
   std::remove(path.c_str());
 }
 
+void TestSideCollisionGapConfiguration() {
+  const auto defaults = LoadConfigText("", "side_collision_default.conf");
+  Expect(defaults.classified_risk.side_squeeze.side_coll_max_gap_m == 1.0,
+         "side collision gap defaults to one meter when omitted");
+  const auto config = LoadConfigText(
+      "classified_risk.side_squeeze.side_coll_max_gap_m = 1.5\n",
+      "side_collision_gap.conf");
+  Expect(config.classified_risk.side_squeeze.side_coll_max_gap_m == 1.5,
+         "side collision gap configuration is loaded");
+}
+
 void TestObstacleHistoryConfiguration() {
   const auto config = LoadConfigText(
       "prediction_obstacle_processing.history_static_speed_mps = 0.1\n"
@@ -190,6 +201,7 @@ void TestObstacleHistoryConfiguration() {
 int main() {
   deepway::safety_guardian::TestLegacyCompatibilityAndNewKeyPrecedence();
   deepway::safety_guardian::TestRiskConfirmationConfiguration();
+  deepway::safety_guardian::TestSideCollisionGapConfiguration();
   deepway::safety_guardian::TestObstacleHistoryConfiguration();
   if (deepway::safety_guardian::failures != 0) {
     return 1;

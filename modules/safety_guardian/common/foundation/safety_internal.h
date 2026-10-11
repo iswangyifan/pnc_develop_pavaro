@@ -49,6 +49,14 @@ inline const char* SearchFsmModeName(SearchFsmMode mode) {
 class SafetyInternal {
  public:
   void Init();
+  bool tight_curve_brake_only = false;
+  // Admission gate exemption lasts until the current avoidance episode ends.
+  bool lateral_avoidance_started = false;
+  double tight_curve_clear_since = -1.0;
+  double tight_curve_last_time = -1.0;
+  double tight_curve_min_radius_m = 0.0;
+  bool tight_curve_has_sequence = false;
+  uint64_t tight_curve_sequence = 0;
   void ClearCycleDebug();
   uint64_t NextSequence();
   uint64_t sequence_num() const { return sequence_num_; }
@@ -77,6 +85,9 @@ class SafetyInternal {
   }
   void set_followed_escape_path(const FollowedEscapePath& path) {
     followed_escape_path_ = path;
+    if (path.valid && IsLateralEscapeType(path.type)) {
+      lateral_avoidance_started = true;
+    }
   }
   void clear_followed_escape_path() {
     followed_escape_path_ = FollowedEscapePath{};
@@ -85,6 +96,7 @@ class SafetyInternal {
   SearchFsmState search_fsm_state() const { return search_fsm_state_; }
   void set_search_fsm_state(SearchFsmState state) {
     search_fsm_state_ = state;
+    if (state == SearchFsmState::IDLE) lateral_avoidance_started = false;
   }
   SearchFsmMode search_fsm_mode() const { return search_fsm_mode_; }
   void set_search_fsm_mode(SearchFsmMode mode) { search_fsm_mode_ = mode; }
@@ -93,6 +105,7 @@ class SafetyInternal {
     search_fsm_reason_ = std::move(reason);
   }
   void reset_search_fsm() {
+    lateral_avoidance_started = false;
     search_active_confirm_count_ = 0;
     followed_escape_path_ = FollowedEscapePath{};
     search_fsm_state_ = SearchFsmState::IDLE;

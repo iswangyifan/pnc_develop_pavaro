@@ -9,6 +9,8 @@
 #include "tasks/deciders/eudm/safety_checker/safety_checker.h"
 #include "tasks/deciders/eudm/forward_simulation/forward_simulation.h"
 
+#include <limits>
+
 namespace deepway {
 namespace planning{
 
@@ -26,7 +28,9 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                                       const std::string& gap_rear_id,
                                       std::vector<std::string>* front_continue_skip_ids,
                                       std::vector<SafetyCollisionHit>* collision_hits,
-                                      bool skip_last_half_second) {
+                                      bool skip_last_half_second,
+                                      const std::unordered_map<std::string, double>*
+                                          pred_path_lengths) {
   const auto& ego_traj = scenario->ego_trajectory();
   if (ego_traj.empty()) {
     return false;
@@ -49,6 +53,13 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                               static_cast<int>(obst_traj.size()) - 1});
     if (check_start > check_end) {
       continue;  // No overlapping trajectory range
+    }
+    double pred_length = std::numeric_limits<double>::infinity();
+    if (pred_path_lengths != nullptr) {
+      const auto it = pred_path_lengths->find(scenario->key_obstacles(i).id());
+      if (it != pred_path_lengths->end()) {
+        pred_length = it->second;
+      }
     }
 
     // 若障碍物与自车起点 TractorTrailerBox 碰撞但 TractorBox 无碰撞，
@@ -102,6 +113,16 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
                           scenario->key_obstacles(i).obstacle().length(),
                           scenario->key_obstacles(i).obstacle().width());
       if (ego_box.IsOverlap(obst_box)) {
+        // Beyond the prediction the trajectory is only extrapolated, so an
+        // overlap there is not a hard collision.
+        if (obst_pt.path_point().s() > pred_length) {
+          if (FLAGS_enable_eudm_debug_print) {
+            ADEBUG << "skip obstacle[" << i << "] at index [" << j
+                   << "]: beyond prediction (s=" << obst_pt.path_point().s()
+                   << " > " << pred_length << ")";
+          }
+          continue;
+        }
         // 标志位置位时，忽略最后 0.5s 的碰撞检测
         if (skip_last_half_second) {
           if (j > 27) {

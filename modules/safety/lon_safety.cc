@@ -259,6 +259,25 @@ bool LonSafety::Process(const LocalView& local_view,
       fcw_obstacle.mutable_position()->set_x(max_distance);
       fcw_obstacle.set_id(Missing_obstacle_id); 
     }
+      // Distance guard: if a TTC=100 (non-closing) candidate is much closer
+      // than the TTC-picked target, prefer the closer one. Prevents a close
+      // FTCB/VRU from being silently ignored just because its gap is not
+      // shrinking in the longitudinal frame.
+      {
+        constexpr double kDistGuardMargin = 5.0;  // metres
+        auto consider_closer = [&](const pnc::PerceptionObstacle& cand, int idx, double ttc_val) {
+          if (ttc_val == 100.0 && fcw_cip != idx && fcw_cip != 0
+              && cand.id() != 0 && cand.position().x() > 0.0
+              && cand.position().x() < fcw_obstacle.position().x() - kDistGuardMargin) {
+            fcw_obstacle = cand;
+            fcw_cip = idx;
+          }
+        };
+        consider_closer(fcw_vehicle_obstacle, 1, fcw_vehicle_ttc);
+        consider_closer(fcw_vru_obstacle,     2, fcw_vru_ttc);
+        consider_closer(fcw_ftcb_obstacle,    3, fcw_ftcb_ttc);
+      }
+
       fcw_lon_distance = fcw_obstacle.position().x();
       fcw_front_vehicle_speed = fcw_obstacle.velocity().x();
       fcw_target_obstacle_id = fcw_obstacle.id();
@@ -295,6 +314,25 @@ bool LonSafety::Process(const LocalView& local_view,
         : (aeb_min_ttc == aeb_ftcb_ttc) ? (aeb_obstacle = aeb_ftcb_obstacle, 3)
         : (aeb_obstacle = aeb_vehicle_obstacle, 0);
       }
+    // Distance guard: if a TTC=100 (non-closing) candidate is much closer
+    // than the TTC-picked target, prefer the closer one. Prevents a close
+    // FTCB/VRU from being silently ignored just because its gap is not
+    // shrinking in the longitudinal frame.
+    {
+      constexpr double kDistGuardMargin = 5.0;  // metres
+      auto consider_closer = [&](const pnc::PerceptionObstacle& cand, int idx, double ttc_val) {
+        if (ttc_val == 100.0 && aeb_cip != idx && aeb_cip != 0
+            && cand.id() != 0 && cand.position().x() > 0.0
+            && cand.position().x() < aeb_obstacle.position().x() - kDistGuardMargin) {
+          aeb_obstacle = cand;
+          aeb_cip = idx;
+        }
+      };
+      consider_closer(aeb_vehicle_obstacle, 1, aeb_vehicle_ttc);
+      consider_closer(aeb_vru_obstacle,     2, aeb_vru_ttc);
+      consider_closer(aeb_ftcb_obstacle,    3, aeb_ftcb_ttc);
+    }
+
     AINFO << "aeb_cip:" << aeb_cip;
     //AINFO << "aeb_obstacle_distance:" << aeb_obstacle.position().x();
     AINFO << "aeb_min_ttc:" << aeb_min_ttc;
@@ -706,6 +744,7 @@ bool LonSafety::Process(const LocalView& local_view,
   debug->set_warning_distance(fcw_warning_distance);
   debug->set_target_obstacle_id(aeb_target_obstacle_id);
   debug->set_d_min(d_min);
+  debug->set_aeb_cip(aeb_cip);
 
   debug->set_aeb_current_distance(aeb_current_distance);
   debug->set_aeb_target_obstacle_id(aeb_target_obstacle_id);
@@ -876,15 +915,25 @@ bool LonSafety::Process(const LocalView& local_view,
 template<typename T>
 double LonSafety::CalculateTTC(const T& obstacle,double ego_vehspd){
 
-    double relative_distance = obstacle.position().x() - config_.vehicle_length();
-    double relative_speed = obstacle.velocity().x() - ego_vehspd;
-    
-if(std::abs(relative_speed) < 1e-6 || obstacle.id() == 0)
-  {
-    return 100.0;
-  }
-  const double ttc = relative_distance / relative_speed;
-    return (ttc < 0) ? 100.0 : ttc;
+    const double relative_distance = obstacle.position().x() - config_.vehicle_length();
+    // Positive when ego is closing on the target (ego faster / target slower).
+    const double closing_speed = ego_vehspd - obstacle.velocity().x();
+
+    // Empty slot -> no threat.
+    if (obstacle.id() == 0) {
+      return 100.0;
+    }
+    // Already at/behind the bumper line (or passed through) -> immediate risk.
+    if (relative_distance <= 0.0) {
+      return 0.0;
+    }
+    // Non-closing (target moving away or equal speed) -> not a longitudinal threat
+    // in the TTC sense; the distance-guard in CheckObsSafety still picks it up
+    // if it is very close.
+    if (closing_speed < 1e-6) {
+      return 100.0;
+    }
+    return relative_distance / closing_speed;
 }
 
 bool LonSafety::CheckOccSafety(pnc::SafetyOutput* const safety) {

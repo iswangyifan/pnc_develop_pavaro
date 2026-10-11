@@ -14,8 +14,10 @@
 #include "common/risk/risk_evidence.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "tasks/action/lateral_free_l_space.h"
+#include "common/world/prediction_obstacle_utils.h"
 #include "tasks/action/search_space_task.h"
 #include "tasks/action/trajectory_search_task.h"
+#include "tasks/action/control/trajectory_tracking_task.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -96,12 +98,22 @@ WorldModelObstacle MakeMovingBox(uint32_t id, double x, double y, double vx) {
   obstacle.width = 2.0;
   obstacle.vx = vx;
   obstacle.vy = 0.0;
+  obstacle.native_vx = vx;
+  obstacle.native_vy = 0.0;
   obstacle.is_debug_obstacle = 1;
   return obstacle;
 }
 
 void AddProcessedObstacle(WorldModel* world_model,
-                          const WorldModelObstacle& obstacle) {
+                          WorldModelObstacle obstacle) {
+  if (!obstacle.is_static) {
+    obstacle.collision_prediction_cached = true;
+    if (!obstacle.prediction_trajectories.empty()) {
+      obstacle.collision_prediction_trajectories = obstacle.prediction_trajectories;
+    } else {
+      obstacle.collision_prediction_trajectories = {BuildKinematicTrajectory(obstacle, 5.0, 0)};
+    }
+  }
   world_model->has_processed_prediction_obstacles = true;
   world_model->processed_prediction_obstacles.push_back(obstacle);
 }
@@ -451,6 +463,7 @@ void TestFreeLDoesNotLeakLWhenLeadIsAngled() {
   WorldModelObstacle obstacle = MakeMovingBox(
       99, s * cos_h - l * sin_h, s * sin_h + l * cos_h, speed * cos_h);
   obstacle.vy = speed * sin_h;
+  obstacle.native_vy = obstacle.vy;
   obstacle.heading = heading;
   obstacle.length = 8.0;
   obstacle.width = 2.5;
@@ -1184,6 +1197,7 @@ void TestTrajectorySearchSideSqueezeWithLatSearchDoesNotBrake() {
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
   injector->internal()->set_config(SafetyGuardianConfig{});
+  injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output),
@@ -1203,7 +1217,7 @@ void TestTrajectorySearchSideSqueezeWithLatSearchDoesNotBrake() {
              "first feasible lat_search should stay SEARCH this frame");
 }
 
-void TestTrajectorySearchSideSqueezeWithoutLatSearchBrakesAbove2() {
+void TestTrajectorySearchSideSqueezeWithoutLatSearchUsesFallback() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   AddLatSearchReadyFrame(&frame);
@@ -1216,6 +1230,7 @@ void TestTrajectorySearchSideSqueezeWithoutLatSearchBrakesAbove2() {
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
   injector->internal()->set_config(SafetyGuardianConfig{});
+  injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output),
@@ -1224,11 +1239,119 @@ void TestTrajectorySearchSideSqueezeWithoutLatSearchBrakesAbove2() {
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   ExpectTrue(selected.valid && selected.type == ResponseTrajectoryType::BRAKE,
              "side-only without lat_search should fall back to lon brake");
-  ExpectTrue(selected.deceleration_mps2 > 2.0,
-             "side-only brake without lat_search must exceed 2 m/s^2");
+  ExpectNear(selected.deceleration_mps2, 3.0, 1.0e-6,
+             "side-only fallback uses 3 m/s^2 even without a measured target");
   ExpectTrue(selected.reason.find("lat_search_space empty") !=
                  std::string::npos,
              "side-only brake should report empty lat_search");
+}
+
+void TestTrajectorySearchSideFallbackWithParallelTarget() {
+  for (const double max_brake : {5.0, 2.0}) {
+    for (const int sides : {1, 2, 3}) {
+      Frame frame;
+      frame.Init(572, 1.0, InputSnapshot{});
+      AddLatSearchReadyFrame(&frame, 10.594618);
+      auto* ego = frame.mutable_ego_model();
+      ego->capability_limits.max_brake_deceleration_mps2 = -max_brake;
+      ego->capability_limits.min_allowed_decelerate_mps2 = -max_brake;
+      auto* free_l = &frame.mutable_safety_codriver_model()
+                          ->action_workspace.mutable_search_space()
+                          ->lateral_free_l;
+      free_l->lat_search_space.clear();
+
+      RiskEvidence evidence;
+      evidence.type = RiskType::SIDE_SQUEEZE;
+      evidence.severity = RiskSeverity::CRITICAL;
+      ObstacleNearDetails details;
+      details.obstacle_id = 36468;
+      details.hit_left = (sides & 1) != 0;
+      details.hit_right = (sides & 2) != 0;
+      details.longitudinal_distance_m = -0.135088;
+      details.lateral_distance_m = 3.506106;
+      details.gap_m = 0.745622;
+      details.ttc_lat_sec = 2.86273;
+      evidence.details = details;
+      frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+      auto obstacle = MakeMovingBox(36468, -0.133088, 3.506182, 8.317161);
+      obstacle.heading = -0.017981;
+      obstacle.length = 14.037394;
+      obstacle.width = 2.726999;
+      obstacle.sl_coordinate.SL_s = -0.135088;
+      obstacle.has_acceleration = true;
+      obstacle.ax = -0.867667;
+      AddProcessedObstacle(frame.mutable_world_model(), obstacle);
+
+      auto injector = std::make_shared<DependencyInjector>();
+      injector->internal()->Init();
+      injector->internal()->set_config(SafetyGuardianConfig{});
+      injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
+      TrajectorySearchTask search(injector);
+      TrajectoryTrackingTask tracking(injector);
+      GuardianOutput output;
+      ExpectTrue(search.Execute(&frame, &output),
+                 "parallel side squeeze should select a response");
+      const auto& selected = frame.safety_codriver_model()
+                                 .action_workspace.selected_trajectory();
+      const double expected = std::min(3.0, max_brake);
+      ExpectTrue(selected.valid && selected.type == ResponseTrajectoryType::BRAKE,
+                 "parallel target with no lateral space selects brake");
+      ExpectNear(selected.deceleration_mps2, expected, 1.0e-6,
+                 "negative front gap must use the capped lateral fallback");
+      ExpectTrue(tracking.Execute(&frame, &output),
+                 "tracking should publish the fallback brake");
+      ExpectTrue(output.decelerate_isvalid && !output.steering_isvalid,
+                 "pure side fallback publishes brake only");
+      ExpectNear(output.decelerate, -expected, 1.0e-6,
+                 "output carries the signed fallback deceleration");
+    }
+  }
+}
+
+void TestTrajectorySearchMixedRiskArbitratesBrake(
+    bool lat_search_available = false) {
+  for (const double front_decel : {2.0, 4.5}) {
+    Frame frame;
+    frame.Init(1, 1.0, InputSnapshot{});
+    AddLatSearchReadyFrame(&frame);
+    AddSideSqueezeEvidence(&frame, RiskSeverity::CRITICAL);
+    AddFrontCollisionEvidence(&frame, RiskSeverity::IMMINENT, 42, 2.5, 0.4);
+    auto& target = frame.mutable_world_model()
+                       ->processed_prediction_obstacles.back();
+    target.is_static = true;
+    // v_rel=6, d_s=3, response_time=0.5; choose gap for a known front request.
+    target.sl_coordinate.SL_s = 6.521 + 0.5 * target.length + 6.0 +
+                               18.0 / front_decel;
+    if (!lat_search_available) {
+      frame.mutable_safety_codriver_model()
+          ->action_workspace.mutable_search_space()
+          ->lateral_free_l.lat_search_space.clear();
+    }
+    auto injector = std::make_shared<DependencyInjector>();
+    injector->internal()->Init();
+    SafetyGuardianConfig config;
+    config.lon_brake.safety_dist_speed_kph = {0.0, 100.0};
+    config.lon_brake.safety_dist_m = {3.0, 3.0};
+    config.lon_brake.decel_gain = 1.0;
+    config.lon_brake.response_time_sec = 0.5;
+    injector->internal()->set_config(config);
+    injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
+    TrajectorySearchTask task(injector);
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output), "mixed-risk brake should execute");
+    const auto& selected = frame.safety_codriver_model()
+                               .action_workspace.selected_trajectory();
+    const bool expected_type = lat_search_available
+        ? (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
+           selected.type == ResponseTrajectoryType::LATERAL_RIGHT)
+        : selected.type == ResponseTrajectoryType::BRAKE;
+    ExpectTrue(selected.valid && expected_type,
+               "mixed risk selects the response allowed by lateral space");
+    const double expected = lat_search_available
+        ? front_decel : std::max(3.0, front_decel);
+    ExpectNear(selected.deceleration_mps2, expected, 1.0e-6,
+               "front request and side fallback must use their own targets");
+  }
 }
 
 void TestTrajectorySearchAllowsLateralWhenOverlapSmall() {
@@ -1657,7 +1780,7 @@ void TestTrajectorySearchWaitsConfiguredClearFramesBeforeCancel() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+int main(int argc, char** argv) {
   deepway::safety_guardian::TestFreeLSplitsAroundTwoObstaclesInsideBoundaries();
   deepway::safety_guardian::TestLatSearchUsesConfiguredHalfWidthAndBuffer();
   deepway::safety_guardian::TestLatSearchKeepsNearestGapEachSide();
@@ -1677,6 +1800,35 @@ int main() {
   deepway::safety_guardian::TestFreeLOccupiesApproachingObstacleInFuture();
   deepway::safety_guardian::TestOccupiedUsesObstacleBuffer();
   deepway::safety_guardian::TestSearchSpaceTaskStoresFreeL();
+  if (argc > 1 && std::string(argv[1]) == "--free-l-only") {
+    using namespace deepway::safety_guardian;
+    WorldModel world;
+    AddStraightLeadReferenceLine(&world);
+    auto obstacle = MakeMovingBox(99, 0.0, 3.0, 100.0);
+    obstacle.collision_prediction_cached = true;
+    WorldModelObstacle::PredictionTrajectory selected;
+    for (int i = 0; i <= 10; ++i) {
+      WorldModelObstacle::TrajectoryPoint p;
+      p.relative_time = i * 0.2;
+      p.y = 3.0 - 1.5 * p.relative_time;
+      selected.points.push_back(p);
+    }
+    obstacle.collision_prediction_trajectories = {selected};
+    world.has_processed_prediction_obstacles = true;
+    world.processed_prediction_obstacles.push_back(obstacle);
+    const auto space = BuildLateralFreeLSpace(world, MakeEgo(0.0), 6.521, -1.454);
+    bool contains_zero = false;
+    for (const auto& interval : space.occupied) {
+      contains_zero |= interval.l_min <= 0.0 && interval.l_max >= 0.0;
+    }
+    ExpectTrue(space.valid && contains_zero,
+               "occupied uses selected inward prediction despite conflicting raw velocity");
+    world.processed_prediction_obstacles.front().collision_prediction_cached = false;
+    const auto missing = BuildLateralFreeLSpace(world, MakeEgo(0.0), 6.521, -1.454);
+    ExpectTrue(!missing.valid,
+               "missing selected prediction cannot be silently treated as free space");
+    return g_failures == 0 ? 0 : 1;
+  }
   deepway::safety_guardian::TestTrajectorySearchSamplesOnlyLatSearchSpace();
   deepway::safety_guardian::
       TestTrajectorySearchStopsSideAfterLateralAccelReject();
@@ -1700,7 +1852,10 @@ int main() {
   deepway::safety_guardian::
       TestTrajectorySearchSideSqueezeWithLatSearchDoesNotBrake();
   deepway::safety_guardian::
-      TestTrajectorySearchSideSqueezeWithoutLatSearchBrakesAbove2();
+      TestTrajectorySearchSideSqueezeWithoutLatSearchUsesFallback();
+  deepway::safety_guardian::TestTrajectorySearchSideFallbackWithParallelTarget();
+  deepway::safety_guardian::TestTrajectorySearchMixedRiskArbitratesBrake();
+  deepway::safety_guardian::TestTrajectorySearchMixedRiskArbitratesBrake(true);
   deepway::safety_guardian::TestTrajectorySearchAllowsLateralWhenOverlapSmall();
   deepway::safety_guardian::TestTrajectorySearchBrakesWhenWideObstacleOverlaps();
   deepway::safety_guardian::

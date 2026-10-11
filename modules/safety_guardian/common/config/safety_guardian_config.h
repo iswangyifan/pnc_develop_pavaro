@@ -131,16 +131,16 @@ struct EgoRegionMapConfig {
   double max_lane_width_m = 5.0;
   double rear_lane_count = 3.0;
 
-  // Wide side bands. Tractor-only: front and rear. With trailer: still used
-  // on tractor and trailer front; trailer tail is flush (rear extend 0).
+  // Wide side bands: front extend past bumper only; rear is always flush
+  // with the tractor/trailer tail (no rearward stretch).
   double side_longitudinal_extend_m = 2.0;
   double side_adjacent_lane_count = 2.0;
   double high_risk_lateral_m = 2.0;
-  // High-risk strip: body is bumper-flush; forward cap follows planning
-  // path up to this length, shortened by driving stop / along-trajectory
-  // lead entry / corridor_end_s.
+  // High-risk strip: body rear is flush with the tail by default; forward
+  // cap follows planning path up to this length, shortened by driving stop /
+  // along-trajectory lead entry / corridor_end_s.
   double high_risk_front_extend_m = 8.0;
-  double high_risk_rear_extend_m = 3.0;
+  double high_risk_rear_extend_m = 0.0;
 
   // Crossing funnel / cut-in corridor. Cut-in far-s follows front_driving
   // (including the along-trajectory lead entry). Crossing far-s is max_s /
@@ -253,7 +253,7 @@ struct EgoGeometryConfig {
   double ego_rear_offset_m = 1.454;
   // Four-side inflate of predicted occupancy (tractor + trailer) used by
   // collision queries and occupancy visualization. Not region-map geometry.
-  double collision_buffer_m = 0.3;
+  double collision_buffer_m = 0.2;
   TrailerCollisionConfig trailer;
 };
 
@@ -282,12 +282,27 @@ struct PlanningMonitorConfig {
   // Align safety_monitor FLAGS_enable_planner_crosslane_follow_mode: skip
   // crosslane while chassis ipts_function_mode_req == TRAJ_FOLLOW (2).
   bool skip_crosslane_in_follow_mode = true;
-  double sway_angle_threshold_deg = 45.0;
-  double sway_lat_acc_threshold_mps2 = 0.3;
-  double sway_pair_window_sec = 3.0;
-  double sway_total_window_sec = 6.0;
+  // Handwheel angle half-cycle gate (deg). Mild truck sway is often 20-40°.
+  double sway_angle_threshold_deg = 25.0;
+  // Soft ay veto after EMA; <=0 disables. Strong opposite ay blocks a
+  // half-cycle (curve unwind); weak/noisy ay does not require same-sign.
+  double sway_lat_acc_threshold_mps2 = 0.15;
+  // Max time between opposite half-cycles to form one sway event.
+  double sway_pair_window_sec = 8.0;
+  // Event / sample retention window for counts and peak-to-peak.
+  double sway_total_window_sec = 18.0;
   std::size_t sway_min_count = 3;
   std::size_t sway_brake_min_count = 4;
+  // Require steer peak-to-peak in the total window before latching.
+  double sway_peak_to_peak_min_deg = 30.0;
+  // Suppress when most large-angle samples share one sign (sustained curve).
+  double sway_same_sign_max_ratio = 0.75;
+  // EMA alpha for ay (per frame). Higher = faster tracking; >=0.65 needed so
+  // a single-frame ay flip past threshold keeps the correct sign.
+  double sway_ay_filter_alpha = 0.7;
+  // Sway-only speed floor (m/s), strictly greater. Road-departure may use
+  // planning_monitor.min_ego_speed_mps separately.
+  double sway_min_ego_speed_mps = 3.0;
   double crosslane_boundary_margin_m = 0.0;
   double crosslane_continuous_sec = 2.0;
   double crosslane_window_sec = 5.0;
@@ -375,9 +390,11 @@ struct PredictionObstacleCollisionConfig {
   bool collision_enabled = true;
   // Four-side inflate of prediction-obstacle boxes at collision query.
   double obstacle_buffer_m = 0.2;
+  // Truck subtypes override the generic buffer; negative disables override.
+  double truck_obstacle_buffer_m = 0.3;
   // If >= 0, PEDESTRIAN/BICYCLE use this instead of obstacle_buffer_m.
-  // < 0 means disabled (always obstacle_buffer_m). Risk path leaves it < 0.
-  double vru_obstacle_buffer_m = -1.0;
+  // < 0 means disabled (always obstacle_buffer_m).
+  double vru_obstacle_buffer_m = 0.3;
   double max_consider_distance_m = 50.0;
   // Skip if entirely behind active rear by more than this; <=0 disables.
   double ignore_behind_trailer_rear_m = 10.0;
@@ -474,8 +491,8 @@ struct SideSqueezeAlarmConfig {
   double min_ego_speed_mps = 0.2;
   // WARNING: lateral TTC (needs min_lat_closing) or occupancy in
   // [0, warning_gap] with slow departing. IMMINENT / CRITICAL:
-  //   side-body CollisionInfo TTC ≤ imminent/critical_ttc_coll_sec, OR
-  //   gap in [0, imminent/critical_gap] with v_close ≥ closing floor.
+  //   side-body CollisionInfo TTC < imminent/critical_ttc_coll_sec, OR
+  //   gap in [0, imminent/critical_gap], independent of closing speed.
   // Negative SideGapM is not occupancy.
   // is_static zeros lateral closing so residual vy cannot make TTC.
   // Suppress occupancy when lateral departing speed is too high (not a squeeze).
@@ -490,17 +507,19 @@ struct SideSqueezeAlarmConfig {
   // default 184°~225°; right crossing_min~(180-this) default 45°~176°.
   // Occupancy skips heading. 0 disables.
   double min_inward_heading_deg = 4.0;
-  // Gap IMMINENT needs v_close >= imminent_closing_mps.
+  // Legacy conf compatibility; no longer gates gap-based upgrades.
   double imminent_closing_mps = 0.05;
-  // Gap CRITICAL needs v_close >= critical_closing_mps.
+  // Legacy conf compatibility; no longer gates gap-based upgrades.
   double critical_closing_mps = 0.1;
   double warning_ttc_lat_sec = 3.0;
   // Kept for conf compatibility; squeeze IMMINENT/CRITICAL no longer use lat TTC.
   double imminent_ttc_lat_sec = 1.5;
   double critical_ttc_lat_sec = 0.8;
-  // Side-body collision requires gap < 1m and TTC strictly below the ceiling.
-  double imminent_ttc_coll_sec = 1.5;
-  double critical_ttc_coll_sec = 1.5;
+  // Side-body collision requires gap strictly below this limit (meters).
+  double side_coll_max_gap_m = 1.0;
+  // TTC must also be strictly below the applicable ceiling.
+  double imminent_ttc_coll_sec = 0.8;
+  double critical_ttc_coll_sec = 0.8;
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.50;
@@ -558,10 +577,10 @@ struct SideVruAlarmConfig {
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // Presence in ego_*_high_risk_area is WARNING. IMMINENT / CRITICAL upgrade
-  // via gap+closing or side/corner CollisionInfo TTC.
-  // Gap IMMINENT needs v_close >= imminent_closing_mps.
+  // via gap alone or side/corner CollisionInfo TTC.
+  // Legacy conf compatibility; no longer gates gap-based upgrades.
   double imminent_closing_mps = 0.05;
-  // Gap CRITICAL needs v_close >= critical_closing_mps.
+  // Legacy conf compatibility; no longer gates gap-based upgrades.
   double critical_closing_mps = 0.1;
   double imminent_gap_m = 0.50;
   double critical_gap_m = 0.30;
@@ -750,6 +769,12 @@ struct LonBrakeConfig {
 
 struct LateralEscapeConfig {
   bool enabled = true;
+  bool tight_curve_brake_only_enabled = true;
+  double tight_curve_enter_radius_m = 100.0;
+  double tight_curve_exit_radius_m = 120.0;
+  double tight_curve_lookahead_sec = 2.0;
+  double tight_curve_min_duration_sec = 0.3;
+  double tight_curve_exit_hold_sec = 0.5;
   double max_consider_path_s_m = 40.0;
   // Candidate-path collision horizon (s) for moving polygons. Independent of
   // planning_collision_ttc_sec and ego_predicted_trajectory.max_horizon_sec.

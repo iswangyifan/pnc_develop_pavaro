@@ -48,9 +48,9 @@ class ConstraintProjection {
   bool ProjectControl(const std::vector<Control>& U_traj,
                       AdmmData* const admm_data);
 
-  // 限幅一步控制：幅值，加上相对上一步的转角速率。v 是这一步起点的车速。
-  Control ClampControl(const Control& u, const Control& u_prev,
-                       double v) const;
+  // 一步控制的上下限：幅值，加上相对上一步的转角速率。v 是这一步起点的车速。
+  void ControlBounds(const Control& u_prev, double v, Control* const lo,
+                     Control* const hi) const;
 
   bool ProjectState(const std::vector<State>& X_traj,
                     const std::vector<State>& X_ref,
@@ -62,9 +62,9 @@ class ConstraintProjection {
   double MaxPenetration(const std::vector<State>& X, bool geo = false,
                         std::vector<double>* const step_depth = nullptr);
 
-  // 把种子投到并排车（无车道线并排车、挤压车）的墙内，速度不动、航向按新位置
-  // 重算。种子往它身上走时 ADMM 从种子拉不了这么远，得先让种子守住原侧。
-  // BuildStepConstraints 之后调用；种子没压墙返回 false、不改动。
+  // 把种子投到挤压车的墙内，速度不动、航向按新位置重算。种子往它身上走时
+  // ADMM 从种子拉不了这么远，得先让种子守住原侧。BuildStepConstraints 之后
+  // 调用；种子没压墙返回 false、不改动。
   bool ShapeReference(std::vector<State>* X_ref) const;
 
   // X 越过障碍物墙（含退让后的）的最大量，米。墙才是投影真正执行的要求：并排
@@ -325,8 +325,8 @@ class ConstraintProjection {
   std::vector<std::vector<double>> step_relaxed_b_;
   // step_half_planes_[i] 里前多少条是障碍物的墙，其余是路沿。
   std::vector<int> step_obstacle_planes_;
-  // step_half_planes_[i] 里属于并排车（无车道线并排车、挤压车）的墙的下标。
-  std::vector<std::vector<int>> step_alongside_planes_;
+  // step_half_planes_[i] 里属于挤压车的墙的下标。
+  std::vector<std::vector<int>> step_squeeze_planes_;
   int infeasible_steps_ = 0;
   double worst_infeasibility_ = 0.0;
 };

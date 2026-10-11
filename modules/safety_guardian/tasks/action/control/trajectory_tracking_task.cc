@@ -238,7 +238,8 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
       ? GuardianState::FAILSAFE
       : GuardianState::OVERRIDE;
 
-  if (IsLateral(selected->type)) {
+  if (IsLateral(selected->type) &&
+      !UpdateTightCurveBrakeOnly(*frame, injector_->internal().get())) {
     if (injector_->internal()->has_stanley_controller_conf()) {
       lateral_tracker_.Init(
           injector_->internal()->stanley_controller_conf());

@@ -10,6 +10,7 @@
 #include "planning_task_config.pb.h"
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace deepway {
@@ -34,12 +35,17 @@ class SafetyChecker {
 
   void Check(bool* const is_safe);
 
+  // pred_path_lengths: obstacle id -> length of its predicted path (m). Overlaps
+  // after the obstacle travels beyond it (extrapolated part) are not counted as
+  // collisions; obstacles not in the map are checked as before.
   bool StrictSafetyCheck(const int start_index, const int end_index,
                          EudmScenario* const scenario,
                          const std::string& gap_rear_id = "",
                          std::vector<std::string>* front_continue_skip_ids = nullptr,
                          std::vector<SafetyCollisionHit>* collision_hits = nullptr,
-                         bool skip_last_half_second = false);
+                         bool skip_last_half_second = false,
+                         const std::unordered_map<std::string, double>*
+                             pred_path_lengths = nullptr);
 
   bool CollisionCheckUsingState();
 

@@ -15,7 +15,6 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
 #include "platoon/lead_vehicle.h"
-#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/obstacle_selector.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/path_speed_post_optimizer.h"
 
@@ -616,12 +615,6 @@ void MultiCandiTrajOptimizer::Prepare(
 
   pnc::Vec2d truck_xy{init_state_(0), init_state_(1)};
   reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl_);
-  no_lane_ = ObstacleSelector::NoSeparatingLane(frame);
-  if (no_lane_ && !frame->ego_lane_id().empty()) {
-    ADEBUG << "[MultiCandiOpt] ego lane " << frame->ego_lane_id()
-           << " does not separate side vehicles, off leader line "
-           << frame->ego_lane_dist_to_leader_line() << "m";
-  }
 }
 
 void MultiCandiTrajOptimizer::LimitLongitudinalControl(double dt,
@@ -838,29 +831,6 @@ bool MultiCandiTrajOptimizer::GenerateEmergencyStopTrajectory(
   
   std::vector<pnc::PathPoint> target_path =
       reference_line_info->reference_line().reference_points();
-  // 无车道线时参考线是领航车走过的线，它变道时沿它刹停会横着切进旁边车道，
-  // 而上一帧轨迹可能正守在原车道让并排车。上一帧轨迹贴着起点就沿它刹停。
-  constexpr double kMaxPrevStartOffset = 2.0;  // m
-  if (no_lane_ && internal_ != nullptr &&
-      internal_->publishable_trajectory().size() >= 2) {
-    const auto& prev = internal_->publishable_trajectory();
-    double start_dist = std::numeric_limits<double>::infinity();
-    for (const auto& p : prev) {
-      start_dist = std::min(
-          start_dist, std::hypot(p.path_point().x() - init_state_(0),
-                                 p.path_point().y() - init_state_(1)));
-    }
-    const bool use_prev = start_dist <= kMaxPrevStartOffset;
-    if (use_prev) {
-      target_path.clear();
-      for (const auto& p : prev) {
-        target_path.push_back(p.path_point());
-      }
-    }
-    AWARN << "[MultiCandiOpt] no lane, last published trajectory is "
-          << start_dist << "m off the start, emergency stop along "
-          << (use_prev ? "it" : "the reference line");
-  }
 
   // 紧急停车只需要横向跟线与运动学推演，不涉及 IDM。
   PurePursuitController pp;
