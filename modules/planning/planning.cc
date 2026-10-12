@@ -13,6 +13,7 @@
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common//trajectory_stitcher/trajectory_stitcher.h"
+#include "common/interface/ros/slave_topic.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/trajectory/publishable_trajectory.h"
 #include "tasks/task_factory.h"
@@ -1049,6 +1050,35 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       local_view_.chassis_info->vehicle_speed_info().speed() > 1.5) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(
         pnc::HornType::HORN_AIR);
+  }
+
+  // 从板接管（主板控制已断、HNP 进 MRM）后一直鸣笛，停稳就停，本次接管内不再响
+  const bool slave_taking_over =
+      pnc::IsSlaveBoard() &&
+      (hnp_status == pnc::HNPStatus::HNP_MRM_1 ||
+       hnp_status == pnc::HNPStatus::HNP_MRM_2 ||
+       hnp_status == pnc::HNPStatus::HNP_MRM_3) &&
+      !TrajectoryStitcher::IsSlaveStandby(local_view_.HNP_status.get(),
+                                          pnc::Time::NowInSeconds(),
+                                          local_view_.master_control_time);
+  if (!slave_taking_over) {
+    slave_takeover_stopped_ = false;
+  } else {
+    if (local_view_.chassis_info->vehicle_speed_info().speed() <
+        pnc::TruckConfigProvider::GetConfig()
+            .tractor_config()
+            .max_abs_speed_when_stopped()) {
+      slave_takeover_stopped_ = true;
+    }
+    if (!slave_takeover_stopped_) {
+      ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(
+          pnc::HornType::HORN_AIR);
+    }
+  }
+  if (pnc::IsSlaveBoard()) {
+    ADEBUG << "slave takeover: " << slave_taking_over
+           << ", stopped: " << slave_takeover_stopped_ << ", horn: "
+           << ptr_trajectory_pb->vehicle_body_control().horn();
   }
 }
 

@@ -56,6 +56,10 @@ thread_local bool ForwardSimulation::braking_comfort_ = false;
 thread_local bool ForwardSimulation::pedestrian_ahead_ = false;
 thread_local double ForwardSimulation::lat_track_offset_ = 0.0;
 thread_local double ForwardSimulation::ego_platoon_l_ = 0.0;
+thread_local pnc::TurnSignal ForwardSimulation::lc_turn_dir_ =
+    pnc::TurnSignal::TURN_NONE;
+thread_local double ForwardSimulation::lc_turn_dir_last_seen_time_ =
+    -std::numeric_limits<double>::max();
 thread_local double ForwardSimulation::cut_in_duration_ = 0.0;
 thread_local bool ForwardSimulation::leading_vehicle_faster_ = false;
 thread_local bool ForwardSimulation::sharp_turn_active_ = false;
@@ -114,8 +118,8 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
   }
 
   // Compute ego's lateral position on the platoon leader reference line.
-  // Used by ComputeLcObstacleAvoidanceSteerAndAcc to infer lane-change
-  // direction when current_turn_signal() is TURN_NONE.
+  // Used by the lane-change side avoidance to infer the leader's turn
+  // direction when no turn signal is latched.
   ego_platoon_l_ = 0.0;
   auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
   if (platoon_ref_line != nullptr) {
@@ -129,6 +133,33 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
   }
   if (FLAGS_enable_eudm_debug_print) {
     AINFO << "[EUDM/LCSteer] ego_platoon_l=" << ego_platoon_l_;
+  }
+
+  // Leader turn / lane-change direction for this planning cycle.  The
+  // direction is latched from the leader's turn signal and, once a signal has
+  // been seen, kept for kLcTurnDirHoldTime even after the signal is switched
+  // off ("领航灯" 熄灭后仍保留), so the lane-change side avoidance is not
+  // dropped mid-manoeuvre.  The ego-lateral-offset fallback is applied at the
+  // point of use, not here.
+  {
+    constexpr double kLcTurnDirHoldTime = 10.0;  // s
+    const double now = pnc::Time::WallNowInSeconds();
+    const pnc::TurnSignal signal =
+        LeadVehicle::Instance()->current_turn_signal();
+    if (signal == pnc::TurnSignal::TURN_LEFT ||
+        signal == pnc::TurnSignal::TURN_RIGHT) {
+      lc_turn_dir_ = signal;
+      lc_turn_dir_last_seen_time_ = now;
+    } else if (now - lc_turn_dir_last_seen_time_ > kLcTurnDirHoldTime) {
+      // Signal off for longer than the hold: clear the latched direction.
+      lc_turn_dir_ = pnc::TurnSignal::TURN_NONE;
+    }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/LCSteer] lc_turn_dir=" << static_cast<int>(lc_turn_dir_)
+            << " signal=" << static_cast<int>(signal)
+            << " hold_age=" << (now - lc_turn_dir_last_seen_time_)
+            << " ego_platoon_l=" << ego_platoon_l_;
+    }
   }
 
   const double t_construct = pnc::Time::WallNowInSeconds();
@@ -825,7 +856,10 @@ void ForwardSimulation::FindGapVehicles(
   // Variables that depend on obst_group are computed inside the if block below.
   int rear_idx = -1;
   int front_idx = -1;
-  int lead_rear_idx = -1;
+  // Gap-rear candidate behind the lead vehicle (largest s < lead_s), taken
+  // from the target lane group or from the ego-lane side vehicles.
+  std::string lead_rear_id;
+  double lead_rear_s = -std::numeric_limits<double>::max();
 
   // Project ego XY onto target lane to get longitudinal position
   pnc::SLPoint ego_sl;
@@ -882,7 +916,7 @@ void ForwardSimulation::FindGapVehicles(
     }
   }
 
-  // obst_group-dependent computations (rear_idx, front_idx, lead_rear_idx)
+  // obst_group-dependent computations (rear_idx, front_idx, lead_rear_id)
   if (has_gap_obst_group) {
     const auto& obst_group = it->second;
 
@@ -900,7 +934,7 @@ void ForwardSimulation::FindGapVehicles(
       }
     }
 
-    // lead_rear_idx: largest s < lead_s
+    // lead_rear: largest s < lead_s
     if (lead_s >= 0.0) {
       for (size_t j = 0; j < obst_group.size(); ++j) {
         if (obst_group[j].is_ego) continue;
@@ -912,8 +946,89 @@ void ForwardSimulation::FindGapVehicles(
           << " s=" << s << " lead_s=" << lead_s
           << " s<lead_s=" << (s < lead_s);
         }
-        if (s < lead_s) {
-          lead_rear_idx = static_cast<int>(j);
+        if (s < lead_s && s > lead_rear_s) {
+          lead_rear_s = s;
+          lead_rear_id = obst_group[j].obst_id;
+        }
+      }
+    }
+  }
+
+  // Ego-lane side gap-rear candidate: same selection as
+  // FindNearestLcSideObstacle, but the side is the lead vehicle's side.
+  if (lead_s >= 0.0) {
+    const std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
+    const auto side_it = obstacle_groups_.find(ego_lane_id);
+    if (!ego_lane_id.empty() && side_it != obstacle_groups_.end()) {
+      const pnc::Box2d ego_box =
+          pnc::TruckStateProvider::is_trailer_jointed()
+              ? pnc::TruckHelper::TractorTrailerBox(
+                    plannig_start_point_.path_point())
+              : pnc::TruckHelper::TractorBox(
+                    plannig_start_point_.path_point());
+      const double ego_heading = ego_box.heading();
+      const double cos_h = std::cos(ego_heading);
+      const double sin_h = std::sin(ego_heading);
+      const pnc::Vec2d ego_center = ego_box.center();
+      const double ego_half_width = ego_box.width() * 0.5;
+      const double ego_half_length = ego_box.length() * 0.5;
+      const pnc::Vec2d lead_rel = lead_bounding_box.center() - ego_center;
+      const double lead_lateral = -lead_rel.x() * sin_h + lead_rel.y() * cos_h;
+      for (const auto& obs : side_it->second) {
+        if (obs.is_ego || obs.is_lead_vehicle) continue;
+        if (skip_gap_ids.count(obs.obst_id)) continue;
+        if (obs.obst_id == lead_id) continue;
+        // Same filters as FindNearestLcSideObstacle.
+        if (obs.is_static ||
+            obs.sub_type == pnc::PerceptionObstacle::ST_PEDESTRIAN ||
+            obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+            obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
+          continue;
+        }
+        if (std::fabs(pnc::NormalizeAngle(obs.pt.path_point().theta() -
+                                          ego_heading)) > M_PI_4) {
+          continue;
+        }
+        // Only vehicles on the lead vehicle's side and outside the ego body.
+        const pnc::Vec2d rel(obs.init_box.center().x() - ego_center.x(),
+                             obs.init_box.center().y() - ego_center.y());
+        const double lat = -rel.x() * sin_h + rel.y() * cos_h;
+        if (lead_lateral * lat <= 0.0) continue;
+        if (std::fabs(lat) <= ego_half_width) continue;
+        // Longitudinal overlap with the ego body.
+        {
+          double min_lon = std::numeric_limits<double>::max();
+          double max_lon = -std::numeric_limits<double>::max();
+          for (const auto& corner : obs.init_box.corners()) {
+            const pnc::Vec2d v = corner - ego_center;
+            const double lon = v.x() * cos_h + v.y() * sin_h;
+            min_lon = std::min(min_lon, lon);
+            max_lon = std::max(max_lon, lon);
+          }
+          if (max_lon < -ego_half_length + 0.1 || min_lon > ego_half_length) {
+            continue;
+          }
+        }
+        // Box-to-box distance < 1.5 m.
+        if (pnc::Box2d::ApproximateDistance(ego_box, obs.init_box) >= 1.5) {
+          continue;
+        }
+        // Align onto the gap lane to compare s.
+        SLBoundary obs_sl_on_target;
+        if (!ego_target_ref_line->reference_line().GetSLBoundary(
+                obs.bounding_box, &obs_sl_on_target)) {
+          continue;
+        }
+        const double s = obs_sl_on_target.end_s();
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] FindGap: ego lane side obs="
+                << obs.obst_id << " lat=" << lat
+                << " lead_lateral=" << lead_lateral << " s=" << s
+                << " lead_s=" << lead_s << " s<lead_s=" << (s < lead_s);
+        }
+        if (s < lead_s && s > lead_rear_s) {
+          lead_rear_s = s;
+          lead_rear_id = obs.obst_id;
         }
       }
     }
@@ -926,7 +1041,7 @@ void ForwardSimulation::FindGapVehicles(
   // Also search the platoon ref line when the target lane is not the platoon
   // ref line, so that obstacles on the platoon ref line (e.g. a social vehicle
   // behind the leader) can be found as gap rear candidates.
-  if (lead_rear_idx < 0 && lead_s >= 0.0) {
+  if (lead_rear_id.empty() && lead_s >= 0.0) {
     AINFO << "[EUDM/ForwardSim] FindGap: overlap lane true";
     // Determine the platoon ref line id for the extended search below.
     std::string platoon_ref_line_id;
@@ -1033,16 +1148,16 @@ void ForwardSimulation::FindGapVehicles(
     }
   }
 
-  if (has_gap_obst_group) {
+  if (!lead_id.empty()) {
+    // Gap front defaults to the lead vehicle, regardless of whether the target
+    // lane has an obstacle group.
+    *gap_front_id = lead_id;
+    if (!lead_rear_id.empty()) *gap_rear_id = lead_rear_id;
+  } else if (has_gap_obst_group) {
+    // No lead vehicle: fall back to the vehicles on the target lane.
     const auto& obst_group = it->second;
-    if (!lead_id.empty()) {
-      *gap_front_id = lead_id;
-      *gap_rear_id = (lead_rear_idx >= 0) ? obst_group[lead_rear_idx].obst_id
-                                          : *gap_rear_id;
-    } else {
-      if (front_idx >= 0) *gap_front_id = obst_group[front_idx].obst_id;
-      if (rear_idx >= 0) *gap_rear_id = obst_group[rear_idx].obst_id;
-    }
+    if (front_idx >= 0) *gap_front_id = obst_group[front_idx].obst_id;
+    if (rear_idx >= 0) *gap_rear_id = obst_group[rear_idx].obst_id;
   }
 }
 
@@ -2012,14 +2127,17 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
   }
   std::string lc_avoid_target_id;
   if (platoon_only && !sharp_turn_active_ && turn_radius >= 100.0) {
-    pnc::TurnSignal lc_dir =
-        LeadVehicle::Instance()->current_turn_signal();
+    // Turn direction: latched leader turn signal (evaluated once per planning
+    // cycle in ClosedLoopSimulate, retained for a hold after the signal is
+    // switched off).  When no signal is latched, fall back to the ego's
+    // lateral offset on the platoon leader reference line (ego right ->
+    // leader turned left).
+    pnc::TurnSignal lc_dir = lc_turn_dir_;
     if (lc_dir != pnc::TurnSignal::TURN_LEFT &&
         lc_dir != pnc::TurnSignal::TURN_RIGHT) {
       if (std::fabs(ego_platoon_l_) > 0.8) {
-        lc_dir = (ego_platoon_l_ > 0.0)
-                     ? pnc::TurnSignal::TURN_RIGHT
-                     : pnc::TurnSignal::TURN_LEFT;
+        lc_dir = (ego_platoon_l_ > 0.0) ? pnc::TurnSignal::TURN_RIGHT
+                                        : pnc::TurnSignal::TURN_LEFT;
       }
     }
     if (lc_dir == pnc::TurnSignal::TURN_LEFT ||
@@ -2608,7 +2726,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
         }
         if (leading_obst != nullptr) {
           double pair_gap = FrontDistanceAlongHeading(
-              obst_info.bounding_box, leading_obst->bounding_box);
+              obst_info.init_box, leading_obst->init_box);
           double pair_speed_diff =
               std::abs(obst_info.pt.v() - leading_obst->pt.v());
           bool is_truck_type =
@@ -3435,34 +3553,29 @@ double ForwardSimulation::ComputeLcObstacleAvoidanceSteerAndAcc(
     return original_steer_angle;
   }
 
-  pnc::TurnSignal lc_dir =
-      LeadVehicle::Instance()->current_turn_signal();
+  // Turn direction: latched leader turn signal (evaluated once per planning
+  // cycle in ClosedLoopSimulate, retained for a hold after the signal is
+  // switched off).  When no signal is latched, fall back to the ego's lateral
+  // offset on the platoon leader reference line (ego right -> leader turned
+  // left).
+  pnc::TurnSignal lc_dir = lc_turn_dir_;
+  if (lc_dir != pnc::TurnSignal::TURN_LEFT &&
+      lc_dir != pnc::TurnSignal::TURN_RIGHT) {
+    if (std::fabs(ego_platoon_l_) > 0.8) {
+      lc_dir = (ego_platoon_l_ > 0.0) ? pnc::TurnSignal::TURN_RIGHT
+                                      : pnc::TurnSignal::TURN_LEFT;
+    }
+  }
   if (FLAGS_enable_eudm_debug_print) {
-    AINFO << "[EUDM/LCSteer] lane_change_direction()="
-          << LeadVehicle::Instance()->lane_change_direction()
+    AINFO << "[EUDM/LCSteer] lc_turn_dir=" << static_cast<int>(lc_turn_dir_)
+          << " lc_dir=" << static_cast<int>(lc_dir)
           << " current_turn_signal()="
-          << LeadVehicle::Instance()->current_turn_signal();
+          << LeadVehicle::Instance()->current_turn_signal()
+          << " ego_platoon_l=" << ego_platoon_l_;
   }
   if (lc_dir != pnc::TurnSignal::TURN_LEFT &&
       lc_dir != pnc::TurnSignal::TURN_RIGHT) {
-    // current_turn_signal() is TURN_NONE or unknown: infer direction from
-    // the ego's lateral position on the platoon leader reference line.
-    if (std::fabs(ego_platoon_l_) > 0.8) {
-      // ego_platoon_l_ < 0  → ego is right of leader's history → leader went
-      // left → ego needs to steer left (TURN_LEFT).
-      // ego_platoon_l_ > 0  → ego is left of leader's history → leader went
-      // right → ego needs to steer right (TURN_RIGHT).
-      lc_dir = (ego_platoon_l_ > 0.0)
-                   ? pnc::TurnSignal::TURN_RIGHT
-                   : pnc::TurnSignal::TURN_LEFT;
-      if (FLAGS_enable_eudm_debug_print) {
-        AINFO << "[EUDM/LCSteer] inferred lc_dir from ego_platoon_l="
-              << ego_platoon_l_ << " -> "
-              << ((lc_dir == pnc::TurnSignal::TURN_LEFT) ? "LEFT" : "RIGHT");
-      }
-    } else {
-      return original_steer_angle;
-    }
+    return original_steer_angle;
   }
   const double side_sign =
       (lc_dir == pnc::TurnSignal::TURN_LEFT) ? 1.0 : -1.0;
@@ -4373,7 +4486,7 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(
       double longi_dist =
           obs_sl_on_leader.start_s() - ego_sl_boundary.end_s();
       double longi_dist_end = obs_sl_on_leader.end_s() - ego_sl_boundary.end_s();
-      if (longi_dist_end <= 0.3) continue;
+      if (!obs.is_lead_vehicle && longi_dist_end <= 0.3) continue;
       // Check lateral overlap
       double overlap = std::min(obs_sl_on_leader.end_l(), ego_sl_boundary.end_l()) -
                  std::max(obs_sl_on_leader.start_l(), ego_sl_boundary.start_l());
@@ -4389,7 +4502,9 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(
           (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
            obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE)
               ? -0.4 : kLatRange;
-      if (lateral_gap > obs_lat_range) continue;
+      // 领航车不做横向 overlap 判定：领航变道时其在领航参考线上居中，
+      // 自车边界投影还在旧车道一侧，lateral_gap 必然超限而被漏选。
+      if (!obs.is_lead_vehicle && lateral_gap > obs_lat_range) continue;
       // Skip if this obstacle is the side obstacle (target_obs) found by
       // FindNearestLcSideObstacle and it is not actually in front of the
       // ego (beside or behind).  Uses IsObstacleInFront with tolerance

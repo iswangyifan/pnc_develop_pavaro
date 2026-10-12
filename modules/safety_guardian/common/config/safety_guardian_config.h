@@ -114,13 +114,17 @@ struct EgoRegionMapConfig {
   // later by ClassifyRegions (ego_body exclusive).
   double front_blind_length_m = 7.0;
 
-  // Front driving corridor along planning path.
+  // Front driving corridor along planning path, starting at the bumper.
+  // front_driving_max_s_m caps length ahead of the bumper. With timed ego
+  // prediction samples, far length is also capped by horizon travel
+  // (last.path_s - first.path_s); absolute end = bumper_s + that length.
+  // Timed samples are axle-origin — do not treat last.path_s as the end.
   double front_driving_lateral_offset_m = 0.5;
   double front_driving_max_s_m = 80.0;
   double front_driving_stop_speed_mps = 0.2;
   // When the paved trajectory enters the lead box, cap the front driving
   // corridor at that path-s. Cut-in and the high-risk forward cap use this
-  // same far-s. Crossing does not: its far-s is max_s / planning stop only.
+  // same far-s. Crossing does not: bumper+horizon / planning stop only.
   // No intersection means no clamp.
   bool front_driving_clamp_to_lead = true;
   double front_driving_lead_bound_margin_m = 0.0;
@@ -450,6 +454,11 @@ struct FrontVehicleCollisionAlarmConfig {
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
   double imminent_ttc_sec = 2.5;
   double critical_ttc_sec = 1.5;
+  // Crossing FCW requires min < |heading_diff| < max (deg). Filters parallel
+  // / oncoming traffic that only clips the crossing polygon. Invalid range
+  // (min >= max) disables the gate.
+  double crossing_heading_min_deg = 30.0;
+  double crossing_heading_max_deg = 150.0;
   std::size_t consecutive_frames = 3;
 };
 

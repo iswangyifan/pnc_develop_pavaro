@@ -323,6 +323,41 @@ void FillStoppingTrajectory(Frame* frame, double cruise_s, double stop_s,
   }
 }
 
+// Axle-origin timed samples: last.path_s is horizon travel, not bumper+travel.
+void FillTimedHorizonSamples(Frame* frame, double horizon_travel_m,
+                             double speed_mps, double dt_sec = 0.2) {
+  auto* predicted = &frame->mutable_ego_model()->ego_predicted_trajectory;
+  predicted->trajectory_valid = true;
+  predicted->source = EgoPredictedTrajectorySource::PLANNING;
+  predicted->horizon_sec =
+      horizon_travel_m / std::max(speed_mps, 1.0e-3);
+  predicted->sample_dt_sec = dt_sec;
+  predicted->trajectory_samples.clear();
+  for (double t = 0.0; t <= predicted->horizon_sec + 1.0e-9; t += dt_sec) {
+    const double s = std::min(horizon_travel_m, speed_mps * t);
+    EgoPredictedTrajectorySample sample;
+    sample.path_s = s;
+    sample.x = s;
+    sample.y = 0.0;
+    sample.theta = 0.0;
+    sample.v = speed_mps;
+    sample.a = 0.0;
+    sample.relative_time = t;
+    predicted->trajectory_samples.push_back(sample);
+  }
+  if (predicted->trajectory_samples.empty() ||
+      predicted->trajectory_samples.back().path_s + 1.0e-6 < horizon_travel_m) {
+    EgoPredictedTrajectorySample sample;
+    sample.path_s = horizon_travel_m;
+    sample.x = horizon_travel_m;
+    sample.y = 0.0;
+    sample.theta = 0.0;
+    sample.v = speed_mps;
+    sample.relative_time = predicted->horizon_sec;
+    predicted->trajectory_samples.push_back(sample);
+  }
+}
+
 void TestCutInSharesDrivingFarWithoutLead() {
   EgoRegionMapTask task(MakeInjector(MakeCutInConfig(true)));
   ExpectTrue(task.Init(), "cut-in no-lead init");
@@ -564,21 +599,25 @@ void TestCutInAlongStraightPathSharesDrivingMaxS() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   FillEgo(&frame, 19.178602);
-  FillStraightPath(&frame, 80.0, 1.0);
+  // Path past bumper+80 so far edge is the bumper-relative max_s cap.
+  FillStraightPath(&frame, 100.0, 1.0);
 
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output), "cut-in straight-path execute");
 
   const auto& regions = frame.world_model().QueryEgoRegionMap();
   const auto& left = regions.left_front_cut_in_area;
+  const double expected_far_x = 6.521 + 80.0;
   ExpectTrue(left.size() > 4U,
              "path-following cut-in should have more than 4 vertices");
-  ExpectNear(PolygonMaxX(left), 80.0, 1.0e-3,
-             "straight path cut-in far edge follows driving max_s");
-  ExpectNear(PolygonMaxX(regions.front_driving_area), 80.0, 1.0e-3,
+  ExpectNear(PolygonMinX(regions.front_driving_area), 6.521, 1.0e-3,
+             "front driving corridor starts at the bumper");
+  ExpectNear(PolygonMaxX(left), expected_far_x, 1.0e-3,
+             "straight path cut-in far edge follows driving max_s from bumper");
+  ExpectNear(PolygonMaxX(regions.front_driving_area), expected_far_x, 1.0e-3,
              "front driving far edge matches cut-in along the path");
-  ExpectNear(PolygonMaxX(regions.left_crossing_area), 80.0, 1.0e-3,
-             "straight path crossing far edge follows max_s / stop");
+  ExpectNear(PolygonMaxX(regions.left_crossing_area), expected_far_x, 1.0e-3,
+             "straight path crossing far edge follows bumper+max_s");
   ExpectNear(PolygonMinY(left), 1.275, 1.0e-3,
              "straight path left cut-in inner edge stays at half width");
   ExpectNear(PolygonMaxY(left), 1.275 + 3.75, 1.0e-3,
@@ -635,6 +674,65 @@ void TestFrontDrivingWithoutLeadKeepsMaxS() {
              "without lead, front driving far edge follows max_s from bumper");
 }
 
+void TestFrontDrivingTimedHorizonStartsAtBumperAndAddsTravel() {
+  EgoRegionMapTask task(MakeInjector(MakeFrontDrivingConfig(true)));
+  ExpectTrue(task.Init(), "front-driving timed-horizon init");
+
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  FillEgo(&frame, 2.841323);
+  // 4 s axle-origin samples end near path_s≈11.4; corridor far = bumper+travel.
+  const double horizon_travel = 11.365291;
+  FillTimedHorizonSamples(&frame, horizon_travel, 2.841323);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output),
+             "front-driving timed-horizon execute");
+
+  const auto& regions = frame.world_model().QueryEgoRegionMap();
+  const double expected_far = 6.521 + horizon_travel;
+  ExpectNear(PolygonMinX(regions.front_driving_area), 6.521, 1.0e-3,
+             "timed-horizon front driving starts at the bumper");
+  ExpectNear(PolygonMaxX(regions.front_driving_area), expected_far, 1.0e-3,
+             "timed-horizon far edge is bumper + sample travel");
+  ExpectNear(PolygonMaxX(regions.left_crossing_area), expected_far, 1.0e-3,
+             "crossing shares bumper+horizon without lead");
+  ExpectTrue(PolygonMaxX(regions.front_driving_area) > horizon_travel + 1.0,
+             "far edge must extend past the axle-origin sample end");
+}
+
+void TestFrontDrivingTimedHorizonClampedByLeadRear() {
+  EgoRegionMapTask task(MakeInjector(MakeFrontDrivingConfig(true)));
+  ExpectTrue(task.Init(), "front-driving timed-horizon lead init");
+
+  InputSnapshot input;
+  // Lead rear ≈ 14.17, between sample end (~11.4) and bumper+horizon (~17.9).
+  AddLead(&input, 99990, 18.062107, -0.086069, 7.792);
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  FillEgo(&frame, 2.841323);
+  const double horizon_travel = 11.365291;
+  FillTimedHorizonSamples(&frame, horizon_travel, 2.841323);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output),
+             "front-driving timed-horizon lead execute");
+
+  const auto& regions = frame.world_model().QueryEgoRegionMap();
+  const double lead_rear_x = 18.062107 - 0.5 * 7.792;
+  const double unclamped_far = 6.521 + horizon_travel;
+  ExpectNear(PolygonMinX(regions.front_driving_area), 6.521, 1.0e-3,
+             "lead-clamped timed driving still starts at the bumper");
+  ExpectNear(PolygonMaxX(regions.front_driving_area), lead_rear_x, 1.0e-3,
+             "timed-horizon far edge is clamped to the lead rear");
+  ExpectTrue(PolygonMaxX(regions.front_driving_area) > horizon_travel + 0.5,
+             "lead clamp still past the axle-origin sample end");
+  ExpectTrue(PolygonMaxX(regions.front_driving_area) + 1.0 < unclamped_far,
+             "lead clamp is tighter than bumper+horizon");
+  ExpectNear(PolygonMaxX(regions.left_crossing_area), unclamped_far, 1.0e-3,
+             "crossing keeps bumper+horizon and is not lead-clamped");
+}
+
 void TestFrontDrivingClampedToLeadRear() {
   EgoRegionMapTask task(MakeInjector(MakeFrontDrivingConfig(true)));
   ExpectTrue(task.Init(), "front-driving lead clamp init");
@@ -666,7 +764,7 @@ void TestFrontDrivingClampedToLeadRearAlongPath() {
   Frame frame;
   frame.Init(1, 1.0, input);
   FillEgo(&frame, 13.7);
-  FillStraightPath(&frame, 80.0, 1.0);
+  FillStraightPath(&frame, 100.0, 1.0);
 
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output), "front-driving path clamp execute");
@@ -674,10 +772,12 @@ void TestFrontDrivingClampedToLeadRearAlongPath() {
   const double lead_rear_x = 40.156158 - 0.5 * 13.120241;
   const auto& regions = frame.world_model().QueryEgoRegionMap();
   const double far_x = PolygonMaxX(regions.front_driving_area);
+  ExpectNear(PolygonMinX(regions.front_driving_area), 6.521, 1.0e-3,
+             "path-following front driving starts at the bumper");
   ExpectNear(far_x, lead_rear_x, 1.0e-3,
              "path-following front driving far edge should sit at the lead rear");
-  ExpectNear(PolygonMaxX(regions.left_crossing_area), 80.0, 1.0e-3,
-             "path-following crossing should keep max_s, not the lead rear");
+  ExpectNear(PolygonMaxX(regions.left_crossing_area), 6.521 + 80.0, 1.0e-3,
+             "path-following crossing keeps bumper+max_s, not the lead rear");
 }
 
 void TestLeadClampFollowsTrajectoryOnUTurn() {
@@ -1135,17 +1235,20 @@ void TestHighRiskFrontCappedAtExtendAlongPath() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   FillEgo(&frame, 10.0);
-  FillStraightPath(&frame, 80.0, 1.0);
+  FillStraightPath(&frame, 100.0, 1.0);
 
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output), "high-risk 8 m cap execute");
 
   const auto& regions = frame.world_model().QueryEgoRegionMap();
   const double high_risk_front = 6.521 + 8.0;
+  const double driving_far = 6.521 + 80.0;
   ExpectNear(PolygonMaxX(regions.ego_left_high_risk_area), high_risk_front,
              1.0e-3, "straight-path high-risk front should stop at bumper+8 m");
-  ExpectNear(PolygonMaxX(regions.front_driving_area), 80.0, 1.0e-3,
-             "front driving still follows the 80 m path");
+  ExpectNear(PolygonMinX(regions.front_driving_area), 6.521, 1.0e-3,
+             "front driving starts at the bumper along the path");
+  ExpectNear(PolygonMaxX(regions.front_driving_area), driving_far, 1.0e-3,
+             "front driving far edge is bumper + max_s along the path");
   ExpectTrue(PolygonMaxX(regions.ego_left_high_risk_area) + 1.0 <
                  PolygonMaxX(regions.front_driving_area),
              "high-risk front must stay shorter than the driving corridor");
@@ -1170,6 +1273,8 @@ int main() {
   deepway::safety_guardian::TestCutInAlongStraightPathSharesDrivingMaxS();
   deepway::safety_guardian::TestCutInAndDrivingStopBeforeLead();
   deepway::safety_guardian::TestFrontDrivingWithoutLeadKeepsMaxS();
+  deepway::safety_guardian::TestFrontDrivingTimedHorizonStartsAtBumperAndAddsTravel();
+  deepway::safety_guardian::TestFrontDrivingTimedHorizonClampedByLeadRear();
   deepway::safety_guardian::TestFrontDrivingClampedToLeadRear();
   deepway::safety_guardian::TestFrontDrivingClampedToLeadRearAlongPath();
   deepway::safety_guardian::TestLeadClampFollowsTrajectoryOnUTurn();

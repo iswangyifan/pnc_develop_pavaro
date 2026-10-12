@@ -37,11 +37,12 @@ class TrajectoryStitcher {
       const double x_diff, const double y_diff, const double theta_diff,
       PublishableTrajectory* const prev_trajectory);
 
- private:
+  // 从板热备：主板还在控车，从板不接管
   static bool IsSlaveStandby(const pnc::HNPStatus* const hnp_status,
                              const double current_timestamp,
                              const double master_control_time);
 
+ private:
   static std::vector<pnc::TrajectoryPoint> ComputeReinitStitchingTrajectory(
       const double planning_cycle_time, const pnc::TruckState& truck_state);
 

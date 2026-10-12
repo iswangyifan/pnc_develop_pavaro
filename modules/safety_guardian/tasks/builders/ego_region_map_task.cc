@@ -243,41 +243,51 @@ geom::Polygon2D BuildPathCorridor(const std::vector<PointT>& points,
   return polygon;
 }
 
-// Last path-s included by BuildPathCorridor (max_s clip and optional stop).
+// Absolute path-s where a timed trajectory first drops to/below stop speed
+// after having moved. False when samples never stop — path end alone is not
+// a stop (timed horizons are axle-origin and may end before bumper+travel).
 template <typename PointT>
-double EffectivePathEndS(const std::vector<PointT>& points, double max_s_m,
-                         double stop_speed_mps, bool stop_on_low_speed) {
-  const double max_s = std::max(0.0, max_s_m);
-  if (points.size() < 2U) {
-    return max_s;
+bool FindLowSpeedStopS(const std::vector<PointT>& points, double stop_speed_mps,
+                       double* stop_s) {
+  if (stop_s == nullptr || points.size() < 2U) {
+    return false;
   }
-
   bool saw_motion = false;
-  double last_s = 0.0;
-  bool have_s = false;
+  double last_moving_s = 0.0;
+  bool have_moving = false;
   for (std::size_t i = 0; i < points.size(); ++i) {
     const auto& point = points[i];
-    if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
-        !std::isfinite(point.theta) || !std::isfinite(point.s)) {
+    if (!std::isfinite(point.s) || !std::isfinite(point.v)) {
       continue;
     }
-    if (point.s > max_s + kEpsilon) {
-      return max_s;
+    if (point.v > stop_speed_mps) {
+      saw_motion = true;
+      last_moving_s = point.s;
+      have_moving = true;
+      continue;
     }
-    if (stop_on_low_speed) {
-      if (point.v > stop_speed_mps) {
-        saw_motion = true;
-      } else if (saw_motion || i > 0U) {
-        break;
-      }
+    if (saw_motion || i > 0U) {
+      *stop_s = have_moving ? last_moving_s : point.s;
+      return true;
     }
-    last_s = point.s;
-    have_s = true;
   }
-  if (!have_s) {
-    return max_s;
+  return false;
+}
+
+// Extend a sliced path to target_s along the last sample attitude.
+template <typename PointT>
+void ExtendSliceToS(std::vector<PointT>* slice, double target_s) {
+  if (slice == nullptr || slice->empty() || !std::isfinite(target_s)) {
+    return;
   }
-  return std::min(last_s, max_s);
+  if (slice->back().s + kEpsilon >= target_s) {
+    return;
+  }
+  auto extended = slice->back();
+  ExtendPathPointToS(&extended, target_s);
+  if (extended.s > slice->back().s + kEpsilon) {
+    slice->push_back(extended);
+  }
 }
 
 // Adjacent-lane band along the path, from inner_lateral to outer_lateral,
@@ -816,11 +826,15 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
       ClampLaneWidth(config.default_lane_width_m, config);
   const double half_w = tractor.half_width_m;
 
-  // 3) Front driving along planning path (stop early if trajectory stops).
-  // Lead clamp is the path-s where this trajectory first enters the lead box.
-  // Ego-heading min-x is not used: on a U-turn the box can hang behind the
-  // bumper in x while the path still meets it further along. Cut-in and the
-  // high-risk forward cap reuse corridor_end_s. Crossing does not.
+  // 3) Front driving corridor along the planning path:
+  //   - starts at the bumper (not the rear axle);
+  //   - far length ahead of bumper = min(front_driving_max_s_m,
+  //     timed-sample horizon travel); absolute end = bumper_s + that length.
+  //     Timed samples are axle-origin — last.path_s is travel, not corridor end;
+  //   - low-speed stop shortens absolute end;
+  //   - lead clamp = first centerline entry into the lead box;
+  //   - path shorter than far-s is extended along the last attitude.
+  // Cut-in / high-risk forward reuse corridor_end_s; crossing skips lead clamp.
   const double driving_half_width =
       half_w + std::max(0.0, config.front_driving_lateral_offset_m);
   const auto& predicted_trajectory =
@@ -836,15 +850,20 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
     driving_path = predicted_trajectory.PathPointsAsTrajectory();
   }
 
-  const double unclamped_driving_max_s =
-      std::max(0.0, config.front_driving_max_s_m);
-  double driving_max_s = unclamped_driving_max_s;
-  double driving_fallback_length = unclamped_driving_max_s;
   const double bumper_s = std::max(0.0, tractor.front_offset_m);
+  double ahead_m = std::max(0.0, config.front_driving_max_s_m);
+  if (stop_on_low_speed && driving_path.size() >= 2U &&
+      std::isfinite(driving_path.front().s) &&
+      std::isfinite(driving_path.back().s)) {
+    const double horizon_travel =
+        std::max(0.0, driving_path.back().s - driving_path.front().s);
+    ahead_m = std::min(ahead_m, horizon_travel);
+  }
+  const double unclamped_driving_max_s = bumper_s + ahead_m;
+  double driving_max_s = unclamped_driving_max_s;
+  double driving_fallback_length = ahead_m;
   const double lead_margin_m = config.front_driving_lead_bound_margin_m;
-  const double driving_query_end_s =
-      driving_path.size() >= 2U ? std::max(driving_path.back().s, bumper_s)
-                                : bumper_s + unclamped_driving_max_s;
+  const double driving_query_end_s = unclamped_driving_max_s;
   if (config.front_driving_clamp_to_lead) {
     double lead_bound_m = 0.0;
     if (LeadRearDistanceAlongTrajectory(
@@ -857,13 +876,30 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   double corridor_end_s = driving_max_s;
+  if (stop_on_low_speed) {
+    double stop_s = 0.0;
+    if (FindLowSpeedStopS(driving_path, stop_speed_mps, &stop_s)) {
+      corridor_end_s = std::min(corridor_end_s, stop_s);
+    }
+  }
   if (driving_path.size() >= 2U) {
-    corridor_end_s = EffectivePathEndS(driving_path, driving_max_s,
-                                       stop_speed_mps, stop_on_low_speed);
-    regions->front_driving_area = BuildPathCorridor(
-        driving_path, driving_half_width, corridor_end_s, 0.0, false);
+    auto driving_slice =
+        SlicePathByS(driving_path, bumper_s, corridor_end_s);
+    ExtendSliceToS(&driving_slice, corridor_end_s);
+    if (driving_slice.size() >= 2U) {
+      regions->front_driving_area = BuildPathCorridor(
+          driving_slice, driving_half_width,
+          std::numeric_limits<double>::infinity(), 0.0, false);
+    } else {
+      const double length = std::max(0.0, corridor_end_s - bumper_s);
+      regions->front_driving_area = {
+          OffsetPoint(bumper, tractor.heading, 0.0, driving_half_width),
+          OffsetPoint(bumper, tractor.heading, 0.0, -driving_half_width),
+          OffsetPoint(bumper, tractor.heading, length, -driving_half_width),
+          OffsetPoint(bumper, tractor.heading, length, driving_half_width)};
+    }
   } else {
-    corridor_end_s = tractor.front_offset_m + driving_fallback_length;
+    corridor_end_s = bumper_s + driving_fallback_length;
     const double length = driving_fallback_length;
     regions->front_driving_area = {
         OffsetPoint(bumper, tractor.heading, 0.0, driving_half_width),
@@ -889,7 +925,7 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
     const double blind_query_end_s =
         blind_path.size() >= 2U
             ? std::max(blind_path.back().s, bumper_s + blind_length)
-            : bumper_s + std::max(blind_length, unclamped_driving_max_s);
+            : bumper_s + std::max(blind_length, ahead_m);
     double lead_bound_m = 0.0;
     if (LeadRearDistanceAlongTrajectory(
             frame->input_snapshot(), ego, blind_path, bumper_s, lead_margin_m,
@@ -984,21 +1020,19 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   BuildSide(false, 0.0, high_risk_rear, 0.0, high_risk_rear, high_risk_outer,
             &right_high_risk_body);
 
-  // 9–12) Cut-in shares the driving far-s (max_s / along-trajectory lead
-  // entry / planning stop). Crossing keeps the same path attitude and
-  // planning stop, but does not clamp to the lead (max_s / planning stop).
-  // Crossing is a spreading funnel (centerline → outer); cut-in is a
-  // constant-width adjacent band.
+  // 9–12) Cut-in shares driving far-s (bumper+horizon / lead / stop).
+  // Crossing keeps bumper+horizon and planning stop, no lead clamp.
+  // Crossing is a spreading funnel; cut-in is a constant-width band.
   const double side_start_s = tractor.front_offset_m;
   const double cut_in_end_s = corridor_end_s;
   const double cut_in_length = std::max(0.0, cut_in_end_s - side_start_s);
 
   double crossing_end_s = unclamped_driving_max_s;
-  if (driving_path.size() >= 2U) {
-    crossing_end_s = EffectivePathEndS(driving_path, unclamped_driving_max_s,
-                                       stop_speed_mps, stop_on_low_speed);
-  } else {
-    crossing_end_s = tractor.front_offset_m + unclamped_driving_max_s;
+  if (stop_on_low_speed) {
+    double stop_s = 0.0;
+    if (FindLowSpeedStopS(driving_path, stop_speed_mps, &stop_s)) {
+      crossing_end_s = std::min(crossing_end_s, stop_s);
+    }
   }
   const double crossing_length =
       std::max(0.0, crossing_end_s - side_start_s);
@@ -1009,6 +1043,9 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   } else {
     side_path = driving_path;
   }
+  ExtendSliceToS(
+      &side_path,
+      std::max(crossing_end_s, std::max(cut_in_end_s, corridor_end_s)));
 
   const double crossing_v_mps =
       std::max(0.0, config.crossing_max_speed_kph) * kKphToMps;

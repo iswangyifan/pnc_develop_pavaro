@@ -358,8 +358,26 @@ bool MultiCandiTrajOptimizer::BuildCandidateFromFuture(
   const bool leader_changing_lane = on_leader_path && lead != nullptr &&
                                     lead->is_valided() &&
                                     lead->is_lane_change();
+  // 自车起点离领航车线超过半个车道：领航车已在别的车道，跟它走本身就是换道。
+  bool leader_in_other_lane = false;
+  if (on_leader_path) {
+    const auto& ref_line = candidate->ref_line_info->reference_line();
+    pnc::SLPoint start_sl;
+    double lane_left = 0.0;
+    double lane_right = 0.0;
+    if (ref_line.XYToSL(pnc::Vec2d(init_state_(0), init_state_(1)),
+                        &start_sl) &&
+        ref_line.GetLaneWidth(start_sl.s(), &lane_left, &lane_right)) {
+      leader_in_other_lane =
+          start_sl.l() > lane_left || start_sl.l() < -lane_right;
+    }
+  }
+  if (leader_in_other_lane && !leader_changing_lane) {
+    ADEBUG << "[MultiCandiOpt] " << tag
+           << " follows a leader already in another lane, may cross lanes";
+  }
   candidate->eudm_allow_cross_lane =
-      leader_changing_lane ||
+      leader_changing_lane || leader_in_other_lane ||
       lat_action == EudmLatAction::LANE_CHANGE_LEFT ||
       lat_action == EudmLatAction::LANE_CHANGE_RIGHT ||
       lat_action == EudmLatAction::NUDGE;
