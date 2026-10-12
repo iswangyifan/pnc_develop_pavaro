@@ -15,6 +15,7 @@
 #include "eudm.pb.h"
 #include "planning_task_config.pb.h"
 #include "tasks/deciders/eudm/safety_checker/safety_checker.h"
+#include "vehicle_signal.pb.h"
 
 namespace deepway {
 namespace planning {
@@ -459,9 +460,17 @@ class ForwardSimulation {
       obstacle_groups_;
   static thread_local std::vector<pnc::PathPoint> shifted_path_;
   // Ego's lateral distance (l) on the platoon leader reference line, computed
-  // in EgoAgentForwardSimOneStep.  Used by ComputeLcObstacleAvoidanceSteer to
-  // infer lane-change direction when current_turn_signal() is TURN_NONE.
+  // in ClosedLoopSimulate.  Used to infer the leader's turn direction when
+  // current_turn_signal() is TURN_NONE.
   static thread_local double ego_platoon_l_;
+  // Leader turn / lane-change direction for the current planning cycle,
+  // evaluated in ClosedLoopSimulate and retained for a short hold time after
+  // the leader's turn signal is switched off.  Read by
+  // EgoAgentForwardSimOneStep and ComputeLcObstacleAvoidanceSteerAndAcc.
+  static thread_local pnc::TurnSignal lc_turn_dir_;
+  // Wall-clock time (s) when lc_turn_dir_ was last refreshed from a valid
+  // leader turn signal; used to implement the hold.
+  static thread_local double lc_turn_dir_last_seen_time_;
   static std::unordered_map<std::string, bool> obs_is_static_;
 
   // Lightweight lead-vehicle precomputation step, holding only the fields
