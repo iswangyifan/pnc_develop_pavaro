@@ -4486,7 +4486,7 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(
       double longi_dist =
           obs_sl_on_leader.start_s() - ego_sl_boundary.end_s();
       double longi_dist_end = obs_sl_on_leader.end_s() - ego_sl_boundary.end_s();
-      if (longi_dist_end <= 0.3) continue;
+      if (!obs.is_lead_vehicle && longi_dist_end <= 0.3) continue;
       // Check lateral overlap
       double overlap = std::min(obs_sl_on_leader.end_l(), ego_sl_boundary.end_l()) -
                  std::max(obs_sl_on_leader.start_l(), ego_sl_boundary.start_l());
@@ -4502,7 +4502,9 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(
           (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
            obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE)
               ? -0.4 : kLatRange;
-      if (lateral_gap > obs_lat_range) continue;
+      // 领航车不做横向 overlap 判定：领航变道时其在领航参考线上居中，
+      // 自车边界投影还在旧车道一侧，lateral_gap 必然超限而被漏选。
+      if (!obs.is_lead_vehicle && lateral_gap > obs_lat_range) continue;
       // Skip if this obstacle is the side obstacle (target_obs) found by
       // FindNearestLcSideObstacle and it is not actually in front of the
       // ego (beside or behind).  Uses IsObstacleInFront with tolerance
