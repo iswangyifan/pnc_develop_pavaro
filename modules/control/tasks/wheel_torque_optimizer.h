@@ -49,6 +49,7 @@ class WheelTorqueOptimizer : public Task {
 
   const planning::ADCTrajectory* trajectory_message_ = nullptr;
   double previous_acceleration_cmd_ = 0.0;
+  double previous_acceleration_cmd2_ = 0.0;
   double previous_wheel_torque_cmd_ = 0.0;
   int start_control_counter_ = 0;
   bool last_stop_flag_ = 0;

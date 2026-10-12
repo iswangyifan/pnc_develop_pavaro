@@ -609,8 +609,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = std::min(acceleration_cmd, -2.0);
-      // acceleration_cmd = std::max(-2.0,
-      //     previous_acceleration_cmd_ - config_.vehicle_jerk_limit() * FLAGS_control_period);
+      acceleration_cmd = std::max(-2.0,
+          previous_acceleration_cmd2_ - config_.vehicle_jerk_limit() * FLAGS_control_period);
       cmd->set_standstill_brake(true);
       cmd->mutable_vehicle_body_control()->set_temporary_stop_request(true);
       ADEBUG << "STOP Logic: Triggered, entering hold mode.";
@@ -620,8 +620,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = std::min(acceleration_cmd, -2.0);
-      // acceleration_cmd = std::max(-2.0,
-      //     previous_acceleration_cmd_ - config_.vehicle_jerk_limit() * FLAGS_control_period);
       cmd->set_standstill_brake(true);
       cmd->mutable_vehicle_body_control()->set_temporary_stop_request(true);
       ADEBUG << "STOP Logic: Triggered, entering hold mode.";
@@ -664,13 +662,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   } else {
     cmd->set_ebs_tmp_stop_req(false);
   }
-
-  // // 扭矩补偿
-  // if (pnc::TruckStateProvider::speed() <= 2.0) {
-  //   wheel_torque_cmd = 1.0 * wheel_torque_cmd;
-  // } else {
-  //   wheel_torque_cmd = 1.4 * wheel_torque_cmd;
-  // }
+  previous_acceleration_cmd2_ = acceleration_cmd;
 
   ADEBUG << "wheel_torque_cmd after "
             "InverseLongitudinalModel: "
