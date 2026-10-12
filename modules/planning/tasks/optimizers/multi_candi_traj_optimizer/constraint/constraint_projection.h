@@ -239,6 +239,9 @@ class ConstraintProjection {
     // 时，两侧各取车道与虚拟车道外扩后更宽的那个。不比查询点更紧。
     double avoid_min = 0.0;
     double avoid_max = 0.0;
+    // 查询点在两侧上限外的距离（在里面为 0），判种子出界用。
+    double avoid_out_min = 0.0;
+    double avoid_out_max = 0.0;
     // 查询点的 l 及其投影脚点、左法向，省掉调用方再投影一次。
     double ref_l = 0.0;
     Position proj_point = Position::Zero();
@@ -275,6 +278,13 @@ class ConstraintProjection {
   int bound_missing_steps_ = 0;
   int lane_dropped_step_ = -1;
   int road_dropped_step_ = -1;
+  // 种子出避让上限的第一步（两侧各一个），-1 表示没出。
+  int avoid_dropped_min_step_ = -1;
+  int avoid_dropped_max_step_ = -1;
+  // 每步边界只算一次（已按上面停用避让上限），判绕行侧别和路沿半平面共用；
+  // ok 为 0 表示这步取不到。
+  std::vector<LateralBounds> step_bounds_;
+  std::vector<char> step_bounds_ok_;
   std::vector<std::string> crossing_yield_ids_;
 
   // 每步的横向边界，出口验收核对它。lo/hi 是实际写进 step_half_planes_ 的那
