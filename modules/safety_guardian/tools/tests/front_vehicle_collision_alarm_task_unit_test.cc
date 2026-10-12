@@ -245,6 +245,7 @@ void TestCrossingCollisionTtcLatches() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(24);
+  obstacle.heading = M_PI / 2.0;
   obstacle.region.left_crossing_area = true;
   obstacle.ttc_sec = 25.0;
   obstacle.sl_coordinate.SL_l = 5.0;
@@ -623,14 +624,30 @@ void TestLateralCollisionInCrossingAreaStillFires() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(23);
+  obstacle.heading = M_PI / 2.0;
   obstacle.ttc_sec = 2.0;
   obstacle.region.left_crossing_area = true;
   SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.2);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "crossing lateral execute");
+  ExpectTrue(AlarmActive(frame),
+             "LEFT contact in crossing area should enter crossing FCW");
+}
+
+void TestParallelHeadingInCrossingAreaDoesNotFire() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(47);
+  obstacle.heading = 0.0;  // parallel to ego
+  obstacle.ttc_sec = 2.0;
+  obstacle.region.left_crossing_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.2);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "parallel crossing execute");
   ExpectTrue(!AlarmActive(frame),
-             "LEFT contact in crossing area must not enter crossing FCW");
+             "parallel heading in crossing area must not enter crossing FCW");
 }
 
 void TestCrossingCollisionPastLeadAtTtcDoesNotAlarm() {
@@ -641,6 +658,7 @@ void TestCrossingCollisionPastLeadAtTtcDoesNotAlarm() {
       MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0,
                         /*lead_speed_mps=*/10.0);
   auto obstacle = MakeVehicle(40);
+  obstacle.heading = M_PI / 2.0;
   obstacle.region.left_crossing_area = true;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 14.0);
   obstacle.collision_info.collision_x = 14.0;
@@ -657,6 +675,7 @@ void TestCrossingCollisionWithinLeadStillFires() {
   // Lead rear now at x=20. Collision at x=8 is still before the rear.
   Frame frame = MakeFrameWithLead(/*lead_center_x=*/25.0, /*lead_length=*/10.0);
   auto obstacle = MakeVehicle(41);
+  obstacle.heading = M_PI / 2.0;
   obstacle.region.left_crossing_area = true;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 8.0);
   obstacle.collision_info.collision_x = 8.0;
@@ -676,6 +695,7 @@ void TestCrossingCollisionPastCurrentRearButBeforeTtcRearStillFires() {
       MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0,
                         /*lead_speed_mps=*/10.0);
   auto obstacle = MakeVehicle(45);
+  obstacle.heading = M_PI / 2.0;
   obstacle.region.left_crossing_area = true;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 8.0);
   obstacle.collision_info.collision_x = 8.0;
@@ -692,6 +712,7 @@ void TestCrossingCollisionPastCurrentRearNoSpeedDoesNotAlarm() {
   // No lead speed → crossing gate degenerates to current rear (x=2).
   Frame frame = MakeFrameWithLead(/*lead_center_x=*/7.0, /*lead_length=*/10.0);
   auto obstacle = MakeVehicle(46);
+  obstacle.heading = M_PI / 2.0;
   obstacle.region.left_crossing_area = true;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0, 8.0);
   obstacle.collision_info.collision_x = 8.0;
@@ -1323,6 +1344,7 @@ int main() {
   deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
   deepway::safety_guardian::TestLateralCollisionDoesNotTriggerFront();
   deepway::safety_guardian::TestLateralCollisionInCrossingAreaStillFires();
+  deepway::safety_guardian::TestParallelHeadingInCrossingAreaDoesNotFire();
   deepway::safety_guardian::TestCrossingCollisionPastLeadAtTtcDoesNotAlarm();
   deepway::safety_guardian::TestCrossingCollisionWithinLeadStillFires();
   deepway::safety_guardian::

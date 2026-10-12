@@ -91,6 +91,14 @@ bool IsFrontContactRegion(CollisionContactRegion region) {
          region == CollisionContactRegion::FRONT_RIGHT;
 }
 
+bool IsCrossingContactRegion(CollisionContactRegion region) {
+  // Crossing FCW also accepts pure side first-entry (LEFT/RIGHT): lateral
+  // cut-through often hits the flank before the front bumper corner.
+  return IsFrontContactRegion(region) ||
+         region == CollisionContactRegion::LEFT ||
+         region == CollisionContactRegion::RIGHT;
+}
+
 bool InDrivingCorridor(const WorldModelObstacle& obstacle) {
   if (obstacle.collision_info.has_collision) {
     const CollisionContactRegion region =
@@ -111,7 +119,7 @@ bool InDrivingCorridor(const WorldModelObstacle& obstacle) {
 
 bool InCrossingArea(const WorldModelObstacle& obstacle) {
   if (!obstacle.collision_info.has_collision ||
-      !IsFrontContactRegion(obstacle.collision_info.contact_region)) {
+      !IsCrossingContactRegion(obstacle.collision_info.contact_region)) {
     return false;
   }
   return obstacle.region.left_crossing_area ||

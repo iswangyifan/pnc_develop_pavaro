@@ -1350,6 +1350,16 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &front_vehicle.consecutive_frames, line_num,
                      error_message);
   }
+  if (key ==
+      "classified_risk.front_vehicle_collision.crossing_heading_min_deg") {
+    return ApplyDouble(key, value, &front_vehicle.crossing_heading_min_deg,
+                       line_num, error_message);
+  }
+  if (key ==
+      "classified_risk.front_vehicle_collision.crossing_heading_max_deg") {
+    return ApplyDouble(key, value, &front_vehicle.crossing_heading_max_deg,
+                       line_num, error_message);
+  }
 
   auto &front_vru = config->classified_risk.front_vru_collision;
   if (key == "classified_risk.front_vru_collision.enabled") {
