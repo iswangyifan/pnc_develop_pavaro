@@ -5,6 +5,7 @@
 #ifndef SAFETY_GUARDIAN_COMMON_WORLD_PREDICTION_OBSTACLE_UTILS_H_
 #define SAFETY_GUARDIAN_COMMON_WORLD_PREDICTION_OBSTACLE_UTILS_H_
 
+#include <cstddef>
 #include <cstdint>
 
 #include "common/world/world_model.h"
@@ -46,10 +47,32 @@ WorldModelObstacle::PredictionTrajectory BuildKinematicTrajectory(
     const WorldModelObstacle& obstacle, double horizon_sec,
     uint32_t maneuver_type, double sample_dt_sec = 0.5);
 
+// Front-corridor longitudinal constant deceleration along lon_ca_heading.
+// Speeds are clamped to >= 0 (no reverse). Uses obstacle.lon_ca_* fields.
+WorldModelObstacle::PredictionTrajectory BuildLongitudinalCATrajectory(
+    const WorldModelObstacle& obstacle, double horizon_sec,
+    double sample_dt_sec = 0.2);
+
+// True when obstacle is ahead in the soft-TTC-style front corridor and
+// kalman longitudinal speed along path_heading is forward.
+bool EvaluateLonCaCorridorCandidate(const WorldModelObstacle& obstacle,
+                                    double ego_front_offset_m,
+                                    double ego_half_width_m,
+                                    const PredictionObstacleCollisionConfig& config,
+                                    double* a_lon_mps2, double* v_lon_mps);
+
+// Enter/exit hysteresis for R1. Writes obstacle.lon_ca_* when active.
+void UpdateLonCaGate(const PredictionObstacleCollisionConfig& config,
+                     bool corridor_ok, double a_lon_mps2, double v_lon_mps,
+                     double path_heading, bool* gate_active,
+                     std::size_t* enter_streak, std::size_t* exit_streak,
+                     WorldModelObstacle* obstacle);
+
 // Rewrites prediction_trajectories in place per UsePredictionTrajectoryByManeuver.
 void ApplyPredictionTrajectorySourcePolicy(WorldModelObstacle* obstacle,
                                            double horizon_sec);
 // Shared by collision evaluation and debug/pause-time visualization.
+// When obstacle.lon_ca_active, returns kinematic_ca_lon and overrides History Fit.
 std::vector<WorldModelObstacle::PredictionTrajectory> SelectCollisionTrajectories(
     const WorldModelObstacle& obstacle, const PredictionObstacleCollisionConfig& config,
     std::string* source, std::string* reason);

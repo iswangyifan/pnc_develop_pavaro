@@ -416,6 +416,17 @@ struct PredictionObstacleCollisionConfig {
   // Who writes processed obstacle.vx/vy after ingest. Kalman remains default.
   ObstacleVelocitySource obstacle_velocity_source =
       ObstacleVelocitySource::kKalman;
+  // R1: front-corridor gated longitudinal constant-deceleration collision
+  // polyline (overrides History Fit when active). Lateral ay is unused.
+  bool lon_ca_enabled = false;
+  double lon_ca_a_enter_mps2 = 1.0;
+  double lon_ca_a_exit_mps2 = 0.5;
+  std::size_t lon_ca_enter_confirm_frames = 2;
+  std::size_t lon_ca_exit_confirm_frames = 3;
+  // |SL_l| gate uses max(ego_half_width_m, this), matching soft-TTC corridor.
+  double lon_ca_lat_gate_m = 4.0;
+  bool lon_ca_require_ego_lane = false;
+  double lon_ca_sample_dt_sec = 0.2;
 };
 
 struct OccCollisionConfig {

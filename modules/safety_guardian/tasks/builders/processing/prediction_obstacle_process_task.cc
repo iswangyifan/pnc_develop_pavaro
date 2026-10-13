@@ -773,16 +773,42 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   const auto collision_begin = std::chrono::steady_clock::now();
   const PredictionObstacleCollisionConfig collision = config != nullptr
         ? config->prediction_obstacle_collision : PredictionObstacleCollisionConfig{};
+  const double ego_front_offset_m =
+      config != nullptr ? config->ego_geometry.ego_front_offset_m : 6.521;
+  const double ego_half_width_m =
+      config != nullptr ? config->ego_geometry.ego_half_width_m : 1.3;
   for (auto& obstacle : world_model->processed_prediction_obstacles) {
     obstacle.collision_prediction_cached = true;
     obstacle.collision_prediction_config_source = collision.obstacle_trajectory_source;
     obstacle.collision_prediction_config_kinematic = collision.use_kinematic_trajectory;
     obstacle.collision_prediction_horizon_sec = collision.future_trajectory_horizon_sec;
     if (obstacle.is_static) {
+      auto& hist = histories_[obstacle.id];
+      hist.lon_ca_active = false;
+      hist.lon_ca_enter_streak = 0;
+      hist.lon_ca_exit_streak = 0;
+      obstacle.lon_ca_active = false;
       obstacle.collision_prediction_trajectories.clear();
       obstacle.collision_prediction_source = "static";
       obstacle.collision_prediction_reason = "static_obstacle";
       continue;
+    }
+    double a_lon = 0.0;
+    double v_lon = 0.0;
+    const bool corridor_ok = EvaluateLonCaCorridorCandidate(
+        obstacle, ego_front_offset_m, ego_half_width_m, collision, &a_lon,
+        &v_lon);
+    auto& hist = histories_[obstacle.id];
+    UpdateLonCaGate(collision, corridor_ok, a_lon, v_lon,
+                    obstacle.sl_coordinate.path_heading, &hist.lon_ca_active,
+                    &hist.lon_ca_enter_streak, &hist.lon_ca_exit_streak,
+                    &obstacle);
+    // Companion R2: while lon-CA is active, expose kalman speed for soft TTC /
+    // classification consistency with the collision polyline.
+    if (obstacle.lon_ca_active) {
+      obstacle.vx = obstacle.kalman_vx;
+      obstacle.vy = obstacle.kalman_vy;
+      obstacle.velocity_source = "kalman";
     }
     obstacle.collision_prediction_trajectories = SelectCollisionTrajectories(
         obstacle, collision, &obstacle.collision_prediction_source,

@@ -67,9 +67,10 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool enabled =
         config.platoon_safety.observer_emergency_confirm_enabled;
     const bool v2v_brake =
-        frame->input_snapshot().v2v_vehicle_body.received &&
+        frame->input_snapshot().chassis_snapshot.has_vehicle_body_info() &&
         frame->input_snapshot()
-            .v2v_vehicle_body_snapshot.manual_emergency_brake();
+            .chassis_snapshot.vehicle_body_info()
+            .emergency_light_signal();
     const std::size_t hold_before = observer_emergency_confirm_.hold().size();
     observer_emergency_confirm_.Apply(enabled, v2v_brake, ledger);
     const std::size_t hold_after = observer_emergency_confirm_.hold().size();

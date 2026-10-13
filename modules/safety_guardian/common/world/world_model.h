@@ -265,6 +265,11 @@ struct WorldModelObstacle {
   std::vector<PredictionTrajectory> collision_prediction_trajectories;
   bool collision_prediction_cached = false;
   bool history_fit_skipped = false;
+  // R1 front lon-CA gate result for this frame (set by ProcessTask).
+  bool lon_ca_active = false;
+  double lon_ca_v0_mps = 0.0;
+  double lon_ca_a_mps2 = 0.0;
+  double lon_ca_heading = 0.0;
   std::string collision_prediction_config_source;
   bool collision_prediction_config_kinematic = true;
   double collision_prediction_horizon_sec = 0.0;
