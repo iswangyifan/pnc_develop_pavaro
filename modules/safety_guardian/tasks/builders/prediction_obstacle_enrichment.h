@@ -5,11 +5,12 @@
 #ifndef SAFETY_GUARDIAN_TASKS_BUILDERS_PREDICTION_OBSTACLE_ENRICHMENT_H_
 #define SAFETY_GUARDIAN_TASKS_BUILDERS_PREDICTION_OBSTACLE_ENRICHMENT_H_
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
-#include <optional>
 
 #include "common/config/safety_guardian_config.h"
 #include "common/types/ego_state.h"
@@ -151,6 +152,10 @@ struct ObstacleHistoryBuffer {
   bool has_trend_velocity = false;
   double trend_world_vx = 0.0;
   double trend_world_vy = 0.0;
+  // Front longitudinal CA gate (R1) hysteresis across frames.
+  bool lon_ca_active = false;
+  std::size_t lon_ca_enter_streak = 0;
+  std::size_t lon_ca_exit_streak = 0;
 };
 
 using ObstacleHistoryMap = std::unordered_map<uint32_t, ObstacleHistoryBuffer>;

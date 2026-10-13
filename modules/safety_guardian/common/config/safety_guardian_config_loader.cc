@@ -1259,6 +1259,38 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     }
     return true;
   }
+  if (key == "collision.lon_ca_enabled") {
+    return ApplyBool(key, value, &collision.lon_ca_enabled, line_num,
+                     error_message);
+  }
+  if (key == "collision.lon_ca_a_enter_mps2") {
+    return ApplyDouble(key, value, &collision.lon_ca_a_enter_mps2, line_num,
+                       error_message);
+  }
+  if (key == "collision.lon_ca_a_exit_mps2") {
+    return ApplyDouble(key, value, &collision.lon_ca_a_exit_mps2, line_num,
+                       error_message);
+  }
+  if (key == "collision.lon_ca_enter_confirm_frames") {
+    return ApplySize(key, value, &collision.lon_ca_enter_confirm_frames,
+                     line_num, error_message);
+  }
+  if (key == "collision.lon_ca_exit_confirm_frames") {
+    return ApplySize(key, value, &collision.lon_ca_exit_confirm_frames,
+                     line_num, error_message);
+  }
+  if (key == "collision.lon_ca_lat_gate_m") {
+    return ApplyDouble(key, value, &collision.lon_ca_lat_gate_m, line_num,
+                       error_message);
+  }
+  if (key == "collision.lon_ca_require_ego_lane") {
+    return ApplyBool(key, value, &collision.lon_ca_require_ego_lane, line_num,
+                     error_message);
+  }
+  if (key == "collision.lon_ca_sample_dt_sec") {
+    return ApplyDouble(key, value, &collision.lon_ca_sample_dt_sec, line_num,
+                       error_message);
+  }
 
   auto &occ_collision = config->occ_collision;
   if (key == "occ.collision_enabled") {
