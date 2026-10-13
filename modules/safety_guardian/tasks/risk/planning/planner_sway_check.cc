@@ -184,7 +184,7 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
       same_sign_ratio + 1.0e-6 < config.sway_same_sign_max_ratio;
 
   const std::size_t warn_count =
-      config.sway_min_count == 0 ? 3 : config.sway_min_count;
+      config.sway_min_count == 0 ? 2 : config.sway_min_count;
   std::size_t brake_count = config.sway_brake_min_count == 0
                                 ? 4
                                 : config.sway_brake_min_count;

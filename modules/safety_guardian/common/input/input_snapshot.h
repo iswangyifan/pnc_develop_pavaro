@@ -150,6 +150,8 @@ struct InputSnapshot {
   TopicState trailer_detection;
   TopicState localization;
   TopicState chassis;
+  // V2V lead vehicle_body (separate from ego chassis vehicle_body).
+  TopicState v2v_vehicle_body;
   TopicState planning;
   TopicState control;
   TopicState occ_obstacles;
@@ -159,6 +161,8 @@ struct InputSnapshot {
 
   pnc::Localization localization_snapshot;
   pnc::ChassisInfo chassis_snapshot;
+  // Lead/observer body from /v2v/data_interface/chassis/vehicle_body.
+  pnc::VehicleBodyInfo v2v_vehicle_body_snapshot;
   PlanningSnapshot planning_snapshot;
   pnc::EmLanes em_lane_snapshot;
   LaneSnapshot reference_line_snapshot;

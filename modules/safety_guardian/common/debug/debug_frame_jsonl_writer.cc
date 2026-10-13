@@ -1095,7 +1095,11 @@ void WriteRiskEvidences(const std::vector<DebugRiskEvidence>& evidences,
     WriteRiskDetails(evidence.details, output);
     *output << ",\"suggested_action\":";
     WriteSuggestedAction(evidence.suggested_action, output);
-    *output << ",\"reason\":\"" << JsonEscape(evidence.reason) << "\"}";
+    *output << ",\"reason\":\"" << JsonEscape(evidence.reason)
+            << "\",\"upgraded_by_manual_emergency_brake\":"
+            << (evidence.upgraded_by_manual_emergency_brake ? "true"
+                                                            : "false")
+            << "}";
   }
   *output << "]";
 }

@@ -913,6 +913,8 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   debug_evidence.type = evidence.type;
   debug_evidence.severity = evidence.severity;
   debug_evidence.reason = evidence.reason;
+  debug_evidence.upgraded_by_manual_emergency_brake =
+      evidence.upgraded_by_manual_emergency_brake;
 
   debug_evidence.suggested_action.lateral_not_action =
       evidence.suggested_action.lateral_not_action;

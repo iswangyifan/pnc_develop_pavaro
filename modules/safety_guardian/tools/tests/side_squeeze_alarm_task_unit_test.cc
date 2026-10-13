@@ -1260,7 +1260,7 @@ void TestStaticPositiveWarningGapStillOccupancy() {
              "is_static parked hug in [0, warning_gap] should occupancy");
 }
 
-void TestSameIdCutInSuppressesSqueeze() {
+void TestSameIdCutInKeepsSqueezeLampAtTaskLevel() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
@@ -1276,10 +1276,11 @@ void TestSameIdCutInSuppressesSqueeze() {
   InjectCutInEvidence(&frame, 51);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "same-id cut-in squeeze execute");
-  ExpectTrue(!AlarmActive(frame),
-             "same-id POTENTIAL_CUT_IN must suppress side squeeze");
+  // Task no longer clears the lamp; ClassifiedRiskTask post-pass clears cut-in.
+  ExpectTrue(AlarmActive(frame),
+             "same-id POTENTIAL_CUT_IN must not clear squeeze at task level");
   ExpectTrue(FindClassified(frame, RiskType::SIDE_SQUEEZE) != nullptr,
-             "HMI suppression must retain SIDE_SQUEEZE evidence");
+             "SIDE_SQUEEZE evidence must still be written");
 }
 
 void TestOtherIdCutInDoesNotSuppressSqueeze() {
@@ -1529,7 +1530,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestStaticResidualVyDoesNotTtc();
   deepway::safety_guardian::TestStaticNegativeGapDoesNotOccupancy();
   deepway::safety_guardian::TestStaticPositiveWarningGapStillOccupancy();
-  deepway::safety_guardian::TestSameIdCutInSuppressesSqueeze();
+  deepway::safety_guardian::TestSameIdCutInKeepsSqueezeLampAtTaskLevel();
   deepway::safety_guardian::TestOtherIdCutInDoesNotSuppressSqueeze();
   deepway::safety_guardian::TestFrenetLatTtcIgnoresBodyVy();
   deepway::safety_guardian::TestFrenetLatTtcUsesSlLDot();

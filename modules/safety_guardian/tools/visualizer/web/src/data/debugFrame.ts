@@ -592,6 +592,14 @@ export interface AlarmsDebug {
   left_warn?: boolean | null;
   right_warn?: boolean | null;
   rear_warn?: boolean | null;
+  ego_inssufficient_braking_warn?: boolean | null;
+  ego_drifting_warn?: boolean | null;
+  ego_sway_warn?: boolean | null;
+  ego_sway_brake?: boolean | null;
+  ego_crosslane_warn?: boolean | null;
+  ego_hard_steering_warn?: boolean | null;
+  road_slippery_warn?: boolean | null;
+  trajectory_sanity_warn?: boolean | null;
   reserved_1?: boolean | null;
   reserved_2?: boolean | null;
   reserved_3?: boolean | null;
@@ -599,6 +607,7 @@ export interface AlarmsDebug {
   reserved_5?: boolean | null;
 }
 
+// Order matches DebugAlarms / AlarmOutput / JSONL WriteAlarmsObject.
 export const ALARM_CHANNEL_LABELS: ReadonlyArray<{
   key: keyof AlarmsDebug;
   label: string;
@@ -620,12 +629,34 @@ export const ALARM_CHANNEL_LABELS: ReadonlyArray<{
   { key: "left_warn", label: "左侧碰撞风险提示" },
   { key: "right_warn", label: "右侧碰撞风险提示" },
   { key: "rear_warn", label: "后碰撞风险提示" },
+  { key: "ego_inssufficient_braking_warn", label: "制动能力不足" },
+  { key: "ego_drifting_warn", label: "车辆漂移" },
+  // ego_sway_brake stays on AlarmsDebug / JSONL but is not a separate UI
+  // channel; level (一级预警 / 二级制动) is shown in Risk Summary.
+  { key: "ego_sway_warn", label: "画龙预警" },
+  { key: "ego_crosslane_warn", label: "压线预警" },
+  { key: "ego_hard_steering_warn", label: "急打方向" },
+  { key: "road_slippery_warn", label: "路面湿滑" },
+  { key: "trajectory_sanity_warn", label: "轨迹合理性" },
   { key: "reserved_1", label: "预留1" },
   { key: "reserved_2", label: "预留2" },
   { key: "reserved_3", label: "预留3" },
   { key: "reserved_4", label: "预留4" },
   { key: "reserved_5", label: "预留5" },
 ];
+
+/** Wire-equivalent sway level for Risk Summary (uint32 0/1/2). */
+export function egoSwayLevelLabel(
+  alarms: AlarmsDebug | null | undefined,
+): string {
+  if (alarms?.ego_sway_brake === true) {
+    return "二级制动";
+  }
+  if (alarms?.ego_sway_warn === true) {
+    return "一级预警";
+  }
+  return "关";
+}
 
 export function activeAlarmChannels(
   alarms: AlarmsDebug | null | undefined,

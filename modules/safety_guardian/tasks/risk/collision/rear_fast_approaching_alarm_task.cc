@@ -588,11 +588,8 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   const RiskSeverity severity =
       alarm->active ? best_severity : RiskSeverity::NONE;
   if (alarm->active) {
-    if (classified_alarm::HasEqualOrHigherLedgerTypeForTarget(
-            frame->safety_codriver_model().risk_ledger, RiskType::SIDE_SQUEEZE,
-            hit_id, severity)) {
-      alarm->active = false;
-    }
+    // Same-ID class-lamp priority vs side_squeeze is applied once in
+    // ClassifiedRiskTask (SuppressSameIdClassifiedHmiAlarms); keep lamp+ledger.
     alarms->rear_warn.active = true;
     if (light_left) {
       alarms->left_warn.active = true;

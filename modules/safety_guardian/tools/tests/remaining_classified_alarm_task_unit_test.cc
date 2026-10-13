@@ -12,6 +12,8 @@
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "common/risk/risk_evidence.h"
+#include "common/safety_codriver/alarm_output.h"
+#include "tasks/risk/collision/classified_alarm_utils.h"
 #include "tasks/risk/collision/multiple_vru_alarm_task.h"
 #include "tasks/risk/collision/potential_cut_in_alarm_task.h"
 #include "tasks/risk/collision/rear_fast_approaching_alarm_task.h"
@@ -374,7 +376,31 @@ void InjectSqueezeEvidence(Frame* frame, uint32_t obstacle_id) {
   frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
 }
 
-void TestSameIdSqueezeSuppressesRearFastApproach() {
+void InjectNearEvidence(RiskLedger* ledger, RiskType type,
+                        uint32_t obstacle_id) {
+  RiskEvidence evidence;
+  evidence.type = type;
+  evidence.severity = RiskSeverity::WARNING;
+  ObstacleNearDetails details;
+  details.obstacle_id = obstacle_id;
+  details.target_id = std::to_string(obstacle_id);
+  evidence.details = details;
+  ledger->AddEvidence(evidence);
+}
+
+void InjectCollisionEvidence(RiskLedger* ledger, RiskType type,
+                             uint32_t obstacle_id) {
+  RiskEvidence evidence;
+  evidence.type = type;
+  evidence.severity = RiskSeverity::WARNING;
+  ObstacleCollisionDetails details;
+  details.obstacle_id = obstacle_id;
+  details.target_id = std::to_string(obstacle_id);
+  evidence.details = details;
+  ledger->AddEvidence(evidence);
+}
+
+void TestSameIdSqueezeKeepsRearLampAtTaskLevel() {
   RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kLeft);
@@ -387,11 +413,54 @@ void TestSameIdSqueezeSuppressesRearFastApproach() {
   InjectSqueezeEvidence(&frame, 71);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "same-id squeeze rear execute");
-  ExpectTrue(!frame.safety_codriver_model()
-                  .alarms.rear_fast_approach_veh_warn.active,
-             "same-id SIDE_SQUEEZE must suppress rear fast approach");
+  // Task no longer clears rear; ClassifiedRiskTask post-pass clears squeeze.
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.rear_fast_approach_veh_warn.active,
+             "same-id SIDE_SQUEEZE must not clear rear at task level");
   ExpectTrue(FindClassified(frame, RiskType::REAR_FAST_APPROACH) != nullptr,
-             "HMI suppression must retain REAR_FAST_APPROACH evidence");
+             "REAR_FAST_APPROACH evidence must still be written");
+}
+
+void TestSuppressSameIdClassifiedHmiAlarms() {
+  RiskLedger ledger;
+  AlarmOutput alarms;
+  alarms.rear_fast_approach_veh_warn.active = true;
+  alarms.side_squeeze_warn.active = true;
+  alarms.potential_cut_in_warn.active = true;
+  alarms.front_veh_collision_warn.active = true;
+  alarms.front_vru_collision_warn.active = true;
+  alarms.front_warn.active = true;
+  alarms.left_warn.active = true;
+
+  // id 71: rear + squeeze → clear squeeze
+  InjectCollisionEvidence(&ledger, RiskType::REAR_FAST_APPROACH, 71);
+  InjectNearEvidence(&ledger, RiskType::SIDE_SQUEEZE, 71);
+  // id 80: squeeze + cutin + front_veh → clear cutin + front_veh
+  InjectNearEvidence(&ledger, RiskType::SIDE_SQUEEZE, 80);
+  InjectNearEvidence(&ledger, RiskType::POTENTIAL_CUT_IN, 80);
+  InjectCollisionEvidence(&ledger, RiskType::FRONT_VEHICLE, 80);
+  // id 90: cutin + front_vru → clear front_vru
+  InjectNearEvidence(&ledger, RiskType::POTENTIAL_CUT_IN, 90);
+  InjectCollisionEvidence(&ledger, RiskType::FRONT_VRU, 90);
+  // id 99: front alone → keep (no shared higher priority)
+  InjectCollisionEvidence(&ledger, RiskType::FRONT_VEHICLE, 99);
+
+  classified_alarm::SuppressSameIdClassifiedHmiAlarms(&alarms, ledger);
+
+  ExpectTrue(alarms.rear_fast_approach_veh_warn.active,
+             "rear lamp must stay on");
+  ExpectTrue(!alarms.side_squeeze_warn.active,
+             "same-id rear must clear squeeze lamp");
+  ExpectTrue(!alarms.potential_cut_in_warn.active,
+             "same-id squeeze must clear cut-in lamp");
+  ExpectTrue(!alarms.front_veh_collision_warn.active,
+             "same-id squeeze/cut-in must clear front veh lamp");
+  ExpectTrue(!alarms.front_vru_collision_warn.active,
+             "same-id cut-in must clear front vru lamp");
+  ExpectTrue(alarms.front_warn.active && alarms.left_warn.active,
+             "direction lamps must be untouched");
+  ExpectTrue(ledger.evidences().size() == 8,
+             "post-pass must not drop ledger evidences");
 }
 
 void TestOtherIdSqueezeDoesNotSuppressRearFastApproach() {
@@ -2047,8 +2116,9 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestSideVruIgnoresVehicle();
   deepway::safety_guardian::TestSideVruIgnoresFreightLabeledAsPedestrian();
   deepway::safety_guardian::TestSideVruDoesNotFilterDebugObstacle();
-  deepway::safety_guardian::TestSameIdSqueezeSuppressesRearFastApproach();
+  deepway::safety_guardian::TestSameIdSqueezeKeepsRearLampAtTaskLevel();
   deepway::safety_guardian::TestOtherIdSqueezeDoesNotSuppressRearFastApproach();
+  deepway::safety_guardian::TestSuppressSameIdClassifiedHmiAlarms();
   deepway::safety_guardian::TestRearFastApproachingStoppedEgoIgnored();
   deepway::safety_guardian::TestRearFastApproachingByGapTtc();
   deepway::safety_guardian::TestRearFastApproachingImminentTtcStaysWarning();

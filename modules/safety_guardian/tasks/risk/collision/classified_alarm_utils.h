@@ -14,6 +14,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -27,6 +28,7 @@
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_evidence_builder.h"
 #include "common/risk/risk_ledger.h"
+#include "common/safety_codriver/alarm_output.h"
 #include "common/types/ego_state.h"
 #include "common/types/trajectory_point.h"
 #include "common/world/world_model.h"
@@ -1273,6 +1275,70 @@ inline bool HasEqualOrHigherLedgerTypeForTarget(const RiskLedger& ledger,
     }
   }
   return false;
+}
+
+inline bool HasSharedTargetId(const std::unordered_set<std::string>& a,
+                              const std::unordered_set<std::string>& b) {
+  for (const auto& id : a) {
+    if (b.find(id) != b.end()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Same-ID classified HMI priority (ledger unchanged):
+// REAR_FAST_APPROACH > SIDE_SQUEEZE > POTENTIAL_CUT_IN > FRONT_VEHICLE/FRONT_VRU.
+// Clears only class lamps; direction lamps stay as written by tasks.
+inline void SuppressSameIdClassifiedHmiAlarms(AlarmOutput* alarms,
+                                              const RiskLedger& ledger) {
+  if (alarms == nullptr) {
+    return;
+  }
+  std::unordered_set<std::string> rear_ids;
+  std::unordered_set<std::string> squeeze_ids;
+  std::unordered_set<std::string> cutin_ids;
+  std::unordered_set<std::string> front_veh_ids;
+  std::unordered_set<std::string> front_vru_ids;
+  for (const auto& evidence : ledger.evidences()) {
+    const std::string target_id = EvidenceTargetId(evidence);
+    if (target_id.empty()) {
+      continue;
+    }
+    switch (evidence.type) {
+      case RiskType::REAR_FAST_APPROACH:
+        rear_ids.insert(target_id);
+        break;
+      case RiskType::SIDE_SQUEEZE:
+        squeeze_ids.insert(target_id);
+        break;
+      case RiskType::POTENTIAL_CUT_IN:
+        cutin_ids.insert(target_id);
+        break;
+      case RiskType::FRONT_VEHICLE:
+        front_veh_ids.insert(target_id);
+        break;
+      case RiskType::FRONT_VRU:
+        front_vru_ids.insert(target_id);
+        break;
+      default:
+        break;
+    }
+  }
+  if (HasSharedTargetId(rear_ids, squeeze_ids)) {
+    alarms->side_squeeze_warn.active = false;
+  }
+  if (HasSharedTargetId(squeeze_ids, cutin_ids)) {
+    alarms->potential_cut_in_warn.active = false;
+  }
+  if (HasSharedTargetId(squeeze_ids, front_veh_ids) ||
+      HasSharedTargetId(cutin_ids, front_veh_ids)) {
+    alarms->front_veh_collision_warn.active = false;
+  }
+  if (HasSharedTargetId(squeeze_ids, front_vru_ids) ||
+      HasSharedTargetId(cutin_ids, front_vru_ids)) {
+    alarms->front_vru_collision_warn.active = false;
+  }
 }
 
 // Rear-fast forbids the lane-change side. allow_brake=false would set

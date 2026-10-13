@@ -340,7 +340,8 @@ struct DebugRiskDetails {
   int oscillation_count = 0;
 };
 
-// Mirrors RiskEvidence { id, key, type, severity, details, suggested_action, reason }.
+// Mirrors RiskEvidence { id, key, type, severity, details, suggested_action,
+// reason, upgraded_by_manual_emergency_brake }.
 struct DebugRiskEvidence {
   std::string evidence_id;
   std::string evidence_key;
@@ -349,6 +350,7 @@ struct DebugRiskEvidence {
   DebugRiskDetails details;
   DebugSuggestedAction suggested_action;
   std::string reason;
+  bool upgraded_by_manual_emergency_brake = false;
 };
 
 struct DebugAction {

@@ -295,7 +295,7 @@ struct PlanningMonitorConfig {
   double sway_pair_window_sec = 8.0;
   // Event / sample retention window for counts and peak-to-peak.
   double sway_total_window_sec = 18.0;
-  std::size_t sway_min_count = 3;
+  std::size_t sway_min_count = 2;
   std::size_t sway_brake_min_count = 4;
   // Require steer peak-to-peak in the total window before latching.
   double sway_peak_to_peak_min_deg = 30.0;
@@ -755,6 +755,9 @@ struct PlatoonSafetyConfig {
   // When true: require IPTS follow modes (2/3) and exact follow_vehicle_id↔lead.id
   // match. When false: skip both; unmatched ID falls back to the sole lead.
   bool require_follow_ipts_mode = false;
+  // Observer emergency confirm: hold upgradeable WARNING, upgrade to IMMINENT
+  // while V2V manual_emergency_brake is true. Default off.
+  bool observer_emergency_confirm_enabled = false;
 };
 
 // ---------------------------------------------------------------------------

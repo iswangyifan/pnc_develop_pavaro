@@ -1867,6 +1867,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &platoon_safety.consecutive_frames, line_num,
                      error_message);
   }
+  if (key == "platoon.observer_emergency_confirm_enabled") {
+    return ApplyBool(key, value,
+                     &platoon_safety.observer_emergency_confirm_enabled,
+                     line_num, error_message);
+  }
 
   // Response action
   auto &lon_brake = config->lon_brake;

@@ -65,6 +65,8 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
       const std::shared_ptr<chassis_msgs::msg::ChassisInfo>& msg);
   void vehicle_body_callback(
       const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg);
+  void v2v_vehicle_body_callback(
+      const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg);
   void planning_callback(
       const std::shared_ptr<planning_msgs::msg::Planning>& msg);
   void em_lanes_callback(
@@ -93,6 +95,8 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
       chassis_msgs::msg::ChassisInfo>> sub_chassis_;
   std::shared_ptr<::apollo::os::computing::Subscriber<
       chassis_msgs::msg::VehicleBodyInfo>> sub_vehicle_body_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<
+      chassis_msgs::msg::VehicleBodyInfo>> sub_v2v_vehicle_body_;
   std::shared_ptr<::apollo::os::computing::Subscriber<
       planning_msgs::msg::Planning>> sub_planning_;
   std::shared_ptr<::apollo::os::computing::Subscriber<
