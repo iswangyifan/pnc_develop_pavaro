@@ -194,6 +194,7 @@ bool Planning::Process(const LocalView& local_view,
     CalFollowVehicleID();
 
     FillPlanningPb(is_replan, replan_reason, ptr_trajectory_pb);
+    FillCandidateTrajectory(start_timestamp, ptr_trajectory_pb);
     HoldStillWhenEpbApply(ptr_trajectory_pb);
     internal_->mutable_last_planning_status()->CopyFrom(
         internal_->planning_status());
@@ -652,6 +653,28 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
   }
   header->set_sequence_num(++sequence_num_);
   header->set_frame_id("vehicle");
+}
+
+void Planning::FillCandidateTrajectory(const double start_timestamp,
+                                       ADCTrajectory* const ptr_trajectory_pb) {
+  // 和主轨迹同一车体系；relative_time 原以 start_timestamp 为基准，换到 header 时间
+  const double dt =
+      start_timestamp - ptr_trajectory_pb->header().timestamp_sec();
+  for (const auto& future : frame_->eudm_data()->opt_future()) {
+    if (future.realized_scenarios_size() == 0) {
+      continue;
+    }
+    auto* candidate = ptr_trajectory_pb->add_candidate_trajectory();
+    candidate->set_cost(future.cost());
+    candidate->mutable_action_sequence()->CopyFrom(future.action_sequence());
+    for (const auto& p : future.realized_scenarios(0).ego_trajectory()) {
+      auto* point = candidate->add_trajectory_point();
+      point->mutable_path_point()->CopyFrom(p.path_point());
+      point->set_v(p.v());
+      point->set_a(p.a());
+      point->set_relative_time(p.relative_time() + dt);
+    }
+  }
 }
 
 void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
