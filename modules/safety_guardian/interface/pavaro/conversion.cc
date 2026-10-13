@@ -96,6 +96,9 @@ void FillRiskEvidence(const RiskEvidence& src,
   dst->set_severity(
       static_cast<safety_guardian_msgs::msg::RiskSeverity>(src.severity));
   dst->set_reason(src.reason);
+  // TODO(sg): after safety_guardian_msgs ships field 11, publish:
+  // dst->set_upgraded_by_manual_emergency_brake(
+  //     src.upgraded_by_manual_emergency_brake);
   FillSuggestedAction(src.suggested_action, dst->mutable_suggested_action());
 
   if (const auto* collision =

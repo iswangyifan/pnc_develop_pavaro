@@ -85,6 +85,9 @@ struct RiskEvidence {
   RiskDetails details;
   SuggestedAction suggested_action;
   std::string reason;
+  // True when this written evidence was WARNING→IMMINENT by observer
+  // emergency confirm (V2V manual_emergency_brake). Hold memory stays false.
+  bool upgraded_by_manual_emergency_brake = false;
 };
 
 inline bool IsObstacleRiskType(RiskType type) {
@@ -111,6 +114,13 @@ inline bool IsObstacleRiskType(RiskType type) {
 inline bool IsPrimarySearchRiskType(RiskType type) {
   return IsObstacleRiskType(type) && type != RiskType::FRONT_BLIND_ZONE &&
          type != RiskType::OCC_BODY_COLLISION;
+}
+
+// Types eligible for observer-emergency WARNING→IMMINENT upgrade.
+inline bool IsObserverEmergencyUpgradeableType(RiskType type) {
+  return IsPrimarySearchRiskType(type) || type == RiskType::FRONT_BLIND_ZONE ||
+         type == RiskType::EGO_CROSSLANE ||
+         type == RiskType::EGO_ROAD_DEPARTURE || type == RiskType::EGO_SWAY;
 }
 
 inline bool IsSideDodgeFirstType(RiskType type) {

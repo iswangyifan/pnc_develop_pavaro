@@ -753,13 +753,9 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   consecutive_hit_frames_ = confirmation_.Count(hit_id);
   alarm->active = best_severity != RiskSeverity::NONE;
   if (alarm->active) {
-    // Suppress the duplicate class lamp only; always retain the risk evidence.
-    if (config.suppress_when_potential_cut_in &&
-        classified_alarm::HasEqualOrHigherLedgerTypeForTarget(
-            frame->safety_codriver_model().risk_ledger,
-            RiskType::POTENTIAL_CUT_IN, hit_id, best_severity)) {
-      alarm->active = false;
-    }
+    // Same-ID class-lamp priority vs cut-in/front/rear is applied once in
+    // ClassifiedRiskTask (SuppressSameIdClassifiedHmiAlarms). suppress_when
+    // potential_cut_in is retained in conf for compatibility but unused here.
     if (hit_left) {
       alarms->left_warn.active = true;
     }

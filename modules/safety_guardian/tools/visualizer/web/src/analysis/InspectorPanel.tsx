@@ -14,6 +14,7 @@ import {
   activeAlarmChannels,
   detectedRiskSeverity,
   detectedRiskSource,
+  egoSwayLevelLabel,
   evidenceTargetId,
   evidenceTtcSec,
   collisionEventTtcSec,
@@ -1058,6 +1059,10 @@ function RiskTab({
             <div>
               <dt>collision events</dt>
               <dd>{collisionEvents.length}</dd>
+            </div>
+            <div>
+              <dt>画龙</dt>
+              <dd>{egoSwayLevelLabel(alarms)}</dd>
             </div>
           </dl>
           {outputDiffers ? (
