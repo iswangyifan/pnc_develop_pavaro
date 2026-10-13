@@ -696,8 +696,16 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenarios(
     return GetLaneKeepScenarios(frame);
   }
 
-  const std::string& leader_lane_id =
-      platoon_leader_ref_line->reference_line().id();
+  // 领航车目标车道（与筛选 key_obstacle 时一致），为空时回退到领航车参考线 id。
+  std::string leader_lane_id = platoon_leader_ref_line->reference_line().id();
+  if (LeadVehicle::Instance()->is_valided() &&
+      LeadVehicle::Instance()->obstacle_ptr() != nullptr) {
+    leader_lane_id = ObstacleTargetLaneID(
+        frame, LeadVehicle::Instance()->obstacle_ptr().get());
+  }
+  if (leader_lane_id.empty()) {
+    leader_lane_id = platoon_leader_ref_line->reference_line().id();
+  }
 
   // Check leader's lane relative to ego
   bool leader_in_left = false;

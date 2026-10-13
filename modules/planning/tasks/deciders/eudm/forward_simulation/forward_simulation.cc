@@ -2737,8 +2737,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
               leading_obst->sub_type == pnc::PerceptionObstacle::ST_TRAILER
                   ? 3.0
                   : 1.5;
-          // 配对速度差阈值：前车是挂车（ST_TRAILER=4）时放宽到 2.0，
-          // 否则用 0.6。
+          // 配对速度差阈值：前车是挂车（ST_TRAILER=4）时放宽到 2.2，
+          // 否则用 0.8。
           const double pair_speed_diff_threshold =
               leading_obst->sub_type == pnc::PerceptionObstacle::ST_TRAILER
                   ? 2.2
