@@ -14,6 +14,14 @@ import "latency_stats.proto";
 import "parking_space.proto";
 import "platoon.proto";
 import "stitcher_info.proto";
+import "eudm.proto";
+
+// EUDM 候选轨迹
+message EudmCandidateTrajectory {
+  repeated pnc.TrajectoryPoint trajectory_point = 1;
+  optional ActionSequence action_sequence = 2;
+  optional double cost = 3;
+}
 
 message ADCTrajectory {
   optional pnc.Header header = 1;
@@ -90,5 +98,8 @@ message ADCTrajectory {
   optional bool vehicle_weight_learn_request = 33;
 
   optional pnc.GearPosition gear_request = 34;
+
+  // EUDM opt_future 的自车推演轨迹，按 cost 升序
+  repeated EudmCandidateTrajectory candidate_trajectory = 35;
 
 }
