@@ -32,7 +32,7 @@ class FrontVehicleCollisionAlarmTask : public Task {
       const WorldModelObstacle& obstacle,
       const FrontVehicleCollisionAlarmConfig& config,
       double ego_front_offset_m) const;
-  bool EvaluateCrossing(const WorldModelObstacle& obstacle,
+  bool EvaluateCrossing(const WorldModelObstacle& obstacle, const EgoState& ego,
                         const FrontVehicleCollisionAlarmConfig& config) const;
 
   std::size_t consecutive_hit_frames_ = 0;

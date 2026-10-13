@@ -239,6 +239,20 @@ void TestBicycleCrossingCollisionTtcLatches() {
              "FRONT contact in crossing area should latch");
 }
 
+void TestLateralCollisionInCrossingAreaStillFires() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(29, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.left_crossing_area = true;
+  obstacle.ttc_sec = 25.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 1.2);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing lateral execute");
+  ExpectTrue(AlarmActive(frame),
+             "LEFT contact in crossing area should enter crossing FCW");
+}
+
 void TestVruCrossingCollisionPastLeadAtTtcDoesNotAlarm() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
   // Lead rear now at x=2; speed=10, ttc=1 → rear at ttc at x=12.
@@ -492,6 +506,7 @@ int main() {
   deepway::safety_guardian::TestBicycleCrossingSoftTtcDoesNotAlarm();
   deepway::safety_guardian::TestBicycleCrossingSoftTtcEvenWithLatArrivalDoesNotAlarm();
   deepway::safety_guardian::TestBicycleCrossingCollisionTtcLatches();
+  deepway::safety_guardian::TestLateralCollisionInCrossingAreaStillFires();
   deepway::safety_guardian::TestVruCrossingCollisionPastLeadAtTtcDoesNotAlarm();
   deepway::safety_guardian::TestVruCrossingCollisionWithinLeadStillFires();
   deepway::safety_guardian::

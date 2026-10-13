@@ -55,6 +55,9 @@ class Planning {
   
   void FillHeader(ADCTrajectory* const ptr_trajectory_pb);
 
+  void FillCandidateTrajectory(const double start_timestamp,
+                               ADCTrajectory* const ptr_trajectory_pb);
+
   void GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb);
 
   void TransformLastPublishedTrajectory(
@@ -88,6 +91,8 @@ class Planning {
   PatternManager pattern_manager_;
   StitcherInfo sticher_info_;
   std::string follow_vehicle_id_ = "";
+  // 从板接管后已停稳过，本次接管内不再鸣笛
+  bool slave_takeover_stopped_ = false;
 };
 
 } // namespace planning

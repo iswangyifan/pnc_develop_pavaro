@@ -406,8 +406,12 @@ bool ConstraintProjection::ComputeLateralBounds(
     avoid_max = road_from_map ? std::max(avoid_max, virt_max) : virt_max;
   }
   // 路沿更紧时以路沿为准；不比查询点更紧，否则种子自己就越界。
-  bounds->avoid_min = ref_l + std::min(0.0, std::max(avoid_min, delta_min));
-  bounds->avoid_max = ref_l + std::max(0.0, std::min(avoid_max, delta_max));
+  const double cap_min = std::max(avoid_min, delta_min);
+  const double cap_max = std::min(avoid_max, delta_max);
+  bounds->avoid_min = ref_l + std::min(0.0, cap_min);
+  bounds->avoid_max = ref_l + std::max(0.0, cap_max);
+  bounds->avoid_out_min = std::max(0.0, cap_min);
+  bounds->avoid_out_max = std::max(0.0, -cap_max);
 
   // 决策层没让变道：参考点收进车道线，车身仍可压线避让，整车挪过去才算变道。
   if (!has_eudm_decision_ || eudm_allow_cross_lane_ || !has_lane) {
@@ -774,12 +778,11 @@ ConstraintProjection::DetermineObstaclePassDirection(
   }
 
   // 必须与路沿半平面共用同一套边界，否则会定出一个自己都实现不了的方向。
-  LateralBounds bounds;
-  if (!ComputeLateralBounds(frame, reference_line_info,
-                            pnc::Vec2d(ref_pt(0), ref_pt(1)),
-                            X_ref[worst_idx](2), worst_idx, &bounds)) {
+  if (static_cast<int>(step_bounds_ok_.size()) != horizon_ + 1 ||
+      !step_bounds_ok_[worst_idx]) {
     return body_conflict ? PassDecision::kBlocked : evade;
   }
+  LateralBounds bounds = step_bounds_[worst_idx];
   // 起点恢复余量那边也加了，这边不加就会把其实走得通的一侧判死。
   const Position recovery = RoadRecovery(worst_idx);
   bounds.motion_min -= recovery(0);
@@ -860,6 +863,10 @@ void ConstraintProjection::BuildStepConstraints(
   bound_missing_steps_ = 0;
   lane_dropped_step_ = -1;
   road_dropped_step_ = -1;
+  avoid_dropped_min_step_ = -1;
+  avoid_dropped_max_step_ = -1;
+  step_bounds_.assign(horizon_ + 1, LateralBounds());
+  step_bounds_ok_.assign(horizon_ + 1, 0);
   crossing_yield_ids_.clear();
   step_road_.assign(horizon_ + 1, StepRoadBound());
   if (static_cast<int>(X_ref.size()) != horizon_ + 1) {
@@ -894,6 +901,37 @@ void ConstraintProjection::BuildStepConstraints(
             std::max(0.0, bounds.ref_l - hi);
       }
     }
+  }
+
+  // 逐步边界只算一次。种子出避让上限超过硬间距的一侧，从那一步起停用上限、
+  // 只留路沿，和车道线、路沿的停用同一口径。自车还没进参考线所在车道时
+  // （跟领航车换道），第 0 步就停用。
+  for (int i = 0; i <= horizon_ && reference_line_info != nullptr; ++i) {
+    LateralBounds& b = step_bounds_[i];
+    if (!ComputeLateralBounds(frame, reference_line_info,
+                              pnc::Vec2d(X_ref[i](0), X_ref[i](1)),
+                              X_ref[i](2), i, &b)) {
+      continue;
+    }
+    step_bounds_ok_[i] = 1;
+    if (avoid_dropped_min_step_ < 0 &&
+        b.avoid_out_min > kRoadBoundsLimitBuffer) {
+      avoid_dropped_min_step_ = i;
+    }
+    if (avoid_dropped_max_step_ < 0 &&
+        b.avoid_out_max > kRoadBoundsLimitBuffer) {
+      avoid_dropped_max_step_ = i;
+    }
+    if (avoid_dropped_min_step_ >= 0) {
+      b.avoid_min = std::min(b.ref_l, b.road_min);
+    }
+    if (avoid_dropped_max_step_ >= 0) {
+      b.avoid_max = std::max(b.ref_l, b.road_max);
+    }
+  }
+  if (avoid_dropped_min_step_ >= 0 || avoid_dropped_max_step_ >= 0) {
+    ADEBUG << "[MultiCandiOpt] seed leaves the avoid cap, dropped right@"
+           << avoid_dropped_min_step_ << " left@" << avoid_dropped_max_step_;
   }
 
   Eigen::MatrixXd tx_ref(1, horizon_ + 1), ty_ref(1, horizon_ + 1);
@@ -1227,16 +1265,14 @@ void ConstraintProjection::AppendRoadHalfPlanes(
     return;
   }
   for (int i = 1; i <= horizon_; ++i) {
-    const pnc::Vec2d xy(X_ref[i](0), X_ref[i](1));
-    LateralBounds bounds;
-    if (!ComputeLateralBounds(frame, reference_line_info, xy, X_ref[i](2), i,
-                              &bounds)) {
+    if (!step_bounds_ok_[i]) {
       // 这一步取不到可信边界：掉头时参考线会转到与车道近乎正交，匹配上的车道
       // 已经不是自车要走的那条。当成"这里没有信息"跳过，不能把整个候选判死。
       step_road_[i].valid = true;
       ++bound_missing_steps_;
       continue;
     }
+    LateralBounds bounds = step_bounds_[i];
     const Position recovery = RoadRecovery(i);
     bounds.road_min -= recovery(0);
     bounds.road_max += recovery(1);

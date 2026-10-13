@@ -91,6 +91,14 @@ bool IsFrontContactRegion(CollisionContactRegion region) {
          region == CollisionContactRegion::FRONT_RIGHT;
 }
 
+bool IsCrossingContactRegion(CollisionContactRegion region) {
+  // Crossing FCW also accepts pure side first-entry (LEFT/RIGHT): lateral
+  // cut-through often hits the flank before the front bumper corner.
+  return IsFrontContactRegion(region) ||
+         region == CollisionContactRegion::LEFT ||
+         region == CollisionContactRegion::RIGHT;
+}
+
 bool InDrivingCorridor(const WorldModelObstacle& obstacle) {
   if (obstacle.collision_info.has_collision) {
     const CollisionContactRegion region =
@@ -113,12 +121,25 @@ bool InDrivingCorridor(const WorldModelObstacle& obstacle) {
 
 bool InCrossingArea(const WorldModelObstacle& obstacle) {
   if (!obstacle.collision_info.has_collision ||
-      !IsFrontContactRegion(obstacle.collision_info.contact_region)) {
+      !IsCrossingContactRegion(obstacle.collision_info.contact_region)) {
     return false;
   }
-  // FRONT_* contact and a crossing polygon are both required.
+  // Crossing polygon + front/side contact (not REAR_*) are both required.
   return obstacle.region.left_crossing_area ||
          obstacle.region.right_crossing_area;
+}
+
+// True when |heading_diff| is in (min, max). Invalid range disables the gate.
+bool PassesCrossingHeading(const WorldModelObstacle& obstacle,
+                           const EgoState& ego,
+                           const FrontVehicleCollisionAlarmConfig& config) {
+  const double min_deg = config.crossing_heading_min_deg;
+  const double max_deg = config.crossing_heading_max_deg;
+  if (!std::isfinite(min_deg) || !std::isfinite(max_deg) || min_deg >= max_deg) {
+    return true;
+  }
+  const double hd_deg = classified_alarm::HeadingAbsDiffDeg(obstacle, ego);
+  return hd_deg > min_deg && hd_deg < max_deg;
 }
 
 bool PassesCloseLongitudinal(const WorldModelObstacle& obstacle,
@@ -156,9 +177,10 @@ bool FrontVehicleCollisionAlarmTask::EvaluateDrivingCorridor(
 }
 
 bool FrontVehicleCollisionAlarmTask::EvaluateCrossing(
-    const WorldModelObstacle& obstacle,
+    const WorldModelObstacle& obstacle, const EgoState& ego,
     const FrontVehicleCollisionAlarmConfig& config) const {
-  return PassesCollisionTtc(obstacle, config.ttc_sec);
+  return PassesCollisionTtc(obstacle, config.ttc_sec) &&
+         PassesCrossingHeading(obstacle, ego, config);
 }
 
 bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
@@ -299,8 +321,11 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
         in_corridor &&
         EvaluateDrivingCorridor(obstacle, config, ego_front_offset_m) &&
         corridor_lead_ok;
+    const bool crossing_heading_ok =
+        PassesCrossingHeading(obstacle, ego, config);
     const bool crossing_hit =
-        in_crossing && EvaluateCrossing(obstacle, config) && crossing_lead_ok;
+        in_crossing && EvaluateCrossing(obstacle, ego, config) &&
+        crossing_lead_ok;
     const bool overlap_hit =
         !in_corridor && !in_crossing && collision_ttc_ok && corridor_lead_ok;
     const bool hit = driving_hit || crossing_hit || overlap_hit || inside_ds;
@@ -318,6 +343,8 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       gate = "past_lead";
     } else if (in_crossing && !crossing_lead_ok) {
       gate = "past_lead_ttc";
+    } else if (in_crossing && !crossing_heading_ok) {
+      gate = "crossing_heading";
     } else if (!collision_ttc_ok) {
       gate = "coll_ttc";
     } else {
@@ -333,6 +360,10 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
           << " corridor=" << Yn(in_corridor)
           << " cross_L=" << Yn(obstacle.region.left_crossing_area)
           << " cross_R=" << Yn(obstacle.region.right_crossing_area)
+          << " hd_deg=" << classified_alarm::HeadingAbsDiffDeg(obstacle, ego)
+          << "/" << config.crossing_heading_min_deg << "~"
+          << config.crossing_heading_max_deg
+          << " cross_hd_ok=" << Yn(crossing_heading_ok)
           << " coll=" << Yn(obstacle.collision_info.has_collision)
           << " ev=" << Yn(obstacle.collision_info.evaluated)
           << " contact="

@@ -13,6 +13,7 @@
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common//trajectory_stitcher/trajectory_stitcher.h"
+#include "common/interface/ros/slave_topic.h"
 #include "common/planning_gflags/planning_gflags.h"
 #include "common/trajectory/publishable_trajectory.h"
 #include "tasks/task_factory.h"
@@ -193,6 +194,7 @@ bool Planning::Process(const LocalView& local_view,
     CalFollowVehicleID();
 
     FillPlanningPb(is_replan, replan_reason, ptr_trajectory_pb);
+    FillCandidateTrajectory(start_timestamp, ptr_trajectory_pb);
     HoldStillWhenEpbApply(ptr_trajectory_pb);
     internal_->mutable_last_planning_status()->CopyFrom(
         internal_->planning_status());
@@ -653,6 +655,28 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
   header->set_frame_id("vehicle");
 }
 
+void Planning::FillCandidateTrajectory(const double start_timestamp,
+                                       ADCTrajectory* const ptr_trajectory_pb) {
+  // 和主轨迹同一车体系；relative_time 原以 start_timestamp 为基准，换到 header 时间
+  const double dt =
+      start_timestamp - ptr_trajectory_pb->header().timestamp_sec();
+  for (const auto& future : frame_->eudm_data()->opt_future()) {
+    if (future.realized_scenarios_size() == 0) {
+      continue;
+    }
+    auto* candidate = ptr_trajectory_pb->add_candidate_trajectory();
+    candidate->set_cost(future.cost());
+    candidate->mutable_action_sequence()->CopyFrom(future.action_sequence());
+    for (const auto& p : future.realized_scenarios(0).ego_trajectory()) {
+      auto* point = candidate->add_trajectory_point();
+      point->mutable_path_point()->CopyFrom(p.path_point());
+      point->set_v(p.v());
+      point->set_a(p.a());
+      point->set_relative_time(p.relative_time() + dt);
+    }
+  }
+}
+
 void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
   auto hnp_status = local_view_.HNP_status->status();
   if (hnp_status == pnc::HNPStatus::HNP_OFF ||
@@ -1065,6 +1089,35 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
       local_view_.chassis_info->vehicle_speed_info().speed() > 1.5) {
     ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(
         pnc::HornType::HORN_AIR);
+  }
+
+  // 从板接管（主板控制已断、HNP 进 MRM）后一直鸣笛，停稳就停，本次接管内不再响
+  const bool slave_taking_over =
+      pnc::IsSlaveBoard() &&
+      (hnp_status == pnc::HNPStatus::HNP_MRM_1 ||
+       hnp_status == pnc::HNPStatus::HNP_MRM_2 ||
+       hnp_status == pnc::HNPStatus::HNP_MRM_3) &&
+      !TrajectoryStitcher::IsSlaveStandby(local_view_.HNP_status.get(),
+                                          pnc::Time::NowInSeconds(),
+                                          local_view_.master_control_time);
+  if (!slave_taking_over) {
+    slave_takeover_stopped_ = false;
+  } else {
+    if (local_view_.chassis_info->vehicle_speed_info().speed() <
+        pnc::TruckConfigProvider::GetConfig()
+            .tractor_config()
+            .max_abs_speed_when_stopped()) {
+      slave_takeover_stopped_ = true;
+    }
+    if (!slave_takeover_stopped_) {
+      ptr_trajectory_pb->mutable_vehicle_body_control()->set_horn(
+          pnc::HornType::HORN_AIR);
+    }
+  }
+  if (pnc::IsSlaveBoard()) {
+    ADEBUG << "slave takeover: " << slave_taking_over
+           << ", stopped: " << slave_takeover_stopped_ << ", horn: "
+           << ptr_trajectory_pb->vehicle_body_control().horn();
   }
 }
 
