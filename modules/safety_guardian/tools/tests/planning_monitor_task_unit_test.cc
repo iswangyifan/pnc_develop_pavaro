@@ -47,7 +47,7 @@ SafetyGuardianConfig MakePlanningMonitorConfig() {
   config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.15;
   config.planning_monitor.sway_pair_window_sec = 8.0;
   config.planning_monitor.sway_total_window_sec = 18.0;
-  config.planning_monitor.sway_min_count = 3;
+  config.planning_monitor.sway_min_count = 2;
   config.planning_monitor.sway_brake_min_count = 4;
   config.planning_monitor.sway_peak_to_peak_min_deg = 30.0;
   config.planning_monitor.sway_same_sign_max_ratio = 0.75;
@@ -222,17 +222,11 @@ void TestPlannerSwayRecordsModelIssue() {
   auto frame2 = MakeFrame(3, 1.0);
   FillChassis(50.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "sway frame 2");
-  ExpectTrue(frame2.safety_codriver_model().risk_ledger.evidences().empty(),
-             "second direction change should not alert at warn_count 3");
-
-  auto frame3 = MakeFrame(4, 1.5);
-  FillChassis(-50.0, &frame3);
-  ExpectTrue(task.Execute(&frame3, &output), "sway frame 3");
-  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
-  ExpectTrue(frame3.safety_codriver_model().alarms.ego_sway_warn.active,
-             "three reversals should set ego_sway_warn");
-  ExpectTrue(!frame3.safety_codriver_model().alarms.ego_sway_brake.active,
-             "three reversals should not set ego_sway_brake");
+  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
+  ExpectTrue(frame2.safety_codriver_model().alarms.ego_sway_warn.active,
+             "two reversals should set ego_sway_warn");
+  ExpectTrue(!frame2.safety_codriver_model().alarms.ego_sway_brake.active,
+             "two reversals should not set ego_sway_brake");
 }
 
 void TestPlannerSwayBrakeRecordsImminentIssue() {
@@ -250,6 +244,10 @@ void TestPlannerSwayBrakeRecordsImminentIssue() {
   auto frame2 = MakeFrame(3, 1.0);
   FillChassis(50.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "sway brake frame 2");
+  ExpectTrue(frame2.safety_codriver_model().alarms.ego_sway_warn.active,
+             "warn should latch at two reversals");
+  ExpectTrue(!frame2.safety_codriver_model().alarms.ego_sway_brake.active,
+             "two reversals should not set ego_sway_brake");
 
   auto frame3 = MakeFrame(4, 1.5);
   FillChassis(-50.0, &frame3);
@@ -288,13 +286,7 @@ void TestPlannerSwayRecordsWithoutSpeedValidChassis() {
   auto frame2 = MakeFrame(3, 1.0);
   FillSteerOnly(50.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "steer-only sway frame 2");
-  ExpectTrue(frame2.safety_codriver_model().risk_ledger.evidences().empty(),
-             "steer-only second direction change should not alert");
-
-  auto frame3 = MakeFrame(4, 1.5);
-  FillSteerOnly(-50.0, &frame3);
-  ExpectTrue(task.Execute(&frame3, &output), "steer-only sway frame 3");
-  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
+  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
 }
 
 void TestPlannerSwayMatchesMonitorMinCount() {
@@ -364,18 +356,16 @@ void TestPlannerSwayHoldsIssueForMinDuration() {
   auto frame2 = MakeFrame(3, 0.6);
   FillChassis(50.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "sway hold frame 2");
+  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
 
-  auto frame3 = MakeFrame(4, 0.9);
-  FillChassis(-50.0, &frame3);
-  ExpectTrue(task.Execute(&frame3, &output), "sway hold frame 3");
-  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
-
-  auto held = MakeFrame(5, 1.7);
+  // Events at 0.3/0.6; total_window=1.2 → first event drops after t=1.5
+  // (count<2, raw off). Hold from latch@0.6 lasts until 1.6.
+  auto held = MakeFrame(4, 1.55);
   FillChassis(0.0, &held);
   ExpectTrue(task.Execute(&held, &output), "sway hold active");
   ExpectPlanningMonitorIssue(held, "PLANNER_SWAY");
 
-  auto expired = MakeFrame(6, 2.0);
+  auto expired = MakeFrame(5, 1.65);
   FillChassis(0.0, &expired);
   ExpectTrue(task.Execute(&expired, &output), "sway hold expired");
   ExpectTrue(expired.primary_driver_model().issues.empty(),
@@ -387,21 +377,21 @@ void TestPlannerSwayTinyAyDoesNotBlockSteerOscillation() {
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
 
-  const double angles[] = {50.0, -50.0, 50.0, -50.0};
-  for (int i = 0; i < 3; ++i) {
+  const double angles[] = {50.0, -50.0, 50.0};
+  for (int i = 0; i < 2; ++i) {
     auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
     FillChassis(angles[i], &frame);
     FillLatAcc(0.02 * (angles[i] > 0.0 ? 1.0 : -1.0), &frame);
     ExpectTrue(task.Execute(&frame, &output), "tiny-ay sway pre-latch");
     ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-               "tiny ay needs 3 pair events");
+               "tiny ay needs 2 pair events");
   }
-  auto frame3 = MakeFrame(4, 1.5);
-  FillChassis(angles[3], &frame3);
-  FillLatAcc(0.02 * (angles[3] > 0.0 ? 1.0 : -1.0), &frame3);
-  ExpectTrue(task.Execute(&frame3, &output), "tiny-ay sway latch");
-  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
-  ExpectTrue(frame3.safety_codriver_model().alarms.ego_sway_warn.active,
+  auto frame2 = MakeFrame(3, 1.0);
+  FillChassis(angles[2], &frame2);
+  FillLatAcc(0.02 * (angles[2] > 0.0 ? 1.0 : -1.0), &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "tiny-ay sway latch");
+  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
+  ExpectTrue(frame2.safety_codriver_model().alarms.ego_sway_warn.active,
              "tiny ay must not block bag-like steer oscillation");
 }
 
@@ -428,23 +418,23 @@ void TestPlannerSwayRequiresMatchingLatAcc() {
 
   // Two frames per half-cycle so EMA can track ay sign flips.
   // Pair events form at the first frame of each opposite half-cycle:
-  // indices 2 and 4 → 2 events; index 6 → 3rd event latches warn.
-  const double angles[] = {50.0, 50.0, -50.0, -50.0, 50.0, 50.0, -50.0};
-  const double ays[] = {0.5, 0.5, -0.5, -0.5, 0.5, 0.5, -0.5};
-  for (int i = 0; i < 6; ++i) {
+  // index 2 → 1st event; index 4 → 2nd event latches warn.
+  const double angles[] = {50.0, 50.0, -50.0, -50.0, 50.0};
+  const double ays[] = {0.5, 0.5, -0.5, -0.5, 0.5};
+  for (int i = 0; i < 4; ++i) {
     auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
     FillChassis(angles[i], &frame);
     FillLatAcc(ays[i], &frame);
     ExpectTrue(task.Execute(&frame, &output), "matching-ay sway pre-latch");
     ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-               "matching ay needs 3 pair events");
+               "matching ay needs 2 pair events");
   }
-  auto frame6 = MakeFrame(7, 3.0);
-  FillChassis(angles[6], &frame6);
-  FillLatAcc(ays[6], &frame6);
-  ExpectTrue(task.Execute(&frame6, &output), "matching-ay sway latch");
-  ExpectPlanningMonitorIssue(frame6, "PLANNER_SWAY");
-  ExpectTrue(frame6.safety_codriver_model().alarms.ego_sway_warn.active,
+  auto frame4 = MakeFrame(5, 2.0);
+  FillChassis(angles[4], &frame4);
+  FillLatAcc(ays[4], &frame4);
+  ExpectTrue(task.Execute(&frame4, &output), "matching-ay sway latch");
+  ExpectPlanningMonitorIssue(frame4, "PLANNER_SWAY");
+  ExpectTrue(frame4.safety_codriver_model().alarms.ego_sway_warn.active,
              "matching ay reversals should set ego_sway_warn");
 }
 
@@ -452,23 +442,23 @@ void TestPlannerSwayMildAmplitudeLatches() {
   // Bag-like mild sway: ~30deg half-cycles (below old 45deg gate).
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
-  const double angles[] = {30.0, -30.0, 30.0, -30.0};
-  for (int i = 0; i < 3; ++i) {
+  const double angles[] = {30.0, -30.0, 30.0};
+  for (int i = 0; i < 2; ++i) {
     auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 2.0 * i);
     FillChassis(angles[i], &frame);
     ExpectTrue(task.Execute(&frame, &output), "mild sway pre-latch");
     ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-               "mild sway should need 3 reversals");
+               "mild sway should need 2 reversals");
   }
-  auto frame3 = MakeFrame(4, 6.0);
-  FillChassis(angles[3], &frame3);
-  ExpectTrue(task.Execute(&frame3, &output), "mild sway latch");
-  ExpectPlanningMonitorIssue(frame3, "PLANNER_SWAY");
+  auto frame2 = MakeFrame(3, 4.0);
+  FillChassis(angles[2], &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "mild sway latch");
+  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
 }
 
 void TestPlannerSwayBagLikeSegmentLatchesOnce() {
   // Mimic PlotJuggler 60-80s: ~40°/-60° @ ~2.5s half-cycle, noisy |ay|~0.1
-  // with occasional same-sign peaks. Expect warn after 3 pairs, not before.
+  // with occasional same-sign peaks. Expect warn after 2 pairs, not before.
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
   // Full cycles: L,R,L,R,L,R → pairs at R,L,R,L,R (5 events by last R).
@@ -483,8 +473,8 @@ void TestPlannerSwayBagLikeSegmentLatchesOnce() {
     FillLatAcc(ay, &frame);
     ExpectTrue(task.Execute(&frame, &output), "bag-like sway frame");
     const bool warn = frame.safety_codriver_model().alarms.ego_sway_warn.active;
-    if (i < 3) {
-      ExpectTrue(!warn, "bag-like sway should not warn before 3 pairs");
+    if (i < 2) {
+      ExpectTrue(!warn, "bag-like sway should not warn before 2 pairs");
     }
     if (warn) {
       saw_warn = true;

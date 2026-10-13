@@ -4,6 +4,7 @@
 
 #include "tasks/risk/collision/classified_risk_task.h"
 
+#include "tasks/risk/collision/classified_alarm_utils.h"
 #include "tasks/risk/collision/front_blind_zone_alarm_task.h"
 #include "tasks/risk/collision/front_vehicle_collision_alarm_task.h"
 #include "tasks/risk/collision/front_vru_collision_alarm_task.h"
@@ -44,7 +45,13 @@ bool ClassifiedRiskTask::Execute(Frame* frame, GuardianOutput* output) {
   if (frame == nullptr || output == nullptr) {
     return false;
   }
-  return pipeline_.Run(name_, frame, output);
+  const bool ok = pipeline_.Run(name_, frame, output);
+  if (ok) {
+    classified_alarm::SuppressSameIdClassifiedHmiAlarms(
+        &frame->mutable_safety_codriver_model()->alarms,
+        frame->safety_codriver_model().risk_ledger);
+  }
+  return ok;
 }
 
 }  // namespace safety_guardian

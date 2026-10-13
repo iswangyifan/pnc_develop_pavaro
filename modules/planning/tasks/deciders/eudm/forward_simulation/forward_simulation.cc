@@ -2731,12 +2731,27 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
               std::abs(obst_info.pt.v() - leading_obst->pt.v());
           bool is_truck_type =
               obst_info.sub_type == pnc::PerceptionObstacle::ST_FREIGHT_HAULER;
+          // 配对间隙阈值：前车是挂车（ST_TRAILER=4）时放宽到 3.0，
+          // 否则用 1.5。
+          const double pair_gap_threshold =
+              leading_obst->sub_type == pnc::PerceptionObstacle::ST_TRAILER
+                  ? 3.0
+                  : 1.5;
+          // 配对速度差阈值：前车是挂车（ST_TRAILER=4）时放宽到 2.2，
+          // 否则用 0.8。
+          const double pair_speed_diff_threshold =
+              leading_obst->sub_type == pnc::PerceptionObstacle::ST_TRAILER
+                  ? 2.2
+                  : 0.8;
           if (FLAGS_enable_eudm_debug_print) {
             AINFO << "[EUDM/ForwardSim] OtherAgents: obst_id="
                       << obst_info.obst_id << " is_truck_type=" << is_truck_type << 
-                        " pair_speed_diff = " << pair_speed_diff << " leading_id = " << leading_id << " pair_gap = " << pair_gap;
+                        " pair_speed_diff = " << pair_speed_diff << " leading_id = " << leading_id << " pair_gap = " << pair_gap
+                        << " pair_gap_threshold = " << pair_gap_threshold
+                        << " pair_speed_diff_threshold = " << pair_speed_diff_threshold
+                        << " leading_sub_type = " << leading_obst->sub_type;
           }
-          if (pair_gap < 1.1 && pair_speed_diff < 0.6 && is_truck_type) {
+          if (pair_gap < pair_gap_threshold && pair_speed_diff < pair_speed_diff_threshold && is_truck_type) {
               obst_info.is_truck_trailer_pair = true;
               obst_info.truck_trailer_leading_id = leading_id;
               if (FLAGS_enable_eudm_debug_print) {

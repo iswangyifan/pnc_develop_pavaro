@@ -7,6 +7,7 @@
 
 #include <memory>
 
+#include "common/risk/observer_emergency_confirm.h"
 #include "common/safety_codriver/min_alarm_hold.h"
 #include "tasks/stages/stage_pipeline.h"
 
@@ -26,6 +27,9 @@ class RiskAssessmentTask : public Task {
  private:
   StagePipeline pipeline_;
   AlarmOutputHold alarm_hold_;
+  ObserverEmergencyConfirm observer_emergency_confirm_;
+  // Edge state for observer_em_confirm AINFO (real-vehicle debug).
+  bool last_observer_em_brake_ = false;
 };
 
 }  // namespace safety_guardian

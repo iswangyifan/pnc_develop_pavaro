@@ -249,6 +249,14 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
             this->vehicle_body_callback(msg);
           });
 
+  sub_v2v_vehicle_body_ =
+      _node->CreateSubscriber<chassis_msgs::msg::VehicleBodyInfo>(
+          SubTopic("/v2v/data_interface/chassis/vehicle_body"),
+          [this](const std::shared_ptr<
+                  chassis_msgs::msg::VehicleBodyInfo>& msg) {
+            this->v2v_vehicle_body_callback(msg);
+          });
+
   sub_planning_ =
       _node->CreateSubscriber<planning_msgs::msg::Planning>(
           SubTopic("/pnc/planning"),
@@ -440,6 +448,16 @@ void SafetyGuardianNode::vehicle_body_callback(
   std::lock_guard<std::mutex> lock(input_mutex_);
   *input_snapshot_.chassis_snapshot.mutable_vehicle_body_info() =
       std::move(vehicle_body_info);
+}
+
+void SafetyGuardianNode::v2v_vehicle_body_callback(
+    const std::shared_ptr<chassis_msgs::msg::VehicleBodyInfo>& msg) {
+  deepway::pnc::VehicleBodyInfo vehicle_body_info;
+  deepway::pnc::VehicleBodyInfoConversion(msg, &vehicle_body_info);
+  const double timestamp_sec = msg->common_header().timestamp_sec();
+  std::lock_guard<std::mutex> lock(input_mutex_);
+  input_snapshot_.v2v_vehicle_body_snapshot = std::move(vehicle_body_info);
+  MarkReceived(&input_snapshot_.v2v_vehicle_body, timestamp_sec);
 }
 
 void SafetyGuardianNode::planning_callback(

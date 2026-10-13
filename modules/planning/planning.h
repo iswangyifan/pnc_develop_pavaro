@@ -55,6 +55,9 @@ class Planning {
   
   void FillHeader(ADCTrajectory* const ptr_trajectory_pb);
 
+  void FillCandidateTrajectory(const double start_timestamp,
+                               ADCTrajectory* const ptr_trajectory_pb);
+
   void GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb);
 
   void TransformLastPublishedTrajectory(

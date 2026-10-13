@@ -564,6 +564,29 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
   } else if (proto.gear_request() == pnc::GearPosition::GEAR_D) {
     msg_ptr->set_gear_request(planning_msgs::msg::Planning::GEAR_D);
   }
+
+  // 两边枚举值一一对应，直接转
+  using LonAction = planning_msgs::msg::DcpAction::EudmLonAction;
+  using LatAction = planning_msgs::msg::DcpAction::EudmLatAction;
+  msg_ptr->clear_candidate_trajectory();
+  for (const auto& candidate : proto.candidate_trajectory()) {
+    auto* candidate_msg = msg_ptr->add_candidate_trajectory();
+    for (const auto& pt : candidate.trajectory_point()) {
+      TrajectoryPointConversion(pt, candidate_msg->add_trajectory_point());
+    }
+    const auto& seq = candidate.action_sequence();
+    auto* seq_msg = candidate_msg->mutable_action_sequence();
+    seq_msg->set_target_lane_id(seq.target_lane_id());
+    seq_msg->set_main_lon_action(static_cast<LonAction>(seq.main_lon_action()));
+    seq_msg->set_main_lat_action(static_cast<LatAction>(seq.main_lat_action()));
+    for (const auto& act : seq.dcp_actions()) {
+      auto* act_msg = seq_msg->add_dcp_actions();
+      act_msg->set_lon_action(static_cast<LonAction>(act.lon_action()));
+      act_msg->set_lat_action(static_cast<LatAction>(act.lat_action()));
+      act_msg->set_during_time(act.during_time());
+    }
+    candidate_msg->set_cost(candidate.cost());
+  }
 }
 
 // msg to proto
