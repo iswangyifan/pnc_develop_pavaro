@@ -29,7 +29,7 @@ class RiskAssessmentTask : public Task {
   AlarmOutputHold alarm_hold_;
   ObserverEmergencyConfirm observer_emergency_confirm_;
   // Edge state for observer_em_confirm AINFO (real-vehicle debug).
-  bool last_observer_em_brake_ = false;
+  bool last_emergency_light_ = false;
 };
 
 }  // namespace safety_guardian

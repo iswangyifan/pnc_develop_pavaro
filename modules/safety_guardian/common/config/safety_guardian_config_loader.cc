@@ -1923,6 +1923,16 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                      &platoon_safety.observer_emergency_confirm_enabled,
                      line_num, error_message);
   }
+  if (key == "platoon.observer_emergency_warning_hold_sec") {
+    return ApplyDouble(key, value,
+                       &platoon_safety.observer_emergency_warning_hold_sec,
+                       line_num, error_message);
+  }
+  if (key == "platoon.observer_emergency_upgrade_hold_frames") {
+    return ApplySize(key, value,
+                     &platoon_safety.observer_emergency_upgrade_hold_frames,
+                     line_num, error_message);
+  }
 
   // Response action
   auto &lon_brake = config->lon_brake;
