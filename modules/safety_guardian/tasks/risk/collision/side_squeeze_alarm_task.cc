@@ -387,7 +387,8 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
 
   const double collision_ttc_limit = past_ego_front
       ? config.imminent_ttc_coll_sec
-      : std::min(0.1, config.imminent_ttc_coll_sec);
+      : std::min(config.not_past_front_ttc_coll_sec,
+                 config.imminent_ttc_coll_sec);
   const bool close_side_collision = side_coll && past_ego_rear &&
                                     std::isfinite(gap_m) &&
                                     gap_m < config.side_coll_max_gap_m &&
@@ -669,7 +670,8 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
             config.warning_max_lat_departing_mps;
     const double collision_ttc_limit = past_ego_front
         ? config.imminent_ttc_coll_sec
-        : std::min(0.5, config.imminent_ttc_coll_sec);
+        : std::min(config.not_past_front_ttc_coll_sec,
+                   config.imminent_ttc_coll_sec);
     const bool left_coll =
         past_ego_rear && std::isfinite(gap_m) &&
         gap_m < config.side_coll_max_gap_m &&

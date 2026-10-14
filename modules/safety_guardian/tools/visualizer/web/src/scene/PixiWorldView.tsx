@@ -3349,7 +3349,7 @@ function drawObstacleMotionOverlay(
     transform,
     tHorizonSec,
     0xeab308,
-    selectedKinematic && obstacle.velocity_source === "kalman" ? 3.4 : 2.0,
+    selectedKinematic && obstacle.direction_source === "kalman" ? 3.4 : 2.0,
   );
 }
 
@@ -3374,11 +3374,11 @@ function drawObstacleNativeVelocityOverlay(
     transform,
     tHorizonSec,
     NATIVE_VELOCITY_COLOR,
-    selectedKinematic && obstacle.velocity_source === "native" ? 3.4 : 2.0,
+    selectedKinematic && obstacle.direction_source === "native" ? 3.4 : 2.0,
   );
 }
 
-/** Purple history samples in the current ego frame, plus fitted (vx, vy) arrow. */
+/** Purple history samples and native speed along the fitted motion direction. */
 function drawObstacleFittedHistoryOverlay(
   graphics: Graphics,
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
@@ -3395,14 +3395,19 @@ function drawObstacleFittedHistoryOverlay(
   if (showHistory) history.forEach((point) => {
     drawDot(graphics, point, transform, FITTED_HISTORY_COLOR, 3.2);
   });
-  if (!showVelocity || obstacle.has_fitted_velocity !== true) {
+  if (!showVelocity || obstacle.has_fitted_direction !== true) {
     return;
   }
+  const speed = Math.hypot(
+    finiteOr(obstacle.native_vx, finiteOr(obstacle.vx, 0)),
+    finiteOr(obstacle.native_vy, finiteOr(obstacle.vy, 0)),
+  );
+  const heading = finiteOr(obstacle.fitted_heading, 0);
   drawVelocityArrow(
     graphics,
     origin,
-    finiteOr(obstacle.fitted_vx, 0),
-    finiteOr(obstacle.fitted_vy, 0),
+    speed * Math.cos(heading),
+    speed * Math.sin(heading),
     transform,
     tHorizonSec,
     FITTED_HISTORY_COLOR,
@@ -4471,7 +4476,7 @@ function isSelectedHistoryFitSource(
   const frenet = fit?.valid === true && fit.mode === "FRENET";
   return (
     !frenet &&
-    obstacle.velocity_source === "fitted" &&
+    obstacle.direction_source === "fitted" &&
     obstacleUsesKinematicPrediction(frame, obstacle)
   );
 }
@@ -5102,13 +5107,13 @@ function drawFrame(
       const selectedKinematic = isSelectedKinematicSource(frame, obstacle);
       const selectedPrediction = isSelectedPredictionSource(frame, obstacle);
       const selectedFittedDirection =
-        selectedKinematic && obstacle.velocity_source === "fitted";
+        selectedKinematic && obstacle.direction_source === "fitted";
       const showNative =
         visibility.obstacleNativeVelocity === true ||
-        (selectedKinematic && obstacle.velocity_source === "native");
+        (selectedKinematic && obstacle.direction_source === "native");
       const showKalman =
         visibility.obstacleKalmanVelocity === true ||
-        (selectedKinematic && obstacle.velocity_source === "kalman");
+        (selectedKinematic && obstacle.direction_source === "kalman");
       const showPrediction =
         visibility.obstaclePrediction === true || selectedPrediction;
       const showHistory =
@@ -6016,8 +6021,8 @@ function inspectFrameAt(
           value: formatValidationState(candidate.trailer_trajectory_valid),
         },
         {
-          label: "max lateral acceleration",
-          value: formatMetric(candidate.max_lateral_acceleration_mps2, 2, "m/s2"),
+          label: "横向加速度峰值",
+          value: formatMetric(candidate.max_lateral_acceleration_mps2, 3, "m/s²"),
         },
         {
           label: "steering feedforward",

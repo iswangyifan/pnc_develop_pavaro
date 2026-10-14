@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ObstacleSpeedAccelPanel } from "./ObstacleSpeedAccelPanel";
 
 import {
   ALARM_CHANNEL_LABELS,
@@ -34,6 +35,9 @@ import {
 export type InspectorTab = "model" | "risk" | "action" | "other";
 
 interface InspectorPanelProps {
+  frames: SafetyGuardianDebugFrame[];
+  currentIndex: number;
+  onSelectFrame: (index: number) => void;
   currentFrame: SafetyGuardianDebugFrame | null;
   activeLateralEscapeCandidateId: string | null;
   onSelectLateralEscapeCandidate: (id: string) => void;
@@ -1388,10 +1392,10 @@ function ActionTab({
                           <dd>{data?.avoidance_path?.length ?? 0}</dd>
                         </div>
                         <div>
-                          <dt>lat acc</dt>
+                          <dt>横向加速度峰值</dt>
                           <dd>
-                            {formatNumber(data?.max_lateral_acceleration_mps2)}{" "}
-                            m/s2
+                            {formatNumber(data?.max_lateral_acceleration_mps2, 3)}{" "}
+                            m/s²
                           </dd>
                         </div>
                       </dl>
@@ -1433,6 +1437,10 @@ function ActionTab({
                           : candidate.selected === true
                           ? "FINAL"
                           : candidateBlockedReason(candidate)}
+                      </span>
+                      <span className="escape-candidate-peak">
+                        横向加速度峰值{" "}
+                        {formatNumber(candidate.max_lateral_acceleration_mps2, 3)} m/s²
                       </span>
                     </button>
                   );
@@ -1605,6 +1613,9 @@ function OtherTab({
 }
 
 export function InspectorPanel({
+  frames,
+  currentIndex,
+  onSelectFrame,
   currentFrame,
   activeLateralEscapeCandidateId,
   onSelectLateralEscapeCandidate,
@@ -1631,7 +1642,8 @@ export function InspectorPanel({
       </nav>
 
       <div className="inspector-tab-body">
-        {tab === "model" ? <ModelTab frame={currentFrame} /> : null}
+        {tab === "model" ? <><ObstacleSpeedAccelPanel frames={frames} currentIndex={currentIndex}
+          onSelectFrame={onSelectFrame} /><ModelTab frame={currentFrame} /></> : null}
         {tab === "risk" ? <RiskTab frame={currentFrame} /> : null}
         {tab === "action" ? (
           <ActionTab

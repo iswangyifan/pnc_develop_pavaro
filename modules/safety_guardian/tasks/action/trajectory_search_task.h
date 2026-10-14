@@ -21,6 +21,7 @@ class TrajectorySearchTask : public Task {
 
  private:
   friend class TrajectorySearchTaskTestPeer;
+  bool SelectTrajectory(Frame* frame);
   void UpdateSqueezeSeparationBrake(const Frame& frame, bool active);
   void ClearTargetLSlewState();
   bool PrevCurrentTargetL(const SelectedTrajectory& selected,

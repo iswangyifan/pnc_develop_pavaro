@@ -25,6 +25,7 @@ namespace safety_guardian {
 // region-map geometry so bumper-aware gaps stay consistent with the rest of
 // safety_guardian.
 struct PredictionObstacleEnrichmentOptions {
+  NativeSpeedKalmanOptions speed_accel;
   std::optional<double> fit_lead_s;
   double fit_lead_heading = 0.0;
   double ego_front_offset_m = 6.521;
@@ -64,13 +65,13 @@ struct PredictionObstacleEnrichmentOptions {
   double kinematic_lat_vel_gate_mps = 4.0;
   double kinematic_lon_accel_limit_mps2 = 6.0;
   double kinematic_lat_accel_limit_mps2 = 4.0;
-  // World-frame ay is zeroed when |SL_l| (fallback |y|) exceeds this, or when
-  // the obstacle sits in ego_left_area / ego_right_area. Kalman accel_y_rel is
-  // kept. <=0 disables the |l| gate; side-region still zeros ay.
+  // Suppress legacy normal acceleration at large |SL_l| (fallback |y|) or
+  // in ego_left_area / ego_right_area; retain native-speed tangential accel.
+  // <=0 disables the |l| gate; the side-region gate remains enabled.
   double kinematic_zero_ay_abs_l_m = 2.5;
 
-  // Who writes obstacle.vx/vy after ingest. Kalman is the production default.
-  ObstacleVelocitySource velocity_source = ObstacleVelocitySource::kKalman;
+  // Direction source for obstacle.vx/vy; magnitude always comes from native.
+  ObstacleDirectionSource direction_source = ObstacleDirectionSource::kKalman;
   double history_window_sec = 1.0;
   std::size_t fitted_min_points = 4;
   double fitted_min_dt_sec = 0.3;
@@ -104,6 +105,7 @@ struct ObstacleAxisKalmanState {
 // prev_world_* is the ego pose of the frame that owns lon/lat, so the next
 // update can move that state into the new vehicle frame before predicting.
 struct ObstacleAccelFilterState {
+  NativeSpeedKalmanState speed_accel;
   bool has_prev = false;
   double prev_time_sec = 0.0;
   bool has_ego_pose = false;
@@ -177,11 +179,13 @@ std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
 // Tracks also get a whole-window world-transformed history fit and an
 // persistent unknown/static/moving state, including virtual targets. The caller
 // also refreshes this state from legacy static evidence after classification.
-// obstacle.vx/vy are then selected by options.velocity_source.
-// Fitted velocity falls back to the raw native snapshot when unavailable.
-// has_acceleration is set true after the internal Kalman estimate is written.
-// World-frame ay is then zeroed for adjacent-lane / large-|SL_l| objects so
-// kinematic collision cannot pull a neighbor into ego; accel_y_rel is kept.
+// obstacle.vx/vy use native speed and options.direction_source for direction.
+// An unavailable fitted direction falls back to the raw native vector.
+// The independent [speed, acceleration] filter observes native speed magnitude
+// at measurement time. Its signed tangential acceleration replaces the legacy
+// vector's tangential part; has_acceleration tracks this estimate's validity.
+// Adjacent-lane / large-|SL_l| suppression removes only the normal component;
+// relative acceleration is refreshed from the resulting vector.
 // |history| may be null (no fit). |prev_sl_s| may be null (no warm start);
 // when non-null it is the last frame SL_s for this obstacle id.
 // When |frenet_projected| is non-null, it is set true iff Frenet projection
@@ -189,7 +193,8 @@ std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
 // measurement_ego is the pose at the prediction message timestamp, matched by
 // the caller. timestamp_sec still belongs to the kinematic filter. Omitted
 // measurement arguments use ego/timestamp_sec; NaN measurement time invalidates
-// history. Repeated measurement times never advance motion confirmation.
+// history and speed acceleration. Repeated measurements never advance the
+// native-speed filter or motion/deceleration confirmation.
 bool ProjectHistoryFitLead(const std::vector<WorldModelTrajectoryPoint>& path,
                            double x, double y, double* s);
 

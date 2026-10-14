@@ -695,17 +695,36 @@ void TestSearchStopsSideAfterAnalyticAyReject() {
       escape_config, ego_geometry, limits, TrailerCollisionConfig{}, 1,
       deadline, &side_debug, &candidates);
   ExpectTrue(!left.valid, "0.2 m at 10 m/s should exceed 0.01 m/s^2 ay");
+  const auto plan = PlanLateralEscapeAvoidancePath(
+      MakeStraightLeadWorld(), ego_model, BuildStraightTrajectory(), 1, 0.2,
+      escape_config, {}, limits.max_lateral_acceleration_mps2);
+  ExpectNear(left.max_lateral_acceleration_mps2, plan.max_frenet_ay_mps2,
+             1.0e-9, "rejected option retains the analytic acceleration peak");
   ExpectTrue(candidates.size() == 1U,
              "ay reject must stop that side instead of sampling 0.4..1.0");
   if (!candidates.empty()) {
     ExpectNear(candidates.front().lateral_shift_m, 0.2, 1.0e-6,
                "only the first 0.2 m sample on that side is evaluated");
+    ExpectNear(candidates.front().max_lateral_acceleration_mps2,
+               plan.max_frenet_ay_mps2, 1.0e-9,
+               "candidate debug retains the rejected path acceleration peak");
     ExpectTrue(candidates.front().blocked_reason.find(
                    "excessive lateral acceleration") != std::string::npos,
                "the evaluated sample should carry the ay reject reason");
   }
   ExpectTrue(side_debug.blocked_reason.find("side pruned") != std::string::npos,
              "side debug should record that larger shifts were pruned");
+
+  // Disabling rollout must not erase the peak already computed by LTCP.
+  limits.max_lateral_acceleration_mps2 = 3.0;
+  const auto accepted = EvaluateLateralEscapeOptionWithDynamics(
+      MakeStraightLeadWorld(), ego_model, {}, BuildStraightTrajectory(), {},
+      escape_config, ego_geometry, limits, TrailerCollisionConfig{}, 1, 0.2,
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(100),
+      nullptr);
+  ExpectTrue(accepted.valid, "candidate below the ay cap is accepted");
+  ExpectNear(accepted.max_lateral_acceleration_mps2, plan.max_frenet_ay_mps2,
+             1.0e-9, "disabled rollout preserves the analytic acceleration peak");
 }
 
 void TestPlanToTargetLHoldsConstantOffsetOnLiveLead() {
@@ -1912,6 +1931,7 @@ void TestTrajectoryTrackingCancelsWhenPlanningPathClear() {
   SafetyGuardianConfig config;
   config.lateral_escape.planning_clear_confirm_frames = 1;
   auto injector = MakeInjector(config);
+  injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
   CaptureFollowedEscapePath(injector->internal().get(), frame, selected);
   GuardianOutput output;
   output.emergency_steering_required = true;
@@ -2003,7 +2023,13 @@ void TestC5LatSearchUsesStickyNotCurrent() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc > 1 && std::string(argv[1]) == "--analytic-ay-only") {
+    deepway::safety_guardian::TestLtcpAnalyticAyRejectsExcessiveAcceleration();
+    deepway::safety_guardian::TestOptionRejectedForLateralAccelerationReasons();
+    deepway::safety_guardian::TestSearchStopsSideAfterAnalyticAyReject();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   deepway::safety_guardian::
       TestScenePrefersControlAdjustedTrajectoryAndSamplesWindow();
   deepway::safety_guardian::

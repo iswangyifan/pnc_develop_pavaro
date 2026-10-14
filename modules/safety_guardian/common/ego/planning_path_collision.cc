@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/foundation/safety_internal.h"
 #include "common/frame/frame.h"
+#include "common/guardian/guardian_output.h"
 #include "common/geometry/collision_buffer.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/collision_rear_filter.h"
@@ -21,6 +23,8 @@
 #include "common/geometry/occupancy_collision_query.h"
 #include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/risk/risk_common.h"
+#include "common/risk/lon_brake_decel.h"
+#include "common/world/prediction_obstacle_utils.h"
 #include "common/world/world_model.h"
 
 namespace deepway {
@@ -161,7 +165,112 @@ double PlanningCollisionTtcSec(const SafetyGuardianConfig& config) {
   return ttc;
 }
 
+bool StopHoldTargetBlocksStartup(const Frame& frame,
+                                const SafetyInternal& internal) {
+  const auto& config = internal.config();
+  const std::string target = EvidenceTargetId(internal.forward_stop_hold.evidence);
+  const double front_limit = config.ego_geometry.ego_front_offset_m +
+      LonBrakeSafetyDistM(0.0, config.lon_brake.safety_dist_speed_kph,
+                         config.lon_brake.safety_dist_m) +
+      config.lon_brake.stop_hold_release_margin_m;
+  const double half_width = config.ego_geometry.ego_half_width_m +
+      CollisionBufferOrZero(config.ego_geometry.collision_buffer_m);
+  const auto& world = frame.world_model();
+  const auto& obstacles = world.HasProcessedPredictionObstacles()
+      ? world.QueryProcessedPredictionObstacles()
+      : world.QueryPredictionObstacles();
+  for (const auto& obstacle : obstacles) {
+    if (std::to_string(obstacle.id) != target) {
+      continue;
+    }
+    geom::Polygon2D polygon;
+    if (!BuildPredictionObstaclePolygon(
+            obstacle, PredictionObstacleBufferM(
+                          config.prediction_obstacle_collision, obstacle),
+            &polygon)) {
+      return true;  // Invalid target geometry cannot confirm a safe release.
+    }
+    double min_x = std::numeric_limits<double>::infinity();
+    double max_x = -min_x;
+    double min_y = min_x;
+    double max_y = -min_x;
+    for (const auto& p : polygon) {
+      min_x = std::min(min_x, p.x);
+      max_x = std::max(max_x, p.x);
+      min_y = std::min(min_y, p.y);
+      max_y = std::max(max_y, p.y);
+    }
+    // Include targets partly inside the front body: a negative bumper gap
+    // must not release a hold after the truck has already crept forward.
+    return max_x >= 0.0 && min_x <= front_limit &&
+           max_y >= -half_width && min_y <= half_width;
+  }
+  return false;
+}
+
+bool StopHoldCanRelease(const Frame& frame, const SafetyInternal& internal) {
+  const auto& config = internal.config();
+  const auto& input = frame.input_snapshot();
+  const double now = frame.timestamp_sec();
+  const auto fresh = [now, &config](const TopicState& topic, double timeout) {
+    return topic.received && std::isfinite(topic.last_receive_time_sec) &&
+           now - topic.last_receive_time_sec <= timeout &&
+           topic.last_receive_time_sec - now <=
+               config.world_model.prediction_future_tolerance_sec;
+  };
+  if (!frame.world_model().valid ||
+      !frame.input_health().observation_ready ||
+      !fresh(input.prediction, config.world_model.topic_timeout_sec) ||
+      !fresh(input.planning, config.planning_trajectory_sanity.topic_timeout_sec) ||
+      !frame.ego_model().planning_ego_predicted_trajectory.HasTimeTrajectory()) {
+    return false;
+  }
+  return !HasRiskAtLeastImminent(frame) &&
+         !StopHoldTargetBlocksStartup(frame, internal) &&
+         !PlanningPathHasImminentCollision(frame, config);
+}
+
 }  // namespace
+
+void RecordForwardBrakeForStopHold(const Frame& frame,
+                                  const GuardianOutput& output,
+                                  SafetyInternal* internal) {
+  if (internal == nullptr || !output.decelerate_isvalid ||
+      !std::isfinite(output.decelerate) || output.decelerate >= 0.0 ||
+      internal->search_fsm_state() != SearchFsmState::ACTIVE) {
+    return;
+  }
+  const auto& selected =
+      frame.safety_codriver_model().action_workspace.selected_trajectory();
+  if (!selected.valid || selected.type != ResponseTrajectoryType::BRAKE) {
+    return;
+  }
+  const RiskEvidence* best = nullptr;
+  for (const auto& evidence : frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.reason == "forward_stop_hold" ||
+        evidence.severity < RiskSeverity::IMMINENT ||
+        EvidenceDirection(evidence) != RiskDirection::FRONT ||
+        !std::holds_alternative<ObstacleCollisionDetails>(evidence.details) ||
+        EvidenceTargetId(evidence).empty() ||
+        ForbidsBrake(evidence.suggested_action.lon_not_action)) {
+      continue;
+    }
+    if (evidence.type != RiskType::FRONT_VEHICLE &&
+        evidence.type != RiskType::FRONT_VRU &&
+        evidence.type != RiskType::WRONG_WAY) {
+      continue;
+    }
+    if (best == nullptr || evidence.severity > best->severity) {
+      best = &evidence;
+    }
+  }
+  if (best != nullptr) {
+    auto& hold = internal->forward_stop_hold;
+    hold.armed = true;
+    hold.evidence = *best;
+    hold.last_update_sec = frame.timestamp_sec();
+  }
+}
 
 bool PredictedTrajectoryHasImminentCollision(
     const EgoPredictedTrajectory& predicted, const Frame& frame,
@@ -303,28 +412,50 @@ SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
     return internal->search_fsm_state();
   }
 
+  auto& hold = internal->forward_stop_hold;
+  if (hold.armed) {
+    if (frame.timestamp_sec() < hold.last_update_sec) {
+      hold = SafetyInternal::ForwardStopHold{};
+    } else {
+      hold.last_update_sec = frame.timestamp_sec();
+      const double speed = frame.ego_model().SpeedMpsOr(
+          std::numeric_limits<double>::infinity());
+      if (std::isfinite(speed) &&
+          speed <= internal->config().lon_brake.stop_hold_enter_speed_mps) {
+        hold.holding = true;
+      }
+    }
+  }
+
   SearchFsmState state = internal->search_fsm_state();
   if (state == SearchFsmState::IDLE) {
     internal->reset_planning_clear_exit_count();
     internal->set_search_fsm_mode(SearchFsmMode::NONE);
     if (HasRiskAtLeastImminent(frame) || internal->followed_escape_path().valid) {
-      if (internal->note_search_active_confirm_frame() < 2) {
-        internal->set_search_fsm_reason("waiting active-entry confirm: 1/2");
-        return SearchFsmState::IDLE;
-      }
-      internal->reset_search_active_confirm_count();
+      // Risk-side evidence is already confirmed; act in the same frame.
       internal->set_search_fsm_state(SearchFsmState::ACTIVE);
       internal->set_search_fsm_mode(SearchFsmMode::SEARCH);
       internal->set_search_fsm_reason(
           "enter avoidance: evidence at or above imminent");
       return SearchFsmState::ACTIVE;
     }
-    internal->reset_search_active_confirm_count();
     internal->set_search_fsm_reason("no risk at or above imminent");
     return SearchFsmState::IDLE;
   }
 
   const auto& config = internal->config();
+  if (hold.holding && !StopHoldCanRelease(frame, *internal)) {
+    internal->reset_planning_clear_exit_count();
+    internal->set_search_fsm_reason(
+        "forward stop hold: target or planning startup not confirmed clear");
+    return SearchFsmState::ACTIVE;
+  }
+  if (HasRiskAtLeastImminent(frame)) {
+    internal->reset_planning_clear_exit_count();
+    internal->set_search_fsm_reason(
+        "keep avoidance: evidence at or above imminent");
+    return SearchFsmState::ACTIVE;
+  }
   if (!frame.ego_model()
            .planning_ego_predicted_trajectory.HasTimeTrajectory()) {
     internal->reset_planning_clear_exit_count();

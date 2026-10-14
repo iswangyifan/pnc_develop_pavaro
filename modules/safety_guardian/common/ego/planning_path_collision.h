@@ -13,6 +13,12 @@ namespace deepway {
 namespace safety_guardian {
 
 class Frame;
+struct GuardianOutput;
+
+// Capture only an actual released longitudinal command for a front target.
+void RecordForwardBrakeForStopHold(const Frame& frame,
+                                  const GuardianOutput& output,
+                                  SafetyInternal* internal);
 
 // Ego body along planning.trajectory (timed poses) vs prediction obstacles
 // (static path + dynamic future) and OCC polygons when

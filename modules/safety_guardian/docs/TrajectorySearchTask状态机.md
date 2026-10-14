@@ -62,11 +62,21 @@ stateDiagram-v2
 | ID | 转移 | 条件 |
 |---|---|---|
 | C1 | IDLE → ACTIVE | `MaxSeverity ≥ IMMINENT` **或** `followed_escape.valid` 连续满足2帧；条件消失清零，同一帧重复调用只计一次 |
-| C2 | ACTIVE → IDLE | 规划路径连续 N 帧无 imminent 碰撞。`N = planning_clear_confirm_frames`（当前 3）。规划轨迹缺失、`PlanningPathHasImminentCollision`、或 `clear_count < N` 时保持 ACTIVE。 |
-| C4 | ○/HOLD → BRAKE_ONLY | FRONT `severity ≥ IMMINENT` **且**（`v ≤ low_speed_front_brake_only_kph`（当前 15）**或** 车身横向 overlap `≥ front_critical_overlap_brake_m`（当前 0.1 m）） |
+| C2 | ACTIVE → IDLE | 本帧无 IMMINENT/CRITICAL evidence，且规划路径连续 N 帧无 imminent 碰撞。`N = planning_clear_confirm_frames`（当前 3）。高风险重新出现、规划缺失或仍碰撞都清零确认计数。已进入前向停车保持时，还要求输入新鲜且原目标近距占用解除。 |
+| C4 | ○/HOLD → BRAKE_ONLY | FRONT `severity ≥ IMMINENT` 且低速（当前15 kph）；或 IMMINENT+ 目标当前中心在前杠前方、当前车身横向投影交集 `≥ front_critical_overlap_brake_m`（当前0.1 m），支持 SIDE_VRU 等近距证据，不依赖避让路径SL_l。已进入前向停车保持且本帧无 IMMINENT 风险时，优先继续 BRAKE_ONLY。 |
 | C5 | ○/SEARCH → HOLD | `followed.valid` **且** 逃逸路径不撞 **且** `target_l ∈ lat_search`；**或** 搜索失败但 followed 仍可填。这里的 `target_l` 是搜索 sticky，**不是**限速后的 `current_target_l` |
 | C6 | SEARCH → BRAKE_ONLY | 搜索失败 **且** followed 不可填（lat_search 无效/空、无 ego 时间轨迹、无可行偏移） |
 | C7 | HOLD → SEARCH | followed 仍撞 **或** `target_l ∉ lat_search`（同样看 sticky）。进 SEARCH 后的试探顺序见算法 §3（先评上一拍非 0 sticky，再从其 l 向左右扩），转移条件本身不变 |
 | C8 | BRAKE_ONLY → SEARCH | ¬C4 **且**（LEFT/RIGHT 碰撞 `≥ IMMINENT` **或** `SIDE_SQUEEZE ≥ IMMINENT`）。否则保持 BRAKE_ONLY。 |
 
 `SIDE_MERGING` / `SIDE_VRU` 不计入 C8。
+
+## 前向制动后的停车保持
+
+只有前向车辆、VRU 或逆行目标已经触发 BRAKE，且纵向命令通过最终输出门控实际下发，才记录保持来源。车速降至 `lon_brake.stop_hold_enter_speed_mps`（默认 0.5 m/s）后进入保持；普通盲区 WARNING 不会建立保持。
+
+本帧前向风险因最低车速门槛或自车预测停车而消失时，仍下发 `lon_brake.stop_hold_decel_mps2`（默认 2.0 m/s²，命令为负值），受原有能力和权限门控。该处理优先于急弯准入分支。保持动作引用原制动证据 ID，不向本帧风险账本添加碰撞证据。
+
+保持期间本帧风险重新出现时，仍按原分支选择响应轨迹，但选中动作的减速度幅值不得低于停车保持值；更强的智能刹/紧急刹仍保留。纵向命令和响应轨迹的制动时序一起更新，能力上限与输出门控继续生效。
+
+释放需要 C2 连续确认，并检查原目标是否仍占用当前车头附近的安全距离和车宽范围。纵向释放边界为车头 + 低速安全间距 + `lon_brake.stop_hold_release_margin_m`（默认 1.0 m）；当前源配置对应车头前 3 + 1 = 4 m，目标外扩后最近端超过该边界才算纵向解除阻挡。部分进入车身的目标仍视为阻挡。目标横移/离开后，还要确认规划起步没有其它碰撞。新鲜的空目标输入可以参与释放，输入过期或规划缺失不能确认释放。FSM 退出/重置、时间回退或 HNP 输出受抑制时清除保持记录。

@@ -2353,6 +2353,11 @@ input[type="range"] {
   white-space: nowrap;
 }
 
+.escape-candidate-peak {
+  grid-column: 1 / -1;
+  font-weight: 400;
+}
+
 .escape-candidate.valid {
   border-color: #a7dcc5;
 }
@@ -4804,3 +4809,15 @@ input[type="range"] {
   opacity: 0.45;
   cursor: not-allowed;
 }
+.speed-accel-panel select {
+  margin: 6px 8px;
+  max-width: 240px;
+  color: inherit;
+  background: #ffffff;
+  border: 1px solid #475569;
+}
+.speed-accel-trace { position: relative; margin-top: 12px; }
+.speed-accel-trace svg { display: block; width: 100%; cursor: crosshair; }
+.speed-accel-hover { font-size: 11px; color: #334155; }
+
+.acceleration-value { margin: 8px 0; font-variant-numeric: tabular-nums; }

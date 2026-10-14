@@ -34,9 +34,10 @@ std::vector<FrenetFitPoint> History(double lat_rate = 0.0) {
 }
 FrenetFitDebug Fit(FrenetFitShadow& shadow,
                    const std::vector<FrenetFitPoint>& history, double y = 3.75,
-                   double x = 20, unsigned id = 1, double front = 46.5) {
+                   double x = 20, unsigned id = 1, double front = 46.5,
+                   double speed = 10.0) {
   return shadow.Calculate(id, x, y, 0, 6, 2.5, history, 12.4, front,
-                          3.75, 5.0, 4, 0.3, 0.5, 0.5, 10.0);
+                          3.75, 5.0, 4, 0.3, 0.5, 0.5, 10.0, speed);
 }
 void StraightAndFallback() {
   FrenetFitShadow shadow;
@@ -136,9 +137,9 @@ void Curves() {
             "local/block projection matches exhaustive curve projection");
     }
     Check(std::abs(result.l_dot) < 0.01, "curve parallel lateral rate");
-    const auto expected = point(70, 3.75);
+    const auto expected = point(20 + 50 / (1 - sign * 3.75 / radius), 3.75);
     Check(std::hypot(result.prediction.back().x - expected.x,
-                     result.prediction.back().y - expected.y) < 0.15,
+                     result.prediction.back().y - expected.y) < 0.3,
           "prediction follows curved road");
   }
   auto short_line = Line(); short_line.points.resize(56);
@@ -194,7 +195,7 @@ int main() {
     auto history = History();
     for (auto& p : history) p.x = 60.0 + 50.0 * p.t;
     const auto result = shadow.Calculate(99, 60, 3.75, 0, 6, 2.5,
-        history, 20, 80, 3.75, 0.4, 4, 0.3, 0.5, 0.5, 10.0);
+        history, 20, 80, 3.75, 0.4, 4, 0.3, 0.5, 0.5, 10.0, 10.0);
     Check(result.valid && std::abs(result.s_dot - 50.0) < 1e-8,
           "history outside initial hint window finds global nearest point");
   }

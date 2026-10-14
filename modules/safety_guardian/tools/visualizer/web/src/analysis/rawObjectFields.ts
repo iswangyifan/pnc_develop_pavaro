@@ -502,9 +502,10 @@ export function obstacleInfoFields(
       value: formatMetricPair(obstacle.vx, obstacle.vy, 2, "m/s"),
     },
     {
-      label: "v_source",
-      value: formatValue(obstacle.velocity_source),
+      label: "Direction Source",
+      value: formatValue(obstacle.direction_source),
     },
+    { label: "Tangential Acceleration", value: formatMetric(obstacle.tangential_accel_mps2, 2, "m/s2") },
     { label: "Measurement Time", value: obstacle.has_measurement_timestamp
         ? formatMetric(obstacle.measurement_timestamp_sec, 6, "s") : "-" },
     {
@@ -516,10 +517,6 @@ export function obstacleInfoFields(
       value: formatMetricPair(obstacle.kalman_vx, obstacle.kalman_vy, 2, "m/s"),
     },
     {
-      label: "(fitted_vx,vy)",
-      value: formatMetricPair(obstacle.fitted_vx, obstacle.fitted_vy, 2, "m/s"),
-    },
-    {
       label: "fitted_heading",
       value: formatMetric(obstacle.fitted_heading, 3, "rad"),
     },
@@ -527,25 +524,6 @@ export function obstacleInfoFields(
         `${obstacle.frenet_fit.mode}: ${obstacle.frenet_fit.reason}` },
     { label: "Fit Reference", value: obstacle.frenet_fit == null ? "-" :
         `${obstacle.frenet_fit.reference_type} / ${obstacle.frenet_fit.reference_id}` },
-    { label: "Fit (s_dot,l_dot)", value: formatMetricPair(
-        obstacle.frenet_fit?.s_dot, obstacle.frenet_fit?.l_dot, 2, "m/s") },
-    { label: "Fit Residual (s,l)", value: formatMetricPair(
-        obstacle.frenet_fit?.s_residual_m, obstacle.frenet_fit?.l_residual_m, 3, "m") },
-    { label: "Fit Samples / Span", value: obstacle.frenet_fit == null ? "-" :
-        `${obstacle.frenet_fit.history.length} / ${formatMetric(obstacle.frenet_fit.span_sec, 2, "s")}` },
-    { label: "Fit ROI / Truncated", value: obstacle.frenet_fit == null ? "-" :
-        `${obstacle.frenet_fit.in_roi} / ${obstacle.frenet_fit.truncated}` },
-    {
-      label: "has_fitted",
-      value:
-        obstacle.has_fitted_velocity == null
-          ? "-"
-          : String(obstacle.has_fitted_velocity),
-    },
-    {
-      label: "history_n",
-      value: String((obstacle.history_ego_frame ?? []).length),
-    },
     {
       label: "has_acceleration",
       value:
@@ -626,6 +604,7 @@ export function obstacleInfoFields(
       label: "tracking",
       value: formatMetric(obstacle.tracking_time, 2, "s"),
     },
+    { label: "自车所需减速度", value: formatMetric(obstacle.req_decel_mps2, 3, "m/s²") },
     ...collisionInfoFields(obstacle.collision_info),
   ];
 }

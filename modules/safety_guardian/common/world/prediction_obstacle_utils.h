@@ -66,7 +66,7 @@ void UpdateLonCaGate(const PredictionObstacleCollisionConfig& config,
                      bool corridor_ok, double a_lon_mps2, double v_lon_mps,
                      double path_heading, bool* gate_active,
                      std::size_t* enter_streak, std::size_t* exit_streak,
-                     WorldModelObstacle* obstacle);
+                     WorldModelObstacle* obstacle, bool new_sample = true);
 
 // Rewrites prediction_trajectories in place per UsePredictionTrajectoryByManeuver.
 void ApplyPredictionTrajectorySourcePolicy(WorldModelObstacle* obstacle,

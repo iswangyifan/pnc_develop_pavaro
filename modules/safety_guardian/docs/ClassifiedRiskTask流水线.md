@@ -42,7 +42,7 @@ flowchart TD
 | G0 | 子 Task 开关 | `classified_risk.<name>.enabled` | 见子表 |
 | G1 | 自车速 | `ego.speed > min_ego_speed_mps`（盲区是 **上限** kph） | 0.2 m/s |
 | G2 | 输入 | 只扫 `QueryProcessedPredictionObstacles()`，不扫原始 prediction / OCC | — |
-| G3 | 连续帧 | `raw_hit` 连续 `consecutive_frames` 帧才点灯、才入账；miss 清零 | 3 |
+| G3 | 连续帧 | `raw_hit` 连续 `consecutive_frames` 帧才点灯、才入账；miss 清零 | 2 |
 | G-IMM | **≥ IMMINENT 封顶** | `is_debug_obstacle==1` **且** `fusion_state≠8` 才允许 IMM/CRIT；0/2 或 OCC-only(8) 一律压成 WARNING | `CapObstacleEvidenceSeverity` |
 | G-LAT-REAR | 横向避让升级范围 | side_squeeze / side_merging / side_vru / potential_cut_in / rear_fast_approaching 的目标中心必须满足当前车体系 `x >= 整车尾部x - 10m`，否则最高 WARNING；挂车连接且模型启用时以挂车尾部为准 | `CapLateralObstacleEvidenceSeverity` |
 
@@ -56,7 +56,7 @@ TTC 两种，不要混：
 - **车体重叠 TTC** = `collision_info.ttc_sec`（须 `has_collision`）
 - **软 TTC** = `obstacle.ttc_sec`（Frenet 纵向）。前车 / 前 VRU / 逆行的 **命中** 只用重叠 TTC。
 
-`ReqDecel`：正值所需减速度，与 TrajectorySearch 智能刹共用 `ComputeLonBrakeKinematics` 的 **`a_req`**。\(s_{\mathrm{brake}} = gap - d_s - 0.4 v_{\mathrm{rel}}\)，\(d_s\) 按相对速度查 `lon_brake.safety_dist_*`（配置 0–40 km/h → 3.0 m，60 → 4.0，80 → 4.5，**不是** RSS \(d_{\min}\)）。\(a_{\mathrm{req}} = (v_{\mathrm{rel}}^{2}/(2 s_{\mathrm{brake}}) - a_{\mathrm{lead}}) \times\) `lon_brake.decel_gain`（默认 1.2）。升档不夹 `[1, 4]`。`v_rel=0` 或 gap 无效或 \(a_{\mathrm{req}}\le 0\) 则算不出 `req`。升 IMM 三个或：重叠 TTC `≤ imminent_ttc_sec`、`req ≥ hard_brake`、保险杠间隙 `gap ∈ [0, d_s)`（`d_s` 按**自车车速**查同一张表）。详见 [TrajectorySearchTask算法.md](./TrajectorySearchTask算法.md) §5.2。
+`ReqDecel`：正值所需减速度，与 TrajectorySearch 智能刹共用 `ComputeLonBrakeKinematics` 的 **`a_req`**。\(s_{\mathrm{brake}} = gap - d_s - 0.4 v_{\mathrm{rel}}\)，\(d_s\) 按相对速度查 `lon_brake.safety_dist_*`（配置 0–40 km/h → 3.0 m，60 → 4.0，80 → 4.5，**不是** RSS \(d_{\min}\)）。\(a_{\mathrm{req}} = (v_{\mathrm{rel}}^{2}/(2 s_{\mathrm{brake}}) - a_{\mathrm{lead}}) \times\) `lon_brake.decel_gain`（默认 1.2）。升档不夹 `[1, 4]`。gap 无效或 \(a_{\mathrm{req}}\le 0\) 则算不出 `req`。升 IMM 三个或：重叠 TTC `≤ imminent_ttc_sec`、`req ≥ hard_brake`、保险杠间隙 `gap ∈ [0, d_s)`（`d_s` 按**自车车速**查同一张表）。详见 [TrajectorySearchTask算法.md](./TrajectorySearchTask算法.md) §5.2。
 
 ## 升档函数
 
@@ -69,8 +69,8 @@ TTC 两种，不要混：
 | 顺序 | 条件 | 结果 |
 |---|---|---|
 | 0 | 保险杠间隙 `gap ∈ [0, d_s)`（`d_s` 按自车车速查 `lon_brake.safety_dist_*`） | IMMINENT；同时 `req ≥ critical` 则 CRITICAL |
-| 1 | 未进 `d_s` 且（TTC 非有限 / `≥ warning_ttc`） | WARNING |
-| 2 | 未进 `d_s` 且 SL_s 与 `path_s` 都不在 `hard_brake_distance_m` 内 | WARNING |
+| 1 | 当前横向车身重合，且 `req ≥ critical_decel` / `req ≥ hard_brake_decel` | CRITICAL / IMMINENT；独立于TTC和固定距离 |
+| 2 | 未命中安全距、独立req、已评估前碰撞或软TTC近距分支 | WARNING |
 | 3 | `req ≥ critical_decel` | CRITICAL |
 | 4 | `req ≥ hard_brake_decel` **或** `TTC ≤ imminent_ttc_sec`（前车/前 VRU `2.5 s`；`<0` 关闭） | IMMINENT |
 | — | 其余 | WARNING |
@@ -100,7 +100,7 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 
 | ID | Task / RiskType | 开 | 命中（raw_hit） | 升档 | HMI |
 |---|---|---|---|---|---|
-| T1 | `FrontVehicleCollisionAlarmTask` `FRONT_VEHICLE` | Y | `IsVehicle` 且（走廊 **或** 横穿 **或** FRONT 重叠 TTC **或** 保险杠间隙 `[0, d_s)`）。走廊：`front_driving_area`；近距 bumper 间隙 `[0, warning_longitudinal_distance)` 仍必须在走廊里。横穿：`FRONT_*` 接触 **且** 左/右 crossing。重叠 TTC hit = `FRONT_*` 接触 **且** 重叠 TTC `< ttc_sec` **且** `lead_ok`，**不要求**当前在走廊/横穿（盲区等也算）。`d_s` hit = 当前保险杠间隙 `[0, d_s)`，不要求走廊/TTC/`lead_ok`。走廊 hit =（重叠 TTC `< ttc_sec` **或** bumper 间隙 `[0, warning_longitudinal_distance)`）**且** `lead_ok`。横穿 hit = 重叠 TTC `< ttc_sec` **且** `lead_ok`。纯后方/侧方起源跳过 | S-DECEL：IMM = 重叠 TTC `≤2.5` **或** `req≥3` **或** `gap<d_s`；`critical=5` `dist=60` | `front_veh_collision_warn` + `front_warn` |
+| T1 | `FrontVehicleCollisionAlarmTask` `FRONT_VEHICLE` | Y | `IsVehicle` 且（走廊 **或** 横穿 **或** FRONT 重叠 TTC **或** 保险杠间隙 `[0, d_s)`）。走廊：`front_driving_area`；近距 bumper 间隙 `[0, warning_longitudinal_distance)` 仍必须在走廊里。横穿：`FRONT_*` 接触 **且** 左/右 crossing。重叠 TTC hit = `FRONT_*` 接触 **且** 重叠 TTC `< ttc_sec` **且** `lead_ok`，**不要求**当前在走廊/横穿（盲区等也算）。`d_s` hit = 当前保险杠间隙 `[0, d_s)`，不要求走廊/TTC/`lead_ok`。走廊 TTC/近距 hit =（重叠 TTC `< ttc_sec` **或** bumper 间隙 `[0, warning_longitudinal_distance)`）**且** 碰撞点 `lead_ok`；独立 req hit = 当前横向车身重合且所需减速度达到门限，**且** 目标当前近端面未超过领航车当前车尾。横穿 hit = 重叠 TTC `< ttc_sec` **且** `lead_ok`。纯后方/侧方起源跳过 | S-DECEL：IMM = 重叠 TTC `≤2.5` **或** `req≥3` **或** `gap<d_s`；`critical=5` `dist=60` | `front_veh_collision_warn` + `front_warn` |
 | T2 | `FrontVruCollisionAlarmTask` `FRONT_VRU` | Y | 同 T1 命中/lead，但 `IsVru` | S-DECEL：IMM = 重叠 TTC `≤2.5` **或** `req≥3` **或** `gap<d_s`；`critical=4` `dist=25` | `front_vru_collision_warn` + `front_warn` |
 | T3 | `FrontBlindZoneAlarmTask` `FRONT_BLIND_ZONE` | Y | 自车速 `[0, 15) kph`。stay：盲区里 debug=1 **或** 2。vanish：上一帧 debug=1 在盲区、本帧 id 消失（无连续帧）。同 id 本帧已有前车/前 VRU 证据则 suppress | 固定 WARNING（`ClassifiedActionSeverity`） | `front_blind_zone_warn` + `front_warn` |
 | T4 | `PotentialCutInAlarmTask` `POTENTIAL_CUT_IN` | Y | `IsVehicle` 且只在 `left/right_front_cut_in_area`（**不是** `front_driving_area`）。S-COLL 非 NONE，或 occupancy `0≤gap≤warning_gap`。TTC 路径还要到达窗：`s + vel_x_rel·ttc_lat` 落在保险杠 + `v_ego·warning_arrival_thw` 内 | S-COLL：`warning_ttc_lat=3` `imm_coll=2` `crit_coll=1.5`；occupancy 只 WARNING | `potential_cut_in_warn`；方向 LEFT/RIGHT |
@@ -135,7 +135,7 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 | 搜索条件 | 分类告警对应 |
 |---|---|
 | C1 `MaxSeverity ≥ IMMINENT` | 任一条过 G-IMM 的 IMM/CRIT（含前车 S-DECEL） |
-| C4 FRONT ≥ IMMINENT 且低速或重重叠 | `FindImminentFrontDirectionEvidence`：方向 FRONT。类型含 `FRONT_VEHICLE` / `FRONT_VRU` / `FRONT_BLIND_ZONE` / `POTENTIAL_CUT_IN`（盲区实际升不到 IMM） |
+| C4 低速前向或车头前方重重叠 | 低速分支要求IMMINENT+且方向FRONT；重叠分支按目标当前车身几何和前杠前方位置检查，支持碰撞及近距证据（包括SIDE_VRU），不依赖证据方向或避让路径SL_l |
 | C8 侧向 IMM | `SIDE_SQUEEZE ≥ IMMINENT` **或** 证据方向 LEFT/RIGHT 的车身碰撞。加塞/侧 VRU/汇入不靠类型进 C8 |
 
 顶栏 `risk.severity` 要等 `TrajectoryTrackingTask` 选出刹车/横向轨迹才从 NONE 跳到 IMMINENT。WARNING 只在 `risk_evidences` 和 HMI 灯上。
@@ -151,3 +151,7 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 | 挤压升档 | S-SQUEEZE + T5 | `GradeSideSqueeze` |
 | 连续帧 / 开关 / 阈值 | 子表当前值 | `safety_guardian.conf` `classified_risk.*` |
 | 搜索何时刹车-only | 不改搜索图，只保证 Ledger 类型/方向 | 状态机 C4/C8 |
+
+碰撞类 evidence 的普通确认默认连续2帧（OCC、各分类及编队），已评估的合格 CRITICAL 碰撞仍使用独立1帧通道。动作层收到已确认的 IMMINENT/CRITICAL 后当帧进入 ACTIVE；规划清除确认和停车保持释放规则沿用原逻辑。
+
+前向车辆和VRU的req分支独立命中：目标在front_driving_area、未越过领航边界、当前横向车身重合且req达到本类IMMINENT/CRITICAL门限时，不要求has_collision、碰撞TTC、2m近距或hard_brake_distance。领航边界比较的是目标当前近端面s与领航车当前车尾s；此分支不复用未来碰撞点的领航检查。普通命中仍按2帧确认；仅req达到CRITICAL而没有合格已评估碰撞时，不走1帧快通道。横穿/旁侧/后方入口及来源封顶沿用原逻辑。
