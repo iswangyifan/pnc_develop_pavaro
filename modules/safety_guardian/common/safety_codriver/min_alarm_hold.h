@@ -7,8 +7,33 @@
 
 #include "common/safety_codriver/alarm_output.h"
 
+#include <type_traits>
+#include <utility>
+
 namespace deepway {
 namespace safety_guardian {
+
+namespace internal {
+
+// Detection helpers: some check results carry extra triggered-payload fields
+// (e.g. PlanningMonitorCheckResult::side / predicted_ttc_sec) that must be
+// preserved across the hold window, while others (DynamicsMonitorCheckResult)
+// do not have them. Detect the members instead of hard-coding the type so this
+// header stays free of task-layer includes.
+template <typename T, typename = void>
+struct HasSideField : std::false_type {};
+template <typename T>
+struct HasSideField<T, std::void_t<decltype(std::declval<T&>().side)>>
+    : std::true_type {};
+
+template <typename T, typename = void>
+struct HasPredictedTtcField : std::false_type {};
+template <typename T>
+struct HasPredictedTtcField<
+    T, std::void_t<decltype(std::declval<T&>().predicted_ttc_sec)>>
+    : std::true_type {};
+
+}  // namespace internal
 
 // Keeps a boolean alarm active for hold_sec after the last raw true.
 class MinAlarmHold {
@@ -59,6 +84,15 @@ class TriggeredIssueHold {
       out.metric = last_.metric;
       out.metric_unit = last_.metric_unit;
       out.duration_sec = last_.duration_sec;
+      // Preserve optional triggered-payload fields when the Result type has
+      // them (road-departure severity depends on predicted_ttc_sec; side is
+      // surfaced to the ledger). No-op for types without these members.
+      if constexpr (internal::HasSideField<Result>::value) {
+        out.side = last_.side;
+      }
+      if constexpr (internal::HasPredictedTtcField<Result>::value) {
+        out.predicted_ttc_sec = last_.predicted_ttc_sec;
+      }
     }
     out.triggered = active;
     return out;

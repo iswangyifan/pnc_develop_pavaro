@@ -475,6 +475,146 @@ bool PlannerRoadDepartureCheck::EvaluateOccGuardrail(
   return false;
 }
 
+bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
+    const Frame& frame, const PlanningMonitorConfig& config,
+    double ego_half_width_m, std::string* side, double* exceed_m,
+    double* ttc_sec, std::string* source) const {
+  const auto& ego = frame.ego_model();
+  if (!ego.HasYawRatePredictedTrajectory()) {
+    return false;
+  }
+  const auto& yaw_rate = ego.YawRatePredictedTrajectory();
+  if (!yaw_rate.HasTimeTrajectory()) {
+    return false;
+  }
+  const auto& world_model = frame.world_model();
+  const double lane_margin = config.road_departure_margin_m;
+  const double guardrail_margin = config.road_departure_occ_guardrail_margin_m;
+  const LateralDir lateral_dir = DetermineLateralDir(frame);
+
+  double earliest_ttc = std::numeric_limits<double>::infinity();
+  std::string hit_side;
+  std::string hit_source;
+  double hit_exceed = 0.0;
+
+  // Test one future body corner against the physical road boundaries.
+  // Physical lane boundaries (ROAD_BOUNDARY / CURB / GUARDRAIL lane lines)
+  // and OCC guardrail polylines are used; freespace is intentionally NOT
+  // consulted. Trailer corners only count on the side matching the current
+  // lateral movement direction (same rule as the real-time checks).
+  const auto consider_corner = [&](const geom::Point2D& corner,
+                                   bool from_trailer, double time_sec) {
+    if (time_sec >= earliest_ttc) {
+      return;  // an earlier hit already dominates
+    }
+    const bool allow_left =
+        !from_trailer || lateral_dir == LateralDir::kLeft;
+    const bool allow_right =
+        !from_trailer || lateral_dir == LateralDir::kRight;
+    if (allow_left) {
+      double left_y = 0.0;
+      if (FindLaneBoundaryY(world_model, corner.x, config, 1, &left_y) &&
+          corner.y >= left_y - lane_margin) {
+        earliest_ttc = time_sec;
+        hit_side = "left";
+        hit_source = "predicted_lane_boundary";
+        hit_exceed = corner.y - left_y;
+        return;
+      }
+    }
+    if (allow_right) {
+      double right_y = 0.0;
+      if (FindLaneBoundaryY(world_model, corner.x, config, -1, &right_y) &&
+          corner.y <= right_y + lane_margin) {
+        earliest_ttc = time_sec;
+        hit_side = "right";
+        hit_source = "predicted_lane_boundary";
+        hit_exceed = right_y - corner.y;
+        return;
+      }
+    }
+    if (allow_left) {
+      double left_y = 0.0;
+      if (FindOccGuardrailY(world_model, corner.x, config, 1, &left_y) &&
+          corner.y >= left_y - guardrail_margin) {
+        earliest_ttc = time_sec;
+        hit_side = "left";
+        hit_source = "predicted_occ_guardrail";
+        hit_exceed = corner.y - left_y;
+        return;
+      }
+    }
+    if (allow_right) {
+      double right_y = 0.0;
+      if (FindOccGuardrailY(world_model, corner.x, config, -1, &right_y) &&
+          corner.y <= right_y + guardrail_margin) {
+        earliest_ttc = time_sec;
+        hit_side = "right";
+        hit_source = "predicted_occ_guardrail";
+        hit_exceed = right_y - corner.y;
+        return;
+      }
+    }
+  };
+
+  for (const auto& sample : yaw_rate.trajectory_samples) {
+    if (!std::isfinite(sample.relative_time) || sample.relative_time <= 0.0) {
+      continue;
+    }
+    // Samples are time-ordered; once an earlier hit exists, later samples
+    // cannot improve the earliest TTC.
+    if (sample.relative_time >= earliest_ttc) {
+      break;
+    }
+    if (!sample.tractor_polygon.empty()) {
+      for (const auto& corner : sample.tractor_polygon) {
+        if (!geom::IsFinitePoint(corner)) {
+          continue;
+        }
+        consider_corner(corner, false, sample.relative_time);
+      }
+      if (sample.trailer_valid && !sample.trailer_polygon.empty()) {
+        for (const auto& corner : sample.trailer_polygon) {
+          if (!geom::IsFinitePoint(corner)) {
+            continue;
+          }
+          consider_corner(corner, true, sample.relative_time);
+        }
+      }
+    } else if (std::isfinite(sample.x) && std::isfinite(sample.y) &&
+               std::isfinite(sample.theta)) {
+      // Fallback when the body polygon is unavailable: approximate the body
+      // with its two lateral edges at the sample pose.
+      const double half_width = std::max(0.0, ego_half_width_m);
+      const double nx = -std::sin(sample.theta);
+      const double ny = std::cos(sample.theta);
+      consider_corner(geom::Point2D{sample.x + half_width * nx,
+                                    sample.y + half_width * ny},
+                      false, sample.relative_time);
+      consider_corner(geom::Point2D{sample.x - half_width * nx,
+                                    sample.y - half_width * ny},
+                      false, sample.relative_time);
+    }
+  }
+
+  if (!std::isfinite(earliest_ttc)) {
+    return false;
+  }
+  if (side != nullptr) {
+    *side = hit_side;
+  }
+  if (exceed_m != nullptr) {
+    *exceed_m = hit_exceed;
+  }
+  if (ttc_sec != nullptr) {
+    *ttc_sec = earliest_ttc;
+  }
+  if (source != nullptr) {
+    *source = hit_source;
+  }
+  return true;
+}
+
 PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
     const Frame& frame, const PlanningMonitorConfig& config,
     double ego_half_width_m) {
@@ -497,19 +637,40 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   double guardrail_exceed_m = 0.0;
   const bool guardrail_hit = EvaluateOccGuardrail(
       frame, config, ego_half_width_m, &guardrail_side, &guardrail_exceed_m);
-  const bool raw_hit = lane_hit || freespace_hit || guardrail_hit;
+
+  // ── Prediction-based road departure check ──
+  // Uses the yaw-rate predicted trajectory (future body corners) to detect
+  // future departures against physical lane boundaries (ROAD_BOUNDARY /
+  // CURB / GUARDRAIL) and OCC guardrail polylines before the vehicle
+  // physically reaches the edge. Freespace is intentionally NOT used for
+  // prediction (only the real-time freespace check above uses it).
+  std::string pred_side;
+  double pred_exceed_m = 0.0;
+  double pred_ttc_sec = 1.0e9;
+  std::string pred_source;
+  const bool pred_hit = EvaluatePredictedDeparture(
+      frame, config, ego_half_width_m, &pred_side, &pred_exceed_m,
+      &pred_ttc_sec, &pred_source);
+
+  const bool raw_hit = lane_hit || freespace_hit || guardrail_hit || pred_hit;
   if (!lane_hit && freespace_hit) {
     side = freespace_side;
     exceed_m = freespace_exceed_m;
   } else if (!lane_hit && !freespace_hit && guardrail_hit) {
     side = guardrail_side;
     exceed_m = guardrail_exceed_m;
+  } else if (!lane_hit && !freespace_hit && !guardrail_hit && pred_hit) {
+    // Prediction-only hit: use prediction result (future departure).
+    side = pred_side;
+    exceed_m = pred_exceed_m;
   }
   const char* source = "lane_boundary";
   if (!lane_hit && freespace_hit) {
     source = "freespace";
   } else if (!lane_hit && guardrail_hit) {
     source = "occ_guardrail";
+  } else if (!lane_hit && !freespace_hit && !guardrail_hit && pred_hit) {
+    source = pred_source.c_str();
   }
 
   const std::size_t required =
@@ -526,8 +687,14 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   result.triggered = true;
   result.code = "PLANNER_ROAD_DEPARTURE";
   result.side = side;
-  result.metric_name = "road_boundary_exceed";
-  result.metric = exceed_m;
+  if (pred_hit && std::isfinite(pred_ttc_sec)) {
+    result.metric_name = "predicted_road_boundary_exceed_ttc_sec";
+    result.metric = pred_ttc_sec;
+    result.predicted_ttc_sec = pred_ttc_sec;
+  } else {
+    result.metric_name = "road_boundary_exceed";
+    result.metric = exceed_m;
+  }
   result.metric_unit = "m";
   result.duration_sec = static_cast<double>(consecutive_hit_frames_);
   std::ostringstream stream;
@@ -535,6 +702,9 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
          << " source=" << source
          << " exceed_m=" << exceed_m
          << " consecutive_frames=" << consecutive_hit_frames_;
+  if (pred_hit && std::isfinite(pred_ttc_sec)) {
+    stream << " predicted_ttc_sec=" << pred_ttc_sec;
+  }
   result.reason = stream.str();
   if (consecutive_hit_frames_ == required) {
     AINFO << result.reason;

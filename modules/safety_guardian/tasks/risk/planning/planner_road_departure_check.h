@@ -36,6 +36,19 @@ class PlannerRoadDepartureCheck {
                             const PlanningMonitorConfig& config,
                             double ego_half_width_m, std::string* side,
                             double* exceed_m) const;
+  // Predict future road departure from the yaw-rate predicted trajectory.
+  // For each future sample the body corners (tractor, plus trailer on the
+  // matching lateral side) are tested against physical lane boundaries
+  // (ROAD_BOUNDARY / CURB / GUARDRAIL lane lines) and OCC guardrail
+  // polylines. Freespace is intentionally NOT used here.
+  // Reports the earliest TTC where departure is detected, together with the
+  // detector that fired ("predicted_lane_boundary" or
+  // "predicted_occ_guardrail").
+  bool EvaluatePredictedDeparture(const Frame& frame,
+                                  const PlanningMonitorConfig& config,
+                                  double ego_half_width_m, std::string* side,
+                                  double* exceed_m, double* ttc_sec,
+                                  std::string* source) const;
 
   std::size_t consecutive_hit_frames_ = 0;
 };

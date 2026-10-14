@@ -21,6 +21,9 @@ struct PlanningMonitorCheckResult {
   double metric = 1.0e9;
   std::string metric_unit;
   double duration_sec = 0.0;
+  // Predicted future road-departure TTC (seconds). > 0 means the departure
+  // was detected from yaw-rate trajectory projection, not current geometry.
+  double predicted_ttc_sec = 1.0e9;
 };
 
 }  // namespace safety_guardian
