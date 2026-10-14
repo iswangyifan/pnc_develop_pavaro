@@ -12,11 +12,12 @@
 > 适用代码：`modules/safety_guardian/` 当前实现  
 >  
 > **近期口径（总览摘要，细读拆分文档）：**  
-> - 分类 `consecutive_frames` 默认 **2**；流水线后 `SuppressSameIdClassifiedHmiAlarms`  
-> - 观察员紧急确认：双闪上升沿 WARNING→IMMINENT（默认关）  
-> - Search FSM：已确认 IMMINENT **当帧 ACTIVE**；规划 clear N=3；前向 stop-hold  
-> - `require_hnp_ready_to_run`：仍跑流水线，只抑制控车输出  
-> - 障碍方向 `obstacle_direction_source`（conf=`fitted`）+ native `speed_accel` + lon-CA
+> - `GradeTtcAndDecelProximity`：升档入口 + gap/req/TTC OR；`lon_brake` τ=**0.5**、gain=**1.2**、d_s=**3/3/3/3/4/4.5**  
+> - FCW `overlap_hit` 排除 \|Δh\|≥**150°**（交给逆行）；编队用 `QueryPlanningTrajectory`  
+> - 后方快近 `consecutive=3`、`deviation_source_mask=7`；其余分类多数 `consecutive=2`  
+> - 流水线后 `SuppressSameIdClassifiedHmiAlarms`；观察员紧急确认默认关  
+> - `require_hnp_ready_to_run`：仍跑流水线，只抑制控车输出；`configured_level=ALERT_ONLY`  
+> - 障碍方向 `obstacle_direction_source=fitted` + native `speed_accel` + lon-CA
 
 ## 1. 文档目的
 
@@ -390,36 +391,37 @@ OCC 检查基于多边形占用与规划轨迹扫掠区域：
 
 ### 7.5 PlatoonSafetyTask：编队 lead → 前车 FCW
 
-与 OD 前车告警 **同 HMI 通道**，目标来自 lead topic；命中为 **自车预测路径 × lead 车身重叠**。同向门控对 WARNING / IMMINENT / CRITICAL 都生效，且排在路径碰撞之前。WARNING 只看路径命中。IMMINENT / CRITICAL 与前车 / 前 VRU / 逆行共用 `GradeTtcAndDecelProximity`：TTC 小于 warning 门槛之后，只看所需减速度。
+与 OD 前车告警 **同 HMI 通道**，目标来自 lead topic；命中为 **`QueryPlanningTrajectory()`（控制修正规划轨迹）× lead 车身重叠**（**不用** coasting `ego_predicted_trajectory`）。同向门控对 WARNING / IMMINENT / CRITICAL 都生效，且排在路径碰撞之前。WARNING = 路径命中或 bumper 近距。IMM/CRIT 与前车 / 前 VRU / 逆行共用 `GradeTtcAndDecelProximity`：须过升档入口后，gap / `req` / TTC 三者 OR。
 
 **选车与门控**
 
-- 自车车速须 **> `platoon.min_ego_speed_mps`**（默认 0.2 m/s），停车 / 蠕行不报；
+- 自车车速须 **> `platoon.min_ego_speed_mps`**（**0.2 m/s**），停车 / 蠕行不报；
 - lead topic 超时则退出；
-- 同向航向差 ≤ `platoon.same_direction_heading_deg`（默认 60°），对向不报；
+- 同向航向差 ≤ `platoon.same_direction_heading_deg`（**60°**），对向不报；
 - 有位置：`x>0` 且 `|y|≤2.5m` 才评估；
 - 无位置：用 `planning.front_bumper_distance_m`；
-- `require_follow_ipts_mode=true`：IPTS∈{2,3} 且 follow id 匹配；`false`：放宽，单车可兜底。
+- `require_follow_ipts_mode`：当前 conf **false**（放宽）；`true` 时 IPTS∈{2,3} 且 follow id 匹配。
 
-**命中与外发**
+**命中与外发（conf 默认）**
 
 ```text
-same_dir = |heading_diff| ≤ platoon.same_direction_heading_deg
-raw_hit = same_dir AND ego_predicted_trajectory 在 platoon.warning_ttc_sec 内
-          与 lead 多边形 body-overlap
-          （lead 有 prediction_trajectory 则插值，否则 CV/CA 外推）
-连续 consecutive_frames 帧 → latch
-WARNING  = 路径命中，或 TTC 不小于 warning_ttc_sec，或所需减速度未到 IMMINENT
-IMMINENT = path_ttc < warning_ttc_sec AND req_decel ≥ hard_brake_decel
-CRITICAL = path_ttc < warning_ttc_sec AND req_decel ≥ critical_decel
+same_dir = |heading_diff| ≤ 60°
+raw_hit = same_dir AND (
+            QueryPlanningTrajectory 在 warning_ttc_sec=3.5s 内与 lead body-overlap
+            OR bumper gap ∈ [0, warning_longitudinal_distance_m=2.0) )
+连续 consecutive_frames=2 帧 → latch
+WARNING  = raw_hit 但未达 IMM/CRIT
+IMMINENT = 过 Grade 入口后：gap < 1.0×d_s OR req ≥ 3.0 OR TTC ≤ 2.5
+CRITICAL = 过 Grade 入口后：gap < 0.5×d_s OR req ≥ 5.0 OR TTC ≤ 1.5
+（hard_brake_distance_m=40；lon_brake.response_time=0.5 / gain=1.2）
 ```
 
 - HMI：`front_veh_collision_warn` + `front_warn`（OR 置位，不清本帧 OD-FCW）；
-- 账本：`CLASSIFIED` + `FRONT_VEHICLE`；
-- 规划已横向绕开 lead → 无重叠 → 不告警；无自车时域轨迹 → 不评估；
+- 账本：`PLATOON_LEAD_FCW`；
+- 规划已横向绕开 lead → 无重叠 → 不告警；无规划时域轨迹 → 不评估；
 - 日志：激活 `AINFO platoon lead FCW: ...`，空闲 DEBUG。
 
-`source=PLATOON` 产出已下线。IMM/CRIT 与前车 / 前 VRU / 逆行共用 `GradeTtcAndDecelProximity`：TTC 小于各自 warning 门槛后，只比较所需减速度和 `hard_brake_decel` / `critical_decel`。
+`source=PLATOON` 产出已下线。FCW / 前 VRU / 逆行 / 编队共用同一把 `GradeTtcAndDecelProximity` 尺子（入口 + OR）。
 
 ## 8. ResponseAction：风险响应
 

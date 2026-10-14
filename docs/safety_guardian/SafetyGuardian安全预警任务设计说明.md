@@ -261,14 +261,14 @@ SearchSpace 不读 debug 事件 / `collision_info`，只读账本。分类告警
 
 | Task / 告警通道 | 目标与区域 | 单帧原始命中条件 | 默认参数 / 账本要点 |
 |---|---|---|---|
-| `FrontVehicleCollisionAlarmTask`<br/>`front_veh_collision_warn` | 车辆；走廊 / 横穿 / FRONT 重叠 TTC / `gap∈[0,d_s)` / 独立 req 等（见流水线 T1）；**须 `v_ego > 0.2 m/s`** | 详见 [ClassifiedRiskTask流水线.md](../../modules/safety_guardian/docs/ClassifiedRiskTask流水线.md) T1 | 连续 **2** 帧；S-DECEL 升档；可点 `front_warn` |
-| `PlatoonSafetyTask`<br/>同 `front_veh_collision_warn` | **lead topic 前车**；不判 region/OD 类型；`x>0` 且 `|y|≤2.5`（写死）；**须 `v_ego > 0.2 m/s`** | **先同向** `<=60°`，再路径碰撞：`ego_predicted_trajectory` × lead 车身在 `warning_ttc_sec` 内重叠；无自车时域轨迹不报 | 连续 **2** 帧；S-DECEL 升档 |
+| `FrontVehicleCollisionAlarmTask`<br/>`front_veh_collision_warn` | 车辆；走廊 / 横穿 / 重叠 TTC（排除对向≥150°）/ `gap∈[0,d_s)` / 独立 req（见流水线 T1）；**须 `v_ego > 0.2 m/s`** | 详见 [ClassifiedRiskTask流水线.md](../../modules/safety_guardian/docs/ClassifiedRiskTask流水线.md) T1 | 连续 **2** 帧；S-DECEL（入口+OR）；`hard_brake/critical=3/5`，`dist=60`；可点 `front_warn` |
+| `PlatoonSafetyTask`<br/>同 `front_veh_collision_warn` | **lead topic 前车**；不判 region/OD 类型；`x>0` 且 `|y|≤2.5`（写死）；**须 `v_ego > 0.2 m/s`** | **先同向** `<=60°`，再路径碰撞：`QueryPlanningTrajectory()`（控制修正规划轨迹）× lead 在 `warning_ttc_sec=3.5s` 内重叠 **或** bumper `[0,2m)`；**不用** coasting `ego_predicted` | 连续 **2** 帧；S-DECEL（入口+gap/req/TTC OR）；`hard_brake/critical=3/5`，`dist=40` |
 | `FrontVruCollisionAlarmTask`<br/>`front_vru_collision_warn` | VRU；入口同 T1 结构；**须 `v_ego > 0.2 m/s`** | 见流水线 T2 | 连续 **2** 帧；S-DECEL（VRU `critical`/`hard_brake` 阈值不同） |
 | `FrontBlindZoneAlarmTask`<br/>`front_blind_zone_warn` | processed VRU；`v_ego∈[0,15) km/h` | stay：盲区 debug=1/2 连续帧；vanish：上一帧 debug=1 在盲区、本帧 id 消失。同 id 已有 FRONT_VEHICLE/FRONT_VRU 则抑制 | 连续 **2** 帧（vanish 立即）；写 `FRONT_BLIND_ZONE` WARNING + `front_warn` |
 | `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；`ego_left/right_area` | WARNING：软横 TTC≤3 或 gap≤**0.70** 且慢离；IMM/CRIT：侧碰 TTC ≤**0.8**/≤**0.5** 或 gap≤0.50/0.30。任务内不再 suppress cut-in | **2** 帧；左/右灯；同 ID 灯见后处理 |
 | `SideMergingAlarmTask`<br/>`side_merging_warn` | 默认 **enabled=false**；开时须 ramp APPROACH/ON | S-COLL；同 id cut-in 可 suppress 账本/灯（任务内） | **2** 帧；左/右灯 |
 | `SideVruAlarmTask`<br/>`side_vru_warn` | VRU；高危侧区 | 侧碰 TTC 或间隙+逼近 | **2** 帧；左/右灯；不进搜索 C8 |
-| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车；须偏离侧匹配 | 间隙 TTC；账本可按碰撞 TTC 升 IMM/CRIT | **2** 帧；后/侧灯；HMI 优先于同 ID 挤压 |
+| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车；须偏离侧匹配 | 间隙 TTC `<4.0s`；账本可按碰撞 TTC ≤2.0/≤1.5 升 IMM/CRIT；`deviation_source_mask=7` | **3** 帧；后/侧灯；HMI 优先于同 ID 挤压 |
 | `MultipleVruAlarmTask`<br/>`multiple_vru_warn` | 默认 **enabled=false** | VRU 数 ≥ min_count | **2** 帧 |
 | `VruAbnormalBehaviorAlarmTask`<br/>`vru_abnormal_behavior_warn` | 默认 **enabled=false** | 横冲或对向；同 ID 前 VRU 则 skip | **2** 帧 |
 | `PotentialCutInAlarmTask`<br/>`potential_cut_in_warn` | 仅左右切入区车辆 | S-COLL / occupancy WARNING | **2** 帧；**只点 `front_warn`**（可被后处理清） |
@@ -311,7 +311,7 @@ alarms.*    → SafetyOutputConversion → SafetyOutput（告警灯）
 - 运行配置：`modules/configs/safety_guardian/safety_guardian.conf`；
 - 配置解析：`common/config/safety_guardian_config_loader.cc`。
 
-当前 `safety_guardian.conf`：多数分类 `enabled=true`（并线 / 多 VRU / VRU 异常默认关），`consecutive_frames=2`。观察员紧急确认默认关，见 Risk 流水线后处理。
+当前 `safety_guardian.conf`：多数分类 `enabled=true`（并线 / 多 VRU / VRU 异常默认关），多数 `consecutive_frames=2`（后方快近 **3**）；`lon_brake.response_time_sec=0.5`、`decel_gain=1.2`。观察员紧急确认默认关，见 Risk 流水线后处理。
 
 ### 7.2 帧内与跨帧状态
 
