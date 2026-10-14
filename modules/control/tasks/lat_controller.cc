@@ -1090,7 +1090,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20261008.170555;
+    (*nv_ptr_)["lat_controller_version"] = 20261009.190555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = vehicle_x;
@@ -2120,13 +2120,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   double heading_error_comp_kp = 1.0;
   if (!use_cartesian_output && std::abs(max_kappa) < 1.0 / 100.0) {
     if (pnc::TruckStateProvider::speed() > 75.0 / 3.6) {
-      heading_error_comp_kp = 0.1;
-    } else if (pnc::TruckStateProvider::speed() > 60.0 / 3.6) {
       heading_error_comp_kp = 0.15;
-    } else if (pnc::TruckStateProvider::speed() > 40.0 / 3.6) {
+    } else if (pnc::TruckStateProvider::speed() > 60.0 / 3.6) {
       heading_error_comp_kp = 0.2;
+    } else if (pnc::TruckStateProvider::speed() > 40.0 / 3.6) {
+      heading_error_comp_kp = 0.4;
     } else {
-      heading_error_comp_kp = 0.3;
+      heading_error_comp_kp = 0.6;
     }
   }
   // 一阶平滑渐变系数，取值(0,1]，越小过渡越平缓
