@@ -1090,7 +1090,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20261009.190555;
+    (*nv_ptr_)["lat_controller_version"] = 20261010.190555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = vehicle_x;
@@ -2223,11 +2223,11 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
   if (vehicle_speed > 10.0 / 3.6 && vehicle_speed <= 15.0 / 3.6) {
     lat_err_pid_kp = 0.1 + 0.06 * (vehicle_speed * 3.6 - 10.0);
   } else if (vehicle_speed > 15.0 / 3.6 && vehicle_speed <= 25.0 / 3.6) {
-    lat_err_pid_kp = 0.4 - 0.039 * (vehicle_speed * 3.6 - 15.0);
+    lat_err_pid_kp = 0.4 - 0.035 * (vehicle_speed * 3.6 - 15.0);
   } else if (vehicle_speed > 25.0 / 3.6) {
-    lat_err_pid_kp = 0.01;
+    lat_err_pid_kp = 0.05;
   }
-  lat_err_pid_kp = pnc::Clamp(lat_err_pid_kp, 0.05, 0.4);
+  lat_err_pid_kp = pnc::Clamp(lat_err_pid_kp, 0.01, 0.4);
   lat_err_pid_controller_.SetP(lat_err_pid_kp);
 
   // 积分冻结条件：低速 / 大横向误差 / 大曲率弯道
@@ -2244,13 +2244,13 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     if (velocity > 70.0 / 3.6) {
       return 5.0;
     } else if (velocity > 60.0 / 3.6) {
-      return 7.0;
+      return 8.0;
     } else if (velocity > 50.0 / 3.6) {
-      return 10.0;
+      return 12.0;
     } else if (velocity > 40.0 / 3.6) {
-      return 15.0;
+      return 18.0;
     } else if (velocity > 25.0 / 3.6) {
-      return 20.0;
+      return 25.0;
     } else {
       if (velocity < 8.0 / 3.6 && std::abs(lat_err) < 0.1 &&
           std::abs(kappa) < 1.0 / 500.0) {
