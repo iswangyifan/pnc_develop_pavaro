@@ -1090,7 +1090,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20260930.091555;
+    (*nv_ptr_)["lat_controller_version"] = 20261008.170555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = vehicle_x;
@@ -3287,22 +3287,23 @@ void LatController::UpdateStateBound(
         resample_trajectory[i].path_point().kappa();
     // double kappa = mean_kappa;
     // kappa = pnc::Clamp(kappa, -0.03, 0.03);
-    // zjc@20260921 Straight roads kappa dead zone limitation
-    constexpr double kKappaDeadzone    = 5e-4;
-    constexpr double kKappaTransition  = 1e-3;
-    double kappa_used = kappa;
-    const double abs_k = std::fabs(kappa);
-    if (abs_k < kKappaDeadzone) {
-      kappa_used = 0.0;
-    } else if (abs_k < kKappaTransition) {
-      double ratio = (abs_k - kKappaDeadzone) / (kKappaTransition - kKappaDeadzone);
-      double smooth_t = ratio * ratio * (3.0 - 2.0 * ratio);  // C1 连续的 smoothstep
-      kappa_used = kappa * smooth_t;
-      // kappa_used = kappa * ratio;  // = sign(κ)·(|κ|-deadzone)·ratio
-    } else {
-      kappa_used = kappa;
-    }
-    kappa = pnc::Clamp(kappa_used, -0.1, 0.1);
+    // zjc@20261008 Rollback
+    // // zjc@20260921 Straight roads kappa dead zone limitation
+    // constexpr double kKappaDeadzone    = 5e-4;
+    // constexpr double kKappaTransition  = 1e-3;
+    // double kappa_used = kappa;
+    // const double abs_k = std::fabs(kappa);
+    // if (abs_k < kKappaDeadzone) {
+    //   kappa_used = 0.0;
+    // } else if (abs_k < kKappaTransition) {
+    //   double ratio = (abs_k - kKappaDeadzone) / (kKappaTransition - kKappaDeadzone);
+    //   double smooth_t = ratio * ratio * (3.0 - 2.0 * ratio);  // C1 连续的 smoothstep
+    //   kappa_used = kappa * smooth_t;
+    //   // kappa_used = kappa * ratio;  // = sign(κ)·(|κ|-deadzone)·ratio
+    // } else {
+    //   kappa_used = kappa;
+    // }
+    // kappa = pnc::Clamp(kappa_used, -0.1, 0.1);
 
     reference_acceleration_sum_ += resample_trajectory[i].a();
 
