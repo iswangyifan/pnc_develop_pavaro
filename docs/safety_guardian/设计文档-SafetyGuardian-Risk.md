@@ -148,7 +148,7 @@ SearchSpace **不直接用** `HighestSeverityEvidence`：它另有 primary 门�
 |---|---|
 | 目标 | lead topic 指定前车（或软门控下唯一一台） |
 | 同向 | `platoon.same_direction_heading_deg`（默认 60°）；WARNING/IMM/CRIT 都要过，且在路径碰撞之前 |
-| 命中 | `ego_predicted_trajectory` 在 `platoon.warning_ttc_sec` 时域内与 lead 车身多边形重叠（lead 用 `prediction_trajectory`，否则匀加速外推） |
+| 命中 | 控制修正规划轨迹在 `platoon.warning_ttc_sec` 时域内与 lead 车身重叠 **或** bumper 间隙 `[0, warning_longitudinal_distance_m)`（默认 2 m） |
 | 自车车速 | 须 **> `platoon.min_ego_speed_mps`**（默认 0.2 m/s）；停车 / 蠕行清零连续帧且不报 |
 | 闩锁 | `platoon.consecutive_frames`（默认 **2**） |
 | HMI | `front_veh_collision_warn` + `front_warn`（只置位，不清 OD-FCW） |

@@ -326,8 +326,12 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
     const bool crossing_hit =
         in_crossing && EvaluateCrossing(obstacle, ego, config) &&
         crossing_lead_ok;
-    const bool overlap_hit =
-        !in_corridor && !in_crossing && collision_ttc_ok && corridor_lead_ok;
+    // Oncoming (|hd|≥wrong_way.min_heading_diff_deg) is WrongWay's job.
+    const bool opposite = classified_alarm::IsOppositeDirection(
+        obstacle, ego,
+        root_config.classified_risk.wrong_way_vehicle.min_heading_diff_deg);
+    const bool overlap_hit = !in_corridor && !in_crossing &&
+                             collision_ttc_ok && corridor_lead_ok && !opposite;
     const bool decel_hit =
         in_corridor &&
         classified_alarm::HasIndependentForwardDecelRisk(
@@ -349,6 +353,9 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       gate = "crossing_coll_ttc";
     } else if (overlap_hit) {
       gate = "overlap_coll_ttc";
+    } else if (!in_corridor && !in_crossing && collision_ttc_ok &&
+               corridor_lead_ok && opposite) {
+      gate = "overlap_opposite";
     } else if (!corridor_lead_ok) {
       gate = "past_lead";
     } else if (in_crossing && !crossing_lead_ok) {

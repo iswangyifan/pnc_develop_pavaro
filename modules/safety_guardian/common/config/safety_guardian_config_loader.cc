@@ -1919,6 +1919,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &platoon_safety.warning_ttc_sec, line_num,
                        error_message);
   }
+  if (key == "platoon.warning_longitudinal_distance_m") {
+    return ApplyDouble(key, value,
+                       &platoon_safety.warning_longitudinal_distance_m,
+                       line_num, error_message);
+  }
   if (key == "platoon.hard_brake_decel_mps2") {
     return ApplyDouble(key, value, &platoon_safety.hard_brake_decel_mps2,
                        line_num, error_message);

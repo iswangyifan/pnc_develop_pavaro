@@ -473,6 +473,8 @@ struct FrontVehicleCollisionAlarmConfig {
   // (min >= max) disables the gate.
   double crossing_heading_min_deg = 30.0;
   double crossing_heading_max_deg = 150.0;
+  // Non-corridor/non-crossing FRONT overlap also excludes oncoming via
+  // wrong_way_vehicle.min_heading_diff_deg (see FrontVehicleCollisionAlarmTask).
   std::size_t consecutive_frames = 2;
 };
 
@@ -746,8 +748,9 @@ struct ClassifiedRiskConfig {
 };
 
 // Lead FCW via control-adjusted planning-trajectory body overlap vs lead
-// (prediction or CV). Same-direction first (all severities). Hit horizon =
-// warning_ttc_sec. WARNING = path hit. Both higher levels use the same
+// (prediction or CV). Same-direction first (all severities). Hit =
+// path overlap within warning_ttc_sec OR bumper gap in
+// [0, warning_longitudinal_distance_m). Both higher levels use the same
 // gap OR required decel OR collision TTC predicate with different thresholds.
 struct PlatoonSafetyConfig {
   bool enabled = true;
@@ -755,10 +758,13 @@ struct PlatoonSafetyConfig {
   double min_ego_speed_mps = 0.2;
   // Same-direction gate for WARNING / IMMINENT / CRITICAL, before path collision.
   double same_direction_heading_deg = 60.0;
-  // Path-collision search horizon / WARNING hit gate (s). Sweep is along the
-  // control-adjusted planning trajectory (planning v/relative_time) at 0.2 s
-  // steps, not the coasting ego_predicted_trajectory.
+  // Path-collision search horizon / WARNING path-hit gate (s). Sweep is along
+  // the control-adjusted planning trajectory (planning v/relative_time) at
+  // 0.2 s steps, not the coasting ego_predicted_trajectory.
   double warning_ttc_sec = 3.5;
+  // WARNING hit OR (same as front FCW): bumper gap in [0, this) meters.
+  // 0 disables the gap branch.
+  double warning_longitudinal_distance_m = 2.0;
   // IMMINENT required-decel floor (m/s^2); same role as FCW hard_brake_decel.
   double hard_brake_decel_mps2 = 3.0;
   // CRITICAL required-decel floor (m/s^2).
