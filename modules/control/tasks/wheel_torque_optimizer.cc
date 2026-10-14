@@ -608,8 +608,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 6. vice longitudinal dynamics
   double wheel_torque_cmd = InverseLongitudinalModel(debug, local_view, acceleration_cmd);
   double acceleration_cmd_for_torque = acceleration_cmd;
+  bool recalculate_wheel_torque = false;
 
   // 上下坡跟停逻辑
+  const bool was_in_lane_break_hold_mode = is_in_lane_break_hold_mode_;
   if (local_view.chassis_info->vehicle_body_info().hnp_work_status() ==
       pnc::HNPStatus::HNP_CONTROL) {
     double wheel_torque_cmd_standstill_ = wheel_torque_cmd;
@@ -682,6 +684,91 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
     wheel_torque_cmd = wheel_torque_cmd_standstill_;
   }
+
+  // control自主请求EPB逻辑：
+  // 坡停逻辑，保持坡停模式下，超过90s后，EPB请求施加，施加后3s内保持EBS施加状态，3s后解除EBS施加状态
+  // 退出坡停状态后，继续增加轮扭矩，同时释放EPB
+  if (!was_in_lane_break_hold_mode && is_in_lane_break_hold_mode_) {
+    slope_stop_enter_time_ = pnc::Time::NowInSeconds();
+    slope_stop_epb_applied_ = false;
+    slope_stop_epb_release_pending_ = false;
+    slope_stop_epb_feedback_time_ = 0.0;
+    slope_stop_epb_hold_active_ = false;
+    AINFO << "Slope stop logic entered, start EPB timer.";
+  }
+
+  constexpr double kSlopeStopEpbApplyDelay = 90.0;
+  if (is_in_lane_break_hold_mode_ && slope_stop_enter_time_ > 0.0 &&
+      pnc::Time::NowInSeconds() - slope_stop_enter_time_ >=
+          kSlopeStopEpbApplyDelay) {
+    cmd->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::APPLY);
+    const bool epb_is_applied =
+        local_view.chassis_info->brake_info().has_epb_status() &&
+        local_view.chassis_info->brake_info().epb_status() ==
+            pnc::BrakeInfo::APPLIED;
+    const double now = pnc::Time::NowInSeconds();
+
+    if (epb_is_applied) {
+      if (slope_stop_epb_feedback_time_ <= 0.0) {
+        slope_stop_epb_feedback_time_ = now;
+        AINFO << "EPB applied feedback received, start 3 second hold timer.";
+      } else if (now - slope_stop_epb_feedback_time_ >= 3.0) {
+        slope_stop_epb_hold_active_ = true;
+      }
+    } else {
+      slope_stop_epb_feedback_time_ = 0.0;
+      slope_stop_epb_hold_active_ = false;
+    }
+    if (!slope_stop_epb_applied_) {
+      slope_stop_epb_applied_ = true;
+    }
+    if (slope_stop_epb_hold_active_) {
+      acceleration_cmd = 0.0;
+      wheel_torque_cmd = 0.0;
+      ADEBUG << "Slope stop logic: EPB hold active, override acceleration to 0.";
+    }
+  }
+
+  if (was_in_lane_break_hold_mode && !is_in_lane_break_hold_mode_) {
+    cmd->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::RELEASE);
+    slope_stop_epb_release_pending_ = slope_stop_epb_applied_;
+    slope_stop_epb_applied_ = false;
+    if (!slope_stop_epb_release_pending_) {
+      slope_stop_enter_time_ = 0.0;
+    }
+    AINFO << "Slope stop logic exited, request EPB release.";
+  }
+
+  if (slope_stop_epb_release_pending_) {
+    cmd->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::RELEASE);
+    if (local_view.chassis_info->brake_info().has_epb_status() &&
+        local_view.chassis_info->brake_info().epb_status() ==
+            pnc::BrakeInfo::RELEASED) {
+      slope_stop_epb_release_pending_ = false;
+      slope_stop_enter_time_ = 0.0;
+      slope_stop_epb_feedback_time_ = 0.0;
+      slope_stop_epb_hold_active_ = false;
+      AINFO << "EPB released, resume increasing wheel torque.";
+    } else {
+      double vehicle_pitch_angle =
+      pnc::Clamp(pnc::TruckStateProvider::pitch(), -0.05, 0.05);
+      vehicle_pitch_angle = pitch_angle_filter_.Filter(vehicle_pitch_angle);
+      // down hill, pitch angle is positive; uphill, pitch angle is negative
+      acceleration_cmd =  pnc::Clamp(-GRA_ACC * std::sin(vehicle_pitch_angle), 0.0, 0.5);
+      recalculate_wheel_torque = true;
+      ADEBUG << "EPB release pending, hold acceleration: "
+             << acceleration_cmd;
+    }
+  }
+
+  if (recalculate_wheel_torque) {
+    wheel_torque_cmd =
+        InverseLongitudinalModel(debug, local_view, acceleration_cmd);
+  }
+
   debug->set_acc_after_slope_compensation(acceleration_cmd); // 用来排查保持坡停逻辑，但是减速度请求为0问题
   // 博世EBS临停保压模式请求
   if (is_bosch_ebs && is_in_lane_break_hold_mode_) {
@@ -1305,7 +1392,14 @@ void WheelTorqueOptimizer::Reset() {
   decel_error_integral_ = 0.0;
   filtered_acc_initialized_ = false;
   filtered_acc_ = 0.0;
+  is_in_lane_break_hold_mode_ = false;
   speed_exit_hold_condition_ = false;
+  slope_stop_enter_time_ = 0.0;
+  slope_stop_epb_applied_ = false;
+  slope_stop_epb_release_pending_ = false;
+  slope_stop_epb_feedback_time_ = 0.0;
+  slope_stop_epb_hold_active_ = false;
+  planning_epb_apply_time_ = 0.0;
   accel_cmd_history_.clear();
   full_stop_ = false;
   InitKalmanFilter();
