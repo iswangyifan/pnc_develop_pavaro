@@ -49,6 +49,7 @@ class WheelTorqueOptimizer : public Task {
 
   const planning::ADCTrajectory* trajectory_message_ = nullptr;
   double previous_acceleration_cmd_ = 0.0;
+  double previous_acceleration_cmd2_ = 0.0;
   double previous_wheel_torque_cmd_ = 0.0;
   int start_control_counter_ = 0;
   bool last_stop_flag_ = 0;
@@ -95,6 +96,12 @@ class WheelTorqueOptimizer : public Task {
   bool flag_use_ebs_brake_ = false;
   bool is_in_lane_break_hold_mode_ = false;
   bool speed_exit_hold_condition_ = false;
+  double slope_stop_enter_time_ = 0.0;
+  bool slope_stop_epb_applied_ = false;
+  bool slope_stop_epb_release_pending_ = false;
+  double slope_stop_epb_feedback_time_ = 0.0;
+  bool slope_stop_epb_hold_active_ = false;
+  double planning_epb_apply_time_ = 0.0;
 
   pnc::EpbRequest epb_request_ = pnc::EpbRequest::INVALID;
 
