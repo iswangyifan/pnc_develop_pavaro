@@ -42,7 +42,7 @@ flowchart TD
 | G0 | 子 Task 开关 | `classified_risk.<name>.enabled` | 见子表 |
 | G1 | 自车速 | `ego.speed > min_ego_speed_mps`（盲区是 **上限** kph） | 0.2 m/s |
 | G2 | 输入 | 只扫 `QueryProcessedPredictionObstacles()`，不扫原始 prediction / OCC | — |
-| G3 | 连续帧 | `raw_hit` 连续 `consecutive_frames` 帧才点灯、才入账；miss 清零 | 2 |
+| G3 | 连续帧 | `raw_hit` 连续 `consecutive_frames` 帧才点灯、才入账；miss 清零 | 多数 **2**；后方快近 **3** |
 | G-IMM | **≥ IMMINENT 封顶** | `is_debug_obstacle==1` **且** `fusion_state≠8` 才允许 IMM/CRIT；0/2 或 OCC-only(8) 一律压成 WARNING | `CapObstacleEvidenceSeverity` |
 | G-LAT-REAR | 横向避让升级范围 | side_squeeze / side_merging / side_vru / potential_cut_in / rear_fast_approaching 的目标中心必须满足当前车体系 `x >= 整车尾部x - 10m`，否则最高 WARNING；挂车连接且模型启用时以挂车尾部为准 | `CapLateralObstacleEvidenceSeverity` |
 
@@ -66,18 +66,30 @@ TTC 两种，不要混：
 
 调用：前车、前 VRU、逆行（编队 FCW 同函数，不在本 Task）。
 
-| 顺序 | 条件 | 结果 |
-|---|---|---|
-| 0 | 保险杠间隙 `gap ∈ [0, d_s)`（`d_s` 按自车车速查 `lon_brake.safety_dist_*`） | IMMINENT；同时 `req ≥ critical` 则 CRITICAL |
-| 1 | 当前横向车身重合，且 `req ≥ critical_decel` / `req ≥ hard_brake_decel` | CRITICAL / IMMINENT；独立于TTC和固定距离 |
-| 2 | 未命中安全距、独立req、已评估前碰撞或软TTC近距分支 | WARNING |
-| 3 | `req ≥ critical_decel` | CRITICAL |
-| 4 | `req ≥ hard_brake_decel` **或** `TTC ≤ imminent_ttc_sec`（前车/前 VRU `2.5 s`；`<0` 关闭） | IMMINENT |
-| — | 其余 | WARNING |
+**升档入口**（须先满足任一，否则直接 WARNING——即使 TTC≤2.5、`req` 很大也不升）：
 
-TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前车/前 VRU 的 `warning_ttc` 就是各自 `ttc_sec`。
+| 入口 | 条件 |
+|---|---|
+| `inside_ds` | bumper gap `< d_s × imminent_safety_distance_ratio`，且当前横向重叠或已评估 FRONT_* 碰撞 |
+| `collision` | 已评估 FRONT/FRONT_LEFT/FRONT_RIGHT 碰撞，且 TTC `< warning_ttc` |
+| `soft_near` | 无 body 碰撞，软 TTC `< warning_ttc`，且 `SL_s`/`path_s` ≤ `hard_brake_distance_m`，且当前横向重叠 |
+| `independent_decel` | 当前横向重叠，且 `req ≥ hard_brake` 或 `req ≥ critical` |
 
-`req` = 未夹上限的 `a_req`（含 `-a_lead`）。gap 用 `FrontHardBrakeGapM`（当前保险杠间距：`SL_s − 前杠 − 沿路径半长`，与富化软 TTC 同一半长；无 Frenet 用 `x − 半长 − 前杠`。不用未来重叠 `path_s`）。智能刹用同一个 `a_req` 再夹命令。
+过入口后，先判 CRITICAL 再 IMMINENT，三者 **OR**：
+
+| 档 | gap | `req` | TTC（仅 `collision`/`soft_near` 入口成立时） |
+|---|---|---|---|
+| CRITICAL | `< 0.5×d_s` | `≥ critical_decel`（前车/编队/逆行 **5.0**；前 VRU **4.0**） | ≤ `critical_ttc_sec`（**1.5**；对向用 `risk.oncoming_critical_ttc_sec`） |
+| IMMINENT | `< 1.0×d_s` | `≥ hard_brake`（**3.0**） | ≤ `imminent_ttc_sec`（**2.5**；对向用 `risk.oncoming_imminent_ttc_sec`） |
+| WARNING | 命中未达上两档 | — | — |
+
+conf / `lon_brake`：`response_time_sec=0.5`，`decel_gain=1.2`，`safety_dist_m=3/3/3/3/4/4.5`（对 0/10/20/40/60/80 km/h）。
+
+TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前车/前 VRU 的 `warning_ttc` 就是各自 `ttc_sec=3.5`；逆行 `3.0`；编队 `platoon.warning_ttc_sec=3.5`。
+
+`req` = 未夹上限的 `a_req`（含 `-a_lead`）。gap 用 `FrontHardBrakeGapM`（当前保险杠间距：`SL_s − 前杠 − 沿路径半长`；无 Frenet 用 `x − 半长 − 前杠`。不用未来重叠 `path_s`）。智能刹用同一个 `a_req` 再夹命令。
+
+> **关键**：横穿 RIGHT/LEFT 接触且当前无横向重叠时，`collision`/`independent_decel`/`inside_ds` 均不成立 → **锁 WARNING**（`req` 仍可写入账本）。
 
 ### S-COLL（侧向碰撞 TTC）
 
@@ -100,14 +112,14 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 
 | ID | Task / RiskType | 开 | 命中（raw_hit） | 升档 | HMI |
 |---|---|---|---|---|---|
-| T1 | `FrontVehicleCollisionAlarmTask` `FRONT_VEHICLE` | Y | `IsVehicle` 且（走廊 **或** 横穿 **或** FRONT 重叠 TTC **或** 保险杠间隙 `[0, d_s)`）。走廊：`front_driving_area`；近距 bumper 间隙 `[0, warning_longitudinal_distance)` 仍必须在走廊里。横穿：`FRONT_*` 接触 **且** 左/右 crossing。重叠 TTC hit = `FRONT_*` 接触 **且** 重叠 TTC `< ttc_sec` **且** `lead_ok`，**不要求**当前在走廊/横穿（盲区等也算）。`d_s` hit = 当前保险杠间隙 `[0, d_s)`，不要求走廊/TTC/`lead_ok`。走廊 TTC/近距 hit =（重叠 TTC `< ttc_sec` **或** bumper 间隙 `[0, warning_longitudinal_distance)`）**且** 碰撞点 `lead_ok`；独立 req hit = 当前横向车身重合且所需减速度达到门限，**且** 目标当前近端面未超过领航车当前车尾。横穿 hit = 重叠 TTC `< ttc_sec` **且** `lead_ok`。纯后方/侧方起源跳过 | S-DECEL：IMM = 重叠 TTC `≤2.5` **或** `req≥3` **或** `gap<d_s`；`critical=5` `dist=60` | `front_veh_collision_warn` + `front_warn` |
-| T2 | `FrontVruCollisionAlarmTask` `FRONT_VRU` | Y | 同 T1 命中/lead，但 `IsVru` | S-DECEL：IMM = 重叠 TTC `≤2.5` **或** `req≥3` **或** `gap<d_s`；`critical=4` `dist=25` | `front_vru_collision_warn` + `front_warn` |
+| T1 | `FrontVehicleCollisionAlarmTask` `FRONT_VEHICLE` | Y | `IsVehicle` 且（走廊 **或** 横穿 **或** 重叠 TTC **或** `inside_ds` **或** 独立 req）。走廊：`front_driving_area`；近距 bumper `[0, 2.0m)` 仍须在走廊。横穿：左/右 crossing + 接触 FRONT_*/LEFT/RIGHT + TTC `<3.5` + 航向 `(15°,165°)` + lead_ok（TTC 外推）。重叠 hit = 不在走廊/横穿 + TTC `<3.5` + lead_ok，**排除** \|Δh\|≥**150°**（交给逆行）。`inside_ds` / 独立 req（走廊内+横向重叠+lead 近端面）亦可命中。纯后方/侧方起源跳过 | S-DECEL（入口+OR）；`critical=5` `dist=60` `consec=2` | `front_veh_collision_warn` + `front_warn` |
+| T2 | `FrontVruCollisionAlarmTask` `FRONT_VRU` | Y | 同 T1 命中/lead，但 `IsVru`；横穿**无**航向门；overlap **不**排除对向 | S-DECEL；`critical=4` `dist=25` `consec=2` | `front_vru_collision_warn` + `front_warn` |
 | T3 | `FrontBlindZoneAlarmTask` `FRONT_BLIND_ZONE` | Y | 自车速 `[0, 15) kph`。stay：盲区里 debug=1 **或** 2。vanish：上一帧 debug=1 在盲区、本帧 id 消失（无连续帧）。同 id 本帧已有前车/前 VRU 证据则 suppress | 固定 WARNING（`ClassifiedActionSeverity`） | `front_blind_zone_warn` + `front_warn` |
 | T4 | `PotentialCutInAlarmTask` `POTENTIAL_CUT_IN` | Y | `IsVehicle` 且只在 `left/right_front_cut_in_area`（**不是** `front_driving_area`）。S-COLL 非 NONE，或 occupancy `0≤gap≤warning_gap`。TTC 路径还要到达窗：`s + vel_x_rel·ttc_lat` 落在保险杠 + `v_ego·warning_arrival_thw` 内 | S-COLL：`warning_ttc_lat=3` `imm_coll=2` `crit_coll=1.5`；occupancy 只 WARNING | `potential_cut_in_warn`；方向 LEFT/RIGHT |
 | T5 | `SideSqueezeAlarmTask` `SIDE_SQUEEZE` | Y | `IsVehicle` 且 `ego_left/right_area`。过航向交叉带、纵向远离、内收角等否决。任务内**不再**用 `suppress_when_potential_cut_in`（仍写账本）；同 ID 与 cut-in/前车/后车灯优先级见流水线后 `SuppressSameIdClassifiedHmiAlarms`。occupancy 另要高风险侧带 | S-SQUEEZE：侧碰 TTC `≤0.5/0.8`（CRIT/IMM，conf `critical/imminent_ttc_coll_sec`）或间隙 `≤0.30/0.50`；WARNING = 软 TTC≤3 **或** 间隙≤0.70 且慢离 | `side_squeeze_warn` |
 | T6 | `SideMergingAlarmTask` `SIDE_MERGING` | **N** | 默认关。开时：ramp APPROACH/ON，`IsVehicle` 侧区，S-COLL≠NONE。同 id T4 suppress | S-COLL | `side_merging_warn`。**不进 C8** |
 | T7 | `SideVruAlarmTask` `SIDE_VRU` | Y | `IsVru` 且 `ego_*_high_risk_area` | 侧碰 TTC 或间隙+逼近；否则 WARNING | `side_vru_warn`。**不进 C8** |
-| T8 | `RearFastApproachingAlarmTask` `REAR_FAST_APPROACH` | Y | 须先解析偏离侧（转向灯 / 头车变道 / 规划路径横偏 / 压线，mask=15）。`IsVehicle`、`ego_rear_area`、同向、`vel_x_rel≥min_closing`、后向间隙 TTC `< ttc_sec`、目标侧 = 偏离侧 | S-COLL（无重叠则 WARNING）：`ttc_sec=4` `imm=2` `crit=1.5` | `rear_fast_approach_veh_warn`；禁入偏离侧 |
+| T8 | `RearFastApproachingAlarmTask` `REAR_FAST_APPROACH` | Y | 须先解析偏离侧（转向灯 / 头车变道 / 规划路径横偏 / 压线；conf `deviation_source_mask=7` = 前三源，**不含压线**）。`IsVehicle`、`ego_rear_area`、同向、`vel_x_rel≥min_closing`、后向间隙 TTC `<4.0s`、目标侧 = 偏离侧；`consecutive=3` | S-COLL（无重叠则 WARNING）：`ttc_sec=4` `imm=2` `crit=1.5` | `rear_fast_approach_veh_warn`；禁入偏离侧 |
 | T9 | `MultipleVruAlarmTask` `MULTIPLE_VRU` | **N** | `InVruAlarmScope` 的 VRU 数 `≥ min_count`（2） | `ClassifiedActionSeverity`（硬编码重叠/软 TTC ≤1.5/0.8 才 IMM/CRIT，再过 G-IMM） | `multiple_vru_warn` + `front_warn` |
 | T10 | `VruAbnormalBehaviorAlarmTask` `VRU_ABNORMAL` | **N** | `IsVru` 且 scope 内：横向冲向自车 `≥ min_lat_speed` **或** 走廊内对向。同 id 已有前 VRU 则 skip | 同 T9 | `vru_abnormal_behavior_warn` |
 | T11 | `WrongWayVehicleAlarmTask` `WRONG_WAY_VEHICLE` | Y | 默认开。`IsVehicle`、走廊或前碰、对向、`speed≥min_speed`、重叠 TTC `< ttc_sec`（动目标不因 `is_static` 免拦截） | S-DECEL：`ttc=3` `hard_brake=3` `critical=5` `dist=40` | `wrong_way_veh_warn` |
