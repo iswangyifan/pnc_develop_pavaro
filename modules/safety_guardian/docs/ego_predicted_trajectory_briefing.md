@@ -1,6 +1,6 @@
 # SafetyGuardian 自车预测轨迹：来源、处理与使用汇报稿
 
-整理日期：2026-10-12。依据当前工作区源码及 `modules/configs/safety_guardian/safety_guardian.conf`，包含工作区现有改动；参数为源配置值，部署运行值需以实际加载配置为准。
+整理日期：2026-10-14。依据当前工作区源码及 `modules/configs/safety_guardian/safety_guardian.conf`；参数为源配置值，部署运行值需以实际加载配置为准。
 
 范围：SafetyGuardian 内部自车预测及相关轨迹。Control 的 MPC 预测轨迹和 `/pnc/control/predicted_trajectory_topic` 属于另一条链路。
 

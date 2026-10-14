@@ -83,7 +83,7 @@ flowchart TD
 | `kinematic_*` | 同上，见下表 | 见下表 | 车体系常加速卡尔曼 |
 | `kinematic_zero_ay_abs_l_m` | 同上 | 2.5 m | 大横向偏移时清法向分量，保留切向加速度；`≤0` 关距离门 |
 | `speed_accel.*` | 同上 | 见专项方案 | native速率两状态滤波，提供有符号切向加速度 |
-| `obstacle_direction_source` | `collision` | **kalman** | 写给碰撞/横搜的 `vx/vy`：`native` / `kalman` / `fitted` |
+| `obstacle_direction_source` | `collision` | conf **fitted**（C++ 结构体默认 kalman） | 只选方向；速率恒为 `hypot(native_vx,native_vy)`：`native` / `kalman` / `fitted` |
 | `history_window_sec` | `prediction_obstacle_processing` | 1.0 s | 拟合用的位置历史窗口 |
 | `fitted_min_points` | 同上 | 4 | 少于该点数本帧不采用拟合 |
 | `fitted_min_dt_sec` | 同上 | 0.3 s | 首尾时长不够则不拟合 |
@@ -461,7 +461,7 @@ a = 0
 | 下游 | 读什么 |
 |---|---|
 | 分类预警 | 只遍历 processed。类型、`region.*`、`SL_s/l`、`vel_*_rel`、`ttc_sec`/`thw_sec`、姿态和 `v/a` 都用本 Task 写好的，现场不重算 |
-| `PredictionObstacleCollisionTask` | 只扫 processed，不回退原始列表，复用缓存的 `collision_prediction_trajectories`。History Fit 可用时选择拟合轨迹；运动学分支只用 `native_vx/native_vy` 匀速外推，不使用加速度。`collision.use_kinematic_trajectory == false` 且非 History Fit 时优先读 `prediction_trajectories`，空则同样兜底 |
+| `PredictionObstacleCollisionTask` | 只扫 processed，不回退原始列表，复用本 Task 末尾 `SelectCollisionTrajectories` 写入的 `collision_prediction_*`。当前 conf=`history_fit`：优先 History Fit；`lon_ca` 激活时用 `history_*_ca` / `kinematic_ca_lon`；失败回退 native 匀速运动学。选型细节见 [碰撞障碍轨迹来源策略.md](./碰撞障碍轨迹来源策略.md) |
 | `FreeSpaceTask` | 只扣 `is_static == true` 的 processed。动态留给碰撞按时间处理 |
 | `SearchSpaceTask` | 只占 processed 且 `is_debug_obstacle == 1`，不回退原始列表。`is_static` 只投 `t = 0`，前向路程 `v×3 s`；运动目标在 `t = 0..2 s` 上取样**概率最高的非空**预测折线，前向仍 `v×0.5 s`。另占 OCC 铁栏杆（`type=3`/`sub_type=28`），其它 OCC 不占。`UNKNOWN`/`STATIONARY` 因此走本 Task 的运动学折线（概率被写成 1） |
 

@@ -104,13 +104,13 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 | T2 | `FrontVruCollisionAlarmTask` `FRONT_VRU` | Y | 同 T1 命中/lead，但 `IsVru` | S-DECEL：IMM = 重叠 TTC `≤2.5` **或** `req≥3` **或** `gap<d_s`；`critical=4` `dist=25` | `front_vru_collision_warn` + `front_warn` |
 | T3 | `FrontBlindZoneAlarmTask` `FRONT_BLIND_ZONE` | Y | 自车速 `[0, 15) kph`。stay：盲区里 debug=1 **或** 2。vanish：上一帧 debug=1 在盲区、本帧 id 消失（无连续帧）。同 id 本帧已有前车/前 VRU 证据则 suppress | 固定 WARNING（`ClassifiedActionSeverity`） | `front_blind_zone_warn` + `front_warn` |
 | T4 | `PotentialCutInAlarmTask` `POTENTIAL_CUT_IN` | Y | `IsVehicle` 且只在 `left/right_front_cut_in_area`（**不是** `front_driving_area`）。S-COLL 非 NONE，或 occupancy `0≤gap≤warning_gap`。TTC 路径还要到达窗：`s + vel_x_rel·ttc_lat` 落在保险杠 + `v_ego·warning_arrival_thw` 内 | S-COLL：`warning_ttc_lat=3` `imm_coll=2` `crit_coll=1.5`；occupancy 只 WARNING | `potential_cut_in_warn`；方向 LEFT/RIGHT |
-| T5 | `SideSqueezeAlarmTask` `SIDE_SQUEEZE` | Y | `IsVehicle` 且 `ego_left/right_area`。过航向交叉带、纵向远离、内收角等否决。同 id 本帧已有 T4 则 suppress。occupancy 另要高风险侧带 | S-SQUEEZE：侧碰 TTC `≤1.5/2.0` 或间隙 `≤0.30/0.50` 且 `v_close`；WARNING = 软 TTC≤3 **或** 间隙≤0.90 且慢离 | `side_squeeze_warn` |
+| T5 | `SideSqueezeAlarmTask` `SIDE_SQUEEZE` | Y | `IsVehicle` 且 `ego_left/right_area`。过航向交叉带、纵向远离、内收角等否决。任务内**不再**用 `suppress_when_potential_cut_in`（仍写账本）；同 ID 与 cut-in/前车/后车灯优先级见流水线后 `SuppressSameIdClassifiedHmiAlarms`。occupancy 另要高风险侧带 | S-SQUEEZE：侧碰 TTC `≤0.5/0.8`（CRIT/IMM，conf `critical/imminent_ttc_coll_sec`）或间隙 `≤0.30/0.50`；WARNING = 软 TTC≤3 **或** 间隙≤0.70 且慢离 | `side_squeeze_warn` |
 | T6 | `SideMergingAlarmTask` `SIDE_MERGING` | **N** | 默认关。开时：ramp APPROACH/ON，`IsVehicle` 侧区，S-COLL≠NONE。同 id T4 suppress | S-COLL | `side_merging_warn`。**不进 C8** |
 | T7 | `SideVruAlarmTask` `SIDE_VRU` | Y | `IsVru` 且 `ego_*_high_risk_area` | 侧碰 TTC 或间隙+逼近；否则 WARNING | `side_vru_warn`。**不进 C8** |
 | T8 | `RearFastApproachingAlarmTask` `REAR_FAST_APPROACH` | Y | 须先解析偏离侧（转向灯 / 头车变道 / 规划路径横偏 / 压线，mask=15）。`IsVehicle`、`ego_rear_area`、同向、`vel_x_rel≥min_closing`、后向间隙 TTC `< ttc_sec`、目标侧 = 偏离侧 | S-COLL（无重叠则 WARNING）：`ttc_sec=4` `imm=2` `crit=1.5` | `rear_fast_approach_veh_warn`；禁入偏离侧 |
 | T9 | `MultipleVruAlarmTask` `MULTIPLE_VRU` | **N** | `InVruAlarmScope` 的 VRU 数 `≥ min_count`（2） | `ClassifiedActionSeverity`（硬编码重叠/软 TTC ≤1.5/0.8 才 IMM/CRIT，再过 G-IMM） | `multiple_vru_warn` + `front_warn` |
 | T10 | `VruAbnormalBehaviorAlarmTask` `VRU_ABNORMAL` | **N** | `IsVru` 且 scope 内：横向冲向自车 `≥ min_lat_speed` **或** 走廊内对向。同 id 已有前 VRU 则 skip | 同 T9 | `vru_abnormal_behavior_warn` |
-| T11 | `WrongWayVehicleAlarmTask` `WRONG_WAY_VEHICLE` | **N** | `IsVehicle`、走廊或前碰、对向、`speed≥min_speed`、重叠 TTC `< ttc_sec`（动目标不因 `is_static` 免拦截） | S-DECEL：`ttc=3` `hard_brake=3` `critical=5` `dist=40` | `wrong_way_veh_warn` |
+| T11 | `WrongWayVehicleAlarmTask` `WRONG_WAY_VEHICLE` | Y | 默认开。`IsVehicle`、走廊或前碰、对向、`speed≥min_speed`、重叠 TTC `< ttc_sec`（动目标不因 `is_static` 免拦截） | S-DECEL：`ttc=3` `hard_brake=3` `critical=5` `dist=40` | `wrong_way_veh_warn` |
 
 `lead_ok`（T1/T2 走廊/横穿/重叠 TTC）：无头车则过；有头车则重叠点纵向 s 必须 ≤ 头车后端（未知拦截点失败）。`gap < d_s` 命中不走这道门。
 
@@ -126,9 +126,20 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 
 `frame==nullptr` 或 `output==nullptr` 时 `ClassifiedRiskTask::Execute` 返回 `false`。子 Task `frame==nullptr` 也 `false`；关开关 / 车速不够返回 `true`。
 
+## 同 ID HMI 抑制（流水线后处理）
+
+11 个子 Task 跑完后，`ClassifiedRiskTask::Execute` 调用 `SuppressSameIdClassifiedHmiAlarms`（`classified_alarm_utils.h`）：
+
+- **只关 HMI 灯，不改 Ledger**。
+- 优先级：`REAR_FAST_APPROACH` > `SIDE_SQUEEZE` > `POTENTIAL_CUT_IN` > `FRONT_VEHICLE` / `FRONT_VRU`（同 `target_id`）。
+- 被更高优先级压掉的 cut-in / 前车 / 前 VRU 分类灯关掉后，若已无其它前方类灯（盲区 / 逆行 / 多 VRU / VRU 异常等），再清 `front_warn`。
+- 侧向方位灯（left/right）仍由各子 Task 原样写出，本函数不改。
+
+与任务内 suppress（如盲区被同 ID 前车/VRU 证据挡住、挤压被同 ID cut-in 关灯）并存：任务内可能不写证据或只关本类灯；本函数按整帧账本再做一次跨类灯优先级。
+
 ## 下游怎么用 Ledger
 
-写完后 `RiskAssessmentTask` 对每条 evidence `FillSuggestedAction`，再 `alarm_hold`。
+写完后 `RiskAssessmentTask` 可再跑 **观察员紧急确认**（`ObserverEmergencyConfirm`，见 `docs/safety_guardian/编队观察员紧急确认_设计说明.md`），再对每条 evidence `FillSuggestedAction`，然后 `alarm_hold`。
 
 [TrajectorySearchTask状态机.md](./TrajectorySearchTask状态机.md) 读的是 **Ledger 封顶后的 severity**：
 
