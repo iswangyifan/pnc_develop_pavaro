@@ -1090,7 +1090,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20261011.190555;
+    (*nv_ptr_)["lat_controller_version"] = 20261012.190555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = vehicle_x;
@@ -2727,44 +2727,46 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   // debug->mutable_matched_position_point()->CopyFrom(matched_position_point_);
   ADEBUG << "config_.kappa_lateral_gain(): " << config_.kappa_lateral_gain();
 
-  if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
-    is_first_lane_change_ = true;
-  }
-  if (pre_lane_change_status_ == planning::LaneChangeStatus::LANE_CHANGE &&
-      local_view.trajectory->lane_change_status().status() == 
-          planning::LaneChangeStatus::LANE_FOLLOW) {
-    // 从变道结束，进入正常车道
-    is_first_lane_change_ = false;
-  }
+  // zjc@20261012 debug:L4-37775 Cancel the lookahead based on lane_change_status
+  // if (local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL) {
+  //   is_first_lane_change_ = true;
+  // }
+  // if (pre_lane_change_status_ == planning::LaneChangeStatus::LANE_CHANGE &&
+  //     local_view.trajectory->lane_change_status().status() == 
+  //         planning::LaneChangeStatus::LANE_FOLLOW) {
+  //   // 从变道结束，进入正常车道
+  //   is_first_lane_change_ = false;
+  // }
   /**
    * QueryMatchedTrajectoryPoint(x, y) 的作用是在参考轨迹上找到距离坐标 (x, y) 最近的点。
    * 在车辆本体坐标系中, x 方向 = 车头朝向（纵向）, y 方向 = 车身左侧（横向）。
    * QueryMatchedTrajectoryPoint(x, 0.0) 的含义是：在车头正前方 x 米处找轨迹上的匹配点
    */
-  if ((local_view.trajectory->lane_change_status().status() == 
-          planning::LaneChangeStatus::LANE_CHANGE) &&
-      !is_first_lane_change_) {
-    // 在变道中
-    AERROR << "In lane change, ignore lateral gain";
-    // 变道过程中，逐步增大预瞄距离
-    kappa_lateral_gain_ += FLAGS_control_period * 0.5;
-    kappa_lateral_gain_ = std::fmin(kappa_lateral_gain_, 0.8); // 只有变道用预瞄
-    double lon_diff = matched_point_.path_point().s() - s_matched;
-    lon_diff = std::fmax(lon_diff, 0.0);
-    matched_position_point_ =
-        std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
-            kappa_lateral_gain_ - lon_diff, 0.0));
-  } else {
-    kappa_lateral_gain_ = config_.kappa_lateral_gain(); // = 0.0
-    if (matched_position_point_.path_point().kappa() >= 1.0 / 500.0) {
-      // 大曲率不用预瞄
-      kappa_lateral_gain_ = 0.0;
-    }
-    matched_position_point_ =
-      std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
-          kappa_lateral_gain_, 0.0));
+  // if ((local_view.trajectory->lane_change_status().status() == 
+  //         planning::LaneChangeStatus::LANE_CHANGE) &&
+  //     !is_first_lane_change_) {
+  //   // 在变道中
+  //   AERROR << "In lane change, ignore lateral gain";
+  //   // 变道过程中，逐步增大预瞄距离
+  //   kappa_lateral_gain_ += FLAGS_control_period * 0.5;
+  //   kappa_lateral_gain_ = std::fmin(kappa_lateral_gain_, 0.8); // 只有变道用预瞄
+  //   double lon_diff = matched_point_.path_point().s() - s_matched;
+  //   lon_diff = std::fmax(lon_diff, 0.0);
+  //   matched_position_point_ =
+  //       std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
+  //           kappa_lateral_gain_ - lon_diff, 0.0));
+  // } else {
+  kappa_lateral_gain_ = config_.kappa_lateral_gain(); // = 0.0
+  if (matched_position_point_.path_point().kappa() >= 1.0 / 500.0) {
+    // 大曲率不用预瞄
+    kappa_lateral_gain_ = 0.0;
   }
-  pre_lane_change_status_ = local_view.trajectory->lane_change_status().status();
+  matched_position_point_ =
+    std::move(trajectory_analyzer_.QueryMatchedTrajectoryPoint(
+        kappa_lateral_gain_, 0.0));
+  // 实际效果：在自车后轴中心(0, 0)处找匹配点
+  // }
+  // pre_lane_change_status_ = local_view.trajectory->lane_change_status().status();
 
   if (FLAGS_use_utm_coordinate) {
     double pre_x = pnc::TruckStateProvider::tractor_x() + 

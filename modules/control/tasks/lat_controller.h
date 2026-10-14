@@ -264,8 +264,8 @@ class LatController : public Task {
   double prev_heading_error_ = 0.0;
 
   double kappa_lateral_gain_ = 0.0;
-  bool is_first_lane_change_ = true;
-  planning::LaneChangeStatus_Status pre_lane_change_status_ = planning::LaneChangeStatus::LANE_FOLLOW;
+//   bool is_first_lane_change_ = true;
+//   planning::LaneChangeStatus_Status pre_lane_change_status_ = planning::LaneChangeStatus::LANE_FOLLOW;
 
   // steer filter
   pnc::DigitalFilter steer_digital_filter_;
