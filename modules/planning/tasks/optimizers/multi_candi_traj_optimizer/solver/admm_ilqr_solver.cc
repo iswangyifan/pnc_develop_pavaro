@@ -291,8 +291,8 @@ bool AdmmIlqrSolver::Solve(
 
     total_admm_iter = iter_admm + 1;
     // 均值残差只说明迭代停住了，可行性要直接查越墙量；连续多轮无进展同样停，
-    // 再迭代是空转。详见设计文档 §4.5。穿透按含完整余量的多边形量，并排墙
-    // 只要 1m 净距，它降不到 0，只留作诊断。
+    // 再迭代是空转。详见设计文档 §4.5。穿透按含完整余量的多边形量，墙按可达
+    // 量封顶、还会退让，它降不到 0，只留作诊断。
     constexpr double kWallTol = 0.01;  // m
     constexpr double kPenProgressTol = 0.01;
     constexpr int kPenStallIters = 3;

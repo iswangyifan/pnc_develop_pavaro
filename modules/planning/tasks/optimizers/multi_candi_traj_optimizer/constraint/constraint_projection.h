@@ -67,8 +67,9 @@ class ConstraintProjection {
   // 调用；种子没压墙返回 false、不改动。
   bool ShapeReference(std::vector<State>* X_ref) const;
 
-  // X 越过障碍物墙（含退让后的）的最大量，米。墙才是投影真正执行的要求：并排
-  // 墙只留 1m 净距，拿含完整余量的多边形量穿透永远降不到 0，判不了收敛。
+  // X 越过障碍物墙（含退让后的）的最大量，米。墙才是投影真正执行的要求：墙按
+  // 可达量封顶、不可行时还会退让，拿含完整余量的多边形量穿透降不到 0，判不了
+  // 收敛。
   // step_viol 非空时回传每步的越界量。
   double MaxWallViolation(const std::vector<State>& X,
                           std::vector<double>* const step_viol = nullptr) const;
@@ -133,31 +134,11 @@ class ConstraintProjection {
   // 每步的 Minkowski 碰撞多边形，自车轮廓按 X_ref 的航向摆放。
   void BuildCollisionPolygons(const std::vector<State>& X_ref);
 
-  // 障碍物的处理方式
-  enum class PassDecision {
-    kNoConflict,  // 参考轨迹与它时空上不冲突，本候选不约束它
-    kEvadeLeft,
-    kEvadeRight,
-    // 避让上限内留不出舒适余量：守在这一侧，同时减速退到它后面
-    kYieldLeft,
-    kYieldRight,
-    kCrossingYield,  // 横穿目标且刹得住：停车让行
-    kBlocked,        // 取不到几何信息：交给纵向半平面
-  };
-
-  // 墙建在哪。自车在超的目标按完整余量让；从后面超上来或长时间并行的车只保
-  // 并排净距。
-  enum class WallStyle {
-    kPushOut,   // 推到碰撞多边形之外：自车主动接近或正在超的目标
-    kParallel,  // 车身外留并排净距：从后面超上来或长时间并行的车
-  };
-
-  // 按 direction（1 左绕 / -1 右绕 / 0 纵向跟车）在冲突窗口内产生安全半平面。
-  // yield 时横向墙之外再加纵向跟车墙，退得到它后面的步只留纵向墙（挤压车两道
-  // 都留）。
+  // 按 obs.treatment 在冲突窗口内产生安全半平面：kPass 只建横向墙，kStop、
+  // kBlocked 只建纵向墙，kYield 两道都建，退得到它后面的步只留纵向墙（挤压车
+  // 两道都留）。
   void AppendObstacleHalfPlanes(const ConstraintObstacle& obs,
-                                const std::vector<State>& X_ref,
-                                double direction, WallStyle style, bool yield);
+                                const std::vector<State>& X_ref);
 
   // 参考轨迹没碰到的障碍物：种子从侧面经过它的那几步，按种子所在那侧加一道
   // 不许再靠近的墙。种子本身满足它，只拦被别的障碍物推过来的横移。
@@ -186,13 +167,13 @@ class ConstraintProjection {
       const std::vector<State>& X_ref,
       AdmmData* const admm_data);
 
-  // 本候选怎么处理这个障碍物。读不到几何信息时返回 kBlocked，不能一条都不加。
-  PassDecision DetermineObstaclePassDirection(
+  // 本候选怎么处理这个障碍物，不改任何状态。读不到几何信息时给 kBlocked，
+  // 不能一条都不加。
+  ObstacleTreatment DecideTreatment(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const ConstraintObstacle& obs, const std::vector<State>& X_ref,
-      const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref,
-      WallStyle* const style) const;
+      const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const;
 
   // 目标是不是要切进自车跟随的这条参考线：预测轨迹里它的边缘压到参考线半个
   // 自车宽以内，且自车按最大减速度退得到它车尾后面。
@@ -317,7 +298,7 @@ class ConstraintProjection {
   // 让行时换回原始预测并重建碰撞多边形。EUDM 推演假设对方给自车让路，自车
   // 真让了，这个前提就不成立。
   void UseRawPrediction(ConstraintObstacle* const obs);
-  // 找出挤压车：有车道线、和自车车身纵向重叠、净距不到并排净距。它贴在旁边，
+  // 找出挤压车：有车道线、和自车车身纵向重叠、净距不到横向余量。它贴在旁边，
   // 不能指望它按 EUDM 推演让开，换原始预测、取满时域。
   void MarkSqueezing(Frame* const frame, const std::vector<State>& X_ref);
 
