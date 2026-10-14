@@ -111,6 +111,9 @@ struct ObstacleTreatment {
   // 有车道线时贴着自车车身、净距已不到横向余量的车：换原始预测、取满时域、
   // 按当前净距托底、退到它后面也守侧。它离开车身前自车不再往它那边靠。
   bool squeeze = false;
+  // 不让的后方超车：种子从这一步起已和它车身重叠（预测里它并进来了），
+  // 出口检查从这步起不再拿它判拒
+  int seed_overlap_step = -1;
   // 以下只进日志
   int first_step = -1;
   int worst_step = -1;
