@@ -301,14 +301,20 @@ class ConstraintProjection {
   // 找出挤压车：有车道线、和自车车身纵向重叠、净距不到横向余量。它贴在旁边，
   // 不能指望它按 EUDM 推演让开，换原始预测、取满时域。
   void MarkSqueezing(Frame* const frame, const std::vector<State>& X_ref);
+  // 静止的路障、指示牌、杆子这类小目标，横向余量比车辆少一截
+  static bool IsStaticSmall(const ConstraintObstacle& obs);
+  // 预测全程几乎不动
+  static bool IsStationary(const ConstraintObstacle& obs);
 
   std::vector<ConstraintObstacle> obstacles_;
 
   // BuildCollisionPolygons 留下的逐步自车轮廓与外接距离，供补建复用。
   EgoFootprints ego_footprints_;
   EgoFootprints occ_footprints_;
+  EgoFootprints small_footprints_;
   double ego_reach_ = 0.0;
   double occ_reach_ = 0.0;
+  double small_reach_ = 0.0;
 
   // 每步的安全半平面 n·x >= b。BuildStepConstraints 建一次，ADMM 内只读。
   std::vector<std::vector<HalfPlane>> step_half_planes_;
