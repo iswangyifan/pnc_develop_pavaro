@@ -697,6 +697,7 @@ ConstraintProjection::DetermineObstaclePassDirection(
     }
   }
 
+  bool cut_in = false;
   if (!body_conflict) {
     // 冲突开始那一步它不在自车前面：谁在超谁，谁负责横向。判据与上面 skip
     // 同一口径，geo_polys 已含自车轮廓，比的是它的尾沿。
@@ -749,9 +750,7 @@ ConstraintProjection::DetermineObstaclePassDirection(
     }
     // 要切进自车这条路的目标，横向让不掉，交给纵向减速。并排墙也走这一遍：
     // 从侧面并进来的车比自车快，会被判成并行，这时横向躲是错的。
-    if (IsCutInAhead(reference_line_info, obs, X_ref)) {
-      return PassDecision::kNoConflict;
-    }
+    cut_in = IsCutInAhead(reference_line_info, obs, X_ref);
   }
 
   const Position ref_pt = X_ref[worst_idx].head<2>();
@@ -763,6 +762,16 @@ ConstraintProjection::DetermineObstaclePassDirection(
   double direction = cross_val > 0 ? -1.0 : 1.0;
   const PassDecision evade =
       direction > 0.0 ? PassDecision::kEvadeLeft : PassDecision::kEvadeRight;
+
+  // 种子不一定为它减速（EUDM 的前车可能还是领航车），自己建纵向墙退到它后面，
+  // 没退到之前守在这一侧。
+  if (cut_in) {
+    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+           << " cuts in, yield on the " << (direction > 0.0 ? "left" : "right")
+           << " and drop behind";
+    return direction > 0.0 ? PassDecision::kYieldLeft
+                           : PassDecision::kYieldRight;
+  }
 
   // 横向范围要取冲突时刻的：切入目标此刻还在隔壁车道。取不到几何时，只是余
   // 量不够的照原样让，车身相撞的交给纵向。
