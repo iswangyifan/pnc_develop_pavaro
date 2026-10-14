@@ -41,10 +41,6 @@ constexpr double kConflictDeadBand = 0.05;  // m
 // 余量冲突的去抖门槛：一两步的擦碰当预测噪声，不值得动方向盘。
 constexpr int kMinConflictSteps = 5;
 
-// 从后面超上来或长时间并行的车，和对方车身之间要留的横向净距。含速度项的完整
-// 余量是给"自车追上去"用的，对并行的车过大：两辆卡车各自车道居中就会判越界。
-constexpr double kParallelLatMargin = 1.0;  // m
-
 // 横穿判定：速度下限；与参考线切向的夹角在 [min, 180° - min] 内。
 constexpr double kCrossingMinSpeed = 0.5;         // m/s
 constexpr double kCrossingMinAngle = M_PI / 6.0;  // rad
@@ -705,8 +701,8 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
 
   bool cut_in = false;
   if (!body_conflict) {
-    // 冲突开始那一步它不在自车前面：谁在超谁，谁负责横向。判据与上面 skip
-    // 同一口径，geo_polys 已含自车轮廓，比的是它的尾沿。
+    // 冲突开始那一步它不在自车前面、又比自车快，就是它从后面超上来。判据与
+    // 上面 skip 同一口径，geo_polys 已含自车轮廓，比的是它的尾沿。
     const int first_idx = out.first_step;
     const Position t_first(std::cos(X_ref[first_idx](2)),
                            std::sin(X_ref[first_idx](2)));
@@ -715,32 +711,24 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
                                        : obs.collision_polys[first_idx];
     if (-SupportValue(geo_first, -t_first) <=
         t_first.dot(X_ref[first_idx].head<2>())) {
-      // 并排要持续多久：Minkowski 多边形沿航向的跨度就是两车长之和，除以纵向
-      // 速度差。一个周期内走不完的是长时间并行，这时谁快都一样。
       const State& obs_first = obs.prediction[first_idx];
       // 正值是它比自车快
       out.dv = obs_first(3) * std::cos(obs_first(2) - X_ref[first_idx](2)) -
                X_ref[first_idx](3);
-      const double span =
-          SupportValue(geo_first, t_first) + SupportValue(geo_first, -t_first);
-      // 它从后面超上来和长时间并行一样，只留并排净距：净距够就不动，贴得太近
-      // 才让。按 dv 分开会随预测抖动来回切，让一帧不让一帧。
-      out.parallel = out.dv > 0.0 || std::abs(out.dv) * horizon_ * dt_ < span;
       // 无车道线时它从后面超上来：横向是它的事，自车不让。没有车道线截住避让
-      // 量，按并排净距让会一路把自车推向另一侧；弯道里两辆长车按刚体算，净距
-      // 还会少算几十厘米。
+      // 量，按余量让会一路把自车推向另一侧；弯道里两辆长车按刚体算，净距还会
+      // 少算几十厘米。
       if (frame != nullptr && frame->ego_lane_id().empty() && out.dv > 0.0) {
         out.reason = Reason::kLanelessOvertaker;
         return out;
       }
     }
-    if (!out.parallel && out.conflict_steps < kMinConflictSteps) {
+    if (out.conflict_steps < kMinConflictSteps) {
       // 能让多少交给墙的可达上限，不按"来不来得及"整个丢掉。
       out.reason = Reason::kBriefCrowding;
       return out;
     }
-    // 要切进自车这条路的目标，横向让不掉，交给纵向减速。并排墙也走这一遍：
-    // 从侧面并进来的车比自车快，会被判成并行，这时横向躲是错的。
+    // 要切进自车这条路的目标，横向让不掉，交给纵向减速。
     cut_in = IsCutInAhead(reference_line_info, obs, X_ref);
   }
 
@@ -799,9 +787,7 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
 
   // 过去时要留出舒适余量，只留硬间距就会贴着它并排开。
   const double margin =
-      out.parallel
-          ? kParallelLatMargin
-          : SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3));
+      SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3));
   const double pass_half_width =
       0.5 * truck_config_.tractor_config().width() + margin;
 
@@ -947,7 +933,7 @@ void ConstraintProjection::BuildStepConstraints(
            << ObstacleTreatment::Name(treat.action) << "/"
            << (treat.side > 0 ? "left" : treat.side < 0 ? "right" : "-")
            << " why=" << ObstacleTreatment::Name(treat.reason)
-           << " squeeze=" << treat.squeeze << " parallel=" << treat.parallel
+           << " squeeze=" << treat.squeeze
            << " steps=" << treat.first_step << "-" << treat.worst_step << "/"
            << treat.conflict_steps << " depth=" << treat.depth
            << " dv=" << treat.dv << " need_l=" << treat.need_l << " side=["
@@ -1080,11 +1066,13 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     const double brake_s = v0 * tb - 0.5 * kLonDecelLimit * tb * tb;
     retreat[i] = std::max(0.0, seed_s - brake_s);
   }
-  // 挤压车此刻的车身净距，封顶到并排净距。
+  // 挤压车此刻的车身净距，封顶到横向余量。
   const double hold_clear =
       treat.squeeze && obs.geo_polys[0].valid
           ? pnc::Clamp(SignedDistance(obs.geo_polys[0], X_ref[0].head<2>()),
-                       0.0, kParallelLatMargin)
+                       0.0,
+                       SpeedDependentLatMargin(config_.constraint_config(),
+                                               X_ref[0](3)))
           : 0.0;
 
   for (int i = 1; i <= horizon_; ++i) {
@@ -1162,11 +1150,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       }
     }
 
-    // 后方来车和并行车不按完整余量推，只保车身间的并排净距。
-    double support = SupportValue(full, n);
-    if (treat.parallel) {
-      support = std::min(support, SupportValue(geo, n) + kParallelLatMargin);
-    }
+    const double support = SupportValue(full, n);
 
     append(n, support);
     if (treat.squeeze) {
@@ -1557,6 +1541,8 @@ void ConstraintProjection::MarkSqueezing(Frame* const frame,
   const Position p0 = X_ref[0].head<2>();
   const Position t0(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
   const double along = t0.dot(p0);
+  const double margin =
+      SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3));
   for (auto& obs : obstacles_) {
     if (obs.obstacle_ptr == nullptr ||
         obs.obstacle_ptr->is_occ() || obs.geo_polys.empty() ||
@@ -1569,7 +1555,7 @@ void ConstraintProjection::MarkSqueezing(Frame* const frame,
       continue;
     }
     const double clear = SignedDistance(geo, p0);
-    if (clear >= kParallelLatMargin) {
+    if (clear >= margin) {
       continue;
     }
     obs.treatment.squeeze = true;

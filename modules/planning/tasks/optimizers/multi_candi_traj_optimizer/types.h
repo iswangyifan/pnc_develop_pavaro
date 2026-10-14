@@ -108,8 +108,7 @@ struct ObstacleTreatment {
   Action action = Action::kGuard;
   Reason reason = Reason::kClear;
   int side = 0;  // 1 左 / -1 右 / 0 不分侧
-  bool parallel = false;  // 只保并排净距
-  // 有车道线时贴着自车车身、净距已不到并排净距的车：换原始预测、取满时域、
+  // 有车道线时贴着自车车身、净距已不到横向余量的车：换原始预测、取满时域、
   // 按当前净距托底、退到它后面也守侧。它离开车身前自车不再往它那边靠。
   bool squeeze = false;
   // 以下只进日志

@@ -67,8 +67,9 @@ class ConstraintProjection {
   // 调用；种子没压墙返回 false、不改动。
   bool ShapeReference(std::vector<State>* X_ref) const;
 
-  // X 越过障碍物墙（含退让后的）的最大量，米。墙才是投影真正执行的要求：并排
-  // 墙只留 1m 净距，拿含完整余量的多边形量穿透永远降不到 0，判不了收敛。
+  // X 越过障碍物墙（含退让后的）的最大量，米。墙才是投影真正执行的要求：墙按
+  // 可达量封顶、不可行时还会退让，拿含完整余量的多边形量穿透降不到 0，判不了
+  // 收敛。
   // step_viol 非空时回传每步的越界量。
   double MaxWallViolation(const std::vector<State>& X,
                           std::vector<double>* const step_viol = nullptr) const;
@@ -297,7 +298,7 @@ class ConstraintProjection {
   // 让行时换回原始预测并重建碰撞多边形。EUDM 推演假设对方给自车让路，自车
   // 真让了，这个前提就不成立。
   void UseRawPrediction(ConstraintObstacle* const obs);
-  // 找出挤压车：有车道线、和自车车身纵向重叠、净距不到并排净距。它贴在旁边，
+  // 找出挤压车：有车道线、和自车车身纵向重叠、净距不到横向余量。它贴在旁边，
   // 不能指望它按 EUDM 推演让开，换原始预测、取满时域。
   void MarkSqueezing(Frame* const frame, const std::vector<State>& X_ref);
 
