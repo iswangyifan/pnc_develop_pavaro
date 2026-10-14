@@ -24,7 +24,7 @@ constexpr double kLonDecelLimit = 2.0;  // m/s^2
 constexpr double kLatJerkLimit = 1.0;  // m/s^3
 
 // 车身到边界的最小硬间距
-constexpr double kRoadBoundsLimitBuffer = 0.2;  // m
+constexpr double kRoadBoundsLimitBuffer = 0.3;  // m
 
 // 避让时车身外缘最多越出车道线（或虚拟车道边线）多远。
 constexpr double kAvoidOverLine = 0.5;  // m
@@ -50,7 +50,13 @@ constexpr double kConflictRange = 3.0;  // m
 
 // OCC 的安全余量。它静止且轮廓来自感知多边形，不需要跟车距离。
 constexpr double kLonSafetyMarginOcc = 1.0;  // m
-constexpr double kLatSafetyMarginOcc = 0.2;  // m
+constexpr double kLatSafetyMarginOcc = 0.3;  // m
+
+// 静止小目标的横向余量比车辆少这么多
+constexpr double kSmallLatMarginCut = 0.4;  // m
+
+// 预测全程低于这个速度算静止
+constexpr double kStationarySpeed = 0.5;  // m/s
 
 // 逐步剪枝在 kConflictRange 反推的半径之外再留的余量。
 constexpr double kStepPruneDriftMargin = 5.0;  // m
@@ -797,8 +803,11 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   bounds.avoid_max += recovery(1);
 
   // 过去时要留出舒适余量，只留硬间距就会贴着它并排开。
-  const double margin =
+  double margin =
       SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3));
+  if (IsStaticSmall(obs)) {
+    margin = std::max(0.0, margin - kSmallLatMarginCut);
+  }
   const double pass_half_width =
       0.5 * truck_config_.tractor_config().width() + margin;
 
@@ -821,11 +830,13 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   }
   out.need_l = out.side > 0 ? need_l_left : need_l_right;
 
-  // 上限内留不出余量就不硬挤：守在这一侧，减速退到它后面。
+  // 上限内留不出余量就不硬挤：守在这一侧，减速退到它后面。侧方静止目标车身
+  // 不撞就只让横向，不为它刹车。
   if (out.side > 0 ? left_feasible : right_feasible) {
     out.action = Action::kPass;
   } else {
-    out.action = Action::kYield;
+    out.action = !body_conflict && IsStationary(obs) ? Action::kPass
+                                                     : Action::kYield;
     out.reason = Reason::kNoRoom;
     AWARN << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
           << " no room within avoid cap, need_l=" << need_l_left << "/"
@@ -1440,6 +1451,8 @@ void ConstraintProjection::BuildCollisionPolygons(
   ego_reach_ = ego_reach;
   occ_footprints_ = EgoFootprints();
   occ_reach_ = 0.0;
+  small_footprints_ = EgoFootprints();
+  small_reach_ = 0.0;
 
   // 复用判据要比后向伸出，预先算好，别在每 (障碍物, 步) 上重算。
   std::vector<double> rear_reach(X_ref.size());
@@ -1468,14 +1481,23 @@ void ConstraintProjection::BuildCollisionPolygons(
       occ_footprints_ = occ_ego;
       occ_reach_ = occ_reach;
     }
-    const EgoFootprints& fp = is_occ ? occ_ego : ego;
+    const bool is_small = !is_occ && IsStaticSmall(obs);
+    if (is_small && small_footprints_.full.empty()) {
+      const double small_lat = std::max(0.0, lat_margin - kSmallLatMarginCut);
+      small_footprints_ =
+          MakeEgoFootprints(truck_config_, X_ref, lon_margin, small_lat);
+      small_reach_ = EgoCollisionReach(truck_config_, lon_margin, small_lat);
+    }
+    const EgoFootprints& fp =
+        is_occ ? occ_ego : is_small ? small_footprints_ : ego;
 
     // 逐步剪枝半径，与 ObstacleSelector::IsRelevant 同源：碰撞多边形含在以障碍物
     // 位姿为心、两者外接半径之和为半径的圆内，√2 是 SignedDistance 作为真实距离
     // 下界的最坏比值。超出这个半径的步，下游建墙（> kConflictRange 即跳过）和
     // 穿透判定都不会用到，建了也是白建。
-    const double prune_r = (is_occ ? occ_reach : ego_reach) + obs.circumradius +
-                           M_SQRT2 * kConflictRange + kStepPruneDriftMargin;
+    const double prune_r =
+        (is_occ ? occ_reach : is_small ? small_reach_ : ego_reach) +
+        obs.circumradius + M_SQRT2 * kConflictRange + kStepPruneDriftMargin;
     const double prune_r_sq = prune_r * prune_r;
 
     // 上一个真正建过的步，用于静止障碍物的复用。
@@ -1520,7 +1542,9 @@ void ConstraintProjection::BuildPolyAt(ConstraintObstacle* const obs,
 
 void ConstraintProjection::UseRawPrediction(ConstraintObstacle* const obs) {
   const bool is_occ = obs->obstacle_ptr->is_occ();
-  const EgoFootprints& fp = is_occ ? occ_footprints_ : ego_footprints_;
+  const EgoFootprints& fp = is_occ                ? occ_footprints_
+                            : IsStaticSmall(*obs) ? small_footprints_
+                                                  : ego_footprints_;
   if (static_cast<int>(fp.full.size()) != horizon_ + 1 ||
       obs->body_local.size() < 3) {
     return;
@@ -1577,6 +1601,38 @@ void ConstraintProjection::MarkSqueezing(Frame* const frame,
   }
 }
 
+bool ConstraintProjection::IsStaticSmall(const ConstraintObstacle& obs) {
+  if (obs.obstacle_ptr == nullptr || !IsStationary(obs)) {
+    return false;
+  }
+  // 锥桶水马这类路障、指示牌、杆子、静态小物体；车、人、动物会动，不算
+  using PO = pnc::PerceptionObstacle;
+  const PO& po = obs.obstacle_ptr->perception_obstacle();
+  switch (po.type()) {
+    case PO::BARRIER:
+      return po.sub_type() != PO::ST_BARRIER;  // 连续护栏不算
+    case PO::SIGN:
+    case PO::POLE:
+    case PO::GENERAL_STATIC_OBSTACLE:
+    case PO::UNKNOWN_UNMOVABLE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool ConstraintProjection::IsStationary(const ConstraintObstacle& obs) {
+  if (obs.prediction.empty()) {
+    return false;
+  }
+  for (const State& p : obs.prediction) {
+    if (std::abs(p(3)) >= kStationarySpeed) {
+      return false;
+    }
+  }
+  return true;
+}
+
 double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
                                            const bool geo,
                                            std::vector<double>* const step_depth) {
@@ -1595,10 +1651,15 @@ double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
     }
     const bool is_occ =
         obs.obstacle_ptr != nullptr && obs.obstacle_ptr->is_occ();
-    const EgoFootprints& fp = is_occ ? occ_footprints_ : ego_footprints_;
+    const bool is_small = !is_occ && IsStaticSmall(obs);
+    const EgoFootprints& fp = is_occ     ? occ_footprints_
+                              : is_small ? small_footprints_
+                                         : ego_footprints_;
     // 碰撞多边形含在以障碍物位姿为心、两者外接半径之和为半径的圆内，圆外必然
     // 无穿透。这是补建的判据，比剪枝那个半径紧（不含 √2 和漂移余量）。
-    const double reach = (is_occ ? occ_reach_ : ego_reach_) + obs.circumradius;
+    const double reach =
+        (is_occ ? occ_reach_ : is_small ? small_reach_ : ego_reach_) +
+        obs.circumradius;
     const double reach_sq = reach * reach;
     // 从 i=1 起：i=0 是固定初始状态，约束不施加在那里。
     const int last = std::min(horizon_, obs.last_step);
