@@ -1,10 +1,10 @@
 # SafetyGuardian 自车轨迹诊断输出（三条轨迹）软件设计文档
 
-> 本文档描述 SafetyGuardian 本轮暂存改动（14 个文件，+953 / -25）的软件设计，包含
-> **系统架构、数据流、详细算法实现、优缺点**。
+> 本文档描述 SafetyGuardian **诊断用三条自车轨迹**（Planning / 横摆预测 / 车道中心线）的软件设计：
+> **系统架构、数据流、详细算法实现、优缺点**。对照日期 2026-10-14。
 >
 > 修改说明（面向使用者的操作/验证说明）见同目录 `ego_trajectory_outputs.md`；
-> 本文档面向维护者，补充设计动机、数据结构、算法细节与风险评估。
+> 自车主预测与避让路径见 `ego_predicted_trajectory_briefing.md`。
 
 ---
 
@@ -29,25 +29,22 @@ SafetyGuardian 每帧只对外输出一条自车轨迹（`ego_predicted_trajecto
 
 ### 1.2 目标
 
-在不新增 DDS topic、不改变碰撞与安全计算语义的前提下：
+在不新增 DDS topic、尽量隔离主预测选型的前提下：
 
 1. 每个 debug frame **独立**输出三条轨迹，各自可单独开关显示：
    - `planning_trajectory`：Planning 原始轨迹（已有，保留）；
    - `yaw_rate_predicted_trajectory`：按当前自车运动状态 + 滤波横摆角速度外推的轨迹
-     （**新增**），语义为"只依赖自车运动学、不依赖 Planning 的安全轨迹";
-   - `ego_lane_centerline_trajectory`：当前自车所在车道的中心线，从自车投影点起最多
-     150 m（**新增**），并逐点补充 `v/a/relative_time`。
+     （**新增**），语义为"只依赖自车运动学、不依赖 Planning"；**同时写入 `EgoModel`，供碰撞短时窗（conf `collision.yaw_rate_collision_horizon_sec`，当前 1.3 s）与主预测合并取更早 TTC**；
+   - `ego_lane_centerline_trajectory`：当前自车所在车道的中心线，从自车投影点起按约 8 s 运动距离裁剪（硬上限 150 m），并逐点补充 `v/a/relative_time`（**展示/对照为主**）。
 2. 三条轨迹统一坐标系（`EGO_VEHICLE`），统一 JSON 结构，统一前端换算路径。
-3. 诊断轨迹的构建**不得**影响安全决策：任何诊断分支失败只能导致 `valid=false`，
-   不能污染 `ego_model` 的安全字段。
-4. 由于诊断轨迹只需要运动学采样（点位/航向/速度/加速度），不需要车身多边形与扫掠
-   包络，因此引入 `build_collision_geometry` 开关以跳过这部分可观的开销。
+3. `diagnostic_ego` 宽松拷贝**不得**写回主 `ego_model` 的安全门控字段；诊断分支失败只能 `valid=false`。
+4. JSONL/可视化构造可设 `build_collision_geometry=false` 跳过车身多边形与扫掠包络；**安全碰撞 Task 仍可读 `yaw_rate_predicted_trajectory` 上的占用几何**（若该帧已构建）。
 
 ### 1.3 非目标
 
 - 不新增/修改任何 DDS topic 或 proto。
-- 不改变 `ego_predicted_trajectory` 的选择规则（何时用 Planning、何时用车辆运动）。
-- 不改变碰撞检测、AEB、MRC、横向逃逸等安全计算的输入与阈值。
+- 不改变 `ego_predicted_trajectory` 的**主路径选型规则**（Planning / 避让路径 / 车辆运动）。
+- 车道中心线不进入主碰撞检测；横摆预测的短时碰撞合并见 [ego_predicted_trajectory_briefing.md](./ego_predicted_trajectory_briefing.md) §7。
 - 不引入地图/导航级车道搜索；车道选择完全基于当帧 EM lane 快照。
 
 ---

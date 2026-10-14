@@ -8,7 +8,7 @@
 2. `yaw_rate_predicted_trajectory`：按当前自车运动状态、纵向速度/加速度和滤波横摆角速度外推的轨迹。
 3. `ego_lane_centerline_trajectory`：当前自车所在车道的中心线，从自车当前位置的投影点开始，按当前纵向速度和加速度预测 8 秒对应的距离输出，最大仍限制为 150 米；为各点补充速度和加速度，横摆预测时域内的点同时补充相对时间。
 
-这三条轨迹属于 SafetyGuardian debug JSONL 和本地 Web 可视化数据，不新增 DDS topic。已有的 `ego_predicted_trajectory` 仍供 SafetyGuardian 的碰撞与安全计算使用，本修改不改变它的选择规则。
+这三条轨迹写入 debug JSONL / Web，不新增 DDS topic。`ego_predicted_trajectory` 的选型规则不变。例外：`yaw_rate_predicted_trajectory` 同时挂在 `EgoModel` 上，由 `PredictionObstacleCollisionTask` / `OccCollisionTask` 在短时窗（conf 默认 **1.3 s**）内与主预测合并，保留更早 TTC——不仅是可视化。车道中心线仍只做对照展示。详见 [ego_predicted_trajectory_briefing.md](./ego_predicted_trajectory_briefing.md)。
 
 横摆值无效时的转角回退位于共用的车辆运动轨迹构造器中，因此人工驾驶等使用车辆运动预测作为安全轨迹的帧，也会采用相同的转角回退。
 

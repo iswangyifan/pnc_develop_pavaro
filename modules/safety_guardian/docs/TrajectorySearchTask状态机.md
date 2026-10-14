@@ -61,8 +61,8 @@ stateDiagram-v2
 
 | ID | 转移 | 条件 |
 |---|---|---|
-| C1 | IDLE → ACTIVE | `MaxSeverity ≥ IMMINENT` **或** `followed_escape.valid` 连续满足2帧；条件消失清零，同一帧重复调用只计一次 |
-| C2 | ACTIVE → IDLE | 本帧无 IMMINENT/CRITICAL evidence，且规划路径连续 N 帧无 imminent 碰撞。`N = planning_clear_confirm_frames`（当前 3）。高风险重新出现、规划缺失或仍碰撞都清零确认计数。已进入前向停车保持时，还要求输入新鲜且原目标近距占用解除。 |
+| C1 | IDLE → ACTIVE | `MaxSeverity ≥ IMMINENT` **或** `followed_escape.valid`：**当帧进入 ACTIVE**（风险侧已按分类 `consecutive_frames` 确认过，动作层不再累加入 ACTIVE 确认）。同一 `sequence_num` 重复调用只更新一次（`begin_search_fsm_update`） |
+| C2 | ACTIVE → IDLE | 本帧无 IMMINENT/CRITICAL evidence，且规划路径连续 N 帧无 imminent 碰撞。`N = planning_clear_confirm_frames`（当前 3）。高风险重新出现、规划缺失或仍碰撞都清零确认计数。已进入前向停车保持时，还要求 `StopHoldCanRelease`（输入新鲜且原目标近距占用解除，且规划起步无碰撞）。 |
 | C4 | ○/HOLD → BRAKE_ONLY | FRONT `severity ≥ IMMINENT` 且低速（当前15 kph）；或 IMMINENT+ 目标当前中心在前杠前方、当前车身横向投影交集 `≥ front_critical_overlap_brake_m`（当前0.1 m），支持 SIDE_VRU 等近距证据，不依赖避让路径SL_l。已进入前向停车保持且本帧无 IMMINENT 风险时，优先继续 BRAKE_ONLY。 |
 | C5 | ○/SEARCH → HOLD | `followed.valid` **且** 逃逸路径不撞 **且** `target_l ∈ lat_search`；**或** 搜索失败但 followed 仍可填。这里的 `target_l` 是搜索 sticky，**不是**限速后的 `current_target_l` |
 | C6 | SEARCH → BRAKE_ONLY | 搜索失败 **且** followed 不可填（lat_search 无效/空、无 ego 时间轨迹、无可行偏移） |

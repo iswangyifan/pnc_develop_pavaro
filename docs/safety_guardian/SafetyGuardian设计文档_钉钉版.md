@@ -6,12 +6,17 @@
 > - Action：[tasks/action/README.md](../../modules/safety_guardian/tasks/action/README.md)、[SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md)、[TrajectorySearchTask状态机.md](../../modules/safety_guardian/docs/TrajectorySearchTask状态机.md)、[TrajectorySearchTask算法.md](../../modules/safety_guardian/docs/TrajectorySearchTask算法.md)  
 > - 分类预警 / Prediction / OCC：[SafetyGuardian安全预警任务设计说明.md](./SafetyGuardian安全预警任务设计说明.md)
 
-> 文档状态：评审稿  
-> 版本：V1.2
-> 更新日期：2026-08-17  
-> 作者：[待填写]  
-> 评审人：[待填写]  
-> 适用代码：`modules/safety_guardian/` 当前实现
+> 文档状态：总览（细节以拆分文档为准）  
+> 版本：V1.3  
+> 更新日期：2026-10-14  
+> 适用代码：`modules/safety_guardian/` 当前实现  
+>  
+> **近期口径（总览摘要，细读拆分文档）：**  
+> - 分类 `consecutive_frames` 默认 **2**；流水线后 `SuppressSameIdClassifiedHmiAlarms`  
+> - 观察员紧急确认：双闪上升沿 WARNING→IMMINENT（默认关）  
+> - Search FSM：已确认 IMMINENT **当帧 ACTIVE**；规划 clear N=3；前向 stop-hold  
+> - `require_hnp_ready_to_run`：仍跑流水线，只抑制控车输出  
+> - 障碍方向 `obstacle_direction_source`（conf=`fitted`）+ native `speed_accel` + lon-CA
 
 ## 1. 文档目的
 
@@ -148,12 +153,13 @@ BuildFrame
 
 ### 5.2 RiskEvidence 与 RiskLedger
 
+> 字段与合票以 [设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md) §3 为准。
+
 风险统一表示为 `RiskEvidence`，关键字段包括：
 
 - 身份：`evidence_id`、`evidence_key`；
-- 分类：`source`、`severity`、`direction`、`target_id`；
-- 度量：TTC、轮廓距离、缓冲轮廓距离、纵横向距离、停止裕量等；
-- 质量：`confidence`；
+- 分类：`type`、`severity`；细节在 `details` variant（碰撞 / 近距 / 规划 / 动力学）；
+- 约束：`suggested_action`（禁轴合票）；可选 `upgraded_by_observer_emergency`；
 - 解释：`reason`。
 
 风险等级定义：
@@ -162,15 +168,10 @@ BuildFrame
 |---|---|---|
 | `NONE` | 未识别到需要记录的风险 | 观察 |
 | `WARNING` | 需要提示或持续监控，但未达到控制介入条件 | 告警，不启动轨迹搜索 |
-| `IMMINENT` | 风险迫近，需要立即搜索安全响应 | 制动/横向搜索 |
-| `CRITICAL` | 已碰撞、极短时域或无法保证规避 | 强制最大安全响应 |
+| `IMMINENT` | 风险迫近，需要立即搜索安全响应 | 制动/横向搜索（当帧 ACTIVE） |
+| `CRITICAL` | 同一条链上更紧 | 同 IMMINENT，排序优先 |
 
-主风险选择顺序为：
-
-1. 风险等级高者优先；
-2. 同等级按来源优先级排序：Collision/OCC > Platoon > Dynamics > Planning > WorldModel > InputHealth > MainFunction；
-3. 同来源选择更小的有效风险距离；
-4. 再以置信度作为兜底排序。
+主风险 / primary 选择以 Risk.md §8 与 Search FSM 为准（障碍 IMM+ 可开盒；`FRONT_BLIND_ZONE` 不当 primary）。
 
 ### 5.3 ActionWorkspace
 
@@ -312,7 +313,7 @@ hard_stop_distance = d_min + v × t_reaction + v² / (2 × a_max_brake)
 
 ## 7. RiskAssessment：风险识别
 
-RiskAssessmentTask 串行运行 4 个 Pipeline step。前两步输出诊断 issue，后两步可以输出标准化 `RiskEvidence`。issue 用于说明系统健康问题；只有进入 `RiskLedger` 且被响应阶段选择的 RiskEvidence 才可能触发控制动作。
+RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Prediction + OCC + ClassifiedRiskTask（11 路 HMI）**。随后可选 **观察员紧急确认**，再 `FillSuggestedAction` 与 `alarm_hold_`。issue 用于诊断；只有进入 `RiskLedger` 且被响应阶段选择的 Evidence 才可能触发控制。
 
 ![RiskAssessmentTask Pipeline](./images/risk_assessment_pipeline.png)
 
@@ -320,12 +321,14 @@ RiskAssessmentTask 串行运行 4 个 Pipeline step。前两步输出诊断 issu
 
 | 顺序 | Pipeline step | 内部算法 | 主要输出 |
 |---|---|---|---|
-| 1 | `PlanningRiskTask` | `PlanningTrajectorySanityTask` + `PlanningMonitorTask` | `PrimaryDriverModel.issues` |
-| 2 | `DynamicsMonitorTask` | 湿滑、侧翻、漂移时序检测 | `EgoModel.issues` |
-| 3 | `CollisionRiskTask` | Prediction 碰撞 + OCC 碰撞 | Collision/OCC `RiskEvidence` |
-| 4 | `PlatoonSafetyTask` | lead 前碰（同 FCW 通道；不判 region/类型） | `front_veh_collision_warn` + `CLASSIFIED/FRONT_VEHICLE` |
+| 1 | `PlanningRiskTask` | 轨迹合法性 + 规划监控（画龙/压线/偏离等） | issues + `EGO_*` 账本 / HMI |
+| 2 | `DynamicsMonitorTask` | 湿滑、侧翻、漂移、制动力 | issues + `EGO_*` 账本 |
+| 3 | `CollisionRiskTask` | Prediction/`collision_info` → OCC → **ClassifiedRiskTask（11 路）** → 同 ID HMI 后处理 | `collision_info` + 分类账本/灯；Pred/OCC **不直接**写分类账本 |
+| 4 | `PlatoonSafetyTask` | lead 路径重叠 FCW | `front_veh_collision_warn` + `PLATOON_LEAD_FCW` |
+| 后 | `ObserverEmergencyConfirm`（可选） | 双闪上升沿 WARNING→IMMINENT | `upgraded_by_observer_emergency` |
+| 后 | `FillSuggestedAction` / `alarm_hold_` | 禁轴 / HMI 最短保持 1.5 s | — |
 
-任一步执行失败时 Pipeline 立即停止，不使用不完整风险账本继续生成动作。
+任一步失败 Pipeline 立即停止。细则：[设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md)、[ClassifiedRiskTask流水线.md](../../modules/safety_guardian/docs/ClassifiedRiskTask流水线.md)。
 
 ### 7.2 PlanningRiskTask：主规划诊断
 
@@ -341,7 +344,7 @@ RiskAssessmentTask 串行运行 4 个 Pipeline step。前两步输出诊断 issu
 
 #### 7.2.2 PlanningMonitorTask
 
-- 规划画龙：方向盘转角超 **45°** 且侧向加速度 |Ay| ≥ **0.3 m/s²** 与转角同侧后，**3.0s** 内左右切换计一次摆动，总窗口 **6.0s**。≥3 次一级预警（`ego_sway_warn` / Ledger `WARNING`），≥4 次二级（`ego_sway_brake` / Ledger `IMMINENT`，对应 safety_monitor `risk_level=2`）。弯道回正过冲不计对侧；过滤低速小幅修正；不开盒。
+- 规划画龙：转角超 **25°**，|Ay|≥**0.15** 为 veto 辅助；成对窗 **8 s** / 总窗 **18 s**；≥`sway_min_count`（**2**）一级、≥`sway_brake_min_count`（**4**）二级；须 `v_ego>3 m/s`；不开盒。
 - 持续压线：检查规划轨迹与车道边界关系，通过时序累计确认异常。底盘 `ipts_function_mode_req == TRAJ_FOLLOW(2)` 时跳过（`planning_monitor.skip_crosslane_in_follow_mode`，对齐 safety_monitor 跟车模式不判断）。
 
 当前这些检查写入 `PrimaryDriverModel.issues` 与 Risk Ledger，并点对应 HMI 通道（画龙一级 `ego_sway_warn`、二级 `ego_sway_brake`）。不直接开盒控车。
@@ -668,7 +671,7 @@ TrajectoryTrackingTask 输出的是能力受限的候选结果，`ApplyOutputGua
 | `LONGITUDINAL_BRAKE` | 允许纵向制动，不允许横向控制 |
 | `LONGITUDINAL_LATERAL` | 允许纵向制动和横向控制 |
 
-默认配置最高权限为 `LONGITUDINAL_BRAKE`。
+当前工程 conf 默认 `control_permission.configured_level = ALERT_ONLY`；`stage.response_action.enabled = false`。HNP 未就绪时流水线仍跑，只抑制控车输出（`hnp_output_suppressed`）。
 
 ### 9.2 权限前置条件
 
