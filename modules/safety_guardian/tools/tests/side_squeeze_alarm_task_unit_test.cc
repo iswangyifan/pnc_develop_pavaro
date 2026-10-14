@@ -571,31 +571,41 @@ void TestSideCollisionWithoutSideAreaIgnored() {
 }
 
 void TestSideCollisionFrontBumperGate() {
-  for (double front_delta : {-0.1, 0.0, 0.1}) {
-    for (double ttc : {0.49, 0.5, 0.79, 0.8, 1.0, 1.2, 1.5}) {
-      auto config = MakeConfig();
-      SideSqueezeAlarmTask task(MakeInjector(config));
-      Frame frame = MakeFrame();
-      WorldModelObstacle obstacle;
-      obstacle.id = 580;
-      obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-      obstacle.length = 4.0;
-      obstacle.width = 2.0;
-      obstacle.x = config.ego_geometry.ego_front_offset_m + front_delta - 2.0;
-      obstacle.sl_coordinate.SL_l = 3.0;
-      obstacle.region.ego_left_area = true;
-      obstacle.collision_info.evaluated = true;
-      obstacle.collision_info.has_collision = true;
-      obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
-      obstacle.collision_info.ttc_sec = ttc;
-      AddProcessed(&frame, obstacle);
-      ExpectTrue(RunTimes(&task, &frame, 3), "front bumper gate execute");
-      const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-      const bool upgraded = evidence != nullptr &&
-          RiskSeverityPriority(evidence->severity) >=
-              RiskSeverityPriority(RiskSeverity::IMMINENT);
-      ExpectTrue(upgraded == (ttc < (front_delta > 0.0 ? 0.8 : 0.5)),
-                 "side collision TTC limit depends on current front position");
+  for (double limit : {0.1, 0.6, 1.0}) {
+    for (bool left : {true, false}) {
+      for (double front_delta : {-0.1, 0.0, 0.1}) {
+        for (double ttc : {0.09, 0.1, 0.49, 0.5, 0.59, 0.6, 0.61, 0.79, 0.8,
+                           1.0, 1.2, 1.5}) {
+          auto config = MakeConfig();
+          config.classified_risk.side_squeeze.not_past_front_ttc_coll_sec = limit;
+          SideSqueezeAlarmTask task(MakeInjector(config));
+          Frame frame = MakeFrame();
+          WorldModelObstacle obstacle;
+          obstacle.id = 580;
+          obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+          obstacle.length = 4.0;
+          obstacle.width = 2.0;
+          obstacle.x = config.ego_geometry.ego_front_offset_m + front_delta - 2.0;
+          obstacle.sl_coordinate.SL_l = left ? 3.0 : -3.0;
+          obstacle.region.ego_left_area = left;
+          obstacle.region.ego_right_area = !left;
+          obstacle.collision_info.evaluated = true;
+          obstacle.collision_info.has_collision = true;
+          obstacle.collision_info.contact_region = left
+              ? CollisionContactRegion::LEFT : CollisionContactRegion::RIGHT;
+          obstacle.collision_info.ttc_sec = ttc;
+          AddProcessed(&frame, obstacle);
+          ExpectTrue(RunTimes(&task, &frame, 3), "front bumper gate execute");
+          const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+          const bool upgraded = evidence != nullptr &&
+              RiskSeverityPriority(evidence->severity) >=
+                  RiskSeverityPriority(RiskSeverity::IMMINENT);
+          const double expected_limit = front_delta > 0.0 ? 0.8
+              : (limit < 0.8 ? limit : 0.8);
+          ExpectTrue(upgraded == (ttc < expected_limit),
+                     "side collision TTC limit depends on current front position");
+        }
+      }
     }
   }
 }

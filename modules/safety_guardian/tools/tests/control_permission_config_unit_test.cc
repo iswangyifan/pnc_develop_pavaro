@@ -135,11 +135,16 @@ void TestSideCollisionGapConfiguration() {
   const auto defaults = LoadConfigText("", "side_collision_default.conf");
   Expect(defaults.classified_risk.side_squeeze.side_coll_max_gap_m == 1.0,
          "side collision gap defaults to one meter when omitted");
+  Expect(defaults.classified_risk.side_squeeze.not_past_front_ttc_coll_sec == 0.6,
+         "not-past-front collision TTC defaults to 0.6 seconds when omitted");
   const auto config = LoadConfigText(
-      "classified_risk.side_squeeze.side_coll_max_gap_m = 1.5\n",
+      "classified_risk.side_squeeze.side_coll_max_gap_m = 1.5\n"
+      "classified_risk.side_squeeze.not_past_front_ttc_coll_sec = 0.25\n",
       "side_collision_gap.conf");
   Expect(config.classified_risk.side_squeeze.side_coll_max_gap_m == 1.5,
          "side collision gap configuration is loaded");
+  Expect(config.classified_risk.side_squeeze.not_past_front_ttc_coll_sec == 0.25,
+         "not-past-front collision TTC configuration is loaded");
 }
 
 void TestObstacleHistoryConfiguration() {
@@ -194,6 +199,51 @@ void TestObstacleHistoryConfiguration() {
   std::remove(path.c_str());
 }
 
+void TestObstacleDirectionConfiguration() {
+  const auto fitted = LoadConfigText(
+      "collision.obstacle_direction_source = fitted\n",
+      "obstacle_fitted_direction.conf");
+  Expect(fitted.prediction_obstacle_collision.obstacle_direction_source ==
+             ObstacleDirectionSource::kFitted,
+         "new configuration selects historical direction");
+  const auto native = LoadConfigText(
+      "collision.obstacle_direction_source = native\n",
+      "obstacle_native_direction.conf");
+  Expect(native.prediction_obstacle_collision.obstacle_direction_source ==
+             ObstacleDirectionSource::kNative,
+         "new configuration selects native direction");
+  const auto kalman = LoadConfigText(
+      "collision.obstacle_direction_source = kalman\n",
+      "obstacle_kalman_direction.conf");
+  Expect(kalman.prediction_obstacle_collision.obstacle_direction_source ==
+             ObstacleDirectionSource::kKalman,
+         "new configuration selects Kalman direction");
+}
+
+void TestNativeSpeedAccelerationConfiguration() {
+  const auto configured = LoadConfigText(
+      "prediction_obstacle_processing.speed_accel.jerk_std_mps3 = 4\n"
+      "prediction_obstacle_processing.speed_accel.measurement_std_mps = 0.2\n",
+      "native_speed_acceleration.conf");
+  Expect(configured.prediction_obstacle_processing.speed_accel.jerk_std_mps3 == 4 &&
+         configured.prediction_obstacle_processing.speed_accel.measurement_std_mps == 0.2,
+         "native speed Kalman configuration loaded");
+  const std::string path = "/tmp/invalid_native_speed_acceleration.conf";
+  for (const char* parameter : {"jerk_std_mps3", "measurement_std_mps",
+      "initial_accel_std_mps2", "accel_limit_mps2", "min_dt_sec", "max_gap_sec",
+      "innovation_gate_sigma", "innovation_gate_mps"}) {
+    {
+      std::ofstream output(path);
+      output << "prediction_obstacle_processing.speed_accel." << parameter << " = 0\n";
+    }
+    SafetyGuardianConfig invalid;
+    std::string error;
+    Expect(!LoadSafetyGuardianConfig(path, &invalid, &error),
+           "invalid native speed Kalman parameter rejected");
+  }
+  std::remove(path.c_str());
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -203,6 +253,8 @@ int main() {
   deepway::safety_guardian::TestRiskConfirmationConfiguration();
   deepway::safety_guardian::TestSideCollisionGapConfiguration();
   deepway::safety_guardian::TestObstacleHistoryConfiguration();
+  deepway::safety_guardian::TestObstacleDirectionConfiguration();
+  deepway::safety_guardian::TestNativeSpeedAccelerationConfiguration();
   if (deepway::safety_guardian::failures != 0) {
     return 1;
   }

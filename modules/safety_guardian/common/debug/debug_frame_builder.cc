@@ -17,6 +17,7 @@
 #include "common/geometry/geometry2d.h"
 #include "common/permission/control_permission.h"
 #include "common/risk/risk_evidence.h"
+#include "common/risk/lon_brake_decel.h"
 #include "common/risk/risk_ordering.h"
 #include "common/safety_codriver/alarm_output.h"
 #include "common/world/prediction_obstacle_utils.h"
@@ -1604,7 +1605,7 @@ const WorldModelObstacle* FindProcessedPredictionObstacle(
 
 DebugObstacle BuildDebugPredictionObstacle(
     const WorldModelObstacle& obstacle, const WorldModel& world_model,
-    const SafetyGuardianConfig& config) {
+    const SafetyGuardianConfig& config, const EgoState& ego) {
   DebugObstacle debug_obstacle;
   debug_obstacle.id = obstacle.id;
   debug_obstacle.x = obstacle.x;
@@ -1613,6 +1614,13 @@ DebugObstacle BuildDebugPredictionObstacle(
       FindProcessedPredictionObstacle(world_model, obstacle.id);
   const WorldModelObstacle& kinematics =
       processed != nullptr ? *processed : obstacle;
+  if (processed != nullptr) {
+    ComputeForwardRequiredDecelMps2(
+        *processed, ego, config.ego_geometry.ego_front_offset_m,
+        &debug_obstacle.req_decel_mps2, &config.lon_brake.safety_dist_speed_kph,
+        &config.lon_brake.safety_dist_m, config.lon_brake.decel_gain,
+        config.lon_brake.response_time_sec);
+  }
   debug_obstacle.heading = kinematics.heading;
   debug_obstacle.vx = kinematics.vx;
   debug_obstacle.vy = kinematics.vy;
@@ -1620,12 +1628,13 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.native_vy = kinematics.native_vy;
   debug_obstacle.kalman_vx = kinematics.kalman_vx;
   debug_obstacle.kalman_vy = kinematics.kalman_vy;
-  debug_obstacle.fitted_vx = kinematics.fitted_vx;
-  debug_obstacle.fitted_vy = kinematics.fitted_vy;
   debug_obstacle.fitted_heading = kinematics.fitted_heading;
+  debug_obstacle.tangential_accel_mps2 = kinematics.speed_accel_filter.valid
+      ? kinematics.speed_accel_filter.accel_mps2
+      : std::numeric_limits<double>::quiet_NaN();
   debug_obstacle.frenet_fit = kinematics.frenet_fit;
-  debug_obstacle.has_fitted_velocity = kinematics.has_fitted_velocity;
-  debug_obstacle.velocity_source = kinematics.velocity_source;
+  debug_obstacle.has_fitted_direction = kinematics.has_fitted_direction;
+  debug_obstacle.direction_source = kinematics.direction_source;
   debug_obstacle.history_timestamp_sec = kinematics.history_timestamp_sec;
   debug_obstacle.history_span_sec = kinematics.history_span_sec;
   debug_obstacle.history_motion_valid = kinematics.history_motion_valid;
@@ -2216,7 +2225,7 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   frame.prediction_obstacles.reserve(world_model.prediction_obstacles.size());
   for (const auto& obstacle : world_model.prediction_obstacles) {
     frame.prediction_obstacles.emplace_back(
-        BuildDebugPredictionObstacle(obstacle, world_model, config));
+        BuildDebugPredictionObstacle(obstacle, world_model, config, ego_model.State()));
   }
 
   frame.occ_polygons.reserve(world_model.occ_polygons.size());

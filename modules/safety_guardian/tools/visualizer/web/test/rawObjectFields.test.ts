@@ -5,10 +5,12 @@ import {
   guardrailYsAtX,
   occGuardrailClearanceToEgo,
   occPolygonInfoFields,
+  obstacleInfoFields,
 } from "../src/analysis/rawObjectFields";
 import type {
   EgoRegionMapDebug,
   OccPolygonDebug,
+  ObstacleDebug,
 } from "../src/data/debugFrame";
 
 const staticOcc: OccPolygonDebug = {
@@ -87,3 +89,10 @@ assert.equal(
 );
 
 console.log("rawObjectFields.test.ts passed");
+
+const requiredDecel = obstacleInfoFields({ id: 1, req_decel_mps2: 4.2 } as ObstacleDebug)
+  .find((field) => field.label === "自车所需减速度");
+assert.equal(requiredDecel?.value, "4.200m/s²");
+const missingDecel = obstacleInfoFields({ id: 1, req_decel_mps2: null } as ObstacleDebug)
+  .find((field) => field.label === "自车所需减速度");
+assert.equal(missingDecel?.value, "-");

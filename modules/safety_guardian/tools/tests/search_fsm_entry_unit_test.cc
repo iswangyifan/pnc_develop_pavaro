@@ -36,20 +36,78 @@ int main() {
   auto check = [&](bool ok, const char* message) {
     if (!ok) { ++failures; std::cerr << message << '\n'; }
   };
-  risk();
-  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "first hit stays idle");
-  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "same frame cannot count twice");
+  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "no evidence stays idle");
   frame.set_sequence_num(2);
-  frame.mutable_safety_codriver_model()->risk_ledger.Clear();
-  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "miss resets confirmation");
+  RiskEvidence warning;
+  warning.severity = RiskSeverity::WARNING;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(warning);
+  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "warning does not activate");
   frame.set_sequence_num(3);
   risk();
-  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "first hit after miss stays idle");
+  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE, "confirmed imminent activates immediately");
+  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE, "same frame retains activation");
+  internal.reset_search_fsm();
   frame.set_sequence_num(4);
-  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE, "second consecutive hit activates");
+  frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+  RiskEvidence critical;
+  critical.severity = RiskSeverity::CRITICAL;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(critical);
+  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE, "critical activates immediately after reset");
   internal.reset_search_fsm();
   frame.set_sequence_num(5);
-  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "reset clears entry confirmation");
+  frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "reset without evidence stays idle");
+  // A clear planning path cannot release already confirmed obstacle risk.
+  SafetyInternal clear_internal;
+  clear_internal.Init();
+  Frame clear_frame;
+  clear_frame.Init(200, 20.0, InputSnapshot{});
+  auto* clear_ego = clear_frame.mutable_ego_model();
+  clear_ego->has_state = true;
+  clear_ego->state.valid = true;
+  clear_ego->state.speed_mps = 6.0;
+  clear_ego->planning_ego_predicted_trajectory.trajectory_valid = true;
+  clear_ego->planning_ego_predicted_trajectory.trajectory_samples.resize(2);
+  clear_ego->planning_ego_predicted_trajectory.trajectory_samples.back()
+      .relative_time = 1.0;
+  auto* clear_ledger = &clear_frame.mutable_safety_codriver_model()->risk_ledger;
+  RiskEvidence ongoing_risk;
+  ongoing_risk.type = RiskType::SIDE_VRU;
+  ongoing_risk.severity = RiskSeverity::CRITICAL;
+  clear_ledger->AddEvidence(ongoing_risk);
+  for (uint64_t seq = 200; seq <= 204; ++seq) {
+    clear_frame.set_sequence_num(seq);
+    check(UpdateSearchFsm(clear_frame, &clear_internal) == SearchFsmState::ACTIVE,
+          "planning clear with ongoing critical risk cannot exit");
+    check(clear_internal.planning_clear_exit_count() == 0,
+          "ongoing risk does not accumulate planning-clear confirmation");
+  }
+  clear_ledger->Clear();
+  for (uint64_t seq = 205; seq <= 206; ++seq) {
+    clear_frame.set_sequence_num(seq);
+    check(UpdateSearchFsm(clear_frame, &clear_internal) == SearchFsmState::ACTIVE,
+          "risk-free planning needs all three release frames");
+  }
+  ongoing_risk.severity = RiskSeverity::IMMINENT;
+  clear_ledger->AddEvidence(ongoing_risk);
+  clear_frame.set_sequence_num(207);
+  check(UpdateSearchFsm(clear_frame, &clear_internal) == SearchFsmState::ACTIVE &&
+            clear_internal.planning_clear_exit_count() == 0,
+        "reappearing imminent risk resets two accumulated clear frames");
+  clear_ledger->Clear();
+  ongoing_risk.severity = RiskSeverity::WARNING;
+  clear_ledger->AddEvidence(ongoing_risk);
+  for (uint64_t seq = 208; seq <= 210; ++seq) {
+    clear_frame.set_sequence_num(seq);
+    const auto expected = seq == 210 ? SearchFsmState::IDLE
+                                    : SearchFsmState::ACTIVE;
+    check(UpdateSearchFsm(clear_frame, &clear_internal) == expected,
+          "warning-only planning releases after three new clear frames");
+    const auto count = clear_internal.planning_clear_exit_count();
+    check(UpdateSearchFsm(clear_frame, &clear_internal) == expected &&
+              clear_internal.planning_clear_exit_count() == count,
+          "same-frame search and tracking calls do not count release twice");
+  }
   SafetyInternal curve_internal;
   curve_internal.Init();
   uint64_t sequence = 20;

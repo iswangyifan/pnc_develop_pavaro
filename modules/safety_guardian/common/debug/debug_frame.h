@@ -150,19 +150,19 @@ struct DebugObstacle {
   double x = 0.0;
   double y = 0.0;
   double heading = 0.0;
-  // 自车系速度：vx/vy 是选用结果；native 感知原值；kalman 滤波后；fitted 1 s 位置拟合。
+  // 自车系速度：vx/vy 为原始速率与选定方向；native 感知原值；kalman 为滤波诊断。
   double vx = 0.0;
   double vy = 0.0;
   double native_vx = 0.0;
   double native_vy = 0.0;
   double kalman_vx = 0.0;
   double kalman_vy = 0.0;
-  double fitted_vx = 0.0;
-  double fitted_vy = 0.0;
   double fitted_heading = 0.0;
+  double tangential_accel_mps2 = std::numeric_limits<double>::quiet_NaN();
+  double req_decel_mps2 = std::numeric_limits<double>::quiet_NaN();
   FrenetFitDebug frenet_fit;
-  bool has_fitted_velocity = false;
-  std::string velocity_source;
+  bool has_fitted_direction = false;
+  std::string direction_source;
   std::vector<DebugPoint2D> history_ego_frame;
   double history_timestamp_sec = 0.0;
   double history_span_sec = 0.0;

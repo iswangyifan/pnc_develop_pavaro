@@ -17,7 +17,7 @@
 
 - 按尺寸和融合状态从原始列表筛一份 processed，**不改**原始 `prediction_obstacles`。
 - 自车状态有效时，给每个留下的目标补盒子、滤波后的 `v/a`、相对运动、Frenet、`ttc_sec`/`thw_sec`、`region.*`。
-- 记下感知原 `vx/vy`，用约 1 s 历史位置（变到本帧自车系）拟合一套 `fitted_vx/vy`，再按 `collision.obstacle_velocity_source` 写给下游用的 `vx/vy`。
+- 记下感知原 `vx/vy`，用约 1 s 历史位置（变到本帧自车系）拟合 `fitted_heading`；下游 `vx/vy` 使用原始速率与 `collision.obstacle_direction_source` 指定的方向。
 - 按 `maneuver_type` 决定预测折线保留还是改写成原始感知速度的匀速轨迹。
 - 重写 `is_static`。感知已经标静的保持静。
 
@@ -55,14 +55,15 @@ flowchart TD
 ```text
 盒子四角
   → 记下 native_vx/vy
-  → 更新 1 s 历史并拟合 fitted_vx/vy
+  → 更新 1 s 历史并拟合运动方向 fitted_heading
   → 卡尔曼覆盖内部估计并记下 kalman_vx/vy
-  → 按 obstacle_velocity_source 写 vx/vy
+  → 按 obstacle_direction_source 写 vx/vy
+  → native速率两状态滤波，替换切向加速度，保留旧法向分量
   → vel_*_rel / accel_*_rel
   → Frenet SL
-  → ttc_sec / thw_sec（用抑制前的 ay）
+  → ttc_sec / thw_sec（仅用新切向加速度投影）
   → region（车身重叠则只留 ego_body_area）
-  → 邻道 / 大 |l| 把世界系 ay 置 0（accel_y_rel 不改）
+  → 邻道 / 大 |l| 清法向加速度，刷新 accel_*_rel
   → confidence = 80
 ```
 
@@ -80,8 +81,9 @@ flowchart TD
 | `crossing_min_lat_closing_mps` | 同上 | 0.3 m/s | 横穿第二门 |
 | `ttc_safety_margin_m` | 同上 | 0.8 m | 软 TTC 从 bumper gap 再减。负值当 0 |
 | `kinematic_*` | 同上，见下表 | 见下表 | 车体系常加速卡尔曼 |
-| `kinematic_zero_ay_abs_l_m` | 同上 | 2.5 m | `\|SL_l\|`（无 Frenet 时 `\|y\|`）达到则清 `ay`。`≤0` 关这道门 |
-| `obstacle_velocity_source` | `collision` | **kalman** | 写给碰撞/横搜的 `vx/vy`：`native` / `kalman` / `fitted` |
+| `kinematic_zero_ay_abs_l_m` | 同上 | 2.5 m | 大横向偏移时清法向分量，保留切向加速度；`≤0` 关距离门 |
+| `speed_accel.*` | 同上 | 见专项方案 | native速率两状态滤波，提供有符号切向加速度 |
+| `obstacle_direction_source` | `collision` | **kalman** | 写给碰撞/横搜的 `vx/vy`：`native` / `kalman` / `fitted` |
 | `history_window_sec` | `prediction_obstacle_processing` | 1.0 s | 拟合用的位置历史窗口 |
 | `fitted_min_points` | 同上 | 4 | 少于该点数本帧不采用拟合 |
 | `fitted_min_dt_sec` | 同上 | 0.3 s | 首尾时长不够则不拟合 |
@@ -180,7 +182,7 @@ Frenet 折线：丢掉非有限点；与上一点距离 `≤ 0.2 m` 丢掉。`s`
 
 ## 4. 速度：native / 历史拟合 / 卡尔曼
 
-盒子之后、相对速度之前。感知 `vx/vy` 先存成 `native_vx/native_vy`。每个目标（含虚拟）更新 1 s 位置历史并拟合 `fitted_*`，然后跑卡尔曼（覆盖内部 `vx/vy/ax/ay`）。最后按 `collision.obstacle_velocity_source` 把给下游的 `vx/vy` 写回去。`vel_*_rel`、Frenet 点速、TTC、静动用开关之后的值；运动学折线始终用 `native_vx/native_vy`。
+盒子之后、相对速度之前。感知 `vx/vy` 先存成 `native_vx/native_vy`。每个目标（含虚拟）更新 1 s 位置历史并拟合运动方向，然后跑卡尔曼（覆盖内部 `vx/vy/ax/ay`）。最后按 `collision.obstacle_direction_source` 选方向，并使用原始速率写回下游 `vx/vy`。`vel_*_rel`、Frenet 点速、TTC、静动使用这个结果；运动学折线始终用 `native_vx/native_vy`。
 
 OCC 不拟合。下游碰撞/横搜继续只读 `vx/vy`。
 
@@ -197,9 +199,9 @@ p_curr = R(θ_now)^T (p_w − t_now)
 
 `θ` / `t` 用观测时间匹配的 `EgoState.world_*`（`loc_*` 是本帧原点，不能拿来做跨帧变换）。最新观测也使用匹配位姿变换到当前自车系。
 
-速度通过整段历史的稳健回归估计：先用两两速度中位数确定初值，按残差剔除异常点，再对一致点按真实采样时间做最小二乘。`fitted_heading = atan2(fitted_vy, fitted_vx)` 表示运动方向，不改变车框航向。
+方向通过整段历史的稳健回归估计：先用两两位移变化率中位数确定初值，按残差剔除异常点，再对一致点按真实采样时间做最小二乘。最终仅保存回归向量的角度 `fitted_heading`，不改变车框航向。回归速率只保留为 `history_speed_mps`，用于历史动静态确认。
 
-同时满足才采用拟合，否则 `has_fitted_velocity = false`：
+同时满足才采用拟合，否则 `has_fitted_direction = false`：
 
 - 点数 ≥ `fitted_min_points`（4）
 - 首尾 Δt ≥ `fitted_min_dt_sec`（0.3 s）
@@ -209,9 +211,9 @@ p_curr = R(θ_now)^T (p_w − t_now)
 
 最新点必须是一致点，才可作为动静态确认的证据。历史静止估计不受速度拟合的最小位移门限制。速度拟合失败时，`fitted` 来源回退 raw `native_vx/vy`。
 
-拟合只信位置历史，不信雷达 `vx/vy`。卡尔曼把本帧 `(x, y)` 当同一轴量测，并用雷达速度当观测；两套并行，由开关选用。
+方向拟合使用位置历史；原始速率来自感知 `vx/vy`。卡尔曼把本帧 `(x, y)` 当同一轴量测，并用雷达速度当观测；两套并行，由开关选方向。
 
-Debug：本帧车系历史折线 `history_ego_frame`、`fitted_heading`、`velocity_source`。
+Debug：本帧车系历史折线 `history_ego_frame`、`fitted_heading`、`direction_source`。
 
 ### 4.1 车体系常加速卡尔曼
 
@@ -257,19 +259,37 @@ Q11 = q dt³ / 3     Q12 = q dt² / 2    Q22 = q dt
 
 ### 4.5 写回
 
-滤波器里的 `v/a` 是相对自车的。写回障碍前加回自车纵向速度 / 横向速度、纵向加速度 / 横向加速度，再按 `loc_heading` 转回定位系，覆盖 `vx/vy/ax/ay`。`has_acceleration = true`。`ax/ay` 始终来自卡尔曼；`vx/vy` 下一小节可能再改。
+旧XY滤波器里的 `v/a` 是相对自车的。先加回自车速度、加速度，再按 `loc_heading` 转回定位系，写出内部 `vx/vy/ax/ay`。这些是中间估计：下一步重建native速率，随后切向加速度由新模型替换，最终有效性也由新模型决定。
 
 ### 4.6 开关写回 `vx/vy`
 
-`collision.obstacle_velocity_source`：
+`collision.obstacle_direction_source`：
 
 | 值 | `vx/vy` |
 |---|---|
 | `native` | `native_vx/vy`（感知原值） |
-| `kalman` | `kalman_vx/vy`（CA 滤波写回，**默认**） |
-| `fitted` | `fitted_vx/vy`；本帧未拟合成功则退回 raw 原始速度 `native_vx/vy`，`velocity_source` 标记为 `native` |
+| `kalman` | 原始速率 × CA 滤波速度的单位方向（**默认**） |
+| `fitted` | 原始速率 × 历史拟合速度的单位方向；未拟合成功则退回 `native_vx/vy`，`direction_source` 标记为 `native` |
 
-三套都保留在障碍物上，互不覆盖。`velocity_source` 记下实际采用的来源。`ax/ay` 始终来自 Kalman。虚拟目标走同一套开关，不强制 `native`。
+原始速率统一为 `hypot(native_vx, native_vy)`；方向向量退化时回退原始速度向量。
+感知速度、Kalman诊断速度、历史方向独立保留。`direction_source` 记下实际采用的方向来源。
+Frenet/XY 历史预测也使用原始速率：Frenet 按拟合路径的 XY 弧长推进，XY 使用拟合方向匀速推进。
+`frenet_fit.s_dot/l_dot` 仍显示历史回归值，不代表最终预测速率。
+历史跳变修正缓存的世界系趋势向量也采用原始速率与拟合方向。
+虚拟目标走同一套开关，不强制 `native`。
+
+### 4.7 Native速率与切向加速度
+
+每个目标单独维护 `[v, a]` 两状态滤波，唯一速度观测为
+`hypot(native_vx, native_vy)`，时间使用目标测量时间，重复观测不更新。
+内部滤波速度只用于估计，不替换当前native速率。减速的 `a` 为负值，匀速转弯不因方向变化产生切向加速度。
+
+按选定运动方向 `θ = atan2(vy, vx)`，保留旧向量的法向分量 `a_n`，
+使用新切向估计 `a_t` 重建 `ax = a_t cosθ − a_n sinθ`、
+`ay = a_t sinθ + a_n cosθ`。初始化/重置/异常观测期间 `a_t = 0` 且
+`has_acceleration = false`；第二个有效观测起才允许使用估计。
+软TTC、纵向所需减速度、纵向动作与常减速门控只使用 `a_t` 的方向投影。
+完整方程、参数、计算代码和可视化见 [Native速率两状态Kalman](native_speed_acceleration_kalman.md)。
 
 然后才算相对量：
 
@@ -288,7 +308,7 @@ accel_x_rel, accel_y_rel = 自车系(障碍加速度 − 自车加速度)
 l = err · (-ty, tx)
 ```
 
-`SL_s_dot` = 障碍速度在切向上的分量 − 该点路径速度。`SL_l_dot` = 障碍速度在左法向上的分量（不减路径横向速度）。`path_heading = atan2(ty, tx)`。
+`SL_s_dot` = 障碍速度在其所在位置的路径切向上的绝对分量，不减路径点速度。`SL_l_dot` = 障碍速度在左法向上的分量（不减路径横向速度）。`path_heading = atan2(ty, tx)`。
 
 有上一帧 `SL_s` 时，先只在 `[prev − 10 m, prev + 10 m]` 里投影。结果有限且 `|s − prev| ≤ 8 m` 才接受；否则整段重投影。成功则暖启动写成新 `SL_s`；失败则删掉该 id 的暖启动。没有暖启动时直接整段投影。
 
@@ -312,8 +332,8 @@ gap = SL_s − max(0, ego_front_offset) − half
 
 ```text
 remaining = gap − max(0, ttc_safety_margin)
-closing_speed = −SL_s_dot
-closing_accel = −(障碍加速度沿切向 − 自车加速度沿切向)
+closing_speed = 自车所在位置的沿路径绝对速度 − SL_s_dot
+closing_accel = 自车沿自身位置路径切向的加速度 − 障碍物沿其位置路径切向的新加速度
 ```
 
 - `remaining ≤ 1e-6`：`ttc_sec = 0`。已经贴进安全距离，不管当前是否在靠近。
@@ -331,7 +351,7 @@ thw = ego_speed > 1e-6 ? min(25, gap / ego_speed) : 25
 
 调试日志里的 `gap` 是车体系前向间隙，不写进 `ttc_sec`。不要把存储的 TTC 改成跟日志同一公式。
 
-本步用的 `ay` 仍是抑制前的值。
+本步不使用旧XY滤波的法向加速度。
 
 ## 7. 区域
 
@@ -354,12 +374,12 @@ thw = ego_speed > 1e-6 ? min(25, gap / ego_speed) : 25
 
 ## 8. 清横向加速度
 
-区域打完之后。下面任一成立就把世界系 `ay` 置 0：
+区域打完之后。下面任一成立就删除旧滤波法向分量，保留沿目标运动方向的切向分量：
 
 - 有 Frenet 时 `|SL_l| ≥ kinematic_zero_ay_abs_l_m`；没有 Frenet 时用 `|y|`。阈值 `≤ 0` 则这道门关闭。
 - `ego_left_area` 或 `ego_right_area` 为真。侧区门不受阈值 `≤ 0` 影响。
 
-`accel_y_rel` 保持抑制前的值。该抑制不影响运动学匀速轨迹，轨迹不使用加速度。
+之后重新计算 `accel_x_rel/accel_y_rel`。该抑制不影响匀速轨迹；门控常减速轨迹使用新切向估计，可靠历史几何沿路径减速，几何不完整时直线回退。
 
 然后 `confidence = 80`。这不是感知置信度。
 

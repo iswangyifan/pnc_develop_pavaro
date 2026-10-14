@@ -254,7 +254,8 @@ FrenetFitDebug FrenetFitShadow::Calculate(
     unsigned id, double x, double y, double heading, double length, double width,
     const std::vector<FrenetFitPoint>& history, double rear, double front,
     double lane_width, double horizon, unsigned min_points, double min_span,
-    double residual_gate, double max_sample_gap, double now) {
+    double residual_gate, double max_sample_gap, double now,
+    double native_speed_mps) {
   FrenetFitDebug result;
   auto expand_and_retry = [&]() {
     selected_.points = std::move(selected_.full_points);
@@ -266,7 +267,7 @@ FrenetFitDebug FrenetFitShadow::Calculate(
     origin_s_ = Project(selected_, 0.0, 0.0).s;
     return Calculate(id, x, y, heading, length, width, history, rear, front,
                      lane_width, horizon, min_points, min_span, residual_gate,
-                     max_sample_gap, now);
+                     max_sample_gap, now, native_speed_mps);
   };
   result.reason = reason_;
   if (!has_reference_) return result;
@@ -329,15 +330,68 @@ FrenetFitDebug FrenetFitShadow::Calculate(
   if (std::abs(result.s_dot) > 80 || std::abs(result.l_dot) > 15) {
     result.reason = "implausible_rate"; return result;
   }
+  if (!std::isfinite(native_speed_mps) || native_speed_mps < 0.0 ||
+      !std::isfinite(horizon) || horizon < 0.0) {
+    result.reason = "invalid_native_speed_or_horizon";
+    return result;
+  }
+  const double fitted_rate = std::hypot(result.s_dot, result.l_dot);
+  if (native_speed_mps > 0.0 && fitted_rate <= kEps) {
+    result.reason = "no_fitted_direction";
+    return result;
+  }
+  // Retain the fitted SL path, but discard its historical time scale. Sample
+  // XY geometry densely and advance along its actual arc at native speed.
+  // Normalizing (s_dot, l_dot) alone would use reference-line distance instead
+  // of obstacle-path distance on a curve with a lateral offset.
+  std::vector<FrenetFitPoint> geometry;
+  std::vector<double> arc;
+  FrenetFitPoint start;
+  start.x = x;
+  start.y = y;
+  start.s = current.s;
+  start.l = current.l;
+  geometry.push_back(start);
+  arc.push_back(0.0);
+  const double distance = native_speed_mps * horizon;
+  constexpr double kGeometryStepM = 0.25;
+  constexpr int kMaxGeometrySamples = 20000;
+  for (int i = 1; arc.back() + kEps < distance; ++i) {
+    if (i > kMaxGeometrySamples) {
+      result.reason = "prediction_geometry_limit";
+      return result;
+    }
+    const double u = i * kGeometryStepM;
+    FrenetFitPoint p;
+    if (!Cartesian(selected_, current.s + result.s_dot / fitted_rate * u,
+                   current.l + result.l_dot / fitted_rate * u, &p)) {
+      if (!selected_.full_points.empty()) return expand_and_retry();
+      result.truncated = true;
+      break;
+    }
+    arc.push_back(arc.back() +
+        std::hypot(p.x - geometry.back().x, p.y - geometry.back().y));
+    geometry.push_back(p);
+  }
+  std::size_t next = 1;
   for (int step = 0; step <= static_cast<int>(std::ceil(horizon / 0.2)); ++step) {
     const double t = std::min(horizon, step * 0.2);
-    FrenetFitPoint p;
-    p.t = t;
-    if (!Cartesian(selected_, current.s + result.s_dot * t,
-                   current.l + result.l_dot * t, &p)) {
-      if (!selected_.full_points.empty()) return expand_and_retry();
-      result.truncated = true; break;
+    const double target_arc = native_speed_mps * t;
+    if (target_arc > arc.back() + kEps) break;
+    FrenetFitPoint p = start;
+    if (target_arc > kEps) {
+      while (next + 1 < arc.size() && arc[next] < target_arc) ++next;
+      const auto& a = geometry[next - 1];
+      const auto& b = geometry[next];
+      const double ratio = std::clamp(
+          (target_arc - arc[next - 1]) / (arc[next] - arc[next - 1]),
+          0.0, 1.0);
+      p.x = a.x + ratio * (b.x - a.x);
+      p.y = a.y + ratio * (b.y - a.y);
+      p.s = a.s + ratio * (b.s - a.s);
+      p.l = a.l + ratio * (b.l - a.l);
     }
+    p.t = t;
     result.prediction.push_back(p);
   }
   result.valid = result.prediction.size() >= 2;

@@ -125,6 +125,8 @@ export interface ObstacleRegionDebug {
 }
 
 export interface ObstacleDebug {
+  tangential_accel_mps2?: number | null;
+  req_decel_mps2?: number | null;
   collision_prediction_source?: string;
   collision_prediction_reason?: string;
   collision_prediction_trajectories?: PredictionTrajectoryDebug[];
@@ -149,8 +151,6 @@ export interface ObstacleDebug {
   native_vy?: number | null;
   kalman_vx?: number | null;
   kalman_vy?: number | null;
-  fitted_vx?: number | null;
-  fitted_vy?: number | null;
   fitted_heading?: number | null;
   has_measurement_timestamp?: boolean;
   measurement_timestamp_sec?: number | null;
@@ -175,8 +175,8 @@ export interface ObstacleDebug {
     reference: (Point2D & { t: number; s: number; l: number })[];
     prediction: (Point2D & { t: number; s: number; l: number })[];
   };
-  has_fitted_velocity?: boolean | null;
-  velocity_source?: string | null;
+  has_fitted_direction?: boolean | null;
+  direction_source?: string | null;
   history_ego_frame?: Point2D[];
   has_acceleration?: boolean | null;
   ax?: number | null;

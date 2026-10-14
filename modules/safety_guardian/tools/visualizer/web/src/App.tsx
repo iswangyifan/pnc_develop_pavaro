@@ -2086,6 +2086,9 @@ export function App(): JSX.Element {
 
         {showDebugInfo ? (
           <InspectorPanel
+            frames={frames}
+            currentIndex={currentIndex}
+            onSelectFrame={selectFrame}
             activeLateralEscapeCandidateId={activeLateralEscapeCandidateId}
             currentFrame={currentFrame}
             onOpenTaskTiming={openTaskTimingAnalysis}

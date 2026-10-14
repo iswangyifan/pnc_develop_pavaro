@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "common/risk/risk_evidence.h"
+#include "common/types/ego_state.h"
 #include "common/world/world_model.h"
 
 namespace deepway {
@@ -38,31 +39,40 @@ struct LonBrakeKinematics {
   bool s_brake_at_min = false;
 };
 
-inline double LeadSpeedAlongEgoHeadingMps(double vx, double vy,
-                                          double heading) {
-  const double lead = vx * std::cos(heading) + vy * std::sin(heading);
-  if (!std::isfinite(lead)) {
-    return 0.0;
-  }
-  return std::max(kLonBrakeMinLeadSpeedMps, lead);
+// Ego and obstacle use the reference tangent at their respective positions.
+inline double EgoLongitudinalSpeedMps(
+    const EgoState& ego, double speed_mps,
+    const WorldModelObstacle::SL_Coordinate& sl) {
+  const double heading = sl.valid ? sl.ego_path_heading : ego.loc_heading;
+  const double delta = ego.loc_heading - heading;
+  return speed_mps * std::cos(delta) - ego.lateral_speed_mps * std::sin(delta);
 }
 
-// Signed lead accel along ego heading. Only braking (negative) is used.
-inline double LeadAccelAlongEgoHeadingMps(double ax, double ay, double heading,
-                                          bool has_acceleration) {
-  if (!has_acceleration) {
-    return 0.0;
+inline double EgoLongitudinalAccelMps2(
+    const EgoState& ego, const WorldModelObstacle::SL_Coordinate& sl) {
+  const double heading = sl.valid ? sl.ego_path_heading : ego.loc_heading;
+  const double delta = ego.loc_heading - heading;
+  return ego.acceleration_mps2 * std::cos(delta) -
+      ego.lateral_acceleration_mps2 * std::sin(delta);
+}
+
+inline double ObstacleLongitudinalSpeedMps(
+    const WorldModelObstacle& obstacle, double fallback_heading) {
+  if (obstacle.sl_coordinate.valid) return obstacle.sl_coordinate.SL_s_dot;
+  return obstacle.vx * std::cos(fallback_heading) +
+      obstacle.vy * std::sin(fallback_heading);
+}
+
+inline double ObstacleLongitudinalAccelMps2(
+    const WorldModelObstacle& obstacle, double fallback_heading) {
+  const double heading = obstacle.sl_coordinate.valid
+      ? obstacle.sl_coordinate.path_heading : fallback_heading;
+  if (obstacle.speed_accel_filter.valid) {
+    return obstacle.speed_accel_filter.accel_mps2 *
+        std::cos(std::atan2(obstacle.vy, obstacle.vx) - heading);
   }
-  const double a_lead = ax * std::cos(heading) + ay * std::sin(heading);
-  if (!std::isfinite(a_lead)) {
-    return 0.0;
-  }
-  const double clamped =
-      std::max(kLonBrakeMinLeadAccelMps2, std::min(0.0, a_lead));
-  if (std::fabs(clamped) < kLonBrakeAccelDeadbandMps2) {
-    return 0.0;
-  }
-  return clamped;
+  if (!obstacle.has_acceleration) return 0.0;
+  return obstacle.ax * std::cos(heading) + obstacle.ay * std::sin(heading);
 }
 
 // Half-size of the obstacle AABB along the path tangent. Same formula as
@@ -110,8 +120,8 @@ inline double LonBrakeSafetyDistM(double v_rel_mps,
 }
 
 inline LonBrakeKinematics ComputeLonBrakeKinematics(
-    double ego_speed_mps, double heading, double vx, double vy, double ax,
-    double ay, bool has_acceleration, double gap_m,
+    double ego_speed_mps, double lead_speed_mps, double lead_accel_mps2,
+    bool has_acceleration, double gap_m,
     const std::vector<double>& safety_dist_speed_kph = {},
     const std::vector<double>& safety_dist_m = {},
     double decel_gain = 1.0,
@@ -124,7 +134,8 @@ inline LonBrakeKinematics ComputeLonBrakeKinematics(
   }
   const double ego_speed = std::max(0.0, ego_speed_mps);
   out.gap_m = gap_m;
-  out.v_lead_mps = LeadSpeedAlongEgoHeadingMps(vx, vy, heading);
+  out.v_lead_mps = std::isfinite(lead_speed_mps)
+      ? std::max(kLonBrakeMinLeadSpeedMps, lead_speed_mps) : 0.0;
   out.v_rel_mps = std::max(0.0, ego_speed - out.v_lead_mps);
   out.safety_dist_m =
       LonBrakeSafetyDistM(out.v_rel_mps, safety_dist_speed_kph, safety_dist_m);
@@ -140,14 +151,73 @@ inline LonBrakeKinematics ComputeLonBrakeKinematics(
   out.s_brake_at_min =
       brake_distance <= kLonBrakeMinBrakeDistanceM + 1.0e-9;
   out.a_kin_mps2 = (out.v_rel_mps * out.v_rel_mps) / (2.0 * brake_distance);
-  out.a_lead_mps2 =
-      LeadAccelAlongEgoHeadingMps(ax, ay, heading, has_acceleration);
+  if (has_acceleration && std::isfinite(lead_accel_mps2)) {
+    out.a_lead_mps2 = std::clamp(lead_accel_mps2, kLonBrakeMinLeadAccelMps2, 0.0);
+    if (std::abs(out.a_lead_mps2) < kLonBrakeAccelDeadbandMps2) {
+      out.a_lead_mps2 = 0.0;
+    }
+  }
   out.a_req_mps2 = out.a_kin_mps2 - out.a_lead_mps2;
   const double gain =
       (std::isfinite(decel_gain) && decel_gain > 0.0) ? decel_gain : 1.0;
   out.a_req_mps2 *= gain;
   out.valid = std::isfinite(out.a_req_mps2);
   return out;
+}
+
+// Shared input contract for classified forward risk and intelligent braking.
+inline LonBrakeKinematics ComputeObstacleLonBrakeKinematics(
+    const EgoState& ego, double ego_speed_mps, const WorldModelObstacle& obstacle,
+    double gap_m, const std::vector<double>& safety_dist_speed_kph,
+    const std::vector<double>& safety_dist_m, double decel_gain,
+    double response_time_sec) {
+  return ComputeLonBrakeKinematics(
+      EgoLongitudinalSpeedMps(ego, ego_speed_mps, obstacle.sl_coordinate),
+      ObstacleLongitudinalSpeedMps(obstacle, ego.loc_heading),
+      ObstacleLongitudinalAccelMps2(obstacle, ego.loc_heading),
+      obstacle.speed_accel_filter.valid || obstacle.has_acceleration, gap_m,
+      safety_dist_speed_kph, safety_dist_m, decel_gain, response_time_sec);
+}
+
+inline bool IsOncomingObstacleForLonBrake(const WorldModelObstacle& obstacle,
+                               const EgoState& ego) {
+  if (!ego.valid || !std::isfinite(obstacle.vx) ||
+      !std::isfinite(obstacle.vy) || !std::isfinite(obstacle.heading) ||
+      !std::isfinite(ego.loc_heading)) {
+    return false;
+  }
+  const double speed = obstacle.vx * std::cos(ego.loc_heading) +
+                       obstacle.vy * std::sin(ego.loc_heading);
+  const double angle = obstacle.heading - ego.loc_heading;
+  const double diff = std::abs(std::atan2(std::sin(angle), std::cos(angle)));
+  return speed < -0.2 && diff >= 150.0 * M_PI / 180.0;
+}
+
+// Same a_req as TrajectorySearch intelligent brake (includes -a_lead, no cmd
+// clamp).
+inline bool ComputeForwardRequiredDecelMps2(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    double ego_front_offset_m, double* req_decel_mps2,
+    const std::vector<double>* safety_dist_speed_kph = nullptr,
+    const std::vector<double>* safety_dist_m = nullptr,
+    double decel_gain = 1.0,
+    double response_time_sec = kLonBrakeResponseTimeSec) {
+  if (req_decel_mps2 == nullptr || !ego.valid ||
+      IsOncomingObstacleForLonBrake(obstacle, ego)) {
+    return false;
+  }
+  static const std::vector<double> kEmpty;
+  const double gap = FrontHardBrakeGapM(obstacle, ego_front_offset_m);
+  const LonBrakeKinematics kin = ComputeObstacleLonBrakeKinematics(
+      ego, ego.speed_mps, obstacle, gap,
+      safety_dist_speed_kph != nullptr ? *safety_dist_speed_kph : kEmpty,
+      safety_dist_m != nullptr ? *safety_dist_m : kEmpty, decel_gain,
+      response_time_sec);
+  if (!kin.valid || !std::isfinite(kin.a_req_mps2) || kin.a_req_mps2 <= 0.0) {
+    return false;
+  }
+  *req_decel_mps2 = kin.a_req_mps2;
+  return true;
 }
 
 }  // namespace safety_guardian

@@ -843,8 +843,8 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
              "default collision trajectory horizon");
   ExpectTrue(config.prediction_obstacle_collision.use_kinematic_trajectory,
              "prediction kinematic trajectory enabled by default");
-  ExpectTrue(config.prediction_obstacle_collision.obstacle_velocity_source ==
-                 ObstacleVelocitySource::kKalman,
+  ExpectTrue(config.prediction_obstacle_collision.obstacle_direction_source ==
+                 ObstacleDirectionSource::kKalman,
              "prediction obstacle velocity source defaults to kalman");
   ExpectNear(config.occ_collision.warning_ttc_sec, 3.0, 1.0e-9,
              "default OCC warning TTC");
@@ -852,7 +852,7 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
              "default OCC trajectory horizon");
   ExpectNear(config.occ_collision.min_ego_speed_mps, 0.2, 1.0e-9,
              "default OCC alarm min ego speed");
-  ExpectTrue(config.occ_collision.consecutive_frames == 3,
+  ExpectTrue(config.occ_collision.consecutive_frames == 2,
              "default OCC alarm consecutive frames");
 
   InputSnapshot debug_input;
@@ -1791,8 +1791,8 @@ void TestIsSearchFsmActiveUsesPlanningPathWhileFollowing() {
   auto injector = MakeInjector();
   AddImminentFrontEvidence(&frame);
   frame.set_sequence_num(0);
-  ExpectTrue(!IsSearchFsmActive(frame, injector->internal().get()),
-             "first imminent frame should wait for entry confirmation");
+  ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
+             "confirmed imminent evidence activates in the same frame");
   frame.set_sequence_num(1);
   ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "IDLE + evidence>=IMMINENT should enter ACTIVE");
@@ -1833,8 +1833,8 @@ void TestIsSearchFsmActiveUsesPlanningPathWhileFollowing() {
              "after exit, planning collision alone must not re-enter");
   AddImminentFrontEvidence(&frame);
   frame.set_sequence_num(7);
-  ExpectTrue(!IsSearchFsmActive(frame, injector->internal().get()),
-             "re-entry requires a first confirmation frame");
+  ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
+             "confirmed imminent re-enters in the same frame");
   frame.set_sequence_num(8);
   ExpectTrue(IsSearchFsmActive(frame, injector->internal().get()),
              "after exit, evidence>=IMMINENT should re-enter ACTIVE");

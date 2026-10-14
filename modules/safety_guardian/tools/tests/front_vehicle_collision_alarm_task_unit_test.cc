@@ -11,6 +11,7 @@
 #include "common/ego/ego_predicted_trajectory.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/ego/planning_path_collision.h"
 #include "common/risk/risk_evidence.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
 #include "tasks/risk/collision/front_vehicle_collision_alarm_task.h"
@@ -403,8 +404,8 @@ void TestHardBrakeWithDistanceGate() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "near hard brake execute");
-  ExpectTrue(!AlarmActive(frame),
-             "static hard brake must not latch without collision TTC or gap");
+  ExpectTrue(AlarmActive(frame),
+             "required braking above threshold qualifies without collision TTC or near gap");
 }
 
 void TestHardBrakeNeedsClosing() {
@@ -803,14 +804,14 @@ void TestMovingCorridorWithoutCollisionTtcDoesNotAlarm() {
   obstacle.sl_coordinate.SL_s = 17.0;
   obstacle.sl_coordinate.SL_l = 0.9;
   obstacle.sl_coordinate.SL_l_dot = 10.0;
-  obstacle.vel_x_rel = -18.0;
-  obstacle.vx = -13.0;
+  obstacle.vel_x_rel = 0.0;
+  obstacle.vx = frame.ego_model().state.speed_mps;
   obstacle.vy = 2.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "moving corridor no coll ttc execute");
   ExpectTrue(!AlarmActive(frame),
-             "moving corridor without body-overlap TTC must not alarm");
+             "soft TTC alone must not alarm without body collision or req");
 }
 
 void TestStaticCorridorSoftTtcDoesNotLatch() {
@@ -881,6 +882,7 @@ void TestBumperGapAtSafetyDistDoesNotLatch() {
   obstacle.ttc_sec = 25.0;
   obstacle.sl_coordinate.SL_s = 9.0;  // bumper gap 3.0 m == d_s
   obstacle.sl_coordinate.SL_l = 0.2;
+  obstacle.vx = frame.ego_model().state.speed_mps;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "corridor gap==d_s execute");
@@ -937,6 +939,182 @@ WorldModelObstacle MakeRegressionVehicle(uint32_t id, double gap, double speed,
   obstacle.is_debug_obstacle = 1;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, ttc, gap);
   return obstacle;
+}
+
+void TestFrame479RequiredDecelWithoutCollision() {
+  for (const bool vru : {false, true}) {
+    auto config = MakeConfig();
+    config.ego_geometry.ego_front_offset_m = 6.521;
+    config.lon_brake.decel_gain = 1.2;
+    config.lon_brake.response_time_sec = 0.5;
+    config.classified_risk.front_vehicle_collision.consecutive_frames = 2;
+    config.classified_risk.front_vru_collision.consecutive_frames = 2;
+    // Prove the required-deceleration branch does not depend on fixed distance.
+    config.classified_risk.front_vehicle_collision.hard_brake_distance_m = 1;
+    config.classified_risk.front_vru_collision.hard_brake_distance_m = 1;
+    auto injector = MakeInjector(config);
+    FrontVehicleCollisionAlarmTask vehicle_task(injector);
+    FrontVruCollisionAlarmTask vru_task(injector);
+    auto frame = MakeFrameWithLead(42.892277, 7.775, 17.394259);
+    frame.mutable_ego_model()->state.speed_mps = 17.482639;
+    auto obstacle = MakeRegressionVehicle(817793, 29.82, 14.748999, 1.0e9);
+    obstacle.x = 38.712558;
+    obstacle.y = -0.990278;
+    obstacle.heading = -0.007653;
+    obstacle.vy = -0.246431;
+    obstacle.length = vru ? 0.5 : 4.731997;
+    obstacle.width = vru ? 0.5 : 1.911465;
+    obstacle.type = vru ? WorldModelObstacle::ObstacleType::PEDESTRIAN
+                        : WorldModelObstacle::ObstacleType::VEHICLE;
+    obstacle.is_virtual = true;
+    obstacle.sl_coordinate.valid = true;
+    obstacle.sl_coordinate.SL_s = 38.712363;
+    obstacle.sl_coordinate.SL_l = -0.959255;
+    obstacle.sl_coordinate.SL_s_dot = 14.748944;
+    obstacle.sl_coordinate.path_heading = 0.000220;
+    obstacle.speed_accel_filter.valid = true;
+    obstacle.speed_accel_filter.accel_mps2 = -2.378175;
+    obstacle.has_acceleration = true;
+    obstacle.collision_info = {};
+    obstacle.collision_info.evaluated = true;
+    obstacle.ttc_sec = 25;
+    double req = 0;
+    ExpectTrue(classified_alarm::ComputeGradeReqDecel(
+        obstacle, frame.ego_model().State(), 6.521, &req,
+        &config.lon_brake.safety_dist_speed_kph, &config.lon_brake.safety_dist_m,
+        config.lon_brake.decel_gain, config.lon_brake.response_time_sec) && req >= 3,
+        "frame479 required braking exceeds 3 without a collision");
+    AddProcessed(&frame, obstacle);
+    GuardianOutput output;
+    const auto type = vru ? RiskType::FRONT_VRU : RiskType::FRONT_VEHICLE;
+    for (int hit = 1; hit <= 2; ++hit) {
+      frame.set_sequence_num(hit);
+      frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+      ExpectTrue(vru ? vru_task.Execute(&frame, &output)
+                     : vehicle_task.Execute(&frame, &output), "deceleration-only risk executes");
+      const auto* evidence = FindClassified(frame, type);
+      ExpectTrue(hit == 1 ? evidence == nullptr
+                         : evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+          "req>=3 alone confirms imminent after two hits");
+      ExpectTrue(UpdateSearchFsm(frame, injector->internal().get()) ==
+          (hit == 1 ? SearchFsmState::IDLE : SearchFsmState::ACTIVE),
+          "deceleration-only evidence enters action on the second hit");
+    }
+    vehicle_task.Reset();
+    vru_task.Reset();
+    obstacle.sl_coordinate.SL_l = -3.959255;
+    obstacle.y = -3.990278;
+    frame.mutable_world_model()->processed_prediction_obstacles.clear();
+    AddProcessed(&frame, obstacle);
+    for (int hit = 3; hit <= 4; ++hit) {
+      frame.set_sequence_num(hit);
+      frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+      ExpectTrue(vru ? vru_task.Execute(&frame, &output)
+                     : vehicle_task.Execute(&frame, &output), "adjacent target executes");
+      ExpectTrue(FindClassified(frame, type) == nullptr,
+                 "adjacent high-req target without lateral overlap does not trigger forward risk");
+    }
+  }
+}
+
+void TestFrame481RequiredDecelWithLead() {
+  for (const bool vru : {false, true}) {
+    auto config = MakeConfig();
+    config.ego_geometry.ego_front_offset_m = 6.521;
+    config.lon_brake.decel_gain = 1.2;
+    config.lon_brake.response_time_sec = 0.5;
+    config.classified_risk.front_vehicle_collision.consecutive_frames = 2;
+    config.classified_risk.front_vru_collision.consecutive_frames = 2;
+    // Isolate the ordinary req branch from collision-TTC and CRITICAL entry.
+    config.classified_risk.front_vru_collision.ttc_sec = 3.0;
+    config.classified_risk.front_vru_collision.critical_decel_mps2 = 5.0;
+    auto injector = MakeInjector(config);
+    FrontVehicleCollisionAlarmTask vehicle_task(injector);
+    FrontVruCollisionAlarmTask vru_task(injector);
+    auto frame = MakeFrameWithLead(42.847962, 7.775, 17.35745);
+    frame.mutable_ego_model()->state.speed_mps = 17.441406;
+    auto obstacle = MakeRegressionVehicle(817793, 28.39, 14.068639, 3.35);
+    obstacle.x = 37.28084;
+    obstacle.y = -0.967833;
+    obstacle.heading = -0.007476;
+    obstacle.vy = -0.147129;
+    obstacle.length = vru ? 0.5 : 4.732602;
+    obstacle.width = vru ? 0.5 : 1.914037;
+    obstacle.type = vru ? WorldModelObstacle::ObstacleType::PEDESTRIAN
+                        : WorldModelObstacle::ObstacleType::VEHICLE;
+    obstacle.sl_coordinate.valid = true;
+    obstacle.sl_coordinate.SL_s = 37.279897;
+    obstacle.sl_coordinate.SL_l = -0.958859;
+    obstacle.sl_coordinate.SL_s_dot = 14.068487;
+    obstacle.sl_coordinate.path_heading = 0.000990;
+    obstacle.speed_accel_filter.valid = true;
+    obstacle.speed_accel_filter.accel_mps2 = -3.234828;
+    obstacle.has_acceleration = true;
+    obstacle.collision_info.path_s = 57.174716;
+    ExpectTrue(!classified_alarm::CrossingCollisionWithinLeadRear(
+                   obstacle, frame.ego_model().State(), frame.input_snapshot(),
+                   {}, 0.0),
+               "future collision exceeds current lead rear in frame481");
+    AddProcessed(&frame, obstacle);
+    const auto type = vru ? RiskType::FRONT_VRU : RiskType::FRONT_VEHICLE;
+    GuardianOutput output;
+    for (int hit = 1; hit <= 2; ++hit) {
+      frame.set_sequence_num(hit);
+      frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+      ExpectTrue(vru ? vru_task.Execute(&frame, &output)
+                     : vehicle_task.Execute(&frame, &output),
+                 "frame481 required-deceleration branch executes");
+      const auto* evidence = FindClassified(frame, type);
+      ExpectTrue(hit == 1 ? evidence == nullptr
+                         : evidence != nullptr &&
+                               evidence->severity == RiskSeverity::IMMINENT,
+                 "current target ahead of lead rear confirms req risk");
+      ExpectTrue(UpdateSearchFsm(frame, injector->internal().get()) ==
+                     (hit == 1 ? SearchFsmState::IDLE : SearchFsmState::ACTIVE),
+                 "frame481 confirmed req activates action on second hit");
+    }
+    // Even with a front-region flag, a target beyond the lead remains excluded.
+    vehicle_task.Reset();
+    vru_task.Reset();
+    obstacle.x = 50.0;
+    obstacle.sl_coordinate.SL_s = 50.0;
+    frame.mutable_world_model()->processed_prediction_obstacles.clear();
+    AddProcessed(&frame, obstacle);
+    for (int hit = 3; hit <= 4; ++hit) {
+      frame.set_sequence_num(hit);
+      frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+      ExpectTrue(vru ? vru_task.Execute(&frame, &output)
+                     : vehicle_task.Execute(&frame, &output),
+                 "target beyond lead executes");
+      ExpectTrue(FindClassified(frame, type) == nullptr,
+                 "req does not bypass the current lead boundary");
+    }
+  }
+}
+
+void TestTwoHitEvidenceActsImmediately() {
+  auto config = MakeConfig();
+  config.classified_risk.front_vehicle_collision.consecutive_frames =
+      SafetyGuardianConfig{}.classified_risk.front_vehicle_collision.consecutive_frames;
+  ExpectTrue(config.classified_risk.front_vehicle_collision.consecutive_frames == 2,
+             "default front evidence confirmation is two hits");
+  auto injector = MakeInjector(config);
+  FrontVehicleCollisionAlarmTask task(injector);
+  auto frame = MakeFrame();
+  AddProcessed(&frame, MakeRegressionVehicle(280, 30.0, 10.0, 2.0));
+  ExpectTrue(RunTimes(&task, &frame, 1), "first ordinary hit executes");
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) == nullptr,
+             "first ordinary hit does not create evidence");
+  ExpectTrue(UpdateSearchFsm(frame, injector->internal().get()) == SearchFsmState::IDLE,
+             "action stays idle before evidence confirmation");
+  frame.set_sequence_num(2);
+  frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+  ExpectTrue(RunTimes(&task, &frame, 1), "second ordinary hit executes");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "second ordinary hit confirms imminent evidence");
+  ExpectTrue(UpdateSearchFsm(frame, injector->internal().get()) == SearchFsmState::ACTIVE,
+             "confirmed second hit activates action in the same frame");
 }
 
 void TestEscalationChoosesQualifiedWorstTarget() {
@@ -1112,6 +1290,10 @@ void CheckForwardLevelPredicates(const ConfigT& config) {
                                                : RiskSeverity::WARNING;
       ExpectTrue(grade(obstacle) == expected,
                  "both forward levels use the same required-decel predicate");
+      obstacle.collision_info = {};
+      obstacle.ttc_sec = 25.0;
+      ExpectTrue(grade(obstacle) == expected,
+                 "required-decel thresholds grade independently of collision or soft TTC");
     }
   }
   params.critical_ttc_sec = 0.8;
@@ -1308,6 +1490,9 @@ void TestCurvePathLeadGateUsesPathSNotHeading() {
 }  // namespace deepway
 
 int main() {
+  deepway::safety_guardian::TestFrame479RequiredDecelWithoutCollision();
+  deepway::safety_guardian::TestFrame481RequiredDecelWithLead();
+  deepway::safety_guardian::TestTwoHitEvidenceActsImmediately();
   deepway::safety_guardian::TestForwardLevelsSharePredicates();
   deepway::safety_guardian::TestNonUrgentCollisionCannotFastConfirmGapCritical();
   deepway::safety_guardian::TestEscalationChoosesQualifiedWorstTarget();

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "common/permission/control_permission.h"
+#include "common/world/native_speed_kalman.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -154,26 +155,27 @@ struct EgoRegionMapConfig {
   double cut_in_adjacent_lane_count = 1.0;
 };
 
-enum class ObstacleVelocitySource : uint8_t {
+enum class ObstacleDirectionSource : uint8_t {
   kNative = 0,
   kKalman = 1,
   kFitted = 2,
 };
 
-inline const char* ObstacleVelocitySourceName(ObstacleVelocitySource source) {
+inline const char* ObstacleDirectionSourceName(ObstacleDirectionSource source) {
   switch (source) {
-    case ObstacleVelocitySource::kNative:
+    case ObstacleDirectionSource::kNative:
       return "native";
-    case ObstacleVelocitySource::kKalman:
+    case ObstacleDirectionSource::kKalman:
       return "kalman";
-    case ObstacleVelocitySource::kFitted:
+    case ObstacleDirectionSource::kFitted:
       return "fitted";
   }
   return "kalman";
 }
 
 struct PredictionObstacleProcessingConfig {
-  // Shadow-only fit; never selects collision/control kinematics.
+  NativeSpeedKalmanOptions speed_accel;
+  // Display historical Frenet fit; history_fit collision mode also computes it.
   bool frenet_fit_debug_enabled = false;
   double static_speed_threshold_mps = 0.2;
   double static_prediction_displacement_threshold_m = 0.5;
@@ -215,8 +217,8 @@ struct PredictionObstacleProcessingConfig {
   double kinematic_lat_vel_gate_mps = 4.0;
   double kinematic_lon_accel_limit_mps2 = 6.0;
   double kinematic_lat_accel_limit_mps2 = 4.0;
-  // Zero world-frame ay when |SL_l| (or |y|) >= this, or in left/right side
-  // regions. <=0 disables the |l| gate; side-region still zeros ay.
+  // Suppress legacy normal acceleration when |SL_l| (or |y|) >= this, or
+  // in side regions. Tangential acceleration is retained. <=0 disables |l|.
   double kinematic_zero_ay_abs_l_m = 2.5;
 };
 
@@ -413,11 +415,11 @@ struct PredictionObstacleCollisionConfig {
   // true  = kinematic (v, a) from the current state
   // false = prediction_trajectories, kinematic fallback if empty
   bool use_kinematic_trajectory = true;
-  // Who writes processed obstacle.vx/vy after ingest. Kalman remains default.
-  ObstacleVelocitySource obstacle_velocity_source =
-      ObstacleVelocitySource::kKalman;
-  // R1: front-corridor gated longitudinal constant-deceleration collision
-  // polyline (overrides History Fit when active). Lateral ay is unused.
+  // Direction source for processed obstacle.vx/vy; magnitude stays native.
+  ObstacleDirectionSource obstacle_direction_source =
+      ObstacleDirectionSource::kKalman;
+  // Front-corridor gated deceleration along reliable History Fit geometry,
+  // with straight longitudinal fallback. Legacy normal acceleration is unused.
   bool lon_ca_enabled = false;
   double lon_ca_a_enter_mps2 = 1.0;
   double lon_ca_a_exit_mps2 = 0.5;
@@ -445,7 +447,7 @@ struct OccCollisionConfig {
   double collision_buffer_m = 0.2;
   // Ego speed must be strictly above this to latch the OCC warning.
   double min_ego_speed_mps = 0.2;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
 };
 
 struct FrontVehicleCollisionAlarmConfig {
@@ -470,7 +472,7 @@ struct FrontVehicleCollisionAlarmConfig {
   // (min >= max) disables the gate.
   double crossing_heading_min_deg = 30.0;
   double crossing_heading_max_deg = 150.0;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
 };
 
 struct FrontVruCollisionAlarmConfig {
@@ -489,12 +491,12 @@ struct FrontVruCollisionAlarmConfig {
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
   double imminent_ttc_sec = 2.5;
   double critical_ttc_sec = 1.5;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
 };
 
 struct FrontBlindZoneAlarmConfig {
   bool enabled = true;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
   // Presence alert only in [0, max) kph; above this, FCW covers front risk.
   double max_ego_speed_kph = 15.0;
   // Only VRU are considered. true also accepts UNKNOWN types.
@@ -505,7 +507,7 @@ struct FrontBlindZoneAlarmConfig {
 
 struct SideSqueezeAlarmConfig {
   bool enabled = true;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
   // Ego speed must be strictly above this to fire. Parked / creeping ego
   // is not a squeeze scenario.
   double min_ego_speed_mps = 0.2;
@@ -539,6 +541,9 @@ struct SideSqueezeAlarmConfig {
   double side_coll_max_gap_m = 1.0;
   // TTC must also be strictly below the applicable ceiling.
   double imminent_ttc_coll_sec = 0.8;
+  // Additional strict TTC ceiling when the obstacle front has not passed
+  // the ego front bumper (including equality). Capped by imminent TTC.
+  double not_past_front_ttc_coll_sec = 0.6;
   double critical_ttc_coll_sec = 0.8;
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
@@ -566,7 +571,7 @@ struct SideMergingAlarmConfig {
   bool enabled = false;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
   // Only alarm when SceneRecognition ramp is APPROACH/ON.
   bool require_lane_merge_context = true;
   // Kinematics gate (required for WARNING / IMMINENT / CRITICAL).
@@ -593,7 +598,7 @@ struct SideMergingAlarmConfig {
 
 struct SideVruAlarmConfig {
   bool enabled = true;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // Presence in ego_*_high_risk_area is WARNING. IMMINENT / CRITICAL upgrade
@@ -624,7 +629,7 @@ struct RearFastApproachingAlarmConfig {
   double imminent_ttc_coll_sec = 2.0;
   double critical_ttc_coll_sec = 1.5;
   double same_direction_heading_deg = 60.0;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
   // Deviation side is the first enabled cue that has a side. Priority:
   // ego turn signal, lead LC (body turn or maneuver 3/5), path
   // [path_sample_s_min_m, path_sample_s_max_m] mean |y| >
@@ -652,7 +657,7 @@ struct MultipleVruAlarmConfig {
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   std::size_t min_count = 2;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
 };
 
 struct VruAbnormalBehaviorAlarmConfig {
@@ -663,7 +668,7 @@ struct VruAbnormalBehaviorAlarmConfig {
   // (leaving the ego centerline) is ignored even above this speed.
   double min_lat_speed_mps = 1.5;
   double opposite_heading_deg = 120.0;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
   // Same-target FRONT_VRU this frame → skip all abnormal gates / HMI / ledger.
   bool suppress_when_front_vru = true;
 };
@@ -673,7 +678,7 @@ struct PotentialCutInAlarmConfig {
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // ROI is left/right_front_cut_in_area only (not front_driving_area).
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
   // Lateral closing toward ego. TTC and collision only.
   // Occupancy (0 ≤ SideGapM ≤ warning_gap_m) does not use this gate.
   double min_lat_closing_mps = 0.35;
@@ -722,7 +727,7 @@ struct WrongWayVehicleAlarmConfig {
   double imminent_ttc_sec = 2.5;
   double critical_ttc_sec = 1.5;
   double hard_brake_distance_m = 40.0;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
 };
 
 struct ClassifiedRiskConfig {
@@ -762,7 +767,7 @@ struct PlatoonSafetyConfig {
   double critical_ttc_sec = 1.5;
   // Fixed distance for the soft-TTC fallback (same as FCW).
   double hard_brake_distance_m = 40.0;
-  std::size_t consecutive_frames = 3;
+  std::size_t consecutive_frames = 2;
   // When true: require IPTS follow modes (2/3) and exact follow_vehicle_id↔lead.id
   // match. When false: skip both; unmatched ID falls back to the sole lead.
   bool require_follow_ipts_mode = false;
@@ -788,6 +793,12 @@ struct LonBrakeConfig {
   // Reaction delay in s_brake = gap - d_s - response_time * v_rel.
   // <0 or non-finite falls back to 0.4 in ComputeLonBrakeKinematics.
   double response_time_sec = 0.4;
+  // A previously released forward brake enters stop hold below this speed.
+  double stop_hold_enter_speed_mps = 0.5;
+  // Positive holding deceleration, still clamped by ego capability/output gates.
+  double stop_hold_decel_mps2 = 2.0;
+  // Extra longitudinal distance beyond the low-speed safety gap for release.
+  double stop_hold_release_margin_m = 1.0;
 };
 
 struct LateralEscapeConfig {
@@ -860,8 +871,10 @@ struct LateralEscapeConfig {
   // severity>=IMMINENT with EvidenceDirection==FRONT → lon brake only
   // (no lateral search / HOLD). Negative disables the gate.
   double low_speed_front_brake_only_kph = 15.0;
-  // FRONT + severity>=IMMINENT: lateral body overlap >= this (m)
-  // → lon brake only, skip lat search. Negative disables the gate.
+  // An obstacle with severity>=IMMINENT centered ahead of the front bumper:
+  // current lateral body overlap >= this (m) → brake only, skip search/HOLD.
+  // Uses current pose and oriented box, including SIDE_VRU near evidence.
+  // Negative disables the gate.
   double front_critical_overlap_brake_m = 0.5;
 };
 

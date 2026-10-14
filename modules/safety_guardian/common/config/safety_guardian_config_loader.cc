@@ -116,8 +116,8 @@ bool ParseControlPermissionLevel(const std::string &text,
   return false;
 }
 
-bool ParseObstacleVelocitySource(const std::string &text,
-                                 ObstacleVelocitySource *source) {
+bool ParseObstacleDirectionSource(const std::string &text,
+                                 ObstacleDirectionSource *source) {
   if (source == nullptr) {
     return false;
   }
@@ -128,15 +128,15 @@ bool ParseObstacleVelocitySource(const std::string &text,
         static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
   }
   if (lower == "native") {
-    *source = ObstacleVelocitySource::kNative;
+    *source = ObstacleDirectionSource::kNative;
     return true;
   }
   if (lower == "kalman") {
-    *source = ObstacleVelocitySource::kKalman;
+    *source = ObstacleDirectionSource::kKalman;
     return true;
   }
   if (lower == "fitted") {
-    *source = ObstacleVelocitySource::kFitted;
+    *source = ObstacleDirectionSource::kFitted;
     return true;
   }
   return false;
@@ -570,6 +570,21 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
 
   auto &prediction_processing = config->prediction_obstacle_processing;
+  auto& speed_accel = prediction_processing.speed_accel;
+  const std::pair<const char*, double*> speed_accel_parameters[] = {
+      {"jerk_std_mps3", &speed_accel.jerk_std_mps3},
+      {"measurement_std_mps", &speed_accel.measurement_std_mps},
+      {"initial_accel_std_mps2", &speed_accel.initial_accel_std_mps2},
+      {"accel_limit_mps2", &speed_accel.accel_limit_mps2},
+      {"min_dt_sec", &speed_accel.min_dt_sec},
+      {"max_gap_sec", &speed_accel.max_gap_sec},
+      {"innovation_gate_sigma", &speed_accel.innovation_gate_sigma},
+      {"innovation_gate_mps", &speed_accel.innovation_gate_mps}};
+  for (const auto& parameter : speed_accel_parameters) {
+    if (key == std::string("prediction_obstacle_processing.speed_accel.") + parameter.first) {
+      return ApplyDouble(key, value, parameter.second, line_num, error_message);
+    }
+  }
   if (key == "prediction_obstacle_processing.static_speed_threshold_mps") {
     return ApplyDouble(key, value,
                        &prediction_processing.static_speed_threshold_mps,
@@ -1250,10 +1265,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     collision.obstacle_trajectory_source = value;
     return true;
   }
-  if (key == "collision.obstacle_velocity_source") {
-    if (!ParseObstacleVelocitySource(value,
-                                     &collision.obstacle_velocity_source)) {
-      SetError(line_num, "invalid obstacle velocity source for " + key,
+  if (key == "collision.obstacle_direction_source") {
+    if (!ParseObstacleDirectionSource(value,
+                                     &collision.obstacle_direction_source)) {
+      SetError(line_num, "invalid obstacle direction source for " + key,
                error_message);
       return false;
     }
@@ -1519,6 +1534,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.side_squeeze.critical_ttc_coll_sec") {
     return ApplyDouble(key, value, &side_squeeze.critical_ttc_coll_sec, line_num,
                        error_message);
+  }
+  if (key == "classified_risk.side_squeeze.not_past_front_ttc_coll_sec") {
+    return ApplyDouble(key, value, &side_squeeze.not_past_front_ttc_coll_sec,
+                       line_num, error_message);
   }
   if (key == "classified_risk.side_squeeze.warning_gap_m") {
     return ApplyDouble(key, value, &side_squeeze.warning_gap_m, line_num,
@@ -1907,6 +1926,18 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
 
   // Response action
   auto &lon_brake = config->lon_brake;
+  if (key == "lon_brake.stop_hold_enter_speed_mps") {
+    return ApplyDouble(key, value, &lon_brake.stop_hold_enter_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "lon_brake.stop_hold_decel_mps2") {
+    return ApplyDouble(key, value, &lon_brake.stop_hold_decel_mps2,
+                       line_num, error_message);
+  }
+  if (key == "lon_brake.stop_hold_release_margin_m") {
+    return ApplyDouble(key, value, &lon_brake.stop_hold_release_margin_m,
+                       line_num, error_message);
+  }
   if (key == "lon_brake.safety_dist_speed_kph") {
     return ApplyDoubleList(key, value, &lon_brake.safety_dist_speed_kph,
                            line_num, error_message);
@@ -2269,7 +2300,8 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
   }
   const auto valid_history_config =
       [](const PredictionObstacleProcessingConfig &p) {
-        return std::isfinite(p.history_window_sec) &&
+        return ValidateNativeSpeedKalmanOptions(p.speed_accel) &&
+               std::isfinite(p.history_window_sec) &&
                p.history_window_sec > 0.0 && p.fitted_min_points >= 2 &&
                p.fitted_min_points <= 128 &&
                std::isfinite(p.fitted_min_dt_sec) &&
@@ -2399,6 +2431,15 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     }
   }
   const auto& risk = config->risk;
+  if (!std::isfinite(config->lon_brake.stop_hold_enter_speed_mps) ||
+      config->lon_brake.stop_hold_enter_speed_mps < 0.0 ||
+      !std::isfinite(config->lon_brake.stop_hold_decel_mps2) ||
+      config->lon_brake.stop_hold_decel_mps2 <= 0.0 ||
+      !std::isfinite(config->lon_brake.stop_hold_release_margin_m) ||
+      config->lon_brake.stop_hold_release_margin_m < 0.0) {
+    SetError(0, "invalid forward stop-hold configuration", error_message);
+    return false;
+  }
   if (risk.critical_confirm_frames == 0 ||
       !std::isfinite(risk.confirmation_max_gap_sec) ||
       risk.confirmation_max_gap_sec <= 0.0 ||

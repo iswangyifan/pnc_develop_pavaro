@@ -86,14 +86,14 @@ int main() {
     Check(std::abs(real->x - offset->x) < 1e-12 &&
           std::abs(offset->y - real->y + 3.75) < 1e-12, "pure lateral geometry");
     if (i >= 6) {
-      Check(real->has_fitted_velocity && offset->has_fitted_velocity &&
-            scene->has_fitted_velocity, "all sources fit valid aligned histories");
+      Check(real->has_fitted_direction && offset->has_fitted_direction &&
+            scene->has_fitted_direction, "all sources fit valid aligned histories");
       Check(std::abs(real->history_timestamp_sec - measured) < 1e-9 &&
             std::abs(offset->history_timestamp_sec - measured) < 1e-9 &&
             std::abs(scene->history_timestamp_sec - generated) < 1e-9,
             "history uses own measurement time");
-      Check(std::abs(real->fitted_vx - offset->fitted_vx) < 1e-8,
-            "straight-road offset and original fitted vx agree");
+      Check(std::abs(real->fitted_heading - offset->fitted_heading) < 1e-8,
+            "straight-road offset and original fitted direction agree");
     }
     if (i == 7) {
       Frame empty_frame;

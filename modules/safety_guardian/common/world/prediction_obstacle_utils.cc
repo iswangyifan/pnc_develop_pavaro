@@ -219,7 +219,7 @@ bool EvaluateLonCaCorridorCandidate(
   if (v_lon_mps != nullptr) {
     *v_lon_mps = 0.0;
   }
-  if (!config.lon_ca_enabled || !obstacle.has_acceleration) {
+  if (!config.lon_ca_enabled || !obstacle.speed_accel_filter.valid) {
     return false;
   }
   if (config.lon_ca_require_ego_lane && !obstacle.is_in_ego_lane) {
@@ -249,12 +249,17 @@ bool EvaluateLonCaCorridorCandidate(
   }
   const double c = std::cos(path_heading);
   const double s = std::sin(path_heading);
+  // Match the native-speed contract of history and kinematic predictions.
+  // Kalman supplies deceleration only, not the initial speed magnitude.
   const double vx =
-      std::isfinite(obstacle.kalman_vx) ? obstacle.kalman_vx : obstacle.vx;
+      std::isfinite(obstacle.native_vx) ? obstacle.native_vx : 0.0;
   const double vy =
-      std::isfinite(obstacle.kalman_vy) ? obstacle.kalman_vy : obstacle.vy;
+      std::isfinite(obstacle.native_vy) ? obstacle.native_vy : 0.0;
   const double v_lon = vx * c + vy * s;
-  const double a_lon = obstacle.ax * c + obstacle.ay * s;
+  const double speed = std::hypot(obstacle.vx, obstacle.vy);
+  const double direction_projection = speed > kEps
+      ? (obstacle.vx * c + obstacle.vy * s) / speed : 0.0;
+  const double a_lon = obstacle.speed_accel_filter.accel_mps2 * direction_projection;
   if (a_lon_mps2 != nullptr) {
     *a_lon_mps2 = a_lon;
   }
@@ -269,7 +274,7 @@ void UpdateLonCaGate(const PredictionObstacleCollisionConfig& config,
                      bool corridor_ok, double a_lon_mps2, double v_lon_mps,
                      double path_heading, bool* gate_active,
                      std::size_t* enter_streak, std::size_t* exit_streak,
-                     WorldModelObstacle* obstacle) {
+                     WorldModelObstacle* obstacle, bool new_sample) {
   if (obstacle == nullptr || gate_active == nullptr || enter_streak == nullptr ||
       exit_streak == nullptr) {
     return;
@@ -293,7 +298,9 @@ void UpdateLonCaGate(const PredictionObstacleCollisionConfig& config,
   const bool braking_hard = corridor_ok && a_lon_mps2 < -a_enter;
   const bool still_braking = corridor_ok && a_lon_mps2 <= -a_exit;
 
-  if (!*gate_active) {
+  if (!new_sample) {
+    // Repeated processing of one prediction message cannot confirm a gate.
+  } else if (!*gate_active) {
     *exit_streak = 0;
     if (braking_hard) {
       ++(*enter_streak);
@@ -333,6 +340,73 @@ void UpdateLonCaGate(const PredictionObstacleCollisionConfig& config,
   }
 }
 
+namespace {
+WorldModelObstacle::PredictionTrajectory BuildDeceleratingHistoryTrajectory(
+    const WorldModelObstacle& obstacle, double horizon, double dt) {
+  WorldModelObstacle::PredictionTrajectory trajectory;
+  const auto& fit = obstacle.frenet_fit;
+  const auto& path = fit.prediction;
+  if (fit.truncated || path.size() < 2 ||
+      !((fit.valid && fit.mode == "FRENET") ||
+        (fit.mode == "XY" && obstacle.has_fitted_direction)) ||
+      path.back().t + kEps < horizon || std::abs(path.front().t) > kEps ||
+      std::hypot(path.front().x - obstacle.x, path.front().y - obstacle.y) > 0.1) return trajectory;
+  std::vector<double> arc(path.size(), 0.0);
+  for (std::size_t i = 0; i < path.size(); ++i) {
+    if (!std::isfinite(path[i].x) || !std::isfinite(path[i].y) ||
+        !std::isfinite(path[i].t)) return trajectory;
+    if (i > 0 && path[i].t <= path[i - 1].t) return trajectory;
+    if (i > 0) arc[i] = arc[i - 1] +
+        std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
+  }
+  const double v0 = std::hypot(obstacle.native_vx, obstacle.native_vy);
+  // lon_ca_a is the gate's signed projected acceleration. Convert it back to
+  // motion-tangent magnitude for arc-length timing; retain gate exit hysteresis.
+  const double speed = std::hypot(obstacle.vx, obstacle.vy);
+  const double projection = speed > kEps
+      ? (obstacle.vx * std::cos(obstacle.lon_ca_heading) +
+         obstacle.vy * std::sin(obstacle.lon_ca_heading)) / speed : 1.0;
+  const double a = projection > kEps
+      ? obstacle.lon_ca_a_mps2 / projection : obstacle.lon_ca_a_mps2;
+  if (!(a < -kEps) || !std::isfinite(v0)) return trajectory;
+  const double stop_time = v0 / -a;
+  const double end_time = std::min(horizon, stop_time);
+  const double end_arc = v0 * end_time + 0.5 * a * end_time * end_time;
+  if (end_arc > arc.back() + kEps) return trajectory;
+  double initial_direction = obstacle.heading;
+  for (std::size_t i = 1; i < path.size(); ++i) {
+    if (arc[i] > kEps) {
+      initial_direction = std::atan2(path[i].y - path[0].y, path[i].x - path[0].x);
+      break;
+    }
+  }
+  trajectory.probability = 1.0;
+  std::size_t next = 1;
+  for (int step = 0; step <= static_cast<int>(std::ceil(horizon / dt)); ++step) {
+    const double t = std::min(horizon, step * dt);
+    const double motion_time = std::min(t, stop_time);
+    const double distance = v0 * motion_time + 0.5 * a * motion_time * motion_time;
+    while (next + 1 < arc.size() && arc[next] < distance + kEps) ++next;
+    const double length = arc[next] - arc[next - 1];
+    const double ratio = length > kEps
+        ? std::clamp((distance - arc[next - 1]) / length, 0.0, 1.0) : 0.0;
+    const auto& left = path[next - 1];
+    const auto& right = path[next];
+    WorldModelObstacle::TrajectoryPoint point;
+    point.x = left.x + ratio * (right.x - left.x);
+    point.y = left.y + ratio * (right.y - left.y);
+    point.v = std::max(0.0, v0 + a * t);
+    point.a = t < stop_time ? a : 0.0;
+    point.relative_time = t;
+    const double delta = std::atan2(right.y - left.y, right.x - left.x) - initial_direction;
+    point.theta = fit.mode == "FRENET"
+        ? obstacle.heading + std::atan2(std::sin(delta), std::cos(delta)) : obstacle.heading;
+    trajectory.points.push_back(point);
+  }
+  return trajectory;
+}
+}  // namespace
+
 std::vector<WorldModelObstacle::PredictionTrajectory> SelectCollisionTrajectories(
     const WorldModelObstacle& obstacle, const PredictionObstacleCollisionConfig& config,
     std::string* source, std::string* reason) {
@@ -340,6 +414,13 @@ std::vector<WorldModelObstacle::PredictionTrajectory> SelectCollisionTrajectorie
   *reason = "configured";
   // Strategy A: active front lon-CA overrides History Fit / kinematic CV.
   if (obstacle.lon_ca_active) {
+    auto history_ca = BuildDeceleratingHistoryTrajectory(obstacle,
+        config.future_trajectory_horizon_sec, config.lon_ca_sample_dt_sec);
+    if (!history_ca.points.empty()) {
+      *source = obstacle.frenet_fit.mode == "FRENET" ? "history_frenet_ca" : "history_xy_ca";
+      *reason = "native_speed_decel_gate";
+      return {history_ca};
+    }
     *source = "kinematic_ca_lon";
     *reason = "front_decel_gate";
     return {BuildLongitudinalCATrajectory(
@@ -353,7 +434,7 @@ std::vector<WorldModelObstacle::PredictionTrajectory> SelectCollisionTrajectorie
   if (config.obstacle_trajectory_source == "history_fit") {
     const auto& fit = obstacle.frenet_fit;
     const bool frenet = fit.valid && fit.mode == "FRENET";
-    bool usable = (frenet || (fit.mode == "XY" && obstacle.has_fitted_velocity)) &&
+    bool usable = (frenet || (fit.mode == "XY" && obstacle.has_fitted_direction)) &&
         !fit.truncated && fit.prediction.size() >= 2 &&
         std::abs(fit.prediction.front().t) < 1e-6 &&
         fit.prediction.back().t + 1e-6 >= config.future_trajectory_horizon_sec;
@@ -380,7 +461,7 @@ std::vector<WorldModelObstacle::PredictionTrajectory> SelectCollisionTrajectorie
         const auto& b = fit.prediction[i == 0 ? 1 : i];
         WorldModelObstacle::TrajectoryPoint point;
         point.x = p.x; point.y = p.y; point.relative_time = p.t;
-        point.v = std::hypot(b.x - a.x, b.y - a.y) / (b.t - a.t);
+        point.v = std::hypot(obstacle.native_vx, obstacle.native_vy);
         point.theta = obstacle.heading;
         if (frenet && i > 0 && point.v > 1e-5) {
           const double delta = std::atan2(b.y - a.y, b.x - a.x) - initial_direction;

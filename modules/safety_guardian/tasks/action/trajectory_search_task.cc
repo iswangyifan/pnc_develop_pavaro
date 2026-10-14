@@ -300,30 +300,6 @@ const WorldModelObstacle* FindPredictionObstacle(const WorldModel& world_model,
   return nullptr;
 }
 
-double ObstacleAbsL(const Frame& frame,
-                    const ObstacleCollisionDetails& collision) {
-  const auto* obstacle =
-      FindPredictionObstacle(frame.world_model(), collision.obstacle_id);
-  if (obstacle != nullptr && std::isfinite(obstacle->sl_coordinate.SL_l)) {
-    return std::fabs(obstacle->sl_coordinate.SL_l);
-  }
-  if (std::isfinite(collision.lateral_distance_m)) {
-    return std::fabs(collision.lateral_distance_m);
-  }
-  return std::numeric_limits<double>::infinity();
-}
-
-double ObstacleWidthM(const Frame& frame,
-                      const ObstacleCollisionDetails& collision) {
-  const auto* obstacle =
-      FindPredictionObstacle(frame.world_model(), collision.obstacle_id);
-  if (obstacle != nullptr && std::isfinite(obstacle->width) &&
-      obstacle->width > 0.0) {
-    return obstacle->width;
-  }
-  return 0.0;
-}
-
 double EgoHalfWidthM(const Frame& frame, const SafetyGuardianConfig& config) {
   const double free_l_half =
       frame.safety_codriver_model()
@@ -338,12 +314,40 @@ double EgoHalfWidthM(const Frame& frame, const SafetyGuardianConfig& config) {
   return kDefaultEgoHalfWidthM;
 }
 
-// Signed lateral body overlap. Positive = boxes overlap on l.
-// (ego_half_width + obstacle_half_width) - abs(obstacle.l)
-double LateralBodyOverlapM(double ego_half_width_m, double obstacle_width_m,
-                           double abs_l) {
-  const double obstacle_half_width_m = std::max(0.0, obstacle_width_m) * 0.5;
-  return std::max(0.0, ego_half_width_m) + obstacle_half_width_m - abs_l;
+double EgoFrontOffsetM(const SafetyGuardianConfig& config) {
+  return config.ego_geometry.ego_front_offset_m > 0.0
+             ? config.ego_geometry.ego_front_offset_m
+             : 6.521;
+}
+
+// Current body geometry in ego heading coordinates, independent of the escape
+// path's Frenet l. Only targets centered ahead of the front bumper qualify.
+double CurrentFrontBodyOverlapM(const WorldModelObstacle& obstacle,
+                               const EgoState& ego, double ego_front_offset_m,
+                               double ego_half_width_m) {
+  if (!ego.valid || !std::isfinite(ego.loc_x) ||
+      !std::isfinite(ego.loc_y) || !std::isfinite(ego.loc_heading) ||
+      !std::isfinite(obstacle.x) || !std::isfinite(obstacle.y) ||
+      !std::isfinite(obstacle.heading) || !std::isfinite(obstacle.length) ||
+      !std::isfinite(obstacle.width) || obstacle.length < 0.0 ||
+      obstacle.width < 0.0) {
+    return -std::numeric_limits<double>::infinity();
+  }
+  const double dx = obstacle.x - ego.loc_x;
+  const double dy = obstacle.y - ego.loc_y;
+  const double cos_h = std::cos(ego.loc_heading);
+  const double sin_h = std::sin(ego.loc_heading);
+  const double center_x = dx * cos_h + dy * sin_h;
+  if (center_x < ego_front_offset_m) {
+    return -std::numeric_limits<double>::infinity();
+  }
+  const double center_y = -dx * sin_h + dy * cos_h;
+  const double heading = obstacle.heading - ego.loc_heading;
+  const double half = 0.5 *
+      (std::abs(obstacle.length * std::sin(heading)) +
+       std::abs(obstacle.width * std::cos(heading)));
+  return std::min(ego_half_width_m, center_y + half) -
+         std::max(-ego_half_width_m, center_y - half);
 }
 
 void StampSelectedEvidence(const RiskEvidence* evidence,
@@ -363,7 +367,7 @@ const RiskEvidence* FindFrontCriticalHeavyOverlapEvidence(
     const Frame& frame, const SafetyGuardianConfig& config) {
   const double overlap_brake_m =
       config.lateral_escape.front_critical_overlap_brake_m;
-  if (!(overlap_brake_m >= 0.0)) {
+  if (!std::isfinite(overlap_brake_m) || overlap_brake_m < 0.0) {
     return nullptr;
   }
   const RiskEvidence* chosen = nullptr;
@@ -376,18 +380,27 @@ const RiskEvidence* FindFrontCriticalHeavyOverlapEvidence(
         static_cast<int>(RiskSeverity::IMMINENT)) {
       continue;
     }
-    const auto* collision =
-        std::get_if<ObstacleCollisionDetails>(&evidence.details);
-    if (collision == nullptr ||
-        collision->direction != RiskDirection::FRONT) {
+    uint32_t obstacle_id = 0;
+    if (const auto* collision =
+            std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
+      obstacle_id = collision->obstacle_id;
+    } else if (const auto* near =
+                   std::get_if<ObstacleNearDetails>(&evidence.details)) {
+      obstacle_id = near->obstacle_id;
+    } else {
       continue;
     }
-    const double overlap = LateralBodyOverlapM(
-        ego_half_width_m, ObstacleWidthM(frame, *collision),
-        ObstacleAbsL(frame, *collision));
+    const auto* obstacle =
+        FindPredictionObstacle(frame.world_model(), obstacle_id);
+    if (obstacle == nullptr) {
+      continue;
+    }
+    const double overlap = CurrentFrontBodyOverlapM(
+        *obstacle, frame.ego_model().State(), EgoFrontOffsetM(config),
+        ego_half_width_m);
     // overlap < threshold: enough lateral clearance to search.
     // >= threshold: brake first.
-    if (overlap < overlap_brake_m) {
+    if (overlap + geom::kEpsilon < overlap_brake_m) {
       continue;
     }
     const int severity = static_cast<int>(evidence.severity);
@@ -568,12 +581,6 @@ const WorldModelObstacle* FindWorldObstacleById(const Frame& frame,
   return nullptr;
 }
 
-double EgoFrontOffsetM(const SafetyGuardianConfig& config) {
-  return config.ego_geometry.ego_front_offset_m > 0.0
-             ? config.ego_geometry.ego_front_offset_m
-             : 6.521;
-}
-
 double ClampLonSafetyBrakeDecelMps2(const Frame& frame, double decel,
                                     double min_decel_mps2) {
   if (std::isfinite(min_decel_mps2) && min_decel_mps2 > 0.0) {
@@ -608,25 +615,14 @@ double ForwardLonBrakeDecelMps2(const Frame& frame,
   const WorldModelObstacle* obstacle =
       FindWorldObstacleById(frame, obstacle_id);
   double gap_m = EvidenceLongitudinalDistanceM(*evidence);
-  double vx = 0.0;
-  double vy = 0.0;
-  double ax = 0.0;
-  double ay = 0.0;
-  bool has_acceleration = false;
+  WorldModelObstacle fallback_obstacle;
   if (obstacle != nullptr) {
     gap_m = FrontHardBrakeGapM(*obstacle, ego_front_offset_m);
-    vx = obstacle->vx;
-    vy = obstacle->vy;
-    ax = obstacle->ax;
-    ay = obstacle->ay;
-    has_acceleration = obstacle->has_acceleration;
   }
-  double heading = 0.0;
-  if (frame.ego_model().HasState()) {
-    heading = frame.ego_model().State().loc_heading;
-  }
-  const LonBrakeKinematics kin = ComputeLonBrakeKinematics(
-      ego_speed, heading, vx, vy, ax, ay, has_acceleration, gap_m,
+  const EgoState ego = frame.ego_model().HasState()
+      ? frame.ego_model().State() : EgoState{};
+  const LonBrakeKinematics kin = ComputeObstacleLonBrakeKinematics(
+      ego, ego_speed, obstacle != nullptr ? *obstacle : fallback_obstacle, gap_m,
       lon_brake.safety_dist_speed_kph, lon_brake.safety_dist_m,
       lon_brake.decel_gain, lon_brake.response_time_sec);
   if (!kin.valid) {
@@ -691,10 +687,13 @@ void FillIntelligentLonBrake(const Frame& frame, const RiskEvidence* evidence,
                              const std::string& reason,
                              SelectedTrajectory* selected,
                              double min_decel_mps2, double ego_front_offset_m,
-                             const LonBrakeConfig& lon_brake) {
+                             const LonBrakeConfig& lon_brake,
+                             double fixed_decel_mps2 = -1.0) {
   const double speed = std::max(0.0, frame.ego_model().SpeedMpsOr(0.0));
-  const double decel = IntelligentLonBrakeDecelMps2(
-      frame, evidence, min_decel_mps2, ego_front_offset_m, lon_brake);
+  const double decel = fixed_decel_mps2 > 0.0
+      ? std::min(LonSafetyMaxCmdDecelMps2(frame), fixed_decel_mps2)
+      : IntelligentLonBrakeDecelMps2(
+          frame, evidence, min_decel_mps2, ego_front_offset_m, lon_brake);
   const auto geometry =
       PredictedSamplesAsResponsePath(frame.ego_model().PredictedTrajectory());
   selected->valid = true;
@@ -1130,6 +1129,9 @@ bool TrajectorySearchTask::FillHoldFromFollowedWithSlew(
                                          selected)) {
     return false;
   }
+  if (!internal->search_fsm_reason().empty()) {
+    selected->reason = internal->search_fsm_reason();
+  }
   CommitCurrentTargetL(frame, selected, prev_l, prev_valid, current_l);
   stitch_ = selected->stitch;
   ApplyLonBrakeIfNeeded(frame, selected, lat_search_available,
@@ -1148,6 +1150,36 @@ bool TrajectorySearchTask::FillHoldFromFollowedWithSlew(
 
 bool TrajectorySearchTask::Execute(Frame* frame, GuardianOutput* output) {
   (void)output;
+  if (!SelectTrajectory(frame)) {
+    return false;
+  }
+  auto* internal = injector_->internal().get();
+  auto* selected = frame->mutable_safety_codriver_model()
+                       ->action_workspace.mutable_selected_trajectory();
+  if (!internal->forward_stop_hold.holding || !selected->valid ||
+      selected->type == ResponseTrajectoryType::NONE ||
+      selected->type == ResponseTrajectoryType::WARNING) {
+    return true;
+  }
+  // Reappearing risk may select intelligent braking in any search branch.
+  // Keep the stop-hold floor while retaining stronger avoidance commands.
+  const double hold_decel = std::min(
+      LonSafetyMaxCmdDecelMps2(*frame),
+      internal->config().lon_brake.stop_hold_decel_mps2);
+  if (selected->deceleration_mps2 < hold_decel) {
+    selected->deceleration_mps2 = hold_decel;
+    selected->points = ApplyBrakeAlongGeometry(
+        selected->points, frame->ego_model().SpeedMpsOr(0.0), hold_decel);
+    selected->reason += ", forward stop hold brake floor";
+    internal->set_search_fsm_reason(selected->reason);
+    FillAvoidanceFsmDebug(*internal,
+                         &frame->mutable_safety_codriver_model()
+                              ->lateral_escape_debug);
+  }
+  return true;
+}
+
+bool TrajectorySearchTask::SelectTrajectory(Frame* frame) {
   if (frame == nullptr || injector_ == nullptr) {
     return false;
   }
@@ -1174,6 +1206,34 @@ bool TrajectorySearchTask::Execute(Frame* frame, GuardianOutput* output) {
       ClearTargetLSlewState();
     }
     selected->reason = internal->search_fsm_reason();
+    return true;
+  }
+
+  // Apply the retained stop command before the tight-curve admission branch.
+  // A speed-gated risk disappearance is not a confirmed safe startup.
+  if (internal->forward_stop_hold.holding && !HasRiskAtLeastImminent(*frame)) {
+    RiskEvidence retained = internal->forward_stop_hold.evidence;
+    // Retain the originating evidence ID for command provenance. Action does
+    // not add a new collision to the per-frame risk ledger.
+    retained.severity = RiskSeverity::IMMINENT;
+    retained.reason = "forward_stop_hold";
+    ObstacleCollisionDetails details;
+    const auto& original = std::get<ObstacleCollisionDetails>(retained.details);
+    details.obstacle_id = original.obstacle_id;
+    details.target_id = original.target_id;
+    details.obstacle_type = original.obstacle_type;
+    retained.details = details;  // Do not present historical TTC as a new hit.
+    const auto* evidence = &retained;
+    stitch_.valid = false;
+    ClearTargetLSlewState();
+    internal->clear_followed_escape_path();
+    internal->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+    const std::string reason = "forward stop hold: waiting target and planning startup clear";
+    internal->set_search_fsm_reason(reason);
+    FillIntelligentLonBrake(*frame, evidence, reason, selected, 0.0,
+                            ego_front_offset_m, config.lon_brake,
+                            config.lon_brake.stop_hold_decel_mps2);
+    FillAvoidanceFsmDebug(*internal, escape_debug);
     return true;
   }
 

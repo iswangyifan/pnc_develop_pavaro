@@ -13,6 +13,8 @@
 #include "common/guardian/guardian_output.h"
 #include "common/risk/risk_evidence.h"
 #include "common/ego/escape_predicted_trajectory.h"
+#include "common/ego/ego_predicted_trajectory_builder.h"
+#include "common/ego/planning_path_collision.h"
 #include "tasks/action/lateral_free_l_space.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "tasks/action/search_space_task.h"
@@ -1455,9 +1457,22 @@ void TestTrajectorySearchKeepsFollowedEscapeWhenPlanningStillHits() {
   CoverStoredLeftEscapeInLatSearch(&frame);
   // Hits the planning path at y=0, misses the stored left escape at y=1.5.
   AddPlanningPathBox(&frame, 8.0, -2.0);
+  auto* ego = frame.mutable_ego_model();
+  const auto config = SafetyGuardianConfig{};
+  const auto path = ego->PredictedTrajectory().PathPointsAsTrajectory();
+  EgoLongitudinalMotionEstimate motion;
+  motion.valid = true;
+  motion.speed_mps = ego->SpeedMpsOr(0.0);
+  BuildEgoPredictedTrajectory(
+      *ego, path, motion, config.ego_predicted_trajectory,
+      config.ego_geometry, config.ego_geometry.trailer,
+      &ego->planning_ego_predicted_trajectory);
+  ExpectTrue(PlanningPathHasImminentCollision(frame, config),
+             "hold fixture contains a real planning-body collision");
 
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
+  injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
   CaptureFollowedEscapePath(injector->internal().get(), frame,
                             MakeStoredLeftEscape());
   TrajectorySearchTask task(injector);
@@ -1724,6 +1739,7 @@ void TestTrajectorySearchCancelsWhenPlanningPathClear() {
   SafetyGuardianConfig config;
   config.lateral_escape.planning_clear_confirm_frames = 1;
   injector->internal()->set_config(config);
+  injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
   CaptureFollowedEscapePath(injector->internal().get(), frame,
                             MakeStoredLeftEscape());
   TrajectorySearchTask task(injector);
@@ -1751,6 +1767,7 @@ void TestTrajectorySearchWaitsConfiguredClearFramesBeforeCancel() {
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
   injector->internal()->set_config(config);
+  injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
   CaptureFollowedEscapePath(injector->internal().get(), frame,
                             MakeStoredLeftEscape());
   TrajectorySearchTask task(injector);
@@ -1775,6 +1792,94 @@ void TestTrajectorySearchWaitsConfiguredClearFramesBeforeCancel() {
   ExpectTrue(selected.reason.find("planning path has no imminent collision") !=
                  std::string::npos,
              "confirmed cancel should mention planning-path clearance");
+}
+
+void TestSideVruCurrentFrontOverlapBrakesBeforeSearchOrHold() {
+  struct Sample {
+    double x;
+    double y;
+    double heading;
+    double length;
+    double width;
+    double threshold;
+    bool brake;
+  };
+  const std::vector<Sample> samples = {
+      {14.607442, -1.239332, 1.589956, 1.2719, 0.95157, 0.1, true},
+      {14.433893, -1.325143, 0.255542, 1.802882, 0.868785, 0.1, true},
+      {14.297, -1.458264, -0.102699, 1.914412, 0.847411, 0.1, true},
+      {14.026275, -1.567015, 0.0, 1.903557, 0.872583, 0.1, true},
+      // The rotated length creates overlap even though width alone does not.
+      {14.0, -2.0, M_PI / 2.0, 4.0, 0.2, 0.1, true},
+      {14.0, -1.675, 0.0, 2.0, 1.0, 0.1, true},  // Exactly 0.1 m.
+      {14.0, -1.676, 0.0, 2.0, 1.0, 0.1, false},
+      {0.0, 0.0, 0.0, 2.0, 1.0, 0.1, false},  // Beside the ego body.
+      {14.0, 0.0, 0.0, 2.0, 1.0, -1.0, false},
+  };
+  for (const auto& sample : samples) {
+    for (const bool following : {false, true}) {
+      Frame frame;
+      frame.Init(1, 1.0, InputSnapshot{});
+      AddLatSearchReadyFrame(&frame, 2.5);
+      frame.mutable_safety_codriver_model()->action_workspace
+          .mutable_search_space()->lateral_free_l.ego_half_width_m = 1.275;
+      auto obstacle = MakeMovingBox(800929, sample.x, sample.y, 0.0);
+      obstacle.heading = sample.heading;
+      obstacle.length = sample.length;
+      obstacle.width = sample.width;
+      obstacle.type = WorldModelObstacle::ObstacleType::PEDESTRIAN;
+      // A shifted escape path's l must not hide current-body overlap.
+      obstacle.sl_coordinate.SL_s = sample.x;
+      obstacle.sl_coordinate.SL_l = -2.775;
+      AddProcessedObstacle(frame.mutable_world_model(), obstacle);
+      RiskEvidence evidence;
+      evidence.type = RiskType::SIDE_VRU;
+      evidence.severity = RiskSeverity::CRITICAL;
+      ObstacleNearDetails near;
+      near.obstacle_id = obstacle.id;
+      near.hit_right = true;
+      evidence.details = near;
+      frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+      auto injector = std::make_shared<DependencyInjector>();
+      injector->internal()->Init();
+      auto config = SafetyGuardianConfig{};
+      config.lateral_escape.front_critical_overlap_brake_m = sample.threshold;
+      injector->internal()->set_config(config);
+      if (following) {
+        injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
+        CaptureFollowedEscapePath(injector->internal().get(), frame,
+                                  MakeStoredLeftEscape());
+      }
+      TrajectorySearchTask task(injector);
+      GuardianOutput output;
+      ExpectTrue(task.Execute(&frame, &output), "side VRU overlap gate executes");
+      const auto& selected = frame.safety_codriver_model().action_workspace
+                                 .selected_trajectory();
+      const bool heavy = selected.reason.find("heavy-overlap") !=
+                         std::string::npos;
+      ExpectTrue(heavy == sample.brake,
+                 "front geometry and threshold decide the overlap gate");
+      if (sample.brake) {
+        ExpectTrue(selected.valid &&
+                       selected.type == ResponseTrajectoryType::BRAKE &&
+                       selected.deceleration_mps2 > 0.0,
+                   "front side-VRU risk issues longitudinal braking");
+        ExpectTrue(frame.safety_codriver_model()
+                       .lateral_escape_debug.candidates.empty(),
+                   "heavy current overlap skips lateral search and HOLD");
+        ExpectTrue(!injector->internal()->followed_escape_path().valid &&
+                       injector->internal()->search_fsm_mode() ==
+                           SearchFsmMode::BRAKE_ONLY,
+                   "heavy overlap clears followed escape before braking");
+        TrajectoryTrackingTask tracking(injector);
+        ExpectTrue(tracking.Execute(&frame, &output),
+                   "front body overlap brake reaches tracking");
+        ExpectTrue(output.decelerate_isvalid && output.decelerate < 0.0 &&
+                       !output.steering_isvalid,
+                   "current heavy overlap publishes braking without steering");
+      }
+    }
+  }
 }
 
 }  // namespace safety_guardian
@@ -1858,6 +1963,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestTrajectorySearchMixedRiskArbitratesBrake(true);
   deepway::safety_guardian::TestTrajectorySearchAllowsLateralWhenOverlapSmall();
   deepway::safety_guardian::TestTrajectorySearchBrakesWhenWideObstacleOverlaps();
+  deepway::safety_guardian::TestSideVruCurrentFrontOverlapBrakesBeforeSearchOrHold();
   deepway::safety_guardian::
       TestTrajectorySearchKeepsFollowedEscapeWhenPlanningStillHits();
   deepway::safety_guardian::

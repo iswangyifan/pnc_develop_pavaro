@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "common/world/history_fit_prediction.h"
+#include "common/world/native_speed_kalman.h"
 
 #include "common/freespace/free_space.h"
 #include "common/model/model_issue.h"
@@ -144,13 +145,17 @@ struct WorldModelObstacle {
   };
 
   struct SL_Coordinate {
+    bool valid = false;
     double SL_s = 0.0;
     double SL_l = 0.0;
+    // Absolute obstacle velocity projected onto the local path tangent.
     double SL_s_dot = 0.0;
     // Left-positive Frenet dl/dt: obstacle velocity along the path normal.
     double SL_l_dot = 0.0;
     // Path tangent heading at the projection, same frame as obstacle.heading.
     double path_heading = 0.0;
+    // Reference tangent at ego position, for ego longitudinal motion.
+    double ego_path_heading = 0.0;
   };
 
   struct TrajectoryPoint {
@@ -243,8 +248,8 @@ struct WorldModelObstacle {
   Region region;
 
   // 速度/加速度，自车系（x 前、y 左；loc 原点在车上时与 loc 同一套）。
-  // vx/vy：本帧给 Frenet、静动分类等使用的速度，由
-  // collision.obstacle_velocity_source 从 native / kalman / fitted 里选一套。
+  // vx/vy：给 Frenet、静动分类等使用的速度，速率始终取原始感知值。
+  // collision.obstacle_direction_source 只选择运动方向。
   double vx = 0.0;
   double vy = 0.0;
   // 感知原始速度（Kalman、拟合改写之前的快照），用于运动学匀速预测。
@@ -254,11 +259,9 @@ struct WorldModelObstacle {
   // ax/ay 也是这套 Kalman 的加速度（与 vx/vy 选用无关）。
   double kalman_vx = 0.0;
   double kalman_vy = 0.0;
-  // 整段历史变到本帧自车系后，用稳健回归拟合出的速度。
-  double fitted_vx = 0.0;
-  double fitted_vy = 0.0;
-  // 拟合运动方向，自车系 atan2(fitted_vy, fitted_vx)，不是车框航向。
+  // 历史位置拟合的运动方向，自车系弧度，不是车框航向。
   double fitted_heading = 0.0;
+  NativeSpeedKalmanResult speed_accel_filter;
   HistoryFitPrediction frenet_fit;
   std::string collision_prediction_source;
   std::string collision_prediction_reason;
@@ -273,10 +276,10 @@ struct WorldModelObstacle {
   std::string collision_prediction_config_source;
   bool collision_prediction_config_kinematic = true;
   double collision_prediction_horizon_sec = 0.0;
-  // 本帧速度拟合是否有效（点数/时长/位移/一致性门都过）。
-  bool has_fitted_velocity = false;
-  // 本帧实际写进 vx/vy 的来源："native" | "kalman" | "fitted"。
-  std::string velocity_source;
+  // 本帧运动方向拟合是否有效（点数/时长/位移/一致性门都过）。
+  bool has_fitted_direction = false;
+  // 本帧实际采用的方向来源："native" | "kalman" | "fitted"。
+  std::string direction_source;
   struct HistoryEgoPoint {
     double x = 0.0;
     double y = 0.0;

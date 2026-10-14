@@ -588,6 +588,11 @@ bool SafetyGuardian::RunOnce(const InputSnapshot& input_snapshot,
     has_last_frame_ = true;
     return false;
   }
+  if (hnp_not_ready) {
+    injector_->internal()->forward_stop_hold = SafetyInternal::ForwardStopHold{};
+  } else {
+    RecordForwardBrakeForStopHold(frame, *output, injector_->internal().get());
+  }
   UpdateGuardianState(frame, output);
   UpdateSafetyCoDriverFinalOutput(*output, &frame);
   diagnosis_.Proc(frame, *output);

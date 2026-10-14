@@ -28,6 +28,8 @@ struct HistoryFitPrediction {
   std::string reference_id;
   std::string reference_type;
   double reference_timestamp_sec = 0.0;
+  // Historical fit rates for direction/diagnostics only. Prediction time is
+  // parameterized by native speed along the fitted XY geometry.
   double s_dot = 0.0;
   double l_dot = 0.0;
   double s_residual_m = 0.0;
