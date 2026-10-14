@@ -993,6 +993,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         key, value, &planning_monitor.road_departure_occ_guardrail_margin_m,
         line_num, error_message);
   }
+  if (key == "planning_monitor.road_departure_predicted_occ_guardrail_enabled") {
+    return ApplyBool(
+        key, value,
+        &planning_monitor.road_departure_predicted_occ_guardrail_enabled,
+        line_num, error_message);
+  }
   if (key == "planning_monitor.road_departure_consecutive_frames") {
     return ApplySize(key, value,
                      &planning_monitor.road_departure_consecutive_frames,

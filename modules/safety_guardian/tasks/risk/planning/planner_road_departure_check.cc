@@ -490,6 +490,11 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
   const auto& world_model = frame.world_model();
   const double lane_margin = config.road_departure_margin_m;
   const double guardrail_margin = config.road_departure_occ_guardrail_margin_m;
+  // The predicted (ELKA) channel drives the same future body corners against
+  // physical road boundaries by default. OCC guardrail (type=3/sub_type=28)
+  // polylines are noisy and can falsely trip ELKA, so they are opt-in here.
+  const bool occ_guardrail_enabled =
+      config.road_departure_predicted_occ_guardrail_enabled;
   const LateralDir lateral_dir = DetermineLateralDir(frame);
 
   double earliest_ttc = std::numeric_limits<double>::infinity();
@@ -499,9 +504,11 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
 
   // Test one future body corner against the physical road boundaries.
   // Physical lane boundaries (ROAD_BOUNDARY / CURB / GUARDRAIL lane lines)
-  // and OCC guardrail polylines are used; freespace is intentionally NOT
-  // consulted. Trailer corners only count on the side matching the current
-  // lateral movement direction (same rule as the real-time checks).
+  // are always used; OCC guardrail polylines are only used when
+  // road_departure_predicted_occ_guardrail_enabled is set. Freespace is
+  // intentionally NOT consulted. Trailer corners only count on the side
+  // matching the current lateral movement direction (same rule as the
+  // real-time checks).
   const auto consider_corner = [&](const geom::Point2D& corner,
                                    bool from_trailer, double time_sec) {
     if (time_sec >= earliest_ttc) {
@@ -533,7 +540,7 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
         return;
       }
     }
-    if (allow_left) {
+    if (occ_guardrail_enabled && allow_left) {
       double left_y = 0.0;
       if (FindOccGuardrailY(world_model, corner.x, config, 1, &left_y) &&
           corner.y >= left_y - guardrail_margin) {
@@ -544,7 +551,7 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
         return;
       }
     }
-    if (allow_right) {
+    if (occ_guardrail_enabled && allow_right) {
       double right_y = 0.0;
       if (FindOccGuardrailY(world_model, corner.x, config, -1, &right_y) &&
           corner.y <= right_y + guardrail_margin) {

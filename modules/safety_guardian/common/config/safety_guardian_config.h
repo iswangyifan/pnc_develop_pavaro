@@ -325,6 +325,10 @@ struct PlanningMonitorConfig {
   double road_departure_margin_m = 0.15;
   // OCC guardrail (type=3/sub_type=28) uses a separate margin from lane/freespace.
   double road_departure_occ_guardrail_margin_m = 0.6;
+  // Prediction channel (ELKA): when false, the future-departure check only
+  // uses physical road boundaries (ROAD_BOUNDARY / CURB / GUARDRAIL lane
+  // lines) and ignores OCC guardrail (type=3/sub_type=28) polylines.
+  bool road_departure_predicted_occ_guardrail_enabled = false;
   std::size_t road_departure_consecutive_frames = 3;
   double road_departure_max_abs_sample_x_m = 5.0;
   double road_departure_max_abs_boundary_l_m = 8.0;
