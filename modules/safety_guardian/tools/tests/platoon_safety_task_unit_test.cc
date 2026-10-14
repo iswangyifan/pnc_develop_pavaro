@@ -42,6 +42,7 @@ SafetyGuardianConfig MakeConfig() {
   config.platoon_safety.enabled = true;
   config.platoon_safety.require_follow_ipts_mode = true;
   config.platoon_safety.warning_ttc_sec = 3.0;
+  config.platoon_safety.warning_longitudinal_distance_m = 2.0;
   config.platoon_safety.hard_brake_decel_mps2 = 3.0;
   config.platoon_safety.critical_decel_mps2 = 5.0;
   config.platoon_safety.hard_brake_distance_m = 40.0;
@@ -324,30 +325,63 @@ void TestOverlapAtT0Critical() {
              "zero path TTC meets the CRITICAL TTC threshold without closing");
 }
 
-void TestDivertedPathDoesNotHitDespiteCloseGap() {
+void TestDivertedPathDoesNotHitWhenGapBeyondNearOr() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
+  // gap = 21 - 6 - 5 = 10 m > warning_longitudinal_distance 2 m.
   Frame frame = MakeFollowFrame(20.0, 42, 21.0, 10.0, 0.0, 0.0, 2, "", 0.0,
                                 true, 4.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "diverted-path execute");
   ExpectTrue(!AlarmActive(frame),
-             "laterally cleared planning path must not alarm");
+             "laterally cleared path with gap>2m must not alarm");
   ExpectTrue(FirstPlatoonLeadEvidence(frame) == nullptr,
-             "no evidence when path misses lead");
+             "no evidence when path misses and gap beyond near OR");
+}
+
+void TestCloseGapOrLatchesWithoutPathHit() {
+  PlatoonSafetyTask task(MakeInjector(MakeConfig()));
+  // gap = 8.5 - 6 - 2 = 0.5 m < 2 m; planning diverted so path body misses.
+  Frame frame = MakeFollowFrame(5.0, 42, 8.5, 4.0, 0.0, 0.0, 2, "", 0.0, true,
+                                4.0);
+  ExpectTrue(RunTimes(&task, &frame, 3), "close-gap OR execute");
+  ExpectTrue(AlarmActive(frame) && FrontWarnActive(frame),
+             "bumper gap <2m must latch even when path misses");
+  const auto* evidence = FirstPlatoonLeadEvidence(frame);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->reason.find("platoon_lead_close_gap") !=
+                     std::string::npos,
+             "close-gap OR tags platoon_lead_close_gap");
 }
 
 void TestPlanningStopBehindStoppedLeadDoesNotHit() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
   // Frame-198 style: ego ~4.6 m/s, planning stops at ~4 m; stopped lead rear
-  // is still ~16 m ahead. Coasting at current speed would overlap inside 3 s;
-  // planning v/t must not.
+  // is still ~16 m ahead (gap >> 2 m). Coasting would overlap inside 3 s;
+  // planning v/t must not, and near-gap OR stays off.
   Frame frame = MakeFollowFrame(4.63, 42, 22.74, 13.0, 0.0, 0.0, 2, "", 0.0,
                                 false);
   FillStoppingPlanningPath(&frame, 4.63, 4.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "planning-stop execute");
   ExpectTrue(!AlarmActive(frame),
-             "planning that stops short of a stopped lead must not alarm");
+             "planning that stops short of a far stopped lead must not alarm");
   ExpectTrue(FirstPlatoonLeadEvidence(frame) == nullptr,
              "planning stop-behind-lead must not write PLATOON_LEAD_FCW");
+}
+
+void TestCloseGapOrWithPlanningStopShort() {
+  PlatoonSafetyTask task(MakeInjector(MakeConfig()));
+  // gap = 9.0 - 6 - 1.5 = 1.5 m < 2 m; planning stops at 1 m so tractor
+  // front≈7.0 stays behind lead rear≈7.5 (path miss, gap OR still hits).
+  Frame frame =
+      MakeFollowFrame(4.0, 42, 9.0, 3.0, 0.0, 0.0, 2, "", 0.0, false);
+  FillStoppingPlanningPath(&frame, 4.0, 1.0);
+  ExpectTrue(RunTimes(&task, &frame, 3), "close-gap planning-stop execute");
+  ExpectTrue(AlarmActive(frame),
+             "gap <2m OR must latch even when planning stops short");
+  const auto* evidence = FirstPlatoonLeadEvidence(frame);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->reason.find("platoon_lead_close_gap") !=
+                     std::string::npos,
+             "planning-stop close gap tags platoon_lead_close_gap");
 }
 
 void TestLowDecelTtcRaisesImminent() {
@@ -451,8 +485,10 @@ int main() {
   deepway::safety_guardian::TestSkipsWhenEgoSpeedNotAboveMin();
   deepway::safety_guardian::TestPathCollisionLatchesAfterThreeFrames();
   deepway::safety_guardian::TestOverlapAtT0Critical();
-  deepway::safety_guardian::TestDivertedPathDoesNotHitDespiteCloseGap();
+  deepway::safety_guardian::TestDivertedPathDoesNotHitWhenGapBeyondNearOr();
+  deepway::safety_guardian::TestCloseGapOrLatchesWithoutPathHit();
   deepway::safety_guardian::TestPlanningStopBehindStoppedLeadDoesNotHit();
+  deepway::safety_guardian::TestCloseGapOrWithPlanningStopShort();
   deepway::safety_guardian::TestLowDecelTtcRaisesImminent();
   deepway::safety_guardian::TestLaterTtcLowDecelRaisesImminent();
   deepway::safety_guardian::TestImminentWhenTtcAndDecel();
