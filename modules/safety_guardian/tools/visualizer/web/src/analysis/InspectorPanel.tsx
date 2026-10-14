@@ -15,7 +15,6 @@ import {
   activeAlarmChannels,
   detectedRiskSeverity,
   detectedRiskSource,
-  egoSwayLevelLabel,
   evidenceTargetId,
   evidenceTtcSec,
   collisionEventTtcSec,
@@ -635,7 +634,10 @@ function EvidenceItem({
             {formatEvidenceMetric(collisionTimeSec, 2, "s")}
           </span>
         </span>
-        <span style={{ color: severityColor(severity) }}>{evidence.severity}</span>
+        <span style={{ color: severityColor(severity) }}>
+          {evidence.severity}
+          {evidence.upgraded_by_observer_emergency === true ? " · 手动" : null}
+        </span>
       </summary>
       <div className="evidence-detail">
         <div className="key-evidence-grid">
@@ -655,6 +657,14 @@ function EvidenceItem({
             <span>severity</span>
             <strong style={{ color: severityColor(severity) }}>
               {formatText(evidence.severity)}
+            </strong>
+          </div>
+          <div className="key-evidence-field">
+            <span>upgraded_by_observer_emergency</span>
+            <strong>
+              {evidence.upgraded_by_observer_emergency === true
+                ? "true"
+                : "false"}
             </strong>
           </div>
         </div>
@@ -1038,8 +1048,10 @@ function RiskTab({
             >
               {detectedSeverity} · {String(detectedSource)}
             </span>
+            {outputDiffers ? (
+              <span className="risk-summary-head-mismatch">mismatch</span>
+            ) : null}
             <span className="risk-summary-head-meta">
-              {outputDiffers ? "mismatch · " : null}
               out {outputSeverity} · {String(frame?.risk?.source ?? "NONE")}
             </span>
           </summary>
@@ -1063,10 +1075,6 @@ function RiskTab({
             <div>
               <dt>collision events</dt>
               <dd>{collisionEvents.length}</dd>
-            </div>
-            <div>
-              <dt>画龙</dt>
-              <dd>{egoSwayLevelLabel(alarms)}</dd>
             </div>
           </dl>
           {outputDiffers ? (

@@ -86,8 +86,8 @@ struct RiskEvidence {
   SuggestedAction suggested_action;
   std::string reason;
   // True when this written evidence was WARNING→IMMINENT by observer
-  // emergency confirm (V2V manual_emergency_brake). Hold memory stays false.
-  bool upgraded_by_manual_emergency_brake = false;
+  // emergency confirm (ego emergency_light_signal rising edge). Hold stays false.
+  bool upgraded_by_observer_emergency = false;
 };
 
 inline bool IsObstacleRiskType(RiskType type) {

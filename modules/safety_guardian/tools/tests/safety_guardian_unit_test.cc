@@ -80,8 +80,8 @@ bool SameRiskEvidence(const RiskEvidence &lhs, const RiskEvidence &rhs) {
          lhs.suggested_action.lon_not_action ==
              rhs.suggested_action.lon_not_action &&
          lhs.reason == rhs.reason &&
-         lhs.upgraded_by_manual_emergency_brake ==
-             rhs.upgraded_by_manual_emergency_brake;
+         lhs.upgraded_by_observer_emergency ==
+             rhs.upgraded_by_observer_emergency;
 }
 
 void ExpectNoOccCollisionLedger(const Frame &frame,

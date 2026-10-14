@@ -84,6 +84,9 @@ export function VehicleStatePanel({
     frame?.ego?.ipts_function_mode_req,
     frame?.ego?.ipts_function_mode_req_name,
   );
+  const hazard = frame?.ego?.emergency_light_signal;
+  const hazardText =
+    hazard == null ? "-" : hazard ? "开" : "关";
   const speedKph =
     speedMps == null || !Number.isFinite(speedMps)
       ? "-"
@@ -98,6 +101,7 @@ export function VehicleStatePanel({
     accelerationMps2 != null && Number.isFinite(accelerationMps2)
       ? `${formatNumber(accelerationMps2, 2)}m/s²`
       : null,
+    hazard === true ? "双闪" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -164,6 +168,14 @@ export function VehicleStatePanel({
           <div className="vehicle-state-row">
             <span>Ipts</span>
             <strong>{iptsText}</strong>
+          </div>
+          <div
+            className={`vehicle-state-row ${
+              hazard == null ? "" : hazard ? "status-warn" : "status-ok"
+            }`}
+          >
+            <span>双闪</span>
+            <strong>{hazardText}</strong>
           </div>
         </div>
       )}

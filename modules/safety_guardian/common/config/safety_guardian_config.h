@@ -771,9 +771,12 @@ struct PlatoonSafetyConfig {
   // When true: require IPTS follow modes (2/3) and exact follow_vehicle_id↔lead.id
   // match. When false: skip both; unmatched ID falls back to the sole lead.
   bool require_follow_ipts_mode = false;
-  // Observer emergency confirm: hold upgradeable WARNING, upgrade to IMMINENT
-  // while V2V manual_emergency_brake is true. Default off.
+  // Observer emergency confirm. Default off.
+  // WARNING → Hold (TTL warning_hold_sec); confirm rising edge → IMMINENT for
+  // upgrade_hold_frames then clear Hold.
   bool observer_emergency_confirm_enabled = false;
+  double observer_emergency_warning_hold_sec = 1.5;
+  std::size_t observer_emergency_upgrade_hold_frames = 3;
 };
 
 // ---------------------------------------------------------------------------

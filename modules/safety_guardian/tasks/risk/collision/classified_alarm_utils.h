@@ -1296,7 +1296,10 @@ inline bool HasSharedTargetId(const std::unordered_set<std::string>& a,
 
 // Same-ID classified HMI priority (ledger unchanged):
 // REAR_FAST_APPROACH > SIDE_SQUEEZE > POTENTIAL_CUT_IN > FRONT_VEHICLE/FRONT_VRU.
-// Clears only class lamps; direction lamps stay as written by tasks.
+// Class lamps cleared by priority. Side direction lamps stay as written by
+// tasks. When cut-in / front_veh / front_vru class lamps are suppressed by a
+// higher same-id priority, also clear their corresponding front_warn unless
+// another front class lamp remains.
 inline void SuppressSameIdClassifiedHmiAlarms(AlarmOutput* alarms,
                                               const RiskLedger& ledger) {
   if (alarms == nullptr) {
@@ -1335,16 +1338,31 @@ inline void SuppressSameIdClassifiedHmiAlarms(AlarmOutput* alarms,
   if (HasSharedTargetId(rear_ids, squeeze_ids)) {
     alarms->side_squeeze_warn.active = false;
   }
-  if (HasSharedTargetId(squeeze_ids, cutin_ids)) {
+  const bool suppress_cutin = HasSharedTargetId(squeeze_ids, cutin_ids);
+  if (suppress_cutin) {
     alarms->potential_cut_in_warn.active = false;
   }
-  if (HasSharedTargetId(squeeze_ids, front_veh_ids) ||
-      HasSharedTargetId(cutin_ids, front_veh_ids)) {
+  const bool suppress_front_veh =
+      HasSharedTargetId(squeeze_ids, front_veh_ids) ||
+      HasSharedTargetId(cutin_ids, front_veh_ids);
+  if (suppress_front_veh) {
     alarms->front_veh_collision_warn.active = false;
   }
-  if (HasSharedTargetId(squeeze_ids, front_vru_ids) ||
-      HasSharedTargetId(cutin_ids, front_vru_ids)) {
+  const bool suppress_front_vru =
+      HasSharedTargetId(squeeze_ids, front_vru_ids) ||
+      HasSharedTargetId(cutin_ids, front_vru_ids);
+  if (suppress_front_vru) {
     alarms->front_vru_collision_warn.active = false;
+  }
+  if ((suppress_cutin || suppress_front_veh || suppress_front_vru) &&
+      !alarms->front_veh_collision_warn.active &&
+      !alarms->front_vru_collision_warn.active &&
+      !alarms->potential_cut_in_warn.active &&
+      !alarms->front_blind_zone_warn.active &&
+      !alarms->wrong_way_veh_warn.active &&
+      !alarms->multiple_vru_warn.active &&
+      !alarms->vru_abnormal_behavior_warn.active) {
+    alarms->front_warn.active = false;
   }
 }
 

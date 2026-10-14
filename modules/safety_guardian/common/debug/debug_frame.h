@@ -71,6 +71,9 @@ struct DebugEgo {
   bool has_ipts_function_mode_req = false;
   int32_t ipts_function_mode_req = -1;
   std::string ipts_function_mode_req_name;
+  // Chassis VehicleBodyInfo.emergency_light_signal (hazard / 双闪).
+  bool has_emergency_light_signal = false;
+  bool emergency_light_signal = false;
   std::vector<DebugPoint2D> polygon;
   DebugPoint2D hitch_point;
   bool hitch_point_valid = false;
@@ -341,7 +344,7 @@ struct DebugRiskDetails {
 };
 
 // Mirrors RiskEvidence { id, key, type, severity, details, suggested_action,
-// reason, upgraded_by_manual_emergency_brake }.
+// reason, upgraded_by_observer_emergency }.
 struct DebugRiskEvidence {
   std::string evidence_id;
   std::string evidence_key;
@@ -350,7 +353,7 @@ struct DebugRiskEvidence {
   DebugRiskDetails details;
   DebugSuggestedAction suggested_action;
   std::string reason;
-  bool upgraded_by_manual_emergency_brake = false;
+  bool upgraded_by_observer_emergency = false;
 };
 
 struct DebugAction {
