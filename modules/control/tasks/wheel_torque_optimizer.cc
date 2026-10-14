@@ -487,7 +487,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
            << ", cmd_after=" << acceleration_cmd;
     // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(decel_error);
     // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(decel_error_kalman);
-    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_three(decel_compensation);
+    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_three(decel_compensation);
   } else {
     is_decel_feedback_enabled = false;
     decel_error_integral_ = 0.0;
@@ -556,7 +556,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     if(is_stop_point_valid && preview_acceleration_reference_ < 0.1) {  // 预瞄点加速度小于0.1，才进行定点停车逻辑；防止起步被锁死 L4-36660
       const double ego_speed = pnc::TruckStateProvider::speed();
 
-      if (stop_point_distance > 0.30) {
+      if (stop_point_distance > 0.30 && stop_point_distance < 8.0) {
         double acc_exp = -(ego_speed * ego_speed) / (2.0 * stop_point_distance);
         acc_exp = pnc::Clamp(acc_exp, -2.0, 0.0);
 
@@ -609,8 +609,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = std::min(acceleration_cmd, -2.0);
-      // acceleration_cmd = std::max(-2.0,
-      //     previous_acceleration_cmd_ - config_.vehicle_jerk_limit() * FLAGS_control_period);
+      acceleration_cmd = std::max(-2.0,
+          previous_acceleration_cmd2_ - config_.vehicle_jerk_limit() * FLAGS_control_period);
       cmd->set_standstill_brake(true);
       cmd->mutable_vehicle_body_control()->set_temporary_stop_request(true);
       ADEBUG << "STOP Logic: Triggered, entering hold mode.";
@@ -620,13 +620,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = std::min(acceleration_cmd, -2.0);
-      // acceleration_cmd = std::max(-2.0,
-      //     previous_acceleration_cmd_ - config_.vehicle_jerk_limit() * FLAGS_control_period);
       cmd->set_standstill_brake(true);
       cmd->mutable_vehicle_body_control()->set_temporary_stop_request(true);
       ADEBUG << "STOP Logic: Triggered, entering hold mode.";
     }
-
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_three(acceleration_cmd);  // 用来排查保持坡停逻辑，但是减速度请求为0问题
     // 退出保持别拿 wheel_torque_cmd 判：里面的扭矩观测器每帧在复位值(静阻力)和
     // 收敛值(≈0)之间跳，光这一项就有 ±1400N·m，比阈值还大，保持模式会逐帧通断，
     // 下发加速度在 -2 和 -0.0x 之间抖。改用滤波后的期望加速度判是否要起步，
@@ -657,20 +655,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
     wheel_torque_cmd = wheel_torque_cmd_standstill_;
   }
-
+  debug->set_acc_after_slope_compensation(acceleration_cmd); // 用来排查保持坡停逻辑，但是减速度请求为0问题
   // 博世EBS临停保压模式请求
   if (is_bosch_ebs && is_in_lane_break_hold_mode_) {
     cmd->set_ebs_tmp_stop_req(true);
   } else {
     cmd->set_ebs_tmp_stop_req(false);
   }
-
-  // // 扭矩补偿
-  // if (pnc::TruckStateProvider::speed() <= 2.0) {
-  //   wheel_torque_cmd = 1.0 * wheel_torque_cmd;
-  // } else {
-  //   wheel_torque_cmd = 1.4 * wheel_torque_cmd;
-  // }
+  previous_acceleration_cmd2_ = acceleration_cmd;
 
   ADEBUG << "wheel_torque_cmd after "
             "InverseLongitudinalModel: "
