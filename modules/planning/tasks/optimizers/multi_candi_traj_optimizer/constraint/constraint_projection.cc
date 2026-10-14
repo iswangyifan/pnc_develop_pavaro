@@ -656,7 +656,9 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
 
   // 只量车身多边形的实际重叠。车身撞上一步都不能忍，不设时长门槛。
   double worst_penetration = kConflictDeadBand;
-  int worst_idx = WorstConflictStep(obs.geo_polys, X_ref, &worst_penetration);
+  int worst_idx =
+      WorstConflictStep(obs.geo_polys, X_ref, &worst_penetration, nullptr,
+                        &out.first_step, &out.conflict_steps);
 
   // 车身撞不上，再看横向余量够不够：够就完全不管，不够只做贴让。
   const bool body_conflict = worst_idx >= 0;
@@ -699,30 +701,39 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
     }
   }
 
+  // 冲突开始那一步它不在自车前面、又比自车快，就是它从后面超上来。判据与
+  // 上面 skip 同一口径，geo_polys 已含自车轮廓，比的是它的尾沿。
+  const int first_idx = out.first_step;
+  const Position t_first(std::cos(X_ref[first_idx](2)),
+                         std::sin(X_ref[first_idx](2)));
+  const ConvexCollisionPoly& geo_first =
+      obs.geo_polys[first_idx].valid ? obs.geo_polys[first_idx]
+                                     : obs.collision_polys[first_idx];
+  if (-SupportValue(geo_first, -t_first) <=
+      t_first.dot(X_ref[first_idx].head<2>())) {
+    const State& obs_first = obs.prediction[first_idx];
+    // 正值是它比自车快
+    out.dv = obs_first(3) * std::cos(obs_first(2) - X_ref[first_idx](2)) -
+             X_ref[first_idx](3);
+    // 无车道线时它从后面超上来：横向是它的事，自车不让。没有车道线截住避让
+    // 量，按余量让会一路把自车推向另一侧；预测里它并进来撞上车身也一样，
+    // 种子已经撞上的那几步出口检查不拿它判拒（L4-38285）。
+    if (frame != nullptr && frame->ego_lane_id().empty() && out.dv > 0.0) {
+      out.reason = Reason::kLanelessOvertaker;
+      // 死区内的重叠也算，否则输出多几厘米就被拒
+      for (int i = 1; i <= horizon_; ++i) {
+        if (obs.geo_polys[i].valid &&
+            SignedDistance(obs.geo_polys[i], X_ref[i].head<2>()) < 0.0) {
+          out.seed_overlap_step = i;
+          break;
+        }
+      }
+      return out;
+    }
+  }
+
   bool cut_in = false;
   if (!body_conflict) {
-    // 冲突开始那一步它不在自车前面、又比自车快，就是它从后面超上来。判据与
-    // 上面 skip 同一口径，geo_polys 已含自车轮廓，比的是它的尾沿。
-    const int first_idx = out.first_step;
-    const Position t_first(std::cos(X_ref[first_idx](2)),
-                           std::sin(X_ref[first_idx](2)));
-    const ConvexCollisionPoly& geo_first =
-        obs.geo_polys[first_idx].valid ? obs.geo_polys[first_idx]
-                                       : obs.collision_polys[first_idx];
-    if (-SupportValue(geo_first, -t_first) <=
-        t_first.dot(X_ref[first_idx].head<2>())) {
-      const State& obs_first = obs.prediction[first_idx];
-      // 正值是它比自车快
-      out.dv = obs_first(3) * std::cos(obs_first(2) - X_ref[first_idx](2)) -
-               X_ref[first_idx](3);
-      // 无车道线时它从后面超上来：横向是它的事，自车不让。没有车道线截住避让
-      // 量，按余量让会一路把自车推向另一侧；弯道里两辆长车按刚体算，净距还会
-      // 少算几十厘米。
-      if (frame != nullptr && frame->ego_lane_id().empty() && out.dv > 0.0) {
-        out.reason = Reason::kLanelessOvertaker;
-        return out;
-      }
-    }
     if (out.conflict_steps < kMinConflictSteps) {
       // 能让多少交给墙的可达上限，不按"来不来得及"整个丢掉。
       out.reason = Reason::kBriefCrowding;
@@ -1705,6 +1716,11 @@ ConstraintProjection::CheckOutputPenetration(
       full_max = std::max(full_max, -d_full);
       if (is_crossing) {
         crossing_max = std::max(crossing_max, -d_full);
+      }
+      // 不让的后方超车，种子已经撞上的步不算
+      if (obs.treatment.seed_overlap_step > 0 &&
+          i >= obs.treatment.seed_overlap_step) {
+        continue;
       }
       MinkowskiSumConvexInto(body, fp.geo[i], &poly);
       if (!poly.valid) {
