@@ -254,13 +254,47 @@ bool FindRoadBoundaryAtSample(const WorldModel& world_model,
     if (explicit_side != 0 && explicit_side != side) {
       continue;
     }
+    // Pre-scan: only count hard boundary segments that are forward of
+    // the sample point (within the search window).  Curb points behind
+    // the vehicle (e.g. the first 9 points of right_road_boundary whose
+    // curb type lies behind ego) do NOT verify the line as a physical
+    // forward boundary.
+    bool line_verified = false;
+    for (std::size_t ci = 1; ci < line.points.size(); ++ci) {
+      if (!IsHardRoadBoundarySegment(line.points[ci - 1], line.points[ci])) {
+        continue;
+      }
+      const Point2D seg_start = ToPoint(line.points[ci - 1]);
+      const Point2D seg_end = ToPoint(line.points[ci]);
+      const double mid_x = (seg_start.x + seg_end.x) * 0.5;
+      const double mid_y = (seg_start.y + seg_end.y) * 0.5;
+      const double dx = mid_x - center.x;
+      const double dy = mid_y - center.y;
+      const double longitudinal = dx * forward.x + dy * forward.y;
+      if (longitudinal < -search_window) {
+        continue;  // behind the sample point, skip
+      }
+      if (longitudinal > search_window) {
+        continue;  // too far ahead, skip
+      }
+      line_verified = true;
+      break;
+    }
+    // Don't use a purely virtual line that has no hard segment ahead.
+    if (!line_verified) {
+      continue;
+    }
+
     for (std::size_t i = 1; i < line.points.size(); ++i) {
       const Point2D start = ToPoint(line.points[i - 1]);
       const Point2D end = ToPoint(line.points[i]);
-      if (!geom::IsFinitePoint(start) || !geom::IsFinitePoint(end) ||
-          !IsHardRoadBoundarySegment(line.points[i - 1], line.points[i])) {
+      if (!geom::IsFinitePoint(start) || !geom::IsFinitePoint(end)) {
         continue;
       }
+      // Once the line is verified (has at least one hard segment), accept
+      // all segments from it — virtual points at long range are still useful
+      // as the line trajectory is reliable. Individual segment hardness is
+      // no longer required at the segment level.
       const Point2D closest = ClosestPointOnSegment(center, start, end);
       const double dx = closest.x - center.x;
       const double dy = closest.y - center.y;
@@ -587,10 +621,14 @@ bool FreeSpaceTask::Execute(Frame* frame, GuardianOutput* output) {
         *world_model, free_space_config, point, 1, &left_l);
     const bool has_right = FindRoadBoundaryAtSample(
         *world_model, free_space_config, point, -1, &right_l);
-    if (has_left && has_right) {
+    // Accept boundary if at least one side is found.  Road departure /
+    // freespace prediction checks each side independently, so both sides
+    // are not required.  The missing side is set to a generous default so
+    // that free_intervals cover the full passable range.
+    if (has_left || has_right) {
       sample.has_road_boundary = true;
-      sample.road_left_l = left_l;
-      sample.road_right_l = right_l;
+      sample.road_left_l = has_left ? left_l : 1.0e9;
+      sample.road_right_l = has_right ? right_l : -1.0e9;
     } else if (free_space_config.use_default_boundary_when_missing) {
       freespace->used_default_road_boundary = true;
       sample.has_road_boundary = false;

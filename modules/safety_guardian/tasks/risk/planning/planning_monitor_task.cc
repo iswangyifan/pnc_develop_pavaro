@@ -99,6 +99,18 @@ void PlanningMonitorTask::RecordIssue(
     type = RiskType::EGO_HARD_STEERING;
   } else if (result.code == "PLANNER_ROAD_DEPARTURE") {
     type = RiskType::EGO_ROAD_DEPARTURE;
+    // Use predicted TTC from freespace_prediction to set severity.
+    // The prediction detects future road-boundary departure via yaw-rate
+    // trajectory projection before the vehicle physically reaches the edge.
+    const auto& elka = injector_->internal()->config().elka;
+    if (std::isfinite(result.predicted_ttc_sec) &&
+        result.predicted_ttc_sec < 100.0) {
+      if (result.predicted_ttc_sec < elka.prediction_critical_ttc_sec) {
+        severity = RiskSeverity::CRITICAL;
+      } else if (result.predicted_ttc_sec < elka.prediction_imminent_ttc_sec) {
+        severity = RiskSeverity::IMMINENT;
+      }
+    }
   }
   if (type != RiskType::UNKNOWN) {
     frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(

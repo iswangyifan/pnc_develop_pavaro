@@ -188,9 +188,17 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
     auto* internal = injector_->internal().get();
     const auto avoidance_state = UpdateSearchFsm(*frame, internal);
     if (avoidance_state != SearchFsmState::ACTIVE) {
-      lateral_tracker_.Reset();
-      output->reason = internal->search_fsm_reason();
-      return true;
+      // ELKA correction uses the lane centerline trajectory; track it even
+      // when the obstacle-avoidance FSM is not ACTIVE.
+      const auto& sg_selected =
+          frame->safety_codriver_model().action_workspace.selected_trajectory();
+      const bool is_elka =
+          sg_selected.source == RiskType::EGO_ROAD_DEPARTURE;
+      if (!is_elka) {
+        lateral_tracker_.Reset();
+        output->reason = internal->search_fsm_reason();
+        return true;
+      }
     }
     if (internal->followed_escape_path().valid &&
         (selected == nullptr || !selected->valid) &&

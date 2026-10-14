@@ -116,6 +116,35 @@ bool ParseControlPermissionLevel(const std::string &text,
   return false;
 }
 
+bool ParseRiskSeverity(const std::string &text, RiskSeverity *severity) {
+  if (severity == nullptr) {
+    return false;
+  }
+  std::string upper;
+  upper.reserve(text.size());
+  for (char ch : text) {
+    upper.push_back(
+        static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+  }
+  if (upper == "NONE") {
+    *severity = RiskSeverity::NONE;
+    return true;
+  }
+  if (upper == "WARNING") {
+    *severity = RiskSeverity::WARNING;
+    return true;
+  }
+  if (upper == "IMMINENT") {
+    *severity = RiskSeverity::IMMINENT;
+    return true;
+  }
+  if (upper == "CRITICAL") {
+    *severity = RiskSeverity::CRITICAL;
+    return true;
+  }
+  return false;
+}
+
 bool ParseObstacleDirectionSource(const std::string &text,
                                  ObstacleDirectionSource *source) {
   if (source == nullptr) {
@@ -2108,6 +2137,69 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "lateral_escape.front_critical_overlap_brake_m") {
     return ApplyDouble(key, value,
                        &lateral_escape.front_critical_overlap_brake_m, line_num,
+                       error_message);
+  }
+
+  auto &elka = config->elka;
+  if (key == "elka.enabled") {
+    return ApplyBool(key, value, &elka.enabled, line_num, error_message);
+  }
+  if (key == "elka.min_severity") {
+    if (!ParseRiskSeverity(value, &elka.min_severity)) {
+      SetError(line_num,
+               "invalid risk severity for " + key +
+                   " (expected NONE/WARNING/IMMINENT/CRITICAL)",
+               error_message);
+      return false;
+    }
+    return true;
+  }
+  // NOTE: no elka.min_speed_mps / elka.max_speed_mps — ELKA has no speed gate.
+  if (key == "elka.target_l_offset_m") {
+    return ApplyDouble(key, value, &elka.target_l_offset_m, line_num,
+                       error_message);
+  }
+  if (key == "elka.target_l_slew_mps") {
+    return ApplyDouble(key, value, &elka.target_l_slew_mps, line_num,
+                       error_message);
+  }
+  if (key == "elka.max_lateral_accel_mps2") {
+    return ApplyDouble(key, value, &elka.max_lateral_accel_mps2, line_num,
+                       error_message);
+  }
+  if (key == "elka.completion_l_threshold_m") {
+    return ApplyDouble(key, value, &elka.completion_l_threshold_m, line_num,
+                       error_message);
+  }
+  if (key == "elka.max_active_sec") {
+    return ApplyDouble(key, value, &elka.max_active_sec, line_num,
+                       error_message);
+  }
+  if (key == "elka.prediction_imminent_ttc_sec") {
+    return ApplyDouble(key, value, &elka.prediction_imminent_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "elka.prediction_critical_ttc_sec") {
+    return ApplyDouble(key, value, &elka.prediction_critical_ttc_sec, line_num,
+                       error_message);
+  }
+  if (key == "elka.centerline_fallback") {
+    return ApplyBool(key, value, &elka.centerline_fallback, line_num,
+                     error_message);
+  }
+  if (key == "elka.exit_on_completion") {
+    return ApplyBool(key, value, &elka.exit_on_completion, line_num,
+                     error_message);
+  }
+  if (key == "elka.evidence_hold_sec") {
+    return ApplyDouble(key, value, &elka.evidence_hold_sec, line_num,
+                       error_message);
+  }
+  if (key == "elka.brake_enabled") {
+    return ApplyBool(key, value, &elka.brake_enabled, line_num, error_message);
+  }
+  if (key == "elka.brake_deceleration_mps2") {
+    return ApplyDouble(key, value, &elka.brake_deceleration_mps2, line_num,
                        error_message);
   }
   if (key == "virtual_scene.enabled") {
