@@ -26,6 +26,7 @@ class TrajectoryStitcher {
       const bool safety_guardian_emergency_steering_required,
       const planning::LaneBreakDeciderStatus& lane_break_status,
       const pnc::GlobalLocalizeState& global_loc_state,
+      const pnc::HNPStatus::Status last_hnp_status,
       const double current_timestamp,
       const double master_control_time,
       const double planning_cycle_time, 
@@ -42,6 +43,10 @@ class TrajectoryStitcher {
                              const double current_timestamp,
                              const double master_control_time);
 
+  // MRM 刚触发：上一帧 HNP 不是 MRM，这一帧是
+  static bool IsMrmOnset(const pnc::HNPStatus* const hnp_status,
+                         const pnc::HNPStatus::Status last_hnp_status);
+
  private:
   static std::vector<pnc::TrajectoryPoint> ComputeReinitStitchingTrajectory(
       const double planning_cycle_time, const pnc::TruckState& truck_state);
@@ -53,6 +58,11 @@ class TrajectoryStitcher {
   ComputeLateralReinitStitchingTrajectory(
       const pnc::TruckState& truck_state,
       pnc::TrajectoryPoint& time_matched_point);
+
+  static std::vector<pnc::TrajectoryPoint>
+  ComputeLongitudinalReinitStitchingTrajectory(
+      const pnc::TruckState& truck_state,
+      const pnc::TrajectoryPoint& position_matched_point);
 
   static pnc::TrajectoryPoint ComputeTrajectoryPointFromVehicleState(
       const pnc::TruckState& truck_state);
