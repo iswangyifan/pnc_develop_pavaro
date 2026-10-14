@@ -566,7 +566,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     if(is_stop_point_valid && preview_acceleration_reference_ < 0.1) {  // 预瞄点加速度小于0.1，才进行定点停车逻辑；防止起步被锁死 L4-36660
       const double ego_speed = pnc::TruckStateProvider::speed();
 
-      if (stop_point_distance > 0.30 && stop_point_distance < 8.0) {
+      if (stop_point_distance > 0.30) {
         double acc_exp = -(ego_speed * ego_speed) / (2.0 * stop_point_distance);
         acc_exp = pnc::Clamp(acc_exp, -2.0, 0.0);
 
