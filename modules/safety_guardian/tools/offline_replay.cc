@@ -23,6 +23,7 @@
 #include "common/input/input_snapshot.h"
 #include "common/risk/risk_common.h"
 #include "common/risk/risk_evidence.h"
+#include "common/risk/lon_brake_decel.h"
 #include "common/config/safety_guardian_config_loader.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "safety_guardian.h"
@@ -293,8 +294,8 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   debug_evidence.type = evidence.type;
   debug_evidence.severity = evidence.severity;
   debug_evidence.reason = evidence.reason;
-  debug_evidence.upgraded_by_manual_emergency_brake =
-      evidence.upgraded_by_manual_emergency_brake;
+  debug_evidence.upgraded_by_observer_emergency =
+      evidence.upgraded_by_observer_emergency;
 
   debug_evidence.suggested_action.lateral_not_action =
       evidence.suggested_action.lateral_not_action;
@@ -574,7 +575,7 @@ DebugObstacleRegion BuildDebugObstacleRegion(
 
 DebugObstacle BuildDebugPredictionObstacle(
     const WorldModelObstacle& obstacle, const WorldModel& world_model,
-    const SafetyGuardianConfig& config) {
+    const SafetyGuardianConfig& config, const EgoState& ego) {
   DebugObstacle debug_obstacle;
   debug_obstacle.id = obstacle.id;
   debug_obstacle.x = obstacle.x;
@@ -584,17 +585,25 @@ DebugObstacle BuildDebugPredictionObstacle(
       FindProcessedPredictionObstacle(world_model, obstacle.id);
   const WorldModelObstacle& kinematics =
       processed != nullptr ? *processed : obstacle;
+  if (processed != nullptr) {
+    ComputeForwardRequiredDecelMps2(
+        *processed, ego, config.ego_geometry.ego_front_offset_m,
+        &debug_obstacle.req_decel_mps2, &config.lon_brake.safety_dist_speed_kph,
+        &config.lon_brake.safety_dist_m, config.lon_brake.decel_gain,
+        config.lon_brake.response_time_sec);
+  }
   debug_obstacle.vx = kinematics.vx;
   debug_obstacle.vy = kinematics.vy;
   debug_obstacle.native_vx = kinematics.native_vx;
   debug_obstacle.native_vy = kinematics.native_vy;
   debug_obstacle.kalman_vx = kinematics.kalman_vx;
   debug_obstacle.kalman_vy = kinematics.kalman_vy;
-  debug_obstacle.fitted_vx = kinematics.fitted_vx;
-  debug_obstacle.fitted_vy = kinematics.fitted_vy;
   debug_obstacle.fitted_heading = kinematics.fitted_heading;
-  debug_obstacle.has_fitted_velocity = kinematics.has_fitted_velocity;
-  debug_obstacle.velocity_source = kinematics.velocity_source;
+  debug_obstacle.tangential_accel_mps2 = kinematics.speed_accel_filter.valid
+      ? kinematics.speed_accel_filter.accel_mps2
+      : std::numeric_limits<double>::quiet_NaN();
+  debug_obstacle.has_fitted_direction = kinematics.has_fitted_direction;
+  debug_obstacle.direction_source = kinematics.direction_source;
   debug_obstacle.history_timestamp_sec = kinematics.history_timestamp_sec;
   debug_obstacle.history_span_sec = kinematics.history_span_sec;
   debug_obstacle.history_motion_valid = kinematics.history_motion_valid;
@@ -925,7 +934,7 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
   frame.prediction_obstacles.reserve(world_model.prediction_obstacles.size());
   for (const auto& obstacle : world_model.prediction_obstacles) {
     frame.prediction_obstacles.emplace_back(
-        BuildDebugPredictionObstacle(obstacle, world_model, config));
+        BuildDebugPredictionObstacle(obstacle, world_model, config, ego_model.State()));
   }
   if (!frame.prediction_obstacles.empty()) {
     const auto& obstacle = frame.prediction_obstacles.front();

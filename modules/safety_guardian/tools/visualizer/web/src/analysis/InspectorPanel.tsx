@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ObstacleSpeedAccelPanel } from "./ObstacleSpeedAccelPanel";
 
 import {
   ALARM_CHANNEL_LABELS,
@@ -14,7 +15,6 @@ import {
   activeAlarmChannels,
   detectedRiskSeverity,
   detectedRiskSource,
-  egoSwayLevelLabel,
   evidenceTargetId,
   evidenceTtcSec,
   collisionEventTtcSec,
@@ -34,6 +34,9 @@ import {
 export type InspectorTab = "model" | "risk" | "action" | "other";
 
 interface InspectorPanelProps {
+  frames: SafetyGuardianDebugFrame[];
+  currentIndex: number;
+  onSelectFrame: (index: number) => void;
   currentFrame: SafetyGuardianDebugFrame | null;
   activeLateralEscapeCandidateId: string | null;
   onSelectLateralEscapeCandidate: (id: string) => void;
@@ -631,7 +634,10 @@ function EvidenceItem({
             {formatEvidenceMetric(collisionTimeSec, 2, "s")}
           </span>
         </span>
-        <span style={{ color: severityColor(severity) }}>{evidence.severity}</span>
+        <span style={{ color: severityColor(severity) }}>
+          {evidence.severity}
+          {evidence.upgraded_by_observer_emergency === true ? " · 手动" : null}
+        </span>
       </summary>
       <div className="evidence-detail">
         <div className="key-evidence-grid">
@@ -651,6 +657,14 @@ function EvidenceItem({
             <span>severity</span>
             <strong style={{ color: severityColor(severity) }}>
               {formatText(evidence.severity)}
+            </strong>
+          </div>
+          <div className="key-evidence-field">
+            <span>upgraded_by_observer_emergency</span>
+            <strong>
+              {evidence.upgraded_by_observer_emergency === true
+                ? "true"
+                : "false"}
             </strong>
           </div>
         </div>
@@ -1034,8 +1048,10 @@ function RiskTab({
             >
               {detectedSeverity} · {String(detectedSource)}
             </span>
+            {outputDiffers ? (
+              <span className="risk-summary-head-mismatch">mismatch</span>
+            ) : null}
             <span className="risk-summary-head-meta">
-              {outputDiffers ? "mismatch · " : null}
               out {outputSeverity} · {String(frame?.risk?.source ?? "NONE")}
             </span>
           </summary>
@@ -1059,10 +1075,6 @@ function RiskTab({
             <div>
               <dt>collision events</dt>
               <dd>{collisionEvents.length}</dd>
-            </div>
-            <div>
-              <dt>画龙</dt>
-              <dd>{egoSwayLevelLabel(alarms)}</dd>
             </div>
           </dl>
           {outputDiffers ? (
@@ -1388,10 +1400,10 @@ function ActionTab({
                           <dd>{data?.avoidance_path?.length ?? 0}</dd>
                         </div>
                         <div>
-                          <dt>lat acc</dt>
+                          <dt>横向加速度峰值</dt>
                           <dd>
-                            {formatNumber(data?.max_lateral_acceleration_mps2)}{" "}
-                            m/s2
+                            {formatNumber(data?.max_lateral_acceleration_mps2, 3)}{" "}
+                            m/s²
                           </dd>
                         </div>
                       </dl>
@@ -1433,6 +1445,10 @@ function ActionTab({
                           : candidate.selected === true
                           ? "FINAL"
                           : candidateBlockedReason(candidate)}
+                      </span>
+                      <span className="escape-candidate-peak">
+                        横向加速度峰值{" "}
+                        {formatNumber(candidate.max_lateral_acceleration_mps2, 3)} m/s²
                       </span>
                     </button>
                   );
@@ -1605,6 +1621,9 @@ function OtherTab({
 }
 
 export function InspectorPanel({
+  frames,
+  currentIndex,
+  onSelectFrame,
   currentFrame,
   activeLateralEscapeCandidateId,
   onSelectLateralEscapeCandidate,
@@ -1631,7 +1650,8 @@ export function InspectorPanel({
       </nav>
 
       <div className="inspector-tab-body">
-        {tab === "model" ? <ModelTab frame={currentFrame} /> : null}
+        {tab === "model" ? <><ObstacleSpeedAccelPanel frames={frames} currentIndex={currentIndex}
+          onSelectFrame={onSelectFrame} /><ModelTab frame={currentFrame} /></> : null}
         {tab === "risk" ? <RiskTab frame={currentFrame} /> : null}
         {tab === "action" ? (
           <ActionTab

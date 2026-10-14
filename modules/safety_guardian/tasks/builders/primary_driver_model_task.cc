@@ -946,38 +946,52 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   std::vector<WorldModelTrajectoryPoint> followed_escape_path;
   const bool has_followed_escape = LoadFollowedEscapePathInCurrentFrame(
       *injector_->internal(), *frame, &followed_escape_path);
-  if (has_followed_escape &&
+  // Reuse the tracked escape path as the ACTIVE safety trajectory, but do NOT
+  // return early: the yaw-rate and lane-centerline trajectories built below are
+  // required by the predicted road-departure check and by ELKA, so they must be
+  // rebuilt every frame regardless of which active trajectory was chosen.
+  const bool active_from_followed_escape =
+      has_followed_escape &&
       BuildEgoPredictedFromTrackedEscapePath(
           *ego_model, followed_escape_path, motion, guardian_config,
           &ego_model->ego_predicted_trajectory,
-          injector_->internal()->followed_escape_path().deceleration_mps2)) {
-    return true;
-  }
+          injector_->internal()->followed_escape_path().deceleration_mps2);
 
-  const auto ego_trajectory_begin = std::chrono::steady_clock::now();
-  if (is_autonomous && has_planning_path) {
-    BuildEgoPredictedTrajectory(
-        *ego_model, adjusted_planning_path, motion,
-        guardian_config.ego_predicted_trajectory,
-        guardian_config.ego_geometry,
-        guardian_config.ego_geometry.trailer,
-        &ego_model->ego_predicted_trajectory);
+  if (!active_from_followed_escape) {
+    const auto ego_trajectory_begin = std::chrono::steady_clock::now();
+    if (is_autonomous && has_planning_path) {
+      BuildEgoPredictedTrajectory(
+          *ego_model, adjusted_planning_path, motion,
+          guardian_config.ego_predicted_trajectory,
+          guardian_config.ego_geometry,
+          guardian_config.ego_geometry.trailer,
+          &ego_model->ego_predicted_trajectory);
+    } else {
+      BuildEgoPredictedTrajectoryFromVehicleMotion(
+          *ego_model, motion, guardian_config.ego_predicted_trajectory,
+          guardian_config.ego_geometry,
+          guardian_config.ego_geometry.trailer,
+          guardian_config.lateral_escape.tractor_wheel_base_m,
+          guardian_config.lateral_escape.steering_ratio,
+          filtered_yaw_rate_radps,
+          &ego_model->ego_predicted_trajectory);
+    }
+    AddPerfTrace(frame, "ActiveEgoTrajectoryBuild",
+                 ElapsedMs(ego_trajectory_begin),
+                 "planning_points=" +
+                     std::to_string(adjusted_planning_path.size()) +
+                     ";usable_points=" +
+                     std::to_string(usable_planning_point_count) +
+                     ";autonomous=" + (is_autonomous ? "true" : "false") +
+                     ";source=" +
+                     (is_autonomous && has_planning_path ? "planning"
+                                                         : "motion"));
   } else {
-    BuildEgoPredictedTrajectoryFromVehicleMotion(
-        *ego_model, motion, guardian_config.ego_predicted_trajectory,
-        guardian_config.ego_geometry,
-        guardian_config.ego_geometry.trailer,
-        guardian_config.lateral_escape.tractor_wheel_base_m,
-        guardian_config.lateral_escape.steering_ratio,
-        filtered_yaw_rate_radps,
-        &ego_model->ego_predicted_trajectory);
+    AddPerfTrace(frame, "ActiveEgoTrajectoryBuild", 0.0,
+                 "planning_points=0;usable_points=0;autonomous=" +
+                     std::string(is_autonomous ? "true" : "false") +
+                     ";source=followed_escape");
   }
-  AddPerfTrace(frame, "ActiveEgoTrajectoryBuild",
-               ElapsedMs(ego_trajectory_begin),
-               "planning_points=" + std::to_string(adjusted_planning_path.size()) +
-                   ";usable_points=" +
-                   std::to_string(usable_planning_point_count) +
-                   ";autonomous=" + (is_autonomous ? "true" : "false"));
   AddPerfTrace(frame, "TrackingAdjustedPlanningPath", planning_path_ms,
                "planning_points=" +
                    std::to_string(primary_driver->planning.trajectory.size()) +
@@ -1003,9 +1017,13 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
             : 0.0;
   }
   const auto yaw_trajectory_begin = std::chrono::steady_clock::now();
+  // NOTE: the followed-escape path is also tagged SAFETY_GUARDIAN, but it is a
+  // planned escape path, NOT an un-intervened vehicle-motion extrapolation.
+  // Reusing it as the yaw-rate trajectory would poison the road-departure
+  // predictor, so force a fresh vehicle-motion build in that case.
   const bool can_reuse_motion_prediction =
-      geom::IsFinite(filtered_yaw_rate_radps) && motion.valid &&
-      geom::IsFinite(motion.speed_mps) &&
+      !active_from_followed_escape && geom::IsFinite(filtered_yaw_rate_radps) &&
+      motion.valid && geom::IsFinite(motion.speed_mps) &&
       geom::IsFinite(motion.acceleration_mps2) &&
       ego_model->ego_predicted_trajectory.source ==
           EgoPredictedTrajectorySource::SAFETY_GUARDIAN;

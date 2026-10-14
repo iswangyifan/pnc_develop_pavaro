@@ -457,10 +457,73 @@ void TestSuppressSameIdClassifiedHmiAlarms() {
              "same-id squeeze/cut-in must clear front veh lamp");
   ExpectTrue(!alarms.front_vru_collision_warn.active,
              "same-id cut-in must clear front vru lamp");
-  ExpectTrue(alarms.front_warn.active && alarms.left_warn.active,
-             "direction lamps must be untouched");
+  ExpectTrue(!alarms.front_warn.active,
+             "same-id squeeze suppressing cut-in must clear cut-in front_warn");
+  ExpectTrue(alarms.left_warn.active, "side direction lamps must stay");
   ExpectTrue(ledger.evidences().size() == 8,
              "post-pass must not drop ledger evidences");
+}
+
+void TestSuppressSameIdCutInKeepsFrontWarnWhenOtherFrontLampLit() {
+  RiskLedger ledger;
+  AlarmOutput alarms;
+  alarms.side_squeeze_warn.active = true;
+  alarms.potential_cut_in_warn.active = true;
+  alarms.front_blind_zone_warn.active = true;
+  alarms.front_warn.active = true;
+  alarms.right_warn.active = true;
+
+  InjectNearEvidence(&ledger, RiskType::SIDE_SQUEEZE, 138);
+  InjectNearEvidence(&ledger, RiskType::POTENTIAL_CUT_IN, 138);
+
+  classified_alarm::SuppressSameIdClassifiedHmiAlarms(&alarms, ledger);
+
+  ExpectTrue(!alarms.potential_cut_in_warn.active,
+             "same-id squeeze must clear cut-in lamp");
+  ExpectTrue(alarms.front_blind_zone_warn.active,
+             "other front class lamp must stay");
+  ExpectTrue(alarms.front_warn.active,
+             "front_warn must stay when another front class lamp remains");
+  ExpectTrue(alarms.right_warn.active, "side direction lamps must stay");
+}
+
+void TestSuppressSameIdFrontVehClearsFrontWarn() {
+  RiskLedger ledger;
+  AlarmOutput alarms;
+  alarms.side_squeeze_warn.active = true;
+  alarms.front_veh_collision_warn.active = true;
+  alarms.front_warn.active = true;
+  alarms.right_warn.active = true;
+
+  InjectNearEvidence(&ledger, RiskType::SIDE_SQUEEZE, 138);
+  InjectCollisionEvidence(&ledger, RiskType::FRONT_VEHICLE, 138);
+
+  classified_alarm::SuppressSameIdClassifiedHmiAlarms(&alarms, ledger);
+
+  ExpectTrue(!alarms.front_veh_collision_warn.active,
+             "same-id squeeze must clear front veh lamp");
+  ExpectTrue(!alarms.front_warn.active,
+             "suppressing front veh must clear its front_warn");
+  ExpectTrue(alarms.right_warn.active, "side direction lamps must stay");
+}
+
+void TestSuppressSameIdCutInKeepsFrontWarnWhenCutInLampRemains() {
+  RiskLedger ledger;
+  AlarmOutput alarms;
+  alarms.potential_cut_in_warn.active = true;
+  alarms.front_veh_collision_warn.active = true;
+  alarms.front_warn.active = true;
+
+  InjectNearEvidence(&ledger, RiskType::POTENTIAL_CUT_IN, 80);
+  InjectCollisionEvidence(&ledger, RiskType::FRONT_VEHICLE, 80);
+
+  classified_alarm::SuppressSameIdClassifiedHmiAlarms(&alarms, ledger);
+
+  ExpectTrue(!alarms.front_veh_collision_warn.active,
+             "same-id cut-in must clear front veh lamp");
+  ExpectTrue(alarms.potential_cut_in_warn.active, "cut-in lamp must stay");
+  ExpectTrue(alarms.front_warn.active,
+             "front_warn must stay when cut-in class lamp remains");
 }
 
 void TestOtherIdSqueezeDoesNotSuppressRearFastApproach() {
@@ -2119,6 +2182,9 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestSameIdSqueezeKeepsRearLampAtTaskLevel();
   deepway::safety_guardian::TestOtherIdSqueezeDoesNotSuppressRearFastApproach();
   deepway::safety_guardian::TestSuppressSameIdClassifiedHmiAlarms();
+  deepway::safety_guardian::TestSuppressSameIdCutInKeepsFrontWarnWhenOtherFrontLampLit();
+  deepway::safety_guardian::TestSuppressSameIdFrontVehClearsFrontWarn();
+  deepway::safety_guardian::TestSuppressSameIdCutInKeepsFrontWarnWhenCutInLampRemains();
   deepway::safety_guardian::TestRearFastApproachingStoppedEgoIgnored();
   deepway::safety_guardian::TestRearFastApproachingByGapTtc();
   deepway::safety_guardian::TestRearFastApproachingImminentTtcStaysWarning();

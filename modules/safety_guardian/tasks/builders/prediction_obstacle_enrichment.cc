@@ -13,6 +13,7 @@
 
 #include "common/geometry/geometry2d.h"
 #include "common/logger.h"
+#include "common/risk/lon_brake_decel.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -119,7 +120,6 @@ struct PathProjection {
   double distance_m = std::numeric_limits<double>::infinity();
   double tangent_x = 1.0;
   double tangent_y = 0.0;
-  double path_speed = 0.0;
 };
 
 bool ProjectPointToPath(
@@ -181,7 +181,6 @@ bool ProjectPointToPath(
     best.tangent_y = dy / length;
     // Left-positive lateral: rotate tangent by +90 deg -> (-ty, tx).
     best.l = err_x * (-best.tangent_y) + err_y * best.tangent_x;
-    best.path_speed = start.v + t * (end.v - start.v);
     best.distance_m = std::sqrt(distance_sq);
     best_distance_sq = distance_sq;
   }
@@ -601,7 +600,13 @@ void SuppressAdjacentLaneLateralAccel(
   const bool adjacent_lane =
       obstacle->region.ego_left_area || obstacle->region.ego_right_area;
   if (far_laterally || adjacent_lane) {
-    obstacle->ay = 0.0;
+    // Suppress the legacy normal component, retaining signed tangential
+    // acceleration even when the motion direction is rotated in the ego frame.
+    const double heading = std::atan2(obstacle->vy, obstacle->vx);
+    const double along = obstacle->ax * std::cos(heading) +
+                         obstacle->ay * std::sin(heading);
+    obstacle->ax = along * std::cos(heading);
+    obstacle->ay = along * std::sin(heading);
   }
 }
 
@@ -897,13 +902,11 @@ geom::Point2D HistorySampleToCurrentEgo(const ObstacleHistorySample& sample,
                          ego_now.world_y, MakeAxes(ego_now.world_heading));
 }
 
-void FitObstacleVelocityFromHistory(
+void FitObstacleDirectionFromHistory(
     const EgoState& ego, const ObstacleHistoryBuffer& history,
     const PredictionObstacleEnrichmentOptions& options,
     WorldModelObstacle* obstacle) {
-  obstacle->has_fitted_velocity = false;
-  obstacle->fitted_vx = 0.0;
-  obstacle->fitted_vy = 0.0;
+  obstacle->has_fitted_direction = false;
   obstacle->fitted_heading = 0.0;
   obstacle->history_ego_frame.clear();
   obstacle->history_motion_valid = false;
@@ -1047,9 +1050,7 @@ void FitObstacleVelocityFromHistory(
       obstacle->history_fit_residual_m > options.history_fit_residual_gate_m)
     return;
   obstacle->fitted_heading = std::atan2(vy, vx);
-  obstacle->fitted_vx = vx;
-  obstacle->fitted_vy = vy;
-  obstacle->has_fitted_velocity = true;
+  obstacle->has_fitted_direction = true;
 }
 
 void UpdateHistoryMotionState(
@@ -1084,32 +1085,46 @@ void UpdateHistoryMotionState(
                                        : "unknown";
 }
 
-void ApplySelectedObstacleVelocity(
+void ApplySelectedObstacleDirection(
     const PredictionObstacleEnrichmentOptions& options,
     WorldModelObstacle* obstacle) {
-  const char* source_name = ObstacleVelocitySourceName(options.velocity_source);
-  switch (options.velocity_source) {
-    case ObstacleVelocitySource::kNative:
+  const char* source_name = ObstacleDirectionSourceName(options.direction_source);
+  // The source selects direction only. Position/time fits must never replace
+  // the measured speed magnitude used by risk and collision prediction.
+  const auto use_direction = [obstacle, source_name](double vx, double vy) {
+    const double direction_speed = std::hypot(vx, vy);
+    const double native_speed =
+        std::hypot(obstacle->native_vx, obstacle->native_vy);
+    if (std::isfinite(direction_speed) && direction_speed > kEps &&
+        std::isfinite(native_speed)) {
+      obstacle->vx = native_speed * (vx / direction_speed);
+      obstacle->vy = native_speed * (vy / direction_speed);
+      obstacle->direction_source = source_name;
+    } else {
       obstacle->vx = obstacle->native_vx;
       obstacle->vy = obstacle->native_vy;
-      obstacle->velocity_source = source_name;
+      obstacle->direction_source = "native";
+    }
+  };
+  switch (options.direction_source) {
+    case ObstacleDirectionSource::kNative:
+      obstacle->vx = obstacle->native_vx;
+      obstacle->vy = obstacle->native_vy;
+      obstacle->direction_source = source_name;
       break;
-    case ObstacleVelocitySource::kFitted:
-      if (obstacle->has_fitted_velocity) {
-        obstacle->vx = obstacle->fitted_vx;
-        obstacle->vy = obstacle->fitted_vy;
-        obstacle->velocity_source = source_name;
+    case ObstacleDirectionSource::kFitted:
+      if (obstacle->has_fitted_direction) {
+        use_direction(std::cos(obstacle->fitted_heading),
+                      std::sin(obstacle->fitted_heading));
       } else {
         obstacle->vx = obstacle->native_vx;
         obstacle->vy = obstacle->native_vy;
-        obstacle->velocity_source = "native";
+        obstacle->direction_source = "native";
       }
       break;
-    case ObstacleVelocitySource::kKalman:
+    case ObstacleDirectionSource::kKalman:
     default:
-      obstacle->vx = obstacle->kalman_vx;
-      obstacle->vy = obstacle->kalman_vy;
-      obstacle->velocity_source = "kalman";
+      use_direction(obstacle->kalman_vx, obstacle->kalman_vy);
       break;
   }
 }
@@ -1179,18 +1194,16 @@ void EnrichPredictionObstacle(
   obstacle->native_vy = obstacle->vy;
   obstacle->kalman_vx = 0.0;
   obstacle->kalman_vy = 0.0;
-  obstacle->has_fitted_velocity = false;
-  obstacle->fitted_vx = 0.0;
-  obstacle->fitted_vy = 0.0;
+  obstacle->has_fitted_direction = false;
   obstacle->fitted_heading = 0.0;
   obstacle->history_ego_frame.clear();
-  obstacle->velocity_source.clear();
+  obstacle->direction_source.clear();
 
   // ----- 1) Geometry: oriented box + named corners -----
   const geom::Polygon2D obstacle_polygon = BuildObstaclePolygon(*obstacle);
   FillBoxCornersFromPolygon(obstacle_polygon, obstacle);
 
-  // ----- 2) Velocity: native snapshot, whole-history fit, CA Kalman, switch
+  // ----- 2) Native speed, historical direction, CA Kalman diagnostics
   PathProjection projection;
   const bool has_frenet = ProjectPointToPathWithWarmStart(
       obstacle->x, obstacle->y, frenet_path, options, prev_sl_s, &projection);
@@ -1205,11 +1218,15 @@ void EnrichPredictionObstacle(
       measurement_ego != nullptr ? *measurement_ego : ego, *obstacle, options,
       history);
   if (history != nullptr && !obstacle->history_fit_skipped) {
-    FitObstacleVelocityFromHistory(ego, *history, options, obstacle);
-    if (obstacle->has_fitted_velocity) {
+    FitObstacleDirectionFromHistory(ego, *history, options, obstacle);
+    if (obstacle->has_fitted_direction) {
       history->has_trend_velocity = true;
+      const double native_speed =
+          std::hypot(obstacle->native_vx, obstacle->native_vy);
       const auto trend_world = EgoVectorToWorld(
-          obstacle->fitted_vx, obstacle->fitted_vy, MakeAxes(ego.world_heading));
+          native_speed * std::cos(obstacle->fitted_heading),
+          native_speed * std::sin(obstacle->fitted_heading),
+          MakeAxes(ego.world_heading));
       history->trend_world_vx = trend_world.x;
       history->trend_world_vy = trend_world.y;
     } else {
@@ -1221,12 +1238,26 @@ void EnrichPredictionObstacle(
                                 obstacle);
   obstacle->kalman_vx = obstacle->vx;
   obstacle->kalman_vy = obstacle->vy;
-  ApplySelectedObstacleVelocity(options, obstacle);
+  ApplySelectedObstacleDirection(options, obstacle);
   if (obstacle->history_fit_skipped) {
     obstacle->vx = obstacle->native_vx;
     obstacle->vy = obstacle->native_vy;
-    obstacle->velocity_source = "native";
+    obstacle->direction_source = "native";
   }
+  obstacle->speed_accel_filter = UpdateNativeSpeedKalman(
+      obstacle->native_vx, obstacle->native_vy,
+      measurement_timestamp_sec == -1.0 ? timestamp_sec : measurement_timestamp_sec,
+      options.speed_accel, accel_filter != nullptr ? &accel_filter->speed_accel : nullptr);
+  const double motion_heading = std::atan2(obstacle->vy, obstacle->vx);
+  const double tx = std::cos(motion_heading), ty = std::sin(motion_heading);
+  // Historical XY Kalman remains a normal-motion diagnostic. Only native
+  // speed observations determine the signed tangential acceleration.
+  const double normal_accel = -obstacle->ax * ty + obstacle->ay * tx;
+  const double tangential_accel = obstacle->speed_accel_filter.valid
+      ? obstacle->speed_accel_filter.accel_mps2 : 0.0;
+  obstacle->ax = tangential_accel * tx - normal_accel * ty;
+  obstacle->ay = tangential_accel * ty + normal_accel * tx;
+  obstacle->has_acceleration = obstacle->speed_accel_filter.valid;
   const EgoFrameAxes axes = MakeAxes(ego.loc_heading);
   const geom::Point2D ego_v_world = EgoVelocityWorld(ego);
   const geom::Point2D ego_a_world = EgoAccelerationWorld(ego);
@@ -1243,16 +1274,17 @@ void EnrichPredictionObstacle(
   obstacle->accel_x_rel = rel_a_ego.x;
   obstacle->accel_y_rel = rel_a_ego.y;
 
+  obstacle->sl_coordinate.valid = has_frenet;
   // ----- 3) Frenet (s, l) on ego_history + predicted path -----
   // Local window around previous SL_s when available; validate |Δs|,
   // otherwise fall back to a full-path projection.
   if (has_frenet) {
     obstacle->sl_coordinate.SL_s = projection.s;
     obstacle->sl_coordinate.SL_l = projection.l;
-    // Path is in the current vehicle frame, so use ego-relative velocity.
+    // Absolute longitudinal velocity; independent of path-point speed.
     obstacle->sl_coordinate.SL_s_dot =
         obstacle->vx * projection.tangent_x +
-        obstacle->vy * projection.tangent_y - projection.path_speed;
+        obstacle->vy * projection.tangent_y;
     // Left-positive dl/dt: obstacle velocity along the path normal.
     // Squeeze / cut-in lat TTC may use this instead of body-frame vel_y_rel.
     obstacle->sl_coordinate.SL_l_dot =
@@ -1260,6 +1292,11 @@ void EnrichPredictionObstacle(
         obstacle->vy * projection.tangent_x;
     obstacle->sl_coordinate.path_heading =
         std::atan2(projection.tangent_y, projection.tangent_x);
+    PathProjection ego_projection;
+    obstacle->sl_coordinate.ego_path_heading =
+        ProjectPointToPath(ego.loc_x, ego.loc_y, frenet_path, &ego_projection)
+            ? std::atan2(ego_projection.tangent_y, ego_projection.tangent_x)
+            : ego.loc_heading;
     if (frenet_projected != nullptr) {
       *frenet_projected = true;
     }
@@ -1292,16 +1329,12 @@ void EnrichPredictionObstacle(
       obstacle->ttc_sec = options.no_risk_time_sec;
       obstacle->thw_sec = options.no_risk_time_sec;
     } else {
-      // SL_s_dot < 0 => gap shrinking along the path => closing_speed > 0.
-      const double closing_speed = -obstacle->sl_coordinate.SL_s_dot;
-      const geom::Point2D ego_a_world = EgoAccelerationWorld(ego);
-      const double obs_a_along =
-          obstacle->ax * projection.tangent_x +
-          obstacle->ay * projection.tangent_y;
-      const double ego_a_along =
-          ego_a_world.x * projection.tangent_x +
-          ego_a_world.y * projection.tangent_y;
-      const double closing_accel = -(obs_a_along - ego_a_along);
+      const double ego_speed_s = EgoLongitudinalSpeedMps(
+          ego, ego_speed_mps, obstacle->sl_coordinate);
+      const double closing_speed = ego_speed_s - obstacle->sl_coordinate.SL_s_dot;
+      const double closing_accel =
+          EgoLongitudinalAccelMps2(ego, obstacle->sl_coordinate) -
+          ObstacleLongitudinalAccelMps2(*obstacle, ego.loc_heading);
       const double remaining_gap_m =
           gap_m - std::max(0.0, options.ttc_safety_margin_m);
       if (remaining_gap_m <= kEps) {
@@ -1329,6 +1362,10 @@ void EnrichPredictionObstacle(
     obstacle->region = WorldModelObstacle::Region{};
   }
   SuppressAdjacentLaneLateralAccel(has_frenet, options, obstacle);
+  const auto final_relative_a = WorldVectorToEgo(
+      obstacle->ax - ego_a_world.x, obstacle->ay - ego_a_world.y, axes);
+  obstacle->accel_x_rel = final_relative_a.x;
+  obstacle->accel_y_rel = final_relative_a.y;
 
   // ----- 6) Temporary fixed confidence -----
   obstacle->confidence = options.default_confidence;

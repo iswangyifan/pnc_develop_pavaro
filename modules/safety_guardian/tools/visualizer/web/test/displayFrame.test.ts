@@ -33,7 +33,9 @@ const frame: SafetyGuardianDebugFrame = {
     id: 1, x: 3, y: 4, heading: 0, vx: 2, vy: 1,
     native_vx: 2, native_vy: 1,
     kalman_vx: 2, kalman_vy: 1,
-    fitted_vx: 2, fitted_vy: 1, fitted_heading: 0, has_fitted_velocity: true,
+    fitted_heading: 0, has_fitted_direction: true, direction_source: "fitted",
+    tangential_accel_mps2: -3,
+    req_decel_mps2: 4.2,
     history_ego_frame: [{ x: 3, y: 4 }, { x: 4, y: 5 }],
     frenet_fit: {
       valid: true, in_roi: true, truncated: false, mode: "FRENET", reason: "ok",
@@ -73,8 +75,13 @@ assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].vx) + 1) < 1.0e-1
 assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].vy) - 2) < 1.0e-12);
 assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].kalman_vx) + 1) < 1.0e-12);
 assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].kalman_vy) - 2) < 1.0e-12);
-assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].fitted_vx) + 1) < 1.0e-12);
-assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].fitted_vy) - 2) < 1.0e-12);
+assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].native_vx) + 1) < 1.0e-12);
+assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].native_vy) - 2) < 1.0e-12);
+assert.equal(result.frame.prediction_obstacles[0].direction_source, "fitted");
+assert.equal(result.frame.prediction_obstacles[0].has_fitted_direction, true);
+assert.deepEqual(result.frame.prediction_obstacles[0].tangential_accel_mps2,
+  frame.prediction_obstacles[0].tangential_accel_mps2);
+assert.equal(result.frame.prediction_obstacles[0].req_decel_mps2, 4.2);
 assert.equal(result.frame.prediction_obstacles[0].fitted_heading, Math.PI / 2);
 assert.deepEqual(result.frame.prediction_obstacles[0].history_ego_frame?.[0], { x: 96, y: 203 });
 assert.deepEqual(result.frame.prediction_obstacles[0].history_ego_frame?.[1], { x: 95, y: 204 });

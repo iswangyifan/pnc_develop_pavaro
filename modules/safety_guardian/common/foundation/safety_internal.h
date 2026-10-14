@@ -11,6 +11,7 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/guardian/guardian_state.h"
+#include "common/risk/risk_evidence.h"
 #include "stanley_controller_conf.pb.h"
 
 namespace deepway {
@@ -48,6 +49,15 @@ inline const char* SearchFsmModeName(SearchFsmMode mode) {
 
 class SafetyInternal {
  public:
+  // Armed only by a released forward-obstacle brake; retained below the
+  // risk tasks' minimum speed until startup is confirmed safe.
+  struct ForwardStopHold {
+    bool armed = false;
+    bool holding = false;
+    RiskEvidence evidence;
+    double last_update_sec = 0.0;
+  };
+  ForwardStopHold forward_stop_hold;
   void Init();
   bool tight_curve_brake_only = false;
   // Admission gate exemption lasts until the current avoidance episode ends.
@@ -96,7 +106,10 @@ class SafetyInternal {
   SearchFsmState search_fsm_state() const { return search_fsm_state_; }
   void set_search_fsm_state(SearchFsmState state) {
     search_fsm_state_ = state;
-    if (state == SearchFsmState::IDLE) lateral_avoidance_started = false;
+    if (state == SearchFsmState::IDLE) {
+      lateral_avoidance_started = false;
+      forward_stop_hold = ForwardStopHold{};
+    }
   }
   SearchFsmMode search_fsm_mode() const { return search_fsm_mode_; }
   void set_search_fsm_mode(SearchFsmMode mode) { search_fsm_mode_ = mode; }
@@ -105,8 +118,8 @@ class SafetyInternal {
     search_fsm_reason_ = std::move(reason);
   }
   void reset_search_fsm() {
+    forward_stop_hold = ForwardStopHold{};
     lateral_avoidance_started = false;
-    search_active_confirm_count_ = 0;
     followed_escape_path_ = FollowedEscapePath{};
     search_fsm_state_ = SearchFsmState::IDLE;
     search_fsm_mode_ = SearchFsmMode::NONE;
@@ -115,8 +128,6 @@ class SafetyInternal {
     has_search_fsm_update_sequence_ = false;
     search_fsm_update_last_sequence_ = 0;
   }
-  void reset_search_active_confirm_count() { search_active_confirm_count_ = 0; }
-  std::size_t note_search_active_confirm_frame() { return ++search_active_confirm_count_; }
 
   // Returns false if this sequence already ran the search FSM.
   bool begin_search_fsm_update(uint64_t sequence_num) {
@@ -156,7 +167,6 @@ class SafetyInternal {
   bool has_stanley_controller_conf_ = false;
   FollowedEscapePath followed_escape_path_;
   SearchFsmState search_fsm_state_ = SearchFsmState::IDLE;
-  std::size_t search_active_confirm_count_ = 0;
   SearchFsmMode search_fsm_mode_ = SearchFsmMode::NONE;
   std::string search_fsm_reason_;
   bool has_search_fsm_update_sequence_ = false;

@@ -557,6 +557,21 @@ inline bool LeadRearPathS(const InputSnapshot& input, const EgoState& ego,
                                margin_m, lead_rear_s);
 }
 
+// Required braking uses current target geometry and needs no future contact.
+// Compare its current near face with the current lead rear in the same path-s.
+inline bool CurrentForwardTargetWithinLeadRear(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    const InputSnapshot& input,
+    const std::vector<WorldModelTrajectoryPoint>& path, double margin_m) {
+  double lead_rear_s = 0.0;
+  if (!LeadRearPathS(input, ego, path, margin_m, &lead_rear_s)) {
+    return true;
+  }
+  const double target_rear_s = FrontHardBrakeGapM(obstacle, 0.0);
+  return std::isfinite(target_rear_s) && target_rear_s < 1.0e8 &&
+         target_rear_s <= lead_rear_s + 1.0e-6;
+}
+
 // CV-propagate lead center by speed * t along lead heading, then path-s entry
 // into that pose. t<=0 or missing/non-finite speed → current pose.
 inline bool LeadRearPathSAtTime(
@@ -712,18 +727,9 @@ inline bool BumperGapInsideSafetyDist(
 
 inline bool IsOncomingObstacle(const WorldModelObstacle& obstacle,
                                const EgoState& ego) {
-  if (!ego.valid || !std::isfinite(obstacle.vx) ||
-      !std::isfinite(obstacle.vy) || !std::isfinite(obstacle.heading) ||
-      !std::isfinite(ego.loc_heading)) {
-    return false;
-  }
-  const double speed = obstacle.vx * std::cos(ego.loc_heading) +
-                       obstacle.vy * std::sin(ego.loc_heading);
-  return speed < -0.2 && IsOppositeDirection(obstacle, ego, 150.0);
+  return IsOncomingObstacleForLonBrake(obstacle, ego);
 }
 
-// Same a_req as TrajectorySearch intelligent brake (includes -a_lead, no cmd
-// clamp).
 inline bool ComputeGradeReqDecel(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     double ego_front_offset_m, double* req_decel_mps2,
@@ -731,23 +737,9 @@ inline bool ComputeGradeReqDecel(
     const std::vector<double>* safety_dist_m = nullptr,
     double decel_gain = 1.0,
     double response_time_sec = kLonBrakeResponseTimeSec) {
-  if (req_decel_mps2 == nullptr || !ego.valid ||
-      IsOncomingObstacle(obstacle, ego)) {
-    return false;
-  }
-  static const std::vector<double> kEmpty;
-  const double gap = FrontHardBrakeGapM(obstacle, ego_front_offset_m);
-  const LonBrakeKinematics kin = ComputeLonBrakeKinematics(
-      ego.speed_mps, ego.loc_heading, obstacle.vx, obstacle.vy, obstacle.ax,
-      obstacle.ay, obstacle.has_acceleration, gap,
-      safety_dist_speed_kph != nullptr ? *safety_dist_speed_kph : kEmpty,
-      safety_dist_m != nullptr ? *safety_dist_m : kEmpty, decel_gain,
-      response_time_sec);
-  if (!kin.valid || !std::isfinite(kin.a_req_mps2) || kin.a_req_mps2 <= 0.0) {
-    return false;
-  }
-  *req_decel_mps2 = kin.a_req_mps2;
-  return true;
+  return ComputeForwardRequiredDecelMps2(
+      obstacle, ego, ego_front_offset_m, req_decel_mps2,
+      safety_dist_speed_kph, safety_dist_m, decel_gain, response_time_sec);
 }
 
 // FCW / platoon hard-brake proximity: SL_s or collision path_s within the
@@ -821,6 +813,19 @@ inline TtcAndDecelProximityParams MakeTtcAndDecelProximityParams(
   return params;
 }
 
+// A physically overlapping forward target can qualify by required braking
+// alone; TTC and fixed proximity gates belong to the other entry branches.
+inline bool HasIndependentForwardDecelRisk(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    double ego_front_offset_m, const TtcAndDecelProximityParams& params) {
+  if (!HasCurrentLateralOverlap(obstacle, params.ego_half_width_m)) return false;
+  double req = 0.0;
+  return ComputeGradeReqDecel(
+      obstacle, ego, ego_front_offset_m, &req, params.safety_dist_speed_kph,
+      params.safety_dist_m, params.decel_gain, params.response_time_sec) &&
+      (req >= params.hard_brake_decel_mps2 || req >= params.critical_decel_mps2);
+}
+
 // Both levels share eligibility and the gap OR required-decel OR TTC predicate.
 // CRITICAL is checked first with stricter thresholds. Evaluated front collisions
 // bypass the fixed distance gate; soft TTC also requires lateral overlap.
@@ -844,14 +849,16 @@ inline RiskSeverity GradeTtcAndDecelProximity(
       !obstacle.collision_info.has_collision && ttc_below_warning &&
       PassesHardBrakeProximity(obstacle, params.hard_brake_distance_m) &&
       HasCurrentLateralOverlap(obstacle, params.ego_half_width_m);
-  if (!inside_ds && !collision && !soft_near) {
-    return RiskSeverity::WARNING;
-  }
-
   double req = 0.0;
   const bool has_req = ComputeGradeReqDecel(
       obstacle, ego, ego_front_offset_m, &req, params.safety_dist_speed_kph,
       params.safety_dist_m, params.decel_gain, params.response_time_sec);
+  const bool independent_decel =
+      has_req && HasCurrentLateralOverlap(obstacle, params.ego_half_width_m) &&
+      (req >= params.hard_brake_decel_mps2 || req >= params.critical_decel_mps2);
+  if (!inside_ds && !collision && !soft_near && !independent_decel) {
+    return RiskSeverity::WARNING;
+  }
   const char* severity_name = "WARNING";
   RiskSeverity severity = RiskSeverity::WARNING;
   const bool oncoming = IsOncomingObstacle(obstacle, ego);
@@ -1289,7 +1296,10 @@ inline bool HasSharedTargetId(const std::unordered_set<std::string>& a,
 
 // Same-ID classified HMI priority (ledger unchanged):
 // REAR_FAST_APPROACH > SIDE_SQUEEZE > POTENTIAL_CUT_IN > FRONT_VEHICLE/FRONT_VRU.
-// Clears only class lamps; direction lamps stay as written by tasks.
+// Class lamps cleared by priority. Side direction lamps stay as written by
+// tasks. When cut-in / front_veh / front_vru class lamps are suppressed by a
+// higher same-id priority, also clear their corresponding front_warn unless
+// another front class lamp remains.
 inline void SuppressSameIdClassifiedHmiAlarms(AlarmOutput* alarms,
                                               const RiskLedger& ledger) {
   if (alarms == nullptr) {
@@ -1328,16 +1338,31 @@ inline void SuppressSameIdClassifiedHmiAlarms(AlarmOutput* alarms,
   if (HasSharedTargetId(rear_ids, squeeze_ids)) {
     alarms->side_squeeze_warn.active = false;
   }
-  if (HasSharedTargetId(squeeze_ids, cutin_ids)) {
+  const bool suppress_cutin = HasSharedTargetId(squeeze_ids, cutin_ids);
+  if (suppress_cutin) {
     alarms->potential_cut_in_warn.active = false;
   }
-  if (HasSharedTargetId(squeeze_ids, front_veh_ids) ||
-      HasSharedTargetId(cutin_ids, front_veh_ids)) {
+  const bool suppress_front_veh =
+      HasSharedTargetId(squeeze_ids, front_veh_ids) ||
+      HasSharedTargetId(cutin_ids, front_veh_ids);
+  if (suppress_front_veh) {
     alarms->front_veh_collision_warn.active = false;
   }
-  if (HasSharedTargetId(squeeze_ids, front_vru_ids) ||
-      HasSharedTargetId(cutin_ids, front_vru_ids)) {
+  const bool suppress_front_vru =
+      HasSharedTargetId(squeeze_ids, front_vru_ids) ||
+      HasSharedTargetId(cutin_ids, front_vru_ids);
+  if (suppress_front_vru) {
     alarms->front_vru_collision_warn.active = false;
+  }
+  if ((suppress_cutin || suppress_front_veh || suppress_front_vru) &&
+      !alarms->front_veh_collision_warn.active &&
+      !alarms->front_vru_collision_warn.active &&
+      !alarms->potential_cut_in_warn.active &&
+      !alarms->front_blind_zone_warn.active &&
+      !alarms->wrong_way_veh_warn.active &&
+      !alarms->multiple_vru_warn.active &&
+      !alarms->vru_abnormal_behavior_warn.active) {
+    alarms->front_warn.active = false;
   }
 }
 

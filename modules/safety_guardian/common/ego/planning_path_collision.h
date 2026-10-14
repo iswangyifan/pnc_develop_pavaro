@@ -13,6 +13,12 @@ namespace deepway {
 namespace safety_guardian {
 
 class Frame;
+struct GuardianOutput;
+
+// Capture only an actual released longitudinal command for a front target.
+void RecordForwardBrakeForStopHold(const Frame& frame,
+                                  const GuardianOutput& output,
+                                  SafetyInternal* internal);
 
 // Ego body along planning.trajectory (timed poses) vs prediction obstacles
 // (static path + dynamic future) and OCC polygons when
@@ -34,6 +40,13 @@ bool EscapePathHasImminentCollision(const Frame& frame,
                                     const SafetyInternal& internal);
 
 bool HasRiskAtLeastImminent(const Frame& frame);
+
+// Lateral-admission variant of HasRiskAtLeastImminent: true only when an
+// IMMINENT+ evidence is a lateral-steering-capable risk type (see
+// IsLateralSteeringRiskType). EGO_* dynamics/planning risks and rear-fast
+// must not arm the lateral SearchFSM; their response is brake/alarm only.
+bool HasImminentLateralSteeringRisk(const Frame& frame);
+
 // Effective lateral admission gate; existing lateral avoidance is exempt
 // until its IDLE transition. Curvature freshness/hysteresis still updates.
 bool UpdateTightCurveBrakeOnly(const Frame& frame, SafetyInternal* internal);

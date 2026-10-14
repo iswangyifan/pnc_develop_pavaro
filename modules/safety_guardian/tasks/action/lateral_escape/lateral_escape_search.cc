@@ -250,6 +250,9 @@ LateralEscapeOption EvaluateEscapeOption(
       max_lateral_acceleration_mps2);
   option.avoidance_path = plan.points;
   option.target_l_m = plan.target_l_m;
+  // Keep the analytic peak even when planning rejects the candidate before
+  // dynamics validation; rejected paths are still shown in the visualizer.
+  option.max_lateral_acceleration_mps2 = plan.max_frenet_ay_mps2;
   if (selected_stitch != nullptr) {
     *selected_stitch = plan.stitch;
   }
@@ -338,7 +341,8 @@ LateralEscapeOption SearchMinimumValidEscapeOption(
           dynamics.trailer_trajectory_valid;
       option.max_abs_curvature = dynamics.max_abs_curvature;
       option.max_lateral_acceleration_mps2 =
-          dynamics.max_lateral_acceleration_mps2;
+          std::max(option.max_lateral_acceleration_mps2,
+                   dynamics.max_lateral_acceleration_mps2);
       option.max_abs_steering_feedforward_deg =
           dynamics.max_abs_steering_feedforward_deg;
       option.max_abs_steering_rate_degps =
@@ -415,7 +419,8 @@ LateralEscapeOption EvaluateLateralEscapeOptionWithDynamics(
   option.trailer_trajectory_valid = dynamics.trailer_trajectory_valid;
   option.max_abs_curvature = dynamics.max_abs_curvature;
   option.max_lateral_acceleration_mps2 =
-      dynamics.max_lateral_acceleration_mps2;
+      std::max(option.max_lateral_acceleration_mps2,
+               dynamics.max_lateral_acceleration_mps2);
   option.max_abs_steering_feedforward_deg =
       dynamics.max_abs_steering_feedforward_deg;
   option.max_abs_steering_rate_degps = dynamics.max_abs_steering_rate_degps;

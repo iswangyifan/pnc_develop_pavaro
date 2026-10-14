@@ -24,7 +24,7 @@ constexpr double kLonDecelLimit = 2.0;  // m/s^2
 constexpr double kLatJerkLimit = 1.0;  // m/s^3
 
 // 车身到边界的最小硬间距
-constexpr double kRoadBoundsLimitBuffer = 0.2;  // m
+constexpr double kRoadBoundsLimitBuffer = 0.3;  // m
 
 // 避让时车身外缘最多越出车道线（或虚拟车道边线）多远。
 constexpr double kAvoidOverLine = 0.5;  // m
@@ -41,10 +41,6 @@ constexpr double kConflictDeadBand = 0.05;  // m
 // 余量冲突的去抖门槛：一两步的擦碰当预测噪声，不值得动方向盘。
 constexpr int kMinConflictSteps = 5;
 
-// 从后面超上来或长时间并行的车，和对方车身之间要留的横向净距。含速度项的完整
-// 余量是给"自车追上去"用的，对并行的车过大：两辆卡车各自车道居中就会判越界。
-constexpr double kParallelLatMargin = 1.0;  // m
-
 // 横穿判定：速度下限；与参考线切向的夹角在 [min, 180° - min] 内。
 constexpr double kCrossingMinSpeed = 0.5;         // m/s
 constexpr double kCrossingMinAngle = M_PI / 6.0;  // rad
@@ -54,7 +50,13 @@ constexpr double kConflictRange = 3.0;  // m
 
 // OCC 的安全余量。它静止且轮廓来自感知多边形，不需要跟车距离。
 constexpr double kLonSafetyMarginOcc = 1.0;  // m
-constexpr double kLatSafetyMarginOcc = 0.4;  // m
+constexpr double kLatSafetyMarginOcc = 0.3;  // m
+
+// 静止小目标的横向余量比车辆少这么多
+constexpr double kSmallLatMarginCut = 0.4;  // m
+
+// 预测全程低于这个速度算静止
+constexpr double kStationarySpeed = 0.5;  // m/s
 
 // 逐步剪枝在 kConflictRange 反推的半径之外再留的余量。
 constexpr double kStepPruneDriftMargin = 5.0;  // m
@@ -648,22 +650,25 @@ int ConstraintProjection::WorstConflictStep(
   return worst_idx;
 }
 
-ConstraintProjection::PassDecision
-ConstraintProjection::DetermineObstaclePassDirection(
+ObstacleTreatment ConstraintProjection::DecideTreatment(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     const ConstraintObstacle& obs, const std::vector<State>& X_ref,
-    const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref,
-    WallStyle* const style) const {
+    const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const {
+  using Action = ObstacleTreatment::Action;
+  using Reason = ObstacleTreatment::Reason;
+  ObstacleTreatment out;
+  out.squeeze = obs.treatment.squeeze;
+
   // 只量车身多边形的实际重叠。车身撞上一步都不能忍，不设时长门槛。
   double worst_penetration = kConflictDeadBand;
-  int worst_idx = WorstConflictStep(obs.geo_polys, X_ref, &worst_penetration);
+  int worst_idx =
+      WorstConflictStep(obs.geo_polys, X_ref, &worst_penetration, nullptr,
+                        &out.first_step, &out.conflict_steps);
 
   // 车身撞不上，再看横向余量够不够：够就完全不管，不够只做贴让。
   const bool body_conflict = worst_idx >= 0;
   double crowding = kConflictDeadBand;
-  int conflict_steps = 0;
-  int first_idx = -1;
   if (!body_conflict) {
     // 跟在前车后面时余量不足只是跟车距离不够，交给纵向，别叫横向去让
     std::vector<char> skip(obs.is_lead.size(), 0);
@@ -677,12 +682,15 @@ ConstraintProjection::DetermineObstaclePassDirection(
         skip[i] = 1;
       }
     }
-    worst_idx = WorstConflictStep(obs.collision_polys, X_ref, &crowding, &skip,
-                                  &first_idx, &conflict_steps);
+    worst_idx =
+        WorstConflictStep(obs.collision_polys, X_ref, &crowding, &skip,
+                          &out.first_step, &out.conflict_steps);
     if (worst_idx < 0) {
-      return PassDecision::kNoConflict;
+      return out;
     }
   }
+  out.worst_step = worst_idx;
+  out.depth = body_conflict ? worst_penetration : crowding;
 
   // 横穿目标不绕，刹得住就停下等它过去；刹不住再走横向。
   const int cross_step = CrossingStep(reference_line_info, obs);
@@ -693,65 +701,52 @@ ConstraintProjection::DetermineObstaclePassDirection(
            << ", min gap braking=" << gap << "m -> "
            << (gap >= 0.0 ? "yield" : "too close to stop");
     if (gap >= 0.0) {
-      return PassDecision::kCrossingYield;
+      out.action = Action::kStop;
+      out.reason = Reason::kCrossing;
+      return out;
     }
   }
 
+  // 冲突开始那一步它不在自车前面、又比自车快，就是它从后面超上来。判据与
+  // 上面 skip 同一口径，geo_polys 已含自车轮廓，比的是它的尾沿。
+  const int first_idx = out.first_step;
+  const Position t_first(std::cos(X_ref[first_idx](2)),
+                         std::sin(X_ref[first_idx](2)));
+  const ConvexCollisionPoly& geo_first =
+      obs.geo_polys[first_idx].valid ? obs.geo_polys[first_idx]
+                                     : obs.collision_polys[first_idx];
+  if (-SupportValue(geo_first, -t_first) <=
+      t_first.dot(X_ref[first_idx].head<2>())) {
+    const State& obs_first = obs.prediction[first_idx];
+    // 正值是它比自车快
+    out.dv = obs_first(3) * std::cos(obs_first(2) - X_ref[first_idx](2)) -
+             X_ref[first_idx](3);
+    // 无车道线时它从后面超上来：横向是它的事，自车不让。没有车道线截住避让
+    // 量，按余量让会一路把自车推向另一侧；预测里它并进来撞上车身也一样，
+    // 种子已经撞上的那几步出口检查不拿它判拒（L4-38285）。
+    if (frame != nullptr && frame->ego_lane_id().empty() && out.dv > 0.0) {
+      out.reason = Reason::kLanelessOvertaker;
+      // 死区内的重叠也算，否则输出多几厘米就被拒
+      for (int i = 1; i <= horizon_; ++i) {
+        if (obs.geo_polys[i].valid &&
+            SignedDistance(obs.geo_polys[i], X_ref[i].head<2>()) < 0.0) {
+          out.seed_overlap_step = i;
+          break;
+        }
+      }
+      return out;
+    }
+  }
+
+  bool cut_in = false;
   if (!body_conflict) {
-    // 冲突开始那一步它不在自车前面：谁在超谁，谁负责横向。判据与上面 skip
-    // 同一口径，geo_polys 已含自车轮廓，比的是它的尾沿。
-    const Position t_first(std::cos(X_ref[first_idx](2)),
-                           std::sin(X_ref[first_idx](2)));
-    const ConvexCollisionPoly& geo_first =
-        obs.geo_polys[first_idx].valid ? obs.geo_polys[first_idx]
-                                       : obs.collision_polys[first_idx];
-    WallStyle wall = WallStyle::kPushOut;
-    if (-SupportValue(geo_first, -t_first) <=
-        t_first.dot(X_ref[first_idx].head<2>())) {
-      // 并排要持续多久：Minkowski 多边形沿航向的跨度就是两车长之和，除以纵向
-      // 速度差。一个周期内走不完的是长时间并行，这时谁快都一样。
-      const State& obs_first = obs.prediction[first_idx];
-      // 正值是它比自车快
-      const double dv =
-          obs_first(3) * std::cos(obs_first(2) - X_ref[first_idx](2)) -
-          X_ref[first_idx](3);
-      const double span =
-          SupportValue(geo_first, t_first) + SupportValue(geo_first, -t_first);
-      // 它从后面超上来和长时间并行一样，只留并排净距：净距够就不动，贴得太近
-      // 才让。按 dv 分开会随预测抖动来回切，让一帧不让一帧。
-      if (dv > 0.0 || std::abs(dv) * horizon_ * dt_ < span) {
-        wall = WallStyle::kParallel;
-      }
-      // 无车道线时它从后面超上来：横向是它的事，自车不让。没有车道线截住避让
-      // 量，按并排净距让会一路把自车推向另一侧；弯道里两辆长车按刚体算，净距
-      // 还会少算几十厘米。
-      const bool no_lane = frame != nullptr && frame->ego_lane_id().empty();
-      // 剩下的是自车在超它：横向责任在自车，按完整余量让
-      ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
-             << " not ahead, crowds the margin by " << crowding
-             << "m from step " << first_idx << ", dv=" << dv << "m/s, span="
-             << span << "m -> "
-             << (no_lane && dv > 0.0 ? "overtakes without lanes, ignored"
-                 : wall == WallStyle::kParallel ? "parallel margin"
-                                                : "ego overtakes, push out");
-      if (no_lane && dv > 0.0) {
-        return PassDecision::kNoConflict;
-      }
-    }
-    if (wall != WallStyle::kPushOut) {
-      *style = wall;
-    } else if (conflict_steps < kMinConflictSteps) {
+    if (out.conflict_steps < kMinConflictSteps) {
       // 能让多少交给墙的可达上限，不按"来不来得及"整个丢掉。
-      ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
-             << " crowds the margin by " << crowding << "m from step "
-             << first_idx << " (" << conflict_steps << " steps), dropped";
-      return PassDecision::kNoConflict;
+      out.reason = Reason::kBriefCrowding;
+      return out;
     }
-    // 要切进自车这条路的目标，横向让不掉，交给纵向减速。并排墙也走这一遍：
-    // 从侧面并进来的车比自车快，会被判成并行，这时横向躲是错的。
-    if (IsCutInAhead(reference_line_info, obs, X_ref)) {
-      return PassDecision::kNoConflict;
-    }
+    // 要切进自车这条路的目标，横向让不掉，交给纵向减速。
+    cut_in = IsCutInAhead(reference_line_info, obs, X_ref);
   }
 
   const Position ref_pt = X_ref[worst_idx].head<2>();
@@ -760,12 +755,29 @@ ConstraintProjection::DetermineObstaclePassDirection(
   const Position ref_to_obs = obs_center - ref_pt;
   const double cross_val = tx_ref(0, worst_idx) * ref_to_obs(1) -
                            ty_ref(0, worst_idx) * ref_to_obs(0);
-  double direction = cross_val > 0 ? -1.0 : 1.0;
-  const PassDecision evade =
-      direction > 0.0 ? PassDecision::kEvadeLeft : PassDecision::kEvadeRight;
+  out.side = cross_val > 0 ? -1 : 1;
+  out.reason = body_conflict ? Reason::kBodyConflict : Reason::kMarginConflict;
+
+  // 种子不一定为它减速（EUDM 的前车可能还是领航车），自己建纵向墙退到它后面，
+  // 没退到之前守在这一侧。
+  if (cut_in) {
+    out.action = Action::kYield;
+    out.reason = Reason::kCutIn;
+    return out;
+  }
 
   // 横向范围要取冲突时刻的：切入目标此刻还在隔壁车道。取不到几何时，只是余
   // 量不够的照原样让，车身相撞的交给纵向。
+  const auto no_geometry = [&]() {
+    if (body_conflict) {
+      out.action = Action::kBlocked;
+      out.reason = Reason::kNoGeometry;
+      out.side = 0;
+    } else {
+      out.action = Action::kPass;
+    }
+    return out;
+  };
   std::vector<pnc::Vec2d> corners;
   for (const auto& p : PlaceOutline(obs.body_local, obs_center(0),
                                     obs_center(1), obs_state(2))) {
@@ -774,13 +786,13 @@ ConstraintProjection::DetermineObstaclePassDirection(
   SLBoundary sl_boundary;
   if (!reference_line_info->reference_line().GetSLBoundary(corners,
                                                            &sl_boundary)) {
-    return body_conflict ? PassDecision::kBlocked : evade;
+    return no_geometry();
   }
 
   // 必须与路沿半平面共用同一套边界，否则会定出一个自己都实现不了的方向。
   if (static_cast<int>(step_bounds_ok_.size()) != horizon_ + 1 ||
       !step_bounds_ok_[worst_idx]) {
-    return body_conflict ? PassDecision::kBlocked : evade;
+    return no_geometry();
   }
   LateralBounds bounds = step_bounds_[worst_idx];
   // 起点恢复余量那边也加了，这边不加就会把其实走得通的一侧判死。
@@ -791,10 +803,11 @@ ConstraintProjection::DetermineObstaclePassDirection(
   bounds.avoid_max += recovery(1);
 
   // 过去时要留出舒适余量，只留硬间距就会贴着它并排开。
-  const double margin =
-      *style == WallStyle::kParallel
-          ? kParallelLatMargin
-          : SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3));
+  double margin =
+      SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3));
+  if (IsStaticSmall(obs)) {
+    margin = std::max(0.0, margin - kSmallLatMarginCut);
+  }
   const double pass_half_width =
       0.5 * truck_config_.tractor_config().width() + margin;
 
@@ -802,48 +815,37 @@ ConstraintProjection::DetermineObstaclePassDirection(
   const double need_l_left = sl_boundary.end_l() + pass_half_width;
   const double need_l_right = sl_boundary.start_l() - pass_half_width;
   // 避让上限有没有地图都判：无图时它是虚拟车道外扩，不是半条车道的伪路宽。
-  const double side_min = std::max(bounds.motion_min, bounds.avoid_min);
-  const double side_max = std::min(bounds.motion_max, bounds.avoid_max);
-  const bool left_feasible = need_l_left <= side_max;
-  const bool right_feasible = need_l_right >= side_min;
+  out.side_min = std::max(bounds.motion_min, bounds.avoid_min);
+  out.side_max = std::min(bounds.motion_max, bounds.avoid_max);
+  const bool left_feasible = need_l_left <= out.side_max;
+  const bool right_feasible = need_l_right >= out.side_min;
 
   // 只是余量不够时不换边：车身本来不撞，换到另一侧反而要横穿它。
   if (body_conflict) {
-    if (direction > 0.0 && !left_feasible && right_feasible) {
-      direction = -1.0;
-    } else if (direction < 0.0 && !right_feasible && left_feasible) {
-      direction = 1.0;
+    if (out.side > 0 && !left_feasible && right_feasible) {
+      out.side = -1;
+    } else if (out.side < 0 && !right_feasible && left_feasible) {
+      out.side = 1;
     }
   }
-  const bool feasible = direction > 0.0 ? left_feasible : right_feasible;
+  out.need_l = out.side > 0 ? need_l_left : need_l_right;
 
-  // 上限内留不出余量就不硬挤：守在这一侧，减速退到它后面。
-  if (!feasible) {
+  // 上限内留不出余量就不硬挤：守在这一侧，减速退到它后面。侧方静止目标车身
+  // 不撞就只让横向，不为它刹车。
+  if (out.side > 0 ? left_feasible : right_feasible) {
+    out.action = Action::kPass;
+  } else {
+    out.action = !body_conflict && IsStationary(obs) ? Action::kPass
+                                                     : Action::kYield;
+    out.reason = Reason::kNoRoom;
     AWARN << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
           << " no room within avoid cap, need_l=" << need_l_left << "/"
-          << need_l_right << " bounds=[" << side_min << "," << side_max
-          << "] margin=" << margin << " body_conflict=" << body_conflict
-          << " -- yield on the " << (direction > 0.0 ? "left" : "right")
-          << " and drop behind";
+          << need_l_right << " bounds=[" << out.side_min << ","
+          << out.side_max << "] margin=" << margin
+          << " body_conflict=" << body_conflict << " -- yield on the "
+          << (out.side > 0 ? "left" : "right") << " and drop behind";
   }
-
-  if (body_conflict) {
-    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
-           << " conflicts with reference at step " << worst_idx
-           << " (penetration=" << worst_penetration
-           << "m), direction=" << direction;
-  } else {
-    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
-           << " crowds the margin by " << crowding << "m from step "
-           << first_idx << " (" << conflict_steps
-           << " steps), direction=" << direction;
-  }
-  if (feasible) {
-    return direction > 0.0 ? PassDecision::kEvadeLeft
-                           : PassDecision::kEvadeRight;
-  }
-  return direction > 0.0 ? PassDecision::kYieldLeft
-                         : PassDecision::kYieldRight;
+  return out;
 }
 
 // 约束硬度排序，冲突时软的先让：路沿 > 车身硬间距 > 障碍物舒适余量 > 保持车道。
@@ -946,31 +948,30 @@ void ConstraintProjection::BuildStepConstraints(
         static_cast<int>(obs.geo_polys.size()) != horizon_ + 1) {
       continue;
     }
-    WallStyle style = WallStyle::kPushOut;
-    const PassDecision decision = DetermineObstaclePassDirection(
-        frame, reference_line_info, obs, X_ref, tx_ref, ty_ref, &style);
-    if (decision == PassDecision::kNoConflict) {
+    obs.treatment = DecideTreatment(frame, reference_line_info, obs, X_ref,
+                                    tx_ref, ty_ref);
+    const ObstacleTreatment& treat = obs.treatment;
+    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id() << " treat="
+           << ObstacleTreatment::Name(treat.action) << "/"
+           << (treat.side > 0 ? "left" : treat.side < 0 ? "right" : "-")
+           << " why=" << ObstacleTreatment::Name(treat.reason)
+           << " squeeze=" << treat.squeeze
+           << " steps=" << treat.first_step << "-" << treat.worst_step << "/"
+           << treat.conflict_steps << " depth=" << treat.depth
+           << " dv=" << treat.dv << " need_l=" << treat.need_l << " side=["
+           << treat.side_min << "," << treat.side_max << "]";
+    if (treat.action == ObstacleTreatment::Action::kGuard) {
       AppendSideGuardHalfPlanes(obs, X_ref);
       continue;
     }
-    if (decision == PassDecision::kCrossingYield) {
+    if (treat.action == ObstacleTreatment::Action::kStop) {
       crossing_yield_ids_.push_back(obs.obstacle_ptr->id());
     }
-    const bool yield = decision == PassDecision::kYieldLeft ||
-                       decision == PassDecision::kYieldRight;
-    // 挤压车已经换过原始预测
-    if (yield && !obs.squeeze) {
+    // 让行时 EUDM 推演的"对方会让"不成立；挤压车已经换过原始预测
+    if (treat.action == ObstacleTreatment::Action::kYield && !treat.squeeze) {
       UseRawPrediction(&obs);
     }
-    const double direction =
-        decision == PassDecision::kEvadeLeft ||
-                decision == PassDecision::kYieldLeft
-            ? 1.0
-        : decision == PassDecision::kEvadeRight ||
-                decision == PassDecision::kYieldRight
-            ? -1.0
-            : 0.0;
-    AppendObstacleHalfPlanes(obs, X_ref, direction, style, yield);
+    AppendObstacleHalfPlanes(obs, X_ref);
   }
 
   // 路沿两条追加在最后，前面这些都是障碍物的墙。
@@ -1062,8 +1063,8 @@ bool ConstraintProjection::ShapeReference(
 }
 
 void ConstraintProjection::AppendObstacleHalfPlanes(
-    const ConstraintObstacle& obs, const std::vector<State>& X_ref,
-    double direction, WallStyle style, bool yield) {
+    const ConstraintObstacle& obs, const std::vector<State>& X_ref) {
+  const ObstacleTreatment& treat = obs.treatment;
   // 几何法向可偏离决策侧别的最大量，同时也是允许的纵向分量上限。
   constexpr double kSideEps = 0.2;
   // 侧面法向的纵向分量上限，与车道线让位同一斜度。
@@ -1087,11 +1088,13 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     const double brake_s = v0 * tb - 0.5 * kLonDecelLimit * tb * tb;
     retreat[i] = std::max(0.0, seed_s - brake_s);
   }
-  // 挤压车此刻的车身净距，封顶到并排净距。
+  // 挤压车此刻的车身净距，封顶到横向余量。
   const double hold_clear =
-      obs.squeeze && obs.geo_polys[0].valid
+      treat.squeeze && obs.geo_polys[0].valid
           ? pnc::Clamp(SignedDistance(obs.geo_polys[0], X_ref[0].head<2>()),
-                       0.0, kParallelLatMargin)
+                       0.0,
+                       SpeedDependentLatMargin(config_.constraint_config(),
+                                               X_ref[0](3)))
           : 0.0;
 
   for (int i = 1; i <= horizon_; ++i) {
@@ -1132,7 +1135,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     // 横向挡着种子的步建墙，横穿过去后不再要求停。贴边让行时，退不到它后面
     // 的步还并排着，横向墙照加。挤压车退得到也照加：真退到它后面之前它还贴
     // 在旁边，不能先往它那边回。
-    if (direction == 0.0 || yield) {
+    if (treat.lon_wall()) {
       const double side = n_ego.dot(p_ref);
       if (side <= SupportValue(full, n_ego) &&
           side >= -SupportValue(full, -n_ego)) {
@@ -1140,17 +1143,17 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
         const double seed = t_ego.dot(p_ref);
         const bool behind = rear >= seed - retreat[i];
         append(-t_ego, -(behind ? rear : seed));
-        if (behind && !obs.squeeze) {
+        if (behind && !treat.squeeze) {
           continue;
         }
       }
-      if (direction == 0.0) {
+      if (!treat.lateral_wall()) {
         continue;
       }
     }
 
     // 法向取"从碰撞多边形最近点指向种子"，读出贴合障碍物几何的墙。
-    const Position n_side = direction > 0.0 ? n_ego : -n_ego;
+    const Position n_side = treat.side > 0 ? n_ego : -n_ego;
     Position n = n_side;
     const Position sep = p_ref - NearestPointOnConvex(geo, p_ref);
     if (sep.norm() > 1e-6 && SignedDistance(geo, p_ref) > 0.0) {
@@ -1169,14 +1172,10 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       }
     }
 
-    // 后方来车和并行车不按完整余量推，只保车身间的并排净距。
-    double support = SupportValue(full, n);
-    if (style == WallStyle::kParallel) {
-      support = std::min(support, SupportValue(geo, n) + kParallelLatMargin);
-    }
+    const double support = SupportValue(full, n);
 
     append(n, support);
-    if (obs.squeeze) {
+    if (treat.squeeze) {
       // 挤压车不能比现在更近。可达量从种子算，种子往它那边走时近端的墙也跟
       // 着让，这里按当前净距托住。
       HalfPlane& h = step_half_planes_[i].back();
@@ -1452,6 +1451,8 @@ void ConstraintProjection::BuildCollisionPolygons(
   ego_reach_ = ego_reach;
   occ_footprints_ = EgoFootprints();
   occ_reach_ = 0.0;
+  small_footprints_ = EgoFootprints();
+  small_reach_ = 0.0;
 
   // 复用判据要比后向伸出，预先算好，别在每 (障碍物, 步) 上重算。
   std::vector<double> rear_reach(X_ref.size());
@@ -1480,14 +1481,23 @@ void ConstraintProjection::BuildCollisionPolygons(
       occ_footprints_ = occ_ego;
       occ_reach_ = occ_reach;
     }
-    const EgoFootprints& fp = is_occ ? occ_ego : ego;
+    const bool is_small = !is_occ && IsStaticSmall(obs);
+    if (is_small && small_footprints_.full.empty()) {
+      const double small_lat = std::max(0.0, lat_margin - kSmallLatMarginCut);
+      small_footprints_ =
+          MakeEgoFootprints(truck_config_, X_ref, lon_margin, small_lat);
+      small_reach_ = EgoCollisionReach(truck_config_, lon_margin, small_lat);
+    }
+    const EgoFootprints& fp =
+        is_occ ? occ_ego : is_small ? small_footprints_ : ego;
 
     // 逐步剪枝半径，与 ObstacleSelector::IsRelevant 同源：碰撞多边形含在以障碍物
     // 位姿为心、两者外接半径之和为半径的圆内，√2 是 SignedDistance 作为真实距离
     // 下界的最坏比值。超出这个半径的步，下游建墙（> kConflictRange 即跳过）和
     // 穿透判定都不会用到，建了也是白建。
-    const double prune_r = (is_occ ? occ_reach : ego_reach) + obs.circumradius +
-                           M_SQRT2 * kConflictRange + kStepPruneDriftMargin;
+    const double prune_r =
+        (is_occ ? occ_reach : is_small ? small_reach_ : ego_reach) +
+        obs.circumradius + M_SQRT2 * kConflictRange + kStepPruneDriftMargin;
     const double prune_r_sq = prune_r * prune_r;
 
     // 上一个真正建过的步，用于静止障碍物的复用。
@@ -1532,7 +1542,9 @@ void ConstraintProjection::BuildPolyAt(ConstraintObstacle* const obs,
 
 void ConstraintProjection::UseRawPrediction(ConstraintObstacle* const obs) {
   const bool is_occ = obs->obstacle_ptr->is_occ();
-  const EgoFootprints& fp = is_occ ? occ_footprints_ : ego_footprints_;
+  const EgoFootprints& fp = is_occ                ? occ_footprints_
+                            : IsStaticSmall(*obs) ? small_footprints_
+                                                  : ego_footprints_;
   if (static_cast<int>(fp.full.size()) != horizon_ + 1 ||
       obs->body_local.size() < 3) {
     return;
@@ -1564,6 +1576,8 @@ void ConstraintProjection::MarkSqueezing(Frame* const frame,
   const Position p0 = X_ref[0].head<2>();
   const Position t0(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
   const double along = t0.dot(p0);
+  const double margin =
+      SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3));
   for (auto& obs : obstacles_) {
     if (obs.obstacle_ptr == nullptr ||
         obs.obstacle_ptr->is_occ() || obs.geo_polys.empty() ||
@@ -1576,15 +1590,47 @@ void ConstraintProjection::MarkSqueezing(Frame* const frame,
       continue;
     }
     const double clear = SignedDistance(geo, p0);
-    if (clear >= kParallelLatMargin) {
+    if (clear >= margin) {
       continue;
     }
-    obs.squeeze = true;
+    obs.treatment.squeeze = true;
     obs.last_step = horizon_;
     UseRawPrediction(&obs);
     ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
            << " squeezes ego, clear=" << clear << "m, use raw prediction";
   }
+}
+
+bool ConstraintProjection::IsStaticSmall(const ConstraintObstacle& obs) {
+  if (obs.obstacle_ptr == nullptr || !IsStationary(obs)) {
+    return false;
+  }
+  // 锥桶水马这类路障、指示牌、杆子、静态小物体；车、人、动物会动，不算
+  using PO = pnc::PerceptionObstacle;
+  const PO& po = obs.obstacle_ptr->perception_obstacle();
+  switch (po.type()) {
+    case PO::BARRIER:
+      return po.sub_type() != PO::ST_BARRIER;  // 连续护栏不算
+    case PO::SIGN:
+    case PO::POLE:
+    case PO::GENERAL_STATIC_OBSTACLE:
+    case PO::UNKNOWN_UNMOVABLE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool ConstraintProjection::IsStationary(const ConstraintObstacle& obs) {
+  if (obs.prediction.empty()) {
+    return false;
+  }
+  for (const State& p : obs.prediction) {
+    if (std::abs(p(3)) >= kStationarySpeed) {
+      return false;
+    }
+  }
+  return true;
 }
 
 double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
@@ -1605,10 +1651,15 @@ double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
     }
     const bool is_occ =
         obs.obstacle_ptr != nullptr && obs.obstacle_ptr->is_occ();
-    const EgoFootprints& fp = is_occ ? occ_footprints_ : ego_footprints_;
+    const bool is_small = !is_occ && IsStaticSmall(obs);
+    const EgoFootprints& fp = is_occ     ? occ_footprints_
+                              : is_small ? small_footprints_
+                                         : ego_footprints_;
     // 碰撞多边形含在以障碍物位姿为心、两者外接半径之和为半径的圆内，圆外必然
     // 无穿透。这是补建的判据，比剪枝那个半径紧（不含 √2 和漂移余量）。
-    const double reach = (is_occ ? occ_reach_ : ego_reach_) + obs.circumradius;
+    const double reach =
+        (is_occ ? occ_reach_ : is_small ? small_reach_ : ego_reach_) +
+        obs.circumradius;
     const double reach_sq = reach * reach;
     // 从 i=1 起：i=0 是固定初始状态，约束不施加在那里。
     const int last = std::min(horizon_, obs.last_step);
@@ -1726,6 +1777,11 @@ ConstraintProjection::CheckOutputPenetration(
       full_max = std::max(full_max, -d_full);
       if (is_crossing) {
         crossing_max = std::max(crossing_max, -d_full);
+      }
+      // 不让的后方超车，种子已经撞上的步不算
+      if (obs.treatment.seed_overlap_step > 0 &&
+          i >= obs.treatment.seed_overlap_step) {
+        continue;
       }
       MinkowskiSumConvexInto(body, fp.geo[i], &poly);
       if (!poly.valid) {

@@ -168,7 +168,7 @@ bool ObstacleSelector::Select(
       //   continue;
       // }
 
-      if (frame->planning_start_point().v() > 36.0 / 3.6) {
+      if (frame->planning_start_point().v() > 10.0) {
         continue;
       }
 
@@ -391,7 +391,7 @@ bool ObstacleSelector::IsRelevant(const ConstraintObstacle& obs,
                                   const double conflict_range) const {
   // 碰撞多边形含在以障碍物位姿原点为心、两者外接半径之和为半径的圆内。√2 是
   // SignedDistance 作为真实距离下界的最坏比值（最近特征为顶点）。
-  // occ 用的余量（1.0/0.4）恒小于这里的速度相关余量，所以对 occ 也是保守的。
+  // occ 用的余量（1.0/0.3）恒小于这里的速度相关余量，所以对 occ 也是保守的。
   const double v = X_ref[0](3);
   const double reach =
       EgoCollisionReach(truck_config_,

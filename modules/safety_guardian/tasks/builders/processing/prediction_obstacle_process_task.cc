@@ -202,15 +202,17 @@ void LogProcessedObstacle(uint64_t sequence_num, const EgoState& ego,
         << " vel_x_rel=" << obstacle.vel_x_rel
         << " closing=" << closing_speed
         << " vx=" << obstacle.vx << " vy=" << obstacle.vy
-        << " src=" << obstacle.velocity_source
+        << " direction_source=" << obstacle.direction_source
         << " native=(" << obstacle.native_vx << "," << obstacle.native_vy << ")"
         << " kalman=(" << obstacle.kalman_vx << "," << obstacle.kalman_vy << ")"
-        << " fitted=(" << obstacle.fitted_vx << "," << obstacle.fitted_vy << ")"
-        << " has_fit=" << Yn(obstacle.has_fitted_velocity)
+        << " fitted_heading=" << obstacle.fitted_heading
+        << " has_fitted_direction=" << Yn(obstacle.has_fitted_direction)
         << " heading=" << obstacle.heading << " hdiff=" << heading_diff_deg
         << " ax=" << obstacle.ax << " ay=" << obstacle.ay
         << " lw=(" << obstacle.length << "," << obstacle.width << ")"
-        << " has_acc=" << Yn(obstacle.has_acceleration);
+        << " has_acc=" << Yn(obstacle.has_acceleration)
+        << " a_t=" << (obstacle.speed_accel_filter.valid
+            ? std::to_string(obstacle.speed_accel_filter.accel_mps2) : "invalid");
 }
 
 bool IsValidDimension(double value) {
@@ -247,6 +249,7 @@ PredictionObstacleEnrichmentOptions MakeEnrichmentOptions(
   options.ttc_safety_margin_m =
       config.prediction_obstacle_processing.ttc_safety_margin_m;
   const auto& processing = config.prediction_obstacle_processing;
+  options.speed_accel = processing.speed_accel;
   options.kinematic_min_dt_sec = processing.kinematic_min_dt_sec;
   options.kinematic_max_dt_sec = processing.kinematic_max_dt_sec;
   options.kinematic_lon_jerk_std = processing.kinematic_lon_jerk_std;
@@ -262,8 +265,8 @@ PredictionObstacleEnrichmentOptions MakeEnrichmentOptions(
   options.kinematic_lat_accel_limit_mps2 =
       processing.kinematic_lat_accel_limit_mps2;
   options.kinematic_zero_ay_abs_l_m = processing.kinematic_zero_ay_abs_l_m;
-  options.velocity_source =
-      config.prediction_obstacle_collision.obstacle_velocity_source;
+  options.direction_source =
+      config.prediction_obstacle_collision.obstacle_direction_source;
   options.history_window_sec = processing.history_window_sec;
   options.fitted_min_points = processing.fitted_min_points;
   options.fitted_min_dt_sec = processing.fitted_min_dt_sec;
@@ -714,17 +717,19 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
               enrichment_options.fitted_min_points,
               enrichment_options.fitted_min_dt_sec,
               enrichment_options.history_fit_residual_gate_m,
-              enrichment_options.history_max_sample_gap_sec, timestamp_sec);
+              enrichment_options.history_max_sample_gap_sec, timestamp_sec,
+              std::hypot(obstacle.native_vx, obstacle.native_vy));
         }
-        if (!obstacle.frenet_fit.valid && obstacle.has_fitted_velocity) {
+        if (!obstacle.frenet_fit.valid && obstacle.has_fitted_direction) {
           obstacle.frenet_fit.prediction.clear();
           const double horizon = config->prediction_obstacle_collision.future_trajectory_horizon_sec;
+          const double speed = std::hypot(obstacle.native_vx, obstacle.native_vy);
           for (int step = 0; step <= static_cast<int>(std::ceil(horizon / 0.2)); ++step) {
             const double t = std::min(horizon, step * 0.2);
             FrenetFitPoint p;
             p.t = t;
-            p.x = obstacle.x + obstacle.fitted_vx * t;
-            p.y = obstacle.y + obstacle.fitted_vy * t;
+            p.x = obstacle.x + speed * std::cos(obstacle.fitted_heading) * t;
+            p.y = obstacle.y + speed * std::sin(obstacle.fitted_heading) * t;
             obstacle.frenet_fit.prediction.push_back(p);
           }
         }
@@ -773,17 +778,44 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   const auto collision_begin = std::chrono::steady_clock::now();
   const PredictionObstacleCollisionConfig collision = config != nullptr
         ? config->prediction_obstacle_collision : PredictionObstacleCollisionConfig{};
+  const double ego_front_offset_m =
+      config != nullptr ? config->ego_geometry.ego_front_offset_m : 6.521;
+  const double ego_half_width_m =
+      config != nullptr ? config->ego_geometry.ego_half_width_m : 1.3;
   for (auto& obstacle : world_model->processed_prediction_obstacles) {
     obstacle.collision_prediction_cached = true;
     obstacle.collision_prediction_config_source = collision.obstacle_trajectory_source;
     obstacle.collision_prediction_config_kinematic = collision.use_kinematic_trajectory;
     obstacle.collision_prediction_horizon_sec = collision.future_trajectory_horizon_sec;
     if (obstacle.is_static) {
+      auto& hist = histories_[obstacle.id];
+      hist.lon_ca_active = false;
+      hist.lon_ca_enter_streak = 0;
+      hist.lon_ca_exit_streak = 0;
+      obstacle.lon_ca_active = false;
       obstacle.collision_prediction_trajectories.clear();
       obstacle.collision_prediction_source = "static";
       obstacle.collision_prediction_reason = "static_obstacle";
       continue;
     }
+    double a_lon = 0.0;
+    double v_lon = 0.0;
+    const bool corridor_ok = EvaluateLonCaCorridorCandidate(
+        obstacle, ego_front_offset_m, ego_half_width_m, collision, &a_lon,
+        &v_lon);
+    auto& hist = histories_[obstacle.id];
+    const auto& speed_filter = obstacle.speed_accel_filter;
+    if (!speed_filter.valid && speed_filter.status != "duplicate") {
+      hist.lon_ca_active = false;
+      hist.lon_ca_enter_streak = 0;
+      hist.lon_ca_exit_streak = 0;
+    }
+    UpdateLonCaGate(collision, corridor_ok, a_lon, v_lon,
+                    obstacle.sl_coordinate.path_heading, &hist.lon_ca_active,
+                    &hist.lon_ca_enter_streak, &hist.lon_ca_exit_streak,
+                    &obstacle, speed_filter.new_sample);
+    // Enrichment already selected direction at native speed. Activating CA
+    // changes the future acceleration, not the current velocity contract.
     obstacle.collision_prediction_trajectories = SelectCollisionTrajectories(
         obstacle, collision, &obstacle.collision_prediction_source,
         &obstacle.collision_prediction_reason);

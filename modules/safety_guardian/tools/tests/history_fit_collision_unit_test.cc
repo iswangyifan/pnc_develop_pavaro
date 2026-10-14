@@ -19,7 +19,7 @@ int main() {
   obstacle.vx = 2.0;
   obstacle.native_vx = 2.0;
   obstacle.heading = 0.3;
-  obstacle.has_fitted_velocity = true;
+  obstacle.has_fitted_direction = true;
   obstacle.frenet_fit.valid = true;
   obstacle.frenet_fit.mode = "FRENET";
   obstacle.frenet_fit.reason = "ok";

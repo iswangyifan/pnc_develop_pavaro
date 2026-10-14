@@ -45,7 +45,8 @@ struct FrenetFitReference {
   std::vector<FrenetFitPoint> full_points;
 };
 
-// Stateful source/ROI hysteresis; never writes production kinematics.
+// Stateful reference/ROI hysteresis. History supplies path geometry; native
+// speed supplies the time parameterization of collision prediction.
 class FrenetFitShadow {
  public:
   void Reset();
@@ -56,7 +57,7 @@ class FrenetFitShadow {
       double length, double width, const std::vector<FrenetFitPoint>& history,
       double rear, double front, double lane_width, double horizon,
       unsigned min_points, double min_span, double residual_gate,
-      double max_sample_gap, double now);
+      double max_sample_gap, double now, double native_speed_mps);
 
  private:
   FrenetFitReference selected_;

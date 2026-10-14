@@ -457,7 +457,7 @@ void TestShadowFitDoesNotChangeProductionKinematics() {
     ExpectNear(pa.sl_coordinate.SL_l_dot, pb.sl_coordinate.SL_l_dot, 1e-12,
                "shadow preserves production Frenet rate");
     ExpectTrue(pa.is_static == pb.is_static &&
-               pa.velocity_source == pb.velocity_source &&
+               pa.direction_source == pb.direction_source &&
                pa.prediction_trajectories.size() == pb.prediction_trajectories.size(),
                "shadow preserves classification and prediction source");
     if (i >= 5) {
@@ -533,8 +533,8 @@ void TestFrenetRearRangeAndLowEgoSpeed() {
 void TestProcessTaskFittedVelocityFollowsWorldMotion() {
   SafetyGuardianConfig config;
   config.prediction_obstacle_processing.drop_radar_only = false;
-  config.prediction_obstacle_collision.obstacle_velocity_source =
-      ObstacleVelocitySource::kFitted;
+  config.prediction_obstacle_collision.obstacle_direction_source =
+      ObstacleDirectionSource::kFitted;
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
   injector->internal()->set_config(config);
@@ -563,7 +563,7 @@ void TestProcessTaskFittedVelocityFollowsWorldMotion() {
                "fitted velocity process-task execute");
     last = world_model->processed_prediction_obstacles.front();
     if (i < 3) {
-      ExpectTrue(!last.has_fitted_velocity && last.velocity_source == "native",
+      ExpectTrue(!last.has_fitted_direction && last.direction_source == "native",
                  "insufficient history uses raw velocity in process task");
       ExpectNear(last.vx, 0.0, 1.0e-9, "process-task fallback raw vx");
       ExpectNear(last.vy, 4.0, 1.0e-9, "process-task fallback raw vy");
@@ -571,10 +571,10 @@ void TestProcessTaskFittedVelocityFollowsWorldMotion() {
                  "processed fallback does not overwrite raw obstacle");
     }
   }
-  ExpectTrue(last.has_fitted_velocity, "process task should expose fitted v");
-  ExpectNear(last.vx, 10.0, 0.3, "process-task fitted vx");
+  ExpectTrue(last.has_fitted_direction, "process task should expose fitted v");
+  ExpectNear(last.vx, 4.0, 0.3, "process-task native speed with fitted direction");
   ExpectNear(last.vy, 0.0, 0.3, "process-task fitted vy");
-  ExpectTrue(last.velocity_source == "fitted", "process-task source fitted");
+  ExpectTrue(last.direction_source == "fitted", "process-task source fitted");
 }
 
 // Exercise asynchronous input timestamps and ego compensation without relying
@@ -586,8 +586,8 @@ class MotionHistoryHarness {
         task_(injector_),
         include_moving_target_(include_moving_target) {
     auto config = injector_->internal()->config();
-    config.prediction_obstacle_collision.obstacle_velocity_source =
-        ObstacleVelocitySource::kNative;
+    config.prediction_obstacle_collision.obstacle_direction_source =
+        ObstacleDirectionSource::kNative;
     injector_->internal()->set_config(config);
   }
 
@@ -711,7 +711,7 @@ void TestHistoryStaticOverridesSpuriousNativeMotion() {
              "sample uses prediction timestamp");
   ExpectNear(last.history_span_sec, 0.7, 1.0e-8,
              "duplicate frame times do not shorten history");
-  ExpectTrue(!last.has_fitted_velocity,
+  ExpectTrue(!last.has_fitted_direction,
              "static estimate does not require fitted displacement gate");
   // Original static classification must always win even after confirmed motion.
   for (int i = 8; i <= 28; ++i) {
@@ -838,7 +838,7 @@ void TestGradualDimensionChangesBlockMotionConfirmation() {
                "gradual box growth cannot release static state");
     if (i >= 4) {
       ExpectTrue(!last.history_dimensions_stable &&
-                     !last.history_motion_valid && !last.has_fitted_velocity,
+                     !last.history_motion_valid && !last.has_fitted_direction,
                  "whole-window dimension change rejects fit and confirmation");
     }
   }
@@ -869,8 +869,8 @@ void TestFreshPoseMismatchRetainsStateButDoesNotAdvanceMotion() {
 
 void Test4537ObservedHistoryRetainsLegacyStatic() {
   SafetyGuardianConfig config;
-  config.prediction_obstacle_collision.obstacle_velocity_source =
-      ObstacleVelocitySource::kFitted;
+  config.prediction_obstacle_collision.obstacle_direction_source =
+      ObstacleDirectionSource::kFitted;
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
   injector->internal()->set_config(config);
@@ -926,7 +926,7 @@ void Test4537ObservedHistoryRetainsLegacyStatic() {
           !last.history_dimensions_stable &&
           last.history_motion_state_source == "legacy",
       "4537 static is retained state, not a fabricated valid history fit");
-  ExpectTrue(last.velocity_source == "native",
+  ExpectTrue(last.direction_source == "native",
              "4537 invalid fit falls back to raw");
   ExpectNear(last.vx, 1.091538, 1.0e-9, "4537 raw fallback vx");
   ExpectNear(last.vy, 0.083598, 1.0e-9, "4537 raw fallback vy");
@@ -973,8 +973,8 @@ int main() {
       obstacle.vx = 7.0;
       EnrichPredictionObstacle(ego, 0, 10.0 + i * 0.1, path, nullptr,
           options, nullptr, nullptr, &obstacle, nullptr, &history);
-      ExpectTrue(obstacle.history_fit_skipped && !obstacle.has_fitted_velocity &&
-                     obstacle.vx == 7.0 && obstacle.velocity_source == "native",
+      ExpectTrue(obstacle.history_fit_skipped && !obstacle.has_fitted_direction &&
+                     obstacle.vx == 7.0 && obstacle.direction_source == "native",
                  "vehicle ahead of leader skips fit and keeps native velocity");
     }
     ExpectTrue(history.samples.size() >= 4, "skipped fit still retains history");

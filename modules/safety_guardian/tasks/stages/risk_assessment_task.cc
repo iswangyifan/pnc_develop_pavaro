@@ -24,7 +24,7 @@ std::string ObserverEmUpgradeHits(const RiskLedger& ledger) {
   std::ostringstream hits;
   std::size_t n = 0;
   for (const auto& evidence : ledger.evidences()) {
-    if (!evidence.upgraded_by_manual_emergency_brake) {
+    if (!evidence.upgraded_by_observer_emergency) {
       continue;
     }
     if (n++ > 0) {
@@ -53,7 +53,7 @@ void RiskAssessmentTask::Reset() {
   pipeline_.Reset();
   alarm_hold_.Reset();
   observer_emergency_confirm_.Reset();
-  last_observer_em_brake_ = false;
+  last_emergency_light_ = false;
 }
 
 bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -66,28 +66,36 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
     const auto& config = injector_->internal()->config();
     const bool enabled =
         config.platoon_safety.observer_emergency_confirm_enabled;
-    const bool v2v_brake =
-        frame->input_snapshot().v2v_vehicle_body.received &&
+    const bool emergency_light =
+        frame->input_snapshot().chassis_snapshot.has_vehicle_body_info() &&
         frame->input_snapshot()
-            .v2v_vehicle_body_snapshot.manual_emergency_brake();
+            .chassis_snapshot.vehicle_body_info()
+            .emergency_light_signal();
     const std::size_t hold_before = observer_emergency_confirm_.hold().size();
-    observer_emergency_confirm_.Apply(enabled, v2v_brake, ledger);
+    const std::size_t frames_before =
+        observer_emergency_confirm_.frames_remaining();
+    observer_emergency_confirm_.Apply(
+        enabled, emergency_light, frame->timestamp_sec(), ledger,
+        config.platoon_safety.observer_emergency_warning_hold_sec,
+        config.platoon_safety.observer_emergency_upgrade_hold_frames);
     const std::size_t hold_after = observer_emergency_confirm_.hold().size();
-    const bool brake_on = enabled && v2v_brake;
+    const std::size_t frames_after =
+        observer_emergency_confirm_.frames_remaining();
+    const bool rising = emergency_light && !last_emergency_light_;
 
-    if (brake_on && !last_observer_em_brake_) {
-      AINFO << "observer_em_confirm: upgrade brake=1 hold=" << hold_after
+    if (enabled && rising && frames_after > 0) {
+      AINFO << "observer_em_confirm: rising upgrade hold=" << hold_before
+            << " frames_left=" << frames_after
             << " upgraded=" << ObserverEmUpgradeHits(*ledger);
-    } else if (brake_on && hold_after > hold_before) {
-      AINFO << "observer_em_confirm: hold+ n=" << hold_after
-            << " upgraded=" << ObserverEmUpgradeHits(*ledger);
-    } else if (!brake_on && last_observer_em_brake_) {
-      AINFO << "observer_em_confirm: clear brake=" << (v2v_brake ? 1 : 0)
-            << " enabled=" << (enabled ? 1 : 0)
-            << " cleared_hold=" << hold_before;
+    } else if (enabled && rising && hold_before == 0) {
+      AINFO << "observer_em_confirm: rising ignored hold=0";
+    } else if (enabled && hold_after > hold_before) {
+      AINFO << "observer_em_confirm: hold+ n=" << hold_after;
+    } else if (enabled && frames_before > 0 && frames_after == 0) {
+      AINFO << "observer_em_confirm: window done cleared_hold";
     }
 
-    last_observer_em_brake_ = brake_on;
+    last_emergency_light_ = emergency_light;
 
     for (auto& evidence : *ledger->mutable_evidences()) {
       FillSuggestedAction(&evidence);

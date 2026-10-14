@@ -266,17 +266,17 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     WriteNumber(obstacle.kalman_vx, output);
     *output << ",\"kalman_vy\":";
     WriteNumber(obstacle.kalman_vy, output);
-    *output << ",\"fitted_vx\":";
-    WriteNumber(obstacle.fitted_vx, output);
-    *output << ",\"fitted_vy\":";
-    WriteNumber(obstacle.fitted_vy, output);
     *output << ",\"fitted_heading\":";
     WriteNumber(obstacle.fitted_heading, output);
+    *output << ",\"tangential_accel_mps2\":";
+    WriteNumber(obstacle.tangential_accel_mps2, output);
+    *output << ",\"req_decel_mps2\":";
+    WriteNumber(obstacle.req_decel_mps2, output);
     *output << ",\"frenet_fit\":";
     WriteFrenetFit(obstacle.frenet_fit, output);
-    *output << ",\"has_fitted_velocity\":"
-            << (obstacle.has_fitted_velocity ? "true" : "false");
-    *output << ",\"velocity_source\":\"" << JsonEscape(obstacle.velocity_source)
+    *output << ",\"has_fitted_direction\":"
+            << (obstacle.has_fitted_direction ? "true" : "false");
+    *output << ",\"direction_source\":\"" << JsonEscape(obstacle.direction_source)
             << "\",\"history_ego_frame\":";
     WritePointList(obstacle.history_ego_frame, output);
     *output << ",\"history_timestamp_sec\":";
@@ -1096,8 +1096,8 @@ void WriteRiskEvidences(const std::vector<DebugRiskEvidence>& evidences,
     *output << ",\"suggested_action\":";
     WriteSuggestedAction(evidence.suggested_action, output);
     *output << ",\"reason\":\"" << JsonEscape(evidence.reason)
-            << "\",\"upgraded_by_manual_emergency_brake\":"
-            << (evidence.upgraded_by_manual_emergency_brake ? "true"
+            << "\",\"upgraded_by_observer_emergency\":"
+            << (evidence.upgraded_by_observer_emergency ? "true"
                                                             : "false")
             << "}";
   }
@@ -2131,6 +2131,12 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   }
   stream << ",\"ipts_function_mode_req_name\":\""
          << JsonEscape(frame.ego.ipts_function_mode_req_name) << "\"";
+  stream << ",\"emergency_light_signal\":";
+  if (frame.ego.has_emergency_light_signal) {
+    stream << (frame.ego.emergency_light_signal ? "true" : "false");
+  } else {
+    stream << "null";
+  }
   stream << ",\"polygon\":";
   WritePointList(frame.ego.polygon, &stream);
   stream << ",\"hitch_point\":";

@@ -297,11 +297,21 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         in_crossing && EvaluateCrossing(obstacle, config) && crossing_lead_ok;
     const bool overlap_hit =
         !in_corridor && !in_crossing && collision_ttc_ok && corridor_lead_ok;
-    const bool hit = driving_hit || crossing_hit || overlap_hit || inside_ds;
+    const bool decel_hit =
+        in_corridor &&
+        classified_alarm::HasIndependentForwardDecelRisk(
+            obstacle, ego, ego_front_offset_m, grade_params) &&
+        classified_alarm::CurrentForwardTargetWithinLeadRear(
+            obstacle, ego, frame->input_snapshot(), ego_path,
+            lead_bound_margin_m);
+    const bool hit =
+        driving_hit || crossing_hit || overlap_hit || inside_ds || decel_hit;
 
     const char* gate = "none";
     if (inside_ds) {
       gate = "inside_ds";
+    } else if (decel_hit) {
+      gate = "required_decel";
     } else if (driving_hit) {
       gate = collision_ttc_ok ? "corridor_coll_ttc" : "corridor_near";
     } else if (crossing_hit) {

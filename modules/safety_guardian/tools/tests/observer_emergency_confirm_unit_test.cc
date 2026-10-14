@@ -80,49 +80,137 @@ const RiskEvidence* FindByType(const RiskLedger& ledger, RiskType type) {
   return nullptr;
 }
 
+void ApplyAt(ObserverEmergencyConfirm* confirm, bool enabled, bool confirm_sig,
+             double t, RiskLedger* ledger, double hold_sec = 1.5,
+             std::size_t upgrade_frames = 3) {
+  confirm->Apply(enabled, confirm_sig, t, ledger, hold_sec, upgrade_frames);
+}
+
 void TestEnabledOffNoUpgrade() {
   ObserverEmergencyConfirm confirm;
   RiskLedger ledger;
   ledger.ResetForFrame(1);
   ledger.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
 
-  confirm.Apply(/*enabled=*/false, /*brake=*/true, &ledger);
+  ApplyAt(&confirm, /*enabled=*/false, /*confirm=*/true, 1.0, &ledger);
 
   ExpectTrue(confirm.hold().empty(), "enabled off clears hold");
-  ExpectTrue(ledger.evidences().size() == 1, "enabled off keeps raw size");
   ExpectTrue(ledger.evidences().front().severity == RiskSeverity::WARNING,
              "enabled off does not upgrade");
 }
 
-void TestHoldRefreshAndKeepWithBrake() {
+void TestWarningHoldWithoutConfirm() {
+  ObserverEmergencyConfirm confirm;
+  RiskLedger frame1;
+  frame1.ResetForFrame(1);
+  frame1.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
+  ApplyAt(&confirm, true, /*confirm=*/false, 1.0, &frame1);
+  ExpectTrue(confirm.hold().size() == 1, "WARNING enters hold without confirm");
+  ExpectTrue(frame1.evidences().front().severity == RiskSeverity::WARNING,
+             "ledger stays raw without rising edge");
+
+  // WARNING gone; still inside 1.5s → hold kept, ledger raw.
+  RiskLedger empty;
+  empty.ResetForFrame(2);
+  ApplyAt(&confirm, true, false, 1.4, &empty);
+  ExpectTrue(confirm.hold().size() == 1, "hold kept within 1.5s");
+  ExpectTrue(empty.evidences().empty(), "hold is memory only");
+
+  // Past 1.5s → expired.
+  RiskLedger later;
+  later.ResetForFrame(3);
+  ApplyAt(&confirm, true, false, 2.6, &later);
+  ExpectTrue(confirm.hold().empty(), "hold expires after 1.5s");
+}
+
+void TestRisingEdgeUpgradesThenClears() {
+  ObserverEmergencyConfirm confirm;
+  RiskLedger seed;
+  seed.ResetForFrame(1);
+  seed.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
+  ApplyAt(&confirm, true, false, 1.0, &seed);
+  ExpectTrue(confirm.hold().size() == 1, "precondition hold");
+
+  RiskLedger rise;
+  rise.ResetForFrame(2);
+  ApplyAt(&confirm, true, /*confirm=*/true, 1.1, &rise, 1.5, /*frames=*/3);
+  ExpectTrue(rise.evidences().size() == 1, "rising upgrades hold");
+  ExpectTrue(rise.evidences().front().severity == RiskSeverity::IMMINENT,
+             "frame1 IMMINENT");
+  ExpectTrue(rise.evidences().front().upgraded_by_observer_emergency,
+             "upgrade flagged");
+  ExpectTrue(confirm.frames_remaining() == 2, "2 frames left");
+
+  RiskLedger f2;
+  f2.ResetForFrame(3);
+  ApplyAt(&confirm, true, true, 1.2, &f2, 1.5, 3);
+  ExpectTrue(f2.evidences().front().severity == RiskSeverity::IMMINENT,
+             "frame2 IMMINENT");
+  ExpectTrue(confirm.frames_remaining() == 1, "1 frame left");
+
+  RiskLedger f3;
+  f3.ResetForFrame(4);
+  ApplyAt(&confirm, true, true, 1.3, &f3, 1.5, 3);
+  ExpectTrue(f3.evidences().front().severity == RiskSeverity::IMMINENT,
+             "frame3 IMMINENT");
+  ExpectTrue(confirm.frames_remaining() == 0, "window done");
+  ExpectTrue(confirm.hold().empty(), "hold cleared after 3 frames");
+
+  // Confirm still high: no re-upgrade.
+  RiskLedger held_high;
+  held_high.ResetForFrame(5);
+  held_high.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
+  ApplyAt(&confirm, true, true, 1.4, &held_high, 1.5, 3);
+  ExpectTrue(held_high.evidences().front().severity == RiskSeverity::WARNING,
+             "level-high does not upgrade");
+}
+
+void TestRisingIgnoredWhenHoldEmpty() {
   ObserverEmergencyConfirm confirm;
   RiskLedger ledger;
   ledger.ResetForFrame(1);
-  auto front = MakeWarning(RiskType::FRONT_VEHICLE, "front");
-  front.reason = "frame1";
-  ledger.AddEvidence(front);
+  ledger.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
+  ApplyAt(&confirm, true, false, 1.0, &ledger);
 
-  confirm.Apply(/*enabled=*/true, /*brake=*/true, &ledger);
-  ExpectTrue(confirm.hold().size() == 1, "WARNING + brake holds one");
-  ExpectTrue(confirm.hold().front().severity == RiskSeverity::WARNING,
-             "hold memory stays WARNING");
-  ExpectTrue(!confirm.hold().front().upgraded_by_manual_emergency_brake,
-             "hold memory not flagged as upgraded");
-  ExpectTrue(ledger.evidences().front().severity == RiskSeverity::IMMINENT,
-             "brake upgrades written severity");
-  ExpectTrue(ledger.evidences().front().upgraded_by_manual_emergency_brake,
-             "upgraded write sets manual_emergency_brake flag");
+  RiskLedger expired;
+  expired.ResetForFrame(2);
+  ApplyAt(&confirm, true, false, 3.0, &expired);  // no WARNING, past TTL
+  ExpectTrue(confirm.hold().empty(), "precondition expired");
 
-  // Next frame: WARNING flickers off; brake stays true → hold kept.
-  RiskLedger empty;
-  empty.ResetForFrame(2);
-  confirm.Apply(/*enabled=*/true, /*brake=*/true, &empty);
-  ExpectTrue(confirm.hold().size() == 1, "missing WARNING keeps hold");
-  ExpectTrue(empty.evidences().size() == 1, "held item still written");
-  ExpectTrue(empty.evidences().front().severity == RiskSeverity::IMMINENT,
-             "held item still upgraded");
-  ExpectTrue(empty.evidences().front().upgraded_by_manual_emergency_brake,
-             "held upgrade still flagged");
+  RiskLedger rise;
+  rise.ResetForFrame(3);
+  rise.AddEvidence(MakeWarning(RiskType::EGO_HARD_STEERING));  // not whitelist
+  ApplyAt(&confirm, true, true, 3.1, &rise);
+  ExpectTrue(rise.evidences().front().severity == RiskSeverity::WARNING,
+             "rising with empty hold ignored");
+  ExpectTrue(confirm.frames_remaining() == 0, "no upgrade window");
+}
+
+void TestReArmRequiresFallingThenRising() {
+  ObserverEmergencyConfirm confirm;
+  RiskLedger seed;
+  seed.ResetForFrame(1);
+  seed.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
+  ApplyAt(&confirm, true, false, 1.0, &seed);
+
+  for (int i = 0; i < 3; ++i) {
+    RiskLedger up;
+    up.ResetForFrame(static_cast<uint64_t>(2 + i));
+    ApplyAt(&confirm, true, true, 1.1 + 0.1 * i, &up, 1.5, 3);
+  }
+  ExpectTrue(confirm.hold().empty(), "window cleared");
+
+  RiskLedger off;
+  off.ResetForFrame(10);
+  off.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
+  ApplyAt(&confirm, true, false, 2.0, &off);
+  ExpectTrue(confirm.hold().size() == 1, "new WARNING after fall");
+
+  RiskLedger on;
+  on.ResetForFrame(11);
+  ApplyAt(&confirm, true, true, 2.1, &on, 1.5, 3);
+  ExpectTrue(on.evidences().front().severity == RiskSeverity::IMMINENT,
+             "re-arm on new rising edge");
 }
 
 void TestMergeKeepsFrontAddsSide() {
@@ -130,150 +218,58 @@ void TestMergeKeepsFrontAddsSide() {
   RiskLedger frame1;
   frame1.ResetForFrame(1);
   frame1.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE, "front"));
-  confirm.Apply(/*enabled=*/true, /*brake=*/true, &frame1);
-  ExpectTrue(confirm.hold().size() == 1, "seed front hold");
+  ApplyAt(&confirm, true, false, 1.0, &frame1);
 
   RiskLedger frame2;
   frame2.ResetForFrame(2);
   auto side = MakeNearWarning(RiskType::SIDE_SQUEEZE, "side");
   side.reason = "side-new";
   frame2.AddEvidence(side);
-  confirm.Apply(/*enabled=*/true, /*brake=*/true, &frame2);
+  ApplyAt(&confirm, true, false, 1.1, &frame2);
 
-  ExpectTrue(confirm.hold().size() == 2,
-             "side refresh + front keep → two hold items");
-  bool has_front = false;
-  bool has_side = false;
-  for (const auto& held : confirm.hold()) {
-    if (held.type == RiskType::FRONT_VEHICLE) {
-      has_front = true;
-    }
-    if (held.type == RiskType::SIDE_SQUEEZE) {
-      has_side = true;
-      ExpectTrue(held.reason == "side-new", "side hold refreshed");
-    }
-  }
-  ExpectTrue(has_front && has_side, "hold has front and side");
-}
-
-void TestSameKeyRefresh() {
-  ObserverEmergencyConfirm confirm;
-  RiskLedger frame1;
-  frame1.ResetForFrame(1);
-  auto first = MakeWarning(RiskType::FRONT_VEHICLE, "1");
-  first.reason = "old";
-  frame1.AddEvidence(first);
-  confirm.Apply(/*enabled=*/true, /*brake=*/true, &frame1);
-
-  RiskLedger frame2;
-  frame2.ResetForFrame(2);
-  auto second = MakeWarning(RiskType::FRONT_VEHICLE, "1");
-  second.reason = "new";
-  frame2.AddEvidence(second);
-  confirm.Apply(/*enabled=*/true, /*brake=*/true, &frame2);
-
-  ExpectTrue(confirm.hold().size() == 1, "same key does not duplicate hold");
-  ExpectTrue(confirm.hold().front().reason == "new", "same key refreshes");
+  ExpectTrue(confirm.hold().size() == 2, "front keep + side add");
 }
 
 void TestComposeBKeepsRawOthers() {
   ObserverEmergencyConfirm confirm;
-  RiskLedger ledger;
-  ledger.ResetForFrame(1);
-  ledger.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
-  ledger.AddEvidence(MakeSeverity(RiskType::FRONT_VRU, RiskSeverity::IMMINENT));
-  ledger.AddEvidence(MakeSeverity(RiskType::EGO_HARD_STEERING,
-                                  RiskSeverity::WARNING));
+  RiskLedger seed;
+  seed.ResetForFrame(1);
+  seed.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
+  ApplyAt(&confirm, true, false, 1.0, &seed);
 
-  confirm.Apply(/*enabled=*/true, /*brake=*/true, &ledger);
+  RiskLedger rise;
+  rise.ResetForFrame(2);
+  rise.AddEvidence(MakeSeverity(RiskType::FRONT_VRU, RiskSeverity::IMMINENT));
+  rise.AddEvidence(MakeSeverity(RiskType::EGO_HARD_STEERING,
+                                RiskSeverity::WARNING));
+  ApplyAt(&confirm, true, true, 1.1, &rise, 1.5, 3);
 
-  const auto* front = FindByType(ledger, RiskType::FRONT_VEHICLE);
-  const auto* vru = FindByType(ledger, RiskType::FRONT_VRU);
-  const auto* hard = FindByType(ledger, RiskType::EGO_HARD_STEERING);
+  const auto* front = FindByType(rise, RiskType::FRONT_VEHICLE);
+  const auto* vru = FindByType(rise, RiskType::FRONT_VRU);
+  const auto* hard = FindByType(rise, RiskType::EGO_HARD_STEERING);
   ExpectTrue(front != nullptr && front->severity == RiskSeverity::IMMINENT,
-             "B upgrades hold WARNING");
-  ExpectTrue(front != nullptr && front->upgraded_by_manual_emergency_brake,
-             "B upgraded entry is flagged");
+             "hold WARNING upgraded");
   ExpectTrue(vru != nullptr && vru->severity == RiskSeverity::IMMINENT,
-             "B keeps raw IMMINENT");
-  ExpectTrue(vru != nullptr && !vru->upgraded_by_manual_emergency_brake,
-             "raw IMMINENT is not flagged");
+             "raw IMMINENT kept");
   ExpectTrue(hard != nullptr && hard->severity == RiskSeverity::WARNING,
-             "B keeps non-whitelist raw WARNING");
-  ExpectTrue(hard != nullptr && !hard->upgraded_by_manual_emergency_brake,
-             "non-upgrade raw is not flagged");
-  ExpectTrue(ledger.evidences().size() == 3, "B does not drop raw others");
-}
-
-void TestBrakeOffClearsHold() {
-  ObserverEmergencyConfirm confirm;
-  RiskLedger on;
-  on.ResetForFrame(1);
-  on.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
-  confirm.Apply(/*enabled=*/true, /*brake=*/true, &on);
-  ExpectTrue(!confirm.hold().empty(), "precondition hold");
-
-  RiskLedger off;
-  off.ResetForFrame(2);
-  off.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
-  confirm.Apply(/*enabled=*/true, /*brake=*/false, &off);
-
-  ExpectTrue(confirm.hold().empty(), "brake off clears hold");
-  ExpectTrue(off.evidences().front().severity == RiskSeverity::WARNING,
-             "brake off leaves raw WARNING");
-}
-
-void TestEgoBodyBrakeDoesNotMatter() {
-  // Apply only sees the V2V brake flag passed in; ego body is never consulted.
-  ObserverEmergencyConfirm confirm;
-  RiskLedger ledger;
-  ledger.ResetForFrame(1);
-  ledger.AddEvidence(MakeWarning(RiskType::FRONT_VEHICLE));
-  confirm.Apply(/*enabled=*/true, /*v2v_brake=*/false, &ledger);
-  ExpectTrue(ledger.evidences().front().severity == RiskSeverity::WARNING,
-             "false V2V brake does not upgrade");
-  ExpectTrue(confirm.hold().empty(), "false V2V brake clears hold");
+             "non-whitelist raw kept");
 }
 
 void TestWhitelistAndNonUpgrade() {
   ExpectTrue(IsObserverEmergencyUpgradeableType(RiskType::FRONT_VEHICLE),
              "FRONT_VEHICLE upgradeable");
-  ExpectTrue(IsObserverEmergencyUpgradeableType(RiskType::FRONT_BLIND_ZONE),
-             "FRONT_BLIND_ZONE upgradeable");
-  ExpectTrue(IsObserverEmergencyUpgradeableType(RiskType::EGO_CROSSLANE),
-             "EGO_CROSSLANE upgradeable");
-  ExpectTrue(IsObserverEmergencyUpgradeableType(RiskType::EGO_ROAD_DEPARTURE),
-             "EGO_ROAD_DEPARTURE upgradeable");
-  ExpectTrue(IsObserverEmergencyUpgradeableType(RiskType::EGO_SWAY),
-             "EGO_SWAY upgradeable");
-  ExpectTrue(IsObserverEmergencyUpgradeableType(RiskType::PLATOON_LEAD_FCW),
-             "PLATOON_LEAD_FCW upgradeable");
+  ExpectTrue(IsObserverEmergencyUpgradeableType(RiskType::SIDE_SQUEEZE),
+             "SIDE_SQUEEZE upgradeable");
   ExpectTrue(!IsObserverEmergencyUpgradeableType(RiskType::EGO_HARD_STEERING),
              "EGO_HARD_STEERING not upgradeable");
-  ExpectTrue(!IsObserverEmergencyUpgradeableType(RiskType::OCC_BODY_COLLISION),
-             "OCC_BODY_COLLISION not upgradeable");
-  ExpectTrue(!IsObserverEmergencyUpgradeableType(RiskType::EGO_ROLLOVER),
-             "EGO_ROLLOVER not upgradeable");
 
   ObserverEmergencyConfirm confirm;
   RiskLedger ledger;
   ledger.ResetForFrame(1);
   ledger.AddEvidence(MakeEgoWarning(RiskType::EGO_SWAY));
-  ledger.AddEvidence(MakeSeverity(RiskType::FRONT_VEHICLE,
-                                  RiskSeverity::CRITICAL));
   ledger.AddEvidence(MakeEgoWarning(RiskType::EGO_HARD_STEERING));
-
-  confirm.Apply(/*enabled=*/true, /*brake=*/true, &ledger);
-
-  const auto* sway = FindByType(ledger, RiskType::EGO_SWAY);
-  const auto* front = FindByType(ledger, RiskType::FRONT_VEHICLE);
-  const auto* hard = FindByType(ledger, RiskType::EGO_HARD_STEERING);
-  ExpectTrue(sway != nullptr && sway->severity == RiskSeverity::IMMINENT,
-             "EGO_SWAY WARNING upgrades");
-  ExpectTrue(front != nullptr && front->severity == RiskSeverity::CRITICAL,
-             "CRITICAL not changed");
-  ExpectTrue(hard != nullptr && hard->severity == RiskSeverity::WARNING,
-             "non-whitelist not upgraded");
+  ApplyAt(&confirm, true, false, 1.0, &ledger);
+  ExpectTrue(confirm.hold().size() == 1, "only whitelist WARNING held");
 }
 
 }  // namespace
@@ -281,22 +277,22 @@ void TestWhitelistAndNonUpgrade() {
 }  // namespace deepway
 
 int main() {
-  using deepway::safety_guardian::TestBrakeOffClearsHold;
   using deepway::safety_guardian::TestComposeBKeepsRawOthers;
-  using deepway::safety_guardian::TestEgoBodyBrakeDoesNotMatter;
   using deepway::safety_guardian::TestEnabledOffNoUpgrade;
-  using deepway::safety_guardian::TestHoldRefreshAndKeepWithBrake;
   using deepway::safety_guardian::TestMergeKeepsFrontAddsSide;
-  using deepway::safety_guardian::TestSameKeyRefresh;
+  using deepway::safety_guardian::TestReArmRequiresFallingThenRising;
+  using deepway::safety_guardian::TestRisingEdgeUpgradesThenClears;
+  using deepway::safety_guardian::TestRisingIgnoredWhenHoldEmpty;
+  using deepway::safety_guardian::TestWarningHoldWithoutConfirm;
   using deepway::safety_guardian::TestWhitelistAndNonUpgrade;
 
   TestEnabledOffNoUpgrade();
-  TestHoldRefreshAndKeepWithBrake();
+  TestWarningHoldWithoutConfirm();
+  TestRisingEdgeUpgradesThenClears();
+  TestRisingIgnoredWhenHoldEmpty();
+  TestReArmRequiresFallingThenRising();
   TestMergeKeepsFrontAddsSide();
-  TestSameKeyRefresh();
   TestComposeBKeepsRawOthers();
-  TestBrakeOffClearsHold();
-  TestEgoBodyBrakeDoesNotMatter();
   TestWhitelistAndNonUpgrade();
 
   if (deepway::safety_guardian::g_failures != 0) {

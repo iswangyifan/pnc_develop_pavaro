@@ -578,7 +578,12 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
       *lead, ego, frame->ego_model(), planning_traj, ego_front_offset_m,
       tractor_rear_m, tractor_half_m, config.ego_geometry.trailer,
       platoon_config.warning_ttc_sec);
-  const bool raw_hit = path_hit.valid;
+  // Same OR as front FCW corridor: path TTC hit OR bumper gap in [0, d).
+  const bool close_gap_ok =
+      platoon_config.warning_longitudinal_distance_m > 0.0 &&
+      std::isfinite(gap_m) && gap_m >= 0.0 &&
+      gap_m < platoon_config.warning_longitudinal_distance_m;
+  const bool raw_hit = path_hit.valid || close_gap_ok;
 
   const WorldModelObstacle proxy =
       BuildLeadProxy(*lead, ego, gap_m, ego_front_offset_m, path_hit);
@@ -623,9 +628,17 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     std::ostringstream reason;
     reason.setf(std::ios::fixed);
     reason.precision(2);
-    reason << "platoon_lead_path_collision"
-           << " gap=" << gap_m << "m path_ttc=" << path_hit.ttc_sec
-           << "s path_s=" << path_hit.path_s << "m";
+    reason << (path_hit.valid ? "platoon_lead_path_collision"
+                              : "platoon_lead_close_gap")
+           << " gap=" << gap_m << "m close_ok="
+           << classified_alarm::Yn(close_gap_ok) << " path_hit="
+           << classified_alarm::Yn(path_hit.valid) << " path_ttc="
+           << (path_hit.valid ? path_hit.ttc_sec
+                              : std::numeric_limits<double>::infinity())
+           << "s path_s="
+           << (path_hit.valid ? path_hit.path_s
+                              : std::numeric_limits<double>::quiet_NaN())
+           << "m";
     RiskEvidence evidence = BuildObstacleCollisionEvidence(
         RiskType::PLATOON_LEAD_FCW, severity, reason.str().c_str(),
         RiskDirection::FRONT, action, &proxy, &ego);
@@ -633,8 +646,10 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
         std::get_if<ObstacleCollisionDetails>(&evidence.details);
     if (collision != nullptr) {
       collision->target_id = evidence_target_id;
-      collision->ttc_sec = path_hit.ttc_sec;
-      collision->time_to_overlap_sec = path_hit.ttc_sec;
+      collision->ttc_sec = path_hit.valid
+                               ? path_hit.ttc_sec
+                               : std::numeric_limits<double>::infinity();
+      collision->time_to_overlap_sec = collision->ttc_sec;
       collision->longitudinal_distance_m = gap_m;
       classified_alarm::StampForwardCollisionGrade(
           collision, proxy, ego, ego_front_offset_m, grade_params);
@@ -653,7 +668,9 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     info << "platoon lead FCW: active="
          << classified_alarm::Yn(platoon_alarm_active)
          << " lead_id=" << lead->id() << " follow_id=" << follow_vehicle_id
-         << " gap=" << gap_m
+         << " gap=" << gap_m << "/"
+         << platoon_config.warning_longitudinal_distance_m
+         << " close_ok=" << classified_alarm::Yn(close_gap_ok)
          << " path_hit=" << classified_alarm::Yn(path_hit.valid)
          << " path_ttc="
          << (path_hit.valid ? path_hit.ttc_sec

@@ -22,6 +22,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     const bool safety_guardian_emergency_steering_required,
     const planning::LaneBreakDeciderStatus& lane_break_status,
     const pnc::GlobalLocalizeState& global_loc_state,
+    const pnc::HNPStatus::Status last_hnp_status,
     const double current_timestamp,
     const double master_control_time,
     const double planning_cycle_time, 
@@ -160,6 +161,18 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     return ComputeReinitStitchingTrajectory(truck_state);
   }
 
+  // MRM 刚触发：纵向从实车位置和 v/a 起步，横向沿用上一帧路径（不算重规划），避免打方向。
+  if (IsMrmOnset(hnp_status, last_hnp_status)) {
+    AINFO << "replan longitudinally for mrm onset, prev v: "
+          << time_matched_point.v() << ", ego v: "
+          << truck_state.tractor_state().linear_velocity()
+          << ", lon diff: " << lon_diff;
+    *replan = false;
+    *replan_reason = "longitudinally_for_mrm";
+    return ComputeLongitudinalReinitStitchingTrajectory(
+        truck_state, prev_trajectory->TrajectoryPointAt(position_matched_index));
+  }
+
   double forward_rel_time = veh_relative_time + planning_cycle_time;
   size_t forward_time_index;
   if (!prev_trajectory->QueryLowerBoundPoint(forward_rel_time, &forward_time_index)) {
@@ -219,6 +232,19 @@ bool TrajectoryStitcher::IsSlaveStandby(const pnc::HNPStatus* const hnp_status,
                       status == pnc::HNPStatus::HNP_MRM_3;
   return is_mrm && master_control_time > 0.0 &&
          current_timestamp - master_control_time < kMasterControlTimeout;
+}
+
+bool TrajectoryStitcher::IsMrmOnset(const pnc::HNPStatus* const hnp_status,
+                                    const pnc::HNPStatus::Status last_hnp_status) {
+  if (!hnp_status->has_status()) {
+    return false;
+  }
+  auto is_mrm = [](const pnc::HNPStatus::Status status) {
+    return status == pnc::HNPStatus::HNP_MRM_1 ||
+           status == pnc::HNPStatus::HNP_MRM_2 ||
+           status == pnc::HNPStatus::HNP_MRM_3;
+  };
+  return is_mrm(hnp_status->status()) && !is_mrm(last_hnp_status);
 }
 
 std::vector<pnc::TrajectoryPoint> 
@@ -295,6 +321,20 @@ TrajectoryStitcher::ComputeLateralReinitStitchingTrajectory(
         truck_state.tractor_state().heading());
   }
 
+  return std::vector<pnc::TrajectoryPoint>(1, reinit_point);
+}
+
+std::vector<pnc::TrajectoryPoint>
+TrajectoryStitcher::ComputeLongitudinalReinitStitchingTrajectory(
+    const pnc::TruckState& truck_state,
+    const pnc::TrajectoryPoint& position_matched_point) {
+  pnc::TrajectoryPoint reinit_point;
+  reinit_point.mutable_path_point()->CopyFrom(
+      position_matched_point.path_point());
+  reinit_point.mutable_path_point()->set_s(0.0);
+  reinit_point.set_v(truck_state.tractor_state().linear_velocity());
+  reinit_point.set_a(truck_state.tractor_state().linear_acceleration());
+  reinit_point.set_relative_time(0.0);
   return std::vector<pnc::TrajectoryPoint>(1, reinit_point);
 }
 

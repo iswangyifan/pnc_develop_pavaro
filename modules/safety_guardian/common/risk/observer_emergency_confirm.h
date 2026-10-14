@@ -5,6 +5,9 @@
 #ifndef SAFETY_GUARDIAN_COMMON_RISK_OBSERVER_EMERGENCY_CONFIRM_H_
 #define SAFETY_GUARDIAN_COMMON_RISK_OBSERVER_EMERGENCY_CONFIRM_H_
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -16,32 +19,55 @@ namespace deepway {
 namespace safety_guardian {
 
 // Observer emergency confirm (Risk-side only):
-// enabled → merge upgradeable WARNING into hold (refresh present, keep absent)
-// manual_emergency_brake true → write B (hold↑IMMINENT + raw rest); hold stays WARNING
-// manual_emergency_brake false → clear hold; ledger stays raw
+// 1) enabled → merge upgradeable WARNING into Hold (refresh present, keep
+//    absent). Each entry expires warning_hold_sec after last refresh (default
+//    1.5s). Hold is memory only; ledger stays raw unless upgrading.
+// 2) confirm rising edge while Hold non-empty → write scheme B (Hold↑IMMINENT)
+//    for upgrade_hold_frames (default 3), then clear Hold; ledger back to raw.
+// 3) confirm level / falling edge / rising edge with empty Hold → no effect.
 class ObserverEmergencyConfirm {
  public:
-  void Reset() { hold_.clear(); }
+  void Reset() {
+    hold_.clear();
+    last_seen_sec_.clear();
+    frames_remaining_ = 0;
+    last_confirm_ = false;
+  }
 
   const std::vector<RiskEvidence>& hold() const { return hold_; }
 
-  void Apply(bool enabled, bool manual_emergency_brake, RiskLedger* ledger) {
+  std::size_t frames_remaining() const { return frames_remaining_; }
+
+  // warning_hold_sec: TTL after last WARNING refresh. <0 treated as 0.
+  // upgrade_hold_frames: IMMINENT write frames after rising edge. <1 → 1.
+  void Apply(bool enabled, bool confirm, double timestamp_sec,
+             RiskLedger* ledger, double warning_hold_sec = 1.5,
+             std::size_t upgrade_hold_frames = 3) {
     if (ledger == nullptr) {
       return;
     }
     if (!enabled) {
-      hold_.clear();
+      Reset();
       return;
     }
 
-    MergeHold(*ledger);
+    const bool rising = confirm && !last_confirm_;
+    last_confirm_ = confirm;
 
-    if (manual_emergency_brake) {
-      ComposeUpgradedLedger(ledger);
+    MergeHold(*ledger, timestamp_sec);
+    ExpireHold(timestamp_sec, warning_hold_sec);
+
+    if (frames_remaining_ > 0) {
+      WriteUpgradeWindow(ledger);
       return;
     }
 
-    hold_.clear();
+    if (rising && !hold_.empty()) {
+      frames_remaining_ =
+          std::max<std::size_t>(1U, upgrade_hold_frames);
+      WriteUpgradeWindow(ledger);
+      return;
+    }
   }
 
  private:
@@ -56,7 +82,7 @@ class ObserverEmergencyConfirm {
     return EvidenceHoldKey(a) == EvidenceHoldKey(b) && a.type == b.type;
   }
 
-  void MergeHold(const RiskLedger& ledger) {
+  void MergeHold(const RiskLedger& ledger, double timestamp_sec) {
     for (const auto& evidence : ledger.evidences()) {
       if (!IsObserverEmergencyUpgradeableType(evidence.type) ||
           evidence.severity != RiskSeverity::WARNING) {
@@ -66,19 +92,60 @@ class ObserverEmergencyConfirm {
       if (stored.evidence_key.empty()) {
         stored.evidence_key = BuildRiskEvidenceKey(stored);
       }
-      // Hold always stores pre-upgrade WARNING.
-      stored.upgraded_by_manual_emergency_brake = false;
+      stored.upgraded_by_observer_emergency = false;
       bool refreshed = false;
-      for (auto& held : hold_) {
-        if (HoldKeyEquals(held, stored)) {
-          held = stored;
+      for (std::size_t i = 0; i < hold_.size(); ++i) {
+        if (HoldKeyEquals(hold_[i], stored)) {
+          hold_[i] = stored;
+          last_seen_sec_[i] = timestamp_sec;
           refreshed = true;
           break;
         }
       }
       if (!refreshed) {
         hold_.push_back(std::move(stored));
+        last_seen_sec_.push_back(timestamp_sec);
       }
+    }
+  }
+
+  void ExpireHold(double timestamp_sec, double warning_hold_sec) {
+    // Do not expire mid-upgrade window; clear happens after N frames.
+    if (frames_remaining_ > 0) {
+      return;
+    }
+    const double hold_sec = std::max(0.0, warning_hold_sec);
+    if (!std::isfinite(timestamp_sec)) {
+      return;
+    }
+    std::vector<RiskEvidence> kept;
+    std::vector<double> kept_seen;
+    kept.reserve(hold_.size());
+    kept_seen.reserve(hold_.size());
+    for (std::size_t i = 0; i < hold_.size(); ++i) {
+      const double age = timestamp_sec - last_seen_sec_[i];
+      if (std::isfinite(age) && age >= 0.0 && age < hold_sec) {
+        kept.push_back(hold_[i]);
+        kept_seen.push_back(last_seen_sec_[i]);
+      } else if (!std::isfinite(age) || age < 0.0) {
+        // Clock jump / invalid: keep until a valid expiry decision.
+        kept.push_back(hold_[i]);
+        kept_seen.push_back(last_seen_sec_[i]);
+      }
+    }
+    hold_.swap(kept);
+    last_seen_sec_.swap(kept_seen);
+  }
+
+  void WriteUpgradeWindow(RiskLedger* ledger) {
+    ComposeUpgradedLedger(ledger);
+    if (frames_remaining_ == 0) {
+      return;
+    }
+    --frames_remaining_;
+    if (frames_remaining_ == 0) {
+      hold_.clear();
+      last_seen_sec_.clear();
     }
   }
 
@@ -91,9 +158,8 @@ class ObserverEmergencyConfirm {
       if (upgraded.evidence_key.empty()) {
         upgraded.evidence_key = BuildRiskEvidenceKey(upgraded);
       }
-      // Hold memory stays WARNING; only the written copy is IMMINENT + flagged.
       upgraded.severity = RiskSeverity::IMMINENT;
-      upgraded.upgraded_by_manual_emergency_brake = true;
+      upgraded.upgraded_by_observer_emergency = true;
       composed.push_back(std::move(upgraded));
     }
 
@@ -118,6 +184,9 @@ class ObserverEmergencyConfirm {
   }
 
   std::vector<RiskEvidence> hold_;
+  std::vector<double> last_seen_sec_;
+  std::size_t frames_remaining_ = 0;
+  bool last_confirm_ = false;
 };
 
 }  // namespace safety_guardian

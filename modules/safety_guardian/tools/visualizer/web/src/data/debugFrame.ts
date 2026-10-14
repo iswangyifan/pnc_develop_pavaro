@@ -67,6 +67,8 @@ export interface EgoDebug {
   /** Chassis VehicleBodyInfo.ipts_function_mode_req, e.g. 2 = TRAJECTORY_FOLLOW. */
   ipts_function_mode_req?: number | null;
   ipts_function_mode_req_name?: string | null;
+  /** Chassis VehicleBodyInfo.emergency_light_signal (hazard / 双闪). */
+  emergency_light_signal?: boolean | null;
   polygon: Point2D[];
   hitch_point?: Point2D | null;
   trailer_valid?: boolean | null;
@@ -125,6 +127,8 @@ export interface ObstacleRegionDebug {
 }
 
 export interface ObstacleDebug {
+  tangential_accel_mps2?: number | null;
+  req_decel_mps2?: number | null;
   collision_prediction_source?: string;
   collision_prediction_reason?: string;
   collision_prediction_trajectories?: PredictionTrajectoryDebug[];
@@ -149,8 +153,6 @@ export interface ObstacleDebug {
   native_vy?: number | null;
   kalman_vx?: number | null;
   kalman_vy?: number | null;
-  fitted_vx?: number | null;
-  fitted_vy?: number | null;
   fitted_heading?: number | null;
   has_measurement_timestamp?: boolean;
   measurement_timestamp_sec?: number | null;
@@ -175,8 +177,8 @@ export interface ObstacleDebug {
     reference: (Point2D & { t: number; s: number; l: number })[];
     prediction: (Point2D & { t: number; s: number; l: number })[];
   };
-  has_fitted_velocity?: boolean | null;
-  velocity_source?: string | null;
+  has_fitted_direction?: boolean | null;
+  direction_source?: string | null;
   history_ego_frame?: Point2D[];
   has_acceleration?: boolean | null;
   ax?: number | null;
@@ -420,6 +422,8 @@ export interface RiskEvidenceDebug {
   details?: RiskDetailsDebug | null;
   suggested_action?: SuggestedActionDebug | null;
   reason: string;
+  /** True when WARNING→IMMINENT via observer emergency (hazard rising edge). */
+  upgraded_by_observer_emergency?: boolean | null;
   /** @deprecated Flat fields from older jsonl; prefer details / suggested_action. */
   direction?: RiskDirection | string | null;
   target_id?: string | null;
@@ -632,7 +636,7 @@ export const ALARM_CHANNEL_LABELS: ReadonlyArray<{
   { key: "ego_inssufficient_braking_warn", label: "制动能力不足" },
   { key: "ego_drifting_warn", label: "车辆漂移" },
   // ego_sway_brake stays on AlarmsDebug / JSONL but is not a separate UI
-  // channel; level (一级预警 / 二级制动) is shown in Risk Summary.
+  // channel; level is on ledger severity (WARNING / IMMINENT).
   { key: "ego_sway_warn", label: "画龙预警" },
   { key: "ego_crosslane_warn", label: "压线预警" },
   { key: "ego_hard_steering_warn", label: "急打方向" },
@@ -644,19 +648,6 @@ export const ALARM_CHANNEL_LABELS: ReadonlyArray<{
   { key: "reserved_4", label: "预留4" },
   { key: "reserved_5", label: "预留5" },
 ];
-
-/** Wire-equivalent sway level for Risk Summary (uint32 0/1/2). */
-export function egoSwayLevelLabel(
-  alarms: AlarmsDebug | null | undefined,
-): string {
-  if (alarms?.ego_sway_brake === true) {
-    return "二级制动";
-  }
-  if (alarms?.ego_sway_warn === true) {
-    return "一级预警";
-  }
-  return "关";
-}
 
 export function activeAlarmChannels(
   alarms: AlarmsDebug | null | undefined,

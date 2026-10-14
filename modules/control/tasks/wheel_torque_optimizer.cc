@@ -178,6 +178,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   cmd->mutable_vehicle_body_control()->set_epb_request(
       local_view.trajectory->vehicle_body_control().epb_request());
   ADEBUG << "planning, epb: " << local_view.trajectory->vehicle_body_control().epb_request();
+  const double now = pnc::Time::NowInSeconds();
+  if (local_view.trajectory->vehicle_body_control().epb_request() ==
+      pnc::EpbRequest::APPLY) {
+    if (planning_epb_apply_time_ <= 0.0) {
+      planning_epb_apply_time_ = now;
+      AINFO << "Planning EPB apply request received, start EBS timer.";
+    }
+  } else {
+    planning_epb_apply_time_ = 0.0;
+  }
 
   // 1. get raw acceleration
   double acceleration_cmd = injector_->acceleration();
@@ -487,7 +497,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
            << ", cmd_after=" << acceleration_cmd;
     // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(decel_error);
     // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(decel_error_kalman);
-    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_three(decel_compensation);
+    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_three(decel_compensation);
   } else {
     is_decel_feedback_enabled = false;
     decel_error_integral_ = 0.0;
@@ -609,8 +619,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = std::min(acceleration_cmd, -2.0);
-      // acceleration_cmd = std::max(-2.0,
-      //     previous_acceleration_cmd_ - config_.vehicle_jerk_limit() * FLAGS_control_period);
+      acceleration_cmd = std::max(-2.0,
+          previous_acceleration_cmd2_ - config_.vehicle_jerk_limit() * FLAGS_control_period);
       cmd->set_standstill_brake(true);
       cmd->mutable_vehicle_body_control()->set_temporary_stop_request(true);
       ADEBUG << "STOP Logic: Triggered, entering hold mode.";
@@ -620,13 +630,28 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = std::min(acceleration_cmd, -2.0);
-      // acceleration_cmd = std::max(-2.0,
-      //     previous_acceleration_cmd_ - config_.vehicle_jerk_limit() * FLAGS_control_period);
       cmd->set_standstill_brake(true);
       cmd->mutable_vehicle_body_control()->set_temporary_stop_request(true);
       ADEBUG << "STOP Logic: Triggered, entering hold mode.";
     }
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_three(acceleration_cmd);  // 用来排查保持坡停逻辑，但是减速度请求为0问题
+    
+    // 规划请求EPB,control逻辑：
+    // 规划EPB施加后3s内保持EBS请求，3s后且反馈EPB拉起状态时解除EBS请求；
+    // 规划请求EPB释放后，如果处于坡停状态，重新请求EBS制动，直到退出坡停状态
+    constexpr double kPlanningEpbEbsCancelDelay = 3.0;
+    const bool planning_epb_cancel_ebs =
+      planning_epb_apply_time_ > 0.1 &&
+      pnc::Time::NowInSeconds() - planning_epb_apply_time_ >= kPlanningEpbEbsCancelDelay &&
+      local_view.chassis_info->brake_info().epb_status() == pnc::BrakeInfo::APPLIED;
 
+    if (is_in_lane_break_hold_mode_ && planning_epb_cancel_ebs) {
+      acceleration_cmd = 0;
+    } else if (is_in_lane_break_hold_mode_ && 
+               local_view.trajectory->vehicle_body_control().epb_request() != 
+               pnc::EpbRequest::APPLY) {
+      acceleration_cmd = std::min(acceleration_cmd, -2.0);
+    }
     // 退出保持别拿 wheel_torque_cmd 判：里面的扭矩观测器每帧在复位值(静阻力)和
     // 收敛值(≈0)之间跳，光这一项就有 ±1400N·m，比阈值还大，保持模式会逐帧通断，
     // 下发加速度在 -2 和 -0.0x 之间抖。改用滤波后的期望加速度判是否要起步，
@@ -657,20 +682,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
     wheel_torque_cmd = wheel_torque_cmd_standstill_;
   }
-
+  debug->set_acc_after_slope_compensation(acceleration_cmd); // 用来排查保持坡停逻辑，但是减速度请求为0问题
   // 博世EBS临停保压模式请求
   if (is_bosch_ebs && is_in_lane_break_hold_mode_) {
     cmd->set_ebs_tmp_stop_req(true);
   } else {
     cmd->set_ebs_tmp_stop_req(false);
   }
-
-  // // 扭矩补偿
-  // if (pnc::TruckStateProvider::speed() <= 2.0) {
-  //   wheel_torque_cmd = 1.0 * wheel_torque_cmd;
-  // } else {
-  //   wheel_torque_cmd = 1.4 * wheel_torque_cmd;
-  // }
+  previous_acceleration_cmd2_ = acceleration_cmd;
 
   ADEBUG << "wheel_torque_cmd after "
             "InverseLongitudinalModel: "

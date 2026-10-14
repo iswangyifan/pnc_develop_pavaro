@@ -377,8 +377,8 @@ void TestHardBrakeWithDistanceGate() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "near vru hard brake execute");
-  ExpectTrue(!AlarmActive(frame),
-             "static hard brake must not latch without collision TTC or gap");
+  ExpectTrue(AlarmActive(frame),
+             "required decel must latch without collision TTC or close gap");
 }
 
 void TestHardBrakeNeedsClosing() {
