@@ -269,6 +269,7 @@ struct EgoGeometryConfig {
 // ---------------------------------------------------------------------------
 
 struct PlanningTrajectorySanityConfig {
+  bool enabled = true;
   double topic_timeout_sec = 1.0;
   std::size_t min_trajectory_point_count = 2;
   double min_trajectory_horizon_sec = 0.5;

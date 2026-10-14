@@ -80,8 +80,11 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
   auto* alarm =
       &frame->mutable_safety_codriver_model()->alarms.trajectory_sanity_warn;
   *summary = PlanningTrajectorySummary{};
-  summary->checked = true;
   alarm->active = false;
+  if (!config.enabled) {
+    return true;
+  }
+  summary->checked = true;
 
   const bool planning_fresh =
       primary_driver->planning_input_received &&

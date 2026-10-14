@@ -833,6 +833,9 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
 
   // Risk assessment
   auto &planning = config->planning_trajectory_sanity;
+  if (key == "planning.enabled") {
+    return ApplyBool(key, value, &planning.enabled, line_num, error_message);
+  }
   if (key == "planning.topic_timeout_sec") {
     return ApplyDouble(key, value, &planning.topic_timeout_sec, line_num,
                        error_message);
