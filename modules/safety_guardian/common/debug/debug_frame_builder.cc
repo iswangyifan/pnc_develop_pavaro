@@ -1688,6 +1688,8 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.measurement_timestamp_sec = kinematics.measurement_timestamp_sec;
   debug_obstacle.is_in_ego_lane =
       processed != nullptr && processed->is_in_ego_lane;
+  debug_obstacle.is_oncoming_vehicle =
+      processed != nullptr && processed->is_oncoming_vehicle;
 
   const double static_speed_threshold_mps =
       config.prediction_obstacle_processing.static_speed_threshold_mps;

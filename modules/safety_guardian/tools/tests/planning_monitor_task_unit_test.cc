@@ -267,6 +267,26 @@ void TestPlannerSwayBrakeRecordsImminentIssue() {
              "four reversals should set ego_sway_brake");
 }
 
+void TestPlannerSwayUpgradeDisabledPreservesWarning() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.sway_upgrade_enabled = false;
+  auto injector = MakeInjector(config);
+  PlanningMonitorTask task(injector);
+  GuardianOutput output;
+  for (int i = 0; i < 5; ++i) {
+    auto frame = MakeFrame(i + 1, 0.5 * i);
+    FillChassis(i % 2 == 0 ? 50.0 : -50.0, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "warning-only sway execute");
+    ExpectTrue(!frame.safety_codriver_model().alarms.ego_sway_brake.active,
+               "disabled sway upgrade never emits the level-two brake alarm");
+    if (i >= 2) {
+      ExpectTrue(frame.safety_codriver_model().alarms.ego_sway_warn.active,
+                 "disabled sway upgrade preserves the warning alarm");
+      ExpectPlanningMonitorIssue(frame, "PLANNER_SWAY", RiskSeverity::WARNING);
+    }
+  }
+}
+
 void TestPlannerSwayRecordsWithoutSpeedValidChassis() {
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
@@ -695,6 +715,35 @@ void TestRoadDepartureLaneBoundaryLatches() {
   ExpectPlanningMonitorIssue(frame2, "PLANNER_ROAD_DEPARTURE");
 }
 
+void TestRoadDepartureUpgradeSwitchCapsPredictedTtc() {
+  for (bool upgrade_enabled : {false, true}) {
+    for (double ttc_sec : {0.5, 1.2}) {
+      auto config = MakePlanningMonitorConfig();
+      config.planning_monitor.road_departure_consecutive_frames = 1;
+      config.planning_monitor.road_departure_upgrade_enabled = upgrade_enabled;
+      config.elka.prediction_critical_ttc_sec = 0.8;
+      config.elka.prediction_imminent_ttc_sec = 1.5;
+      PlanningMonitorTask task(MakeInjector(config));
+      Frame frame = MakeFrame(1, 1.0);
+      AddRoadBoundary(3.0, &frame);
+      auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+      yaw.trajectory_valid = true;
+      EgoPredictedTrajectorySample sample;
+      sample.relative_time = ttc_sec;
+      sample.x = 1.0;
+      sample.y = 2.0;
+      yaw.trajectory_samples.push_back(sample);
+      GuardianOutput output;
+      ExpectTrue(task.Execute(&frame, &output), "predicted road departure execute");
+      ExpectTrue(RoadDepartureActive(frame), "road departure HMI remains active");
+      const auto expected = !upgrade_enabled ? RiskSeverity::WARNING
+                            : ttc_sec < 0.8 ? RiskSeverity::CRITICAL
+                                            : RiskSeverity::IMMINENT;
+      ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE", expected);
+    }
+  }
+}
+
 void TestRoadDepartureOccGuardrailLatches() {
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
@@ -936,6 +985,7 @@ void TestRoadDepartureStillAlarmsFarFromToll() {
 int main() {
   deepway::safety_guardian::TestPlannerSwayRecordsModelIssue();
   deepway::safety_guardian::TestPlannerSwayBrakeRecordsImminentIssue();
+  deepway::safety_guardian::TestPlannerSwayUpgradeDisabledPreservesWarning();
   deepway::safety_guardian::TestPlannerSwayRecordsWithoutSpeedValidChassis();
   deepway::safety_guardian::TestPlannerSwayMatchesMonitorMinCount();
   deepway::safety_guardian::TestPlannerSwayHoldsIssueForMinDuration();
@@ -952,6 +1002,7 @@ int main() {
   deepway::safety_guardian::TestPlannerHardSteeringRecordsModelIssue();
   deepway::safety_guardian::TestPlannerHardSteeringRequiresBothGates();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
+  deepway::safety_guardian::TestRoadDepartureUpgradeSwitchCapsPredictedTtc();
   deepway::safety_guardian::TestRoadDepartureOccGuardrailLatches();
   deepway::safety_guardian::TestRoadDepartureNonGuardrailOccIgnored();
   deepway::safety_guardian::TestRoadDepartureInsideLaneIgnored();

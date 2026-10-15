@@ -1759,7 +1759,8 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
   // lateral-steering risk) has not yet taken over.
   ElkaTrigger elka_trigger;
   bool elka_run = false;
-  if (config.elka.enabled) {
+  if (config.elka.enabled &&
+      config.planning_monitor.road_departure_upgrade_enabled) {
     elka_trigger = ResolveElkaTrigger(*frame);
     elka_run = elka_trigger.armed && !HasActiveCollisionRisk(*frame);
   }

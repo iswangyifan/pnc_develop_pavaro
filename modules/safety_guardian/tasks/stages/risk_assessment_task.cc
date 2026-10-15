@@ -78,6 +78,21 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
         enabled, emergency_light, frame->timestamp_sec(), ledger,
         config.platoon_safety.observer_emergency_warning_hold_sec,
         config.platoon_safety.observer_emergency_upgrade_hold_frames);
+    // Observer confirmation must respect per-risk WARNING-only switches.
+    for (auto& evidence : *ledger->mutable_evidences()) {
+      const bool warning_only =
+          (evidence.type == RiskType::WRONG_WAY &&
+           !config.classified_risk.wrong_way_vehicle.upgrade_enabled) ||
+          (evidence.type == RiskType::EGO_ROAD_DEPARTURE &&
+           !config.planning_monitor.road_departure_upgrade_enabled) ||
+          (evidence.type == RiskType::EGO_SWAY &&
+           !config.planning_monitor.sway_upgrade_enabled);
+      if (warning_only) {
+        evidence.severity = RiskSeverity::WARNING;
+        evidence.upgraded_by_observer_emergency = false;
+        evidence.suggested_action = SuggestedAction{};
+      }
+    }
     const std::size_t hold_after = observer_emergency_confirm_.hold().size();
     const std::size_t frames_after =
         observer_emergency_confirm_.frames_remaining();

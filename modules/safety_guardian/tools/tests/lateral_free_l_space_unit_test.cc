@@ -611,6 +611,59 @@ void TestOccupiedUsesObstacleBuffer() {
              "inflated occupied shrinks the adjacent passable gap");
 }
 
+void TestSearchSpaceUsesBoundaryBuffer() {
+  for (bool occ_guardrail : {false, true}) {
+    for (double buffer : {1.0, 0.4, 0.0, 7.0}) {
+      Frame frame;
+      frame.Init(1, 1.0, InputSnapshot{});
+      *frame.mutable_ego_model() = MakeEgo(10.0);
+      auto* world = frame.mutable_world_model();
+      AddStraightLeadReferenceLine(world);
+      AddRoadBoundary(world, "left", 6.0);
+      if (occ_guardrail) {
+        WorldModelOccPolygon guardrail;
+        guardrail.type = kOccGuardrailType;
+        guardrail.sub_type = kOccGuardrailSubType;
+        guardrail.is_static = true;
+        guardrail.points = {{-5.0, -6.0}, {5.0, -6.0}};
+        world->has_processed_occ_polygons = true;
+        world->processed_occ_polygons.push_back(guardrail);
+      } else {
+        AddRoadBoundary(world, "right", -6.0);
+        world->lane_lines.back().type = "GUARDRAIL";
+      }
+      SafetyGuardianConfig config;
+      config.lateral_escape.occupied_boundary_buffer_m = buffer;
+      config.lateral_escape.lateral_domain_m = 10.0;
+      auto injector = std::make_shared<DependencyInjector>();
+      injector->internal()->Init();
+      injector->internal()->set_config(config);
+      SearchSpaceTask task(injector);
+      GuardianOutput output;
+      ExpectTrue(task.Execute(&frame, &output), "boundary buffer task executes");
+      const auto& space = frame.safety_codriver_model()
+                              .action_workspace.search_space().lateral_free_l;
+      ExpectTrue(space.valid, "buffered boundary space is valid");
+      if (buffer > 6.0) {
+        ExpectTrue(HasInterval(space.occupied, -10.0, 10.0, 1e-9) &&
+                       space.lat_search_space.empty(),
+                   "overlapping buffered boundaries leave no search space");
+        continue;
+      }
+      const double edge = 6.0 - buffer;
+      ExpectTrue(HasInterval(space.occupied, edge, 10.0, 1e-9) &&
+                     HasInterval(space.occupied, -10.0, -edge, 1e-9),
+                 "road boundary and guardrail inflate inward equally");
+      ExpectTrue(HasInterval(space.passable, -edge, edge, 1e-9),
+                 "passable excludes the configured boundary buffer");
+      const double center_limit = edge - 1.3 - 0.2;
+      ExpectTrue(HasInterval(space.lat_search_space, -center_limit, 0.0, 1e-9) &&
+                     HasInterval(space.lat_search_space, 0.0, center_limit, 1e-9),
+                 "lat_search adds half-width and existing 0.2m margin");
+    }
+  }
+}
+
 void FillStraightPredictedTrajectory(EgoModel* ego, double speed_mps) {
   auto* predicted = &ego->ego_predicted_trajectory;
   predicted->source = EgoPredictedTrajectorySource::PLANNING;
@@ -1959,6 +2012,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestFreeLOccupiesApproachingObstacleInFuture();
   deepway::safety_guardian::TestOccupiedUsesObstacleBuffer();
   deepway::safety_guardian::TestSearchSpaceTaskStoresFreeL();
+  deepway::safety_guardian::TestSearchSpaceUsesBoundaryBuffer();
   if (argc > 1 && std::string(argv[1]) == "--free-l-only") {
     using namespace deepway::safety_guardian;
     WorldModel world;

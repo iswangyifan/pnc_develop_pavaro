@@ -89,9 +89,12 @@ void TestRiskConfirmationConfiguration() {
       "risk.oncoming_critical_ttc_sec = 1.0\n"
       "risk.imminent_safety_distance_ratio = 0.8\n"
       "risk.critical_safety_distance_ratio = 0.4\n"
+      "planning_monitor.road_departure_upgrade_enabled = false\n"
+      "planning_monitor.sway_upgrade_enabled = false\n"
       "classified_risk.front_vehicle_collision.critical_ttc_sec = 1.2\n"
       "classified_risk.front_vru_collision.critical_ttc_sec = 1.1\n"
       "classified_risk.wrong_way_vehicle.imminent_ttc_sec = 2.2\n"
+      "classified_risk.wrong_way_vehicle.upgrade_enabled = false\n"
       "classified_risk.wrong_way_vehicle.critical_ttc_sec = 1.0\n"
       "platoon.imminent_ttc_sec = 2.1\n"
       "platoon.critical_ttc_sec = 0.9\n",
@@ -102,9 +105,12 @@ void TestRiskConfirmationConfiguration() {
              config.risk.oncoming_critical_ttc_sec == 1.0 &&
              config.risk.imminent_safety_distance_ratio == 0.8 &&
              config.risk.critical_safety_distance_ratio == 0.4 &&
+             !config.planning_monitor.road_departure_upgrade_enabled &&
+             !config.planning_monitor.sway_upgrade_enabled &&
              config.classified_risk.front_vehicle_collision.critical_ttc_sec == 1.2 &&
              config.classified_risk.front_vru_collision.critical_ttc_sec == 1.1 &&
              config.classified_risk.wrong_way_vehicle.imminent_ttc_sec == 2.2 &&
+             !config.classified_risk.wrong_way_vehicle.upgrade_enabled &&
              config.classified_risk.wrong_way_vehicle.critical_ttc_sec == 1.0 &&
              config.platoon_safety.imminent_ttc_sec == 2.1 &&
              config.platoon_safety.critical_ttc_sec == 0.9,
@@ -244,6 +250,18 @@ void TestNativeSpeedAccelerationConfiguration() {
   std::remove(path.c_str());
 }
 
+void TestOccupiedBoundaryBufferConfiguration() {
+  Expect(SafetyGuardianConfig{}.lateral_escape.occupied_boundary_buffer_m == 1.0,
+         "road boundary buffer defaults to 1m");
+  for (const char* value : {"0", "0.4", "1.0"}) {
+    const auto config = LoadConfigText(
+        std::string("lateral_escape.occupied_boundary_buffer_m = ") + value + "\n",
+        "occupied_boundary_buffer.conf");
+    Expect(config.lateral_escape.occupied_boundary_buffer_m == std::stod(value),
+           "road boundary buffer is configurable, including zero");
+  }
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -255,6 +273,7 @@ int main() {
   deepway::safety_guardian::TestObstacleHistoryConfiguration();
   deepway::safety_guardian::TestObstacleDirectionConfiguration();
   deepway::safety_guardian::TestNativeSpeedAccelerationConfiguration();
+  deepway::safety_guardian::TestOccupiedBoundaryBufferConfiguration();
   if (deepway::safety_guardian::failures != 0) {
     return 1;
   }

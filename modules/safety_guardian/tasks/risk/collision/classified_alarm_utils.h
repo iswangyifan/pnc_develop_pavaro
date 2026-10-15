@@ -142,6 +142,26 @@ inline bool IsOppositeDirection(const WorldModelObstacle& obstacle,
   return HeadingAbsDiffDeg(obstacle, ego) >= min_heading_diff_deg;
 }
 
+// Body orientation can lag the selected motion direction near the oncoming
+// threshold. Use either cue to route moving vehicles consistently between FCW
+// and WrongWay. Stationary vehicles remain FCW obstacles regardless of heading.
+inline bool IsOncomingVehicle(const WorldModelObstacle& obstacle,
+                              const EgoState& ego,
+                              const WrongWayVehicleAlarmConfig& config) {
+  const double speed = ObstacleSpeedMps(obstacle);
+  if (!IsVehicle(obstacle) || !ego.valid || !std::isfinite(ego.loc_heading) ||
+      !std::isfinite(speed) || speed <= geometry::kEpsilon ||
+      speed < config.min_speed_mps) {
+    return false;
+  }
+  if (IsOppositeDirection(obstacle, ego, config.min_heading_diff_deg)) {
+    return true;
+  }
+  const double motion_diff = std::fabs(geometry::NormalizeAngle(
+      std::atan2(obstacle.vy, obstacle.vx) - ego.loc_heading));
+  return motion_diff / kDegToRad >= config.min_heading_diff_deg;
+}
+
 inline double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
   return left_side ? -vel_y_rel : vel_y_rel;
 }

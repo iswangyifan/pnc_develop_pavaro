@@ -49,7 +49,8 @@ void FillLateralFreeL(const Frame& frame, const SafetyGuardianConfig& config,
   space->lateral_free_l = BuildLateralFreeLSpace(
       frame.world_model(), frame.ego_model(), ego_front_x_m, ego_rear_x_m,
       ego_half_width_m, lat_search_buffer_m, lat_search_min_width_m,
-      obstacle_buffer_m, lateral_domain_m);
+      obstacle_buffer_m, lateral_domain_m,
+      config.lateral_escape.occupied_boundary_buffer_m);
 }
 
 }  // namespace
