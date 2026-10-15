@@ -149,8 +149,9 @@ Pattern::Status AutonomyPattern::Process(
           frame->GetHNPStatus() != pnc::HNPStatus::HNP_MRM_3 && !manual_brake &&
           !frame->is_near_destination()) {
         scenario_type = pnc::ScenarioType::LANE_FOLLOW;
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
-                 frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_3 ||
+      } else if (((frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 ||
+                   frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_3) &&
+                  !IsPullOverStopping()) ||
                  manual_brake || frame->EmergencyStopByRemote() ||
                  emergency_counter_ > emergency_counter_thres) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;

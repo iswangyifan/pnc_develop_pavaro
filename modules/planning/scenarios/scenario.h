@@ -47,6 +47,11 @@ class Scenario {
     return scenario_status_;
   }
 
+  pnc::StageType current_stage_type() const {
+    return current_stage_ ? current_stage_->stage_type()
+                          : pnc::StageType::NO_STAGE;
+  }
+
   const std::string& name() const {
     return name_;
   }
