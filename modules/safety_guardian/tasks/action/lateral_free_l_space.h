@@ -12,7 +12,9 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Project moving-obstacle corners (over t = 0..2s) and static-obstacle
+// Project moving-obstacle corners (over t = 0..min(2s, first collision TTC)
+// when a finite nonnegative collision TTC is available; otherwise 0..2s)
+// and static-obstacle
 // corners (t = 0 only, s window v*3s), plus downsampled road boundaries
 // and OCC guardrail polylines (v*0.5s window), onto the /pnc/ref_lines
 // LEAD_VEHICLE reference, then return the complement of the occupied l union.

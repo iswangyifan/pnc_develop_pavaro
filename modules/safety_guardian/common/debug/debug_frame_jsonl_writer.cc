@@ -209,6 +209,10 @@ void WriteCollisionInfo(const DebugCollisionInfo& collision,
   WriteNumber(collision.collision_y, output);
   *output << ",\"path_s\":";
   WriteNumber(collision.path_s, output);
+  *output << ",\"future_overlap_valid\":"
+          << (collision.future_overlap_valid ? "true" : "false")
+          << ",\"future_lateral_overlap_m\":";
+  WriteNumber(collision.future_lateral_overlap_m, output);
   *output << ",\"contact_body\":\"" << JsonEscape(collision.contact_body)
           << "\",\"decision_stage\":\"" << JsonEscape(collision.decision_stage)
           << "\",\"ego_trajectory_source\":\""

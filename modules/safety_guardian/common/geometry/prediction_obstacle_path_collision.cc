@@ -545,6 +545,19 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
             if (best.contact_detail.valid &&
                 geom::IsFinite(best.contact_detail.time_sec)) {
               best.time_sec = best.contact_detail.time_sec;
+              // Contact refinement can move TTC between the original samples.
+              // Keep the returned poses synchronized with that collision time.
+              WorldModelObstacle::TrajectoryPoint contact_obstacle;
+              if (SamplePredictionTrajectory(trajectory, best.time_sec,
+                                             &contact_obstacle)) {
+                best.ego_x = best.contact_detail.ego_reference.x;
+                best.ego_y = best.contact_detail.ego_reference.y;
+                best.ego_heading = best.contact_detail.ego_heading;
+                best.ego_s = best.contact_detail.path_s;
+                best.obstacle_x = contact_obstacle.x;
+                best.obstacle_y = contact_obstacle.y;
+                best.obstacle_heading = contact_obstacle.theta;
+              }
             }
           }
         }

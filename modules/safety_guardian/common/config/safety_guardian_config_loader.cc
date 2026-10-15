@@ -2153,6 +2153,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &lateral_escape.front_critical_overlap_brake_m, line_num,
                        error_message);
   }
+  if (key == "lateral_escape.future_front_overlap_brake_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.future_front_overlap_brake_m, line_num,
+                       error_message);
+  }
 
   auto &elka = config->elka;
   if (key == "elka.enabled") {
