@@ -274,11 +274,17 @@ bool ReferenceLineProvider::ConstructPathPoints(
     return false;
   }
 
+  constexpr double kMinPointGap = 1e-3;
   int num = line.size();
-  std::vector<std::pair<double, double>> xy_points(num);
+  std::vector<std::pair<double, double>> xy_points;
+  xy_points.reserve(num);
   for (int i = 0; i < num; ++i) {
-    xy_points[i].first = line[i].x();
-    xy_points[i].second = line[i].y();
+    if (!xy_points.empty() &&
+        std::hypot(line[i].x() - xy_points.back().first,
+                   line[i].y() - xy_points.back().second) < kMinPointGap) {
+      continue;
+    }
+    xy_points.emplace_back(line[i].x(), line[i].y());
   }
 
   if (!DiscretePointsMath::ComputePathProfile(xy_points, path_points)) {
@@ -484,8 +490,11 @@ bool ReferenceLineProvider::SmoothRefrenceLine(
   }
 
   pnc::CubicSplineSmoother spline_xs, spline_ys;
-  spline_xs.Init(s_data, x_data, weight_position);
-  spline_ys.Init(s_data, y_data, weight_position);
+  if (!spline_xs.Init(s_data, x_data, weight_position) ||
+      !spline_ys.Init(s_data, y_data, weight_position)) {
+    AERROR << "Reference line spline init failed.";
+    return false;
+  }
 
   std::vector<PathPoint> smoothed_path_points;
   pnc::PathPoint path_point;

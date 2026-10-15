@@ -83,7 +83,7 @@ void CubicSplineSmoother::CalNodesConstraints(
   (*H)(n, n) = dx(n - 1) / 3.0;
 }
 
-void CubicSplineSmoother::Init(
+bool CubicSplineSmoother::Init(
     const Eigen::VectorXd& x,
     const Eigen::VectorXd& y,
     const double smooth,
@@ -124,7 +124,7 @@ void CubicSplineSmoother::Init(
   spa_solver.compute(spa_A);
   if (spa_solver.info() != 0) {
     AERROR << "map_mgr:cubic_spline:cubic_spline_decomposition failed";
-    return;
+    return false;
   }
   Eigen::VectorXd params = spa_solver.solve(b);
 
@@ -138,6 +138,7 @@ void CubicSplineSmoother::Init(
   coef_.col(2) = d_vec.topRows(n);
   coef_.col(1) = 0.5 * d2_vec.topRows(n);
   coef_.col(0) = (d2_vec.bottomRows(n) - d2_vec.topRows(n)).cwiseProduct(reciprocal_dx) / 6.0;
+  return true;
 }
 
 size_t CubicSplineSmoother::CalPieceIndex(const double x) {
