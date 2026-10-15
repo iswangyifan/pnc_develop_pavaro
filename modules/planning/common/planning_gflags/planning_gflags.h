@@ -184,6 +184,9 @@ DECLARE_bool(enable_direct_use_v2v_acceleration);
 // 是否要在非收费站场景下使用occ进行路径规划
 DECLARE_bool(enable_use_occ_in_path_planning_in_non_toll_gate_scenario);
 
+DECLARE_bool(enable_toll_gate_avm_far_right_extra_buffer);
+DECLARE_double(toll_gate_avm_far_right_extra_buffer_scale);
+
 // 是否打开eudm打印
 DECLARE_bool(enable_eudm_debug_print);
 } // namespace planning

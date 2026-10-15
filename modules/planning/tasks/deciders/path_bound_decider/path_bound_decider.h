@@ -144,6 +144,8 @@ class PathBoundDecider : public Task {
     bool right_observed = false;
     bool left_constrained = false;
     bool right_constrained = false;
+    bool left_center_eligible = false;
+    bool right_center_eligible = false;
     double left_l = 0.0;
     double right_l = 0.0;
   };
@@ -222,6 +224,20 @@ class PathBoundDecider : public Task {
 
   void ApplyPreparedTollGateAvmRoadBoundaryConstraint(
       PathBound* const lane_bound, PathBound* const obstacles_bound);
+
+  double CalculateTollGateAvmFarBoundarySafetyBuffer(
+      const TollGateAvmBoundarySample& sample,
+      const double unbuffered_corridor_width) const;
+
+  bool IsTollGateAvmFarBoundarySafetyBufferApplicable(
+      const TollGateAvmBoundarySample& sample) const;
+
+  double CalculateTollGateAvmFarRightExtraBuffer(
+      const TollGateAvmBoundarySample& sample,
+      const double symmetric_corridor_width) const;
+
+  bool HasTollGateAvmNarrowCorridorForWeights(
+      const ReferenceLine& ego_reference_line) const;
 
   bool FindTollGateAvmPassThroughPoint(
       const ReferenceLineInfo& reference_line_info,
@@ -748,6 +764,8 @@ class PathBoundDecider : public Task {
       toll_gate_occ_recenter_boundary_;
   double toll_gate_avm_ego_s_ = 0.0;
   bool toll_gate_avm_constraint_valid_ = false;
+  // Current AVM observations pass the four-point narrow-corridor gate.
+  bool has_toll_gate_bilateral_constraint_ = false;
   mutable bool toll_gate_avm_center_ramp_valid_ = false;
   mutable double toll_gate_avm_center_ramp_previous_ego_s_ = 0.0;
   mutable double toll_gate_avm_center_ramp_distance_ = 0.0;
