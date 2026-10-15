@@ -202,6 +202,10 @@ struct WorldModelObstacle {
     double collision_y = 1.0e9;
     double path_s = 1.0e9;
     std::string contact_body = "TRACTOR";  // TRACTOR / TRAILER
+    // Lateral body projection overlap at the synchronized future collision
+    // poses, without collision buffers. Invalid for current-only collisions.
+    bool future_overlap_valid = false;
+    double future_lateral_overlap_m = 0.0;
     // Where the conclusion was reached: skip_* / coarse_aabb / coarse_window /
     // precise (see collision_decision_stage.h).
     std::string decision_stage;
@@ -223,6 +227,8 @@ struct WorldModelObstacle {
   bool is_caution = false;
   // True when a forward social vehicle footprint overlaps the current ego lane.
   bool is_in_ego_lane = false;
+  // Display attribute computed after selecting the processed motion direction.
+  bool is_oncoming_vehicle = false;
 
   // Pose in the world frame.
   double x = 0.0;

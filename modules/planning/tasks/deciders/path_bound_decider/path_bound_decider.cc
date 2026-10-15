@@ -100,6 +100,14 @@ constexpr double kTollGateAvmPassThroughForwardTime = 3.0;
 constexpr double kTollGateAvmPassThroughMinForwardDistance = 5.0;
 // Half width of the typical 3.1 m toll-gate channel for single-side centering.
 constexpr double kTollGateAvmCenterEquivalentHalfWidth = 1.55;
+// Center eligibility only, not a safety margin. Non-positive restores legacy.
+constexpr double kTollGateAvmCenterCandidateTolerance = 0.15;
+constexpr double kTollGateAvmFarSafetyBufferStartRelativeS = 9.5;
+constexpr double kTollGateAvmFarSafetyBuffer = 0.1;
+constexpr double kTollGateAvmFarSafetyMinCorridorWidth = 2.85;
+// Debug calibration: additional right-side tightening, not a validated width.
+constexpr double kTollGateAvmFarRightExtraBuffer = 0.1;
+constexpr double kTollGateAvmFarRightExtraMinCorridorWidth = 2.78;
 constexpr double kTollGateAvmCenterRampDistance = 5.0;
 constexpr double kTollGateAvmCenterRampMaxValidStep = 1.0;
 constexpr bool kEnableTollGateAvmCenterLEma = true;
@@ -1935,6 +1943,7 @@ bool PathBoundDecider::Process(
   }
 
   Task::Process(reference_line_info, frame);
+  has_toll_gate_bilateral_constraint_ = false;
 
   if (!config_.path_bound_decider_config().enabled()) {
     AERROR << "Skip PathBoundDecider according config.";
@@ -2173,6 +2182,8 @@ bool PathBoundDecider::Process(
   regular_boundary.set_path_boundary(path_bound_pair);
   regular_boundary.set_label("regular");
   regular_boundary.set_is_path_boundary_clear(is_bound_clear); 
+  regular_boundary.set_has_toll_gate_bilateral_constraint(
+      has_toll_gate_bilateral_constraint_);
 
   SetTollGateAvmOccPassThroughPoint(*reference_line_info,
                                     &regular_boundary);
@@ -3260,6 +3271,7 @@ void PathBoundDecider::PrepareTollGateAvmRoadBoundaryConstraint(
   toll_gate_avm_boundary_samples_.clear();
   toll_gate_avm_constraint_valid_ = false;
   toll_gate_avm_ego_s_ = 0.0;
+  has_toll_gate_bilateral_constraint_ = false;
   auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
   (*name_value1)["path_bound.toll_gate.avm_constraint_count"] = 0.0;
   (*name_value1)["path_bound.toll_gate.avm_bilateral_count"] = 0.0;
@@ -3271,17 +3283,19 @@ void PathBoundDecider::PrepareTollGateAvmRoadBoundaryConstraint(
   }
 
   const auto ego_reference_line_info = frame_->GetCurrentReferenceLineInfo();
-  if (ego_reference_line_info == nullptr ||
-      ego_reference_line_info->reference_line().id() == "9999") {
+  const auto& target_reference_line = reference_line_info.reference_line();
+  const ReferenceLine* avm_reference_line = &target_reference_line;
+  if (ego_reference_line_info != nullptr &&
+      ego_reference_line_info->reference_line().id() != "9999") {
+    avm_reference_line = &ego_reference_line_info->reference_line();
+  } else {
 #if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
-    ADEBUG << "Toll-gate AVM constraint skipped: physical ego reference line "
-              "is unavailable.";
+    ADEBUG << "Toll-gate AVM constraint source: physical ego reference line "
+              "is unavailable, use current reference_line_id=9999.";
 #endif
-    return;
   }
 
-  const auto& ego_reference_line = ego_reference_line_info->reference_line();
-  const auto& target_reference_line = reference_line_info.reference_line();
+  const auto& ego_reference_line = *avm_reference_line;
   const double effective_end_relative_s =
       kTollGateAvmCoverageEndRelativeS + kTollGateAvmCoverageEndOffset;
   if (effective_end_relative_s <= kTollGateAvmCoverageStartRelativeS) {
@@ -3299,6 +3313,8 @@ void PathBoundDecider::PrepareTollGateAvmRoadBoundaryConstraint(
     return;
   }
   toll_gate_avm_ego_s_ = ego_sl.s();
+  has_toll_gate_bilateral_constraint_ =
+      HasTollGateAvmNarrowCorridorForWeights(ego_reference_line);
 
   bool has_last_left = false;
   bool has_last_right = false;
@@ -3417,6 +3433,7 @@ void PathBoundDecider::PrepareTollGateAvmRoadBoundaryConstraint(
   ADEBUG << "Toll-gate AVM constraint prepared: physical_ref="
          << ego_reference_line.id() << ", target_ref="
          << target_reference_line.id() << ", ego_s=" << toll_gate_avm_ego_s_
+         << ", avm_source_ref=" << avm_reference_line->id()
          << ", effective_relative_s=["
          << kTollGateAvmCoverageStartRelativeS << ", "
          << effective_end_relative_s << "], left_observed="
@@ -3431,6 +3448,69 @@ void PathBoundDecider::PrepareTollGateAvmRoadBoundaryConstraint(
          << ", first_projection_failure_relative_s="
          << first_projection_failure_relative_s;
 #endif
+}
+
+bool PathBoundDecider::IsTollGateAvmFarBoundarySafetyBufferApplicable(
+    const TollGateAvmBoundarySample& sample) const {
+  const double relative_s = sample.s - toll_gate_avm_ego_s_;
+  // Only current bilateral observations qualify; held tail points do not.
+  return sample.left_valid && sample.right_valid &&
+      sample.left_observed && sample.right_observed &&
+      std::isfinite(sample.left_l) && std::isfinite(sample.right_l) &&
+      sample.left_l > sample.right_l + pnc::kMathEpsilon &&
+      std::isfinite(relative_s) &&
+      relative_s >= kTollGateAvmFarSafetyBufferStartRelativeS &&
+      relative_s <= kTollGateAvmCoverageEndRelativeS +
+                        kTollGateAvmCoverageEndOffset &&
+      internal_ != nullptr &&
+      internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON_TOLL_GATE;
+}
+
+double PathBoundDecider::CalculateTollGateAvmFarRightExtraBuffer(
+    const TollGateAvmBoundarySample& sample,
+    const double symmetric_corridor_width) const {
+  if (!FLAGS_enable_toll_gate_avm_far_right_extra_buffer ||
+      kTollGateAvmFarRightExtraBuffer <= 0.0 ||
+      !std::isfinite(symmetric_corridor_width) ||
+      !IsTollGateAvmFarBoundarySafetyBufferApplicable(sample)) {
+    return 0.0;
+  }
+  const double configured_scale =
+      FLAGS_toll_gate_avm_far_right_extra_buffer_scale;
+  if (!std::isfinite(configured_scale)) {
+    return 0.0;
+  }
+  const double scale = std::clamp(configured_scale, 0.0, 1.0);
+  return scale * std::min(
+      kTollGateAvmFarRightExtraBuffer,
+      std::max(0.0, symmetric_corridor_width -
+                        kTollGateAvmFarRightExtraMinCorridorWidth));
+}
+
+double PathBoundDecider::CalculateTollGateAvmFarBoundarySafetyBuffer(
+    const TollGateAvmBoundarySample& sample,
+    const double unbuffered_corridor_width) const {
+  if (!IsTollGateAvmFarBoundarySafetyBufferApplicable(sample) ||
+      !std::isfinite(unbuffered_corridor_width) ||
+      kTollGateAvmFarSafetyBuffer <= 0.0) {
+    return 0.0;
+  }
+  const double safety_buffer = std::min(
+      kTollGateAvmFarSafetyBuffer,
+      std::max(0.0, (unbuffered_corridor_width -
+                     kTollGateAvmFarSafetyMinCorridorWidth) * 0.5));
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Toll-gate AVM far safety buffer candidate: s=" << sample.s
+         << ", ego_s=" << toll_gate_avm_ego_s_
+         << ", relative_s=" << sample.s - toll_gate_avm_ego_s_
+         << ", raw_avm=[" << sample.right_l << ", " << sample.left_l
+         << "], unbuffered_corridor_width=" << unbuffered_corridor_width
+         << ", buffer_per_side=" << safety_buffer
+         << ", buffered_avm=[" << sample.right_l + safety_buffer << ", "
+         << sample.left_l - safety_buffer << "]";
+#endif
+  return safety_buffer;
 }
 
 void PathBoundDecider::ApplyPreparedTollGateAvmRoadBoundaryConstraint(
@@ -3456,6 +3536,8 @@ void PathBoundDecider::ApplyPreparedTollGateAvmRoadBoundaryConstraint(
     auto& sample = toll_gate_avm_boundary_samples_[i];
     sample.left_constrained = false;
     sample.right_constrained = false;
+    sample.left_center_eligible = false;
+    sample.right_center_eligible = false;
     const double right_before = std::get<1>(obstacles_bound->at(i));
     const double left_before = std::get<2>(obstacles_bound->at(i));
     const double lane_right_before = std::get<1>(lane_bound->at(i));
@@ -3463,13 +3545,13 @@ void PathBoundDecider::ApplyPreparedTollGateAvmRoadBoundaryConstraint(
 #if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     min_width_before = std::min(min_width_before, left_before - right_before);
 #endif
-    const double new_left = sample.left_valid
+    double new_left = sample.left_valid
         ? std::min(left_before, sample.left_l) : left_before;
-    const double new_right = sample.right_valid
+    double new_right = sample.right_valid
         ? std::max(right_before, sample.right_l) : right_before;
-    const double new_lane_left = sample.left_valid
+    double new_lane_left = sample.left_valid
         ? std::min(lane_left_before, sample.left_l) : lane_left_before;
-    const double new_lane_right = sample.right_valid
+    double new_lane_right = sample.right_valid
         ? std::max(lane_right_before, sample.right_l) : lane_right_before;
     if (!std::isfinite(new_left) || !std::isfinite(new_right) ||
         !std::isfinite(new_lane_left) || !std::isfinite(new_lane_right) ||
@@ -3483,6 +3565,75 @@ void PathBoundDecider::ApplyPreparedTollGateAvmRoadBoundaryConstraint(
 #endif
       continue;
     }
+    // Keep center eligibility based on raw AVM, independent of safety margin.
+    const bool raw_left_constrained =
+        new_left < left_before - pnc::kMathEpsilon;
+    const bool raw_right_constrained =
+        new_right > right_before + pnc::kMathEpsilon;
+    const double safety_buffer = CalculateTollGateAvmFarBoundarySafetyBuffer(
+        sample, std::min(new_lane_left, new_left) -
+                    std::max(new_lane_right, new_right));
+    double accepted_symmetric_buffer = 0.0;
+    if (safety_buffer > 0.0) {
+      const double buffered_left = sample.left_l - safety_buffer;
+      const double buffered_right = sample.right_l + safety_buffer;
+      const double buffered_corridor_width =
+          std::min(std::min(lane_left_before, left_before), buffered_left) -
+          std::max(std::max(lane_right_before, right_before), buffered_right);
+      // Cancel only the new margin if rounding violates the minimum width.
+      if (buffered_corridor_width >= kTollGateAvmFarSafetyMinCorridorWidth) {
+        new_left = std::min(left_before, buffered_left);
+        new_right = std::max(right_before, buffered_right);
+        new_lane_left = std::min(lane_left_before, buffered_left);
+        new_lane_right = std::max(lane_right_before, buffered_right);
+        accepted_symmetric_buffer = safety_buffer;
+      }
+    }
+    const double symmetric_corridor_width =
+        std::min(new_lane_left, new_left) -
+        std::max(new_lane_right, new_right);
+    // Independent of whether the symmetric stage had any width budget.
+    const double extra_right = CalculateTollGateAvmFarRightExtraBuffer(
+        sample, symmetric_corridor_width);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    const double symmetric_right = std::max(new_lane_right, new_right);
+    bool right_extra_cancelled = extra_right > 0.0;
+#endif
+    if (extra_right > 0.0) {
+      const double buffered_right = sample.right_l +
+          accepted_symmetric_buffer + extra_right;
+      const double candidate_right = std::max(new_right, buffered_right);
+      const double candidate_lane_right =
+          std::max(new_lane_right, buffered_right);
+      const double candidate_width = std::min(new_lane_left, new_left) -
+          std::max(candidate_lane_right, candidate_right);
+      // Preserve the accepted symmetric result if the extra stage is invalid.
+      if (std::isfinite(candidate_right) &&
+          std::isfinite(candidate_lane_right) &&
+          std::isfinite(candidate_width) &&
+          candidate_width >= kTollGateAvmFarRightExtraMinCorridorWidth) {
+        new_right = candidate_right;
+        new_lane_right = candidate_lane_right;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+        right_extra_cancelled = false;
+#endif
+      }
+    }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    if (IsTollGateAvmFarBoundarySafetyBufferApplicable(sample)) {
+      ADEBUG << "Toll-gate AVM far safety buffer applied: relative_s="
+             << sample.s - toll_gate_avm_ego_s_
+             << ", accepted_symmetric_buffer=" << accepted_symmetric_buffer
+             << ", symmetric_corridor_width=" << symmetric_corridor_width
+             << ", right_extra_candidate=" << extra_right
+             << ", right_bound_increment="
+             << std::max(new_lane_right, new_right) - symmetric_right
+             << ", final_corridor_width="
+             << std::min(new_lane_left, new_left) -
+                    std::max(new_lane_right, new_right)
+             << ", right_extra_cancelled=" << right_extra_cancelled;
+    }
+#endif
     if (sample.left_valid) {
 #if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
       max_left_contraction =
@@ -3507,6 +3658,14 @@ void PathBoundDecider::ApplyPreparedTollGateAvmRoadBoundaryConstraint(
       std::get<1>(lane_bound->at(i)) = new_lane_right;
       std::get<1>(obstacles_bound->at(i)) = new_right;
     }
+    sample.left_center_eligible = kTollGateAvmCenterCandidateTolerance > 0.0
+        ? sample.left_valid && sample.left_l <=
+              left_before + kTollGateAvmCenterCandidateTolerance
+        : sample.left_valid && raw_left_constrained;
+    sample.right_center_eligible = kTollGateAvmCenterCandidateTolerance > 0.0
+        ? sample.right_valid && sample.right_l >=
+              right_before - kTollGateAvmCenterCandidateTolerance
+        : sample.right_valid && raw_right_constrained;
 #if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     const double width_after = std::get<2>(obstacles_bound->at(i)) -
                                std::get<1>(obstacles_bound->at(i));
@@ -3914,14 +4073,14 @@ bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
                           pnc::kMathEpsilon ||
         relative_s > effective_end_relative_s + pnc::kMathEpsilon ||
         !sample.left_observed || !sample.right_observed ||
-        (!sample.left_constrained && !sample.right_constrained) ||
+        (!sample.left_center_eligible && !sample.right_center_eligible) ||
         sample.left_l <= sample.right_l + pnc::kMathEpsilon) {
       continue;
     }
     double center_l = 0.0;
-    if (sample.left_constrained && sample.right_constrained) {
+    if (sample.left_center_eligible && sample.right_center_eligible) {
       center_l = 0.5 * (sample.left_l + sample.right_l);
-    } else if (sample.left_constrained) {
+    } else if (sample.left_center_eligible) {
       center_l = sample.left_l - kTollGateAvmCenterEquivalentHalfWidth;
     } else {
       center_l = sample.right_l + kTollGateAvmCenterEquivalentHalfWidth;
@@ -6509,6 +6668,32 @@ void PathBoundDecider::UpdateObstaclesBoundaryAndCenterLine(
   *center_line = (std::get<1>((*path_boundaries)[idx]) +
                   std::get<2>((*path_boundaries)[idx])) /
                  2.0;
+}
+
+bool PathBoundDecider::HasTollGateAvmNarrowCorridorForWeights(
+    const ReferenceLine& ego_reference_line) const {
+  constexpr double kSampleRelativeS[] = {0.5, 2.0, 4.0, 6.0};
+  constexpr double kMaxAvmWidth = 3.6;
+  for (const double relative_s : kSampleRelativeS) {
+    TollGateAvmRoadBoundaryObservation observation;
+    if (!ego_reference_line.GetTollGateAvmRoadBoundaryByRelativeS(
+            relative_s, &observation) ||
+        !observation.left_valid || !observation.right_valid ||
+        observation.left_type != pnc::ROAD_BOUNDARY_TYPE_CURB ||
+        observation.right_type != pnc::ROAD_BOUNDARY_TYPE_CURB ||
+        !std::isfinite(observation.left_xy.x()) ||
+        !std::isfinite(observation.left_xy.y()) ||
+        !std::isfinite(observation.right_xy.x()) ||
+        !std::isfinite(observation.right_xy.y())) {
+      return false;
+    }
+    const double width = observation.left_xy.DistanceTo(observation.right_xy);
+    if (!std::isfinite(width) || width <= pnc::kMathEpsilon ||
+        width >= kMaxAvmWidth - pnc::kMathEpsilon) {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool PathBoundDecider::GeneratePathBoundary(

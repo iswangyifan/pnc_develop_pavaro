@@ -13,7 +13,7 @@ namespace pnc {
 class CubicSplineSmoother {
  public:
   CubicSplineSmoother();
-  void Init(
+  bool Init(
       const Eigen::VectorXd& x,
       const Eigen::VectorXd& y,
       const double smooth,

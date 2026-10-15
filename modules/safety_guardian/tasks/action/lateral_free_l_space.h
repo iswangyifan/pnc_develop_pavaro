@@ -12,7 +12,9 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Project moving-obstacle corners (over t = 0..2s) and static-obstacle
+// Project moving-obstacle corners (over t = 0..min(2s, first collision TTC)
+// when a finite nonnegative collision TTC is available; otherwise 0..2s)
+// and static-obstacle
 // corners (t = 0 only, s window v*3s), plus downsampled road boundaries
 // and OCC guardrail polylines (v*0.5s window), onto the /pnc/ref_lines
 // LEAD_VEHICLE reference, then return the complement of the occupied l union.
@@ -30,6 +32,8 @@ namespace safety_guardian {
 // lateral_escape.occupied_obstacle_buffer_m). lateral_domain_m clips
 // occupied/passable to [-domain, +domain] (SearchSpaceTask passes
 // lateral_escape.lateral_domain_m; <=0 falls back to 12).
+// Road boundaries and OCC guardrails extend occupied l inward by
+// boundary_buffer_m (SearchSpaceTask passes occupied_boundary_buffer_m).
 LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          const EgoModel& ego_model,
                                          double ego_front_x_m = 6.521,
@@ -38,7 +42,8 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double lat_search_buffer_m = 0.2,
                                          double lat_search_min_width_m = 0.2,
                                          double obstacle_buffer_m = 0.0,
-                                         double lateral_domain_m = 12.0);
+                                         double lateral_domain_m = 12.0,
+                                         double boundary_buffer_m = 0.0);
 
 }  // namespace safety_guardian
 }  // namespace deepway

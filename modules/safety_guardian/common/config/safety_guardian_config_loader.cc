@@ -923,6 +923,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &planning_monitor.sway_brake_min_count,
                      line_num, error_message);
   }
+  if (key == "planning_monitor.sway_upgrade_enabled") {
+    return ApplyBool(key, value, &planning_monitor.sway_upgrade_enabled,
+                     line_num, error_message);
+  }
   if (key == "planning_monitor.sway_peak_to_peak_min_deg") {
     return ApplyDouble(key, value, &planning_monitor.sway_peak_to_peak_min_deg,
                        line_num, error_message);
@@ -978,6 +982,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "planning_monitor.road_departure_enabled") {
     return ApplyBool(key, value, &planning_monitor.road_departure_enabled,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_upgrade_enabled") {
+    return ApplyBool(key, value, &planning_monitor.road_departure_upgrade_enabled,
                      line_num, error_message);
   }
   if (key == "planning_monitor.min_ego_speed_mps") {
@@ -1870,6 +1878,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.wrong_way_vehicle.enabled") {
     return ApplyBool(key, value, &wrong_way.enabled, line_num, error_message);
   }
+  if (key == "classified_risk.wrong_way_vehicle.upgrade_enabled") {
+    return ApplyBool(key, value, &wrong_way.upgrade_enabled, line_num,
+                     error_message);
+  }
   if (key == "classified_risk.wrong_way_vehicle.min_ego_speed_mps") {
     return ApplyDouble(key, value, &wrong_way.min_ego_speed_mps, line_num,
                        error_message);
@@ -2080,6 +2092,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.occupied_obstacle_buffer_m,
                        line_num, error_message);
   }
+  if (key == "lateral_escape.occupied_boundary_buffer_m") {
+    return ApplyDouble(key, value, &lateral_escape.occupied_boundary_buffer_m,
+                       line_num, error_message);
+  }
   if (key == "lateral_escape.tight_curve_brake_only.enabled") {
     return ApplyBool(key, value, &lateral_escape.tight_curve_brake_only_enabled,
                      line_num, error_message);
@@ -2151,6 +2167,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "lateral_escape.front_critical_overlap_brake_m") {
     return ApplyDouble(key, value,
                        &lateral_escape.front_critical_overlap_brake_m, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.future_front_overlap_brake_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.future_front_overlap_brake_m, line_num,
                        error_message);
   }
 

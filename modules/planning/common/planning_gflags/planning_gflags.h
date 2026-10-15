@@ -184,6 +184,8 @@ DECLARE_bool(enable_use_occ_in_path_planning_in_non_toll_gate_scenario);
 
 // 有长宽的目标是否改用融合多边形做几何
 DECLARE_bool(use_polygon_for_sized_obstacle);
+DECLARE_bool(enable_toll_gate_avm_far_right_extra_buffer);
+DECLARE_double(toll_gate_avm_far_right_extra_buffer_scale);
 
 // 是否打开eudm打印
 DECLARE_bool(enable_eudm_debug_print);

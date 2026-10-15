@@ -286,6 +286,8 @@ struct PlanningTrajectorySanityConfig {
 struct PlanningMonitorConfig {
   bool enabled = true;
   bool planner_sway_enabled = true;
+  // False keeps sway at WARNING and disables the level-two brake alarm.
+  bool sway_upgrade_enabled = true;
   bool planner_crosslane_enabled = true;
   // Align safety_monitor FLAGS_enable_planner_crosslane_follow_mode: skip
   // crosslane while chassis ipts_function_mode_req == TRAJ_FOLLOW (2).
@@ -320,6 +322,8 @@ struct PlanningMonitorConfig {
   double crosslane_max_abs_sample_x_m = 2.0;
   double crosslane_max_abs_lane_l_m = 5.0;
   bool road_departure_enabled = true;
+  // False keeps road departure at WARNING, including observer confirmation.
+  bool road_departure_upgrade_enabled = true;
   // Road departure, sway, and crosslane require ego speed strictly above this.
   double min_ego_speed_mps = 1.0;
   double road_departure_margin_m = 0.15;
@@ -719,6 +723,8 @@ struct PotentialCutInAlarmConfig {
 
 struct WrongWayVehicleAlarmConfig {
   bool enabled = false;
+  // False keeps wrong-way evidence at WARNING, including observer confirmation.
+  bool upgrade_enabled = true;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   double min_heading_diff_deg = 150.0;
@@ -860,6 +866,9 @@ struct LateralEscapeConfig {
   // Four-side inflate of moving-obstacle boxes when building occupied l.
   // Independent of collision.obstacle_buffer_m (prediction body-overlap).
   double occupied_obstacle_buffer_m = 0.6;
+  // Inward lateral inflation of road boundaries and OCC guardrails in occupied l.
+  // Added before the vehicle half-width and lat_search_buffer_m inset.
+  double occupied_boundary_buffer_m = 1.0;
   // Consecutive planning-path-clear frames before dropping a followed escape.
   // Matches LTCP locp_exit_active_confirm_cycles (default 3). Values < 1
   // are treated as 1 (cancel on the first clear frame).
@@ -891,6 +900,11 @@ struct LateralEscapeConfig {
   // Uses current pose and oriented box, including SIDE_VRU near evidence.
   // Negative disables the gate.
   double front_critical_overlap_brake_m = 0.5;
+  // Tractor FRONT/FRONT_LEFT/FRONT_RIGHT predicted collision with lateral
+  // body projection overlap >= this (m) -> brake only, skip search/HOLD.
+  // Uses synchronized collision poses without collision buffers.
+  // Negative disables this gate independently of the current-overlap gate.
+  double future_front_overlap_brake_m = 0.5;
 };
 
 // ── ELKA (Emergency Lane Keeping Assist) ──

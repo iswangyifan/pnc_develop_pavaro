@@ -2354,7 +2354,7 @@ void TestEgoPredictedTrajectoryUsesPathGeometryAndEgoMotion() {
   path[0].x = -5.0;
   path[0].y = 2.0;
   path[0].theta = 0.0;
-  path[0].kappa = 0.1;
+  path[0].kappa = 0.0;
   path[0].v = -100.0;
   path[0].a = 999.0;
   path[0].relative_time = 50.0;
@@ -2403,7 +2403,7 @@ void TestEgoPredictedTrajectoryUsesPathGeometryAndEgoMotion() {
     ExpectNear(predicted.trajectory_samples[2].y, 2.0, 1.0e-9,
                "heading-hold extension y");
     ExpectNear(predicted.trajectory_samples[2].kappa, 0.0, 1.0e-9,
-               "path-end extension should drop leftover curvature");
+               "straight path-end extension should keep zero curvature");
   }
 
   auto changed_dynamics_path = path;
@@ -2435,6 +2435,58 @@ void TestEgoPredictedTrajectoryUsesPathGeometryAndEgoMotion() {
   ExpectTrue(
       !missing_path.HasPathGeometry() && !missing_path.HasTimeTrajectory(),
       "missing planning trajectory geometry should invalidate prediction");
+}
+
+void TestEgoPredictedTrajectoryExtendsPlanningCurvature() {
+  SafetyGuardianConfig config;
+  config.ego_predicted_trajectory.sample_dt_sec = 1.0;
+  config.ego_predicted_trajectory.max_horizon_sec = 4.0;
+  EgoLongitudinalMotionEstimate motion;
+  motion.valid = true;
+  motion.speed_mps = 5.0;
+
+  for (double kappa : {-0.05, 0.05, 1.0e-12}) {
+    std::vector<WorldModelTrajectoryPoint> path;
+    for (int i = 0; i <= 5; ++i) {
+      WorldModelTrajectoryPoint point;
+      const double turn = kappa * i;
+      point.x = std::sin(turn) / kappa;
+      point.y = 2.0 * std::pow(std::sin(0.5 * turn), 2) / kappa;
+      point.theta = turn;
+      point.kappa = kappa;
+      // A stopped planning trajectory must not stop ego-motion prediction.
+      point.v = 0.0;
+      path.emplace_back(point);
+    }
+    EgoPredictedTrajectory predicted;
+    BuildEgoPredictedTrajectory(
+        EgoModel{}, path, motion, config.ego_predicted_trajectory,
+        config.ego_geometry, config.ego_geometry.trailer, &predicted);
+    ExpectTrue(predicted.HasTimeTrajectory(),
+               "short curved planning path should produce time samples");
+    if (!predicted.HasTimeTrajectory()) {
+      continue;
+    }
+    const auto& tail = predicted.path_points.back();
+    for (const auto& sample : predicted.trajectory_samples) {
+      if (sample.path_s <= tail.s) {
+        continue;
+      }
+      const double theta = tail.theta + kappa * (sample.path_s - tail.s);
+      ExpectNear(sample.theta, geom::NormalizeAngle(theta), 1.0e-9,
+                 "extension heading should continue planning curvature");
+      ExpectNear(sample.kappa, kappa, 1.0e-12,
+                 "extension must retain terminal planning curvature");
+      // Every continued sample remains on the original analytic circle.
+      ExpectNear(sample.x, std::sin(theta) / kappa, 1.0e-8,
+                 "continued planning circle x");
+      ExpectNear(sample.y,
+                 2.0 * std::pow(std::sin(0.5 * theta), 2) / kappa,
+                 1.0e-8, "continued planning circle y");
+      ExpectNear(sample.v, motion.speed_mps, 1.0e-9,
+                 "extension must still use measured ego speed");
+    }
+  }
 }
 
 void TestEgoLongitudinalMotionEstimatorFilteringAndReset() {
@@ -4929,6 +4981,8 @@ int main() {
   deepway::safety_guardian::TestStaticFarLateralObstacleRejectedByHorizonBounds();
   deepway::safety_guardian::
       TestEgoPredictedTrajectoryUsesPathGeometryAndEgoMotion();
+  deepway::safety_guardian::
+      TestEgoPredictedTrajectoryExtendsPlanningCurvature();
   deepway::safety_guardian::
       TestEgoLongitudinalMotionEstimatorFilteringAndReset();
   deepway::safety_guardian::TestEgoPredictedTrajectoryAccelerationAndStopHold();

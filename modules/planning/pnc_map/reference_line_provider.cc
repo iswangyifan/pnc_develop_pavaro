@@ -58,6 +58,8 @@ bool ReferenceLineProvider::CreateReferenceLines(
     return false;
   }
   
+  std::shared_ptr<const TollGateAvmRoadBoundaryData>
+      toll_gate_avm_boundary_data;
   if (std::fabs(start - em_lanes->header().timestamp_sec()) <
           FLAGS_emlanes_msg_delay_threshold) {
     ConstrucRoadBoundary(em_lanes->left_road_boudary(),
@@ -70,7 +72,7 @@ bool ReferenceLineProvider::CreateReferenceLines(
 
     origin_ = Vec2d(pnc::TruckStateProvider::tractor_x(),
                     pnc::TruckStateProvider::tractor_y());
-    const auto toll_gate_avm_boundary_data =
+    toll_gate_avm_boundary_data =
         BuildTollGateAvmRoadBoundaryData(*em_lanes);
 #if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
     ADEBUG << "Toll-gate AVM boundary data prepared for reference lines: "
@@ -175,6 +177,23 @@ bool ReferenceLineProvider::CreateReferenceLines(
   if (LeadVehicle::Instance()->is_valided()) {
     if (!LeadVehicle::Instance()->GenerateReferenceLine(reference_lines)) {
       AERROR << "Failed to generate Lead Vehicle Reference Line!";
+    } else if (!reference_lines->empty() &&
+               reference_lines->back().id() == "9999") {
+      // Always replace the output reference line's data, including nullptr:
+      // unavailable current-frame AVM must not inherit an old observation.
+      reference_lines->back().SetTollGateAvmRoadBoundary(
+          toll_gate_avm_boundary_data);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ADEBUG << "Toll-gate AVM boundary data attached: reference_line_id=9999"
+             << ", left_points="
+             << (toll_gate_avm_boundary_data == nullptr
+                     ? 0U
+                     : toll_gate_avm_boundary_data->left_boundary.size())
+             << ", right_points="
+             << (toll_gate_avm_boundary_data == nullptr
+                     ? 0U
+                     : toll_gate_avm_boundary_data->right_boundary.size());
+#endif
     }
   }
 
@@ -255,11 +274,17 @@ bool ReferenceLineProvider::ConstructPathPoints(
     return false;
   }
 
+  constexpr double kMinPointGap = 1e-3;
   int num = line.size();
-  std::vector<std::pair<double, double>> xy_points(num);
+  std::vector<std::pair<double, double>> xy_points;
+  xy_points.reserve(num);
   for (int i = 0; i < num; ++i) {
-    xy_points[i].first = line[i].x();
-    xy_points[i].second = line[i].y();
+    if (!xy_points.empty() &&
+        std::hypot(line[i].x() - xy_points.back().first,
+                   line[i].y() - xy_points.back().second) < kMinPointGap) {
+      continue;
+    }
+    xy_points.emplace_back(line[i].x(), line[i].y());
   }
 
   if (!DiscretePointsMath::ComputePathProfile(xy_points, path_points)) {
@@ -465,8 +490,11 @@ bool ReferenceLineProvider::SmoothRefrenceLine(
   }
 
   pnc::CubicSplineSmoother spline_xs, spline_ys;
-  spline_xs.Init(s_data, x_data, weight_position);
-  spline_ys.Init(s_data, y_data, weight_position);
+  if (!spline_xs.Init(s_data, x_data, weight_position) ||
+      !spline_ys.Init(s_data, y_data, weight_position)) {
+    AERROR << "Reference line spline init failed.";
+    return false;
+  }
 
   std::vector<PathPoint> smoothed_path_points;
   pnc::PathPoint path_point;

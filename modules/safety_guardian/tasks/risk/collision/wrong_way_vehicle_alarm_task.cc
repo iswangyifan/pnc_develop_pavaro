@@ -148,8 +148,7 @@ bool WrongWayVehicleAlarmTask::EvaluateWrongWay(
   if (classified_alarm::ObstacleSpeedMps(obstacle) < config.min_speed_mps) {
     return false;
   }
-  if (!classified_alarm::IsOppositeDirection(obstacle, ego,
-                                             config.min_heading_diff_deg)) {
+  if (!classified_alarm::IsOncomingVehicle(obstacle, ego, config)) {
     return false;
   }
   // Speed already ≥ min_speed_mps, so is_static is ignored: a moving
@@ -244,8 +243,8 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const double speed = classified_alarm::ObstacleSpeedMps(obstacle);
     const bool speed_ok = speed >= config.min_speed_mps;
     const double hd_deg = classified_alarm::HeadingAbsDiffDeg(obstacle, ego);
-    const bool opposite = classified_alarm::IsOppositeDirection(
-        obstacle, ego, config.min_heading_diff_deg);
+    const bool opposite =
+        classified_alarm::IsOncomingVehicle(obstacle, ego, config);
     const bool collision_ttc_ok =
         PassesCollisionTtc(obstacle, config.ttc_sec);
     const bool hit = EvaluateWrongWay(obstacle, ego, config);
@@ -288,10 +287,12 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     if (hit) {
       raw_hit = true;
       const RiskSeverity severity =
-          classified_alarm::CapObstacleEvidenceSeverity(
-              classified_alarm::GradeTtcAndDecelProximity(
-                  obstacle, ego, ego_front_offset_m, grade_params),
-              &obstacle);
+          config.upgrade_enabled
+              ? classified_alarm::CapObstacleEvidenceSeverity(
+                    classified_alarm::GradeTtcAndDecelProximity(
+                        obstacle, ego, ego_front_offset_m, grade_params),
+                    &obstacle)
+              : RiskSeverity::WARNING;
       const bool critical =
           classified_alarm::HasEvaluatedFrontCollision(obstacle) &&
           classified_alarm::IsCriticalCollision(severity, obstacle,

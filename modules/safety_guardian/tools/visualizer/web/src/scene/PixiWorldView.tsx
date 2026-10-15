@@ -5154,6 +5154,17 @@ function drawFrame(
         "",
       );
       const isVirtual = isVirtualSceneObject(obstacle);
+      if (obstacle.is_oncoming_vehicle === true) {
+        addLabel(
+          layers.labels,
+          "对向",
+          displayCenter,
+          transform,
+          obstacleStyle.stroke,
+          8,
+          -36,
+        );
+      }
       if (isVirtual || (!isPlaying && predictionClass.length > 0)) {
         const labelParts = [
           isVirtual ? "虚拟" : "",

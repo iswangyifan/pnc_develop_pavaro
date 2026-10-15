@@ -41,6 +41,10 @@ constexpr double kConflictDeadBand = 0.05;  // m
 // 余量冲突的去抖门槛：一两步的擦碰当预测噪声，不值得动方向盘。
 constexpr int kMinConflictSteps = 5;
 
+// 冲突晚于这个时间才出现、它眼下又不在自车路径上，就不为它动方向：远端预测
+// 不可靠（弯道内侧的车按直线预测会横穿过来），真逼近了每帧会重判。
+constexpr double kFarConflictTime = 2.5;  // s
+
 // 横穿判定：速度下限；与参考线切向的夹角在 [min, 180° - min] 内。
 constexpr double kCrossingMinSpeed = 0.5;         // m/s
 constexpr double kCrossingMinAngle = M_PI / 6.0;  // rad
@@ -650,6 +654,34 @@ int ConstraintProjection::WorstConflictStep(
   return worst_idx;
 }
 
+int ConstraintProjection::SeedOverlapStep(
+    const ConstraintObstacle& obs, const std::vector<State>& X_ref) const {
+  // 死区内的重叠也算，否则输出多几厘米就被拒
+  for (int i = 1; i <= horizon_; ++i) {
+    if (obs.geo_polys[i].valid &&
+        SignedDistance(obs.geo_polys[i], X_ref[i].head<2>()) < 0.0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+bool ConstraintProjection::LateralClearAtStart(const ConstraintObstacle& obs,
+                                               const State& x0) const {
+  const Position n0(-std::sin(x0(2)), std::cos(x0(2)));
+  double lo = std::numeric_limits<double>::infinity();
+  double hi = -std::numeric_limits<double>::infinity();
+  for (const auto& q : PlaceOutline(obs.body_local, obs.prediction[0](0),
+                                    obs.prediction[0](1),
+                                    obs.prediction[0](2))) {
+    const double l = n0.dot(q - x0.head<2>());
+    lo = std::min(lo, l);
+    hi = std::max(hi, l);
+  }
+  const double half_width = 0.5 * truck_config_.tractor_config().width();
+  return lo > half_width || hi < -half_width;
+}
+
 ObstacleTreatment ConstraintProjection::DecideTreatment(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -726,16 +758,19 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
     // 种子已经撞上的那几步出口检查不拿它判拒（L4-38285）。
     if (frame != nullptr && frame->ego_lane_id().empty() && out.dv > 0.0) {
       out.reason = Reason::kLanelessOvertaker;
-      // 死区内的重叠也算，否则输出多几厘米就被拒
-      for (int i = 1; i <= horizon_; ++i) {
-        if (obs.geo_polys[i].valid &&
-            SignedDistance(obs.geo_polys[i], X_ref[i].head<2>()) < 0.0) {
-          out.seed_overlap_step = i;
-          break;
-        }
-      }
+      out.seed_overlap_step = SeedOverlapStep(obs, X_ref);
       return out;
     }
+  }
+
+  // 远端才冲突、眼下不在路径上的车不绕也不刹（L4-38731）。挤压车贴在旁边，
+  // 照原样守侧；静止目标的位置是准的，照常提前避让。
+  if (!out.squeeze && !IsStationary(obs) &&
+      out.first_step * dt_ >= kFarConflictTime &&
+      LateralClearAtStart(obs, X_ref[0])) {
+    out.reason = Reason::kFarConflict;
+    out.seed_overlap_step = SeedOverlapStep(obs, X_ref);
+    return out;
   }
 
   bool cut_in = false;
@@ -1778,7 +1813,7 @@ ConstraintProjection::CheckOutputPenetration(
       if (is_crossing) {
         crossing_max = std::max(crossing_max, -d_full);
       }
-      // 不让的后方超车，种子已经撞上的步不算
+      // 不让的后方超车和远端冲突，种子已经撞上的步不算
       if (obs.treatment.seed_overlap_step > 0 &&
           i >= obs.treatment.seed_overlap_step) {
         continue;

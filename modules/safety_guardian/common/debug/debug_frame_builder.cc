@@ -1459,6 +1459,8 @@ DebugCollisionInfo BuildDebugCollisionInfo(
   debug_collision.collision_y = collision.collision_y;
   debug_collision.path_s = collision.path_s;
   debug_collision.contact_body = collision.contact_body;
+  debug_collision.future_overlap_valid = collision.future_overlap_valid;
+  debug_collision.future_lateral_overlap_m = collision.future_lateral_overlap_m;
   debug_collision.decision_stage = collision.decision_stage;
   debug_collision.ego_trajectory_source =
       EgoCollisionTrajectorySourceToString(collision.ego_trajectory_source);
@@ -1686,6 +1688,8 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.measurement_timestamp_sec = kinematics.measurement_timestamp_sec;
   debug_obstacle.is_in_ego_lane =
       processed != nullptr && processed->is_in_ego_lane;
+  debug_obstacle.is_oncoming_vehicle =
+      processed != nullptr && processed->is_oncoming_vehicle;
 
   const double static_speed_threshold_mps =
       config.prediction_obstacle_processing.static_speed_threshold_mps;

@@ -398,6 +398,12 @@ class LeadVehicle {
   void PolynomialPathFromFrenet(
       const ReferenceLine& reference_line);
 
+  // 按刚启动的方式从自车到领航车重拟补充路径
+  void RebuildSupplementPath(std::list<ReferenceLine>* const reference_lines);
+
+  // 历史只留领航车当前点，相当于刚启动
+  void KeepLatestHistoryOnly();
+
   bool GenerateReferencePoints(
      std::vector<pnc::PathPoint>* const smoothed_path_points);
 
@@ -657,9 +663,9 @@ class LeadVehicle {
   double forward_s_ = 0.0;
   int jump_count_ = 0;
   Eigen::VectorXd last_supplement_coeffs_;
-  Method last_supplement_method_;
+  Method last_supplement_method_ = Method::NO_METHOD;
   std::vector<PoseInfo> last_ref_line_pts_;
-  double last_retain_s_;
+  double last_retain_s_ = 0.0;
 
   bool is_high_beam_light_on_ = false;
   bool is_low_beam_light_on_ = false;

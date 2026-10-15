@@ -20,6 +20,7 @@
 #include "tasks/risk/collision/side_vru_alarm_task.h"
 #include "tasks/risk/collision/vru_abnormal_behavior_alarm_task.h"
 #include "tasks/risk/collision/wrong_way_vehicle_alarm_task.h"
+#include "tasks/stages/risk_assessment_task.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -1472,6 +1473,69 @@ void TestWrongWayVehicleLatches() {
              "intercept with ttc=2s uses the same TTC branch without requiring decel");
 }
 
+void TestWrongWayUpgradeDisabledKeepsWarning() {
+  auto config = MakeConfig();
+  config.classified_risk.wrong_way_vehicle.upgrade_enabled = false;
+  for (double ttc_sec : {2.0, 0.5}) {
+    WrongWayVehicleAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    auto obstacle = MakeVehicle(28982);
+    obstacle.region.front_driving_area = true;
+    obstacle.heading = M_PI;
+    obstacle.vx = -8.0;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, ttc_sec);
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3), "warning-only wrong-way execute");
+    const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "disabled upgrade caps both imminent and critical at WARNING");
+    ExpectTrue(frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
+               "disabled upgrade preserves the wrong-way HMI alarm");
+  }
+}
+
+void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
+  for (bool upgrade_enabled : {false, true}) {
+    SafetyGuardianConfig config;
+    config.classified_risk.wrong_way_vehicle.upgrade_enabled = upgrade_enabled;
+    config.planning_monitor.road_departure_upgrade_enabled = upgrade_enabled;
+    config.planning_monitor.sway_upgrade_enabled = upgrade_enabled;
+    config.platoon_safety.observer_emergency_confirm_enabled = true;
+    RiskAssessmentTask task(MakeInjector(config));
+    InputSnapshot input;
+    input.chassis_snapshot.mutable_vehicle_body_info()
+        ->set_emergency_light_signal(true);
+    Frame frame = MakeFrame(input);
+    auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
+    for (RiskType type : {RiskType::WRONG_WAY, RiskType::EGO_ROAD_DEPARTURE,
+                          RiskType::EGO_SWAY, RiskType::FRONT_VEHICLE}) {
+      RiskEvidence evidence;
+      evidence.type = type;
+      evidence.severity = RiskSeverity::WARNING;
+      ledger->AddEvidence(evidence);
+    }
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output), "observer confirmation risk stage");
+    const auto* wrong_way = FindClassified(frame, RiskType::WRONG_WAY);
+    const RiskSeverity expected = upgrade_enabled ? RiskSeverity::IMMINENT
+                                                 : RiskSeverity::WARNING;
+    ExpectTrue(wrong_way != nullptr && wrong_way->severity == expected &&
+                   wrong_way->upgraded_by_observer_emergency == upgrade_enabled,
+               "observer confirmation respects the wrong-way upgrade switch");
+    const auto* road = FindClassified(frame, RiskType::EGO_ROAD_DEPARTURE);
+    ExpectTrue(road != nullptr && road->severity == expected &&
+                   road->upgraded_by_observer_emergency == upgrade_enabled,
+               "observer confirmation respects the road departure upgrade switch");
+    const auto* sway = FindClassified(frame, RiskType::EGO_SWAY);
+    ExpectTrue(sway != nullptr && sway->severity == expected &&
+                   sway->upgraded_by_observer_emergency == upgrade_enabled,
+               "observer confirmation respects the sway upgrade switch");
+    const auto* front = FindClassified(frame, RiskType::FRONT_VEHICLE);
+    ExpectTrue(front != nullptr && front->severity == RiskSeverity::IMMINENT,
+               "wrong-way upgrade switch leaves other risk upgrades available");
+  }
+}
+
 void TestWrongWaySameDirectionIgnored() {
   WrongWayVehicleAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -2232,6 +2296,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestCutInTtcLatAndCollRaisesCritical();
   deepway::safety_guardian::TestPotentialCutInIgnoresVru();
   deepway::safety_guardian::TestWrongWayVehicleLatches();
+  deepway::safety_guardian::TestWrongWayUpgradeDisabledKeepsWarning();
+  deepway::safety_guardian::TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation();
   deepway::safety_guardian::TestWrongWaySameDirectionIgnored();
   deepway::safety_guardian::TestWrongWaySlowIgnored();
   deepway::safety_guardian::TestRearCollisionTtcWithoutRearArea();

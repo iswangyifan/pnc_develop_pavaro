@@ -505,7 +505,8 @@ void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
 void OccupyBoundaries(const WorldModel& world_model,
                       const std::vector<RefVertex>& reference, double s_min,
                       double s_max, double x_min, double x_max,
-                      double lateral_domain_m, LateralFreeLSpace* result,
+                      double lateral_domain_m, double boundary_buffer_m,
+                      LateralFreeLSpace* result,
                       std::vector<LateralLInterval>* occupied) {
   std::vector<geom::Point2D> samples;
   samples.reserve(32);
@@ -545,10 +546,12 @@ void OccupyBoundaries(const WorldModel& world_model,
     }
   }
   if (has_left) {
-    AddOccupied(left_l, lateral_domain_m, lateral_domain_m, occupied);
+    AddOccupied(left_l - boundary_buffer_m, lateral_domain_m,
+                 lateral_domain_m, occupied);
   }
   if (has_right) {
-    AddOccupied(-lateral_domain_m, right_l, lateral_domain_m, occupied);
+    AddOccupied(-lateral_domain_m, right_l + boundary_buffer_m,
+                 lateral_domain_m, occupied);
   }
 }
 
@@ -575,7 +578,8 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double lat_search_buffer_m,
                                          double lat_search_min_width_m,
                                          double obstacle_buffer_m,
-                                         double lateral_domain_m) {
+                                         double lateral_domain_m,
+                                         double boundary_buffer_m) {
   LateralFreeLSpace result;
   result.horizon_sec = kHorizonSec;
   result.sample_dt_sec = kSampleDtSec;
@@ -654,7 +658,9 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   std::vector<LateralLInterval> occupied;
   occupied.reserve(moving.size() * 11 + static_obstacles.size() + 4);
   OccupyBoundaries(world_model, reference, s_min, s_max, x_min, x_max,
-                   result.lateral_domain_m, &result, &occupied);
+                   result.lateral_domain_m,
+                   CollisionBufferOrZero(boundary_buffer_m),
+                   &result, &occupied);
   // Static obstacles: current pose only (t = 0), 3s spatial window.
   for (const auto* obstacle : static_obstacles) {
     OccupyObstacleAtTime(*obstacle, reference, /*time_sec=*/0.0, speed_mps,
@@ -664,13 +670,24 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   const int sample_count =
       static_cast<int>(std::floor(kHorizonSec / kSampleDtSec + 1.0e-6)) + 1;
   result.sample_count = sample_count;
-  for (int index = 0; index < sample_count; ++index) {
-    const double time_sec = index * kSampleDtSec;
-    for (const auto* obstacle : moving) {
+  for (const auto* obstacle : moving) {
+    const auto& collision = obstacle->collision_info;
+    const double end_time_sec =
+        collision.has_collision && std::isfinite(collision.ttc_sec) &&
+                collision.ttc_sec >= 0.0
+            ? std::min(kHorizonSec, collision.ttc_sec)
+            : kHorizonSec;
+    for (int index = 0; index < sample_count; ++index) {
+      // Reuse the upstream first contact time. Include the exact contact pose
+      // even between grid samples, then skip all post-collision projections.
+      const double time_sec = std::min(index * kSampleDtSec, end_time_sec);
       for (const auto& trajectory : obstacle->collision_prediction_trajectories) {
         OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,
                              s_max, result.obstacle_buffer_m,
                              result.lateral_domain_m, &occupied, &trajectory);
+      }
+      if (time_sec >= end_time_sec) {
+        break;
       }
     }
   }

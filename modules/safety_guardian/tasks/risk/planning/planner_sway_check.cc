@@ -198,7 +198,8 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
   const bool count_warn = sway_events_.size() >= warn_count;
   const bool count_brake = sway_events_.size() >= brake_count;
   result.triggered = count_warn && amplitude_ok && not_curve;
-  result.brake_triggered = count_brake && amplitude_ok && not_curve;
+  result.brake_triggered =
+      config.sway_upgrade_enabled && count_brake && amplitude_ok && not_curve;
   if (result.triggered) {
     result.code = "PLANNER_SWAY";
     std::ostringstream stream;

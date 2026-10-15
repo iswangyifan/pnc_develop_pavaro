@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -303,6 +304,58 @@ void TestFreeLExpandsWhenObstacleEntersLater() {
              "right of the entering obstacle should stay open");
 }
 
+void TestFreeLStopsAtObstacleCollisionTime() {
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  auto obstacle = MakeMovingBox(31, 0.0, 3.0, 0.0);
+  obstacle.vy = -4.0;
+  obstacle.native_vy = obstacle.vy;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.ttc_sec = 0.3;
+  AddProcessedObstacle(&world_model, obstacle);
+  const auto ego = MakeEgo(0.0);
+
+  auto check_min = [&](double expected, const std::string& message) {
+    const auto space = BuildLateralFreeLSpace(world_model, ego);
+    ExpectTrue(space.valid && space.occupied.size() == 1, message);
+    if (space.occupied.size() == 1) {
+      ExpectNear(space.occupied.front().l_min, expected, 1.0e-9, message);
+      ExpectNear(space.occupied.front().l_max, 4.0, 1.0e-9,
+                 "current occupancy remains included");
+    }
+  };
+  check_min(0.8, "include exact off-grid TTC and omit later rightward sweep");
+  auto& collision =
+      world_model.processed_prediction_obstacles.front().collision_info;
+  collision.ttc_sec = 0.4;
+  check_min(0.4, "include collision on a grid boundary");
+  collision.ttc_sec = 0.0;
+  check_min(2.0, "current collision retains only t=0 occupancy");
+  collision.ttc_sec = 3.0;
+  check_min(-6.0, "collision after horizon keeps original 2s occupancy");
+  collision.ttc_sec = 0.3;
+  collision.has_collision = false;
+  check_min(-6.0, "no collision ignores a stale TTC");
+  collision.has_collision = true;
+  for (double invalid_ttc : {-0.1, std::numeric_limits<double>::infinity(),
+                             std::numeric_limits<double>::quiet_NaN()}) {
+    collision.ttc_sec = invalid_ttc;
+    check_min(-6.0, "invalid TTC keeps original 2s occupancy");
+  }
+
+  collision.ttc_sec = 0.3;
+  auto other = MakeMovingBox(32, 0.0, -3.0, 0.0);
+  other.vy = -2.0;
+  other.native_vy = other.vy;
+  AddProcessedObstacle(&world_model, other);
+  const auto independent = BuildLateralFreeLSpace(world_model, ego);
+  ExpectTrue(HasInterval(independent.occupied, -8.0, -2.0, 1.0e-9),
+             "another obstacle without collision still occupies its full horizon");
+  ExpectTrue(HasInterval(independent.occupied, 0.8, 4.0, 1.0e-9),
+             "collision cutoff remains local to the colliding obstacle");
+}
+
 void TestFreeLOccupiesStaticAtT0Only() {
   WorldModel world_model;
   AddStraightLeadReferenceLine(&world_model);
@@ -556,6 +609,59 @@ void TestOccupiedUsesObstacleBuffer() {
              "raw left/center gap ends at the unbuffered box");
   ExpectTrue(HasInterval(inflated.passable, -6.0, 1.8, 0.05),
              "inflated occupied shrinks the adjacent passable gap");
+}
+
+void TestSearchSpaceUsesBoundaryBuffer() {
+  for (bool occ_guardrail : {false, true}) {
+    for (double buffer : {1.0, 0.4, 0.0, 7.0}) {
+      Frame frame;
+      frame.Init(1, 1.0, InputSnapshot{});
+      *frame.mutable_ego_model() = MakeEgo(10.0);
+      auto* world = frame.mutable_world_model();
+      AddStraightLeadReferenceLine(world);
+      AddRoadBoundary(world, "left", 6.0);
+      if (occ_guardrail) {
+        WorldModelOccPolygon guardrail;
+        guardrail.type = kOccGuardrailType;
+        guardrail.sub_type = kOccGuardrailSubType;
+        guardrail.is_static = true;
+        guardrail.points = {{-5.0, -6.0}, {5.0, -6.0}};
+        world->has_processed_occ_polygons = true;
+        world->processed_occ_polygons.push_back(guardrail);
+      } else {
+        AddRoadBoundary(world, "right", -6.0);
+        world->lane_lines.back().type = "GUARDRAIL";
+      }
+      SafetyGuardianConfig config;
+      config.lateral_escape.occupied_boundary_buffer_m = buffer;
+      config.lateral_escape.lateral_domain_m = 10.0;
+      auto injector = std::make_shared<DependencyInjector>();
+      injector->internal()->Init();
+      injector->internal()->set_config(config);
+      SearchSpaceTask task(injector);
+      GuardianOutput output;
+      ExpectTrue(task.Execute(&frame, &output), "boundary buffer task executes");
+      const auto& space = frame.safety_codriver_model()
+                              .action_workspace.search_space().lateral_free_l;
+      ExpectTrue(space.valid, "buffered boundary space is valid");
+      if (buffer > 6.0) {
+        ExpectTrue(HasInterval(space.occupied, -10.0, 10.0, 1e-9) &&
+                       space.lat_search_space.empty(),
+                   "overlapping buffered boundaries leave no search space");
+        continue;
+      }
+      const double edge = 6.0 - buffer;
+      ExpectTrue(HasInterval(space.occupied, edge, 10.0, 1e-9) &&
+                     HasInterval(space.occupied, -10.0, -edge, 1e-9),
+                 "road boundary and guardrail inflate inward equally");
+      ExpectTrue(HasInterval(space.passable, -edge, edge, 1e-9),
+                 "passable excludes the configured boundary buffer");
+      const double center_limit = edge - 1.3 - 0.2;
+      ExpectTrue(HasInterval(space.lat_search_space, -center_limit, 0.0, 1e-9) &&
+                     HasInterval(space.lat_search_space, 0.0, center_limit, 1e-9),
+                 "lat_search adds half-width and existing 0.2m margin");
+    }
+  }
 }
 
 void FillStraightPredictedTrajectory(EgoModel* ego, double speed_mps) {
@@ -1893,6 +1999,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestLatSearchDropsNarrowIntervals();
   deepway::safety_guardian::TestFreeLRespectsConfiguredLateralDomain();
   deepway::safety_guardian::TestFreeLExpandsWhenObstacleEntersLater();
+  deepway::safety_guardian::TestFreeLStopsAtObstacleCollisionTime();
   deepway::safety_guardian::TestFreeLOccupiesStaticAtT0Only();
   deepway::safety_guardian::TestFreeLOccupiesStaticInside3sWindow();
   deepway::safety_guardian::TestFreeLStaticOutsideWindowDoesNotOccupy();
@@ -1905,6 +2012,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestFreeLOccupiesApproachingObstacleInFuture();
   deepway::safety_guardian::TestOccupiedUsesObstacleBuffer();
   deepway::safety_guardian::TestSearchSpaceTaskStoresFreeL();
+  deepway::safety_guardian::TestSearchSpaceUsesBoundaryBuffer();
   if (argc > 1 && std::string(argv[1]) == "--free-l-only") {
     using namespace deepway::safety_guardian;
     WorldModel world;

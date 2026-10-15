@@ -181,6 +181,14 @@ class ConstraintProjection {
                     const ConstraintObstacle& obs,
                     const std::vector<State>& X_ref) const;
 
+  // 种子从哪一步起和它车身重叠（死区内的也算），没有返回 -1。
+  int SeedOverlapStep(const ConstraintObstacle& obs,
+                      const std::vector<State>& X_ref) const;
+
+  // 第 0 步它和自车车身按自车航向量横向错开，即眼下不在自车路径上。
+  bool LateralClearAtStart(const ConstraintObstacle& obs,
+                           const State& x0) const;
+
   // 是否横穿参考线：在动，按原始预测压进参考线半个车宽以内，且与切向夹角够大。
   // 是则返回压进来的那一步，否则 -1。
   int CrossingStep(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
