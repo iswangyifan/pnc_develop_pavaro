@@ -37,6 +37,9 @@ class ScenarioManager {
   void UpdatePlanningInternal(
       const pnc::ScenarioType& scenario_type);
 
+  // 靠边已到 APPROACH/STANDBY，MRM 升级也继续停完，不切急停回车道中心
+  bool IsPullOverStopping() const;
+
  protected:
   pnc::ScenarioType default_scenario_type_;
   std::unique_ptr<Scenario> current_scenario_;
