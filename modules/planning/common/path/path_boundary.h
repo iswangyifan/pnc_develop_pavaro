@@ -51,6 +51,13 @@ class PathBoundary {
   bool has_toll_gate_occ_pass_through_point() const;
   const pnc::PathPoint& toll_gate_occ_pass_through_point() const;
 
+  void set_has_toll_gate_bilateral_constraint(const bool active) {
+    has_toll_gate_bilateral_constraint_ = active;
+  }
+  bool has_toll_gate_bilateral_constraint() const {
+    return has_toll_gate_bilateral_constraint_;
+  }
+
   bool Vailed() const;
 
   double Length() const;
@@ -68,6 +75,8 @@ class PathBoundary {
   std::string blocking_obstacle_id_ = "";
   bool is_path_boundary_clear_ = true;
   bool has_toll_gate_occ_pass_through_point_ = false;
+  // Current AVM CURB observations pass the 0.5/2/4/6 m narrow-width gate.
+  bool has_toll_gate_bilateral_constraint_ = false;
   pnc::PathPoint toll_gate_occ_pass_through_point_;
 };
 

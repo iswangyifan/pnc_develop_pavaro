@@ -242,6 +242,9 @@ class TruckModelOptimizer {
 
   double CalculateLateralConvergenceRate();
 
+  void UpdateTollGateAvmWeightsState(const PathBoundary* const boundary);
+  bool IsTollGateAvmWeightsActiveForCurrentBoundary() const;
+
   bool SmoothKappa(
       const std::vector<pnc::PathPoint>& path_points,
       std::vector<std::pair<double, double>>* const smooth_kappas);
@@ -591,6 +594,7 @@ class TruckModelOptimizer {
 
   Eigen::MatrixXd tractor_Q_com_ = Eigen::MatrixXd::Zero(3, 3);
   double leave_toll_scenario_time_ = pnc::Time::NowInSeconds();
+  bool toll_gate_avm_weights_active_ = false;
 };
 
 } // namespace planning
