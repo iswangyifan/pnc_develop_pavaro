@@ -325,7 +325,13 @@ void LeadVehicle::reset() {
 
   supplement_points_.clear();
   last_history_s_ = 0.0;
+  forward_s_ = 0.0;
   jump_count_ = 0;
+  // 补充路径的拟合状态也清掉，接管后重新激活和刚启动一致
+  last_supplement_coeffs_.resize(0);
+  last_supplement_method_ = Method::NO_METHOD;
+  last_ego_ref_line_id_ = "";
+  last_retain_s_ = 0.0;
 
   is_lane_change_ = false;
   lane_change_direction_ = pnc::TurnSignal::TURN_NONE;
@@ -982,15 +988,7 @@ bool LeadVehicle::GenerateReferenceLine(
   bool is_in_sup = EgoInSupplementPath();
   if (!is_in_his && !is_in_sup) {
     ADEBUG << "Ego NOT In History Path and Supplement Path";
-    ReferenceLine ego_ref_line;
-    if (!ConditionSatisfiedForPolyPathOnFrenet(reference_lines,
-                                               &ego_ref_line)) {
-      ADEBUG << "Generate poly path from Caresian";
-      PolynomialPathFromCartesian();
-    } else {
-      last_supplement_coeffs_.resize(0);
-      PolynomialPathFromFrenet(ego_ref_line);
-    }
+    RebuildSupplementPath(reference_lines);
   } else {
     if (use_history_data_) {
       double nearest_s = EgoSInSupplementPath();
@@ -1018,9 +1016,27 @@ bool LeadVehicle::GenerateReferenceLine(
   ADEBUG << "supplement path method: " << last_supplement_method_;
 
   std::vector<PathPoint> path_points;
-  if(!GenerateReferencePoints(&path_points)) {
-    AERROR << "Failed to generate path point of lead vehicle!";
-    return false;
+  if (!GenerateReferencePoints(&path_points)) {
+    // 两车静止时输入不变，沿用的路径坏了不会自己好：先重拟补充路径，再不行连历史也只留当前点
+    AERROR << "Failed to generate path point of lead vehicle, in_his: "
+           << is_in_his << ", in_sup: " << is_in_sup
+           << ", use_his: " << use_history_data_
+           << ", method: " << last_supplement_method_
+           << ", sup_pts: " << supplement_points_.size()
+           << ", his_pts: " << histroy_trajectory_.size()
+           << ", pred_pts: " << prediction_trajectroy_.size()
+           << ", speed: " << speed_ << ", rebuild supplement path.";
+    RebuildSupplementPath(reference_lines);
+    if (!GenerateReferencePoints(&path_points)) {
+      AERROR << "Still failed after rebuilding supplement path, keep latest "
+                "history point only.";
+      KeepLatestHistoryOnly();
+      RebuildSupplementPath(reference_lines);
+      if (!GenerateReferencePoints(&path_points)) {
+        AERROR << "Failed to generate path point of lead vehicle!";
+        return false;
+      }
+    }
   }
   if (!FLAGS_use_utm_coordinate) {
     for (auto& pt : path_points) {
@@ -1071,6 +1087,31 @@ bool LeadVehicle::GenerateReferenceLine(
 
   reference_lines->push_back(reference_line_);
   return true;
+}
+
+void LeadVehicle::RebuildSupplementPath(
+    std::list<ReferenceLine>* const reference_lines) {
+  ReferenceLine ego_ref_line;
+  if (!ConditionSatisfiedForPolyPathOnFrenet(reference_lines, &ego_ref_line)) {
+    ADEBUG << "Generate poly path from Caresian";
+    PolynomialPathFromCartesian();
+  } else {
+    last_supplement_coeffs_.resize(0);
+    PolynomialPathFromFrenet(ego_ref_line);
+  }
+}
+
+void LeadVehicle::KeepLatestHistoryOnly() {
+  if (histroy_trajectory_.size() <= 1 ||
+      histroy_trajectory_.size() != history_datas_.size()) {
+    return;
+  }
+  histroy_trajectory_.erase(histroy_trajectory_.begin(),
+                            histroy_trajectory_.end() - 1);
+  history_datas_.erase(history_datas_.begin(), history_datas_.end() - 1);
+  history_datas_.front().s = 0.0;
+  last_history_s_ = 0.0;
+  forward_s_ = 0.0;
 }
 
 bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
@@ -1918,13 +1959,16 @@ bool LeadVehicle::GenerateReferencePoints(
   }
 
   if (s_vec.size() < 4) {
-    ADEBUG << "Sample points is not enought.";
+    AERROR << "Sample points is not enought: " << s_vec.size()
+           << ", seg_length: " << seg_length
+           << ", end_s: " << sampled_end_s;
     return false;
   } else {
     int num = static_cast<int>(s_vec.size());
     for (int i = 1; i < num; ++i) {
       if (s_vec[i] - s_vec[i - 1] <= pnc::kMathEpsilon) {
-        ADEBUG << "s vector is not monotonically increasing!";
+        AERROR << "s vector is not monotonically increasing at " << i << "/"
+               << num << ", s: " << s_vec[i - 1] << " -> " << s_vec[i];
         for (const auto& s : s_vec) {
           ADEBUG << s;
         }
