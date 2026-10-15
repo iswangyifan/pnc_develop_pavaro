@@ -2100,6 +2100,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &lateral_escape.front_critical_overlap_brake_m, line_num,
                        error_message);
   }
+  if (key == "lateral_escape.future_front_overlap_brake_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.future_front_overlap_brake_m, line_num,
+                       error_message);
+  }
   if (key == "virtual_scene.enabled") {
     return ApplyBool(key, value, &config->virtual_scene.enabled, line_num,
                      error_message);

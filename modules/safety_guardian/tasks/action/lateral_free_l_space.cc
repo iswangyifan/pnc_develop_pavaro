@@ -626,13 +626,24 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   const int sample_count =
       static_cast<int>(std::floor(kHorizonSec / kSampleDtSec + 1.0e-6)) + 1;
   result.sample_count = sample_count;
-  for (int index = 0; index < sample_count; ++index) {
-    const double time_sec = index * kSampleDtSec;
-    for (const auto* obstacle : moving) {
+  for (const auto* obstacle : moving) {
+    const auto& collision = obstacle->collision_info;
+    const double end_time_sec =
+        collision.has_collision && std::isfinite(collision.ttc_sec) &&
+                collision.ttc_sec >= 0.0
+            ? std::min(kHorizonSec, collision.ttc_sec)
+            : kHorizonSec;
+    for (int index = 0; index < sample_count; ++index) {
+      // Reuse the upstream first contact time. Include the exact contact pose
+      // even between grid samples, then skip all post-collision projections.
+      const double time_sec = std::min(index * kSampleDtSec, end_time_sec);
       for (const auto& trajectory : obstacle->collision_prediction_trajectories) {
         OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,
                              s_max, result.obstacle_buffer_m,
                              result.lateral_domain_m, &occupied, &trajectory);
+      }
+      if (time_sec >= end_time_sec) {
+        break;
       }
     }
   }

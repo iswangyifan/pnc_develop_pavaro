@@ -876,6 +876,11 @@ struct LateralEscapeConfig {
   // Uses current pose and oriented box, including SIDE_VRU near evidence.
   // Negative disables the gate.
   double front_critical_overlap_brake_m = 0.5;
+  // Tractor FRONT/FRONT_LEFT/FRONT_RIGHT predicted collision with lateral
+  // body projection overlap >= this (m) -> brake only, skip search/HOLD.
+  // Uses synchronized collision poses without collision buffers.
+  // Negative disables this gate independently of the current-overlap gate.
+  double future_front_overlap_brake_m = 0.5;
 };
 
 struct VirtualSceneRuntimeConfig {

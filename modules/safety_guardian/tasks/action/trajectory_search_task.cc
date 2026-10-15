@@ -532,7 +532,51 @@ bool IsLowSpeedFrontBrakeOnly(const Frame& frame,
   return speed_mps <= limit_mps + geom::kEpsilon;
 }
 
-// C4: FRONT ≥ IMMINENT and (low speed or heavy overlap).
+const RiskEvidence* FindFutureFrontOverlapEvidence(
+    const Frame& frame, const SafetyGuardianConfig& config) {
+  const double threshold = config.lateral_escape.future_front_overlap_brake_m;
+  if (!std::isfinite(threshold) || threshold < 0.0) {
+    return nullptr;
+  }
+  const RiskEvidence* chosen = nullptr;
+  double best_overlap = -1.0;
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (!EvidenceAtLeastImminent(evidence)) {
+      continue;
+    }
+    const auto* details =
+        std::get_if<ObstacleCollisionDetails>(&evidence.details);
+    if (details == nullptr) {
+      continue;
+    }
+    const auto* obstacle =
+        FindPredictionObstacle(frame.world_model(), details->obstacle_id);
+    if (obstacle == nullptr) {
+      continue;
+    }
+    const auto& collision = obstacle->collision_info;
+    const bool front_contact =
+        collision.contact_region == CollisionContactRegion::FRONT ||
+        collision.contact_region == CollisionContactRegion::FRONT_LEFT ||
+        collision.contact_region == CollisionContactRegion::FRONT_RIGHT;
+    if (!collision.has_collision || collision.contact_body != "TRACTOR" ||
+        !front_contact || !collision.future_overlap_valid ||
+        !std::isfinite(collision.future_lateral_overlap_m) ||
+        collision.future_lateral_overlap_m + geom::kEpsilon < threshold) {
+      continue;
+    }
+    if (chosen == nullptr || evidence.severity > chosen->severity ||
+        (evidence.severity == chosen->severity &&
+         collision.future_lateral_overlap_m > best_overlap)) {
+      chosen = &evidence;
+      best_overlap = collision.future_lateral_overlap_m;
+    }
+  }
+  return chosen;
+}
+
+// C4: low-speed front risk, current overlap, or future front overlap.
 const RiskEvidence* FindFrontBrakeOnlyEvidence(
     const Frame& frame, const SafetyGuardianConfig& config,
     std::string* reason) {
@@ -548,6 +592,12 @@ const RiskEvidence* FindFrontBrakeOnlyEvidence(
       *reason = "front critical heavy-overlap: brake only, skip lateral";
     }
     return heavy;
+  }
+  if (const RiskEvidence* future = FindFutureFrontOverlapEvidence(frame, config)) {
+    if (reason != nullptr) {
+      *reason = "future front overlap: brake only, skip lateral";
+    }
+    return future;
   }
   return nullptr;
 }
