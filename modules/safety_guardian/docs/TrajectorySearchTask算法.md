@@ -64,6 +64,7 @@ flowchart TD
 | 侧向仅刹下限 | 代码 `kMinLateralOnlyBrakeMps2` | 2.0 m/s² | 无前向 IMM+ 且 lat_search 不可用时的刹下限 |
 | 低速前向仅刹 | `lateral_escape.low_speed_front_brake_only_kph` | 15 | C4 一支；`<0` 关闭 |
 | 前向重合时仅刹车 | `lateral_escape.front_critical_overlap_brake_m` | 0.1 m | C4 一支；`<0` 关闭 |
+| 未来前向重合时仅刹车 | `lateral_escape.future_front_overlap_brake_m` | 0.5 m | C4 一支；`<0` 独立关闭 |
 | 规划清确认帧 | `lateral_escape.planning_clear_confirm_frames` | 3 | 外层 C2 |
 | 规划路径即将碰撞 TTC | `lateral_escape.planning_collision_ttc_sec` | 4.0 s | C2 `PlanningPathHasImminentCollision` |
 | 逃逸路径即将碰撞 TTC | 代码 `kDefaultImminentCollisionTtcSec` | 2.0 s | C5 `EscapePathHasImminentCollision` |
@@ -112,10 +113,13 @@ C2 的 `PlanningPathHasImminentCollision`：规划时间轨迹对 **prediction**
 - `mode = BRAKE_ONLY`
 - `FillIntelligentLonBrake`：沿**自车预测时间轨迹**几何削速，`type = BRAKE`
 
-C4 的两个入口（与状态机一致）：
+C4 的三个入口（与状态机一致）：
 
 - 存在 `severity ≥ IMMINENT`、`EvidenceDirection == FRONT` 的证据，且 `v ≤ low_speed_front_brake_only_kph`。
 - 存在 `severity ≥ IMMINENT` 的目标证据，目标当前中心在自车前杠前方，且当前车身横向 overlap `≥ front_critical_overlap_brake_m`。支持 `ObstacleCollisionDetails` 和 `ObstacleNearDetails`，不要求证据方向为 FRONT，因此车头前方的 SIDE_VRU 也受此门限约束。
+- 存在 `severity ≥ IMMINENT` 的 `ObstacleCollisionDetails`，目标预测碰撞在牵引车 `FRONT / FRONT_LEFT / FRONT_RIGHT`，且 `collision_info.future_overlap_valid`、`future_lateral_overlap_m ≥ future_front_overlap_brake_m`（默认 0.5 m）。该分支位于当前重叠分支之后、HOLD/SEARCH 之前；命中清理 followed/stitch 并输出 BRAKE_ONLY。
+
+未来重叠沿用下面的横向投影交集公式，但将自车、障碍物位姿同时替换为产生该次碰撞的时刻位姿。`PredictionObstacleCollisionTask` 计算并保存到 `collision_info`；PREDICTED/YAW_RATE 两套自车轨迹合并时，指标随最终选中的较早碰撞一起保留。静态目标使用其当前固定位置与未来自车位置。使用原始车身尺寸，不膨胀碰撞 buffer；指标是整车横向投影交集，不是接触点或实际多边形交集宽度。仅当前碰撞、挂车碰撞或无效几何不产生有效指标。调试 JSON 的 `prediction_obstacles[].collision_info` 同步输出这两个字段。
 
 overlap：
 

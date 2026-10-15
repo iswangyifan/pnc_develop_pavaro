@@ -1,13 +1,22 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
+#include <cmath>
+#include <cstdio>
+#include <fstream>
 #include <iostream>
+#include <limits>
+
+#include "common/config/safety_guardian_config_loader.h"
 #include "common/ego/planning_path_collision.h"
 #include "common/frame/frame.h"
 #include "common/foundation/safety_internal.h"
-#include "tasks/action/trajectory_search_task.h"
-#include "common/world/prediction_obstacle_utils.h"
+#include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/guardian/guardian_output.h"
+#include "common/world/prediction_obstacle_utils.h"
+#include "tasks/action/control/trajectory_tracking_task.h"
+#include "tasks/action/trajectory_search_task.h"
+#include "tasks/risk/collision/prediction_obstacle_collision_task.h"
 
 using namespace deepway::safety_guardian;
 namespace deepway {
@@ -22,6 +31,271 @@ class TrajectorySearchTaskTestPeer {
 };
 }  // namespace safety_guardian
 }  // namespace deepway
+
+namespace {
+
+Frame MakeFutureOverlapFrame(const SafetyGuardianConfig& config) {
+  Frame frame;
+  frame.Init(562, 10.0, InputSnapshot{});
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 7.553168;
+  ego->has_capability_limits = true;
+  ego->capability_limits.valid = true;
+  ego->capability_limits.max_brake_deceleration_mps2 = -5.0;
+  auto& predicted = ego->ego_predicted_trajectory;
+  predicted.path_valid = true;
+  predicted.trajectory_valid = true;
+  predicted.horizon_sec = 4.0;
+  for (int i = 0; i <= 20; ++i) {
+    EgoPredictedPathPoint path;
+    path.x = path.s = i * 2.0;
+    predicted.path_points.push_back(path);
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = i * 0.2;
+    sample.x = sample.path_s = ego->state.speed_mps * sample.relative_time;
+    sample.v = ego->state.speed_mps;
+    sample.tractor_polygon = geometry::BuildVehicleBoxFromReference(
+        {sample.x, 0.0}, 0.0,
+        config.ego_geometry.ego_front_offset_m,
+        config.ego_geometry.ego_rear_offset_m,
+        config.ego_geometry.ego_half_width_m);
+    predicted.trajectory_samples.push_back(sample);
+  }
+  frame.mutable_world_model()->valid = true;
+  frame.mutable_world_model()->has_processed_prediction_obstacles = true;
+  return frame;
+}
+
+WorldModelObstacle MakeCrossingObstacle() {
+  WorldModelObstacle obstacle;
+  obstacle.id = 33587;
+  obstacle.x = 17.656778;
+  obstacle.y = -9.249268;
+  obstacle.heading = 0.788022;
+  obstacle.length = 13.353464;
+  obstacle.width = 2.778774;
+  obstacle.vx = 3.228124;
+  obstacle.vy = 2.858832;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.is_debug_obstacle = 1;
+  obstacle.collision_prediction_cached = true;
+  WorldModelObstacle::PredictionTrajectory trajectory;
+  trajectory.probability = 1.0;
+  for (int i = 0; i <= 10; ++i) {
+    WorldModelObstacle::TrajectoryPoint point;
+    point.relative_time = i * 0.5;
+    point.x = obstacle.x + obstacle.vx * point.relative_time;
+    point.y = obstacle.y + obstacle.vy * point.relative_time;
+    point.theta = 0.724803;
+    trajectory.points.push_back(point);
+  }
+  obstacle.collision_prediction_trajectories.push_back(trajectory);
+  return obstacle;
+}
+
+void AddFutureFrontEvidence(Frame* frame, RiskSeverity severity) {
+  RiskEvidence evidence;
+  evidence.type = RiskType::FRONT_VEHICLE;
+  evidence.severity = severity;
+  evidence.evidence_id = "future_front_overlap_test";
+  ObstacleCollisionDetails details;
+  details.obstacle_id = 33587;
+  details.target_id = "33587";
+  details.direction = RiskDirection::FRONT;
+  details.ttc_sec = 2.2;
+  evidence.details = details;
+  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+}
+
+template <typename Check>
+void TestFutureFrontOverlap(Check check) {
+  SafetyGuardianConfig config;
+  config.ego_geometry.ego_half_width_m = 1.275;
+  config.lateral_escape.front_critical_overlap_brake_m = 0.1;
+  config.prediction_obstacle_collision.future_trajectory_horizon_sec = 4.0;
+  config.prediction_obstacle_collision.yaw_rate_collision_horizon_sec = 0.0;
+  auto make_injector = [](const SafetyGuardianConfig& config) {
+    auto injector = std::make_shared<DependencyInjector>();
+    injector->internal()->Init();
+    injector->internal()->set_config(config);
+    return injector;
+  };
+  auto injector = make_injector(config);
+  auto frame = MakeFutureOverlapFrame(config);
+  frame.mutable_world_model()->processed_prediction_obstacles.push_back(
+      MakeCrossingObstacle());
+  GuardianOutput output;
+  PredictionObstacleCollisionTask collision_task(injector);
+  check(collision_task.Execute(&frame, &output), "crossing collision executes");
+  const auto& collision = frame.world_model()
+                              .processed_prediction_obstacles.front()
+                              .collision_info;
+  check(collision.has_collision && collision.ttc_sec > 0.0 &&
+            collision.future_overlap_valid &&
+            std::fabs(collision.future_lateral_overlap_m - 2.55) < 1e-6,
+        "future crossing overlap uses selected future poses and raw body width");
+  check(collision.ego_trajectory_source ==
+            EgoCollisionTrajectorySource::PREDICTED,
+        "future overlap follows selected collision trajectory source");
+  AddFutureFrontEvidence(&frame, RiskSeverity::CRITICAL);
+  TrajectorySearchTask search(injector);
+  check(search.Execute(&frame, &output),
+        "crossing future overlap search executes");
+  check(frame.safety_codriver_model().action_workspace.selected_trajectory()
+                .reason.find("future front overlap") != std::string::npos &&
+            injector->internal()->search_fsm_mode() == SearchFsmMode::BRAKE_ONLY &&
+            frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
+        "crossing future overlap enters brake-only before lateral search");
+  TrajectoryTrackingTask tracking(injector);
+  check(tracking.Execute(&frame, &output) && output.decelerate_isvalid &&
+            output.decelerate < 0.0 && !output.steering_isvalid,
+        "future overlap braking does not request steering");
+
+  // Verify the coordinates returned by collision detection match the refined
+  // TTC, rather than the original 0.2s occupancy sample.
+  const auto future = EvaluatePredictionObstacleFutureCollision(
+      MakeCrossingObstacle(), frame.ego_model().PredictedTrajectory(),
+      config.ego_geometry, config.prediction_obstacle_collision,
+      config.ego_geometry.trailer, false, nullptr);
+  check(future.contact_detail.valid &&
+            std::fabs(future.ego_x - future.contact_detail.ego_reference.x) <
+                1e-9 &&
+            std::fabs(future.ego_heading - future.contact_detail.ego_heading) <
+                1e-9 &&
+            std::fabs(future.obstacle_y -
+                      (-9.249268 + 2.858832 * future.time_sec)) < 1e-9,
+        "future collision poses remain synchronized after contact refinement");
+
+  // A rotated future ego pose and selected obstacle heading produce exactly
+  // 0.5m raw overlap. Current pose and buffered dimensions give other values.
+  auto rotated_frame = MakeFutureOverlapFrame(config);
+  auto& rotated_samples = rotated_frame.mutable_ego_model()
+                              ->ego_predicted_trajectory.trajectory_samples;
+  rotated_samples.resize(1);
+  auto& rotated_sample = rotated_samples.front();
+  rotated_sample.relative_time = 1.0;
+  rotated_sample.x = 10.0;
+  rotated_sample.y = 5.0;
+  rotated_sample.theta = std::acos(-1.0) * 0.5;
+  rotated_sample.tractor_polygon = geometry::BuildVehicleBoxFromReference(
+      {10.0, 5.0}, rotated_sample.theta,
+      config.ego_geometry.ego_front_offset_m,
+      config.ego_geometry.ego_rear_offset_m, 1.275);
+  auto rotated_obstacle = MakeCrossingObstacle();
+  rotated_obstacle.length = 4.0;
+  rotated_obstacle.width = 2.0;
+  auto& rotated_prediction =
+      rotated_obstacle.collision_prediction_trajectories.front().points;
+  rotated_prediction.resize(2);
+  rotated_prediction.back().relative_time = 1.0;
+  rotated_prediction.back().x = 11.775;
+  rotated_prediction.back().y = 11.0;
+  rotated_prediction.back().theta = rotated_sample.theta;
+  rotated_frame.mutable_world_model()->processed_prediction_obstacles.push_back(
+      rotated_obstacle);
+  check(collision_task.Execute(&rotated_frame, &output),
+        "rotated future collision executes");
+  const auto& rotated_info = rotated_frame.world_model()
+                                 .processed_prediction_obstacles.front()
+                                 .collision_info;
+  check(rotated_info.future_overlap_valid &&
+            std::fabs(rotated_info.future_lateral_overlap_m - 0.5) < 1e-9,
+        "future overlap uses translated rotated poses without buffer inflation");
+
+  struct Case {
+    double overlap;
+    double threshold;
+    bool valid;
+    CollisionContactRegion region;
+    const char* body;
+    RiskSeverity severity;
+    bool brake;
+  };
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const Case cases[] = {
+      {0.5, 0.5, true, CollisionContactRegion::FRONT, "TRACTOR",
+       RiskSeverity::IMMINENT, true},
+      {0.49, 0.5, true, CollisionContactRegion::FRONT_RIGHT, "TRACTOR",
+       RiskSeverity::CRITICAL, false},
+      {0.51, 0.5, true, CollisionContactRegion::FRONT_LEFT, "TRACTOR",
+       RiskSeverity::CRITICAL, true},
+      {2.55, -1.0, true, CollisionContactRegion::FRONT, "TRACTOR",
+       RiskSeverity::CRITICAL, false},
+      {2.55, 0.5, false, CollisionContactRegion::FRONT, "TRACTOR",
+       RiskSeverity::CRITICAL, false},
+      {nan, 0.5, true, CollisionContactRegion::FRONT, "TRACTOR",
+       RiskSeverity::CRITICAL, false},
+      {2.55, 0.5, true, CollisionContactRegion::RIGHT, "TRACTOR",
+       RiskSeverity::CRITICAL, false},
+      {2.55, 0.5, true, CollisionContactRegion::REAR, "TRACTOR",
+       RiskSeverity::CRITICAL, false},
+      {2.55, 0.5, true, CollisionContactRegion::FRONT, "TRAILER",
+       RiskSeverity::CRITICAL, false},
+      {2.55, 0.5, true, CollisionContactRegion::FRONT, "TRACTOR",
+       RiskSeverity::WARNING, false},
+  };
+  for (const auto& sample : cases) {
+    for (bool holding : {false, true}) {
+      auto case_config = config;
+      case_config.lateral_escape.future_front_overlap_brake_m = sample.threshold;
+      auto case_injector = make_injector(case_config);
+      auto case_frame = MakeFutureOverlapFrame(case_config);
+      auto obstacle = MakeCrossingObstacle();
+      auto& info = obstacle.collision_info;
+      info.has_collision = true;
+      info.ttc_sec = 2.2;
+      info.contact_region = sample.region;
+      info.contact_body = sample.body;
+      info.future_overlap_valid = sample.valid;
+      info.future_lateral_overlap_m = sample.overlap;
+      case_frame.mutable_world_model()->processed_prediction_obstacles.push_back(
+          obstacle);
+      AddFutureFrontEvidence(&case_frame, sample.severity);
+      if (holding) {
+        FollowedEscapePath followed;
+        followed.valid = true;
+        case_injector->internal()->set_followed_escape_path(followed);
+        case_injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
+        case_injector->internal()->set_search_fsm_mode(SearchFsmMode::HOLD);
+      }
+      TrajectorySearchTask case_search(case_injector);
+      check(case_search.Execute(&case_frame, &output),
+            "future overlap boundary case executes");
+      const auto& selected = case_frame.safety_codriver_model().action_workspace
+                                 .selected_trajectory();
+      check((selected.reason.find("future front overlap") != std::string::npos) ==
+                sample.brake,
+            "future overlap threshold, contact, validity and severity gate independently");
+      if (sample.brake) {
+        check(selected.type == ResponseTrajectoryType::BRAKE &&
+                  !case_injector->internal()->followed_escape_path().valid &&
+                  case_frame.safety_codriver_model()
+                      .lateral_escape_debug.candidates.empty(),
+              "future overlap gate clears HOLD and skips lateral search");
+      }
+    }
+  }
+  const char* path = "/tmp/future_front_overlap_config_test.conf";
+  {
+    std::ofstream stream(path);
+    stream << "lateral_escape.future_front_overlap_brake_m = -1.0\n"
+           << "lateral_escape.front_critical_overlap_brake_m = 0.1\n";
+  }
+  SafetyGuardianConfig loaded;
+  std::string error;
+  check(LoadSafetyGuardianConfig(path, &loaded, &error) &&
+            loaded.lateral_escape.future_front_overlap_brake_m == -1.0 &&
+            loaded.lateral_escape.front_critical_overlap_brake_m == 0.1 &&
+            SafetyGuardianConfig{}.lateral_escape.future_front_overlap_brake_m ==
+                0.5,
+        "future overlap config loads independently and defaults to 0.5m");
+  std::remove(path);
+}
+
+}  // namespace
+
 int main() {
   SafetyInternal internal;
   internal.Init();
@@ -36,6 +310,7 @@ int main() {
   auto check = [&](bool ok, const char* message) {
     if (!ok) { ++failures; std::cerr << message << '\n'; }
   };
+  TestFutureFrontOverlap(check);
   check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "no evidence stays idle");
   frame.set_sequence_num(2);
   RiskEvidence warning;

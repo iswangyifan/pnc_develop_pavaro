@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -301,6 +302,58 @@ void TestFreeLExpandsWhenObstacleEntersLater() {
              "left of the entering obstacle should stay open");
   ExpectTrue(HasInterval(space.passable, 1.0, 12.0, 0.05),
              "right of the entering obstacle should stay open");
+}
+
+void TestFreeLStopsAtObstacleCollisionTime() {
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  auto obstacle = MakeMovingBox(31, 0.0, 3.0, 0.0);
+  obstacle.vy = -4.0;
+  obstacle.native_vy = obstacle.vy;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.ttc_sec = 0.3;
+  AddProcessedObstacle(&world_model, obstacle);
+  const auto ego = MakeEgo(0.0);
+
+  auto check_min = [&](double expected, const std::string& message) {
+    const auto space = BuildLateralFreeLSpace(world_model, ego);
+    ExpectTrue(space.valid && space.occupied.size() == 1, message);
+    if (space.occupied.size() == 1) {
+      ExpectNear(space.occupied.front().l_min, expected, 1.0e-9, message);
+      ExpectNear(space.occupied.front().l_max, 4.0, 1.0e-9,
+                 "current occupancy remains included");
+    }
+  };
+  check_min(0.8, "include exact off-grid TTC and omit later rightward sweep");
+  auto& collision =
+      world_model.processed_prediction_obstacles.front().collision_info;
+  collision.ttc_sec = 0.4;
+  check_min(0.4, "include collision on a grid boundary");
+  collision.ttc_sec = 0.0;
+  check_min(2.0, "current collision retains only t=0 occupancy");
+  collision.ttc_sec = 3.0;
+  check_min(-6.0, "collision after horizon keeps original 2s occupancy");
+  collision.ttc_sec = 0.3;
+  collision.has_collision = false;
+  check_min(-6.0, "no collision ignores a stale TTC");
+  collision.has_collision = true;
+  for (double invalid_ttc : {-0.1, std::numeric_limits<double>::infinity(),
+                             std::numeric_limits<double>::quiet_NaN()}) {
+    collision.ttc_sec = invalid_ttc;
+    check_min(-6.0, "invalid TTC keeps original 2s occupancy");
+  }
+
+  collision.ttc_sec = 0.3;
+  auto other = MakeMovingBox(32, 0.0, -3.0, 0.0);
+  other.vy = -2.0;
+  other.native_vy = other.vy;
+  AddProcessedObstacle(&world_model, other);
+  const auto independent = BuildLateralFreeLSpace(world_model, ego);
+  ExpectTrue(HasInterval(independent.occupied, -8.0, -2.0, 1.0e-9),
+             "another obstacle without collision still occupies its full horizon");
+  ExpectTrue(HasInterval(independent.occupied, 0.8, 4.0, 1.0e-9),
+             "collision cutoff remains local to the colliding obstacle");
 }
 
 void TestFreeLOccupiesStaticAtT0Only() {
@@ -1893,6 +1946,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestLatSearchDropsNarrowIntervals();
   deepway::safety_guardian::TestFreeLRespectsConfiguredLateralDomain();
   deepway::safety_guardian::TestFreeLExpandsWhenObstacleEntersLater();
+  deepway::safety_guardian::TestFreeLStopsAtObstacleCollisionTime();
   deepway::safety_guardian::TestFreeLOccupiesStaticAtT0Only();
   deepway::safety_guardian::TestFreeLOccupiesStaticInside3sWindow();
   deepway::safety_guardian::TestFreeLStaticOutsideWindowDoesNotOccupy();

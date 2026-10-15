@@ -115,6 +115,8 @@ struct DebugCollisionInfo {
   double collision_y = 1.0e9;
   double path_s = 1.0e9;
   std::string contact_body = "TRACTOR";
+  bool future_overlap_valid = false;
+  double future_lateral_overlap_m = 0.0;
   std::string decision_stage;
   std::string ego_trajectory_source = "UNKNOWN";
 };
