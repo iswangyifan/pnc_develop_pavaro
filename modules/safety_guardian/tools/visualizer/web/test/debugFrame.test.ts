@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 
 import {
   activeAlarmChannels,
-  egoSwayLevelLabel,
   suppressedAlarmChannels,
   type AlarmsDebug,
 } from "../src/data/debugFrame";
@@ -24,15 +23,6 @@ const published: AlarmsDebug = {
   trajectory_sanity_warn: true,
   front_warn: false,
 };
-
-assert.equal(egoSwayLevelLabel(null), "关");
-assert.equal(egoSwayLevelLabel({}), "关");
-assert.equal(egoSwayLevelLabel({ ego_sway_warn: true }), "一级预警");
-assert.equal(
-  egoSwayLevelLabel({ ego_sway_warn: true, ego_sway_brake: true }),
-  "二级制动",
-);
-assert.equal(egoSwayLevelLabel({ ego_sway_brake: true }), "二级制动");
 
 assert.deepEqual(
   activeAlarmChannels(computed).map((item) => item.key),

@@ -64,25 +64,27 @@ flowchart TD
 | 侧向仅刹下限 | 代码 `kMinLateralOnlyBrakeMps2` | 2.0 m/s² | 无前向 IMM+ 且 lat_search 不可用时的刹下限 |
 | 低速前向仅刹 | `lateral_escape.low_speed_front_brake_only_kph` | 15 | C4 一支；`<0` 关闭 |
 | 前向重合时仅刹车 | `lateral_escape.front_critical_overlap_brake_m` | 0.1 m | C4 一支；`<0` 关闭 |
+| 未来前向重合时仅刹车 | `lateral_escape.future_front_overlap_brake_m` | 0.5 m | C4 一支；`<0` 独立关闭 |
 | 规划清确认帧 | `lateral_escape.planning_clear_confirm_frames` | 3 | 外层 C2 |
 | 规划路径即将碰撞 TTC | `lateral_escape.planning_collision_ttc_sec` | 4.0 s | C2 `PlanningPathHasImminentCollision` |
 | 逃逸路径即将碰撞 TTC | 代码 `kDefaultImminentCollisionTtcSec` | 2.0 s | C5 `EscapePathHasImminentCollision` |
 | 候选路径碰撞时域（运动） | `lateral_escape.candidate_collision_horizon_sec` | 2.0 s | SEARCH 评价 LTCP 候选对**运动**多边形；`<0` 时运动/静物都关闭时域帽 |
 | 候选路径碰撞时域（静物） | 代码 `kCandidateStaticCollisionHorizonSec` | 3.0 s | SEARCH 对 `!has_velocity`（processed `is_static` / 静态 OCC）用 3 s；`<0` 的运动帽关闭时静物也不再单独加帽 |
 | 搜索/LTCP 路程帽 | `lateral_escape.max_consider_path_s_m` | 40 m | 搜索轨迹与候选采样上限 |
-| C2 规划路径 OCC | `lateral_escape.planning_path_occ_enabled` | **true** | false 时 C2 只查 prediction，不扫 OCC |
-| C5 当前逃逸路径 OCC | `lateral_escape.current_escape_occ_enabled` | **true** | false 时 C5 只查 prediction，不扫 OCC |
-| SEARCH 候选 OCC | `lateral_escape.search_candidate_occ_enabled` | **true** | false 时候选多边形不追加 OCC |
+| C2 规划路径 OCC | `lateral_escape.planning_path_occ_enabled` | conf **false** | false 时 C2 只查 prediction，不扫 OCC |
+| C5 当前逃逸路径 OCC | `lateral_escape.current_escape_occ_enabled` | conf **false** | false 时 C5 只查 prediction，不扫 OCC |
+| SEARCH 候选 OCC | `lateral_escape.search_candidate_occ_enabled` | conf **false** | false 时候选多边形不追加 OCC |
 | OCC 风险任务 | `occ.collision_enabled` | **true** | 只关 `OccCollisionTask` 账本/灯，不影响上三处 |
 | FreeSpace 静态 OCC | `freespace.occ_enabled` | **true** | 只关 FreeSpace 静态 OCC，本 Task 不读 |
 | Stanley | `lateral_escape.stanley_controller_conf_file` | Tracking 用 | 本 Task 不读 |
 | 目标 l 限速 | `lateral_escape.target_l_slew_mps` | 0.6 m/s | 触发证据 `severity` 不是 CRITICAL 时，`current_target_l` 向搜索 `target_l` 靠近的 `|dl/dt|`；`≤0` 则本帧贴到 `target_l`（旧行为） |
 | CRITICAL 时目标 l 限速 | `lateral_escape.target_l_slew_escape_mps` | 1.5 m/s | 触发证据 `evidence.severity == CRITICAL` 时用这个；`≤0` 则仍用 `target_l_slew_mps` |
 | 停稳余量 d_s 相对速度 | `lon_brake.safety_dist_speed_kph` | 0,10,20,40,60,80 km/h | 与 `safety_dist_m` 等长查表 |
-| 停稳余量 d_s | `lon_brake.safety_dist_m` | 2.0 / 3.5 m | 智能刹与 S-DECEL：`s_brake = gap − d_s − 0.4 v_rel`；两端外取端点，中间线性插值 |
-| 减速度增益 | `lon_brake.decel_gain` | 1.2 | `a_req` 算出后再乘；补偿执行器偏软。`≤0` 当 1.0 |
+| 停稳余量 d_s | `lon_brake.safety_dist_m` | **3.0 / 3.0 / 3.0 / 3.0 / 4.0 / 4.5** m（对 0–80 km/h） | 智能刹与 S-DECEL：`s_brake = gap − d_s − response_time·v_rel`；两端外取端点，中间线性插值 |
+| 反应延迟 | `lon_brake.response_time_sec` | **0.5** s | 扣减 `response_time·v_rel`；`<0` 回退 0.4；与 `brake_reaction_time_sec`（hard_stop）无关 |
+| 减速度增益 | `lon_brake.decel_gain` | **1.2** | `a_req` 算出后再乘；补偿执行器偏软。`≤0` 当 1.0 |
 
-智能刹与分类告警 S-DECEL 共用 `ComputeLonBrakeKinematics` 的 **`a_req`**（见 §5.2）：\(s_{\mathrm{brake}} = gap - d_s - 0.4 v_{\mathrm{rel}}\)，\(d_s\) 按相对速度查 `lon_brake.safety_dist_*`（默认 0–40 km/h → 2.0 m，60–80 → 3.5 m），\(a_{\mathrm{req}} = (v_{\mathrm{rel}}^{2}/(2 s_{\mathrm{brake}}) - a_{\mathrm{lead}}) \times\) `decel_gain`。命令再夹 `[1, 4] m/s²`（再受能力上限）。前车航向速度 \(v_{\mathrm{lead}}\) 下限 `-2 m/s`。`a_lead` 为新切向加速度投到障碍物所在位置的路径切线，只取刹车（夹到 `[-7, 0]`，死区 `0.3`）。账本 `d_rss_m` 仍单独写 RSS，**不进**这套分母。
+智能刹与分类告警 S-DECEL 共用 `ComputeLonBrakeKinematics` 的 **`a_req`**（见 §5.2）：\(s_{\mathrm{brake}} = gap - d_s - t_r v_{\mathrm{rel}}\)（\(t_r\)=`lon_brake.response_time_sec`，conf 默认 **0.5**），\(d_s\) 按相对速度查 `lon_brake.safety_dist_*`（conf：0–40 km/h → **3.0** m，60 → **4.0**，80 → **4.5**），\(a_{\mathrm{req}} = (v_{\mathrm{rel}}^{2}/(2 s_{\mathrm{brake}}) - a_{\mathrm{lead}}) \times\) `decel_gain`（**1.2**）。命令再夹 `[1, 4] m/s²`（再受能力上限）。前车航向速度 \(v_{\mathrm{lead}}\) 下限 `-2 m/s`。`a_lead` 为新切向加速度投到障碍物所在位置的路径切线，只取刹车（夹到 `[-7, 0]`，死区 `0.3`）。账本 `d_rss_m` 仍单独写 RSS，**不进**这套分母。
 
 ## 1. 入口与外层
 
@@ -111,10 +113,13 @@ C2 的 `PlanningPathHasImminentCollision`：规划时间轨迹对 **prediction**
 - `mode = BRAKE_ONLY`
 - `FillIntelligentLonBrake`：沿**自车预测时间轨迹**几何削速，`type = BRAKE`
 
-C4 的两个入口（与状态机一致）：
+C4 的三个入口（与状态机一致）：
 
 - 存在 `severity ≥ IMMINENT`、`EvidenceDirection == FRONT` 的证据，且 `v ≤ low_speed_front_brake_only_kph`。
 - 存在 `severity ≥ IMMINENT` 的目标证据，目标当前中心在自车前杠前方，且当前车身横向 overlap `≥ front_critical_overlap_brake_m`。支持 `ObstacleCollisionDetails` 和 `ObstacleNearDetails`，不要求证据方向为 FRONT，因此车头前方的 SIDE_VRU 也受此门限约束。
+- 存在 `severity ≥ IMMINENT` 的 `ObstacleCollisionDetails`，目标预测碰撞在牵引车 `FRONT / FRONT_LEFT / FRONT_RIGHT`，且 `collision_info.future_overlap_valid`、`future_lateral_overlap_m ≥ future_front_overlap_brake_m`（默认 0.5 m）。该分支位于当前重叠分支之后、HOLD/SEARCH 之前；命中清理 followed/stitch 并输出 BRAKE_ONLY。
+
+未来重叠沿用下面的横向投影交集公式，但将自车、障碍物位姿同时替换为产生该次碰撞的时刻位姿。`PredictionObstacleCollisionTask` 计算并保存到 `collision_info`；PREDICTED/YAW_RATE 两套自车轨迹合并时，指标随最终选中的较早碰撞一起保留。静态目标使用其当前固定位置与未来自车位置。使用原始车身尺寸，不膨胀碰撞 buffer；指标是整车横向投影交集，不是接触点或实际多边形交集宽度。仅当前碰撞、挂车碰撞或无效几何不产生有效指标。调试 JSON 的 `prediction_obstacles[].collision_info` 同步输出这两个字段。
 
 overlap：
 
@@ -292,7 +297,7 @@ v_lead = max(-2, SL_s_dot)               # 障碍物沿路径的绝对速度；�
 v_rel  = max(0, v_ego_s - v_lead)         # 自车沿自身位置路径切线的速度
 d_s    = LonBrakeSafetyDistM(v_rel, lon_brake.safety_dist_speed_kph, lon_brake.safety_dist_m)
          # 默认 0–40 km/h → 2.0 m，60–80 → 3.5 m；表空/不等长则回退 RssSafeDistanceBufferM
-s_brake = clamp(gap - d_s - 0.4 * v_rel, 0.1, 100)
+s_brake = clamp(gap - d_s - 0.5 * v_rel, 0.1, 100)  # lon_brake.response_time_sec=0.5
 a_kin  = v_rel² / (2 * s_brake)
 a_lead = clamp(a_t·cos(θ_motion - θ_path), -7, 0)  # 无加速度/非有限/死区<0.3 → 0；加速不减 req
 a_req  = (a_kin - a_lead) * decel_gain    # lon_brake.decel_gain，默认 1.2；≤0 当 1.0

@@ -35,6 +35,7 @@ using deepway::pnc::kMathEpsilon;
 using deepway::pnc::FrenetFramePoint;
 
 void TruckModelOptimizer::Init(const Miscellaneous& miscellaneous) {
+  toll_gate_avm_weights_active_ = false;
   truck_config_ = TruckConfigProvider::GetConfig();
   const double max_steer_angle = pnc::ToRadian(
       truck_config_.tractor_config().max_steer_angle() /
@@ -181,10 +182,33 @@ void TruckModelOptimizer::RsetTargetInfo() {
   // last_lane_change_status_ = lane_change_status_;
 }
 
+void TruckModelOptimizer::UpdateTollGateAvmWeightsState(
+    const PathBoundary* const boundary) {
+  if (internal_ == nullptr ||
+      internal_->planning_status().scenario_status().scenario_type() !=
+          pnc::ScenarioType::PLATOON_TOLL_GATE) {
+    toll_gate_avm_weights_active_ = false;
+    return;
+  }
+  if (boundary != nullptr && boundary->label() == "regular" &&
+      boundary->has_toll_gate_bilateral_constraint()) {
+    toll_gate_avm_weights_active_ = true;
+  }
+}
+
+bool TruckModelOptimizer::IsTollGateAvmWeightsActiveForCurrentBoundary() const {
+  return internal_ != nullptr &&
+      internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON_TOLL_GATE &&
+      toll_gate_avm_weights_active_ && path_boundary_ != nullptr &&
+      path_boundary_->label() == "regular";
+}
+
 bool TruckModelOptimizer::OptimizePath(
     const ReferenceLine& reference_line,
     const PathPoint& start_point,
     const PathBoundary* const boundary) {
+  UpdateTollGateAvmWeightsState(boundary);
   // 1. Init local virables
   if(!InitLocalVirables(start_point, boundary)) {
     return false;
@@ -888,6 +912,9 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
          == pnc::ScenarioType::PLATOON_TOLL_GATE &&
       init_speed_ < 10.0 / 3.6) {
     l_convergence_rate = 1000.0;
+    if (IsTollGateAvmWeightsActiveForCurrentBoundary()) {
+      l_convergence_rate = 1.0;
+    }
     leave_toll_scenario_time_ = pnc::Time::NowInSeconds();
     ADEBUG << "In PLATOON_TOLL_GATE Scenario";
   } else {
@@ -1469,6 +1496,10 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   if (is_turn_around) {
     tractor_R_(0, 0) = weights_.dkappa() * 0.03;
   }
+  // if (IsTollGateAvmWeightsActiveForCurrentBoundary()) {
+  //   tractor_Q_(2, 2) = weights_.kappa() * 5.0;
+  //   tractor_R_(0, 0) = weights_.dkappa() * 100.0;
+  // }
   if (internal_->planning_status().scenario_status().scenario_type() ==
           pnc::ScenarioType::PLATOON &&
       internal_->planning_status().lane_change_status().status() == 

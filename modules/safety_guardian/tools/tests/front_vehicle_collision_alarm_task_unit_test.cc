@@ -1353,17 +1353,16 @@ void TestVruCollisionBeyondDistanceAndOncomingTtc() {
     Frame oncoming_frame = MakeFrame(10.0);
     auto oncoming = MakeRegressionVehicle(241, 38.0, -20.0, ttc);
     oncoming.heading = M_PI;
+    // Outside corridor/crossing so the hit would be overlap_coll_ttc only.
+    oncoming.region = {};
     AddProcessed(&oncoming_frame, oncoming);
     ExpectTrue(RunTimes(&task, &oncoming_frame, 3),
                "oncoming collision execute");
     const auto* oncoming_evidence =
         FindClassified(oncoming_frame, RiskType::FRONT_VEHICLE);
-    const RiskSeverity expected = ttc <= 1.5   ? RiskSeverity::CRITICAL
-                                  : ttc <= 2.5 ? RiskSeverity::IMMINENT
-                                               : RiskSeverity::WARNING;
     ExpectTrue(
-        oncoming_evidence != nullptr && oncoming_evidence->severity == expected,
-        "oncoming severity uses collision TTC without following-model clamp");
+        oncoming_evidence == nullptr,
+        "oncoming |hd|≥150° overlap_hit deferred to WrongWayVehicleAlarmTask");
   }
 }
 

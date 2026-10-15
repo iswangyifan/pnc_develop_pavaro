@@ -13,6 +13,7 @@
 
 #include "common/config/safety_guardian_config.h"
 #include "common/ego/ego_capability_limits.h"
+#include "common/logger/logger.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
 #include "common/geometry/geometry2d.h"
@@ -58,6 +59,66 @@ struct LateralShiftSample {
 };
 
 constexpr double kStickySeedAbsMinM = 0.05;
+
+// ELKA: re-seed the slew command when the resolved reference changes.  The
+// command is a per-activation quantity measured against one reference; the
+// first-point move threshold detects a different lane / switched source, and
+// the deadband ignores near-zero offsets when comparing signs.
+constexpr double kElkaRefReseedShiftM = 0.5;
+constexpr double kElkaRefReseedDeadbandM = 0.05;
+
+const char* SeverityName(RiskSeverity severity) {
+  switch (severity) {
+    case RiskSeverity::WARNING:
+      return "WARNING";
+    case RiskSeverity::IMMINENT:
+      return "IMMINENT";
+    case RiskSeverity::CRITICAL:
+      return "CRITICAL";
+    case RiskSeverity::NONE:
+    default:
+      return "NONE";
+  }
+}
+
+// ── ELKA helpers ──
+// Returns the highest-severity EGO_ROAD_DEPARTURE evidence whose severity is
+// at or above `min_severity`. EGO_CROSSLANE is intentionally not consumed.
+// With the default min_severity == IMMINENT this only returns evidence whose
+// predicted TTC is below the IMMINENT threshold (i.e. IMMINENT or CRITICAL);
+// WARNING-level (TTC still large) departures never arm ELKA.
+const RiskEvidence* FindLaneDepartureEvidence(const Frame& frame,
+                                              RiskSeverity min_severity) {
+  const RiskEvidence* best = nullptr;
+  const int min_severity_value = static_cast<int>(min_severity);
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    // Only EGO_ROAD_DEPARTURE (curb / freespace / guardrail) is consumed.
+    // EGO_CROSSLANE is excluded because it does not distinguish dashed
+    // lane markings (safe lane change) from solid / double-yellow lines.
+    if (evidence.type == RiskType::EGO_ROAD_DEPARTURE &&
+        static_cast<int>(evidence.severity) >= min_severity_value &&
+        (best == nullptr ||
+         static_cast<int>(evidence.severity) >
+             static_cast<int>(best->severity))) {
+      best = &evidence;
+    }
+  }
+  return best;
+}
+
+// Returns true when an obstacle-related risk ≥ IMMINENT is present.
+bool HasActiveCollisionRisk(const Frame& frame) {
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (IsObstacleRiskType(evidence.type) &&
+        static_cast<int>(evidence.severity) >=
+            static_cast<int>(RiskSeverity::IMMINENT)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 ResponseTrajectoryPoint LerpPathPoint(const ResponseTrajectoryPoint& start,
                                       const ResponseTrajectoryPoint& end,
@@ -532,7 +593,51 @@ bool IsLowSpeedFrontBrakeOnly(const Frame& frame,
   return speed_mps <= limit_mps + geom::kEpsilon;
 }
 
-// C4: FRONT ≥ IMMINENT and (low speed or heavy overlap).
+const RiskEvidence* FindFutureFrontOverlapEvidence(
+    const Frame& frame, const SafetyGuardianConfig& config) {
+  const double threshold = config.lateral_escape.future_front_overlap_brake_m;
+  if (!std::isfinite(threshold) || threshold < 0.0) {
+    return nullptr;
+  }
+  const RiskEvidence* chosen = nullptr;
+  double best_overlap = -1.0;
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (!EvidenceAtLeastImminent(evidence)) {
+      continue;
+    }
+    const auto* details =
+        std::get_if<ObstacleCollisionDetails>(&evidence.details);
+    if (details == nullptr) {
+      continue;
+    }
+    const auto* obstacle =
+        FindPredictionObstacle(frame.world_model(), details->obstacle_id);
+    if (obstacle == nullptr) {
+      continue;
+    }
+    const auto& collision = obstacle->collision_info;
+    const bool front_contact =
+        collision.contact_region == CollisionContactRegion::FRONT ||
+        collision.contact_region == CollisionContactRegion::FRONT_LEFT ||
+        collision.contact_region == CollisionContactRegion::FRONT_RIGHT;
+    if (!collision.has_collision || collision.contact_body != "TRACTOR" ||
+        !front_contact || !collision.future_overlap_valid ||
+        !std::isfinite(collision.future_lateral_overlap_m) ||
+        collision.future_lateral_overlap_m + geom::kEpsilon < threshold) {
+      continue;
+    }
+    if (chosen == nullptr || evidence.severity > chosen->severity ||
+        (evidence.severity == chosen->severity &&
+         collision.future_lateral_overlap_m > best_overlap)) {
+      chosen = &evidence;
+      best_overlap = collision.future_lateral_overlap_m;
+    }
+  }
+  return chosen;
+}
+
+// C4: low-speed front risk, current overlap, or future front overlap.
 const RiskEvidence* FindFrontBrakeOnlyEvidence(
     const Frame& frame, const SafetyGuardianConfig& config,
     std::string* reason) {
@@ -548,6 +653,12 @@ const RiskEvidence* FindFrontBrakeOnlyEvidence(
       *reason = "front critical heavy-overlap: brake only, skip lateral";
     }
     return heavy;
+  }
+  if (const RiskEvidence* future = FindFutureFrontOverlapEvidence(frame, config)) {
+    if (reason != nullptr) {
+      *reason = "future front overlap: brake only, skip lateral";
+    }
+    return future;
   }
   return nullptr;
 }
@@ -916,6 +1027,54 @@ bool SearchFirstFeasibleLatSearch(Frame* frame,
   return false;
 }
 
+// Convert a lane-line polyline (x/y only, no heading) into a trajectory path.
+// Heading comes from the segment direction and curvature from the heading
+// change, so the tracking feed-forward stays sane.  Points that are not
+// finite or that collapse onto the previous point are dropped.
+std::vector<WorldModelTrajectoryPoint> LanePolylineToPath(
+    const std::vector<WorldModelLanePoint>& points) {
+  std::vector<WorldModelTrajectoryPoint> path;
+  path.reserve(points.size());
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    if (!geom::IsFinite(points[i].x) || !geom::IsFinite(points[i].y)) {
+      continue;
+    }
+    WorldModelTrajectoryPoint out;
+    out.x = points[i].x;
+    out.y = points[i].y;
+    if (path.empty()) {
+      // Seed the first heading from the outgoing segment when available.
+      if (i + 1 < points.size() && geom::IsFinite(points[i + 1].x) &&
+          geom::IsFinite(points[i + 1].y)) {
+        out.theta = std::atan2(points[i + 1].y - out.y,
+                               points[i + 1].x - out.x);
+      }
+      out.s = 0.0;
+    } else {
+      const auto& prev = path.back();
+      const double dx = out.x - prev.x;
+      const double dy = out.y - prev.y;
+      const double ds = std::hypot(dx, dy);
+      if (ds <= geom::kEpsilon) {
+        continue;
+      }
+      out.theta = std::atan2(dy, dx);
+      out.s = prev.s + ds;
+    }
+    path.emplace_back(out);
+  }
+  // Central-difference curvature; endpoints keep kappa = 0.
+  for (std::size_t i = 1; i + 1 < path.size(); ++i) {
+    const double ds = path[i + 1].s - path[i - 1].s;
+    if (ds > geom::kEpsilon) {
+      path[i].kappa = geom::NormalizeAngle(path[i + 1].theta -
+                                           path[i - 1].theta) /
+                      ds;
+    }
+  }
+  return path;
+}
+
 }  // namespace
 
 TrajectorySearchTask::TrajectorySearchTask(
@@ -929,6 +1088,7 @@ bool TrajectorySearchTask::Init() { return true; }
 void TrajectorySearchTask::Reset() {
   stitch_ = {};
   ClearTargetLSlewState();
+  ResetElkaState();
   squeeze_target_valid_ = false;
   squeeze_separated_frames_ = 0;
   squeeze_brake_mps2_ = 0.0;
@@ -1016,6 +1176,21 @@ void TrajectorySearchTask::ClearTargetLSlewState() {
   current_target_l_m_ = 0.0;
   has_slew_timestamp_ = false;
   last_slew_timestamp_sec_ = 0.0;
+}
+
+void TrajectorySearchTask::ResetElkaState() {
+  elka_active_ = false;
+  elka_start_valid_ = false;
+  elka_start_timestamp_sec_ = 0.0;
+  elka_has_last_timestamp_ = false;
+  elka_last_timestamp_sec_ = 0.0;
+  elka_target_l_valid_ = false;
+  elka_target_l_m_ = 0.0;
+  elka_slew_rate_mps_ = 0.0;
+  elka_ref_valid_ = false;
+  elka_ref_source_.clear();
+  elka_ref_first_x_ = 0.0;
+  elka_ref_first_y_ = 0.0;
 }
 
 bool TrajectorySearchTask::PrevCurrentTargetL(const SelectedTrajectory& selected,
@@ -1148,9 +1323,365 @@ bool TrajectorySearchTask::FillHoldFromFollowedWithSlew(
   return true;
 }
 
+// Slew-limited lateral-offset command for ELKA, using a trapezoidal
+// (rate + acceleration limited) profile. The command starts at ego_l on the
+// first frame and moves toward elka.target_l_offset_m with:
+//   - rate cap  : |dl/dt|            <= elka.target_l_slew_mps
+//   - accel cap : |d(dl/dt)/dt|      <= elka.max_lateral_accel_mps2
+// The square-root term sqrt(2*a*|err|) is the fastest velocity that can still
+// decelerate to a stop at the target within the acceleration limit.
+double TrajectorySearchTask::AdvanceElkaTargetL(const Frame& frame,
+                                                double ego_l,
+                                                bool ego_l_valid) {
+  const auto& cfg = injector_->internal()->config().elka;
+
+  const double dt = TargetLSlewDtSec(frame.timestamp_sec(),
+                                     elka_last_timestamp_sec_,
+                                     elka_has_last_timestamp_);
+
+  if (!elka_target_l_valid_) {
+    // Start the command exactly where the vehicle currently is (relative to
+    // the lane centerline), so the correction ramps in without a step /
+    // steering jerk. Fall back to the target offset when the offset is
+    // unavailable so we still slew rather than emitting a zero command.
+    elka_target_l_m_ = ego_l_valid ? ego_l : cfg.target_l_offset_m;
+    elka_slew_rate_mps_ = 0.0;
+    elka_target_l_valid_ = true;
+  }
+
+  const double err = cfg.target_l_offset_m - elka_target_l_m_;
+  const double v_max = std::fabs(cfg.target_l_slew_mps);
+  const double a_max = std::fabs(cfg.max_lateral_accel_mps2);
+
+  if (v_max <= geometry::kEpsilon || std::fabs(err) <= geometry::kEpsilon) {
+    elka_target_l_m_ = cfg.target_l_offset_m;
+    elka_slew_rate_mps_ = 0.0;
+    return elka_target_l_m_;
+  }
+
+  double v_desired = v_max;
+  if (a_max > geometry::kEpsilon) {
+    v_desired = std::min(v_max, std::sqrt(2.0 * a_max * std::fabs(err)));
+    const double dv = geometry::Clamp(v_desired - elka_slew_rate_mps_,
+                                      -a_max * dt, a_max * dt);
+    elka_slew_rate_mps_ = std::max(0.0, elka_slew_rate_mps_ + dv);
+  } else {
+    elka_slew_rate_mps_ = v_desired;
+  }
+
+  const double step = std::min(elka_slew_rate_mps_ * dt, std::fabs(err));
+  elka_target_l_m_ += (err > 0.0 ? step : -step);
+  return elka_target_l_m_;
+}
+
+bool TrajectorySearchTask::ResolveElkaReferencePath(
+    const Frame& frame, std::vector<WorldModelTrajectoryPoint>* path,
+    std::string* source_name) const {
+  if (path == nullptr || source_name == nullptr || injector_ == nullptr) {
+    return false;
+  }
+  const auto& ego = frame.ego_model();
+  const bool fallback = injector_->internal()->config().elka.centerline_fallback;
+
+  // 1) EM lane centreline.  The only source that is a true lane centreline,
+  //    so the measured offset really reflects lateral drift.
+  if (ego.HasEgoLaneCenterlineTrajectory() &&
+      ego.EgoLaneCenterlineTrajectory().size() >= 2U) {
+    *path = ego.EgoLaneCenterlineTrajectory();
+    *source_name = "em_lane";
+    return true;
+  }
+  if (!fallback) {
+    return false;
+  }
+
+  // 2) LEAD reference line (/pnc/ref_lines, vehicle frame).  It is the lane
+  //    the platoon is following, so it is a usable lane proxy when the
+  //    perception lane centreline is missing.  Its offset from the ego is
+  //    non-trivial, so ELKA still detects the departure.
+  if (frame.world_model().HasLeadReferenceLine()) {
+    auto candidate =
+        LanePolylineToPath(frame.world_model().QueryLeadReferenceLine().points);
+    if (candidate.size() >= 2U) {
+      *path = std::move(candidate);
+      *source_name = "lead_reference";
+      return true;
+    }
+  }
+
+  // 3) Planning path.  Weakest proxy: it starts at the ego pose, so the
+  //    measured offset degenerates towards zero.  Still useful because an
+  //    active ELKA short-circuits SearchFSM, which would otherwise steer
+  //    toward the road edge.  Use the UNADJUSTED planning trajectory so an
+  //    active escape path cannot become its own reference.
+  auto planning =
+      ego.planning_ego_predicted_trajectory.PathPointsAsTrajectory();
+  if (planning.size() >= 2U) {
+    *path = std::move(planning);
+    *source_name = "planning";
+    return true;
+  }
+  return false;
+}
+
+TrajectorySearchTask::ElkaTrigger TrajectorySearchTask::ResolveElkaTrigger(
+    const Frame& frame) {
+  ElkaTrigger trigger;
+  if (injector_ == nullptr || injector_->internal() == nullptr) {
+    return trigger;
+  }
+  const auto& cfg = injector_->internal()->config().elka;
+  const RiskEvidence* evidence =
+      FindLaneDepartureEvidence(frame, cfg.min_severity);
+  const double now_sec = frame.timestamp_sec();
+  if (evidence != nullptr) {
+    trigger.armed = true;
+    trigger.severity = evidence->severity;
+    trigger.source_type = evidence->type;
+    if (const auto* planning =
+            std::get_if<EgoPlanningDetails>(&evidence->details)) {
+      trigger.side = planning->side;
+      if (planning->metric_name == "predicted_road_boundary_exceed_ttc_sec" &&
+          std::isfinite(planning->metric_value)) {
+        trigger.predicted_ttc_sec = planning->metric_value;
+        trigger.has_predicted_ttc = true;
+      }
+    }
+    // (Re)arm the exit hold and cache the payload for a possible dip.
+    elka_hold_valid_ = true;
+    elka_hold_until_sec_ = now_sec + std::max(0.0, cfg.evidence_hold_sec);
+    elka_hold_trigger_ = trigger;
+    return trigger;
+  }
+  // Evidence dropped below min_severity this frame.  Stay armed inside the
+  // hold window, reusing the cached payload, so a one-frame predicted-TTC
+  // oscillation around the threshold cannot toggle ELKA off.
+  if (elka_hold_valid_ && now_sec < elka_hold_until_sec_) {
+    trigger = elka_hold_trigger_;
+    trigger.armed = true;
+    return trigger;
+  }
+  elka_hold_valid_ = false;
+  return trigger;
+}
+
+bool TrajectorySearchTask::ExecuteElkaCorrection(
+    Frame* frame, const ElkaTrigger& trigger, GuardianOutput* output) {
+  if (frame == nullptr || output == nullptr) {
+    return false;
+  }
+  const auto& elka_config = injector_->internal()->config().elka;
+  const auto& ego = frame->ego_model();
+
+  // The trigger (side / severity / source / TTC) is resolved and debounced by
+  // the caller, so it is already armed here.
+  const std::string side = trigger.side.empty() ? "unknown" : trigger.side;
+  const double predicted_ttc_sec = trigger.predicted_ttc_sec;
+  const bool has_predicted_ttc = trigger.has_predicted_ttc;
+  const bool departing_left = (side == "left");
+
+  // Resolve the reference path to correct towards.  Preferred source is the
+  // EM lane centreline; when it is missing we fall back (elka.centerline_
+  // fallback) to the LEAD reference line / planning path instead of
+  // surrendering.  Surrendering would hand control back to SearchFSM, which
+  // searches only for an obstacle-free lateral position and is blind to road
+  // boundaries, so it may steer toward the road edge.
+  std::vector<WorldModelTrajectoryPoint> centerline;
+  std::string centerline_source;
+  if (!ResolveElkaReferencePath(*frame, &centerline, &centerline_source)) {
+    AWARN << "ELKA: no reference path available "
+          << "(em_lane/lead_reference/planning)";
+    ResetElkaState();
+    return false;
+  }
+
+  // ELKA corrects the vehicle back onto the LANE CENTERLINE, so the
+  // completion test (and the slew seed) must use the ego's lateral offset
+  // w.r.t. the lane centerline (positive = ego left of centerline). Do NOT
+  // use free_l.ego_l_m here: it is measured against the lead-vehicle
+  // reference line and degenerates to 0.0 when no lead reference exists,
+  // which falsely reports "correction complete" on the very first frame.
+  double ego_l = elka_config.target_l_offset_m;
+  double centerline_heading_error_rad = 0.0;
+  const bool ego_l_valid = ComputePathTrackingError(
+      ego, centerline, &ego_l, &centerline_heading_error_rad);
+
+  // ── Reference-change guard ──
+  // elka_target_l_m_ is a per-activation slew command seeded from ego_l
+  // measured against the reference path.  ResolveElkaReferencePath() may
+  // resolve a DIFFERENT reference on any frame (source switch, or another EM
+  // lane selected), but the command is only re-seeded when ELKA resets.  A
+  // command measured against the old reference then gets applied to the new
+  // one, building the correction path on the wrong side of the vehicle
+  // (observed: 3.2 m cross-track and a hard steer toward the road edge).
+  // Re-seed from the current ego_l whenever the reference changed, or when the
+  // command sign no longer matches the measured offset.
+  if (!ego_l_valid) {
+    // The offset cannot be measured against this reference: never carry over a
+    // command that belongs to another reference.
+    elka_target_l_valid_ = false;
+    elka_ref_valid_ = false;
+  } else {
+    const double ref_x =
+        std::isfinite(centerline.front().x) ? centerline.front().x : 0.0;
+    const double ref_y =
+        std::isfinite(centerline.front().y) ? centerline.front().y : 0.0;
+    const bool source_changed =
+        elka_ref_valid_ && centerline_source != elka_ref_source_;
+    const bool geometry_changed =
+        elka_ref_valid_ &&
+        std::hypot(ref_x - elka_ref_first_x_, ref_y - elka_ref_first_y_) >
+            kElkaRefReseedShiftM;
+    const bool sign_flipped =
+        elka_target_l_valid_ &&
+        std::fabs(ego_l) > kElkaRefReseedDeadbandM &&
+        std::fabs(elka_target_l_m_) > kElkaRefReseedDeadbandM &&
+        (ego_l > 0.0) != (elka_target_l_m_ > 0.0);
+    if (elka_target_l_valid_ &&
+        (source_changed || geometry_changed || sign_flipped)) {
+      AWARN << "ELKA: reference changed mid-activation, re-seeding lateral "
+            << "command (source=" << centerline_source << " ego_l=" << ego_l
+            << " stale_target_l=" << elka_target_l_m_ << ")";
+      elka_target_l_valid_ = false;
+      elka_slew_rate_mps_ = 0.0;
+    }
+    elka_ref_valid_ = true;
+    elka_ref_source_ = centerline_source;
+    elka_ref_first_x_ = ref_x;
+    elka_ref_first_y_ = ref_y;
+  }
+
+  const double now_sec = frame->timestamp_sec();
+
+  // First frame of a new activation: arm the timeout timer.
+  if (!elka_active_) {
+    elka_start_timestamp_sec_ = now_sec;
+    elka_start_valid_ = true;
+  }
+
+  // ── Exit 1: timeout (elka.max_active_sec) ──
+  if (elka_active_ && elka_start_valid_ &&
+      now_sec - elka_start_timestamp_sec_ > elka_config.max_active_sec) {
+    AINFO << "ELKA exit: max_active_sec exceeded";
+    ResetElkaState();
+    return false;
+  }
+
+  // ── Exit 2: correction complete (elka.completion_l_threshold_m) ──
+  // Both the vehicle (relative to the reference path) and the slew command
+  // must be within the threshold of the target lateral offset before ELKA is
+  // considered done. When the centerline offset is unavailable we never
+  // declare completion (safety: keep correcting until the timeout instead of
+  // dropping out of ELKA on a bogus zero offset).
+  // NOTE: this fires on the second frame whenever the vehicle already sits
+  // within the threshold of the reference, which is often exactly the
+  // road-departure case ELKA is meant to hold.  Setting
+  // elka.exit_on_completion = false keeps ELKA correcting until the
+  // departure evidence clears (the caller resets ELKA when the evidence
+  // disappears) or max_active_sec hits.
+  if (elka_config.exit_on_completion && elka_active_ && ego_l_valid &&
+      std::fabs(ego_l - elka_config.target_l_offset_m) <
+          elka_config.completion_l_threshold_m &&
+      std::fabs(elka_target_l_m_ - elka_config.target_l_offset_m) <
+          elka_config.completion_l_threshold_m) {
+    AINFO << "ELKA exit: correction complete, ego_l=" << ego_l;
+    ResetElkaState();
+    return false;
+  }
+
+  // ── Slew-limited lateral-offset command ──
+  const double prev_target_l = elka_target_l_m_;
+  const bool prev_target_valid = elka_target_l_valid_;
+  const double target_l = AdvanceElkaTargetL(*frame, ego_l, ego_l_valid);
+  elka_last_timestamp_sec_ = now_sec;
+  elka_has_last_timestamp_ = true;
+  const double target_dl = prev_target_valid ? target_l - prev_target_l : 0.0;
+
+  // Build SelectedTrajectory by laterally shifting the lane centerline by the
+  // slewed offset.  The Stanley controller computes the cross-track error
+  // (ego_l - target_l) and steers back naturally; as target_l -> 0 the path
+  // becomes the true lane centerline, so the correction is gentle.
+  auto* workspace = &frame->mutable_safety_codriver_model()->action_workspace;
+  auto* selected = workspace->mutable_selected_trajectory();
+  *selected = SelectedTrajectory{};
+
+  selected->valid = true;
+  selected->type = departing_left ? ResponseTrajectoryType::LATERAL_RIGHT
+                                  : ResponseTrajectoryType::LATERAL_LEFT;
+  selected->direction = departing_left ? -1 : 1;
+  selected->sticky_target_valid = true;
+  selected->sticky_target_l_m = elka_config.target_l_offset_m;
+  selected->current_target_valid = true;
+  selected->current_target_l_m = target_l;
+  selected->current_target_dl_m = target_dl;
+  selected->lateral_shift_m = std::fabs(target_l - ego_l);
+  selected->severity = trigger.severity;
+  selected->source = trigger.source_type;
+  selected->target_id = "lane_centerline:" + centerline_source;
+  selected->deceleration_mps2 =
+      elka_config.brake_enabled ? elka_config.brake_deceleration_mps2 : 0.0;
+
+  selected->points.reserve(centerline.size());
+  double cumulative_s = 0.0;
+  for (std::size_t i = 0; i < centerline.size(); ++i) {
+    const auto& pt = centerline[i];
+    // Shift sideways by the commanded offset along the local left normal.
+    const double nx = -std::sin(pt.theta);
+    const double ny = std::cos(pt.theta);
+    ResponseTrajectoryPoint rp;
+    rp.x = pt.x + target_l * nx;
+    rp.y = pt.y + target_l * ny;
+    rp.theta = pt.theta;
+    rp.s = (i == 0) ? 0.0 : cumulative_s;
+    rp.curvature = pt.kappa;
+    rp.v = pt.v;
+    rp.relative_time = pt.relative_time;
+    rp.dynamics_valid = true;
+    selected->points.emplace_back(rp);
+    if (i > 0) {
+      const double dx = pt.x - centerline[i - 1].x;
+      const double dy = pt.y - centerline[i - 1].y;
+      cumulative_s += std::hypot(dx, dy);
+    }
+  }
+
+  // Same timestamp bookkeeping as the HOLD / SEARCH branches so the debug
+  // frame carries a real trajectory_id / horizon instead of zeros.
+  FillSelectedTimestamps(*frame, selected);
+
+  stitch_ = {};
+
+  auto* debug = &frame->mutable_safety_codriver_model()->lateral_escape_debug;
+  debug->current_target_valid = true;
+  debug->sticky_target_l_m = elka_config.target_l_offset_m;
+  debug->current_target_l_m = target_l;
+  debug->current_target_dl_m = target_dl;
+
+  output->steering_isvalid = false;  // Filled by TrajectoryTrackingTask.
+  output->decelerate_isvalid = selected->deceleration_mps2 > 0.1;
+  output->decelerate = selected->deceleration_mps2;
+  output->risk_severity = trigger.severity;
+  output->risk_source = trigger.source_type;
+  output->state = GuardianState::CONSTRAIN;
+  output->reason =
+      "elka_correction[" + centerline_source + "]: departing " + side +
+      ", target_l=" + std::to_string(target_l);
+
+  elka_active_ = true;
+  AINFO << "ELKA active: " << output->reason
+        << " severity=" << SeverityName(trigger.severity)
+        << " source=" << centerline_source
+        << " trigger_t=" << now_sec;
+  if (has_predicted_ttc) {
+    AINFO << "ELKA predicted road-boundary collision: side=" << side
+          << " ttc=" << predicted_ttc_sec
+          << "s collision_t=" << (now_sec + predicted_ttc_sec) << "s";
+  }
+  return true;
+}
+
 bool TrajectorySearchTask::Execute(Frame* frame, GuardianOutput* output) {
-  (void)output;
-  if (!SelectTrajectory(frame)) {
+  if (!SelectTrajectory(frame, output)) {
     return false;
   }
   auto* internal = injector_->internal().get();
@@ -1179,7 +1710,8 @@ bool TrajectorySearchTask::Execute(Frame* frame, GuardianOutput* output) {
   return true;
 }
 
-bool TrajectorySearchTask::SelectTrajectory(Frame* frame) {
+bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
+                                            GuardianOutput* output) {
   if (frame == nullptr || injector_ == nullptr) {
     return false;
   }
@@ -1200,6 +1732,53 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame) {
       &frame->mutable_safety_codriver_model()->lateral_escape_debug;
   escape_debug->enabled = config.lateral_escape.enabled;
   FillAvoidanceFsmDebug(*internal, escape_debug);
+
+  // ── [Step 0.5] ELKA branch (Emergency Lane Keeping Assist) ──
+  // When lane departure evidence (EGO_ROAD_DEPARTURE) exists, execute a
+  // gentle correction back toward the lane centerline.  ELKA takes priority
+  // over the obstacle-avoidance SearchFSM because:
+  //   (a) SearchFSM searches in lat_search_space and may steer INTO the
+  //       road boundary when obstacles occupy the opposite side.
+  //   (b) ELKA directly follows the lane centerline trajectory, which
+  //       always steers back toward the centre (away from the boundary).
+  // ELKA runs regardless of SearchFSM state — if SearchFSM went ACTIVE
+  // due to EGO_ROAD_DEPARTURE, it is forced back to IDLE.
+  //
+  // NOTE (v3.5): ELKA has NO speed gate and NO turn-signal gate.
+  //   - Trigger is independent of vehicle speed.
+  //   - The turn-signal is intentionally ignored; road-boundary departure
+  //     (curb / guardrail / freespace edge) is a physical hazard regardless
+  //     of driver intent.  Double-yellow / solid-line crossing is left to
+  //     the main lane-keeping function and is NOT handled here (ELKA does
+  //     not consume EGO_CROSSLANE).
+  // ELKA trigger is debounced (elka.evidence_hold_sec): once the road-departure
+  // evidence has reached min_severity, ELKA stays armed for the hold window
+  // even if the evidence momentarily drops below it again.  This prevents a
+  // predicted-TTC oscillation around the severity threshold from toggling ELKA
+  // off while SearchFSM (which does not treat EGO_ROAD_DEPARTURE as a
+  // lateral-steering risk) has not yet taken over.
+  ElkaTrigger elka_trigger;
+  bool elka_run = false;
+  if (config.elka.enabled) {
+    elka_trigger = ResolveElkaTrigger(*frame);
+    elka_run = elka_trigger.armed && !HasActiveCollisionRisk(*frame);
+  }
+  if (elka_run) {
+    if (ExecuteElkaCorrection(frame, elka_trigger, output)) {
+      // If SearchFSM became ACTIVE (e.g. from C1 due to IMMINENT road
+      // departure), reset it so subsequent frames start from a clean
+      // IDLE state instead of continuing obstacle-avoidance logic.
+      if (avoidance_state == SearchFsmState::ACTIVE) {
+        internal->reset_search_fsm();
+      }
+      return true;
+    }
+    // ELKA surrendered this frame (correction complete / timed out / no
+    // centerline); its state was already cleared — fall through to SearchFSM.
+  } else {
+    // ELKA not applicable this frame — clear any residual ELKA state.
+    ResetElkaState();
+  }
 
   if (avoidance_state != SearchFsmState::ACTIVE) {
     if (!internal->followed_escape_path().valid) {

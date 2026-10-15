@@ -84,6 +84,80 @@ struct LateralAnchor {
   double ratio = 0.0;
 };
 
+// 约束层对一个障碍物的处理结论。DecideTreatment 只写它，建墙只读它。
+struct ObstacleTreatment {
+  enum class Action {
+    kGuard,    // 不冲突：只加侧向护栏
+    kPass,     // 从 side 一侧绕过
+    kYield,    // 守在 side 一侧，纵向退到它后面
+    kStop,     // 横穿：纵向墙，求解器改为刹停
+    kBlocked,  // 取不到几何：只加纵向墙
+  };
+  // 哪条规则定的，只进日志
+  enum class Reason {
+    kClear,              // 车身和余量都不冲突
+    kBriefCrowding,      // 余量冲突不足 kMinConflictSteps 步
+    kLanelessOvertaker,  // 无车道线时它从后面超上来
+    kBodyConflict,
+    kMarginConflict,
+    kCutIn,
+    kNoRoom,  // 避让上限内留不出余量
+    kCrossing,
+    kNoGeometry,
+  };
+  Action action = Action::kGuard;
+  Reason reason = Reason::kClear;
+  int side = 0;  // 1 左 / -1 右 / 0 不分侧
+  // 有车道线时贴着自车车身、净距已不到横向余量的车：换原始预测、取满时域、
+  // 按当前净距托底、退到它后面也守侧。它离开车身前自车不再往它那边靠。
+  bool squeeze = false;
+  // 不让的后方超车：种子从这一步起已和它车身重叠（预测里它并进来了），
+  // 出口检查从这步起不再拿它判拒
+  int seed_overlap_step = -1;
+  // 以下只进日志
+  int first_step = -1;
+  int worst_step = -1;
+  int conflict_steps = 0;
+  double depth = 0.0;
+  double dv = 0.0;
+  double need_l = 0.0;
+  double side_min = 0.0;
+  double side_max = 0.0;
+
+  bool lateral_wall() const {
+    return action == Action::kPass || action == Action::kYield;
+  }
+  bool lon_wall() const {
+    return action == Action::kYield || action == Action::kStop ||
+           action == Action::kBlocked;
+  }
+
+  static const char* Name(const Action a) {
+    switch (a) {
+      case Action::kGuard: return "guard";
+      case Action::kPass: return "pass";
+      case Action::kYield: return "yield";
+      case Action::kStop: return "stop";
+      case Action::kBlocked: return "blocked";
+    }
+    return "?";
+  }
+  static const char* Name(const Reason r) {
+    switch (r) {
+      case Reason::kClear: return "clear";
+      case Reason::kBriefCrowding: return "brief_crowding";
+      case Reason::kLanelessOvertaker: return "laneless_overtaker";
+      case Reason::kBodyConflict: return "body_conflict";
+      case Reason::kMarginConflict: return "margin_conflict";
+      case Reason::kCutIn: return "cut_in";
+      case Reason::kNoRoom: return "no_room";
+      case Reason::kCrossing: return "crossing";
+      case Reason::kNoGeometry: return "no_geometry";
+    }
+    return "?";
+  }
+};
+
 // 障碍物在约束层的表示：本体轮廓 + 逐步预测 + 逐步碰撞多边形。
 // 约束层只认凸多边形：感知给多边形的直接用，给盒子的在 ObstacleSelector
 // 里转成四个角，往下不再区分。
@@ -98,9 +172,7 @@ struct ConstraintObstacle {
   int last_step = std::numeric_limits<int>::max();
   // 该步 EUDM 是否把它当自车前车（纵向已被它接管），size 同 prediction。
   std::vector<char> is_lead;
-  // 有车道线时贴着自车车身、净距已不到并排净距的车。它离开车身前自车不再往
-  // 它那边靠。
-  bool squeeze = false;
+  ObstacleTreatment treatment;
   // 每步的 Minkowski 碰撞多边形（障碍物 (+) 自车轮廓反射），含安全余量。
   std::vector<ConvexCollisionPoly> collision_polys;
   // 同上，但只含车身尺寸。读绕行法向和量实际重叠只应看物理量。

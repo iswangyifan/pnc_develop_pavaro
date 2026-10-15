@@ -914,8 +914,8 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
   debug_evidence.type = evidence.type;
   debug_evidence.severity = evidence.severity;
   debug_evidence.reason = evidence.reason;
-  debug_evidence.upgraded_by_manual_emergency_brake =
-      evidence.upgraded_by_manual_emergency_brake;
+  debug_evidence.upgraded_by_observer_emergency =
+      evidence.upgraded_by_observer_emergency;
 
   debug_evidence.suggested_action.lateral_not_action =
       evidence.suggested_action.lateral_not_action;
@@ -1459,6 +1459,8 @@ DebugCollisionInfo BuildDebugCollisionInfo(
   debug_collision.collision_y = collision.collision_y;
   debug_collision.path_s = collision.path_s;
   debug_collision.contact_body = collision.contact_body;
+  debug_collision.future_overlap_valid = collision.future_overlap_valid;
+  debug_collision.future_lateral_overlap_m = collision.future_lateral_overlap_m;
   debug_collision.decision_stage = collision.decision_stage;
   debug_collision.ego_trajectory_source =
       EgoCollisionTrajectorySourceToString(collision.ego_trajectory_source);
@@ -2036,6 +2038,10 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
           static_cast<int32_t>(body.ipts_function_mode_req());
       frame.ego.ipts_function_mode_req_name =
           ChassisIptsFuncModeReqToString(frame.ego.ipts_function_mode_req);
+    }
+    if (body.has_emergency_light_signal()) {
+      frame.ego.has_emergency_light_signal = true;
+      frame.ego.emergency_light_signal = body.emergency_light_signal();
     }
   }
   geometry::Point2D ego_center;

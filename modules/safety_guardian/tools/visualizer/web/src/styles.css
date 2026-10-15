@@ -1607,7 +1607,7 @@ input[type="range"] {
 
 .evidence-item.expandable > summary.evidence-head.risk-summary-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
   column-gap: 8px;
   min-height: 36px;
@@ -1622,12 +1622,25 @@ input[type="range"] {
   white-space: nowrap;
 }
 
+.risk-summary-head-mismatch {
+  flex-shrink: 0;
+  white-space: nowrap;
+  color: #b54708;
+  background: #fffaeb;
+  border: 1px solid #fec84b;
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 1.35;
+}
+
 .risk-summary-head-meta {
-  color: #667085;
+  color: #475467;
   font-weight: 650;
   font-size: 11px;
   text-align: right;
-  max-width: 46%;
+  max-width: 9.5rem;
 }
 
 .evidence-item.expandable.risk-summary-item .risk-summary-detail,
@@ -1854,6 +1867,10 @@ input[type="range"] {
 
 .vehicle-state-row.status-ok strong {
   color: #1b8a5a;
+}
+
+.vehicle-state-row.status-warn strong {
+  color: #b54708;
 }
 
 .vehicle-state-row.status-bad strong {

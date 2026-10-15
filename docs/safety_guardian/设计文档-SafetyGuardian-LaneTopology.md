@@ -7,10 +7,11 @@
 | 本次依据 | 当前 `git diff --cached` 中的 12 个暂存文件 |
 | 主要入口 | `WorldModelTask::Execute()` → `UpdateLaneTopology()` |
 | 主要输出 | `WorldModelLaneTopologySet`、`debug_frame.v2` 的可选 `lane_topology` 字段 |
-| 安全边界 | 当前改动不改变 Risk、Active、AEB/AES/LOCP 或最终 `SafetyOutput` |
+| 安全边界 | 不改变 Risk / Active / 最终 `SafetyOutput`；`world_model.enable_lane_topology` 当前 conf 默认 **false**（临时关闭） |
 | 时序能力 | 当前实现为单帧计算；未实现跨帧拓扑跟踪、确认和滞回 |
+| 对照 | 2026-10-14 |
 
-> 本文描述的是暂存区代码的实际行为，不把设计意图或后续建议当成已实现功能。文档文件本身是工作区新增文件，未自动加入暂存区，以保持原有暂存区边界不变。
+> 开启拓扑计算前确认 conf；关闭时不跑 `UpdateLaneTopology`，debug JSONL 可不含 `lane_topology`。
 
 ## 1. 设计结论
 

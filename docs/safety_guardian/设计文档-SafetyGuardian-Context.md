@@ -8,7 +8,7 @@
 | 配置 | `world_model.*`、`scene_recognition.*`、`ego_region_map.*`、`prediction_obstacle_processing.*`、`free_space.*`、`ego_predicted_trajectory.*`、`ego_capability_limits.*` |
 | 代码 | `modules/safety_guardian/tasks/builders/`、`tasks/stages/context_build_task.cc` |
 | 下游 | [Risk](./设计文档-SafetyGuardian-Risk.md) → [Action](../../modules/safety_guardian/tasks/action/README.md) |
-| 事实基线 | 以当前分支代码为准 |
+| 事实基线 | 2026-10-14 |
 
 代码里没有名为 contest 的模块。整机顺序是 **Context → Risk → Active**；本文写 Context。区域多边形几何细则见
 [EgoRegionMap区域地图设计说明.md](./EgoRegionMap区域地图设计说明.md)。
@@ -93,14 +93,17 @@ topic 超时、未使能、距离为负或状态越界 → `valid=false`，任�
 - 编队行为（规划 + 新鲜的 `LeadVehicles`）
 - **控制修正后的规划轨迹**（用当前位姿把规划路径拉到车上）
 
-自车时间轨迹 `EgoModel.ego_predicted_trajectory`：
+自车时间轨迹 `EgoModel.ego_predicted_trajectory`（主安全预测）：
 
 | 条件 | 怎么建 |
 |---|---|
-| 底盘 `hnp_work_status==3`（HNP_CONTROL）且规划路径 ≥ 2 点 | 沿控制修正后的规划路径 + 纵向运动估计滚出时间轨迹（含挂车） |
+| 正在跟踪避让路径 | 优先沿 followed escape + 制动约束 |
+| 底盘 `hnp_work_status==3`（HNP_CONTROL）且规划路径可用 | 沿控制修正后的规划路径 + 纵向运动估计滚出时间轨迹 |
 | 否则 | 按当前车速 / 滤波横摆 / 转角从车辆运动外推 |
 
-SearchSpace 的 `HasTimeTrajectory()`、预测碰撞扫掠、freespace 采样，都吃这条轨迹。
+另建 `yaw_rate_predicted_trajectory`（短时碰撞合并，conf 默认 1.3 s）与 `planning_ego_predicted_trajectory`（避让退出确认）。细节见 [ego_predicted_trajectory_briefing.md](../../modules/safety_guardian/docs/ego_predicted_trajectory_briefing.md)。
+
+SearchSpace / 预测碰撞主扫掠吃 `ego_predicted_trajectory`；碰撞 Task 还会合并 yaw-rate 更早 TTC。
 
 ### 2.4 `EgoRegionMapTask` — 自车周围区域多边形
 
@@ -119,8 +122,9 @@ SearchSpace 的 `HasTimeTrajectory()`、预测碰撞扫掠、freespace 采样，
 1. 丢掉长或宽非法（写 `WorldModel.issues`）
 2. 默认丢掉 `fusion_state==2`（仅雷达）或 `0`（未置位）且 `is_debug_obstacle!=1` 的目标；主功能目标（`is_debug==1`）即使仅雷达 / 未置位也保留。`drop_radar_only` 可配
 3. **不**按 `is_debug_obstacle==2`（感知已过滤目标）单独丢弃；这类目标仍进 processed，除非被尺寸或仅雷达/未置位门挡掉
-4. 富化：相对速度、Frenet SL、TTC/THW、加速度滤波、与 Region Map 相交得到 `obstacle.region.*`
-5. 按速度 / 预测位移标 `is_static`
+4. 富化：native 速率、历史方向拟合、`obstacle_direction_source` 写 `vx/vy`、native 速率两状态 Kalman（切向加速度）、Frenet SL、软 TTC/THW、Region Map 相交 → `obstacle.region.*`
+5. History Fit / lon-CA 选型写入 `collision_prediction_*`（见碰撞轨迹来源策略）
+6. 按速度 / 预测位移 + 历史静动态状态标 `is_static`
 
 分类预警遍历的是 **processed**，不是原始列表。
 

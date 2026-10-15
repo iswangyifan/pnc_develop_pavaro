@@ -176,7 +176,7 @@ bool ObstacleSelector::Select(
       //   continue;
       // }
 
-      if (frame->planning_start_point().v() > 30.0 / 3.6) {
+      if (frame->planning_start_point().v() > 72.0 / 3.6) {
         continue;
       }
       

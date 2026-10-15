@@ -6,12 +6,18 @@
 > - Action：[tasks/action/README.md](../../modules/safety_guardian/tasks/action/README.md)、[SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md)、[TrajectorySearchTask状态机.md](../../modules/safety_guardian/docs/TrajectorySearchTask状态机.md)、[TrajectorySearchTask算法.md](../../modules/safety_guardian/docs/TrajectorySearchTask算法.md)  
 > - 分类预警 / Prediction / OCC：[SafetyGuardian安全预警任务设计说明.md](./SafetyGuardian安全预警任务设计说明.md)
 
-> 文档状态：评审稿  
-> 版本：V1.2
-> 更新日期：2026-08-17  
-> 作者：[待填写]  
-> 评审人：[待填写]  
-> 适用代码：`modules/safety_guardian/` 当前实现
+> 文档状态：总览（细节以拆分文档为准）  
+> 版本：V1.3  
+> 更新日期：2026-10-14  
+> 适用代码：`modules/safety_guardian/` 当前实现  
+>  
+> **近期口径（总览摘要，细读拆分文档）：**  
+> - `GradeTtcAndDecelProximity`：升档入口 + gap/req/TTC OR；`lon_brake` τ=**0.5**、gain=**1.2**、d_s=**3/3/3/3/4/4.5**  
+> - FCW `overlap_hit` 排除 \|Δh\|≥**150°**（交给逆行）；编队用 `QueryPlanningTrajectory`  
+> - 后方快近 `consecutive=3`、`deviation_source_mask=7`；其余分类多数 `consecutive=2`  
+> - 流水线后 `SuppressSameIdClassifiedHmiAlarms`；观察员紧急确认默认关  
+> - `require_hnp_ready_to_run`：仍跑流水线，只抑制控车输出；`configured_level=ALERT_ONLY`  
+> - 障碍方向 `obstacle_direction_source=fitted` + native `speed_accel` + lon-CA
 
 ## 1. 文档目的
 
@@ -148,12 +154,13 @@ BuildFrame
 
 ### 5.2 RiskEvidence 与 RiskLedger
 
+> 字段与合票以 [设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md) §3 为准。
+
 风险统一表示为 `RiskEvidence`，关键字段包括：
 
 - 身份：`evidence_id`、`evidence_key`；
-- 分类：`source`、`severity`、`direction`、`target_id`；
-- 度量：TTC、轮廓距离、缓冲轮廓距离、纵横向距离、停止裕量等；
-- 质量：`confidence`；
+- 分类：`type`、`severity`；细节在 `details` variant（碰撞 / 近距 / 规划 / 动力学）；
+- 约束：`suggested_action`（禁轴合票）；可选 `upgraded_by_observer_emergency`；
 - 解释：`reason`。
 
 风险等级定义：
@@ -162,15 +169,10 @@ BuildFrame
 |---|---|---|
 | `NONE` | 未识别到需要记录的风险 | 观察 |
 | `WARNING` | 需要提示或持续监控，但未达到控制介入条件 | 告警，不启动轨迹搜索 |
-| `IMMINENT` | 风险迫近，需要立即搜索安全响应 | 制动/横向搜索 |
-| `CRITICAL` | 已碰撞、极短时域或无法保证规避 | 强制最大安全响应 |
+| `IMMINENT` | 风险迫近，需要立即搜索安全响应 | 制动/横向搜索（当帧 ACTIVE） |
+| `CRITICAL` | 同一条链上更紧 | 同 IMMINENT，排序优先 |
 
-主风险选择顺序为：
-
-1. 风险等级高者优先；
-2. 同等级按来源优先级排序：Collision/OCC > Platoon > Dynamics > Planning > WorldModel > InputHealth > MainFunction；
-3. 同来源选择更小的有效风险距离；
-4. 再以置信度作为兜底排序。
+主风险 / primary 选择以 Risk.md §8 与 Search FSM 为准（障碍 IMM+ 可开盒；`FRONT_BLIND_ZONE` 不当 primary）。
 
 ### 5.3 ActionWorkspace
 
@@ -312,7 +314,7 @@ hard_stop_distance = d_min + v × t_reaction + v² / (2 × a_max_brake)
 
 ## 7. RiskAssessment：风险识别
 
-RiskAssessmentTask 串行运行 4 个 Pipeline step。前两步输出诊断 issue，后两步可以输出标准化 `RiskEvidence`。issue 用于说明系统健康问题；只有进入 `RiskLedger` 且被响应阶段选择的 RiskEvidence 才可能触发控制动作。
+RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Prediction + OCC + ClassifiedRiskTask（11 路 HMI）**。随后可选 **观察员紧急确认**，再 `FillSuggestedAction` 与 `alarm_hold_`。issue 用于诊断；只有进入 `RiskLedger` 且被响应阶段选择的 Evidence 才可能触发控制。
 
 ![RiskAssessmentTask Pipeline](./images/risk_assessment_pipeline.png)
 
@@ -320,12 +322,14 @@ RiskAssessmentTask 串行运行 4 个 Pipeline step。前两步输出诊断 issu
 
 | 顺序 | Pipeline step | 内部算法 | 主要输出 |
 |---|---|---|---|
-| 1 | `PlanningRiskTask` | `PlanningTrajectorySanityTask` + `PlanningMonitorTask` | `PrimaryDriverModel.issues` |
-| 2 | `DynamicsMonitorTask` | 湿滑、侧翻、漂移时序检测 | `EgoModel.issues` |
-| 3 | `CollisionRiskTask` | Prediction 碰撞 + OCC 碰撞 | Collision/OCC `RiskEvidence` |
-| 4 | `PlatoonSafetyTask` | lead 前碰（同 FCW 通道；不判 region/类型） | `front_veh_collision_warn` + `CLASSIFIED/FRONT_VEHICLE` |
+| 1 | `PlanningRiskTask` | 轨迹合法性 + 规划监控（画龙/压线/偏离等） | issues + `EGO_*` 账本 / HMI |
+| 2 | `DynamicsMonitorTask` | 湿滑、侧翻、漂移、制动力 | issues + `EGO_*` 账本 |
+| 3 | `CollisionRiskTask` | Prediction/`collision_info` → OCC → **ClassifiedRiskTask（11 路）** → 同 ID HMI 后处理 | `collision_info` + 分类账本/灯；Pred/OCC **不直接**写分类账本 |
+| 4 | `PlatoonSafetyTask` | lead 路径重叠 FCW | `front_veh_collision_warn` + `PLATOON_LEAD_FCW` |
+| 后 | `ObserverEmergencyConfirm`（可选） | 双闪上升沿 WARNING→IMMINENT | `upgraded_by_observer_emergency` |
+| 后 | `FillSuggestedAction` / `alarm_hold_` | 禁轴 / HMI 最短保持 1.5 s | — |
 
-任一步执行失败时 Pipeline 立即停止，不使用不完整风险账本继续生成动作。
+任一步失败 Pipeline 立即停止。细则：[设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md)、[ClassifiedRiskTask流水线.md](../../modules/safety_guardian/docs/ClassifiedRiskTask流水线.md)。
 
 ### 7.2 PlanningRiskTask：主规划诊断
 
@@ -341,7 +345,7 @@ RiskAssessmentTask 串行运行 4 个 Pipeline step。前两步输出诊断 issu
 
 #### 7.2.2 PlanningMonitorTask
 
-- 规划画龙：方向盘转角超 **45°** 且侧向加速度 |Ay| ≥ **0.3 m/s²** 与转角同侧后，**3.0s** 内左右切换计一次摆动，总窗口 **6.0s**。≥3 次一级预警（`ego_sway_warn` / Ledger `WARNING`），≥4 次二级（`ego_sway_brake` / Ledger `IMMINENT`，对应 safety_monitor `risk_level=2`）。弯道回正过冲不计对侧；过滤低速小幅修正；不开盒。
+- 规划画龙：转角超 **25°**，|Ay|≥**0.15** 为 veto 辅助；成对窗 **8 s** / 总窗 **18 s**；≥`sway_min_count`（**2**）一级、≥`sway_brake_min_count`（**4**）二级；须 `v_ego>3 m/s`；不开盒。
 - 持续压线：检查规划轨迹与车道边界关系，通过时序累计确认异常。底盘 `ipts_function_mode_req == TRAJ_FOLLOW(2)` 时跳过（`planning_monitor.skip_crosslane_in_follow_mode`，对齐 safety_monitor 跟车模式不判断）。
 
 当前这些检查写入 `PrimaryDriverModel.issues` 与 Risk Ledger，并点对应 HMI 通道（画龙一级 `ego_sway_warn`、二级 `ego_sway_brake`）。不直接开盒控车。
@@ -387,36 +391,37 @@ OCC 检查基于多边形占用与规划轨迹扫掠区域：
 
 ### 7.5 PlatoonSafetyTask：编队 lead → 前车 FCW
 
-与 OD 前车告警 **同 HMI 通道**，目标来自 lead topic；命中为 **自车预测路径 × lead 车身重叠**。同向门控对 WARNING / IMMINENT / CRITICAL 都生效，且排在路径碰撞之前。WARNING 只看路径命中。IMMINENT / CRITICAL 与前车 / 前 VRU / 逆行共用 `GradeTtcAndDecelProximity`：TTC 小于 warning 门槛之后，只看所需减速度。
+与 OD 前车告警 **同 HMI 通道**，目标来自 lead topic；命中为 **`QueryPlanningTrajectory()`（控制修正规划轨迹）× lead 车身重叠**（**不用** coasting `ego_predicted_trajectory`）。同向门控对 WARNING / IMMINENT / CRITICAL 都生效，且排在路径碰撞之前。WARNING = 路径命中或 bumper 近距。IMM/CRIT 与前车 / 前 VRU / 逆行共用 `GradeTtcAndDecelProximity`：须过升档入口后，gap / `req` / TTC 三者 OR。
 
 **选车与门控**
 
-- 自车车速须 **> `platoon.min_ego_speed_mps`**（默认 0.2 m/s），停车 / 蠕行不报；
+- 自车车速须 **> `platoon.min_ego_speed_mps`**（**0.2 m/s**），停车 / 蠕行不报；
 - lead topic 超时则退出；
-- 同向航向差 ≤ `platoon.same_direction_heading_deg`（默认 60°），对向不报；
+- 同向航向差 ≤ `platoon.same_direction_heading_deg`（**60°**），对向不报；
 - 有位置：`x>0` 且 `|y|≤2.5m` 才评估；
 - 无位置：用 `planning.front_bumper_distance_m`；
-- `require_follow_ipts_mode=true`：IPTS∈{2,3} 且 follow id 匹配；`false`：放宽，单车可兜底。
+- `require_follow_ipts_mode`：当前 conf **false**（放宽）；`true` 时 IPTS∈{2,3} 且 follow id 匹配。
 
-**命中与外发**
+**命中与外发（conf 默认）**
 
 ```text
-same_dir = |heading_diff| ≤ platoon.same_direction_heading_deg
-raw_hit = same_dir AND ego_predicted_trajectory 在 platoon.warning_ttc_sec 内
-          与 lead 多边形 body-overlap
-          （lead 有 prediction_trajectory 则插值，否则 CV/CA 外推）
-连续 consecutive_frames 帧 → latch
-WARNING  = 路径命中，或 TTC 不小于 warning_ttc_sec，或所需减速度未到 IMMINENT
-IMMINENT = path_ttc < warning_ttc_sec AND req_decel ≥ hard_brake_decel
-CRITICAL = path_ttc < warning_ttc_sec AND req_decel ≥ critical_decel
+same_dir = |heading_diff| ≤ 60°
+raw_hit = same_dir AND (
+            QueryPlanningTrajectory 在 warning_ttc_sec=3.5s 内与 lead body-overlap
+            OR bumper gap ∈ [0, warning_longitudinal_distance_m=2.0) )
+连续 consecutive_frames=2 帧 → latch
+WARNING  = raw_hit 但未达 IMM/CRIT
+IMMINENT = 过 Grade 入口后：gap < 1.0×d_s OR req ≥ 3.0 OR TTC ≤ 2.5
+CRITICAL = 过 Grade 入口后：gap < 0.5×d_s OR req ≥ 5.0 OR TTC ≤ 1.5
+（hard_brake_distance_m=40；lon_brake.response_time=0.5 / gain=1.2）
 ```
 
 - HMI：`front_veh_collision_warn` + `front_warn`（OR 置位，不清本帧 OD-FCW）；
-- 账本：`CLASSIFIED` + `FRONT_VEHICLE`；
-- 规划已横向绕开 lead → 无重叠 → 不告警；无自车时域轨迹 → 不评估；
+- 账本：`PLATOON_LEAD_FCW`；
+- 规划已横向绕开 lead → 无重叠 → 不告警；无规划时域轨迹 → 不评估；
 - 日志：激活 `AINFO platoon lead FCW: ...`，空闲 DEBUG。
 
-`source=PLATOON` 产出已下线。IMM/CRIT 与前车 / 前 VRU / 逆行共用 `GradeTtcAndDecelProximity`：TTC 小于各自 warning 门槛后，只比较所需减速度和 `hard_brake_decel` / `critical_decel`。
+`source=PLATOON` 产出已下线。FCW / 前 VRU / 逆行 / 编队共用同一把 `GradeTtcAndDecelProximity` 尺子（入口 + OR）。
 
 ## 8. ResponseAction：风险响应
 
@@ -668,7 +673,7 @@ TrajectoryTrackingTask 输出的是能力受限的候选结果，`ApplyOutputGua
 | `LONGITUDINAL_BRAKE` | 允许纵向制动，不允许横向控制 |
 | `LONGITUDINAL_LATERAL` | 允许纵向制动和横向控制 |
 
-默认配置最高权限为 `LONGITUDINAL_BRAKE`。
+当前工程 conf 默认 `control_permission.configured_level = ALERT_ONLY`；`stage.response_action.enabled = false`。HNP 未就绪时流水线仍跑，只抑制控车输出（`hnp_output_suppressed`）。
 
 ### 9.2 权限前置条件
 

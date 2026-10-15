@@ -73,10 +73,10 @@ bool FindClosestPathPose(const std::vector<WorldModelTrajectoryPoint>& path,
   return found;
 }
 
-bool ComputePathTrackingError(const EgoModel& ego_model,
-                              const std::vector<WorldModelTrajectoryPoint>& path,
-                              double* lateral_error_m,
-                              double* heading_error_rad) {
+bool ComputePathTrackingErrorImpl(const EgoModel& ego_model,
+                                  const std::vector<WorldModelTrajectoryPoint>& path,
+                                  double* lateral_error_m,
+                                  double* heading_error_rad) {
   if (lateral_error_m == nullptr || heading_error_rad == nullptr) {
     return false;
   }
@@ -187,6 +187,14 @@ bool TryRegenerateFollowedEscapePath(
 }
 
 }  // namespace
+
+bool ComputePathTrackingError(const EgoModel& ego_model,
+                              const std::vector<WorldModelTrajectoryPoint>& path,
+                              double* lateral_error_m,
+                              double* heading_error_rad) {
+  return ComputePathTrackingErrorImpl(ego_model, path, lateral_error_m,
+                                      heading_error_rad);
+}
 
 bool IsLateralEscapeType(ResponseTrajectoryType type) {
   return type == ResponseTrajectoryType::LATERAL_LEFT ||
@@ -356,8 +364,8 @@ bool BuildEgoPredictedFromTrackedEscapePath(
   double lateral_error_m = 0.0;
   double heading_error_rad = 0.0;
   if (apply_tracking_offset &&
-      ComputePathTrackingError(ego_model, adjusted, &lateral_error_m,
-                               &heading_error_rad)) {
+      ComputePathTrackingErrorImpl(ego_model, adjusted, &lateral_error_m,
+                                   &heading_error_rad)) {
     ApplyPathTrackingOffset(lateral_error_m, &adjusted);
   }
   BuildEgoPredictedTrajectory(

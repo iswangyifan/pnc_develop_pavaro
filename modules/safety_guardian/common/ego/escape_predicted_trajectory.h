@@ -41,6 +41,14 @@ bool IsLateralEscapeType(ResponseTrajectoryType type);
 std::vector<WorldModelTrajectoryPoint> EscapePointsToPath(
     const std::vector<ResponseTrajectoryPoint>& points);
 
+// Signed lateral offset of the ego w.r.t. a path, projected on the path's
+// left normal (positive = ego is left of the path), plus the heading error.
+// Returns false when the path is empty or the errors exceed the sanity bounds.
+bool ComputePathTrackingError(const EgoModel& ego_model,
+                              const std::vector<WorldModelTrajectoryPoint>& path,
+                              double* lateral_error_m,
+                              double* heading_error_rad);
+
 void ClearFollowedEscapePath(SafetyInternal* internal);
 
 void CaptureFollowedEscapePath(SafetyInternal* internal, const Frame& frame,

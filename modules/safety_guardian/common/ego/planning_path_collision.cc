@@ -23,6 +23,7 @@
 #include "common/geometry/occupancy_collision_query.h"
 #include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/risk/risk_common.h"
+#include "common/risk/risk_evidence.h"
 #include "common/risk/lon_brake_decel.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "common/world/world_model.h"
@@ -328,6 +329,18 @@ bool HasRiskAtLeastImminent(const Frame& frame) {
   return static_cast<int>(
              frame.safety_codriver_model().risk_ledger.MaxSeverity()) >=
          static_cast<int>(RiskSeverity::IMMINENT);
+}
+
+bool HasImminentLateralSteeringRisk(const Frame& frame) {
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (static_cast<int>(evidence.severity) >=
+            static_cast<int>(RiskSeverity::IMMINENT) &&
+        IsLateralSteeringRiskType(evidence.type)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool UpdateTightCurveBrakeOnly(const Frame& frame, SafetyInternal* internal) {

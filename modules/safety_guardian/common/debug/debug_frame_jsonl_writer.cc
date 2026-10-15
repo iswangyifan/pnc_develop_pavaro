@@ -209,6 +209,10 @@ void WriteCollisionInfo(const DebugCollisionInfo& collision,
   WriteNumber(collision.collision_y, output);
   *output << ",\"path_s\":";
   WriteNumber(collision.path_s, output);
+  *output << ",\"future_overlap_valid\":"
+          << (collision.future_overlap_valid ? "true" : "false")
+          << ",\"future_lateral_overlap_m\":";
+  WriteNumber(collision.future_lateral_overlap_m, output);
   *output << ",\"contact_body\":\"" << JsonEscape(collision.contact_body)
           << "\",\"decision_stage\":\"" << JsonEscape(collision.decision_stage)
           << "\",\"ego_trajectory_source\":\""
@@ -1096,8 +1100,8 @@ void WriteRiskEvidences(const std::vector<DebugRiskEvidence>& evidences,
     *output << ",\"suggested_action\":";
     WriteSuggestedAction(evidence.suggested_action, output);
     *output << ",\"reason\":\"" << JsonEscape(evidence.reason)
-            << "\",\"upgraded_by_manual_emergency_brake\":"
-            << (evidence.upgraded_by_manual_emergency_brake ? "true"
+            << "\",\"upgraded_by_observer_emergency\":"
+            << (evidence.upgraded_by_observer_emergency ? "true"
                                                             : "false")
             << "}";
   }
@@ -2131,6 +2135,12 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   }
   stream << ",\"ipts_function_mode_req_name\":\""
          << JsonEscape(frame.ego.ipts_function_mode_req_name) << "\"";
+  stream << ",\"emergency_light_signal\":";
+  if (frame.ego.has_emergency_light_signal) {
+    stream << (frame.ego.emergency_light_signal ? "true" : "false");
+  } else {
+    stream << "null";
+  }
   stream << ",\"polygon\":";
   WritePointList(frame.ego.polygon, &stream);
   stream << ",\"hitch_point\":";

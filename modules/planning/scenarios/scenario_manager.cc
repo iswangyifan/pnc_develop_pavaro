@@ -27,6 +27,17 @@ void ScenarioManager::Update(const Frame* frame) {
   frame_ = frame;
 }
 
+bool ScenarioManager::IsPullOverStopping() const {
+  if (current_scenario_ == nullptr ||
+      current_scenario_->scenario_type() !=
+          pnc::ScenarioType::EMERGENCY_PULL_OVER) {
+    return false;
+  }
+  const auto stage = current_scenario_->current_stage_type();
+  return stage == pnc::StageType::EMERGENCY_PULL_OVER_APPROACH ||
+         stage == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY;
+}
+
 void ScenarioManager::UpdatePlanningInternal(
     const pnc::ScenarioType& scenario_type) {
   if (scenario_type != pnc::ScenarioType::EMERGENCY_PULL_OVER) {

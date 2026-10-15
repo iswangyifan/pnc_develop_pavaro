@@ -57,11 +57,42 @@ bool IsRoadBoundaryLine(const WorldModelLaneLine& line) {
          line.type.find("GUARDRAIL") != std::string::npos;
 }
 
+// Returns true when the lane line has at least one segment (within the
+// longitudinal window [x_min, x_max]) whose both endpoints are hard road
+// boundary types (CURB(1) / BARRIER(2) / NATURAL(3) / DITCH(5)).
+// This confirms the line represents a physical (not virtual) boundary
+// near the ego vehicle. Curb points far behind do NOT count as evidence.
+bool LineHasHardBoundarySegmentInWindow(const WorldModelLaneLine& line,
+                                        double x_min, double x_max) {
+  for (std::size_t i = 1; i < line.points.size(); ++i) {
+    if (!IsHardRoadBoundarySegment(line.points[i - 1], line.points[i])) {
+      continue;
+    }
+    // Check if at least one endpoint is inside the forward window.
+    const double seg_x_min =
+        std::min(line.points[i - 1].x, line.points[i].x);
+    const double seg_x_max =
+        std::max(line.points[i - 1].x, line.points[i].x);
+    if (seg_x_max >= x_min && seg_x_min <= x_max) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool KeepBoundaryPoint(const WorldModelLanePoint& point, bool line_is_boundary) {
   if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
     return false;
   }
   if (point.has_boundary_type) {
+    // VIRTUAL(4) points on a verified road boundary line are accepted.
+    // The line-level classification (LEFT/RIGHT_ROAD_BOUNDARY with at least
+    // one hard segment) is more reliable than per-point types, which can
+    // degrade to VIRTUAL at longer perception ranges.
+    // Non-hard, non-virtual types (e.g. NONE=0) are still rejected.
+    if (line_is_boundary && point.boundary_type == 4) {
+      return true;
+    }
     return IsHardRoadBoundaryPoint(point);
   }
   return line_is_boundary;
@@ -314,9 +345,16 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
   if (samples == nullptr || x_max < x_min) {
     return;
   }
+  const bool line_is_boundary = IsRoadBoundaryLine(line);
+  // Only accept lines that have at least one hard boundary segment ahead
+  // (within [x_min, x_max]).  A purely virtual line (all points type 4) is
+  // not a verified physical boundary, even if the line type string suggests
+  // it.  Curb points far behind the vehicle do NOT verify the line.
+  if (line_is_boundary && !LineHasHardBoundarySegmentInWindow(line, x_min, x_max)) {
+    return;
+  }
   std::vector<geom::Point2D> hard_points;
   hard_points.reserve(line.points.size());
-  const bool line_is_boundary = IsRoadBoundaryLine(line);
   for (const auto& point : line.points) {
     if (!KeepBoundaryPoint(point, line_is_boundary)) {
       continue;
@@ -626,13 +664,24 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   const int sample_count =
       static_cast<int>(std::floor(kHorizonSec / kSampleDtSec + 1.0e-6)) + 1;
   result.sample_count = sample_count;
-  for (int index = 0; index < sample_count; ++index) {
-    const double time_sec = index * kSampleDtSec;
-    for (const auto* obstacle : moving) {
+  for (const auto* obstacle : moving) {
+    const auto& collision = obstacle->collision_info;
+    const double end_time_sec =
+        collision.has_collision && std::isfinite(collision.ttc_sec) &&
+                collision.ttc_sec >= 0.0
+            ? std::min(kHorizonSec, collision.ttc_sec)
+            : kHorizonSec;
+    for (int index = 0; index < sample_count; ++index) {
+      // Reuse the upstream first contact time. Include the exact contact pose
+      // even between grid samples, then skip all post-collision projections.
+      const double time_sec = std::min(index * kSampleDtSec, end_time_sec);
       for (const auto& trajectory : obstacle->collision_prediction_trajectories) {
         OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,
                              s_max, result.obstacle_buffer_m,
                              result.lateral_domain_m, &occupied, &trajectory);
+      }
+      if (time_sec >= end_time_sec) {
+        break;
       }
     }
   }

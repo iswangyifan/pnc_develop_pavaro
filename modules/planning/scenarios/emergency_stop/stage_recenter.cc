@@ -22,6 +22,8 @@ namespace deepway {
 namespace planning {
 
 constexpr double kDistanceBuffer = 10.0;
+// 缓冲按 1 s 车程算，低速时别把停车点放到 10 m 外
+constexpr double kDistanceBufferTime = 1.0;
 
 EmergencyStopStageRecenter::EmergencyStopStageRecenter(
     const pnc::StageConfig& config, std::shared_ptr<PlanningInternal>& internal)
@@ -115,7 +117,9 @@ Stage::Status EmergencyStopStageRecenter::Process(
             std::pow(v_temp, 2) / 2 / deceleration;
       }
       stop_line_s =
-          ego_front_edge_s + travel_distance + kDistanceBuffer + stop_distance;
+          ego_front_edge_s + travel_distance +
+          std::min(kDistanceBuffer, ego_speed * kDistanceBufferTime) +
+          stop_distance;
       ADEBUG << "stop_distance: " << stop_distance
              << ", max_stop_deceleration: " << deceleration
              << ", ego_speed: " << ego_speed << ", ego_accel: " << ego_accel

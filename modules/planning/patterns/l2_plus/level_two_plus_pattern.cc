@@ -122,7 +122,8 @@ Pattern::Status LevelTwoPlusPattern::Process(
             scenario_type = pnc::ScenarioType::VEHICLE_FOLLOW;
           }
         }
-      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2) {
+      } else if (frame->GetHNPStatus() == pnc::HNPStatus::HNP_MRM_2 &&
+                 !IsPullOverStopping()) {
         scenario_type = pnc::ScenarioType::EMERGENCY_STOP;
       }
       break;

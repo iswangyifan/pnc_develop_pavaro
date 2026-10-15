@@ -86,8 +86,8 @@ struct RiskEvidence {
   SuggestedAction suggested_action;
   std::string reason;
   // True when this written evidence was WARNING→IMMINENT by observer
-  // emergency confirm (V2V manual_emergency_brake). Hold memory stays false.
-  bool upgraded_by_manual_emergency_brake = false;
+  // emergency confirm (ego emergency_light_signal rising edge). Hold stays false.
+  bool upgraded_by_observer_emergency = false;
 };
 
 inline bool IsObstacleRiskType(RiskType type) {
@@ -126,6 +126,33 @@ inline bool IsObserverEmergencyUpgradeableType(RiskType type) {
 inline bool IsSideDodgeFirstType(RiskType type) {
   return type == RiskType::SIDE_SQUEEZE || type == RiskType::SIDE_MERGING ||
          type == RiskType::SIDE_VRU;
+}
+
+// Risk types whose safety response may be a lateral (steering) maneuver.
+// Excluded on purpose:
+//   - all EGO_* (dynamics/planning diagnostics): their only valid response is
+//     longitudinal (brake) or alarm only; steering would be a lateral dodge
+//     with nothing to dodge. EGO_ROAD_DEPARTURE is handled by ELKA separately.
+//   - REAR_FAST_APPROACH: its LateralNotAction forbids a side; it is NOT a
+//     steer command (see risk_common.h).
+//   - FRONT_BLIND_ZONE: WARNING-only, never reaches IMMINENT.
+inline bool IsLateralSteeringRiskType(RiskType type) {
+  switch (type) {
+    case RiskType::FRONT_VEHICLE:
+    case RiskType::FRONT_VRU:
+    case RiskType::POTENTIAL_CUT_IN:
+    case RiskType::SIDE_SQUEEZE:
+    case RiskType::SIDE_MERGING:
+    case RiskType::SIDE_VRU:
+    case RiskType::MULTIPLE_VRU:
+    case RiskType::VRU_ABNORMAL:
+    case RiskType::WRONG_WAY:
+    case RiskType::PLATOON_LEAD_FCW:
+    case RiskType::OCC_BODY_COLLISION:
+      return true;
+    default:
+      return false;
+  }
 }
 
 inline bool ForbidsLeft(LateralNotAction action) {
