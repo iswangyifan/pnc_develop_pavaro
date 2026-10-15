@@ -90,7 +90,8 @@ void PlanningMonitorTask::RecordIssue(
   if (result.code == "PLANNER_SWAY") {
     type = RiskType::EGO_SWAY;
     oscillation_count = static_cast<int>(std::lround(result.metric));
-    if (result.brake_triggered) {
+    if (result.brake_triggered &&
+        injector_->internal()->config().planning_monitor.sway_upgrade_enabled) {
       severity = RiskSeverity::IMMINENT;
     }
   } else if (result.code == "PLANNER_CROSSLANE") {
@@ -102,8 +103,10 @@ void PlanningMonitorTask::RecordIssue(
     // Use predicted TTC from freespace_prediction to set severity.
     // The prediction detects future road-boundary departure via yaw-rate
     // trajectory projection before the vehicle physically reaches the edge.
-    const auto& elka = injector_->internal()->config().elka;
-    if (std::isfinite(result.predicted_ttc_sec) &&
+    const auto& config = injector_->internal()->config();
+    const auto& elka = config.elka;
+    if (config.planning_monitor.road_departure_upgrade_enabled &&
+        std::isfinite(result.predicted_ttc_sec) &&
         result.predicted_ttc_sec < 100.0) {
       if (result.predicted_ttc_sec < elka.prediction_critical_ttc_sec) {
         severity = RiskSeverity::CRITICAL;
@@ -170,6 +173,9 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
         ego_model.HasState() ? &ego_model.State() : nullptr;
     const auto sway =
         sway_check_.Check(timestamp_sec, chassis, config, ego_state);
+    if (!config.sway_upgrade_enabled) {
+      sway_brake_hold_.Reset();
+    }
     alarms->ego_sway_warn.active = sway.triggered;
     alarms->ego_sway_brake.active = sway.brake_triggered;
     if (sway.brake_triggered) {

@@ -227,6 +227,8 @@ struct WorldModelObstacle {
   bool is_caution = false;
   // True when a forward social vehicle footprint overlaps the current ego lane.
   bool is_in_ego_lane = false;
+  // Display attribute computed after selecting the processed motion direction.
+  bool is_oncoming_vehicle = false;
 
   // Pose in the world frame.
   double x = 0.0;

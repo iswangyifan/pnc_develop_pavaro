@@ -11,6 +11,7 @@
 #include <string>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/debug/debug_frame_builder.h"
 #include "common/debug/debug_frame_jsonl_writer.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
@@ -55,6 +56,78 @@ WorldModelObstacle MakeObstacle(uint32_t id, double length, double width,
   // Camera bit so dimension tests are not dropped as unset fusion.
   obstacle.fusion_state = 32;
   return obstacle;
+}
+
+void TestOncomingVehicleDisplayAttribute() {
+  using Type = WorldModelObstacle::ObstacleType;
+  struct Case {
+    const char* name;
+    double body_deg;
+    double motion_deg;
+    double speed;
+    Type type;
+    bool valid_ego;
+    double threshold_deg;
+    bool expected;
+  };
+  const Case cases[] = {
+      {"body cue", 160, 90, 5, Type::VEHICLE, true, 150, true},
+      {"motion cue", 148, -152, 5, Type::VEHICLE, true, 150, true},
+      {"same direction", 0, 0, 5, Type::VEHICLE, true, 150, false},
+      {"crossing", 90, 90, 5, Type::VEHICLE, true, 150, false},
+      {"stopped", 180, 180, 0, Type::VEHICLE, true, 150, false},
+      {"below speed gate", 180, 180, 0.5, Type::VEHICLE, true, 150, false},
+      {"non vehicle", 180, 180, 5, Type::PEDESTRIAN, true, 150, false},
+      {"missing ego", 180, 180, 5, Type::VEHICLE, false, 150, false},
+      {"configured angle", 148, -152, 5, Type::VEHICLE, true, 170, false},
+  };
+  for (const auto& test : cases) {
+    auto injector = MakeInjector();
+    auto config = injector->internal()->config();
+    config.prediction_obstacle_collision.obstacle_direction_source =
+        ObstacleDirectionSource::kNative;
+    config.classified_risk.wrong_way_vehicle.min_speed_mps = 1.0;
+    config.classified_risk.wrong_way_vehicle.min_heading_diff_deg =
+        test.threshold_deg;
+    // The display attribute is independent of alarm enable/upgrade switches.
+    config.classified_risk.wrong_way_vehicle.enabled = false;
+    config.classified_risk.wrong_way_vehicle.upgrade_enabled = false;
+    injector->internal()->set_config(config);
+    Frame frame;
+    frame.Init(1, 10.0, InputSnapshot{});
+    auto* ego = frame.mutable_ego_model();
+    ego->has_state = test.valid_ego;
+    ego->state.valid = test.valid_ego;
+    auto* world = frame.mutable_world_model();
+    world->has_prediction_obstacles = true;
+    auto obstacle = MakeObstacle(42, 4.0, 2.0, false);
+    obstacle.type = test.type;
+    obstacle.x = 20.0;
+    obstacle.heading = test.body_deg * M_PI / 180.0;
+    obstacle.vx = test.speed * std::cos(test.motion_deg * M_PI / 180.0);
+    obstacle.vy = test.speed * std::sin(test.motion_deg * M_PI / 180.0);
+    world->prediction_obstacles.push_back(obstacle);
+    PredictionObstacleProcessTask task(injector);
+    GuardianOutput output;
+    const std::string name = test.name;
+    ExpectTrue(task.Execute(&frame, &output), name + " process executes");
+    ExpectTrue(world->processed_prediction_obstacles.size() == 1,
+               name + " keeps processed obstacle");
+    if (world->processed_prediction_obstacles.size() != 1) continue;
+    ExpectTrue(world->processed_prediction_obstacles[0].is_oncoming_vehicle ==
+                   test.expected,
+               name + " preprocessing marks oncoming");
+    const auto debug = BuildSafetyGuardianDebugFrame(1, frame, config, output);
+    ExpectTrue(debug.prediction_obstacles.size() == 1,
+               name + " keeps debug obstacle");
+    if (debug.prediction_obstacles.size() != 1) continue;
+    ExpectTrue(debug.prediction_obstacles[0].is_oncoming_vehicle == test.expected,
+               name + " debug copies processed attribute");
+    ExpectTrue(DebugFrameToJson(debug).find(
+                   std::string("\"is_oncoming_vehicle\":") +
+                   (test.expected ? "true" : "false")) != std::string::npos,
+               name + " JSONL carries oncoming attribute");
+  }
 }
 
 void TestNativePredictionWithoutEgoEnrichment() {
@@ -993,6 +1066,7 @@ int main() {
     }
   }
   deepway::safety_guardian::TestFrenetRearRangeAndLowEgoSpeed();
+  deepway::safety_guardian::TestOncomingVehicleDisplayAttribute();
   deepway::safety_guardian::TestNativePredictionWithoutEgoEnrichment();
   deepway::safety_guardian::TestShadowFitDoesNotChangeProductionKinematics();
   deepway::safety_guardian::

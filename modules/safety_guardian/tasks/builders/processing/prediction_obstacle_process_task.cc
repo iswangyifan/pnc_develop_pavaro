@@ -17,6 +17,7 @@
 #include "common/logger.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "tasks/builders/prediction_obstacle_enrichment.h"
+#include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -766,8 +767,13 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     trajectory_horizon_sec =
         config->prediction_obstacle_collision.future_trajectory_horizon_sec;
   }
+  const WrongWayVehicleAlarmConfig oncoming_config = config != nullptr
+      ? config->classified_risk.wrong_way_vehicle : WrongWayVehicleAlarmConfig{};
   for (auto& obstacle : world_model->processed_prediction_obstacles) {
     ApplyPredictionTrajectorySourcePolicy(&obstacle, trajectory_horizon_sec);
+    obstacle.is_oncoming_vehicle = frame->ego_model().HasState() &&
+        classified_alarm::IsOncomingVehicle(
+            obstacle, frame->ego_model().State(), oncoming_config);
   }
 
   const double policy_ms = ProcessElapsedMs(policy_begin);

@@ -49,6 +49,7 @@ const frame: SafetyGuardianDebugFrame = {
     },
     has_acceleration: true, ax: 0.4, ay: 0.2, accel_x_rel: 0.1, accel_y_rel: -0.3,
     length: 4, width: 2,
+    is_oncoming_vehicle: true,
     polygon: [{ x: 3, y: 4 }],
     polygon_points: [{ x: 3.5, y: 4.5 }],
     prediction_trajectories: [{ maneuver_type: 0, probability: 1, points: [{ x: 5, y: 6, theta: 0, v: 0, relative_time: 0 }] }],
@@ -79,6 +80,15 @@ assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].native_vx) + 1) <
 assert.ok(Math.abs(Number(result.frame.prediction_obstacles[0].native_vy) - 2) < 1.0e-12);
 assert.equal(result.frame.prediction_obstacles[0].direction_source, "fitted");
 assert.equal(result.frame.prediction_obstacles[0].has_fitted_direction, true);
+assert.equal(result.frame.prediction_obstacles[0].is_oncoming_vehicle, true);
+for (const oncoming of [false, undefined]) {
+  const compatibleFrame = {
+    ...frame,
+    prediction_obstacles: [{ ...frame.prediction_obstacles[0], is_oncoming_vehicle: oncoming }],
+  };
+  assert.equal(adaptDisplayFrame(compatibleFrame).frame.prediction_obstacles[0].is_oncoming_vehicle,
+    oncoming);
+}
 assert.deepEqual(result.frame.prediction_obstacles[0].tangential_accel_mps2,
   frame.prediction_obstacles[0].tangential_accel_mps2);
 assert.equal(result.frame.prediction_obstacles[0].req_decel_mps2, 4.2);

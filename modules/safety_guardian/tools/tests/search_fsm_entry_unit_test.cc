@@ -110,6 +110,41 @@ void AddFutureFrontEvidence(Frame* frame, RiskSeverity severity) {
 }
 
 template <typename Check>
+void TestRoadDepartureUpgradeSwitchGatesElka(Check check) {
+  for (bool upgrade_enabled : {false, true}) {
+    SafetyGuardianConfig config;
+    config.planning_monitor.road_departure_upgrade_enabled = upgrade_enabled;
+    config.elka.enabled = true;
+    config.elka.min_severity = RiskSeverity::WARNING;
+    auto injector = std::make_shared<DependencyInjector>();
+    injector->internal()->Init();
+    injector->internal()->set_config(config);
+    TrajectorySearchTask search(injector);
+    auto frame = MakeFutureOverlapFrame(config);
+    auto* ego = frame.mutable_ego_model();
+    ego->ego_lane_centerline_trajectory_valid = true;
+    for (double x : {0.0, 20.0, 40.0}) {
+      WorldModelTrajectoryPoint point;
+      point.x = point.s = x;
+      point.y = 1.0;
+      point.v = ego->state.speed_mps;
+      point.relative_time = x / point.v;
+      ego->ego_lane_centerline_trajectory.push_back(point);
+    }
+    RiskEvidence evidence;
+    evidence.type = RiskType::EGO_ROAD_DEPARTURE;
+    evidence.severity = RiskSeverity::WARNING;
+    frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+    GuardianOutput output;
+    check(search.Execute(&frame, &output), "road departure ELKA gate executes");
+    const auto& selected =
+        frame.safety_codriver_model().action_workspace.selected_trajectory();
+    check(selected.valid == upgrade_enabled,
+          "disabled road departure upgrade blocks ELKA even at WARNING threshold");
+  }
+}
+
+template <typename Check>
 void TestFutureFrontOverlap(Check check) {
   SafetyGuardianConfig config;
   config.ego_geometry.ego_half_width_m = 1.275;
@@ -311,6 +346,7 @@ int main() {
     if (!ok) { ++failures; std::cerr << message << '\n'; }
   };
   TestFutureFrontOverlap(check);
+  TestRoadDepartureUpgradeSwitchGatesElka(check);
   check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "no evidence stays idle");
   frame.set_sequence_num(2);
   RiskEvidence warning;

@@ -343,9 +343,19 @@ bool SamplePathAtS(const std::vector<EgoPredictedPathPoint>& path,
 
   *sample = path.back();
   const double extension_s = query_s - path.back().s;
-  sample->x += extension_s * std::cos(sample->theta);
-  sample->y += extension_s * std::sin(sample->theta);
-  sample->kappa = 0.0;
+  // Continue the planning curve instead of discarding its terminal curvature.
+  // The midpoint/sinc form also handles a straight or nearly straight tail
+  // without subtracting nearly equal sine/cosine values.
+  const double kappa = geom::IsFinite(sample->kappa) ? sample->kappa : 0.0;
+  const double half_turn = 0.5 * kappa * extension_s;
+  const double sinc = std::fabs(half_turn) > geom::kEpsilon
+                          ? std::sin(half_turn) / half_turn
+                          : 1.0;
+  const double chord = extension_s * sinc;
+  sample->x += chord * std::cos(sample->theta + half_turn);
+  sample->y += chord * std::sin(sample->theta + half_turn);
+  sample->theta = geom::NormalizeAngle(sample->theta + 2.0 * half_turn);
+  sample->kappa = kappa;
   sample->s = query_s;
   sample->theta_sub_valid = false;
   return true;

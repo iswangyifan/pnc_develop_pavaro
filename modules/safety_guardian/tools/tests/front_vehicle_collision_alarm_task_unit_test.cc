@@ -19,6 +19,7 @@
 #include "tasks/risk/collision/potential_cut_in_alarm_task.h"
 #include "tasks/risk/collision/rear_fast_approaching_alarm_task.h"
 #include "tasks/risk/collision/side_squeeze_alarm_task.h"
+#include "tasks/risk/collision/wrong_way_vehicle_alarm_task.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -1366,6 +1367,71 @@ void TestVruCollisionBeyondDistanceAndOncomingTtc() {
   }
 }
 
+void TestOncomingMotionRoutesToWarningOnlyWrongWay() {
+  auto config = MakeConfig();
+  config.classified_risk.wrong_way_vehicle.enabled = true;
+  config.classified_risk.wrong_way_vehicle.upgrade_enabled = false;
+  config.classified_risk.wrong_way_vehicle.consecutive_frames = 1;
+  // Frame 495: body heading is 148.1 degrees while the selected motion
+  // direction is 151.8 degrees. Every FCW entry must defer to WrongWay.
+  for (int region = 0; region < 4; ++region) {
+    auto injector = MakeInjector(config);
+    FrontVehicleCollisionAlarmTask front(injector);
+    WrongWayVehicleAlarmTask wrong_way(injector);
+    Frame frame = MakeFrame(3.286675);
+    auto obstacle = MakeVehicle(29483);
+    obstacle.x = 28.035913;
+    obstacle.y = 8.388025;
+    obstacle.heading = -2.585601;
+    obstacle.vx = -5.442283;
+    obstacle.vy = -2.916987;
+    obstacle.vel_x_rel = obstacle.vx - frame.ego_model().state.speed_mps;
+    obstacle.length = 12.814059;
+    obstacle.width = 2.706225;
+    obstacle.sl_coordinate.SL_s = 28.161253;
+    obstacle.sl_coordinate.SL_l = 8.158804;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.6, 6.272339);
+    if (region == 0) {
+      obstacle.region.left_crossing_area = true;
+    } else if (region == 1) {
+      obstacle.region.front_driving_area = true;
+    } else if (region == 3) {
+      obstacle.sl_coordinate.SL_s = 7.0;
+      obstacle.sl_coordinate.SL_l = 0.0;
+    }
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&front, &frame, 3), "oncoming motion FCW execute");
+    ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) == nullptr &&
+                   !AlarmActive(frame),
+               "oncoming motion cannot bypass WrongWay through another FCW gate");
+    GuardianOutput output;
+    ExpectTrue(wrong_way.Execute(&frame, &output), "oncoming motion WrongWay execute");
+    const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "oncoming motion obeys the disabled WrongWay upgrade switch");
+    ExpectTrue(frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
+               "oncoming motion still emits WrongWay HMI");
+  }
+}
+
+void TestStoppedOppositeHeadingVehicleRemainsFrontRisk() {
+  auto config = MakeConfig();
+  config.classified_risk.wrong_way_vehicle.upgrade_enabled = false;
+  FrontVehicleCollisionAlarmTask front(MakeInjector(config));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(29484);
+  obstacle.heading = M_PI;
+  obstacle.x = obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.length = 4.0;
+  obstacle.width = 2.0;
+  obstacle.region.front_driving_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.2);
+  AddProcessed(&frame, obstacle);
+  ExpectTrue(RunTimes(&front, &frame, 3), "stopped opposite-heading FCW execute");
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) != nullptr,
+             "a stationary vehicle facing ego still retains front collision risk");
+}
+
 void TestCutInCannotSuppressCriticalSqueezeEvidence() {
   auto config = MakeConfig();
   auto injector = MakeInjector(config);
@@ -1501,6 +1567,8 @@ int main() {
   deepway::safety_guardian::
       TestZeroTtcUsesCriticalThreshold();
   deepway::safety_guardian::TestVruCollisionBeyondDistanceAndOncomingTtc();
+  deepway::safety_guardian::TestOncomingMotionRoutesToWarningOnlyWrongWay();
+  deepway::safety_guardian::TestStoppedOppositeHeadingVehicleRemainsFrontRisk();
   deepway::safety_guardian::TestCutInCannotSuppressCriticalSqueezeEvidence();
   deepway::safety_guardian::TestRearChoosesWorstCollisionTarget();
   deepway::safety_guardian::TestDrivingTtcLatchesAfterThreeFrames();
