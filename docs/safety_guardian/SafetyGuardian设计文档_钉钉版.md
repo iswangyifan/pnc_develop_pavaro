@@ -345,7 +345,7 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 
 #### 7.2.2 PlanningMonitorTask
 
-- 规划画龙：转角超 **25°**，|Ay|≥**0.15** 为 veto 辅助；成对窗 **8 s** / 总窗 **18 s**；≥`sway_min_count`（**2**）一级、≥`sway_brake_min_count`（**4**）二级；须 `v_ego>3 m/s`；不开盒。
+- 规划画龙：转角超 **30°**，|Ay|≥**0.15** 为 veto；成对窗 **6 s**（半周期≥**0.4 s**）/ 总窗 **14 s**；峰峰值 ≥**40°**；|手轮|>**150°** 清零+**2.5 s** 冷却；变道状态/转向灯抑制；曲率前馈可解释则不计半周期；≥`sway_min_count` 一级、≥`sway_brake_min_count` 二级；须 `v_ego>3 m/s`；不开盒。
 - 持续压线：检查规划轨迹与车道边界关系，通过时序累计确认异常。底盘 `ipts_function_mode_req == TRAJ_FOLLOW(2)` 时跳过（`planning_monitor.skip_crosslane_in_follow_mode`，对齐 safety_monitor 跟车模式不判断）。
 
 当前这些检查写入 `PrimaryDriverModel.issues` 与 Risk Ledger，并点对应 HMI 通道（画龙一级 `ego_sway_warn`、二级 `ego_sway_brake`）。不直接开盒控车。

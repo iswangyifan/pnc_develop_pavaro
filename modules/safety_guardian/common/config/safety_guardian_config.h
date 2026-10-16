@@ -292,19 +292,35 @@ struct PlanningMonitorConfig {
   // Align safety_monitor FLAGS_enable_planner_crosslane_follow_mode: skip
   // crosslane while chassis ipts_function_mode_req == TRAJ_FOLLOW (2).
   bool skip_crosslane_in_follow_mode = true;
-  // Handwheel angle half-cycle gate (deg). Mild truck sway is often 20-40°.
-  double sway_angle_threshold_deg = 25.0;
+  // Handwheel angle half-cycle gate (deg). Raised to filter mild weaving.
+  double sway_angle_threshold_deg = 30.0;
   // Soft ay veto after EMA; <=0 disables. Strong opposite ay blocks a
   // half-cycle (curve unwind); weak/noisy ay does not require same-sign.
   double sway_lat_acc_threshold_mps2 = 0.15;
   // Max time between opposite half-cycles to form one sway event.
-  double sway_pair_window_sec = 8.0;
+  double sway_pair_window_sec = 6.0;
   // Event / sample retention window for counts and peak-to-peak.
-  double sway_total_window_sec = 18.0;
+  double sway_total_window_sec = 14.0;
   std::size_t sway_min_count = 2;
   std::size_t sway_brake_min_count = 4;
   // Require steer peak-to-peak in the total window before latching.
-  double sway_peak_to_peak_min_deg = 30.0;
+  double sway_peak_to_peak_min_deg = 40.0;
+  // |handwheel| above this (deg) clears sway state (curve/lane-change).
+  // Strictly greater; <=0 disables.
+  double sway_reset_abs_steer_deg = 150.0;
+  // After large-steer clear, ignore half-cycles for this long (s). <=0 off.
+  double sway_reset_cooldown_sec = 2.5;
+  // Min time between opposite half-cycles to form one sway event (s).
+  double sway_min_half_cycle_sec = 0.4;
+  // Clear/suppress while planning LaneChangeStatus PREPARE(2)/CHANGE(3)
+  // or emergency pull-over lane-change stage.
+  bool sway_suppress_on_lane_change = true;
+  // Clear/suppress while exclusive chassis blinker or planning turn_signal.
+  bool sway_suppress_on_turn_signal = true;
+  // Skip half-cycle when |steer - curvature_ff| <= margin and |ff| >= min.
+  bool sway_curvature_explain_enabled = true;
+  double sway_curvature_explain_margin_deg = 15.0;
+  double sway_curvature_min_ff_deg = 8.0;
   // Suppress when most large-angle samples share one sign (sustained curve).
   double sway_same_sign_max_ratio = 0.75;
   // EMA alpha for ay (per frame). Higher = faster tracking; >=0.65 needed so

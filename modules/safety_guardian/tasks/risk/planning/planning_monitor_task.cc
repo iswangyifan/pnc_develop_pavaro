@@ -9,6 +9,7 @@
 
 #include "common/ego/ego_model.h"
 #include "common/logger.h"
+#include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_evidence_builder.h"
 #include "common/scene/scene_context.h"
 
@@ -18,6 +19,13 @@ namespace {
 
 // Chassis VehicleBodyInfo.IptsFuncModeReq::TRAJ_FOLLOW.
 constexpr uint32_t kIptsTrajectoryFollowModeReq = 2;
+// LaneChangeStatus.status
+constexpr uint32_t kLaneChangePrepare = 2;
+constexpr uint32_t kLaneChangeActive = 3;
+// StageType::EMERGENCY_PULL_OVER_LANE_CHANGE
+constexpr uint32_t kEmergencyPullOverLaneChangeStage = 20;
+constexpr uint32_t kTurnSignalLeft = 1;
+constexpr uint32_t kTurnSignalRight = 2;
 
 bool ShouldSkipCrosslaneInFollow(const EgoModel& ego,
                                  const PlanningMonitorConfig& config) {
@@ -29,6 +37,99 @@ bool ShouldSkipCrosslaneInFollow(const EgoModel& ego,
     return false;
   }
   return chassis.ipts_function_mode_req == kIptsTrajectoryFollowModeReq;
+}
+
+bool IsLaneChangeIntent(const PrimaryPlanningBehavior& planning) {
+  if (planning.lane_change_status == kLaneChangePrepare ||
+      planning.lane_change_status == kLaneChangeActive) {
+    return true;
+  }
+  return planning.stage_type == kEmergencyPullOverLaneChangeStage;
+}
+
+bool IsExclusiveTurnSignalActive(const Frame& frame) {
+  const auto& chassis = frame.input_snapshot().chassis_snapshot;
+  if (chassis.has_vehicle_body_info()) {
+    const auto& body = chassis.vehicle_body_info();
+    const bool left = body.left_turn_signal();
+    const bool right = body.right_turn_signal();
+    if (left != right) {
+      return true;
+    }
+  }
+  if (!frame.primary_driver_model().HasPlanningBehavior()) {
+    return false;
+  }
+  const uint32_t signal = frame.primary_driver_model().Planning().turn_signal;
+  return signal == kTurnSignalLeft || signal == kTurnSignalRight;
+}
+
+bool ResolvePathKappa(const Frame& frame, const EgoState* ego_state,
+                      double* kappa) {
+  if (kappa == nullptr) {
+    return false;
+  }
+  *kappa = 0.0;
+  if (frame.primary_driver_model().HasPlanningTrajectory()) {
+    const auto& traj = frame.primary_driver_model().QueryPlanningTrajectory();
+    for (const auto& point : traj) {
+      if (!std::isfinite(point.kappa)) {
+        continue;
+      }
+      if (point.relative_time + 1.0e-3 < 0.0) {
+        continue;
+      }
+      *kappa = point.kappa;
+      return true;
+    }
+    for (const auto& point : traj) {
+      if (std::isfinite(point.kappa)) {
+        *kappa = point.kappa;
+        return true;
+      }
+    }
+  }
+  if (ego_state != nullptr && ego_state->valid &&
+      std::isfinite(ego_state->yaw_rate) &&
+      std::isfinite(ego_state->speed_mps) && ego_state->speed_mps > 1.0) {
+    *kappa = ego_state->yaw_rate / ego_state->speed_mps;
+    return std::isfinite(*kappa);
+  }
+  return false;
+}
+
+PlannerSwayContext BuildSwayContext(const Frame& frame,
+                                    const SafetyGuardianConfig& guardian_config,
+                                    const PlanningMonitorConfig& config,
+                                    const EgoState* ego_state) {
+  PlannerSwayContext context;
+  context.wheelbase_m =
+      guardian_config.lateral_escape.tractor_wheel_base_m > 1.0e-3
+          ? guardian_config.lateral_escape.tractor_wheel_base_m
+          : 5.0;
+  context.steering_ratio =
+      guardian_config.lateral_escape.steering_ratio > 1.0e-3
+          ? guardian_config.lateral_escape.steering_ratio
+          : 18.0;
+
+  bool intent = false;
+  if (config.sway_suppress_on_lane_change &&
+      frame.primary_driver_model().HasPlanningBehavior() &&
+      IsLaneChangeIntent(frame.primary_driver_model().Planning())) {
+    intent = true;
+  }
+  if (config.sway_suppress_on_turn_signal &&
+      IsExclusiveTurnSignalActive(frame)) {
+    intent = true;
+  }
+  context.lane_change_intent_active = intent;
+
+  double kappa = 0.0;
+  if (ResolvePathKappa(frame, ego_state, &kappa)) {
+    context.path_kappa = kappa;
+    context.path_kappa_valid = true;
+  }
+  return context;
 }
 
 bool ShouldSuppressRoadDepartureForToll(const SceneContext& scene,

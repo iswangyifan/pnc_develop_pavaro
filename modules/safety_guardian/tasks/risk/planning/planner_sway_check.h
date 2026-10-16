@@ -15,6 +15,17 @@
 namespace deepway {
 namespace safety_guardian {
 
+// Optional per-frame context for sway gates (intent / curvature).
+struct PlannerSwayContext {
+  // Lane-change prepare/active or exclusive turn signal → clear & suppress.
+  bool lane_change_intent_active = false;
+  // Path curvature near ego (1/m). NaN if unknown.
+  double path_kappa = 0.0;
+  bool path_kappa_valid = false;
+  double wheelbase_m = 5.0;
+  double steering_ratio = 18.0;
+};
+
 // Detects ego sway as repeated left/right handwheel half-cycles with soft
 // filtered-ay confirmation, peak-to-peak amplitude, and curve suppress.
 class PlannerSwayCheck {
@@ -22,12 +33,15 @@ class PlannerSwayCheck {
   PlannerSwayCheck() = default;
 
   void Reset();
-  PlanningMonitorCheckResult Check(double timestamp_sec,
-                                   const ChassisState& chassis_state,
-                                   const PlanningMonitorConfig& config,
-                                   const EgoState* ego_state = nullptr);
+  PlanningMonitorCheckResult Check(
+      double timestamp_sec, const ChassisState& chassis_state,
+      const PlanningMonitorConfig& config,
+      const EgoState* ego_state = nullptr,
+      const PlannerSwayContext* context = nullptr);
 
  private:
+  void ClearCountingState();
+
   struct SwayEvent {
     double timestamp_sec = 0.0;
   };
@@ -44,6 +58,8 @@ class PlannerSwayCheck {
   int current_sway_state_ = 0;
   double filtered_ay_mps2_ = 0.0;
   bool has_filtered_ay_ = false;
+  // After |steer| > reset threshold: ignore half-cycles until this time.
+  double suppress_until_sec_ = 0.0;
 };
 
 }  // namespace safety_guardian

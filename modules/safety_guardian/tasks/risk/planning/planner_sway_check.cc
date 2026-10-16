@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <sstream>
 
 namespace deepway {
@@ -13,6 +14,7 @@ namespace safety_guardian {
 namespace {
 
 constexpr double kRadToDeg = 180.0 / M_PI;
+constexpr double kEps = 1.0e-6;
 
 double Clamp01(double value) {
   if (value < 0.0) {
@@ -58,21 +60,59 @@ bool LatAccVetoesSteerSide(double steer_angle_deg, double filtered_ay,
   return (steer_angle_deg > 0.0) != (filtered_ay > 0.0);
 }
 
+// Handwheel feedforward from path curvature: δ_hw = atan(L·κ)·i.
+double CurvatureFeedforwardSteerDeg(double kappa, double wheelbase_m,
+                                    double steering_ratio) {
+  if (!std::isfinite(kappa) || !std::isfinite(wheelbase_m) ||
+      !std::isfinite(steering_ratio) || wheelbase_m <= kEps ||
+      steering_ratio <= kEps) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  return std::atan(wheelbase_m * kappa) * steering_ratio * kRadToDeg;
+}
+
+// True when measured handwheel is explained by path curvature (curve follow).
+bool SteerExplainedByCurvature(double steer_angle_deg, double path_kappa,
+                               bool path_kappa_valid, double wheelbase_m,
+                               double steering_ratio,
+                               const PlanningMonitorConfig& config) {
+  if (!config.sway_curvature_explain_enabled || !path_kappa_valid) {
+    return false;
+  }
+  const double ff_deg = CurvatureFeedforwardSteerDeg(path_kappa, wheelbase_m,
+                                                     steering_ratio);
+  if (!std::isfinite(ff_deg)) {
+    return false;
+  }
+  const double min_ff = std::max(0.0, config.sway_curvature_min_ff_deg);
+  if (std::fabs(ff_deg) + kEps < min_ff) {
+    return false;
+  }
+  const double margin = std::max(0.0, config.sway_curvature_explain_margin_deg);
+  return std::fabs(steer_angle_deg - ff_deg) <= margin + kEps;
+}
+
 }  // namespace
 
-void PlannerSwayCheck::Reset() {
+void PlannerSwayCheck::ClearCountingState() {
   sway_events_.clear();
   steer_samples_.clear();
   last_left_exceed_time_sec_ = 0.0;
   last_right_exceed_time_sec_ = 0.0;
   current_sway_state_ = 0;
+}
+
+void PlannerSwayCheck::Reset() {
+  ClearCountingState();
   filtered_ay_mps2_ = 0.0;
   has_filtered_ay_ = false;
+  suppress_until_sec_ = 0.0;
 }
 
 PlanningMonitorCheckResult PlannerSwayCheck::Check(
     double timestamp_sec, const ChassisState& chassis_state,
-    const PlanningMonitorConfig& config, const EgoState* ego_state) {
+    const PlanningMonitorConfig& config, const EgoState* ego_state,
+    const PlannerSwayContext* context) {
   PlanningMonitorCheckResult result;
   result.target_id = "planner_sway";
   if (!config.planner_sway_enabled || !chassis_state.steer_angle_valid ||
@@ -88,6 +128,40 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
   }
 
   const double steer_angle_deg = chassis_state.steer_angle_rad * kRadToDeg;
+  // Large deliberate steer (curve / hard lane change): drop sway state and
+  // apply cooldown so post-turn corrections do not immediately re-arm.
+  if (config.sway_reset_abs_steer_deg > 0.0 &&
+      std::fabs(steer_angle_deg) > config.sway_reset_abs_steer_deg) {
+    ClearCountingState();
+    if (config.sway_reset_cooldown_sec > 0.0) {
+      suppress_until_sec_ =
+          std::max(suppress_until_sec_,
+                   timestamp_sec + config.sway_reset_cooldown_sec);
+    }
+    result.metric_name = "sway_count";
+    result.metric_unit = "count";
+    result.metric = 0.0;
+    return result;
+  }
+
+  // Lane-change prepare/active or exclusive turn signal: clear & idle.
+  if (context != nullptr && context->lane_change_intent_active) {
+    ClearCountingState();
+    result.metric_name = "sway_count";
+    result.metric_unit = "count";
+    result.metric = 0.0;
+    return result;
+  }
+
+  const bool in_cooldown =
+      suppress_until_sec_ > 0.0 && timestamp_sec < suppress_until_sec_;
+  if (in_cooldown) {
+    result.metric_name = "sway_count";
+    result.metric_unit = "count";
+    result.metric = static_cast<double>(sway_events_.size());
+    return result;
+  }
+
   steer_samples_.push_back(SteerSample{timestamp_sec, steer_angle_deg});
   while (!steer_samples_.empty() &&
          timestamp_sec - steer_samples_.front().timestamp_sec >
@@ -107,19 +181,41 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
 
   const bool ay_veto = LatAccVetoesSteerSide(
       steer_angle_deg, filtered_ay_mps2_, has_filtered_ay_, config);
-  const bool left_exceed =
-      steer_angle_deg > config.sway_angle_threshold_deg && !ay_veto;
+  const double wheelbase_m =
+      context != nullptr ? context->wheelbase_m : 5.0;
+  const double steering_ratio =
+      context != nullptr ? context->steering_ratio : 18.0;
+  const bool path_kappa_valid =
+      context != nullptr && context->path_kappa_valid;
+  const double path_kappa = context != nullptr ? context->path_kappa : 0.0;
+  const bool curvature_explained = SteerExplainedByCurvature(
+      steer_angle_deg, path_kappa, path_kappa_valid, wheelbase_m,
+      steering_ratio, config);
+
+  const bool left_exceed = !curvature_explained &&
+                           steer_angle_deg > config.sway_angle_threshold_deg &&
+                           !ay_veto;
   const bool right_exceed =
+      !curvature_explained &&
       steer_angle_deg < -config.sway_angle_threshold_deg && !ay_veto;
 
+  const double min_half =
+      std::max(0.0, config.sway_min_half_cycle_sec);
+
   if (left_exceed) {
-    if (current_sway_state_ == 2 &&
-        timestamp_sec - last_right_exceed_time_sec_ <=
-            config.sway_pair_window_sec) {
-      sway_events_.push_back(SwayEvent{timestamp_sec});
-      current_sway_state_ = 1;
-      last_left_exceed_time_sec_ = timestamp_sec;
-      last_right_exceed_time_sec_ = 0.0;
+    if (current_sway_state_ == 2) {
+      const double dt = timestamp_sec - last_right_exceed_time_sec_;
+      if (dt + kEps < min_half) {
+        // Premature opposite spike: ignore, keep waiting on the right side.
+      } else if (dt <= config.sway_pair_window_sec) {
+        sway_events_.push_back(SwayEvent{timestamp_sec});
+        current_sway_state_ = 1;
+        last_left_exceed_time_sec_ = timestamp_sec;
+        last_right_exceed_time_sec_ = 0.0;
+      } else {
+        current_sway_state_ = 1;
+        last_left_exceed_time_sec_ = timestamp_sec;
+      }
     } else if (current_sway_state_ != 1) {
       current_sway_state_ = 1;
       last_left_exceed_time_sec_ = timestamp_sec;
@@ -128,13 +224,19 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
       last_left_exceed_time_sec_ = timestamp_sec;
     }
   } else if (right_exceed) {
-    if (current_sway_state_ == 1 &&
-        timestamp_sec - last_left_exceed_time_sec_ <=
-            config.sway_pair_window_sec) {
-      sway_events_.push_back(SwayEvent{timestamp_sec});
-      current_sway_state_ = 2;
-      last_right_exceed_time_sec_ = timestamp_sec;
-      last_left_exceed_time_sec_ = 0.0;
+    if (current_sway_state_ == 1) {
+      const double dt = timestamp_sec - last_left_exceed_time_sec_;
+      if (dt + kEps < min_half) {
+        // Premature opposite spike: ignore, keep waiting on the left side.
+      } else if (dt <= config.sway_pair_window_sec) {
+        sway_events_.push_back(SwayEvent{timestamp_sec});
+        current_sway_state_ = 2;
+        last_right_exceed_time_sec_ = timestamp_sec;
+        last_left_exceed_time_sec_ = 0.0;
+      } else {
+        current_sway_state_ = 2;
+        last_right_exceed_time_sec_ = timestamp_sec;
+      }
     } else if (current_sway_state_ != 2) {
       current_sway_state_ = 2;
       last_right_exceed_time_sec_ = timestamp_sec;
