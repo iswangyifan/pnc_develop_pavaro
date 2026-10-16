@@ -190,6 +190,17 @@ void TruckModelOptimizer::UpdateTollGateAvmWeightsState(
     toll_gate_avm_weights_active_ = false;
     return;
   }
+  // The last status is from the last successful plan, including EUDM/MCTO
+  // cycles that do not run this optimizer. Reset stale activation on re-entry.
+  const auto& last_status = internal_->last_planning_status();
+  const bool last_successful_plan_was_toll_gate =
+      last_status.has_scenario_status() &&
+      last_status.scenario_status().has_scenario_type() &&
+      last_status.scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON_TOLL_GATE;
+  if (!last_successful_plan_was_toll_gate) {
+    toll_gate_avm_weights_active_ = false;
+  }
   if (boundary != nullptr && boundary->label() == "regular" &&
       boundary->has_toll_gate_bilateral_constraint()) {
     toll_gate_avm_weights_active_ = true;

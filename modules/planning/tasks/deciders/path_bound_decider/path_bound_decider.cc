@@ -6673,7 +6673,7 @@ void PathBoundDecider::UpdateObstaclesBoundaryAndCenterLine(
 bool PathBoundDecider::HasTollGateAvmNarrowCorridorForWeights(
     const ReferenceLine& ego_reference_line) const {
   constexpr double kSampleRelativeS[] = {0.5, 2.0, 4.0, 6.0};
-  constexpr double kMaxAvmWidth = 3.6;
+  constexpr double kMaxAvmWidth = 3.8;
   for (const double relative_s : kSampleRelativeS) {
     TollGateAvmRoadBoundaryObservation observation;
     if (!ego_reference_line.GetTollGateAvmRoadBoundaryByRelativeS(
