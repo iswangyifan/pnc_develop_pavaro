@@ -22,6 +22,10 @@ constexpr double kLonDecelLimit = 2.0;  // m/s^2
 
 // 转角速率上限由它换算：横向 jerk ≈ v²·δ̇/L。
 constexpr double kLatJerkLimit = 1.0;  // m/s^3
+// 往 0 回正时横向力在减小，放宽到这个 jerk，再按实车回正速度（方向盘约
+// 500°/s）封顶。否则出弯后车速一高就回不正，只能靠减速贴种子。
+constexpr double kUnwindLatJerkLimit = 3.0;     // m/s^3
+constexpr double kUnwindSteerWheelRate = 500.0;  // deg/s
 
 // 车身到边界的最小硬间距
 constexpr double kRoadBoundsLimitBuffer = 0.3;  // m
@@ -130,11 +134,24 @@ void ConstraintProjection::ControlBounds(const Control& u_prev, const double v,
   *lo = u_min_;
   *hi = u_max_;
   // 车速下限只为防除零，低速本来就不靠它限转向。
-  const double max_step = kLatJerkLimit *
-                          truck_config_.tractor_config().wheel_base() * dt_ /
-                          std::max(v * v, 1.0);
-  (*lo)(1) = pnc::Clamp(u_prev(1) - max_step, u_min_(1), u_max_(1));
-  (*hi)(1) = pnc::Clamp(u_prev(1) + max_step, u_min_(1), u_max_(1));
+  const double wheel_base = truck_config_.tractor_config().wheel_base();
+  const double v2 = std::max(v * v, 1.0);
+  const double max_step = kLatJerkLimit * wheel_base * dt_ / v2;
+  const double unwind_step =
+      std::min(kUnwindLatJerkLimit * wheel_base * dt_ / v2,
+               kUnwindSteerWheelRate / 180.0 * M_PI /
+                   truck_config_.tractor_config().steer_ratio() * dt_);
+  // 朝 0 那一侧是回正，按回正步长放宽，最多放到 0；越过 0 又是加横向力。
+  const double steer = u_prev(1);
+  double lo_steer = steer - max_step;
+  double hi_steer = steer + max_step;
+  if (steer > 0.0) {
+    lo_steer = std::min(lo_steer, std::max(steer - unwind_step, 0.0));
+  } else if (steer < 0.0) {
+    hi_steer = std::max(hi_steer, std::min(steer + unwind_step, 0.0));
+  }
+  (*lo)(1) = pnc::Clamp(lo_steer, u_min_(1), u_max_(1));
+  (*hi)(1) = pnc::Clamp(hi_steer, u_min_(1), u_max_(1));
 }
 
 bool ConstraintProjection::ProjectControl(const std::vector<Control>& U_traj,

@@ -1427,6 +1427,9 @@ void LeadVehicle::FindLaneOfLeadVehicle(
   pnc::SLPoint lv_sl;
   constexpr double longi_offset_thres = 0.0;
   constexpr double longi_tail_extend_thres = 30.0;
+  // 汇入/分岔处两条线重合，最近的只差几厘米，不比上一帧的车道近这么多就不换。
+  constexpr double kLaneSwitchHysteresis = 0.2;
+  double last_lane_dis = std::numeric_limits<double>::infinity();
   for (const auto& reference_line : reference_lines) {
     if (!reference_line.XYToSL(lv, &lv_sl)) {
       continue;
@@ -1436,6 +1439,9 @@ void LeadVehicle::FindLaneOfLeadVehicle(
         lv_sl.s() > reference_line.reference_points().back().s() +
                         longi_tail_extend_thres) {
       continue;
+    }
+    if (reference_line.id() == last_lane_id_) {
+      last_lane_dis = std::fabs(lv_sl.l());
     }
 
     if (!RoadTopologyHelper::Instance()->HasOverlap(reference_line.id())) {
@@ -1451,6 +1457,11 @@ void LeadVehicle::FindLaneOfLeadVehicle(
       lv_dis2_nearest_lane_ = std::fabs(lv_sl.l());
       lane_id_ = reference_line.id();
     }
+  }
+  if (!last_lane_id_.empty() && lane_id_ != last_lane_id_ &&
+      last_lane_dis < lv_dis2_nearest_lane_ + kLaneSwitchHysteresis) {
+    lv_dis2_nearest_lane_ = last_lane_dis;
+    lane_id_ = last_lane_id_;
   }
   if (lv_dis2_nearest_lane_ > 2.8) {
     lane_id_ = "";
