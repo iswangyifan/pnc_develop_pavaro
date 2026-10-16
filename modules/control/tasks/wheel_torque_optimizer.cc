@@ -590,6 +590,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
           acceleration_cmd_for_stop_point += -0.9;
         }
       }
+      if(acceleration_cmd_for_stop_point > -0.1) {   // 防止车辆只能制动，无法提速，导致车辆在较远的地方停车
+        acceleration_cmd_for_stop_point = acceleration_cmd;
+      }
       cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(tar_speed);
       cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acceleration_cmd_for_stop_point);
     } 
@@ -628,7 +631,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       ADEBUG << "STOP Logic: Triggered, entering hold mode.";
     } else if (trajectory_message_->scenario_status().scenario_type() ==
                pnc::ScenarioType::PLATOON_TOLL_GATE &&
-               pnc::TruckStateProvider::speed() <= 0.1) {
+               pnc::TruckStateProvider::speed() <= 0.05) {
       wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = std::min(acceleration_cmd, -2.0);
