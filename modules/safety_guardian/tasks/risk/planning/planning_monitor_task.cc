@@ -272,8 +272,10 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   if (chassis.steer_angle_valid && sway_speed_ok) {
     const EgoState* ego_state =
         ego_model.HasState() ? &ego_model.State() : nullptr;
-    const auto sway =
-        sway_check_.Check(timestamp_sec, chassis, config, ego_state);
+    const PlannerSwayContext sway_context =
+        BuildSwayContext(*frame, guardian_config, config, ego_state);
+    const auto sway = sway_check_.Check(timestamp_sec, chassis, config,
+                                        ego_state, &sway_context);
     if (!config.sway_upgrade_enabled) {
       sway_brake_hold_.Reset();
     }
