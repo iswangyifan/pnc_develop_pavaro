@@ -5,6 +5,7 @@
 #include "tasks/deciders/path_bound_decider/path_bound_decider.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
@@ -27,6 +28,7 @@
 #include "common/reference_line_info/reference_line_info.h"
 
 #include "common/math/box2d.h"
+#include "common/math/line_segment2d.h"
 #include "common/math/lookup_table_1d.h"
 #include "common/util/coordinate.h"
 #include "common/util/truck_helper.h"
@@ -6674,10 +6676,13 @@ bool PathBoundDecider::HasTollGateAvmNarrowCorridorForWeights(
     const ReferenceLine& ego_reference_line) const {
   constexpr double kSampleRelativeS[] = {0.5, 2.0, 4.0, 6.0};
   constexpr double kMaxAvmWidth = 3.8;
-  for (const double relative_s : kSampleRelativeS) {
+  constexpr double kMaxNearBoundaryLineResidual = 0.10;
+  std::array<pnc::Vec2d, 3> left_points;
+  std::array<pnc::Vec2d, 3> right_points;
+  for (size_t i = 0; i < 4U; ++i) {
     TollGateAvmRoadBoundaryObservation observation;
     if (!ego_reference_line.GetTollGateAvmRoadBoundaryByRelativeS(
-            relative_s, &observation) ||
+            kSampleRelativeS[i], &observation) ||
         !observation.left_valid || !observation.right_valid ||
         observation.left_type != pnc::ROAD_BOUNDARY_TYPE_CURB ||
         observation.right_type != pnc::ROAD_BOUNDARY_TYPE_CURB ||
@@ -6688,12 +6693,39 @@ bool PathBoundDecider::HasTollGateAvmNarrowCorridorForWeights(
       return false;
     }
     const double width = observation.left_xy.DistanceTo(observation.right_xy);
-    if (!std::isfinite(width) || width <= pnc::kMathEpsilon ||
-        width >= kMaxAvmWidth - pnc::kMathEpsilon) {
+    if (!std::isfinite(width) || width <= pnc::kMathEpsilon) {
       return false;
     }
+    if (i < left_points.size()) {
+      if (width >= kMaxAvmWidth - pnc::kMathEpsilon) {
+        return false;
+      }
+      left_points[i] = observation.left_xy;
+      right_points[i] = observation.right_xy;
+    } else if (width < kMaxAvmWidth - pnc::kMathEpsilon) {
+      return true;
+    }
   }
-  return true;
+  // A wider 6 m observation must not veto an already straight near corridor.
+  // Keep both sides independent; a straight center alone can hide bad edges.
+  const pnc::LineSegment2d left_line(left_points[0], left_points[2]);
+  const pnc::LineSegment2d right_line(right_points[0], right_points[2]);
+  if (!std::isfinite(left_line.length()) ||
+      !std::isfinite(right_line.length()) ||
+      left_line.length() <= pnc::kMathEpsilon ||
+      right_line.length() <= pnc::kMathEpsilon) {
+    return false;
+  }
+  const double left_residual_sqr = left_line.DistanceSquareTo(left_points[1]);
+  const double right_residual_sqr =
+      right_line.DistanceSquareTo(right_points[1]);
+  const double max_residual =
+      kMaxNearBoundaryLineResidual + pnc::kMathEpsilon;
+  return std::isfinite(left_residual_sqr) &&
+      std::isfinite(right_residual_sqr) && left_residual_sqr >= 0.0 &&
+      right_residual_sqr >= 0.0 &&
+      left_residual_sqr <= max_residual * max_residual &&
+      right_residual_sqr <= max_residual * max_residual;
 }
 
 bool PathBoundDecider::GeneratePathBoundary(
