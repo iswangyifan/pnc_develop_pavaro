@@ -931,6 +931,43 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &planning_monitor.sway_peak_to_peak_min_deg,
                        line_num, error_message);
   }
+  if (key == "planning_monitor.sway_reset_abs_steer_deg") {
+    return ApplyDouble(key, value, &planning_monitor.sway_reset_abs_steer_deg,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_reset_cooldown_sec") {
+    return ApplyDouble(key, value, &planning_monitor.sway_reset_cooldown_sec,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_min_half_cycle_sec") {
+    return ApplyDouble(key, value, &planning_monitor.sway_min_half_cycle_sec,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_suppress_on_lane_change") {
+    return ApplyBool(key, value,
+                     &planning_monitor.sway_suppress_on_lane_change, line_num,
+                     error_message);
+  }
+  if (key == "planning_monitor.sway_suppress_on_turn_signal") {
+    return ApplyBool(key, value,
+                     &planning_monitor.sway_suppress_on_turn_signal, line_num,
+                     error_message);
+  }
+  if (key == "planning_monitor.sway_curvature_explain_enabled") {
+    return ApplyBool(key, value,
+                     &planning_monitor.sway_curvature_explain_enabled,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_curvature_explain_margin_deg") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.sway_curvature_explain_margin_deg,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_curvature_min_ff_deg") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.sway_curvature_min_ff_deg, line_num,
+                       error_message);
+  }
   if (key == "planning_monitor.sway_same_sign_max_ratio") {
     return ApplyDouble(key, value, &planning_monitor.sway_same_sign_max_ratio,
                        line_num, error_message);

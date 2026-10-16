@@ -241,7 +241,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 道路偏离 | issues `PLANNER_ROAD_DEPARTURE` + `EGO_ROAD_DEPARTURE` + **`road_departure_warn`**（可带左/右灯）。须 `v_ego > 1 m/s`。边界来自车道硬边界、freespace，以及 `processed_occ_polygons` 中 type=3、sub_type=28 的护栏 |
 | 急打转向 | issues `VEHICLE_HARD_STEERING` + `EGO_HARD_STEERING` + **`ego_hard_steering_warn`**。须 `v_ego > 1 m/s` |
 
-画龙两档：方向盘 |angle| > **25°**，且 |Ay| ≥ **0.15 m/s²** 与转角同侧才计超阈（Ay 现为 **veto**：反向且强才挡该帧；同侧/弱/缺失不挡）。左右切换落在 **8.0s** 成对窗口内计 1 次，总窗口 **18.0s**；另有峰峰值 / 同侧比门。次数 ≥ **`sway_min_count`（conf 2）** → 一级 `WARNING` / `ego_sway_warn`；≥ **`sway_brake_min_count`（4）** → 二级 `IMMINENT` / `ego_sway_brake`。二级仍不开盒，只出信号。
+画龙两档：方向盘 |angle| > **30°**，且 |Ay| ≥ **0.15 m/s²** 与转角同侧才计超阈（Ay 现为 **veto**：反向且强才挡该帧；同侧/弱/缺失不挡）。左右切换落在 **6.0s** 成对窗口内计 1 次，且半周期 ≥ **`sway_min_half_cycle_sec`（0.4s）**；总窗口 **14.0s**；另有峰峰值（≥**40°**）/ 同侧比门。|手轮| > **`sway_reset_abs_steer_deg`（150°）** 清零并冷却 **`sway_reset_cooldown_sec`（2.5s）**。变道意图（`LaneChangeStatus` PREPARE/CHANGE 或紧急靠边变道 stage）与单侧转向灯期间清零抑制（**不做** TRAJECTORY_FOLLOW suppress）。规划曲率前馈可解释当前舵角时本帧不计半周期。次数 ≥ **`sway_min_count`** → 一级 `WARNING` / `ego_sway_warn`；≥ **`sway_brake_min_count`** → 二级 `IMMINENT` / `ego_sway_brake`。二级仍不开盒，只出信号。
 
 ### 5.6 动力学诊断 `DynamicsMonitorTask`（进 Ledger，WARNING，不开盒）
 

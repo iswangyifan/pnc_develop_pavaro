@@ -43,13 +43,21 @@ SafetyGuardianConfig MakePlanningMonitorConfig() {
   config.planning_monitor.enabled = true;
   config.planning_monitor.planner_sway_enabled = true;
   config.planning_monitor.planner_crosslane_enabled = true;
-  config.planning_monitor.sway_angle_threshold_deg = 25.0;
+  config.planning_monitor.sway_angle_threshold_deg = 30.0;
   config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.15;
-  config.planning_monitor.sway_pair_window_sec = 8.0;
-  config.planning_monitor.sway_total_window_sec = 18.0;
+  config.planning_monitor.sway_pair_window_sec = 6.0;
+  config.planning_monitor.sway_total_window_sec = 14.0;
   config.planning_monitor.sway_min_count = 2;
   config.planning_monitor.sway_brake_min_count = 4;
-  config.planning_monitor.sway_peak_to_peak_min_deg = 30.0;
+  config.planning_monitor.sway_peak_to_peak_min_deg = 40.0;
+  config.planning_monitor.sway_reset_abs_steer_deg = 150.0;
+  config.planning_monitor.sway_reset_cooldown_sec = 2.5;
+  config.planning_monitor.sway_min_half_cycle_sec = 0.4;
+  config.planning_monitor.sway_suppress_on_lane_change = true;
+  config.planning_monitor.sway_suppress_on_turn_signal = true;
+  config.planning_monitor.sway_curvature_explain_enabled = true;
+  config.planning_monitor.sway_curvature_explain_margin_deg = 15.0;
+  config.planning_monitor.sway_curvature_min_ff_deg = 8.0;
   config.planning_monitor.sway_same_sign_max_ratio = 0.75;
   config.planning_monitor.sway_ay_filter_alpha = 0.7;
   config.planning_monitor.sway_min_ego_speed_mps = 3.0;
@@ -531,6 +539,142 @@ void FillTrajectoryFollowMode(Frame* frame) {
   ego_model->chassis.ipts_function_mode_req = 2;  // TRAJ_FOLLOW
 }
 
+void SetPlanningTurnSignal(uint32_t turn_signal, Frame* frame) {
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  primary->planning.turn_signal = turn_signal;
+}
+
+void SetLaneChangeStatus(uint32_t status, Frame* frame) {
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  primary->planning.lane_change_status = status;
+}
+
+void SetPlanningKappa(double kappa, Frame* frame) {
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  WorldModelTrajectoryPoint point;
+  point.relative_time = 0.0;
+  point.kappa = kappa;
+  primary->planning.trajectory = {point};
+}
+
+void RunSteerOscillation(PlanningMonitorTask* task, double dt_sec, int frames,
+                         Frame* last_frame) {
+  GuardianOutput output;
+  for (int i = 0; i < frames; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), dt_sec * i);
+    FillChassis((i % 2 == 0) ? 50.0 : -50.0, &frame);
+    ExpectTrue(task->Execute(&frame, &output), "sway oscillation frame");
+    *last_frame = frame;
+  }
+}
+
+void TestPlannerSwaySuppressesOnTurnSignal() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+  Frame last;
+  for (int i = 0; i < 5; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
+    FillChassis((i % 2 == 0) ? 50.0 : -50.0, &frame);
+    SetPlanningTurnSignal(1, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "turn-signal sway frame");
+    last = frame;
+  }
+  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
+             "turn signal should suppress sway latch");
+  ExpectTrue(!last.safety_codriver_model().alarms.ego_sway_warn.active,
+             "turn signal should not set ego_sway_warn");
+}
+
+void TestPlannerSwaySuppressesOnLaneChangeStatus() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+  Frame last;
+  for (int i = 0; i < 5; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
+    FillChassis((i % 2 == 0) ? 50.0 : -50.0, &frame);
+    SetLaneChangeStatus(3, &frame);  // LANE_CHANGE
+    ExpectTrue(task.Execute(&frame, &output), "lane-change sway frame");
+    last = frame;
+  }
+  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
+             "lane_change_status should suppress sway latch");
+}
+
+void TestPlannerSwayStillAlarmsInTrajectoryFollow() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+  Frame last;
+  for (int i = 0; i < 5; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
+    FillChassis((i % 2 == 0) ? 50.0 : -50.0, &frame);
+    FillTrajectoryFollowMode(&frame);
+    ExpectTrue(task.Execute(&frame, &output), "follow-mode sway frame");
+    last = frame;
+  }
+  ExpectPlanningMonitorIssue(last, "PLANNER_SWAY");
+}
+
+void TestPlannerSwayMinHalfCycleIgnoresPremature() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.sway_min_half_cycle_sec = 1.0;
+  config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.0;
+  PlanningMonitorTask task(MakeInjector(config));
+  Frame last;
+  RunSteerOscillation(&task, 0.3, 8, &last);
+  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
+             "half-cycles shorter than min should not latch");
+}
+
+void TestPlannerSwayLargeSteerCooldown() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.sway_reset_abs_steer_deg = 80.0;
+  config.planning_monitor.sway_reset_cooldown_sec = 3.0;
+  config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.0;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+
+  auto clear_frame = MakeFrame(1, 0.0);
+  FillChassis(90.0, &clear_frame);
+  ExpectTrue(task.Execute(&clear_frame, &output), "large steer clear");
+
+  Frame last;
+  for (int i = 0; i < 5; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 2), 0.4 * (i + 1));
+    FillChassis((i % 2 == 0) ? 50.0 : -50.0, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "cooldown sway frame");
+    last = frame;
+  }
+  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
+             "cooldown should block sway latch");
+}
+
+void TestPlannerSwayCurvatureExplainsSteer() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.0;
+  config.lateral_escape.tractor_wheel_base_m = 5.0;
+  config.lateral_escape.steering_ratio = 18.0;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+  // κ ≈ 0.00776 → ff ≈ 40deg; sustained +40 should be explained, no latch.
+  const double kappa = std::tan(40.0 * kDegToRad / 18.0) / 5.0;
+  Frame last;
+  for (int i = 0; i < 6; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
+    FillChassis(40.0, &frame);
+    SetPlanningKappa(kappa, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "curvature explain frame");
+    last = frame;
+  }
+  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
+             "curvature-explained steer should not latch sway");
+}
+
 bool CrosslaneActive(const Frame& frame) {
   return frame.safety_codriver_model().alarms.ego_crosslane_warn.active;
 }
@@ -995,6 +1139,12 @@ int main() {
   deepway::safety_guardian::TestPlannerSwayMildAmplitudeLatches();
   deepway::safety_guardian::TestPlannerSwayBagLikeSegmentLatchesOnce();
   deepway::safety_guardian::TestPlannerSwayIgnoresSustainedCurve();
+  deepway::safety_guardian::TestPlannerSwaySuppressesOnTurnSignal();
+  deepway::safety_guardian::TestPlannerSwaySuppressesOnLaneChangeStatus();
+  deepway::safety_guardian::TestPlannerSwayStillAlarmsInTrajectoryFollow();
+  deepway::safety_guardian::TestPlannerSwayMinHalfCycleIgnoresPremature();
+  deepway::safety_guardian::TestPlannerSwayLargeSteerCooldown();
+  deepway::safety_guardian::TestPlannerSwayCurvatureExplainsSteer();
   deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
   deepway::safety_guardian::TestPlannerCrosslaneSkippedInTrajectoryFollow();
   deepway::safety_guardian::TestPlannerCrosslaneFollowSkipCanBeDisabled();
