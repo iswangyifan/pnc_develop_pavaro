@@ -4,6 +4,9 @@
 
 #include "scenarios/emergency_pull_over/stage_approach.h"
 
+#include <cmath>
+
+#include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
 #include "common/time/time.h"
 #include "common/logger.h"
 #include "common/util/coordinate.h"
@@ -29,19 +32,11 @@ EmergencyPullOverStageApproach::EmergencyPullOverStageApproach(
 Stage::Status EmergencyPullOverStageApproach::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
-  auto reference_line_info = frame->GetCurrentReferenceLineInfo();
+  auto reference_line_info =
+      EmergencyPullOverScenario::SelectReferenceLineInfo(frame);
   if (reference_line_info == nullptr) {
-    if (LeadVehicle::Instance()->is_valided() &&
-        frame->GetPlatoonLeaderReferenceLineInfo()) {
-      reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
-    } else if (FLAGS_enable_vehicle_follow_scenario &&
-               TargetVehicle::Instance()->has_target_vehicle() &&
-               frame->GetSocialTargetVehicleReferenceLineInfo()) {
-      reference_line_info = frame->GetSocialTargetVehicleReferenceLineInfo();
-    } else {
-      AERROR << "Current ref line is nullptr";
-      return Stage::Status::ERROR;
-    }
+    AERROR << "Current ref line is nullptr";
+    return Stage::Status::ERROR;
   }
 
   const double target_slow_down_speed =
@@ -80,6 +75,8 @@ Stage::Status EmergencyPullOverStageApproach::Process(
     stop_line_s = pull_over_sl.s() + stop_distance + kStopDistanceBuffer +
                   tractor_config.front_edge_to_center() +
                   tractor_config.rear_axle_to_center();
+    // 领航车线较短时停车线会超出线尾，截到线尾
+    stop_line_s = std::fmin(stop_line_s, reference_line.length());
     ADEBUG << "stop_distance: " << stop_distance
            << ", pull_over_s: " << pull_over_sl.s()
            << ", stop_line_s: " << stop_line_s
@@ -109,13 +106,18 @@ Stage::Status EmergencyPullOverStageApproach::Process(
     }
   }
 
+  const double ego_speed =
+      reference_line_info->truck_state().tractor_state().linear_velocity();
   if (!SelectPlannedTrajectory(frame, adc_trajectory)) {
     AERROR << "Counld not get planned trajectory";
+    // 规划失败但已停稳，本帧直接转 STANDBY，否则一直卡在这里挂不了 N
+    if (ego_speed <= tractor_config.max_abs_speed_when_stopped()) {
+      next_stage_type_ = pnc::StageType::EMERGENCY_PULL_OVER_STANDBY;
+      return Stage::Status::NEXT;
+    }
     return Stage::Status::ERROR;
   }
 
-  const double ego_speed =
-      reference_line_info->truck_state().tractor_state().linear_velocity();
   if (stop_line_s > 0.0) {
     const double ego_front_edge_s =
         reference_line_info->tractor_sl_boundary().end_s();

@@ -810,8 +810,9 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
         PlatoonInstruction::Instance()->command().gear_request());
   }
 
-  // 急停停稳后挂 N
-  if (stage_type == pnc::StageType::EMERGENCY_STOP_STANDBY &&
+  // 急停、靠边停车停稳后挂 N
+  if ((stage_type == pnc::StageType::EMERGENCY_STOP_STANDBY ||
+       stage_type == pnc::StageType::EMERGENCY_PULL_OVER_STANDBY) &&
       local_view_.chassis_info->vehicle_speed_info().speed() <
           pnc::TruckConfigProvider::GetConfig()
               .tractor_config()
