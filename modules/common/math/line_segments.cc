@@ -4,6 +4,9 @@
 
 #include "common/math/line_segments.h"
 
+#include <algorithm>
+#include <limits>
+
 #include "common/logger/logger.h"
 #include "common/math/math_utils.h"
 
@@ -23,6 +26,127 @@ LineSegments::LineSegments(const std::vector<Vec2d>& points) {
                                points[i - 1].DistanceTo(points[i]));
     }
   }
+  BuildIndex();
+}
+
+void LineSegments::clear() {
+  std::vector<LineSegment2d>::clear();
+  points_.clear();
+  accumulated_s_.clear();
+  index_.clear();
+  index_leaf_base_ = 0;
+  indexed_size_ = 0;
+}
+
+void LineSegments::BuildIndex() {
+  index_.clear();
+  index_leaf_base_ = 0;
+  indexed_size_ = size();
+  if (empty()) {
+    return;
+  }
+  const int num_segs = static_cast<int>(size());
+  const int num_leaves = (num_segs + kIndexLeafSize - 1) / kIndexLeafSize;
+  int leaf_base = 1;
+  while (leaf_base < num_leaves) {
+    leaf_base <<= 1;
+  }
+  index_leaf_base_ = leaf_base;
+  const double inf = std::numeric_limits<double>::infinity();
+  IndexNode empty_node;
+  empty_node.min_x = empty_node.min_y = inf;
+  empty_node.max_x = empty_node.max_y = -inf;
+  index_.assign(2 * leaf_base, empty_node);
+
+  for (int k = 0; k < num_leaves; ++k) {
+    IndexNode& node = index_[leaf_base + k];
+    node.begin = k * kIndexLeafSize;
+    node.end = std::min(num_segs, node.begin + kIndexLeafSize);
+    for (int i = node.begin; i < node.end; ++i) {
+      for (const Vec2d* p : {&data()[i].start(), &data()[i].end()}) {
+        node.min_x = std::min(node.min_x, p->x());
+        node.min_y = std::min(node.min_y, p->y());
+        node.max_x = std::max(node.max_x, p->x());
+        node.max_y = std::max(node.max_y, p->y());
+      }
+    }
+    node.min_x -= kIndexBoxPadding;
+    node.min_y -= kIndexBoxPadding;
+    node.max_x += kIndexBoxPadding;
+    node.max_y += kIndexBoxPadding;
+  }
+  for (int i = leaf_base - 1; i >= 1; --i) {
+    const IndexNode& left = index_[2 * i];
+    const IndexNode& right = index_[2 * i + 1];
+    IndexNode& node = index_[i];
+    node.min_x = std::min(left.min_x, right.min_x);
+    node.min_y = std::min(left.min_y, right.min_y);
+    node.max_x = std::max(left.max_x, right.max_x);
+    node.max_y = std::max(left.max_y, right.max_y);
+  }
+}
+
+double LineSegments::BoxDistanceSquare(const IndexNode& node,
+                                       const Vec2d& point) {
+  const double dx = point.x() < node.min_x   ? node.min_x - point.x()
+                    : point.x() > node.max_x ? point.x() - node.max_x
+                                             : 0.0;
+  const double dy = point.y() < node.min_y   ? node.min_y - point.y()
+                    : point.y() > node.max_y ? point.y() - node.max_y
+                                             : 0.0;
+  return dx * dx + dy * dy;
+}
+
+int LineSegments::NearestSegment(const Vec2d& point,
+                                 double* min_distance_sqr) const {
+  double best = std::numeric_limits<double>::infinity();
+  int best_index = 0;
+  if (indexed_size_ != size() || index_.empty()) {
+    for (int i = 0; i < size(); ++i) {
+      const double distance = data()[i].DistanceSquareTo(point);
+      if (distance < best) {
+        best_index = i;
+        best = distance;
+      }
+    }
+    *min_distance_sqr = best;
+    return best_index;
+  }
+
+  // 先进离得近的子树；下界严格大于当前最优才剪，距离相等取下标小的，
+  // 和逐段扫描取第一个最小值一致。深度不超过 31，栈够用。
+  int stack[64];
+  int top = 0;
+  stack[top++] = 1;
+  while (top > 0) {
+    const int id = stack[--top];
+    const IndexNode& node = index_[id];
+    if (node.min_x > node.max_x || BoxDistanceSquare(node, point) > best) {
+      continue;
+    }
+    if (id >= index_leaf_base_) {
+      for (int i = node.begin; i < node.end; ++i) {
+        const double distance = data()[i].DistanceSquareTo(point);
+        if (distance < best || (distance == best && i < best_index)) {
+          best_index = i;
+          best = distance;
+        }
+      }
+      continue;
+    }
+    const int left = 2 * id;
+    const int right = left + 1;
+    if (BoxDistanceSquare(index_[left], point) <=
+        BoxDistanceSquare(index_[right], point)) {
+      stack[top++] = right;
+      stack[top++] = left;
+    } else {
+      stack[top++] = left;
+      stack[top++] = right;
+    }
+  }
+  *min_distance_sqr = best;
+  return best_index;
 }
 
 void LineSegments::PushBack(const LineSegment2d& line_seg) {
@@ -71,16 +195,9 @@ bool LineSegments::GetProjection(const Vec2d& point, double* accumulate_s,
     return false;
   }
 
-  *min_distance = std::numeric_limits<double>::infinity();
-  int min_index = 0;
-  for (int i = 0; i < size(); ++i) {
-    const double distance = data()[i].DistanceSquareTo(point);
-    if (distance < *min_distance) {
-      min_index = i;
-      *min_distance = distance;
-    }
-  }
-  *min_distance = std::sqrt(*min_distance);
+  double min_distance_sqr = 0.0;
+  const int min_index = NearestSegment(point, &min_distance_sqr);
+  *min_distance = std::sqrt(min_distance_sqr);
   const auto& nearest_seg = data()[min_index];
   const auto prod = nearest_seg.ProductOntoUnit(point);
   const auto proj = nearest_seg.ProjectOntoUnit(point);
