@@ -924,7 +924,7 @@ double TruckModelOptimizer::CalculateLateralConvergenceRate() {
       init_speed_ < 10.0 / 3.6) {
     l_convergence_rate = 1000.0;
     if (IsTollGateAvmWeightsActiveForCurrentBoundary()) {
-      l_convergence_rate = 1.0;
+      l_convergence_rate = 10.0;
     }
     leave_toll_scenario_time_ = pnc::Time::NowInSeconds();
     ADEBUG << "In PLATOON_TOLL_GATE Scenario";
