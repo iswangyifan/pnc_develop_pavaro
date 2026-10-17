@@ -392,7 +392,8 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
     if (leader_obstacle != nullptr && obs.first == leader_obstacle->id()) {
       continue;
     }
-    estimated_obstacle_acc_[obs.first] = EstimateKeyObstacleAcc(obs.second);
+    estimated_obstacle_acc_[obs.first] =
+        EstimateKeyObstacleAcc(obs.second, frame->planning_start_time());
   }
 
   if (FLAGS_enable_eudm_debug_print) {
@@ -1157,7 +1158,7 @@ bool LaneFollowKeyScenarios::IsAttentionONNoLane(
 }
 
 double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
-    const Obstacle* obstacle) {
+    const Obstacle* obstacle, const double frame_time) {
   // Ported from SpeedDecider::GetTargetObstacleAcc(): estimate the current
   // per-frame velocity difference (a = dv / dt) and smooth it with a mean
   // filter.  Falls back to the raw perceived acceleration when the obstacle is
@@ -1171,8 +1172,12 @@ double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
   double estimated_a = obs_a;
 
   if (est.pre_obs_id_ == obs_id) {
-    const double acc =
-        (obs_v - est.pre_obs_v_) / (1.0 / FLAGS_planning_loop_rate);
+    const double nominal_dt = 1.0 / FLAGS_planning_loop_rate;
+    double dt = frame_time - est.pre_time_;
+    if (dt < 0.02 || dt > 1.0) {
+      dt = nominal_dt;
+    }
+    const double acc = (obs_v - est.pre_obs_v_) / dt;
     if (acc <= 5.0 && acc >= FLAGS_longitudinal_acceleration_lower_bound - 1) {
       const double a_temp = est.acc_mean_filter_.Update(
           acc < FLAGS_longitudinal_acceleration_lower_bound
@@ -1209,6 +1214,7 @@ double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
 
   est.pre_obs_id_ = obs_id;
   est.pre_obs_v_ = obs_v;
+  est.pre_time_ = frame_time;
 
   estimated_a = pnc::Clamp(
       estimated_a, FLAGS_longitudinal_acceleration_lower_bound,
