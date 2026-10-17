@@ -235,7 +235,8 @@ LateralEscapeOption EvaluateEscapeOption(
     LateralEscapeSideDebug* debug,
     const LateralEscapeQuinticStitch& prev_stitch,
     double max_lateral_acceleration_mps2,
-    LateralEscapeQuinticStitch* selected_stitch) {
+    LateralEscapeQuinticStitch* selected_stitch,
+    const LateralEscapePathPlan* planned_path = nullptr) {
   LateralEscapeOption option;
   if (debug != nullptr) {
     ++debug->evaluation_count;
@@ -244,7 +245,8 @@ LateralEscapeOption EvaluateEscapeOption(
   option.lateral_shift_m = std::max(0.0, lateral_shift_m);
 
   const auto path_start = SteadyClock::now();
-  const auto plan = PlanLateralEscapeAvoidancePath(
+  const auto plan = planned_path != nullptr ? *planned_path
+      : PlanLateralEscapeAvoidancePath(
       world_model, ego_model, trajectory_points, direction_sign,
       option.lateral_shift_m, escape_config, prev_stitch,
       max_lateral_acceleration_mps2);
@@ -400,14 +402,15 @@ LateralEscapeOption EvaluateLateralEscapeOptionWithDynamics(
     const SteadyClock::time_point& deadline,
     LateralEscapeSideDebug* debug,
     const LateralEscapeQuinticStitch& prev_stitch,
-    LateralEscapeQuinticStitch* selected_stitch) {
+    LateralEscapeQuinticStitch* selected_stitch,
+    const LateralEscapePathPlan* planned_path) {
   auto option = EvaluateEscapeOption(
       world_model, ego_model, trajectory_points, obstacle_polygons,
       escape_config, ego_geometry, direction_sign, lateral_shift_m,
       deadline, debug, prev_stitch,
       capability_limits.valid ? capability_limits.max_lateral_acceleration_mps2
                               : 0.0,
-      selected_stitch);
+      selected_stitch, planned_path);
   if (!option.valid) {
     return option;
   }

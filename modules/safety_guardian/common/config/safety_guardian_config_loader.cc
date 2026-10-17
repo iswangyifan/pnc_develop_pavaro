@@ -1001,6 +1001,15 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         key, value, &planning_monitor.road_departure_occ_guardrail_margin_m,
         line_num, error_message);
   }
+  if (key == "planning_monitor.road_departure_upgrade_margin_m") {
+    return ApplyDouble(key, value, &planning_monitor.road_departure_upgrade_margin_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_occ_guardrail_upgrade_margin_m") {
+    return ApplyDouble(
+        key, value, &planning_monitor.road_departure_occ_guardrail_upgrade_margin_m,
+        line_num, error_message);
+  }
   if (key == "planning_monitor.road_departure_predicted_occ_guardrail_enabled") {
     return ApplyBool(
         key, value,
@@ -2059,10 +2068,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.tractor_wheel_base_m,
                        line_num, error_message);
   }
-  if (key == "lateral_escape.steering_ratio") {
-    return ApplyDouble(key, value, &lateral_escape.steering_ratio, line_num,
-                       error_message);
-  }
   if (key == "lateral_escape.tracking_test_use_planning_path") {
     return ApplyBool(key, value,
                      &lateral_escape.tracking_test_use_planning_path, line_num,
@@ -2096,6 +2101,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.occupied_boundary_buffer_m,
                        line_num, error_message);
   }
+  if (key == "lateral_escape.occupied_boundary_closing_time_sec") {
+    double seconds = 0.0;
+    if (!ApplyDouble(key, value, &seconds, line_num, error_message)) {
+      return false;
+    }
+    if (!std::isfinite(seconds) || seconds < 0.0) {
+      if (error_message != nullptr) {
+        *error_message = key + " must be finite and nonnegative";
+      }
+      return false;
+    }
+    lateral_escape.occupied_boundary_closing_time_sec = seconds;
+    return true;
+  }
   if (key == "lateral_escape.tight_curve_brake_only.enabled") {
     return ApplyBool(key, value, &lateral_escape.tight_curve_brake_only_enabled,
                      line_num, error_message);
@@ -2124,6 +2143,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value,
                      &lateral_escape.planning_clear_confirm_frames, line_num,
                      error_message);
+  }
+  if (key == "lateral_escape.planning_road_boundary_clearance_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.planning_road_boundary_clearance_m,
+                       line_num, error_message);
   }
   if (key == "lateral_escape.target_l_slew_mps") {
     return ApplyDouble(key, value, &lateral_escape.target_l_slew_mps, line_num,
@@ -2207,6 +2231,7 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        error_message);
   }
   if (key == "elka.max_active_sec") {
+    // Accepted for existing deployments; there is no elapsed-time control gate.
     return ApplyDouble(key, value, &elka.max_active_sec, line_num,
                        error_message);
   }

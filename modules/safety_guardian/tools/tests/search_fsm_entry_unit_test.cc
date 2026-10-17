@@ -6,17 +6,22 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <vector>
 
 #include "common/config/safety_guardian_config_loader.h"
 #include "common/ego/planning_path_collision.h"
+#include "common/ego/ego_predicted_trajectory_builder.h"
+#include "common/ego/escape_predicted_trajectory.h"
 #include "common/frame/frame.h"
 #include "common/foundation/safety_internal.h"
+#include "common/gflags/global_gflags.h"
 #include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/guardian/guardian_output.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "tasks/action/control/trajectory_tracking_task.h"
 #include "tasks/action/trajectory_search_task.h"
 #include "tasks/risk/collision/prediction_obstacle_collision_task.h"
+#include "tasks/risk/planning/planner_road_departure_check.h"
 
 using namespace deepway::safety_guardian;
 namespace deepway {
@@ -34,9 +39,11 @@ class TrajectorySearchTaskTestPeer {
 
 namespace {
 
-Frame MakeFutureOverlapFrame(const SafetyGuardianConfig& config) {
+Frame MakeFutureOverlapFrame(const SafetyGuardianConfig& config,
+                             const InputSnapshot& input = InputSnapshot{},
+                             uint64_t sequence = 562, double timestamp = 10.0) {
   Frame frame;
-  frame.Init(562, 10.0, InputSnapshot{});
+  frame.Init(sequence, timestamp, input);
   auto* ego = frame.mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
@@ -109,39 +116,876 @@ void AddFutureFrontEvidence(Frame* frame, RiskSeverity severity) {
   frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
 }
 
+void PrepareElkaFrame(Frame* frame, RiskSeverity severity,
+                      double reference_end = 80.0) {
+  auto* world = frame->mutable_world_model();
+  world->has_lead_reference_line = true;
+  for (double x = -10.0; x <= reference_end; x += 1.0) {
+    world->lead_reference_line.points.push_back(WorldModelLanePoint{x, 0.0});
+  }
+  auto* free_l = &frame->mutable_safety_codriver_model()->action_workspace
+                     .mutable_search_space()->lateral_free_l;
+  free_l->valid = true;
+  free_l->lat_search_space = {{-2.0, 2.0}};
+  RiskEvidence evidence;
+  evidence.evidence_id = "road_departure";
+  evidence.type = RiskType::EGO_ROAD_DEPARTURE;
+  evidence.severity = severity;
+  EgoPlanningDetails details;
+  details.side = "left";
+  evidence.details = details;
+  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+}
+
+bool HasElkaCandidate(const Frame& frame) {
+  for (const auto& candidate : frame.safety_codriver_model()
+                                   .lateral_escape_debug.candidates) {
+    if (candidate.candidate_id.find("ELKA:") == 0) return true;
+  }
+  return false;
+}
+
+InputSnapshot MakeTightCurveInput() {
+  InputSnapshot input;
+  input.planning_snapshot.has_message = true;
+  input.planning_snapshot.timestamp_sec = 10.0;
+  for (int i = 0; i <= 20; ++i) {
+    PlanningTrajectoryPointSnapshot point;
+    point.relative_time = i * 0.1;
+    point.kappa = 0.02;
+    input.planning_snapshot.trajectory_points.push_back(point);
+  }
+  return input;
+}
+
+template <typename Check>
+void TestRoadDepartureTightCurveAdmission(Check check) {
+  SafetyGuardianConfig config;
+  for (auto severity : {RiskSeverity::NONE, RiskSeverity::WARNING,
+                        RiskSeverity::IMMINENT, RiskSeverity::CRITICAL}) {
+    SafetyInternal internal;
+    internal.Init();
+    internal.set_config(config);
+    auto frame = MakeFutureOverlapFrame(config, MakeTightCurveInput());
+    AddFutureFrontEvidence(&frame, RiskSeverity::IMMINENT);
+    RiskEvidence departure;
+    departure.type = RiskType::EGO_ROAD_DEPARTURE;
+    departure.severity = severity;
+    auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
+    ledger->AddEvidence(departure);
+    check(UpdateTightCurveBrakeOnly(frame, &internal),
+          "tight curve is inhibited before ACTIVE entry");
+    check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE,
+          "confirmed risk enters ACTIVE on tight curve");
+    const bool exempt = severity >= RiskSeverity::IMMINENT;
+    check(UpdateTightCurveBrakeOnly(frame, &internal) == !exempt,
+          "entry road departure severity controls same-frame curve exemption");
+    ledger->Clear();
+    departure.severity = exempt ? RiskSeverity::WARNING : RiskSeverity::IMMINENT;
+    ledger->AddEvidence(departure);
+    frame.set_sequence_num(frame.sequence_num() + 1);
+    check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
+              UpdateTightCurveBrakeOnly(frame, &internal) == !exempt,
+          "entry exemption persists across downgrade and is not armed later");
+    ledger->Clear();
+    frame.set_sequence_num(frame.sequence_num() + 1);
+    check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
+              UpdateTightCurveBrakeOnly(frame, &internal) == !exempt,
+          "missing evidence during ACTIVE does not change entry exemption");
+    internal.set_search_fsm_state(SearchFsmState::IDLE);
+    check(UpdateTightCurveBrakeOnly(frame, &internal),
+          "IDLE restores the tight-curve gate even within the cached frame");
+  }
+
+  config.elka.enabled = true;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  deepway::control::StanleyControllerConf stanley_conf;
+  std::string error;
+  check(LoadStanleyControllerConf("", config.lateral_escape.stanley_controller_conf_file,
+                                &stanley_conf, &error),
+        "load Stanley controller for tight-curve ELKA tracking");
+  injector->internal()->set_stanley_controller_conf(stanley_conf);
+  auto frame = MakeFutureOverlapFrame(config, MakeTightCurveInput());
+  PrepareElkaFrame(&frame, RiskSeverity::IMMINENT);
+  TrajectorySearchTask search(injector);
+  TrajectoryTrackingTask tracking(injector);
+  GuardianOutput output;
+  check(search.Execute(&frame, &output) && HasElkaCandidate(frame),
+        "ELKA path is accepted on tight curve");
+  check(tracking.Execute(&frame, &output) &&
+            frame.safety_codriver_model().trajectory_tracking_control.evaluated &&
+            frame.safety_codriver_model().trajectory_tracking_control.tracking_valid &&
+            output.steering_isvalid,
+        "tight-curve road-departure entry executes the accepted ELKA path");
+}
+
 template <typename Check>
 void TestRoadDepartureUpgradeSwitchGatesElka(Check check) {
   for (bool upgrade_enabled : {false, true}) {
-    SafetyGuardianConfig config;
-    config.planning_monitor.road_departure_upgrade_enabled = upgrade_enabled;
-    config.elka.enabled = true;
-    config.elka.min_severity = RiskSeverity::WARNING;
+    for (const auto severity : {RiskSeverity::WARNING, RiskSeverity::IMMINENT}) {
+      SafetyGuardianConfig config;
+      config.planning_monitor.road_departure_upgrade_enabled = upgrade_enabled;
+      config.elka.enabled = true;
+      config.elka.exit_on_completion = false;
+      // Even a lower configured gate cannot admit WARNING into ELKA.
+      config.elka.min_severity = RiskSeverity::WARNING;
+      auto injector = std::make_shared<DependencyInjector>();
+      injector->internal()->Init();
+      injector->internal()->set_config(config);
+      TrajectorySearchTask search(injector);
+      auto frame = MakeFutureOverlapFrame(config);
+      PrepareElkaFrame(&frame, severity);
+      GuardianOutput output;
+      check(search.Execute(&frame, &output), "road departure ELKA gate executes");
+      const bool expected = upgrade_enabled && severity == RiskSeverity::IMMINENT;
+      check(HasElkaCandidate(frame) == expected,
+            "ELKA requires road upgrade enabled and current imminent evidence");
+      if (expected) {
+        const auto selected = frame.safety_codriver_model().action_workspace.selected_trajectory();
+        check(selected.valid && selected.check.collision_free &&
+                  selected.reason.find("elka pursuit") == 0 &&
+                  !selected.stitch.samples.empty(),
+              "ELKA accepts a checked pursuit candidate");
+        check(injector->internal()->search_fsm_state() == SearchFsmState::ACTIVE,
+              "ELKA keeps the shared FSM and stop-hold state");
+        CaptureFollowedEscapePath(injector->internal().get(), frame, selected);
+        std::vector<WorldModelTrajectoryPoint> loaded;
+        check(LoadFollowedEscapePathInCurrentFrame(*injector->internal(), frame, &loaded) &&
+                  loaded.size() == selected.points.size(),
+              "stored pursuit geometry is not regenerated into a quintic");
+        auto next = MakeFutureOverlapFrame(config);
+        next.set_sequence_num(frame.sequence_num() + 1);
+        PrepareElkaFrame(&next, RiskSeverity::IMMINENT);
+        check(search.Execute(&next, &output), "consecutive ELKA frame executes");
+        const auto& next_selected = next.safety_codriver_model()
+                                        .action_workspace.selected_trajectory();
+        check(next_selected.valid && !next_selected.stitch.samples.empty(),
+              "consecutive ELKA retains pursuit stitching");
+        auto warning_frame = MakeFutureOverlapFrame(config);
+        warning_frame.set_sequence_num(next.sequence_num() + 1);
+        PrepareElkaFrame(&warning_frame, RiskSeverity::WARNING);
+        check(search.Execute(&warning_frame, &output) && HasElkaCandidate(warning_frame),
+              "accepted ELKA keeps rolling during WARNING handback");
+        check(warning_frame.safety_codriver_model().risk_ledger.evidences().size() == 1 &&
+                  warning_frame.safety_codriver_model().action_workspace
+                      .selected_trajectory().severity == RiskSeverity::WARNING,
+              "continuation preserves current warning severity without adding evidence");
+      }
+    }
+  }
+}
+
+template <typename Check>
+void TestElkaFallbackAndTarget(Check check) {
+  SafetyGuardianConfig config;
+  config.elka.enabled = true;
+  config.elka.exit_on_completion = false;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  for (bool short_reference : {false, true}) {
     auto injector = std::make_shared<DependencyInjector>();
     injector->internal()->Init();
     injector->internal()->set_config(config);
     TrajectorySearchTask search(injector);
     auto frame = MakeFutureOverlapFrame(config);
-    auto* ego = frame.mutable_ego_model();
-    ego->ego_lane_centerline_trajectory_valid = true;
-    for (double x : {0.0, 20.0, 40.0}) {
-      WorldModelTrajectoryPoint point;
-      point.x = point.s = x;
-      point.y = 1.0;
-      point.v = ego->state.speed_mps;
-      point.relative_time = x / point.v;
-      ego->ego_lane_centerline_trajectory.push_back(point);
+    PrepareElkaFrame(&frame, RiskSeverity::IMMINENT, short_reference ? 15.0 : 80.0);
+    auto* free_l = &frame.mutable_safety_codriver_model()->action_workspace
+                       .mutable_search_space()->lateral_free_l;
+    free_l->lat_search_space = {{0.5, 1.5}};
+    if (short_reference) {
+      injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
+      injector->internal()->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+    } else {
+      RiskEvidence collision;
+      collision.type = RiskType::SIDE_MERGING;
+      collision.severity = RiskSeverity::IMMINENT;
+      frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(collision);
     }
-    RiskEvidence evidence;
-    evidence.type = RiskType::EGO_ROAD_DEPARTURE;
-    evidence.severity = RiskSeverity::WARNING;
-    frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
     GuardianOutput output;
-    check(search.Execute(&frame, &output), "road departure ELKA gate executes");
-    const auto& selected =
-        frame.safety_codriver_model().action_workspace.selected_trajectory();
-    check(selected.valid == upgrade_enabled,
-          "disabled road departure upgrade blocks ELKA even at WARNING threshold");
+    check(search.Execute(&frame, &output), "ELKA target/fallback frame executes");
+    const auto& selected = frame.safety_codriver_model().action_workspace.selected_trajectory();
+    check(selected.valid, "ELKA or its normal-search fallback supplies a candidate");
+    if (short_reference) {
+      check(selected.reason.find("elka pursuit") == std::string::npos &&
+                selected.reason.find("lat_search dodge") != std::string::npos &&
+                frame.safety_codriver_model().lateral_escape_debug.candidates.size() > 1,
+            "failed ELKA falls through BRAKE_ONLY into normal lateral search");
+    } else {
+      check(selected.reason.find("elka pursuit") == 0 &&
+                std::fabs(selected.current_target_l_m - 0.5) < 1e-9,
+            "ELKA uses nearest feasible lat_search target despite other collision evidence");
+    }
   }
+}
+
+template <typename Check>
+void TestElkaRequiresCollisionBaseline(Check check) {
+  SafetyGuardianConfig config;
+  config.elka.enabled = true;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  auto frame = MakeFutureOverlapFrame(config);
+  PrepareElkaFrame(&frame, RiskSeverity::IMMINENT);
+  frame.mutable_ego_model()->ego_predicted_trajectory = {};
+  TrajectorySearchTask search(injector);
+  GuardianOutput output;
+  check(search.Execute(&frame, &output) && !HasElkaCandidate(frame),
+        "ELKA does not bypass search admission when collision baseline is missing");
+  const auto& selected = frame.safety_codriver_model().action_workspace.selected_trajectory();
+  check(selected.valid && selected.reason.find("ego time trajectory unavailable") !=
+                            std::string::npos,
+        "missing collision baseline uses existing brake fallback");
+}
+
+template <typename Check>
+void TestElkaCollisionFallback(Check check) {
+  SafetyGuardianConfig config;
+  config.elka.enabled = true;
+  config.elka.exit_on_completion = false;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  config.ego_geometry.ego_front_offset_m = 1.0;
+  config.ego_geometry.ego_rear_offset_m = 1.0;
+  config.ego_geometry.ego_half_width_m = 0.8;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  auto frame = MakeFutureOverlapFrame(config);
+  PrepareElkaFrame(&frame, RiskSeverity::IMMINENT);
+  auto* free_l = &frame.mutable_safety_codriver_model()->action_workspace
+                     .mutable_search_space()->lateral_free_l;
+  free_l->lat_search_space = {{-3.0, 3.0}};
+  WorldModelObstacle obstacle;
+  obstacle.id = 123;
+  obstacle.x = 18.0;
+  obstacle.length = 2.0;
+  obstacle.width = 0.5;
+  obstacle.is_static = true;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  frame.mutable_world_model()->processed_prediction_obstacles.push_back(obstacle);
+  TrajectorySearchTask search(injector);
+  GuardianOutput output;
+  check(search.Execute(&frame, &output), "ELKA collision fallback executes");
+  const auto& debug = frame.safety_codriver_model().lateral_escape_debug;
+  check(debug.candidates.size() > 1 &&
+            debug.candidates.front().candidate_id.find("ELKA:") == 0 &&
+            !debug.candidates.front().valid,
+        "colliding ELKA is rejected before normal search candidates");
+  const auto& selected = frame.safety_codriver_model().action_workspace.selected_trajectory();
+  check(selected.valid && selected.reason.find("elka pursuit") == std::string::npos,
+        "ELKA collision failure returns normal search or braking fallback");
+}
+
+Frame MakeRoadExitFrame(const SafetyGuardianConfig& config,
+                       double boundary_y, bool occ = false,
+                       uint64_t sequence = 562, double timestamp = 10.0) {
+  auto frame = MakeFutureOverlapFrame(config, InputSnapshot{}, sequence, timestamp);
+  auto* ego = frame.mutable_ego_model();
+  std::vector<WorldModelTrajectoryPoint> path;
+  for (int i = 0; i <= 80; ++i) {
+    WorldModelTrajectoryPoint point;
+    point.x = point.s = i;
+    path.push_back(point);
+  }
+  EgoLongitudinalMotionEstimate motion;
+  motion.valid = true;
+  motion.speed_mps = ego->state.speed_mps;
+  BuildEgoPredictedTrajectory(*ego, path, motion, config.ego_predicted_trajectory,
+      config.ego_geometry, config.ego_geometry.trailer,
+      &ego->planning_ego_predicted_trajectory);
+  auto* world = frame.mutable_world_model();
+  if (occ) {
+    WorldModelOccPolygon rail;
+    rail.type = kOccGuardrailType;
+    rail.sub_type = kOccGuardrailSubType;
+    rail.points = {{-50.0, boundary_y}, {100.0, boundary_y}};
+    world->has_processed_occ_polygons = true;
+    world->processed_occ_polygons.push_back(rail);
+  } else {
+    WorldModelLaneLine line;
+    line.type = boundary_y > 0.0 ? "LEFT_ROAD_BOUNDARY" : "RIGHT_ROAD_BOUNDARY";
+    line.points = {{-50.0, boundary_y}, {100.0, boundary_y}};
+    world->has_lane_lines = true;
+    world->lane_lines.push_back(line);
+  }
+  return frame;
+}
+
+template <typename Check>
+void TestElkaRollingHorizonAndHandback(Check check, double target_side) {
+  SafetyGuardianConfig config;
+  config.elka.enabled = true;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  config.elka.exit_on_completion = false;
+  config.elka.brake_enabled = false;
+  config.elka.max_active_sec = 5.0;  // Legacy config must not impose a timeout.
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  TrajectorySearchTask search(injector);
+  GuardianOutput output;
+  // Unsafe primary planning prevents handback, not WARNING itself. Continue
+  // past both the initial 3s path and the removed 5s timeout.
+  for (int step = 0; step < 80; ++step) {
+    auto frame = MakeRoadExitFrame(config, 3.0, false,
+                                   700 + step, 10.0 + step * 0.1);
+    frame.mutable_ego_model()->state.world_x = step * 0.75;
+    PrepareElkaFrame(&frame, step == 0 ? RiskSeverity::IMMINENT
+                                     : RiskSeverity::WARNING);
+    for (auto& vertex : frame.mutable_ego_model()
+             ->planning_ego_predicted_trajectory.trajectory_samples.back()
+             .tractor_polygon) {
+      vertex.y += 2.0;
+    }
+    auto& intervals = frame.mutable_safety_codriver_model()->action_workspace
+                          .mutable_search_space()->lateral_free_l.lat_search_space;
+    const double clearance = step == 0 ? 0.6 : step == 1 ? 0.2 :
+                             step == 20 ? 0.8 : 0.0;
+    double expected_target = target_side * clearance;
+    intervals = target_side < 0.0
+        ? std::vector<LateralLInterval>{{-2.0, -clearance}}
+        : std::vector<LateralLInterval>{{clearance, 2.0}};
+    if (step == 10) {
+      intervals = {{-2.0, -1.0}, {0.3, 1.0}};
+      expected_target = 0.3;
+    }
+    check(search.Execute(&frame, &output) && HasElkaCandidate(frame),
+          "ELKA refreshes on every warning frame beyond its initial horizon");
+    const auto& selected = frame.safety_codriver_model().action_workspace
+                               .selected_trajectory();
+    check(selected.valid && selected.points.size() > 2 &&
+              std::fabs(selected.points.back().relative_time - 3.0) < 1e-9 &&
+              selected.points.back().x > 15.0 &&
+              std::fabs(selected.create_time_sec - frame.timestamp_sec()) < 1e-9,
+          "continuation publishes a fresh complete 3s path ahead of ego");
+    check(std::fabs(selected.current_target_l_m - expected_target) < 1e-9,
+          "ELKA refreshes the nearest feasible target as space expands or contracts");
+    check(selected.stitch.valid && !selected.stitch.samples.empty(),
+          "changing ELKA targets preserves the sampled stitch for the next frame");
+    check(selected.severity == (step == 0 ? RiskSeverity::IMMINENT
+                                         : RiskSeverity::WARNING) &&
+              frame.safety_codriver_model().risk_ledger.evidences().size() == 1,
+          "continuation leaves evidence and severity unchanged");
+    if (step > 0) {
+      check(frame.safety_codriver_model().lateral_escape_debug.avoidance_reason
+                    .find("planning path near road boundary") != std::string::npos,
+            "rolling correction preserves the actual handback blocker in debug");
+    }
+    CaptureFollowedEscapePath(injector->internal().get(), frame, selected);
+  }
+  for (int step = 0; step < 3; ++step) {
+    auto frame = MakeRoadExitFrame(config, 3.0, false,
+                                   800 + step, 18.0 + step * 0.1);
+    PrepareElkaFrame(&frame, RiskSeverity::WARNING);
+    if (step == 1) frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+    check(search.Execute(&frame, &output), "ELKA handback frame executes");
+    if (step < 2) {
+      const auto& selected = frame.safety_codriver_model().action_workspace
+                                 .selected_trajectory();
+      check(HasElkaCandidate(frame) && selected.valid &&
+                selected.severity == (step == 0 ? RiskSeverity::WARNING
+                                                : RiskSeverity::NONE),
+            "safe planning confirms handback across forecast WARNING and empty evidence");
+      CaptureFollowedEscapePath(injector->internal().get(), frame, selected);
+    } else {
+      check(!HasElkaCandidate(frame) &&
+                injector->internal()->search_fsm_state() == SearchFsmState::IDLE &&
+                !injector->internal()->followed_escape_path().valid,
+            "original clear-frame confirmation ends rolling ELKA");
+    }
+  }
+  auto warning = MakeRoadExitFrame(config, 3.0, false, 900, 18.3);
+  PrepareElkaFrame(&warning, RiskSeverity::WARNING);
+  check(search.Execute(&warning, &output) && !HasElkaCandidate(warning),
+        "WARNING cannot start a new episode after handback");
+}
+
+template <typename Check>
+void TestRoadExitUsesExistingInflation(Check check) {
+  for (bool occ : {false, true}) {
+    for (double buffer : {0.0, 0.2, 0.35}) {
+      for (int side : {1, -1}) {
+        SafetyGuardianConfig config;
+        config.ego_geometry.collision_buffer_m = buffer;
+        config.lateral_escape.planning_ego_collision_buffer_m = 1.0;
+        // Isolate planning clearance from the independent current-body alarm.
+        config.planning_monitor.road_departure_occ_guardrail_margin_m = 0.0;
+        const uint8_t sides = side > 0 ? 1u : 2u;
+        for (double clearance : {0.39, 0.4, 0.41}) {
+          const double edge = side * (config.ego_geometry.ego_half_width_m +
+                                      buffer + clearance);
+          const auto frame = MakeRoadExitFrame(config, edge, occ);
+          std::string reason;
+          check(PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+                    frame, config, 4.0, sides, &reason) == (clearance >= 0.4),
+                "road/guardrail exit keeps unified body inflation and adds 0.4m once");
+        }
+      }
+    }
+  }
+  SafetyGuardianConfig config;
+  auto angled = MakeRoadExitFrame(config, 3.0);
+  const double intercept = config.ego_geometry.ego_half_width_m +
+      config.ego_geometry.collision_buffer_m + 0.43 +
+      0.5 * (config.ego_geometry.ego_rear_offset_m +
+             config.ego_geometry.collision_buffer_m);
+  for (auto& point : angled.mutable_world_model()->lane_lines.front().points) {
+    point.y = intercept + 0.5 * point.x;
+  }
+  std::string angled_reason;
+  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+            angled, config, 4.0, 1u, &angled_reason),
+        "angled boundary uses actual segment clearance instead of only y separation");
+  auto frame = MakeRoadExitFrame(config, 2.0);
+  config.lateral_escape.planning_road_boundary_clearance_m = 0.6;
+  std::string reason;
+  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+            frame, config, 4.0, 1u, &reason), "exit margin is configurable");
+  config.lateral_escape.planning_road_boundary_clearance_m = 0.4;
+  auto& planning = frame.mutable_ego_model()->planning_ego_predicted_trajectory;
+  auto& future = planning.trajectory_samples.back();
+  for (auto& vertex : future.tractor_polygon) vertex.y += 1.0;
+  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+            frame, config, 4.0, 1u, &reason),
+        "exit checks primary planning prediction even if active safety path is clear");
+  check(PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+            frame, config, 1.0, 1u, &reason),
+        "boundary exit uses existing planning-clear time horizon");
+  planning.trajectory_samples.front().tractor_polygon.clear();
+  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+            frame, config, 4.0, 1u, &reason), "missing current body cannot confirm exit");
+}
+
+template <typename Check>
+void TestRoadExitTrailerAndCoverage(Check check) {
+  SafetyGuardianConfig config;
+  auto frame = MakeRoadExitFrame(config, 3.0);
+  frame.mutable_ego_model()->state.lateral_speed_mps = 0.5;
+  auto* world = frame.mutable_world_model();
+  WorldModelLaneLine right;
+  right.type = "RIGHT_ROAD_BOUNDARY";
+  right.points = {{-50.0, -2.0}, {100.0, -2.0}};
+  world->lane_lines.push_back(right);
+  auto& samples = frame.mutable_ego_model()->planning_ego_predicted_trajectory
+                      .trajectory_samples;
+  for (auto& sample : samples) {
+    sample.trailer_valid = true;
+    sample.trailer_polygon = geometry::BuildVehicleBoxFromReference(
+        {sample.x - 9.0, -0.4}, 0.0, 9.0, 3.0, 1.5);
+  }
+  std::string reason;
+  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+            frame, config, 4.0, 1u, &reason),
+        "exit checks trailer on both sides regardless of lateral movement direction");
+  world->lane_lines.clear();
+  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+            frame, config, 4.0, 1u, &reason) && reason.find("coverage") != std::string::npos,
+        "missing departing-side boundaries cannot confirm exit");
+  auto short_frame = MakeRoadExitFrame(config, 3.0);
+  short_frame.mutable_world_model()->lane_lines.front().points.back().x = 10.0;
+  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+            short_frame, config, 4.0, 1u, &reason),
+        "exit does not extrapolate short road boundaries over the planning horizon");
+}
+
+template <typename Check>
+void TestRoadExitVirtualCoverageAndCurrentBody(Check check) {
+  SafetyGuardianConfig config;
+  std::string reason;
+  for (int side : {1, -1}) {
+    auto frame = MakeRoadExitFrame(config, side * 1.3);
+    auto& edge = frame.mutable_world_model()->lane_lines.front();
+    for (auto& point : edge.points) {
+      point.has_boundary_type = true;
+      point.boundary_type = 4;  // Explicit VIRTUAL, not an unobserved edge.
+    }
+    const uint8_t required_side = side > 0 ? 1u : 2u;
+    check(PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+              frame, config, 4.0, required_side, &reason),
+          "observed virtual edge covers recovery side without acting as a wall");
+    check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+              frame, config, 4.0, side > 0 ? 2u : 1u, &reason),
+          "opposite virtual edge cannot cover the departing side");
+    for (auto& point : edge.points) point.boundary_type = 0;
+    check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+              frame, config, 4.0, required_side, &reason),
+          "NONE boundary type does not prove observed virtual coverage");
+    for (auto& point : edge.points) point.boundary_type = 4;
+    edge.points.back().x = 10.0;
+    check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+              frame, config, 4.0, required_side, &reason),
+          "virtual coverage also cannot be extrapolated beyond its observed extent");
+    edge.points.back().x = 100.0;
+    WorldModelLaneLine hard_edge;
+    hard_edge.type = edge.type;
+    hard_edge.points = {{-50.0, side * 1.8}, {100.0, side * 1.8}};
+    frame.mutable_world_model()->lane_lines.push_back(hard_edge);
+    check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+              frame, config, 4.0, required_side, &reason),
+          "virtual coverage never bypasses an unsafe observed physical edge");
+  }
+  auto frame = MakeRoadExitFrame(config, 3.0);
+  auto* world = frame.mutable_world_model();
+  world->has_ego_region_map = true;
+  world->ego_region_map.valid = true;
+  world->ego_region_map.tractor_polygon = geometry::BuildVehicleBoxFromReference(
+      {0.0, 1.6}, 0.0, config.ego_geometry.ego_front_offset_m,
+      config.ego_geometry.ego_rear_offset_m, config.ego_geometry.ego_half_width_m);
+  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+            frame, config, 4.0, 1u, &reason) &&
+            reason.find("current body") != std::string::npos,
+        "actual body near the curb blocks handback even if planning starts clear");
+}
+
+template <typename Check>
+void TestTimedPlanningZeroPose(Check check) {
+  SafetyGuardianConfig config;
+  auto frame = MakeRoadExitFrame(config, 3.0);
+  auto* ego = frame.mutable_ego_model();
+  std::vector<WorldModelTrajectoryPoint> raw;
+  for (int i = 0; i <= 201; ++i) {
+    WorldModelTrajectoryPoint point;
+    point.relative_time = -0.018 + 0.02 * i;
+    point.x = point.s = 5.0 * point.relative_time;
+    point.v = 5.0;
+    raw.push_back(point);
+  }
+  auto geometry = config.ego_geometry;
+  geometry.collision_buffer_m = config.lateral_escape.planning_ego_collision_buffer_m;
+  auto build = [&]() {
+    BuildEgoPredictedFromTimedTrajectory(*ego, raw,
+        config.ego_predicted_trajectory, geometry, geometry.trailer,
+        &ego->planning_ego_predicted_trajectory);
+  };
+  build();
+  const auto& samples = ego->planning_ego_predicted_trajectory.trajectory_samples;
+  check(samples.size() > 2 && samples.front().relative_time == 0.0 &&
+            std::fabs(samples.front().x) < 1e-9 &&
+            std::fabs(samples[1].relative_time - 0.002) < 1e-9,
+        "timed planning interpolates zero without retiming future samples");
+  check(std::fabs(samples.front().tractor_polygon.front().x -
+            geometry.ego_front_offset_m - geometry.collision_buffer_m) < 1e-9 &&
+            raw.front().relative_time == -0.018,
+        "zero pose uses existing inflated geometry and leaves raw planning unchanged");
+  std::string reason;
+  check(PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+            frame, config, 4.0, 1u, &reason),
+        "fractional planning timestamps can confirm road-boundary clearance");
+  SafetyInternal internal;
+  internal.Init();
+  internal.set_config(config);
+  internal.set_search_fsm_state(SearchFsmState::ACTIVE);
+  internal.road_departure_recovery_sides = 1u;
+  for (uint64_t sequence = 1; sequence <= 3; ++sequence) {
+    frame.set_sequence_num(sequence);
+    check(UpdateSearchFsm(frame, &internal) ==
+              (sequence == 3 ? SearchFsmState::IDLE : SearchFsmState::ACTIVE),
+          "fractional planning timestamps release only after three clear frames");
+  }
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.trailer_jointed = true;
+  ego->has_trailer_articulation = true;
+  ego->trailer_articulation_rad = 0.1;
+  build();
+  check(samples.front().trailer_valid && samples.front().trailer_polygon.size() == 4,
+        "interpolated current pose includes the existing articulated trailer geometry");
+  ego->has_chassis = false;
+  raw.front().theta = std::acos(-1.0) - 0.01;
+  raw[1].theta = -std::acos(-1.0) + 0.01;
+  build();
+  check(std::fabs(std::fabs(samples.front().theta) - std::acos(-1.0)) < 0.011,
+        "zero-pose heading interpolation follows shortest angle across pi");
+  raw.erase(raw.begin());
+  build();
+  check(samples.front().relative_time > 0.0 &&
+            !PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+                frame, config, 4.0, 1u, &reason),
+        "missing bracketing pose is not silently retimed or accepted");
+}
+
+template <typename Check>
+void TestRoadHandbackDoesNotCreateBrake(Check check) {
+  SafetyGuardianConfig config;
+  config.elka.enabled = true;
+  config.elka.exit_on_completion = false;
+  config.elka.brake_enabled = false;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  for (auto severity : {RiskSeverity::WARNING, RiskSeverity::NONE}) {
+    auto injector = std::make_shared<DependencyInjector>();
+    injector->internal()->Init();
+    injector->internal()->set_config(config);
+    injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
+    injector->internal()->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+    injector->internal()->road_departure_recovery_sides = 1u;
+    auto frame = MakeRoadExitFrame(config, 3.0);
+    PrepareElkaFrame(&frame, severity);
+    TrajectorySearchTask search(injector);
+    TrajectoryTrackingTask tracking(injector);
+    GuardianOutput output;
+    check(search.Execute(&frame, &output) && tracking.Execute(&frame, &output) &&
+              !output.decelerate_isvalid &&
+              !frame.safety_codriver_model().action_workspace.selected_trajectory().valid,
+          "road-only WARNING or empty ledger cannot turn stale BRAKE_ONLY into braking");
+    check(injector->internal()->search_fsm_reason().find("confirm") !=
+              std::string::npos,
+          "waiting response preserves the actual handback blocker");
+  }
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  TrajectorySearchTask search(injector);
+  auto entry = MakeRoadExitFrame(config, 3.0);
+  PrepareElkaFrame(&entry, RiskSeverity::IMMINENT);
+  GuardianOutput output;
+  check(search.Execute(&entry, &output), "road handback entry plans ELKA");
+  CaptureFollowedEscapePath(injector->internal().get(), entry,
+      entry.safety_codriver_model().action_workspace.selected_trajectory());
+  injector->internal()->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+  auto next = MakeRoadExitFrame(config, 3.0);
+  next.set_sequence_num(entry.sequence_num() + 1);
+  PrepareElkaFrame(&next, RiskSeverity::WARNING);
+  check(search.Execute(&next, &output), "road WARNING follows stored ELKA path");
+  const auto& selected = next.safety_codriver_model().action_workspace.selected_trajectory();
+  check(selected.valid && selected.deceleration_mps2 == 0.0 &&
+            IsLateralEscapeType(selected.type) &&
+            injector->internal()->search_fsm_mode() == SearchFsmMode::SEARCH &&
+            HasElkaCandidate(next),
+        "road handback refreshes lateral geometry without creating a brake");
+  next.set_sequence_num(next.sequence_num() + 1);
+  next.mutable_safety_codriver_model()->risk_ledger.Clear();
+  next.mutable_safety_codriver_model()->action_workspace.mutable_search_space()
+      ->lateral_free_l.lat_search_space.clear();
+  WorldModelObstacle blocker;
+  blocker.id = 123;
+  blocker.x = 10.0;
+  blocker.length = 4.0;
+  blocker.width = 2.0;
+  blocker.is_static = true;
+  next.mutable_world_model()->processed_prediction_obstacles.push_back(blocker);
+  check(search.Execute(&next, &output), "unsafe followed path fallback executes");
+  const auto& failed = next.safety_codriver_model().action_workspace.selected_trajectory();
+  check(failed.valid && failed.type == ResponseTrajectoryType::BRAKE &&
+            failed.deceleration_mps2 == 5.0 &&
+            failed.reason.find("unsafe followed path") != std::string::npos,
+        "an actually unsafe followed path still has an explicit braking failsafe");
+}
+
+template <typename Check>
+void TestMixedRoadAndObstacleBraking(Check check) {
+  SafetyGuardianConfig config;
+  config.elka.enabled = false;
+  auto evaluate = [&](bool road, bool lateral, bool invalid_front = false) {
+    auto injector = std::make_shared<DependencyInjector>();
+    injector->internal()->Init();
+    injector->internal()->set_config(config);
+    injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
+    injector->internal()->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+    auto frame = MakeFutureOverlapFrame(config);
+    if (road) PrepareElkaFrame(&frame, RiskSeverity::CRITICAL);
+    // No lateral space: exercise the brake fallback, not successful ELKA.
+    frame.mutable_safety_codriver_model()->action_workspace.mutable_search_space()
+        ->lateral_free_l.valid = false;
+    RiskEvidence risk;
+    risk.type = lateral ? RiskType::SIDE_SQUEEZE : RiskType::FRONT_VEHICLE;
+    risk.severity = RiskSeverity::IMMINENT;
+    risk.evidence_id = "actual_obstacle_brake";
+    if (lateral) {
+      ObstacleNearDetails details;
+      details.obstacle_id = 123;
+      details.hit_left = true;
+      risk.details = details;
+    } else {
+      ObstacleCollisionDetails details;
+      details.obstacle_id = 123;
+      risk.details = details;
+    }
+    frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(risk);
+    if (!invalid_front) {
+      WorldModelObstacle obstacle;
+      obstacle.id = 123;
+      obstacle.x = lateral ? 0.0 : 35.0;
+      obstacle.y = lateral ? 4.0 : 0.0;
+      obstacle.length = 4.0;
+      obstacle.width = 2.0;
+      obstacle.vx = 2.0;
+      obstacle.sl_coordinate.valid = true;
+      obstacle.sl_coordinate.SL_s = obstacle.x;
+      obstacle.sl_coordinate.SL_s_dot = obstacle.vx;
+      frame.mutable_world_model()->processed_prediction_obstacles.push_back(obstacle);
+    }
+    TrajectorySearchTask search(injector);
+    GuardianOutput output;
+    check(search.Execute(&frame, &output), "mixed road and obstacle brake executes");
+    return frame.safety_codriver_model().action_workspace.selected_trajectory();
+  };
+  const auto side = evaluate(true, true);
+  check(side.valid && std::fabs(side.deceleration_mps2 - 3.0) < 1e-9 &&
+            side.source == RiskType::SIDE_SQUEEZE,
+        "critical road departure cannot replace lateral fallback 3 with maximum brake");
+  const auto front = evaluate(false, false);
+  const auto mixed = evaluate(true, false);
+  check(front.valid && front.deceleration_mps2 < 5.0 &&
+            std::fabs(mixed.deceleration_mps2 - front.deceleration_mps2) < 1e-9 &&
+            mixed.source == RiskType::FRONT_VEHICLE,
+        "road evidence does not mask the actual front-obstacle braking calculation");
+  check(evaluate(true, false, true).deceleration_mps2 == 5.0,
+        "confirmed front request with unavailable gap still uses maximum-brake failsafe");
+}
+
+template <typename Check>
+void TestSeparationBrakeSurvivesEvidenceLoss(Check check) {
+  SafetyGuardianConfig config;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  TrajectorySearchTask search(injector);
+  TrajectoryTrackingTask tracking(injector);
+  auto sample = [&](uint64_t sequence, double x, bool evidence,
+                    bool missing = false, bool front = false) {
+    auto base = MakeRoadExitFrame(config, 3.0);
+    Frame frame;
+    frame.Init(sequence, 10.0 + sequence * 0.1, InputSnapshot{});
+    *frame.mutable_ego_model() = base.ego_model();
+    *frame.mutable_world_model() = base.world_model();
+    if (!missing) {
+      WorldModelObstacle target;
+      target.id = 7711;
+      target.x = x;
+      target.y = 4.0;
+      target.length = 4.0;
+      target.width = 2.0;
+      frame.mutable_world_model()->processed_prediction_obstacles.push_back(target);
+    }
+    if (evidence) {
+      RiskEvidence risk;
+      risk.type = RiskType::SIDE_SQUEEZE;
+      risk.severity = RiskSeverity::IMMINENT;
+      risk.evidence_id = "original_squeeze";
+      ObstacleNearDetails details;
+      details.obstacle_id = 7711;
+      details.hit_left = true;
+      risk.details = details;
+      frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(risk);
+    }
+    if (front) {
+      RiskEvidence risk;
+      risk.type = RiskType::FRONT_VEHICLE;
+      risk.severity = RiskSeverity::CRITICAL;
+      risk.evidence_id = "fresh_front";
+      ObstacleCollisionDetails details;
+      details.obstacle_id = 9911;
+      risk.details = details;  // Confirmed request with unavailable gap: failsafe.
+      frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(risk);
+    }
+    GuardianOutput output;
+    check(search.Execute(&frame, &output) && tracking.Execute(&frame, &output),
+          "separation-brake search and output execute");
+    return output;
+  };
+  check(sample(1, 7.0, true).decelerate == -3.0,
+        "side-front squeeze starts separation brake");
+  for (uint64_t seq = 2; seq <= 6; ++seq) {
+    const auto output = sample(seq, 7.0, false, seq == 4, seq == 5);
+    check(output.decelerate_isvalid &&
+              output.decelerate == (seq == 5 ? -5.0 : -3.0) &&
+              output.controlling_evidence_id ==
+                  (seq == 5 ? "fresh_front" : "original_squeeze") &&
+              injector->internal()->search_fsm_state() == SearchFsmState::ACTIVE &&
+              injector->internal()->planning_clear_exit_count() == 0,
+          "evidence loss or target dropout retains separation brake and blocks exit");
+  }
+  check(sample(7, 20.0, false).decelerate == -3.0,
+        "first separated frame retains brake");
+  const auto releasing = sample(8, 20.0, false);
+  check(releasing.decelerate > -3.0 && releasing.decelerate < -2.7,
+        "confirmed separation gradually releases the output brake");
+  check(sample(9, 10.0, false).decelerate == -3.0,
+        "lost separation restores three-mps2 braking");
+  for (uint64_t seq = 10; seq <= 12; ++seq) {
+    check(!sample(seq, 0.0, false).decelerate_isvalid,
+          "target behind the front threshold removes separation brake without fallback");
+  }
+  check(injector->internal()->search_fsm_state() == SearchFsmState::IDLE,
+        "normal planning-clear confirmation releases after separation brake ends");
+}
+
+template <typename Check>
+void TestElkaRoadExitConfirmation(Check check) {
+  SafetyGuardianConfig config;
+  config.elka.enabled = true;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  SafetyInternal internal;
+  internal.Init();
+  internal.set_config(config);
+  auto frame = MakeRoadExitFrame(config, 3.0);
+  auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
+  RiskEvidence departure;
+  departure.type = RiskType::EGO_ROAD_DEPARTURE;
+  departure.severity = RiskSeverity::IMMINENT;
+  EgoPlanningDetails details;
+  details.side = "left";
+  departure.details = details;
+  ledger->AddEvidence(departure);
+  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
+            internal.road_departure_recovery_sides == 1u &&
+            internal.road_departure_on_active_entry,
+        "ELKA entry latches departing side for later handback");
+  departure.severity = RiskSeverity::WARNING;
+  ledger->Clear();
+  ledger->AddEvidence(departure);
+  auto& future_polygon = frame.mutable_ego_model()
+      ->planning_ego_predicted_trajectory.trajectory_samples.back().tractor_polygon;
+  for (auto& vertex : future_polygon) vertex.y += 2.0;
+  for (int i = 0; i < 4; ++i) {
+    frame.set_sequence_num(frame.sequence_num() + 1);
+    check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
+              internal.planning_clear_exit_count() == 0,
+          "unsafe primary planning prevents handback after risk drops to WARNING");
+  }
+  for (auto& vertex : future_polygon) vertex.y -= 2.0;
+  for (int i = 0; i < 2; ++i) {
+    frame.set_sequence_num(frame.sequence_num() + 1);
+    check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
+              internal.planning_clear_exit_count() == static_cast<unsigned>(i + 1),
+          "boundary-safe planning accumulates confirmation despite forecast WARNING");
+    UpdateSearchFsm(frame, &internal);
+    check(internal.planning_clear_exit_count() == static_cast<unsigned>(i + 1),
+          "same-frame boundary checks cannot count exit twice");
+  }
+  frame.mutable_world_model()->lane_lines.front().points[0].y = 1.8;
+  frame.mutable_world_model()->lane_lines.front().points[1].y = 1.8;
+  frame.set_sequence_num(frame.sequence_num() + 1);
+  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
+            internal.planning_clear_exit_count() == 0,
+        "insufficient boundary margin resets accumulated exit frames");
+  frame.mutable_world_model()->lane_lines.clear();
+  frame.set_sequence_num(frame.sequence_num() + 1);
+  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
+            internal.planning_clear_exit_count() == 0,
+        "boundary dropout retains recovery without accumulating clear frames");
+  WorldModelLaneLine line;
+  line.type = "LEFT_ROAD_BOUNDARY";
+  line.points = {{-50.0, 3.0}, {100.0, 3.0}};
+  frame.mutable_world_model()->lane_lines.push_back(line);
+  for (int i = 0; i < 3; ++i) {
+    frame.set_sequence_num(frame.sequence_num() + 1);
+    check(UpdateSearchFsm(frame, &internal) ==
+              (i == 2 ? SearchFsmState::IDLE : SearchFsmState::ACTIVE),
+          "three safe planning frames release ELKA even while forecast WARNING remains");
+  }
+  check(internal.road_departure_recovery_sides == 0 &&
+            !internal.road_departure_on_active_entry,
+        "completed handback clears road recovery and curve exemption");
+  internal.road_departure_recovery_sides = 3;
+  internal.road_departure_on_active_entry = true;
+  internal.reset_search_fsm();
+  check(internal.road_departure_recovery_sides == 0 &&
+            !internal.road_departure_on_active_entry,
+        "explicit reset clears road recovery state");
 }
 
 template <typename Check>
@@ -332,6 +1176,10 @@ void TestFutureFrontOverlap(Check check) {
 }  // namespace
 
 int main() {
+  const std::string source_path = __FILE__;
+  FLAGS_truck_config_file =
+      source_path.substr(0, source_path.find_last_of('/')) +
+      "/../../../configs/common/truck_config.pb.txt";
   SafetyInternal internal;
   internal.Init();
   Frame frame;
@@ -346,7 +1194,21 @@ int main() {
     if (!ok) { ++failures; std::cerr << message << '\n'; }
   };
   TestFutureFrontOverlap(check);
+  TestRoadDepartureTightCurveAdmission(check);
   TestRoadDepartureUpgradeSwitchGatesElka(check);
+  TestElkaFallbackAndTarget(check);
+  TestElkaCollisionFallback(check);
+  TestElkaRequiresCollisionBaseline(check);
+  TestElkaRollingHorizonAndHandback(check, -1.0);
+  TestElkaRollingHorizonAndHandback(check, 1.0);
+  TestRoadExitUsesExistingInflation(check);
+  TestRoadExitTrailerAndCoverage(check);
+  TestRoadExitVirtualCoverageAndCurrentBody(check);
+  TestElkaRoadExitConfirmation(check);
+  TestTimedPlanningZeroPose(check);
+  TestRoadHandbackDoesNotCreateBrake(check);
+  TestMixedRoadAndObstacleBraking(check);
+  TestSeparationBrakeSurvivesEvidenceLoss(check);
   check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "no evidence stays idle");
   frame.set_sequence_num(2);
   RiskEvidence warning;

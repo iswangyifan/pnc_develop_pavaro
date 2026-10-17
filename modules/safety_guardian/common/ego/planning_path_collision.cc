@@ -27,6 +27,7 @@
 #include "common/risk/lon_brake_decel.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "common/world/world_model.h"
+#include "tasks/risk/planning/planner_road_departure_check.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -347,7 +348,9 @@ bool UpdateTightCurveBrakeOnly(const Frame& frame, SafetyInternal* internal) {
   if (internal == nullptr) return false;
   if (internal->tight_curve_has_sequence &&
       internal->tight_curve_sequence == frame.sequence_num()) {
-    return internal->tight_curve_brake_only && !internal->lateral_avoidance_started;
+    return internal->tight_curve_brake_only &&
+           !internal->lateral_avoidance_started &&
+           !internal->road_departure_on_active_entry;
   }
   internal->tight_curve_has_sequence = true;
   internal->tight_curve_sequence = frame.sequence_num();
@@ -413,16 +416,34 @@ bool UpdateTightCurveBrakeOnly(const Frame& frame, SafetyInternal* internal) {
   } else {
     internal->tight_curve_clear_since = -1.0;
   }
-  return internal->tight_curve_brake_only && !internal->lateral_avoidance_started;
+  return internal->tight_curve_brake_only &&
+         !internal->lateral_avoidance_started &&
+         !internal->road_departure_on_active_entry;
 }
 
-SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
+SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal,
+                              bool separation_brake_pending) {
   if (internal == nullptr) {
     return SearchFsmState::IDLE;
   }
   UpdateTightCurveBrakeOnly(frame, internal);
   if (!internal->begin_search_fsm_update(frame.sequence_num())) {
     return internal->search_fsm_state();
+  }
+
+  bool road_departure_imminent = false;
+  for (const auto& evidence : frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.type != RiskType::EGO_ROAD_DEPARTURE) continue;
+    road_departure_imminent = road_departure_imminent ||
+        evidence.severity >= RiskSeverity::IMMINENT;
+    if (internal->config().elka.enabled &&
+        internal->config().planning_monitor.road_departure_upgrade_enabled &&
+        evidence.severity >= RiskSeverity::IMMINENT) {
+      const auto* details = std::get_if<EgoPlanningDetails>(&evidence.details);
+      internal->road_departure_recovery_sides |=
+          details != nullptr && details->side == "left" ? 1u :
+          details != nullptr && details->side == "right" ? 2u : 3u;
+    }
   }
 
   auto& hold = internal->forward_stop_hold;
@@ -446,6 +467,7 @@ SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
     internal->set_search_fsm_mode(SearchFsmMode::NONE);
     if (HasRiskAtLeastImminent(frame) || internal->followed_escape_path().valid) {
       // Risk-side evidence is already confirmed; act in the same frame.
+      internal->road_departure_on_active_entry = road_departure_imminent;
       internal->set_search_fsm_state(SearchFsmState::ACTIVE);
       internal->set_search_fsm_mode(SearchFsmMode::SEARCH);
       internal->set_search_fsm_reason(
@@ -469,6 +491,12 @@ SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
         "keep avoidance: evidence at or above imminent");
     return SearchFsmState::ACTIVE;
   }
+  if (separation_brake_pending) {
+    internal->reset_planning_clear_exit_count();
+    internal->set_search_fsm_reason(
+        "keep avoidance: squeeze separation brake pending");
+    return SearchFsmState::ACTIVE;
+  }
   if (!frame.ego_model()
            .planning_ego_predicted_trajectory.HasTimeTrajectory()) {
     internal->reset_planning_clear_exit_count();
@@ -481,6 +509,21 @@ SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
     internal->set_search_fsm_reason(
         "keep followed escape while planning path still collides");
     return SearchFsmState::ACTIVE;
+  }
+  if (internal->road_departure_recovery_sides != 0) {
+    std::string reason;
+    // A yaw-rate forecast (including held WARNING evidence) does not describe
+    // whether the primary driver's path is safe to resume. Check that path
+    // and the current body directly instead of waiting for all warnings to end.
+    const bool boundary_clear =
+        PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+            frame, config, PlanningCollisionTtcSec(config),
+            internal->road_departure_recovery_sides, &reason);
+    if (!boundary_clear) {
+      internal->reset_planning_clear_exit_count();
+      internal->set_search_fsm_reason(reason);
+      return SearchFsmState::ACTIVE;
+    }
   }
   internal->note_planning_clear_exit_frame(frame.sequence_num());
   const std::size_t required = std::max<std::size_t>(

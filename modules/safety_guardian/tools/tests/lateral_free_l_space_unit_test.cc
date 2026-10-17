@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -387,9 +388,71 @@ void TestFreeLOccupiesStaticInside3sWindow() {
       BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
   ExpectTrue(space.valid, "static-in-3s-window scene should be valid");
   ExpectNear(space.window_front_m, 5.0, 1.0e-6,
-             "moving/boundary window stays 0.5s");
+             "moving window stays 0.5s");
   ExpectTrue(HasInterval(space.occupied, 2.0, 4.0, 0.05),
              "static 25m ahead at 10 m/s should occupy under the 3s window");
+}
+
+void TestBoundariesUseStatic3sWindow() {
+  struct WindowCase {
+    double speed;
+    double start_x;
+    double end_x;
+    bool occupied;
+  };
+  for (const auto& sample : std::vector<WindowCase>{
+           {10.0, 20.0, 24.0, true},
+           {-10.0, 20.0, 24.0, true},
+           {10.0, 38.0, 40.0, false},
+           {10.0, -9.0, -8.0, false},
+           {0.0, 9.0, 10.0, true},
+           {1.0, 9.0, 10.0, true},
+           {0.0, 13.0, 14.0, false}}) {
+    for (const std::string kind : {"ROAD_BOUNDARY", "GUARDRAIL", "OCC"}) {
+      for (double side : {-1.0, 1.0}) {
+        WorldModel world;
+        AddStraightLeadReferenceLine(&world);
+        const double y = side * 3.0;
+        if (kind == "OCC") {
+          WorldModelOccPolygon rail;
+          rail.type = kOccGuardrailType;
+          rail.sub_type = kOccGuardrailSubType;
+          rail.is_static = true;
+          rail.points = {{sample.start_x, y}, {sample.end_x, y}};
+          world.has_processed_occ_polygons = true;
+          world.processed_occ_polygons.push_back(rail);
+        } else {
+          WorldModelLaneLine line;
+          line.type = kind;
+          line.points = {{sample.start_x, y}, {sample.end_x, y}};
+          world.has_lane_lines = true;
+          world.lane_lines.push_back(line);
+        }
+        const auto space = BuildLateralFreeLSpace(
+            world, MakeEgo(sample.speed), 6.521, -1.454, 1.275, 0.2, 0.2,
+            0.6, 6.0, 0.8);
+        const std::string label = kind + " speed=" +
+            std::to_string(sample.speed) + " start=" +
+            std::to_string(sample.start_x) + " side=" + std::to_string(side);
+        ExpectTrue(space.valid, label + " is valid");
+        if (sample.occupied) {
+          const double edge = side * (3.0 - 0.8);
+          ExpectTrue(HasInterval(space.occupied,
+                         side < 0.0 ? -6.0 : edge,
+                         side < 0.0 ? edge : 6.0, 1.0e-6),
+                     label + " contributes static occupancy with boundary buffer");
+          const double center_edge = side * (3.0 - 0.8 - 1.275 - 0.2);
+          ExpectTrue(HasInterval(space.lat_search_space,
+                         side < 0.0 ? center_edge : 0.0,
+                         side < 0.0 ? 0.0 : center_edge, 1.0e-6),
+                     label + " preserves body half-width and search buffer");
+        } else {
+          ExpectTrue(space.occupied.empty(),
+                     label + " outside static bumper window stays excluded");
+        }
+      }
+    }
+  }
 }
 
 void TestFreeLStaticOutsideWindowDoesNotOccupy() {
@@ -662,6 +725,164 @@ void TestSearchSpaceUsesBoundaryBuffer() {
                  "lat_search adds half-width and existing 0.2m margin");
     }
   }
+}
+
+LateralFreeLSpace MakeClosingBoundarySpace(const EgoModel& ego, double heading,
+                                         int boundary_kind, bool reverse,
+                                         double closing_time = 0.5) {
+  WorldModel world;
+  AddAngledLeadReferenceLine(&world, heading);
+  const double c = std::cos(heading);
+  const double s = std::sin(heading);
+  for (double side : {-1.0, 1.0}) {
+    WorldModelLaneLine line;
+    line.type = boundary_kind == 1 ? "GUARDRAIL" : "ROAD_BOUNDARY";
+    for (double arc : {-10.0, 10.0, 30.0}) {
+      line.points.push_back(
+          WorldModelLanePoint{arc * c - side * 6.0 * s,
+                               arc * s + side * 6.0 * c});
+    }
+    if (reverse) std::reverse(line.points.begin(), line.points.end());
+    if (boundary_kind == 2) {
+      WorldModelOccPolygon rail;
+      rail.type = kOccGuardrailType;
+      rail.sub_type = kOccGuardrailSubType;
+      rail.is_static = true;
+      for (const auto& p : line.points) rail.points.push_back({p.x, p.y});
+      world.has_processed_occ_polygons = true;
+      world.processed_occ_polygons.push_back(rail);
+    } else {
+      world.has_lane_lines = true;
+      world.lane_lines.push_back(line);
+    }
+  }
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  *frame.mutable_world_model() = world;
+  *frame.mutable_ego_model() = ego;
+  SafetyGuardianConfig config;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_half_width_m = 1.275;
+  config.lateral_escape.occupied_boundary_buffer_m = 0.8;
+  config.lateral_escape.occupied_boundary_closing_time_sec = closing_time;
+  config.lateral_escape.lateral_domain_m = 10.0;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  SearchSpaceTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "closing boundary space executes");
+  return frame.safety_codriver_model().action_workspace.search_space()
+      .lateral_free_l;
+}
+
+void ExpectClosingBoundaryEdges(const LateralFreeLSpace& space,
+                               double extra_left, double extra_right) {
+  ExpectTrue(space.valid, "closing boundary space is valid");
+  const double left = 5.2 - extra_left;
+  const double right = -5.2 + extra_right;
+  ExpectTrue(HasInterval(space.occupied, left, 10.0, 1e-6),
+             "left boundary uses its own front corner closing speed");
+  ExpectTrue(HasInterval(space.occupied, -10.0, right, 1e-6),
+             "right boundary uses its own front corner closing speed");
+  ExpectTrue(HasInterval(space.lat_search_space, right + 1.475, 0.0, 1e-6) &&
+                 HasInterval(space.lat_search_space, 0.0, left - 1.475, 1e-6),
+             "search space adds the existing half-width and search buffer");
+}
+
+void TestBoundaryClosingSpeedMargin() {
+  for (int kind : {0, 1, 2}) {
+    for (bool reverse : {false, true}) {
+      auto ego = MakeEgo(7.063802);
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, 0.0, kind, reverse), 0.0, 0.0);
+      for (double side : {-1.0, 1.0}) {
+        ego.state.lateral_speed_mps = side * 0.6;
+        ExpectClosingBoundaryEdges(
+            MakeClosingBoundarySpace(ego, 0.0, kind, reverse),
+            side > 0.0 ? 0.3 : 0.0, side < 0.0 ? 0.3 : 0.0);
+      }
+      ego.state.lateral_speed_mps = 0.0;
+      ego.state.yaw_rate = -0.071565;
+      const double heading = 9.792141221770564 * std::acos(-1.0) / 180.0;
+      const double closing = ego.state.speed_mps * std::sin(heading) -
+          ego.state.yaw_rate *
+              (6.521 * std::cos(heading) - 1.275 * std::sin(heading));
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, heading, kind, reverse),
+          0.0, 0.5 * closing);
+      // Mirror both the scene and motion to exercise the left front corner.
+      ego.state.yaw_rate *= -1.0;
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, -heading, kind, reverse),
+          0.5 * closing, 0.0);
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, -heading, kind, reverse, 0.0),
+          0.0, 0.0);
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, -heading, kind, reverse, 0.25),
+          0.25 * closing, 0.0);
+      // The rear corner closes faster here; it must not determine the margin.
+      ego.state.lateral_speed_mps = -1.0;
+      ego.state.yaw_rate = 0.1;
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, 0.0, kind, reverse),
+          0.0, 0.5 * (1.0 - 0.1 * 6.521));
+      ego.state.yaw_rate = std::numeric_limits<double>::quiet_NaN();
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, 0.0, kind, reverse), 0.0, 0.0);
+      ego.state.yaw_rate = 0.0;
+      ego.state.lateral_speed_mps = std::numeric_limits<double>::infinity();
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, 0.0, kind, reverse), 0.0, 0.0);
+      ego = MakeEgo(7.0);
+      ego.has_state = false;
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, 0.0, kind, reverse), 0.0, 0.0);
+      ego = MakeEgo(7.0);
+      ego.state.lateral_speed_mps = 30.0;
+      const auto blocked = MakeClosingBoundarySpace(ego, 0.0, kind, reverse);
+      ExpectTrue(blocked.valid && blocked.lat_search_space.empty() &&
+                     HasInterval(blocked.occupied, -10.0, 10.0, 1e-6),
+                 "inward shift crossing LEAD retains side and can block space");
+    }
+  }
+}
+
+void TestBoundaryClosingNormalProjection() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  AddRoadBoundary(&world, "left", 20.0);
+  AddRoadBoundary(&world, "right", -20.0);
+  for (auto& line : world.lane_lines) {
+    for (auto& point : line.points) point.y += 0.2 * point.x;
+  }
+  const auto ego = MakeEgo(10.0);
+  const auto baseline = BuildLateralFreeLSpace(
+      world, ego, 6.521, -1.454, 1.275, 0.2, 0.2, 0.0, 30.0, 0.8, 0.0);
+  const auto dynamic = BuildLateralFreeLSpace(
+      world, ego, 6.521, -1.454, 1.275, 0.2, 0.2, 0.0, 30.0, 0.8, 0.5);
+  ExpectTrue(baseline.valid && dynamic.valid &&
+                 baseline.occupied.size() == 2 && dynamic.occupied.size() == 2,
+             "slanted boundaries retain both occupied sides");
+  if (baseline.occupied.size() == 2 && dynamic.occupied.size() == 2) {
+    ExpectNear(dynamic.occupied.front().l_max - baseline.occupied.front().l_max,
+               0.5 * 10.0 * 0.2 / 1.04, 1e-6,
+               "normal displacement is projected back onto LEAD l");
+    ExpectNear(dynamic.occupied.back().l_min, baseline.occupied.back().l_min,
+               1e-6, "the receding boundary gets no dynamic margin");
+  }
+  // Duplicate points have no tangent: retain the static boundary constraint.
+  world.lane_lines.clear();
+  AddRoadBoundary(&world, "right", -6.0);
+  world.lane_lines.back().points = {{0.0, -6.0}, {0.0, -6.0}};
+  auto closing_ego = MakeEgo(10.0);
+  closing_ego.state.lateral_speed_mps = -1.0;
+  const auto no_tangent = BuildLateralFreeLSpace(
+      world, closing_ego, 6.521, -1.454, 1.275, 0.2, 0.2,
+      0.0, 10.0, 0.8, 0.5);
+  ExpectTrue(HasInterval(no_tangent.occupied, -10.0, -5.2, 1e-6),
+             "missing boundary direction retains the base margin");
 }
 
 void FillStraightPredictedTrajectory(EgoModel* ego, double speed_mps) {
@@ -1618,6 +1839,9 @@ void TestTrajectorySearchHoldLonBrakeKeepsFollowedPathGeometry() {
   auto* ego = frame.mutable_ego_model();
   ego->state.speed_mps = 10.0;
   ego->chassis.speed_mps = 10.0;
+  // Replace the 6m/s fixture instead of appending another 0..20m path,
+  // which would fold its regenerated endpoint back to the ego origin.
+  ego->ego_predicted_trajectory = {};
   FillStraightPredictedTrajectory(ego, 10.0);
   AddPlanningPathBox(&frame, 8.0, -2.0);
 
@@ -2002,6 +2226,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestFreeLStopsAtObstacleCollisionTime();
   deepway::safety_guardian::TestFreeLOccupiesStaticAtT0Only();
   deepway::safety_guardian::TestFreeLOccupiesStaticInside3sWindow();
+  deepway::safety_guardian::TestBoundariesUseStatic3sWindow();
   deepway::safety_guardian::TestFreeLStaticOutsideWindowDoesNotOccupy();
   deepway::safety_guardian::TestFreeLIgnoresRawPredictionObstacles();
   deepway::safety_guardian::TestFreeLIgnoresNonPrimaryDebugObstacles();
@@ -2013,6 +2238,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestOccupiedUsesObstacleBuffer();
   deepway::safety_guardian::TestSearchSpaceTaskStoresFreeL();
   deepway::safety_guardian::TestSearchSpaceUsesBoundaryBuffer();
+  deepway::safety_guardian::TestBoundaryClosingSpeedMargin();
+  deepway::safety_guardian::TestBoundaryClosingNormalProjection();
   if (argc > 1 && std::string(argv[1]) == "--free-l-only") {
     using namespace deepway::safety_guardian;
     WorldModel world;

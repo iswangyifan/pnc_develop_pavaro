@@ -19,6 +19,8 @@ namespace {
 
 namespace geom = ::deepway::safety_guardian::geometry;
 
+constexpr int kVirtualRoadBoundaryType = 4;
+
 enum class LateralDir { kNone = 0, kLeft = 1, kRight = 2 };
 
 struct VehiclePoint {
@@ -164,7 +166,8 @@ bool InterpolateYAtX(const WorldModelLaneLine& line, double target_x,
 
 bool FindLaneBoundaryY(const WorldModel& world_model, double target_x,
                        const PlanningMonitorConfig& config, int side,
-                       double* y_at_x) {
+                       double* y_at_x,
+                       const WorldModelLaneLine** matched_line = nullptr) {
   if (y_at_x == nullptr || side == 0) {
     return false;
   }
@@ -201,9 +204,11 @@ bool FindLaneBoundaryY(const WorldModel& world_model, double target_x,
     if (side > 0 && y < best_y) {
       found = true;
       best_y = y;
+      if (matched_line != nullptr) *matched_line = &line;
     } else if (side < 0 && y > best_y) {
       found = true;
       best_y = y;
+      if (matched_line != nullptr) *matched_line = &line;
     }
   }
   if (!found) {
@@ -260,7 +265,8 @@ void AppendGuardrailYsAtX(const std::vector<WorldModelOccPoint>& points,
 
 bool FindOccGuardrailY(const WorldModel& world_model, double target_x,
                        const PlanningMonitorConfig& config, int side,
-                       double* y_at_x) {
+                       double* y_at_x,
+                       const WorldModelOccPolygon** matched_polygon = nullptr) {
   if (y_at_x == nullptr || side == 0 ||
       !world_model.HasProcessedOccPolygons()) {
     return false;
@@ -286,9 +292,11 @@ bool FindOccGuardrailY(const WorldModel& world_model, double target_x,
       if (side > 0 && y < best_y) {
         found = true;
         best_y = y;
+        if (matched_polygon != nullptr) *matched_polygon = &polygon;
       } else if (side < 0 && y > best_y) {
         found = true;
         best_y = y;
+        if (matched_polygon != nullptr) *matched_polygon = &polygon;
       }
     }
   }
@@ -323,15 +331,27 @@ const FreeSpaceSample* NearestFreespaceSample(const FreeSpace& freespace,
 
 void PlannerRoadDepartureCheck::Reset() { consecutive_hit_frames_ = 0; }
 
+void PlannerRoadDepartureCheck::AddBoundaryHit(
+    const BoundaryHit& hit, std::vector<BoundaryHit>* hits) {
+  const auto duplicate = std::find_if(hits->begin(), hits->end(),
+      [&](const BoundaryHit& other) {
+        return hit.lane == other.lane && hit.guardrail == other.guardrail &&
+               hit.side == other.side;
+      });
+  if (duplicate == hits->end()) hits->push_back(hit);
+}
+
 bool PlannerRoadDepartureCheck::EvaluateLaneBoundary(
     const Frame& frame, const PlanningMonitorConfig& config,
-    double ego_half_width_m, std::string* side, double* exceed_m) const {
+    double ego_half_width_m, std::string* side, double* exceed_m,
+    std::vector<BoundaryHit>* hits) const {
   const auto& world_model = frame.world_model();
   if (!world_model.HasLaneLines()) {
     return false;
   }
   const double margin = config.road_departure_margin_m;
   const LateralDir lateral_dir = DetermineLateralDir(frame);
+  bool hit = false;
   for (const auto& vertex : CollectEgoEdges(frame, ego_half_width_m)) {
     // Trailer vertices: only allow boundary crossing on the side matching
     // lateral movement direction. During lane changes, incorrect trailer
@@ -344,32 +364,38 @@ bool PlannerRoadDepartureCheck::EvaluateLaneBoundary(
 
     if (allow_left) {
       double left_y = 0.0;
-      if (FindLaneBoundaryY(world_model, vertex.x, config, 1, &left_y) &&
+      const WorldModelLaneLine* boundary = nullptr;
+      if (FindLaneBoundaryY(world_model, vertex.x, config, 1, &left_y, &boundary) &&
           vertex.y >= left_y - margin) {
-        if (side != nullptr) {
+        if (!hit && side != nullptr) {
           *side = "left";
         }
-        if (exceed_m != nullptr) {
+        if (!hit && exceed_m != nullptr) {
           *exceed_m = vertex.y - left_y;
         }
-        return true;
+        if (hits == nullptr) return true;
+        AddBoundaryHit({boundary, nullptr, 1}, hits);
+        hit = true;
       }
     }
     if (allow_right) {
       double right_y = 0.0;
-      if (FindLaneBoundaryY(world_model, vertex.x, config, -1, &right_y) &&
+      const WorldModelLaneLine* boundary = nullptr;
+      if (FindLaneBoundaryY(world_model, vertex.x, config, -1, &right_y, &boundary) &&
           vertex.y <= right_y + margin) {
-        if (side != nullptr) {
+        if (!hit && side != nullptr) {
           *side = "right";
         }
-        if (exceed_m != nullptr) {
+        if (!hit && exceed_m != nullptr) {
           *exceed_m = right_y - vertex.y;
         }
-        return true;
+        if (hits == nullptr) return true;
+        AddBoundaryHit({boundary, nullptr, -1}, hits);
+        hit = true;
       }
     }
   }
-  return false;
+  return hit;
 }
 
 bool PlannerRoadDepartureCheck::EvaluateFreespace(
@@ -432,13 +458,15 @@ bool PlannerRoadDepartureCheck::EvaluateFreespace(
 
 bool PlannerRoadDepartureCheck::EvaluateOccGuardrail(
     const Frame& frame, const PlanningMonitorConfig& config,
-    double ego_half_width_m, std::string* side, double* exceed_m) const {
+    double ego_half_width_m, std::string* side, double* exceed_m,
+    std::vector<BoundaryHit>* hits) const {
   const auto& world_model = frame.world_model();
   if (!world_model.HasProcessedOccPolygons()) {
     return false;
   }
   const double margin = config.road_departure_occ_guardrail_margin_m;
   const LateralDir lateral_dir = DetermineLateralDir(frame);
+  bool hit = false;
   for (const auto& vertex : CollectEgoEdges(frame, ego_half_width_m)) {
     const bool allow_left =
         !vertex.from_trailer || lateral_dir == LateralDir::kLeft;
@@ -447,36 +475,124 @@ bool PlannerRoadDepartureCheck::EvaluateOccGuardrail(
 
     if (allow_left) {
       double left_y = 0.0;
-      if (FindOccGuardrailY(world_model, vertex.x, config, 1, &left_y) &&
+      const WorldModelOccPolygon* boundary = nullptr;
+      if (FindOccGuardrailY(world_model, vertex.x, config, 1, &left_y, &boundary) &&
           vertex.y >= left_y - margin) {
-        if (side != nullptr) {
+        if (!hit && side != nullptr) {
           *side = "left";
         }
-        if (exceed_m != nullptr) {
+        if (!hit && exceed_m != nullptr) {
           *exceed_m = vertex.y - left_y;
         }
-        return true;
+        if (hits == nullptr) return true;
+        AddBoundaryHit({nullptr, boundary, 1}, hits);
+        hit = true;
       }
     }
     if (allow_right) {
       double right_y = 0.0;
-      if (FindOccGuardrailY(world_model, vertex.x, config, -1, &right_y) &&
+      const WorldModelOccPolygon* boundary = nullptr;
+      if (FindOccGuardrailY(world_model, vertex.x, config, -1, &right_y, &boundary) &&
           vertex.y <= right_y + margin) {
-        if (side != nullptr) {
+        if (!hit && side != nullptr) {
           *side = "right";
         }
-        if (exceed_m != nullptr) {
+        if (!hit && exceed_m != nullptr) {
           *exceed_m = right_y - vertex.y;
         }
-        return true;
+        if (hits == nullptr) return true;
+        AddBoundaryHit({nullptr, boundary, -1}, hits);
+        hit = true;
       }
     }
   }
-  return false;
+  return hit;
+}
+
+std::vector<PlannerRoadDepartureCheck::BoundaryHit>
+PlannerRoadDepartureCheck::CollectPredictedBoundaryCandidates(
+    const Frame& frame, const PlanningMonitorConfig& config,
+    double ego_half_width_m) const {
+  std::vector<BoundaryHit> candidates;
+  if (!frame.ego_model().HasYawRatePredictedTrajectory()) return candidates;
+  const auto& predicted = frame.ego_model().YawRatePredictedTrajectory();
+  geom::Aabb2D body_bounds;
+  const auto include_horizon = [&](const EgoPredictedHorizonBounds& bounds) {
+    if (!bounds.valid) return;
+    geom::ExpandAabb(geom::Point2D{bounds.min_x, bounds.min_y}, &body_bounds);
+    geom::ExpandAabb(geom::Point2D{bounds.max_x, bounds.max_y}, &body_bounds);
+  };
+  include_horizon(predicted.horizon_tractor_bounds);
+  include_horizon(predicted.horizon_trailer_bounds);
+  // Include the current body so a sample already beyond the edge is not
+  // culled merely because its own AABB no longer touches that edge.
+  for (const auto& vertex : CollectEgoEdges(frame, ego_half_width_m)) {
+    geom::ExpandAabb(geom::Point2D{vertex.x, vertex.y}, &body_bounds);
+  }
+  for (const auto& sample : predicted.trajectory_samples) {
+    if (!std::isfinite(sample.relative_time) || sample.relative_time <= 0.0) continue;
+    if (!predicted.horizon_tractor_bounds.valid) {
+      if (!sample.tractor_polygon.empty()) {
+        geom::ExpandAabb(sample.tractor_polygon, &body_bounds);
+      } else if (std::isfinite(sample.x) && std::isfinite(sample.y) &&
+                 std::isfinite(sample.theta)) {
+        const double nx = -std::sin(sample.theta) * std::max(0.0, ego_half_width_m);
+        const double ny = std::cos(sample.theta) * std::max(0.0, ego_half_width_m);
+        geom::ExpandAabb(geom::Point2D{sample.x + nx, sample.y + ny}, &body_bounds);
+        geom::ExpandAabb(geom::Point2D{sample.x - nx, sample.y - ny}, &body_bounds);
+      }
+    }
+    if (!predicted.horizon_trailer_bounds.valid && sample.trailer_valid) {
+      geom::ExpandAabb(sample.trailer_polygon, &body_bounds);
+    }
+  }
+  if (!body_bounds.valid) return candidates;
+  // Preserve the precise check's endpoint interpolation allowance in x;
+  // only the independent upgrade margin expands the lateral bounds.
+  const auto intersects_body = [&](const geom::Aabb2D& edge, double margin) {
+    const double x_pad = std::max(0.0, config.road_departure_max_abs_sample_x_m);
+    const double y_pad = std::max(0.0, margin);
+    return edge.valid &&
+        edge.max_x >= body_bounds.min_x - x_pad &&
+        edge.min_x <= body_bounds.max_x + x_pad &&
+        edge.max_y >= body_bounds.min_y - y_pad &&
+        edge.min_y <= body_bounds.max_y + y_pad;
+  };
+  const auto& world = frame.world_model();
+  if (world.HasLaneLines()) {
+    for (const auto& line : world.QueryLaneLines()) {
+      if (!IsRoadBoundaryType(line.type)) continue;
+      geom::Aabb2D edge;
+      for (const auto& point : line.points) {
+        if (IsHardRoadBoundaryPoint(point)) {
+          geom::ExpandAabb(geom::Point2D{point.x, point.y}, &edge);
+        }
+      }
+      if (!intersects_body(edge, config.road_departure_upgrade_margin_m)) continue;
+      const int side = ExplicitBoundarySide(line.type);
+      if (side >= 0 && edge.max_y > 0.0) AddBoundaryHit({&line, nullptr, 1}, &candidates);
+      if (side <= 0 && edge.min_y < 0.0) AddBoundaryHit({&line, nullptr, -1}, &candidates);
+    }
+  }
+  if (config.road_departure_predicted_occ_guardrail_enabled &&
+      world.HasProcessedOccPolygons()) {
+    for (const auto& rail : world.QueryProcessedOccPolygons()) {
+      if (!IsOccGuardrail(rail)) continue;
+      geom::Aabb2D edge;
+      for (const auto& point : rail.points) {
+        geom::ExpandAabb(geom::Point2D{point.x, point.y}, &edge);
+      }
+      if (!intersects_body(edge, config.road_departure_occ_guardrail_upgrade_margin_m)) continue;
+      if (edge.max_y > 0.0) AddBoundaryHit({nullptr, &rail, 1}, &candidates);
+      if (edge.min_y < 0.0) AddBoundaryHit({nullptr, &rail, -1}, &candidates);
+    }
+  }
+  return candidates;
 }
 
 bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
     const Frame& frame, const PlanningMonitorConfig& config,
+    const std::vector<BoundaryHit>& hits,
     double ego_half_width_m, std::string* side, double* exceed_m,
     double* ttc_sec, std::string* source) const {
   const auto& ego = frame.ego_model();
@@ -487,14 +603,9 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
   if (!yaw_rate.HasTimeTrajectory()) {
     return false;
   }
-  const auto& world_model = frame.world_model();
-  const double lane_margin = config.road_departure_margin_m;
-  const double guardrail_margin = config.road_departure_occ_guardrail_margin_m;
-  // The predicted (ELKA) channel drives the same future body corners against
-  // physical road boundaries by default. OCC guardrail (type=3/sub_type=28)
-  // polylines are noisy and can falsely trip ELKA, so they are opt-in here.
-  const bool occ_guardrail_enabled =
-      config.road_departure_predicted_occ_guardrail_enabled;
+  const double lane_margin = config.road_departure_upgrade_margin_m;
+  const double guardrail_margin =
+      config.road_departure_occ_guardrail_upgrade_margin_m;
   const LateralDir lateral_dir = DetermineLateralDir(frame);
 
   double earliest_ttc = std::numeric_limits<double>::infinity();
@@ -502,13 +613,7 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
   std::string hit_source;
   double hit_exceed = 0.0;
 
-  // Test one future body corner against the physical road boundaries.
-  // Physical lane boundaries (ROAD_BOUNDARY / CURB / GUARDRAIL lane lines)
-  // are always used; OCC guardrail polylines are only used when
-  // road_departure_predicted_occ_guardrail_enabled is set. Freespace is
-  // intentionally NOT consulted. Trailer corners only count on the side
-  // matching the current lateral movement direction (same rule as the
-  // real-time checks).
+  // Only refine physical boundaries retained by the predicted-body broad phase.
   const auto consider_corner = [&](const geom::Point2D& corner,
                                    bool from_trailer, double time_sec) {
     if (time_sec >= earliest_ttc) {
@@ -518,47 +623,37 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
         !from_trailer || lateral_dir == LateralDir::kLeft;
     const bool allow_right =
         !from_trailer || lateral_dir == LateralDir::kRight;
-    if (allow_left) {
-      double left_y = 0.0;
-      if (FindLaneBoundaryY(world_model, corner.x, config, 1, &left_y) &&
-          corner.y >= left_y - lane_margin) {
-        earliest_ttc = time_sec;
-        hit_side = "left";
-        hit_source = "predicted_lane_boundary";
-        hit_exceed = corner.y - left_y;
-        return;
+    for (const auto& hit : hits) {
+      const bool left = hit.side > 0;
+      if ((left && !allow_left) || (!left && !allow_right)) continue;
+      double boundary_y = left ? std::numeric_limits<double>::infinity()
+                               : -std::numeric_limits<double>::infinity();
+      if (hit.lane != nullptr) {
+        if (!InterpolateYAtX(*hit.lane, corner.x,
+                             config.road_departure_max_abs_sample_x_m,
+                             &boundary_y)) continue;
+      } else if (hit.guardrail != nullptr) {
+        std::vector<double> ys;
+        AppendGuardrailYsAtX(hit.guardrail->points, corner.x,
+                             config.road_departure_max_abs_sample_x_m, &ys);
+        for (const double y : ys) {
+          if (std::fabs(y) > config.road_departure_max_abs_boundary_l_m ||
+              (left ? y <= 0.0 : y >= 0.0)) continue;
+          boundary_y = left ? std::min(boundary_y, y)
+                            : std::max(boundary_y, y);
+        }
       }
-    }
-    if (allow_right) {
-      double right_y = 0.0;
-      if (FindLaneBoundaryY(world_model, corner.x, config, -1, &right_y) &&
-          corner.y <= right_y + lane_margin) {
+      if (!std::isfinite(boundary_y) ||
+          std::fabs(boundary_y) > config.road_departure_max_abs_boundary_l_m ||
+          (left ? boundary_y <= 0.0 : boundary_y >= 0.0)) continue;
+      const double margin = hit.lane != nullptr ? lane_margin : guardrail_margin;
+      if (left ? corner.y >= boundary_y - margin
+               : corner.y <= boundary_y + margin) {
         earliest_ttc = time_sec;
-        hit_side = "right";
-        hit_source = "predicted_lane_boundary";
-        hit_exceed = right_y - corner.y;
-        return;
-      }
-    }
-    if (occ_guardrail_enabled && allow_left) {
-      double left_y = 0.0;
-      if (FindOccGuardrailY(world_model, corner.x, config, 1, &left_y) &&
-          corner.y >= left_y - guardrail_margin) {
-        earliest_ttc = time_sec;
-        hit_side = "left";
-        hit_source = "predicted_occ_guardrail";
-        hit_exceed = corner.y - left_y;
-        return;
-      }
-    }
-    if (occ_guardrail_enabled && allow_right) {
-      double right_y = 0.0;
-      if (FindOccGuardrailY(world_model, corner.x, config, -1, &right_y) &&
-          corner.y <= right_y + guardrail_margin) {
-        earliest_ttc = time_sec;
-        hit_side = "right";
-        hit_source = "predicted_occ_guardrail";
-        hit_exceed = right_y - corner.y;
+        hit_side = left ? "left" : "right";
+        hit_source = hit.lane != nullptr ? "predicted_lane_boundary"
+                                         : "predicted_occ_guardrail";
+        hit_exceed = left ? corner.y - boundary_y : boundary_y - corner.y;
         return;
       }
     }
@@ -622,6 +717,172 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
   return true;
 }
 
+bool PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
+    const Frame& frame, const SafetyGuardianConfig& config,
+    double horizon_sec, uint8_t required_sides,
+    std::string* reason) {
+  const auto reject = [reason](const std::string& message) {
+    if (reason != nullptr) *reason = message;
+    return false;
+  };
+  const auto& predicted = frame.ego_model().planning_ego_predicted_trajectory;
+  const double margin_m = config.lateral_escape.planning_road_boundary_clearance_m;
+  if (!predicted.HasTimeTrajectory() || predicted.trajectory_samples.size() < 2 ||
+      !std::isfinite(predicted.horizon_sec) || predicted.horizon_sec <= 0.0 ||
+      !std::isfinite(horizon_sec) || horizon_sec < 0.0 ||
+      !std::isfinite(margin_m) || margin_m < 0.0) {
+    return reject("road departure handback: planning boundary check unavailable");
+  }
+  // Exit confirmation cannot extrapolate an edge beyond its observed extent.
+  // Reuse the alarm's physical-boundary classification and interpolation,
+  // without its current-alarm admission, TTC upgrade or trailer-side filter.
+  auto boundary_config = config.planning_monitor;
+  boundary_config.road_departure_max_abs_sample_x_m = 0.0;
+  const auto& world = frame.world_model();
+  PlannerRoadDepartureCheck current_body_check;
+  const double half_width_m = config.ego_geometry.ego_half_width_m;
+  if (current_body_check.EvaluateLaneBoundary(
+          frame, boundary_config, half_width_m, nullptr, nullptr, nullptr) ||
+      current_body_check.EvaluateOccGuardrail(
+          frame, boundary_config, half_width_m, nullptr, nullptr, nullptr) ||
+      current_body_check.EvaluateFreespace(
+          frame, boundary_config, half_width_m, nullptr, nullptr)) {
+    return reject("road departure handback: current body near road boundary");
+  }
+  // Explicit VIRTUAL points mean the edge was observed to be crossable.
+  // They can cover a previous departing side without acting as a hard wall.
+  // A gap, an unobserved extension, or unknown point types cannot do this.
+  const auto has_virtual_coverage = [&](double x, int side) {
+    if (!world.HasLaneLines()) return false;
+    for (const auto& line : world.QueryLaneLines()) {
+      if (!IsRoadBoundaryType(line.type)) continue;
+      const int explicit_side = ExplicitBoundarySide(line.type);
+      if (explicit_side != 0 && explicit_side != side) continue;
+      for (std::size_t i = 1; i < line.points.size(); ++i) {
+        const auto& a = line.points[i - 1];
+        const auto& b = line.points[i];
+        if (!a.has_boundary_type || !b.has_boundary_type ||
+            a.boundary_type != kVirtualRoadBoundaryType ||
+            b.boundary_type != kVirtualRoadBoundaryType ||
+            !std::isfinite(a.x) || !std::isfinite(a.y) ||
+            !std::isfinite(b.x) || !std::isfinite(b.y) ||
+            std::fabs(b.x - a.x) <= geom::kEpsilon ||
+            x < std::min(a.x, b.x) || x > std::max(a.x, b.x)) {
+          continue;
+        }
+        const double y = a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x);
+        if (explicit_side == side || (side > 0 ? y > 0.0 : y < 0.0)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  const auto check_polygon = [&](const geom::Polygon2D& polygon) {
+    if (polygon.size() < 3) {
+      return reject("road departure handback: buffered body polygon unavailable");
+    }
+    for (const auto& corner : polygon) {
+      if (!geom::IsFinitePoint(corner)) {
+        return reject("road departure handback: invalid buffered body polygon");
+      }
+    }
+    // Distance to the actual segment keeps the 0.4m clearance meaningful
+    // on angled/curved edges and catches contacts between body vertices.
+    const auto near_segment = [&](double ax, double ay, double bx, double by) {
+      const geom::Point2D a{ax, ay};
+      const geom::Point2D b{bx, by};
+      return geom::IsFinitePoint(a) && geom::IsFinitePoint(b) &&
+          geom::DistanceSegmentToPolygon(a, b, polygon) + geom::kEpsilon < margin_m;
+    };
+    if (world.HasLaneLines()) {
+      for (const auto& line : world.QueryLaneLines()) {
+        if (!IsRoadBoundaryType(line.type)) continue;
+        for (std::size_t i = 1; i < line.points.size(); ++i) {
+          const auto& a = line.points[i - 1];
+          const auto& b = line.points[i];
+          if (IsHardRoadBoundarySegment(a, b) && near_segment(a.x, a.y, b.x, b.y)) {
+            return reject("road departure handback: planning path near road boundary");
+          }
+        }
+      }
+    }
+    if (world.HasProcessedOccPolygons()) {
+      for (const auto& rail : world.QueryProcessedOccPolygons()) {
+        if (!IsOccGuardrail(rail)) continue;
+        for (std::size_t i = 1; i < rail.points.size(); ++i) {
+          const auto& a = rail.points[i - 1];
+          const auto& b = rail.points[i];
+          if (near_segment(a.x, a.y, b.x, b.y)) {
+            return reject("road departure handback: planning path near OCC guardrail");
+          }
+        }
+        if (rail.points.size() >= 3 && near_segment(
+                rail.points.back().x, rail.points.back().y,
+                rail.points.front().x, rail.points.front().y)) {
+          return reject("road departure handback: planning path near OCC guardrail");
+        }
+      }
+    }
+    for (const auto& corner : polygon) {
+      for (int side : {1, -1}) {
+        const bool left = side > 0;
+        double lane_y = 0.0;
+        double guardrail_y = 0.0;
+        const bool has_lane = world.HasLaneLines() && FindLaneBoundaryY(
+            world, corner.x, boundary_config, side, &lane_y);
+        const bool has_guardrail = FindOccGuardrailY(
+            world, corner.x, boundary_config, side, &guardrail_y);
+        if (!has_lane && !has_guardrail &&
+            (required_sides & (left ? 1u : 2u)) != 0 &&
+            !has_virtual_coverage(corner.x, side)) {
+          return reject(std::string("road departure handback: missing ") +
+                        (left ? "left" : "right") + " boundary coverage");
+        }
+        const auto unsafe = [&](double boundary_y) {
+          const double distance = left ? boundary_y - corner.y
+                                       : corner.y - boundary_y;
+          return distance + geom::kEpsilon < margin_m;
+        };
+        if (has_lane && unsafe(lane_y)) {
+          return reject("road departure handback: planning path near road boundary");
+        }
+        if (has_guardrail && unsafe(guardrail_y)) {
+          return reject("road departure handback: planning path near OCC guardrail");
+        }
+      }
+    }
+    return true;
+  };
+  const bool require_trailer = frame.ego_model().HasChassis() &&
+      frame.ego_model().Chassis().trailer_jointed &&
+      config.ego_geometry.trailer.enabled;
+  double last_time = -1.0;
+  std::size_t checked = 0;
+  for (const auto& sample : predicted.trajectory_samples) {
+    if (!std::isfinite(sample.relative_time) || sample.relative_time < 0.0 ||
+        sample.relative_time <= last_time ||
+        (checked == 0 && sample.relative_time > geom::kEpsilon)) {
+      return reject("road departure handback: invalid planning time samples");
+    }
+    if (sample.relative_time > horizon_sec + geom::kEpsilon) break;
+    if (!check_polygon(sample.tractor_polygon)) return false;
+    if (require_trailer && !sample.trailer_valid) {
+      return reject("road departure handback: trailer prediction unavailable");
+    }
+    if (sample.trailer_valid && !check_polygon(sample.trailer_polygon)) return false;
+    last_time = sample.relative_time;
+    ++checked;
+  }
+  const double end_time = std::min(horizon_sec, predicted.horizon_sec);
+  const double sample_dt = std::isfinite(predicted.sample_dt_sec) &&
+      predicted.sample_dt_sec > 0.0 ? predicted.sample_dt_sec : 0.0;
+  if (checked == 0 || last_time + sample_dt + geom::kEpsilon < end_time) {
+    return reject("road departure handback: incomplete planning horizon");
+  }
+  return true;
+}
+
 PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
     const Frame& frame, const PlanningMonitorConfig& config,
     double ego_half_width_m) {
@@ -635,7 +896,8 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   std::string side;
   double exceed_m = 0.0;
   const bool lane_hit =
-      EvaluateLaneBoundary(frame, config, ego_half_width_m, &side, &exceed_m);
+      EvaluateLaneBoundary(frame, config, ego_half_width_m, &side, &exceed_m,
+                           nullptr);
   std::string freespace_side;
   double freespace_exceed_m = 0.0;
   const bool freespace_hit = EvaluateFreespace(
@@ -643,21 +905,22 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   std::string guardrail_side;
   double guardrail_exceed_m = 0.0;
   const bool guardrail_hit = EvaluateOccGuardrail(
-      frame, config, ego_half_width_m, &guardrail_side, &guardrail_exceed_m);
+      frame, config, ego_half_width_m, &guardrail_side, &guardrail_exceed_m,
+      nullptr);
 
-  // ── Prediction-based road departure check ──
-  // Uses the yaw-rate predicted trajectory (future body corners) to detect
-  // future departures against physical lane boundaries (ROAD_BOUNDARY /
-  // CURB / GUARDRAIL) and OCC guardrail polylines before the vehicle
-  // physically reaches the edge. Freespace is intentionally NOT used for
-  // prediction (only the real-time freespace check above uses it).
+  // Future departure can independently produce evidence before the current
+  // body reaches the alarm margin. No prediction work when upgrades are off.
+  const auto boundary_hits = config.road_departure_upgrade_enabled
+      ? CollectPredictedBoundaryCandidates(frame, config, ego_half_width_m)
+      : std::vector<BoundaryHit>{};
   std::string pred_side;
   double pred_exceed_m = 0.0;
   double pred_ttc_sec = 1.0e9;
   std::string pred_source;
-  const bool pred_hit = EvaluatePredictedDeparture(
-      frame, config, ego_half_width_m, &pred_side, &pred_exceed_m,
-      &pred_ttc_sec, &pred_source);
+  const bool pred_hit = config.road_departure_upgrade_enabled &&
+      !boundary_hits.empty() && EvaluatePredictedDeparture(
+          frame, config, boundary_hits, ego_half_width_m, &pred_side,
+          &pred_exceed_m, &pred_ttc_sec, &pred_source);
 
   const bool raw_hit = lane_hit || freespace_hit || guardrail_hit || pred_hit;
   if (!lane_hit && freespace_hit) {
@@ -666,17 +929,16 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   } else if (!lane_hit && !freespace_hit && guardrail_hit) {
     side = guardrail_side;
     exceed_m = guardrail_exceed_m;
-  } else if (!lane_hit && !freespace_hit && !guardrail_hit && pred_hit) {
-    // Prediction-only hit: use prediction result (future departure).
-    side = pred_side;
-    exceed_m = pred_exceed_m;
   }
   const char* source = "lane_boundary";
   if (!lane_hit && freespace_hit) {
     source = "freespace";
   } else if (!lane_hit && guardrail_hit) {
     source = "occ_guardrail";
-  } else if (!lane_hit && !freespace_hit && !guardrail_hit && pred_hit) {
+  }
+  if (pred_hit) {
+    side = pred_side;
+    exceed_m = pred_exceed_m;
     source = pred_source.c_str();
   }
 

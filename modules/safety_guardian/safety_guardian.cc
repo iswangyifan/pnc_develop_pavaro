@@ -306,17 +306,6 @@ bool SafetyGuardian::UpdateControlPermission(Frame* frame) {
                          "lane or reference-line geometry is missing or stale",
                          &health->lateral_blockers);
   }
-  if (input.chassis_snapshot.vehicle_body_info().is_trailer_jointed()) {
-    const bool trailer_ready =
-        IsFresh(input.trailer_detection, now_sec, timeout_sec) &&
-        input.trailer_detection_snapshot.valid();
-    if (!trailer_ready) {
-      AddPermissionBlocker(
-          "TRAILER_POSE_UNAVAILABLE",
-          "connected trailer pose is missing, stale, or invalid",
-          &health->lateral_blockers);
-    }
-  }
   health->lateral_ready = health->lateral_blockers.empty();
   health->required_inputs_ready = health->observation_ready;
   health->allow_control_release = health->longitudinal_ready;

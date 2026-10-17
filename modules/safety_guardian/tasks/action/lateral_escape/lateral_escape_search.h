@@ -35,7 +35,8 @@ LateralEscapeOption EvaluateLateralEscapeOptionWithDynamics(
     const std::chrono::steady_clock::time_point& deadline,
     LateralEscapeSideDebug* debug,
     const LateralEscapeQuinticStitch& prev_stitch = {},
-    LateralEscapeQuinticStitch* selected_stitch = nullptr);
+    LateralEscapeQuinticStitch* selected_stitch = nullptr,
+    const LateralEscapePathPlan* planned_path = nullptr);
 
 LateralEscapeOption EvaluateBestLateralEscapeOptionWithDynamics(
     const WorldModel& world_model,

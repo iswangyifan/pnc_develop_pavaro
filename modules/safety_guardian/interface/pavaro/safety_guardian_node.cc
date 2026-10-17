@@ -23,6 +23,7 @@
 #include "common/gflags/global_gflags.h"
 #include "common/logger.h"
 #include "common/interface/ros/slave_topic.h"
+#include "common/interface/ros/safety_close_topic.h"
 #include "common/time/time.h"
 #include "virtual_scene/virtual_scene_engine.h"
 #include "virtual_scene/virtual_scene_offset.h"
@@ -120,9 +121,10 @@ SafetyGuardianNode::~SafetyGuardianNode() {
 }
 
 std::string SafetyGuardianNode::SubTopic(const std::string& master_topic) const {
-  const std::string topic = deepway::pnc::SlaveTopic(master_topic, IsSlave());
+  const std::string topic = deepway::pnc::SlaveTopic(
+      deepway::pnc::SafetyClosePncInputTopic(master_topic), IsSlave());
   if (topic != master_topic) {
-    AINFO << "slave board, subscribe " << topic << " instead of "
+    AINFO << "subscribe " << topic << " instead of "
           << master_topic;
   }
   return topic;

@@ -688,18 +688,7 @@ void BuildEgoPredictedFromTimedTrajectory(
   bool has_previous_pose = false;
   double accumulated_s = 0.0;
 
-  for (const auto& point : timed_trajectory) {
-    if (!geom::IsFinite(point.x) || !geom::IsFinite(point.y) ||
-        !geom::IsFinite(point.theta) || !geom::IsFinite(point.relative_time)) {
-      continue;
-    }
-    if (point.relative_time < -geom::kEpsilon) {
-      continue;
-    }
-    if (point.relative_time > horizon + geom::kEpsilon) {
-      break;
-    }
-
+  const auto append_sample = [&](const WorldModelTrajectoryPoint& point) {
     if (has_previous_pose) {
       accumulated_s += std::hypot(point.x - previous_x, point.y - previous_y);
     }
@@ -757,6 +746,47 @@ void BuildEgoPredictedFromTimedTrajectory(
       has_previous_hitch = true;
     }
     predicted_trajectory->trajectory_samples.emplace_back(std::move(sample));
+  };
+
+  const WorldModelTrajectoryPoint* previous = nullptr;
+  for (const auto& point : timed_trajectory) {
+    if (!IsUsablePathPoint(point) || !geom::IsFinite(point.relative_time)) {
+      previous = nullptr;
+      continue;
+    }
+    if (point.relative_time < -geom::kEpsilon) {
+      previous = &point;
+      continue;
+    }
+    if (point.relative_time > horizon + geom::kEpsilon) break;
+    if (predicted_trajectory->trajectory_samples.empty()) {
+      if (std::fabs(point.relative_time) <= geom::kEpsilon) {
+        auto zero = point;
+        zero.relative_time = 0.0;
+        append_sample(zero);
+        previous = &point;
+        continue;
+      }
+      // Timed planning points straddle the current frame, but need not contain
+      // exactly t=0. Interpolate the current pose without retiming raw points.
+      if (previous != nullptr && previous->relative_time < 0.0) {
+        const double ratio = -previous->relative_time /
+                             (point.relative_time - previous->relative_time);
+        const auto pose = InterpolatePathPoint(*previous, point, ratio);
+        WorldModelTrajectoryPoint zero = point;
+        zero.relative_time = 0.0;
+        zero.x = pose.x;
+        zero.y = pose.y;
+        zero.theta = pose.theta;
+        zero.kappa = pose.kappa;
+        zero.s = previous->s + ratio * (point.s - previous->s);
+        zero.v = previous->v + ratio * (point.v - previous->v);
+        zero.a = previous->a + ratio * (point.a - previous->a);
+        append_sample(zero);
+      }
+    }
+    append_sample(point);
+    previous = &point;
   }
 
   predicted_trajectory->path_valid =

@@ -10,6 +10,7 @@
 #include <limits>
 
 #include "common/geometry/geometry2d.h"
+#include "common/truck_config/truck_config_provider.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -101,14 +102,17 @@ std::vector<RefSample> BuildReferenceFromTrajectory(
 
 bool ProjectToReference(const std::vector<RefSample>& reference, double x,
                         double y, double* s, double* l, double* theta,
-                        double* kappa) {
+                        double* kappa,
+                        std::size_t* forward_segment = nullptr) {
   if (s == nullptr || l == nullptr || theta == nullptr || kappa == nullptr ||
       reference.size() < 2) {
     return false;
   }
   double best_distance_sq = std::numeric_limits<double>::infinity();
   bool found = false;
-  for (std::size_t i = 1; i < reference.size(); ++i) {
+  const std::size_t first = forward_segment == nullptr
+      ? 1U : std::max<std::size_t>(1U, *forward_segment);
+  for (std::size_t i = first; i < reference.size(); ++i) {
     const RefSample& a = reference[i - 1];
     const RefSample& b = reference[i];
     const double dx = b.x - a.x;
@@ -124,6 +128,10 @@ bool ProjectToReference(const std::vector<RefSample>& reference, double x,
     const double offset_x = x - px;
     const double offset_y = y - py;
     const double distance_sq = offset_x * offset_x + offset_y * offset_y;
+    if (forward_segment != nullptr && found &&
+        distance_sq > best_distance_sq + geom::kEpsilon) {
+      break;
+    }
     if (distance_sq >= best_distance_sq) {
       continue;
     }
@@ -134,6 +142,9 @@ bool ProjectToReference(const std::vector<RefSample>& reference, double x,
     *theta = std::atan2(dy, dx);
     *kappa = a.kappa + ratio * (b.kappa - a.kappa);
     found = std::isfinite(*s) && std::isfinite(*l);
+    if (forward_segment != nullptr && found) {
+      *forward_segment = i;
+    }
   }
   return found;
 }
@@ -245,14 +256,38 @@ bool TryApplyStitch(const LateralEscapeQuinticStitch& prev_stitch,
   }
   const double stitch_s = geom::Clamp(std::max(speed_mps * 0.1, 0.5), 0.0,
                                       prev_stitch.total_s_m);
-  const double stitch_l = EvaluateQuintic(prev_stitch.coeffs, stitch_s);
+  double stitch_l = 0.0;
+  double stitch_dl = 0.0;
+  double stitch_ddl = 0.0;
+  if (!prev_stitch.samples.empty()) {
+    const auto& samples = prev_stitch.samples;
+    auto upper = std::upper_bound(
+        samples.begin(), samples.end(), stitch_s,
+        [](double s, const LateralEscapeStitchSample& sample) {
+          return s < sample.s;
+        });
+    const auto& b = upper == samples.end() ? samples.back() : *upper;
+    const auto& a = upper == samples.begin() ? b : *std::prev(upper);
+    const double ratio = b.s > a.s
+        ? geom::Clamp((stitch_s - a.s) / (b.s - a.s), 0.0, 1.0) : 0.0;
+    stitch_l = a.l + ratio * (b.l - a.l);
+    stitch_dl = a.dl + ratio * (b.dl - a.dl);
+    stitch_ddl = a.ddl + ratio * (b.ddl - a.ddl);
+  } else {
+    stitch_l = EvaluateQuintic(prev_stitch.coeffs, stitch_s);
+    stitch_dl = EvaluateQuinticDerivative(prev_stitch.coeffs, stitch_s);
+    stitch_ddl = EvaluateQuinticSecondDerivative(prev_stitch.coeffs, stitch_s);
+  }
+  if (!std::isfinite(stitch_l) || !std::isfinite(stitch_dl) ||
+      !std::isfinite(stitch_ddl)) {
+    return false;
+  }
   if (std::fabs(stitch_l - vehicle_l) > std::max(0.0, max_stitch_err_m)) {
     return false;
   }
   *start_l = stitch_l;
-  *start_l_dot = EvaluateQuinticDerivative(prev_stitch.coeffs, stitch_s);
-  *start_l_ddot =
-      EvaluateQuinticSecondDerivative(prev_stitch.coeffs, stitch_s);
+  *start_l_dot = stitch_dl;
+  *start_l_ddot = stitch_ddl;
   return true;
 }
 
@@ -356,6 +391,213 @@ void FillPathCurvature(std::vector<LateralEscapePathPoint>* points) {
 }
 
 }  // namespace
+
+LateralEscapePathPlan PlanElkaPursuitPath(
+    const WorldModel& world_model, const EgoModel& ego_model, double target_l,
+    const LateralEscapeConfig& escape_config, const ElkaConfig&,
+    const LateralEscapeQuinticStitch& prev_stitch) {
+  constexpr double kControllerDtSec = 0.2;
+  constexpr int kControllerSteps = 15;
+  constexpr double kLookaheadTimeSec = 1.0;
+  constexpr double kMinLookaheadM = 5.0;
+  constexpr double kLateralAccelerationLimitRatio = 0.95;
+  constexpr double kDegToRad = 0.017453292519943295;
+  LateralEscapePathPlan plan;
+  plan.target_l_m = target_l;
+  const auto fail = [&plan](const char* reason) {
+    plan.reject_reason = reason;
+    plan.stitch = {};
+    return plan;
+  };
+  const auto reference = BuildReferenceFromLead(world_model);
+  const double speed = ego_model.SpeedMpsOr(0.0);
+  if (reference.size() < 2 || !std::isfinite(target_l) ||
+      !std::isfinite(speed) || speed <= geom::kEpsilon) {
+    return fail("elka pursuit: missing lead reference or forward motion");
+  }
+  double ego_s = 0.0;
+  double ego_l = 0.0;
+  double ref_theta = 0.0;
+  double ref_kappa = 0.0;
+  if (!ProjectToReference(reference, 0.0, 0.0, &ego_s, &ego_l,
+                          &ref_theta, &ref_kappa)) {
+    return fail("elka pursuit: invalid start projection");
+  }
+  double start_l = ego_l;
+  double start_dl = 0.0;
+  double start_ddl = 0.0;
+  plan.stitch_used = TryApplyStitch(
+      prev_stitch, speed, ego_l, escape_config.max_stitch_err_m,
+      &start_l, &start_dl, &start_ddl);
+  RefSample start_ref;
+  InterpolateReference(reference, ego_s, &start_ref);
+  LateralEscapePathPoint state;
+  state.v = speed;
+  if (plan.stitch_used) {
+    state = FrenetToPathPoint(start_ref, 0.0, start_l, start_dl, speed);
+    const double a = 1.0 - start_ref.kappa * start_l;
+    const double norm_sq = a * a + start_dl * start_dl;
+    if (a <= geom::kEpsilon || norm_sq <= geom::kEpsilon) {
+      return fail("elka pursuit: singular stitched state");
+    }
+    state.curvature =
+        (a * (start_ref.kappa * a + start_ddl) +
+         2.0 * start_ref.kappa * start_dl * start_dl) /
+        std::pow(norm_sq, 1.5);
+  } else if (ego_model.HasState() &&
+             std::isfinite(ego_model.State().yaw_rate)) {
+    state.curvature = ego_model.State().yaw_rate / speed;
+  }
+
+  // Shift the LEAD once. Both matching and preview cursors only advance
+  // during this rollout; a new frame seeds them from its own stitched pose.
+  std::vector<RefSample> target;
+  target.reserve(reference.size());
+  for (const auto& ref : reference) {
+    if (1.0 - ref.kappa * target_l <= geom::kEpsilon) {
+      return fail("elka pursuit: singular offset reference");
+    }
+    AppendRefPoint(ref.x - target_l * std::sin(ref.theta),
+                   ref.y + target_l * std::cos(ref.theta), &target);
+  }
+  double matched_s = 0.0;
+  double unused_l = 0.0;
+  double unused_theta = 0.0;
+  double unused_kappa = 0.0;
+  if (!ProjectToReference(target, state.x, state.y, &matched_s, &unused_l,
+                          &unused_theta, &unused_kappa)) {
+    return fail("elka pursuit: invalid target reference");
+  }
+  std::size_t match_segment = 1;
+  while (match_segment + 1 < target.size() &&
+         target[match_segment].s < matched_s) {
+    ++match_segment;
+  }
+  std::size_t preview_segment = match_segment;
+  std::size_t stitch_segment = 1;
+  while (stitch_segment + 1 < reference.size() &&
+         reference[stitch_segment].s < ego_s) {
+    ++stitch_segment;
+  }
+  const double wheelbase = escape_config.tractor_wheel_base_m;
+  const double ratio =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+  const auto& limits = ego_model.CapabilityLimits();
+  // Leave margin for the shared dynamics check's chord-based curvature.
+  const double ay_limit = limits.max_lateral_acceleration_mps2 *
+                          kLateralAccelerationLimitRatio;
+  if (!std::isfinite(wheelbase) || wheelbase <= geom::kEpsilon ||
+      !std::isfinite(ratio) || ratio <= geom::kEpsilon ||
+      !std::isfinite(ay_limit) || ay_limit <= geom::kEpsilon ||
+      !std::isfinite(limits.max_abs_steering_deg) ||
+      limits.max_abs_steering_deg <= 0.0 ||
+      !std::isfinite(limits.max_abs_steering_rate_degps) ||
+      limits.max_abs_steering_rate_degps <= 0.0) {
+    return fail("elka pursuit: invalid vehicle limits");
+  }
+  const double max_steer = std::min(
+      std::atan(wheelbase * ay_limit / (speed * speed)),
+      limits.max_abs_steering_deg * kDegToRad / ratio);
+  const double max_steer_step =
+      limits.max_abs_steering_rate_degps * kDegToRad / ratio * kControllerDtSec;
+  double steering = std::atan(wheelbase * state.curvature);
+  if (!plan.stitch_used && ego_model.HasChassis() &&
+      ego_model.Chassis().steer_angle_valid &&
+      std::isfinite(ego_model.Chassis().steer_angle_rad)) {
+    steering = ego_model.Chassis().steer_angle_rad / ratio;
+    state.curvature = std::tan(steering) / wheelbase;
+  }
+  const double lookahead = std::max(kMinLookaheadM, speed * kLookaheadTimeSec);
+  const auto append_state = [&]() {
+    plan.points.push_back(state);
+    double s = 0.0;
+    double l = 0.0;
+    double theta = 0.0;
+    double kappa = 0.0;
+    if (!ProjectToReference(reference, state.x, state.y, &s, &l, &theta,
+                            &kappa, &stitch_segment)) {
+      return false;
+    }
+    const double angle = geom::NormalizeAngle(state.theta - theta);
+    const double a = 1.0 - kappa * l;
+    if (a <= geom::kEpsilon || std::cos(angle) <= geom::kEpsilon) {
+      return false;
+    }
+    LateralEscapeStitchSample sample;
+    sample.s = s - ego_s;
+    sample.l = l;
+    sample.dl = a * std::tan(angle);
+    sample.ddl = (state.curvature *
+                      std::pow(a * a + sample.dl * sample.dl, 1.5) -
+                  kappa * a * a - 2.0 * kappa * sample.dl * sample.dl) / a;
+    if (!std::isfinite(sample.ddl) ||
+        (!plan.stitch.samples.empty() &&
+         sample.s <= plan.stitch.samples.back().s + geom::kEpsilon)) {
+      return false;
+    }
+    plan.stitch.samples.push_back(sample);
+    return true;
+  };
+  if (!append_state()) {
+    return fail("elka pursuit: non-forward start state");
+  }
+  for (int step = 0; step < kControllerSteps; ++step) {
+    if (!ProjectToReference(target, state.x, state.y, &matched_s, &unused_l,
+                            &unused_theta, &unused_kappa, &match_segment)) {
+      return fail("elka pursuit: target match failed");
+    }
+    const double preview_s = matched_s + lookahead;
+    if (preview_s > target.back().s + geom::kEpsilon) {
+      return fail("elka pursuit: insufficient forward reference");
+    }
+    preview_segment = std::max(preview_segment, match_segment);
+    while (preview_segment + 1 < target.size() &&
+           target[preview_segment].s < preview_s) {
+      ++preview_segment;
+    }
+    const auto& b = target[preview_segment];
+    const auto& a = target[preview_segment - 1];
+    const double t = geom::Clamp((preview_s - a.s) / (b.s - a.s), 0.0, 1.0);
+    const double dx = a.x + t * (b.x - a.x) - state.x;
+    const double dy = a.y + t * (b.y - a.y) - state.y;
+    const double forward = std::cos(state.theta) * dx + std::sin(state.theta) * dy;
+    const double lateral = -std::sin(state.theta) * dx + std::cos(state.theta) * dy;
+    if (forward <= geom::kEpsilon) {
+      return fail("elka pursuit: preview is not ahead");
+    }
+    const double desired = geom::Clamp(
+        std::atan(wheelbase * 2.0 * lateral / (dx * dx + dy * dy)),
+        -max_steer, max_steer);
+    steering += geom::Clamp(desired - steering, -max_steer_step, max_steer_step);
+    const double curvature = std::tan(steering) / wheelbase;
+    // Keep search-path spatial sampling (<=1m). Only the controller updates
+    // every 0.2s; the held command is integrated exactly along each arc.
+    const int substeps = std::max(1, static_cast<int>(std::ceil(
+        speed * kControllerDtSec / kSampleStepM)));
+    const double dt = kControllerDtSec / substeps;
+    const double ds = speed * dt;
+    for (int substep = 0; substep < substeps; ++substep) {
+      const double next_theta = state.theta + ds * curvature;
+      if (std::fabs(curvature) > geom::kEpsilon) {
+        state.x += (std::sin(next_theta) - std::sin(state.theta)) / curvature;
+        state.y += (std::cos(state.theta) - std::cos(next_theta)) / curvature;
+      } else {
+        state.x += ds * std::cos(state.theta);
+        state.y += ds * std::sin(state.theta);
+      }
+      state.theta = geom::NormalizeAngle(next_theta);
+      state.curvature = curvature;
+      state.s += ds;
+      state.relative_time = step * kControllerDtSec + (substep + 1) * dt;
+      if (!append_state()) {
+        return fail("elka pursuit: reference exhausted or path is not forward");
+      }
+    }
+  }
+  plan.stitch.valid = true;
+  plan.stitch.total_s_m = plan.stitch.samples.back().s;
+  return plan;
+}
 
 LateralEscapePathPlan PlanLateralEscapePathToTargetL(
     const WorldModel& world_model,
