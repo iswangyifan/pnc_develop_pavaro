@@ -25,6 +25,7 @@
 
 #include "common/logger/logger.h"
 #include "common/time/time.h"
+#include "common/interface/ros/safety_close_topic.h"
 
 namespace deepway {
 namespace simulator {
@@ -331,7 +332,8 @@ class SafetyControlArbitratorComponent
         safety_guardian_msgs::msg::SafetyGuardian>(
         kGuardianTopic, [this](const auto& msg) { OnGuardian(msg); });
     control_sub_ = _node->CreateSubscriber<control_msgs::msg::Control>(
-        kBaseControlTopic, [this](const auto& msg) { OnControl(msg); });
+        deepway::pnc::SafetyClosePncInputTopic(kBaseControlTopic),
+        [this](const auto& msg) { OnControl(msg); });
     return true;
   }
 

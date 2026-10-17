@@ -869,7 +869,7 @@ void TestRoadDepartureUpgradeSwitchCapsPredictedTtc() {
       config.elka.prediction_imminent_ttc_sec = 1.5;
       PlanningMonitorTask task(MakeInjector(config));
       Frame frame = MakeFrame(1, 1.0);
-      AddRoadBoundary(3.0, &frame);
+      AddRoadBoundary(1.4, &frame);
       auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
       yaw.trajectory_valid = true;
       EgoPredictedTrajectorySample sample;
@@ -885,6 +885,213 @@ void TestRoadDepartureUpgradeSwitchCapsPredictedTtc() {
                                             : RiskSeverity::IMMINENT;
       ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE", expected);
     }
+  }
+}
+
+void TestRoadDepartureWarningAndUpgradeMarginsAreIndependent() {
+  for (bool occ_guardrail : {false, true}) {
+    for (double side : {-1.0, 1.0}) {
+      for (double warning_margin : {0.15, 0.6}) {
+        auto config = MakePlanningMonitorConfig();
+        auto& monitor = config.planning_monitor;
+        monitor.road_departure_consecutive_frames = 1;
+        monitor.road_departure_predicted_occ_guardrail_enabled = true;
+        monitor.road_departure_margin_m = warning_margin;
+        monitor.road_departure_occ_guardrail_margin_m = warning_margin;
+        config.elka.prediction_critical_ttc_sec = 0.8;
+        config.elka.prediction_imminent_ttc_sec = 1.5;
+        const auto add_boundary = [&](Frame* frame) {
+          if (occ_guardrail) {
+            AddOccGuardrail(side * 1.8, frame);
+          } else {
+            AddRoadBoundary(side * 1.8, frame);
+          }
+        };
+
+        // Current body edge is at 1.3m: a 0.5m gap only hits the 0.6m alarm.
+        Frame current = MakeFrame(1, 1.0);
+        add_boundary(&current);
+        PlanningMonitorTask current_task(MakeInjector(config));
+        GuardianOutput output;
+        ExpectTrue(current_task.Execute(&current, &output),
+                   "current road departure warning executes");
+        ExpectTrue(RoadDepartureActive(current) == (warning_margin == 0.6),
+                   "current warning uses only its configured alarm margin");
+        if (warning_margin == 0.6) {
+          ExpectPlanningMonitorIssue(current, "PLANNER_ROAD_DEPARTURE");
+        }
+
+        for (double upgrade_margin : {0.15, 0.4}) {
+          monitor.road_departure_upgrade_margin_m = upgrade_margin;
+          monitor.road_departure_occ_guardrail_upgrade_margin_m = upgrade_margin;
+          Frame predicted = MakeFrame(1, 1.0);
+          add_boundary(&predicted);
+          auto& yaw = predicted.mutable_ego_model()->yaw_rate_predicted_trajectory;
+          yaw.trajectory_valid = true;
+          for (int i = 0; i < 2; ++i) {
+            EgoPredictedTrajectorySample sample;
+            sample.relative_time = i == 0 ? 0.5 : 1.2;
+            sample.tractor_polygon = {{1.0, side * (i == 0 ? 1.6 : 1.7)}};
+            yaw.trajectory_samples.push_back(sample);
+          }
+          PlanningMonitorTask predicted_task(MakeInjector(config));
+          ExpectTrue(predicted_task.Execute(&predicted, &output),
+                     "predicted road departure upgrade executes");
+          ExpectTrue(RoadDepartureActive(predicted),
+                     "future departure is independent of current alarm margin");
+          const auto severity = upgrade_margin == 0.15
+              ? RiskSeverity::IMMINENT : RiskSeverity::CRITICAL;
+          ExpectPlanningMonitorIssue(predicted, "PLANNER_ROAD_DEPARTURE", severity);
+          const auto& issues = predicted.primary_driver_model().issues;
+          ExpectTrue(!issues.empty() &&
+                         std::fabs(issues.front().metric_value -
+                                   (upgrade_margin == 0.15 ? 1.2 : 0.5)) < 1e-9,
+                     "TTC uses upgrade margin independently of alarm margin");
+        }
+      }
+    }
+  }
+}
+
+void TestRoadDeparturePredictionIndependentOfCurrentAlarm() {
+  for (bool occ_guardrail : {false, true}) {
+    for (double side : {-1.0, 1.0}) {
+      for (int scenario = 0; scenario < 5; ++scenario) {
+        auto config = MakePlanningMonitorConfig();
+        auto& monitor = config.planning_monitor;
+        monitor.road_departure_consecutive_frames = 1;
+        monitor.road_departure_predicted_occ_guardrail_enabled = true;
+        monitor.road_departure_max_abs_sample_x_m = 0.5;
+        const double near_y = occ_guardrail ? 1.8 : 1.4;
+        Frame frame = MakeFrame(1, 1.0);
+        auto* world = frame.mutable_world_model();
+        const auto add_boundary = [&](bool is_occ, double y, double extent) {
+          if (is_occ) {
+            AddOccGuardrail(y, &frame);
+            world->processed_occ_polygons.back().points =
+                {{-extent, y}, {extent, y}};
+          } else {
+            AddRoadBoundary(y, &frame);
+            world->lane_lines.back().points = {{-extent, y}, {extent, y}};
+          }
+        };
+        add_boundary(occ_guardrail, side * near_y, 1.0);
+        double corner_x = 0.0;
+        double corner_y = side * 3.2;
+        if (scenario == 0) {
+          // Prediction can independently identify the opposite-side hazard.
+          add_boundary(occ_guardrail, -side * 3.0, 5.0);
+          corner_y = -side * 3.2;
+        } else if (scenario == 1 || scenario == 2) {
+          // A different forward boundary/source can independently supply TTC,
+          // even though the current warning comes from a shorter edge.
+          add_boundary(scenario == 1 ? occ_guardrail : !occ_guardrail,
+                       side * 3.0, 20.0);
+          corner_x = 10.0;
+        } else if (scenario == 3) {
+          // An admitted edge with upgrade disabled remains a current alarm.
+          monitor.road_departure_upgrade_enabled = false;
+        } else {
+          // Physical prediction works independently of a freespace warning.
+          world->lane_lines.clear();
+          world->has_lane_lines = false;
+          world->processed_occ_polygons.clear();
+          world->has_processed_occ_polygons = false;
+          add_boundary(occ_guardrail, side * 3.0, 5.0);
+          AddFreespaceRoad(1.2, -1.2, &frame);
+        }
+        auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+        yaw.trajectory_valid = true;
+        EgoPredictedTrajectorySample sample;
+        sample.relative_time = 0.5;
+        sample.tractor_polygon = {{corner_x, corner_y}};
+        yaw.trajectory_samples.push_back(sample);
+        PlanningMonitorTask task(MakeInjector(config));
+        GuardianOutput output;
+        ExpectTrue(task.Execute(&frame, &output), "gated road departure executes");
+        ExpectTrue(RoadDepartureActive(frame), "current road alarm is preserved");
+        ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE",
+            scenario == 3 ? RiskSeverity::WARNING : RiskSeverity::CRITICAL);
+        const auto& issues = frame.primary_driver_model().issues;
+        ExpectTrue(!issues.empty() && issues.front().metric_name ==
+                       (scenario == 3 ? "road_boundary_exceed"
+                                      : "predicted_road_boundary_exceed_ttc_sec"),
+                   "prediction uses its own physical boundary candidates");
+      }
+    }
+  }
+}
+
+void TestPredictionOnlyDepartureConfirmationAndFilters() {
+  for (bool occ : {false, true}) {
+    for (int scenario = 0; scenario < 5; ++scenario) {
+      auto config = MakePlanningMonitorConfig();
+      config.planning_monitor.road_departure_consecutive_frames = 2;
+      config.planning_monitor.road_departure_predicted_occ_guardrail_enabled = true;
+      config.elka.prediction_imminent_ttc_sec = 1.5;
+      config.elka.prediction_critical_ttc_sec = 0.8;
+      if (scenario == 1) config.planning_monitor.road_departure_upgrade_enabled = false;
+      if (scenario == 2) config.planning_monitor.road_departure_predicted_occ_guardrail_enabled = false;
+      PlanningMonitorTask task(MakeInjector(config));
+      GuardianOutput output;
+      for (int cycle = 0; cycle < 2; ++cycle) {
+        auto frame = MakeFrame(cycle + 1, 1.0 + cycle * 0.1);
+        const double boundary_y = scenario == 4 ? 30.0 : 3.0;
+        if (occ) {
+          AddOccGuardrail(boundary_y, &frame, 3, scenario == 3 ? 0 : 28);
+        } else {
+          AddRoadBoundary(boundary_y, &frame, scenario == 3 ? 4 : 1);
+        }
+        auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+        yaw.trajectory_valid = true;
+        EgoPredictedTrajectorySample sample;
+        sample.relative_time = 1.2;
+        sample.tractor_polygon = {{1.0, 2.9}};
+        yaw.trajectory_samples.push_back(sample);
+        ExpectTrue(task.Execute(&frame, &output), "prediction-only road departure executes");
+        const bool expected = cycle == 1 && scenario != 1 && scenario != 3 &&
+                              scenario != 4 && (!occ || scenario != 2);
+        ExpectTrue(RoadDepartureActive(frame) == expected,
+                   "prediction-only evidence respects confirmation, source and upgrade switches");
+        if (expected) {
+          ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE", RiskSeverity::IMMINENT);
+        }
+      }
+    }
+  }
+}
+
+void TestRoadDeparturePredictsAllAlarmedSides() {
+  for (bool occ_guardrail : {false, true}) {
+    auto config = MakePlanningMonitorConfig();
+    config.planning_monitor.road_departure_consecutive_frames = 1;
+    config.planning_monitor.road_departure_margin_m = 0.6;
+    config.planning_monitor.road_departure_predicted_occ_guardrail_enabled = true;
+    Frame frame = MakeFrame(1, 1.0);
+    if (occ_guardrail) {
+      AddOccGuardrail(1.8, &frame);
+      // One polygon represents both sides; admission must retain each side.
+      frame.mutable_world_model()->processed_occ_polygons.front().points =
+          {{-5.0, 1.8}, {5.0, 1.8}, {5.0, -1.8}, {-5.0, -1.8}};
+    } else {
+      AddRoadBoundary(1.8, &frame);
+      AddRoadBoundary(-1.8, &frame);
+    }
+    auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+    yaw.trajectory_valid = true;
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = 0.5;
+    sample.tractor_polygon = {{0.0, -2.0}};
+    yaw.trajectory_samples.push_back(sample);
+    PlanningMonitorTask task(MakeInjector(config));
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output), "two-sided road alarm executes");
+    ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE",
+                               RiskSeverity::CRITICAL);
+    const auto& evidence = frame.safety_codriver_model().risk_ledger.evidences();
+    ExpectTrue(!evidence.empty() &&
+                   std::get<EgoPlanningDetails>(evidence.front().details).side == "right",
+               "earliest admitted prediction supplies the matching side");
   }
 }
 
@@ -1153,6 +1360,10 @@ int main() {
   deepway::safety_guardian::TestPlannerHardSteeringRequiresBothGates();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
   deepway::safety_guardian::TestRoadDepartureUpgradeSwitchCapsPredictedTtc();
+  deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMarginsAreIndependent();
+  deepway::safety_guardian::TestRoadDeparturePredictionIndependentOfCurrentAlarm();
+  deepway::safety_guardian::TestRoadDeparturePredictsAllAlarmedSides();
+  deepway::safety_guardian::TestPredictionOnlyDepartureConfirmationAndFilters();
   deepway::safety_guardian::TestRoadDepartureOccGuardrailLatches();
   deepway::safety_guardian::TestRoadDepartureNonGuardrailOccIgnored();
   deepway::safety_guardian::TestRoadDepartureInsideLaneIgnored();

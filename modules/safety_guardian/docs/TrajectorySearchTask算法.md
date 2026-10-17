@@ -37,8 +37,13 @@
 ```mermaid
 flowchart TD
   A["清空 selected + escape debug"] --> B["UpdateSearchFsm"]
-  B -->|IDLE| Z["reason=外层 reason 返回"]
-  B -->|ACTIVE| C{"C4 前向仅刹?"}
+  B --> EK{"本帧道路偏离 IMM+ 且 ELKA/升级开关开启?"}
+  EK -->|是| EP["stitch 起点 + Pursuit 0.2s 推演 3s"]
+  EP --> EV{"复用搜索碰撞/动力学检查"}
+  EV -->|通过| EO["接受 ELKA 候选，交 Tracking"]
+  EV -->|失败| C{"C4 前向仅刹?"}
+  EK -->|否且 IDLE| Z["reason=外层 reason 返回"]
+  EK -->|否且 ACTIVE| C
   C -->|是| BR["BRAKE_ONLY 智能刹"]
   C -->|否| D{"已是 BRAKE_ONLY 且非 C8?"}
   D -->|是| BR2["保持 BRAKE_ONLY 智能刹"]
@@ -92,7 +97,8 @@ flowchart TD
 
 1. `selected_trajectory`、`lateral_escape_debug` 清零。
 2. `UpdateSearchFsm`（C1/C2）。已确认的 IMMINENT/CRITICAL evidence 当帧进入 ACTIVE，不再累计动作进入确认；同帧只更新一次（`begin_search_fsm_update`）。
-3. 非 `ACTIVE`：把 `search_fsm_reason` 写入 `selected.reason`，返回（不写有效轨迹）。
+3. 若 `elka.enabled` 和 `road_departure_upgrade_enabled` 开启，本帧道路偏离证据达到 `max(IMMINENT, elka.min_severity)`，先尝试下面的 ELKA 候选。
+4. 非 `ACTIVE`：把 `search_fsm_reason` 写入 `selected.reason`，返回（不写有效轨迹）。
 
 `ACTIVE` 进入后，内层 mode 默认会先被外层置成 `SEARCH`（含刚从 IDLE 进入时）；随后本 Task 再按下面分支改写。
 
@@ -100,6 +106,30 @@ C2 的 `PlanningPathHasImminentCollision`：规划时间轨迹对 **prediction**
 
 仅当本帧没有 IMMINENT/CRITICAL evidence 时，规划 clear 才累计退出确认。
 风险重新出现、规划轨迹缺失或规划仍碰撞都清零计数；连续3帧满足无高风险且规划clear才退出。
+
+### ELKA 优先候选
+
+道路偏离证据的当前车身报警与未来越界预测独立。升级开关开启时，用当前/预测车身包围盒粗筛硬道路边界（以及开关允许的 OCC 护栏），再按原有 yaw-rate 预测轮廓计算最早 TTC；不再要求当前车身先进入报警余量。当前报警或预测命中均参与原连续帧确认，TTC 仍按 `elka.prediction_*_ttc_sec` 分级；关闭升级后不跑此预测，保留当前 WARNING 报警。统一车身膨胀和报警/升级余量保持各自配置。
+
+ELKA 和普通搜索共用前置 `lat_search_space`、LEAD 参考线和下游 Tracking。
+道路边缘、护栏（含 OCC 护栏）与静态障碍物共用 `[车尾 - 5 m, 车头 + max(5 m, |v| × 3 s)]` 空间窗口；边界采样的 x 粗筛也覆盖该范围。动态障碍物仍用原 0.5 s 近场窗口及相对运动补偿，debug 的 `window_front_m` 仍表示动态障碍物窗口。
+道路占用在固定 `occupied_boundary_buffer_m` 外，增加 `occupied_boundary_closing_time_sec × max(0, v_closing)` 的动态余量（时间默认 0.5 s，设 0 关闭）。左/右边界分别只使用牵引车左/右前角点，角点速度为 `(vx - yaw_rate*y, vy + yaw_rate*x)`，沿边界局部朝外法向投影得到接近速度；样本沿法向向道路内侧移动后再投影到 LEAD。边界点倒序不影响方向，向内移动越过 LEAD 后仍保留原左右归属；无有效运动数据或线段方向时只用基础余量。该余量作用于搜索空间，报警、升级、碰撞及退出余量保持原配置。
+ELKA 每帧重新选择当前可通行区间内最接近 `elka.target_l_offset_m`（默认 0）的 l；空间放开时目标随之靠近参考线，不锁定上一帧目标。允许零横移时只纠正航向，普通避撞搜索的目标保持逻辑不变。
+LEAD 或可通行区间缺失、前向参考长度不足时放弃该候选，进入原搜索/制动回退。
+
+- 生成：偏移 LEAD 后，用 Pure Pursuit 每 0.2 s 更新控制量，按当前车速推演 3 s。预瞄距离为 `max(5 m, v × 1 s)`；每帧确定初始匹配位置后，匹配与预瞄索引只向前推进。
+- 起点：复用现有 stitch 距离 `max(v × 0.1 s, 0.5 m)` 和 `max_stitch_err_m` 门限，接续 l、l′、l″；首次或拼接失效时从当前自车位姿开始。保留现有五次多项式 stitch，增加 Pursuit 采样状态，支持两类路径切换。加载已跟踪的 Pursuit 路径时保留其几何，不重新拟合成五次多项式。
+- 限制：Pursuit 生成时使用 `ego_capability_limits.max_lateral_acceleration_mps2 × 0.95`，为下游弦长曲率校验预留余量；普通搜索和公共动力学校验仍使用完整能力上限，并保持转角、转角速度约束。旧 `elka.max_lateral_accel_mps2` 仅兼容读取。控制量在 0.2 s 内保持，圆弧积分点间距不超过 1 m，供原碰撞检查和实际跟踪使用。
+- 校验：通过 `EvaluateLateralEscapeOptionWithDynamics` 的可选已生成路径入口，完整复用现有碰撞与动力学检查；不叠加第二次横移。障碍物过滤、buffer、距离上限、运动/静物时间上限均保持原样，3 s 仅指候选生成时域。
+- 选择：通过则直接发布，保留共享 FSM 和纵向刹车/停稳保持；不因存在其他碰撞风险而跳过 ELKA 校验。失败则搜索其他目标 l，不能被“仅道路偏离”挡在 BRAKE_ONLY，也不重新 HOLD 已被拒绝的 ELKA 路径；其拼接起始状态仍可用于普通搜索。
+- 门限：首次进入仍要求当前道路偏离至少 IMMINENT，WARNING 或历史证据不能开启新一轮 ELKA。成功接管且 followed Pursuit 有效后，只要共享 FSM 仍为 ACTIVE（包括 WARNING、证据暂缺或等待退出确认），每帧更新目标 l，并从原 stitch 起点生成完整 3 s 路径。续规划保持当前风险等级，不补造 IMMINENT 证据；FSM 正常退出、跟踪丢失、开关关闭或候选失败后清除 ELKA 状态。校验失败进入原搜索回退，不 HOLD 被拒绝的路径；原路径确有碰撞且无替代路径时仍保留制动兜底。`elka.target_l_slew_mps`、`centerline_fallback`、`evidence_hold_sec`、`max_active_sec` 保留配置解析兼容。取消固定接管超时，交还由主功能安全确认决定；可选完成退出保留，实际 Stanley 控制器及其周期不变。
+- 前向有效性：HOLD 回填拒绝末端已到达自车或落在自车后方的旧路径；跟踪器拒绝不足以覆盖当前航向预瞄距离的路径，不再把耗尽的路径末点当成有效跟踪点。
+
+道路偏离恢复期间，退出还需满足：当前车身没有真实道路边界/护栏/freespace 越界风险；未被安全路径替换的主功能预测轨迹，在现有 `planning_collision_ttc_sec` 时域内，对道路边缘与 OCC 护栏均留足 `lateral_escape.planning_road_boundary_clearance_m`（默认 0.4 m）。远期横摆外推或告警保持产生的 WARNING 不单独阻止退出，IMMINENT/CRITICAL 仍阻止退出。直接使用预测轨迹中已有统一膨胀的车身多边形，不改变或重复添加车身膨胀。包含 t=0、未来牵引车和挂车两侧；该检查不受候选/规划普通 OCC 碰撞开关控制。ELKA 续规划保留共享 FSM 的实际退出阻塞/确认原因，不再用续规划说明覆盖它。
+
+偏离侧随本次 ELKA 道路偏离风险锁存（左右均出现则两侧都要求观测）；未指明侧向时要求两侧。物理边界或明确标记为 VIRTUAL 的连续观测段都可提供对应侧的覆盖；虚拟段不充当物理障碍，但不能掩盖其他物理边界/护栏风险。真正缺少偏离侧观测、未知边界类型、缺少车身多边形或主功能预测不足，都不能累计安全帧，也不向观测范围外延长边界。边界、原障碍物检查、其他风险与停稳保持条件共同通过，才累计既有 `planning_clear_confirm_frames`（当前 3 帧），任一失败即清零。只在本次恢复期间准备退出时运行，普通障碍物避让退出逻辑不变；完成或 reset 后清掉锁存。
+
+ELKA、道路偏离升级和控制权限仍由各自配置开关控制。
 
 ## 2. ACTIVE 内分支（与 Cn 对应）
 
@@ -226,7 +256,7 @@ HOLD 回填铺路径用 `current_target_l`（见 §4.2），不是直接铺到 s
 
 `lat_search` / `lateral_free_l` 只另占 OCC **铁栏杆**（见 SearchSpaceTask），普通 OCC 多边形不占。SEARCH 静物 3 s 与 SearchSpace 静物路程窗对齐，避免 `lat_search` 看见了、候选 2 s 又看不见。
 
-当前实现传入的 `prev_stitch` 恒为空结构；连续避让的 stitch 状态主要经 `selected.stitch` → Tracking → `followed.stitch` 跨帧。
+普通搜索候选传入的 `prev_stitch` 为空；从 ELKA 失败回退时复用上一条已跟踪路径的 stitch。连续避让的 stitch 状态主要经 `selected.stitch` → Tracking → `followed.stitch` 跨帧。
 
 ### 4.2 `current_target_l` 限速
 

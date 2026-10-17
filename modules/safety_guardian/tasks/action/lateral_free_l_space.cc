@@ -48,6 +48,11 @@ struct SamplePose {
   double heading = 0.0;
 };
 
+struct BoundarySample {
+  geom::Point2D point;
+  geom::Point2D tangent;
+};
+
 bool IsRoadBoundaryLine(const WorldModelLaneLine& line) {
   if (line.source.find("road_boundary") != std::string::npos) {
     return true;
@@ -155,7 +160,8 @@ bool ProjectOntoSegment(const RefVertex& a, const RefVertex& b, double x,
 }
 
 bool ProjectToReference(const std::vector<RefVertex>& reference, double x,
-                        double y, double* s, double* l) {
+                        double y, double* s, double* l,
+                        geom::Point2D* normal = nullptr) {
   if (s == nullptr || l == nullptr || reference.size() < 2) {
     return false;
   }
@@ -191,6 +197,12 @@ bool ProjectToReference(const std::vector<RefVertex>& reference, double x,
       best_distance_sq = distance_sq;
       *s = candidate_s;
       *l = candidate_l;
+      if (normal != nullptr) {
+        const auto& a = reference[i - 1];
+        const auto& b = reference[i];
+        const double length = std::hypot(b.x - a.x, b.y - a.y);
+        *normal = {-(b.y - a.y) / length, (b.x - a.x) / length};
+      }
       found = true;
     }
   }
@@ -341,7 +353,7 @@ std::vector<LateralLInterval> BuildLatSearchSpace(
 // longitudinal free-l window [x_min, x_max].
 void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
                                double x_max,
-                               std::vector<geom::Point2D>* samples) {
+                               std::vector<BoundarySample>* samples) {
   if (samples == nullptr || x_max < x_min) {
     return;
   }
@@ -367,7 +379,8 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
 
   geom::Point2D last_emitted{};
   bool has_emitted = false;
-  auto emit = [&](const geom::Point2D& point) {
+  auto emit = [&](const geom::Point2D& point,
+                  const geom::Point2D& tangent) {
     if (point.x < x_min || point.x > x_max) {
       return;
     }
@@ -379,10 +392,10 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
       return;
     }
     if (!samples->empty() &&
-        geom::Distance(samples->back(), point) < kMinIntervalM) {
+        geom::Distance(samples->back().point, point) < kMinIntervalM) {
       return;
     }
-    samples->push_back(point);
+    samples->push_back({point, tangent});
     last_emitted = point;
     has_emitted = true;
   };
@@ -397,10 +410,12 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
     }
     const double segment_m = geom::Distance(start, end);
     if (segment_m < kMinIntervalM) {
-      emit(start);
+      emit(start, {});
       continue;
     }
-    emit(start);
+    const geom::Point2D tangent{(end.x - start.x) / segment_m,
+                                (end.y - start.y) / segment_m};
+    emit(start, tangent);
     const int steps =
         static_cast<int>(std::floor(segment_m / kBoundarySampleStepM));
     for (int step = 1; step <= steps; ++step) {
@@ -410,15 +425,24 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
         break;
       }
       emit(geom::Point2D{start.x + ratio * (end.x - start.x),
-                         start.y + ratio * (end.y - start.y)});
+                         start.y + ratio * (end.y - start.y)}, tangent);
     }
   }
-  emit(hard_points.back());
+  geom::Point2D last_tangent{};
+  if (hard_points.size() >= 2) {
+    const auto& a = hard_points[hard_points.size() - 2];
+    const auto& b = hard_points.back();
+    const double length = geom::Distance(a, b);
+    if (length >= kMinIntervalM) {
+      last_tangent = {(b.x - a.x) / length, (b.y - a.y) / length};
+    }
+  }
+  emit(hard_points.back(), last_tangent);
 }
 
 void AppendDownsampledOccGuardrail(const WorldModelOccPolygon& polygon,
                                    double x_min, double x_max,
-                                   std::vector<geom::Point2D>* samples) {
+                                   std::vector<BoundarySample>* samples) {
   if (!IsOccGuardrail(polygon) || samples == nullptr) {
     return;
   }
@@ -506,9 +530,11 @@ void OccupyBoundaries(const WorldModel& world_model,
                       const std::vector<RefVertex>& reference, double s_min,
                       double s_max, double x_min, double x_max,
                       double lateral_domain_m, double boundary_buffer_m,
+                      const EgoModel& ego_model, double ego_front_x_m,
+                      double ego_half_width_m, double closing_time_sec,
                       LateralFreeLSpace* result,
                       std::vector<LateralLInterval>* occupied) {
-  std::vector<geom::Point2D> samples;
+  std::vector<BoundarySample> samples;
   samples.reserve(32);
   for (const auto& line : world_model.QueryLaneLines()) {
     if (!IsRoadBoundaryLine(line)) {
@@ -528,16 +554,55 @@ void OccupyBoundaries(const WorldModel& world_model,
   double right_l = -std::numeric_limits<double>::infinity();
   bool has_left = false;
   bool has_right = false;
+  const auto& ego = ego_model.State();
+  const double vx = ego_model.SpeedMpsOr(0.0);
+  const bool dynamic_margin_enabled =
+      ego_model.HasState() && std::isfinite(closing_time_sec) &&
+      closing_time_sec > 0.0 && std::isfinite(vx) &&
+      std::isfinite(ego.lateral_speed_mps) && std::isfinite(ego.yaw_rate);
   for (const auto& sample : samples) {
     double s = 0.0;
     double l = 0.0;
-    if (!ProjectToReference(reference, sample.x, sample.y, &s, &l)) {
+    geom::Point2D ref_normal;
+    if (!ProjectToReference(reference, sample.point.x, sample.point.y, &s, &l,
+                            &ref_normal)) {
       continue;
     }
     if (s < s_min || s > s_max) {
       continue;
     }
-    if (l >= 0.0) {
+    // Keep the original side even if the inward displacement crosses LEAD.
+    const bool left = l >= 0.0;
+    if (dynamic_margin_enabled) {
+      geom::Point2D outward{-sample.tangent.y, sample.tangent.x};
+      const double alignment =
+          outward.x * ref_normal.x + outward.y * ref_normal.y;
+      // Degenerate/perpendicular segments have no usable lateral normal.
+      if (std::fabs(alignment) > geom::kEpsilon) {
+        const double sign = (left ? 1.0 : -1.0) *
+                            (alignment > 0.0 ? 1.0 : -1.0);
+        outward.x *= sign;
+        outward.y *= sign;
+        const double corner_y = left ? ego_half_width_m : -ego_half_width_m;
+        const double corner_vx = vx - ego.yaw_rate * corner_y;
+        const double corner_vy =
+            ego.lateral_speed_mps + ego.yaw_rate * ego_front_x_m;
+        const double closing_speed = std::max(
+            0.0, corner_vx * outward.x + corner_vy * outward.y);
+        const double extra = closing_time_sec * closing_speed;
+        if (extra > 0.0 && std::isfinite(extra)) {
+          double shifted_s = 0.0;
+          double shifted_l = l;
+          if (ProjectToReference(reference,
+                                 sample.point.x - extra * outward.x,
+                                 sample.point.y - extra * outward.y,
+                                 &shifted_s, &shifted_l)) {
+            l = shifted_l;
+          }
+        }
+      }
+    }
+    if (left) {
       has_left = true;
       left_l = std::min(left_l, l);
     } else {
@@ -579,7 +644,8 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double lat_search_min_width_m,
                                          double obstacle_buffer_m,
                                          double lateral_domain_m,
-                                         double boundary_buffer_m) {
+                                         double boundary_buffer_m,
+                                         double boundary_closing_time_sec) {
   LateralFreeLSpace result;
   result.horizon_sec = kHorizonSec;
   result.sample_dt_sec = kSampleDtSec;
@@ -634,7 +700,7 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   const double x_min =
       std::min(ego_rear_x_m, ego_front_x_m) - result.window_back_m - kBoundaryXPadM;
   const double x_max =
-      std::max(ego_rear_x_m, ego_front_x_m) + result.window_front_m + kBoundaryXPadM;
+      std::max(ego_rear_x_m, ego_front_x_m) + static_window_front_m + kBoundaryXPadM;
 
   std::vector<const WorldModelObstacle*> moving;
   std::vector<const WorldModelObstacle*> static_obstacles;
@@ -657,9 +723,13 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
 
   std::vector<LateralLInterval> occupied;
   occupied.reserve(moving.size() * 11 + static_obstacles.size() + 4);
-  OccupyBoundaries(world_model, reference, s_min, s_max, x_min, x_max,
+  // Road edges and guardrails are static constraints: use the same 3s
+  // spatial window as static obstacles, including the coarse x prefilter.
+  OccupyBoundaries(world_model, reference, s_min, static_s_max, x_min, x_max,
                    result.lateral_domain_m,
                    CollisionBufferOrZero(boundary_buffer_m),
+                   ego_model, ego_front_x_m, result.ego_half_width_m,
+                   boundary_closing_time_sec,
                    &result, &occupied);
   // Static obstacles: current pose only (t = 0), 3s spatial window.
   for (const auto* obstacle : static_obstacles) {

@@ -25,9 +25,9 @@ SAFETY_CLOSE_TOPIC_MANIFEST=(
   '/v2v/data_interface/chassis/chassis_info|world_passthrough|planning|warning|V2V chassis'
   '/v2v/data_interface/chassis/vehicle_body|discrete|planning|warning|V2V body'
   '/v2v/perception/em/inner/lidar_trailer_detection|world_passthrough|guardian|warning|V2V trailer'
-  '/pnc/planning|live_only|control,guardian|origin|recorded planning isolated'
-  '/pnc/ref_lines|live_only|guardian|origin|recorded reference lines isolated'
-  '/pnc/control|live_only|planning,guardian|origin|recorded control isolated'
+  '/pnc/planning|live_only|control,guardian|origin|hybrid replay/live selected at simulation gateway'
+  '/pnc/ref_lines|live_only|guardian|origin|hybrid replay/live selected at simulation gateway'
+  '/pnc/control|live_only|planning,guardian|origin|hybrid replay/live selected at simulation gateway'
   '/pnc/control_debug|origin_only|debug|origin|recorded debug output'
   '/pnc/safety_control|origin_only|planning|origin|old Safety disabled'
   '/pnc/safety_monitor|origin_only|debug|origin|old monitor disabled'
@@ -92,6 +92,7 @@ CLEAN_STALE="true"
 usage() {
   echo "Usage: bash script/safety_guardian_close_logsim.sh -b <ebag> [options]"
   echo "  --mode hybrid|full            default: hybrid"
+  echo "  (hybrid prewarms planning/control; Guardian uses replay until handoff)"
   echo "  --input-frame vehicle|world   default: vehicle"
   echo "  --switch-on-warning"
   echo "  --hold-hnp                    after SG activation, keep HNP_CONTROL"
@@ -220,8 +221,7 @@ done
 if [ "$MODE" = "hybrid" ]; then
   for required in \
     "$PNC_HOME/module/planning.module" \
-    "$PNC_HOME/module/control.module" \
-    "$PNC_HOME/module/base/mode_service.module"; do
+    "$PNC_HOME/module/control.module"; do
     if [ ! -e "$required" ]; then
       echo "Missing build artifact: $required"
       echo "Run ./build.sh -q -a -t Debug in x86_dev_pnc_container first."

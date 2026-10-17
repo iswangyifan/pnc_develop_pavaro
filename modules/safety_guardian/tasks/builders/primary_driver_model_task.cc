@@ -14,6 +14,7 @@
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/geometry/geometry2d.h"
+#include "common/truck_config/truck_config_provider.h"
 namespace deepway {
 namespace safety_guardian {
 namespace {
@@ -856,6 +857,8 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   AddPerfTrace(frame, "InputModelPreparation", ElapsedMs(input_model_begin));
 
   const auto& guardian_config = injector_->internal()->config();
+  const double steering_ratio =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
   EgoLongitudinalMotionEstimate motion;
   const bool localization_fresh =
       IsFresh(input.localization, frame->timestamp_sec(),
@@ -909,7 +912,8 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   } else if (diagnostic_ego.HasChassis() &&
              guardian_config.lateral_escape.tractor_wheel_base_m >
                  geom::kEpsilon &&
-             guardian_config.lateral_escape.steering_ratio > geom::kEpsilon) {
+             geom::IsFinite(steering_ratio) &&
+             steering_ratio > geom::kEpsilon) {
     ego_model->yaw_rate_prediction_input =
         YawRatePredictionInput::STEERING_ANGLE;
   } else {
@@ -972,7 +976,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
           guardian_config.ego_geometry,
           guardian_config.ego_geometry.trailer,
           guardian_config.lateral_escape.tractor_wheel_base_m,
-          guardian_config.lateral_escape.steering_ratio,
+          steering_ratio,
           filtered_yaw_rate_radps,
           &ego_model->ego_predicted_trajectory);
     }
@@ -1037,7 +1041,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
         guardian_config.ego_geometry,
         guardian_config.ego_geometry.trailer,
         guardian_config.lateral_escape.tractor_wheel_base_m,
-        guardian_config.lateral_escape.steering_ratio,
+        steering_ratio,
         filtered_yaw_rate_radps,
         true,
         false,

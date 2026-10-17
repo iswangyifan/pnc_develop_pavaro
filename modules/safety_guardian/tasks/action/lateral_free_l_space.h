@@ -16,7 +16,7 @@ namespace safety_guardian {
 // when a finite nonnegative collision TTC is available; otherwise 0..2s)
 // and static-obstacle
 // corners (t = 0 only, s window v*3s), plus downsampled road boundaries
-// and OCC guardrail polylines (v*0.5s window), onto the /pnc/ref_lines
+// and OCC guardrail polylines (v*3s window), onto the /pnc/ref_lines
 // LEAD_VEHICLE reference, then return the complement of the occupied l union.
 // Prediction obstacles occupy only when is_debug_obstacle == 1. Other OCC
 // polygons are ignored.
@@ -25,8 +25,9 @@ namespace safety_guardian {
 // t = 0..horizon, predicted poses stay in the current vehicle frame; ego
 // travel is subtracted from lead-Frenet s (not vehicle x) so a heading offset
 // between ego and the lead does not leak into occupied l. The compensated s is
-// tested against [rear - 5m, front + max(5m, v * 0.5s)] for movers/boundaries
-// and [rear - 5m, front + max(5m, v * 3s)] for static obstacles. Occupied l is
+// tested against [rear - 5m, front + max(5m, v * 0.5s)] for movers
+// and [rear - 5m, front + max(5m, v * 3s)] for static obstacles/boundaries.
+// window_front_m reports the mover window. Occupied l is
 // the union over t (static contributes only t = 0). Obstacle boxes are
 // four-side inflated by obstacle_buffer_m (SearchSpaceTask passes
 // lateral_escape.occupied_obstacle_buffer_m). lateral_domain_m clips
@@ -34,6 +35,9 @@ namespace safety_guardian {
 // lateral_escape.lateral_domain_m; <=0 falls back to 12).
 // Road boundaries and OCC guardrails extend occupied l inward by
 // boundary_buffer_m (SearchSpaceTask passes occupied_boundary_buffer_m).
+// Additionally shift each boundary sample inward along its local normal by
+// boundary_closing_time_sec times the same-side tractor front corner's
+// positive closing speed, including yaw rotation. Zero disables this term.
 LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          const EgoModel& ego_model,
                                          double ego_front_x_m = 6.521,
@@ -43,7 +47,8 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double lat_search_min_width_m = 0.2,
                                          double obstacle_buffer_m = 0.0,
                                          double lateral_domain_m = 12.0,
-                                         double boundary_buffer_m = 0.0);
+                                         double boundary_buffer_m = 0.0,
+                                         double boundary_closing_time_sec = 0.0);
 
 }  // namespace safety_guardian
 }  // namespace deepway

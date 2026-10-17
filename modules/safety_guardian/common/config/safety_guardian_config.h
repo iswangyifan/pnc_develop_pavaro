@@ -342,9 +342,12 @@ struct PlanningMonitorConfig {
   bool road_departure_upgrade_enabled = true;
   // Road departure, sway, and crosslane require ego speed strictly above this.
   double min_ego_speed_mps = 1.0;
+  // Current-body warning margins (lane/freespace and OCC guardrail respectively).
   double road_departure_margin_m = 0.15;
-  // OCC guardrail (type=3/sub_type=28) uses a separate margin from lane/freespace.
   double road_departure_occ_guardrail_margin_m = 0.6;
+  // Predicted-body margins used for TTC escalation, independent of warning.
+  double road_departure_upgrade_margin_m = 0.15;
+  double road_departure_occ_guardrail_upgrade_margin_m = 0.15;
   // Prediction channel (ELKA): when false, the future-departure check only
   // uses physical road boundaries (ROAD_BOUNDARY / CURB / GUARDRAIL lane
   // lines) and ignores OCC guardrail (type=3/sub_type=28) polylines.
@@ -859,7 +862,6 @@ struct LateralEscapeConfig {
   double minimum_side_clearance_delta_m = 0.2;
   bool dynamics_validation_enabled = true;
   double tractor_wheel_base_m = 5.0;
-  double steering_ratio = 18.0;
   // Debug/test: when true, TrajectoryTrackingTask follows upstream planning
   // (ego predicted path) instead of TrajectorySearchTask avoidance geometry.
   // Compute and output only while IsHnpStatusReady (function active).
@@ -885,10 +887,16 @@ struct LateralEscapeConfig {
   // Inward lateral inflation of road boundaries and OCC guardrails in occupied l.
   // Added before the vehicle half-width and lat_search_buffer_m inset.
   double occupied_boundary_buffer_m = 1.0;
+  // Extra inward displacement: same-side front corner's closing speed
+  // along the boundary normal times this horizon (s). Zero disables it.
+  double occupied_boundary_closing_time_sec = 0.5;
   // Consecutive planning-path-clear frames before dropping a followed escape.
   // Matches LTCP locp_exit_active_confirm_cycles (default 3). Values < 1
   // are treated as 1 (cancel on the first clear frame).
   std::size_t planning_clear_confirm_frames = 3;
+  // Road-departure recovery exit only: extra clearance to road boundaries
+  // and OCC guardrails, measured from the existing buffered body polygons.
+  double planning_road_boundary_clearance_m = 0.4;
   // |dl/dt| of current_target_l toward searched sticky target_l when the
   // driving evidence is not CRITICAL. <=0 snaps current to target (legacy).
   double target_l_slew_mps = 0.6;
@@ -936,26 +944,20 @@ struct ElkaConfig {
   // NOTE: no speed gate.  ELKA triggers regardless of vehicle speed.
   // The trigger is also independent of the turn signal.
 
-  // Trigger severity gate.  ELKA only fires when the highest
-  // EGO_ROAD_DEPARTURE evidence is at or above this severity.
-  // EGO_ROAD_DEPARTURE severity is derived from the predicted TTC:
-  //   TTC < prediction_critical_ttc_sec (1.0s) -> CRITICAL
-  //   TTC < prediction_imminent_ttc_sec (2.0s) -> IMMINENT
-  //   otherwise                                -> WARNING
-  // Default IMMINENT => trigger only for predicted TTC < 2.0s
-  // (i.e. IMMINENT or CRITICAL), never for WARNING.
+  // Current-frame EGO_ROAD_DEPARTURE gate, with a hard IMMINENT floor.
   RiskSeverity min_severity = RiskSeverity::IMMINENT;
 
-  // Target lateral offset: 0 = back to lane centerline.
+  // Preferred LEAD offset; projected into the existing lat_search space.
   double target_l_offset_m = 0.0;
-  // Slew rate for target_l (m/s).  Gentle correction.
+  // Legacy config compatibility; pursuit uses the stitched start state.
   double target_l_slew_mps = 0.4;
-  // Lateral acceleration limit (m/s²).  Gentle.
+  // Legacy config compatibility; pursuit uses the ego capability limit.
   double max_lateral_accel_mps2 = 0.8;
   // When |ego_l| drops below this, consider correction complete.
   double completion_l_threshold_m = 0.15;
-  // Timeout: stop correcting after this many seconds.
-  double max_active_sec = 5.0;
+  // Legacy config compatibility only. Handback is based on confirmed primary
+  // planning safety, never elapsed ELKA time.
+  double max_active_sec = 0.0;
 
   // Prediction TTC thresholds (seconds).
   // When the yaw-rate predicted trajectory's future body corners cross a
@@ -966,41 +968,13 @@ struct ElkaConfig {
   double prediction_imminent_ttc_sec = 2.0;   // TTC < this → IMMINENT
   double prediction_critical_ttc_sec = 1.0;   // TTC < this → CRITICAL
 
-  // Reference-path fallback chain.
-  // ELKA needs a path that represents "where the lane goes" so that the
-  // measured offset (ego_l) actually reflects lateral drift.  The EM lane
-  // centreline is the only true lane centreline; when it is unavailable
-  // (e.g. /perception/em/lanes stale) ELKA would otherwise surrender and
-  // hand control back to SearchFSM, which may steer toward the road edge
-  // because it only reasons about obstacles, never about boundaries.
-  //   false = EM lane centreline only (legacy behaviour)
-  //   true  = EM lane centreline -> LEAD reference line -> planning path
-  // Every source must be expressed in the EGO VEHICLE frame (ego rear axle
-  // at the origin).  NOTE: the planning path starts at the ego pose, so the
-  // offset measured against it degenerates towards zero; it is a last resort
-  // that at least stops SearchFSM from steering into the boundary.
+  // Legacy config compatibility. ELKA now requires LEAD, like lat_search.
   bool centerline_fallback = false;
 
-  // Completion exit.
-  // When true (legacy) ELKA declares "correction complete" as soon as both
-  // the measured lateral offset and the commanded offset fall inside
-  // completion_l_threshold_m.  Whenever the vehicle already sits within that
-  // threshold of the reference this fires on the second frame, which is
-  // exactly the road-departure case ELKA is meant to hold.
-  // When false, ELKA keeps correcting until the departure evidence clears
-  // (handled by the caller) or max_active_sec elapses.
+  // Optional completion exit: offset and heading must both be corrected.
   bool exit_on_completion = true;
 
-  // Trigger debounce / exit hold (seconds).
-  // EGO_ROAD_DEPARTURE severity is a step function of the predicted TTC, so a
-  // TTC hovering around prediction_imminent_ttc_sec flips the evidence between
-  // IMMINENT and WARNING every few frames.  Without a hold ELKA switches off on
-  // the WARNING frames while SearchFSM (which needs 2 confirm frames and does
-  // not treat EGO_ROAD_DEPARTURE as a lateral-steering risk) is still counting,
-  // so the vehicle coasts with no lateral action for the dip.
-  // Once the evidence has reached min_severity, keep ELKA armed for this window
-  // even if the evidence drops below it again.  <= 0 disables the hold
-  // (legacy behaviour).
+  // Legacy config compatibility. Historical evidence cannot trigger ELKA.
   double evidence_hold_sec = 1.0;
 
   // Brake coupling.

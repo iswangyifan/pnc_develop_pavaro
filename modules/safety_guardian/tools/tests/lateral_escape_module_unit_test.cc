@@ -28,6 +28,7 @@
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
 #include "common/geometry/geometry2d.h"
+#include "common/gflags/global_gflags.h"
 #include "common/guardian/guardian_state.h"
 #include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_evidence.h"
@@ -75,15 +76,10 @@ void ResolveTestVehicleParams(const LateralEscapeConfig& escape_config,
   *wheelbase_m = escape_config.tractor_wheel_base_m > 1.0e-6
                      ? escape_config.tractor_wheel_base_m
                      : 5.0;
-  *steer_ratio = escape_config.steering_ratio > 1.0e-6
-                     ? escape_config.steering_ratio
-                     : 18.0;
   const auto& tractor = pnc::TruckConfigProvider::GetConfig().tractor_config();
+  *steer_ratio = tractor.steer_ratio();
   if (tractor.has_wheel_base() && tractor.wheel_base() > 0.0) {
     *wheelbase_m = tractor.wheel_base();
-  }
-  if (tractor.has_steer_ratio() && tractor.steer_ratio() > 0.0) {
-    *steer_ratio = tractor.steer_ratio();
   }
 }
 
@@ -588,6 +584,243 @@ WorldModel MakeStraightLeadWorld(double y = 0.0) {
   return world_model;
 }
 
+EgoModel MakePursuitEgo(double speed = 10.0) {
+  EgoModel ego;
+  ego.has_chassis = true;
+  ego.chassis.valid = true;
+  ego.chassis.speed_mps = speed;
+  return ego;
+}
+
+void TestElkaPursuitRolloutAndStitch() {
+  const auto world = MakeStraightLeadWorld();
+  const auto ego = MakePursuitEgo();
+  LateralEscapeConfig config;
+  config.max_stitch_err_m = 1.2;
+  ElkaConfig elka;
+  const auto plan = PlanElkaPursuitPath(world, ego, 1.0, config, elka);
+  ExpectTrue(plan.reject_reason.empty() && plan.points.size() > 15,
+             "pursuit should generate a spatially sampled path");
+  if (plan.points.size() < 2) return;
+  ExpectNear(plan.points.front().x, 0.0, 1e-9, "fresh pursuit starts at ego x");
+  ExpectNear(plan.points.front().y, 0.0, 1e-9, "fresh pursuit starts at ego y");
+  ExpectNear(plan.points.front().theta, 0.0, 1e-9,
+             "fresh pursuit starts at ego heading");
+  ExpectNear(plan.points.back().relative_time, 3.0, 1e-9,
+             "pursuit horizon is three seconds");
+  ExpectNear(plan.points.back().s, 30.0, 1e-9,
+             "pursuit uses ego speed for forward rollout");
+  ExpectTrue(plan.points.back().y > 0.5 && plan.points.back().y < 1.3,
+             "pursuit should approach the offset LEAD reference");
+  for (std::size_t i = 1; i < plan.points.size(); ++i) {
+    const auto& point = plan.points[i];
+    ExpectTrue(point.s > plan.points[i - 1].s &&
+                   point.s - plan.points[i - 1].s <= 1.0 + 1e-9,
+               "pursuit preserves search spatial resolution");
+    ExpectTrue(100.0 * std::fabs(point.curvature) <=
+                   0.95 * ego.CapabilityLimits().max_lateral_acceleration_mps2 +
+                       1e-9,
+               "pursuit command respects lateral acceleration limit");
+  }
+  ExpectTrue(plan.stitch.valid && !plan.stitch.samples.empty(),
+             "pursuit keeps sampled stitch states");
+  const auto next = PlanElkaPursuitPath(world, ego, 1.0, config, elka, plan.stitch);
+  ExpectTrue(next.stitch_used && next.reject_reason.empty(),
+             "next pursuit starts from the previous sampled stitch");
+  if (!next.points.empty()) {
+    ExpectNear(next.points.front().y, plan.points[1].y, 1e-6,
+               "sampled stitch uses existing speed*0.1 advancement");
+    ExpectNear(next.points.front().theta, plan.points[1].theta, 1e-6,
+               "sampled stitch preserves heading");
+    ExpectNear(next.points.front().curvature, plan.points[1].curvature, 1e-6,
+               "sampled stitch preserves curvature");
+  }
+  LateralEscapeQuinticStitch previous;
+  previous.valid = true;
+  previous.total_s_m = 20.0;
+  previous.coeffs = {0.4, 0.03, 0.001, 0.0, 0.0, 0.0};
+  const auto stitched = PlanElkaPursuitPath(world, ego, 1.0, config, elka, previous);
+  ExpectTrue(stitched.stitch_used && stitched.reject_reason.empty(),
+             "pursuit accepts the existing quintic stitch");
+  if (!stitched.points.empty()) {
+    ExpectNear(stitched.points.front().y, 0.431, 1e-9,
+               "quintic stitch is evaluated at existing stitch distance");
+    ExpectNear(stitched.points.front().theta, std::atan(0.032), 1e-9,
+               "pursuit keeps quintic stitch slope");
+  }
+  previous.coeffs[0] = 4.0;
+  const auto rejected = PlanElkaPursuitPath(world, ego, 1.0, config, elka, previous);
+  ExpectTrue(!rejected.stitch_used, "stitch error guard is retained");
+  const auto search = PlanLateralEscapePathToTargetL(
+      world, ego, {}, 1.0, config, plan.stitch, 3.0);
+  ExpectTrue(search.stitch_used,
+             "ordinary search can consume the pursuit stitch on fallback");
+}
+
+void TestElkaPursuitUsesEgoAccelerationLimit() {
+  const auto world = MakeStraightLeadWorld();
+  for (const double target_l : {-3.0, 3.0}) {
+    for (const double ay_limit : {0.4, 1.5, 1.7}) {
+      auto ego = MakePursuitEgo();
+      ego.capability_limits.max_lateral_acceleration_mps2 = ay_limit;
+      ElkaConfig elka;
+      // Neither a tighter nor a looser legacy ELKA value changes the cap.
+      for (const double legacy_limit : {0.01, 100.0}) {
+        elka.max_lateral_accel_mps2 = legacy_limit;
+        const auto plan = PlanElkaPursuitPath(
+            world, ego, target_l, LateralEscapeConfig{}, elka);
+        ExpectTrue(plan.reject_reason.empty() && plan.points.size() > 1,
+                   "pursuit accepts the unified ego acceleration limit");
+        double peak_ay = 0.0;
+        for (const auto& point : plan.points) {
+          peak_ay = std::max(peak_ay, point.v * point.v *
+                                        std::fabs(point.curvature));
+        }
+        ExpectNear(peak_ay, 0.95 * ay_limit, 1e-9,
+                   "both correction directions reserve 5 percent of the ego cap");
+        auto checked_path = plan.points;
+        const auto dynamics = ValidateLateralEscapeDynamics(
+            ego, {}, world, ego.CapabilityLimits(), LateralEscapeConfig{},
+            TrailerCollisionConfig{}, {},
+            std::chrono::steady_clock::now() + std::chrono::seconds(1),
+            nullptr, &checked_path);
+        ExpectTrue(dynamics.valid && dynamics.dynamics_valid &&
+                       dynamics.max_lateral_acceleration_mps2 <= ay_limit,
+                   "saturated pursuit passes the unchanged chord-based check");
+      }
+    }
+  }
+  auto invalid_ego = MakePursuitEgo();
+  invalid_ego.capability_limits.max_lateral_acceleration_mps2 = 0.0;
+  const auto invalid = PlanElkaPursuitPath(
+      world, invalid_ego, 3.0, LateralEscapeConfig{}, ElkaConfig{});
+  ExpectTrue(!invalid.reject_reason.empty(),
+             "invalid ego acceleration capability rejects pursuit");
+
+  auto excessive_ego = MakePursuitEgo();
+  excessive_ego.capability_limits.max_lateral_acceleration_mps2 = 3.0;
+  auto excessive = PlanElkaPursuitPath(
+      world, excessive_ego, 3.0, LateralEscapeConfig{}, ElkaConfig{});
+  auto check_limits = excessive_ego.CapabilityLimits();
+  check_limits.max_lateral_acceleration_mps2 = 1.5;
+  const auto rejected = ValidateLateralEscapeDynamics(
+      excessive_ego, {}, world, check_limits, LateralEscapeConfig{},
+      TrailerCollisionConfig{}, {},
+      std::chrono::steady_clock::now() + std::chrono::seconds(1),
+      nullptr, &excessive.points);
+  ExpectTrue(!rejected.valid && rejected.blocked_reason ==
+                 "lateral acceleration exceeds capability limit",
+             "unchanged dynamics check still rejects genuinely excessive ay");
+}
+
+void TestElkaPursuitForwardReference() {
+  auto world = MakeStraightLeadWorld();
+  for (auto& point : world.lead_reference_line.points) {
+    point.y = std::tan(0.6) * point.x;
+  }
+  ElkaConfig elka;
+  const auto plan = PlanElkaPursuitPath(
+      world, MakePursuitEgo(5.0), 0.0, LateralEscapeConfig{}, elka);
+  ExpectTrue(plan.reject_reason.empty(), "large heading error can use pursuit");
+  if (plan.points.size() > 1) {
+    ExpectNear(plan.points.front().theta, 0.0, 1e-9,
+               "large heading error starts from ego instead of reference tangent");
+    ExpectTrue(plan.points.back().theta > 0.2,
+               "forward preview turns toward the yawed reference");
+  }
+  auto curved = MakeStraightLeadWorld();
+  for (auto& point : curved.lead_reference_line.points) {
+    const double angle = point.x / 100.0;
+    point.x = 100.0 * std::sin(angle);
+    point.y = 100.0 * (1.0 - std::cos(angle));
+  }
+  const auto curved_plan = PlanElkaPursuitPath(
+      curved, MakePursuitEgo(5.0), 0.5, LateralEscapeConfig{}, elka);
+  ExpectTrue(curved_plan.reject_reason.empty(), "pursuit follows a curved offset reference");
+  const auto curved_next = PlanElkaPursuitPath(
+      curved, MakePursuitEgo(5.0), 0.5, LateralEscapeConfig{}, elka,
+      curved_plan.stitch);
+  ExpectTrue(curved_next.stitch_used && curved_next.reject_reason.empty(),
+             "sampled stitch also supports curved references");
+  auto limited_ego = MakePursuitEgo();
+  limited_ego.capability_limits.max_abs_steering_rate_degps = 9.0;
+  const auto limited = PlanElkaPursuitPath(
+      MakeStraightLeadWorld(), limited_ego, 1.0, LateralEscapeConfig{}, elka);
+  ExpectTrue(limited.reject_reason.empty(), "rate-limited pursuit produces a path");
+  const double steering_ratio =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+  double previous_steering = 0.0;
+  for (std::size_t i = 1; i + 1 < limited.points.size(); i += 2) {
+    const double steering = std::atan(5.0 * limited.points[i].curvature) *
+                            steering_ratio * 180.0 / std::acos(-1.0);
+    ExpectTrue(std::fabs(steering - previous_steering) <= 9.0 * 0.2 + 1e-9,
+               "pursuit respects steering rate at the 0.2s controller period");
+    ExpectNear(limited.points[i].curvature, limited.points[i + 1].curvature,
+               1e-9, "pursuit holds each command between controller updates");
+    previous_steering = steering;
+  }
+  world.lead_reference_line.points.resize(23);
+  const auto short_plan = PlanElkaPursuitPath(
+      world, MakePursuitEgo(), 0.0, LateralEscapeConfig{}, elka);
+  ExpectTrue(!short_plan.reject_reason.empty() && !short_plan.stitch.valid,
+             "insufficient forward reference rejects ELKA for search fallback");
+  const auto missing = PlanElkaPursuitPath(
+      WorldModel{}, MakePursuitEgo(), 0.0, LateralEscapeConfig{}, elka);
+  ExpectTrue(!missing.reject_reason.empty(), "ELKA requires the LEAD reference");
+  const auto stopped = PlanElkaPursuitPath(
+      MakeStraightLeadWorld(), MakePursuitEgo(0.0), 0.0,
+      LateralEscapeConfig{}, elka);
+  ExpectTrue(!stopped.reject_reason.empty(), "stopped rollout cannot create a path");
+}
+
+void TestElkaUsesExistingCandidateCollisionChecks() {
+  const auto world = MakeStraightLeadWorld();
+  const auto ego = MakePursuitEgo();
+  LateralEscapeConfig config;
+  EgoGeometryConfig geometry;
+  geometry.ego_half_width_m = 1.0;
+  geometry.ego_front_offset_m = 1.0;
+  geometry.ego_rear_offset_m = 1.0;
+  geometry.collision_buffer_m = 0.2;
+  const auto plan = PlanElkaPursuitPath(world, ego, 0.0, config, ElkaConfig{});
+  auto evaluate = [&](double x, double y, bool moving,
+                      const LateralEscapeConfig& cfg) {
+    LateralEscapeObstaclePolygon obstacle;
+    obstacle.polygon = geom::BuildOrientedBox({x, y}, 0.0, 1.0, 1.0);
+    obstacle.has_velocity = moving;
+    return EvaluateLateralEscapeOptionWithDynamics(
+        world, ego, {}, {}, {obstacle}, cfg, geometry, EgoCapabilityLimits{},
+        TrailerCollisionConfig{}, 1, 0.0,
+        std::chrono::steady_clock::now() + std::chrono::seconds(1),
+        nullptr, {}, nullptr, &plan);
+  };
+  ExpectTrue(!evaluate(12.0, 0.0, true, config).valid,
+             "ELKA moving collision within existing 2s horizon blocks");
+  ExpectTrue(evaluate(25.0, 0.0, true, config).valid,
+             "ELKA retains existing 2s moving collision horizon");
+  ExpectTrue(!evaluate(25.0, 0.0, false, config).valid,
+             "ELKA retains existing 3s static collision horizon");
+  auto short_config = config;
+  short_config.max_consider_path_s_m = 10.0;
+  ExpectTrue(evaluate(18.0, 0.0, false, short_config).valid,
+             "ELKA collision check retains configured search distance cap");
+  ExpectTrue(!evaluate(12.0, 1.65, false, config).valid,
+             "ELKA retains existing ego collision buffer");
+  auto shifted_plan = PlanElkaPursuitPath(
+      world, ego, 1.0, config, ElkaConfig{});
+  const auto accepted = EvaluateLateralEscapeOptionWithDynamics(
+      world, ego, {}, {}, {}, config, geometry, EgoCapabilityLimits{},
+      TrailerCollisionConfig{}, 1, 1.0,
+      std::chrono::steady_clock::now() + std::chrono::seconds(1),
+      nullptr, {}, nullptr, &shifted_plan);
+  ExpectTrue(accepted.valid && accepted.avoidance_path.size() == shifted_plan.points.size(),
+             "validator uses the supplied pursuit path without quintic regeneration");
+  if (!accepted.avoidance_path.empty()) {
+    ExpectNear(accepted.avoidance_path.back().y, shifted_plan.points.back().y,
+               1e-9, "candidate validation does not apply lateral shift twice");
+  }
+}
+
 void TestLtcpStitchStartsFromPreviousQuintic() {
   EgoModel ego_model;
   ego_model.has_chassis = true;
@@ -868,6 +1101,15 @@ void TestDynamicsValidationAcceptsLowSpeedTractorPath() {
              "detached trailer should not block maneuver validation");
   ExpectTrue(path.front().dynamics_valid,
              "validated path should carry per-point dynamics");
+  const double steering_ratio =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+  ExpectTrue(std::isfinite(steering_ratio) && steering_ratio > 0.0,
+             "truck config must provide a valid steering ratio");
+  const double expected_steering_deg =
+      std::atan(escape_config.tractor_wheel_base_m * 0.03 / 5.0) *
+      steering_ratio * 180.0 / std::acos(-1.0);
+  ExpectNear(path.front().steering_feedforward, expected_steering_deg, 1.0e-9,
+             "dynamics feedforward must use truck_config steering ratio");
 }
 
 void TestDynamicsValidationRejectsExcessiveLateralAcceleration() {
@@ -1129,9 +1371,9 @@ void TestTrackerPreviewInterpolatesAlongPathFromEgoProjection() {
   frame.mutable_ego_model()->chassis.speed_mps = 50.0;
   tracker.Reset();
   control = tracker.Evaluate(frame, plan, escape_config);
-  ExpectNear(control.target_x, 3.0, 1.0e-6, "path-end preview x");
-  ExpectNear(control.target_y, 10.0, 1.0e-6,
-             "preview longer than remaining path should stop at its end");
+  ExpectTrue(!control.tracking_valid &&
+                 control.rejection_reason.find("forward coverage") != std::string::npos,
+             "preview beyond the path end rejects the depleted trajectory");
 }
 
 void TestTrackerPreviewInterpolatesHeadingAcrossPi() {
@@ -1293,7 +1535,7 @@ void TestTrackerCurvatureFeedforwardWhenEnabled() {
              "enabled curvature feedforward should still track");
 
   double wheelbase_m = 5.0;
-  double steer_ratio = 18.0;
+  double steer_ratio = 0.0;
   ResolveTestVehicleParams(escape_config, &wheelbase_m, &steer_ratio);
   const double l0 = conf.curvature_feedforward_wheel_base() > 1.0e-6
                         ? conf.curvature_feedforward_wheel_base()
@@ -1348,7 +1590,7 @@ void TestTrackerCurvatureFeedforwardUsesPreviewPoint() {
              "2 m/s * 0.5s should sample kappa 1m ahead, not the match point");
 
   double wheelbase_m = 5.0;
-  double steer_ratio = 18.0;
+  double steer_ratio = 0.0;
   ResolveTestVehicleParams(escape_config, &wheelbase_m, &steer_ratio);
   const double l0 = conf.curvature_feedforward_wheel_base() > 1.0e-6
                         ? conf.curvature_feedforward_wheel_base()
@@ -1920,6 +2162,35 @@ void TestTrajectoryTrackingKeepsFollowedEscapeWhenPlanningStillHits() {
              "held escape must not use the planning-clear cancel reason");
 }
 
+void TestExhaustedEscapePathCannotBeTrackedOrHeld() {
+  auto frame = BuildTrackerTestFrame(0.0);
+  auto plan = MakeTrackingLeftEscape();
+  auto injector = MakeInjector();
+  CaptureFollowedEscapePath(injector->internal().get(), frame, plan);
+  frame.mutable_ego_model()->state.world_x = 10.0;
+  SelectedTrajectory held;
+  ExpectTrue(!FillSelectedFromFollowedEscapePath(*injector->internal(), frame, &held),
+             "HOLD rejects an old path whose end is at ego");
+  frame.mutable_ego_model()->state.world_x = 11.0;
+  ExpectTrue(!FillSelectedFromFollowedEscapePath(*injector->internal(), frame, &held),
+             "HOLD rejects an old path entirely behind ego");
+  frame.mutable_ego_model()->state.world_x = 9.0;
+  ExpectTrue(FillSelectedFromFollowedEscapePath(*injector->internal(), frame, &held),
+             "HOLD still accepts an old path with forward coverage");
+
+  for (double end_x : {-1.0, 0.0, 0.1}) {
+    auto exhausted = plan;
+    exhausted.points[0].x = end_x - 10.0;
+    exhausted.points[1].x = end_x - 5.0;
+    exhausted.points[2].x = end_x;
+    LateralTracker tracker;
+    const auto control = tracker.Evaluate(frame, exhausted, LateralEscapeConfig{});
+    ExpectTrue(!control.tracking_valid &&
+                   control.rejection_reason.find("forward coverage") != std::string::npos,
+               "tracker rejects exhausted or too-short preview instead of clamping to the end");
+  }
+}
+
 void TestTrajectoryTrackingCancelsWhenPlanningPathClear() {
   Frame frame = BuildTrackerTestFrame(0.0);
   FillPlanningPredictedForTracking(&frame, 2.0);
@@ -2024,6 +2295,25 @@ void TestC5LatSearchUsesStickyNotCurrent() {
 }  // namespace deepway
 
 int main(int argc, char** argv) {
+  const std::string source_path = __FILE__;
+  FLAGS_truck_config_file =
+      source_path.substr(0, source_path.find_last_of('/')) +
+      "/../../../configs/common/truck_config.pb.txt";
+  deepway::safety_guardian::TestExhaustedEscapePathCannotBeTrackedOrHeld();
+  deepway::safety_guardian::TestElkaPursuitRolloutAndStitch();
+  deepway::safety_guardian::TestElkaPursuitUsesEgoAccelerationLimit();
+  deepway::safety_guardian::TestElkaPursuitForwardReference();
+  deepway::safety_guardian::TestElkaUsesExistingCandidateCollisionChecks();
+  if (argc > 1 && std::string(argv[1]) == "--elka-only") {
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
+  if (argc > 1 && std::string(argv[1]) == "--steering-ratio-only") {
+    deepway::safety_guardian::
+        TestDynamicsValidationAcceptsLowSpeedTractorPath();
+    deepway::safety_guardian::TestTrackerCurvatureFeedforwardWhenEnabled();
+    deepway::safety_guardian::TestTrackerCurvatureFeedforwardUsesPreviewPoint();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   if (argc > 1 && std::string(argv[1]) == "--analytic-ay-only") {
     deepway::safety_guardian::TestLtcpAnalyticAyRejectsExcessiveAcceleration();
     deepway::safety_guardian::TestOptionRejectedForLateralAccelerationReasons();

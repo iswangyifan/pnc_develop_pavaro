@@ -23,8 +23,6 @@
 #include "geometry_msgs/proto/PoseStamped.pb.h"
 #include "localization_msgs/proto/LocalizeOutput.pb.h"
 #include "pavaro/component/component.h"
-#include "pavaro/component/component_manager.h"
-#include "pavaro/mode/mode_switch.h"
 #include "perception_em_msgs/proto/EmLanes.pb.h"
 #include "perception_em_msgs/proto/OccObstacles.pb.h"
 #include "perception_em_msgs/proto/OccPolygons.pb.h"
@@ -41,6 +39,8 @@
 
 #include "common/logger/logger.h"
 #include "common/time/time.h"
+#include "common/interface/ros/safety_close_topic.h"
+#include "hybrid_pnc_handoff.h"
 
 namespace deepway {
 namespace simulator {
@@ -49,7 +49,6 @@ namespace {
 constexpr double kEpsilon = 1.0e-6;
 constexpr char kDynamicModelResetTopic[] =
     "/safety_close/dynamic_model/reset";
-constexpr int kModeSwitchTimeoutUs = 5000000;
 
 struct Pose2d {
   double x = 0.0;
@@ -584,15 +583,9 @@ class CoordinateNormalizerComponent
     : public apollo::os::computing::Component<> {
  public:
   ~CoordinateNormalizerComponent() override {
-    if (activation_thread_.joinable()) {
-      activation_thread_.join();
-    }
     routing_heartbeat_stop_.store(true);
     if (routing_heartbeat_thread_.joinable()) {
       routing_heartbeat_thread_.join();
-    }
-    if (mode_switch_initialized_) {
-      mode_switch_.Release();
     }
   }
 
@@ -602,16 +595,6 @@ class CoordinateNormalizerComponent
         mode_env != nullptr && mode_env[0] != '\0' ? mode_env : "hybrid";
     const bool full_mode = mode == "full";
     hybrid_mode_ = !full_mode;
-    replay_pnc_active_ = hybrid_mode_;
-    if (hybrid_mode_) {
-      mode_switch_initialized_ = mode_switch_.Init(
-          _node, apollo::os::computing::SwitchMode::
-                     SWITCH_MODE_LOCAL_PROCESS);
-      if (!mode_switch_initialized_) {
-        AERROR << "Safety close failed to initialize Pavaro ModeSwitch";
-        return false;
-      }
-    }
 
     source_loc_sub_ =
         _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
@@ -680,26 +663,38 @@ class CoordinateNormalizerComponent
         "/safety_replay/v2v/perception/em/inner/lidar_trailer_detection",
         "/v2v/perception/em/inner/lidar_trailer_detection");
     if (hybrid_mode_) {
+      InitHybridPncIo();
       reset_sub_ =
           _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
               kDynamicModelResetTopic,
               [this](const auto&) { OnClosedLoopReset(); });
       AddTransformIo<planning_msgs::msg::Planning>(
-          "/safety_replay/pnc/planning", "/pnc/planning",
+          "/safety_replay/pnc/planning",
+          deepway::pnc::SafetyClosePncTopic("/pnc/planning"),
           [](auto* msg, const Pose2d& target,
              const CoordinateTransformer& transform) {
             TransformPlanning(msg, target, transform);
           },
-          true, true);
+          true, [this](const auto& message) {
+            return pnc_handoff_->OnReplay(message);
+          });
       AddTransformIo<planning_msgs::msg::ReferenceLines>(
-          "/safety_replay/pnc/ref_lines", "/pnc/ref_lines",
+          "/safety_replay/pnc/ref_lines",
+          deepway::pnc::SafetyClosePncTopic("/pnc/ref_lines"),
           [](auto* msg, const Pose2d&,
              const CoordinateTransformer& transform) {
             TransformReferenceLines(msg, transform);
           },
-          true, true);
+          true, [this](const auto& message) {
+            return pnc_handoff_->OnReplay(message);
+          });
       AddPassthroughIo<control_msgs::msg::Control>(
-          "/safety_replay/pnc/control", "/pnc/control", true);
+          "/safety_replay/pnc/control",
+          deepway::pnc::SafetyClosePncTopic("/pnc/control"),
+          [this](const auto& message) {
+            return pnc_handoff_->OnReplay(message);
+          });
+      StartRoutingHeartbeat();
     }
     AINFO << "Coordinate normalizer mode=" << mode
           << " initialized with explicit "
@@ -713,20 +708,25 @@ class CoordinateNormalizerComponent
       const std::string& input_topic, const std::string& output_topic,
       std::function<void(MessageT*, const Pose2d&,
                          const CoordinateTransformer&)> transform_fn,
-      bool replay_pnc_gate = false,
-      bool publish_original_on_transform_gap = false) {
-    auto publisher = _node->CreatePublisher<MessageT>(output_topic);
+      bool publish_original_on_transform_gap = false,
+      std::function<bool(const std::shared_ptr<MessageT>&)> publish = {}) {
+    const bool replay_pnc_input = static_cast<bool>(publish);
+    if (!publish) {
+      auto publisher = _node->CreatePublisher<MessageT>(output_topic);
+      publishers_.push_back(publisher);
+      publish = [publisher](auto message) {
+        publisher->Publish(message);
+        return true;
+      };
+    }
     auto stats = std::make_shared<RelayStats>(input_topic, output_topic, true);
-    publishers_.push_back(publisher);
     auto subscriber = _node->CreateSubscriber<MessageT>(
-        input_topic, [this, publisher, stats, input_topic,
-                      transform_fn, replay_pnc_gate,
+        input_topic, [this, publish, stats, input_topic, replay_pnc_input,
+                      transform_fn,
                       publish_original_on_transform_gap](
                          const std::shared_ptr<MessageT>& input) {
           stats->OnInput();
-          if (replay_pnc_gate && !ReplayPncActive()) {
-            return;
-          }
+          if (replay_pnc_input && !pnc_handoff_->ReplayActive()) return;
           Pose2d replay_pose;
           Pose2d closed_pose;
           Pose2d closed_world_pose;
@@ -734,8 +734,7 @@ class CoordinateNormalizerComponent
             stats->OnPoseNotReadyDrop();
             if (publish_original_on_transform_gap) {
               auto fallback_output = std::make_shared<MessageT>(*input);
-              publisher->Publish(fallback_output);
-              stats->OnOutput();
+              if (publish(fallback_output)) stats->OnOutput();
             }
             return;
           }
@@ -749,13 +748,11 @@ class CoordinateNormalizerComponent
                        << " error=" << error.what();
             if (publish_original_on_transform_gap) {
               auto fallback_output = std::make_shared<MessageT>(*input);
-              publisher->Publish(fallback_output);
-              stats->OnOutput();
+              if (publish(fallback_output)) stats->OnOutput();
             }
             return;
           }
-          publisher->Publish(output);
-          stats->OnOutput();
+          if (publish(output)) stats->OnOutput();
         });
     subscribers_.push_back(subscriber);
     relay_stats_.push_back(stats);
@@ -829,79 +826,77 @@ class CoordinateNormalizerComponent
   template <typename MessageT>
   void AddPassthroughIo(const std::string& input_topic,
                         const std::string& output_topic,
-                        bool replay_pnc_gate = false) {
-    auto publisher = _node->CreatePublisher<MessageT>(output_topic);
+                        std::function<bool(const std::shared_ptr<MessageT>&)>
+                            publish = {}) {
+    const bool replay_pnc_input = static_cast<bool>(publish);
+    if (!publish) {
+      auto publisher = _node->CreatePublisher<MessageT>(output_topic);
+      publishers_.push_back(publisher);
+      publish = [publisher](auto message) {
+        publisher->Publish(message);
+        return true;
+      };
+    }
     auto stats = std::make_shared<RelayStats>(input_topic, output_topic, false);
-    publishers_.push_back(publisher);
     auto subscriber = _node->CreateSubscriber<MessageT>(
-        input_topic, [this, publisher, stats, replay_pnc_gate](
+        input_topic, [this, publish, stats, replay_pnc_input](
                          const std::shared_ptr<MessageT>& input) {
           stats->OnInput();
-          if (replay_pnc_gate && !ReplayPncActive()) {
-            return;
-          }
+          if (replay_pnc_input && !pnc_handoff_->ReplayActive()) return;
           auto output = std::make_shared<MessageT>(*input);
-          publisher->Publish(output);
-          stats->OnOutput();
+          if (publish(output)) stats->OnOutput();
         });
     subscribers_.push_back(subscriber);
     relay_stats_.push_back(stats);
   }
 
-  bool ReplayPncActive() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return replay_pnc_active_;
+  template <typename MessageT>
+  std::shared_ptr<apollo::os::computing::Publisher<MessageT>>
+  CreateSelectedPublisher(const std::string& topic) {
+    auto publisher = _node->CreatePublisher<MessageT>(
+        deepway::pnc::SafetyClosePncTopic(topic));
+    publishers_.push_back(publisher);
+    return publisher;
+  }
+
+  template <typename MessageT>
+  void AddLivePncIo(const std::string& topic) {
+    auto subscriber = _node->CreateSubscriber<MessageT>(
+        topic, [this](const auto& message) {
+          pnc_handoff_->OnLive(message, pnc::Time::NowInSeconds());
+        });
+    subscribers_.push_back(subscriber);
+  }
+
+  void InitHybridPncIo() {
+    const auto planning = CreateSelectedPublisher<HybridPncHandoff::Planning>(
+        "/pnc/planning");
+    const auto references =
+        CreateSelectedPublisher<HybridPncHandoff::ReferenceLines>(
+            "/pnc/ref_lines");
+    const auto control = CreateSelectedPublisher<HybridPncHandoff::Control>(
+        "/pnc/control");
+    pnc_handoff_ = std::make_unique<HybridPncHandoff>(
+        [planning](auto message) { planning->Publish(message); },
+        [references](auto message) { references->Publish(message); },
+        [control](auto message) { control->Publish(message); },
+        []() { AWARN << "Safety close hybrid handed off all PNC inputs to "
+                       "warmed-up live planning/control"; });
+    AddLivePncIo<HybridPncHandoff::Planning>("/pnc/planning");
+    AddLivePncIo<HybridPncHandoff::ReferenceLines>("/pnc/ref_lines");
+    AddLivePncIo<HybridPncHandoff::Control>("/pnc/control");
+    AINFO << "Safety close hybrid PNC gateway initialized; replay selected "
+             "while live planning/control warm up";
   }
 
   void OnClosedLoopReset() {
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (!hybrid_mode_ || activation_started_) {
-        return;
-      }
-      activation_started_ = true;
-      replay_pnc_active_ = false;
+    const double now = pnc::Time::NowInSeconds();
+    pnc_handoff_->RequestHandoff(now);
+    const auto reason = pnc_handoff_->WaitingReason(now);
+    if (!reason.empty()) {
+      AWARN << "Safety close hybrid handoff pending: " << reason
+            << "; continuing transformed replay PNC inputs";
     }
-    AWARN << "Safety close hybrid stopped replay PNC topics; activating "
-          << "planning/control in the main Pavaro process";
-    activation_thread_ = std::thread([this]() {
-      StartRoutingHeartbeat();
-      const bool planning_ok = ActivateComponent("planning");
-      const bool control_ok = planning_ok && ActivateComponent("control");
-      if (planning_ok && control_ok) {
-        AINFO << "Safety close hybrid live planning/control activation succeeded";
-      } else {
-        AERROR << "Safety close hybrid live PNC activation failed planning_ok="
-               << planning_ok << " control_ok=" << control_ok
-               << "; replay PNC remains disabled";
-      }
-    });
-  }
-
-  bool ActivateComponent(const std::string& component_name) {
-    using apollo::os::computing::ComponentStatus;
-    const auto status = apollo::os::computing::ComponentManager::Instance()
-                            ->GetComponentStatus(component_name);
-    if (status == ComponentStatus::ENABLED) {
-      AINFO << "Safety close component already enabled: " << component_name;
-      return true;
-    }
-    bool request_ok = false;
-    if (status == ComponentStatus::DISABLED) {
-      request_ok = mode_switch_.EnableCom(component_name,
-                                          kModeSwitchTimeoutUs);
-    } else {
-      request_ok = mode_switch_.LoadCom(component_name,
-                                        kModeSwitchTimeoutUs);
-    }
-    if (request_ok) {
-      AINFO << "Safety close component activation request succeeded: "
-            << component_name;
-    } else {
-      AERROR << "Safety close component activation request failed: "
-             << component_name;
-    }
-    return request_ok;
   }
 
   void StartRoutingHeartbeat() {
@@ -909,45 +904,27 @@ class CoordinateNormalizerComponent
       AWARN << "Safety close live PNC bootstrap has no routing publisher";
       return;
     }
-    auto routing = std::make_shared<routing_msgs::msg::RoutingInfo>();
-    uint64_t routing_bootstrap_sequence = 0;
-    bool has_routing = false;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      if (has_latest_routing_) {
-        *routing = latest_routing_;
-        has_routing = true;
-      }
-      routing_bootstrap_sequence = ++routing_bootstrap_sequence_;
-    }
-    if (!has_routing) {
-      AWARN << "Safety close live PNC bootstrap uses synthetic routing tick";
-    }
-    routing->mutable_common_header()->set_module_name(
-        "safety_coordinate_normalizer_bootstrap");
-    routing->mutable_common_header()->set_timestamp_sec(
-        pnc::Time::NowInSeconds());
-    routing->mutable_common_header()->set_sequence_num(
-        routing_bootstrap_sequence);
     auto routing_pub = routing_pub_;
-    auto immediate =
-        std::make_shared<routing_msgs::msg::RoutingInfo>(*routing);
-    routing_pub->Publish(immediate);
     routing_heartbeat_stop_.store(false);
-    routing_heartbeat_thread_ = std::thread(
-        [this, routing_pub, routing, routing_bootstrap_sequence]() {
-      uint64_t heartbeat_index = 1;
+    routing_heartbeat_thread_ = std::thread([this, routing_pub]() {
       while (!routing_heartbeat_stop_.load()) {
         usleep(200000);
         if (routing_heartbeat_stop_.load()) {
           break;
         }
-        auto output =
-            std::make_shared<routing_msgs::msg::RoutingInfo>(*routing);
+        auto output = std::make_shared<routing_msgs::msg::RoutingInfo>();
+        {
+          std::lock_guard<std::mutex> lock(mutex_);
+          // Warm-up starts before bag playback. Pick up routing received later
+          // rather than repeatedly publishing an initial empty/stale snapshot.
+          if (has_latest_routing_) *output = latest_routing_;
+          output->mutable_common_header()->set_sequence_num(
+              ++routing_bootstrap_sequence_);
+        }
+        output->mutable_common_header()->set_module_name(
+            "safety_coordinate_normalizer_bootstrap");
         output->mutable_common_header()->set_timestamp_sec(
             pnc::Time::NowInSeconds());
-        output->mutable_common_header()->set_sequence_num(
-            routing_bootstrap_sequence + heartbeat_index++);
         routing_pub->Publish(output);
       }
     });
@@ -970,12 +947,8 @@ class CoordinateNormalizerComponent
   uint64_t routing_bootstrap_sequence_ = 0;
   std::atomic<bool> routing_heartbeat_stop_{true};
   std::thread routing_heartbeat_thread_;
-  std::thread activation_thread_;
-  apollo::os::computing::ModeSwitch mode_switch_;
-  bool mode_switch_initialized_ = false;
+  std::unique_ptr<HybridPncHandoff> pnc_handoff_;
   bool hybrid_mode_ = true;
-  bool replay_pnc_active_ = true;
-  bool activation_started_ = false;
 };
 
 APOLLO_REGISTER_COMPONENT(CoordinateNormalizerComponent)

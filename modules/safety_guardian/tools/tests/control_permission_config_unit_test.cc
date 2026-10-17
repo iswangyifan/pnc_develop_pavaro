@@ -250,15 +250,68 @@ void TestNativeSpeedAccelerationConfiguration() {
   std::remove(path.c_str());
 }
 
+void TestRoadDepartureWarningAndUpgradeMargins() {
+  const auto defaults = LoadConfigText("", "road_departure_margin_defaults.conf");
+  Expect(defaults.elka.max_active_sec == 0.0,
+         "ELKA has no default elapsed-time limit");
+  const auto legacy_timeout = LoadConfigText(
+      "elka.max_active_sec = 5\n", "elka_legacy_timeout.conf");
+  Expect(legacy_timeout.elka.max_active_sec == 5.0,
+         "legacy timeout configuration remains readable without a runtime gate");
+  Expect(defaults.lateral_escape.planning_road_boundary_clearance_m == 0.4,
+         "planning road/guardrail handback margin defaults to 0.4m");
+  Expect(defaults.planning_monitor.road_departure_margin_m == 0.15 &&
+             defaults.planning_monitor.road_departure_occ_guardrail_margin_m == 0.6 &&
+             defaults.planning_monitor.road_departure_upgrade_margin_m == 0.15 &&
+             defaults.planning_monitor.road_departure_occ_guardrail_upgrade_margin_m == 0.15,
+         "road departure warning and upgrade margins have independent defaults");
+  const auto config = LoadConfigText(
+      "lateral_escape.planning_road_boundary_clearance_m = 0.55\n"
+      "planning_monitor.road_departure_margin_m = 0.4\n"
+      "planning_monitor.road_departure_occ_guardrail_margin_m = 0.8\n"
+      "planning_monitor.road_departure_upgrade_margin_m = 0.05\n"
+      "planning_monitor.road_departure_occ_guardrail_upgrade_margin_m = 0\n",
+      "road_departure_margins.conf");
+  Expect(config.lateral_escape.planning_road_boundary_clearance_m == 0.55 &&
+             config.planning_monitor.road_departure_margin_m == 0.4 &&
+             config.planning_monitor.road_departure_occ_guardrail_margin_m == 0.8 &&
+             config.planning_monitor.road_departure_upgrade_margin_m == 0.05 &&
+             config.planning_monitor.road_departure_occ_guardrail_upgrade_margin_m == 0.0,
+         "all four road departure margins can be configured separately");
+}
+
 void TestOccupiedBoundaryBufferConfiguration() {
   Expect(SafetyGuardianConfig{}.lateral_escape.occupied_boundary_buffer_m == 1.0,
          "road boundary buffer defaults to 1m");
+  Expect(SafetyGuardianConfig{}.lateral_escape
+                 .occupied_boundary_closing_time_sec == 0.5,
+         "dynamic boundary margin defaults to half a second");
   for (const char* value : {"0", "0.4", "1.0"}) {
     const auto config = LoadConfigText(
         std::string("lateral_escape.occupied_boundary_buffer_m = ") + value + "\n",
         "occupied_boundary_buffer.conf");
     Expect(config.lateral_escape.occupied_boundary_buffer_m == std::stod(value),
            "road boundary buffer is configurable, including zero");
+    const auto dynamic = LoadConfigText(
+        std::string("lateral_escape.occupied_boundary_closing_time_sec = ") +
+            value + "\n",
+        "occupied_boundary_closing.conf");
+    Expect(dynamic.lateral_escape.occupied_boundary_closing_time_sec ==
+               std::stod(value),
+           "boundary closing time is configurable, including zero");
+  }
+  for (const char* value : {"-0.1", "nan", "inf", "bad"}) {
+    const std::string path = "/tmp/sg_boundary_closing_invalid.conf";
+    {
+      std::ofstream out(path);
+      out << "lateral_escape.occupied_boundary_closing_time_sec = " << value
+          << "\n";
+    }
+    SafetyGuardianConfig invalid;
+    std::string error;
+    Expect(!LoadSafetyGuardianConfig(path, &invalid, &error) && !error.empty(),
+           "invalid boundary closing time is rejected");
+    std::remove(path.c_str());
   }
 }
 
@@ -274,6 +327,7 @@ int main() {
   deepway::safety_guardian::TestObstacleDirectionConfiguration();
   deepway::safety_guardian::TestNativeSpeedAccelerationConfiguration();
   deepway::safety_guardian::TestOccupiedBoundaryBufferConfiguration();
+  deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMargins();
   if (deepway::safety_guardian::failures != 0) {
     return 1;
   }

@@ -47,13 +47,15 @@ bool HasRiskAtLeastImminent(const Frame& frame);
 // must not arm the lateral SearchFSM; their response is brake/alarm only.
 bool HasImminentLateralSteeringRisk(const Frame& frame);
 
-// Effective lateral admission gate; existing lateral avoidance is exempt
-// until its IDLE transition. Curvature freshness/hysteresis still updates.
+// Effective lateral admission gate; existing lateral avoidance and IMMINENT+
+// road departure at ACTIVE entry are exempt until IDLE. Curvature updates.
 bool UpdateTightCurveBrakeOnly(const Frame& frame, SafetyInternal* internal);
 
 // Search FSM outer IDLE/ACTIVE, once per frame.sequence_num() (C1/C2).
 // SEARCH/HOLD/BRAKE_ONLY inside ACTIVE is decided by TrajectorySearchTask.
-SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal);
+// Pending separation braking must be updated by search before exit evaluation.
+SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal,
+                              bool separation_brake_pending = false);
 
 // True while the FSM is ACTIVE. Same once-per-sequence transition as Update.
 bool IsSearchFsmActive(const Frame& frame, SafetyInternal* internal);

@@ -159,6 +159,11 @@ bool TryRegenerateFollowedEscapePath(
     return false;
   }
   const auto& stored = internal.followed_escape_path();
+  // A pursuit rollout must be transformed as stored geometry, rather than
+  // silently replaced by the quintic generator while loading it next frame.
+  if (!stored.stitch.samples.empty()) {
+    return false;
+  }
   double target_l = plan_target_l;
   if (!std::isfinite(target_l)) {
     if (!stored.sticky_target_valid || !std::isfinite(stored.sticky_target_l_m)) {
@@ -424,6 +429,16 @@ bool FillSelectedFromFollowedEscapePath(const SafetyInternal& internal,
     return false;
   }
   if (path.size() < 2U) {
+    return false;
+  }
+  double ego_x = 0.0;
+  double ego_y = 0.0;
+  double ego_heading = 0.0;
+  if (!ResolveEgoPose(frame.ego_model(), &ego_x, &ego_y, &ego_heading) ||
+      (path.back().x - ego_x) * std::cos(ego_heading) +
+          (path.back().y - ego_y) * std::sin(ego_heading) <= geom::kEpsilon) {
+    // A transformed old path can keep all its points after the ego has
+    // passed its end. Do not publish that geometry as a valid HOLD path.
     return false;
   }
   *selected = SelectedTrajectory{};
