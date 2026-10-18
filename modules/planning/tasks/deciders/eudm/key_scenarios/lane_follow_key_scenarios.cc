@@ -386,13 +386,18 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
   // per scenario), so the per-obstacle estimator state must not be updated
   // inside ConstructKeyObstacle; downstream only reads the pre-computed value.
   estimated_obstacle_acc_.clear();
+  double measure_time = frame->GetPredictionMeasurementTime();
+  if (measure_time <= 0.0) {
+    measure_time = frame->planning_start_time();
+  }
   for (const auto& obs : filtered_obstcles_) {
     // Skip the platoon leader: its acceleration comes from V2V directly and
     // must keep the raw perceived value, not the velocity-diff estimate.
     if (leader_obstacle != nullptr && obs.first == leader_obstacle->id()) {
       continue;
     }
-    estimated_obstacle_acc_[obs.first] = EstimateKeyObstacleAcc(obs.second);
+    estimated_obstacle_acc_[obs.first] =
+        EstimateKeyObstacleAcc(obs.second, measure_time);
   }
 
   if (FLAGS_enable_eudm_debug_print) {
@@ -1157,63 +1162,94 @@ bool LaneFollowKeyScenarios::IsAttentionONNoLane(
 }
 
 double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
-    const Obstacle* obstacle) {
-  // Ported from SpeedDecider::GetTargetObstacleAcc(): estimate the current
-  // per-frame velocity difference (a = dv / dt) and smooth it with a mean
-  // filter.  Falls back to the raw perceived acceleration when the obstacle is
-  // new or the difference is abnormal.  Only called for obstacles that are in
-  // filtered_obstcles_.
+    const Obstacle* obstacle, const double measure_time) {
+  // Perceived speed is noisy frame to frame; per-frame differencing drops many
+  // samples at the gate and lags by seconds. Instead fit a least-squares line
+  // to the speeds within kAccWindow by measurement time; the slope is the
+  // acceleration.
   const std::string& obs_id = obstacle->id();
   const double obs_v = obstacle->speed();
   const double obs_a = obstacle->acceleration();
 
   auto& est = obstacle_acc_estimators_[obs_id];
-  double estimated_a = obs_a;
-
-  if (est.pre_obs_id_ == obs_id) {
-    const double acc =
-        (obs_v - est.pre_obs_v_) / (1.0 / FLAGS_planning_loop_rate);
-    if (acc <= 5.0 && acc >= FLAGS_longitudinal_acceleration_lower_bound - 1) {
-      const double a_temp = est.acc_mean_filter_.Update(
-          acc < FLAGS_longitudinal_acceleration_lower_bound
-              ? FLAGS_longitudinal_acceleration_lower_bound
-              : acc);
-      if (est.acc_mean_filter_.values_size() >=
-          est.acc_mean_filter_.window_size()) {
-        estimated_a = a_temp;
-      } else {
-        estimated_a = obs_a;
-        if (FLAGS_enable_eudm_debug_print) {
-          AINFO << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: filter not ready, obs="
-                << obs_id << " fallback to obs_a=" << obs_a;
-        }
-      }
-    } else {
-      AERROR << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: abnormal, obs="
-             << obs_id << " acc=" << acc;
-      if (est.acc_mean_filter_.values_size() >=
-          est.acc_mean_filter_.window_size()) {
-        estimated_a = est.acc_mean_filter_.GetFilteredValue();
-      } else {
-        estimated_a = obs_a;
-      }
+  auto& samples = est.samples;
+  // Restart if time goes backwards or the gap exceeds the window; the same
+  // prediction message is not added twice.
+  if (!samples.empty() && (measure_time < samples.back().first ||
+                           measure_time - samples.back().first > kAccWindow)) {
+    samples.clear();
+  }
+  bool jump = false;
+  if (samples.empty()) {
+    est.first_time = measure_time;
+    est.has_acc = false;
+    samples.emplace_back(measure_time, obs_v);
+    est.last_raw_v = obs_v;
+  } else if (measure_time > samples.back().first) {
+    // Speed steps and zigzags are perception artifacts that would drag the
+    // slope to +-4. Replace this step's change with the one expected from the
+    // current estimate, i.e. shift older samples as a whole; slope unchanged.
+    const double dt = measure_time - samples.back().first;
+    const double expect = (est.has_acc ? est.last_acc : 0.0) * dt;
+    double dv = obs_v - est.last_raw_v;
+    if (std::fabs(dv) > kAccJumpSpeed &&
+        std::fabs(dv - expect) > kAccJumpSpeed) {
+      dv = expect;
+      jump = true;
     }
-  } else {
-    est = ObstacleAccEstimator();
-    estimated_a = obs_a;
-    if (FLAGS_enable_eudm_debug_print) {
-      AINFO << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: new obstacle, obs="
-            << obs_id << " fallback to obs_a=" << obs_a;
-    }
+    samples.emplace_back(measure_time, samples.back().second + dv);
+    est.last_raw_v = obs_v;
+  }
+  while (measure_time - samples.front().first > kAccWindow) {
+    samples.pop_front();
   }
 
-  est.pre_obs_id_ = obs_id;
-  est.pre_obs_v_ = obs_v;
+  double estimated_a = est.has_acc ? est.last_acc : obs_a;
+  const double span = samples.back().first - samples.front().first;
+  const bool ready = samples.size() >= 3 && span >= kAccMinSpan &&
+                     measure_time - est.first_time >= kAccWarmUp;
+  if (ready) {
+    estimated_a = pnc::Clamp(FitSlope(samples),
+                             FLAGS_longitudinal_acceleration_lower_bound,
+                             FLAGS_longitudinal_acceleration_upper_bound);
+    est.last_acc = estimated_a;
+    est.has_acc = true;
+  }
+  // A stationary vehicle's speed jitters around 0; don't let it start moving
+  // in the simulation.
+  if (obs_v < kAccStaticSpeed && estimated_a > 0.0) {
+    estimated_a = 0.0;
+  }
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: obs=" << obs_id
+          << " n=" << samples.size() << " span=" << span << " jump=" << jump
+          << " ready=" << ready << " a=" << estimated_a << " obs_a=" << obs_a;
+  }
 
   estimated_a = pnc::Clamp(
       estimated_a, FLAGS_longitudinal_acceleration_lower_bound,
       FLAGS_longitudinal_acceleration_upper_bound);
   return estimated_a;
+}
+
+double LaneFollowKeyScenarios::FitSlope(
+    const std::deque<std::pair<double, double>>& samples) {
+  double mean_t = 0.0;
+  double mean_v = 0.0;
+  for (const auto& sample : samples) {
+    mean_t += sample.first;
+    mean_v += sample.second;
+  }
+  mean_t /= static_cast<double>(samples.size());
+  mean_v /= static_cast<double>(samples.size());
+  double num = 0.0;
+  double den = 0.0;
+  for (const auto& sample : samples) {
+    const double dt = sample.first - mean_t;
+    num += dt * (sample.second - mean_v);
+    den += dt * dt;
+  }
+  return den > 1e-6 ? num / den : 0.0;
 }
 
 KeyObstacle 

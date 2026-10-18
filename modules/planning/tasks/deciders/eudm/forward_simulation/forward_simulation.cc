@@ -3144,17 +3144,17 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
       Control last_control(
           obst_info.pt.a(),
           std::atan(obst_info.pt.path_point().kappa() * obst_info.wheel_base));
-      // Perception acceleration magnitude of the current obstacle (sqrt(ax^2 + ay^2),
-      // a non-negative value). Used to cap the simulated acceleration for social
-      // vehicles via min(desired_acc, perception_acc) in PropagateOneStep.
+      // Signed longitudinal acceleration along the obstacle heading. It caps
+      // social vehicle acceleration in PropagateOneStep: a decelerating vehicle
+      // must not speed up. The old magnitude let such vehicles accelerate.
       double perception_acc = obst_info.pt.a();
       {
         auto map_it = obstacle_key_index_map.find(obst_info.obst_id);
         if (map_it != obstacle_key_index_map.end()) {
           const auto& key_obs = scenario->key_obstacles(map_it->second);
           const auto& pov = key_obs.obstacle();
-          perception_acc =
-              std::hypot(pov.acceleration().x(), pov.acceleration().y());
+          perception_acc = pov.acceleration().x() * std::cos(pov.heading()) +
+                           pov.acceleration().y() * std::sin(pov.heading());
         }
       }
       if (FLAGS_enable_eudm_debug_print) {
