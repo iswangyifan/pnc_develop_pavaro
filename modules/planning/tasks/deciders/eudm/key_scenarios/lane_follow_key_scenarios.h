@@ -96,7 +96,7 @@ class LaneFollowKeyScenarios : public KeyScenarios {
   // velocity difference over consecutive frames, smoothed with a mean filter
   // (ported from SpeedDecider::GetTargetObstacleAcc).  Only called for
   // obstacles that are in filtered_obstcles_.
-  double EstimateKeyObstacleAcc(const Obstacle* obstacle, double frame_time);
+  double EstimateKeyObstacleAcc(const Obstacle* obstacle);
 
   bool IsAttentionONRightLane(Frame* const frame,
         const Obstacle* const obstacle);
@@ -123,7 +123,6 @@ class LaneFollowKeyScenarios : public KeyScenarios {
   struct ObstacleAccEstimator {
     std::string pre_obs_id_ = "";
     double pre_obs_v_ = 0.0;
-    double pre_time_ = 0.0;
     pnc::MeanFilter acc_mean_filter_ = pnc::MeanFilter(5);
   };
   std::unordered_map<std::string, ObstacleAccEstimator>
