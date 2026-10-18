@@ -54,6 +54,10 @@ class MultiCandiTrajOptimizer : public Task {
   void Prepare(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                Frame* const frame);
 
+  // 按自车车道方向量出持续往自车这边横移的车，写进 closing_speed_，供约束层判
+  // 要切进来的挤压车。并行求解前调用。
+  void UpdateClosingVehicles(Frame* const frame);
+
   // 遍历 opt_future 生成候选：定位目标车道的参考线、重采样初始解、剔除重复。
   std::vector<CandidateTrajectory> BuildCandidates(
       Frame* const frame,
@@ -140,6 +144,10 @@ class MultiCandiTrajOptimizer : public Task {
   // last_states_ 所在帧的定位。规划坐标是当帧车体系，复用前按它换到当帧。
   pnc::LocalizePose last_pose_;
   int consecutive_fallback_count_ = 0;
+
+  // 各车往自车这边横移已连续几帧；本帧达标的车和它朝自车的横向速度。
+  std::unordered_map<std::string, int> closing_frames_;
+  ClosingVehicles closing_speed_;
 };
 
 }  // namespace planning

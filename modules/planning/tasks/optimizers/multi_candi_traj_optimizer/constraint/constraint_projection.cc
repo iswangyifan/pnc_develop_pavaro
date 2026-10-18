@@ -19,6 +19,8 @@ namespace {
 // 可达性上限用的加速度。
 constexpr double kLatAccelLimit = 2.0;  // m/s^2
 constexpr double kLonDecelLimit = 2.0;  // m/s^2
+// 要切进来的挤压车，车身净距低于它才横向让。
+constexpr double kClosingMinClear = 0.6;  // m
 
 // 转角速率上限由它换算：横向 jerk ≈ v²·δ̇/L。
 constexpr double kLatJerkLimit = 1.0;  // m/s^3
@@ -604,9 +606,12 @@ bool ConstraintProjection::RawEdgeL(const ReferenceLine& ref_line,
   return true;
 }
 
-double ConstraintProjection::MinGapWhenBraking(
-    const ConstraintObstacle& obs, const std::vector<State>& X_ref,
-    const int step) const {
+double ConstraintProjection::LonGapNow(const ConstraintObstacle& obs,
+                                       const std::vector<State>& X_ref,
+                                       double* const dv) const {
+  // 速度差取纵向分量，正值是它比自车快
+  *dv = obs.prediction[0](3) * std::cos(obs.prediction[0](2) - X_ref[0](2)) -
+        X_ref[0](3);
   if (ego_footprints_.geo.empty() || ego_footprints_.geo[0].empty()) {
     return -std::numeric_limits<double>::infinity();
   }
@@ -623,11 +628,40 @@ double ConstraintProjection::MinGapWhenBraking(
   for (const auto& e : ego_footprints_.geo[0]) {
     ego_min = std::min(ego_min, t.dot(e));
   }
-  const double lon_gap = obs_min + ego_min - t.dot(X_ref[0].head<2>());
-  // 速度差取纵向分量，正值是它比自车快
-  const double dv =
-      obs.prediction[0](3) * std::cos(obs.prediction[0](2) - X_ref[0](2)) -
-      X_ref[0](3);
+  return obs_min + ego_min - t.dot(X_ref[0].head<2>());
+}
+
+bool ConstraintProjection::IsClosingCutIn(
+    const ConstraintObstacle& obs, const std::vector<State>& X_ref) const {
+  if (closing_ == nullptr) {
+    return false;
+  }
+  const auto it = closing_->find(obs.obstacle_ptr->id());
+  if (it == closing_->end()) {
+    return false;
+  }
+  // 按现在的横向速度贴到车身之前，它不靠自车刹车就整个到了车头前面，才是切
+  // 进来；和自车差不多快、还并排挤着的照余量让，不然自车不躲它就一直贴过来。
+  double dv = 0.0;
+  const double lon_gap = LonGapNow(obs, X_ref, &dv);
+  const double lat_gap = std::max(0.0, LateralGapAtStart(obs, X_ref[0]));
+  const double t_in = std::min(horizon_ * dt_, lat_gap / it->second);
+  const double gap = lon_gap + dv * t_in;
+  ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+         << " closes in at " << it->second << "m/s, lat_gap=" << lat_gap
+         << "m, lon_gap=" << lon_gap << "m, dv=" << dv << "m/s, gap in "
+         << t_in << "s=" << gap << "m";
+  return gap >= 0.0;
+}
+
+double ConstraintProjection::MinGapWhenBraking(
+    const ConstraintObstacle& obs, const std::vector<State>& X_ref,
+    const int step) const {
+  double dv = 0.0;
+  const double lon_gap = LonGapNow(obs, X_ref, &dv);
+  if (!std::isfinite(lon_gap)) {
+    return lon_gap;
+  }
   // 自车更快时车距在 -dv/a 时刻最小。
   const double t_min = std::max(step * dt_, -dv / kLonDecelLimit);
   return lon_gap + dv * t_min + 0.5 * kLonDecelLimit * t_min * t_min;
@@ -690,6 +724,11 @@ int ConstraintProjection::SeedOverlapStep(
 
 bool ConstraintProjection::LateralClearAtStart(const ConstraintObstacle& obs,
                                                const State& x0) const {
+  return LateralGapAtStart(obs, x0) > 0.0;
+}
+
+double ConstraintProjection::LateralGapAtStart(const ConstraintObstacle& obs,
+                                               const State& x0) const {
   const Position n0(-std::sin(x0(2)), std::cos(x0(2)));
   double lo = std::numeric_limits<double>::infinity();
   double hi = -std::numeric_limits<double>::infinity();
@@ -701,7 +740,7 @@ bool ConstraintProjection::LateralClearAtStart(const ConstraintObstacle& obs,
     hi = std::max(hi, l);
   }
   const double half_width = 0.5 * truck_config_.tractor_config().width();
-  return lo > half_width || hi < -half_width;
+  return std::max(lo - half_width, -hi - half_width);
 }
 
 ObstacleTreatment ConstraintProjection::DecideTreatment(
@@ -805,12 +844,14 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   }
 
   bool cut_in = false;
+  bool closing = false;
   if (!body_conflict) {
     if (out.conflict_steps < kMinConflictSteps) {
       // 能让多少交给墙的可达上限，不按"来不来得及"整个丢掉。
       out.reason = Reason::kBriefCrowding;
       return out;
     }
+    closing = out.squeeze && IsClosingCutIn(obs, X_ref);
     // 要切进自车这条路的目标，横向让不掉，交给纵向减速。切得浅的照余量冲突让。
     if (entry_step >= 0) {
       const double gap = deep_step >= 0
@@ -835,6 +876,15 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
                            ty_ref(0, worst_idx) * ref_to_obs(0);
   out.side = cross_val > 0 ? -1 : 1;
   out.reason = body_conflict ? Reason::kBodyConflict : Reason::kMarginConflict;
+
+  // 挤压车正往自车这边靠：预测常还是车道保持，补余量会一路把自车推向另一侧。
+  // 当它要切进来，减速让它进来（L4-39285）。
+  if (closing) {
+    out.action = Action::kYield;
+    out.reason = Reason::kClosingSqueeze;
+    out.closing = true;
+    return out;
+  }
 
   // 种子不一定为它减速（EUDM 的前车可能还是领航车），自己建纵向墙退到它后面，
   // 没退到之前守在这一侧。
@@ -1213,13 +1263,14 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     // 横向挡着种子的步建墙，横穿过去后不再要求停。贴边让行时，退不到它后面
     // 的步还并排着，横向墙照加。挤压车退得到也照加：真退到它后面之前它还贴
     // 在旁边，不能先往它那边回。
+    bool behind = false;
     if (treat.lon_wall()) {
       const double side = n_ego.dot(p_ref);
       if (side <= SupportValue(full, n_ego) &&
           side >= -SupportValue(full, -n_ego)) {
         const double rear = -SupportValue(full, -t_ego);
         const double seed = t_ego.dot(p_ref);
-        const bool behind = rear >= seed - retreat[i];
+        behind = rear >= seed - retreat[i];
         append(-t_ego, -(behind ? rear : seed));
         if (behind && !treat.squeeze) {
           continue;
@@ -1259,6 +1310,18 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       HalfPlane& h = step_half_planes_[i].back();
       h.b = std::max(h.b,
                      std::min(support, SupportValue(geo, n) + hold_clear));
+      // 要切进来的挤压车：最多守住自车此刻在参考线上的横向位置，它的并道预测
+      // 和补余量都不把自车往另一侧推。还并排的步，净距不到 kClosingMinClear
+      // 才让到这个净距。
+      if (treat.closing && step_bounds_ok_[i]) {
+        const LateralBounds& b = step_bounds_[i];
+        const double stay = n.dot(b.proj_point + b.proj_normal * ego_l_);
+        const double cap =
+            behind ? stay
+                   : std::max(stay, SupportValue(geo, n) + kClosingMinClear);
+        h.b = std::min(h.b, cap);
+        step_relaxed_b_[i].back() = std::min(step_relaxed_b_[i].back(), h.b);
+      }
       step_squeeze_planes_[i].push_back(
           static_cast<int>(step_half_planes_[i].size()) - 1);
     }

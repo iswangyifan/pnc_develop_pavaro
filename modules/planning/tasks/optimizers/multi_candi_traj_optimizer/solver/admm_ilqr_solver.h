@@ -29,6 +29,11 @@ public:
       constraints_.SetEudmDecision(scenario, allow_cross_lane);
     }
 
+    // 持续往自车这边横移的车，Solve 前调用，转给约束层。
+    void SetClosingVehicles(const ClosingVehicles* closing) {
+      constraints_.SetClosingVehicles(closing);
+    }
+
     // 帧间一致性开关，Solve 前设。used_consistency 表示这次求解真的用上了。
     void set_use_consistency(bool use) { use_consistency_ = use; }
     bool used_consistency() const { return !prev_path_.empty(); }

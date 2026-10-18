@@ -45,6 +45,8 @@ void MultiCandiTrajOptimizer::Reset() {
   last_pose_ = pnc::LocalizePose();
   consecutive_fallback_count_ = 0;
   last_best_lane_id_.clear();
+  closing_frames_.clear();
+  closing_speed_.clear();
   path_speed_post_optimizer_.Reset();
 }
 
@@ -77,6 +79,7 @@ bool MultiCandiTrajOptimizer::Process(
     return ok;
   }
 
+  UpdateClosingVehicles(frame);
   candidates_ = BuildCandidates(frame, reference_line_info);
   const double t_build_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
   step_start = pnc::Time::WallNowInSeconds();
@@ -466,6 +469,7 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
         solver.Init(internal_, task_config_);
         solver.SetEudmDecision(candidate.eudm_scenario,
                                candidate.eudm_allow_cross_lane);
+        solver.SetClosingVehicles(&closing_speed_);
         solver.set_use_consistency(use_consistency);
         success[i] = static_cast<uint8_t>(
             solver.Solve(init_state_, u_prev_init, candidate.controls,
@@ -633,6 +637,60 @@ void MultiCandiTrajOptimizer::Prepare(
 
   pnc::Vec2d truck_xy{init_state_(0), init_state_(1)};
   reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl_);
+}
+
+void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
+  // 朝自车的横向速度超过它、连续这么多帧（约 0.3 s），才算在往自车这边靠。
+  constexpr double kClosingLatSpeed = 0.15;  // m/s
+  constexpr int kClosingFrames = 3;
+  // 只看自车附近的车
+  constexpr double kClosingRangeS = 30.0;  // m
+  constexpr double kClosingRangeL = 6.0;   // m
+
+  closing_speed_.clear();
+  const auto lane = frame->ego_lane_id().empty()
+                        ? nullptr
+                        : frame->FindReferenceLineInfoById(frame->ego_lane_id());
+  pnc::SLPoint ego_sl;
+  if (lane == nullptr ||
+      !lane->reference_line().XYToSL(
+          pnc::Vec2d(init_state_(0), init_state_(1)), &ego_sl)) {
+    closing_frames_.clear();
+    return;
+  }
+  const auto& ref_line = lane->reference_line();
+  std::unordered_map<std::string, int> frames;
+  for (const Obstacle* obs : frame->obstacles()) {
+    if (obs == nullptr || obs->is_occ() || obs->is_static()) {
+      continue;
+    }
+    const auto& po = obs->perception_obstacle();
+    pnc::SLPoint sl;
+    if (!ref_line.XYToSL(pnc::Vec2d(po.position().x(), po.position().y()),
+                         &sl) ||
+        std::abs(sl.s() - ego_sl.s()) > kClosingRangeS ||
+        std::abs(sl.l() - ego_sl.l()) > kClosingRangeL) {
+      continue;
+    }
+    // 横向速度按车道方向量，不按自车航向：车头偏 1° 在 20 m/s 下就差 0.35 m/s。
+    const pnc::Vec2d dir =
+        pnc::Vec2d::CreateUnitVec2d(ref_line.GetReferencePoint(sl.s()).theta());
+    const double v_lat =
+        dir.CrossProd(pnc::Vec2d(po.velocity().x(), po.velocity().y()));
+    const double v_close = sl.l() < ego_sl.l() ? v_lat : -v_lat;
+    if (v_close < kClosingLatSpeed) {
+      continue;
+    }
+    const auto it = closing_frames_.find(obs->id());
+    const int n = (it == closing_frames_.end() ? 0 : it->second) + 1;
+    frames[obs->id()] = n;
+    if (n >= kClosingFrames) {
+      closing_speed_[obs->id()] = v_close;
+      ADEBUG << "[MultiCandiOpt] obst " << obs->id() << " closing in on ego at "
+             << v_close << "m/s for " << n << " frames";
+    }
+  }
+  closing_frames_ = std::move(frames);
 }
 
 void MultiCandiTrajOptimizer::LimitLongitudinalControl(double dt,

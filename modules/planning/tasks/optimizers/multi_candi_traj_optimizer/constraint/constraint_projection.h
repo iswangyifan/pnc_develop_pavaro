@@ -32,6 +32,11 @@ class ConstraintProjection {
     eudm_allow_cross_lane_ = allow_cross_lane;
   }
 
+  // 持续往自车这边横移的车，BuildStepConstraints 之前调用。
+  void SetClosingVehicles(const ClosingVehicles* closing) {
+    closing_ = closing;
+  }
+
   // 挑出本候选需要建约束的障碍物，并采样它们的逐步预测。
   bool CollectObstacles(
       Frame* const frame,
@@ -189,6 +194,10 @@ class ConstraintProjection {
   bool LateralClearAtStart(const ConstraintObstacle& obs,
                            const State& x0) const;
 
+  // 第 0 步它和自车车身按自车航向量的横向净距，负值是横向有重叠。
+  double LateralGapAtStart(const ConstraintObstacle& obs,
+                           const State& x0) const;
+
   // 是否横穿参考线：在动，按原始预测压进参考线半个车宽以内，且与切向夹角够大。
   // 是则返回压进来的那一步，否则 -1。
   int CrossingStep(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -204,6 +213,16 @@ class ConstraintProjection {
   // 负值即刹不住。
   double MinGapWhenBraking(const ConstraintObstacle& obs,
                            const std::vector<State>& X_ref, int step) const;
+
+  // 此刻自车车头到目标车尾的纵向车距（负值是纵向重叠），并回传纵向速度差
+  // （正值是它比自车快）。取不到自车轮廓时返回负无穷。
+  double LonGapNow(const ConstraintObstacle& obs,
+                   const std::vector<State>& X_ref, double* const dv) const;
+
+  // 挤压车是不是要切进来：持续往自车这边靠，且按它现在的横向速度贴到车身
+  // 之前，不靠自车刹车它就整个到了车头前面。
+  bool IsClosingCutIn(const ConstraintObstacle& obs,
+                      const std::vector<State>& X_ref) const;
 
   // 参考轨迹陷进 polys 最深的那一步，没有则 -1。同时回传冲突起始步和累计步
   // 数，让调用方判来不来得及躲。i=0 是固定初始状态，不参与判定。
@@ -260,6 +279,7 @@ class ConstraintProjection {
   ObstacleSelector selector_;
   bool has_eudm_decision_ = false;
   bool eudm_allow_cross_lane_ = true;
+  const ClosingVehicles* closing_ = nullptr;
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
   Position initial_road_violation_ = Position::Zero();
