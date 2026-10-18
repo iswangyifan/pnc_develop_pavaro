@@ -11,6 +11,7 @@
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "common/scene/scene_context.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "tasks/risk/planning/planning_monitor_task.h"
 
 namespace deepway {
@@ -658,11 +659,14 @@ void TestPlannerSwayCurvatureExplainsSteer() {
   auto config = MakePlanningMonitorConfig();
   config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.0;
   config.lateral_escape.tractor_wheel_base_m = 5.0;
-  config.lateral_escape.steering_ratio = 18.0;
   PlanningMonitorTask task(MakeInjector(config));
   GuardianOutput output;
-  // κ ≈ 0.00776 → ff ≈ 40deg; sustained +40 should be explained, no latch.
-  const double kappa = std::tan(40.0 * kDegToRad / 18.0) / 5.0;
+  // Steering ratio comes from truck_config (18 if unset). κ gives ff ≈ 40deg;
+  // sustained +40 should be explained, no latch.
+  const double cfg_ratio =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+  const double steering_ratio = cfg_ratio > 1.0e-3 ? cfg_ratio : 18.0;
+  const double kappa = std::tan(40.0 * kDegToRad / steering_ratio) / 5.0;
   Frame last;
   for (int i = 0; i < 6; ++i) {
     auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);

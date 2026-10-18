@@ -12,6 +12,7 @@
 #include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_evidence_builder.h"
 #include "common/scene/scene_context.h"
+#include "common/truck_config/truck_config_provider.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -107,10 +108,12 @@ PlannerSwayContext BuildSwayContext(const Frame& frame,
       guardian_config.lateral_escape.tractor_wheel_base_m > 1.0e-3
           ? guardian_config.lateral_escape.tractor_wheel_base_m
           : 5.0;
+  // Same source as lateral escape dynamics: tractor_config.steer_ratio.
+  const double steering_ratio =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
   context.steering_ratio =
-      guardian_config.lateral_escape.steering_ratio > 1.0e-3
-          ? guardian_config.lateral_escape.steering_ratio
-          : 18.0;
+      std::isfinite(steering_ratio) && steering_ratio > 1.0e-3 ? steering_ratio
+                                                               : 18.0;
 
   bool intent = false;
   if (config.sway_suppress_on_lane_change &&
