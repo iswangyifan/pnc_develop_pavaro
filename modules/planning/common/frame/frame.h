@@ -181,6 +181,17 @@ class Frame {
     return local_view_.prediction_obstacles->error_code();
   }
 
+  // Lidar timestamp (s) of the prediction message; 0 if absent.
+  double GetPredictionMeasurementTime() const {
+    if (local_view_.prediction_obstacles == nullptr ||
+        !local_view_.prediction_obstacles->has_header()) {
+      return 0.0;
+    }
+    return static_cast<double>(
+               local_view_.prediction_obstacles->header().lidar_timestamp()) *
+           1e-9;
+  }
+
   const pnc::SteerInfo GetSteerInfo() const {
     if (local_view_.chassis_info != nullptr && 
         local_view_.chassis_info->has_steer_info()) {
