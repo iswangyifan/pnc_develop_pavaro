@@ -130,6 +130,8 @@ class ConstraintProjection {
 
   // 起点左右越界量的剩余恢复余量，顺序为下界 / 上界。
   Position RoadRecovery(int step) const;
+  // 起点越界量在第 step 步还剩的比例。
+  double RecoveryDecay(int step) const;
 
   // 每步的 Minkowski 碰撞多边形，自车轮廓按 X_ref 的航向摆放。
   void BuildCollisionPolygons(const std::vector<State>& X_ref);
@@ -222,6 +224,8 @@ class ConstraintProjection {
   struct LateralBounds {
     double road_min = 0.0;
     double road_max = 0.0;
+    // 地图路沿在硬间距外两侧再多留的量，只收求解走廊，冲突时可退。
+    double road_extra = 0.0;
     double motion_min = 0.0;
     double motion_max = 0.0;
     // 避让上限：车身外缘最多出车道线 0.5m；本参考线的车身已出车道或没有车道
@@ -263,6 +267,8 @@ class ConstraintProjection {
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
   Position initial_road_violation_ = Position::Zero();
+  // 起点在硬间距和多留那层之间的部分，单独恢复。
+  Position initial_extra_violation_ = Position::Zero();
   int road_too_narrow_steps_ = 0;
   int bound_missing_steps_ = 0;
   int lane_dropped_step_ = -1;
@@ -332,6 +338,8 @@ class ConstraintProjection {
   std::vector<int> step_obstacle_planes_;
   // step_half_planes_[i] 里属于挤压车的墙的下标。
   std::vector<std::vector<int>> step_squeeze_planes_;
+  // 这一步旁边有正在退让的挤压车，路沿不多留。
+  std::vector<char> step_squeeze_yield_;
   int infeasible_steps_ = 0;
   double worst_infeasibility_ = 0.0;
 };
