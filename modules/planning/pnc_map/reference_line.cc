@@ -1125,6 +1125,7 @@ void ReferenceLine::set_path_points(
     s += pnc::Distance(path_points_[i - 1], path_points_[i]);
     accumulated_s_.push_back(s);
   }
+  segments_.BuildIndex();
   length_ = accumulated_s_.back();
 }
 
