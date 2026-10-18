@@ -32,6 +32,11 @@ constexpr double kUnwindSteerWheelRate = 500.0;  // deg/s
 // 车身到边界的最小硬间距
 constexpr double kRoadBoundsLimitBuffer = 0.3;  // m
 
+// 路宽够时离地图路沿再多留这么多（共 0.5 m），窄路按余量递减。
+constexpr double kRoadEdgeExtra = 0.2;  // m
+// 多留之后参考点至少还要有的横向活动范围。
+constexpr double kMinRoadCorridor = 0.2;  // m
+
 // 避让时车身外缘最多越出车道线（或虚拟车道边线）多远。
 constexpr double kAvoidOverLine = 0.5;  // m
 
@@ -400,6 +405,12 @@ bool ConstraintProjection::ComputeLateralBounds(
   bounds->road_max = ref_l + delta_max;
   bounds->motion_max = bounds->road_max;
   bounds->motion_min = bounds->road_min;
+  // 右转车道右侧认车道线，不多留。
+  bounds->road_extra =
+      road_from_map && !tightened
+          ? pnc::Clamp(0.5 * (delta_max - delta_min - kMinRoadCorridor), 0.0,
+                       kRoadEdgeExtra)
+          : 0.0;
 
   // 避让上限。本参考线上的车（领航车）车身还在车道内就按车道线收；已出车道时
   // 只收车道线会跟不上它，改为每侧取车道和虚拟车道外扩后更宽的那个。
@@ -945,6 +956,15 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   // 避让上限有没有地图都判：无图时它是虚拟车道外扩，不是半条车道的伪路宽。
   out.side_min = std::max(bounds.motion_min, bounds.avoid_min);
   out.side_max = std::min(bounds.motion_max, bounds.avoid_max);
+  // 挤压车：路沿按多留后的算，余量和路沿放不下就提前减速退到它后面，不两边挤。
+  if (out.squeeze) {
+    const Position extra_rec =
+        initial_extra_violation_ * RecoveryDecay(worst_idx);
+    out.side_min = std::max(out.side_min, bounds.road_min - recovery(0) +
+                                              bounds.road_extra - extra_rec(0));
+    out.side_max = std::min(out.side_max, bounds.road_max + recovery(1) -
+                                              bounds.road_extra + extra_rec(1));
+  }
   const bool left_feasible = need_l_left <= out.side_max;
   const bool right_feasible = need_l_right >= out.side_min;
 
@@ -976,8 +996,9 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   return out;
 }
 
-// 约束硬度排序，冲突时软的先让：路沿 > 车身硬间距 > 障碍物舒适余量 > 保持车道。
-// 后两级分别由 AppendRoadHalfPlanes 和 RelaxInfeasibleSteps 让位，路沿永不退。
+// 约束硬度排序，冲突时软的先让：路沿 > 车身硬间距 > 障碍物舒适余量、路沿多留
+// 的那层 > 保持车道。后两级分别由 AppendRoadHalfPlanes 和 RelaxInfeasibleSteps
+// 让位，路沿硬间距永不退。
 void ConstraintProjection::BuildStepConstraints(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -986,9 +1007,11 @@ void ConstraintProjection::BuildStepConstraints(
   step_relaxed_b_.assign(horizon_ + 1, {});
   step_obstacle_planes_.assign(horizon_ + 1, 0);
   step_squeeze_planes_.assign(horizon_ + 1, {});
+  step_squeeze_yield_.assign(horizon_ + 1, 0);
   infeasible_steps_ = 0;
   worst_infeasibility_ = 0.0;
   initial_road_violation_.setZero();
+  initial_extra_violation_.setZero();
   road_too_narrow_steps_ = 0;
   bound_missing_steps_ = 0;
   lane_dropped_step_ = -1;
@@ -1029,6 +1052,12 @@ void ConstraintProjection::BuildStepConstraints(
         }
         initial_road_violation_ << std::max(0.0, lo - bounds.ref_l),
             std::max(0.0, bounds.ref_l - hi);
+        // 多留那层单独记，起点在里面时只放它，硬边界不跟着放宽。
+        initial_extra_violation_
+            << std::max(0.0, lo + bounds.road_extra - bounds.ref_l) -
+                   initial_road_violation_(0),
+            std::max(0.0, bounds.ref_l - hi + bounds.road_extra) -
+                initial_road_violation_(1);
       }
     }
   }
@@ -1324,6 +1353,9 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       }
       step_squeeze_planes_[i].push_back(
           static_cast<int>(step_half_planes_[i].size()) - 1);
+      if (treat.lon_wall()) {
+        step_squeeze_yield_[i] = 1;
+      }
     }
   }
 }
@@ -1485,14 +1517,28 @@ void ConstraintProjection::AppendRoadHalfPlanes(
         ++road_too_narrow_steps_;
       }
     }
+    // 地图路沿多留的那层是舒适余量：只收走廊，判侧别和出口验收不用它；和障碍
+    // 物冲突时随障碍物舒适余量一起退，最多退回原走廊。
+    // 正在退到挤压车后面、和它并排的步不多留：只减速，不往它那边挪。
+    double soft_min = min_l;
+    double soft_max = max_l;
+    if (!step_squeeze_yield_[i]) {
+      const Position extra_rec = initial_extra_violation_ * RecoveryDecay(i);
+      soft_min = std::min(
+          max_l,
+          std::max(min_l, bounds.road_min + bounds.road_extra - extra_rec(0)));
+      soft_max = std::max(
+          soft_min,
+          std::min(max_l, bounds.road_max - bounds.road_extra + extra_rec(1)));
+    }
     // 路沿只允许起点恢复余量；不能再按未来种子做可达性裁剪，否则种子出路
     // 会把硬边界一起带出去。
-    const HalfPlane lower{n, n.dot(o) + min_l};
-    const HalfPlane upper{-n, -n.dot(o) - max_l};
+    const HalfPlane lower{n, n.dot(o) + soft_min};
+    const HalfPlane upper{-n, -n.dot(o) - soft_max};
     step_half_planes_[i].push_back(lower);
     step_half_planes_[i].push_back(upper);
-    step_relaxed_b_[i].push_back(lower.b);
-    step_relaxed_b_[i].push_back(upper.b);
+    step_relaxed_b_[i].push_back(n.dot(o) + min_l);
+    step_relaxed_b_[i].push_back(-n.dot(o) - max_l);
 
     rb.has_bound = true;
     rb.n = n;
@@ -1511,9 +1557,13 @@ void ConstraintProjection::AppendRoadHalfPlanes(
 }
 
 Position ConstraintProjection::RoadRecovery(const int step) const {
+  return initial_road_violation_ * RecoveryDecay(step);
+}
+
+double ConstraintProjection::RecoveryDecay(const int step) const {
   const double t = pnc::Clamp(step * dt_ / kRoadReturnTime, 0.0, 1.0);
   // smoothstep 的首尾斜率为零，避免起点立即要求非零的横向回收速度。
-  return initial_road_violation_ * (1.0 - t * t * (3.0 - 2.0 * t));
+  return 1.0 - t * t * (3.0 - 2.0 * t);
 }
 
 ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
