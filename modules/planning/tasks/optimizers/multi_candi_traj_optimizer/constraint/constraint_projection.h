@@ -175,11 +175,11 @@ class ConstraintProjection {
       const ConstraintObstacle& obs, const std::vector<State>& X_ref,
       const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const;
 
-  // 目标是不是要切进自车跟随的这条参考线：预测轨迹里它的边缘压到参考线半个
-  // 自车宽以内，且自车按最大减速度退得到它车尾后面。
-  bool IsCutInAhead(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-                    const ConstraintObstacle& obs,
-                    const std::vector<State>& X_ref) const;
+  // 原始预测里目标边缘压进参考线半个自车宽以内的第一步（entry），和压进至少
+  // kCutInMinDepth 的第一步（deep），没有为 -1。
+  void CutInSteps(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+                  const ConstraintObstacle& obs, int* const entry,
+                  int* const deep) const;
 
   // 种子从哪一步起和它车身重叠（死区内的也算），没有返回 -1。
   int SeedOverlapStep(const ConstraintObstacle& obs,
