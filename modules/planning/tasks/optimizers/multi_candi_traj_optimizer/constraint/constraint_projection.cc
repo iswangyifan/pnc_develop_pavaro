@@ -49,6 +49,9 @@ constexpr int kMinConflictSteps = 5;
 // 不可靠（弯道内侧的车按直线预测会横穿过来），真逼近了每帧会重判。
 constexpr double kFarConflictTime = 2.5;  // s
 
+// 预测里车身切进参考线不到这么深，当预测噪声，不按切入减速。
+constexpr double kCutInMinDepth = 0.2;  // m
+
 // 横穿判定：速度下限；与参考线切向的夹角在 [min, 180° - min] 内。
 constexpr double kCrossingMinSpeed = 0.5;         // m/s
 constexpr double kCrossingMinAngle = M_PI / 6.0;  // rad
@@ -514,11 +517,13 @@ bool ConstraintProjection::CollectObstacles(
                           &obstacles_);
 }
 
-bool ConstraintProjection::IsCutInAhead(
+void ConstraintProjection::CutInSteps(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-    const ConstraintObstacle& obs, const std::vector<State>& X_ref) const {
+    const ConstraintObstacle& obs, int* const entry, int* const deep) const {
+  *entry = -1;
+  *deep = -1;
   if (reference_line_info == nullptr || obs.obstacle_ptr == nullptr) {
-    return false;
+    return;
   }
   // 横向进程读感知原始预测，不读 obs.prediction：后者是 EUDM 的协同推演，切入
   // 车被它减速拖后，横向也跟着滞后，切入就判不出来。
@@ -533,14 +538,14 @@ bool ConstraintProjection::IsCutInAhead(
         edge_l >= half_width) {
       continue;
     }
-    const double gap = MinGapWhenBraking(obs, X_ref, i);
-    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
-           << " cuts into the reference at step " << i << ": edge_l="
-           << edge_l << "m < " << half_width << "m, min gap braking=" << gap
-           << "m -> " << (gap >= 0.0 ? "longitudinal" : "too close, lateral");
-    return gap >= 0.0;
+    if (*entry < 0) {
+      *entry = i;
+    }
+    if (edge_l <= half_width - kCutInMinDepth) {
+      *deep = i;
+      return;
+    }
   }
-  return false;
 }
 
 int ConstraintProjection::CrossingStep(
@@ -780,10 +785,19 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
     }
   }
 
+  // 车身不撞、预测里切进参考线的，远近按切进那一步判：余量开始不够的那一步
+  // 随预测抖，卡在门槛两边就一帧刹一帧不刹（L4-38811）。
+  int entry_step = -1;
+  int deep_step = -1;
+  if (!body_conflict) {
+    CutInSteps(reference_line_info, obs, &entry_step, &deep_step);
+  }
+  const int conflict_step = std::max(out.first_step, entry_step);
+
   // 远端才冲突、眼下不在路径上的车不绕也不刹（L4-38731）。挤压车贴在旁边，
   // 照原样守侧；静止目标的位置是准的，照常提前避让。
   if (!out.squeeze && !IsStationary(obs) &&
-      out.first_step * dt_ >= kFarConflictTime &&
+      conflict_step * dt_ >= kFarConflictTime &&
       LateralClearAtStart(obs, X_ref[0])) {
     out.reason = Reason::kFarConflict;
     out.seed_overlap_step = SeedOverlapStep(obs, X_ref);
@@ -797,8 +811,20 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
       out.reason = Reason::kBriefCrowding;
       return out;
     }
-    // 要切进自车这条路的目标，横向让不掉，交给纵向减速。
-    cut_in = IsCutInAhead(reference_line_info, obs, X_ref);
+    // 要切进自车这条路的目标，横向让不掉，交给纵向减速。切得浅的照余量冲突让。
+    if (entry_step >= 0) {
+      const double gap = deep_step >= 0
+                             ? MinGapWhenBraking(obs, X_ref, deep_step)
+                             : -std::numeric_limits<double>::infinity();
+      cut_in = gap >= 0.0;
+      ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+             << " cuts into the reference at step " << entry_step << ", "
+             << kCutInMinDepth << "m deep at step " << deep_step
+             << ", min gap braking=" << gap << "m -> "
+             << (deep_step < 0 ? "shallow, lateral"
+                 : cut_in      ? "longitudinal"
+                               : "too close, lateral");
+    }
   }
 
   const Position ref_pt = X_ref[worst_idx].head<2>();
