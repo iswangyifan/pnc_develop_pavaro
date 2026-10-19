@@ -37,6 +37,17 @@ class ConstraintProjection {
     closing_ = closing;
   }
 
+  // 持续往各参考线横移的车，BuildStepConstraints 之前调用。
+  void SetApproachingVehicles(const ApproachingVehicles* approaching) {
+    approaching_ = approaching;
+  }
+
+  // ApproachingVehicles 的键
+  static std::string ApproachKey(const std::string& ref_id,
+                                 const std::string& obs_id) {
+    return ref_id + "|" + obs_id;
+  }
+
   // 挑出本候选需要建约束的障碍物，并采样它们的逐步预测。
   bool CollectObstacles(
       Frame* const frame,
@@ -226,6 +237,10 @@ class ConstraintProjection {
   bool IsClosingCutIn(const ConstraintObstacle& obs,
                       const std::vector<State>& X_ref) const;
 
+  // 目标是不是真在往本候选参考线横移（跨帧确认过），返回横向速度，没在靠返回 0。
+  double ApproachSpeed(const ReferenceLineInfo& ref_info,
+                       const ConstraintObstacle& obs) const;
+
   // 参考轨迹陷进 polys 最深的那一步，没有则 -1。同时回传冲突起始步和累计步
   // 数，让调用方判来不来得及躲。i=0 是固定初始状态，不参与判定。
   int WorstConflictStep(const std::vector<ConvexCollisionPoly>& polys,
@@ -284,6 +299,7 @@ class ConstraintProjection {
   bool has_eudm_decision_ = false;
   bool eudm_allow_cross_lane_ = true;
   const ClosingVehicles* closing_ = nullptr;
+  const ApproachingVehicles* approaching_ = nullptr;
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
   Position initial_road_violation_ = Position::Zero();

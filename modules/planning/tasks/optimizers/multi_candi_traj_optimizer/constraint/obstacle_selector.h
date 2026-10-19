@@ -48,6 +48,9 @@ class ObstacleSelector {
   static State RawPredictionAt(const Obstacle& obs, double t, double dt,
                                double pred_end, const State* prev);
 
+  // X_ref 第 0 步（拼接起点）在原始预测里的时刻，Select 入口处刷新
+  double pred_t0() const { return pred_t0_; }
+
  private:
   // path_decision 的领航车是预测流拷贝，is_lead_vehicle_ 为 false，只能按 id 比。
   static bool IsPlatoonLeader(const Obstacle* obs_ptr);
@@ -80,6 +83,8 @@ class ObstacleSelector {
   const EudmScenario* eudm_scenario_ = nullptr;
   // eudm_scenario_ 的时间原点，Select 入口处解析。
   double eudm_t0_ = 0.0;
+  // 原始预测以规划时刻为零点，X_ref 从拼接起点开始，第 i 步取 pred_t0_ + i·dt
+  double pred_t0_ = 0.0;
 };
 
 }  // namespace planning

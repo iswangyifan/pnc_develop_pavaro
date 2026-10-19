@@ -474,9 +474,20 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
     }
     CandidateTrajectoryPoint ct;
 
+    // 感知位置是规划时刻 t=0 的，推演从拼接起点时刻开始，按预测挪过去。
+    // 领航车、带 V2V 的目标和静止目标不挪。
+    double init_x = perception_obst.position().x();
+    double init_y = perception_obst.position().y();
+    if (FLAGS_enable_obstacle_time_alignment && !is_lead_obstacle &&
+        perception_obst.message_source() == 0 &&
+        std::hypot(perception_obst.velocity().x(),
+                   perception_obst.velocity().y()) >= 0.5) {
+      PredictionXYAt(pred_traj, plannig_start_point_.relative_time(), &init_x,
+                     &init_y);
+    }
     auto* pp = ct.mutable_path_point();
-    pp->set_x(perception_obst.position().x());
-    pp->set_y(perception_obst.position().y());
+    pp->set_x(init_x);
+    pp->set_y(init_y);
     pp->set_theta(perception_obst.heading());
     ct.set_is_lead(false);
     ct.set_v(std::hypot(perception_obst.velocity().x(),
@@ -492,10 +503,8 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
     obst->add_trajectory()->CopyFrom(ct);
 
     // group obstacles by lane
-    pnc::Box2d bounding_box(perception_obst.position().x(),
-                            perception_obst.position().y(),
-                            perception_obst.heading(), perception_obst.length(),
-                            perception_obst.width());
+    pnc::Box2d bounding_box(init_x, init_y, perception_obst.heading(),
+                            perception_obst.length(), perception_obst.width());
 
     for (const auto& ref_line_info : frame->GetReferenceLineInfos()) {
 
@@ -580,6 +589,31 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
     PrecomputeLeadVehicle(frame, scenario);
     lead_precomputed_ = true;
   }
+  return true;
+}
+
+bool ForwardSimulation::PredictionXYAt(
+    const std::vector<CandidateTrajectoryPoint>& traj, const double t,
+    double* const x, double* const y) {
+  if (traj.empty() || t < traj.front().relative_time() ||
+      t > traj.back().relative_time()) {
+    return false;
+  }
+  size_t hi = 1;
+  while (hi < traj.size() && traj[hi].relative_time() < t) {
+    ++hi;
+  }
+  if (hi >= traj.size()) {
+    *x = traj.back().path_point().x();
+    *y = traj.back().path_point().y();
+    return true;
+  }
+  const auto& p0 = traj[hi - 1];
+  const auto& p1 = traj[hi];
+  const double span = p1.relative_time() - p0.relative_time();
+  const double r = span > 1e-6 ? (t - p0.relative_time()) / span : 0.0;
+  *x = p0.path_point().x() + r * (p1.path_point().x() - p0.path_point().x());
+  *y = p0.path_point().y() + r * (p1.path_point().y() - p0.path_point().y());
   return true;
 }
 

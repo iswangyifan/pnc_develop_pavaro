@@ -170,6 +170,10 @@ class ForwardSimulation {
 
   bool PrepareSimScenario(Frame* const frame, EudmScenario* const scenario);
 
+  // 预测轨迹在 t 时刻的位置，t 不在轨迹时间范围内返回 false、不写出参
+  static bool PredictionXYAt(const std::vector<CandidateTrajectoryPoint>& traj,
+                             const double t, double* const x, double* const y);
+
   void GetSimTimeSteps(const DcpAction& action,
                        std::vector<double>* const dt_steps);
 

@@ -58,6 +58,10 @@ class MultiCandiTrajOptimizer : public Task {
   // 要切进来的挤压车。并行求解前调用。
   void UpdateClosingVehicles(Frame* const frame);
 
+  // 按每条参考线量出持续往它横移的车，写进 approaching_speed_，供约束层确认
+  // 2.0–2.5 s 才切进来的车是真在并线，还是只是预测线弯进来。并行求解前调用。
+  void UpdateApproachingVehicles(Frame* const frame);
+
   // 遍历 opt_future 生成候选：定位目标车道的参考线、重采样初始解、剔除重复。
   std::vector<CandidateTrajectory> BuildCandidates(
       Frame* const frame,
@@ -148,6 +152,9 @@ class MultiCandiTrajOptimizer : public Task {
   // 各车往自车这边横移已连续几帧；本帧达标的车和它朝自车的横向速度。
   std::unordered_map<std::string, int> closing_frames_;
   ClosingVehicles closing_speed_;
+  // 同上，按参考线量：键是 ConstraintProjection::ApproachKey。
+  std::unordered_map<std::string, int> approaching_frames_;
+  ApproachingVehicles approaching_speed_;
 };
 
 }  // namespace planning

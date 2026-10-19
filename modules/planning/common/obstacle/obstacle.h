@@ -189,6 +189,12 @@ class Obstacle {
       const pnc::occ::OBB& occ_box,
       pnc::PerceptionObstacle* const perception_obstacle);
 
+  // 感知位置停在激光帧时刻，挪到预测轨迹 t=0 处（规划时刻）。
+  // 静止目标、带 V2V 的目标（领航车）不挪。
+  static void AlignToPlanningTime(const pnc::Trajectory& trajectory,
+                                  const bool is_static,
+                                  pnc::PerceptionObstacle* const obstacle);
+
  private:
   std::string id_ = "";
   int32_t perception_id_ = 0;
