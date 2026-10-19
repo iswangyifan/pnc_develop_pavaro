@@ -38,6 +38,12 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
   int i = 0;
   for (int i = 0; i < scenario->key_obstacles_size(); ++i) {
     const auto& obst_traj = scenario->key_obstacles(i).trajectory();
+    // 是否锥桶（障碍物级属性，与时间步无关，先算好供 j 循环判）。
+    const bool obst_is_cone =
+        scenario->key_obstacles(i).obstacle().sub_type() ==
+            pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+        scenario->key_obstacles(i).obstacle().sub_type() ==
+            pnc::PerceptionObstacle::ST_OTHER_CONE;
     if (FLAGS_enable_eudm_debug_print) {
       ADEBUG << "StrictSafetyCheck: obstacle[" << i << "] id="
       << scenario->key_obstacles(i).id()
@@ -102,6 +108,15 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
     for (int j = check_start; j <= check_end; ++j) {
       const CandidateTrajectoryPoint& ego_pt = ego_traj[j];
       const CandidateTrajectoryPoint& obst_pt = obst_traj[j];
+      // 非领航车的锥桶（领航刚绕开的施工/占道桶）不参与碰撞检测。
+      if (obst_is_cone && !obst_pt.is_lead()) {
+        if (FLAGS_enable_eudm_debug_print && j == check_start) {
+          ADEBUG << "skip obstacle[" << i << "] id="
+                 << scenario->key_obstacles(i).id()
+                 << ": cone without is_lead, no collision check";
+        }
+        continue;
+      }
       max_delta_abs = std::max(max_delta_abs,
                                std::fabs(ego_traj[j].delta()));
       pnc::Box2d ego_box =
@@ -174,14 +189,61 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
             pnc::Box2d prev_ego_tractor_box =
                 pnc::TruckHelper::TractorBox(prev_ego_pt.path_point());
             pnc::TurnSignal lc_dir = LeadVehicle::Instance()->lane_change_direction();
-            if (!IsObstacleAhead(prev_obst_box, prev_ego_tractor_box) || 
-                    lc_dir != pnc::TurnSignal::TURN_NONE || scenario->key_obstacles(i).id() == gap_rear_id) {
+            if (!IsObstacleAhead(prev_obst_box, prev_ego_tractor_box) || scenario->key_obstacles(i).id() == gap_rear_id) {
               if (FLAGS_enable_eudm_debug_print) {
                 ADEBUG << "IsObstacleAhead";
               }
               ego_always_in_front = false;
               break;             
             } 
+            if (lc_dir != pnc::TurnSignal::TURN_NONE) {
+              // 打灯通常意味着自车可能横向压进 obs 前方，in-front 判定作废。
+              // 例外：自车向右（左）打灯、航向比 obs 向右（左）偏 3° 以上，且
+              // 牵引车头四个角点投到 obs 车体系后横向全部落在右（左）侧 ——
+              // 说明自车正在向右（左）让开 obs 前方，维持 ego_always_in_front。
+              const bool turn_right = lc_dir == pnc::TurnSignal::TURN_RIGHT;
+              bool turn_away = false;
+              if (turn_right || lc_dir == pnc::TurnSignal::TURN_LEFT) {
+                const double kMinHeadingDiff = 3.0 * M_PI / 180.0;
+                // 航向逆时针为正；NormalizeAngle 后为负即自车偏右、为正即偏左。
+                const double heading_diff = pnc::NormalizeAngle(
+                    prev_ego_pt.path_point().theta() -
+                    prev_obst_pt.path_point().theta());
+                if (turn_right ? heading_diff < -kMinHeadingDiff
+                               : heading_diff > kMinHeadingDiff) {
+                  std::vector<pnc::Vec2d> ego_tractor_corners;
+                  prev_ego_tractor_box.GetAllCorners(&ego_tractor_corners);
+                  bool all_corners_on_side = true;
+                  for (const auto& corner : ego_tractor_corners) {
+                    const double dx = corner.x() - prev_obst_box.center_x();
+                    const double dy = corner.y() - prev_obst_box.center_y();
+                    // obs 车体系横向坐标，左正右负。
+                    const double lateral =
+                        -prev_obst_box.sin_heading() * dx +
+                        prev_obst_box.cos_heading() * dy;
+                    if (turn_right ? lateral >= 0.0 : lateral <= 0.0) {
+                      all_corners_on_side = false;
+                      break;
+                    }
+                  }
+                  turn_away = all_corners_on_side;
+                }
+              }
+              if (turn_away) {
+                if (FLAGS_enable_eudm_debug_print) {
+                  ADEBUG << "lc TURN_" << (turn_right ? "RIGHT" : "LEFT")
+                         << " and tractor fully on obst "
+                         << (turn_right ? "right" : "left") << ", keep "
+                         << "ego_always_in_front";
+                }
+                continue;
+              }
+              if (FLAGS_enable_eudm_debug_print) {
+                ADEBUG << "lc_dir != TURN_NONE";
+              }
+              ego_always_in_front = false;
+              break;
+            }
             // if (!IsObstacleInFront(prev_obst_box, prev_ego_box, 0.1) && (lc_dir != pnc::TurnSignal::TURN_NONE)) {
             //   ADEBUG << "IsObstacleInFront";
             //   ego_always_in_front = false;
