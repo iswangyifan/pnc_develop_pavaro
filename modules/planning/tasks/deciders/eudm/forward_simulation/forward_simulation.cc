@@ -164,10 +164,16 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
 
   const double t_construct = pnc::Time::WallNowInSeconds();
 
+  bool platoon_moderate_ok = true;
   auto simulate_future = [&](Future* const future) {
     const double t_future_start = pnc::Time::WallNowInSeconds();
     if (!SimulateOneFuture(frame, future)) {
       future->set_cost(std::numeric_limits<double>::infinity());
+      if (IsLatLonSequence(future->action_sequence(),
+                           EudmLatAction::PLATOON_FOLLOWING,
+                           EudmLonAction::MODERATE)) {
+        platoon_moderate_ok = false;
+      }
     }
     const double t_future_end = pnc::Time::WallNowInSeconds();
     AINFO << "[EUDM/ForwardSim] SimulateOneFuture id=" << future->id()
@@ -178,10 +184,12 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
 
   if (FLAGS_enable_platoon_collision_virtual_obstacle) {
     // Phase 1: simulate the platoon-moderate action sequence first so a
-    // collision it hits can be recorded.
+    // collision it hits can be recorded.  是否推演成功由 simulate_future
+    // 里的 platoon_moderate_ok 统一记录。
     for (auto& future : futures_) {
-      if (IsPlatoonSequence(future.action_sequence(),
-                            EudmLonAction::MODERATE)) {
+      if (IsLatLonSequence(future.action_sequence(),
+                           EudmLatAction::PLATOON_FOLLOWING,
+                           EudmLonAction::MODERATE)) {
         simulate_future(&future);
       }
     }
@@ -190,8 +198,26 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
     // Phase 2: simulate the remaining futures in the original order.  The
     // platoon-conservative action sequences use the virtual obstacle.
     for (auto& future : futures_) {
-      if (IsPlatoonSequence(future.action_sequence(),
-                            EudmLonAction::MODERATE)) {
+      if (IsLatLonSequence(future.action_sequence(),
+                           EudmLatAction::PLATOON_FOLLOWING,
+                           EudmLonAction::MODERATE)) {
+        continue;
+      }
+      // platoon-moderate 推演成功时跟车方案已可用，lanekeeping 的
+      // conservative/aggressive 队列不再推演；置成 inf 让下面按 cost 收集
+      // simulated_futures 的循环直接把它剔除。
+      if (platoon_moderate_ok &&
+          (IsLatLonSequence(future.action_sequence(),
+                            EudmLatAction::LANE_KEEPING,
+                            EudmLonAction::CONSERVATIVE) ||
+           IsLatLonSequence(future.action_sequence(),
+                            EudmLatAction::LANE_KEEPING,
+                            EudmLonAction::AGGRESSIVE))) {
+        if (FLAGS_enable_eudm_debug_print) {
+          ADEBUG << "[EUDM/ForwardSim] skip lanekeeping CONSERVATIVE/AGGRESSIVE "
+                 << ": platoon moderate simulated ok";
+        }
+        future.set_cost(std::numeric_limits<double>::infinity());
         continue;
       }
       simulate_future(&future);
@@ -1208,7 +1234,9 @@ bool ForwardSimulation::SimulateOneFuture(Frame* const frame,
     // virtual obstacle can be built for the platoon-conservative sequences.
     const bool record_platoon_collision =
         FLAGS_enable_platoon_collision_virtual_obstacle &&
-        IsPlatoonSequence(future->action_sequence(), EudmLonAction::MODERATE);
+        IsLatLonSequence(future->action_sequence(),
+                         EudmLatAction::PLATOON_FOLLOWING,
+                         EudmLonAction::MODERATE);
     for (int ai = 1; ai < future->action_sequence().dcp_actions_size(); ++ai) {
       const auto& action = future->action_sequence().dcp_actions(ai);
       std::vector<double> dt_steps;
@@ -1397,8 +1425,9 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps,
   return true;
 }
 
-bool ForwardSimulation::IsPlatoonSequence(
-    const ActionSequence& action_sequence, EudmLonAction lon_action) {
+bool ForwardSimulation::IsLatLonSequence(
+    const ActionSequence& action_sequence, EudmLatAction lat_action,
+    EudmLonAction lon_action) {
   const int num_actions = action_sequence.dcp_actions_size();
   if (num_actions < 2) {
     return false;
@@ -1406,7 +1435,7 @@ bool ForwardSimulation::IsPlatoonSequence(
   // Layer 0 is the ongoing action; layers 1..N-1 define the sequence.
   for (int i = 1; i < num_actions; ++i) {
     const auto& action = action_sequence.dcp_actions(i);
-    if (action.lat_action() != EudmLatAction::PLATOON_FOLLOWING ||
+    if (action.lat_action() != lat_action ||
         action.lon_action() != lon_action) {
       return false;
     }
@@ -2168,15 +2197,6 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(
           << (lc_avoid_target_id.empty() ? "none" : lc_avoid_target_id);
   }
 
-  // if (sharp_turn_active_ && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
-  //   if (FLAGS_enable_eudm_debug_print) {
-  //     AINFO << "[EUDM/ForwardSim] sharp_turn_active_, skip FindEgosLeadingVehicle";
-  //   }
-  //   if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle)) {
-  //     leading_vehicle.first.clear();
-  //     leading_vehicle.second = LonState(1e6, 0.0, 0.0);
-  //   }
-  // } else 
   if (turn_radius < 50.0 && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
     if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle,
                                         lc_avoid_target_id, platoon_only)) {
@@ -4219,7 +4239,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
           in_front_tol = 0.05;
         } else if (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
                    obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
-          in_front_tol = -0.2;
+          in_front_tol = -0.25;
         } else if (obs.sub_type == pnc::PerceptionObstacle::ST_PEDESTRIAN) {
           // 行人：放宽“在前方”判定
           in_front_tol = 0.4;
@@ -4230,6 +4250,27 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
                   << obs.obst_id << " reason=box_not_in_front";
           }
           continue;
+        }
+        // 锥桶：自车已贴近领航车历史轨迹参考线（|l|<0.2m）时，前方锥桶多是
+        // 领航车刚绕开的施工/占道锥桶，沿参考线还会投影在自车前面，不能把
+        // 它当自车前车，直接跳过。
+        if (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+            obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
+          auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+          if (platoon_ref_line != nullptr) {
+            pnc::SLPoint ego_platoon_sl;
+            if (platoon_ref_line->reference_line().XYToSL(ego_xy,
+                                                          &ego_platoon_sl) &&
+                std::fabs(ego_platoon_sl.l()) < 0.2) {
+              if (FLAGS_enable_eudm_debug_print) {
+                AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip cone "
+                      << "obs_id=" << obs.obst_id
+                      << " reason=near_platoon_leader_ref_line l="
+                      << ego_platoon_sl.l();
+              }
+              continue;
+            }
+          }
         }
         // Project the obstacle's bounding box onto this lane's reference line.
         // Same-lane obstacles already have sl_boundary on this line;
@@ -4527,6 +4568,20 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(
         << " overlap=" << overlap;
       }
       // if (overlap < -2.0) continue;
+      // 自车中心已走在领航参考线上（ego_sl_boundary 中心横向偏移 < 20cm）时，
+      // 锥桶多是领航刚绕开的施工/占道锥桶，不应选作前车。
+      const double ego_center_l =
+          0.5 * (ego_sl_boundary.start_l() + ego_sl_boundary.end_l());
+      if (std::fabs(ego_center_l) < 0.2 &&
+          (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+           obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE)) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: skip"
+                << " cone obs_id=" << obs.obst_id
+                << " ego_center_l=" << ego_center_l;
+        }
+        continue;
+      }
       double lateral_gap = overlap > 0.0 ? 0.0 : -overlap;   // 0=重叠，>0=边缘间隙
       // 锥桶容忍 -0.3m（放宽横向重叠判定），其余仍为 0.2m
       const double obs_lat_range =

@@ -231,11 +231,13 @@ class ForwardSimulation {
       std::vector<std::string>* front_continue_skip_ids = nullptr,
       bool record_platoon_collision = false);
 
-  // True if every layer 1..N-1 of the action sequence is PLATOON_FOLLOWING
-  // with the given longitudinal action.  Layer 0 is the ongoing action and
-  // is ignored.
-  static bool IsPlatoonSequence(const ActionSequence& action_sequence,
-                                EudmLonAction lon_action);
+  // True if every layer 1..N-1 of the action sequence is the given
+  // lateral/longitudinal pair (e.g. PLATOON_FOLLOWING + MODERATE,
+  // LANE_KEEPING + CONSERVATIVE).  Layer 0 is the ongoing action and is
+  // ignored.
+  static bool IsLatLonSequence(const ActionSequence& action_sequence,
+                               EudmLatAction lat_action,
+                               EudmLonAction lon_action);
 
   // Record a collision detected while forward-simulating a platoon-moderate
   // action sequence.  Only the earliest collision is kept.
