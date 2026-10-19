@@ -135,7 +135,7 @@ bool Planning::Process(const LocalView& local_view,
       TrajectoryStitcher::ComputeStitchingTrajectory(
           truck_state, local_view_.HNP_status.get(),
           local_view_.safety_output.get(),
-          local_view_.safety_guardian_emergency_steering_required,
+          local_view_.safety_guardian_request,
           internal_->planning_status().lane_break_decider_status(),
           local_view_.localization->global_state(),
           frame_->GetLastHNPStatus(),
