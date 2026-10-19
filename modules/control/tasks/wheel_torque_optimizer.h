@@ -104,6 +104,8 @@ class WheelTorqueOptimizer : public Task {
   double planning_epb_apply_time_ = 0.0;
 
   pnc::EpbRequest epb_request_ = pnc::EpbRequest::INVALID;
+  pnc::BrakeInfo::EpbStatus last_epb_feedback_ =
+      pnc::BrakeInfo::PROPORTIONAL_BRAKING;
 
   bool flag_use_negative_torque_ = true;
   
