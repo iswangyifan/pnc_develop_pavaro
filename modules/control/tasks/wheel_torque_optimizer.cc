@@ -175,8 +175,20 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   cmd->mutable_vehicle_body_control()->set_temporary_stop_request(
       local_view.trajectory->vehicle_body_control().temporary_stop_request());
-  cmd->mutable_vehicle_body_control()->set_epb_request(
-      local_view.trajectory->vehicle_body_control().epb_request());
+  if (local_view.trajectory->vehicle_body_control().epb_request() ==
+             pnc::EpbRequest::APPLY) {
+    cmd->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::APPLY);
+  } else if (last_epb_feedback_ == pnc::BrakeInfo::APPLIED &&
+      local_view.chassis_info->gear_info().gearbox_actual() ==
+            pnc::GearPosition::GEAR_D &&
+      local_view.trajectory->vehicle_body_control().epb_request() ==
+            pnc::EpbRequest::RELEASE) {
+    cmd->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::RELEASE);
+  }
+  last_epb_feedback_ = local_view.chassis_info->brake_info().epb_status();
+
   ADEBUG << "planning, epb: " << local_view.trajectory->vehicle_body_control().epb_request();
   const double now = pnc::Time::NowInSeconds();
   if (local_view.trajectory->vehicle_body_control().epb_request() ==
