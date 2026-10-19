@@ -5,6 +5,7 @@
 #ifndef PLANNING_TASKS_DECIDERS_PATH_BOUND_DECIDER_PATH_BOUND_DECIDER_H_
 #define PLANNING_TASKS_DECIDERS_PATH_BOUND_DECIDER_PATH_BOUND_DECIDER_H_
 
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -155,6 +156,20 @@ class PathBoundDecider : public Task {
     double l = 0.0;
   };
 
+  struct TollGateAvmCenterSelection {
+    TollGatePassThroughTarget target;
+    size_t candidate_count = 0U;
+    size_t suppressed_count = 0U;
+  };
+
+  struct TollGateAvmCenterObservation {
+    TollGateAvmRoadBoundaryObservation boundary;
+    bool left_curb_valid = false;
+    bool right_curb_valid = false;
+  };
+  using TollGateAvmCenterObservations =
+      std::array<TollGateAvmCenterObservation, 4>;
+
   void InitPathBoundDecider(const Frame& frame,
                             const ReferenceLineInfo& reference_line_info);
   void TrimPathBounds(const int path_blocked_idx,
@@ -237,11 +252,23 @@ class PathBoundDecider : public Task {
       const double symmetric_corridor_width) const;
 
   bool HasTollGateAvmNarrowCorridorForWeights(
-      const ReferenceLine& ego_reference_line) const;
+      const TollGateAvmCenterObservations& observations) const;
 
   bool FindTollGateAvmPassThroughPoint(
       const ReferenceLineInfo& reference_line_info,
-      TollGatePassThroughTarget* const target) const;
+      const TollGatePassThroughTarget* occ_target,
+      TollGateAvmCenterSelection* const selection) const;
+
+  void PrepareTollGateAvmCenterObservations(
+      const ReferenceLine& avm_reference_line,
+      TollGateAvmCenterObservations& observations);
+
+  double CalculateTollGateAvmSingleSideCenterWeight(
+      const TollGateAvmBoundarySample& sample, double center_l,
+      double occ_center_l) const;
+
+  void UpdateTollGateAvmCenterSuppressionFilter(
+      const TollGateAvmCenterSelection& selection) const;
 
   void SetTollGateAvmOccPassThroughPoint(
       const ReferenceLineInfo& reference_line_info,
@@ -764,6 +791,9 @@ class PathBoundDecider : public Task {
       toll_gate_occ_recenter_boundary_;
   double toll_gate_avm_ego_s_ = 0.0;
   bool toll_gate_avm_constraint_valid_ = false;
+  bool toll_gate_avm_left_center_coverage_ = false;
+  bool toll_gate_avm_right_center_coverage_ = false;
+  mutable bool toll_gate_avm_center_suppression_active_ = false;
   // Current AVM observations pass the four-point narrow-corridor gate.
   bool has_toll_gate_bilateral_constraint_ = false;
   mutable bool toll_gate_avm_center_ramp_valid_ = false;

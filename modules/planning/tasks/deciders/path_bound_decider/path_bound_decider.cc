@@ -104,6 +104,9 @@ constexpr double kTollGateAvmPassThroughMinForwardDistance = 5.0;
 constexpr double kTollGateAvmCenterEquivalentHalfWidth = 1.55;
 // Center eligibility only, not a safety margin. Non-positive restores legacy.
 constexpr double kTollGateAvmCenterCandidateTolerance = 0.15;
+// Center confidence only: neither parameter changes the hard boundaries.
+constexpr double kTollGateAvmSingleSideWideCorridorThreshold = 3.55;
+constexpr double kTollGateAvmSingleSideCenterObservationTolerance = 0.20;
 constexpr double kTollGateAvmFarSafetyBufferStartRelativeS = 9.5;
 constexpr double kTollGateAvmFarSafetyBuffer = 0.1;
 constexpr double kTollGateAvmFarSafetyMinCorridorWidth = 2.85;
@@ -1870,6 +1873,13 @@ void PathBoundDecider::Init(const pnc::TaskConfig& config) {
 }
 
 void PathBoundDecider::Reset() {
+  if (toll_gate_avm_center_suppression_active_) {
+    ResetTollGateAvmCenterLEma();
+    ResetTollGateAvmCenterRamp();
+  }
+  toll_gate_avm_center_suppression_active_ = false;
+  toll_gate_avm_left_center_coverage_ = false;
+  toll_gate_avm_right_center_coverage_ = false;
   bound_filter_ = pnc::MeanFilter(
       static_cast<std::uint_fast8_t>(task_config_.bound_filter_window()));
   bound_filter_.Clear();
@@ -3273,6 +3283,8 @@ void PathBoundDecider::PrepareTollGateAvmRoadBoundaryConstraint(
   toll_gate_avm_boundary_samples_.clear();
   toll_gate_avm_constraint_valid_ = false;
   toll_gate_avm_ego_s_ = 0.0;
+  toll_gate_avm_left_center_coverage_ = false;
+  toll_gate_avm_right_center_coverage_ = false;
   has_toll_gate_bilateral_constraint_ = false;
   auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
   (*name_value1)["path_bound.toll_gate.avm_constraint_count"] = 0.0;
@@ -3315,8 +3327,10 @@ void PathBoundDecider::PrepareTollGateAvmRoadBoundaryConstraint(
     return;
   }
   toll_gate_avm_ego_s_ = ego_sl.s();
+  TollGateAvmCenterObservations center_observations{};
+  PrepareTollGateAvmCenterObservations(ego_reference_line, center_observations);
   has_toll_gate_bilateral_constraint_ =
-      HasTollGateAvmNarrowCorridorForWeights(ego_reference_line);
+      HasTollGateAvmNarrowCorridorForWeights(center_observations);
 
   bool has_last_left = false;
   bool has_last_right = false;
@@ -4042,10 +4056,76 @@ bool PathBoundDecider::FindTollGateOccPassThroughPoint(
   return true;
 }
 
+void PathBoundDecider::PrepareTollGateAvmCenterObservations(
+    const ReferenceLine& avm_reference_line,
+    TollGateAvmCenterObservations& observations) {
+  constexpr double kSampleRelativeS[] = {0.5, 2.0, 4.0, 6.0};
+  bool left_covered = true;
+  bool right_covered = true;
+  for (size_t i = 0; i < observations.size(); ++i) {
+    auto& prepared = observations[i];
+    auto& observation = prepared.boundary;
+    const bool queried =
+        avm_reference_line.GetTollGateAvmRoadBoundaryByRelativeS(
+            kSampleRelativeS[i], &observation);
+    prepared.left_curb_valid = queried && observation.left_valid &&
+        observation.left_type == pnc::ROAD_BOUNDARY_TYPE_CURB &&
+        std::isfinite(observation.left_xy.x()) &&
+        std::isfinite(observation.left_xy.y());
+    prepared.right_curb_valid = queried && observation.right_valid &&
+        observation.right_type == pnc::ROAD_BOUNDARY_TYPE_CURB &&
+        std::isfinite(observation.right_xy.x()) &&
+        std::isfinite(observation.right_xy.y());
+    left_covered = left_covered && prepared.left_curb_valid;
+    right_covered = right_covered && prepared.right_curb_valid;
+  }
+  toll_gate_avm_left_center_coverage_ = left_covered;
+  toll_gate_avm_right_center_coverage_ = right_covered;
+}
+
+double PathBoundDecider::CalculateTollGateAvmSingleSideCenterWeight(
+    const TollGateAvmBoundarySample& sample, const double center_l,
+    const double occ_center_l) const {
+  // Caller validates both centers and OCC availability once before use.
+  if (!sample.left_observed || !sample.right_observed ||
+      sample.left_center_eligible == sample.right_center_eligible) {
+    return 1.0;
+  }
+  const bool opposite_covered = sample.left_center_eligible
+      ? toll_gate_avm_right_center_coverage_
+      : toll_gate_avm_left_center_coverage_;
+  const double width = sample.left_l - sample.right_l;
+  if (opposite_covered && std::isfinite(width) &&
+      width > kTollGateAvmSingleSideWideCorridorThreshold + pnc::kMathEpsilon &&
+      std::fabs(center_l - occ_center_l) >
+          kTollGateAvmSingleSideCenterObservationTolerance + pnc::kMathEpsilon) {
+    return 0.0;
+  }
+  return 1.0;
+}
+
+void PathBoundDecider::UpdateTollGateAvmCenterSuppressionFilter(
+    const TollGateAvmCenterSelection& selection) const {
+  const bool suppressed = selection.suppressed_count > 0U;
+  if (suppressed != toll_gate_avm_center_suppression_active_) {
+    ResetTollGateAvmCenterLEma();
+  }
+  if (suppressed && selection.suppressed_count == selection.candidate_count) {
+    ResetTollGateAvmCenterLEma();
+    ResetTollGateAvmCenterRamp();
+  }
+  toll_gate_avm_center_suppression_active_ = suppressed;
+}
+
 bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
     const ReferenceLineInfo& reference_line_info,
-    TollGatePassThroughTarget* const target) const {
-  if (target == nullptr) {
+    const TollGatePassThroughTarget* occ_target,
+    TollGateAvmCenterSelection* const selection) const {
+  if (selection == nullptr) {
+    return false;
+  }
+  *selection = TollGateAvmCenterSelection();
+  if (internal_ == nullptr) {
     return false;
   }
   auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
@@ -4064,10 +4144,16 @@ bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
       kTollGateAvmPassThroughMinForwardDistance);
   const double effective_end_relative_s =
       kTollGateAvmCoverageEndRelativeS + kTollGateAvmCoverageEndOffset;
+  const bool evaluate_single_side_weight = occ_target != nullptr &&
+      std::isfinite(occ_target->s) && std::isfinite(occ_target->l) &&
+      (toll_gate_avm_left_center_coverage_ ||
+       toll_gate_avm_right_center_coverage_);
+  const double occ_center_l = evaluate_single_side_weight ? occ_target->l : 0.0;
   bool found = false;
   double nearest_bilateral_s = std::numeric_limits<double>::max();
   double last_bilateral_s = -std::numeric_limits<double>::max();
   double center_l_sum = 0.0;
+  double raw_center_l_sum = 0.0;
   size_t count = 0U;
   for (const auto& sample : toll_gate_avm_boundary_samples_) {
     const double relative_s = sample.s - toll_gate_avm_ego_s_;
@@ -4090,12 +4176,30 @@ bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
     if (!std::isfinite(center_l)) {
       continue;
     }
+    ++selection->candidate_count;
+    raw_center_l_sum += center_l;
+    if (evaluate_single_side_weight &&
+        CalculateTollGateAvmSingleSideCenterWeight(
+            sample, center_l, occ_center_l) <= 0.0) {
+      ++selection->suppressed_count;
+      continue;
+    }
     found = true;
     nearest_bilateral_s = std::min(nearest_bilateral_s, sample.s);
     last_bilateral_s = std::max(last_bilateral_s, sample.s);
     center_l_sum += center_l;
     ++count;
   }
+  if (selection->candidate_count > 0U) {
+    (*name_value1)["path_bound.toll_gate.avm_center_l"] =
+        raw_center_l_sum / static_cast<double>(selection->candidate_count);
+  }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Toll-gate AVM center selection: candidates="
+         << selection->candidate_count << ", suppressed="
+         << selection->suppressed_count << ", retained=" << count
+         << ", zero_weight=" << (selection->suppressed_count > 0U && count == 0U);
+#endif
   if (!found || count == 0U) {
     return false;
   }
@@ -4106,9 +4210,8 @@ bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
   if (!std::isfinite(target_s) || !std::isfinite(target_l)) {
     return false;
   }
-  target->s = target_s;
-  target->l = target_l;
-  (*name_value1)["path_bound.toll_gate.avm_center_l"] = target_l;
+  selection->target.s = target_s;
+  selection->target.l = target_l;
 #if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "Toll-gate AVM pass-through point: candidates=" << count
          << ", ego_s=" << toll_gate_avm_ego_s_
@@ -4196,11 +4299,14 @@ void PathBoundDecider::SetTollGateAvmOccPassThroughPoint(
   }
 
   TollGatePassThroughTarget occ_target;
-  TollGatePassThroughTarget avm_target;
+  TollGateAvmCenterSelection avm_selection;
   bool has_occ_pass_through = FindTollGateOccPassThroughPoint(
       *regular_boundary, &occ_target);
   bool has_avm_pass_through = FindTollGateAvmPassThroughPoint(
-      reference_line_info, &avm_target);
+      reference_line_info, has_occ_pass_through ? &occ_target : nullptr,
+      &avm_selection);
+  UpdateTollGateAvmCenterSuppressionFilter(avm_selection);
+  TollGatePassThroughTarget avm_target = avm_selection.target;
   auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
   (*name_value1)["path_bound.toll_gate.avm_occ_fused_l"] = 0.0;
   const double occ_center_l = has_occ_pass_through
@@ -4234,6 +4340,9 @@ void PathBoundDecider::SetTollGateAvmOccPassThroughPoint(
   } else if (has_occ_pass_through) {
     selected_target = occ_target;
     selected_l = selected_target.l;
+    if (avm_selection.suppressed_count > 0U) {
+      (*name_value1)["path_bound.toll_gate.avm_occ_fused_l"] = selected_l;
+    }
   }
 
   if (has_avm_pass_through) {
@@ -6673,23 +6782,15 @@ void PathBoundDecider::UpdateObstaclesBoundaryAndCenterLine(
 }
 
 bool PathBoundDecider::HasTollGateAvmNarrowCorridorForWeights(
-    const ReferenceLine& ego_reference_line) const {
-  constexpr double kSampleRelativeS[] = {0.5, 2.0, 4.0, 6.0};
+    const TollGateAvmCenterObservations& observations) const {
   constexpr double kMaxAvmWidth = 3.8;
   constexpr double kMaxNearBoundaryLineResidual = 0.10;
   std::array<pnc::Vec2d, 3> left_points;
   std::array<pnc::Vec2d, 3> right_points;
-  for (size_t i = 0; i < 4U; ++i) {
-    TollGateAvmRoadBoundaryObservation observation;
-    if (!ego_reference_line.GetTollGateAvmRoadBoundaryByRelativeS(
-            kSampleRelativeS[i], &observation) ||
-        !observation.left_valid || !observation.right_valid ||
-        observation.left_type != pnc::ROAD_BOUNDARY_TYPE_CURB ||
-        observation.right_type != pnc::ROAD_BOUNDARY_TYPE_CURB ||
-        !std::isfinite(observation.left_xy.x()) ||
-        !std::isfinite(observation.left_xy.y()) ||
-        !std::isfinite(observation.right_xy.x()) ||
-        !std::isfinite(observation.right_xy.y())) {
+  for (size_t i = 0; i < observations.size(); ++i) {
+    const auto& prepared = observations[i];
+    const auto& observation = prepared.boundary;
+    if (!prepared.left_curb_valid || !prepared.right_curb_valid) {
       return false;
     }
     const double width = observation.left_xy.DistanceTo(observation.right_xy);
