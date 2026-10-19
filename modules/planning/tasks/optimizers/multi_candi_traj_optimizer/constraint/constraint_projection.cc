@@ -55,6 +55,9 @@ constexpr int kMinConflictSteps = 5;
 // 冲突晚于这个时间才出现、它眼下又不在自车路径上，就不为它动方向：远端预测
 // 不可靠（弯道内侧的车按直线预测会横穿过来），真逼近了每帧会重判。
 constexpr double kFarConflictTime = 2.5;  // s
+// 冲突在这个时间到 kFarConflictTime 之间的，要它真在往参考线横移才算切入，
+// 只是预测线弯进来的按远处处理。
+constexpr double kCutInConfirmTime = 2.0;  // s
 
 // 预测里车身切进参考线不到这么深，当预测噪声，不按切入减速。
 constexpr double kCutInMinDepth = 0.2;  // m
@@ -599,7 +602,8 @@ bool ConstraintProjection::RawEdgeL(const ReferenceLine& ref_line,
                                     const int step, pnc::PathPoint* const pose,
                                     double* const s,
                                     double* const edge_l) const {
-  *pose = obs.obstacle_ptr->GetPointAtTime(step * dt_).path_point();
+  *pose = obs.obstacle_ptr->GetPointAtTime(selector_.pred_t0() + step * dt_)
+              .path_point();
   std::vector<pnc::Vec2d> corners;
   for (const auto& q : PlaceOutline(obs.body_local, pose->x(), pose->y(),
                                     pose->theta())) {
@@ -640,6 +644,16 @@ double ConstraintProjection::LonGapNow(const ConstraintObstacle& obs,
     ego_min = std::min(ego_min, t.dot(e));
   }
   return obs_min + ego_min - t.dot(X_ref[0].head<2>());
+}
+
+double ConstraintProjection::ApproachSpeed(
+    const ReferenceLineInfo& ref_info, const ConstraintObstacle& obs) const {
+  if (approaching_ == nullptr || obs.obstacle_ptr == nullptr) {
+    return 0.0;
+  }
+  const auto it = approaching_->find(
+      ApproachKey(ref_info.reference_line().id(), obs.obstacle_ptr->id()));
+  return it == approaching_->end() ? 0.0 : it->second;
 }
 
 bool ConstraintProjection::IsClosingCutIn(
@@ -846,9 +860,22 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
 
   // 远端才冲突、眼下不在路径上的车不绕也不刹（L4-38731）。挤压车贴在旁边，
   // 照原样守侧；静止目标的位置是准的，照常提前避让。
+  // 2.0–2.5 s 才冲突、实际没往参考线横移的（预测线沿地图并道弯进来，车不动）
+  // 也按远处处理，真在并线的照常让（L4-38811）。没车道线时不加这条。
+  const double conflict_time = conflict_step * dt_;
+  const bool unconfirmed =
+      conflict_time >= kCutInConfirmTime && conflict_time < kFarConflictTime &&
+      approaching_ != nullptr && frame != nullptr &&
+      !frame->ego_lane_id().empty() && reference_line_info != nullptr &&
+      ApproachSpeed(*reference_line_info, obs) <= 0.0;
   if (!out.squeeze && !IsStationary(obs) &&
-      conflict_step * dt_ >= kFarConflictTime &&
+      (conflict_time >= kFarConflictTime || unconfirmed) &&
       LateralClearAtStart(obs, X_ref[0])) {
+    if (unconfirmed) {
+      ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+             << " conflicts at step " << conflict_step
+             << " but is not moving toward the reference, treat as far";
+    }
     out.reason = Reason::kFarConflict;
     out.seed_overlap_step = SeedOverlapStep(obs, X_ref);
     return out;
@@ -1740,11 +1767,12 @@ void ConstraintProjection::UseRawPrediction(ConstraintObstacle* const obs) {
       obs->body_local.size() < 3) {
     return;
   }
+  const double t0 = selector_.pred_t0();
   const double pred_end =
-      obs->obstacle_ptr->GetPointAtTime(horizon_ * dt_).relative_time();
+      obs->obstacle_ptr->GetPointAtTime(t0 + horizon_ * dt_).relative_time();
   for (int i = 0; i <= horizon_; ++i) {
     obs->prediction[i] = ObstacleSelector::RawPredictionAt(
-        *obs->obstacle_ptr, i * dt_, dt_, pred_end,
+        *obs->obstacle_ptr, t0 + i * dt_, dt_, pred_end,
         i > 0 ? &obs->prediction[i - 1] : nullptr);
   }
   std::vector<PolyPoint> body;

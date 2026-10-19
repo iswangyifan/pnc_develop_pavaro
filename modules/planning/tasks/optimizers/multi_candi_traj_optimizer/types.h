@@ -169,6 +169,10 @@ struct ObstacleTreatment {
 // 给约束层。
 using ClosingVehicles = std::unordered_map<std::string, double>;
 
+// 持续往某条参考线横移的车："参考线 id|障碍物 id" → 朝它的横向速度（m/s）。
+// 跟领航车换道时参考线自己会扫进别的车道，所以按参考线量，不按自车位置量。
+using ApproachingVehicles = std::unordered_map<std::string, double>;
+
 // 障碍物在约束层的表示：本体轮廓 + 逐步预测 + 逐步碰撞多边形。
 // 约束层只认凸多边形：感知给多边形的直接用，给盒子的在 ObstacleSelector
 // 里转成四个角，往下不再区分。

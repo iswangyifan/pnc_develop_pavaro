@@ -8,6 +8,7 @@
 #include <limits>
 
 #include "common/logger.h"
+#include "common/math/linear_interpolation.h"
 #include "common/thread_pool/thread_pool.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
@@ -130,6 +131,17 @@ void Frame::AlignPredictionTime() {
 
   double prediction_header_time =
       prediction_obstacles->header().timestamp_sec();
+  // 预测第 0 点是激光帧时刻的感知位置，零点该用激光时刻而不是发布时刻。
+  // 时间戳缺失或时延超过 0.5 s 就退回原逻辑。
+  constexpr double kMaxPerceptionLatency = 0.5;
+  const double lidar_time =
+      prediction_obstacles->header().lidar_timestamp() * 1e-9;
+  const double latency = prediction_header_time - lidar_time;
+  const bool align = FLAGS_enable_obstacle_time_alignment && latency >= 0.0 &&
+                     latency < kMaxPerceptionLatency;
+  if (align) {
+    prediction_header_time = lidar_time;
+  }
   for (auto& obstacle : *prediction_obstacles->mutable_prediction_obstacle()) {
     for (auto& prediction_trajectory :
          *obstacle.mutable_prediction_trajectory()) {
@@ -138,15 +150,20 @@ void Frame::AlignPredictionTime() {
         point.set_relative_time(prediction_header_time + point.relative_time() -
                                 planning_start_time_);
       }
-      if (!trajectory.trajectory_point().empty() &&
-          trajectory.trajectory_point().begin()->relative_time() < 0) {
-        auto it = trajectory.trajectory_point().begin();
-        while (it != trajectory.trajectory_point().end() &&
-               it->relative_time() < 0) {
-          ++it;
+      auto* points = trajectory.mutable_trajectory_point();
+      int first = 0;
+      while (first < points->size() && points->Get(first).relative_time() < 0) {
+        ++first;
+      }
+      if (first > 0) {
+        // 先在 t=0 插一个点再删，不然 GetPointAtTime(0) 会落到下一个预测点上
+        if (align && first < points->size() &&
+            points->Get(first).relative_time() > 0.0) {
+          *points->Mutable(first - 1) = pnc::Interpolate(
+              points->Get(first - 1), points->Get(first), 0.0);
+          --first;
         }
-        trajectory.mutable_trajectory_point()->erase(
-            trajectory.trajectory_point().begin(), it);
+        points->DeleteSubrange(0, first);
       }
     }
   }
