@@ -335,8 +335,18 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   } else if (!ego_speed_ok) {
     road_departure_check_.Reset();
   } else {
+    // The prediction report window must never fall below the ELKA arming
+    // threshold, or a future departure could not escalate to IMMINENT and ELKA
+    // could never arm. A non-positive window means "report any hit", so it is
+    // left untouched.
+    PlanningMonitorConfig check_config = config;
+    if (check_config.road_departure_prediction_report_ttc_sec > 0.0) {
+      check_config.road_departure_prediction_report_ttc_sec = std::max(
+          check_config.road_departure_prediction_report_ttc_sec,
+          guardian_config.elka.prediction_imminent_ttc_sec);
+    }
     road_departure =
-        road_departure_check_.Check(*frame, config, ego_half_width_m);
+        road_departure_check_.Check(*frame, check_config, ego_half_width_m);
   }
   alarm->active = road_departure.triggered;
   RecordIssue(HoldIssue(&road_departure_hold_, road_departure, timestamp_sec),

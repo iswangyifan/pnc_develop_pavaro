@@ -892,6 +892,65 @@ void TestRoadDepartureUpgradeSwitchCapsPredictedTtc() {
   }
 }
 
+void TestRoadDeparturePredictionReportWindow() {
+  const auto check = [](double ttc_sec, double report_window_sec,
+                        bool expect_reported,
+                        RiskSeverity expected_severity) {
+    auto config = MakePlanningMonitorConfig();
+    config.planning_monitor.road_departure_consecutive_frames = 1;
+    config.planning_monitor.road_departure_upgrade_enabled = true;
+    config.planning_monitor.road_departure_prediction_report_ttc_sec =
+        report_window_sec;
+    config.elka.prediction_critical_ttc_sec = 0.8;
+    config.elka.prediction_imminent_ttc_sec = 1.5;
+    PlanningMonitorTask task(MakeInjector(config));
+    Frame frame = MakeFrame(1, 1.0);
+    // The boundary sits outside the current-body alarm band (half width 1.3 +
+    // margin 0.15 = 1.45), so only the prediction channel can raise the alarm
+    // and the report window is the sole gate under test.
+    AddRoadBoundary(1.6, &frame);
+    auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+    yaw.trajectory_valid = true;
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = ttc_sec;
+    sample.x = 1.0;
+    sample.y = 2.0;
+    yaw.trajectory_samples.push_back(sample);
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output), "prediction window execute");
+    const auto& evidences =
+        frame.safety_codriver_model().risk_ledger.evidences();
+    ExpectTrue(RoadDepartureActive(frame) == expect_reported,
+               "prediction report window gates the road departure alarm");
+    ExpectTrue(evidences.empty() == !expect_reported,
+               "prediction report window gates the road departure evidence");
+    if (expect_reported) {
+      ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE",
+                                 expected_severity);
+    } else {
+      bool has_departure_issue = false;
+      for (const auto& issue : frame.primary_driver_model().issues) {
+        if (issue.code == "PLANNER_ROAD_DEPARTURE") has_departure_issue = true;
+      }
+      ExpectTrue(!has_departure_issue,
+                 "suppressed prediction writes no road departure issue");
+    }
+  };
+  // Frame 353: a 3.8s-ahead prediction with the body still 0.096m clear of the
+  // boundary is extrapolation noise, not a departure.
+  check(3.8, 2.0, false, RiskSeverity::NONE);
+  // Inside the window the TTC escalation is unchanged.
+  check(1.8, 2.0, true, RiskSeverity::WARNING);
+  check(1.2, 2.0, true, RiskSeverity::IMMINENT);
+  check(0.5, 2.0, true, RiskSeverity::CRITICAL);
+  // <=0 disables the gate (legacy behavior: any hit reports).
+  check(3.8, 0.0, true, RiskSeverity::WARNING);
+  // A window below the ELKA arming threshold is clamped up, so a future
+  // departure can still escalate to IMMINENT and arm ELKA.
+  check(1.2, 0.5, true, RiskSeverity::IMMINENT);
+  check(2.0, 0.5, false, RiskSeverity::NONE);
+}
+
 void TestRoadDepartureWarningAndUpgradeMarginsAreIndependent() {
   for (bool occ_guardrail : {false, true}) {
     for (double side : {-1.0, 1.0}) {
@@ -1364,6 +1423,7 @@ int main() {
   deepway::safety_guardian::TestPlannerHardSteeringRequiresBothGates();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
   deepway::safety_guardian::TestRoadDepartureUpgradeSwitchCapsPredictedTtc();
+  deepway::safety_guardian::TestRoadDeparturePredictionReportWindow();
   deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMarginsAreIndependent();
   deepway::safety_guardian::TestRoadDeparturePredictionIndependentOfCurrentAlarm();
   deepway::safety_guardian::TestRoadDeparturePredictsAllAlarmedSides();

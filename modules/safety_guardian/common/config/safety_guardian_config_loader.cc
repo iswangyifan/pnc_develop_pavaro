@@ -1053,6 +1053,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         &planning_monitor.road_departure_predicted_occ_guardrail_enabled,
         line_num, error_message);
   }
+  if (key == "planning_monitor.road_departure_prediction_report_ttc_sec") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor.road_departure_prediction_report_ttc_sec, line_num,
+        error_message);
+  }
   if (key == "planning_monitor.road_departure_consecutive_frames") {
     return ApplySize(key, value,
                      &planning_monitor.road_departure_consecutive_frames,
