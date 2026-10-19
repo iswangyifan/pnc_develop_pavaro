@@ -84,6 +84,7 @@ include_directories(
 include_directories(${Boost_INCLUDE_DIRS})
 
 # Link directories for ROS2 messages
+# zjc@20261014 Receive safety_guardian signal in Controller to replace safety_control
 link_directories(
   ${ROS2_PROTO_MSG}/map_package
   ${ROS2_PROTO_MSG}/canbus_sensor_msgs
@@ -97,6 +98,7 @@ link_directories(
   ${ROS2_PROTO_MSG}/visualization_msgs
   ${ROS2_PROTO_MSG}/platoon_control_msgs
   ${ROS2_PROTO_MSG}/routing_msgs
+  ${ROS2_PROTO_MSG}/safety_guardian_msgs
   ${CURRENT_ROOT_INSTALL_DIR}/lib
   ${GUARD_DIR}/lib
 )
@@ -124,6 +126,7 @@ target_include_directories(${PROJECT_NAME_LIB} BEFORE PRIVATE
 )
 
 # Message dependencies
+# zjc@20261014 Receive safety_guardian signal in Controller to replace safety_control
 set(dependences
         std_msgs
         control_msgs
@@ -136,6 +139,7 @@ set(dependences
         platoon_control_msgs
         pnc_common
         routing_msgs
+        safety_guardian_msgs
         guard_alarm_reporter
 )
 

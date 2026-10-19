@@ -211,6 +211,14 @@ void ControlNode::GetSafetyControl(const std::shared_ptr<safety_msgs::msg::Safet
   SafetyOutputConversion(msg, safety_control_.get());
 }
 
+// zjc@20261014 Receive safety_guardian signal in Controller to replace safety_control
+void ControlNode::GetSafetyGuardian(
+    const std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian>& msg) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  // 此处safety_guardian_与msg均为safety_guardian_msgs::msg::SafetyGuardian类型，无需转换函数
+  *safety_guardian_ = *msg;
+}
+
 void ControlNode::CreateReaders() {
   // 创建 Reentrant 类型的回调组
   //rclcpp::CallbackGroup::SharedPtr cb_group =
@@ -261,6 +269,15 @@ void ControlNode::CreateReaders() {
       safety_control_topic, [this](const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg) {
           this->GetSafetyControl(msg);
       });
+
+  // zjc@20261014 Receive safety_guardian signal in Controller to replace safety_control
+  const std::string safety_guardian_topic = SubTopic("/pnc/safety_guardian");
+  safety_guardian_reader_ =
+      _node->CreateSubscriber<safety_guardian_msgs::msg::SafetyGuardian>(
+          safety_guardian_topic,
+          [this](const std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian>& msg) {
+              this->GetSafetyGuardian(msg);
+      });
 }
 
 bool ControlNode::Init(const std::string& mode) {
@@ -304,6 +321,10 @@ bool ControlNode::Init(const std::string& mode) {
   // zjc@20260814: Add safety control topic
   safety_control_ = std::make_shared<deepway::pnc::SafetyOutput>();
   local_view_.safety_control = safety_control_;
+
+  // zjc@20261014 Receive safety_guardian signal in Controller to replace safety_control
+  safety_guardian_ = std::make_shared<safety_guardian_msgs::msg::SafetyGuardian>();
+  local_view_.safety_guardian = safety_guardian_;
 
 
   // Create Subscriptions
