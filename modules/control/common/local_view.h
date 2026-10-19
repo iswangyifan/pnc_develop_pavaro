@@ -14,6 +14,8 @@
 #include "hnp_status.pb.h"
 // zjc@20260814: Add safety control topic
 #include "safety_output.pb.h"
+// zjc@20261014 Receive safety_guardian signal in Controller to replace safety_control
+#include "safety_guardian_msgs/proto/SafetyGuardian.pb.h"
 
 namespace deepway {
 namespace control {
@@ -26,6 +28,8 @@ struct LocalView {
   std::shared_ptr<pnc::HNPStatus> hnp_status;
   // zjc@20260814: Add safety control topic
   std::shared_ptr<pnc::SafetyOutput> safety_control;
+  // zjc@20261014 Receive safety_guardian signal in Controller to replace safety_control
+  std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian> safety_guardian;
 };
 
 }  // namespace control
