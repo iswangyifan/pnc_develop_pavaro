@@ -21,6 +21,10 @@ constexpr double kLatAccelLimit = 2.0;  // m/s^2
 constexpr double kLonDecelLimit = 2.0;  // m/s^2
 // 要切进来的挤压车，车身净距低于它才横向让。
 constexpr double kClosingMinClear = 0.6;  // m
+// 挤压车按现在的横速这么久还贴不上，只是慢慢偏，不算要切进来（L4-39426）。
+constexpr double kClosingContactTime = 5.0;  // s
+// 车尾领先、比自车快的车，前这么久都没被追上就不躲也不刹。
+constexpr double kAheadCheckTime = 3.0;  // s
 
 // 转角速率上限由它换算：横向 jerk ≈ v²·δ̇/L。
 constexpr double kLatJerkLimit = 1.0;  // m/s^3
@@ -627,23 +631,48 @@ double ConstraintProjection::LonGapNow(const ConstraintObstacle& obs,
   // 速度差取纵向分量，正值是它比自车快
   *dv = obs.prediction[0](3) * std::cos(obs.prediction[0](2) - X_ref[0](2)) -
         X_ref[0](3);
-  if (ego_footprints_.geo.empty() || ego_footprints_.geo[0].empty()) {
+  return LonGapAt(obs, X_ref, 0);
+}
+
+double ConstraintProjection::LonGapAt(const ConstraintObstacle& obs,
+                                      const std::vector<State>& X_ref,
+                                      const int step) const {
+  if (static_cast<int>(ego_footprints_.geo.size()) <= step ||
+      ego_footprints_.geo[step].empty()) {
     return -std::numeric_limits<double>::infinity();
   }
   // 车头到目标近端的纵向间距，等于两者轮廓沿航向最小投影之和。不用
-  // geo_polys[0]：远处目标这一步被剪枝了。
-  const Position t(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
+  // geo_polys：远处目标那一步被剪枝了。
+  const State& o = obs.prediction[step];
+  const Position t(std::cos(X_ref[step](2)), std::sin(X_ref[step](2)));
   double obs_min = std::numeric_limits<double>::infinity();
-  for (const auto& q : PlaceOutline(obs.body_local, obs.prediction[0](0),
-                                    obs.prediction[0](1),
-                                    obs.prediction[0](2))) {
+  for (const auto& q : PlaceOutline(obs.body_local, o(0), o(1), o(2))) {
     obs_min = std::min(obs_min, t.dot(q));
   }
   double ego_min = std::numeric_limits<double>::infinity();
-  for (const auto& e : ego_footprints_.geo[0]) {
+  for (const auto& e : ego_footprints_.geo[step]) {
     ego_min = std::min(ego_min, t.dot(e));
   }
-  return obs_min + ego_min - t.dot(X_ref[0].head<2>());
+  return obs_min + ego_min - t.dot(X_ref[step].head<2>());
+}
+
+bool ConstraintProjection::StaysAhead(const ConstraintObstacle& obs,
+                                      const std::vector<State>& X_ref) const {
+  // 只领先车头零点几米、斜着往里挤的还得管：至少领先一个纵向余量（L4-38629）
+  const double margin =
+      SpeedDependentLonMargin(config_.constraint_config(), X_ref[0](3));
+  double dv = 0.0;
+  if (!(LonGapNow(obs, X_ref, &dv) > margin) || dv <= 0.0) {
+    return false;
+  }
+  // 预测里它会减速、被自车追上的不算
+  const int last = std::min(horizon_, static_cast<int>(kAheadCheckTime / dt_));
+  for (int i = 1; i <= last; ++i) {
+    if (!(LonGapAt(obs, X_ref, i) > margin)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 double ConstraintProjection::ApproachSpeed(
@@ -670,13 +699,13 @@ bool ConstraintProjection::IsClosingCutIn(
   double dv = 0.0;
   const double lon_gap = LonGapNow(obs, X_ref, &dv);
   const double lat_gap = std::max(0.0, LateralGapAtStart(obs, X_ref[0]));
-  const double t_in = std::min(horizon_ * dt_, lat_gap / it->second);
+  const double t_in = lat_gap / it->second;
   const double gap = lon_gap + dv * t_in;
   ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
          << " closes in at " << it->second << "m/s, lat_gap=" << lat_gap
          << "m, lon_gap=" << lon_gap << "m, dv=" << dv << "m/s, gap in "
          << t_in << "s=" << gap << "m";
-  return gap >= 0.0;
+  return t_in <= kClosingContactTime && gap >= 0.0;
 }
 
 double ConstraintProjection::MinGapWhenBraking(
@@ -809,6 +838,14 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   }
   out.worst_step = worst_idx;
   out.depth = body_conflict ? worst_penetration : crowding;
+
+  // 车尾领先车头超过纵向余量、比自车快、前 3 s 也没被追上：并进来也是到前面
+  // 去，不躲也不刹，进了车道按前车跟（L4-39426、L4-39408）。
+  if (!body_conflict && StaysAhead(obs, X_ref)) {
+    out.squeeze = false;
+    out.reason = Reason::kAheadFaster;
+    return out;
+  }
 
   // 横穿目标不绕，刹得住就停下等它过去；刹不住再走横向。
   const int cross_step = CrossingStep(reference_line_info, obs);

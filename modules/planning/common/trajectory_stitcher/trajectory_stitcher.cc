@@ -19,7 +19,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     const pnc::TruckState& truck_state,
     const pnc::HNPStatus* const hnp_status,
     const pnc::SafetyOutput* const safety_output,
-    const bool safety_guardian_emergency_steering_required,
+    const SafetyGuardianRequest& safety_guardian_request,
     const planning::LaneBreakDeciderStatus& lane_break_status,
     const pnc::GlobalLocalizeState& global_loc_state,
     const pnc::HNPStatus::Status last_hnp_status,
@@ -30,7 +30,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     bool* const replan,
     std::string* const replan_reason) {
   const bool emergency_steering =
-      safety_guardian_emergency_steering_required ||
+      safety_guardian_request.emergency_steering_required ||
       (safety_output != nullptr &&
        safety_output->has_emergency_steering_required() &&
        safety_output->emergency_steering_required());
@@ -120,6 +120,14 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
   AINFO << "Control lateral diff: " << lat_diff
         << ", longitudinal diff: " << lon_diff;
 
+  // 安全紧急转向和紧急制动同时触发：横纵向都从实车起步。
+  if (emergency_steering && safety_guardian_request.emergency_brake_required) {
+    AINFO << "replan for safety emergency steering and brake.";
+    *replan = true;
+    *replan_reason = "safety_emergency_steering_and_brake";
+    return ComputeReinitStitchingTrajectory(truck_state);
+  }
+
   // 安全紧急转向只重置横向，纵向沿用上一帧的 v/a；纵向偏差超限仍全量重规划。
   if (emergency_steering &&
       std::fabs(lon_diff) <= FLAGS_replan_longitudinal_distance_threshold) {
@@ -152,6 +160,19 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     *replan = true;
     *replan_reason = "lat_diff";
     return ComputeReinitStitchingTrajectory(truck_state);
+  }
+
+  // 安全紧急制动：纵向从实车 v/a 起步，横向沿用上一帧路径（不算重规划）。
+  // 放在纵向偏差判断前，制动时实车落后规划，偏差变大也走这里。
+  if (safety_guardian_request.emergency_brake_required) {
+    AINFO << "replan longitudinally for safety emergency brake, prev v: "
+          << time_matched_point.v() << ", ego v: "
+          << truck_state.tractor_state().linear_velocity()
+          << ", lon diff: " << lon_diff;
+    *replan = false;
+    *replan_reason = "longitudinally_for_safety_emergency_brake";
+    return ComputeLongitudinalReinitStitchingTrajectory(
+        truck_state, prev_trajectory->TrajectoryPointAt(position_matched_index));
   }
 
   if (std::fabs(lon_diff) > FLAGS_replan_longitudinal_distance_threshold) {

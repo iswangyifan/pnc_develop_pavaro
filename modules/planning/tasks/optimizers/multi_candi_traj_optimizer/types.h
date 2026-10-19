@@ -103,6 +103,7 @@ struct ObstacleTreatment {
     kMarginConflict,
     kCutIn,
     kClosingSqueeze,  // 挤压车正往自车这边靠，要切进来
+    kAheadFaster,  // 领先车头超过纵向余量、比自车快，前 3 s 不会被追上
     kNoRoom,  // 避让上限内留不出余量
     kCrossing,
     kNoGeometry,
@@ -157,6 +158,7 @@ struct ObstacleTreatment {
       case Reason::kMarginConflict: return "margin_conflict";
       case Reason::kCutIn: return "cut_in";
       case Reason::kClosingSqueeze: return "closing_squeeze";
+      case Reason::kAheadFaster: return "ahead_faster";
       case Reason::kNoRoom: return "no_room";
       case Reason::kCrossing: return "crossing";
       case Reason::kNoGeometry: return "no_geometry";
