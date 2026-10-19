@@ -352,6 +352,18 @@ struct PlanningMonitorConfig {
   // uses physical road boundaries (ROAD_BOUNDARY / CURB / GUARDRAIL lane
   // lines) and ignores OCC guardrail (type=3/sub_type=28) polylines.
   bool road_departure_predicted_occ_guardrail_enabled = false;
+  // Prediction report window (s): a future-departure hit is only reported when
+  // its earliest TTC is at or below this.  The yaw-rate extrapolation runs to
+  // the full ego horizon (4 s, sample_dt 0.2 s) while the predicted-body margin
+  // is only road_departure_upgrade_margin_m (0.15 m): any persistent yaw rate
+  // above ~1 deg/s -- ordinary curve following and the lane-keeping trim of a
+  // straight road -- meets that margin seconds ahead, so far-ahead hits are
+  // extrapolation noise rather than a departure.  Keeps the HMI warning and the
+  // ledger evidence meaningful.  Must stay at or above
+  // elka.prediction_imminent_ttc_sec or a future departure could never escalate
+  // to IMMINENT and ELKA could never arm; PlanningMonitorTask clamps it up to
+  // that value.  <=0 keeps the legacy ungated behavior (report any hit).
+  double road_departure_prediction_report_ttc_sec = 2.0;
   std::size_t road_departure_consecutive_frames = 3;
   double road_departure_max_abs_sample_x_m = 5.0;
   double road_departure_max_abs_boundary_l_m = 8.0;
