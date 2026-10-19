@@ -232,8 +232,16 @@ class ConstraintProjection {
   double LonGapNow(const ConstraintObstacle& obs,
                    const std::vector<State>& X_ref, double* const dv) const;
 
-  // 挤压车是不是要切进来：持续往自车这边靠，且按它现在的横向速度贴到车身
-  // 之前，不靠自车刹车它就整个到了车头前面。
+  // 第 step 步自车车头到目标车尾的纵向车距，取不到自车轮廓时返回负无穷。
+  double LonGapAt(const ConstraintObstacle& obs,
+                  const std::vector<State>& X_ref, int step) const;
+
+  // 车尾领先自车车头超过纵向余量、比自车快，且前 3 s 预测里一直如此。
+  bool StaysAhead(const ConstraintObstacle& obs,
+                  const std::vector<State>& X_ref) const;
+
+  // 挤压车是不是要切进来：持续往自车这边靠、按现在的横速 5 s 内会贴上，且
+  // 贴上之前不靠自车刹车它就整个到了车头前面。
   bool IsClosingCutIn(const ConstraintObstacle& obs,
                       const std::vector<State>& X_ref) const;
 
