@@ -2300,6 +2300,8 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       processing_frame.world_model().occ_polygons.size();
   frame.prediction_obstacle_collision =
       processing_frame.prediction_obstacle_collision_debug();
+  frame.planning_path_collision =
+      processing_frame.safety_codriver_model().planning_path_collision;
 
   frame.risk_evidences.reserve(
       processing_frame.safety_codriver_model().risk_ledger.evidences().size());

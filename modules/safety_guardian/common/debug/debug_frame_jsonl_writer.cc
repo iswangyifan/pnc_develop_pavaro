@@ -724,6 +724,38 @@ void WriteLateralIntervals(const std::vector<LateralLInterval>& intervals,
   *output << "]";
 }
 
+void WritePlanningPathCollision(const PlanningPathCollisionResult& result,
+                                std::ostream* output) {
+  *output << "{\"evaluated\":" << (result.evaluated ? "true" : "false")
+          << ",\"frame_sequence_num\":" << result.frame_sequence_num
+          << ",\"trajectory_available\":"
+          << (result.trajectory_available ? "true" : "false")
+          << ",\"has_imminent_collision\":"
+          << (result.has_imminent_collision ? "true" : "false")
+          << ",\"clear\":" << (result.IsClear() ? "true" : "false")
+          << ",\"targets\":[";
+  for (std::size_t i = 0; i < result.targets.size(); ++i) {
+    if (i > 0) *output << ",";
+    const auto& target = result.targets[i];
+    *output << "{\"source\":\""
+            << (target.source == PathCollisionTargetSource::PREDICTION
+                    ? "PREDICTION" : "OCC")
+            << "\",\"obstacle_id\":" << target.obstacle_id
+            << ",\"object_index\":" << target.object_index
+            << ",\"ttc_sec\":";
+    WriteNumber(target.time_sec, output);
+    *output << ",\"path_s\":";
+    WriteNumber(target.path_s, output);
+    *output << ",\"contact_valid\":"
+            << (target.contact_detail.valid ? "true" : "false")
+            << ",\"contact_region\":\""
+            << CollisionContactRegionToString(target.contact_detail.region)
+            << "\",\"contact_body\":\""
+            << JsonEscape(target.contact_detail.body) << "\"}";
+  }
+  *output << "]}";
+}
+
 void WriteLateralFreeL(const LateralFreeLSpace& space, std::ostream* output) {
   *output << "{\"valid\":" << (space.valid ? "true" : "false")
           << ",\"invalid_reason\":\"" << JsonEscape(space.invalid_reason)
@@ -2229,6 +2261,8 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   stream << ",\"prediction_obstacle_collision\":";
   WritePredictionObstacleCollisionDebug(frame.prediction_obstacle_collision,
                                         &stream);
+  stream << ",\"planning_path_collision\":";
+  WritePlanningPathCollision(frame.planning_path_collision, &stream);
 
   stream << ",\"risk_evidences\":";
   WriteRiskEvidences(frame.risk_evidences, &stream);

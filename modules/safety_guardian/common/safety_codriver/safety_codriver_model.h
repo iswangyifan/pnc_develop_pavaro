@@ -10,6 +10,7 @@
 #include "common/action/action_workspace.h"
 #include "common/action/trajectory_tracking_control.h"
 #include "common/debug/lateral_escape_debug.h"
+#include "common/ego/planning_path_collision_result.h"
 #include "common/guardian/guardian_state.h"
 #include "common/permission/control_permission.h"
 #include "common/risk/risk_ledger.h"
@@ -43,6 +44,7 @@ struct SafetyCoDriverModel {
     action_workspace.Clear();
     trajectory_tracking_control = TrajectoryTrackingControl{};
     lateral_escape_debug = LateralEscapeDebug{};
+    planning_path_collision = PlanningPathCollisionResult{};
     alarms.Clear();
     guardian_state = GuardianState::OBSERVE;
     action_snapshot = SafetyCoDriverActionSnapshot{};
@@ -60,6 +62,7 @@ struct SafetyCoDriverModel {
   ActionWorkspace action_workspace;
   TrajectoryTrackingControl trajectory_tracking_control;
   LateralEscapeDebug lateral_escape_debug;
+  PlanningPathCollisionResult planning_path_collision;
   AlarmOutput alarms;
 
   SafetyCoDriverActionSnapshot action_snapshot;

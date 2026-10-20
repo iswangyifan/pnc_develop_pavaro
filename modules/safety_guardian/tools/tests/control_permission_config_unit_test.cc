@@ -229,15 +229,17 @@ void TestObstacleDirectionConfiguration() {
 void TestNativeSpeedAccelerationConfiguration() {
   const auto configured = LoadConfigText(
       "prediction_obstacle_processing.speed_accel.jerk_std_mps3 = 4\n"
-      "prediction_obstacle_processing.speed_accel.measurement_std_mps = 0.2\n",
+      "prediction_obstacle_processing.speed_accel.measurement_std_mps = 0.2\n"
+      "prediction_obstacle_processing.speed_accel.innovation_soft_gate_sigma = 2.5\n",
       "native_speed_acceleration.conf");
   Expect(configured.prediction_obstacle_processing.speed_accel.jerk_std_mps3 == 4 &&
-         configured.prediction_obstacle_processing.speed_accel.measurement_std_mps == 0.2,
+         configured.prediction_obstacle_processing.speed_accel.measurement_std_mps == 0.2 &&
+         configured.prediction_obstacle_processing.speed_accel.innovation_soft_gate_sigma == 2.5,
          "native speed Kalman configuration loaded");
   const std::string path = "/tmp/invalid_native_speed_acceleration.conf";
   for (const char* parameter : {"jerk_std_mps3", "measurement_std_mps",
       "initial_accel_std_mps2", "accel_limit_mps2", "min_dt_sec", "max_gap_sec",
-      "innovation_gate_sigma", "innovation_gate_mps"}) {
+      "innovation_gate_sigma", "innovation_gate_mps", "innovation_soft_gate_sigma"}) {
     {
       std::ofstream output(path);
       output << "prediction_obstacle_processing.speed_accel." << parameter << " = 0\n";

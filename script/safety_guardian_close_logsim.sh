@@ -78,6 +78,7 @@ PLAY_SPEED="1.0"
 LOOPING="false"
 SWITCH_ON_WARNING="false"
 HOLD_HNP="false"
+LONGITUDINAL_TAU_SEC="${SAFETY_CLOSE_LONGITUDINAL_TAU_SEC:-0.13}"
 INJECT_GUARDIAN_BRAKE=""
 INJECT_GUARDIAN_STEER=""
 INJECT_START_SEC="5"
@@ -96,6 +97,7 @@ usage() {
   echo "  --input-frame vehicle|world   default: vehicle"
   echo "  --switch-on-warning"
   echo "  --hold-hnp                    after SG activation, keep HNP_CONTROL"
+  echo "  --longitudinal-tau <seconds>   first-order time constant; default 0.13 (90% in ~0.3s), 0 disables"
   echo "  (steer/brake execute on first valid Guardian command; debounce default 0)"
   echo "  --inject-guardian-brake <m/s2>  Guardian deceleration injection"
   echo "  --inject-guardian-steer <deg>   Guardian instantaneous steering injection"
@@ -120,6 +122,7 @@ while [ $# -gt 0 ]; do
     --input-frame) INPUT_FRAME="$2"; shift 2 ;;
     --switch-on-warning) SWITCH_ON_WARNING="true"; shift ;;
     --hold-hnp) HOLD_HNP="true"; shift ;;
+    --longitudinal-tau) LONGITUDINAL_TAU_SEC="$2"; shift 2 ;;
     --inject-guardian-brake) INJECT_GUARDIAN_BRAKE="$2"; shift 2 ;;
     --inject-guardian-steer) INJECT_GUARDIAN_STEER="$2"; shift 2 ;;
     --inject-start) INJECT_START_SEC="$2"; shift 2 ;;
@@ -155,6 +158,12 @@ fi
 is_strict_number() {
   [[ "$1" =~ ^[-+]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][-+]?[0-9]+)?$ ]]
 }
+
+if ! is_strict_number "$LONGITUDINAL_TAU_SEC" ||
+    ! python3 -c 'import math, sys; v = float(sys.argv[1]); sys.exit(not (math.isfinite(v) and v >= 0))' "$LONGITUDINAL_TAU_SEC"; then
+  echo "--longitudinal-tau must be a nonnegative finite decimal number" >&2
+  exit 1
+fi
 
 if ! is_strict_number "$INJECT_START_SEC" ||
     ! is_strict_number "$INJECT_END_SEC"; then
@@ -433,6 +442,7 @@ export SAFETY_CLOSE_MODE="$MODE"
 export SAFETY_CLOSE_INPUT_FRAME="$INPUT_FRAME"
 export SAFETY_CLOSE_SWITCH_ON_WARNING="$SWITCH_ON_WARNING"
 export SAFETY_CLOSE_HOLD_HNP="$HOLD_HNP"
+export SAFETY_CLOSE_LONGITUDINAL_TAU_SEC="$LONGITUDINAL_TAU_SEC"
 export SAFETY_CLOSE_TRIGGER_DEBOUNCE_SEC="${SAFETY_CLOSE_TRIGGER_DEBOUNCE_SEC:-0}"
 if [ -n "$INJECT_GUARDIAN_BRAKE" ]; then export SAFETY_CLOSE_INJECT_GUARDIAN_BRAKE="$INJECT_GUARDIAN_BRAKE"; fi
 if [ -n "$INJECT_GUARDIAN_STEER" ]; then export SAFETY_CLOSE_INJECT_GUARDIAN_STEER="$INJECT_GUARDIAN_STEER"; fi
@@ -440,7 +450,7 @@ export SAFETY_CLOSE_INJECT_START_SEC="$INJECT_START_SEC"
 export SAFETY_CLOSE_INJECT_END_SEC="$INJECT_END_SEC"
 
 WEB_URL="https://traffic-viewer.deepway-inc.com/?ds=foxglove-websocket&ds.url=ws://localhost:${WS_PORT}"
-echo "Safety closed-loop mode=$MODE input_frame=$INPUT_FRAME hold_hnp=$HOLD_HNP ebag=$EBAG_PATH replay=$REMAPPED_EBAG inject_brake=${INJECT_GUARDIAN_BRAKE:-off} inject_steer=${INJECT_GUARDIAN_STEER:-off} window=${INJECT_START_SEC}-${INJECT_END_SEC}s"
+echo "Safety closed-loop mode=$MODE input_frame=$INPUT_FRAME hold_hnp=$HOLD_HNP longitudinal_tau=$LONGITUDINAL_TAU_SEC ebag=$EBAG_PATH replay=$REMAPPED_EBAG inject_brake=${INJECT_GUARDIAN_BRAKE:-off} inject_steer=${INJECT_GUARDIAN_STEER:-off} window=${INJECT_START_SEC}-${INJECT_END_SEC}s"
 printf 'Closed-loop web visualization: \033]8;;%s\033\\%s\033]8;;\033\\\n' \
   "$WEB_URL" "$WEB_URL"
 echo "WebSocket source: ws://127.0.0.1:$WS_PORT"

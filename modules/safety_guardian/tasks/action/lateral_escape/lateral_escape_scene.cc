@@ -75,12 +75,13 @@ void AppendOccPolygonsForLateralEscape(
   }
   for (std::size_t pi = 0; pi < occ_polygons.size(); ++pi) {
     const auto& occ_polygon = occ_polygons[pi];
+    LateralEscapeObstaclePolygon debug_obstacle;
     if (occ_polygon.collision_info.has_collision &&
         geom::IsFinite(occ_polygon.collision_info.ttc_sec) &&
         occ_polygon.collision_info.ttc_sec <= geom::kEpsilon) {
-      continue;
+      debug_obstacle.collision_check_start_time_sec =
+          kInitialOverlapCollisionCheckStartSec;
     }
-    LateralEscapeObstaclePolygon debug_obstacle;
     if (BuildOccPolygon(occ_polygon, &debug_obstacle.polygon)) {
       debug_obstacle.polygon = geom::InflatePolygon(
           debug_obstacle.polygon, CollisionBufferOrZero(occ_buffer_m));
@@ -307,7 +308,8 @@ CollectLateralEscapeObstaclePolygons(const WorldModel& world_model,
     if (obstacle.collision_info.has_collision &&
         geom::IsFinite(obstacle.collision_info.ttc_sec) &&
         obstacle.collision_info.ttc_sec <= geom::kEpsilon) {
-      continue;
+      debug_obstacle.collision_check_start_time_sec =
+          kInitialOverlapCollisionCheckStartSec;
     }
     const double buffer = PredictionObstacleBufferM(
         config.prediction_obstacle_collision, obstacle);
@@ -399,9 +401,8 @@ FilterLateralEscapeObstaclePolygonsForSearch(
   std::vector<LateralEscapeObstaclePolygon> filtered;
   filtered.reserve(obstacle_polygons.size());
   for (const auto& obstacle : obstacle_polygons) {
-    if (ObstacleOverlapsCurrentEgo(obstacle, current_ego)) {
-      continue;
-    }
+    const bool current_overlap =
+        ObstacleOverlapsCurrentEgo(obstacle, current_ego);
     const bool force_include =
         !force_include_source_id.empty() &&
         obstacle.source_id == force_include_source_id;
@@ -409,10 +410,14 @@ FilterLateralEscapeObstaclePolygonsForSearch(
         obstacle.has_velocity ? moving_horizon_sec : static_horizon_sec;
     const Bounds2D polygon_bounds =
         ComputeObstacleSearchBounds(obstacle, collision_horizon_sec);
-    if (force_include ||
+    if (current_overlap || force_include ||
         BoundsOverlapWithExpansion(trajectory_bounds, polygon_bounds,
                                    expansion_m)) {
       filtered.emplace_back(obstacle);
+      if (current_overlap) {
+        filtered.back().collision_check_start_time_sec =
+            kInitialOverlapCollisionCheckStartSec;
+      }
     }
   }
   return filtered;
