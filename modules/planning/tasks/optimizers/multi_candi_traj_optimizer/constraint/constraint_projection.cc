@@ -23,6 +23,8 @@ constexpr double kLonDecelLimit = 2.0;  // m/s^2
 constexpr double kClosingMinClear = 0.6;  // m
 // 挤压车按现在的横速这么久还贴不上，只是慢慢偏，不算要切进来（L4-39426）。
 constexpr double kClosingContactTime = 5.0;  // s
+// 要切进来的挤压车，贴上那一步自车至少留这么长的跟车时距（L4-39551）。
+constexpr double kClosingHeadway = 0.5;  // s
 // 车尾领先、比自车快的车，前这么久都没被追上就不躲也不刹。
 constexpr double kAheadCheckTime = 3.0;  // s
 
@@ -689,7 +691,9 @@ double ConstraintProjection::ApproachSpeed(
 }
 
 bool ConstraintProjection::IsClosingCutIn(
-    const ConstraintObstacle& obs, const std::vector<State>& X_ref) const {
+    const ConstraintObstacle& obs, const std::vector<State>& X_ref,
+    int* const contact_step) const {
+  *contact_step = 1;
   if (closing_ == nullptr) {
     return false;
   }
@@ -704,10 +708,12 @@ bool ConstraintProjection::IsClosingCutIn(
   const double lat_gap = std::max(0.0, LateralGapAtStart(obs, X_ref[0]));
   const double t_in = lat_gap / it->second;
   const double gap = lon_gap + dv * t_in;
+  *contact_step = pnc::Clamp(static_cast<int>(std::ceil(t_in / dt_)), 1,
+                             horizon_);
   ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
          << " closes in at " << it->second << "m/s, lat_gap=" << lat_gap
          << "m, lon_gap=" << lon_gap << "m, dv=" << dv << "m/s, gap in "
-         << t_in << "s=" << gap << "m";
+         << t_in << "s=" << gap << "m, wall from step " << *contact_step;
   return t_in <= kClosingContactTime && gap >= 0.0;
 }
 
@@ -923,13 +929,14 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
 
   bool cut_in = false;
   bool closing = false;
+  int contact_step = 1;
   if (!body_conflict) {
     if (out.conflict_steps < kMinConflictSteps) {
       // 能让多少交给墙的可达上限，不按"来不来得及"整个丢掉。
       out.reason = Reason::kBriefCrowding;
       return out;
     }
-    closing = out.squeeze && IsClosingCutIn(obs, X_ref);
+    closing = out.squeeze && IsClosingCutIn(obs, X_ref, &contact_step);
     // 要切进自车这条路的目标，横向让不掉，交给纵向减速。切得浅的照余量冲突让。
     if (entry_step >= 0) {
       const double gap = deep_step >= 0
@@ -956,11 +963,13 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   out.reason = body_conflict ? Reason::kBodyConflict : Reason::kMarginConflict;
 
   // 挤压车正往自车这边靠：预测常还是车道保持，补余量会一路把自车推向另一侧。
-  // 当它要切进来，减速让它进来（L4-39285）。
+  // 当它要切进来，减速让它进来（L4-39285）。纵向墙从贴上那步建：那时它已
+  // 领先够远就不用刹，不够才按差多少慢慢减（L4-39551）。
   if (closing) {
     out.action = Action::kYield;
     out.reason = Reason::kClosingSqueeze;
     out.closing = true;
+    out.lon_wall_step = contact_step;
     return out;
   }
 
@@ -1320,6 +1329,13 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
                        SpeedDependentLatMargin(config_.constraint_config(),
                                                X_ref[0](3)))
           : 0.0;
+  // 碰撞多边形已含纵向余量，跟车时距只补超出的部分。
+  const double closing_extra_gap =
+      treat.closing
+          ? std::max(0.0, kClosingHeadway * v0 -
+                              SpeedDependentLonMargin(
+                                  config_.constraint_config(), X_ref[0](3)))
+          : 0.0;
 
   for (int i = 1; i <= horizon_; ++i) {
     const ConvexCollisionPoly& full = obs.collision_polys[i];
@@ -1359,12 +1375,14 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     // 横向挡着种子的步建墙，横穿过去后不再要求停。贴边让行时，退不到它后面
     // 的步还并排着，横向墙照加。挤压车退得到也照加：真退到它后面之前它还贴
     // 在旁边，不能先往它那边回。
+    // 挤压车从贴上那步起按已并进来算：原始预测还是车道保持，不看它挡没挡着；
+    // 墙按跟车时距往后挪，差多少减多少。
     bool behind = false;
-    if (treat.lon_wall()) {
+    if (treat.lon_wall() && i >= treat.lon_wall_step) {
       const double side = n_ego.dot(p_ref);
-      if (side <= SupportValue(full, n_ego) &&
-          side >= -SupportValue(full, -n_ego)) {
-        const double rear = -SupportValue(full, -t_ego);
+      if (treat.closing || (side <= SupportValue(full, n_ego) &&
+                            side >= -SupportValue(full, -n_ego))) {
+        const double rear = -SupportValue(full, -t_ego) - closing_extra_gap;
         const double seed = t_ego.dot(p_ref);
         behind = rear >= seed - retreat[i];
         append(-t_ego, -(behind ? rear : seed));
@@ -1420,7 +1438,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       }
       step_squeeze_planes_[i].push_back(
           static_cast<int>(step_half_planes_[i].size()) - 1);
-      if (treat.lon_wall()) {
+      if (treat.lon_wall() && i >= treat.lon_wall_step) {
         step_squeeze_yield_[i] = 1;
       }
     }
