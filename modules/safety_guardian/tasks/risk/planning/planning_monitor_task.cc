@@ -100,14 +100,13 @@ bool ResolvePathKappa(const Frame& frame, const EgoState* ego_state,
 }
 
 PlannerSwayContext BuildSwayContext(const Frame& frame,
-                                    const SafetyGuardianConfig& guardian_config,
                                     const PlanningMonitorConfig& config,
                                     const EgoState* ego_state) {
   PlannerSwayContext context;
+  const double wheel_base =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
   context.wheelbase_m =
-      guardian_config.lateral_escape.tractor_wheel_base_m > 1.0e-3
-          ? guardian_config.lateral_escape.tractor_wheel_base_m
-          : 5.0;
+      std::isfinite(wheel_base) && wheel_base >= 1.0 ? wheel_base : 5.9;
   // Same source as lateral escape dynamics: tractor_config.steer_ratio.
   const double steering_ratio =
       pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
@@ -276,7 +275,7 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     const EgoState* ego_state =
         ego_model.HasState() ? &ego_model.State() : nullptr;
     const PlannerSwayContext sway_context =
-        BuildSwayContext(*frame, guardian_config, config, ego_state);
+        BuildSwayContext(*frame, config, ego_state);
     const auto sway = sway_check_.Check(timestamp_sec, chassis, config,
                                         ego_state, &sway_context);
     if (!config.sway_upgrade_enabled) {
@@ -318,15 +317,37 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     alarms->ego_crosslane_warn.active = crosslane.triggered;
     RecordIssue(HoldIssue(&crosslane_hold_, crosslane, timestamp_sec), frame);
   }
-  if (ego_model.HasState()) {
+  if (ego_model.HasState() || chassis.steer_angle_valid) {
+    HardSteeringContext hard_context;
+    const double wheel_base =
+        pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+    hard_context.wheelbase_m =
+        std::isfinite(wheel_base) && wheel_base >= 1.0 ? wheel_base : 5.9;
+    const double steering_ratio =
+        pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+    hard_context.steering_ratio =
+        std::isfinite(steering_ratio) && steering_ratio > 1.0e-3
+            ? steering_ratio
+            : 18.0;
+    const EgoState* ego_state =
+        ego_model.HasState() ? &ego_model.State() : nullptr;
+    double path_kappa = 0.0;
+    if (ResolvePathKappa(*frame, ego_state, &path_kappa)) {
+      hard_context.path_kappa = path_kappa;
+      hard_context.path_kappa_valid = true;
+    }
+    const double hard_speed_mps =
+        ego_model.SpeedMpsOr(ego_state != nullptr ? ego_state->speed_mps : 0.0);
     const auto hard_steering = hard_steering_check_.Check(
-        timestamp_sec, ego_model.State(), chassis, config);
+        timestamp_sec, hard_speed_mps, chassis, config, &hard_context);
     if (hard_steering.triggered) {
       AWARN << "PlanningMonitorHardSteering " << hard_steering.reason;
     }
     alarms->ego_hard_steering_warn.active = hard_steering.triggered;
     RecordIssue(HoldIssue(&hard_steering_hold_, hard_steering, timestamp_sec),
                 frame);
+  } else {
+    hard_steering_check_.Reset();
   }
   PlanningMonitorCheckResult road_departure;
   if (ShouldSuppressRoadDepartureForToll(world_model.scene_context, config)) {

@@ -8,6 +8,7 @@
 #include <string>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "common/scene/scene_context.h"
@@ -655,18 +656,28 @@ void TestPlannerSwayLargeSteerCooldown() {
              "cooldown should block sway latch");
 }
 
+double TestTractorSteeringRatio() {
+  const double steering_ratio =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+  return std::isfinite(steering_ratio) && steering_ratio > 1.0e-3
+             ? steering_ratio
+             : 18.0;
+}
+
+double TestTractorWheelBaseM() {
+  const double wheel_base =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+  return std::isfinite(wheel_base) && wheel_base >= 1.0 ? wheel_base : 5.9;
+}
+
 void TestPlannerSwayCurvatureExplainsSteer() {
   auto config = MakePlanningMonitorConfig();
   config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.0;
-  config.lateral_escape.tractor_wheel_base_m = 5.0;
   PlanningMonitorTask task(MakeInjector(config));
   GuardianOutput output;
-  // Steering ratio comes from truck_config (18 if unset). κ gives ff ≈ 40deg;
-  // sustained +40 should be explained, no latch.
-  const double cfg_ratio =
-      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
-  const double steering_ratio = cfg_ratio > 1.0e-3 ? cfg_ratio : 18.0;
-  const double kappa = std::tan(40.0 * kDegToRad / steering_ratio) / 5.0;
+  const double steering_ratio = TestTractorSteeringRatio();
+  const double kappa =
+      std::tan(40.0 * kDegToRad / steering_ratio) / TestTractorWheelBaseM();
   Frame last;
   for (int i = 0; i < 6; ++i) {
     auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
@@ -771,6 +782,7 @@ void FillHardSteering(double speed_mps, double yaw_rate,
   ego_model->state.yaw_rate = yaw_rate;
   ego_model->has_chassis = true;
   ego_model->chassis.valid = true;
+  ego_model->chassis.speed_mps = speed_mps;
   ego_model->chassis.steer_angle_valid = true;
   ego_model->chassis.steer_angle_speed_valid = true;
   ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
@@ -813,28 +825,74 @@ void TestPlannerHardSteeringRecordsModelIssue() {
   ExpectPlanningMonitorIssue(frame1, "VEHICLE_HARD_STEERING");
 }
 
-void TestPlannerHardSteeringRequiresBothGates() {
-  PlanningMonitorTask task(MakeInjector(MakeHardSteeringConfig()));
+void RunHardSteeringPair(PlanningMonitorTask* task, double speed_mps,
+                         double steer_deg, double rate_dps, double kappa,
+                         bool set_kappa, Frame* last_frame) {
   GuardianOutput output;
+  auto frame0 = MakeFrame(1, 0.0);
+  FillHardSteering(speed_mps, 0.0, steer_deg, rate_dps, &frame0);
+  if (set_kappa) {
+    SetPlanningKappa(kappa, &frame0);
+  }
+  ExpectTrue(task->Execute(&frame0, &output), "hard steering pair frame 0");
+  ExpectTrue(!HardSteeringActive(frame0),
+             "first hard steering frame should not set alarm");
+  auto frame1 = MakeFrame(2, 0.1);
+  FillHardSteering(speed_mps, 0.0, steer_deg, rate_dps, &frame1);
+  if (set_kappa) {
+    SetPlanningKappa(kappa, &frame1);
+  }
+  ExpectTrue(task->Execute(&frame1, &output), "hard steering pair frame 1");
+  *last_frame = frame1;
+}
 
-  auto rate_only0 = MakeFrame(1, 0.0);
-  FillHardSteering(20.0, 0.0, 10.0, 120.0, &rate_only0);
-  ExpectTrue(task.Execute(&rate_only0, &output), "rate-only frame 0");
-  auto rate_only1 = MakeFrame(2, 0.1);
-  FillHardSteering(20.0, 0.0, 10.0, 120.0, &rate_only1);
-  ExpectTrue(task.Execute(&rate_only1, &output), "rate-only frame 1");
-  ExpectTrue(!HardSteeringActive(rate_only1),
-             "rate-only should not alarm without large steer angle");
+void TestPlannerHardSteeringGatesAreIndependent() {
+  // 20 m/s = 72 km/h: angle cap 40*1.15=46 deg, rate cap 60*1.15=69 deg/s.
+  PlanningMonitorTask task(MakeInjector(MakeHardSteeringConfig()));
+  Frame last;
+
+  RunHardSteeringPair(&task, 20.0, 30.0, 40.0, 0.0, false, &last);
+  ExpectTrue(!HardSteeringActive(last),
+             "steer inside both speed caps should not alarm");
 
   task.Reset();
-  auto angle_only0 = MakeFrame(1, 0.0);
-  FillHardSteering(20.0, 0.0, 80.0, 10.0, &angle_only0);
-  ExpectTrue(task.Execute(&angle_only0, &output), "angle-only frame 0");
-  auto angle_only1 = MakeFrame(2, 0.1);
-  FillHardSteering(20.0, 0.0, 80.0, 10.0, &angle_only1);
-  ExpectTrue(task.Execute(&angle_only1, &output), "angle-only frame 1");
-  ExpectTrue(!HardSteeringActive(angle_only1),
-             "angle-only should not alarm without large steer rate");
+  RunHardSteeringPair(&task, 20.0, 10.0, 120.0, 0.0, false, &last);
+  ExpectTrue(HardSteeringActive(last),
+             "rate above the speed cap should alarm without a large angle");
+
+  task.Reset();
+  RunHardSteeringPair(&task, 20.0, 80.0, 10.0, 0.0, false, &last);
+  ExpectTrue(HardSteeringActive(last),
+             "angle above the speed cap should alarm without a large rate");
+}
+
+void TestPlannerHardSteeringCurveTrackingDoesNotAlarm() {
+  // κ=0.04. Feedforward uses tractor wheel base and steer ratio.
+  // |κ|>0.02 doubles the 69 deg/s rate cap to 138. Residual 80 deg
+  // stays above the 46 deg angle cap.
+  PlanningMonitorTask task(MakeInjector(MakeHardSteeringConfig()));
+  Frame last;
+  const double kappa = 0.04;
+  const double wheelbase_m = TestTractorWheelBaseM();
+  const double steering_ratio = TestTractorSteeringRatio();
+  const double feedforward_deg =
+      std::atan(wheelbase_m * kappa) * steering_ratio *
+      (180.0 / 3.14159265358979323846);
+
+  RunHardSteeringPair(&task, 20.0, feedforward_deg, 100.0, kappa, true, &last);
+  ExpectTrue(!HardSteeringActive(last),
+             "curve tracking inside the doubled rate cap should not alarm");
+
+  task.Reset();
+  RunHardSteeringPair(&task, 20.0, feedforward_deg, 200.0, kappa, true, &last);
+  ExpectTrue(HardSteeringActive(last),
+             "curve rate above the doubled cap should alarm");
+
+  task.Reset();
+  RunHardSteeringPair(&task, 20.0, feedforward_deg + 80.0, 10.0, kappa, true,
+                      &last);
+  ExpectTrue(HardSteeringActive(last),
+             "curve residual above the angle cap should alarm");
 }
 
 void TestRoadDepartureLaneBoundaryLatches() {
@@ -1420,7 +1478,8 @@ int main() {
   deepway::safety_guardian::TestPlannerCrosslaneFollowSkipCanBeDisabled();
   deepway::safety_guardian::TestPlanningMonitorCanBeDisabled();
   deepway::safety_guardian::TestPlannerHardSteeringRecordsModelIssue();
-  deepway::safety_guardian::TestPlannerHardSteeringRequiresBothGates();
+  deepway::safety_guardian::TestPlannerHardSteeringGatesAreIndependent();
+  deepway::safety_guardian::TestPlannerHardSteeringCurveTrackingDoesNotAlarm();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
   deepway::safety_guardian::TestRoadDepartureUpgradeSwitchCapsPredictedTtc();
   deepway::safety_guardian::TestRoadDeparturePredictionReportWindow();

@@ -47,14 +47,6 @@ struct RiskConfig {
   double oncoming_critical_ttc_sec = 1.5;
 };
 
-// Test-only ingest shift. Applied only to live prediction obstacles in the
-// vehicle frame. Does not move OCC, virtual-scene injections, ego, lanes,
-// or the platoon lead.
-struct DebugConfig {
-  // +left / -right (Planning). 0 disables.
-  double target_lateral_buffer_m = 0.0;
-};
-
 // ---------------------------------------------------------------------------
 // Context build
 // ---------------------------------------------------------------------------
@@ -137,10 +129,10 @@ struct EgoRegionMapConfig {
   double max_lane_width_m = 5.0;
   double rear_lane_count = 3.0;
 
-  // Wide side bands: front extend past bumper only; rear is always flush
-  // with the tractor/trailer tail (no rearward stretch).
-  double side_longitudinal_extend_m = 2.0;
-  double side_adjacent_lane_count = 2.0;
+  // Wide side bands: front and rear stay flush with the bumper and the
+  // tractor/trailer tail. A positive value still extends ahead of the bumper.
+  double side_longitudinal_extend_m = 0.0;
+  double side_adjacent_lane_count = 1.0;
   double high_risk_lateral_m = 2.0;
   // High-risk strip: body rear is flush with the tail by default; forward
   // cap follows planning path up to this length, shortened by driving stop /
@@ -376,14 +368,24 @@ struct PlanningMonitorConfig {
   double hard_steering_timer_sec = 0.2;
   double hard_steering_nominal_period_sec = 0.1;
   double hard_steering_max_delta_time_sec = 1.0;
+  // Multiply speed-scheduled limits so tracking near the control cap does not alarm.
+  double hard_steering_limit_margin = 1.15;
+  // |path κ| above this doubles the steer-rate limit (SteerAngleOptimizer).
+  double hard_steering_curve_kappa_on = 0.02;
+  double hard_steering_curve_rate_scale = 2.0;
+  // Handwheel deg/s vs speed (km/h). Matches STEER_ANGLE_OPTIMIZER
+  // steer_rate_gain_scheduler.
   std::vector<double> hard_steering_speed_steer_rate_limit_x = {
-      0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 70.0, 90.0, 110.0};
+      0.0, 1.8, 3.6, 9.0, 16.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0};
   std::vector<double> hard_steering_speed_steer_rate_limit_y = {
-      200.0, 200.0, 200.0, 150.0, 140.0, 90.0, 70.0, 55.0, 45.0};
-  std::vector<double> hard_steering_kappa_steer_angle_limit_x = {
-      0.0, 0.005, 0.01, 0.02, 0.04, 0.06, 0.08, 0.10};
-  std::vector<double> hard_steering_kappa_steer_angle_limit_y = {
-      40.0, 97.0, 153.0, 266.0, 486.0, 694.0, 888.0, 900.0};
+      30.0, 50.0, 350.0, 550.0, 550.0, 400.0, 200.0, 120.0, 80.0, 60.0, 60.0,
+      60.0, 60.0};
+  // Handwheel deg vs speed (km/h). Matches STEER_ANGLE_OPTIMIZER
+  // steer_gain_scheduler.
+  std::vector<double> hard_steering_speed_steer_angle_limit_x = {
+      10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 72.0, 90.0};
+  std::vector<double> hard_steering_speed_steer_angle_limit_y = {
+      900.0, 900.0, 270.0, 160.0, 110.0, 60.0, 40.0, 30.0};
 };
 
 struct DynamicsMonitorConfig {
@@ -662,9 +664,10 @@ struct RearFastApproachingAlarmConfig {
   double min_ego_speed_mps = 0.2;
   // Floor for gap-TTC closing speed. Not a standalone "fast enough" gate.
   double min_closing_speed_mps = 0.5;
-  // Gap TTC under constant relative accel: s(t)=gap - v t - 0.5 a t^2,
-  // v=vel_x_rel, a=accel_x_rel. Non-finite a falls back to gap / v.
-  // WARNING latch requires gap TTC < ttc_sec (plus deviation + same side).
+  // Gap TTC is constant speed: gap / vel_x_rel. Relative acceleration is
+  // not used. gap is the Frenet distance from the active rear bumper
+  // (trailer rear when jointed) to the obstacle forward face. WARNING
+  // latch requires gap TTC < ttc_sec (plus deviation + same side).
   double ttc_sec = 4.0;
   // Under WARNING premise: CollisionInfo TTC selects ledger severity.
   // CRITICAL ≤ critical_ttc_coll_sec; IMMINENT ≤ imminent_ttc_coll_sec;
@@ -1028,8 +1031,6 @@ struct SafetyGuardianConfig {
   // When true, still run the full pipeline; suppress published control/alarms
   // until IsHnpStatusReady (CONTROL / MRM). Default: always publish.
   bool require_hnp_ready_to_run = false;
-
-  DebugConfig debug;
 
   // Runtime / gate
   StagePipelineConfig stage;
