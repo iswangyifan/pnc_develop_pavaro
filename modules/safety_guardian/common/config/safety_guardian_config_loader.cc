@@ -283,11 +283,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return false;
   }
 
-  if (key == "debug.target_lateral_buffer_m") {
-    return ApplyDouble(key, value, &config->debug.target_lateral_buffer_m,
-                       line_num, error_message);
-  }
-
   // Runtime / gate
   if (key == "require_hnp_ready_to_run") {
     return ApplyBool(key, value, &config->require_hnp_ready_to_run, line_num,
@@ -1108,6 +1103,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &planning_monitor.hard_steering_max_delta_time_sec,
                        line_num, error_message);
   }
+  if (key == "planning_monitor.hard_steering_limit_margin") {
+    return ApplyDouble(key, value, &planning_monitor.hard_steering_limit_margin,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.hard_steering_curve_kappa_on") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.hard_steering_curve_kappa_on, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.hard_steering_curve_rate_scale") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.hard_steering_curve_rate_scale,
+                       line_num, error_message);
+  }
   if (key == "planning_monitor.hard_steering_speed_steer_rate_limit_x") {
     return ApplyDoubleList(
         key, value, &planning_monitor.hard_steering_speed_steer_rate_limit_x,
@@ -1118,14 +1127,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         key, value, &planning_monitor.hard_steering_speed_steer_rate_limit_y,
         line_num, error_message);
   }
-  if (key == "planning_monitor.hard_steering_kappa_steer_angle_limit_x") {
+  if (key == "planning_monitor.hard_steering_speed_steer_angle_limit_x") {
     return ApplyDoubleList(
-        key, value, &planning_monitor.hard_steering_kappa_steer_angle_limit_x,
+        key, value, &planning_monitor.hard_steering_speed_steer_angle_limit_x,
         line_num, error_message);
   }
-  if (key == "planning_monitor.hard_steering_kappa_steer_angle_limit_y") {
+  if (key == "planning_monitor.hard_steering_speed_steer_angle_limit_y") {
     return ApplyDoubleList(
-        key, value, &planning_monitor.hard_steering_kappa_steer_angle_limit_y,
+        key, value, &planning_monitor.hard_steering_speed_steer_angle_limit_y,
         line_num, error_message);
   }
 

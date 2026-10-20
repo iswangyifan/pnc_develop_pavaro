@@ -42,7 +42,7 @@ flowchart TD
 | G0 | 子 Task 开关 | `classified_risk.<name>.enabled` | 见子表 |
 | G1 | 自车速 | `ego.speed > min_ego_speed_mps`（盲区是 **上限** kph） | 0.2 m/s |
 | G2 | 输入 | 只扫 `QueryProcessedPredictionObstacles()`，不扫原始 prediction / OCC | — |
-| G3 | 连续帧 | `raw_hit` 连续 `consecutive_frames` 帧才点灯、才入账；miss 清零 | 多数 **2**；后方快近 **3** |
+| G3 | 连续帧 | `raw_hit` 连续 `consecutive_frames` 帧才点灯、才入账；miss 清零 | 默认 **2** |
 | G-IMM | **≥ IMMINENT 封顶** | `is_debug_obstacle==1` **且** `fusion_state≠8` 才允许 IMM/CRIT；0/2 或 OCC-only(8) 一律压成 WARNING | `CapObstacleEvidenceSeverity` |
 | G-LAT-REAR | 横向避让升级范围 | side_squeeze / side_merging / side_vru / potential_cut_in / rear_fast_approaching 的目标中心必须满足当前车体系 `x >= 整车尾部x - 10m`，否则最高 WARNING；挂车连接且模型启用时以挂车尾部为准 | `CapLateralObstacleEvidenceSeverity` |
 
@@ -119,7 +119,7 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 | T5 | `SideSqueezeAlarmTask` `SIDE_SQUEEZE` | Y | `IsVehicle` 且 `ego_left/right_area`。过航向交叉带、纵向远离、内收角等否决。任务内**不再**用 `suppress_when_potential_cut_in`（仍写账本）；同 ID 与 cut-in/前车/后车灯优先级见流水线后 `SuppressSameIdClassifiedHmiAlarms`。occupancy 另要高风险侧带 | S-SQUEEZE：侧碰 TTC `≤0.5/0.8`（CRIT/IMM，conf `critical/imminent_ttc_coll_sec`）或间隙 `≤0.30/0.50`；WARNING = 软 TTC≤3 **或** 间隙≤0.70 且慢离 | `side_squeeze_warn` |
 | T6 | `SideMergingAlarmTask` `SIDE_MERGING` | **N** | 默认关。开时：ramp APPROACH/ON，`IsVehicle` 侧区，S-COLL≠NONE。同 id T4 suppress | S-COLL | `side_merging_warn`。**不进 C8** |
 | T7 | `SideVruAlarmTask` `SIDE_VRU` | Y | `IsVru` 且 `ego_*_high_risk_area` | 侧碰 TTC 或间隙+逼近；否则 WARNING | `side_vru_warn`。**不进 C8** |
-| T8 | `RearFastApproachingAlarmTask` `REAR_FAST_APPROACH` | Y | 须先解析偏离侧（转向灯 / 头车变道 / 规划路径横偏 / 压线；conf `deviation_source_mask=7` = 前三源，**不含压线**）。`IsVehicle`、`ego_rear_area`、同向、`vel_x_rel≥min_closing`、后向间隙 TTC `<4.0s`、目标侧 = 偏离侧；`consecutive=3` | S-COLL（无重叠则 WARNING）：`ttc_sec=4` `imm=2` `crit=1.5` | `rear_fast_approach_veh_warn`；禁入偏离侧 |
+| T8 | `RearFastApproachingAlarmTask` `REAR_FAST_APPROACH` | Y | 须先解析偏离侧（转向灯 / 头车变道 / 规划路径横偏 / 压线；conf `deviation_source_mask=7` = 前三源，**不含压线**）。`IsVehicle`、`ego_rear_area`、同向、`vel_x_rel≥min_closing`、后向间隙 TTC `<4.0s`、目标侧 = 偏离侧；`consecutive=2` | S-COLL（无重叠则 WARNING）：`ttc_sec=4` `imm=2` `crit=1.5` | `rear_fast_approach_veh_warn`；禁入偏离侧 |
 | T9 | `MultipleVruAlarmTask` `MULTIPLE_VRU` | **N** | `InVruAlarmScope` 的 VRU 数 `≥ min_count`（2） | `ClassifiedActionSeverity`（硬编码重叠/软 TTC ≤1.5/0.8 才 IMM/CRIT，再过 G-IMM） | `multiple_vru_warn` + `front_warn` |
 | T10 | `VruAbnormalBehaviorAlarmTask` `VRU_ABNORMAL` | **N** | `IsVru` 且 scope 内：横向冲向自车 `≥ min_lat_speed` **或** 走廊内对向。同 id 已有前 VRU 则 skip | 同 T9 | `vru_abnormal_behavior_warn` |
 | T11 | `WrongWayVehicleAlarmTask` `WRONG_WAY_VEHICLE` | Y | 默认开。`IsVehicle`、走廊或前碰、对向、`speed≥min_speed`、重叠 TTC `< ttc_sec`（动目标不因 `is_static` 免拦截） | S-DECEL：`ttc=3` `hard_brake=3` `critical=5` `dist=40` | `wrong_way_veh_warn` |
