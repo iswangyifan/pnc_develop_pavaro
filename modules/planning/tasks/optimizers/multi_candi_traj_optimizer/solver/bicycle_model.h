@@ -14,6 +14,9 @@ namespace planning {
 
 class BicycleModel {
  public:
+  // Roundoff tolerance for zero-speed boundary linearization.
+  static constexpr double kVelocityFeasibilityTolerance = 1e-9;  // m/s
+
   BicycleModel() = default;
   ~BicycleModel() = default;
 
@@ -82,11 +85,11 @@ class BicycleModel {
     // B(3, 0) = dt -> derivative w.r.t acceleration
     (*B)(3, 0) = dt_;
 
-    // When the velocity clamp (v >= 0) is active, the velocity output has zero
-    // gradient w.r.t. both v_k and a_k.  Zero out the velocity row so that the
-    // iLQR backward pass does not recommend further braking once v is at the
-    // floor.
-    if (v + dt_ * u(0) <= 0.0) {
+    // Normal solver rollouts enforce a >= -v/dt. At their zero-speed boundary
+    // use the feasible positive-side derivative, so an acceleration increase
+    // can initiate motion. Retain the true zero derivative strictly inside
+    // the clipped region; the tolerance only covers floating-point roundoff.
+    if (v + dt_ * u(0) < -kVelocityFeasibilityTolerance) {
       (*A)(3, 3) = 0.0;  // override identity
       (*B)(3, 0) = 0.0;
     }

@@ -150,6 +150,9 @@ void ConstraintProjection::ControlBounds(const Control& u_prev, const double v,
                                          Control* const hi) const {
   *lo = u_min_;
   *hi = u_max_;
+  // a 是本步的有效运动学加速度。把 v_next >= 0 显式放进前推可行域，
+  // 避免静止时保留负加速度，再靠速度钳位形成无法起步的平坦区。
+  (*lo)(0) = std::max((*lo)(0), -v / dt_);
   // 车速下限只为防除零，低速本来就不靠它限转向。
   const double wheel_base = truck_config_.tractor_config().wheel_base();
   const double v2 = std::max(v * v, 1.0);
