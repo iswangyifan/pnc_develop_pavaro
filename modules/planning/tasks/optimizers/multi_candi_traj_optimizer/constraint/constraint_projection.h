@@ -64,7 +64,8 @@ class ConstraintProjection {
   bool ProjectControl(const std::vector<Control>& U_traj,
                       AdmmData* const admm_data);
 
-  // 一步控制的上下限：幅值，加上相对上一步的转角速率。v 是这一步起点的车速。
+  // 一步控制的上下限：幅值、a >= -v/dt，以及相对上一步的转角速率。
+  // v 是这一步起点的车速；静止制动保持不是负运动学加速度。
   void ControlBounds(const Control& u_prev, double v, Control* const lo,
                      Control* const hi) const;
 

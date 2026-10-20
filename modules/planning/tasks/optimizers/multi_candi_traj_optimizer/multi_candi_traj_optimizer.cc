@@ -635,6 +635,15 @@ void MultiCandiTrajOptimizer::Prepare(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     Frame* const frame) {
   planning_start_point_ = frame->planning_start_point();
+  // Snap numerical speed residue to zero before initializing MCTO.
+  // Stitching can carry tiny positive speeds across frames and repeatedly
+  // regenerate tiny braking accelerations through the a >= -v/dt bound.
+  // This is a numerical cleanup threshold, not a standstill threshold.
+  constexpr double kNumericalZeroSpeed = 1e-9;  // m/s
+  const double start_speed = planning_start_point_.v();
+  if (start_speed >= 0.0 && start_speed < kNumericalZeroSpeed) {
+    planning_start_point_.set_v(0.0);
+  }
   init_state_ << planning_start_point_.path_point().x(),
       planning_start_point_.path_point().y(),
       planning_start_point_.path_point().theta(), planning_start_point_.v();
