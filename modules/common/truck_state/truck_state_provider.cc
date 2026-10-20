@@ -31,6 +31,9 @@ LocalizePose TruckStateProvider::global_localize_pose_;
 LocalizePose TruckStateProvider::localize_pose_;
 LocalizePose TruckStateProvider::last_localize_pose_;
 Interpolation2D TruckStateProvider::acceleration_capacity_scheduler_;
+std::array<double, 3> TruckStateProvider::speed_median_buffer_ = {0.0, 0.0, 0.0};
+int TruckStateProvider::speed_median_count_ = 0;
+double TruckStateProvider::last_filtered_speed_ = 0.0;
 double TruckStateProvider::max_acceleration_ = 1.0;
 double TruckStateProvider::max_deceleration_ = -4.0;
 
@@ -57,6 +60,8 @@ void TruckStateProvider::Clear() {
   is_first_compute_ = true;
   go_straight_distance_ = 0.0;
   p_ = 0.0;
+  speed_median_count_ = 0;
+  last_filtered_speed_ = 0.0;
 }
 
 bool TruckStateProvider::Update(
@@ -323,11 +328,34 @@ bool TruckStateProvider::ConstructFromLocalization(
       tractor_y() + rear_axle_to_center * std::sin(tractor_heading()));
 
   if (localization.has_linear_velocity()) {
-    if (std::fabs(localization.linear_velocity().x() < 0.1)) {
-      mutable_tractor_state->set_linear_velocity(0.0);
-    } else {
-      mutable_tractor_state->set_linear_velocity(localization.linear_velocity().x());
+    double raw_speed = localization.linear_velocity().x();
+    if (std::fabs(raw_speed) < 0.05) {
+      raw_speed = 0.0;
     }
+    // 3点中值滤波 — 去除单帧孤立野点
+    speed_median_buffer_[speed_median_count_ % 3] = raw_speed;
+    ++speed_median_count_;
+    double median_speed = raw_speed;
+    if (speed_median_count_ >= 3) {
+      std::array<double, 3> sorted = speed_median_buffer_;
+      std::sort(sorted.begin(), sorted.end());
+      median_speed = sorted[1];
+    }
+    // 底盘车速交叉校验 — 去除单帧和多帧跳变，定位速度跳变时，用底盘车速替代 L4-38885
+    double filtered_speed = median_speed;
+    if (speed_median_count_ >= 3 &&
+        chassis_info.has_vehicle_speed_info() &&
+        chassis_info.vehicle_speed_info().has_speed()) {
+      double chassis_speed = chassis_info.vehicle_speed_info().speed();
+      constexpr double kSpeedCrossCheckThreshold = 1.0;  // m/s
+      if (std::fabs(median_speed - chassis_speed) > kSpeedCrossCheckThreshold) {
+        AWARN << "Speed jump detected, use chassis speed: loc=" << median_speed
+              << ", chassis=" << chassis_speed;
+        filtered_speed = chassis_speed;
+      }
+    }
+    last_filtered_speed_ = filtered_speed;
+    mutable_tractor_state->set_linear_velocity(filtered_speed);
   } else {
     AERROR << "Invalid localization input. localization linear_velocity is empty.";
     // return false;

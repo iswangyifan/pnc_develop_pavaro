@@ -5,6 +5,8 @@
 #ifndef COMMON_TRUCK_STATE_PROVIDER_H_
 #define COMMON_TRUCK_STATE_PROVIDER_H_
 
+#include <algorithm>
+#include <array>
 #include <string>
 
 #include "chassis.pb.h"
@@ -101,6 +103,11 @@ class TruckStateProvider {
   static LocalizePose localize_pose_;
   static LocalizePose last_localize_pose_;
   static Interpolation2D acceleration_capacity_scheduler_;
+
+  // 速度跳变过滤：3点中值 + 底盘车速交叉校验
+  static std::array<double, 3> speed_median_buffer_;
+  static int speed_median_count_;
+  static double last_filtered_speed_;
 
   static double max_acceleration_;
   static double max_deceleration_; 
