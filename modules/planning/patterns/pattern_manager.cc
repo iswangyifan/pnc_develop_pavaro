@@ -240,8 +240,13 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
     ADEBUG << "reference_line_info is empty";
     inter_distance =
         std::hypot(leader_xy.x() - ego_xy.x(), leader_xy.y() - ego_xy.y());
-    if (ego_xy.x() > leader_xy.x()) {
-      inter_distance = leader_xy.x() - ego_xy.x();
+    // 领航车在自车正后方才算负；掉头时它在侧方，不能只比 x
+    const pnc::Vec2d rel = leader_xy - ego_xy;
+    const pnc::Vec2d heading_dir = pnc::Vec2d::CreateUnitVec2d(ego_heading);
+    const double lon = rel.InnerProd(heading_dir);
+    const double lat = rel.CrossProd(heading_dir);
+    if (lon < 0.0 && std::fabs(lat) < std::fabs(lon)) {
+      inter_distance = lon;
     }
     ADEBUG << "ego_x: " << ego_xy.x() << ", leader_x: " << leader_xy.x();
     if (ego_speed >= pnc::TruckConfigProvider::GetConfig()
@@ -286,19 +291,28 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
       }
     }
 
+    const auto& reference_line = reference_line_info->reference_line();
     SLBoundary leader_sl_boundary;
     double leader_start_s, leader_end_s;
     if (LeadVehicle::Instance()->is_trailer_valided() &&
-        reference_line_info->reference_line().GetSLBoundary(
+        reference_line.GetSLBoundary(
             LeadVehicle::Instance()->trailer_obstacle_ptr()->bounding_box(),
             &leader_sl_boundary)) {
       leader_start_s = leader_sl_boundary.start_s();
       leader_end_s = leader_sl_boundary.end_s();
-    } else if (reference_line_info->reference_line().GetSLBoundary(
+      ProjectLeaderAheadOfEgo(
+          reference_line,
+          LeadVehicle::Instance()->trailer_obstacle_ptr()->bounding_box(),
+          ego_sl.s(), &leader_start_s, &leader_end_s);
+    } else if (reference_line.GetSLBoundary(
                    LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
                    &leader_sl_boundary)) {
       leader_start_s = leader_sl_boundary.start_s();
       leader_end_s = leader_sl_boundary.end_s();
+      ProjectLeaderAheadOfEgo(
+          reference_line,
+          LeadVehicle::Instance()->obstacle_ptr()->bounding_box(),
+          ego_sl.s(), &leader_start_s, &leader_end_s);
     } else {
       leader_start_s = leader_sl.s() + LeadVehicle::Instance()->length() / 2;
       leader_end_s = leader_sl.s() - LeadVehicle::Instance()->length() / 2;
@@ -319,10 +333,9 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
     }
     ADEBUG << "ego_end_s: " << ego_end_s;
 
+    // 自车超过领航车车尾时这个差本身就是负的，不再按 x 改写：
+    // 掉头时领航车在侧方，x 略小于 0 就会被误判成负距离
     inter_distance = leader_start_s - ego_end_s;
-    if (ego_xy.x() > leader_xy.x()) {
-      inter_distance = leader_xy.x() - ego_xy.x();
-    }
     ADEBUG << "ego_x: " << ego_xy.x() << ", leader_x: " << leader_xy.x();
     if (ego_speed >= pnc::TruckConfigProvider::GetConfig()
                          .tractor_config()
@@ -398,6 +411,66 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   join_platoon_status->set_leading_vehicle_y(leader_y_vehicle);
 
   return true;
+}
+
+double PatternManager::NearestSAhead(const ReferenceLine& reference_line,
+                                     const pnc::Vec2d& xy, double min_s,
+                                     double* dist) {
+  double nearest_s = min_s;
+  double min_dist_sqr = std::numeric_limits<double>::max();
+  for (const auto& pt : reference_line.reference_points()) {
+    if (pt.s() < min_s) {
+      continue;
+    }
+    const double dx = pt.x() - xy.x();
+    const double dy = pt.y() - xy.y();
+    if (dx * dx + dy * dy < min_dist_sqr) {
+      min_dist_sqr = dx * dx + dy * dy;
+      nearest_s = pt.s();
+    }
+  }
+  *dist = std::sqrt(min_dist_sqr);
+  return nearest_s;
+}
+
+void PatternManager::ProjectLeaderAheadOfEgo(
+    const ReferenceLine& reference_line, const pnc::Box2d& leader_box,
+    double ego_s, double* start_s, double* end_s) {
+  if (*end_s >= ego_s) {
+    return;
+  }
+  // 掉头时自车身后的线会折到领航车旁边。离自车之后的线也差不多近，
+  // 就是投错了支；明显更远才是领航车真在自车身后
+  constexpr double kAmbiguousDist = 3.0;  // m
+  pnc::SLPoint center_sl;
+  if (!reference_line.XYToSL(leader_box.center(), &center_sl)) {
+    return;
+  }
+  double ahead_dist = 0.0;
+  NearestSAhead(reference_line, leader_box.center(), ego_s, &ahead_dist);
+  if (ahead_dist > std::fabs(center_sl.l()) + kAmbiguousDist) {
+    return;
+  }
+
+  std::vector<pnc::Vec2d> corners;
+  leader_box.GetAllCorners(&corners);
+  double new_start_s = std::numeric_limits<double>::max();
+  double new_end_s = std::numeric_limits<double>::lowest();
+  for (const auto& corner : corners) {
+    double dist = 0.0;
+    const double s_hint = NearestSAhead(reference_line, corner, ego_s, &dist);
+    pnc::SLPoint sl;
+    if (!reference_line.XYToSLWithHint(corner, s_hint, &sl)) {
+      return;
+    }
+    new_start_s = std::min(new_start_s, sl.s());
+    new_end_s = std::max(new_end_s, sl.s());
+  }
+  AINFO << "Leader projected behind ego, s: [" << *start_s << ", " << *end_s
+        << "], ego_s: " << ego_s << ", reproject ahead: [" << new_start_s
+        << ", " << new_end_s << "]";
+  *start_s = new_start_s;
+  *end_s = new_end_s;
 }
 
 } // namespace planning
