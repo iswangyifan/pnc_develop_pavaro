@@ -4,6 +4,7 @@
 
 #include "tasks/stages/response_action_task.h"
 
+#include "common/ego/planning_path_collision.h"
 #include "tasks/action/search_space_task.h"
 #include "tasks/action/trajectory_search_task.h"
 #include "tasks/action/control/trajectory_tracking_task.h"
@@ -26,6 +27,11 @@ bool ResponseActionTask::Init() { return pipeline_.Init(); }
 void ResponseActionTask::Reset() { pipeline_.Reset(); }
 
 bool ResponseActionTask::Execute(Frame* frame, GuardianOutput* output) {
+  if (frame == nullptr || output == nullptr || injector_ == nullptr ||
+      injector_->internal() == nullptr) {
+    return false;
+  }
+  EvaluatePlanningPathCollision(*frame, injector_->internal()->config());
   if (!pipeline_.Run(name_, frame, output)) {
     return false;
   }

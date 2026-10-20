@@ -17,7 +17,6 @@
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
 #include "common/geometry/geometry2d.h"
-#include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/risk/lon_brake_decel.h"
 #include "common/risk/risk_evidence.h"
@@ -38,9 +37,11 @@ using SteadyClock = std::chrono::steady_clock;
 
 constexpr double kLatSearchShiftStepM = 0.2;
 constexpr double kSearchTimeBudgetMs = 40.0;
+constexpr double kInitialTargetHeadingPreviewSec = 0.5;
 constexpr double kDefaultEgoHalfWidthM = 1.3;
 constexpr double kMinLateralOnlyBrakeMps2 = 2.0;
 constexpr double kLateralFallbackBrakeMps2 = 3.0;
+constexpr double kSqueezeBrakeMinHoldSec = 1.0;
 constexpr double kLonSafetyMinCmdDecelMps2 = 1.0;
 constexpr double kLonSafetyMaxCmdDecelFallbackMps2 = 5.0;
 
@@ -704,7 +705,8 @@ double ForwardLonBrakeDecelMps2(const Frame& frame,
                                  const RiskEvidence* evidence,
                                  double min_decel_mps2,
                                  double ego_front_offset_m,
-                                 const LonBrakeConfig& lon_brake) {
+                                 const LonBrakeConfig& lon_brake,
+                                 bool allow_zero_demand = false) {
   const double ego_speed = std::max(0.0, frame.ego_model().SpeedMpsOr(0.0));
   const double max_cmd = LonSafetyMaxCmdDecelMps2(frame);
   if (evidence == nullptr) {
@@ -738,6 +740,11 @@ double ForwardLonBrakeDecelMps2(const Frame& frame,
   double decel = max_cmd;
   if (!(kin.s_brake_at_min && ego_speed > 1.0)) {
     decel = kin.a_req_mps2;
+  }
+  // A continuation is reevaluated from current target kinematics. Zero demand
+  // must not be turned into a maximum-brake fallback or a command floor.
+  if (allow_zero_demand && std::isfinite(decel) && decel <= geom::kEpsilon) {
+    return 0.0;
   }
   if (!std::isfinite(decel) || decel <= 0.0) {
     decel = max_cmd;
@@ -839,6 +846,59 @@ void FillIntelligentLonBrake(const Frame& frame, const RiskEvidence* evidence,
   selected->check.dynamics_valid = true;
   selected->check.control_reachable = true;
   FillSelectedTimestamps(frame, selected);
+}
+
+bool FillContinuedForwardBrake(Frame* frame, SafetyInternal* internal,
+                               SelectedTrajectory* selected) {
+  const auto& hold = internal->forward_stop_hold;
+  if (!hold.armed || hold.holding || internal->followed_escape_path().valid ||
+      HasRiskAtLeastImminent(*frame) || FindBrakeEvidence(*frame) != nullptr ||
+      ForbidsBrake(hold.evidence.suggested_action.lon_not_action)) {
+    return false;
+  }
+  const auto* original =
+      std::get_if<ObstacleCollisionDetails>(&hold.evidence.details);
+  if (original == nullptr) return false;
+  const auto& config = internal->config();
+  const auto& planning = EvaluatePlanningPathCollision(*frame, config);
+  const auto hit = std::find_if(planning.targets.begin(), planning.targets.end(),
+      [original](const PathCollisionTarget& target) {
+        if (target.source != PathCollisionTargetSource::PREDICTION ||
+            target.obstacle_id != original->obstacle_id) return false;
+        const auto region = target.contact_detail.region;
+        return region == CollisionContactRegion::FRONT ||
+               region == CollisionContactRegion::FRONT_LEFT ||
+               region == CollisionContactRegion::FRONT_RIGHT;
+      });
+  if (!planning.has_imminent_collision || hit == planning.targets.end()) {
+    return false;
+  }
+  // No fallback to historical obstacle motion if the current target is absent.
+  const auto* obstacle = FindWorldObstacleById(*frame, original->obstacle_id);
+  if (obstacle == nullptr) return false;
+
+  RiskEvidence retained = hold.evidence;
+  retained.severity = RiskSeverity::NONE;  // Do not invent a current risk grade.
+  ObstacleCollisionDetails details;
+  details.obstacle_id = obstacle->id;
+  details.target_id = std::to_string(obstacle->id);
+  details.obstacle_type = static_cast<uint32_t>(obstacle->type);
+  details.direction = RiskDirection::FRONT;
+  details.ttc_sec = details.time_to_overlap_sec = hit->time_sec;
+  details.longitudinal_distance_m =
+      FrontHardBrakeGapM(*obstacle, EgoFrontOffsetM(config));
+  retained.details = details;
+  retained.reason = "continue front brake: current planning collision";
+  const double decel = ForwardLonBrakeDecelMps2(
+      *frame, &retained, 0.0, EgoFrontOffsetM(config), config.lon_brake,
+      /*allow_zero_demand=*/true);
+  if (decel <= geom::kEpsilon) return false;
+  // fixed_decel here is this frame's newly calculated command, not a held value.
+  FillIntelligentLonBrake(*frame, &retained, retained.reason, selected, 0.0,
+                         EgoFrontOffsetM(config), config.lon_brake, decel);
+  internal->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+  internal->set_search_fsm_reason(retained.reason);
+  return true;
 }
 
 void FillAvoidanceFsmDebug(const SafetyInternal& internal,
@@ -1053,21 +1113,22 @@ void TrajectorySearchTask::Reset() {
   ClearTargetLSlewState();
   ResetElkaState();
   squeeze_target_valid_ = false;
-  squeeze_separated_frames_ = 0;
+  squeeze_brake_start_sec_ = -1.0;
   squeeze_brake_mps2_ = 0.0;
   squeeze_brake_evidence_ = RiskEvidence{};
   squeeze_brake_timestamp_sec_ = -1.0;
 }
 
 void TrajectorySearchTask::UpdateSqueezeSeparationBrake(
-    const Frame& frame, bool active) {
-  const double dt = squeeze_brake_timestamp_sec_ >= 0.0
-      ? std::clamp(frame.timestamp_sec() - squeeze_brake_timestamp_sec_, 0.0, 0.2)
-      : 0.0;
+    Frame& frame, bool active) {
+  if (squeeze_target_valid_ &&
+      frame.timestamp_sec() < squeeze_brake_timestamp_sec_) {
+    squeeze_brake_start_sec_ = frame.timestamp_sec();
+  }
   squeeze_brake_timestamp_sec_ = frame.timestamp_sec();
   if (!active) {
     squeeze_target_valid_ = false;
-    squeeze_separated_frames_ = 0;
+    squeeze_brake_start_sec_ = -1.0;
     squeeze_brake_mps2_ = 0.0;
     squeeze_brake_evidence_ = RiskEvidence{};
     return;
@@ -1091,51 +1152,25 @@ void TrajectorySearchTask::UpdateSqueezeSeparationBrake(
           target->heading, target->length, target->width);
       if (!(target->x > 0.0 && target->x + half >
             EgoFrontOffsetM(injector_->internal()->config()))) continue;
-      squeeze_target_id_ = target->id;
       squeeze_target_valid_ = true;
-      squeeze_brake_mps2_ = 3.0;
+      squeeze_brake_start_sec_ = frame.timestamp_sec();
+      squeeze_brake_mps2_ = kLateralFallbackBrakeMps2;
       squeeze_brake_evidence_ = evidence;
       break;
     }
   }
   if (!squeeze_target_valid_) return;
-  const auto target = std::find_if(obstacles.begin(), obstacles.end(),
-      [&](const WorldModelObstacle& obstacle) {
-        return obstacle.id == squeeze_target_id_;
-      });
-  if (target == obstacles.end()) {
-    // A missing measurement does not prove longitudinal separation.
-    squeeze_separated_frames_ = 0;
+  // Latch the start once per ACTIVE episode; evidence refreshes and target
+  // dropout must not restart the minimum hold or bypass planning clearance.
+  const double elapsed = frame.timestamp_sec() - squeeze_brake_start_sec_;
+  if (!std::isfinite(elapsed) ||
+      elapsed + geom::kEpsilon < kSqueezeBrakeMinHoldSec ||
+      !EvaluatePlanningPathCollision(
+          frame, injector_->internal()->config()).IsClear()) {
+    squeeze_brake_mps2_ = kLateralFallbackBrakeMps2;
     return;
   }
-  const auto& config = injector_->internal()->config();
-  const double current_half = ObstacleLongitudinalHalfExtentM(
-      target->heading, target->length, target->width);
-  if (!(target->x > 0.0 &&
-        target->x + current_half > EgoFrontOffsetM(config))) {
-    squeeze_target_valid_ = false;
-    squeeze_separated_frames_ = 0;
-    squeeze_brake_mps2_ = 0.0;
-    squeeze_brake_evidence_ = RiskEvidence{};
-    return;
-  }
-  const bool trailer = frame.ego_model().HasChassis() &&
-                       frame.ego_model().Chassis().trailer_jointed;
-  const double rear = collision_rear_filter::ActiveRearLongitudinalX(
-      trailer, config.ego_geometry.trailer, config.ego_geometry.ego_rear_offset_m);
-  const double half = ObstacleLongitudinalHalfExtentM(
-      target->heading, target->length, target->width);
-  const double gap = std::max(target->x - half - EgoFrontOffsetM(config),
-                              rear - (target->x + half));
-  if (std::isfinite(gap) && gap >= 3.5) {
-    ++squeeze_separated_frames_;
-    if (squeeze_separated_frames_ >= 2) {
-      squeeze_brake_mps2_ = std::max(0.0, squeeze_brake_mps2_ - 2.0 * dt);
-    }
-  } else {
-    squeeze_separated_frames_ = 0;
-    squeeze_brake_mps2_ = 3.0;
-  }
+  squeeze_brake_mps2_ = 0.0;
 }
 
 void TrajectorySearchTask::ClearTargetLSlewState() {
@@ -1173,6 +1208,95 @@ bool TrajectorySearchTask::PrevCurrentTargetL(const SelectedTrajectory& selected
   return false;
 }
 
+bool TrajectorySearchTask::SelectInitialCurrentTargetL(
+    const Frame& frame, double target_l, double* initial_l) const {
+  if (initial_l == nullptr || !std::isfinite(target_l)) {
+    return false;
+  }
+  const auto& internal = *injector_->internal();
+  const auto& config = internal.config();
+  const auto& free_l = frame.safety_codriver_model()
+                           .action_workspace.search_space().lateral_free_l;
+  if (!free_l.valid || !std::isfinite(free_l.ego_l_m)) return false;
+  const double delta = target_l - free_l.ego_l_m;
+  if (std::fabs(delta) <= geom::kEpsilon) {
+    *initial_l = target_l;
+    return true;
+  }
+  const int direction = delta > 0.0 ? 1 : -1;
+  const auto& ego = frame.ego_model();
+  const auto fallback = ego.PredictedTrajectory().PathPointsAsTrajectory();
+  const auto trajectory = BuildLateralEscapeSearchTrajectoryPoints(
+      CollectLateralEscapeTrajectoryPoints(ego.PredictedTrajectory()),
+      config.lateral_escape);
+  const auto obstacles = FilterLateralEscapeObstaclePolygonsForSearch(
+      CollectLateralEscapeObstaclePolygons(frame.world_model(), config),
+      trajectory, config.lateral_escape, config.ego_geometry);
+  // current_target_l is an intermediate terminal offset, bounded by the
+  // current ego l and the searched target. Include both closed endpoints.
+  const double min_l = std::min(free_l.ego_l_m, target_l);
+  const double max_l = std::max(free_l.ego_l_m, target_l);
+  std::vector<LateralShiftSample> samples{
+      {direction, 0.0, free_l.ego_l_m}};
+  AppendSideShifts(direction, 0.0, std::fabs(delta), kLatSearchShiftStepM,
+                   free_l.ego_l_m, &samples);
+  const double speed = std::max(0.0, ego.SpeedMpsOr(0.0));
+  const double preview_distance = speed * kInitialTargetHeadingPreviewSec;
+  if (preview_distance <= geom::kEpsilon) return false;
+  const auto& limits = ego.CapabilityLimits();
+  const auto deadline = SteadyClock::now() +
+      std::chrono::duration_cast<SteadyClock::duration>(
+          std::chrono::duration<double, std::milli>(kSearchTimeBudgetMs));
+  double best_heading_error = std::numeric_limits<double>::infinity();
+  double best_target_gap = std::numeric_limits<double>::infinity();
+  bool found = false;
+  for (const auto& sample : samples) {
+    if (SteadyClock::now() >= deadline) break;
+    if (sample.direction != direction) continue;
+    const double candidate_l = geom::Clamp(sample.target_l_m, min_l, max_l);
+    const auto plan = PlanLateralEscapePathToTargetL(
+        frame.world_model(), ego, fallback, candidate_l,
+        config.lateral_escape, stitch_,
+        limits.valid ? limits.max_lateral_acceleration_mps2 : 0.0);
+    auto option = EvaluateLateralEscapeOptionWithDynamics(
+        frame.world_model(), ego, fallback, trajectory, obstacles,
+        config.lateral_escape, config.ego_geometry, limits,
+        config.ego_geometry.trailer, direction, sample.shift_m, deadline,
+        nullptr, stitch_, nullptr, &plan);
+    if (!option.valid) continue;
+    const auto& path = option.avoidance_path;
+    // These paths are in the current vehicle frame, so ego heading is zero.
+    // Compare ahead of the start: the start heading is already ego-aligned.
+    double remaining = preview_distance;
+    for (std::size_t i = 1; i < path.size(); ++i) {
+      const double length = std::hypot(path[i].x - path[i - 1].x,
+                                       path[i].y - path[i - 1].y);
+      if (length <= geom::kEpsilon) continue;
+      if (remaining > length + geom::kEpsilon) {
+        remaining -= length;
+        continue;
+      }
+      const auto preview = LerpPathPoint(
+          path[i - 1], path[i], remaining / length, 0.0);
+      const double heading = geom::NormalizeAngle(preview.theta);
+      // The initial path must not head opposite to the selected escape side.
+      if (direction * heading < -geom::kEpsilon) break;
+      const double error = std::fabs(heading);
+      const double gap = std::fabs(candidate_l - target_l);
+      if (error < best_heading_error - geom::kEpsilon ||
+          (std::fabs(error - best_heading_error) <= geom::kEpsilon &&
+           gap < best_target_gap)) {
+        best_heading_error = error;
+        best_target_gap = gap;
+        *initial_l = candidate_l;
+        found = true;
+      }
+      break;
+    }
+  }
+  return found;
+}
+
 double TrajectorySearchTask::ComputeSlewedCurrentTargetL(
     const Frame& frame, double target_l, bool prev_valid,
     double prev_l) const {
@@ -1186,6 +1310,14 @@ double TrajectorySearchTask::ComputeSlewedCurrentTargetL(
       frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
   const bool critical_risk = UseEscapeTargetLSlewMps(
       evidence != nullptr ? evidence->severity : RiskSeverity::NONE);
+  if (!prev_valid && SelectTargetLSlewMps(
+          config.lateral_escape.target_l_slew_mps,
+          config.lateral_escape.target_l_slew_escape_mps,
+          critical_risk) > geom::kEpsilon) {
+    double initial_l = 0.0;
+    return SelectInitialCurrentTargetL(frame, target_l, &initial_l)
+               ? initial_l : std::numeric_limits<double>::quiet_NaN();
+  }
   return SlewCurrentTargetL(
       target_l, prev_l, prev_valid, free_l.ego_l_m, dt,
       config.lateral_escape.target_l_slew_mps, critical_risk,
@@ -1255,8 +1387,12 @@ bool TrajectorySearchTask::FillHoldFromFollowedWithSlew(
   const bool prev_valid = PrevCurrentTargetL(*selected, &prev_l);
   const double target_l =
       FollowedEscapeTargetL(internal->followed_escape_path(), free_l);
+  if (!prev_valid) {
+    stitch_ = internal->followed_escape_path().stitch;
+  }
   const double current_l =
       ComputeSlewedCurrentTargetL(*frame, target_l, prev_valid, prev_l);
+  if (!std::isfinite(current_l)) return false;
   if (!FillSelectedFromFollowedEscapePath(*internal, *frame, current_l,
                                          selected)) {
     return false;
@@ -1560,6 +1696,7 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
   }
 
   if (avoidance_state != SearchFsmState::ACTIVE) {
+    UpdateSqueezeSeparationBrake(*frame, false);
     if (!internal->followed_escape_path().valid) {
       ClearTargetLSlewState();
     }
@@ -1596,6 +1733,12 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
   }
 
   std::string front_brake_reason;
+  if (!elka_fallback && FillContinuedForwardBrake(frame, internal, selected)) {
+    stitch_.valid = false;
+    ClearTargetLSlewState();
+    FillAvoidanceFsmDebug(*internal, escape_debug);
+    return true;
+  }
   if (UpdateTightCurveBrakeOnly(*frame, internal)) {
     stitch_.valid = false;
     ClearTargetLSlewState();
@@ -1798,11 +1941,26 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     StampSelectedEvidence(fallback_evidence, selected);
     double prev_l = 0.0;
     const bool prev_valid = PrevCurrentTargetL(*selected, &prev_l);
+    // Initialization and publication must use the previously issued start
+    // state, not the full-target stitch just evaluated by the search.
+    stitch_ = prev_published_stitch;
     const double current_l = ComputeSlewedCurrentTargetL(
         *frame, selected->sticky_target_l_m, prev_valid, prev_l);
+    if (!std::isfinite(current_l)) {
+      stitch_.valid = false;
+      ClearTargetLSlewState();
+      internal->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+      internal->set_search_fsm_reason(
+          "no feasible heading-aligned initial target: brake only");
+      FillIntelligentLonBrake(
+          *frame, fallback_evidence, internal->search_fsm_reason(), selected,
+          LonBrakeMinDecelMps2(*frame), ego_front_offset_m, config.lon_brake,
+          path_failure_decel);
+      FillAvoidanceFsmDebug(*internal, escape_debug);
+      return true;
+    }
     // Search evaluated the full sticky quintic; publish from last issued
     // current_l stitch, not the unevaluated full-jump stitch.
-    stitch_ = prev_published_stitch;
     RebuildSelectedPathToCurrentL(frame, selected, current_l);
     CommitCurrentTargetL(frame, selected, prev_l, prev_valid, current_l);
     ApplyLonBrakeIfNeeded(frame, selected, /*lat_search_available=*/true,

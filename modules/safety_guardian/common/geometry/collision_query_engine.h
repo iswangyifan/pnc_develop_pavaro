@@ -53,6 +53,9 @@ struct CollisionQueryObject {
 
 struct CollisionQueryPathOptions {
   double max_consider_path_s_m = std::numeric_limits<double>::infinity();
+  // Positive values clip the query to relative_time >= this. Zero preserves
+  // the existing query start, including any negative-time input points.
+  double min_consider_time_sec = 0.0;
   // Finite and >= 0 clips the query to relative_time <= this. NaN / inf / <0
   // leaves the timed path uncapped (still subject to max_consider_path_s_m).
   double max_consider_time_sec = std::numeric_limits<double>::infinity();

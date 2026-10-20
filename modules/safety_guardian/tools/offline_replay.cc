@@ -1050,6 +1050,8 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
       processing_frame.safety_codriver_model().action_workspace.selected_trajectory();
   frame.trajectory_tracking_control =
       processing_frame.safety_codriver_model().trajectory_tracking_control;
+  frame.planning_path_collision =
+      processing_frame.safety_codriver_model().planning_path_collision;
   const auto& health = processing_frame.input_health();
   frame.input_health.required_inputs_ready = health.required_inputs_ready;
   frame.input_health.allow_control_release = health.allow_control_release;

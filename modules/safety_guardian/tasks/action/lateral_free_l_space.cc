@@ -25,6 +25,7 @@ constexpr double kFrontWindowMinM = 5.0;
 constexpr double kFrontWindowTimeSec = 0.5;
 constexpr double kStaticFrontWindowTimeSec = 3.0;
 constexpr double kHorizonSec = 2.0;
+constexpr double kPostCollisionProjectionSec = 0.5;
 constexpr double kSampleDtSec = 0.2;
 constexpr double kBoundarySampleStepM = 2.0;
 constexpr double kRefSampleStepM = 2.0;
@@ -745,11 +746,12 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
     const double end_time_sec =
         collision.has_collision && std::isfinite(collision.ttc_sec) &&
                 collision.ttc_sec >= 0.0
-            ? std::min(kHorizonSec, collision.ttc_sec)
+            ? std::min(kHorizonSec,
+                       collision.ttc_sec + kPostCollisionProjectionSec)
             : kHorizonSec;
     for (int index = 0; index < sample_count; ++index) {
-      // Reuse the upstream first contact time. Include the exact contact pose
-      // even between grid samples, then skip all post-collision projections.
+      // Project through 0.5 s after the upstream first contact, capped at 2 s.
+      // Include the exact cutoff pose even between grid samples.
       const double time_sec = std::min(index * kSampleDtSec, end_time_sec);
       for (const auto& trajectory : obstacle->collision_prediction_trajectories) {
         OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,

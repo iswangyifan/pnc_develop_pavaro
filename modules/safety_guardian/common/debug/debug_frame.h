@@ -18,6 +18,7 @@
 #include "common/debug/occ_collision_debug.h"
 #include "common/debug/prediction_obstacle_collision_debug.h"
 #include "common/debug/task_trace_debug.h"
+#include "common/ego/planning_path_collision_result.h"
 #include "common/world/lane_topology.h"
 
 namespace deepway {
@@ -792,6 +793,7 @@ struct SafetyGuardianDebugFrame {
   DebugEgoRegionMap ego_region_map;
   OccCollisionDebug occ_collision;
   PredictionObstacleCollisionDebug prediction_obstacle_collision;
+  PlanningPathCollisionResult planning_path_collision;
   std::vector<DebugRiskTrigger> risk_triggers;
   std::vector<CollisionEventDebug> collision_events;
   std::vector<DebugRiskEvidence> risk_evidences;

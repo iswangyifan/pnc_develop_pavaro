@@ -28,10 +28,12 @@ class TrajectorySearchTask : public Task {
  private:
   friend class TrajectorySearchTaskTestPeer;
   bool SelectTrajectory(Frame* frame, GuardianOutput* output);
-  void UpdateSqueezeSeparationBrake(const Frame& frame, bool active);
+  void UpdateSqueezeSeparationBrake(Frame& frame, bool active);
   void ClearTargetLSlewState();
   bool PrevCurrentTargetL(const SelectedTrajectory& selected,
                           double* prev_l) const;
+  bool SelectInitialCurrentTargetL(const Frame& frame, double target_l,
+                                   double* initial_l) const;
   double ComputeSlewedCurrentTargetL(const Frame& frame, double target_l,
                                      bool prev_valid, double prev_l) const;
   void CommitCurrentTargetL(Frame* frame, SelectedTrajectory* selected,
@@ -64,8 +66,7 @@ class TrajectorySearchTask : public Task {
   bool has_slew_timestamp_ = false;
   double last_slew_timestamp_sec_ = 0.0;
   bool squeeze_target_valid_ = false;
-  uint32_t squeeze_target_id_ = 0;
-  int squeeze_separated_frames_ = 0;
+  double squeeze_brake_start_sec_ = -1.0;
   double squeeze_brake_mps2_ = 0.0;
   RiskEvidence squeeze_brake_evidence_;
   double squeeze_brake_timestamp_sec_ = -1.0;

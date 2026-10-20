@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "common/config/safety_guardian_config_loader.h"
+#include "common/debug/debug_frame_jsonl_writer.h"
 #include "common/ego/planning_path_collision.h"
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/ego/escape_predicted_trajectory.h"
@@ -17,6 +18,7 @@
 #include "common/gflags/global_gflags.h"
 #include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/guardian/guardian_output.h"
+#include "common/risk/lon_brake_decel.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "tasks/action/control/trajectory_tracking_task.h"
 #include "tasks/action/trajectory_search_task.h"
@@ -28,7 +30,7 @@ namespace deepway {
 namespace safety_guardian {
 class TrajectorySearchTaskTestPeer {
  public:
-  static double Update(TrajectorySearchTask* task, const Frame& frame,
+  static double Update(TrajectorySearchTask* task, Frame& frame,
                        bool active = true) {
     task->UpdateSqueezeSeparationBrake(frame, active);
     return task->squeeze_brake_mps2_;
@@ -100,6 +102,269 @@ WorldModelObstacle MakeCrossingObstacle() {
   }
   obstacle.collision_prediction_trajectories.push_back(trajectory);
   return obstacle;
+}
+
+template <typename Check>
+void TestSharedPlanningCollisionResult(Check check) {
+  SafetyGuardianConfig config;
+  Frame frame;
+  frame.Init(1, 10.0, InputSnapshot{});
+  check(!frame.safety_codriver_model().planning_path_collision.evaluated,
+        "new frame has no planning collision result");
+  const auto& missing = EvaluatePlanningPathCollision(frame, config);
+  check(missing.evaluated && !missing.trajectory_available && !missing.IsClear(),
+        "unavailable planning must not be reported clear");
+
+  auto baseline = MakeFutureOverlapFrame(config);
+  *frame.mutable_ego_model() = baseline.ego_model();
+  frame.mutable_ego_model()->planning_ego_predicted_trajectory =
+      baseline.ego_model().ego_predicted_trajectory;
+  auto* world = frame.mutable_world_model();
+  world->valid = true;
+  world->has_processed_prediction_obstacles = true;
+  WorldModelObstacle obstacle;
+  obstacle.id = 12625;
+  obstacle.x = 12.0;
+  obstacle.length = 4.0;
+  obstacle.width = 2.0;
+  obstacle.is_static = true;
+  world->processed_prediction_obstacles.push_back(obstacle);
+  frame.set_sequence_num(2);
+  const auto& collision = EvaluatePlanningPathCollision(frame, config);
+  check(collision.trajectory_available && collision.has_imminent_collision &&
+            !collision.IsClear() &&
+            &collision == &frame.safety_codriver_model().planning_path_collision,
+        "planning collision is stored in the shared per-frame model");
+  check(collision.targets.size() == 1 &&
+            collision.targets.front().obstacle_id == 12625 &&
+            std::isfinite(collision.targets.front().time_sec) &&
+            collision.targets.front().contact_detail.valid,
+        "same planning pass records target identity and contact");
+
+  // Deliberately alter a query input to prove later consumers reuse the
+  // snapshot rather than running geometry again within the same frame.
+  world->processed_prediction_obstacles.clear();
+  check(EvaluatePlanningPathCollision(frame, config).has_imminent_collision,
+        "same-frame consumers reuse the original collision result");
+  SafetyInternal internal;
+  internal.Init();
+  internal.set_config(config);
+  internal.set_search_fsm_state(SearchFsmState::ACTIVE);
+  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
+            internal.planning_clear_exit_count() == 0,
+        "FSM reads the shared collision result instead of reevaluating");
+
+  frame.set_sequence_num(3);
+  check(EvaluatePlanningPathCollision(frame, config).IsClear(),
+        "new sequence reevaluates planning against current obstacles");
+  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
+            internal.planning_clear_exit_count() == 1,
+        "FSM consumes the new clear result for exit confirmation");
+  UpdateSearchFsm(frame, &internal);
+  check(internal.planning_clear_exit_count() == 1,
+        "sharing the result does not count the same frame twice");
+
+  frame.Init(3, 10.1, InputSnapshot{});
+  check(!frame.safety_codriver_model().planning_path_collision.evaluated &&
+            !EvaluatePlanningPathCollision(frame, config).IsClear(),
+        "frame initialization clears cached results even if sequence repeats");
+}
+
+Frame MakeContinuedBrakeFrame(const SafetyGuardianConfig& config,
+                              uint64_t sequence, double speed,
+                              bool safe_plan = false, double target_y = 0.0,
+                              double target_speed = 0.0, bool has_target = true,
+                              uint32_t target_id = 12625) {
+  auto frame = MakeFutureOverlapFrame(config, InputSnapshot{}, sequence,
+                                      10.0 + sequence * 0.1);
+  auto* ego = frame.mutable_ego_model();
+  ego->planning_ego_predicted_trajectory = ego->ego_predicted_trajectory;
+  ego->state.speed_mps = speed;
+  std::vector<WorldModelTrajectoryPoint> path;
+  for (int i = 0; i <= 80; ++i) {
+    WorldModelTrajectoryPoint point;
+    point.x = point.s = i;
+    path.push_back(point);
+  }
+  EgoLongitudinalMotionEstimate motion;
+  motion.valid = true;
+  motion.speed_mps = speed;
+  motion.acceleration_mps2 = -2.0;
+  BuildEgoPredictedTrajectory(*ego, path, motion, config.ego_predicted_trajectory,
+      config.ego_geometry, config.ego_geometry.trailer,
+      &ego->ego_predicted_trajectory);
+  if (safe_plan) {
+    std::vector<WorldModelTrajectoryPoint> stopped;
+    for (int i = 0; i <= 20; ++i) {
+      WorldModelTrajectoryPoint point;
+      point.relative_time = i * 0.2;
+      point.x = point.s = 0.5 * point.relative_time;
+      point.v = 0.5;
+      stopped.push_back(point);
+    }
+    BuildEgoPredictedFromTimedTrajectory(*ego, stopped,
+        config.ego_predicted_trajectory, config.ego_geometry,
+        config.ego_geometry.trailer, &ego->planning_ego_predicted_trajectory);
+  }
+  if (has_target) {
+    WorldModelObstacle obstacle;
+    obstacle.id = target_id;
+    obstacle.x = 24.0;
+    obstacle.y = target_y;
+    obstacle.vx = target_speed;
+    obstacle.length = 4.0;
+    obstacle.width = 2.0;
+    obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+    obstacle.is_static = target_speed == 0.0;
+    obstacle.sl_coordinate.valid = true;
+    obstacle.sl_coordinate.SL_s = obstacle.x;
+    obstacle.sl_coordinate.SL_l = target_y;
+    obstacle.sl_coordinate.SL_s_dot = target_speed;
+    obstacle.collision_prediction_cached = true;
+    WorldModelObstacle::PredictionTrajectory trajectory;
+    trajectory.probability = 1.0;
+    for (int i = 0; i <= 25; ++i) {
+      WorldModelObstacle::TrajectoryPoint point;
+      point.relative_time = i * 0.2;
+      point.x = obstacle.x + target_speed * point.relative_time;
+      point.y = target_y;
+      point.v = target_speed;
+      trajectory.points.push_back(point);
+    }
+    obstacle.collision_prediction_trajectories.push_back(trajectory);
+    frame.mutable_world_model()->processed_prediction_obstacles.push_back(obstacle);
+  }
+  return frame;
+}
+
+template <typename Check>
+void TestContinuedForwardBrake(Check check) {
+  SafetyGuardianConfig config;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  TrajectorySearchTask search(injector);
+  TrajectoryTrackingTask tracking(injector);
+  auto run = [&](Frame* frame, bool released = true) {
+    GuardianOutput output;
+    check(search.Execute(frame, &output) && tracking.Execute(frame, &output),
+          "continued forward-brake pipeline executes");
+    if (released) {
+      RecordForwardBrakeForStopHold(*frame, output, injector->internal().get());
+    }
+    return output;
+  };
+  auto initial = MakeContinuedBrakeFrame(config, 1, 6.0);
+  RiskEvidence evidence;
+  evidence.type = RiskType::FRONT_VEHICLE;
+  evidence.severity = RiskSeverity::CRITICAL;
+  evidence.evidence_id = "released_front_12625";
+  ObstacleCollisionDetails details;
+  details.obstacle_id = 12625;
+  details.target_id = "12625";
+  evidence.details = details;
+  initial.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+  const auto first = run(&initial, false);
+  check(first.decelerate_isvalid &&
+            !injector->internal()->forward_stop_hold.armed,
+        "unreleased command does not arm continuation");
+  auto unarmed = MakeContinuedBrakeFrame(config, 2, 5.0);
+  check(!run(&unarmed).decelerate_isvalid,
+        "planning collision alone does not start a new braking episode");
+  RecordForwardBrakeForStopHold(initial, first, injector->internal().get());
+
+  auto continuing = MakeContinuedBrakeFrame(config, 3, 5.0);
+  const auto continued = run(&continuing);
+  const auto& target =
+      continuing.world_model().processed_prediction_obstacles.front();
+  const double gap = FrontHardBrakeGapM(target, config.ego_geometry.ego_front_offset_m);
+  const auto kin = ComputeObstacleLonBrakeKinematics(
+      continuing.ego_model().State(), 5.0, target, gap,
+      config.lon_brake.safety_dist_speed_kph, config.lon_brake.safety_dist_m,
+      config.lon_brake.decel_gain, config.lon_brake.response_time_sec);
+  check(continued.decelerate_isvalid &&
+            std::fabs(-continued.decelerate - std::max(1.0, kin.a_req_mps2)) < 1e-9 &&
+            continued.decelerate > first.decelerate &&
+            continued.controlling_evidence_id == evidence.evidence_id &&
+            continuing.safety_codriver_model().risk_ledger.evidences().empty(),
+        "lost risk evidence still recomputes the matched target from current motion");
+
+  auto safe = MakeContinuedBrakeFrame(config, 4, 5.0, true);
+  check(!run(&safe).decelerate_isvalid &&
+            safe.safety_codriver_model().planning_path_collision.IsClear() &&
+            injector->internal()->search_fsm_state() == SearchFsmState::ACTIVE,
+        "safe planning releases braking while FSM still waits for exit confirmation");
+  auto lateral = MakeContinuedBrakeFrame(config, 5, 5.0, false, 10.0);
+  check(!run(&lateral).decelerate_isvalid,
+        "target leaving planning path does not retain braking");
+  auto reappeared = MakeContinuedBrakeFrame(config, 6, 5.0);
+  check(run(&reappeared).decelerate_isvalid &&
+            injector->internal()->planning_clear_exit_count() == 0,
+        "current target collision reappearing during ACTIVE resumes computed braking");
+  auto missing = MakeContinuedBrakeFrame(config, 7, 5.0, false, 0.0, 0.0, false);
+  check(!run(&missing).decelerate_isvalid,
+        "absent current target never reuses historical kinematics");
+  auto replacement = MakeContinuedBrakeFrame(config, 8, 5.0, false, 0.0,
+                                             0.0, true, 12626);
+  check(!run(&replacement).decelerate_isvalid &&
+            replacement.safety_codriver_model().planning_path_collision.has_imminent_collision,
+        "different planning target cannot inherit a historical brake request");
+  auto no_demand = MakeContinuedBrakeFrame(config, 9, 1.0, false, 0.0, 3.0);
+  check(!run(&no_demand).decelerate_isvalid &&
+            no_demand.safety_codriver_model().planning_path_collision.has_imminent_collision,
+        "zero required deceleration does not become a minimum or maximum brake");
+  for (uint64_t sequence = 10; sequence <= 12; ++sequence) {
+    auto clear = MakeContinuedBrakeFrame(config, sequence, 5.0, true);
+    check(!run(&clear).decelerate_isvalid,
+          "clear confirmation frames never force longitudinal braking");
+  }
+  check(injector->internal()->search_fsm_state() == SearchFsmState::IDLE &&
+            !injector->internal()->forward_stop_hold.armed,
+        "three clear frames finish the episode and clear its retained target");
+}
+
+template <typename Check>
+void TestPlanningCollisionTargetCollection(Check check) {
+  SafetyGuardianConfig config;
+  config.lateral_escape.planning_path_occ_enabled = true;
+  auto frame = MakeContinuedBrakeFrame(config, 30, 5.0, false, 0.0, 3.0);
+  auto* world = frame.mutable_world_model();
+  WorldModelObstacle stationary;
+  stationary.id = 12626;
+  stationary.x = 18.0;
+  stationary.length = 4.0;
+  stationary.width = 2.0;
+  stationary.is_static = true;
+  world->processed_prediction_obstacles.push_back(stationary);
+  stationary.id = 12627;
+  stationary.x = -30.0;
+  world->processed_prediction_obstacles.push_back(stationary);
+  WorldModelOccPolygon occ;
+  occ.points = {{14.0, -1.0}, {16.0, -1.0}, {16.0, 1.0}, {14.0, 1.0}};
+  world->has_processed_occ_polygons = true;
+  world->processed_occ_polygons.push_back(occ);
+  const auto& result = EvaluatePlanningPathCollision(frame, config);
+  check(result.has_imminent_collision && result.targets.size() == 3 &&
+            result.targets[0].obstacle_id == 12625 &&
+            result.targets[1].obstacle_id == 12626 &&
+            result.targets[2].source == PathCollisionTargetSource::OCC &&
+            result.targets[2].object_index == 0,
+        "single planning pass collects dynamic/static/OCC hits with original rear filtering");
+  check(result.has_imminent_collision ==
+            PlanningPathHasImminentCollision(frame, config),
+        "collecting targets preserves the original collision verdict");
+  for (const auto& target : result.targets) {
+    check(std::isfinite(target.time_sec) && std::isfinite(target.path_s) &&
+              target.contact_detail.valid,
+          "collision metadata comes from the original refined contact");
+  }
+  SafetyGuardianDebugFrame debug;
+  debug.planning_path_collision = result;
+  const auto json = DebugFrameToJson(debug);
+  check(json.find("\"planning_path_collision\":{\"evaluated\":true") != std::string::npos &&
+            json.find("\"obstacle_id\":12625") != std::string::npos &&
+            json.find("\"source\":\"OCC\"") != std::string::npos,
+        "debug JSON exports the shared verdict and hit targets");
 }
 
 void AddFutureFrontEvidence(Frame* frame, RiskSeverity severity) {
@@ -845,12 +1110,17 @@ void TestSeparationBrakeSurvivesEvidenceLoss(Check check) {
   TrajectorySearchTask search(injector);
   TrajectoryTrackingTask tracking(injector);
   auto sample = [&](uint64_t sequence, double x, bool evidence,
-                    bool missing = false, bool front = false) {
+                    bool missing = false, bool front = false,
+                    bool planning_blocked = false,
+                    bool planning_available = true) {
     auto base = MakeRoadExitFrame(config, 3.0);
     Frame frame;
     frame.Init(sequence, 10.0 + sequence * 0.1, InputSnapshot{});
     *frame.mutable_ego_model() = base.ego_model();
     *frame.mutable_world_model() = base.world_model();
+    if (!planning_available) {
+      frame.mutable_ego_model()->planning_ego_predicted_trajectory = {};
+    }
     if (!missing) {
       WorldModelObstacle target;
       target.id = 7711;
@@ -859,6 +1129,15 @@ void TestSeparationBrakeSurvivesEvidenceLoss(Check check) {
       target.length = 4.0;
       target.width = 2.0;
       frame.mutable_world_model()->processed_prediction_obstacles.push_back(target);
+    }
+    if (planning_blocked) {
+      WorldModelObstacle blocker;
+      blocker.id = 9922;
+      blocker.x = 12.0;
+      blocker.length = 4.0;
+      blocker.width = 2.0;
+      blocker.is_static = true;
+      frame.mutable_world_model()->processed_prediction_obstacles.push_back(blocker);
     }
     if (evidence) {
       RiskEvidence risk;
@@ -888,29 +1167,39 @@ void TestSeparationBrakeSurvivesEvidenceLoss(Check check) {
   };
   check(sample(1, 7.0, true).decelerate == -3.0,
         "side-front squeeze starts separation brake");
-  for (uint64_t seq = 2; seq <= 6; ++seq) {
-    const auto output = sample(seq, 7.0, false, seq == 4, seq == 5);
+  for (uint64_t seq = 2; seq <= 10; ++seq) {
+    const auto output = sample(seq, seq == 7 ? 0.0 : 7.0,
+                               false, seq == 4, seq == 5);
     check(output.decelerate_isvalid &&
               output.decelerate == (seq == 5 ? -5.0 : -3.0) &&
               output.controlling_evidence_id ==
                   (seq == 5 ? "fresh_front" : "original_squeeze") &&
               injector->internal()->search_fsm_state() == SearchFsmState::ACTIVE &&
               injector->internal()->planning_clear_exit_count() == 0,
-          "evidence loss or target dropout retains separation brake and blocks exit");
+          "minimum one-second hold survives evidence loss, dropout and target movement");
   }
-  check(sample(7, 20.0, false).decelerate == -3.0,
-        "first separated frame retains brake");
-  const auto releasing = sample(8, 20.0, false);
-  check(releasing.decelerate > -3.0 && releasing.decelerate < -2.7,
-        "confirmed separation gradually releases the output brake");
-  check(sample(9, 10.0, false).decelerate == -3.0,
-        "lost separation restores three-mps2 braking");
-  for (uint64_t seq = 10; seq <= 12; ++seq) {
-    check(!sample(seq, 0.0, false).decelerate_isvalid,
-          "target behind the front threshold removes separation brake without fallback");
+  check(sample(11, 10.0, false, false, false, true).decelerate == -3.0,
+        "after one second collision with another target retains braking");
+  check(sample(12, 10.0, false, false, false, false, false).decelerate == -3.0,
+        "unavailable planning after one second cannot release braking");
+  check(!sample(13, 10.0, false).decelerate_isvalid &&
+            injector->internal()->search_fsm_state() == SearchFsmState::ACTIVE &&
+            injector->internal()->planning_clear_exit_count() == 1,
+        "safe planning immediately removes braking and starts normal exit confirmation");
+  check(sample(14, 10.0, false, false, false, true).decelerate == -3.0,
+        "planning collision during exit confirmation restores three-mps2 braking");
+  for (uint64_t seq = 15; seq <= 17; ++seq) {
+    check(!sample(seq, 10.0, false, seq == 16).decelerate_isvalid,
+          "safe planning removes all retained braking without a ramp or gap requirement");
+    check(injector->internal()->search_fsm_state() ==
+              (seq == 17 ? SearchFsmState::IDLE : SearchFsmState::ACTIVE),
+          "handback still requires the original three planning-clear frames");
   }
   check(injector->internal()->search_fsm_state() == SearchFsmState::IDLE,
-        "normal planning-clear confirmation releases after separation brake ends");
+        "normal planning-clear confirmation exits after timed brake release");
+  check(sample(18, 7.0, true).decelerate == -3.0 &&
+            sample(19, 10.0, false).decelerate == -3.0,
+        "immediate reentry after handback starts a fresh minimum hold");
 }
 
 template <typename Check>
@@ -1193,6 +1482,9 @@ int main() {
   auto check = [&](bool ok, const char* message) {
     if (!ok) { ++failures; std::cerr << message << '\n'; }
   };
+  TestSharedPlanningCollisionResult(check);
+  TestPlanningCollisionTargetCollection(check);
+  TestContinuedForwardBrake(check);
   TestFutureFrontOverlap(check);
   TestRoadDepartureTightCurveAdmission(check);
   TestRoadDepartureUpgradeSwitchGatesElka(check);
@@ -1368,12 +1660,15 @@ int main() {
   auto separation_injector = std::make_shared<DependencyInjector>();
   separation_injector->internal()->Init();
   TrajectorySearchTask separation_task(separation_injector);
-  auto separation_frame = [&](double time, double x, double vx, uint32_t id) {
-    Frame sample;
-    sample.Init(static_cast<uint64_t>(time * 10), time, InputSnapshot{});
-    sample.mutable_ego_model()->has_state = true;
-    sample.mutable_ego_model()->state.valid = true;
-    sample.mutable_ego_model()->state.speed_mps = 10.0;
+  auto separation_frame = [&](double time, double x, double vx, uint32_t id,
+                              bool planning_available = true,
+                              bool planning_blocked = false) {
+    auto sample = MakeRoadExitFrame(separation_injector->internal()->config(),
+                                    3.0, false,
+                                    static_cast<uint64_t>(time * 1000), time);
+    if (!planning_available) {
+      sample.mutable_ego_model()->planning_ego_predicted_trajectory = {};
+    }
     WorldModelObstacle target;
     target.id = id;
     target.x = x;
@@ -1382,6 +1677,15 @@ int main() {
     target.width = 2.0;
     target.vx = vx;
     sample.mutable_world_model()->processed_prediction_obstacles.push_back(target);
+    if (planning_blocked) {
+      WorldModelObstacle blocker;
+      blocker.id = 9922;
+      blocker.x = 12.0;
+      blocker.length = 4.0;
+      blocker.width = 2.0;
+      blocker.is_static = true;
+      sample.mutable_world_model()->processed_prediction_obstacles.push_back(blocker);
+    }
     RiskEvidence evidence;
     evidence.type = RiskType::SIDE_SQUEEZE;
     evidence.severity = RiskSeverity::IMMINENT;
@@ -1396,24 +1700,24 @@ int main() {
   check(separation_frame(1.0, 7.0, 9.0, 7711) == 3.0,
         "slower side-front vehicle also acquires separation brake");
   check(separation_frame(1.1, 7.0, 12.0, 7711) == 3.0,
-        "faster side squeeze requires 3mps2 before body separation");
+        "evidence refresh does not bypass minimum brake hold");
   check(separation_frame(1.2, 30.0, 12.0, 8822) == 3.0,
-        "different evidence target cannot release locked target brake");
-  const double release_x = separation_injector->internal()->config()
-      .ego_geometry.ego_front_offset_m + 2.0 + 3.5;
-  check(separation_frame(1.25, release_x - 0.01, 12.0, 7711) == 3.0,
-        "body gap below 3.5m retains brake");
-  check(separation_frame(1.3, release_x, 12.0, 7711) == 3.0,
-        "first frame at 3.5m still retains brake");
-  const double released = separation_frame(1.4, release_x, 12.0, 7711);
-  check(released < 3.0 && released > 2.7,
-        "confirmed body separation smoothly releases braking floor");
-  check(separation_frame(1.5, 10.0, 12.0, 7711) == 3.0,
-        "separation lost restores minimum brake");
-  check(separation_frame(1.55, 0.0, 12.0, 7711) == 0.0,
-        "locked target becoming purely lateral removes separation braking");
+        "a changed target does not restart or end the minimum hold");
+  check(separation_frame(1.999, 0.0, 12.0, 7711) == 3.0,
+        "target becoming purely lateral cannot release before one second");
+  check(separation_frame(2.0, 10.0, 0.0, 7711) == 0.0,
+        "at one second safe planning immediately releases braking with a stationary nearby target");
+  check(separation_frame(2.1, 10.0, 0.0, 7711, true, true) == 3.0,
+        "planning collision restores the braking floor");
+  check(separation_frame(2.2, 10.0, 0.0, 7711, false) == 3.0,
+        "missing planning trajectory retains the braking floor");
+  check(separation_frame(2.3, 10.0, 0.0, 7711) == 0.0,
+        "safe planning immediately releases braking without restarting the one-second timer");
+  check(separation_frame(1.0, 10.0, 0.0, 7711) == 3.0 &&
+            separation_frame(1.9, 10.0, 0.0, 7711) == 3.0,
+        "clock rollback restarts the minimum hold instead of allowing early release");
   separation_task.Reset();
-  check(separation_frame(1.6, 0.0, 12.0, 7711) == 0.0,
+  check(separation_frame(2.0, 0.0, 12.0, 7711) == 0.0,
         "episode reset clears locked target and brake floor");
   return failures ? 1 : 0;
 }

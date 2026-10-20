@@ -608,7 +608,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
       {"min_dt_sec", &speed_accel.min_dt_sec},
       {"max_gap_sec", &speed_accel.max_gap_sec},
       {"innovation_gate_sigma", &speed_accel.innovation_gate_sigma},
-      {"innovation_gate_mps", &speed_accel.innovation_gate_mps}};
+      {"innovation_gate_mps", &speed_accel.innovation_gate_mps},
+      {"innovation_soft_gate_sigma", &speed_accel.innovation_soft_gate_sigma}};
   for (const auto& parameter : speed_accel_parameters) {
     if (key == std::string("prediction_obstacle_processing.speed_accel.") + parameter.first) {
       return ApplyDouble(key, value, parameter.second, line_num, error_message);
