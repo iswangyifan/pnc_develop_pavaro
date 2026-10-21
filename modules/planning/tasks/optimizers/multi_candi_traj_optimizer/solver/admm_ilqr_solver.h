@@ -52,6 +52,16 @@ public:
 
     double GetFinalCost() const;
 
+    // 获取约束边界数据，用于可视化
+    std::vector<ConstraintProjection::StepBoundInfo> GetStepBounds() const {
+      return constraints_.GetStepBounds();
+    }
+
+    // 获取障碍物边界数据，用于可视化
+    std::vector<ConstraintProjection::ObstacleBoundInfo> GetObstacleBounds() const {
+      return constraints_.GetObstacleBounds();
+    }
+
 private:
     // Core iLQR methods
     bool BackwardPass();

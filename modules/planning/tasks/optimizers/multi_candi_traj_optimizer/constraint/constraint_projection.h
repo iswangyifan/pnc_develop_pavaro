@@ -142,6 +142,26 @@ class ConstraintProjection {
   // 加速度下限，即最大减速度（负值）。
   double acc_min() const { return u_min_(0); }
 
+  // 每步横向边界数据，用于可视化
+  struct StepBoundInfo {
+    Position n = Position::Zero();  // 参考线左法向
+    Position proj_point = Position::Zero();  // 参考线上的投影点
+    double lo = 0.0;                // n·x 的下界（含车道钳位）
+    double hi = 0.0;                // n·x 的上界（含车道钳位）
+    double road_lo = 0.0;           // 硬路沿下界
+    double road_hi = 0.0;           // 硬路沿上界
+    bool has_bound = false;         // 这一步是否建了约束
+    bool road_hard = false;         // road_lo/road_hi 是否来自地图
+  };
+  std::vector<StepBoundInfo> GetStepBounds() const;
+
+  // 障碍物边界数据，用于可视化
+  struct ObstacleBoundInfo {
+    std::string obstacle_id;                 // 障碍物 ID
+    std::vector<std::vector<Position>> polygons_per_step;  // 每步的碰撞多边形顶点
+  };
+  std::vector<ObstacleBoundInfo> GetObstacleBounds() const;
+
  private:
   friend class ConstraintProjectionTest;
 
@@ -337,6 +357,7 @@ class ConstraintProjection {
   // 对（含车道钳位），road_lo/road_hi 是里面那层硬路沿。
   struct StepRoadBound {
     Position n = Position::Zero();  // 参考线左法向
+    Position proj_point = Position::Zero();  // 参考线上的投影点
     double lo = 0.0;                // n·x 的下界
     double hi = 0.0;                // n·x 的上界
     double road_lo = 0.0;
