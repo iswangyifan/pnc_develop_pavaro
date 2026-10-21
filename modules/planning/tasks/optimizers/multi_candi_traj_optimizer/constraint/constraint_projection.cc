@@ -974,10 +974,12 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   }
 
   // 种子不一定为它减速（EUDM 的前车可能还是领航车），自己建纵向墙退到它后面，
-  // 没退到之前守在这一侧。
+  // 没退到之前守在这一侧。墙从切进来那步建：几秒后才切、又比自车快的，那时
+  // 早已领先够远，不用现在刹（L4-39776）。
   if (cut_in) {
     out.action = Action::kYield;
     out.reason = Reason::kCutIn;
+    out.lon_wall_step = entry_step;
     return out;
   }
 
