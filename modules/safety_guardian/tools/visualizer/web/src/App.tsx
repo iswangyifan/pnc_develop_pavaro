@@ -97,7 +97,7 @@ const defaultLayers: LayerVisibility = {
   platoon: true,
   planning: true,
   yawRatePredictedTrajectory: createDefaultYawRatePredictedTrajectoryLayers(),
-  egoLaneCenterlineTrajectory: true,
+  egoLaneCenterlineTrajectory: false,
   egoPredictedTrajectory: createDefaultEgoPredictedTrajectoryLayers(),
   egoHistoryPath: true,
   leadHistoryPath: true,

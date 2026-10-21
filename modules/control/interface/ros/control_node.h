@@ -28,6 +28,8 @@
 
 // zjc@20260814: Add safety control topic
 #include "safety_msgs/proto/SafetyOutput.pb.h"
+// zjc@20261014 Receive safety_guardian signal in Controller to replace safety_control
+#include "safety_guardian_msgs/proto/SafetyGuardian.pb.h"
 
 class ControlNode : public apollo::os::computing::Component<> {
  public:
@@ -53,6 +55,10 @@ class ControlNode : public apollo::os::computing::Component<> {
 
   // zjc@20260814: Add safety control topic
   void GetSafetyControl(const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg);
+
+  // zjc@20261014 Receive safety_guardian signal in Controller to replace safety_control
+  void GetSafetyGuardian(
+      const std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian>& msg);
 
   void PublishControlDebug(
       const deepway::control::LocalView& local_view,
@@ -82,6 +88,10 @@ class ControlNode : public apollo::os::computing::Component<> {
   // safety_control_reader_
   std::shared_ptr<::apollo::os::computing::Subscriber<safety_msgs::msg::SafetyOutput>> safety_control_reader_;
 
+  // zjc@20261014 Receive safety_guardian signal in Controller to replace safety_control
+  std::shared_ptr<::apollo::os::computing::Subscriber<
+      safety_guardian_msgs::msg::SafetyGuardian>> safety_guardian_reader_;
+
   //rclcpp::Publisher<control_msgs::msg::ControlDebug>::SharedPtr control_debug_pub_;
   std::shared_ptr<::apollo::os::computing::Publisher<control_msgs::msg::ControlDebug>> control_debug_pub_;
   //rclcpp::Publisher<control_msgs::msg::Control>::SharedPtr control_writer_;
@@ -108,6 +118,9 @@ class ControlNode : public apollo::os::computing::Component<> {
   std::shared_ptr<deepway::pnc::ChassisInfo> chassis_info_;
   // zjc@20260814: Add safety control topic
   std::shared_ptr<deepway::pnc::SafetyOutput> safety_control_;
+
+  // zjc@20261014 Receive safety_guardian signal in Controller to replace safety_control
+  std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian> safety_guardian_;
 
   bool fist_time_cal_ = true;
   double data_recorder_time_ = 0.0;

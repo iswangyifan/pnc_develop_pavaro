@@ -271,6 +271,9 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
       }
       //TODO,imagine obstacle has one trajectory.
       const std::string obstacle_id = perception_id;
+      AlignToPlanningTime(prediction_trajectory->trajectory(),
+                          temp_prediction_obstacle.is_static(),
+                          temp_prediction_obstacle.mutable_perception_obstacle());
 
       obstacles.emplace_back(new Obstacle(
           obstacle_id, temp_prediction_obstacle.perception_obstacle(),
@@ -301,6 +304,27 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
                      occ_box));
   }
   return obstacles;
+}
+
+void Obstacle::AlignToPlanningTime(const pnc::Trajectory& trajectory,
+                                   const bool is_static,
+                                   pnc::PerceptionObstacle* const obstacle) {
+  constexpr double kMinMovingSpeed = 0.5;  // m/s
+  constexpr double kZeroTimeTol = 1e-3;    // s
+  if (!FLAGS_enable_obstacle_time_alignment || is_static ||
+      obstacle->message_source() != 0 ||
+      trajectory.trajectory_point().empty() ||
+      std::hypot(obstacle->velocity().x(), obstacle->velocity().y()) <
+          kMinMovingSpeed) {
+    return;
+  }
+  // AlignPredictionTime 补出了 t=0 点才挪；首点不在 0 就是没对齐，保持原样
+  const auto& p = trajectory.trajectory_point(0);
+  if (std::fabs(p.relative_time()) > kZeroTimeTol) {
+    return;
+  }
+  obstacle->mutable_position()->set_x(p.path_point().x());
+  obstacle->mutable_position()->set_y(p.path_point().y());
 }
 
 void Obstacle::TransformOccBoxToPerceptionObstacle(

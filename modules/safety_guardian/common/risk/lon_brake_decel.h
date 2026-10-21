@@ -106,6 +106,22 @@ inline double FrontHardBrakeGapM(const WorldModelObstacle& obstacle,
   return obstacle.x - front - half;
 }
 
+// Frenet gap from the active rear bumper to the obstacle's forward face.
+// ego_rear_x is that bumper in the ego frame (negative; trailer rear when
+// jointed). SL_s is the obstacle center, s = 0 at the ego origin.
+inline double RearApproachGapM(const WorldModelObstacle& obstacle,
+                               double ego_rear_x) {
+  if (!std::isfinite(obstacle.sl_coordinate.SL_s) ||
+      !std::isfinite(ego_rear_x)) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  const double heading_rel =
+      obstacle.heading - obstacle.sl_coordinate.path_heading;
+  const double half = ObstacleLongitudinalHalfExtentM(
+      heading_rel, obstacle.length, obstacle.width);
+  return ego_rear_x - (obstacle.sl_coordinate.SL_s + half);
+}
+
 // Stop residual d_s from the configured relative-speed table. Empty or
 // mismatched tables fall back to RssSafeDistanceBufferM (same default).
 inline double LonBrakeSafetyDistM(double v_rel_mps,

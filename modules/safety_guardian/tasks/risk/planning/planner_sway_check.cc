@@ -9,9 +9,14 @@
 #include <limits>
 #include <sstream>
 
+#include "common/ego/escape_predicted_trajectory.h"
+#include "common/geometry/geometry2d.h"
+
 namespace deepway {
 namespace safety_guardian {
 namespace {
+
+namespace geom = ::deepway::safety_guardian::geometry;
 
 constexpr double kRadToDeg = 180.0 / M_PI;
 constexpr double kEps = 1.0e-6;
@@ -26,294 +31,480 @@ double Clamp01(double value) {
   return value;
 }
 
-void UpdateFilteredAy(double raw_ay, double alpha, double* filtered_ay,
-                      bool* has_filtered) {
-  if (filtered_ay == nullptr || has_filtered == nullptr) {
+std::size_t EffectiveCount(std::size_t configured, std::size_t fallback) {
+  return configured == 0 ? fallback : configured;
+}
+
+bool PointLateralToPath(const std::vector<WorldModelTrajectoryPoint>& path,
+                        double x, double y, double* lateral_m) {
+  if (lateral_m == nullptr || path.empty()) {
+    return false;
+  }
+  double best_dist_sq = std::numeric_limits<double>::infinity();
+  const WorldModelTrajectoryPoint* matched = nullptr;
+  for (const auto& candidate : path) {
+    if (!geom::IsFinite(candidate.x) || !geom::IsFinite(candidate.y) ||
+        !geom::IsFinite(candidate.theta)) {
+      continue;
+    }
+    const double dist_sq =
+        geom::SquaredDistance({x, y}, {candidate.x, candidate.y});
+    if (dist_sq < best_dist_sq) {
+      best_dist_sq = dist_sq;
+      matched = &candidate;
+    }
+  }
+  if (matched == nullptr) {
+    return false;
+  }
+  const double dx = x - matched->x;
+  const double dy = y - matched->y;
+  const double lateral =
+      std::cos(matched->theta) * dy - std::sin(matched->theta) * dx;
+  if (!geom::IsFinite(lateral)) {
+    return false;
+  }
+  *lateral_m = lateral;
+  return true;
+}
+
+void AppendFired(std::string* fired, const char* name) {
+  if (fired == nullptr || name == nullptr) {
     return;
   }
-  const double a = Clamp01(alpha);
-  if (!*has_filtered) {
-    *filtered_ay = raw_ay;
-    *has_filtered = true;
-    return;
+  if (!fired->empty()) {
+    fired->append("|");
   }
-  *filtered_ay = a * raw_ay + (1.0 - a) * (*filtered_ay);
-}
-
-// Soft ay veto (not AND-confirm): bag ay is noisy and often phase-lagged vs
-// steer, so requiring |ay|>=thresh AND same-sign kills true sway half-cycles.
-// Only veto when ay is clearly opposite and strong (curve-unwind overshoot).
-// Missing / ~0 / weak ay → do not block (steer-only oscillation).
-// Threshold <= 0 disables the veto entirely.
-bool LatAccVetoesSteerSide(double steer_angle_deg, double filtered_ay,
-                           bool has_filtered_ay,
-                           const PlanningMonitorConfig& config) {
-  if (config.sway_lat_acc_threshold_mps2 <= 0.0) {
-    return false;
-  }
-  if (!has_filtered_ay || !std::isfinite(filtered_ay)) {
-    return false;
-  }
-  if (std::fabs(filtered_ay) < config.sway_lat_acc_threshold_mps2) {
-    return false;
-  }
-  return (steer_angle_deg > 0.0) != (filtered_ay > 0.0);
-}
-
-// Handwheel feedforward from path curvature: δ_hw = atan(L·κ)·i.
-double CurvatureFeedforwardSteerDeg(double kappa, double wheelbase_m,
-                                    double steering_ratio) {
-  if (!std::isfinite(kappa) || !std::isfinite(wheelbase_m) ||
-      !std::isfinite(steering_ratio) || wheelbase_m <= kEps ||
-      steering_ratio <= kEps) {
-    return std::numeric_limits<double>::quiet_NaN();
-  }
-  return std::atan(wheelbase_m * kappa) * steering_ratio * kRadToDeg;
-}
-
-// True when measured handwheel is explained by path curvature (curve follow).
-bool SteerExplainedByCurvature(double steer_angle_deg, double path_kappa,
-                               bool path_kappa_valid, double wheelbase_m,
-                               double steering_ratio,
-                               const PlanningMonitorConfig& config) {
-  if (!config.sway_curvature_explain_enabled || !path_kappa_valid) {
-    return false;
-  }
-  const double ff_deg = CurvatureFeedforwardSteerDeg(path_kappa, wheelbase_m,
-                                                     steering_ratio);
-  if (!std::isfinite(ff_deg)) {
-    return false;
-  }
-  const double min_ff = std::max(0.0, config.sway_curvature_min_ff_deg);
-  if (std::fabs(ff_deg) + kEps < min_ff) {
-    return false;
-  }
-  const double margin = std::max(0.0, config.sway_curvature_explain_margin_deg);
-  return std::fabs(steer_angle_deg - ff_deg) <= margin + kEps;
+  fired->append(name);
 }
 
 }  // namespace
 
-void PlannerSwayCheck::ClearCountingState() {
-  sway_events_.clear();
-  steer_samples_.clear();
+void PlannerSwayCheck::ChannelOscillator::Clear() {
+  samples_.clear();
+  events_.clear();
+  filtered_ = 0.0;
+  has_filtered_ = false;
   last_left_exceed_time_sec_ = 0.0;
   last_right_exceed_time_sec_ = 0.0;
-  current_sway_state_ = 0;
+  state_ = 0;
 }
 
-void PlannerSwayCheck::Reset() {
-  ClearCountingState();
-  filtered_ay_mps2_ = 0.0;
-  has_filtered_ay_ = false;
-  suppress_until_sec_ = 0.0;
-}
+void PlannerSwayCheck::ChannelOscillator::Update(
+    double timestamp_sec, double raw_value, const SwayChannelConfig& channel,
+    double pair_window_sec, double total_window_sec, double min_half_cycle_sec,
+    PlannerSwayChannelDebug* out) {
+  PlannerSwayChannelDebug local;
+  if (out == nullptr) {
+    out = &local;
+  }
+  out->active = true;
+  out->raw = raw_value;
 
-PlanningMonitorCheckResult PlannerSwayCheck::Check(
-    double timestamp_sec, const ChassisState& chassis_state,
-    const PlanningMonitorConfig& config, const EgoState* ego_state,
-    const PlannerSwayContext* context) {
-  PlanningMonitorCheckResult result;
-  result.target_id = "planner_sway";
-  if (!config.planner_sway_enabled || !chassis_state.steer_angle_valid ||
-      !std::isfinite(chassis_state.steer_angle_rad)) {
-    return result;
+  if (!std::isfinite(raw_value)) {
+    out->filtered = filtered_;
+    out->events = events_.size();
+    out->state = state_;
+    return;
   }
 
-  if (ego_state != nullptr && ego_state->valid &&
-      std::isfinite(ego_state->lateral_acceleration_mps2)) {
-    UpdateFilteredAy(ego_state->lateral_acceleration_mps2,
-                     config.sway_ay_filter_alpha, &filtered_ay_mps2_,
-                     &has_filtered_ay_);
-  }
-
-  const double steer_angle_deg = chassis_state.steer_angle_rad * kRadToDeg;
-  // Large deliberate steer (curve / hard lane change): drop sway state and
-  // apply cooldown so post-turn corrections do not immediately re-arm.
-  if (config.sway_reset_abs_steer_deg > 0.0 &&
-      std::fabs(steer_angle_deg) > config.sway_reset_abs_steer_deg) {
-    ClearCountingState();
-    if (config.sway_reset_cooldown_sec > 0.0) {
-      suppress_until_sec_ =
-          std::max(suppress_until_sec_,
-                   timestamp_sec + config.sway_reset_cooldown_sec);
+  if (channel.filter_alpha > 0.0) {
+    const double a = Clamp01(channel.filter_alpha);
+    if (!has_filtered_) {
+      filtered_ = raw_value;
+      has_filtered_ = true;
+    } else {
+      filtered_ = a * raw_value + (1.0 - a) * filtered_;
     }
-    result.metric_name = "sway_count";
-    result.metric_unit = "count";
-    result.metric = 0.0;
-    return result;
+  } else {
+    filtered_ = raw_value;
+    has_filtered_ = true;
+  }
+  out->filtered = filtered_;
+
+  samples_.push_back(Sample{timestamp_sec, filtered_});
+  while (!samples_.empty() &&
+         timestamp_sec - samples_.front().timestamp_sec > total_window_sec) {
+    samples_.pop_front();
   }
 
-  // Lane-change prepare/active or exclusive turn signal: clear & idle.
-  if (context != nullptr && context->lane_change_intent_active) {
-    ClearCountingState();
-    result.metric_name = "sway_count";
-    result.metric_unit = "count";
-    result.metric = 0.0;
-    return result;
-  }
-
-  const bool in_cooldown =
-      suppress_until_sec_ > 0.0 && timestamp_sec < suppress_until_sec_;
-  if (in_cooldown) {
-    result.metric_name = "sway_count";
-    result.metric_unit = "count";
-    result.metric = static_cast<double>(sway_events_.size());
-    return result;
-  }
-
-  steer_samples_.push_back(SteerSample{timestamp_sec, steer_angle_deg});
-  while (!steer_samples_.empty() &&
-         timestamp_sec - steer_samples_.front().timestamp_sec >
-             config.sway_total_window_sec) {
-    steer_samples_.pop_front();
-  }
-
-  auto event_iter = sway_events_.begin();
-  while (event_iter != sway_events_.end()) {
-    if (timestamp_sec - event_iter->timestamp_sec >
-        config.sway_total_window_sec) {
-      event_iter = sway_events_.erase(event_iter);
+  auto event_iter = events_.begin();
+  while (event_iter != events_.end()) {
+    if (timestamp_sec - event_iter->timestamp_sec > total_window_sec) {
+      event_iter = events_.erase(event_iter);
     } else {
       ++event_iter;
     }
   }
 
-  const bool ay_veto = LatAccVetoesSteerSide(
-      steer_angle_deg, filtered_ay_mps2_, has_filtered_ay_, config);
-  const double wheelbase_m =
-      context != nullptr ? context->wheelbase_m : 5.0;
-  const double steering_ratio =
-      context != nullptr ? context->steering_ratio : 18.0;
-  const bool path_kappa_valid =
-      context != nullptr && context->path_kappa_valid;
-  const double path_kappa = context != nullptr ? context->path_kappa : 0.0;
-  const bool curvature_explained = SteerExplainedByCurvature(
-      steer_angle_deg, path_kappa, path_kappa_valid, wheelbase_m,
-      steering_ratio, config);
-
-  const bool left_exceed = !curvature_explained &&
-                           steer_angle_deg > config.sway_angle_threshold_deg &&
-                           !ay_veto;
-  const bool right_exceed =
-      !curvature_explained &&
-      steer_angle_deg < -config.sway_angle_threshold_deg && !ay_veto;
-
-  const double min_half =
-      std::max(0.0, config.sway_min_half_cycle_sec);
+  const double thresh = std::fabs(channel.thresh);
+  const bool left_exceed = filtered_ > thresh;
+  const bool right_exceed = filtered_ < -thresh;
+  const double min_half = std::max(0.0, min_half_cycle_sec);
 
   if (left_exceed) {
-    if (current_sway_state_ == 2) {
+    if (state_ == 2) {
       const double dt = timestamp_sec - last_right_exceed_time_sec_;
       if (dt + kEps < min_half) {
-        // Premature opposite spike: ignore, keep waiting on the right side.
-      } else if (dt <= config.sway_pair_window_sec) {
-        sway_events_.push_back(SwayEvent{timestamp_sec});
-        current_sway_state_ = 1;
+        // Premature opposite spike.
+      } else if (dt <= pair_window_sec) {
+        events_.push_back(Event{timestamp_sec});
+        state_ = 1;
         last_left_exceed_time_sec_ = timestamp_sec;
         last_right_exceed_time_sec_ = 0.0;
       } else {
-        current_sway_state_ = 1;
+        state_ = 1;
         last_left_exceed_time_sec_ = timestamp_sec;
       }
-    } else if (current_sway_state_ != 1) {
-      current_sway_state_ = 1;
+    } else if (state_ != 1) {
+      state_ = 1;
       last_left_exceed_time_sec_ = timestamp_sec;
     } else {
-      // Refresh so pair window is measured from the latest same-side exceed.
       last_left_exceed_time_sec_ = timestamp_sec;
     }
   } else if (right_exceed) {
-    if (current_sway_state_ == 1) {
+    if (state_ == 1) {
       const double dt = timestamp_sec - last_left_exceed_time_sec_;
       if (dt + kEps < min_half) {
-        // Premature opposite spike: ignore, keep waiting on the left side.
-      } else if (dt <= config.sway_pair_window_sec) {
-        sway_events_.push_back(SwayEvent{timestamp_sec});
-        current_sway_state_ = 2;
+        // Premature opposite spike.
+      } else if (dt <= pair_window_sec) {
+        events_.push_back(Event{timestamp_sec});
+        state_ = 2;
         last_right_exceed_time_sec_ = timestamp_sec;
         last_left_exceed_time_sec_ = 0.0;
       } else {
-        current_sway_state_ = 2;
+        state_ = 2;
         last_right_exceed_time_sec_ = timestamp_sec;
       }
-    } else if (current_sway_state_ != 2) {
-      current_sway_state_ = 2;
+    } else if (state_ != 2) {
+      state_ = 2;
       last_right_exceed_time_sec_ = timestamp_sec;
     } else {
       last_right_exceed_time_sec_ = timestamp_sec;
     }
-  } else if (std::fabs(steer_angle_deg) <= config.sway_angle_threshold_deg) {
-    if (timestamp_sec - last_left_exceed_time_sec_ >
-            config.sway_total_window_sec &&
-        timestamp_sec - last_right_exceed_time_sec_ >
-            config.sway_total_window_sec) {
-      current_sway_state_ = 0;
+  } else if (std::fabs(filtered_) <= thresh) {
+    if (timestamp_sec - last_left_exceed_time_sec_ > total_window_sec &&
+        timestamp_sec - last_right_exceed_time_sec_ > total_window_sec) {
+      state_ = 0;
       last_left_exceed_time_sec_ = 0.0;
       last_right_exceed_time_sec_ = 0.0;
     }
   }
 
-  double min_deg = steer_angle_deg;
-  double max_deg = steer_angle_deg;
-  std::size_t large_n = 0;
-  std::size_t left_n = 0;
-  std::size_t right_n = 0;
-  const double sign_gate =
-      std::max(1.0, 0.5 * std::fabs(config.sway_angle_threshold_deg));
-  for (const auto& sample : steer_samples_) {
-    min_deg = std::min(min_deg, sample.steer_angle_deg);
-    max_deg = std::max(max_deg, sample.steer_angle_deg);
-    if (std::fabs(sample.steer_angle_deg) < sign_gate) {
-      continue;
-    }
-    ++large_n;
-    if (sample.steer_angle_deg > 0.0) {
-      ++left_n;
-    } else {
-      ++right_n;
-    }
+  double min_v = filtered_;
+  double max_v = filtered_;
+  for (const auto& sample : samples_) {
+    min_v = std::min(min_v, sample.value);
+    max_v = std::max(max_v, sample.value);
   }
-  const double peak_to_peak = max_deg - min_deg;
-  const double same_sign_ratio =
-      large_n == 0
-          ? 0.0
-          : static_cast<double>(std::max(left_n, right_n)) /
-                static_cast<double>(large_n);
-  const bool amplitude_ok =
-      peak_to_peak + 1.0e-6 >= config.sway_peak_to_peak_min_deg;
-  const bool not_curve =
-      same_sign_ratio + 1.0e-6 < config.sway_same_sign_max_ratio;
+  const double peak_to_peak = max_v - min_v;
+  out->peak_to_peak = peak_to_peak;
+  out->events = events_.size();
+  out->state = state_;
 
-  const std::size_t warn_count =
-      config.sway_min_count == 0 ? 2 : config.sway_min_count;
-  std::size_t brake_count = config.sway_brake_min_count == 0
-                                ? 4
-                                : config.sway_brake_min_count;
+  const std::size_t warn_count = EffectiveCount(channel.warn_count, 3);
+  std::size_t brake_count = EffectiveCount(channel.brake_count, 5);
   if (brake_count < warn_count) {
     brake_count = warn_count;
   }
+  const bool ptp_warn = peak_to_peak + kEps >= channel.warn_ptp;
+  const bool ptp_brake = peak_to_peak + kEps >= channel.brake_ptp;
+  out->warn = events_.size() >= warn_count && ptp_warn;
+  out->brake_gate =
+      (events_.size() >= brake_count) || ptp_brake;
+}
 
+void PlannerSwayCheck::ClearCountingState() {
+  heading_.Clear();
+  lat_.Clear();
+  corner_.Clear();
+  yaw_.Clear();
+  corner_dev_hold_frames_ = 0;
+  yaw_abs_hold_frames_ = 0;
+  corner_same_sign_ = 0;
+  corner_same_sign_start_sec_ = 0.0;
+  has_corner_same_sign_start_ = false;
+  yaw_abs_history_.clear();
+}
+
+void PlannerSwayCheck::Reset() { ClearCountingState(); }
+
+PlanningMonitorCheckResult PlannerSwayCheck::Check(
+    double timestamp_sec, const EgoModel& ego_model,
+    const PlanningMonitorConfig& config, const PlannerSwayContext& context,
+    PlannerSwayDebug* debug) {
+  PlanningMonitorCheckResult result;
+  result.target_id = "planner_sway";
   result.metric_name = "sway_count";
   result.metric_unit = "count";
-  result.metric = static_cast<double>(sway_events_.size());
-  const bool count_warn = sway_events_.size() >= warn_count;
-  const bool count_brake = sway_events_.size() >= brake_count;
-  result.triggered = count_warn && amplitude_ok && not_curve;
-  result.brake_triggered =
-      config.sway_upgrade_enabled && count_brake && amplitude_ok && not_curve;
+  result.metric = 0.0;
+
+  PlannerSwayDebug local_debug;
+  PlannerSwayDebug* dbg = debug != nullptr ? debug : &local_debug;
+  *dbg = PlannerSwayDebug{};
+  dbg->valid = true;
+
+  if (!config.planner_sway_enabled) {
+    return result;
+  }
+
+  if (context.lane_change_intent_active) {
+    ClearCountingState();
+    return result;
+  }
+
+  const bool path_valid =
+      context.planning_path != nullptr && !context.planning_path->empty();
+  dbg->path_valid = path_valid;
+
+  double l_m = 0.0;
+  double psi_rad = 0.0;
+  bool tracking_valid = false;
+  if (path_valid) {
+    tracking_valid =
+        ComputePathTrackingError(ego_model, *context.planning_path, &l_m,
+                                 &psi_rad);
+  }
+  dbg->tracking_valid = tracking_valid;
+  if (tracking_valid) {
+    dbg->l_m = l_m;
+    dbg->psi_deg = psi_rad * kRadToDeg;
+  }
+
+  double d_fl = 0.0;
+  double d_fr = 0.0;
+  double corner_signed_excess = 0.0;
+  double corner_dev = 0.0;
+  double corner_excess = 0.0;
+  bool corner_valid = false;
+  const double half_w = std::max(0.0, context.ego_half_width_m);
+  if (path_valid && ego_model.HasState()) {
+    const auto& ego = ego_model.State();
+    if (geom::IsFinite(ego.loc_x) && geom::IsFinite(ego.loc_y) &&
+        geom::IsFinite(ego.loc_heading)) {
+      const auto box = geom::BuildVehicleBoxFromReference(
+          {ego.loc_x, ego.loc_y}, ego.loc_heading, context.ego_front_offset_m,
+          context.ego_rear_offset_m, context.ego_half_width_m);
+      if (box.size() >= 2 &&
+          PointLateralToPath(*context.planning_path, box[0].x, box[0].y,
+                             &d_fl) &&
+          PointLateralToPath(*context.planning_path, box[1].x, box[1].y,
+                             &d_fr)) {
+        corner_valid = true;
+        dbg->d_fl_m = d_fl;
+        dbg->d_fr_m = d_fr;
+        corner_dev = std::max(std::fabs(d_fl), std::fabs(d_fr));
+        corner_excess = std::max(0.0, corner_dev - half_w);
+        // Signed excess of the outer corner (on-path ≈ 0, not ±half_w).
+        const double outer = std::fabs(d_fl) >= std::fabs(d_fr) ? d_fl : d_fr;
+        const double outer_sign = outer >= 0.0 ? 1.0 : -1.0;
+        corner_signed_excess = outer_sign * corner_excess;
+        dbg->corner_dev_m = corner_dev;
+        dbg->corner_excess_m = corner_excess;
+        dbg->corner_signed_m = corner_signed_excess;
+      }
+    }
+  }
+
+  if (tracking_valid) {
+    heading_.Update(timestamp_sec, dbg->psi_deg, config.sway_heading,
+                    config.sway_pair_window_sec, config.sway_total_window_sec,
+                    config.sway_min_half_cycle_sec, &dbg->heading);
+    lat_.Update(timestamp_sec, dbg->l_m, config.sway_lat,
+                config.sway_pair_window_sec, config.sway_total_window_sec,
+                config.sway_min_half_cycle_sec, &dbg->lat);
+  } else {
+    heading_.Clear();
+    lat_.Clear();
+  }
+
+  if (corner_valid) {
+    corner_.Update(timestamp_sec, corner_signed_excess, config.sway_corner,
+                   config.sway_pair_window_sec, config.sway_total_window_sec,
+                   config.sway_min_half_cycle_sec, &dbg->corner);
+    if (config.sway_corner_warn_dev_m > 0.0 &&
+        corner_excess + kEps >= config.sway_corner_warn_dev_m) {
+      ++corner_dev_hold_frames_;
+    } else {
+      corner_dev_hold_frames_ = 0;
+    }
+  } else {
+    corner_.Clear();
+    corner_dev_hold_frames_ = 0;
+  }
+  dbg->corner_dev_hold_frames = corner_dev_hold_frames_;
+  const std::size_t corner_hold_need =
+      std::max<std::size_t>(1, config.sway_corner_dev_hold_frames);
+  dbg->corner_mag_warn =
+      corner_valid && config.sway_corner_warn_dev_m > 0.0 &&
+      corner_dev_hold_frames_ >= corner_hold_need;
+  dbg->corner_mag_brake =
+      corner_valid && config.sway_corner_brake_dev_m > 0.0 &&
+      corner_excess + kEps >= config.sway_corner_brake_dev_m;
+
+  if (ego_model.HasState() && ego_model.State().valid &&
+      std::isfinite(ego_model.State().yaw_rate)) {
+    dbg->yaw_rate_dps = ego_model.State().yaw_rate * kRadToDeg;
+    yaw_.Update(timestamp_sec, dbg->yaw_rate_dps, config.sway_yaw,
+                config.sway_pair_window_sec, config.sway_total_window_sec,
+                config.sway_min_half_cycle_sec, &dbg->yaw);
+    const double abs_yaw = std::fabs(dbg->yaw_rate_dps);
+    if (config.sway_yaw_warn_abs_dps > 0.0 &&
+        abs_yaw + kEps >= config.sway_yaw_warn_abs_dps) {
+      ++yaw_abs_hold_frames_;
+    } else {
+      yaw_abs_hold_frames_ = 0;
+    }
+    yaw_abs_history_.push_back({timestamp_sec, abs_yaw});
+  } else {
+    yaw_.Clear();
+    yaw_abs_hold_frames_ = 0;
+  }
+  // Prune yaw peak window (Type C).
+  const double yaw_win = std::max(0.0, config.sway_single_swing_yaw_window_sec);
+  while (!yaw_abs_history_.empty() &&
+         timestamp_sec - yaw_abs_history_.front().timestamp_sec > yaw_win + kEps) {
+    yaw_abs_history_.pop_front();
+  }
+  double yaw_peak = 0.0;
+  for (const auto& sample : yaw_abs_history_) {
+    yaw_peak = std::max(yaw_peak, sample.abs_yaw_dps);
+  }
+  dbg->yaw_peak_window_dps = yaw_peak;
+
+  dbg->yaw_abs_hold_frames = yaw_abs_hold_frames_;
+  const std::size_t yaw_hold_need =
+      std::max<std::size_t>(1, config.sway_yaw_abs_hold_frames);
+  dbg->yaw_mag_warn = config.sway_yaw_warn_abs_dps > 0.0 &&
+                      yaw_abs_hold_frames_ >= yaw_hold_need;
+  dbg->yaw_mag_brake =
+      config.sway_yaw_brake_abs_dps > 0.0 &&
+      std::fabs(dbg->yaw_rate_dps) + kEps >= config.sway_yaw_brake_abs_dps;
+
+  // Type B same-sign duration of corner_signed (deadband 0.05 m).
+  constexpr double kSameSignDeadband = 0.05;
+  int sign = 0;
+  if (corner_valid) {
+    if (corner_signed_excess > kSameSignDeadband) {
+      sign = 1;
+    } else if (corner_signed_excess < -kSameSignDeadband) {
+      sign = -1;
+    }
+  }
+  if (sign == 0) {
+    corner_same_sign_ = 0;
+    has_corner_same_sign_start_ = false;
+    corner_same_sign_start_sec_ = 0.0;
+  } else if (sign != corner_same_sign_ || !has_corner_same_sign_start_) {
+    corner_same_sign_ = sign;
+    corner_same_sign_start_sec_ = timestamp_sec;
+    has_corner_same_sign_start_ = true;
+  }
+  const double same_sign_sec =
+      has_corner_same_sign_start_
+          ? std::max(0.0, timestamp_sec - corner_same_sign_start_sec_)
+          : 0.0;
+  dbg->corner_same_sign_sec = same_sign_sec;
+  const bool mag_same_sign_blocked =
+      config.sway_mag_max_same_sign_sec > 0.0 &&
+      same_sign_sec + kEps > config.sway_mag_max_same_sign_sec;
+  dbg->mag_same_sign_blocked = mag_same_sign_blocked;
+
+  // Type A osc OR Type B joint-mag (short same-sign) OR Type C single-swing.
+  const bool warn_heading = dbg->heading.warn;
+  const bool warn_lat = dbg->lat.warn;
+  const bool warn_corner_osc = dbg->corner.warn;
+  const bool warn_yaw_osc = dbg->yaw.warn;
+  const bool warn_corner_mag = dbg->corner_mag_warn;
+  const bool warn_yaw_mag = dbg->yaw_mag_warn;
+  const bool warn_mag_both =
+      warn_corner_mag && warn_yaw_mag && !mag_same_sign_blocked;
+  const bool warn_osc =
+      warn_heading || warn_lat || warn_corner_osc || warn_yaw_osc;
+
+  bool warn_single_swing = false;
+  if (config.sway_single_swing_enabled && corner_valid) {
+    const std::size_t min_events =
+        std::max<std::size_t>(1, config.sway_single_swing_min_events);
+    const bool events_ok = dbg->corner.events >= min_events;
+    const bool amp_ok =
+        (config.sway_single_swing_excess_m > 0.0 &&
+         corner_excess + kEps >= config.sway_single_swing_excess_m) ||
+        (config.sway_single_swing_ptp_m > 0.0 &&
+         dbg->corner.peak_to_peak + kEps >= config.sway_single_swing_ptp_m);
+    const bool yaw_ok =
+        config.sway_single_swing_yaw_peak_dps > 0.0 &&
+        yaw_peak + kEps >= config.sway_single_swing_yaw_peak_dps;
+    warn_single_swing = events_ok && amp_ok && yaw_ok;
+  }
+  dbg->single_swing_warn = warn_single_swing;
+
+  dbg->or_warn = warn_osc || warn_mag_both || warn_single_swing;
+
+  const bool brake_heading = dbg->heading.brake_gate;
+  const bool brake_lat = dbg->lat.brake_gate;
+  const bool brake_corner_osc = dbg->corner.brake_gate;
+  const bool brake_yaw_osc = dbg->yaw.brake_gate;
+  const bool brake_corner_mag = dbg->corner_mag_brake;
+  const bool brake_yaw_mag = dbg->yaw_mag_brake;
+  const bool any_brake_gate = brake_heading || brake_lat || brake_corner_osc ||
+                              brake_yaw_osc || brake_corner_mag ||
+                              brake_yaw_mag;
+  dbg->or_brake =
+      config.sway_upgrade_enabled && dbg->or_warn && any_brake_gate;
+
+  int fired_mask = 0;
+  std::string fired;
+  if (warn_heading) {
+    fired_mask |= 1 << 0;
+    AppendFired(&fired, "heading");
+  }
+  if (warn_lat) {
+    fired_mask |= 1 << 1;
+    AppendFired(&fired, "lat");
+  }
+  if (warn_corner_osc) {
+    fired_mask |= 1 << 2;
+    AppendFired(&fired, "corner_osc");
+  }
+  if (warn_yaw_osc) {
+    fired_mask |= 1 << 3;
+    AppendFired(&fired, "yaw_osc");
+  }
+  // Mag tags when they contribute (joint mag) or annotate an osc/single warn.
+  if ((warn_osc || warn_mag_both || warn_single_swing) && warn_corner_mag) {
+    fired_mask |= 1 << 4;
+    AppendFired(&fired, "corner_mag");
+  }
+  if ((warn_osc || warn_mag_both || warn_single_swing) && warn_yaw_mag) {
+    fired_mask |= 1 << 5;
+    AppendFired(&fired, "yaw_mag");
+  }
+  if (warn_single_swing) {
+    fired_mask |= 1 << 6;
+    AppendFired(&fired, "single_swing");
+  }
+  dbg->fired_mask = fired_mask;
+  dbg->fired = fired;
+
+  const std::size_t max_events =
+      std::max(dbg->heading.events,
+               std::max(dbg->lat.events,
+                        std::max(dbg->corner.events, dbg->yaw.events)));
+  result.metric = static_cast<double>(max_events);
+  result.triggered = dbg->or_warn;
+  result.brake_triggered = dbg->or_brake;
   if (result.triggered) {
     result.code = "PLANNER_SWAY";
     std::ostringstream stream;
-    stream << "planning monitor sway: steer_angle_deg=" << steer_angle_deg
-           << " peak_to_peak_deg=" << peak_to_peak
-           << " same_sign_ratio=" << same_sign_ratio;
-    if (has_filtered_ay_) {
-      stream << " filtered_ay_mps2=" << filtered_ay_mps2_;
-    }
-    stream << " sway_count=" << sway_events_.size()
-           << " warn_count=" << warn_count << " brake_count=" << brake_count
-           << " window_sec=" << config.sway_total_window_sec
+    stream << "planning monitor sway: fired=" << fired
+           << " l_m=" << dbg->l_m << " psi_deg=" << dbg->psi_deg
+           << " yaw_dps=" << dbg->yaw_rate_dps
+           << " corner_excess_m=" << dbg->corner_excess_m
+           << " heading_n=" << dbg->heading.events
+           << " lat_n=" << dbg->lat.events
+           << " corner_n=" << dbg->corner.events
+           << " yaw_n=" << dbg->yaw.events
            << " level=" << (result.brake_triggered ? 2 : 1);
     result.reason = stream.str();
   }

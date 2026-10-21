@@ -917,10 +917,17 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   double pred_exceed_m = 0.0;
   double pred_ttc_sec = 1.0e9;
   std::string pred_source;
-  const bool pred_hit = config.road_departure_upgrade_enabled &&
+  const bool pred_detected = config.road_departure_upgrade_enabled &&
       !boundary_hits.empty() && EvaluatePredictedDeparture(
           frame, config, boundary_hits, ego_half_width_m, &pred_side,
           &pred_exceed_m, &pred_ttc_sec, &pred_source);
+  // A prediction that is still seconds ahead is not a departure: the yaw-rate
+  // extrapolation spans the full ego horizon, so an ungated margin is met by
+  // any persistent yaw rate above ~1 deg/s. Only hits inside the report window
+  // raise the alarm/evidence; beyond it the current-body channels decide.
+  const double report_ttc_sec = config.road_departure_prediction_report_ttc_sec;
+  const bool pred_hit = pred_detected &&
+      (!(report_ttc_sec > 0.0) || pred_ttc_sec <= report_ttc_sec);
 
   const bool raw_hit = lane_hit || freespace_hit || guardrail_hit || pred_hit;
   if (!lane_hit && freespace_hit) {

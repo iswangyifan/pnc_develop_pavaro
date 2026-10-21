@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <sstream>
 #include <utility>
 #include <vector>
@@ -15,13 +16,9 @@ namespace safety_guardian {
 namespace {
 
 constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
-constexpr double kDefaultSteerRatio = 24.85;
-constexpr double kDefaultWheelBaseM = 5.9;
-constexpr double kDefaultMaxSteerAngleDeg = 900.0;
-constexpr double kDefaultMaxSteerRateDps = 200.0;
-constexpr double kKappaMinSpeedMps = 0.5;
-constexpr double kAngleKinematicMargin = 1.35;
-constexpr double kAngleStraightDeadbandDeg = 40.0;
+// Empty-table fallbacks match the low-speed end of SteerAngleOptimizer.
+constexpr double kFallbackSteerAngleDeg = 900.0;
+constexpr double kFallbackSteerRateDps = 550.0;
 
 double DeltaTime(double timestamp_sec, double nominal_period_sec,
                  double max_delta_time_sec, double* last_timestamp_sec,
@@ -81,122 +78,146 @@ double InterpolateLookup(const std::vector<double>& xs,
   return pts.back().second;
 }
 
-double DefaultSteerRateLimitDps(const double speed_kph,
-                                const double max_rate_dps) {
-  const std::vector<std::pair<double, double>> table = {
-      {0.0, 1.00},  {10.0, 1.00}, {20.0, 1.00}, {30.0, 0.75},
-      {40.0, 0.70}, {50.0, 0.45}, {70.0, 0.35}, {90.0, 0.275},
-      {110.0, 0.225}};
-  if (speed_kph <= table.front().first) {
-    return max_rate_dps * table.front().second;
+double CurvatureFeedforwardSteerDeg(const double kappa, const double wheelbase_m,
+                                    const double steering_ratio) {
+  if (!std::isfinite(kappa) || !std::isfinite(wheelbase_m) ||
+      !std::isfinite(steering_ratio) || wheelbase_m <= 1.0e-3 ||
+      steering_ratio <= 1.0e-3) {
+    return std::numeric_limits<double>::quiet_NaN();
   }
-  if (speed_kph >= table.back().first) {
-    return max_rate_dps * table.back().second;
-  }
-  for (size_t i = 1; i < table.size(); ++i) {
-    if (speed_kph <= table[i].first) {
-      const double x0 = table[i - 1].first;
-      const double y0 = table[i - 1].second;
-      const double x1 = table[i].first;
-      const double y1 = table[i].second;
-      const double t = (x1 - x0) > 1.0e-9 ? (speed_kph - x0) / (x1 - x0) : 0.0;
-      return max_rate_dps * (y0 + t * (y1 - y0));
-    }
-  }
-  return max_rate_dps * table.back().second;
-}
-
-double DefaultSteerAngleLimitDeg(const double abs_kappa,
-                                 const double wheel_base_m,
-                                 const double steer_ratio,
-                                 const double max_steer_deg) {
-  const double kinematic_sw_deg =
-      std::atan(wheel_base_m * abs_kappa) * steer_ratio * kRadToDeg;
-  return std::min(max_steer_deg,
-                  kinematic_sw_deg * kAngleKinematicMargin +
-                      kAngleStraightDeadbandDeg);
+  return std::atan(wheelbase_m * kappa) * steering_ratio * kRadToDeg;
 }
 
 }  // namespace
 
 void PlannerHardSteeringCheck::Reset() {
-  continuous_risk_sec_ = 0.0;
+  angle_continuous_sec_ = 0.0;
+  rate_continuous_sec_ = 0.0;
   last_timestamp_sec_ = 0.0;
   has_last_timestamp_ = false;
 }
 
 PlanningMonitorCheckResult PlannerHardSteeringCheck::Check(
-    double timestamp_sec, const EgoState& ego_state,
-    const ChassisState& chassis_state, const PlanningMonitorConfig& config) {
+    double timestamp_sec, double speed_mps, const ChassisState& chassis_state,
+    const PlanningMonitorConfig& config, const HardSteeringContext* context) {
   PlanningMonitorCheckResult result;
   result.target_id = "planner_hard_steering";
   if (!config.hard_steering_enabled) {
-    continuous_risk_sec_ = 0.0;
+    angle_continuous_sec_ = 0.0;
+    rate_continuous_sec_ = 0.0;
     return result;
   }
-  if (!ego_state.valid || !chassis_state.steer_angle_valid ||
-      !chassis_state.steer_angle_speed_valid ||
-      !std::isfinite(ego_state.speed_mps) ||
-      !std::isfinite(ego_state.yaw_rate) ||
+  if (!chassis_state.steer_angle_valid ||
+      !chassis_state.steer_angle_speed_valid || !std::isfinite(speed_mps) ||
       !std::isfinite(chassis_state.steer_angle_rad) ||
       !std::isfinite(chassis_state.steer_angle_speed_radps)) {
-    continuous_risk_sec_ = 0.0;
+    angle_continuous_sec_ = 0.0;
+    rate_continuous_sec_ = 0.0;
     return result;
   }
 
-  if (ego_state.speed_mps <= config.hard_steering_min_ego_speed_mps) {
-    continuous_risk_sec_ = 0.0;
+  if (speed_mps <= config.hard_steering_min_ego_speed_mps) {
+    angle_continuous_sec_ = 0.0;
+    rate_continuous_sec_ = 0.0;
     return result;
   }
 
-  const double speed_kph = ego_state.speed_mps * 3.6;
-
+  const double margin =
+      std::isfinite(config.hard_steering_limit_margin) &&
+              config.hard_steering_limit_margin > 0.0
+          ? config.hard_steering_limit_margin
+          : 1.0;
+  const double curve_scale =
+      std::isfinite(config.hard_steering_curve_rate_scale) &&
+              config.hard_steering_curve_rate_scale >= 1.0
+          ? config.hard_steering_curve_rate_scale
+          : 1.0;
+  const double speed_kph = speed_mps * 3.6;
   const double steer_angle_deg = chassis_state.steer_angle_rad * kRadToDeg;
   // Chassis steer_angle_speed is treated as deg/s by EAES / old monitor.
   const double steer_rate_dps = chassis_state.steer_angle_speed_radps;
-  const double abs_speed =
-      std::max(std::fabs(ego_state.speed_mps), kKappaMinSpeedMps);
-  const double abs_kappa = std::fabs(ego_state.yaw_rate) / abs_speed;
-  const double rate_limit_dps = InterpolateLookup(
-      config.hard_steering_speed_steer_rate_limit_x,
-      config.hard_steering_speed_steer_rate_limit_y, speed_kph,
-      DefaultSteerRateLimitDps(speed_kph, kDefaultMaxSteerRateDps));
-  const double angle_limit_deg = InterpolateLookup(
-      config.hard_steering_kappa_steer_angle_limit_x,
-      config.hard_steering_kappa_steer_angle_limit_y, abs_kappa,
-      DefaultSteerAngleLimitDeg(abs_kappa, kDefaultWheelBaseM,
-                                kDefaultSteerRatio, kDefaultMaxSteerAngleDeg));
 
+  const bool kappa_valid =
+      context != nullptr && context->path_kappa_valid &&
+      std::isfinite(context->path_kappa);
+  const double path_kappa = kappa_valid ? context->path_kappa : 0.0;
+  double feedforward_deg = std::numeric_limits<double>::quiet_NaN();
+  double angle_measure_deg = std::fabs(steer_angle_deg);
+  if (kappa_valid) {
+    feedforward_deg = CurvatureFeedforwardSteerDeg(
+        path_kappa, context->wheelbase_m, context->steering_ratio);
+    if (std::isfinite(feedforward_deg)) {
+      angle_measure_deg = std::fabs(steer_angle_deg - feedforward_deg);
+    }
+  }
+
+  const double angle_limit_deg =
+      InterpolateLookup(config.hard_steering_speed_steer_angle_limit_x,
+                        config.hard_steering_speed_steer_angle_limit_y,
+                        speed_kph, kFallbackSteerAngleDeg) *
+      margin;
+  double rate_limit_dps =
+      InterpolateLookup(config.hard_steering_speed_steer_rate_limit_x,
+                        config.hard_steering_speed_steer_rate_limit_y,
+                        speed_kph, kFallbackSteerRateDps) *
+      margin;
+  const bool curve_rate_boost =
+      kappa_valid &&
+      std::fabs(path_kappa) > config.hard_steering_curve_kappa_on;
+  if (curve_rate_boost) {
+    rate_limit_dps *= curve_scale;
+  }
+
+  const bool angle_exceeded = angle_measure_deg > angle_limit_deg;
   const bool rate_exceeded = std::fabs(steer_rate_dps) > rate_limit_dps;
-  const bool angle_exceeded = std::fabs(steer_angle_deg) > angle_limit_deg;
-  const bool raw_hit = rate_exceeded && angle_exceeded;
   const double delta_time_sec = DeltaTime(
       timestamp_sec, config.hard_steering_nominal_period_sec,
       config.hard_steering_max_delta_time_sec, &last_timestamp_sec_,
       &has_last_timestamp_);
-  if (raw_hit) {
-    continuous_risk_sec_ += delta_time_sec;
+  if (angle_exceeded) {
+    angle_continuous_sec_ += delta_time_sec;
   } else {
-    continuous_risk_sec_ = 0.0;
+    angle_continuous_sec_ = 0.0;
+  }
+  if (rate_exceeded) {
+    rate_continuous_sec_ += delta_time_sec;
+  } else {
+    rate_continuous_sec_ = 0.0;
   }
 
-  if (continuous_risk_sec_ + 1.0e-9 < config.hard_steering_timer_sec) {
+  const bool angle_ready =
+      angle_continuous_sec_ + 1.0e-9 >= config.hard_steering_timer_sec;
+  const bool rate_ready =
+      rate_continuous_sec_ + 1.0e-9 >= config.hard_steering_timer_sec;
+  if (!angle_ready && !rate_ready) {
     return result;
   }
 
   result.triggered = true;
   result.code = "VEHICLE_HARD_STEERING";
-  result.metric_name = "steer_rate";
-  result.metric = steer_rate_dps;
-  result.metric_unit = "deg/s";
-  result.duration_sec = continuous_risk_sec_;
+  if (rate_ready) {
+    result.metric_name = "steer_rate";
+    result.metric = steer_rate_dps;
+    result.metric_unit = "deg/s";
+  } else {
+    result.metric_name = "steer_angle";
+    result.metric = steer_angle_deg;
+    result.metric_unit = "deg";
+  }
+  result.duration_sec =
+      std::max(angle_ready ? angle_continuous_sec_ : 0.0,
+               rate_ready ? rate_continuous_sec_ : 0.0);
   std::ostringstream stream;
   stream << "planning monitor hard steering: spd_kph=" << speed_kph
-         << " kappa=" << abs_kappa << " steer_deg=" << steer_angle_deg
+         << " kappa=" << path_kappa << " steer_deg=" << steer_angle_deg
+         << " ff_deg=" << feedforward_deg
+         << " angle_residual_deg=" << angle_measure_deg
          << " steer_rate_dps=" << steer_rate_dps
          << " rate_lim=" << rate_limit_dps << " angle_lim=" << angle_limit_deg
          << " rate_ex=" << rate_exceeded << " angle_ex=" << angle_exceeded
-         << " continuous_sec=" << continuous_risk_sec_;
+         << " curve_rate_boost=" << curve_rate_boost
+         << " angle_sec=" << angle_continuous_sec_
+         << " rate_sec=" << rate_continuous_sec_;
   result.reason = stream.str();
   return result;
 }

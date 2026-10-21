@@ -1,0 +1,53 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef SIMULATOR_SAFETY_GUARDIAN_CLOSE_LOOP_LONGITUDINAL_ACTUATOR_H_
+#define SIMULATOR_SAFETY_GUARDIAN_CLOSE_LOOP_LONGITUDINAL_ACTUATOR_H_
+
+#include <algorithm>
+#include <cmath>
+
+namespace deepway {
+namespace simulator {
+
+// Reaches 90.05% of a step command within 0.3 seconds.
+constexpr double kDefaultLongitudinalTimeConstantSec = 0.13;
+
+struct LongitudinalActuatorResponse {
+  double target_acceleration_mps2 = 0.0;
+  double acceleration_mps2 = 0.0;
+  double delta_speed_mps = 0.0;
+};
+
+// Exact first-order response and velocity integral for a constant command over
+// dt. tau is a time constant (63.2% response at tau), not a pure dead time.
+inline LongitudinalActuatorResponse UpdateLongitudinalActuator(
+    double actual_acceleration, double command_acceleration, double dt,
+    double tau = kDefaultLongitudinalTimeConstantSec) {
+  LongitudinalActuatorResponse result;
+  result.acceleration_mps2 = std::isfinite(actual_acceleration)
+      ? std::clamp(actual_acceleration, -8.0, 3.0) : 0.0;
+  result.target_acceleration_mps2 = std::isfinite(command_acceleration)
+      ? std::clamp(command_acceleration, -8.0, 3.0) : 0.0;
+  if (!std::isfinite(dt) || dt <= 0.0) return result;
+  if (!std::isfinite(tau) || tau < 0.0) {
+    tau = kDefaultLongitudinalTimeConstantSec;
+  }
+  const double target = result.target_acceleration_mps2;
+  if (tau == 0.0) {
+    result.acceleration_mps2 = target;
+    result.delta_speed_mps = target * dt;
+    return result;
+  }
+  const double previous = result.acceleration_mps2;
+  const double alpha = -std::expm1(-dt / tau);
+  result.acceleration_mps2 = previous + alpha * (target - previous);
+  result.delta_speed_mps = target * dt + (previous - target) * tau * alpha;
+  return result;
+}
+
+}  // namespace simulator
+}  // namespace deepway
+
+#endif  // SIMULATOR_SAFETY_GUARDIAN_CLOSE_LOOP_LONGITUDINAL_ACTUATOR_H_

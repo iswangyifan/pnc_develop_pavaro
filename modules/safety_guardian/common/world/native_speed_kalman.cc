@@ -14,7 +14,7 @@ bool ValidateNativeSpeedKalmanOptions(const NativeSpeedKalmanOptions& o) {
       positive(o.initial_accel_std_mps2) && positive(o.accel_limit_mps2) &&
       positive(o.min_dt_sec) && positive(o.max_gap_sec) &&
       o.min_dt_sec < o.max_gap_sec && positive(o.innovation_gate_sigma) &&
-      positive(o.innovation_gate_mps);
+      positive(o.innovation_gate_mps) && positive(o.innovation_soft_gate_sigma);
 }
 
 NativeSpeedKalmanResult UpdateNativeSpeedKalman(
@@ -62,21 +62,41 @@ NativeSpeedKalmanResult UpdateNativeSpeedKalman(
       q * dt * dt * dt / 3;
   const double va = state->p_va + dt * state->p_aa + q * dt * dt / 2;
   const double aa = state->p_aa + q * dt;
-  const double r = o.measurement_std_mps * o.measurement_std_mps;
-  const double innovation_variance = vv + r;
+  double r = o.measurement_std_mps * o.measurement_std_mps;
+  const double nominal_innovation_variance = vv + r;
   const double innovation = speed - predicted_speed;
   state->timestamp_sec = t;
   if (std::abs(innovation) > std::max(o.innovation_gate_mps,
-      o.innovation_gate_sigma * std::sqrt(innovation_variance))) {
+      o.innovation_gate_sigma * std::sqrt(nominal_innovation_variance))) {
     state->speed = std::max(0.0, predicted_speed);
     state->p_vv = vv;
     state->p_va = va;
     state->p_aa = aa;
+    state->innovation_streak = 0;
     result.status = "innovation_rejected";
     result.accel_mps2 = state->accel;
     state->last_result = result;
     return result;
   }
+  const double soft_limit =
+      o.innovation_soft_gate_sigma * o.measurement_std_mps;
+  constexpr int kConsistentInnovationSamples = 3;
+  if (std::abs(innovation) > soft_limit) {
+    const int direction = innovation > 0.0 ? 1 : -1;
+    state->innovation_streak = state->innovation_streak * direction > 0
+        ? direction * std::min(kConsistentInnovationSamples,
+                               std::abs(state->innovation_streak) + 1)
+        : direction;
+    if (std::abs(state->innovation_streak) < kConsistentInnovationSamples) {
+      const double scale = std::abs(innovation) / soft_limit;
+      r *= scale * scale;
+    }
+  } else {
+    state->innovation_streak = 0;
+  }
+  // Reweight the observation, not the acceleration output. Use the same
+  // effective variance in both state and Joseph covariance updates.
+  const double innovation_variance = vv + r;
   const double kv = vv / innovation_variance;
   const double ka = va / innovation_variance;
   state->speed = std::max(0.0, predicted_speed + kv * innovation);

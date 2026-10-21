@@ -305,7 +305,7 @@ void TestFreeLExpandsWhenObstacleEntersLater() {
              "right of the entering obstacle should stay open");
 }
 
-void TestFreeLStopsAtObstacleCollisionTime() {
+void TestFreeLStopsHalfSecondAfterObstacleCollision() {
   WorldModel world_model;
   AddStraightLeadReferenceLine(&world_model);
   auto obstacle = MakeMovingBox(31, 0.0, 3.0, 0.0);
@@ -326,13 +326,21 @@ void TestFreeLStopsAtObstacleCollisionTime() {
                  "current occupancy remains included");
     }
   };
-  check_min(0.8, "include exact off-grid TTC and omit later rightward sweep");
+  check_min(-1.2, "occupancy extends 0.5 s beyond collision TTC");
   auto& collision =
       world_model.processed_prediction_obstacles.front().collision_info;
+  collision.ttc_sec = 0.35;
+  check_min(-1.4, "include the exact off-grid TTC plus 0.5 s cutoff");
   collision.ttc_sec = 0.4;
-  check_min(0.4, "include collision on a grid boundary");
+  check_min(-1.6, "include the exact 0.9 s cutoff between grid samples");
   collision.ttc_sec = 0.0;
-  check_min(2.0, "current collision retains only t=0 occupancy");
+  check_min(0.0, "current collision projects occupancy through 0.5 s");
+  collision.ttc_sec = 1.4;
+  check_min(-5.6, "TTC plus 0.5 s below 2 s retains the exact cutoff");
+  collision.ttc_sec = 1.5;
+  check_min(-6.0, "TTC plus 0.5 s reaches the 2 s horizon");
+  collision.ttc_sec = 1.8;
+  check_min(-6.0, "TTC plus 0.5 s is capped at 2 s");
   collision.ttc_sec = 3.0;
   check_min(-6.0, "collision after horizon keeps original 2s occupancy");
   collision.ttc_sec = 0.3;
@@ -353,7 +361,7 @@ void TestFreeLStopsAtObstacleCollisionTime() {
   const auto independent = BuildLateralFreeLSpace(world_model, ego);
   ExpectTrue(HasInterval(independent.occupied, -8.0, -2.0, 1.0e-9),
              "another obstacle without collision still occupies its full horizon");
-  ExpectTrue(HasInterval(independent.occupied, 0.8, 4.0, 1.0e-9),
+  ExpectTrue(HasInterval(independent.occupied, -1.2, 4.0, 1.0e-9),
              "collision cutoff remains local to the colliding obstacle");
 }
 
@@ -2223,7 +2231,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestLatSearchDropsNarrowIntervals();
   deepway::safety_guardian::TestFreeLRespectsConfiguredLateralDomain();
   deepway::safety_guardian::TestFreeLExpandsWhenObstacleEntersLater();
-  deepway::safety_guardian::TestFreeLStopsAtObstacleCollisionTime();
+  deepway::safety_guardian::TestFreeLStopsHalfSecondAfterObstacleCollision();
   deepway::safety_guardian::TestFreeLOccupiesStaticAtT0Only();
   deepway::safety_guardian::TestFreeLOccupiesStaticInside3sWindow();
   deepway::safety_guardian::TestBoundariesUseStatic3sWindow();

@@ -681,6 +681,35 @@ void TestRearFastApproachingByTtc() {
              "right LC rear approach forbids the right side; braking allowed");
 }
 
+void TestRearApproachGapUsesRearBumperToFront() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  SetLaneChange(&frame, TestLaneChangeSide::kRight, 2);
+  auto obstacle = MakeVehicle(172);
+  obstacle.region.ego_rear_area = true;
+  obstacle.vel_x_rel = 2.0;
+  obstacle.length = 4.0;
+  obstacle.heading = 0.0;
+  obstacle.sl_coordinate.SL_s = -20.0;
+  obstacle.sl_coordinate.path_heading = 0.0;
+  PlaceRearSide(&obstacle, false);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "tractor rear-to-front execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approach_veh_warn.active,
+             "tractor rear to target front stays above 3s");
+
+  auto* ego = frame.mutable_ego_model();
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.trailer_jointed = true;
+  ExpectTrue(RunTimes(&task, &frame, 3), "trailer rear-to-front execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.rear_fast_approach_veh_warn.active,
+             "trailer rear to target front under 3s should latch");
+}
+
 void TestRearFastApproachingPathSideWithoutStatusLatches() {
   RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -903,39 +932,40 @@ void TestRearFastFarIgnored() {
              "fast but far rear vehicle (gap TTC >= 3s) should not alarm");
 }
 
-void TestRearAccelClosingLatches() {
+void TestRearAccelClosingDoesNotLatch() {
   RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kLeft);
   auto obstacle = MakeVehicle(76);
   obstacle.region.ego_rear_area = true;
   obstacle.vel_x_rel = 8.0;
-  obstacle.accel_x_rel = 2.0;  // CA TTC ≈ 2.78s vs CV 3.75s
+  obstacle.accel_x_rel = 2.0;
   obstacle.sl_coordinate.SL_s = -30.0;
   PlaceRearSide(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear accel closing execute");
-  ExpectTrue(frame.safety_codriver_model()
-                 .alarms.rear_fast_approach_veh_warn.active,
-             "far rear with positive accel_x_rel should CA-TTC latch");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approach_veh_warn.active,
+             "positive accel must not shorten constant-speed TTC");
 }
 
-void TestRearAccelBrakingIgnored() {
+void TestRearBrakingAccelStillLatchesAtConstantSpeed() {
   RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kLeft);
   auto obstacle = MakeVehicle(77);
   obstacle.region.ego_rear_area = true;
   obstacle.vel_x_rel = 8.0;
-  obstacle.accel_x_rel = -4.0;  // stops before closing; disc < 0
+  obstacle.accel_x_rel = -4.0;
   obstacle.sl_coordinate.SL_s = -10.0;
+  PlaceRearSide(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear accel braking execute");
-  ExpectTrue(!frame.safety_codriver_model()
-                  .alarms.rear_fast_approach_veh_warn.active,
-             "rear braking that never catches up must not alarm");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.rear_fast_approach_veh_warn.active,
+             "braking accel must not suppress constant-speed TTC");
 }
 
 void TestRearSlowFarIgnored() {
@@ -2254,6 +2284,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestRearFastApproachingImminentTtcStaysWarning();
   deepway::safety_guardian::TestRearFastApproachingCriticalTtcStaysWarning();
   deepway::safety_guardian::TestRearFastApproachingByTtc();
+  deepway::safety_guardian::TestRearApproachGapUsesRearBumperToFront();
   deepway::safety_guardian::TestRearFastApproachingPathSideWithoutStatusLatches();
   deepway::safety_guardian::TestRearFastApproachingWithoutPathSideIgnored();
   deepway::safety_guardian::TestRearFastApproachingByTurnSignal();
@@ -2265,8 +2296,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestRearFastApproachingOppositeSideIgnored();
   deepway::safety_guardian::TestRearFastApproachingDeviationMask();
   deepway::safety_guardian::TestRearFastFarIgnored();
-  deepway::safety_guardian::TestRearAccelClosingLatches();
-  deepway::safety_guardian::TestRearAccelBrakingIgnored();
+  deepway::safety_guardian::TestRearAccelClosingDoesNotLatch();
+  deepway::safety_guardian::TestRearBrakingAccelStillLatchesAtConstantSpeed();
   deepway::safety_guardian::TestRearSlowFarIgnored();
   deepway::safety_guardian::TestRearOppositeIgnored();
   deepway::safety_guardian::TestRearFastApproachingIgnoresRearBodyCollision();

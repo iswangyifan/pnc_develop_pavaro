@@ -34,6 +34,11 @@ public:
       constraints_.SetClosingVehicles(closing);
     }
 
+    // 持续往各参考线横移的车，Solve 前调用，转给约束层。
+    void SetApproachingVehicles(const ApproachingVehicles* approaching) {
+      constraints_.SetApproachingVehicles(approaching);
+    }
+
     // 帧间一致性开关，Solve 前设。used_consistency 表示这次求解真的用上了。
     void set_use_consistency(bool use) { use_consistency_ = use; }
     bool used_consistency() const { return !prev_path_.empty(); }

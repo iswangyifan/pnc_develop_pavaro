@@ -37,6 +37,17 @@ class ConstraintProjection {
     closing_ = closing;
   }
 
+  // 持续往各参考线横移的车，BuildStepConstraints 之前调用。
+  void SetApproachingVehicles(const ApproachingVehicles* approaching) {
+    approaching_ = approaching;
+  }
+
+  // ApproachingVehicles 的键
+  static std::string ApproachKey(const std::string& ref_id,
+                                 const std::string& obs_id) {
+    return ref_id + "|" + obs_id;
+  }
+
   // 挑出本候选需要建约束的障碍物，并采样它们的逐步预测。
   bool CollectObstacles(
       Frame* const frame,
@@ -53,7 +64,8 @@ class ConstraintProjection {
   bool ProjectControl(const std::vector<Control>& U_traj,
                       AdmmData* const admm_data);
 
-  // 一步控制的上下限：幅值，加上相对上一步的转角速率。v 是这一步起点的车速。
+  // 一步控制的上下限：幅值、a >= -v/dt，以及相对上一步的转角速率。
+  // v 是这一步起点的车速；静止制动保持不是负运动学加速度。
   void ControlBounds(const Control& u_prev, double v, Control* const lo,
                      Control* const hi) const;
 
@@ -220,6 +232,11 @@ class ConstraintProjection {
   double LateralGapAtStart(const ConstraintObstacle& obs,
                            const State& x0) const;
 
+  // 种子在第 step 步之前按起点航向往 dir 一侧（1 左 / -1 右）横移超过
+  // kSeedTowardTol。按自车量不按路量：评估里比的是谁离它更近。
+  static bool SeedMovesToward(const std::vector<State>& X_ref, int step,
+                              int dir);
+
   // 是否横穿参考线：在动，按原始预测压进参考线半个车宽以内，且与切向夹角够大。
   // 是则返回压进来的那一步，否则 -1。
   int CrossingStep(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
@@ -241,10 +258,23 @@ class ConstraintProjection {
   double LonGapNow(const ConstraintObstacle& obs,
                    const std::vector<State>& X_ref, double* const dv) const;
 
-  // 挤压车是不是要切进来：持续往自车这边靠，且按它现在的横向速度贴到车身
-  // 之前，不靠自车刹车它就整个到了车头前面。
+  // 第 step 步自车车头到目标车尾的纵向车距，取不到自车轮廓时返回负无穷。
+  double LonGapAt(const ConstraintObstacle& obs,
+                  const std::vector<State>& X_ref, int step) const;
+
+  // 车尾领先自车车头超过纵向余量、比自车快，且前 3 s 预测里一直如此。
+  bool StaysAhead(const ConstraintObstacle& obs,
+                  const std::vector<State>& X_ref) const;
+
+  // 挤压车是不是要切进来：持续往自车这边靠、按现在的横速 5 s 内会贴上，且
+  // 贴上之前不靠自车刹车它就整个到了车头前面。contact_step 返回贴上那一步。
   bool IsClosingCutIn(const ConstraintObstacle& obs,
-                      const std::vector<State>& X_ref) const;
+                      const std::vector<State>& X_ref,
+                      int* const contact_step) const;
+
+  // 目标是不是真在往本候选参考线横移（跨帧确认过），返回横向速度，没在靠返回 0。
+  double ApproachSpeed(const ReferenceLineInfo& ref_info,
+                       const ConstraintObstacle& obs) const;
 
   // 参考轨迹陷进 polys 最深的那一步，没有则 -1。同时回传冲突起始步和累计步
   // 数，让调用方判来不来得及躲。i=0 是固定初始状态，不参与判定。
@@ -304,6 +334,7 @@ class ConstraintProjection {
   bool has_eudm_decision_ = false;
   bool eudm_allow_cross_lane_ = true;
   const ClosingVehicles* closing_ = nullptr;
+  const ApproachingVehicles* approaching_ = nullptr;
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
   Position initial_road_violation_ = Position::Zero();

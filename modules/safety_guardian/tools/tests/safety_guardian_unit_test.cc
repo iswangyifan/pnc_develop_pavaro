@@ -459,6 +459,69 @@ void TestCollisionQueryRefinesFirstFrontContact() {
              "contact after the time window must not count as overlap");
 }
 
+void TestCollisionQueryStartTimeClipsWithoutRebasing() {
+  WorldModelTrajectoryPoint start;
+  start.x = start.s = 2.0;
+  start.relative_time = 0.2;
+  start.theta = 0.0;
+  WorldModelTrajectoryPoint end = start;
+  end.x = end.s = 18.0;
+  end.relative_time = 1.8;
+  CollisionQueryVehicleShape body;
+  body.label = "body";
+  body.ego_front_offset_m = 0.1;
+  body.ego_rear_offset_m = 0.1;
+  body.ego_half_width_m = 0.1;
+  CollisionQueryObject object;
+  object.id = "early";
+  object.polygon = geom::BuildOrientedBox({5.0, 0.0}, 0.0, 0.1, 0.1);
+  CollisionQueryPathOptions options;
+  const auto ordinary = QueryPathCollision({start, end}, {object}, {body}, options);
+  ExpectTrue(ordinary.FindShape("body")->has_overlap,
+             "default query still detects the early contact");
+  options.min_consider_time_sec = 1.0;
+  const auto delayed = QueryPathCollision({start, end}, {object}, {body}, options);
+  ExpectTrue(!delayed.FindShape("body")->has_overlap,
+             "query start excludes contact entirely before 1 s");
+
+  object.polygon = geom::BuildOrientedBox({10.0, 0.0}, 0.0, 0.1, 0.1);
+  const auto boundary = QueryPathCollision({start, end}, {object}, {body}, options);
+  ExpectTrue(boundary.FindShape("body")->has_overlap && !boundary.pairs.empty(),
+             "interpolated query start retains contact at 1 s");
+  if (!boundary.pairs.empty()) {
+    ExpectNear(boundary.pairs.front().time_begin, 1.0, 1e-9,
+               "segment starts at the requested original time");
+    ExpectNear(boundary.pairs.front().ego_begin.x, 10.0, 1e-9,
+               "query start interpolates the ego position");
+  }
+
+  WorldModelObstacle::PredictionTrajectory prediction;
+  for (int i = 0; i <= 2; ++i) {
+    WorldModelObstacle::TrajectoryPoint point;
+    point.relative_time = i;
+    point.x = 10.0 * i;
+    point.theta = 0.0;
+    prediction.points.push_back(point);
+  }
+  object.selected_trajectory = &prediction;
+  object.prediction_half_length_m = 0.1;
+  object.prediction_half_width_m = 0.1;
+  WorldModelTrajectoryPoint at_one = start;
+  at_one.x = at_one.s = 10.0;
+  at_one.relative_time = 1.0;
+  const auto moving = QueryPathCollision({at_one}, {object}, {body}, options);
+  ExpectTrue(moving.FindShape("body")->has_overlap,
+             "selected prediction is sampled at original 1 s, not rebased 0 s");
+  const auto before = QueryPathCollision({start}, {object}, {body}, options);
+  ExpectTrue(!before.FindShape("body")->has_overlap,
+             "single point before query start is excluded");
+
+  options.max_consider_time_sec = 0.5;
+  const auto empty = QueryPathCollision({start, end}, {object}, {body}, options);
+  ExpectTrue(!empty.evaluated,
+             "query with end before start has no checked segment");
+}
+
 void TestCollisionQueryClassifiesLeftContact() {
   WorldModelTrajectoryPoint point;
   point.x = 0.0;
@@ -4940,11 +5003,26 @@ void TestDebugFrameSplitsComputedAndPublishedAlarms() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc > 1 && std::string(argv[1]) == "--collision-query-only") {
+    deepway::safety_guardian::TestGeometryPolygonOverlap();
+    deepway::safety_guardian::TestCollisionQueryRefinesFirstFrontContact();
+    deepway::safety_guardian::TestCollisionQueryStartTimeClipsWithoutRebasing();
+    deepway::safety_guardian::TestCollisionQueryClassifiesLeftContact();
+    deepway::safety_guardian::TestCollisionQueryClassifiesFrontLeftBySharedEdges();
+    deepway::safety_guardian::TestCollisionQueryClassifiesFrontThenLeftAsFront();
+    deepway::safety_guardian::TestCollisionQueryStartOverlapKeepsCurrentRegion();
+    deepway::safety_guardian::TestRefineContactRegionSideOvershootIsFront();
+    deepway::safety_guardian::TestDiagonalContactRetainsFrontCorner();
+    deepway::safety_guardian::TestCollisionQueryLeftSideEntryIsLeft();
+    deepway::safety_guardian::TestCollisionQueryBuildsArticulatedTrailerTrajectory();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   deepway::safety_guardian::TestInputConversionsPreserveGuardianFields();
   deepway::safety_guardian::TestControlPermissionStateMachineTransitions();
   deepway::safety_guardian::TestGeometryPolygonOverlap();
   deepway::safety_guardian::TestCollisionQueryRefinesFirstFrontContact();
+  deepway::safety_guardian::TestCollisionQueryStartTimeClipsWithoutRebasing();
   deepway::safety_guardian::TestCollisionQueryClassifiesLeftContact();
   deepway::safety_guardian::TestCollisionQueryClassifiesFrontLeftBySharedEdges();
   deepway::safety_guardian::TestCollisionQueryClassifiesFrontThenLeftAsFront();

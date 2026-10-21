@@ -24,6 +24,7 @@ struct LateralEscapeObstaclePolygon {
   bool prediction_unavailable = false;
   // Prediction id as decimal string, or "occ_polygon:<index>".
   std::string source_id;
+  double collision_check_start_time_sec = 0.0;
   bool has_velocity = false;
   double vx = 0.0;
   double vy = 0.0;
@@ -35,6 +36,7 @@ struct LateralEscapeObstaclePolygon {
 // SEARCH candidate collision time cap for !has_velocity polygons. Moving
 // polygons keep LateralEscapeConfig::candidate_collision_horizon_sec.
 constexpr double kCandidateStaticCollisionHorizonSec = 3.0;
+constexpr double kInitialOverlapCollisionCheckStartSec = 1.0;
 
 std::vector<WorldModelTrajectoryPoint> CollectLateralEscapeTrajectoryPoints(
     const EgoPredictedTrajectory& ego_predicted_trajectory);
@@ -48,8 +50,8 @@ std::vector<LateralEscapeObstaclePolygon>
 CollectLateralEscapeObstaclePolygons(const WorldModel& world_model,
                                      const SafetyGuardianConfig& config);
 
-// Corridor-overlap keep, plus drop objects that already overlap the current
-// buffered tractor box so peel-away search is not rejected at s=0.
+// Keep corridor and current-overlap objects. Current-overlap objects are
+// checked from 1 s so peel-away search is not rejected at s=0.
 std::vector<LateralEscapeObstaclePolygon>
 FilterLateralEscapeObstaclePolygonsForSearch(
     const std::vector<LateralEscapeObstaclePolygon>& obstacle_polygons,

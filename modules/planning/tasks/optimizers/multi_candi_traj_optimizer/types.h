@@ -103,7 +103,9 @@ struct ObstacleTreatment {
     kMarginConflict,
     kCutIn,
     kClosingSqueeze,  // 挤压车正往自车这边靠，要切进来
+    kAheadFaster,  // 领先车头超过纵向余量、比自车快，前 3 s 不会被追上
     kNoRoom,  // 避让上限内留不出余量
+    kRearOvertaker,  // 后面快速超上来、余量让不开：只守侧不刹
     kCrossing,
     kNoGeometry,
   };
@@ -116,6 +118,9 @@ struct ObstacleTreatment {
   // 挤压车要切进来：减速让它进来，横向最多守住自车此刻的位置，不补余量往
   // 另一侧躲；还并排时净距太近才让。
   bool closing = false;
+  // 纵向墙从这一步起建：挤压车是按横速算出的贴上那步，切入车是切进参考线那
+  // 步，之前它还没挡着，不用刹。
+  int lon_wall_step = 1;
   // 不让的后方超车和远端冲突：种子从这一步起已和它车身重叠（预测里它并进来
   // 了），出口检查从这步起不再拿它判拒
   int seed_overlap_step = -1;
@@ -157,7 +162,9 @@ struct ObstacleTreatment {
       case Reason::kMarginConflict: return "margin_conflict";
       case Reason::kCutIn: return "cut_in";
       case Reason::kClosingSqueeze: return "closing_squeeze";
+      case Reason::kAheadFaster: return "ahead_faster";
       case Reason::kNoRoom: return "no_room";
+      case Reason::kRearOvertaker: return "rear_overtaker";
       case Reason::kCrossing: return "crossing";
       case Reason::kNoGeometry: return "no_geometry";
     }
@@ -168,6 +175,10 @@ struct ObstacleTreatment {
 // 持续往自车这边横移的车：id → 朝自车的横向速度（m/s）。MCTO 跨帧去抖后
 // 给约束层。
 using ClosingVehicles = std::unordered_map<std::string, double>;
+
+// 持续往某条参考线横移的车："参考线 id|障碍物 id" → 朝它的横向速度（m/s）。
+// 跟领航车换道时参考线自己会扫进别的车道，所以按参考线量，不按自车位置量。
+using ApproachingVehicles = std::unordered_map<std::string, double>;
 
 // 障碍物在约束层的表示：本体轮廓 + 逐步预测 + 逐步碰撞多边形。
 // 约束层只认凸多边形：感知给多边形的直接用，给盒子的在 ObstacleSelector

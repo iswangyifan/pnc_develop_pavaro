@@ -12,7 +12,7 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Project moving-obstacle corners (over t = 0..min(2s, first collision TTC)
+// Project moving-obstacle corners (over t = 0..min(2s, first collision TTC + 0.5s)
 // when a finite nonnegative collision TTC is available; otherwise 0..2s)
 // and static-obstacle
 // corners (t = 0 only, s window v*3s), plus downsampled road boundaries

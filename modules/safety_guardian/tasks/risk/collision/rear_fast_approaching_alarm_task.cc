@@ -63,10 +63,8 @@ bool NearbyRear(const WorldModelObstacle& obstacle) {
          s > kNearbyRearSMinM && std::fabs(l) < kNearbyRearAbsLM;
 }
 
-double RearGapTtcSec(const WorldModelObstacle& obstacle) {
-  const double gap_m = -obstacle.sl_coordinate.SL_s;
-  return classified_alarm::SolveClosingTtcSec(gap_m, obstacle.vel_x_rel,
-                                              obstacle.accel_x_rel);
+double RearGapTtcSec(const WorldModelObstacle& obstacle, double gap_m) {
+  return classified_alarm::SolveClosingTtcSec(gap_m, obstacle.vel_x_rel, 0.0);
 }
 
 // Infer LC side from planning path lateral offset.
@@ -391,7 +389,7 @@ void RearFastApproachingAlarmTask::Reset() {
 
 bool RearFastApproachingAlarmTask::EvaluateRear(
     const WorldModelObstacle& obstacle, const EgoState& ego,
-    const RearFastApproachingAlarmConfig& config) const {
+    const RearFastApproachingAlarmConfig& config, double ego_rear_x) const {
   if (!classified_alarm::IsVehicle(obstacle)) {
     return false;
   }
@@ -408,11 +406,11 @@ bool RearFastApproachingAlarmTask::EvaluateRear(
   if (obstacle.vel_x_rel < std::max(0.0, config.min_closing_speed_mps)) {
     return false;
   }
-  const double gap_m = -obstacle.sl_coordinate.SL_s;
+  const double gap_m = RearApproachGapM(obstacle, ego_rear_x);
   if (!(std::isfinite(gap_m) && gap_m > 0.0)) {
     return false;
   }
-  const double gap_ttc = RearGapTtcSec(obstacle);
+  const double gap_ttc = RearGapTtcSec(obstacle, gap_m);
   return std::isfinite(gap_ttc) && gap_ttc < config.ttc_sec;
 }
 
@@ -473,6 +471,11 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   const bool change_left = lc_side == LaneChangeSide::kLeft;
 
   const EgoState& ego = frame->ego_model().State();
+  const bool trailer_jointed = frame->ego_model().HasChassis() &&
+                               frame->ego_model().Chassis().trailer_jointed;
+  const double ego_rear_x = collision_rear_filter::ActiveRearLongitudinalX(
+      trailer_jointed, root_config.ego_geometry.trailer,
+      root_config.ego_geometry.ego_rear_offset_m);
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();
@@ -510,14 +513,14 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     const bool min_closing_ok =
         closing &&
         obstacle.vel_x_rel >= std::max(0.0, config.min_closing_speed_mps);
-    const double gap_m = -obstacle.sl_coordinate.SL_s;
+    const double gap_m = RearApproachGapM(obstacle, ego_rear_x);
     double gap_ttc = 1.0e9;
     if (min_closing_ok && std::isfinite(gap_m) && gap_m > 0.0) {
-      gap_ttc = RearGapTtcSec(obstacle);
+      gap_ttc = RearGapTtcSec(obstacle, gap_m);
     }
     const LaneChangeSide obs_side = InferObstacleHmiSide(obstacle);
     const bool side_match = obs_side == lc_side;
-    const bool rear_ok = EvaluateRear(obstacle, ego, config);
+    const bool rear_ok = EvaluateRear(obstacle, ego, config, ego_rear_x);
     const bool hit = rear_ok && side_match;
     const char* gate = "none";
     if (hit) {

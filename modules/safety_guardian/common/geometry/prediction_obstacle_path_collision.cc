@@ -581,7 +581,8 @@ bool HasImminentPredictionObstacleCollision(
     const EgoPredictedTrajectory& predicted,
     const std::vector<WorldModelObstacle>& obstacles, bool trailer_jointed,
     const SafetyGuardianConfig& config, double imminent_ttc_sec,
-    bool exclude_currently_behind_ego) {
+    bool exclude_currently_behind_ego,
+    std::vector<PathCollisionTarget>* targets) {
   if (!predicted.HasTimeTrajectory()) {
     return false;
   }
@@ -591,6 +592,7 @@ bool HasImminentPredictionObstacleCollision(
   const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
       trailer_jointed, trailer_config, ego_geometry.ego_rear_offset_m);
   const double ignore_behind_m = tractor_config.ignore_behind_trailer_rear_m;
+  bool has_collision = false;
 
   for (const auto& obstacle : obstacles) {
     if (exclude_currently_behind_ego) {
@@ -625,7 +627,15 @@ bool HasImminentPredictionObstacleCollision(
                                          : clearance.closest_point.relative_time;
       if (IsImminentBodyHit(clearance.valid, clearance.body_clearance_m,
                             time_sec, imminent_ttc_sec)) {
-        return true;
+        if (targets == nullptr) return true;
+        PathCollisionTarget target;
+        target.obstacle_id = obstacle.id;
+        target.time_sec = time_sec;
+        target.path_s = clearance.contact_detail.valid
+            ? clearance.contact_detail.path_s : clearance.closest_point.s;
+        target.contact_detail = clearance.contact_detail;
+        targets->push_back(target);
+        has_collision = true;
       }
       continue;
     }
@@ -635,10 +645,17 @@ bool HasImminentPredictionObstacleCollision(
         trailer_jointed, /*debug=*/nullptr);
     if (IsImminentBodyHit(future.valid, future.body_clearance_m, future.time_sec,
                           imminent_ttc_sec)) {
-      return true;
+      if (targets == nullptr) return true;
+      PathCollisionTarget target;
+      target.obstacle_id = obstacle.id;
+      target.time_sec = future.time_sec;
+      target.path_s = future.ego_s;
+      target.contact_detail = future.contact_detail;
+      targets->push_back(target);
+      has_collision = true;
     }
   }
-  return false;
+  return has_collision;
 }
 
 }  // namespace safety_guardian

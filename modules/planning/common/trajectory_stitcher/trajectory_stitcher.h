@@ -7,6 +7,7 @@
 
 #include <vector>
 
+#include "common/local_view.h"
 #include "common/trajectory/publishable_trajectory.h"
 #include "truck_state.pb.h"
 #include "hnp_status.pb.h"
@@ -23,7 +24,7 @@ class TrajectoryStitcher {
       const pnc::TruckState& truck_state,
       const pnc::HNPStatus* const hnp_status,
       const pnc::SafetyOutput* const safety_output,
-      const bool safety_guardian_emergency_steering_required,
+      const SafetyGuardianRequest& safety_guardian_request,
       const planning::LaneBreakDeciderStatus& lane_break_status,
       const pnc::GlobalLocalizeState& global_loc_state,
       const pnc::HNPStatus::Status last_hnp_status,

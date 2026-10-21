@@ -14,8 +14,8 @@
 > **近期口径（总览摘要，细读拆分文档）：**  
 > - `GradeTtcAndDecelProximity`：升档入口 + gap/req/TTC OR；`lon_brake` τ=**0.5**、gain=**1.2**、d_s=**3/3/3/3/4/4.5**  
 > - FCW `overlap_hit` 排除 \|Δh\|≥**150°**（交给逆行）；编队用 `QueryPlanningTrajectory`  
-> - 后方快近 `consecutive=3`、`deviation_source_mask=7`；其余分类多数 `consecutive=2`  
-> - 流水线后 `SuppressSameIdClassifiedHmiAlarms`；观察员紧急确认默认关  
+> - 后方快近 `deviation_source_mask=7`；分类 `consecutive=2`  
+> - 流水线后 `SuppressSameIdClassifiedHmiAlarms`；观察员紧急确认当前 conf **开**  
 > - `require_hnp_ready_to_run`：仍跑流水线，只抑制控车输出；`configured_level=ALERT_ONLY`  
 > - 障碍方向 `obstacle_direction_source=fitted` + native `speed_accel` + lon-CA
 
@@ -345,7 +345,7 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 
 #### 7.2.2 PlanningMonitorTask
 
-- 规划画龙：转角超 **30°**，|Ay|≥**0.15** 为 veto；成对窗 **6 s**（半周期≥**0.4 s**）/ 总窗 **14 s**；峰峰值 ≥**40°**；|手轮|>**150°** 清零+**2.5 s** 冷却；变道状态/转向灯抑制；曲率前馈可解释则不计半周期；≥`sway_min_count` 一级、≥`sway_brake_min_count` 二级；须 `v_ego>3 m/s`；不开盒。
+- 规划画龙：三路径 OR — **A** 振荡 / **B** corner_mag∧yaw_mag（\|yaw\|≥8，同号≤1.5s）/ **C** 单次大摆；单独 mag 不报；成对窗 **6 s**（半周期≥**0.4 s**）/ 总窗 **14 s**；变道/转向灯抑制；须 `v_ego>3 m/s`；当前关二级升级；不开盒。
 - 持续压线：检查规划轨迹与车道边界关系，通过时序累计确认异常。底盘 `ipts_function_mode_req == TRAJ_FOLLOW(2)` 时跳过（`planning_monitor.skip_crosslane_in_follow_mode`，对齐 safety_monitor 跟车模式不判断）。
 
 当前这些检查写入 `PrimaryDriverModel.issues` 与 Risk Ledger，并点对应 HMI 通道（画龙一级 `ego_sway_warn`、二级 `ego_sway_brake`）。不直接开盒控车。

@@ -419,9 +419,16 @@ void PlanningNode::safety_guardian_callback(
       msg && msg->has_control() &&
       msg->control().has_emergency_steering_required() &&
       msg->control().emergency_steering_required();
+  const bool emergency_brake =
+      msg && msg->has_control() &&
+      msg->control().has_emergency_brake_required() &&
+      msg->control().emergency_brake_required();
   std::unique_lock<std::shared_mutex> lock(
       deepway::planning::LocalView::safety_guardian_mutex);
-  local_view_.safety_guardian_emergency_steering_required = emergency_steering;
+  local_view_.safety_guardian_request.emergency_steering_required =
+      emergency_steering;
+  local_view_.safety_guardian_request.emergency_brake_required =
+      emergency_brake;
 }
 
 void PlanningNode::trailer_detection_callback(
