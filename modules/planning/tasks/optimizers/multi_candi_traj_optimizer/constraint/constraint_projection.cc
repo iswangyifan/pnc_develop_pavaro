@@ -1542,6 +1542,7 @@ void ConstraintProjection::AppendRoadHalfPlanes(
 
     rb.has_bound = true;
     rb.n = n;
+    rb.proj_point = o;
     rb.lo = lower.b;
     rb.hi = -upper.b;
     rb.road_lo = n.dot(o) + road_lo_l;
@@ -1989,6 +1990,47 @@ ConstraintProjection::CheckOutputPenetration(
   out.crossing_full = crossing_max;
   out.rejected = body_max > kMaxBodyOverlap;
   return out;
+}
+
+std::vector<ConstraintProjection::StepBoundInfo>
+ConstraintProjection::GetStepBounds() const {
+  std::vector<StepBoundInfo> result;
+  result.reserve(step_road_.size());
+  for (const auto& sr : step_road_) {
+    StepBoundInfo info;
+    info.n = sr.n;
+    info.proj_point = sr.proj_point;
+    info.lo = sr.lo;
+    info.hi = sr.hi;
+    info.road_lo = sr.road_lo;
+    info.road_hi = sr.road_hi;
+    info.has_bound = sr.has_bound;
+    info.road_hard = sr.road_hard;
+    result.push_back(info);
+  }
+  return result;
+}
+
+std::vector<ConstraintProjection::ObstacleBoundInfo>
+ConstraintProjection::GetObstacleBounds() const {
+  std::vector<ObstacleBoundInfo> result;
+  result.reserve(obstacles_.size());
+  for (const auto& obs : obstacles_) {
+    if (obs.obstacle_ptr == nullptr) continue;
+    ObstacleBoundInfo info;
+    info.obstacle_id = obs.obstacle_ptr->id();
+    // Use collision_polys (Minkowski sum) for constraint visualization
+    info.polygons_per_step.reserve(obs.collision_polys.size());
+    for (const auto& poly : obs.collision_polys) {
+      if (poly.valid && !poly.vertices.empty()) {
+        info.polygons_per_step.push_back(poly.vertices);
+      } else {
+        info.polygons_per_step.push_back({});
+      }
+    }
+    result.push_back(info);
+  }
+  return result;
 }
 
 }  // namespace planning

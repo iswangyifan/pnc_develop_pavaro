@@ -77,13 +77,17 @@ class MultiCandiTrajOptimizer : public Task {
   bool SolveCandidates(
       Frame* const frame, std::vector<CandidateTrajectory>* candidates,
       std::vector<std::vector<State>>* all_optimized_states,
-      std::vector<std::vector<Control>>* all_optimized_controls);
+      std::vector<std::vector<Control>>* all_optimized_controls,
+      std::vector<std::vector<ConstraintProjection::StepBoundInfo>>* all_step_bounds,
+      std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>>* all_obstacle_bounds);
 
   bool EvaluateAndOutput(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const std::vector<std::vector<State>>& all_optimized_states,
-      const std::vector<std::vector<Control>>& all_optimized_controls);
+      const std::vector<std::vector<Control>>& all_optimized_controls,
+      const std::vector<std::vector<ConstraintProjection::StepBoundInfo>>& all_step_bounds,
+      const std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>>& all_obstacle_bounds);
 
   // EUDM 断供时用上一帧被采纳的轨迹向前平移一个周期顶上；连续断供超过阈值
   // 才降级到紧急停车。
@@ -148,6 +152,10 @@ class MultiCandiTrajOptimizer : public Task {
   // 各车往自车这边横移已连续几帧；本帧达标的车和它朝自车的横向速度。
   std::unordered_map<std::string, int> closing_frames_;
   ClosingVehicles closing_speed_;
+
+  // 当前帧最优候选的约束边界数据，用于可视化
+  std::vector<ConstraintProjection::StepBoundInfo> last_step_bounds_;
+  std::vector<ConstraintProjection::ObstacleBoundInfo> last_obstacle_bounds_;
 };
 
 }  // namespace planning

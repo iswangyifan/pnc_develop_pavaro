@@ -17,6 +17,7 @@
 #include "platoon/lead_vehicle.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/path_speed_post_optimizer.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/visualization/debug_visualization.h"
 
 namespace deepway {
 namespace planning {
@@ -86,8 +87,10 @@ bool MultiCandiTrajOptimizer::Process(
 
   std::vector<std::vector<State>> all_optimized_states;
   std::vector<std::vector<Control>> all_optimized_controls;
+  std::vector<std::vector<ConstraintProjection::StepBoundInfo>> all_step_bounds;
+  std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>> all_obstacle_bounds;
   if (!SolveCandidates(frame, &candidates_, &all_optimized_states,
-                       &all_optimized_controls)) {
+                       &all_optimized_controls, &all_step_bounds, &all_obstacle_bounds)) {
     // EUDM 断供或候选全部求解失败。整帧判失败会让下游拿不到轨迹，改成用上一帧
     // 结果顶上。
     return FallbackToLastTrajectory(reference_line_info);
@@ -96,7 +99,7 @@ bool MultiCandiTrajOptimizer::Process(
   step_start = pnc::Time::WallNowInSeconds();
 
   if (!EvaluateAndOutput(frame, reference_line_info, all_optimized_states,
-                         all_optimized_controls)) {
+                         all_optimized_controls, all_step_bounds, all_obstacle_bounds)) {
     return false;
   }
   const double t_eval_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
@@ -440,9 +443,13 @@ std::vector<CandidateTrajectory> MultiCandiTrajOptimizer::BuildCandidates(
 bool MultiCandiTrajOptimizer::SolveCandidates(
     Frame* const frame, std::vector<CandidateTrajectory>* const candidates,
     std::vector<std::vector<State>>* const all_optimized_states,
-    std::vector<std::vector<Control>>* const all_optimized_controls) {
+    std::vector<std::vector<Control>>* const all_optimized_controls,
+    std::vector<std::vector<ConstraintProjection::StepBoundInfo>>* const all_step_bounds,
+    std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>>* const all_obstacle_bounds) {
   all_optimized_states->clear();
   all_optimized_controls->clear();
+  all_step_bounds->clear();
+  all_obstacle_bounds->clear();
   if (candidates->empty()) {
     return false;
   }
@@ -450,6 +457,8 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
   const size_t num = candidates->size();
   std::vector<std::vector<State>> states(num);
   std::vector<std::vector<Control>> controls(num);
+  std::vector<std::vector<ConstraintProjection::StepBoundInfo>> step_bounds(num);
+  std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>> obstacle_bounds(num);
   std::vector<uint8_t> success(num, 0);
 
   Control u_prev_init;
@@ -475,6 +484,10 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
             solver.Solve(init_state_, u_prev_init, candidate.controls,
                          candidate.reference, frame, candidate.ref_line_info,
                          &states[i], &controls[i]));
+        if (success[i]) {
+          step_bounds[i] = solver.GetStepBounds();
+          obstacle_bounds[i] = solver.GetObstacleBounds();
+        }
         if (success[i] || !solver.used_consistency()) {
           break;
         }
@@ -495,6 +508,8 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
     solved.push_back(std::move((*candidates)[i]));
     all_optimized_states->push_back(std::move(states[i]));
     all_optimized_controls->push_back(std::move(controls[i]));
+    all_step_bounds->push_back(std::move(step_bounds[i]));
+    all_obstacle_bounds->push_back(std::move(obstacle_bounds[i]));
   }
   *candidates = std::move(solved);
 
@@ -509,7 +524,9 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     const std::vector<std::vector<State>>& all_optimized_states,
-    const std::vector<std::vector<Control>>& all_optimized_controls) {
+    const std::vector<std::vector<Control>>& all_optimized_controls,
+    const std::vector<std::vector<ConstraintProjection::StepBoundInfo>>& all_step_bounds,
+    const std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>>& all_obstacle_bounds) {
   const auto& obstacles = frame->obstacles();
 
   std::vector<EvaluatorCandidate> eval_candidates;
@@ -566,7 +583,27 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
     last_pose_ = pnc::TruckStateProvider::localize_pose();
     consecutive_fallback_count_ = 0;
     ADEBUG << "last_best_lane_id_: " << last_best_lane_id_;
+
+    // Draw EUDM-MCTO debug chart: EUDM #1 vs MCTO best
+    DrawEudmMctoDebugInfo(internal_,
+                          all_optimized_states[target_index],
+                          frame,
+                          candidates_[target_index].label);
+
+    // Save step bounds for visualization
+    last_step_bounds_ = all_step_bounds[target_index];
+    last_obstacle_bounds_ = all_obstacle_bounds[target_index];
+
+    // Draw MCTO debug chart with constraints
+    DrawMctoDebugInfo(internal_,
+                      all_optimized_states[target_index], candidates_[target_index].ref_line_info,
+                      last_step_bounds_, last_obstacle_bounds_,
+                      task_config_.time_step());
   }
+
+  // Draw EUDM top candidates debug chart from raw EUDM data (always, regardless of best_idx)
+  DrawEudmTopCandidatesDebugInfo(internal_, frame, 3);
+
   return true;
 }
 
