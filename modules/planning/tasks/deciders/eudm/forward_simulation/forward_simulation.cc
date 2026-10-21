@@ -46,6 +46,57 @@ DEFINE_bool(enable_platoon_collision_virtual_obstacle, true,
 DEFINE_bool(enable_eudm_lc_steer_avoidance, true,
             "enable eudm lane-change side obstacle avoidance");
 
+namespace {
+// 卡车-挂车全局绑定表：trailer obst_id -> (leading_id, 成功帧计数)。
+// 计数满 4 即永久绑定（同帧只计一次）；
+// 任一 id 不在场景 key_obstacles 中即删除。
+// 注意：planning 回调逐帧轮换线程池 worker 线程执行（实测 TID 每帧不同），
+// 但帧间串行无并发，故用进程共享表（不能用 thread_local，否则跨帧丢失）。
+struct TruckTrailerPairBinding {
+  std::string leading_id;
+  int success_count = 0;
+  double last_count_time = -1.0;  // 最近计数的 planning_start_time
+};
+std::unordered_map<std::string, TruckTrailerPairBinding>
+    g_truck_trailer_pair_bindings;
+
+// 卡车-挂车全局绑定清理：trailer 或 leading 任一 id 不在
+// frame->eudm_data()->key_scenarios() 的关键障碍物集合中即删除。
+// 每 planning 帧在 SimulationInit 调用一次。
+void CleanTruckTrailerBindings(Frame* const frame) {
+  const auto in_key_obs = [&](const std::string& id) {
+    for (const auto& scenario : frame->eudm_data()->key_scenarios()) {
+      for (const auto& obst : scenario.key_obstacles()) {
+        if (obst.id() == id) return true;
+      }
+    }
+    return false;
+  };
+  for (auto it = g_truck_trailer_pair_bindings.begin();
+       it != g_truck_trailer_pair_bindings.end();) {
+    if (!in_key_obs(it->first) || !in_key_obs(it->second.leading_id)) {
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] TruckTrailerBinding: removing binding for obst_id="
+              << it->first;
+      }
+      it = g_truck_trailer_pair_bindings.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  if (FLAGS_enable_eudm_debug_print) {
+    std::string dump;
+    for (const auto& kv : g_truck_trailer_pair_bindings) {
+      dump += kv.first + "->{leading=" + kv.second.leading_id +
+              ",cnt=" + std::to_string(kv.second.success_count) +
+              ",last_t=" + std::to_string(kv.second.last_count_time) + "} ";
+    }
+    AINFO << "[EUDM/ForwardSim] TruckTrailerBinding: after clean size="
+          << g_truck_trailer_pair_bindings.size() << " [" << dump << "]";
+  }
+}
+}  // namespace
+
 thread_local std::unordered_map<std::string, std::vector<ForwardSimulation::ObstacleInfo>>
     ForwardSimulation::obstacle_groups_;
 thread_local std::vector<pnc::PathPoint> ForwardSimulation::shifted_path_;
@@ -254,6 +305,7 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
 }
 
 bool ForwardSimulation::SimulationInit(Frame* const frame) {
+  CleanTruckTrailerBindings(frame);
   const auto& pnc_start = frame->planning_start_point();
   wheel_base_ =
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
@@ -549,6 +601,14 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame,
           (obs_is_static_[obst->id()] && ct.v() < 0.5) ||
           perception_obst.sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
           perception_obst.sub_type() == pnc::PerceptionObstacle::ST_OTHER_CONE;          
+      // 已永久绑定：构建时直接恢复配对标志。
+      const auto bound_it = g_truck_trailer_pair_bindings.find(obst->id());
+      if (bound_it != g_truck_trailer_pair_bindings.end() &&
+          bound_it->second.success_count >= 4) {
+        auto& new_obs = obstacle_groups_[obst->target_lane_id()].back();
+        new_obs.is_truck_trailer_pair = true;
+        new_obs.truck_trailer_leading_id = bound_it->second.leading_id;
+      }
       break;
     }
   }
@@ -2664,7 +2724,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
       const bool is_ego_leading = (obst_info.obst_id == ego_leading_id);
       if ((obst_info.is_lead_vehicle &&
            LeadVehicle::Instance()->is_valided()) ||
-          is_ego_leading) {
+          (is_ego_leading && !obst_info.is_truck_trailer_pair)) {
         if (obst_info.is_lead_vehicle && lead_precomputed_ &&
             lead_precomputed_step_index_ <
                 static_cast<int>(lead_precomputed_steps_.size())) {
@@ -2893,6 +2953,16 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
           if (pair_gap < pair_gap_threshold && pair_speed_diff < pair_speed_diff_threshold && is_truck_type) {
               obst_info.is_truck_trailer_pair = true;
               obst_info.truck_trailer_leading_id = leading_id;
+              // 按 planning 帧去重计数（间隔 >=0.04s 才算新帧），满 4 次永久绑定。
+              auto& binding = g_truck_trailer_pair_bindings[obst_info.obst_id];
+              if (binding.leading_id != leading_id) {
+                binding = {leading_id, 0, -1.0};  // leading 变化，重新计数
+              }
+              const double frame_time = frame->planning_start_time();
+              if (binding.success_count < 4 &&
+                  frame_time >= binding.last_count_time + 0.04) {
+                binding.last_count_time = frame_time;                
+              }
               if (FLAGS_enable_eudm_debug_print) {
                 AINFO << "[EUDM/ForwardSim] OtherAgents: obst_id="
                       << obst_info.obst_id
@@ -2974,7 +3044,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
       // the PurePursuit lateral controller at a constant speed (uniform motion).
       // When protection_collision is true, the obstacle should follow the lane
       // reference line instead, so skip this branch and fall through to IDM+PP.
-      if (leading_lon_state(0) >= 1e3 && !obst_info.prediction_traj.empty()) {
+      if (leading_lon_state(0) >= 1e3 && !obst_info.prediction_traj.empty() &&
+          !obst_info.is_truck_trailer_pair) {
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] OtherAgents: obst_id=" << obst_info.obst_id
           << " using PP tracking prediction trajectory, traj_size="
@@ -3124,10 +3195,10 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] OtherAgents: obst_id=" << obst_info.obst_id
           << " truck-trailer pair propagation"
-          << " v=" << next_point.v()
+          << " v=" << obst_info.pt.v()
           << " a=" << truck_trailer_acc
           << " steer=" << steer_angle
-          << " t=" << next_point.relative_time();
+          << " t=" << obst_info.pt.relative_time();
         }
         continue;
       }
@@ -4292,9 +4363,11 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
         // Only consider obstacles ahead of the ego.
         double longi_dist = obs_sl_on_lane.start_s() - ego_sl_boundary.end_s();
         
-        if (longi_dist <= -3.0) {
+        // 后方容差随目标车长缩放：允许 obs 前缘落后自车前缘至多 obs.length
+        if (longi_dist <= -obs.length) {
           if (FLAGS_enable_eudm_debug_print) {
-            AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip obs_id=" << obs.obst_id << " reason=longi_dist_too_small";
+            AINFO << "[EUDM/ForwardSim] find_leading_on_lane: skip obs_id=" << obs.obst_id << " reason=longi_dist_too_small"
+                  << " longi_dist=" << longi_dist << " thresh=" << -obs.length;
           }
           continue;
         }
@@ -4388,7 +4461,24 @@ bool ForwardSimulation::FindEgosLeadingVehicle(
         if (longi_dist < min_longi_dist) {
           min_longi_dist = longi_dist;
           min_obst_id = obs.obst_id;
-          min_lon_state = LonState(longi_dist, obs.pt.v(), obs.pt.a());
+          // 若障碍物航向与自车航向差 > 70°，将其速度投影到车道参考线切线方向
+          // （与 FindLeadVehicleOnLeaderRefLine 保持一致，加速度不投影）。
+          double leading_v = obs.pt.v();
+          const double heading_diff = std::fabs(pnc::NormalizeAngle(
+              obs.pt.path_point().theta() - initial_point.path_point().theta()));
+          if (heading_diff > 70.0 * M_PI / 180.0) {
+            const double lane_heading = lane_ref_line->reference_line()
+                .GetReferencePoint(obs_sl_on_lane.start_s()).theta();
+            const double proj = std::cos(
+                pnc::NormalizeAngle(obs.pt.path_point().theta() - lane_heading));
+            leading_v *= proj;
+            if (FLAGS_enable_eudm_debug_print) {
+              AINFO << "[EUDM/ForwardSim] find_leading_on_lane: heading-diff "
+                    << heading_diff * 180.0 / M_PI << " deg, obs_id="
+                    << obs.obst_id << " v proj factor=" << proj;
+            }
+          }
+          min_lon_state = LonState(longi_dist, leading_v, obs.pt.a());
           found = true;
         }
       }
@@ -4608,11 +4698,10 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(
       if (longi_dist < min_longi_dist) {
         min_longi_dist = longi_dist;
         leading_vehicle->first = obs.obst_id;
-        // 若障碍物航向与自车航向差 > 80°，将其速度投影到领航参考线切线方向
         double leading_v = obs.pt.v();
         const double heading_diff = std::fabs(pnc::NormalizeAngle(
             obs.pt.path_point().theta() - initial_point.path_point().theta()));
-        if (heading_diff > 80.0 * M_PI / 180.0) {
+        if (heading_diff > 70.0 * M_PI / 180.0) {
           const double lane_heading = leader_ref_line->reference_line()
               .GetReferencePoint(obs_sl_on_leader.start_s()).theta();
           leading_v = obs.pt.v() * std::cos(
@@ -4674,7 +4763,9 @@ void ForwardSimulation::FindObstsLeadingVehicle(
   // 2. Scan ALL lanes in obstacle_groups_ for leading obstacles.
   for (const auto& kv : obstacle_groups_) {
     for (const auto& obs : kv.second) {
-      if (obs.obst_id == current_obst.obst_id) continue;
+      if (obs.obst_id == current_obst.obst_id) {
+        continue;
+      }
 
       // Project the obstacle onto the current lane's reference line.
       // Same-lane obstacles already have sl_boundary on this line;
@@ -4689,7 +4780,9 @@ void ForwardSimulation::FindObstsLeadingVehicle(
         const pnc::Vec2d rel = obs_xy - cur_xy;
         const double rough_longi = rel.x() * heading_dir.x() +
                                    rel.y() * heading_dir.y();
-        if (rough_longi < -3.0) continue;
+        if (rough_longi < -3.0) {
+          continue;
+        }
         if (!current_ref_line->reference_line().GetSLBoundaryFast(
                 obs.bounding_box, &obs_sl_on_current)) {
           continue;
@@ -4699,7 +4792,9 @@ void ForwardSimulation::FindObstsLeadingVehicle(
       // Check if the obstacle is ahead of the current obstacle.
       // const double longi_dist = obs_sl_on_current.start_s() - cur_end_s;
       // if (longi_dist <= -1.0) continue;
-      if (obs_sl_on_current.end_s() < cur_end_s - 1.0) continue;
+      if (obs_sl_on_current.end_s() < cur_end_s - 1.0) {
+        continue;
+      }
       // Check lateral overlap: the obstacle's edge must intrude into the
       // current lane (i.e. its lateral extent overlaps with the lane
       // boundaries [-half_width, +half_width]).
@@ -4714,7 +4809,22 @@ void ForwardSimulation::FindObstsLeadingVehicle(
       // laterally (same lateral corridor on the current lane); otherwise it
       // should not be treated as the current obstacle's leading vehicle.
       if (obs_l_min >= cur_l_max + 0.2 || obs_l_max <= cur_l_min - 0.2) {
-        continue;
+        // 仅当本车是 FREIGHT_HAULER 时：横向虽不交叠，但 obs 在其航向正前方
+        // 且沿航向距离 < 2.5m 仍保留为前车候选（卡车纵向错位场景）。
+        const bool ahead_on_heading =
+            current_obst.sub_type ==
+                pnc::PerceptionObstacle::ST_FREIGHT_HAULER &&
+            IsObstacleInFront(current_obst.bounding_box, obs.bounding_box,
+                              -0.3) &&
+            FrontDistanceAlongHeading(current_obst.bounding_box,
+                                      obs.bounding_box) < 2.5;
+        if (!ahead_on_heading) {
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] FindObstsLeadingVehicle: skip obs="
+                  << obs.obst_id << " reason=no_lateral_overlap";
+          }
+          continue;
+        }
       }
 
       // If the candidate leading vehicle is the ego, only treat it as a
