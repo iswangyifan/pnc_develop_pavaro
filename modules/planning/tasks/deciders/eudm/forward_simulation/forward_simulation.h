@@ -189,6 +189,33 @@ class ForwardSimulation {
       std::string* gap_front_id, std::string* gap_rear_id,
       std::string* gap_lane_id = nullptr);
 
+  // 自车车道上、自车前方不远处（纵向间隙 < 30m）、明显慢于自车规划起点速度、
+  // 且慢于加塞车（cut_in_v，传负值则不检查该项）的最近社会车辆（阻挡慢车）。
+  // 返回其 id（无则空串），out_speed 输出其速度。领航车、自车、静态/行人/锥桶
+  // 都不算。用于加塞改判的追及判定（FindGapVehicles）。
+  std::string FindEgoLaneSlowVehicle(
+      Frame* const frame, const pnc::Box2d& ego_box,
+      const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
+      const std::string& target_lane_id, const std::string& lead_id,
+      double cut_in_v, double* out_speed, double* out_longi);
+
+  // 加塞追及判定（FindGapVehicles 改判触发条件调用）：窗口内终点位置比较——
+  // 自车以前瞻速度 + 舒适加速度上限推进，前方有阻挡慢车时终点被限制在
+  // “慢车终点位置 − 安全距离”以内；加塞车保持速度推进。窗口结束时与加塞车
+  // 的剩余距离满足“明显缩短（≥ kCatchUpCloseRatio×当前落后量，比例与窗口无关）”
+  // 或“绝对贴近（≤ 允许剩余距离 = min_ego_to_cut_in_dist × kCatchUpCloseRatio ×
+  // 窗口比例）”任一即判为可追上（返回 false），否则返回
+  // true（改判 gap front 为加塞车，自车跟到其后方）。
+  // min_ego_to_cut_in_dist：调用处算好的“自车明显落后加塞车”基准距离。
+  // ego_lane_slow_v / ego_lane_slow_dist：自车道前方阻挡慢车的速度（无阻挡传
+  // 负值）及其与自车的纵向间距。
+  bool GapCutInCatchUpInfeasible(
+      const ObstacleInfo& cut_in_obst, double lag_dist,
+      double min_ego_to_cut_in_dist, double ego_v,
+      double action_remaining_time, double ego_lane_slow_v,
+      double ego_lane_slow_dist,
+      const EudmScenario* const scenario) const;
+
   // Determine the reference line on which the gap should be looked up for a
   // given action. For lane change actions, uses the target lane (current
   // behavior). For follow mode (PLATOON_FOLLOWING), if the ego is changing
@@ -496,6 +523,12 @@ class ForwardSimulation {
   static bool lead_precomputed_;
   static std::vector<LightObstacleInfo> lead_precomputed_steps_;
   static int lead_precomputed_step_index_;
+
+  // 当前 future 整个动作序列（第 1 层起）仿真结束时的相对时间，在
+  // SimulateOneFuture 里计算。追及判定（FindGapVehicles）用它换算“剩余仿真
+  // 时间”（= sim_horizon_end_time_ − 当前仿真时刻），避免用单层 during_time
+  // 减跨层累计的时间导致后续层剩余时间恒为 0。
+  double sim_horizon_end_time_ = 0.0;
 };
 
 } // namespace planning
