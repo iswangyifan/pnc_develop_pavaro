@@ -27,6 +27,10 @@ constexpr double kClosingContactTime = 5.0;  // s
 constexpr double kClosingHeadway = 0.5;  // s
 // 车尾领先、比自车快的车，前这么久都没被追上就不躲也不刹。
 constexpr double kAheadCheckTime = 3.0;  // s
+// 从后面超上来的车比自车快这么多，余量让不开时不为它刹车（L4-38702）。
+constexpr double kOvertakerMinDv = 3.0;  // m/s
+// 种子朝它那边横移超过这么多，就算往它那边靠，照常让。
+constexpr double kSeedTowardTol = 0.2;  // m
 
 // 转角速率上限由它换算：横向 jerk ≈ v²·δ̇/L。
 constexpr double kLatJerkLimit = 1.0;  // m/s^3
@@ -785,6 +789,18 @@ int ConstraintProjection::SeedOverlapStep(
   return -1;
 }
 
+bool ConstraintProjection::SeedMovesToward(const std::vector<State>& X_ref,
+                                           const int step, const int dir) {
+  const Position n0(-std::sin(X_ref[0](2)), std::cos(X_ref[0](2)));
+  for (int i = 1; i <= step; ++i) {
+    if (dir * n0.dot(X_ref[i].head<2>() - X_ref[0].head<2>()) >
+        kSeedTowardTol) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool ConstraintProjection::LateralClearAtStart(const ConstraintObstacle& obs,
                                                const State& x0) const {
   return LateralGapAtStart(obs, x0) > 0.0;
@@ -879,6 +895,7 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   const ConvexCollisionPoly& geo_first =
       obs.geo_polys[first_idx].valid ? obs.geo_polys[first_idx]
                                      : obs.collision_polys[first_idx];
+  bool fast_overtaker = false;
   if (-SupportValue(geo_first, -t_first) <=
       t_first.dot(X_ref[first_idx].head<2>())) {
     const State& obs_first = obs.prediction[first_idx];
@@ -893,6 +910,7 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
       out.seed_overlap_step = SeedOverlapStep(obs, X_ref);
       return out;
     }
+    fast_overtaker = !body_conflict && out.dv > kOvertakerMinDv;
   }
 
   // 车身不撞、预测里切进参考线的，远近按切进那一步判：余量开始不够的那一步
@@ -1060,6 +1078,13 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   // 不撞就只让横向，不为它刹车。
   if (out.side > 0 ? left_feasible : right_feasible) {
     out.action = Action::kPass;
+  } else if (fast_overtaker &&
+             !SeedMovesToward(X_ref, worst_idx, -out.side)) {
+    // 后面快速超上来、只是余量不够的车，几秒就过去了，刹车也换不来横向余量：
+    // 只守侧不刹。往它那边靠的候选照常让，否则它不吃让行减速，在评估里反超
+    // 被选中，路径往车那边跳（L4-38702）。
+    out.action = Action::kPass;
+    out.reason = Reason::kRearOvertaker;
   } else {
     out.action = !body_conflict && IsStationary(obs) ? Action::kPass
                                                      : Action::kYield;
