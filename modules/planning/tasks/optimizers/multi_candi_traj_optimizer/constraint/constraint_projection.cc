@@ -1397,11 +1397,14 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       }
     }
 
-    // 法向取"从碰撞多边形最近点指向种子"，读出贴合障碍物几何的墙。
+    // 法向取"从碰撞多边形最近点指向种子"，读出贴合障碍物几何的墙。挤压车只
+    // 守横向净距，用纯横向：它斜着切进来时法向后倾，横向让不开就变成按缺口
+    // 十几倍往后退，刹到底（L4-39846）。纵向让多少归上面的纵向墙。
     const Position n_side = treat.side > 0 ? n_ego : -n_ego;
     Position n = n_side;
     const Position sep = p_ref - NearestPointOnConvex(geo, p_ref);
-    if (sep.norm() > 1e-6 && SignedDistance(geo, p_ref) > 0.0) {
+    if (!treat.squeeze && sep.norm() > 1e-6 &&
+        SignedDistance(geo, p_ref) > 0.0) {
       const Position n_geo = sep.normalized();
       const double lon = n_geo.dot(t_ego);
       const Position t_obs(std::cos(obs.prediction[i](2)),
