@@ -16,6 +16,7 @@
 #include "common/debug/frenet_fit_debug.h"
 #include "common/guardian/guardian_output.h"
 #include "common/debug/occ_collision_debug.h"
+#include "common/debug/planner_sway_debug.h"
 #include "common/debug/prediction_obstacle_collision_debug.h"
 #include "common/debug/task_trace_debug.h"
 #include "common/ego/planning_path_collision_result.h"
@@ -792,6 +793,7 @@ struct SafetyGuardianDebugFrame {
   std::vector<DebugOccPolygon> processed_occ_polygons;
   DebugEgoRegionMap ego_region_map;
   OccCollisionDebug occ_collision;
+  PlannerSwayDebug planner_sway;
   PredictionObstacleCollisionDebug prediction_obstacle_collision;
   PlanningPathCollisionResult planning_path_collision;
   std::vector<DebugRiskTrigger> risk_triggers;

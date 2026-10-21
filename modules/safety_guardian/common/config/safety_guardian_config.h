@@ -275,6 +275,28 @@ struct PlanningTrajectorySanityConfig {
   double min_delta_time_sec = -1.0e-3;
 };
 
+// One sway OR-channel: signed scalar half-cycle + peak-to-peak gates.
+struct SwayChannelConfig {
+  // Half-cycle exceed gate (|x| > thresh). Units: deg / m / deg/s by channel.
+  double thresh = 0.0;
+  std::size_t warn_count = 3;
+  std::size_t brake_count = 5;
+  // Peak-to-peak over sway_total_window_sec for warn / brake.
+  double warn_ptp = 0.0;
+  double brake_ptp = 0.0;
+  // EMA alpha per frame; <=0 disables filtering.
+  double filter_alpha = 0.7;
+};
+
+inline SwayChannelConfig MakeSwayChannel(double thresh, double warn_ptp,
+                                         double brake_ptp) {
+  SwayChannelConfig channel;
+  channel.thresh = thresh;
+  channel.warn_ptp = warn_ptp;
+  channel.brake_ptp = brake_ptp;
+  return channel;
+}
+
 struct PlanningMonitorConfig {
   bool enabled = true;
   bool planner_sway_enabled = true;
@@ -284,43 +306,44 @@ struct PlanningMonitorConfig {
   // Align safety_monitor FLAGS_enable_planner_crosslane_follow_mode: skip
   // crosslane while chassis ipts_function_mode_req == TRAJ_FOLLOW (2).
   bool skip_crosslane_in_follow_mode = true;
-  // Handwheel angle half-cycle gate (deg). Raised to filter mild weaving.
-  double sway_angle_threshold_deg = 30.0;
-  // Soft ay veto after EMA; <=0 disables. Strong opposite ay blocks a
-  // half-cycle (curve unwind); weak/noisy ay does not require same-sign.
-  double sway_lat_acc_threshold_mps2 = 0.15;
-  // Max time between opposite half-cycles to form one sway event.
+  // Shared oscillation windows (heading / lat / corner / yaw_rate).
   double sway_pair_window_sec = 6.0;
-  // Event / sample retention window for counts and peak-to-peak.
   double sway_total_window_sec = 14.0;
-  std::size_t sway_min_count = 2;
-  std::size_t sway_brake_min_count = 4;
-  // Require steer peak-to-peak in the total window before latching.
-  double sway_peak_to_peak_min_deg = 40.0;
-  // |handwheel| above this (deg) clears sway state (curve/lane-change).
-  // Strictly greater; <=0 disables.
-  double sway_reset_abs_steer_deg = 150.0;
-  // After large-steer clear, ignore half-cycles for this long (s). <=0 off.
-  double sway_reset_cooldown_sec = 2.5;
-  // Min time between opposite half-cycles to form one sway event (s).
   double sway_min_half_cycle_sec = 0.4;
   // Clear/suppress while planning LaneChangeStatus PREPARE(2)/CHANGE(3)
   // or emergency pull-over lane-change stage.
   bool sway_suppress_on_lane_change = true;
   // Clear/suppress while exclusive chassis blinker or planning turn_signal.
   bool sway_suppress_on_turn_signal = true;
-  // Skip half-cycle when |steer - curvature_ff| <= margin and |ff| >= min.
-  bool sway_curvature_explain_enabled = true;
-  double sway_curvature_explain_margin_deg = 15.0;
-  double sway_curvature_min_ff_deg = 8.0;
-  // Suppress when most large-angle samples share one sign (sustained curve).
-  double sway_same_sign_max_ratio = 0.75;
-  // EMA alpha for ay (per frame). Higher = faster tracking; >=0.65 needed so
-  // a single-frame ay flip past threshold keeps the correct sign.
-  double sway_ay_filter_alpha = 0.7;
   // Sway-only speed floor (m/s), strictly greater. Road-departure may use
   // planning_monitor.min_ego_speed_mps separately.
   double sway_min_ego_speed_mps = 3.0;
+  // Ch1: path heading error ψ (deg).
+  SwayChannelConfig sway_heading = MakeSwayChannel(2.0, 5.0, 10.0);
+  // Ch2: path lateral error l (m).
+  SwayChannelConfig sway_lat = MakeSwayChannel(0.15, 0.4, 0.8);
+  // Ch3: signed FL/FR corner excess over half-width (m); also magnitude gates.
+  SwayChannelConfig sway_corner = MakeSwayChannel(0.10, 0.25, 0.40);
+  // Ch3 magnitude on excess = max(|d_FL|,|d_FR|) - ego_half_width.
+  double sway_corner_warn_dev_m = 0.20;
+  double sway_corner_brake_dev_m = 0.28;
+  std::size_t sway_corner_dev_hold_frames = 2;
+  // Ch4: ego yaw_rate (deg/s) oscillation + absolute magnitude gates.
+  SwayChannelConfig sway_yaw = MakeSwayChannel(4.0, 10.0, 16.0);
+  // Type B joint-mag: |yaw| warn/brake (deg/s).
+  double sway_yaw_warn_abs_dps = 8.0;
+  double sway_yaw_brake_abs_dps = 11.0;
+  std::size_t sway_yaw_abs_hold_frames = 2;
+  // Type B: block joint-mag after corner_signed same-sign longer than this
+  // (sec). <=0 disables the gate.
+  double sway_mag_max_same_sign_sec = 1.5;
+  // Type C: single large half-cycle (1+ osc event + large excess/ptp + yaw).
+  bool sway_single_swing_enabled = true;
+  std::size_t sway_single_swing_min_events = 1;
+  double sway_single_swing_excess_m = 0.35;
+  double sway_single_swing_ptp_m = 0.45;
+  double sway_single_swing_yaw_peak_dps = 4.0;
+  double sway_single_swing_yaw_window_sec = 2.5;
   double crosslane_boundary_margin_m = 0.0;
   double crosslane_continuous_sec = 2.0;
   double crosslane_window_sec = 5.0;

@@ -2298,6 +2298,7 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   frame.occ_collision = processing_frame.occ_collision_debug();
   frame.occ_collision.raw_occ_polygon_count =
       processing_frame.world_model().occ_polygons.size();
+  frame.planner_sway = processing_frame.planner_sway_debug();
   frame.prediction_obstacle_collision =
       processing_frame.prediction_obstacle_collision_debug();
   frame.planning_path_collision =

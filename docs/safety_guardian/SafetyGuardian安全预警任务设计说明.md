@@ -311,7 +311,7 @@ alarms.*    → SafetyOutputConversion → SafetyOutput（告警灯）
 - 运行配置：`modules/configs/safety_guardian/safety_guardian.conf`；
 - 配置解析：`common/config/safety_guardian_config_loader.cc`。
 
-当前 `safety_guardian.conf`：多数分类 `enabled=true`（并线 / 多 VRU / VRU 异常默认关），分类 `consecutive_frames=2`；`lon_brake.response_time_sec=0.5`、`decel_gain=1.2`。观察员紧急确认默认关，见 Risk 流水线后处理。
+当前 `safety_guardian.conf`：多数分类 `enabled=true`（并线 / 多 VRU / VRU 异常默认关），分类 `consecutive_frames=2`；`lon_brake.response_time_sec=0.5`、`decel_gain=1.2`。观察员紧急确认 **开**（`platoon.observer_emergency_confirm_enabled=true`）；逆行 / 画龙二级 / 驶出道路升级当前关。见 Risk 流水线后处理。
 
 ### 7.2 帧内与跨帧状态
 

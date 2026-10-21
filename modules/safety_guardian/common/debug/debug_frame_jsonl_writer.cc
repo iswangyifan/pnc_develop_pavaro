@@ -634,6 +634,70 @@ void WriteLateralEscapeCandidates(
   *output << "]";
 }
 
+void WriteSwayChannelDebug(const PlannerSwayChannelDebug& channel,
+                           std::ostream* output) {
+  *output << "{\"active\":" << (channel.active ? "true" : "false")
+          << ",\"raw\":";
+  WriteNumber(channel.raw, output);
+  *output << ",\"filtered\":";
+  WriteNumber(channel.filtered, output);
+  *output << ",\"events\":" << channel.events << ",\"peak_to_peak\":";
+  WriteNumber(channel.peak_to_peak, output);
+  *output << ",\"state\":" << channel.state
+          << ",\"warn\":" << (channel.warn ? "true" : "false")
+          << ",\"brake_gate\":" << (channel.brake_gate ? "true" : "false")
+          << "}";
+}
+
+void WritePlannerSwayDebug(const PlannerSwayDebug& debug, std::ostream* output) {
+  *output << "{\"valid\":" << (debug.valid ? "true" : "false")
+          << ",\"tracking_valid\":" << (debug.tracking_valid ? "true" : "false")
+          << ",\"path_valid\":" << (debug.path_valid ? "true" : "false")
+          << ",\"l_m\":";
+  WriteNumber(debug.l_m, output);
+  *output << ",\"psi_deg\":";
+  WriteNumber(debug.psi_deg, output);
+  *output << ",\"yaw_rate_dps\":";
+  WriteNumber(debug.yaw_rate_dps, output);
+  *output << ",\"d_fl_m\":";
+  WriteNumber(debug.d_fl_m, output);
+  *output << ",\"d_fr_m\":";
+  WriteNumber(debug.d_fr_m, output);
+  *output << ",\"corner_dev_m\":";
+  WriteNumber(debug.corner_dev_m, output);
+  *output << ",\"corner_excess_m\":";
+  WriteNumber(debug.corner_excess_m, output);
+  *output << ",\"corner_signed_m\":";
+  WriteNumber(debug.corner_signed_m, output);
+  *output << ",\"corner_dev_hold_frames\":" << debug.corner_dev_hold_frames
+          << ",\"corner_mag_warn\":"
+          << (debug.corner_mag_warn ? "true" : "false")
+          << ",\"corner_mag_brake\":"
+          << (debug.corner_mag_brake ? "true" : "false")
+          << ",\"yaw_abs_hold_frames\":" << debug.yaw_abs_hold_frames
+          << ",\"yaw_mag_warn\":" << (debug.yaw_mag_warn ? "true" : "false")
+          << ",\"yaw_mag_brake\":" << (debug.yaw_mag_brake ? "true" : "false")
+          << ",\"corner_same_sign_sec\":";
+  WriteNumber(debug.corner_same_sign_sec, output);
+  *output << ",\"mag_same_sign_blocked\":"
+          << (debug.mag_same_sign_blocked ? "true" : "false")
+          << ",\"yaw_peak_window_dps\":";
+  WriteNumber(debug.yaw_peak_window_dps, output);
+  *output << ",\"single_swing_warn\":"
+          << (debug.single_swing_warn ? "true" : "false") << ",\"heading\":";
+  WriteSwayChannelDebug(debug.heading, output);
+  *output << ",\"lat\":";
+  WriteSwayChannelDebug(debug.lat, output);
+  *output << ",\"corner\":";
+  WriteSwayChannelDebug(debug.corner, output);
+  *output << ",\"yaw\":";
+  WriteSwayChannelDebug(debug.yaw, output);
+  *output << ",\"or_warn\":" << (debug.or_warn ? "true" : "false")
+          << ",\"or_brake\":" << (debug.or_brake ? "true" : "false")
+          << ",\"fired_mask\":" << debug.fired_mask << ",\"fired\":\""
+          << JsonEscape(debug.fired) << "\"}";
+}
+
 void WriteOccCollisionDebug(const OccCollisionDebug& debug,
                             std::ostream* output) {
   *output << "{\"evaluated\":" << (debug.evaluated ? "true" : "false")
@@ -2257,6 +2321,9 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
 
   stream << ",\"occ_collision\":";
   WriteOccCollisionDebug(frame.occ_collision, &stream);
+
+  stream << ",\"planner_sway\":";
+  WritePlannerSwayDebug(frame.planner_sway, &stream);
 
   stream << ",\"prediction_obstacle_collision\":";
   WritePredictionObstacleCollisionDebug(frame.prediction_obstacle_collision,
