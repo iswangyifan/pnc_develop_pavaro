@@ -212,6 +212,11 @@ class ConstraintProjection {
   double LateralGapAtStart(const ConstraintObstacle& obs,
                            const State& x0) const;
 
+  // 种子在第 step 步之前按起点航向往 dir 一侧（1 左 / -1 右）横移超过
+  // kSeedTowardTol。按自车量不按路量：评估里比的是谁离它更近。
+  static bool SeedMovesToward(const std::vector<State>& X_ref, int step,
+                              int dir);
+
   // 是否横穿参考线：在动，按原始预测压进参考线半个车宽以内，且与切向夹角够大。
   // 是则返回压进来的那一步，否则 -1。
   int CrossingStep(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
