@@ -462,7 +462,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       pnc::TruckStateProvider::speed() < 1.5 &&   // 2.0
       acceleration_cmd < 0.2 &&
       !is_bosch_ebs && 
-      trajectory_message_->scenario_status().scenario_type() == pnc::ScenarioType::PLATOON_TOLL_GATE && 
+      // trajectory_message_->scenario_status().scenario_type() == pnc::ScenarioType::PLATOON_TOLL_GATE && 
       !is_in_lane_break_hold_mode_) {
 
     is_decel_feedback_enabled = true;
@@ -507,9 +507,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
            << ", integral=" << decel_error_integral_
            << ", compensation=" << decel_compensation
            << ", cmd_after=" << acceleration_cmd;
-    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(decel_error);
-    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(decel_error_kalman);
-    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_three(decel_compensation);
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(decel_error);
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(decel_error_kalman);
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_three(decel_compensation);
   } else {
     is_decel_feedback_enabled = false;
     decel_error_integral_ = 0.0;
