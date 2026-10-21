@@ -101,18 +101,11 @@ bool ResolvePathKappa(const Frame& frame, const EgoState* ego_state,
 
 PlannerSwayContext BuildSwayContext(const Frame& frame,
                                     const PlanningMonitorConfig& config,
-                                    const EgoState* ego_state) {
+                                    const EgoGeometryConfig& ego_geometry) {
   PlannerSwayContext context;
-  const double wheel_base =
-      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
-  context.wheelbase_m =
-      std::isfinite(wheel_base) && wheel_base >= 1.0 ? wheel_base : 5.9;
-  // Same source as lateral escape dynamics: tractor_config.steer_ratio.
-  const double steering_ratio =
-      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
-  context.steering_ratio =
-      std::isfinite(steering_ratio) && steering_ratio > 1.0e-3 ? steering_ratio
-                                                               : 18.0;
+  context.ego_front_offset_m = ego_geometry.ego_front_offset_m;
+  context.ego_rear_offset_m = ego_geometry.ego_rear_offset_m;
+  context.ego_half_width_m = ego_geometry.ego_half_width_m;
 
   bool intent = false;
   if (config.sway_suppress_on_lane_change &&
@@ -126,10 +119,9 @@ PlannerSwayContext BuildSwayContext(const Frame& frame,
   }
   context.lane_change_intent_active = intent;
 
-  double kappa = 0.0;
-  if (ResolvePathKappa(frame, ego_state, &kappa)) {
-    context.path_kappa = kappa;
-    context.path_kappa_valid = true;
+  if (frame.primary_driver_model().HasPlanningTrajectory()) {
+    context.planning_path =
+        &frame.primary_driver_model().QueryPlanningTrajectory();
   }
   return context;
 }
@@ -269,15 +261,14 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
                             ego_speed_mps > config.min_ego_speed_mps;
   const bool sway_speed_ok = std::isfinite(ego_speed_mps) &&
                              ego_speed_mps > config.sway_min_ego_speed_mps;
-  // Soft ay veto inside PlannerSwayCheck (strong opposite ay only).
   const auto& chassis = ego_model.chassis;
-  if (chassis.steer_angle_valid && sway_speed_ok) {
-    const EgoState* ego_state =
-        ego_model.HasState() ? &ego_model.State() : nullptr;
+  *frame->mutable_planner_sway_debug() = PlannerSwayDebug{};
+  if (sway_speed_ok) {
     const PlannerSwayContext sway_context =
-        BuildSwayContext(*frame, config, ego_state);
-    const auto sway = sway_check_.Check(timestamp_sec, chassis, config,
-                                        ego_state, &sway_context);
+        BuildSwayContext(*frame, config, guardian_config.ego_geometry);
+    const auto sway = sway_check_.Check(
+        timestamp_sec, ego_model, config, sway_context,
+        frame->mutable_planner_sway_debug());
     if (!config.sway_upgrade_enabled) {
       sway_brake_hold_.Reset();
     }
@@ -301,7 +292,7 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     } else {
       RecordIssue(held_warn, frame);
     }
-  } else if (chassis.steer_angle_valid) {
+  } else {
     sway_check_.Reset();
   }
   if (ShouldSkipCrosslaneInFollow(ego_model, config)) {

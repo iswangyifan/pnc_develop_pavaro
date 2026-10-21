@@ -5,61 +5,89 @@
 #ifndef SAFETY_GUARDIAN_TASKS_RISK_PLANNING_PLANNER_SWAY_CHECK_H_
 #define SAFETY_GUARDIAN_TASKS_RISK_PLANNING_PLANNER_SWAY_CHECK_H_
 
+#include <cstddef>
 #include <deque>
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/debug/planner_sway_debug.h"
+#include "common/ego/ego_model.h"
 #include "common/types/ego_state.h"
+#include "common/types/trajectory_point.h"
 #include "tasks/risk/planning/planning_monitor_check.h"
 
 namespace deepway {
 namespace safety_guardian {
 
-// Optional per-frame context for sway gates (intent / curvature).
+// Per-frame inputs for four-channel path-relative sway detection.
 struct PlannerSwayContext {
-  // Lane-change prepare/active or exclusive turn signal → clear & suppress.
   bool lane_change_intent_active = false;
-  // Path curvature near ego (1/m). NaN if unknown.
-  double path_kappa = 0.0;
-  bool path_kappa_valid = false;
-  double wheelbase_m = 5.0;
-  double steering_ratio = 18.0;
+  const std::vector<WorldModelTrajectoryPoint>* planning_path = nullptr;
+  double ego_front_offset_m = 6.521;
+  double ego_rear_offset_m = 1.454;
+  double ego_half_width_m = 1.3;
 };
 
-// Detects ego sway as repeated left/right handwheel half-cycles with soft
-// filtered-ay confirmation, peak-to-peak amplitude, and curve suppress.
+// Detects ego sway as OR of: Type A oscillation (heading/lat/corner/yaw),
+// Type B joint magnitude (corner_mag ∧ yaw_mag, short same-sign), Type C
+// single large half-cycle. Path-relative except yaw_rate.
 class PlannerSwayCheck {
  public:
   PlannerSwayCheck() = default;
 
   void Reset();
-  PlanningMonitorCheckResult Check(
-      double timestamp_sec, const ChassisState& chassis_state,
-      const PlanningMonitorConfig& config,
-      const EgoState* ego_state = nullptr,
-      const PlannerSwayContext* context = nullptr);
+  PlanningMonitorCheckResult Check(double timestamp_sec,
+                                   const EgoModel& ego_model,
+                                   const PlanningMonitorConfig& config,
+                                   const PlannerSwayContext& context,
+                                   PlannerSwayDebug* debug = nullptr);
 
  private:
+  class ChannelOscillator {
+   public:
+    void Clear();
+    void Update(double timestamp_sec, double raw_value,
+                const SwayChannelConfig& channel,
+                double pair_window_sec, double total_window_sec,
+                double min_half_cycle_sec, PlannerSwayChannelDebug* out);
+
+   private:
+    struct Sample {
+      double timestamp_sec = 0.0;
+      double value = 0.0;
+    };
+    struct Event {
+      double timestamp_sec = 0.0;
+    };
+
+    std::deque<Sample> samples_;
+    std::vector<Event> events_;
+    double filtered_ = 0.0;
+    bool has_filtered_ = false;
+    double last_left_exceed_time_sec_ = 0.0;
+    double last_right_exceed_time_sec_ = 0.0;
+    int state_ = 0;
+  };
+
   void ClearCountingState();
 
-  struct SwayEvent {
+  struct YawSample {
     double timestamp_sec = 0.0;
+    double abs_yaw_dps = 0.0;
   };
 
-  struct SteerSample {
-    double timestamp_sec = 0.0;
-    double steer_angle_deg = 0.0;
-  };
-
-  std::vector<SwayEvent> sway_events_;
-  std::deque<SteerSample> steer_samples_;
-  double last_left_exceed_time_sec_ = 0.0;
-  double last_right_exceed_time_sec_ = 0.0;
-  int current_sway_state_ = 0;
-  double filtered_ay_mps2_ = 0.0;
-  bool has_filtered_ay_ = false;
-  // After |steer| > reset threshold: ignore half-cycles until this time.
-  double suppress_until_sec_ = 0.0;
+  ChannelOscillator heading_;
+  ChannelOscillator lat_;
+  ChannelOscillator corner_;
+  ChannelOscillator yaw_;
+  std::size_t corner_dev_hold_frames_ = 0;
+  std::size_t yaw_abs_hold_frames_ = 0;
+  // Type B: corner_signed same-sign duration tracking.
+  int corner_same_sign_ = 0;  // -1 / 0 / +1
+  double corner_same_sign_start_sec_ = 0.0;
+  bool has_corner_same_sign_start_ = false;
+  // Type C: recent |yaw| samples for peak-in-window.
+  std::deque<YawSample> yaw_abs_history_;
 };
 
 }  // namespace safety_guardian
