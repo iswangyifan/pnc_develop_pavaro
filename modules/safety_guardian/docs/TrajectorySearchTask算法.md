@@ -45,9 +45,9 @@ flowchart TD
   EK -->|否且 IDLE| Z["reason=外层 reason 返回"]
   EK -->|否且 ACTIVE| C
   C -->|是| BR["BRAKE_ONLY 智能刹"]
-  C -->|否| D{"已是 BRAKE_ONLY 且非 C8?"}
-  D -->|是| BR2["保持 BRAKE_ONLY 智能刹"]
-  D -->|否| E{"followed 可 HOLD? C5"}
+  C -->|否| D{"横向动作准入 C8?"}
+  D -->|否| BR2["BRAKE_ONLY / 无制动需求时等待"]
+  D -->|是| E{"followed 可 HOLD? C5"}
   E -->|是| H["HOLD 填回 followed 可叠刹"]
   E -->|否| S["mode=SEARCH"]
   S --> F{"free_l / 时间轨迹 / samples"}
@@ -88,6 +88,9 @@ flowchart TD
 | 停稳余量 d_s | `lon_brake.safety_dist_m` | **3.0 / 3.0 / 3.0 / 3.0 / 4.0 / 4.5** m（对 0–80 km/h） | 智能刹与 S-DECEL：`s_brake = gap − d_s − response_time·v_rel`；两端外取端点，中间线性插值 |
 | 反应延迟 | `lon_brake.response_time_sec` | **0.5** s | 扣减 `response_time·v_rel`；`<0` 回退 0.4；与 `brake_reaction_time_sec`（hard_stop）无关 |
 | 减速度增益 | `lon_brake.decel_gain` | **1.2** | `a_req` 算出后再乘；补偿执行器偏软。`≤0` 当 1.0 |
+| 安全距离内制动下限 | `lon_brake.inside_safety_dist_min_decel_mps2` | **3.0** m/s² | 当前车距≤按自车速度查表的 d_s 时，领航车和普通前向障碍的命令强度至少为此值；低速停车保持同样生效，更强制动保留，最终受车辆能力上限约束 |
+
+领航车在共用距离查表中统一减0.5m并钳制不小于0：当前低速有效 d_s 为2.5m，普通障碍为3m。风险距离分级、制动距离分母、安全距离内3m/s²命令下限与停车保持释放均使用该目标的有效 d_s。附加释放滞回仍为1m，因此领航车释放距离为3.5m、普通障碍为4m（以外扩后目标最近端判断）。碰撞TTC等独立风险入口继续生效。
 
 智能刹与分类告警 S-DECEL 共用 `ComputeLonBrakeKinematics` 的 **`a_req`**（见 §5.2）：\(s_{\mathrm{brake}} = gap - d_s - t_r v_{\mathrm{rel}}\)（\(t_r\)=`lon_brake.response_time_sec`，conf 默认 **0.5**），\(d_s\) 按相对速度查 `lon_brake.safety_dist_*`（conf：0–40 km/h → **3.0** m，60 → **4.0**，80 → **4.5**），\(a_{\mathrm{req}} = (v_{\mathrm{rel}}^{2}/(2 s_{\mathrm{brake}}) - a_{\mathrm{lead}}) \times\) `decel_gain`（**1.2**）。命令再夹 `[1, 4] m/s²`（再受能力上限）。前车航向速度 \(v_{\mathrm{lead}}\) 下限 `-2 m/s`。`a_lead` 为新切向加速度投到障碍物所在位置的路径切线，只取刹车（夹到 `[-7, 0]`，死区 `0.3`）。账本 `d_rss_m` 仍单独写 RSS，**不进**这套分母。
 
@@ -113,7 +116,7 @@ C2 的 `PlanningPathHasImminentCollision`：规划时间轨迹对 **prediction**
 
 ELKA 和普通搜索共用前置 `lat_search_space`、LEAD 参考线和下游 Tracking。
 道路边缘、护栏（含 OCC 护栏）与静态障碍物共用 `[车尾 - 5 m, 车头 + max(5 m, |v| × 3 s)]` 空间窗口；边界采样的 x 粗筛也覆盖该范围。动态障碍物仍用原 0.5 s 近场窗口及相对运动补偿，debug 的 `window_front_m` 仍表示动态障碍物窗口。
-道路占用在固定 `occupied_boundary_buffer_m` 外，增加 `occupied_boundary_closing_time_sec × max(0, v_closing)` 的动态余量（时间默认 0.5 s，设 0 关闭）。左/右边界分别只使用牵引车左/右前角点，角点速度为 `(vx - yaw_rate*y, vy + yaw_rate*x)`，沿边界局部朝外法向投影得到接近速度；样本沿法向向道路内侧移动后再投影到 LEAD。边界点倒序不影响方向，向内移动越过 LEAD 后仍保留原左右归属；无有效运动数据或线段方向时只用基础余量。该余量作用于搜索空间，报警、升级、碰撞及退出余量保持原配置。
+道路占用在固定 `occupied_boundary_buffer_m` 外，增加 `occupied_boundary_closing_time_sec × max(0, v_closing)` 的动态余量（时间默认 0.5 s，设 0 关闭）。左/右边界分别只使用牵引车左/右前角点，角点速度为 `(vx - yaw_rate*y, vy + yaw_rate*x)`，沿边界局部朝外法向投影得到接近速度；样本沿法向向道路内侧移动后再投影到 LEAD。边界点倒序不影响方向，向内移动越过 LEAD 后仍保留原左右归属；无有效运动数据或线段方向时只用基础余量。该余量作用于搜索空间，报警、升级及碰撞余量保持原配置。
 ELKA 每帧重新选择当前可通行区间内最接近 `elka.target_l_offset_m`（默认 0）的 l；空间放开时目标随之靠近参考线，不锁定上一帧目标。允许零横移时只纠正航向，普通避撞搜索的目标保持逻辑不变。
 LEAD 或可通行区间缺失、前向参考长度不足时放弃该候选，进入原搜索/制动回退。
 
@@ -124,10 +127,6 @@ LEAD 或可通行区间缺失、前向参考长度不足时放弃该候选，进
 - 选择：通过则直接发布，保留共享 FSM 和纵向刹车/停稳保持；不因存在其他碰撞风险而跳过 ELKA 校验。失败则搜索其他目标 l，不能被“仅道路偏离”挡在 BRAKE_ONLY，也不重新 HOLD 已被拒绝的 ELKA 路径；其拼接起始状态仍可用于普通搜索。
 - 门限：首次进入仍要求当前道路偏离至少 IMMINENT，WARNING 或历史证据不能开启新一轮 ELKA。成功接管且 followed Pursuit 有效后，只要共享 FSM 仍为 ACTIVE（包括 WARNING、证据暂缺或等待退出确认），每帧更新目标 l，并从原 stitch 起点生成完整 3 s 路径。续规划保持当前风险等级，不补造 IMMINENT 证据；FSM 正常退出、跟踪丢失、开关关闭或候选失败后清除 ELKA 状态。校验失败进入原搜索回退，不 HOLD 被拒绝的路径；原路径确有碰撞且无替代路径时仍保留制动兜底。`elka.target_l_slew_mps`、`centerline_fallback`、`evidence_hold_sec`、`max_active_sec` 保留配置解析兼容。取消固定接管超时，交还由主功能安全确认决定；可选完成退出保留，实际 Stanley 控制器及其周期不变。
 - 前向有效性：HOLD 回填拒绝末端已到达自车或落在自车后方的旧路径；跟踪器拒绝不足以覆盖当前航向预瞄距离的路径，不再把耗尽的路径末点当成有效跟踪点。
-
-道路偏离恢复期间，退出还需满足：当前车身没有真实道路边界/护栏/freespace 越界风险；未被安全路径替换的主功能预测轨迹，在现有 `planning_collision_ttc_sec` 时域内，对道路边缘与 OCC 护栏均留足 `lateral_escape.planning_road_boundary_clearance_m`（默认 0.4 m）。远期横摆外推或告警保持产生的 WARNING 不单独阻止退出，IMMINENT/CRITICAL 仍阻止退出。直接使用预测轨迹中已有统一膨胀的车身多边形，不改变或重复添加车身膨胀。包含 t=0、未来牵引车和挂车两侧；该检查不受候选/规划普通 OCC 碰撞开关控制。ELKA 续规划保留共享 FSM 的实际退出阻塞/确认原因，不再用续规划说明覆盖它。
-
-偏离侧随本次 ELKA 道路偏离风险锁存（左右均出现则两侧都要求观测）；未指明侧向时要求两侧。物理边界或明确标记为 VIRTUAL 的连续观测段都可提供对应侧的覆盖；虚拟段不充当物理障碍，但不能掩盖其他物理边界/护栏风险。真正缺少偏离侧观测、未知边界类型、缺少车身多边形或主功能预测不足，都不能累计安全帧，也不向观测范围外延长边界。边界、原障碍物检查、其他风险与停稳保持条件共同通过，才累计既有 `planning_clear_confirm_frames`（当前 3 帧），任一失败即清零。只在本次恢复期间准备退出时运行，普通障碍物避让退出逻辑不变；完成或 reset 后清掉锁存。
 
 ELKA、道路偏离升级和控制权限仍由各自配置开关控制。
 
@@ -168,14 +167,28 @@ overlap = min(ego_half_width, y_body + half_y)
 目标优先取 processed 当前位姿，否则原始目标；缺失/无效目标不按此重叠分支命中。
 此处计算当前车身横向投影区间的交集，不使用避让路径 `SL_l`，也不膨胀碰撞buffer。
 
-### 2.2 ¬C8 保持 BRAKE_ONLY
+### 2.2 横向动作准入（C8）
 
-若上一拍已是 `BRAKE_ONLY`，且**没有**侧向 IMM+ 车身碰撞（LEFT/RIGHT）也没有 `SIDE_SQUEEZE ≥ IMMINENT`：
+C4 和 ELKA 分支之后、首次 HOLD/SEARCH 之前检查；风险分类与升级不变。
 
-- 保持 BRAKE_ONLY，再出一帧智能刹
-- **不**因前向掉到 WARNING 而进 SEARCH（状态机明文）
+- 明确的 `IMMINENT+` 侧向碰撞、`SIDE_SQUEEZE / SIDE_MERGING / SIDE_VRU` 允许横向搜索。
+- 仅前向 `IMMINENT+` 时，先计算现有智能制动请求，再由
+  `EvaluateBrakingPathCollision` 沿未叠加 SG 横向避让的主路径复核。
+  使用同一个制动值，响应延迟取纵向配置与车辆能力反应时间的较大值；
+  延迟期间保留正向加速度，随后匀减速至停止，并继续检查停止后的占用。
+- 时域至少覆盖原风险 TTC、规划检查时域和停车过程。动态障碍物预测和
+  路径长度须完整覆盖，缺失或不足返回未知，不通过外推证明制动失败。
+- 只有有效复核仍碰撞才允许首次横搜；制动可避免或复核未知均仅制动。
+  无前向紧急证据、无侧向准入的 WARNING 不得启动横搜。
+- 当前整个位于整车后杠后的目标不参加该检查；剩余碰撞结果中的
+  REAR/REAR_LEFT/REAR_RIGHT 接触也不作为前向制动失败依据。
+  后方风险仍由原风险任务监控，不能单凭后车追尾风险启动横向逃逸。
+- 已实际跟踪过的横向避让以及 ELKA 失败后的横向恢复保留连续性，
+  继续走原有 HOLD/重搜/退出检查，不因一帧证据消失突然撤销转向。
 
-`SIDE_MERGING` / `SIDE_VRU` 不计入 C8。
+`BRAKE_ONLY` 每帧复核，允许前向制动从可避免变为仍碰撞后进入 SEARCH。
+调试 JSON `lateral_escape.admission` 和响应摘要日志记录准入原因、制动值、
+响应延迟、时域、有效性及剩余碰撞目标。此判断不修改风险证据或配置参数。
 
 ### 2.3 C5 → HOLD
 
@@ -331,14 +344,35 @@ s_brake = clamp(gap - d_s - 0.5 * v_rel, 0.1, 100)  # lon_brake.response_time_se
 a_kin  = v_rel² / (2 * s_brake)
 a_lead = clamp(a_t·cos(θ_motion - θ_path), -7, 0)  # 无加速度/非有限/死区<0.3 → 0；加速不减 req
 a_req  = (a_kin - a_lead) * decel_gain    # lon_brake.decel_gain，默认 1.2；≤0 当 1.0
-gap    = FrontHardBrakeGapM               # 当前保险杠间距：SL_s − 前杠 − 沿路径半长；无 Frenet 用 x − 半长 − 前杠。不用未来重叠 path_s
+gap    = FrontHardBrakeGapM               # 所有障碍轮廓顶点投影到自车轨迹，取最小 s − 自车前沿最大 s，不按 XY 距离预筛选；无可用轨迹用车身纵轴。预处理缓存，风险/制动/软 TTC 共用，不用未来重叠 path_s
 
 # 仅智能刹命令
-a = 上限 4                                # 仅当 s_brake 已钉在 0.1 且车速>1
-a = clamp(a_req, max(1, min_decel), 4) 再夹能力上限
+a_max = 车辆制动能力幅值（无效时回退 5）
+a = a_max                                # s_brake 已钉在 0.1 且车速>1，保留原强制最大制动
+a = 0                                    # 其他情况下，有效 a_req 为零
+a = clamp(a_req, max(1, min_decel), a_max) # 其他有效正需求
+d_s_ego = LonBrakeSafetyDistM(v_ego, lon_brake.safety_dist_speed_kph, lon_brake.safety_dist_m)
+if gap <= d_s_ego:
+  a = min(a_max, max(a, lon_brake.inside_safety_dist_min_decel_mps2))  # 默认至少3
+# 前向车辆：当前/预瞄速度优势均满足门限时，对单目标命令限幅，不改变 a_req
+dv = v_lead_s - v_ego_s
+dv_preview = dv + min(a_lead_s, 0) * lon_brake.mild_brake_preview_time_sec
+if 运动学及速度/加速度有效 and dv > 1.5 and dv_preview > 1.5:
+  a = min(a, lon_brake.inside_safety_dist_min_decel_mps2)
 ```
 
-证据无效或 gap 无效 → 命令用上限 4。`min_decel`：有前向 IMM+ 为 0，否则侧向仅刹为 2。`d_rss_m` 仍按 RSS 写入 FRONT 证据，不参与 `a_req`。
+速度优势门限为 `lon_brake.mild_brake_speed_advantage_mps`（默认1.5m/s），预瞄默认2s。
+该规则直接限制单目标制动，包括距离触底产生的最大制动，不附加 `a_req <= 3` 条件。
+加速度使用纵向投影后的原始有效估计，不使用 `a_req` 的死区/截断值；自车按当前速度保持，目标正加速度不计。
+缺少有效速度/加速度时保留原需求，原本小于3的需求不增加。日志记录目标、当前/预瞄速度优势及限幅前后命令。
+前车任务将所有已确认目标写入账本，代表报警仍按严重度/TTC选取并排在首位；响应层对参与制动的各前向证据分别限幅后取最大值，另一危险目标可以继续请求更强制动。
+
+运动学/gap 无效或计算结果非有限 → 命令用能力上限；安全距离外，有效零需求不回退最大制动，
+也不被聚合后的正值下限重新抬高。安全距离内即使低速、同速或已停住，已介入的前向制动仍至少请求3m/s²，
+原始风险诊断 `a_req` 保持不变。停车保持使用当前目标车距重新判断此下限，不用历史TTC/距离；目标清除确认及释放滞回沿用原规则。
+`min_decel`：有前向 WARNING 或以上证据为 0，
+否则保留侧向仅刹下限 2；侧向无可行空间的兜底制动仍按原逻辑保留。
+不增加 jerk 或释放速率限制。`d_rss_m` 仍按 RSS 写入 FRONT 证据，不参与 `a_req`。
 
 ### 5.3 沿几何削速
 

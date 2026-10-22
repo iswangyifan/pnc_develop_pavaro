@@ -1,11 +1,16 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { SafetyGuardianDebugFrame } from "../data/debugFrame";
-import { buildObstacleAccelerationSeries, ObstacleAccelerationSample } from "./obstacleSpeedAccelAnalysis";
+import {
+  buildObstacleAccelerationSeries, ObstacleAccelerationSample,
+  resolveObstacleAccelerationTarget,
+} from "./obstacleSpeedAccelAnalysis";
 
 interface Props {
   frames: SafetyGuardianDebugFrame[];
   currentIndex: number;
   onSelectFrame: (index: number) => void;
+  selectedId: number | null;
+  onSelectObstacle: (id: number) => void;
 }
 
 function AccelerationTrace({ samples, currentTime, onSelectFrame }: {
@@ -50,23 +55,28 @@ function AccelerationTrace({ samples, currentTime, onSelectFrame }: {
   </div>;
 }
 
-export function ObstacleSpeedAccelPanel({ frames, currentIndex, onSelectFrame }: Props): JSX.Element {
+export function ObstacleSpeedAccelPanel({
+  frames, currentIndex, onSelectFrame, selectedId, onSelectObstacle,
+}: Props): JSX.Element {
   const current = frames[currentIndex];
   const currentTime = current?.timestamp_sec;
   const obstacles = (current?.prediction_obstacles ?? []).filter((o) =>
     o.tangential_accel_mps2 !== undefined);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
-  const id = selectedId ?? obstacles[0]?.id ?? null;
+  const id = resolveObstacleAccelerationTarget(current, selectedId);
+  useLayoutEffect(() => {
+    // Pin the first automatic selection once, before playback can reorder it.
+    if (selectedId == null && id != null) onSelectObstacle(id);
+  }, [selectedId, id, onSelectObstacle]);
   const samples = useMemo(() => id == null ? [] : buildObstacleAccelerationSeries(frames, id), [frames, id]);
   const acceleration = current?.prediction_obstacles?.find((o) => o.id === id)?.tangential_accel_mps2;
   return <div className="panel-block speed-accel-panel">
     <div className="panel-title">障碍物切向加速度</div>
-    <label>目标 <select value={id ?? ""} onChange={(event) => setSelectedId(Number(event.target.value))}>
+    <label>目标 <select value={id ?? ""} onChange={(event) => onSelectObstacle(Number(event.target.value))}>
       {id != null && !obstacles.some((o) => o.id === id) && <option value={id}>{id}</option>}
       {obstacles.map((o) => <option key={o.id} value={o.id}>{o.id}</option>)}
     </select></label>
     <div className="acceleration-value">{acceleration?.toFixed(3) ?? "—"} m/s²</div>
     {samples.length > 0 && currentTime != null && Number.isFinite(currentTime) &&
-      <AccelerationTrace samples={samples} currentTime={currentTime} onSelectFrame={onSelectFrame} />}
+      <AccelerationTrace key={id} samples={samples} currentTime={currentTime} onSelectFrame={onSelectFrame} />}
   </div>;
 }

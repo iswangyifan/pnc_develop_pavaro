@@ -23,7 +23,6 @@
 #include "tasks/action/control/trajectory_tracking_task.h"
 #include "tasks/action/trajectory_search_task.h"
 #include "tasks/risk/collision/prediction_obstacle_collision_task.h"
-#include "tasks/risk/planning/planner_road_departure_check.h"
 
 using namespace deepway::safety_guardian;
 namespace deepway {
@@ -700,11 +699,13 @@ void TestElkaRollingHorizonAndHandback(Check check, double target_side) {
     frame.mutable_ego_model()->state.world_x = step * 0.75;
     PrepareElkaFrame(&frame, step == 0 ? RiskSeverity::IMMINENT
                                      : RiskSeverity::WARNING);
-    for (auto& vertex : frame.mutable_ego_model()
-             ->planning_ego_predicted_trajectory.trajectory_samples.back()
-             .tractor_polygon) {
-      vertex.y += 2.0;
-    }
+    // Keep handback blocked by the shared planning collision result while
+    // testing ELKA refresh independently of candidate collision geometry.
+    auto* collision = &frame.mutable_safety_codriver_model()->planning_path_collision;
+    collision->evaluated = true;
+    collision->frame_sequence_num = frame.sequence_num();
+    collision->trajectory_available = true;
+    collision->has_imminent_collision = true;
     auto& intervals = frame.mutable_safety_codriver_model()->action_workspace
                           .mutable_search_space()->lateral_free_l.lat_search_space;
     const double clearance = step == 0 ? 0.6 : step == 1 ? 0.2 :
@@ -736,7 +737,7 @@ void TestElkaRollingHorizonAndHandback(Check check, double target_side) {
           "continuation leaves evidence and severity unchanged");
     if (step > 0) {
       check(frame.safety_codriver_model().lateral_escape_debug.avoidance_reason
-                    .find("planning path near road boundary") != std::string::npos,
+                    .find("planning path still collides") != std::string::npos,
             "rolling correction preserves the actual handback blocker in debug");
     }
     CaptureFollowedEscapePath(injector->internal().get(), frame, selected);
@@ -769,143 +770,6 @@ void TestElkaRollingHorizonAndHandback(Check check, double target_side) {
 }
 
 template <typename Check>
-void TestRoadExitUsesExistingInflation(Check check) {
-  for (bool occ : {false, true}) {
-    for (double buffer : {0.0, 0.2, 0.35}) {
-      for (int side : {1, -1}) {
-        SafetyGuardianConfig config;
-        config.ego_geometry.collision_buffer_m = buffer;
-        config.lateral_escape.planning_ego_collision_buffer_m = 1.0;
-        // Isolate planning clearance from the independent current-body alarm.
-        config.planning_monitor.road_departure_occ_guardrail_margin_m = 0.0;
-        const uint8_t sides = side > 0 ? 1u : 2u;
-        for (double clearance : {0.39, 0.4, 0.41}) {
-          const double edge = side * (config.ego_geometry.ego_half_width_m +
-                                      buffer + clearance);
-          const auto frame = MakeRoadExitFrame(config, edge, occ);
-          std::string reason;
-          check(PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-                    frame, config, 4.0, sides, &reason) == (clearance >= 0.4),
-                "road/guardrail exit keeps unified body inflation and adds 0.4m once");
-        }
-      }
-    }
-  }
-  SafetyGuardianConfig config;
-  auto angled = MakeRoadExitFrame(config, 3.0);
-  const double intercept = config.ego_geometry.ego_half_width_m +
-      config.ego_geometry.collision_buffer_m + 0.43 +
-      0.5 * (config.ego_geometry.ego_rear_offset_m +
-             config.ego_geometry.collision_buffer_m);
-  for (auto& point : angled.mutable_world_model()->lane_lines.front().points) {
-    point.y = intercept + 0.5 * point.x;
-  }
-  std::string angled_reason;
-  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-            angled, config, 4.0, 1u, &angled_reason),
-        "angled boundary uses actual segment clearance instead of only y separation");
-  auto frame = MakeRoadExitFrame(config, 2.0);
-  config.lateral_escape.planning_road_boundary_clearance_m = 0.6;
-  std::string reason;
-  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-            frame, config, 4.0, 1u, &reason), "exit margin is configurable");
-  config.lateral_escape.planning_road_boundary_clearance_m = 0.4;
-  auto& planning = frame.mutable_ego_model()->planning_ego_predicted_trajectory;
-  auto& future = planning.trajectory_samples.back();
-  for (auto& vertex : future.tractor_polygon) vertex.y += 1.0;
-  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-            frame, config, 4.0, 1u, &reason),
-        "exit checks primary planning prediction even if active safety path is clear");
-  check(PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-            frame, config, 1.0, 1u, &reason),
-        "boundary exit uses existing planning-clear time horizon");
-  planning.trajectory_samples.front().tractor_polygon.clear();
-  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-            frame, config, 4.0, 1u, &reason), "missing current body cannot confirm exit");
-}
-
-template <typename Check>
-void TestRoadExitTrailerAndCoverage(Check check) {
-  SafetyGuardianConfig config;
-  auto frame = MakeRoadExitFrame(config, 3.0);
-  frame.mutable_ego_model()->state.lateral_speed_mps = 0.5;
-  auto* world = frame.mutable_world_model();
-  WorldModelLaneLine right;
-  right.type = "RIGHT_ROAD_BOUNDARY";
-  right.points = {{-50.0, -2.0}, {100.0, -2.0}};
-  world->lane_lines.push_back(right);
-  auto& samples = frame.mutable_ego_model()->planning_ego_predicted_trajectory
-                      .trajectory_samples;
-  for (auto& sample : samples) {
-    sample.trailer_valid = true;
-    sample.trailer_polygon = geometry::BuildVehicleBoxFromReference(
-        {sample.x - 9.0, -0.4}, 0.0, 9.0, 3.0, 1.5);
-  }
-  std::string reason;
-  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-            frame, config, 4.0, 1u, &reason),
-        "exit checks trailer on both sides regardless of lateral movement direction");
-  world->lane_lines.clear();
-  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-            frame, config, 4.0, 1u, &reason) && reason.find("coverage") != std::string::npos,
-        "missing departing-side boundaries cannot confirm exit");
-  auto short_frame = MakeRoadExitFrame(config, 3.0);
-  short_frame.mutable_world_model()->lane_lines.front().points.back().x = 10.0;
-  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-            short_frame, config, 4.0, 1u, &reason),
-        "exit does not extrapolate short road boundaries over the planning horizon");
-}
-
-template <typename Check>
-void TestRoadExitVirtualCoverageAndCurrentBody(Check check) {
-  SafetyGuardianConfig config;
-  std::string reason;
-  for (int side : {1, -1}) {
-    auto frame = MakeRoadExitFrame(config, side * 1.3);
-    auto& edge = frame.mutable_world_model()->lane_lines.front();
-    for (auto& point : edge.points) {
-      point.has_boundary_type = true;
-      point.boundary_type = 4;  // Explicit VIRTUAL, not an unobserved edge.
-    }
-    const uint8_t required_side = side > 0 ? 1u : 2u;
-    check(PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-              frame, config, 4.0, required_side, &reason),
-          "observed virtual edge covers recovery side without acting as a wall");
-    check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-              frame, config, 4.0, side > 0 ? 2u : 1u, &reason),
-          "opposite virtual edge cannot cover the departing side");
-    for (auto& point : edge.points) point.boundary_type = 0;
-    check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-              frame, config, 4.0, required_side, &reason),
-          "NONE boundary type does not prove observed virtual coverage");
-    for (auto& point : edge.points) point.boundary_type = 4;
-    edge.points.back().x = 10.0;
-    check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-              frame, config, 4.0, required_side, &reason),
-          "virtual coverage also cannot be extrapolated beyond its observed extent");
-    edge.points.back().x = 100.0;
-    WorldModelLaneLine hard_edge;
-    hard_edge.type = edge.type;
-    hard_edge.points = {{-50.0, side * 1.8}, {100.0, side * 1.8}};
-    frame.mutable_world_model()->lane_lines.push_back(hard_edge);
-    check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-              frame, config, 4.0, required_side, &reason),
-          "virtual coverage never bypasses an unsafe observed physical edge");
-  }
-  auto frame = MakeRoadExitFrame(config, 3.0);
-  auto* world = frame.mutable_world_model();
-  world->has_ego_region_map = true;
-  world->ego_region_map.valid = true;
-  world->ego_region_map.tractor_polygon = geometry::BuildVehicleBoxFromReference(
-      {0.0, 1.6}, 0.0, config.ego_geometry.ego_front_offset_m,
-      config.ego_geometry.ego_rear_offset_m, config.ego_geometry.ego_half_width_m);
-  check(!PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-            frame, config, 4.0, 1u, &reason) &&
-            reason.find("current body") != std::string::npos,
-        "actual body near the curb blocks handback even if planning starts clear");
-}
-
-template <typename Check>
 void TestTimedPlanningZeroPose(Check check) {
   SafetyGuardianConfig config;
   auto frame = MakeRoadExitFrame(config, 3.0);
@@ -935,15 +799,12 @@ void TestTimedPlanningZeroPose(Check check) {
             geometry.ego_front_offset_m - geometry.collision_buffer_m) < 1e-9 &&
             raw.front().relative_time == -0.018,
         "zero pose uses existing inflated geometry and leaves raw planning unchanged");
-  std::string reason;
-  check(PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-            frame, config, 4.0, 1u, &reason),
-        "fractional planning timestamps can confirm road-boundary clearance");
+  check(EvaluatePlanningPathCollision(frame, config).IsClear(),
+        "fractional planning timestamps support planning collision checks");
   SafetyInternal internal;
   internal.Init();
   internal.set_config(config);
   internal.set_search_fsm_state(SearchFsmState::ACTIVE);
-  internal.road_departure_recovery_sides = 1u;
   for (uint64_t sequence = 1; sequence <= 3; ++sequence) {
     frame.set_sequence_num(sequence);
     check(UpdateSearchFsm(frame, &internal) ==
@@ -966,10 +827,8 @@ void TestTimedPlanningZeroPose(Check check) {
         "zero-pose heading interpolation follows shortest angle across pi");
   raw.erase(raw.begin());
   build();
-  check(samples.front().relative_time > 0.0 &&
-            !PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-                frame, config, 4.0, 1u, &reason),
-        "missing bracketing pose is not silently retimed or accepted");
+  check(samples.front().relative_time > 0.0,
+        "missing bracketing pose is not silently retimed");
 }
 
 template <typename Check>
@@ -985,7 +844,6 @@ void TestRoadHandbackDoesNotCreateBrake(Check check) {
     injector->internal()->set_config(config);
     injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
     injector->internal()->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
-    injector->internal()->road_departure_recovery_sides = 1u;
     auto frame = MakeRoadExitFrame(config, 3.0);
     PrepareElkaFrame(&frame, severity);
     TrajectorySearchTask search(injector);
@@ -1207,75 +1065,93 @@ void TestElkaRoadExitConfirmation(Check check) {
   SafetyGuardianConfig config;
   config.elka.enabled = true;
   config.planning_monitor.road_departure_upgrade_enabled = true;
-  SafetyInternal internal;
-  internal.Init();
-  internal.set_config(config);
-  auto frame = MakeRoadExitFrame(config, 3.0);
-  auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
-  RiskEvidence departure;
-  departure.type = RiskType::EGO_ROAD_DEPARTURE;
-  departure.severity = RiskSeverity::IMMINENT;
-  EgoPlanningDetails details;
-  details.side = "left";
-  departure.details = details;
-  ledger->AddEvidence(departure);
-  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
-            internal.road_departure_recovery_sides == 1u &&
-            internal.road_departure_on_active_entry,
-        "ELKA entry latches departing side for later handback");
-  departure.severity = RiskSeverity::WARNING;
-  ledger->Clear();
-  ledger->AddEvidence(departure);
-  auto& future_polygon = frame.mutable_ego_model()
-      ->planning_ego_predicted_trajectory.trajectory_samples.back().tractor_polygon;
-  for (auto& vertex : future_polygon) vertex.y += 2.0;
-  for (int i = 0; i < 4; ++i) {
-    frame.set_sequence_num(frame.sequence_num() + 1);
+  for (int boundary_case = 0; boundary_case < 3; ++boundary_case) {
+    SafetyInternal internal;
+    internal.Init();
+    internal.set_config(config);
+    auto frame = MakeRoadExitFrame(config, -3.0);
+    auto* world = frame.mutable_world_model();
+    if (boundary_case == 0) {
+      world->lane_lines.clear();
+      world->has_lane_lines = false;
+    } else if (boundary_case == 1) {
+      auto& edge = world->lane_lines.front();
+      edge.points = {{-50.0, -3.0}, {-2.997375, -2.832384},
+                     {2.032567, -2.976434}, {100.0, -3.0}};
+      for (std::size_t i = 0; i < edge.points.size(); ++i) {
+        edge.points[i].has_boundary_type = true;
+        edge.points[i].boundary_type = i < 2 ? 4 : 1;
+      }
+    } else {
+      for (auto& point : world->lane_lines.front().points) point.y = -1.8;
+    }
+    auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
+    RiskEvidence departure;
+    departure.type = RiskType::EGO_ROAD_DEPARTURE;
+    departure.severity = RiskSeverity::IMMINENT;
+    EgoPlanningDetails details;
+    details.side = "right";
+    departure.details = details;
+    ledger->AddEvidence(departure);
     check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
+              internal.road_departure_on_active_entry,
+          "imminent road departure enters avoidance");
+    auto next = [&]() {
+      frame.set_sequence_num(frame.sequence_num() + 1);
+      return UpdateSearchFsm(frame, &internal);
+    };
+    ledger->Clear();
+    departure.severity = RiskSeverity::WARNING;
+    ledger->AddEvidence(departure);
+    check(next() == SearchFsmState::ACTIVE &&
+              internal.planning_clear_exit_count() == 1,
+          "WARNING and clear planning start exit regardless of boundary coverage or margin");
+    ledger->Clear();
+    departure.severity = RiskSeverity::IMMINENT;
+    ledger->AddEvidence(departure);
+    check(next() == SearchFsmState::ACTIVE &&
               internal.planning_clear_exit_count() == 0,
-          "unsafe primary planning prevents handback after risk drops to WARNING");
+          "renewed imminent risk resets exit confirmation");
+    ledger->Clear();
+    next();
+    auto planning = frame.ego_model().planning_ego_predicted_trajectory;
+    frame.mutable_ego_model()->planning_ego_predicted_trajectory = {};
+    check(next() == SearchFsmState::ACTIVE &&
+              internal.planning_clear_exit_count() == 0,
+          "missing planning still resets exit confirmation");
+    frame.mutable_ego_model()->planning_ego_predicted_trajectory = planning;
+    next();
+    WorldModelObstacle obstacle;
+    obstacle.id = 12625;
+    obstacle.x = 12.0;
+    obstacle.length = 4.0;
+    obstacle.width = 2.0;
+    obstacle.is_static = true;
+    world->processed_prediction_obstacles.push_back(obstacle);
+    check(next() == SearchFsmState::ACTIVE &&
+              internal.planning_clear_exit_count() == 0,
+          "planning collision still resets road-departure exit confirmation");
+    world->processed_prediction_obstacles.clear();
+    departure.severity = RiskSeverity::WARNING;
+    ledger->AddEvidence(departure);
+    for (int i = 0; i < 3; ++i) {
+      check(next() == (i == 2 ? SearchFsmState::IDLE : SearchFsmState::ACTIVE),
+            "three clear frames release ELKA despite missing, mixed or nearby boundaries");
+      if (i < 2) {
+        UpdateSearchFsm(frame, &internal);
+        check(internal.planning_clear_exit_count() == static_cast<unsigned>(i + 1),
+              "same frame cannot count exit confirmation twice");
+      }
+    }
+    check(!internal.road_departure_on_active_entry,
+          "handback clears the entry-time curve exemption");
+    internal.road_departure_on_active_entry = true;
+    internal.reset_search_fsm();
+    check(!internal.road_departure_on_active_entry,
+          "explicit reset clears the entry-time curve exemption");
   }
-  for (auto& vertex : future_polygon) vertex.y -= 2.0;
-  for (int i = 0; i < 2; ++i) {
-    frame.set_sequence_num(frame.sequence_num() + 1);
-    check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
-              internal.planning_clear_exit_count() == static_cast<unsigned>(i + 1),
-          "boundary-safe planning accumulates confirmation despite forecast WARNING");
-    UpdateSearchFsm(frame, &internal);
-    check(internal.planning_clear_exit_count() == static_cast<unsigned>(i + 1),
-          "same-frame boundary checks cannot count exit twice");
-  }
-  frame.mutable_world_model()->lane_lines.front().points[0].y = 1.8;
-  frame.mutable_world_model()->lane_lines.front().points[1].y = 1.8;
-  frame.set_sequence_num(frame.sequence_num() + 1);
-  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
-            internal.planning_clear_exit_count() == 0,
-        "insufficient boundary margin resets accumulated exit frames");
-  frame.mutable_world_model()->lane_lines.clear();
-  frame.set_sequence_num(frame.sequence_num() + 1);
-  check(UpdateSearchFsm(frame, &internal) == SearchFsmState::ACTIVE &&
-            internal.planning_clear_exit_count() == 0,
-        "boundary dropout retains recovery without accumulating clear frames");
-  WorldModelLaneLine line;
-  line.type = "LEFT_ROAD_BOUNDARY";
-  line.points = {{-50.0, 3.0}, {100.0, 3.0}};
-  frame.mutable_world_model()->lane_lines.push_back(line);
-  for (int i = 0; i < 3; ++i) {
-    frame.set_sequence_num(frame.sequence_num() + 1);
-    check(UpdateSearchFsm(frame, &internal) ==
-              (i == 2 ? SearchFsmState::IDLE : SearchFsmState::ACTIVE),
-          "three safe planning frames release ELKA even while forecast WARNING remains");
-  }
-  check(internal.road_departure_recovery_sides == 0 &&
-            !internal.road_departure_on_active_entry,
-        "completed handback clears road recovery and curve exemption");
-  internal.road_departure_recovery_sides = 3;
-  internal.road_departure_on_active_entry = true;
-  internal.reset_search_fsm();
-  check(internal.road_departure_recovery_sides == 0 &&
-            !internal.road_departure_on_active_entry,
-        "explicit reset clears road recovery state");
 }
+
 
 template <typename Check>
 void TestFutureFrontOverlap(Check check) {
@@ -1493,9 +1369,6 @@ int main() {
   TestElkaRequiresCollisionBaseline(check);
   TestElkaRollingHorizonAndHandback(check, -1.0);
   TestElkaRollingHorizonAndHandback(check, 1.0);
-  TestRoadExitUsesExistingInflation(check);
-  TestRoadExitTrailerAndCoverage(check);
-  TestRoadExitVirtualCoverageAndCurrentBody(check);
   TestElkaRoadExitConfirmation(check);
   TestTimedPlanningZeroPose(check);
   TestRoadHandbackDoesNotCreateBrake(check);

@@ -789,20 +789,17 @@ struct ClassifiedRiskConfig {
   WrongWayVehicleAlarmConfig wrong_way_vehicle;
 };
 
-// Lead FCW via control-adjusted planning-trajectory body overlap vs lead
-// (prediction or CV). Same-direction first (all severities). Hit =
-// path overlap within warning_ttc_sec OR bumper gap in
-// [0, warning_longitudinal_distance_m). Both higher levels use the same
-// gap OR required decel OR collision TTC predicate with different thresholds.
+// Lead FCW uses the ordinary vehicle collision and front-risk functions.
+// Target selection and same-direction eligibility precede shared collision,
+// proximity, safety-distance and required-deceleration entry gates.
 struct PlatoonSafetyConfig {
   bool enabled = true;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // Same-direction gate for WARNING / IMMINENT / CRITICAL, before path collision.
   double same_direction_heading_deg = 60.0;
-  // Path-collision search horizon / WARNING path-hit gate (s). Sweep is along
-  // the control-adjusted planning trajectory (planning v/relative_time) at
-  // 0.2 s steps, not the coasting ego_predicted_trajectory.
+  // Body-collision TTC gate (s), using the same measured-ego motion and
+  // collision queries as ordinary vehicles.
   double warning_ttc_sec = 3.5;
   // WARNING hit OR (same as front FCW): bumper gap in [0, this) meters.
   // 0 disables the gap branch.
@@ -845,6 +842,13 @@ struct LonBrakeConfig {
   // Reaction delay in s_brake = gap - d_s - response_time * v_rel.
   // <0 or non-finite falls back to 0.4 in ComputeLonBrakeKinematics.
   double response_time_sec = 0.4;
+  // Positive command floor once the current bumper gap is inside d_s(v_ego).
+  // Applies to forward braking and stop hold, subject to ego capability.
+  double inside_safety_dist_min_decel_mps2 = 3.0;
+  // Cap a faster vehicle's brake request at the above magnitude while its
+  // speed advantage survives the acceleration preview. Does not change a_req.
+  double mild_brake_speed_advantage_mps = 1.5;
+  double mild_brake_preview_time_sec = 2.0;
   // A previously released forward brake enters stop hold below this speed.
   double stop_hold_enter_speed_mps = 0.5;
   // Positive holding deceleration, still clamped by ego capability/output gates.
@@ -906,9 +910,6 @@ struct LateralEscapeConfig {
   // Matches LTCP locp_exit_active_confirm_cycles (default 3). Values < 1
   // are treated as 1 (cancel on the first clear frame).
   std::size_t planning_clear_confirm_frames = 3;
-  // Road-departure recovery exit only: extra clearance to road boundaries
-  // and OCC guardrails, measured from the existing buffered body polygons.
-  double planning_road_boundary_clearance_m = 0.4;
   // |dl/dt| of current_target_l toward searched sticky target_l when the
   // driving evidence is not CRITICAL. <=0 snaps current to target (legacy).
   double target_l_slew_mps = 0.6;

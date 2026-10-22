@@ -1,0 +1,165 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef SAFETY_GUARDIAN_TASKS_RISK_COLLISION_FRONT_VEHICLE_RISK_H_
+#define SAFETY_GUARDIAN_TASKS_RISK_COLLISION_FRONT_VEHICLE_RISK_H_
+
+#include <cmath>
+#include <vector>
+
+#include "tasks/risk/collision/classified_alarm_utils.h"
+
+namespace deepway {
+namespace safety_guardian {
+
+// Both perception vehicles and the designated lead use these entry gates.
+// Lead-bound gates apply to other targets; a lead cannot occlude itself.
+struct FrontVehicleRiskAssessment {
+  bool in_corridor = false;
+  bool in_crossing = false;
+  bool front_contact = false;
+  bool collision_ttc_ok = false;
+  bool inside_ds = false;
+  bool rear_origin = false;
+  bool side_origin = false;
+  bool close_ok = false;
+  bool corridor_lead_ok = true;
+  bool crossing_lead_ok = true;
+  bool crossing_heading_ok = false;
+  bool driving_hit = false;
+  bool crossing_hit = false;
+  bool overlap_hit = false;
+  bool decel_hit = false;
+  bool hit = false;
+  bool critical = false;
+  RiskSeverity severity = RiskSeverity::NONE;
+  const char* gate = "fail_gates";
+};
+
+inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    const InputSnapshot& input,
+    const std::vector<WorldModelTrajectoryPoint>& ego_path,
+    const SafetyGuardianConfig& root,
+    const FrontVehicleCollisionAlarmConfig& config,
+    const classified_alarm::TtcAndDecelProximityParams& grade) {
+  FrontVehicleRiskAssessment result;
+  const bool designated_lead = obstacle.is_platoon_lead;
+  if (!classified_alarm::IsVehicle(obstacle) ||
+      classified_alarm::IsOncomingVehicle(
+          obstacle, ego, root.classified_risk.wrong_way_vehicle)) {
+    return result;
+  }
+  const auto contact = obstacle.collision_info.contact_region;
+  result.front_contact = obstacle.collision_info.has_collision &&
+                         (contact == CollisionContactRegion::FRONT ||
+                          contact == CollisionContactRegion::FRONT_LEFT ||
+                          contact == CollisionContactRegion::FRONT_RIGHT);
+  const bool side_or_rear_contact =
+      obstacle.collision_info.has_collision &&
+      (contact == CollisionContactRegion::LEFT ||
+       contact == CollisionContactRegion::RIGHT ||
+       contact == CollisionContactRegion::REAR ||
+       contact == CollisionContactRegion::REAR_LEFT ||
+       contact == CollisionContactRegion::REAR_RIGHT);
+  result.in_corridor =
+      obstacle.region.front_driving_area && !side_or_rear_contact;
+  result.in_crossing =
+      obstacle.collision_info.has_collision &&
+      (result.front_contact || contact == CollisionContactRegion::LEFT ||
+       contact == CollisionContactRegion::RIGHT) &&
+      (obstacle.region.left_crossing_area ||
+       obstacle.region.right_crossing_area);
+  const double ttc = obstacle.collision_info.ttc_sec;
+  result.collision_ttc_ok = obstacle.collision_info.has_collision &&
+                            std::isfinite(ttc) && ttc >= 0.0 && ttc < 1.0e8 &&
+                            ttc < config.ttc_sec;
+  result.inside_ds = classified_alarm::BumperGapInsideSafetyDist(
+      obstacle, ego, root.ego_geometry.ego_front_offset_m,
+      grade.safety_dist_speed_kph, grade.safety_dist_m,
+      root.ego_geometry.ego_half_width_m,
+      root.risk.imminent_safety_distance_ratio);
+  if (!result.in_corridor && !result.in_crossing) {
+    result.rear_origin =
+        !obstacle.region.front_driving_area && obstacle.region.ego_rear_area;
+    result.side_origin =
+        !obstacle.region.front_driving_area &&
+        (obstacle.region.ego_left_area || obstacle.region.ego_right_area);
+    if (result.rear_origin || result.side_origin ||
+        (!(result.front_contact && result.collision_ttc_ok) &&
+         !result.inside_ds)) {
+      return result;
+    }
+  }
+  const double gap =
+      FrontHardBrakeGapM(obstacle, root.ego_geometry.ego_front_offset_m);
+  result.close_ok = config.warning_longitudinal_distance_m > 0.0 &&
+                    std::isfinite(gap) && gap >= 0.0 &&
+                    gap < config.warning_longitudinal_distance_m;
+  const double margin = root.ego_region_map.front_driving_lead_bound_margin_m;
+  result.corridor_lead_ok =
+      designated_lead || classified_alarm::CrossingCollisionWithinLeadRear(
+                             obstacle, ego, input, ego_path, margin);
+  result.crossing_lead_ok =
+      designated_lead || classified_alarm::CrossingCollisionWithinLeadRearAtTtc(
+                             obstacle, ego, input, ego_path, margin);
+  result.driving_hit = result.in_corridor &&
+                       (result.collision_ttc_ok || result.close_ok) &&
+                       result.corridor_lead_ok;
+  const double min_heading = config.crossing_heading_min_deg;
+  const double max_heading = config.crossing_heading_max_deg;
+  const double heading = classified_alarm::HeadingAbsDiffDeg(obstacle, ego);
+  result.crossing_heading_ok = !std::isfinite(min_heading) ||
+                               !std::isfinite(max_heading) ||
+                               min_heading >= max_heading ||
+                               (heading > min_heading && heading < max_heading);
+  result.crossing_hit = result.in_crossing && result.collision_ttc_ok &&
+                        result.crossing_heading_ok && result.crossing_lead_ok;
+  result.overlap_hit = !result.in_corridor && !result.in_crossing &&
+                       result.collision_ttc_ok && result.corridor_lead_ok;
+  result.decel_hit =
+      result.in_corridor &&
+      classified_alarm::HasIndependentForwardDecelRisk(
+          obstacle, ego, root.ego_geometry.ego_front_offset_m, grade) &&
+      (designated_lead || classified_alarm::CurrentForwardTargetWithinLeadRear(
+                              obstacle, ego, input, ego_path, margin));
+  result.hit = result.driving_hit || result.crossing_hit ||
+               result.overlap_hit || result.inside_ds || result.decel_hit;
+  if (result.inside_ds) {
+    result.gate = "inside_ds";
+  } else if (result.decel_hit) {
+    result.gate = "required_decel";
+  } else if (result.driving_hit) {
+    result.gate =
+        result.collision_ttc_ok ? "corridor_coll_ttc" : "corridor_near";
+  } else if (result.crossing_hit) {
+    result.gate = "crossing_coll_ttc";
+  } else if (result.overlap_hit) {
+    result.gate = "overlap_coll_ttc";
+  } else if (!result.corridor_lead_ok) {
+    result.gate = "past_lead";
+  } else if (result.in_crossing && !result.crossing_lead_ok) {
+    result.gate = "past_lead_ttc";
+  } else if (result.in_crossing && !result.crossing_heading_ok) {
+    result.gate = "crossing_heading";
+  } else if (!result.collision_ttc_ok) {
+    result.gate = "coll_ttc";
+  }
+  if (result.hit) {
+    result.severity = classified_alarm::CapObstacleEvidenceSeverity(
+        classified_alarm::GradeTtcAndDecelProximity(
+            obstacle, ego, root.ego_geometry.ego_front_offset_m, grade),
+        &obstacle);
+    result.critical = classified_alarm::HasEvaluatedFrontCollision(obstacle) &&
+                      classified_alarm::IsCriticalCollision(
+                          result.severity, obstacle, config.ttc_sec) &&
+                      result.collision_ttc_ok;
+  }
+  return result;
+}
+
+}  // namespace safety_guardian
+}  // namespace deepway
+
+#endif  // SAFETY_GUARDIAN_TASKS_RISK_COLLISION_FRONT_VEHICLE_RISK_H_

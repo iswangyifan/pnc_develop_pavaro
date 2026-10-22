@@ -2044,6 +2044,18 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
 
   // Response action
   auto &lon_brake = config->lon_brake;
+  if (key == "lon_brake.mild_brake_speed_advantage_mps") {
+    return ApplyDouble(key, value, &lon_brake.mild_brake_speed_advantage_mps,
+                       line_num, error_message);
+  }
+  if (key == "lon_brake.mild_brake_preview_time_sec") {
+    return ApplyDouble(key, value, &lon_brake.mild_brake_preview_time_sec,
+                       line_num, error_message);
+  }
+  if (key == "lon_brake.inside_safety_dist_min_decel_mps2") {
+    return ApplyDouble(key, value, &lon_brake.inside_safety_dist_min_decel_mps2,
+                       line_num, error_message);
+  }
   if (key == "lon_brake.stop_hold_enter_speed_mps") {
     return ApplyDouble(key, value, &lon_brake.stop_hold_enter_speed_mps,
                        line_num, error_message);
@@ -2187,11 +2199,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value,
                      &lateral_escape.planning_clear_confirm_frames, line_num,
                      error_message);
-  }
-  if (key == "lateral_escape.planning_road_boundary_clearance_m") {
-    return ApplyDouble(key, value,
-                       &lateral_escape.planning_road_boundary_clearance_m,
-                       line_num, error_message);
   }
   if (key == "lateral_escape.target_l_slew_mps") {
     return ApplyDouble(key, value, &lateral_escape.target_l_slew_mps, line_num,
@@ -2637,6 +2644,18 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     }
   }
   const auto& risk = config->risk;
+  if (!std::isfinite(config->lon_brake.mild_brake_speed_advantage_mps) ||
+      config->lon_brake.mild_brake_speed_advantage_mps < 0.0 ||
+      !std::isfinite(config->lon_brake.mild_brake_preview_time_sec) ||
+      config->lon_brake.mild_brake_preview_time_sec <= 0.0) {
+    SetError(0, "invalid mild-brake speed advantage configuration", error_message);
+    return false;
+  }
+  if (!std::isfinite(config->lon_brake.inside_safety_dist_min_decel_mps2) ||
+      config->lon_brake.inside_safety_dist_min_decel_mps2 <= 0.0) {
+    SetError(0, "invalid inside-safety-distance brake floor", error_message);
+    return false;
+  }
   if (!std::isfinite(config->lon_brake.stop_hold_enter_speed_mps) ||
       config->lon_brake.stop_hold_enter_speed_mps < 0.0 ||
       !std::isfinite(config->lon_brake.stop_hold_decel_mps2) ||

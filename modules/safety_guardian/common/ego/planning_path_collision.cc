@@ -27,7 +27,6 @@
 #include "common/risk/lon_brake_decel.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "common/world/world_model.h"
-#include "tasks/risk/planning/planner_road_departure_check.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -187,10 +186,6 @@ bool StopHoldTargetBlocksStartup(const Frame& frame,
                                 const SafetyInternal& internal) {
   const auto& config = internal.config();
   const std::string target = EvidenceTargetId(internal.forward_stop_hold.evidence);
-  const double front_limit = config.ego_geometry.ego_front_offset_m +
-      LonBrakeSafetyDistM(0.0, config.lon_brake.safety_dist_speed_kph,
-                         config.lon_brake.safety_dist_m) +
-      config.lon_brake.stop_hold_release_margin_m;
   const double half_width = config.ego_geometry.ego_half_width_m +
       CollisionBufferOrZero(config.ego_geometry.collision_buffer_m);
   const auto& world = frame.world_model();
@@ -198,9 +193,15 @@ bool StopHoldTargetBlocksStartup(const Frame& frame,
       ? world.QueryProcessedPredictionObstacles()
       : world.QueryPredictionObstacles();
   for (const auto& obstacle : obstacles) {
-    if (std::to_string(obstacle.id) != target) {
+    if (std::to_string(obstacle.id) != target &&
+        !(obstacle.is_platoon_lead && obstacle.platoon_target_id == target)) {
       continue;
     }
+    const double front_limit = config.ego_geometry.ego_front_offset_m +
+        LonBrakeSafetyDistM(0.0, config.lon_brake.safety_dist_speed_kph,
+                           config.lon_brake.safety_dist_m,
+                           obstacle.is_platoon_lead) +
+        config.lon_brake.stop_hold_release_margin_m;
     geom::Polygon2D polygon;
     if (!BuildPredictionObstaclePolygon(
             obstacle, PredictionObstacleBufferM(
@@ -275,6 +276,7 @@ void RecordForwardBrakeForStopHold(const Frame& frame,
     }
     if (evidence.type != RiskType::FRONT_VEHICLE &&
         evidence.type != RiskType::FRONT_VRU &&
+        evidence.type != RiskType::PLATOON_LEAD_FCW &&
         evidence.type != RiskType::WRONG_WAY) {
       continue;
     }
@@ -306,6 +308,16 @@ bool PlanningPathHasImminentCollision(const Frame& frame,
       MakePlanningClearCollisionConfig(config),
       PlanningCollisionTtcSec(config),
       config.lateral_escape.planning_path_occ_enabled, true, targets);
+}
+
+bool QueryResponsePathCollision(const EgoPredictedTrajectory& predicted,
+                                const Frame& frame,
+                                const SafetyGuardianConfig& config,
+                                double horizon_sec,
+                                std::vector<PathCollisionTarget>* targets) {
+  return PredictedHasImminentCollision(
+      predicted, frame, config, horizon_sec,
+      config.lateral_escape.current_escape_occ_enabled, true, targets);
 }
 
 const PlanningPathCollisionResult& EvaluatePlanningPathCollision(
@@ -473,14 +485,6 @@ SearchFsmState UpdateSearchFsm(Frame& frame, SafetyInternal* internal,
     if (evidence.type != RiskType::EGO_ROAD_DEPARTURE) continue;
     road_departure_imminent = road_departure_imminent ||
         evidence.severity >= RiskSeverity::IMMINENT;
-    if (internal->config().elka.enabled &&
-        internal->config().planning_monitor.road_departure_upgrade_enabled &&
-        evidence.severity >= RiskSeverity::IMMINENT) {
-      const auto* details = std::get_if<EgoPlanningDetails>(&evidence.details);
-      internal->road_departure_recovery_sides |=
-          details != nullptr && details->side == "left" ? 1u :
-          details != nullptr && details->side == "right" ? 2u : 3u;
-    }
   }
 
   auto& hold = internal->forward_stop_hold;
@@ -546,21 +550,6 @@ SearchFsmState UpdateSearchFsm(Frame& frame, SafetyInternal* internal,
     internal->set_search_fsm_reason(
         "keep followed escape while planning path still collides");
     return SearchFsmState::ACTIVE;
-  }
-  if (internal->road_departure_recovery_sides != 0) {
-    std::string reason;
-    // A yaw-rate forecast (including held WARNING evidence) does not describe
-    // whether the primary driver's path is safe to resume. Check that path
-    // and the current body directly instead of waiting for all warnings to end.
-    const bool boundary_clear =
-        PlannerRoadDepartureCheck::IsPlanningTrajectoryBoundaryClear(
-            frame, config, PlanningCollisionTtcSec(config),
-            internal->road_departure_recovery_sides, &reason);
-    if (!boundary_clear) {
-      internal->reset_planning_clear_exit_count();
-      internal->set_search_fsm_reason(reason);
-      return SearchFsmState::ACTIVE;
-    }
   }
   internal->note_planning_clear_exit_frame(frame.sequence_num());
   const std::size_t required = std::max<std::size_t>(

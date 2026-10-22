@@ -37,6 +37,8 @@ interface InspectorPanelProps {
   frames: SafetyGuardianDebugFrame[];
   currentIndex: number;
   onSelectFrame: (index: number) => void;
+  accelerationObstacleId: number | null;
+  onSelectAccelerationObstacle: (id: number) => void;
   currentFrame: SafetyGuardianDebugFrame | null;
   activeLateralEscapeCandidateId: string | null;
   onSelectLateralEscapeCandidate: (id: string) => void;
@@ -1624,6 +1626,8 @@ export function InspectorPanel({
   frames,
   currentIndex,
   onSelectFrame,
+  accelerationObstacleId,
+  onSelectAccelerationObstacle,
   currentFrame,
   activeLateralEscapeCandidateId,
   onSelectLateralEscapeCandidate,
@@ -1651,7 +1655,8 @@ export function InspectorPanel({
 
       <div className="inspector-tab-body">
         {tab === "model" ? <><ObstacleSpeedAccelPanel frames={frames} currentIndex={currentIndex}
-          onSelectFrame={onSelectFrame} /><ModelTab frame={currentFrame} /></> : null}
+          onSelectFrame={onSelectFrame} selectedId={accelerationObstacleId}
+          onSelectObstacle={onSelectAccelerationObstacle} /><ModelTab frame={currentFrame} /></> : null}
         {tab === "risk" ? <RiskTab frame={currentFrame} /> : null}
         {tab === "action" ? (
           <ActionTab

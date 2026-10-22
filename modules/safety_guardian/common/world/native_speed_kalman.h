@@ -10,7 +10,7 @@ namespace deepway {
 namespace safety_guardian {
 
 struct NativeSpeedKalmanOptions {
-  double jerk_std_mps3 = 3.0;
+  double jerk_std_mps3 = 2.0;
   double measurement_std_mps = 0.3;
   double initial_accel_std_mps2 = 4.0;
   double accel_limit_mps2 = 8.0;
@@ -18,8 +18,8 @@ struct NativeSpeedKalmanOptions {
   double max_gap_sec = 0.5;
   double innovation_gate_sigma = 6.0;
   double innovation_gate_mps = 3.0;
-  // Inflate measurement variance for an isolated large residual. Three successive
-  // residuals in the same direction restore normal gain for a real maneuver.
+  // Inflate measurement variance continuously with residual magnitude. Repeated
+  // large residuals must not abruptly restore full observation weight.
   double innovation_soft_gate_sigma = 2.0;
 };
 
@@ -40,7 +40,6 @@ struct NativeSpeedKalmanState {
   double p_vv = 0.0;
   double p_va = 0.0;
   double p_aa = 0.0;
-  int innovation_streak = 0;
   NativeSpeedKalmanResult last_result;
 };
 

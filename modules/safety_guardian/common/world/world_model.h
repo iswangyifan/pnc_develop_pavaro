@@ -158,6 +158,21 @@ struct WorldModelObstacle {
     double ego_path_heading = 0.0;
   };
 
+  // Minimum station among all obstacle contour vertices minus the maximum
+  // tractor-front station on the same enrichment Frenet reference. Without a
+  // usable reference, both use the current vehicle longitudinal axis.
+  struct FrontGapProjection {
+    bool evaluated = false;
+    bool valid = false;
+    bool on_path = false;
+    double near_x = 0.0;
+    double near_y = 0.0;
+    double near_s = 0.0;
+    double ego_front_s = 0.0;
+    double gap_m = 0.0;
+  };
+  FrontGapProjection front_gap;
+
   struct TrajectoryPoint {
     double x = 0.0;
     double y = 0.0;
@@ -219,6 +234,10 @@ struct WorldModelObstacle {
   // Collision-monitor kind: FUSION for prediction/OD obstacles.
   // OCC polygons use WorldModelOccPolygon::target_source instead.
   TargetSource source = TargetSource::UNKNOWN;
+  // A selected, fresh lead retains its upstream motion measurements. It shares
+  // collision/risk geometry with perception vehicles without acceleration fit.
+  bool is_platoon_lead = false;
+  std::string platoon_target_id;
 
   // Classification and state.
   ObstacleType type = ObstacleType::UNKNOWN;
@@ -306,8 +325,8 @@ struct WorldModelObstacle {
   bool legacy_is_static = false;
   double ax = 0.0;
   double ay = 0.0;
-  // True after PredictionObstacleProcessTask writes the internal CA-Kalman
-  // estimate. Perception acceleration is not used.
+  // Valid internal estimate, or validated upstream acceleration for a lead.
+  // Ordinary perception acceleration is not used.
   bool has_acceleration = false;
   double vel_x_rel = 0.0;
   double vel_y_rel = 0.0;
