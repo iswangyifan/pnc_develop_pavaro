@@ -34,8 +34,7 @@ DEFINE_bool(enable_platoon_collision_virtual_obstacle, true, "enable platoon mod
 DEFINE_bool(enable_eudm_lc_steer_avoidance, true, "enable eudm lane-change side obstacle avoidance");
 
 namespace {
-// 卡车-挂车全局绑定表：trailer obst_id -> (leading_id, 成功帧计数)。 计数满 4 即永久绑定（同帧只计一次）； 任一 id 不在场景 key_obstacles 中即删除。
-// 注意：planning 回调逐帧轮换线程池 worker 线程执行（实测 TID 每帧不同），但帧间串行无并发，故用进程共享表（不能用 thread_local，否则跨帧丢失）。
+// 卡车-挂车全局绑定表：trailer obst_id -> (leading_id, 成功帧计数)。 计数满 2 即永久绑定（同帧只计一次）； trailer 不在 frame->obstacles() 或 leading 不在 key_scenarios 关键障碍物中即删除。
 struct TruckTrailerPairBinding {
   std::string leading_id;
   int success_count = 0;
@@ -44,8 +43,8 @@ struct TruckTrailerPairBinding {
 std::unordered_map<std::string, TruckTrailerPairBinding>
     g_truck_trailer_pair_bindings;
 
-// 卡车-挂车全局绑定清理：trailer 或 leading 任一 id 不在 frame->eudm_data()->key_scenarios() 的关键障碍物集合中即删除。
-// 每 planning 帧在 SimulationInit 调用一次。
+// 卡车-挂车全局绑定清理：trailer id 不在 frame->obstacles()（感知全量）或 leading id 不在
+// frame->eudm_data()->key_scenarios() 的关键障碍物集合中即删除。每 planning 帧在 SimulationInit 调用一次。
 void CleanTruckTrailerBindings(Frame* const frame) {
   const auto in_key_obs = [&](const std::string& id) {
     for (const auto& scenario : frame->eudm_data()->key_scenarios()) {
@@ -53,8 +52,15 @@ void CleanTruckTrailerBindings(Frame* const frame) {
     }
     return false;
   };
+  // trailer 常因非关键目标被 key_scenarios 过滤掉，其存在性以感知全量障碍物为准。
+  const auto in_all_obs = [&](const std::string& id) {
+    for (const auto* frame_obst : frame->obstacles()) {
+      if (frame_obst != nullptr && frame_obst->id() == id) return true;
+    }
+    return false;
+  };
   for (auto it = g_truck_trailer_pair_bindings.begin(); it != g_truck_trailer_pair_bindings.end();) {
-    if (!in_key_obs(it->first) || !in_key_obs(it->second.leading_id)) {
+    if (!in_all_obs(it->first) || !in_key_obs(it->second.leading_id)) {
       if (FLAGS_enable_eudm_debug_print) {
         AINFO << "[EUDM/ForwardSim] TruckTrailerBinding: removing binding for obst_id=" << it->first;
       }
@@ -449,7 +455,7 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame, EudmScenario* con
           perception_obst.sub_type() == pnc::PerceptionObstacle::ST_OTHER_CONE;
       // 已永久绑定：构建时直接恢复配对标志。
       const auto bound_it = g_truck_trailer_pair_bindings.find(obst->id());
-      if (bound_it != g_truck_trailer_pair_bindings.end() && bound_it->second.success_count >= 4) {
+      if (bound_it != g_truck_trailer_pair_bindings.end() && bound_it->second.success_count >= 2) {
         auto& new_obs = obstacle_groups_[obst->target_lane_id()].back();
         new_obs.is_truck_trailer_pair = true;
         new_obs.truck_trailer_leading_id = bound_it->second.leading_id;
@@ -1011,6 +1017,9 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
     for (int ki = 0; ki < num_key_obs; ++ki) { obstacle_key_index_map[scenario->key_obstacles(ki).id()] = ki; }
   }
 
+  // 两趟仿真：趟 0 先仿真全部非配对（is_truck_trailer_pair==false）障碍物，趟 1 再仿真配对者，
+  // 保证 pair（挂车）每步读到的 leading（卡车）状态是本 dt 步已更新的值。
+  for (int pair_pass = 0; pair_pass < 2; ++pair_pass) {
   for (auto& group : obstacle_groups_) {
     auto target_ref_line = frame->FindReferenceLineInfoById(group.first);
     const std::vector<pnc::PathPoint>& target_path = target_ref_line->reference_line().reference_points();
@@ -1052,6 +1061,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       size_t i = obst_vec.size() - 1 - ri;
       ObstacleInfo& obst_info = obst_vec[i];
       if (obst_info.is_ego) continue;
+      // 趟 0 只仿真非配对、趟 1 只仿真配对（组循环已被 pair_pass 包了两层）。
+      if (obst_info.is_truck_trailer_pair == (pair_pass == 0)) continue;
 
       // If the obstacle is static, keep it at its initial position without any forward simulation.
       if (obst_info.is_static) {
@@ -1258,6 +1269,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       // is_truck_trailer_pair flag persists for all later steps in this scenario.
       double truck_trailer_acc = 0.0;
       std::vector<pnc::PathPoint> truck_trailer_path;
+      double truck_trailer_wheel_base = -1.0;  // 配对前车的轴距，<0 表示未取到
       if (!obst_info.is_truck_trailer_pair && !leading_id.empty()) {
         // Search obstacle_groups_ for the leading vehicle's bounding box to compute pair_gap via FrontDistanceAlongHeading.
         const ObstacleInfo* leading_obst = nullptr;
@@ -1281,12 +1293,15 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
           if (pair_gap < pair_gap_threshold && pair_speed_diff < pair_speed_diff_threshold && is_truck_type) {
               obst_info.is_truck_trailer_pair = true;
               obst_info.truck_trailer_leading_id = leading_id;
-              // 按 planning 帧去重计数（间隔 >=0.04s 才算新帧），满 4 次永久绑定。
+              // 按 planning 帧去重计数（间隔 >=0.04s 才算新帧），满 2 次永久绑定。
               auto& binding = g_truck_trailer_pair_bindings[obst_info.obst_id];
               if (binding.leading_id != leading_id) { binding = {leading_id, 0, -1.0}; }  // leading 变化，重新计数
               const double frame_time = frame->planning_start_time();
-              if (binding.success_count < 4 && frame_time >= binding.last_count_time + 0.04) {
+              if (binding.success_count < 2 && frame_time >= binding.last_count_time + 0.04) {
                 binding.last_count_time = frame_time;
+                if (++binding.success_count == 2) {
+                  if (FLAGS_enable_eudm_debug_print) { AINFO << "[EUDM/ForwardSim] TruckTrailerBinding: PERMANENT bind trailer_id=" << obst_info.obst_id << " leading_id=" << leading_id; }
+                }
               }
               if (FLAGS_enable_eudm_debug_print) {
                 AINFO << "[EUDM/ForwardSim] OtherAgents: obst_id=" << obst_info.obst_id
@@ -1314,6 +1329,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
         if (leading_obst != nullptr) {
           truck_trailer_acc = leading_obst->pt.a();
           truck_trailer_path = leading_obst->cached_path;
+          truck_trailer_wheel_base = leading_obst->wheel_base;
         }
       }
       // If FindObstsLeadingVehicle found the ego as this obstacle's leading vehicle (leading_id == "ego"), skip
@@ -1382,14 +1398,18 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       // If this obstacle and its leading vehicle form a truck-trailer pair, propagate with the truck's acceleration
       // directly (no IDM deceleration relative to its own tractor).
       if (obst_info.is_truck_trailer_pair) {
+        // 横向跟踪的是前车预测路径，运动学参数与之匹配：用前车轴距（未取到时回退本车轴距）。
+        const double pair_wheel_base = truck_trailer_wheel_base > 0.0
+                                           ? truck_trailer_wheel_base
+                                           : obst_info.wheel_base;
         State init_state(obst_info.pt.path_point().x(), obst_info.pt.path_point().y(), obst_info.pt.path_point().theta(), obst_info.pt.v());
         PurePursuitController pure_pursuit;
-        pure_pursuit.Init(obst_info.wheel_base, pp_params.lookahead_dist_ratio(), pp_params.min_lookahead_dist());
+        pure_pursuit.Init(pair_wheel_base, pp_params.lookahead_dist_ratio(), pp_params.min_lookahead_dist());
         double steer_angle = obst_info.pt.delta();
         pure_pursuit.ComputeControlCommandWithShift(truck_trailer_path, init_state, 0.0, &steer_angle);
         Control control(truck_trailer_acc, steer_angle);
         VehicleModel vehicle_model;
-        vehicle_model.Init(obst_info.wheel_base);
+        vehicle_model.Init(pair_wheel_base);
         State next_state = vehicle_model.UpdateState(init_state, control, sim_dt);
 
         CandidateTrajectoryPoint next_point;
@@ -1397,7 +1417,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
         path_pt->set_x(next_state(0));
         path_pt->set_y(next_state(1));
         path_pt->set_theta(next_state(2));
-        path_pt->set_kappa(std::tan(steer_angle) / obst_info.wheel_base);
+        path_pt->set_kappa(std::tan(steer_angle) / pair_wheel_base);
         next_point.set_is_lead(false);
         next_point.set_v(next_state(3));
         next_point.set_a(truck_trailer_acc);
@@ -1504,6 +1524,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       obst_info.bounding_box = bounding_box;
     }
   }
+  }  // pair_pass
   return true;
 }
 

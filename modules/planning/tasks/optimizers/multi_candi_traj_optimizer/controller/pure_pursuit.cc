@@ -195,6 +195,20 @@ bool PurePursuitController::ComputeReferenceBaseline(
     return false;
   }
 
+  // 车位于路径起点后方超过 0.5m（沿首段方向投影为负）时，anchor 基线无几何意义：
+  // “anchor→基线目标”的弦与“车→目标”的弦不是同一段几何，α−α_ref 反而会把转向
+  // 拽向错误方向（如挂车在 leading 预测线起点后方时先向左打）。返回 false 让
+  // 调用方保持 kappa_ref/alpha_ref=0，退化为经典纯追踪、直奔 lookahead 目标点。
+  if (closest_index == 0 && path.size() > 1) {
+    const double sx = path[1].x() - path[0].x();
+    const double sy = path[1].y() - path[0].y();
+    const double seg_len = std::hypot(sx, sy);
+    if (seg_len > 1e-6 &&
+        ((x - path[0].x()) * sx + (y - path[0].y()) * sy) < -0.5 * seg_len) {
+      return false;
+    }
+  }
+
   const pnc::PathPoint& anchor = path[closest_index];
   pnc::PathPoint ref_target;
   bool extrapolated = false;

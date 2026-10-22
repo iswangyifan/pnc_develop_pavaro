@@ -251,15 +251,16 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
         leading_vehicle->first = LeadVehicle::Instance()->obstacle_ptr()->id();
         leading_vehicle->second = LonState(leader_longi_dist, lead_v, lead_a);
       }
-      return true;
-    }
-    if (found_ego_lane) {
+    } else if (found_ego_lane) {
       *leading_vehicle = ego_lane_leading;
-      return true;
     } else {
       leading_vehicle->first = LeadVehicle::Instance()->obstacle_ptr()->id();
       leading_vehicle->second = LonState(leader_longi_dist, lead_v, lead_a);
-      return true;
+    }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] FindEgosLeadingVehicle: final leading_id=" << leading_vehicle->first
+            << " state(s,v,a)=" << leading_vehicle->second(0) << "," << leading_vehicle->second(1)
+            << "," << leading_vehicle->second(2);
     }
     return true;
   } else return false;
@@ -336,7 +337,15 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(Frame* const frame,
   }
 
   if (found) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: final leading_id=" << leading_vehicle->first
+            << " state(s,v,a)=" << leading_vehicle->second(0) << "," << leading_vehicle->second(1)
+            << "," << leading_vehicle->second(2);
+    }
   } else {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: no lead found";
+    }
   }
   return found;
 }
@@ -497,6 +506,12 @@ void ForwardSimulation::FindObstsLeadingVehicle(size_t index, const std::vector<
         if (leading_id != nullptr) *leading_id = obs.obst_id;
       }
     }
+  }
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] FindObstsLeadingVehicle: cur=" << current_obst.obst_id
+          << " final leading_id=" << (leading_id != nullptr ? *leading_id : std::string(""))
+          << " state(s,v,a)=" << (*leading_lon_state)(0) << "," << (*leading_lon_state)(1)
+          << "," << (*leading_lon_state)(2);
   }
 }
 
