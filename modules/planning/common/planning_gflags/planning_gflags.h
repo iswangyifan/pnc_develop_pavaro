@@ -187,6 +187,9 @@ DECLARE_bool(enable_obstacle_time_alignment);
 // 是否要在非收费站场景下使用occ进行路径规划
 DECLARE_bool(enable_use_occ_in_path_planning_in_non_toll_gate_scenario);
 
+// Additional observed road-width constraints for path-bound generation.
+DECLARE_bool(enable_observed_road_width_constraint_in_virtual_lane);
+
 DECLARE_bool(enable_toll_gate_avm_far_right_extra_buffer);
 DECLARE_double(toll_gate_avm_far_right_extra_buffer_scale);
 

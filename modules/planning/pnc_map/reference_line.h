@@ -105,6 +105,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   
   bool GetLaneWidth(const double s, double* const left, double* const right) const;
   bool GetRoadWidth(const double s, double* const left, double* const right) const;
+  bool HasRoadWidthProfile() const { return !road_width_section_.empty(); }
   bool GetTollGateAvmRoadBoundaryByRelativeS(
       const double relative_s,
       TollGateAvmRoadBoundaryObservation* const observation) const;
