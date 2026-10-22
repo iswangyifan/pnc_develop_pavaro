@@ -227,6 +227,9 @@ void TestObstacleDirectionConfiguration() {
 }
 
 void TestNativeSpeedAccelerationConfiguration() {
+  const auto defaults = LoadConfigText("", "native_speed_defaults.conf");
+  Expect(defaults.prediction_obstacle_processing.speed_accel.jerk_std_mps3 == 2.0,
+         "native speed acceleration defaults to smoother process noise");
   const auto configured = LoadConfigText(
       "prediction_obstacle_processing.speed_accel.jerk_std_mps3 = 4\n"
       "prediction_obstacle_processing.speed_accel.measurement_std_mps = 0.2\n"
@@ -260,22 +263,18 @@ void TestRoadDepartureWarningAndUpgradeMargins() {
       "elka.max_active_sec = 5\n", "elka_legacy_timeout.conf");
   Expect(legacy_timeout.elka.max_active_sec == 5.0,
          "legacy timeout configuration remains readable without a runtime gate");
-  Expect(defaults.lateral_escape.planning_road_boundary_clearance_m == 0.4,
-         "planning road/guardrail handback margin defaults to 0.4m");
   Expect(defaults.planning_monitor.road_departure_margin_m == 0.15 &&
              defaults.planning_monitor.road_departure_occ_guardrail_margin_m == 0.6 &&
              defaults.planning_monitor.road_departure_upgrade_margin_m == 0.15 &&
              defaults.planning_monitor.road_departure_occ_guardrail_upgrade_margin_m == 0.15,
          "road departure warning and upgrade margins have independent defaults");
   const auto config = LoadConfigText(
-      "lateral_escape.planning_road_boundary_clearance_m = 0.55\n"
       "planning_monitor.road_departure_margin_m = 0.4\n"
       "planning_monitor.road_departure_occ_guardrail_margin_m = 0.8\n"
       "planning_monitor.road_departure_upgrade_margin_m = 0.05\n"
       "planning_monitor.road_departure_occ_guardrail_upgrade_margin_m = 0\n",
       "road_departure_margins.conf");
-  Expect(config.lateral_escape.planning_road_boundary_clearance_m == 0.55 &&
-             config.planning_monitor.road_departure_margin_m == 0.4 &&
+  Expect(config.planning_monitor.road_departure_margin_m == 0.4 &&
              config.planning_monitor.road_departure_occ_guardrail_margin_m == 0.8 &&
              config.planning_monitor.road_departure_upgrade_margin_m == 0.05 &&
              config.planning_monitor.road_departure_occ_guardrail_upgrade_margin_m == 0.0,
@@ -317,12 +316,40 @@ void TestOccupiedBoundaryBufferConfiguration() {
   }
 }
 
+void TestMildBrakeConfiguration() {
+  const auto config = LoadConfigText(
+      "lon_brake.mild_brake_speed_advantage_mps = 1.75\n"
+      "lon_brake.mild_brake_preview_time_sec = 2.5\n",
+      "mild_brake.conf");
+  Expect(config.lon_brake.mild_brake_speed_advantage_mps == 1.75 &&
+             config.lon_brake.mild_brake_preview_time_sec == 2.5,
+         "mild brake thresholds are configurable");
+  const std::string path = "/tmp/sg_invalid_mild_brake.conf";
+  for (const char* text : {
+           "lon_brake.mild_brake_speed_advantage_mps = -1\n",
+           "lon_brake.mild_brake_speed_advantage_mps = nan\n",
+           "lon_brake.mild_brake_preview_time_sec = 0\n",
+           "lon_brake.mild_brake_preview_time_sec = -1\n",
+           "lon_brake.mild_brake_preview_time_sec = inf\n"}) {
+    {
+      std::ofstream out(path);
+      out << text;
+    }
+    SafetyGuardianConfig invalid;
+    std::string error;
+    Expect(!LoadSafetyGuardianConfig(path, &invalid, &error) && !error.empty(),
+           "invalid mild brake thresholds are rejected");
+  }
+  std::remove(path.c_str());
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main() {
   deepway::safety_guardian::TestLegacyCompatibilityAndNewKeyPrecedence();
+  deepway::safety_guardian::TestMildBrakeConfiguration();
   deepway::safety_guardian::TestRiskConfirmationConfiguration();
   deepway::safety_guardian::TestSideCollisionGapConfiguration();
   deepway::safety_guardian::TestObstacleHistoryConfiguration();

@@ -2,12 +2,16 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <sstream>
 #include <iostream>
 #include <limits>
 #include <string>
 #include <vector>
 
+#include "common/risk/lon_brake_decel.h"
 #include "common/types/ego_state.h"
 #include "common/types/trajectory_point.h"
 #include "common/world/ego_region_map.h"
@@ -859,10 +863,119 @@ void TestBackwardJumpTranslatesHistory() {
   }
 }
 
+void TestFrontGapProjectsAllCorners() {
+  auto ego = MakeEgo();
+  auto path = MakeStraightPath(4.0);
+  PredictionObstacleEnrichmentOptions options;
+  options.direction_source = ObstacleDirectionSource::kNative;
+  PrepareEgoFrontProjection(ego, path, &options);
+  auto obstacle = MakeBoxObstacle(1, 20.0, 0.0, 4.0, 2.0);
+  EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr, options,
+                           nullptr, nullptr, &obstacle);
+  ExpectTrue(obstacle.front_gap.valid && obstacle.front_gap.on_path,
+             "straight following gap has a shared path projection");
+  ExpectNear(FrontHardBrakeGapM(obstacle, 6.521), 18.0 - 6.521, 1e-8,
+             "straight following keeps the physical bumper gap");
+  ExpectNear(FrontObstacleNearSM(obstacle), 18.0, 1e-8,
+             "lead-bound station does not subtract the ego front twice");
+  auto vertical = MakeBoxObstacle(2, 20.0, 0.0, 10.0, 2.0);
+  vertical.heading = M_PI / 2.0;
+  EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr, options,
+                           nullptr, nullptr, &vertical);
+  ExpectNear(vertical.front_gap.near_x, 19.0, 1e-8,
+             "minimum station belongs to the facing obstacle corners");
+  ExpectNear(std::abs(vertical.front_gap.near_y), 5.0, 1e-8,
+             "all corners participate without an XY-nearest-point preselection");
+  ExpectNear(vertical.front_gap.gap_m, 19.0 - 6.521, 1e-8,
+             "all projected corners use the same reference as the ego front");
+  auto overlap = MakeBoxObstacle(3, 6.7, 0.0, 4.0, 2.0);
+  EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr, options,
+                           nullptr, nullptr, &overlap);
+  ExpectTrue(overlap.front_gap.valid && overlap.front_gap.gap_m <= 1e-8,
+             "front-edge contact is never reported as a positive gap");
+  auto no_path = MakeBoxObstacle(4, 20.0, 0.0, 4.0, 2.0);
+  options.ego_front_projection.reset();
+  EnrichPredictionObstacle(ego, 4.0, 1.0, {}, nullptr, options,
+                           nullptr, nullptr, &no_path);
+  ExpectTrue(no_path.front_gap.valid && !no_path.front_gap.on_path,
+             "missing path uses explicitly marked vehicle-axis geometry");
+  ExpectNear(no_path.front_gap.gap_m, 18.0 - 6.521, 1e-8,
+             "vehicle-axis fallback still uses the nearest contour");
+  auto invalid = MakeBoxObstacle(5, 20.0, 0.0, 4.0, 2.0);
+  invalid.heading = std::numeric_limits<double>::quiet_NaN();
+  EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr, options,
+                           nullptr, nullptr, &invalid);
+  ExpectTrue(invalid.front_gap.evaluated && !invalid.front_gap.valid &&
+                 !std::isfinite(FrontHardBrakeGapM(invalid, 6.521)),
+             "invalid contour cannot silently use an old center-gap approximation");
+}
+
+void TestFrontGapFrame476() {
+  std::string filename = __FILE__;
+  filename = filename.substr(0, filename.find_last_of('/')) +
+      "/data/front_gap_frame476.csv";
+  std::ifstream input(filename);
+  ExpectTrue(input.good(), "frame 476 reference fixture is readable");
+  if (!input.good()) return;
+  std::vector<WorldModelTrajectoryPoint> path;
+  std::string line;
+  while (std::getline(input, line)) {
+    if (line.empty() || line.front() == '#') continue;
+    std::replace(line.begin(), line.end(), ',', ' ');
+    std::istringstream row(line);
+    WorldModelTrajectoryPoint point;
+    if (row >> point.x >> point.y >> point.s) path.push_back(point);
+  }
+  ExpectTrue(path.size() > 100, "frame 476 retains the recorded curved reference");
+  auto ego = MakeEgo();
+  ego.speed_mps = 4.595269;
+  auto obstacle = MakeBoxObstacle(53532, 24.722606, -9.188826,
+                                 14.857094, 2.946795);
+  obstacle.heading = 1.623630;
+  obstacle.vx = -0.885899;
+  obstacle.vy = 1.761800;
+  PredictionObstacleEnrichmentOptions options;
+  options.ego_half_width_m = 1.275;
+  options.direction_source = ObstacleDirectionSource::kNative;
+  PrepareEgoFrontProjection(ego, path, &options);
+  EnrichPredictionObstacle(ego, ego.speed_mps, 1.0, path, nullptr, options,
+                           nullptr, nullptr, &obstacle);
+  ExpectNear(obstacle.sl_coordinate.SL_s, 17.489922, 1e-3,
+             "fixture reproduces the original center projection");
+  const auto& gap = obstacle.front_gap;
+  ExpectTrue(gap.valid && gap.on_path, "frame 476 gap is projected on the ego path");
+  ExpectNear(gap.near_x, 23.643558, 1e-4, "frame 476 selects the minimum-s corner x");
+  ExpectNear(gap.near_y, -16.684815, 1e-4, "minimum-s corner is selected independently of XY distance");
+  ExpectNear(gap.near_s, 14.913503, 1e-3, "minimum corner station comes from direct projection");
+  ExpectNear(gap.ego_front_s, 6.598587, 1e-3, "ego front uses the same curved reference");
+  ExpectNear(gap.gap_m, 8.314915, 1e-3, "frame 476 gap uses minimum obstacle s minus maximum front s");
+  const auto kin = ComputeObstacleLonBrakeKinematics(
+      ego, ego.speed_mps, obstacle, gap.gap_m,
+      {0.0, 10.0, 20.0, 40.0, 60.0, 80.0},
+      {3.0, 3.0, 3.0, 3.0, 4.0, 4.5}, 1.2, 0.5);
+  ExpectTrue(kin.valid && kin.a_req_mps2 > 3.7 && kin.a_req_mps2 < 3.8,
+             "corrected gap changes the requirement without changing brake parameters");
+  std::cout << "frame476 near_s=" << gap.near_s
+            << " ego_front_s=" << gap.ego_front_s << " gap=" << gap.gap_m
+            << " req_decel=" << kin.a_req_mps2 << '\n';
+  // Verify the per-frame cache gives exactly the standalone enrichment result.
+  auto uncached = obstacle;
+  options.ego_front_projection.reset();
+  EnrichPredictionObstacle(ego, ego.speed_mps, 1.0, path, nullptr, options,
+                           nullptr, nullptr, &uncached);
+  ExpectNear(uncached.front_gap.gap_m, gap.gap_m, 1e-10,
+             "cached and standalone front projections agree");
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main(int argc, char** argv) {
+  deepway::safety_guardian::TestFrontGapProjectsAllCorners();
+  deepway::safety_guardian::TestFrontGapFrame476();
+  if (argc > 1 && std::string(argv[1]) == "--front-gap-only") {
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   deepway::safety_guardian::TestFrenetEndpointExtension();
   deepway::safety_guardian::TestFrenetBeyondPathEndKeepsExtendedSlS();
   deepway::safety_guardian::TestFrenetAtPathEndWithoutBeyondKeepsRealSlS();

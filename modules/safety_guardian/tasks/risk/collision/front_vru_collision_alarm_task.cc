@@ -344,8 +344,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                  obstacle.collision_info.contact_region)
           << " coll_ttc=" << obstacle.collision_info.ttc_sec << "/"
           << config.ttc_sec << " coll_ttc_ok=" << Yn(collision_ttc_ok)
-          << " gap=" << (obstacle.sl_coordinate.SL_s -
-                         std::max(0.0, ego_front_offset_m))
+          << " gap=" << FrontHardBrakeGapM(obstacle, ego_front_offset_m)
           << "/" << config.warning_longitudinal_distance_m
           << " close_ok=" << Yn(close_ok)
           << " path_s=" << obstacle.collision_info.path_s

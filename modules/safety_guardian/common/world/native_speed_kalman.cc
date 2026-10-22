@@ -72,7 +72,6 @@ NativeSpeedKalmanResult UpdateNativeSpeedKalman(
     state->p_vv = vv;
     state->p_va = va;
     state->p_aa = aa;
-    state->innovation_streak = 0;
     result.status = "innovation_rejected";
     result.accel_mps2 = state->accel;
     state->last_result = result;
@@ -80,19 +79,11 @@ NativeSpeedKalmanResult UpdateNativeSpeedKalman(
   }
   const double soft_limit =
       o.innovation_soft_gate_sigma * o.measurement_std_mps;
-  constexpr int kConsistentInnovationSamples = 3;
   if (std::abs(innovation) > soft_limit) {
-    const int direction = innovation > 0.0 ? 1 : -1;
-    state->innovation_streak = state->innovation_streak * direction > 0
-        ? direction * std::min(kConsistentInnovationSamples,
-                               std::abs(state->innovation_streak) + 1)
-        : direction;
-    if (std::abs(state->innovation_streak) < kConsistentInnovationSamples) {
-      const double scale = std::abs(innovation) / soft_limit;
-      r *= scale * scale;
-    }
-  } else {
-    state->innovation_streak = 0;
+    // Keep the same residual-based rule on every sample. A fixed sample count
+    // must not amplify a speed rebound by switching back to nominal variance.
+    const double scale = std::abs(innovation) / soft_limit;
+    r *= scale * scale;
   }
   // Reweight the observation, not the acceleration output. Use the same
   // effective variance in both state and Joseph covariance updates.

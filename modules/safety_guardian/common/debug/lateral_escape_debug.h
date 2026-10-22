@@ -10,11 +10,24 @@
 #include <vector>
 
 #include "common/action/trajectory_response.h"
+#include "common/geometry/path_collision_target.h"
 
 namespace deepway {
 namespace safety_guardian {
 
 using LateralEscapePathPoint = ResponseTrajectoryPoint;
+
+struct LateralAdmissionDebug {
+  bool evaluated = false;
+  bool allowed = false;
+  bool brake_check_valid = false;
+  bool brake_has_collision = false;
+  double brake_deceleration_mps2 = 0.0;
+  double brake_response_time_sec = 0.0;
+  double brake_horizon_sec = 0.0;
+  std::string reason;
+  std::vector<PathCollisionTarget> remaining_targets;
+};
 
 struct LateralEscapeSideDebug {
   std::string candidate_id;
@@ -50,6 +63,7 @@ struct LateralEscapeSideDebug {
 };
 
 struct LateralEscapeDebug {
+  LateralAdmissionDebug admission;
   std::string avoidance_state;
   std::string avoidance_mode;
   std::string avoidance_reason;

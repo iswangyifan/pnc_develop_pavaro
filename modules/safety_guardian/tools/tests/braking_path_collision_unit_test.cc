@@ -1,0 +1,629 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <memory>
+
+#include "common/debug/debug_frame_builder.h"
+#include "common/debug/debug_frame_jsonl_writer.h"
+#include "common/ego/braking_path_collision.h"
+#include "common/ego/ego_predicted_trajectory_builder.h"
+#include "common/ego/escape_predicted_trajectory.h"
+#include "common/ego/planning_path_collision.h"
+#include "common/foundation/dependency_injector.h"
+#include "common/frame/frame.h"
+#include "common/gflags/global_gflags.h"
+#include "tasks/action/control/trajectory_tracking_task.h"
+#include "tasks/action/trajectory_search_task.h"
+#include "tasks/risk/collision/front_vehicle_collision_alarm_task.h"
+
+namespace deepway {
+namespace safety_guardian {
+namespace {
+
+int failures = 0;
+void Check(bool condition, const char* message) {
+  if (!condition) {
+    ++failures;
+    std::cerr << "[FAILED] " << message << '\n';
+  }
+}
+
+SafetyGuardianConfig TestConfig() {
+  SafetyGuardianConfig config;
+  // Isolate admission from the existing independent brake-only gates.
+  config.lateral_escape.front_critical_overlap_brake_m = -1.0;
+  config.lateral_escape.future_front_overlap_brake_m = -1.0;
+  config.elka.enabled = false;
+  config.lon_brake.response_time_sec = 0.5;
+  return config;
+}
+
+void InitFrame(Frame* frame, const SafetyGuardianConfig& config,
+               double speed = 10.0) {
+  frame->Init(381, 10.0, InputSnapshot{});
+  auto* ego = frame->mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = speed;
+  ego->has_capability_limits = true;
+  ego->capability_limits.valid = true;
+  ego->capability_limits.max_brake_deceleration_mps2 = -5.0;
+  ego->capability_limits.min_allowed_decelerate_mps2 = -5.0;
+  ego->capability_limits.max_lateral_acceleration_mps2 = 3.0;
+  std::vector<WorldModelTrajectoryPoint> path;
+  for (int i = 0; i <= 100; ++i) {
+    WorldModelTrajectoryPoint point;
+    point.x = point.s = i;
+    path.push_back(point);
+  }
+  EgoLongitudinalMotionEstimate motion;
+  motion.valid = true;
+  motion.speed_mps = speed;
+  BuildEgoPredictedTrajectory(
+      *ego, path, motion, config.ego_predicted_trajectory, config.ego_geometry,
+      config.ego_geometry.trailer, &ego->ego_predicted_trajectory);
+  ego->planning_ego_predicted_trajectory = ego->ego_predicted_trajectory;
+  frame->mutable_world_model()->valid = true;
+  frame->mutable_world_model()->has_processed_prediction_obstacles = true;
+  auto* free_l = &frame->mutable_safety_codriver_model()
+                      ->action_workspace.mutable_search_space()
+                      ->lateral_free_l;
+  free_l->valid = true;
+  free_l->ego_half_width_m = 1.275;
+  free_l->lat_search_space = {{-1.8, -0.52}};
+}
+
+WorldModelObstacle Box(double x, double y, bool is_static = true) {
+  WorldModelObstacle obstacle;
+  obstacle.id = 31528;
+  obstacle.x = x;
+  obstacle.y = y;
+  obstacle.length = 4.514946;
+  obstacle.width = 1.863852;
+  obstacle.is_static = is_static;
+  obstacle.is_debug_obstacle = 1;
+  obstacle.sl_coordinate.SL_s = x;
+  obstacle.sl_coordinate.SL_l = y;
+  return obstacle;
+}
+
+void AddFrontEvidence(Frame* frame, double ttc = 4.0) {
+  RiskEvidence evidence;
+  evidence.type = RiskType::FRONT_VEHICLE;
+  evidence.severity = RiskSeverity::IMMINENT;
+  ObstacleCollisionDetails details;
+  details.obstacle_id = 31528;
+  details.direction = RiskDirection::FRONT;
+  details.ttc_sec = ttc;
+  evidence.details = details;
+  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+}
+
+std::shared_ptr<DependencyInjector> Injector(
+    const SafetyGuardianConfig& config) {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  return injector;
+}
+
+void TestDelayAndCommandMagnitude() {
+  auto config = TestConfig();
+  Frame frame;
+  InitFrame(&frame, config);
+  const auto strong = EvaluateBrakingPathCollision(frame, config, 5.0);
+  Check(strong.valid && !strong.has_collision,
+        "empty road permits a brake check");
+  Check(strong.horizon_sec >= 4.0,
+        "checks past two seconds through risk horizon");
+  const auto& end = strong.trajectory.trajectory_samples.back();
+  Check(std::abs(end.x - 15.0) < 1e-6 && end.v == 0.0,
+        "5 m/s2 uses 0.5s delay then stops at 15m");
+  const auto mild = EvaluateBrakingPathCollision(frame, config, 2.5);
+  Check(mild.valid &&
+            std::abs(mild.trajectory.trajectory_samples.back().x - 25.0) < 1e-6,
+        "uses supplied command instead of hardcoded maximum brake");
+  auto delayed = config;
+  delayed.lon_brake.response_time_sec = 1.0;
+  const auto slower = EvaluateBrakingPathCollision(frame, delayed, 5.0);
+  Check(slower.valid && std::abs(slower.trajectory.trajectory_samples.back().x -
+                                 20.0) < 1e-6,
+        "longer reaction adds coast distance");
+  frame.mutable_ego_model()->state.acceleration_mps2 = 1.0;
+  const auto accelerating = EvaluateBrakingPathCollision(frame, config, 5.0);
+  Check(accelerating.valid &&
+            accelerating.trajectory.trajectory_samples.back().x > 16.0,
+        "includes positive acceleration during response delay");
+}
+
+void TestBrakeCollisionAndLateCollision() {
+  const auto config = TestConfig();
+  Frame frame;
+  InitFrame(&frame, config);
+  auto* world = frame.mutable_world_model();
+  world->processed_prediction_obstacles = {Box(30.0, 0.0)};
+  auto clear = EvaluateBrakingPathCollision(frame, config, 5.0);
+  Check(clear.valid && !clear.has_collision,
+        "braking avoids a distant front obstacle");
+  world->processed_prediction_obstacles = {Box(15.0, 0.0)};
+  auto hit = EvaluateBrakingPathCollision(frame, config, 5.0);
+  Check(hit.valid && hit.has_collision &&
+            hit.targets.front().obstacle_id == 31528,
+        "braking still hits a close obstacle and records identity");
+
+  auto crossing = Box(18.0, 8.0, false);
+  crossing.collision_prediction_cached = true;
+  WorldModelObstacle::PredictionTrajectory trajectory;
+  trajectory.probability = 1.0;
+  for (int i = 0; i <= 50; ++i) {
+    WorldModelObstacle::TrajectoryPoint point;
+    point.relative_time = i * 0.1;
+    point.x = 18.0;
+    point.y = 8.0 - 2.0 * point.relative_time;
+    trajectory.points.push_back(point);
+  }
+  crossing.collision_prediction_trajectories = {trajectory};
+  world->processed_prediction_obstacles = {crossing};
+  auto late = EvaluateBrakingPathCollision(frame, config, 5.0);
+  Check(late.valid && late.has_collision && late.targets.front().time_sec > 2.0,
+        "detects a crossing collision after ego stops and after the old 2s "
+        "horizon");
+  world->processed_prediction_obstacles.front()
+      .collision_prediction_trajectories.front()
+      .points.resize(21);
+  auto short_prediction = EvaluateBrakingPathCollision(frame, config, 5.0);
+  Check(!short_prediction.valid && !short_prediction.has_collision,
+        "truncated obstacle prediction is unknown, not brake failure");
+}
+
+void TestPrimaryPathAndMissingCoverage() {
+  const auto config = TestConfig();
+  Frame frame;
+  InitFrame(&frame, config);
+  frame.mutable_world_model()->processed_prediction_obstacles = {
+      Box(15.0, 0.0)};
+  auto* ego = frame.mutable_ego_model();
+  ego->ego_predicted_trajectory.source =
+      EgoPredictedTrajectorySource::SAFETY_GUARDIAN;
+  for (auto& point : ego->ego_predicted_trajectory.path_points) point.y += 5.0;
+  const auto result = EvaluateBrakingPathCollision(frame, config, 5.0);
+  Check(result.valid && result.has_collision,
+        "uses primary path instead of already shifted SG escape");
+  ego->planning_ego_predicted_trajectory.Clear();
+  Check(!EvaluateBrakingPathCollision(frame, config, 5.0).valid,
+        "missing primary path is unknown");
+  InitFrame(&frame, config);
+  Check(!EvaluateBrakingPathCollision(frame, config, 1.0).valid,
+        "stop time beyond configured valid prediction horizon is unknown");
+  ego->ego_predicted_trajectory.path_points.resize(3);
+  Check(!EvaluateBrakingPathCollision(frame, config, 5.0).valid,
+        "does not extrapolate a short path to invent stopping coverage");
+}
+
+void TestFrame381AdmissionAndOutput() {
+  auto config = SafetyGuardianConfig{};
+  config.lon_brake.response_time_sec = 0.5;
+  config.lon_brake.safety_dist_m = {3.0, 3.0, 3.0, 3.0, 4.0, 4.5};
+  Frame frame;
+  InitFrame(&frame, config, 11.24783);
+  auto obstacle = Box(11.11578, 3.149334, false);
+  obstacle.sl_coordinate.SL_s = 11.122081;
+  obstacle.sl_coordinate.SL_l = 3.126331;
+  obstacle.vx = 12.873481;
+  obstacle.vy = -0.303899;
+  obstacle.has_acceleration = true;
+  obstacle.ax = -1.219143;
+  obstacle.collision_prediction_cached = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::FRONT;
+  obstacle.collision_info.contact_body = "TRACTOR";
+  obstacle.collision_info.future_overlap_valid = true;
+  obstacle.collision_info.future_lateral_overlap_m = 0.262441;
+  obstacle.collision_info.ttc_sec = 4.0;
+  WorldModelObstacle::PredictionTrajectory trajectory;
+  trajectory.probability = 1.0;
+  // Reproduce the history-CA motion that generated the pasted FRONT evidence.
+  for (int i = 0; i <= 25; ++i) {
+    WorldModelObstacle::TrajectoryPoint point;
+    point.relative_time = i * 0.2;
+    point.x = obstacle.x + 12.875406 * point.relative_time -
+              0.5 * 1.219143 * point.relative_time * point.relative_time;
+    point.y = obstacle.y - 0.303899 * point.relative_time;
+    point.v = 12.875406 - 1.219143 * point.relative_time;
+    trajectory.points.push_back(point);
+  }
+  obstacle.collision_prediction_trajectories = {trajectory};
+  frame.mutable_world_model()->processed_prediction_obstacles = {obstacle};
+  AddFrontEvidence(&frame);
+  auto injector = Injector(config);
+  TrajectorySearchTask search(injector);
+  GuardianOutput output;
+  Check(search.Execute(&frame, &output), "frame381 search executes");
+  const auto& model = frame.safety_codriver_model();
+  const auto& selected = model.action_workspace.selected_trajectory();
+  Check(model.risk_ledger.MaxSeverity() == RiskSeverity::IMMINENT &&
+            model.risk_ledger.evidences().size() == 1,
+        "does not change original FRONT/IMMINENT evidence");
+  Check(selected.valid && selected.type == ResponseTrajectoryType::BRAKE &&
+            std::abs(selected.deceleration_mps2 - 5.0) < 1e-6,
+        "frame381 retains the existing 5m/s2 brake request");
+  Check(model.lateral_escape_debug.admission.brake_check_valid &&
+            !model.lateral_escape_debug.admission.allowed &&
+            model.lateral_escape_debug.candidates.empty(),
+        "frame381 denies new lateral search after a clear brake trajectory");
+  TrajectoryTrackingTask tracking(injector);
+  Check(tracking.Init() && tracking.Execute(&frame, &output),
+        "brake tracking executes");
+  Check(output.decelerate_isvalid && std::abs(output.decelerate + 5.0) < 1e-6 &&
+            !output.steering_isvalid,
+        "frame381 publishes brake only and no steering");
+  const auto debug = BuildSafetyGuardianDebugFrame(381, frame, config, output);
+  const auto json = DebugFrameToJson(debug);
+  Check(json.find("\"brake_check_valid\":true") != std::string::npos &&
+            json.find("braking path front/side collision free") !=
+                std::string::npos,
+        "debug export carries admission decision and brake check");
+}
+
+void TestAdmissionFailureAndReentry() {
+  const auto config = TestConfig();
+  auto injector = Injector(config);
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  Frame frame;
+  InitFrame(&frame, config);
+  frame.mutable_world_model()->processed_prediction_obstacles = {
+      Box(30.0, 0.0)};
+  AddFrontEvidence(&frame);
+  Check(task.Execute(&frame, &output), "front safe brake executes");
+  Check(!frame.safety_codriver_model().lateral_escape_debug.admission.allowed,
+        "initially front braking suffices");
+  Frame next;
+  InitFrame(&next, config);
+  next.set_sequence_num(382);
+  next.mutable_world_model()->processed_prediction_obstacles = {Box(15.0, 0.0)};
+  AddFrontEvidence(&next);
+  Check(task.Execute(&next, &output), "front brake failure is reevaluated");
+  const auto& debug = next.safety_codriver_model().lateral_escape_debug;
+  Check(debug.admission.brake_check_valid &&
+            debug.admission.brake_has_collision && debug.admission.allowed &&
+            !debug.candidates.empty(),
+        "BRAKE_ONLY can enter search when pure braking becomes insufficient");
+  const auto& selected =
+      next.safety_codriver_model().action_workspace.selected_trajectory();
+  if (IsLateralEscapeType(selected.type)) {
+    Check(std::abs(selected.deceleration_mps2 -
+                   debug.admission.brake_deceleration_mps2) < 1e-6,
+          "lateral candidate uses exactly the brake command tested for "
+          "admission");
+  }
+
+  Frame unknown;
+  InitFrame(&unknown, config);
+  auto obstacle = Box(11.0, 3.0, false);
+  unknown.mutable_world_model()->processed_prediction_obstacles = {obstacle};
+  AddFrontEvidence(&unknown);
+  auto fresh = Injector(config);
+  TrajectorySearchTask fresh_task(fresh);
+  Check(fresh_task.Execute(&unknown, &output), "missing prediction handled");
+  const auto& missing = unknown.safety_codriver_model().lateral_escape_debug;
+  Check(!missing.admission.brake_check_valid && !missing.admission.allowed &&
+            missing.candidates.empty(),
+        "unknown brake result cannot admit new steering");
+}
+
+void TestRearTargetsCannotAdmitSteering() {
+  auto config = TestConfig();
+  Frame frame;
+  InitFrame(&frame, config);
+  auto rear = Box(-10.0, 0.0, false);
+  // Even absent rear prediction must not make the front check "unknown".
+  frame.mutable_world_model()->processed_prediction_obstacles = {rear};
+  RiskEvidence rear_evidence;
+  rear_evidence.type = RiskType::REAR_FAST_APPROACH;
+  rear_evidence.severity = RiskSeverity::IMMINENT;
+  ObstacleCollisionDetails rear_details;
+  rear_details.direction = RiskDirection::REAR;
+  rear_details.obstacle_id = rear.id;
+  rear_details.ttc_sec = 9.0;
+  rear_evidence.details = rear_details;
+  frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(rear_evidence);
+  auto clear = EvaluateBrakingPathCollision(frame, config, 5.0);
+  Check(clear.valid && !clear.has_collision && clear.targets.empty(),
+        "entirely rear targets are excluded from brake admission");
+
+  // A side-origin vehicle can hit the rear bumper while the ego waits stopped.
+  // It is not entirely behind now, so exercise the contact-result filter too.
+  rear = Box(0.0, 6.0, false);
+  rear.collision_prediction_cached = true;
+  WorldModelObstacle::PredictionTrajectory trajectory;
+  trajectory.probability = 1.0;
+  for (int i = 0; i <= 50; ++i) {
+    WorldModelObstacle::TrajectoryPoint point;
+    point.relative_time = i * 0.1;
+    point.x = i <= 20 ? 0.0 : (point.relative_time - 2.0) * 10.0;
+    point.y = i <= 20 ? 6.0 * (1.0 - point.relative_time / 2.0) : 0.0;
+    trajectory.points.push_back(point);
+  }
+  rear.collision_prediction_trajectories = {trajectory};
+  frame.mutable_world_model()->processed_prediction_obstacles = {rear};
+  const auto raw = [&]() {
+    auto empty = frame.mutable_world_model()->processed_prediction_obstacles;
+    frame.mutable_world_model()->processed_prediction_obstacles.clear();
+    auto brake = EvaluateBrakingPathCollision(frame, config, 5.0);
+    frame.mutable_world_model()->processed_prediction_obstacles = empty;
+    std::vector<PathCollisionTarget> targets;
+    QueryResponsePathCollision(brake.trajectory, frame, config, 4.0, &targets);
+    return targets;
+  }();
+  Check(!raw.empty() &&
+            raw.front().contact_detail.region == CollisionContactRegion::REAR,
+        "fixture contains an actual rear contact after braking");
+  clear = EvaluateBrakingPathCollision(frame, config, 5.0);
+  Check(clear.valid && !clear.has_collision && clear.targets.empty(),
+        "rear contact cannot be used as front brake failure");
+}
+
+void TestSideAdmissionAndTrackedContinuation() {
+  const auto config = TestConfig();
+  for (const auto type : {RiskType::SIDE_SQUEEZE, RiskType::SIDE_MERGING,
+                          RiskType::SIDE_VRU, RiskType::FRONT_VEHICLE}) {
+    Frame frame;
+    InitFrame(&frame, config);
+    RiskEvidence evidence;
+    evidence.type = type;
+    evidence.severity = RiskSeverity::IMMINENT;
+    if (type == RiskType::FRONT_VEHICLE) {
+      ObstacleCollisionDetails details;
+      details.direction = RiskDirection::LEFT;
+      evidence.details = details;
+    } else {
+      ObstacleNearDetails details;
+      details.hit_left = true;
+      details.gap_m = 0.1;
+      evidence.details = details;
+    }
+    frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+    auto injector = Injector(config);
+    TrajectorySearchTask search(injector);
+    GuardianOutput output;
+    Check(search.Execute(&frame, &output), "side risk search executes");
+    const auto& debug = frame.safety_codriver_model().lateral_escape_debug;
+    Check(debug.admission.allowed && !debug.admission.brake_check_valid &&
+              !debug.candidates.empty(),
+          "explicit side risk admits search without a front brake check");
+    const auto& selected =
+        frame.safety_codriver_model().action_workspace.selected_trajectory();
+    Check(selected.valid && IsLateralEscapeType(selected.type),
+          "explicit side risk still produces a feasible lateral response");
+    if (type != RiskType::SIDE_VRU || !selected.valid) continue;
+    TrajectoryTrackingTask tracking(injector);
+    Check(tracking.Init() && tracking.Execute(&frame, &output) &&
+              output.steering_isvalid,
+          "admitted lateral path is actually tracked");
+    Frame next;
+    InitFrame(&next, config);
+    next.set_sequence_num(382);
+    Check(search.Execute(&next, &output),
+          "tracked response continues during handback");
+    const auto& continuation =
+        next.safety_codriver_model().lateral_escape_debug;
+    Check(continuation.admission.allowed &&
+              continuation.admission.reason ==
+                  "continue admitted lateral response" &&
+              IsLateralEscapeType(next.safety_codriver_model()
+                                      .action_workspace.selected_trajectory()
+                                      .type),
+          "one frame without risk does not revoke an already tracked maneuver");
+  }
+}
+
+void TestForwardDemandDoesNotBecomeFallbackOrSideFloor() {
+  struct Sample {
+    double target_accel;
+    double target_x;
+    double expected_decel;
+  };
+  // Relative closing speed is zero. Negative target acceleration generates
+  // -a_lead * 1.2; positive acceleration gives a valid zero brake demand.
+  const Sample samples[] = {
+      {-1.105, 16.0, 1.326},   // Frame 388-like demand must stay below 2.
+      {-0.841, 16.0, 1.0092},  // Frame 389-like demand must stay below 2.
+      {0.471554, 16.0, 0.0},   // Frame 390-like zero demand must not become 5.
+      {-0.5, 16.0, 1.0},  // Preserve the existing floor for positive requests.
+      {0.471554, 11.0, 5.0},  // Preserve exhausted stopping-distance maximum.
+      {0.471554, 7.0, 5.0},   // Preserve invalid-kinematics maximum fallback.
+  };
+  for (const auto type :
+       {RiskType::FRONT_VEHICLE, RiskType::POTENTIAL_CUT_IN}) {
+    for (const auto severity :
+         {RiskSeverity::WARNING, RiskSeverity::IMMINENT}) {
+      for (const auto& sample : samples) {
+        auto config = TestConfig();
+        config.lon_brake.safety_dist_m = {3.0, 3.0, 3.0, 3.0, 4.0, 4.5};
+        Frame frame;
+        InitFrame(&frame, config);
+        auto obstacle = Box(sample.target_x, 3.0, false);
+        obstacle.sl_coordinate.valid = true;
+        obstacle.sl_coordinate.SL_s_dot = 12.0;
+        obstacle.has_acceleration = true;
+        obstacle.ax = sample.target_accel;
+        obstacle.vx = 12.0;
+        frame.mutable_world_model()->processed_prediction_obstacles = {
+            obstacle};
+        RiskEvidence evidence;
+        evidence.type = type;
+        evidence.severity = severity;
+        if (type == RiskType::POTENTIAL_CUT_IN) {
+          ObstacleNearDetails details;
+          details.obstacle_id = obstacle.id;
+          details.hit_left = true;
+          evidence.details = details;
+        } else {
+          ObstacleCollisionDetails details;
+          details.obstacle_id = obstacle.id;
+          details.direction = RiskDirection::FRONT;
+          evidence.details = details;
+        }
+        frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(
+            evidence);
+        auto injector = Injector(config);
+        injector->internal()->set_search_fsm_state(SearchFsmState::ACTIVE);
+        injector->internal()->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+        TrajectorySearchTask search(injector);
+        GuardianOutput output;
+        Check(search.Execute(&frame, &output),
+              "forward demand search executes");
+        const auto& selected = frame.safety_codriver_model()
+                                   .action_workspace.selected_trajectory();
+        Check(
+            std::abs(selected.deceleration_mps2 - sample.expected_decel) < 1e-6,
+            "forward WARNING/IMMINENT preserves zero and motion demand, not "
+            "side floor");
+        Check(
+            frame.safety_codriver_model().risk_ledger.MaxSeverity() == severity,
+            "brake demand correction does not alter risk severity");
+        TrajectoryTrackingTask tracking(injector);
+        Check(tracking.Init() && tracking.Execute(&frame, &output),
+              "forward demand tracking executes");
+        Check(!output.steering_isvalid &&
+                  output.decelerate_isvalid == (sample.expected_decel > 0.0) &&
+                  std::abs(output.decelerate + sample.expected_decel) < 1e-6,
+              "zero releases brake validity; positive demand is published "
+              "without slew");
+      }
+    }
+  }
+}
+
+void TestFasterVehicleBrakeCap() {
+  struct Sample {
+    double speed;
+    double accel;
+    bool has_acceleration;
+    double expected;
+    double x = 10.0;
+  };
+  const Sample samples[] = {
+      {11.6, 0.0, true, 3.0},
+      {11.5, 0.0, true, 5.0},  // Strict current-speed threshold.
+      {14.0, -1.25, true, 5.0},  // Exactly 1.5 after the preview.
+      {14.0, -1.2, true, 3.0},
+      {14.0, -3.0, true, 5.0},
+      {11.621, -2.239, true, 5.0},  // Pasted frame still fails the preview gate.
+      {12.0, -0.29, true, 5.0},  // Preview must not use a_req's deadband.
+      {22.0, -4.0, true, 3.0},  // a_req=4.8 must not disable the cap.
+      {14.0, 1.0, true, 3.0},
+      {14.0, 0.0, false, 5.0},
+      {14.0, std::numeric_limits<double>::quiet_NaN(), true, 5.0},
+      {14.0, 0.5, true, 0.0, 16.0},  // Do not create/increase weak requests.
+      {14.0, -0.5, true, 1.0, 16.0},
+  };
+  for (const bool platoon_lead : {false, true}) {
+    for (const auto& sample : samples) {
+      const auto config = TestConfig();
+      Frame frame;
+      InitFrame(&frame, config);
+      auto obstacle = Box(sample.x, 3.0, false);
+      obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+      obstacle.is_platoon_lead = platoon_lead;
+      obstacle.sl_coordinate.valid = true;
+      obstacle.sl_coordinate.SL_s_dot = sample.speed;
+      obstacle.vx = sample.speed;
+      obstacle.ax = sample.accel;
+      obstacle.has_acceleration = sample.has_acceleration;
+      frame.mutable_world_model()->processed_prediction_obstacles = {obstacle};
+      AddFrontEvidence(&frame, 1.0);
+      auto injector = Injector(config);
+      TrajectorySearchTask search(injector);
+      GuardianOutput output;
+      Check(search.Execute(&frame, &output), "faster vehicle search executes");
+      const auto& selected = frame.safety_codriver_model()
+                                 .action_workspace.selected_trajectory();
+      Check(std::abs(selected.deceleration_mps2 - sample.expected) < 1e-6,
+            "faster vehicle cap respects acceleration, validity and thresholds");
+      TrajectoryTrackingTask tracking(injector);
+      Check(tracking.Init() && tracking.Execute(&frame, &output) &&
+                output.decelerate_isvalid == (sample.expected > 0.0) &&
+                std::abs(output.decelerate + sample.expected) < 1e-6,
+            "tracking publishes the selected cap without restoring a_req");
+    }
+  }
+}
+
+void TestAllConfirmedVehiclesContributeBrake() {
+  for (const bool reverse_order : {false, true}) {
+    auto config = TestConfig();
+    config.classified_risk.front_vehicle_collision.consecutive_frames = 1;
+    config.risk.critical_confirm_frames = 1;
+    Frame frame;
+    InitFrame(&frame, config);
+    auto faster = Box(10.0, 0.0, false);
+    faster.type = WorldModelObstacle::ObstacleType::VEHICLE;
+    faster.vx = 14.0;
+    faster.has_acceleration = true;
+    faster.region.front_driving_area = true;
+    faster.collision_info.evaluated = true;
+    faster.collision_info.has_collision = true;
+    faster.collision_info.contact_region = CollisionContactRegion::FRONT;
+    faster.collision_info.ttc_sec = 0.5;
+    auto dangerous = faster;
+    dangerous.id += 1;
+    dangerous.vx = 0.0;
+    dangerous.collision_info.ttc_sec = 1.0;
+    auto* world = frame.mutable_world_model();
+    world->processed_prediction_obstacles = reverse_order
+        ? std::vector<WorldModelObstacle>{dangerous, faster}
+        : std::vector<WorldModelObstacle>{faster, dangerous};
+    auto injector = Injector(config);
+    FrontVehicleCollisionAlarmTask alarm(injector);
+    GuardianOutput output;
+    Check(alarm.Init() && alarm.Execute(&frame, &output),
+          "both confirmed vehicle risks execute");
+    const auto& ledger = frame.safety_codriver_model().risk_ledger;
+    Check(ledger.evidences().size() == 2,
+          "both confirmed vehicles reach response aggregation");
+    const auto* representative = ledger.HighestSeverityEvidence();
+    Check(representative != nullptr &&
+              std::get<ObstacleCollisionDetails>(representative->details)
+                      .obstacle_id == faster.id,
+          "shorter TTC remains the representative alarm");
+    TrajectorySearchTask search(injector);
+    Check(search.Execute(&frame, &output), "multi-vehicle brake executes");
+    Check(std::abs(frame.safety_codriver_model().action_workspace
+                       .selected_trajectory().deceleration_mps2 - 5.0) < 1e-6,
+          "other dangerous vehicle keeps 5 despite representative capped at 3");
+    Check(frame.safety_codriver_model().action_workspace.selected_trajectory()
+                  .target_id == std::to_string(dangerous.id),
+          "selected brake identifies the vehicle requiring stronger braking");
+  }
+}
+
+}  // namespace
+}  // namespace safety_guardian
+}  // namespace deepway
+
+int main() {
+  using namespace deepway::safety_guardian;
+  const std::string source_path = __FILE__;
+  FLAGS_truck_config_file =
+      source_path.substr(0, source_path.find_last_of('/')) +
+      "/../../../configs/common/truck_config.pb.txt";
+  TestDelayAndCommandMagnitude();
+  TestBrakeCollisionAndLateCollision();
+  TestPrimaryPathAndMissingCoverage();
+  TestFrame381AdmissionAndOutput();
+  TestAdmissionFailureAndReentry();
+  TestRearTargetsCannotAdmitSteering();
+  TestSideAdmissionAndTrackedContinuation();
+  TestForwardDemandDoesNotBecomeFallbackOrSideFloor();
+  TestFasterVehicleBrakeCap();
+  TestAllConfirmedVehiclesContributeBrake();
+  if (failures != 0) return 1;
+  std::cout << "braking_path_collision_unit_test passed\n";
+  return 0;
+}

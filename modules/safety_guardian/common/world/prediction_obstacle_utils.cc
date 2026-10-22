@@ -9,6 +9,8 @@
 #include <limits>
 #include <vector>
 
+#include "common/risk/lon_brake_decel.h"
+
 namespace deepway {
 namespace safety_guardian {
 bool SampleSelectedPredictionTrajectory(
@@ -231,16 +233,7 @@ bool EvaluateLonCaCorridorCandidate(
     return false;
   }
   const double path_heading = sl.path_heading;
-  const double heading_rel =
-      std::atan2(std::sin(obstacle.heading - path_heading),
-                 std::cos(obstacle.heading - path_heading));
-  const double half_l = std::max(0.0, obstacle.length) * 0.5;
-  const double half_w = std::max(0.0, obstacle.width) * 0.5;
-  const double obs_half_extent =
-      std::fabs(half_l * std::cos(heading_rel)) +
-      std::fabs(half_w * std::sin(heading_rel));
-  const double gap_m =
-      sl.SL_s - std::max(0.0, ego_front_offset_m) - obs_half_extent;
+  const double gap_m = FrontHardBrakeGapM(obstacle, ego_front_offset_m);
   const double lat_gate =
       std::max(std::max(0.0, ego_half_width_m),
                std::max(0.0, config.lon_ca_lat_gate_m));
