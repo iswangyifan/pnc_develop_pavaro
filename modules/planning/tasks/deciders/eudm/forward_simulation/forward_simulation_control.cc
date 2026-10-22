@@ -127,7 +127,9 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
         braking_comfort_ = true;
         if (- v * v * 0.5 > desired_acc) { desired_acc = std::min((desired_acc - v * v * 0.5) * 0.5 , - v * v * 0.5); }
         desired_acc = std::min(desired_acc, -0.15);
-        if (FLAGS_enable_eudm_debug_print) { AINFO << "follow-to-stop braking comfort=" << desired_acc << " " << - v * v * 0.5; }
+        if (FLAGS_enable_eudm_debug_print) { 
+          AINFO << "follow-to-stop braking comfort=" << desired_acc << " " << - v * v * 0.5;
+        }
       }
       if (v <= 0.0) { braking_comfort_ = false; }
     } else { braking_comfort_ = false; }
@@ -152,7 +154,9 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
     if (desired_acc > 0.0) {
       if (perception_acc < 0.0) {
         desired_acc = 0.0;
-      } else { desired_acc = std::min(desired_acc, perception_acc); }
+      } else {
+        desired_acc = std::min(desired_acc, perception_acc);
+      }
     }
   } else if (is_cacc_forward) {
     CACCController cacc;
@@ -184,17 +188,23 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
   // Lane-change obstacle avoidance: only when the DCP tree has at most 2 action sequences and the current lateral
   // action is PLATOON_FOLLOWING. Uses the flag set in EgoAgentForwardSimOneStep.
   if (platoon_only) {
-    steer_angle = ComputeLcObstacleAvoidanceSteerAndAcc(init_state, steer_angle, wheel_base, pp_params, &desired_acc, lc_avoid_target_id);
+    steer_angle = ComputeLcObstacleAvoidanceSteerAndAcc(init_state, steer_angle, wheel_base, 
+                                                        pp_params, &desired_acc, lc_avoid_target_id);
   }
   if (use_cacc) {
     LimitLateralControl(sim_dt, v, (*last_control)(1), &steer_angle);
   } else { LimitLateralControlNoRate(sim_dt, v, (*last_control)(1), &steer_angle); }
   if (!protection_collision) {
     if (is_rear && leading_id == "ego") {
-      LimitLongitudinalControl(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), &desired_acc, min_jerk*0.8, min_acc*0.8);
-    } else { LimitLongitudinalControl(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), &desired_acc, min_jerk, min_acc); }
+      LimitLongitudinalControl(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), 
+                               &desired_acc, min_jerk*0.8, min_acc*0.8);
+    } else {
+      LimitLongitudinalControl(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), 
+                               &desired_acc, min_jerk, min_acc);
+    }
   } else {
-      LimitLongitudinalControl(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), &desired_acc, min_jerk * 1.25, min_acc * 1.25);
+      LimitLongitudinalControl(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), 
+                               &desired_acc, min_jerk * 1.25, min_acc * 1.25);
   }
 
   Control control_vector(desired_acc, steer_angle);
@@ -231,18 +241,19 @@ void ForwardSimulation::ApplyCutInAdaptation(double sim_dt, const LonState& lead
   const bool leading_id_changed = !cut_in_active_ &&
       !cut_in_leading_id.empty() && !last_leading_id_.empty() &&
       cut_in_leading_id != last_leading_id_;
-  if ((leading_state(0) < 1e5 && last_leading_s_ < 1e5 && last_leading_s_ - leading_state(0) > kCutInThreshold) && leading_id_changed) {
+  if ((leading_state(0) < 1e5 && last_leading_s_ < 1e5 && last_leading_s_ - leading_state(0) > kCutInThreshold) && 
+      leading_id_changed) {
     cut_in_active_ = true;
     cut_in_duration_ = 0.0;
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] ApplyCutInAdaptation: cut-in detected, " << "last_leading_s=" << last_leading_s_
-             << " leading_s=" << leading_state(0) << " id_changed=" << leading_id_changed << " last_leading_id="
-             << last_leading_id_ << " leading_id=" << leading_id;
+            << " leading_s=" << leading_state(0) << " id_changed=" << leading_id_changed << " last_leading_id="
+            << last_leading_id_ << " leading_id=" << leading_id;
     }
   }
 
-  if (cut_in_active_ && !cut_in_leading_id.empty() && !last_leading_id_.empty() && leading_id != last_leading_id_ &&
-                  last_leading_s_ - leading_state(0) < 0.0) {
+  if (cut_in_active_ && !cut_in_leading_id.empty() && !last_leading_id_.empty() && 
+      leading_id != last_leading_id_ && last_leading_s_ - leading_state(0) < 0.0) {
         cut_in_active_ = false;
         leading_vehicle_faster_ = false;
         cut_in_duration_ = 0.0;
@@ -252,7 +263,9 @@ void ForwardSimulation::ApplyCutInAdaptation(double sim_dt, const LonState& lead
   // vehicles.
   if (!is_virtual_obstacle) {
     last_leading_s_ = leading_state(0);
-    if (!cut_in_leading_id.empty()) { last_leading_id_ = cut_in_leading_id; }
+    if (!cut_in_leading_id.empty()) {
+      last_leading_id_ = cut_in_leading_id;
+    }
   }
 
   // If no leading vehicle, reset cut-in state
@@ -284,19 +297,21 @@ void ForwardSimulation::ApplyCutInAdaptation(double sim_dt, const LonState& lead
 
     double min_dec = acc_factor * FLAGS_longitudinal_acceleration_lower_bound;
     /// finalGap = S0 - (v1²/(2|a1|) - v2²/(2|a2|)) > safe_distance means safe
-    double dec_finalGap = leading_state(0) - (ego_speed * ego_speed / 2 / std::fabs(min_dec) - lead_speed * lead_speed / 2 / std::fabs(leading_state(2)));
+    double dec_finalGap = leading_state(0) - (ego_speed * ego_speed / 2 / std::fabs(min_dec)
+                          - lead_speed * lead_speed / 2 / std::fabs(leading_state(2)));
     double teq = (ego_speed - lead_speed) / (leading_state(2) - min_dec);
     double acc_finalGap = leading_state(0) - (ego_speed * teq + 0.5 * FLAGS_longitudinal_acceleration_lower_bound * teq * teq
-              - lead_speed* teq + leading_state(2) * teq * teq / 2);
+                          - lead_speed* teq + leading_state(2) * teq * teq / 2);
 
-    if ((leading_state(2) < 0.0 && dec_finalGap > safe_distance) || (leading_state(2) > 0.0 && acc_finalGap > safe_distance)) {
+    if ((leading_state(2) < 0.0 && dec_finalGap > safe_distance) || 
+        (leading_state(2) > 0.0 && acc_finalGap > safe_distance)) {
       leading_vehicle_faster_ = true;
     } else { leading_vehicle_faster_ = false; }
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] ApplyCutInAdaptation: leading_vehicle_faster_, " << leading_vehicle_faster_
-             << " dec_finalGap=" << dec_finalGap << " teq=" << teq << " acc_finalGap=" << acc_finalGap << " min_dec="
-             << min_dec << " ego_speed=" << ego_speed << " lead_speed=" << lead_speed << " lead_dec="
-             << leading_state(2);
+            << " dec_finalGap=" << dec_finalGap << " teq=" << teq << " acc_finalGap=" << acc_finalGap
+            << " min_dec=" << min_dec << " ego_speed=" << ego_speed << " lead_speed=" << lead_speed
+            << " lead_dec=" << leading_state(2);
     }
     if (leading_vehicle_faster_) {
       *min_jerk *= jerk_factor;
@@ -314,7 +329,9 @@ void ForwardSimulation::ApplyCutInAdaptation(double sim_dt, const LonState& lead
       if (current_thw > *thw_factor) {
         if (current_thw > 1.0) {
           *thw_factor = 1.0;
-        } else { *thw_factor = current_thw; }
+        } else {
+          *thw_factor = current_thw;
+        }
       }
       if (leading_state(0) < 1.0) { *thw_factor = std::max(*thw_factor, 0.9); }
       *safe_dist_factor = 1.0;
@@ -353,10 +370,8 @@ double ForwardSimulation::SteerAngleRateLimit(double velocity, double steer_rati
   } else {
     for (int i = 1; i < kSteerRateSize; ++i) {
       if (v <= kSteerRateSpeed[i]) {
-        const double ratio = (v - kSteerRateSpeed[i - 1]) /
-                             (kSteerRateSpeed[i] - kSteerRateSpeed[i - 1]);
-        at_wheel = kSteerRateAtWheel[i - 1] +
-                   ratio * (kSteerRateAtWheel[i] - kSteerRateAtWheel[i - 1]);
+        const double ratio = (v - kSteerRateSpeed[i - 1]) / (kSteerRateSpeed[i] - kSteerRateSpeed[i - 1]);
+        at_wheel = kSteerRateAtWheel[i - 1] + ratio * (kSteerRateAtWheel[i] - kSteerRateAtWheel[i - 1]);
         break;
       }
     }
@@ -413,10 +428,8 @@ void ForwardSimulation::LimitLateralControlNoRate(double dt, double velocity, do
 }
 
 double ForwardSimulation::ComputeLcObstacleAvoidanceSteerAndAcc(const State& init_state, double original_steer_angle,
-                                                                double wheel_base,
-                                                                const PurePursuitConfigs& pp_params,
-                                                                double* desired_acc,
-                                                                const std::string& lc_avoid_target_id) const {
+                                                                double wheel_base, const PurePursuitConfigs& pp_params,
+                                                                double* desired_acc, const std::string& lc_avoid_target_id) const {
   if (lc_avoid_target_id.empty()) return original_steer_angle;
 
   // Turn direction: latched leader turn signal (evaluated once per planning cycle in ClosedLoopSimulate, retained
@@ -425,16 +438,20 @@ double ForwardSimulation::ComputeLcObstacleAvoidanceSteerAndAcc(const State& ini
   // right -> leader turned left).
   pnc::TurnSignal lc_dir = lc_turn_dir_;
   if (lc_dir != pnc::TurnSignal::TURN_LEFT && lc_dir != pnc::TurnSignal::TURN_RIGHT) {
-    if (std::fabs(ego_platoon_l_) > 0.8) { lc_dir = (ego_platoon_l_ > 0.0) ? pnc::TurnSignal::TURN_RIGHT : pnc::TurnSignal::TURN_LEFT; }
+    if (std::fabs(ego_platoon_l_) > 0.8) {
+      lc_dir = (ego_platoon_l_ > 0.0) ? pnc::TurnSignal::TURN_RIGHT : pnc::TurnSignal::TURN_LEFT;
+    }
   }
-  if (lc_dir != pnc::TurnSignal::TURN_LEFT && lc_dir != pnc::TurnSignal::TURN_RIGHT) return original_steer_angle;
+  if (lc_dir != pnc::TurnSignal::TURN_LEFT && lc_dir != pnc::TurnSignal::TURN_RIGHT) {
+    return original_steer_angle;
+  }
   const double side_sign = (lc_dir == pnc::TurnSignal::TURN_LEFT) ? 1.0 : -1.0;
 
   // Build ego box from the planning start point, consistent with the obstacle's init_box used in
   // FindNearestLcSideObstacle.
-  const pnc::Box2d ego_box =
-      pnc::TruckStateProvider::is_trailer_jointed() ? pnc::TruckHelper::TractorTrailerBox(plannig_start_point_.path_point())
-          : pnc::TruckHelper::TractorBox(plannig_start_point_.path_point());
+  const pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
+                           ? pnc::TruckHelper::TractorTrailerBox(plannig_start_point_.path_point())
+                           : pnc::TruckHelper::TractorBox(plannig_start_point_.path_point());
   const double ego_half_width = ego_box.width() * 0.5;
   const ObstacleInfo* target_obs = nullptr;
   for (const auto& kv : obstacle_groups_) {
@@ -458,7 +475,9 @@ double ForwardSimulation::ComputeLcObstacleAvoidanceSteerAndAcc(const State& ini
     constexpr double kMaxObsHeadingDiff = 20.0 * M_PI / 180.0;
     if (heading_diff > kMaxObsHeadingDiff) {
       obs_heading = ego_heading + kMaxObsHeadingDiff;
-    } else if (heading_diff < -kMaxObsHeadingDiff) { obs_heading = ego_heading - kMaxObsHeadingDiff; }
+    } else if (heading_diff < -kMaxObsHeadingDiff) {
+      obs_heading = ego_heading - kMaxObsHeadingDiff;
+    }
   }
   const pnc::Vec2d obs_center = target_obs->bounding_box.center();
   constexpr double kPathLength = 20.0;  // m
@@ -489,10 +508,12 @@ double ForwardSimulation::ComputeLcObstacleAvoidanceSteerAndAcc(const State& ini
   // Take the steer angle that steers least toward the obstacle: when the social vehicle is on the left (side_sign >
   // 0), choose the smaller angle (less left turn); when on the right, choose the larger angle (less right turn).
   const double final_steer = (side_sign > 0.0) ? std::min(original_steer_angle, avoidance_steer)
-      : std::max(original_steer_angle, avoidance_steer);
+                                               : std::max(original_steer_angle, avoidance_steer);
   // If a side obstacle exists (guaranteed here) and ego's lateral offset on the platoon leader reference line
   // exceeds 4 m, force deceleration of at least 0.5 m/s^2 to keep the lane-change avoidance safe.
-  if (desired_acc != nullptr && std::fabs(ego_platoon_l_) > 4.0) { *desired_acc = std::min(*desired_acc, -0.5); }
+  if (desired_acc != nullptr && std::fabs(ego_platoon_l_) > 4.0) {
+    *desired_acc = std::min(*desired_acc, -0.5);
+  }
   return final_steer;
 }
 }  // namespace planning

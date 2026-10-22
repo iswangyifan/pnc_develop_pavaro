@@ -198,19 +198,23 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
       // platoon-moderate 推演成功时跟车方案已可用，lanekeeping 的 conservative/aggressive 队列不再推演；
       // 置成 inf 让下面按 cost 收集 simulated_futures 的循环直接把它剔除。
       if (platoon_moderate_ok && (IsLatLonSequence(future.action_sequence(), EudmLatAction::LANE_KEEPING, EudmLonAction::CONSERVATIVE) ||
-           IsLatLonSequence(future.action_sequence(), EudmLatAction::LANE_KEEPING, EudmLonAction::AGGRESSIVE))) {
+                                  IsLatLonSequence(future.action_sequence(), EudmLatAction::LANE_KEEPING, EudmLonAction::AGGRESSIVE))) {
         future.set_cost(std::numeric_limits<double>::infinity());
         continue;
       }
       simulate_future(&future);
     }
   } else {
-    for (auto& future : futures_) { simulate_future(&future); }
+    for (auto& future : futures_) {
+      simulate_future(&future);
+    }
   }
   const double t_simulate = pnc::Time::WallNowInSeconds();
 
   for (auto& future : futures_) {
-    if (!std::isinf(future.cost())) { frame->mutable_eudm_data()->add_simulated_futures()->Swap(&future); }
+    if (!std::isinf(future.cost())) {
+      frame->mutable_eudm_data()->add_simulated_futures()->Swap(&future);
+    }
   }
   const double t_update = pnc::Time::WallNowInSeconds();
   // Always generate a default backup future: deceleration-to-stop along the platoon leader's reference line with
@@ -219,9 +223,9 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
   const double t_backup = pnc::Time::WallNowInSeconds();
 
   AINFO << "[EUDM/ForwardSim] ClosedLoopSimulate timing: init=" << (t_init - t_start) * 1000.0 << "ms construct="
-         << (t_construct - t_init) * 1000.0 << "ms simulate=" << (t_simulate - t_construct) * 1000.0 << "ms (futures="
-         << futures_.size() << ")" << " update=" << (t_update - t_simulate) * 1000.0 << "ms backup="
-         << (t_backup - t_update) * 1000.0 << "ms total=" << (t_backup - t_start) * 1000.0 << "ms";
+        << (t_construct - t_init) * 1000.0 << "ms simulate=" << (t_simulate - t_construct) * 1000.0 << "ms (futures="
+        << futures_.size() << ")" << " update=" << (t_update - t_simulate) * 1000.0 << "ms backup="
+        << (t_backup - t_update) * 1000.0 << "ms total=" << (t_backup - t_start) * 1000.0 << "ms";
 
   return true;
 }
@@ -265,7 +269,9 @@ void ForwardSimulation::UpdateSharpTurnState(Frame* const frame) {
     if (LeadVehicle::Instance()->is_valided() && ego_v < 5.0) {
       const double lead_heading = LeadVehicle::Instance()->current_path_point().theta();
       const double heading_diff = std::fabs(pnc::NormalizeAngle(ego_heading - lead_heading));
-      if (heading_diff > 70.0 * M_PI / 180.0) { should_lock = true; }
+      if (heading_diff > 70.0 * M_PI / 180.0) {
+        should_lock = true;
+      }
     }
 
     // Condition 2: curvature radius < 100 m AND speed < 5 m/s
@@ -331,8 +337,8 @@ bool ForwardSimulation::ConstructFutures(Frame* const frame) {
                            "(" + std::to_string(act.during_time()) + "s)";
           }
           AINFO << "[EUDM/ForwardSim] ConstructFutures: pair id=" << id << " main_lat="
-                 << EudmLatAction_Name(action_sequence.main_lat_action()) << " scenario_label="
-                 << EudmLatAction_Name(key_scenario.ego_policy_label()) << " actions=[" << actions_str << "]";
+                << EudmLatAction_Name(action_sequence.main_lat_action()) << " scenario_label="
+                << EudmLatAction_Name(key_scenario.ego_policy_label()) << " actions=[" << actions_str << "]";
         }
 
         futures_.emplace_back();
@@ -380,7 +386,7 @@ bool ForwardSimulation::ConstructFutures(Frame* const frame) {
       const double prev_s = last_lay1_first_step_leading_s_[kv.first];
       if (FLAGS_enable_eudm_debug_print) {
         AINFO << "[EUDM/ForwardSim] ConstructFutures: last_lay1_leading_id["
-               << EudmLatAction_Name(static_cast<EudmLatAction>(kv.first)) << "]=" << kv.second << " s=" << prev_s;
+              << EudmLatAction_Name(static_cast<EudmLatAction>(kv.first)) << "]=" << kv.second << " s=" << prev_s;
       }
     }
   }
@@ -522,8 +528,8 @@ bool ForwardSimulation::SimulateOneFuture(Frame* const frame, Future* const futu
             if (obs.is_ego || obs.prediction_traj.empty()) continue;
             for (const auto& pt : obs.prediction_traj) {
               AINFO << "[EUDM/ForwardSim] EUDM_PRED " << obs.obst_id << " " << pt.path_point().x() << " "
-                     << pt.path_point().y() << " " << pt.path_point().theta() << " " << pt.v() << " " << pt.a() << " "
-                     << pt.relative_time();
+                    << pt.path_point().y() << " " << pt.path_point().theta() << " " << pt.v() << " "
+                    << pt.a() << " " << pt.relative_time();
             }
           }
         }
@@ -549,7 +555,8 @@ bool ForwardSimulation::SimulateOneFuture(Frame* const frame, Future* const futu
       const auto& action = future->action_sequence().dcp_actions(ai);
       std::vector<double> dt_steps;
       GetSimTimeSteps(action, &dt_steps);
-      if (!PropagateOneAction(dt_steps, frame, action, scenario, &front_continue_skip_ids, record_platoon_collision)) return false;
+      if (!PropagateOneAction(dt_steps, frame, action, scenario, &front_continue_skip_ids, 
+                              record_platoon_collision)) return false;
     }
   }
 
@@ -587,8 +594,8 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
   SetEgoSimulationParams(scenario, action, &ego_idm_params, &ego_pp_params);
   int start_index = scenario->ego_trajectory_size();
   if (FLAGS_enable_eudm_debug_print) {
-    AINFO << "[EUDM/ForwardSim] PropagateOneAction: lat=" << EudmLatAction_Name(action.lat_action()) << " lon="
-           << EudmLonAction_Name(action.lon_action()) << " start_index=" << start_index;
+    AINFO << "[EUDM/ForwardSim] PropagateOneAction: lat=" << EudmLatAction_Name(action.lat_action())
+          << " lon=" << EudmLonAction_Name(action.lon_action()) << " start_index=" << start_index;
   }
 
   for (size_t i = 0; i < dt_steps.size(); ++i) {
@@ -597,9 +604,7 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
                                      ego_target_ref_line, action, scenario, gap_front_id,
                                      gap_rear_id, gap_target_lane_id, &ego_leading_id)) return false;
       if (!OtherAgentsForwardSimOneStep(dt_steps[i], frame, scenario, ego_leading_id, gap_rear_id)) {
-          if (FLAGS_enable_eudm_debug_print) {
-            ADEBUG << "other agents forward simulation one step failed";
-          }
+          if (FLAGS_enable_eudm_debug_print) { ADEBUG << "other agents forward simulation one step failed"; }
         return false;
       }
     // Insert ego into nearest reference line's obstacle group
@@ -609,7 +614,7 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
   int end_index = scenario->ego_trajectory_size() - 1;
   // DCP 树只有 2 个动作序列且当前横向行为是 PLATOON_FOLLOWING 时，标记标志位，让 StrictSafetyCheck 内部忽略最后 0.5s 的碰撞。
   bool skip_last_half_second = (frame->eudm_data()->action_sequences_size() <= 2 &&
-                                 action.lat_action() == EudmLatAction::PLATOON_FOLLOWING);
+                                action.lat_action() == EudmLatAction::PLATOON_FOLLOWING);
   std::vector<SafetyCollisionHit> collision_hits;
   // Overlaps beyond a social vehicle's predicted path (extrapolated part) are not hard collisions.
   // The lead vehicle and obstacles without prediction are checked as before.
@@ -637,14 +642,15 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
     if (FLAGS_enable_eudm_debug_print) {
       // Ego box dimensions: if trailer is jointed, include trailer length.
       const double ego_length = pnc::TruckConfigProvider::GetConfig().tractor_config().length() +
-          (pnc::TruckStateProvider::is_trailer_jointed() ? pnc::TruckConfigProvider::GetConfig().trailer_config().length() : 0.0);
+                                (pnc::TruckStateProvider::is_trailer_jointed() ? 
+                                 pnc::TruckConfigProvider::GetConfig().trailer_config().length() : 0.0);
       const double ego_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width();
       AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ_START ego";
         for (int k = 0; k < scenario->ego_trajectory_size(); ++k) {
           const auto& pt = scenario->ego_trajectory(k);
           AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ ego ego " << pt.path_point().x() << " " << pt.path_point().y()
-                 << " " << pt.path_point().theta() << " " << pt.v() << " " << pt.a() << " " << pt.relative_time()
-                 << " " << ego_length << " " << ego_width;
+                << " " << pt.path_point().theta() << " " << pt.v() << " " << pt.a() << " " << pt.relative_time()
+                << " " << ego_length << " " << ego_width;
          }
       AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ_END ego";
     }
@@ -659,8 +665,8 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
         for (int k = 0; k < obst_traj.size(); ++k) {
           const auto& pt = obst_traj[k];
           AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ obs " << obs.id() << " " << pt.path_point().x() << " "
-                 << pt.path_point().y() << " " << pt.path_point().theta() << " " << pt.v() << " " << pt.a() << " "
-                 << pt.relative_time() << " " << obs_length << " " << obs_width;
+                << pt.path_point().y() << " " << pt.path_point().theta() << " " << pt.v() << " " << pt.a() << " "
+                << pt.relative_time() << " " << obs_length << " " << obs_width;
         }
         AINFO << "[EUDM/ForwardSim] COLLISION_TRAJ_END obs " << obs.id();
       }
@@ -705,9 +711,9 @@ void ForwardSimulation::RecordPlatoonCollision(const int obst_index, const int s
   record.obs_traj.assign(obst_traj.begin(), obst_traj.end());
   platoon_moderate_collision_ = record;
 
-  AINFO << "[EUDM/VirtualObs] record obst_id=" << record.obst_id << " t_collision=" << record.t_collision << " idx="
-         << record.collision_idx << " x=" << record.x << " y=" << record.y << " theta=" << record.theta << " v="
-         << record.v << " a=" << record.a << " length=" << record.length << " width=" << record.width;
+  AINFO << "[EUDM/VirtualObs] record obst_id=" << record.obst_id << " t_collision=" << record.t_collision
+        << " idx=" << record.collision_idx << " x=" << record.x << " y=" << record.y << " theta=" << record.theta
+        << " v=" << record.v << " a=" << record.a << " length=" << record.length << " width=" << record.width;
 }
 
 void ForwardSimulation::BuildVirtualObstacle() {
@@ -728,26 +734,26 @@ void ForwardSimulation::BuildVirtualObstacle() {
   virtual_obstacle.t_active_until = record.t_collision;
 
   AINFO << "[EUDM/VirtualObs] build obst_id=" << virtual_obstacle.obst_id << " t_active_until="
-         << virtual_obstacle.t_active_until << " x=" << virtual_obstacle.x << " y=" << virtual_obstacle.y << " v="
-         << virtual_obstacle.v << " a=" << virtual_obstacle.a;
+        << virtual_obstacle.t_active_until << " x=" << virtual_obstacle.x << " y=" << virtual_obstacle.y
+        << " v=" << virtual_obstacle.v << " a=" << virtual_obstacle.a;
 }
 
 void ForwardSimulation::ApplyVirtualObstacle(const DcpAction& action, const CandidateTrajectoryPoint& ego_pt,
                                              Frame* const frame, std::pair<std::string, LonState>* leading_vehicle) {
   // The virtual obstacle only affects the ego, only under PLATOON_FOLLOWING and only while the longitudinal
   // behavior is CONSERVATIVE.
-  if (leading_vehicle == nullptr || !active_virtual_obstacle_.valid || action.lat_action() != EudmLatAction::PLATOON_FOLLOWING ||
-      action.lon_action() != EudmLonAction::CONSERVATIVE) {
-    return;
-  }
+  if (leading_vehicle == nullptr || !active_virtual_obstacle_.valid || 
+      action.lat_action() != EudmLatAction::PLATOON_FOLLOWING ||
+      action.lon_action() != EudmLonAction::CONSERVATIVE) return;
+
   const VirtualObstacle& virtual_obstacle = active_virtual_obstacle_;
   const double t_now = ego_pt.relative_time();
   // The virtual obstacle is considered only before the recorded collision time; afterwards it is dropped.
   if (t_now >= virtual_obstacle.t_active_until) return;
   // Measure the gap from the ego's front bumper (tractor box).
   const pnc::Box2d ego_box = pnc::TruckHelper::TractorBox(ego_pt.path_point());
-  const pnc::Box2d vobs_box(virtual_obstacle.x, virtual_obstacle.y, virtual_obstacle.theta, virtual_obstacle.length,
-                            virtual_obstacle.width);
+  const pnc::Box2d vobs_box(virtual_obstacle.x, virtual_obstacle.y, virtual_obstacle.theta,
+                            virtual_obstacle.length, virtual_obstacle.width);
   // Project both boxes onto the platoon leader ref line for the longitudinal gap: more
   // relevant than heading-based distance when ego and obstacle follow different paths.
   double gap = std::numeric_limits<double>::max();
@@ -771,13 +777,15 @@ void ForwardSimulation::ApplyVirtualObstacle(const DcpAction& action, const Cand
   // following (a side-slipping vehicle, for example, would have little effect).
   const double ego_heading = ego_pt.path_point().theta();
   const double vobs_proj_v = virtual_obstacle.v * std::cos(pnc::NormalizeAngle(virtual_obstacle.theta - ego_heading));
-  const double vobs_proj_a = virtual_obstacle.a < 0.0 ? virtual_obstacle.a : virtual_obstacle.a * std::cos(
-          pnc::NormalizeAngle(virtual_obstacle.theta - ego_heading));
+  const double vobs_proj_a = virtual_obstacle.a < 0.0 ? virtual_obstacle.a
+                                                      : virtual_obstacle.a * std::cos(pnc::NormalizeAngle(virtual_obstacle.theta - ego_heading));
   double platoon_thw;
   if (LeadVehicle::Instance()->is_valided() && !(*leading_vehicle).first.empty() &&
       (*leading_vehicle).first == LeadVehicle::Instance()->obstacle_ptr()->id()) {
     platoon_thw = PlatoonInstruction::Instance()->command().time_headway();
-  } else { platoon_thw = 1.0; }
+  } else {
+    platoon_thw = 1.0;
+  }
   const double platoon_safe_dist = PlatoonInstruction::Instance()->command().min_safe_following_distance();
   auto compute_lead_desired_acc = [&](double gap, double lead_v, double lead_a, double ego_v) -> double {
     constexpr double kPGap = 0.1;  // position error gain (kP)
@@ -800,8 +808,8 @@ void ForwardSimulation::ApplyVirtualObstacle(const DcpAction& action, const Cand
   leading_vehicle->second = LonState(gap, vobs_proj_v, vobs_proj_a);
   if (FLAGS_enable_eudm_debug_print) {
     AINFO << "[EUDM/VirtualObs] apply ego leading <- " << leading_vehicle->first << " t_now=" << t_now
-          << " t_active_until=" << virtual_obstacle.t_active_until << " gap=" << gap << " v_proj=" << vobs_proj_v
-          << " a=" << virtual_obstacle.a;
+          << " t_active_until=" << virtual_obstacle.t_active_until << " gap=" << gap << " v_proj="
+          << vobs_proj_v << " a=" << virtual_obstacle.a;
   }
 }
 
@@ -904,7 +912,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
         first_step_cut_in_duration_[lat_key] = 0.0;
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] LAY1_FIRST_STEP_CUTIN_CLEAR lat=" << EudmLatAction_Name(action.lat_action())
-                 << " duration>=3s, clear first_step state";
+                << " duration>=3s, clear first_step state";
         }
       } else {
         if (FLAGS_enable_eudm_debug_print) {
@@ -997,8 +1005,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
 }
 
 bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const frame, EudmScenario* const scenario,
-                                                     const std::string& ego_leading_id,
-                                                     const std::string& gap_rear_id) {
+                                                     const std::string& ego_leading_id, const std::string& gap_rear_id) {
   IdmConfigs idm_params = config_.obst_idm_params();  // need to refine
   idm_params.set_desired_velocity(25.0);
   idm_params.set_desired_time_headway(1.5);
@@ -1165,14 +1172,17 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       // The lead vehicle (or the ego's leading vehicle) follows its predicted path, while its speed is propagated with
       // a uniform acceleration (uniformly accelerated motion along the predicted trajectory).
       const bool is_ego_leading = (obst_info.obst_id == ego_leading_id);
-      if ((obst_info.is_lead_vehicle && LeadVehicle::Instance()->is_valided()) || (is_ego_leading && !obst_info.is_truck_trailer_pair)) {
-        if (obst_info.is_lead_vehicle && lead_precomputed_ && lead_precomputed_step_index_ <
-                static_cast<int>(lead_precomputed_steps_.size())) {
+      if ((obst_info.is_lead_vehicle && LeadVehicle::Instance()->is_valided()) || 
+          (is_ego_leading && !obst_info.is_truck_trailer_pair)) {
+        if (obst_info.is_lead_vehicle && lead_precomputed_ && 
+            lead_precomputed_step_index_ < static_cast<int>(lead_precomputed_steps_.size())) {
           const auto& pre = lead_precomputed_steps_[lead_precomputed_step_index_++];
           // Apply precomputed data directly to obst_info and scenario, skipping the expensive PurePursuit + VehicleModel
           // simulation.
           CandidateTrajectoryPoint pre_pt = pre.pt;
-          if (is_ego_leading) { pre_pt.set_is_lead(true); }
+          if (is_ego_leading) {
+            pre_pt.set_is_lead(true);
+          }
           obst_info.pt = pre_pt;
           {
             auto map_it = obstacle_key_index_map.find(obst_info.obst_id);
@@ -1198,7 +1208,9 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
             const double target_speed = PlatoonInstruction::Instance()->command().target_speed();
             follow_acc = std::min(lead_acceleration, std::max(0.0, (target_speed - obst_info.pt.v()) / sim_dt));
             follow_path.reserve(lead_prediction.size());
-            for (const auto& prediction_point : lead_prediction) { follow_path.push_back(prediction_point.path_point()); }
+            for (const auto& prediction_point : lead_prediction) {
+              follow_path.push_back(prediction_point.path_point());
+            }
           }
         } else {
           if (!obst_info.cached_path.empty()) {
@@ -1250,7 +1262,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
 
           SLBoundary sl_boundary;
           if (!target_ref_line->reference_line().GetSLBoundaryFast(bounding_box, &sl_boundary,
-                  (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0)) {
+              (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0)) {
             if (FLAGS_enable_eudm_debug_print) {
               ADEBUG << "get lead vehicle[" << obst_info.obst_id << "]'s sl boundary failed";
             }
@@ -1347,7 +1359,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       // With a protection collision, fall through to IDM+PP on the lane reference line instead.
       if (leading_lon_state(0) >= 1e3 && !obst_info.prediction_traj.empty() && !obst_info.is_truck_trailer_pair) {
         const std::vector<pnc::PathPoint>& follow_path = obst_info.cached_path;
-        State init_state(obst_info.pt.path_point().x(), obst_info.pt.path_point().y(), obst_info.pt.path_point().theta(), obst_info.pt.v());
+        State init_state(obst_info.pt.path_point().x(), obst_info.pt.path_point().y(),
+                         obst_info.pt.path_point().theta(), obst_info.pt.v());
         PurePursuitController pure_pursuit;
         pure_pursuit.Init(obst_info.wheel_base, pp_params.lookahead_dist_ratio(), pp_params.min_lookahead_dist());
         double steer_angle = obst_info.pt.delta();
@@ -1384,7 +1397,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
                                 obst_info.pt.path_point().theta(), obst_info.length, obst_info.width);
         SLBoundary sl_boundary;
         if (!target_ref_line->reference_line().GetSLBoundaryFast(bounding_box, &sl_boundary,
-                (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0)) {
+            (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0)) {
           if (FLAGS_enable_eudm_debug_print) {
             ADEBUG << "get obst[" << obst_info.obst_id << "]'s sl boundary failed";
           }
@@ -1399,9 +1412,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       // directly (no IDM deceleration relative to its own tractor).
       if (obst_info.is_truck_trailer_pair) {
         // 横向跟踪的是前车预测路径，运动学参数与之匹配：用前车轴距（未取到时回退本车轴距）。
-        const double pair_wheel_base = truck_trailer_wheel_base > 0.0
-                                           ? truck_trailer_wheel_base
-                                           : obst_info.wheel_base;
+        const double pair_wheel_base = truck_trailer_wheel_base > 0.0 ? truck_trailer_wheel_base : obst_info.wheel_base;
         State init_state(obst_info.pt.path_point().x(), obst_info.pt.path_point().y(), obst_info.pt.path_point().theta(), obst_info.pt.v());
         PurePursuitController pure_pursuit;
         pure_pursuit.Init(pair_wheel_base, pp_params.lookahead_dist_ratio(), pp_params.min_lookahead_dist());
@@ -1437,7 +1448,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
                                 obst_info.pt.path_point().theta(), obst_info.length, obst_info.width);
         SLBoundary sl_boundary;
         if (!target_ref_line->reference_line().GetSLBoundaryFast(bounding_box, &sl_boundary,
-                (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0)) {
+            (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0)) {
           if (FLAGS_enable_eudm_debug_print) {
             ADEBUG << "get obst[" << obst_info.obst_id << "]'s sl boundary failed";
           }
@@ -1516,8 +1527,10 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
                               obst_info.pt.path_point().theta(), obst_info.length, obst_info.width);
       SLBoundary sl_boundary;
       if (!target_ref_line->reference_line().GetSLBoundaryFast(bounding_box, &sl_boundary,
-                  (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0)) {
-        if (FLAGS_enable_eudm_debug_print) { ADEBUG << "get obst[" << obst_info.obst_id << "]'s sl boundary failed"; }
+          (obst_info.sl_boundary.start_s() + obst_info.sl_boundary.end_s()) / 2.0)) {
+        if (FLAGS_enable_eudm_debug_print) {
+          ADEBUG << "get obst[" << obst_info.obst_id << "]'s sl boundary failed";
+        }
         return false;
       }
       obst_info.sl_boundary = sl_boundary;
@@ -1544,8 +1557,8 @@ void ForwardSimulation::InsertEgoToObstGroups(Frame* const frame, EudmScenario* 
   }
   auto ego_nearest_ref_line = frame->FindReferenceLineInfoById(ego_lane_id);
   if (ego_nearest_ref_line == nullptr) return;
-  // Remove ego from ALL reference line groups first, so that when the ego's nearest lane jumps, the old lane's ego
-  // entry is cleaned up (no stale ego).
+  // Remove ego from ALL reference line groups first, so that when the ego's nearest lane jumps,
+  // the old lane's ego entry is cleaned up (no stale ego).
   for (auto& kv : obstacle_groups_) {
     auto& obst_vec = kv.second;
     for (auto iter = obst_vec.begin(); iter != obst_vec.end();) {
@@ -1634,7 +1647,8 @@ void ForwardSimulation::GenerateBackupFuture(Frame* const frame) {
   vehicle_model.Init(wheel_base);
 
   // Initial state: [x, y, theta, v]
-  Eigen::Vector4d current_state(pnc_start.path_point().x(), pnc_start.path_point().y(), pnc_start.path_point().theta(), pnc_start.v());
+  Eigen::Vector4d current_state(pnc_start.path_point().x(), pnc_start.path_point().y(),
+                                pnc_start.path_point().theta(), pnc_start.v());
   double init_delta = std::atan(pnc_start.path_point().kappa() * wheel_base);
   Eigen::Vector2d last_control(pnc_start.a(), init_delta);
   double current_a = std::min(0.0, pnc_start.a() + max_neg_jerk * dt);

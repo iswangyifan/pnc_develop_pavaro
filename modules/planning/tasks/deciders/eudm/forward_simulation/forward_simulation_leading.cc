@@ -41,7 +41,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
   pnc::Vec2d ego_xy(initial_point.path_point().x(), initial_point.path_point().y());
   pnc::Box2d ego_box =
       pnc::TruckStateProvider::is_trailer_jointed() ? pnc::TruckHelper::TractorTrailerBox(initial_point.path_point())
-          : pnc::TruckHelper::TractorBox(initial_point.path_point());
+                                                    : pnc::TruckHelper::TractorBox(initial_point.path_point());
   // Find ego's nearest reference line, excluding platoon leader's ref line
   std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
   auto ego_ref_line = frame->FindReferenceLineInfoById(ego_lane_id);
@@ -96,7 +96,8 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
         double in_front_tol = 0.3;
         if (obs.pt.v() < 0.1) {
           in_front_tol = 0.05;
-        } else if (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE || obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
+        } else if (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE || 
+                   obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
           in_front_tol = -0.25;
         } else if (obs.sub_type == pnc::PerceptionObstacle::ST_PEDESTRIAN) {
           // 行人：放宽“在前方”判定
@@ -104,11 +105,13 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
         }
         if (!IsObstacleInFront(ego_box, obs.bounding_box, in_front_tol)) continue;
         // 锥桶：自车已贴近领航车历史轨迹参考线（|l|<0.2m）时，前方锥桶多是领航车刚绕开的施工/占道锥桶，沿参考线还会投影在自车前面，不能把它当自车前车，直接跳过。
-        if (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE || obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
+        if (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE || 
+            obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
           auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
           if (platoon_ref_line != nullptr) {
             pnc::SLPoint ego_platoon_sl;
-            if (platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_platoon_sl) && std::fabs(ego_platoon_sl.l()) < 0.2) continue;
+            if (platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_platoon_sl) && 
+                std::fabs(ego_platoon_sl.l()) < 0.2) continue;
           }
         }
         // Project the obstacle's bounding box onto this lane's reference line.
@@ -130,8 +133,8 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
         // excluded.
         if (obs_sl_on_lane.end_s() < ego_sl_boundary.end_s()) continue;
         if ((obs_sl_on_lane.start_l() >= ego_sl_boundary.end_l() + lateral_range ||
-          obs_sl_on_lane.end_l() <= ego_sl_boundary.start_l() - lateral_range) &&
-          obs_sl_on_lane.start_s() >= ego_sl_boundary.end_s()) {
+            obs_sl_on_lane.end_l() <= ego_sl_boundary.start_l() - lateral_range) &&
+            obs_sl_on_lane.start_s() >= ego_sl_boundary.end_s()) {
           continue;
         }
         if (kv.first != lane_id) {
@@ -152,7 +155,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           // Obstacle's lateral center relative to the lane centerline.
           const double obs_l_center = (obs_l_min + obs_l_max) / 2.0;
           // Lane heading at the obstacle's projection, as the reference direction of the lane the obstacle may cut into.
-          const double lane_heading = lane_ref_line->reference_line() .GetReferencePoint(obs_sl_on_lane.start_s()).theta();
+          const double lane_heading = lane_ref_line->reference_line().GetReferencePoint(obs_sl_on_lane.start_s()).theta();
           // Signed angle of the obstacle's heading relative to the lane direction: > 0 -> heading toward +l (left), < 0 ->
           // toward -l.
           const double signed_angle = pnc::NormalizeAngle(obs.pt.path_point().theta() - lane_heading);
@@ -196,9 +199,9 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
   bool found_ego_lane = find_leading_on_lane(ego_lane_id, &ego_lane_leading);
 
   // If PLATOON_FOLLOWING + CONSERVATIVE + leader is lane-changing,ignore the vehicle directly ahead in the ego lane.
-  if (found_ego_lane && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && action.lon_action() == EudmLonAction::CONSERVATIVE &&
-      LeadVehicle::Instance()->is_valided() &&
-      LeadVehicle::Instance()->is_lane_change()) {
+  if (found_ego_lane && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && 
+      action.lon_action() == EudmLonAction::CONSERVATIVE &&
+      LeadVehicle::Instance()->is_valided() && LeadVehicle::Instance()->is_lane_change()) {
     found_ego_lane = false;
   }
   //If ego lane leading vehicle is the lead vehicle, return immediately
@@ -276,9 +279,9 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(Frame* const frame,
   // Project ego onto the leader's reference line
   pnc::Vec2d ego_xy(initial_point.path_point().x(), initial_point.path_point().y());
   SLBoundary ego_sl_boundary;
-  pnc::Box2d ego_box =
-      pnc::TruckStateProvider::is_trailer_jointed() ? pnc::TruckHelper::TractorTrailerBox(initial_point.path_point())
-          : pnc::TruckHelper::TractorBox(initial_point.path_point());
+  pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
+                     ? pnc::TruckHelper::TractorTrailerBox(initial_point.path_point())
+                     : pnc::TruckHelper::TractorBox(initial_point.path_point());
   if (!leader_ref_line->reference_line().GetSLBoundaryFast(ego_box, &ego_sl_boundary)) return false;
 
   // Find the closest vehicle ahead across all obstacle groups, projecting each obstacle's bounding box onto the
@@ -305,14 +308,13 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(Frame* const frame,
       // if (overlap < -2.0) continue; 自车中心已走在领航参考线上（ego_sl_boundary 中心横向偏移 < 20cm）时，锥桶多是领航刚绕开的施工/占道锥桶，不应选作前车。
       const double ego_center_l = 0.5 * (ego_sl_boundary.start_l() + ego_sl_boundary.end_l());
       if (std::fabs(ego_center_l) < 0.2 && (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
-           obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE)) {
+                                            obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE)) {
         continue;
       }
       double lateral_gap = overlap > 0.0 ? 0.0 : -overlap;  // 0=重叠，>0=边缘间隙
       // 锥桶容忍 -0.3m（放宽横向重叠判定），其余仍为 0.2m
-      const double obs_lat_range =
-          (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE || obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE)
-              ? -0.4 : kLatRange;
+      const double obs_lat_range = (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE || 
+                                    obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) ? -0.4 : kLatRange;
       // 领航车不做横向 overlap 判定：领航变道时其在领航参考线上居中，自车边界投影还在旧车道一侧，lateral_gap 必然超限而被漏选。
       if (!obs.is_lead_vehicle && lateral_gap > obs_lat_range) continue;
       // Skip if this obstacle is the side obstacle (target_obs) found by FindNearestLcSideObstacle and it is not
@@ -338,14 +340,11 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(Frame* const frame,
 
   if (found) {
     if (FLAGS_enable_eudm_debug_print) {
-      AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: final leading_id=" << leading_vehicle->first
-            << " state(s,v,a)=" << leading_vehicle->second(0) << "," << leading_vehicle->second(1)
-            << "," << leading_vehicle->second(2);
+      AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: final leading_id=" << leading_vehicle->first << " state(s,v,a)="
+            << leading_vehicle->second(0) << "," << leading_vehicle->second(1) << "," << leading_vehicle->second(2);
     }
-  } else {
-    if (FLAGS_enable_eudm_debug_print) {
-      AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: no lead found";
-    }
+  } else if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine: no lead found";
   }
   return found;
 }
@@ -367,8 +366,8 @@ ForwardSimulation::FindNearestLcSideObstacle(const pnc::Box2d& ego_box, double s
       if (obs.is_ego || obs.is_lead_vehicle) continue;
       // Skip pedestrians, traffic cones, other cones, and static obstacles.
       if (obs.is_static || obs.sub_type == pnc::PerceptionObstacle::ST_PEDESTRIAN ||
-          obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
-          obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
+                           obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+                           obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
         continue;
       }
       // Skip obstacles with heading differing from ego by more than 45° (crossing traffic, stationary objects facing
@@ -439,7 +438,7 @@ void ForwardSimulation::FindObstsLeadingVehicle(size_t index, const std::vector<
   const double lane_half_width = current_ref_line->reference_line().lane_width() * 0.5;
   constexpr double kEpsL = 0.1;
   const bool cur_fully_in_lane = current_obst.sl_boundary.start_l() > -lane_half_width + kEpsL &&
-      current_obst.sl_boundary.end_l() < lane_half_width - kEpsL;
+                                 current_obst.sl_boundary.end_l() < lane_half_width - kEpsL;
   const double cur_l_min = current_obst.sl_boundary.start_l();
   const double cur_l_max = current_obst.sl_boundary.end_l();
   const double cur_end_s = current_obst.sl_boundary.end_s();
@@ -479,8 +478,7 @@ void ForwardSimulation::FindObstsLeadingVehicle(size_t index, const std::vector<
       // lane); otherwise it should not be treated as the current obstacle's leading vehicle.
       if (obs_l_min >= cur_l_max + 0.2 || obs_l_max <= cur_l_min - 0.2) {
         // 仅当本车是 FREIGHT_HAULER 时：横向虽不交叠，但 obs 在其航向正前方且沿航向距离 < 2.5m 仍保留为前车候选（卡车纵向错位场景）。
-        const bool ahead_on_heading = current_obst.sub_type ==
-                pnc::PerceptionObstacle::ST_FREIGHT_HAULER &&
+        const bool ahead_on_heading = current_obst.sub_type == pnc::PerceptionObstacle::ST_FREIGHT_HAULER &&
             IsObstacleInFront(current_obst.bounding_box, obs.bounding_box, -0.3) &&
             FrontDistanceAlongHeading(current_obst.bounding_box, obs.bounding_box) < 2.5;
         if (!ahead_on_heading) continue;
@@ -492,9 +490,7 @@ void ForwardSimulation::FindObstsLeadingVehicle(size_t index, const std::vector<
         double lon_dist, lat_dist;
         pnc::Box2d::ComputeLonLatGap(obs.init_box, current_obst.init_box, &lon_dist, &lat_dist);
         if (IsObstacleAheadOfEgoRear(current_obst.init_box, obs.init_box, 2.0) &&
-            lat_dist < 1.4 && !IsObstacleInFront(current_obst.init_box, obs.init_box, 0.05)) {
-          continue;
-        }
+            lat_dist < 1.4 && !IsObstacleInFront(current_obst.init_box, obs.init_box, 0.05)) continue;
       }
 
       // Compare absolute start_s (consistent with the same-lane path). The caller will convert to relative gap later.
@@ -550,7 +546,8 @@ bool ForwardSimulation::PrecomputeLeadVehicle(Frame* const frame, EudmScenario* 
   lead_precomputed_steps_.reserve(kNumPrecomputeSteps);
 
   // Start from the lead vehicle's initial state.
-  State current_state(lead_obs->pt.path_point().x(), lead_obs->pt.path_point().y(), lead_obs->pt.path_point().theta(), lead_obs->pt.v());
+  State current_state(lead_obs->pt.path_point().x(), lead_obs->pt.path_point().y(),
+                      lead_obs->pt.path_point().theta(), lead_obs->pt.v());
   double current_s = lead_obs->pt.path_point().s();
   SLBoundary sl_boundary_pre(lead_obs->init_sl_boundary);
   CandidateTrajectoryPoint current_pt = lead_obs->pt;
@@ -559,7 +556,9 @@ bool ForwardSimulation::PrecomputeLeadVehicle(Frame* const frame, EudmScenario* 
     // Build the follow path (same as in OtherAgentsForwardSimOneStep).
     std::vector<pnc::PathPoint> follow_path;
     follow_path.reserve(lead_prediction.size());
-    for (const auto& prediction_point : lead_prediction) { follow_path.push_back(prediction_point.path_point()); }
+    for (const auto& prediction_point : lead_prediction) { 
+      follow_path.push_back(prediction_point.path_point());
+    }
 
     // Uniform acceleration bounded by target speed.
     // A (nearly) stationary lead vehicle must not be accelerated in the forward simulation, i.e. its acceleration is
@@ -612,18 +611,19 @@ bool ForwardSimulation::PrecomputeLeadVehicle(Frame* const frame, EudmScenario* 
     sl_boundary_pre = sl_boundary;
   //   current_pt = next_pt;
   }
-  AINFO << "[EUDM/ForwardSim] PrecomputeLeadVehicle: " << lead_precomputed_steps_.size() << " steps for lead vehicle " << lead_id;
+  AINFO << "[EUDM/ForwardSim] PrecomputeLeadVehicle: " << lead_precomputed_steps_.size()
+        << " steps for lead vehicle " << lead_id;
   if (FLAGS_enable_eudm_debug_print) {
     for (size_t pi = 0; pi < lead_precomputed_steps_.size(); ++pi) {
       const auto& step = lead_precomputed_steps_[pi];
       AINFO << "[EUDM/ForwardSim] PRECOMPUTED_LEAD_TRAJ " << lead_id << " " << step.pt.path_point().x() << " "
-             << step.pt.path_point().y() << " " << step.pt.path_point().theta() << " " << step.pt.v() << " "
-             << step.pt.a() << " " << step.pt.delta() << " " << step.pt.relative_time() << " "
-             << step.pt.path_point().s() << " box_cx=" << step.bounding_box.center().x() << " box_cy="
-             << step.bounding_box.center().y() << " box_h=" << step.bounding_box.heading() << " box_l="
-             << step.bounding_box.length() << " box_w=" << step.bounding_box.width() << " sl_s="
-             << step.sl_boundary.start_s() << "," << step.sl_boundary.end_s() << " sl_l=" << step.sl_boundary.start_l()
-             << "," << step.sl_boundary.end_l() << " step=" << pi;
+            << step.pt.path_point().y() << " " << step.pt.path_point().theta() << " " << step.pt.v() << " "
+            << step.pt.a() << " " << step.pt.delta() << " " << step.pt.relative_time() << " "
+            << step.pt.path_point().s() << " box_cx=" << step.bounding_box.center().x() << " box_cy="
+            << step.bounding_box.center().y() << " box_h=" << step.bounding_box.heading() << " box_l="
+            << step.bounding_box.length() << " box_w=" << step.bounding_box.width() << " sl_s="
+            << step.sl_boundary.start_s() << "," << step.sl_boundary.end_s() << " sl_l=" << step.sl_boundary.start_l()
+            << "," << step.sl_boundary.end_l() << " step=" << pi;
     }
   }
   return !lead_precomputed_steps_.empty();
