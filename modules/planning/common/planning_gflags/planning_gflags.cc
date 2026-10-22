@@ -262,6 +262,10 @@ DEFINE_bool(enable_obstacle_time_alignment, true,
 // 是否要在非收费站场景下使用occ进行路径规划
 DEFINE_bool(enable_use_occ_in_path_planning_in_non_toll_gate_scenario, false, "Enable use of OCC in path planning in non-toll gate scenario flag");
 
+DEFINE_bool(enable_observed_road_width_constraint_in_virtual_lane, false,
+            "Enable additional observed road-width constraints in regular "
+            "path bounds, including virtual lanes");
+
 DEFINE_bool(enable_toll_gate_avm_far_right_extra_buffer, true,
             "Enable additional right-side AVM tightening in toll gates");
 DEFINE_double(toll_gate_avm_far_right_extra_buffer_scale, 1.0,
