@@ -173,8 +173,21 @@ inline void LogResponseActionSummary(const SafetyCoDriverModel& model,
        << " shift=" << selected.lateral_shift_m
        << " brake_cmd=" << Yn(output.decelerate_isvalid) << "/"
        << output.decelerate << " steer_cmd=" << Yn(output.steering_isvalid)
-       << "/" << output.steering << " reason="
-       << (selected.reason.empty() ? "-" : selected.reason);
+       << "/" << output.steering << " lateral_admission="
+       << Yn(model.lateral_escape_debug.admission.allowed)
+       << " admission_reason=" << model.lateral_escape_debug.admission.reason
+       << " brake_check="
+       << Yn(model.lateral_escape_debug.admission.brake_check_valid) << "/"
+       << Yn(model.lateral_escape_debug.admission.brake_has_collision)
+       << " brake_check_decel="
+       << model.lateral_escape_debug.admission.brake_deceleration_mps2
+       << " brake_check_delay="
+       << model.lateral_escape_debug.admission.brake_response_time_sec
+       << " brake_check_horizon="
+       << model.lateral_escape_debug.admission.brake_horizon_sec
+       << " brake_check_targets="
+       << model.lateral_escape_debug.admission.remaining_targets.size()
+       << " reason=" << (selected.reason.empty() ? "-" : selected.reason);
   if (output.state != GuardianState::OBSERVE || free_l.valid ||
       selected.valid || selected.type != ResponseTrajectoryType::NONE) {
     AINFO << line.str();

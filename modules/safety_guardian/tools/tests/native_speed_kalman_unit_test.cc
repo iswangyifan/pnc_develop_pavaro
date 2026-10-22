@@ -2,9 +2,12 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 #include <cmath>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <random>
+#include <sstream>
+#include <string>
 
 #include "common/world/native_speed_kalman.h"
 #include "tasks/builders/prediction_obstacle_enrichment.h"
@@ -37,8 +40,11 @@ void TestIsolatedSpeedSpikes() {
       const auto duplicate = sg::UpdateNativeSpeedKalman(40.0, 0.0, 3.1,
                                                         options, &state);
       Check(!duplicate.new_sample &&
-                state.innovation_streak == before_duplicate.innovation_streak,
-            "duplicates do not confirm a real maneuver");
+                state.timestamp_sec == before_duplicate.timestamp_sec &&
+                state.p_vv == before_duplicate.p_vv &&
+                state.p_va == before_duplicate.p_va &&
+                state.p_aa == before_duplicate.p_aa,
+            "duplicates do not update the estimate or its covariance");
       Near(state.accel, before_duplicate.accel, 1e-12,
            "duplicates do not change the robust acceleration estimate");
       for (int i = 32; i <= 40; ++i) {
@@ -79,8 +85,7 @@ void TestRealManeuverResponse() {
 void TestNoisyConstantSpeed() {
   sg::NativeSpeedKalmanOptions options;
   auto previous_options = options;
-  previous_options.jerk_std_mps3 = 6.0;
-  previous_options.innovation_soft_gate_sigma = 1e6;
+  previous_options.jerk_std_mps3 = 3.0;
   sg::NativeSpeedKalmanState current, previous;
   std::mt19937 generator(42);
   std::normal_distribution<double> noise(0.0, .3);
@@ -103,12 +108,61 @@ void TestNoisyConstantSpeed() {
   Check(current_squared_error < .64 * previous_squared_error,
         "constant-speed acceleration RMSE improves by at least 20 percent");
 }
+
+void TestObstacle3198SpeedRebound() {
+  const std::string source = __FILE__;
+  const std::string path = source.substr(0, source.find_last_of('/')) +
+                           "/data/native_speed_3198.csv";
+  std::ifstream input(path);
+  Check(input.is_open(), "3198 measured speed fixture is available");
+  if (!input.is_open()) return;
+  sg::NativeSpeedKalmanOptions options;
+  // Exercise both the hard-switch regression and the production noise setting.
+  for (const double jerk_std : {3.0, 2.0}) {
+    input.clear();
+    input.seekg(0);
+    options.jerk_std_mps3 = jerk_std;
+    sg::NativeSpeedKalmanState state;
+    double previous_accel = 0.0;
+    bool previous_valid = false;
+    int samples = 0;
+    int rebound_samples = 0;
+    std::string line;
+    std::getline(input, line);
+    while (std::getline(input, line)) {
+      std::istringstream row(line);
+      std::string frame_text, time_text, vx_text, vy_text;
+      std::getline(row, frame_text, ',');
+      std::getline(row, time_text, ',');
+      std::getline(row, vx_text, ',');
+      std::getline(row, vy_text, ',');
+      const int frame = std::stoi(frame_text);
+      const auto result = sg::UpdateNativeSpeedKalman(
+          std::stod(vx_text), std::stod(vy_text), std::stod(time_text),
+          options, &state);
+      if (frame >= 514 && frame <= 516) {
+        ++rebound_samples;
+        Check(result.valid && previous_valid,
+              "3198 speed rebound remains a valid observation");
+        Check(std::abs(result.accel_mps2 - previous_accel) <
+                  (jerk_std == 3.0 ? 1.6 : 1.0),
+              "3198 speed rebound does not abruptly restore full gain");
+      }
+      previous_accel = result.accel_mps2;
+      previous_valid = result.valid;
+      ++samples;
+    }
+    Check(samples == 76 && rebound_samples == 3,
+          "3198 fixture includes warmup and all three rebound observations");
+  }
+}
 }  // namespace
 
 int main() {
   TestIsolatedSpeedSpikes();
   TestRealManeuverResponse();
   TestNoisyConstantSpeed();
+  TestObstacle3198SpeedRebound();
   sg::NativeSpeedKalmanOptions options;
   sg::NativeSpeedKalmanState state;
   for (int i = 0; i <= 50; ++i) {

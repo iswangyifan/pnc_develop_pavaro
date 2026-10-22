@@ -14,11 +14,9 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Lead-vehicle front collision channel: path-collision vs the control-adjusted
-// planning trajectory (planning x/y/theta and v/relative_time), sampled every
-// 0.2 s, same HMI bits as FCW. Same-direction first; WARNING on path hit
-// within warning_ttc_sec OR bumper gap in [0, warning_longitudinal_distance_m);
-// IMMINENT / CRITICAL = S-DECEL (gap OR required ego decel OR path TTC).
+// Adapts a selected lead to the ordinary obstacle collision/risk functions.
+// Retains upstream acceleration, lead identity and the PLATOON_LEAD_FCW alarm
+// channel. Motion prediction uses the same measured-ego trajectory as FCW.
 class PlatoonSafetyTask : public Task {
  public:
   explicit PlatoonSafetyTask(

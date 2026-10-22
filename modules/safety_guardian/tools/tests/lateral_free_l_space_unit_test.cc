@@ -10,18 +10,19 @@
 #include <string>
 #include <vector>
 
+#include "common/ego/ego_predicted_trajectory_builder.h"
+#include "common/ego/escape_predicted_trajectory.h"
+#include "common/ego/planning_path_collision.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/gflags/global_gflags.h"
 #include "common/guardian/guardian_output.h"
 #include "common/risk/risk_evidence.h"
-#include "common/ego/escape_predicted_trajectory.h"
-#include "common/ego/ego_predicted_trajectory_builder.h"
-#include "common/ego/planning_path_collision.h"
-#include "tasks/action/lateral_free_l_space.h"
 #include "common/world/prediction_obstacle_utils.h"
+#include "tasks/action/control/trajectory_tracking_task.h"
+#include "tasks/action/lateral_free_l_space.h"
 #include "tasks/action/search_space_task.h"
 #include "tasks/action/trajectory_search_task.h"
-#include "tasks/action/control/trajectory_tracking_task.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -976,6 +977,7 @@ void TestTrajectorySearchSamplesOnlyLatSearchSpace() {
   FillStraightPredictedTrajectory(ego, kSpeedMps);
   frame.mutable_world_model()->valid = true;
   AddFrontCollisionEvidence(&frame, RiskSeverity::CRITICAL, 42, 2.5);
+  AddSideSqueezeEvidence(&frame, RiskSeverity::IMMINENT);
 
   auto* free_l = &frame.mutable_safety_codriver_model()
                       ->action_workspace.mutable_search_space()
@@ -1025,6 +1027,7 @@ void TestTrajectorySearchStopsSideAfterLateralAccelReject() {
   AddLatSearchReadyFrame(&frame, /*speed_mps=*/10.0);
   AddStraightLeadReferenceLine(frame.mutable_world_model());
   AddFrontCollisionEvidence(&frame, RiskSeverity::CRITICAL, 42, 2.5);
+  AddSideSqueezeEvidence(&frame, RiskSeverity::IMMINENT);
   frame.mutable_ego_model()->capability_limits.max_lateral_acceleration_mps2 =
       0.01;
   auto* free_l = &frame.mutable_safety_codriver_model()
@@ -1073,6 +1076,7 @@ void TestTrajectorySearchSkipsEmptyLatSearch() {
   ego->chassis.speed_mps = kSpeedMps;
   FillStraightPredictedTrajectory(ego, kSpeedMps);
   AddFrontCollisionEvidence(&frame, RiskSeverity::CRITICAL, 42, 2.5);
+  AddSideSqueezeEvidence(&frame, RiskSeverity::IMMINENT);
   auto* free_l = &frame.mutable_safety_codriver_model()
                       ->action_workspace.mutable_search_space()
                       ->lateral_free_l;
@@ -1182,7 +1186,7 @@ void TestTrajectorySearchBrakesFrontCriticalOnPath() {
              "heavy-overlap critical front should report BRAKE_ONLY mode");
 }
 
-void TestTrajectorySearchAllowsLateralWhenFrontAbsLWide() {
+void TestTrajectorySearchWideFrontCriticalRequiresAdmission() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   AddLatSearchReadyFrame(&frame);
@@ -1195,23 +1199,17 @@ void TestTrajectorySearchAllowsLateralWhenFrontAbsLWide() {
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output),
-             "wide front critical should still search lateral");
+             "wide front critical should evaluate lateral admission");
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   ExpectTrue(selected.reason.find("heavy-overlap") == std::string::npos,
              "small overlap should not take the heavy-overlap brake gate");
-  ExpectTrue(!frame.safety_codriver_model()
-                  .lateral_escape_debug.candidates.empty(),
-             "overlap below brake threshold should search lat_search_space");
-  if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
-      selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
-    ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
-               "feasible dodge with remaining critical risk should brake");
-  }
-  if (selected.type == ResponseTrajectoryType::BRAKE) {
-    ExpectTrue(selected.reason.find("no feasible offset") != std::string::npos,
-               "brake after a wide-front search must be the no-offset fallback");
-  }
+  ExpectTrue(
+      frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
+      "front risk without a valid brake-failure check cannot search");
+  ExpectTrue(selected.type == ResponseTrajectoryType::BRAKE &&
+                 selected.reason.find("admission denied") != std::string::npos,
+             "front critical alone falls back to the existing brake request");
 }
 
 void TestTrajectorySearchBrakesFrontImminentOnPath() {
@@ -1247,7 +1245,7 @@ void TestTrajectorySearchBrakesFrontImminentOnPath() {
              "heavy-overlap imminent front should report BRAKE_ONLY mode");
 }
 
-void TestTrajectorySearchAllowsLateralWhenImminentFrontAbsLWide() {
+void TestTrajectorySearchWideFrontImminentRequiresAdmission() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   AddLatSearchReadyFrame(&frame);
@@ -1260,23 +1258,19 @@ void TestTrajectorySearchAllowsLateralWhenImminentFrontAbsLWide() {
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output),
-             "wide front imminent should still search lateral");
+             "wide front imminent should evaluate lateral admission");
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   ExpectTrue(selected.reason.find("heavy-overlap") == std::string::npos,
              "small overlap should not take the heavy-overlap brake gate");
   ExpectTrue(selected.reason.find("low-speed front") == std::string::npos,
              "speed above low-speed gate should not brake-only");
-  ExpectTrue(!frame.safety_codriver_model()
-                  .lateral_escape_debug.candidates.empty(),
-             "overlap below brake threshold should search lat_search_space");
-  if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
-      selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
-    ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
-               "imminent dodge should also command RSS lon brake");
-    ExpectTrue(selected.reason.find("lon brake") != std::string::npos,
-               "lateral selection should record the lon-brake coupling");
-  }
+  ExpectTrue(
+      frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
+      "small overlap alone cannot authorize a lateral maneuver");
+  ExpectTrue(selected.type == ResponseTrajectoryType::BRAKE &&
+                 selected.reason.find("admission denied") != std::string::npos,
+             "front imminent alone falls back to the existing brake request");
 }
 
 void TestTrajectorySearchLowSpeedFrontImminentBrakeOnly() {
@@ -1691,7 +1685,7 @@ void TestTrajectorySearchMixedRiskArbitratesBrake(
   }
 }
 
-void TestTrajectorySearchAllowsLateralWhenOverlapSmall() {
+void TestTrajectorySearchSmallOverlapRequiresAdmission() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   AddLatSearchReadyFrame(&frame);
@@ -1705,19 +1699,16 @@ void TestTrajectorySearchAllowsLateralWhenOverlapSmall() {
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output),
-             "small overlap should still search lateral");
+             "small overlap should evaluate lateral admission");
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   ExpectTrue(selected.reason.find("heavy-overlap") == std::string::npos,
              "overlap below brake threshold should not force brake");
-  ExpectTrue(!frame.safety_codriver_model()
-                  .lateral_escape_debug.candidates.empty(),
-             "overlap below brake threshold should search lat_search_space");
-  if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
-      selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
-    ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
-               "small-overlap dodge with remaining critical risk should brake");
-  }
+  ExpectTrue(
+      frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
+      "overlap below brake-only threshold still needs lateral admission");
+  ExpectTrue(selected.type == ResponseTrajectoryType::BRAKE,
+             "missing brake-failure prediction keeps a longitudinal response");
 }
 
 void TestTrajectorySearchBrakesWhenWideObstacleOverlaps() {
@@ -2224,6 +2215,10 @@ void TestSideVruCurrentFrontOverlapBrakesBeforeSearchOrHold() {
 }  // namespace deepway
 
 int main(int argc, char** argv) {
+  const std::string source_path = __FILE__;
+  FLAGS_truck_config_file =
+      source_path.substr(0, source_path.find_last_of('/')) +
+      "/../../../configs/common/truck_config.pb.txt";
   deepway::safety_guardian::TestFreeLSplitsAroundTwoObstaclesInsideBoundaries();
   deepway::safety_guardian::TestLatSearchUsesConfiguredHalfWidthAndBuffer();
   deepway::safety_guardian::TestLatSearchKeepsNearestGapEachSide();
@@ -2282,10 +2277,11 @@ int main(int argc, char** argv) {
       TestTrajectorySearchStopsSideAfterLateralAccelReject();
   deepway::safety_guardian::TestTrajectorySearchSkipsEmptyLatSearch();
   deepway::safety_guardian::TestTrajectorySearchBrakesFrontCriticalOnPath();
-  deepway::safety_guardian::TestTrajectorySearchAllowsLateralWhenFrontAbsLWide();
+  deepway::safety_guardian::
+      TestTrajectorySearchWideFrontCriticalRequiresAdmission();
   deepway::safety_guardian::TestTrajectorySearchBrakesFrontImminentOnPath();
   deepway::safety_guardian::
-      TestTrajectorySearchAllowsLateralWhenImminentFrontAbsLWide();
+      TestTrajectorySearchWideFrontImminentRequiresAdmission();
   deepway::safety_guardian::TestTrajectorySearchLowSpeedFrontImminentBrakeOnly();
   deepway::safety_guardian::
       TestTrajectorySearchLeadBrakeAccelIncreasesDecel();
@@ -2304,7 +2300,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestTrajectorySearchSideFallbackWithParallelTarget();
   deepway::safety_guardian::TestTrajectorySearchMixedRiskArbitratesBrake();
   deepway::safety_guardian::TestTrajectorySearchMixedRiskArbitratesBrake(true);
-  deepway::safety_guardian::TestTrajectorySearchAllowsLateralWhenOverlapSmall();
+  deepway::safety_guardian::TestTrajectorySearchSmallOverlapRequiresAdmission();
   deepway::safety_guardian::TestTrajectorySearchBrakesWhenWideObstacleOverlaps();
   deepway::safety_guardian::TestSideVruCurrentFrontOverlapBrakesBeforeSearchOrHold();
   deepway::safety_guardian::

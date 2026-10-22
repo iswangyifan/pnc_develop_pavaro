@@ -56,6 +56,7 @@ stateDiagram-v2
 | | — | ¬C8 | 留在 BRAKE_ONLY |
 
 `BRAKE_ONLY` 在 ¬C8 时保持，不因前向掉到 WARNING 而进 `SEARCH`。
+首次 SEARCH 也必须通过 C8 的横向动作准入；进入 ACTIVE 本身不授权横向动作。
 
 ## 条件表
 
@@ -67,9 +68,10 @@ stateDiagram-v2
 | C5 | ○/SEARCH → HOLD | `followed.valid` **且** 逃逸路径不撞 **且** `target_l ∈ lat_search`；**或** 搜索失败但 followed 仍可填。这里的 `target_l` 是搜索 sticky，**不是**限速后的 `current_target_l` |
 | C6 | SEARCH → BRAKE_ONLY | 搜索失败 **且** followed 不可填（lat_search 无效/空、无 ego 时间轨迹、无可行偏移） |
 | C7 | HOLD → SEARCH | followed 仍撞 **或** `target_l ∉ lat_search`（同样看 sticky）。进 SEARCH 后的试探顺序见算法 §3（先评上一拍非 0 sticky，再从其 l 向左右扩），转移条件本身不变 |
-| C8 | BRAKE_ONLY → SEARCH | ¬C4 **且**（LEFT/RIGHT 碰撞 `≥ IMMINENT` **或** `SIDE_SQUEEZE ≥ IMMINENT`）。否则保持 BRAKE_ONLY。 |
+| C8 | 首次横向准入 / BRAKE_ONLY → SEARCH | ¬C4，且有明确 IMMINENT+ 侧碰或 SIDE_SQUEEZE/SIDE_MERGING/SIDE_VRU；或者有前向 IMMINENT+ 风险，使用本帧实际制动值及响应延迟复核后仍碰撞。纯制动可避免、预测/路径不足均保持 BRAKE_ONLY。已实际开始的横向避让和 ELKA 恢复按原连续性逻辑执行。 |
 
-`SIDE_MERGING` / `SIDE_VRU` 不计入 C8。
+纯制动检查覆盖原风险 TTC 与停车过程，使用主路径，不使用已偏移的 SG 逃逸路径。
+详见算法文档 §2.2；风险升级逻辑与制动请求算法保持不变。
 
 ## 前向制动后的停车保持
 
