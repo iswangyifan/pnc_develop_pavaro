@@ -1,0 +1,974 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+// ForwardSimulation 的 gap（空隙博弈）部分，从 forward_simulation.cc 拆分而来： FindGapVehicles / ApplyGapBasedPlanning
+// 及仅被它们调用的辅助函数 （GetGapReferenceLine、ReachableGapLane、FindEgoLaneSlowVehicle、 GapCutInCatchUpInfeasible）。
+// 成员函数声明仍全部保留在 forward_simulation.h；
+// 本文件与主文件共享的私有静态成员（obstacle_groups_、lat_track_offset_、lead_vehicle_target_lane_id_、 plannig_start_point_ 等）的定义保留在
+// forward_simulation.cc，这里通过头文件声明直接访问，行为与拆分前完全一致。
+
+#include "tasks/deciders/eudm/forward_simulation/forward_simulation.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <string>
+#include <unordered_set>
+#include <vector>
+
+#include "common/logger/logger.h"
+#include "common/math/box2d.h"
+#include "common/planning_gflags/planning_gflags.h"
+#include "common/truck_config/truck_config_provider.h"
+#include "common/truck_state/truck_state_provider.h"
+#include "common/util/coordinate.h"
+#include "common/util/truck_helper.h"
+#include "platoon/lead_vehicle.h"
+#include "pnc_map/topology_cognition/road_topology_helper.h"
+
+namespace deepway {
+namespace planning {
+// Gap 加塞优化 1（FindGapVehicles）：领航车后方紧贴加塞社会车辆、且自车追不上该加塞车时，把 gap front 从领航车改判为加塞车，再找加塞车后方车辆作为新的gap rear；
+// 无 gap rear 则不做贴边博弈。
+DEFINE_bool(enable_eudm_gap_cutin_front_reassign, true, "reassign gap front to the cut-in vehicle behind the lead");
+
+// Gap 加塞优化 2（FindGapVehicles）：改判触发条件中的“追不上加塞车”用运动学追及判定（GapCutInCatchUpInfeasible）给出：
+// 在剩余仿真时间内自车（考虑自车车道前方慢车压速）能否追到与加塞车并排。 关闭时退回启发式（自车道前方不远处有比加塞车更慢的慢车阻挡 || 自车落后加塞车很多）。
+// ApplyGapBasedPlanning保持原有 lat_track_offset 逻辑不变。
+DEFINE_bool(enable_eudm_gap_catchup_gate, true, "use kinematic catch-up check to trigger the gap front reassignment");
+
+std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(Frame* const frame, const DcpAction& action,
+                                                                          const pnc::Vec2d& ego_xy) {
+  // Lane change action: keep current behavior (target lane).
+  if (action.lat_action() == EudmLatAction::LANE_CHANGE_LEFT) return frame->GetLeftReferenceLineInfo();
+  if (action.lat_action() == EudmLatAction::LANE_CHANGE_RIGHT) return frame->GetRightReferenceLineInfo();
+  if (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
+    // Follow mode: if ego is changing lanes, use the lane in the direction of the lead vehicle's lane change.
+    const pnc::Vec2d start_xy(plannig_start_point_.path_point().x(), plannig_start_point_.path_point().y());
+    pnc::TurnSignal lc_dir = LeadVehicle::Instance()->lane_change_direction();
+    if (lc_dir == pnc::TurnSignal::TURN_LEFT) return ReachableGapLane(frame->GetLeftReferenceLineInfo(), start_xy);
+    if (lc_dir == pnc::TurnSignal::TURN_RIGHT) return ReachableGapLane(frame->GetRightReferenceLineInfo(), start_xy);
+    // Lead and ego not on the same lane → use the lead vehicle's lane.
+    std::string lead_lane_id = lead_vehicle_target_lane_id_;
+    if (!lead_lane_id.empty()) {
+      std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
+      if (ego_lane_id.empty() || lead_lane_id != ego_lane_id) {
+        auto lead_ref_line = frame->FindReferenceLineInfoById(lead_lane_id);
+        if (lead_ref_line != nullptr) return ReachableGapLane(lead_ref_line, start_xy);
+      }
+    }
+    // Follow mode without lane change and lead/ego on the same lane: no gap lookup needed.
+    return nullptr;
+  }
+  return nullptr;
+}
+
+std::shared_ptr<ReferenceLineInfo> ForwardSimulation::ReachableGapLane(const std::shared_ptr<ReferenceLineInfo>& ref_line,
+                                                                       const pnc::Vec2d& start_xy) {
+  // 紧邻车道这个距离不超过本车道宽（2~3m），隔了一整条车道就超过 5m。
+  constexpr double kMaxDistToLaneEdge = 4.0;  // m
+  if (ref_line == nullptr) return nullptr;
+  pnc::SLPoint start_sl;
+  if (!ref_line->reference_line().XYToSL(start_xy, &start_sl)) return ref_line;
+  const double dist_to_edge = std::fabs(start_sl.l()) - ref_line->reference_line().lane_width() * 0.5;
+  if (dist_to_edge > kMaxDistToLaneEdge) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] FindGap: lane " << ref_line->reference_line().id() << " is " << dist_to_edge << "m away, not a gap lane";
+    }
+    return nullptr;
+  }
+  return ref_line;
+}
+
+void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const scenario, const DcpAction& action,
+                                        std::string* gap_front_id, std::string* gap_rear_id, std::string* gap_lane_id) {
+  gap_front_id->clear();
+  gap_rear_id->clear();
+
+  // 大曲率弯道下 gap 查找不可靠，直接返回
+  {
+    const double kappa = plannig_start_point_.path_point().kappa();
+    const double turn_radius = std::abs(kappa) > pnc::kMathEpsilon ? 1.0 / std::abs(kappa) : std::numeric_limits<double>::max();
+    if (turn_radius < 50.0) return;
+  }
+
+  // Only lane change / follow mode actions need a gap.
+  if (action.lat_action() != EudmLatAction::LANE_CHANGE_LEFT && action.lat_action() != EudmLatAction::LANE_CHANGE_RIGHT &&
+      action.lat_action() != EudmLatAction::PLATOON_FOLLOWING) {
+    // AINFO << "[EUDM/ForwardSim] FindGap: not a lane change/follow action, return";
+    return;
+  }
+
+  const auto& ego_pt = scenario->ego_trajectory(scenario->ego_trajectory_size() - 1);
+  const pnc::Vec2d ego_xy(ego_pt.path_point().x(), ego_pt.path_point().y());
+
+  auto ego_target_ref_line = GetGapReferenceLine(frame, action, ego_xy);
+  if (ego_target_ref_line == nullptr) {
+    if (FLAGS_enable_eudm_debug_print) { AINFO << "[EUDM/ForwardSim] FindGap: no gap reference line, return"; }
+    return;
+  }
+
+  std::string target_lane_id_val = ego_target_ref_line->reference_line().id();
+  if (gap_lane_id != nullptr) { *gap_lane_id = target_lane_id_val; }
+
+  // 自车车道或目标车道是虚拟车道线（收费广场等，地上没有线），不按车道找 gap、偏移参考线，照常跟领航车线。
+  {
+    constexpr double kPreviewDist = 10.0;  // m，同 lane_decider
+    auto is_virtual_lane = [&](const std::shared_ptr<ReferenceLineInfo>& ref_line) {
+          pnc::SLPoint sl;
+          if (ref_line == nullptr || !ref_line->reference_line().XYToSL(ego_xy, &sl)) return false;
+          pnc::LaneMarkingType left, right;
+          ref_line->reference_line().GetLaneMarkingType(sl.s() + kPreviewDist, &left, &right);
+          return left == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL ||
+                 right == pnc::LaneMarkingType::LBR_MARKING_VIRTUAL;
+        };
+    const std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
+    if (is_virtual_lane(ego_target_ref_line) || (!ego_lane_id.empty() && is_virtual_lane(frame->FindReferenceLineInfoById(ego_lane_id)))) {
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] FindGap: virtual lane marking on lane " << target_lane_id_val << " or ego lane "
+               << ego_lane_id << ", return";
+      }
+      return;
+    }
+  }
+
+  // Gap lookup is normally skipped when the target lane is the platoon follow ref line.
+  // Exception (leader lane-change, so ApplyGapBasedPlanning can still offset the ego),
+  // judged by either:
+  // 1. the ego's projection on the platoon ref line lands laterally farther on the ego
+  //    lane than the leader (l_ego_proj > l_leader - 0.25) and the leader is clearly out
+  //    of the ego lane (l_leader > half ego lane width); or
+  // 2. leader / projection is ~2 lane-half-widths off the ego lane center.
+  {
+    auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (platoon_ref_line != nullptr && target_lane_id_val == platoon_ref_line->reference_line().id()) {
+      bool keep_gap_lookup = false;
+      const std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
+      if (!ego_lane_id.empty()) {
+        auto ego_ref_line = frame->FindReferenceLineInfoById(ego_lane_id);
+        if (ego_ref_line != nullptr) {
+          // Leader lateral distance on the ego lane.
+          double lead_l_on_current = std::numeric_limits<double>::max();
+          if (LeadVehicle::Instance()->is_valided()) {
+            const auto& lv_pt = LeadVehicle::Instance()->current_path_point();
+            pnc::SLPoint lv_sl;
+            if (ego_ref_line->reference_line().XYToSL(pnc::Vec2d(lv_pt.x(), lv_pt.y()), &lv_sl)) {
+              lead_l_on_current = std::fabs(lv_sl.l());
+            }
+          }
+          // The ego's projection point on the platoon follow reference line,projected onto the ego lane.
+          double platoon_l_on_current = -std::numeric_limits<double>::max();
+          double ego_l_on_platoon = -std::numeric_limits<double>::max();
+          const auto& platoon_ref_line_geometry = platoon_ref_line->reference_line();
+          pnc::SLPoint ego_sl_on_platoon;
+          if (platoon_ref_line_geometry.length() > pnc::kMathEpsilon && platoon_ref_line_geometry.XYToSL(ego_xy, &ego_sl_on_platoon)) {
+            ego_l_on_platoon = std::fabs(ego_sl_on_platoon.l());
+            const pnc::PathPoint ego_pt_on_platoon =
+                platoon_ref_line_geometry.GetReferencePoint(ego_sl_on_platoon.s());
+            pnc::SLPoint platoon_sl_on_current;
+            if (ego_ref_line->reference_line().XYToSL(pnc::Vec2d(ego_pt_on_platoon.x(), ego_pt_on_platoon.y()), &platoon_sl_on_current)) {
+              platoon_l_on_current = std::fabs(platoon_sl_on_current.l());
+            }
+          }
+          // Half width of the ego's own lane: the leader must be more than half a lane away from the ego lane centerline,
+          // so that a leader moving back into the ego lane does not trigger the exception.
+          const double ego_lane_half_width = ego_ref_line->reference_line().lane_width() * 0.5;
+          // 0.25 m tolerance: the platoon follow reference line only needs to be laterally at least as far as the leader.
+          keep_gap_lookup = ((platoon_l_on_current > lead_l_on_current - 0.25) && (ego_l_on_platoon > ego_lane_half_width)) ||
+                            (lead_l_on_current > ego_lane_half_width * 2 - 0.25) ||
+                            (platoon_l_on_current > ego_lane_half_width * 2 - 0.25);
+        }
+      }
+      if (!keep_gap_lookup) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] FindGap: target_lane=" << target_lane_id_val << " is platoon follow ref line, return";
+        }
+        return;
+      }
+    }
+  }
+
+  auto it = obstacle_groups_.find(target_lane_id_val);
+  const bool has_gap_obst_group = (it != obstacle_groups_.end() && !it->second.empty());
+  if (!has_gap_obst_group) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] FindGap: target_lane=" << target_lane_id_val << " not in obstacle_groups_ or empty";
+    }
+  }
+
+  // Variables that depend on obst_group are computed inside the if block below.
+  int rear_idx = -1;
+  int front_idx = -1;
+  // Gap-rear candidate behind the lead vehicle (largest s < lead_s), taken from the target lane group or from the
+  // ego-lane side vehicles.
+  std::string lead_rear_id;
+  double lead_rear_s = -std::numeric_limits<double>::max();
+
+  // Project ego XY onto target lane to get longitudinal position
+  pnc::SLPoint ego_sl;
+  if (!ego_target_ref_line->reference_line().XYToSL(ego_xy, &ego_sl)) {
+    if (FLAGS_enable_eudm_debug_print) { AINFO << "[EUDM/ForwardSim] FindGap: XYToSL failed, return"; }
+    return;
+  }
+  const double ego_s = ego_sl.s();
+
+  // Build a set of obstacle IDs to skip for gap finding: traffic cones and pedestrians.
+  // These should not be considered as gap vehicles.
+  std::unordered_set<std::string> skip_gap_ids;
+  for (int ki = 0; ki < scenario->key_obstacles_size(); ++ki) {
+    const auto& key_obs = scenario->key_obstacles(ki);
+    const auto& pov = key_obs.obstacle();
+    const bool is_cone = pov.sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+        pov.sub_type() == pnc::PerceptionObstacle::ST_OTHER_CONE;
+    const bool is_pedestrian = pov.sub_type() == pnc::PerceptionObstacle::ST_PEDESTRIAN;
+    if (is_cone || is_pedestrian) { skip_gap_ids.insert(key_obs.id()); }
+  }
+
+  // Gap front defaults to the lead vehicle, obtained from the LeadVehicle singleton.
+  // Gap rear is the vehicle on the gap lane immediately behind the lead vehicle's projection onto the gap lane
+  // (largest s < lead_s).
+  // This loops over ALL obstacle_groups_, not just the target lane, so it is independent of has_gap_obst_group.
+  std::string lead_id;
+  double lead_s = -1.0;
+  pnc::Box2d lead_bounding_box(0, 0, 0, 0, 0);
+  if (LeadVehicle::Instance()->is_valided() && LeadVehicle::Instance()->obstacle_ptr() != nullptr) {
+    lead_id = LeadVehicle::Instance()->obstacle_ptr()->id();
+    // Find the lead vehicle's latest simulated bounding box and project it onto the gap (target) reference line to
+    // get its start_s.
+    for (const auto& kv : obstacle_groups_) {
+      for (const auto& obs : kv.second) {
+        if (obs.is_lead_vehicle && !obs.is_ego && obs.obst_id == lead_id) {
+          lead_bounding_box = obs.bounding_box;
+          SLBoundary lead_sl_boundary;
+          if (ego_target_ref_line->reference_line().GetSLBoundaryFast(obs.bounding_box, &lead_sl_boundary)) {
+            lead_s = lead_sl_boundary.start_s();
+          }
+          break;
+        }
+      }
+      if (lead_s >= 0.0) break;
+    }
+  }
+
+  // obst_group-dependent computations (rear_idx, front_idx, lead_rear_id)
+  if (has_gap_obst_group) {
+    const auto& obst_group = it->second;
+
+    // Find rear vehicle: largest s < ego_s, front: smallest s > ego_s
+    for (size_t j = 0; j < obst_group.size(); ++j) {
+      if (obst_group[j].is_ego) continue;
+      if (skip_gap_ids.count(obst_group[j].obst_id)) continue;
+      double s = (obst_group[j].sl_boundary.start_s() + obst_group[j].sl_boundary.end_s()) / 2.0;
+      if (s < ego_s) {
+        rear_idx = static_cast<int>(j);
+      } else if (s > ego_s && front_idx < 0) {
+        front_idx = static_cast<int>(j);
+        break;  // sorted by s, first one > ego_s is the front
+      }
+    }
+
+    // lead_rear: largest s < lead_s
+    if (lead_s >= 0.0) {
+      for (size_t j = 0; j < obst_group.size(); ++j) {
+        if (obst_group[j].is_ego) continue;
+        if (skip_gap_ids.count(obst_group[j].obst_id)) continue;
+        double s = obst_group[j].sl_boundary.end_s();
+        if (s < lead_s && s > lead_rear_s) {
+          lead_rear_s = s;
+          lead_rear_id = obst_group[j].obst_id;
+        }
+      }
+    }
+  }
+
+  // Ego-lane side gap-rear candidate: same selection as FindNearestLcSideObstacle, but the side is the lead
+  // vehicle's side.
+  if (lead_s >= 0.0) {
+    const std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
+    const auto side_it = obstacle_groups_.find(ego_lane_id);
+    if (!ego_lane_id.empty() && side_it != obstacle_groups_.end()) {
+      const pnc::Box2d ego_box =
+          pnc::TruckStateProvider::is_trailer_jointed() ? pnc::TruckHelper::TractorTrailerBox(plannig_start_point_.path_point())
+              : pnc::TruckHelper::TractorBox(plannig_start_point_.path_point());
+      const double ego_heading = ego_box.heading();
+      const double cos_h = std::cos(ego_heading);
+      const double sin_h = std::sin(ego_heading);
+      const pnc::Vec2d ego_center = ego_box.center();
+      const double ego_half_width = ego_box.width() * 0.5;
+      const double ego_half_length = ego_box.length() * 0.5;
+      const pnc::Vec2d lead_rel = lead_bounding_box.center() - ego_center;
+      const double lead_lateral = -lead_rel.x() * sin_h + lead_rel.y() * cos_h;
+      for (const auto& obs : side_it->second) {
+        if (obs.is_ego || obs.is_lead_vehicle) continue;
+        if (skip_gap_ids.count(obs.obst_id)) continue;
+        if (obs.obst_id == lead_id) continue;
+        // Same filters as FindNearestLcSideObstacle.
+        if (obs.is_static || obs.sub_type == pnc::PerceptionObstacle::ST_PEDESTRIAN ||
+            obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+            obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
+          continue;
+        }
+        if (std::fabs(pnc::NormalizeAngle(obs.pt.path_point().theta() - ego_heading)) > M_PI_4) continue;
+        // Only vehicles on the lead vehicle's side and outside the ego body.
+        const pnc::Vec2d rel(obs.init_box.center().x() - ego_center.x(), obs.init_box.center().y() - ego_center.y());
+        const double lat = -rel.x() * sin_h + rel.y() * cos_h;
+        if (lead_lateral * lat <= 0.0) continue;
+        if (std::fabs(lat) <= ego_half_width) continue;
+        // Longitudinal overlap with the ego body.
+        {
+          double min_lon = std::numeric_limits<double>::max();
+          double max_lon = -std::numeric_limits<double>::max();
+          for (const auto& corner : obs.init_box.corners()) {
+            const pnc::Vec2d v = corner - ego_center;
+            const double lon = v.x() * cos_h + v.y() * sin_h;
+            min_lon = std::min(min_lon, lon);
+            max_lon = std::max(max_lon, lon);
+          }
+          if (max_lon < -ego_half_length + 0.1 || min_lon > ego_half_length) continue;
+        }
+        // Box-to-box distance < 1.5 m.
+        if (pnc::Box2d::ApproximateDistance(ego_box, obs.init_box) >= 1.5) continue;
+        // Align onto the gap lane to compare s.
+        SLBoundary obs_sl_on_target;
+        if (!ego_target_ref_line->reference_line().GetSLBoundaryFast(obs.bounding_box, &obs_sl_on_target)) continue;
+        const double s = obs_sl_on_target.end_s();
+        if (s < lead_s && s > lead_rear_s) {
+          lead_rear_s = s;
+          lead_rear_id = obs.obst_id;
+        }
+      }
+    }
+  }
+
+  // If no gap rear found on the target lane behind the lead, try overlapping lanes (e.g. merge lanes).
+  // Use IsObstacleInFront to check if the lead vehicle is ahead of the obstacle on the overlapping lane, qualifying
+  // as a gap rear candidate.
+  // Also search the platoon ref line when the target lane is not the platoon ref line, so that obstacles on the
+  // platoon ref line (e.g. a social vehicle behind the leader) can be found as gap rear candidates.
+  if (lead_rear_id.empty() && lead_s >= 0.0) {
+    AINFO << "[EUDM/ForwardSim] FindGap: overlap lane true";
+    // Determine the platoon ref line id for the extended search below.
+    std::string platoon_ref_line_id;
+    auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (platoon_ref_line != nullptr) { platoon_ref_line_id = platoon_ref_line->reference_line().id(); }
+    for (const auto& kv : obstacle_groups_) {
+      if (kv.first == target_lane_id_val) continue;
+      const auto ot = RoadTopologyHelper::Instance()->OverlapType(target_lane_id_val, kv.first);
+      // Accept this lane if it has a split overlap with the target lane, OR if it is the platoon ref line (even without
+      // split overlap).
+      const bool is_platoon_ref = !platoon_ref_line_id.empty() && kv.first == platoon_ref_line_id;
+
+      if (ot == OverlapInfo::kSplit) {
+        // Split overlap lane: search for gap rear among obstacles before the split point (those past the split have
+        // diverged from the target lane).
+        if (FLAGS_enable_eudm_debug_print) { AINFO << "[EUDM/ForwardSim] FindGap: overlap lane=" << kv.first << " (split)"; }
+        const auto overlap_range = RoadTopologyHelper::Instance()->OverlapInfoRange(kv.first);
+        for (const auto& obs : kv.second) {
+          if (obs.is_ego) continue;
+          if (skip_gap_ids.count(obs.obst_id)) continue;
+          if (obs.obst_id == lead_id) continue;
+          const double obs_init_end = obs.init_sl_boundary.end_s();
+          const double split_end = overlap_range.empty() ? std::numeric_limits<double>::max() : overlap_range.back();
+          if (obs_init_end >= split_end) continue;
+          if (IsObstacleInFront(obs.bounding_box, lead_bounding_box, 0.0)) {
+            *gap_rear_id = obs.obst_id;
+            if (FLAGS_enable_eudm_debug_print) {
+              AINFO << "[EUDM/ForwardSim] FindGap: overlap_lead_rear found=" << obs.obst_id << " from_lane=" << kv.first << " (split)";
+            }
+            break;
+          }
+        }
+        if (!gap_rear_id->empty()) break;
+      } else if (is_platoon_ref) {
+        // Platoon ref line: no split boundary, search all obstacles.
+        // Additional check: the lead vehicle and the candidate obstacle must be on the same side of the ego (both left or
+        // both right).
+        const double ego_heading = plannig_start_point_.path_point().theta();
+        const pnc::Vec2d ego_center(plannig_start_point_.path_point().x(), plannig_start_point_.path_point().y());
+        const pnc::Vec2d ego_lat_dir(-std::sin(ego_heading), std::cos(ego_heading));
+        const pnc::Vec2d lead_rel = lead_bounding_box.center() - ego_center;
+        const double lead_lateral = lead_rel.x() * ego_lat_dir.x() +
+                                    lead_rel.y() * ego_lat_dir.y();
+        for (const auto& obs : kv.second) {
+          if (obs.is_ego) continue;
+          if (skip_gap_ids.count(obs.obst_id)) continue;
+          if (obs.obst_id == lead_id) continue;
+          // Same-side check: obstacle must be on the same side as the lead vehicle relative to the ego's heading direction.
+          const pnc::Vec2d obs_rel = obs.bounding_box.center() - ego_center;
+          const double obs_lateral = obs_rel.x() * ego_lat_dir.x() +
+                                     obs_rel.y() * ego_lat_dir.y();
+          if (lead_lateral * obs_lateral < 0.0) continue;
+          if (IsObstacleInFront(obs.bounding_box, lead_bounding_box, 0.0)) {
+            *gap_rear_id = obs.obst_id;
+            break;
+          }
+        }
+        if (!gap_rear_id->empty()) break;
+      }
+    }
+  }
+
+  // 加塞车改判 gap front：领航车后方紧贴着一辆社会车辆（加塞车，即上面的gap 后车候选 lead_rear_id），且自车追不上该加塞车时，贴边博弈拿不到加塞车前方的缺口，把加塞车作为前车跟在其后方更合理。触发条件：
+  // 加塞车紧贴领航车后方 && 追不上加塞车。
+  // 满足时把 gap front 从领航车改为加塞车，再找加塞车正后方的车辆作为新的gap rear：
+  // - 后方没有车辆 -> ApplyGapBasedPlanning 无 rear 可博弈，lat_track_offset保持 0，自车直接完成变道、跟在加塞车后方；
+  // - 后方有车辆 -> 继续由 ApplyGapBasedPlanning 判断是否贴边博弈。
+  bool cut_in_front_reassigned = false;
+  if (FLAGS_enable_eudm_gap_cutin_front_reassign && !lead_id.empty() &&
+      lead_s >= 0.0 && !lead_rear_id.empty() && ego_target_ref_line != nullptr) {
+    const std::string cut_in_id = lead_rear_id;
+    const ObstacleInfo* cut_in_obst = nullptr;
+    for (const auto& kv : obstacle_groups_) {
+      for (const auto& obs : kv.second) {
+        if (obs.obst_id == cut_in_id && !obs.is_ego) {
+          cut_in_obst = &obs;
+          break;
+        }
+      }
+      if (cut_in_obst != nullptr) break;
+    }
+    if (cut_in_obst != nullptr) {
+      const pnc::Box2d ego_start_box = pnc::TruckStateProvider::is_trailer_jointed()
+              ? pnc::TruckHelper::TractorTrailerBox(plannig_start_point_.path_point())
+              : pnc::TruckHelper::TractorBox(plannig_start_point_.path_point());
+
+      // 条件 A：加塞车确实紧贴领航车后方（领航车 start_s - 加塞车 end_s < 阈值，且加塞车速不比领航车慢很多）。
+      SLBoundary cut_in_sl_on_target;
+      if (!ego_target_ref_line->reference_line().GetSLBoundaryFast(cut_in_obst->bounding_box, &cut_in_sl_on_target)) {
+        cut_in_sl_on_target = cut_in_obst->sl_boundary;
+      }
+      const double lead_to_cut_in = lead_s - cut_in_sl_on_target.end_s();
+      const double lead_v = LeadVehicle::Instance()->speed();
+      // 自车能加塞进领航车与加塞车之间所需的最小间距：自车长度 + 2 m + 0.5 s × 自车车速。
+      const double EgoCanCutInDist = ego_start_box.length() + 2.0 + 0.5 * plannig_start_point_.v();
+      const bool cut_in_behind_lead = lead_to_cut_in > -1.0 && lead_to_cut_in < EgoCanCutInDist &&
+                                      cut_in_obst->pt.v() >= lead_v - 5.0;
+
+      // 条件 B：自车车道前方不远处有阻挡慢车，且它比加塞车还慢（自车被它压制、快不起来，贴边追不上加塞车）。
+      const int catchup_traj_size = scenario->ego_trajectory_size();
+      const auto& ego_now = scenario->ego_trajectory(catchup_traj_size - 1);
+      const pnc::Box2d ego_now_box = pnc::TruckStateProvider::is_trailer_jointed()
+              ? pnc::TruckHelper::TractorTrailerBox(ego_now.path_point()) : pnc::TruckHelper::TractorBox(ego_now.path_point());
+      double ego_lane_slow_v = 0.0;
+      double ego_lane_slow_longi = 0.0;
+      const std::string slow_id = FindEgoLaneSlowVehicle(frame, ego_now_box, ego_target_ref_line,
+          target_lane_id_val, lead_id, cut_in_obst->pt.v(), &ego_lane_slow_v,
+          &ego_lane_slow_longi);
+
+      // 条件 C：自车比加塞车落后很多（且自车不比它快多少，追不动）。
+      SLBoundary ego_box_sl_on_target;
+      double ego_to_cut_in = std::numeric_limits<double>::max();
+      const bool ego_init_on_target_ok =
+          ego_target_ref_line->reference_line().GetSLBoundaryFast(ego_start_box, &ego_box_sl_on_target, ego_s);
+      if (ego_init_on_target_ok) { ego_to_cut_in = cut_in_sl_on_target.end_s() - ego_box_sl_on_target.start_s(); }
+      // 自车明显落后加塞车的基准距离：10 m + 1 s × 自车车速 + 自车半长 + 加塞车半长。
+      const double MinEgoToCutInDist = 10.0 + plannig_start_point_.v() +
+                   (ego_start_box.length() + cut_in_obst->length) * 0.5;
+      const bool far_behind_cut_in = ego_to_cut_in > MinEgoToCutInDist &&
+                                     plannig_start_point_.v() < cut_in_obst->pt.v() + 2.0;
+
+      // 追及判定 flag 默认为启发式（B：自车车道前方不远处有比加塞车更慢的阻挡慢车 || C：自车落后加塞车很多且追不动）
+      bool cannot_catch_cut_in = !slow_id.empty() || far_behind_cut_in;
+      // 追不上与否由运动学追及判定（GapCutInCatchUpInfeasible）给出：剩余仿真时间内自车（考虑自车车道前方慢车压速）能否追到与加塞车并排
+      if (cut_in_behind_lead && FLAGS_enable_eudm_gap_catchup_gate) {
+        double catchup_gap_now = 0.0;
+        double catchup_remaining = 0.0;
+        // ego_now / ego_now_box 已在条件 B 处构造（当前仿真步位姿）。
+        SLBoundary ego_now_sl_on_target;
+        if (ego_target_ref_line->reference_line().GetSLBoundaryFast(ego_now_box, &ego_now_sl_on_target, ego_s)) {
+          // 当前时刻加塞车前缘(end_s)到自车后缘(start_s)的纵向距离（目标车道坐标系）。
+          catchup_gap_now = std::max(0.0, cut_in_sl_on_target.end_s() - ego_now_sl_on_target.start_s());
+        }
+        // 剩余仿真时间 = 整个动作序列结束时刻 − 当前仿真时刻。
+        catchup_remaining = std::max(0.0, sim_horizon_end_time_ - ego_now.relative_time());
+        // 阻挡慢车速度与其纵向距离（无阻挡传 -1 / 0）：运动学判定内自车终点位置被限制在“慢车按其速度推进后的终点位置 − 安全距离”以内。
+        const double catchup_pos_error = catchup_gap_now;
+        const double catchup_block_v = !slow_id.empty() ? ego_lane_slow_v : -1.0;
+        const double catchup_block_dist = !slow_id.empty() ? ego_lane_slow_longi : 0.0;
+        cannot_catch_cut_in = GapCutInCatchUpInfeasible(*cut_in_obst, catchup_pos_error,
+            MinEgoToCutInDist, ego_now.v(), catchup_remaining, catchup_block_v,
+            catchup_block_dist, scenario);
+      }
+
+      // 最终判断：加塞车紧贴领航车后方 && 追不上加塞车
+      if (cut_in_behind_lead && cannot_catch_cut_in) {
+        // 在目标车道组里找加塞车后方（end_s 最大且 < 加塞车 start_s）的车辆作为新的 gap rear。
+        std::string new_rear_id;
+        double new_rear_s = -std::numeric_limits<double>::max();
+        const auto tg_it = obstacle_groups_.find(target_lane_id_val);
+        if (tg_it != obstacle_groups_.end()) {
+          for (const auto& obs : tg_it->second) {
+            if (obs.is_ego) continue;
+            if (obs.obst_id == cut_in_id || obs.obst_id == lead_id) continue;
+            if (skip_gap_ids.count(obs.obst_id)) continue;
+            const double s = obs.sl_boundary.end_s();
+            if (s < cut_in_sl_on_target.start_s() && s > new_rear_s) {
+              new_rear_s = s;
+              new_rear_id = obs.obst_id;
+            }
+          }
+        }
+        *gap_front_id = cut_in_id;
+        gap_rear_id->clear();
+        if (!new_rear_id.empty()) *gap_rear_id = new_rear_id;
+        cut_in_front_reassigned = true;
+        AINFO << "[EUDM/ForwardSim] FindGap: CUTIN_FRONT_REASSIGN front " << lead_id << " -> " << cut_in_id
+               << " lead_to_cut_in=" << lead_to_cut_in << " cut_in_v=" << cut_in_obst->pt.v() << " lead_v=" << lead_v
+               << " ego_to_cut_in=" << ego_to_cut_in << " slow_id=" << (slow_id.empty() ? "none" : slow_id)
+               << " slow_v=" << ego_lane_slow_v << " new_rear=" << (new_rear_id.empty() ? "none" : new_rear_id);
+      }
+    }
+  }
+
+  if (cut_in_front_reassigned) {
+    // 已改判为以加塞车为 gap front，保留上面的 gap_front/gap_rear，不再走默认分派（否则 gap_front 会被重新写回领航车）。
+  } else if (!lead_id.empty()) {
+    // Gap front defaults to the lead vehicle, regardless of whether the target lane has an obstacle group.
+    *gap_front_id = lead_id;
+    if (!lead_rear_id.empty()) *gap_rear_id = lead_rear_id;
+  } else if (has_gap_obst_group) {
+    // No lead vehicle: fall back to the vehicles on the target lane.
+    const auto& obst_group = it->second;
+    if (front_idx >= 0) *gap_front_id = obst_group[front_idx].obst_id;
+    if (rear_idx >= 0) *gap_rear_id = obst_group[rear_idx].obst_id;
+  }
+}
+
+std::string ForwardSimulation::FindEgoLaneSlowVehicle(Frame* const frame, const pnc::Box2d& ego_box,
+                                                      const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
+                                                      const std::string& target_lane_id, const std::string& lead_id,
+                                                      double cut_in_v, double* out_speed, double* out_longi) {
+  if (out_speed != nullptr) *out_speed = 0.0;
+  if (out_longi != nullptr) *out_longi = 0.0;
+  if (target_ref_line == nullptr) return "";
+  const pnc::Vec2d ego_xy(ego_box.center().x(), ego_box.center().y());
+  const std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
+  if (ego_lane_id.empty() || ego_lane_id == target_lane_id) return "";
+
+  // 自车在目标车道上的横向范围，用作“与自车同横向走廊”的判定基准。
+  SLBoundary ego_sl_on_target;
+  if (!target_ref_line->reference_line().GetSLBoundaryFast(ego_box, &ego_sl_on_target)) return "";
+
+  const double ego_speed = plannig_start_point_.v();
+  std::string slow_id;
+  double min_longi = std::numeric_limits<double>::max();
+  double slow_v = 0.0;
+  for (const auto& kv : obstacle_groups_) {
+    if (kv.first != ego_lane_id) continue;
+    for (const auto& obs : kv.second) {
+      if (obs.is_ego || obs.is_static) continue;
+      if (!lead_id.empty() && obs.obst_id == lead_id) continue;
+      if (obs.sub_type == pnc::PerceptionObstacle::ST_PEDESTRIAN || obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+          obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
+        continue;
+      }
+      // 只取明显慢于自车的车辆。
+      if (obs.pt.v() >= ego_speed - 1.0) continue;
+      // 还要慢于领航车后方的加塞车：它不比加塞车慢时，压不住自车追赶加塞车。
+      if (cut_in_v >= 0.0 && obs.pt.v() >= cut_in_v - 3.0) continue;
+      // 必须在自车前方。
+      if (!IsObstacleInFront(ego_box, obs.bounding_box, 0.0)) continue;
+      // 与自车横向走廊重叠（目标车道坐标系）。
+      SLBoundary obs_sl_on_target;
+      if (!target_ref_line->reference_line().GetSLBoundaryFast(obs.bounding_box, &obs_sl_on_target)) continue;
+      if (obs_sl_on_target.end_l() < ego_sl_on_target.start_l() - 0.5 || obs_sl_on_target.start_l() > ego_sl_on_target.end_l() + 0.5) {
+        continue;
+      }
+      const double longi = obs_sl_on_target.start_s() - ego_sl_on_target.end_s();
+      // 还要在自车前方不远处：太远时短时间内压不到自车速度，不构成追及障碍。
+      constexpr double kMaxSlowAheadDist = 30.0;  // m
+      if (longi > kMaxSlowAheadDist) continue;
+      if (longi < min_longi) {
+        min_longi = longi;
+        slow_id = obs.obst_id;
+        slow_v = obs.pt.v();
+      }
+    }
+  }
+  if (out_speed != nullptr && !slow_id.empty()) *out_speed = slow_v;
+  if (out_longi != nullptr && !slow_id.empty()) *out_longi = min_longi;
+  return slow_id;
+}
+
+bool ForwardSimulation::GapCutInCatchUpInfeasible(const ObstacleInfo& cut_in_obst, double lag_dist,
+                                                  double min_ego_to_cut_in_dist, double ego_v,
+                                                  double action_remaining_time, double ego_lane_slow_v,
+                                                  double ego_lane_slow_dist, const EudmScenario* const scenario) const {
+  // 剩余时间太短不做判定，避免误杀正常博弈。
+  if (action_remaining_time < 0.5) return false;
+  const double window = action_remaining_time;
+
+  // 加塞车保持初速度匀速前进：取当前仿真速度与初始速度的较大者，避免仿真中被自车压速后低估其逃逸能力。
+  double cut_in_v = std::max(cut_in_obst.pt.v(), cut_in_obst.init_v);
+
+  // 自车实际快不起来，用前瞻仿真轨迹的当前能力速度；否则按起点速度 + 舒适加速度上限冲刺估计。
+  double ego_forward_v = ego_v;
+  const int traj_size = scenario->ego_trajectory_size();
+  const double t_now = scenario->ego_trajectory(traj_size - 1).relative_time();
+  for (int i = 0; i < traj_size; ++i) {
+    const auto& pt = scenario->ego_trajectory(i);
+    if (pt.relative_time() > t_now + 2.0) break;
+    if (pt.v() > ego_forward_v) ego_forward_v = pt.v();
+  }
+  const double ego_cap_acc = FLAGS_comfortable_longitudinal_acceleration_upper_bound;
+
+  // 运动学估计（窗口内终点位置比较）： 1) 自车以前瞻速度 + 舒适加速度上限推进：ego_free = v0·w + 0.5·a·w²；
+  // 若自车道前方有阻挡慢车（ego_lane_slow_v >= 0），慢车按其当前速度推进，自车终点位置被限制在“慢车终点位置 − 安全距离”以内；
+  // 2) 加塞车保持速度推进：终点位置 cutin_final = lag_dist + cut_in_v·w。
+  // 3) 窗口结束时与加塞车的剩余距离 final_gap = cutin_final − ego_pos（车头-车头）。 判为可追上（任一）：a. 明显缩短； b. 绝对贴近
+  const double ego_free = ego_forward_v * window + 0.5 * std::max(0.0, ego_cap_acc) * window * window;
+  constexpr double kEgoSlowSafeGap = 3.0;  // m，自车被慢车压速时的跟车间距
+  constexpr double kCatchUpCloseRatio = 0.5;  // “明显缩短距离”比例
+  constexpr double kCatchUpRefWindow = 6.0;  // s，参考满时域
+  double ego_pos = ego_free;
+  double slow_final = 0.0;
+  if (ego_lane_slow_v >= 0.0) {
+    slow_final = std::max(0.0, ego_lane_slow_dist) + ego_lane_slow_v * window;
+    ego_pos = std::min(ego_free, std::max(0.0, slow_final - kEgoSlowSafeGap));
+  }
+  const double cut_in_dist = cut_in_v * window;
+  const double cutin_final = lag_dist + cut_in_dist;
+  const double final_gap = cutin_final - ego_pos;
+  const double window_frac = std::min(window / kCatchUpRefWindow, 1.0);
+  const double catchup_min_final_dist = min_ego_to_cut_in_dist * kCatchUpCloseRatio * window_frac;
+  const bool gap_closed = final_gap <= kCatchUpCloseRatio * lag_dist;
+  const bool close_enough = final_gap <= catchup_min_final_dist;
+  const bool can_catch_up = gap_closed || close_enough;
+
+  if (!can_catch_up) {
+    AINFO << "[EUDM/ForwardSim] GapCutInCatchUpInfeasible: cut_in=" << cut_in_obst.obst_id << " window=" << window
+           << " lag_dist=" << lag_dist << " cut_in_v=" << cut_in_v << " ego_v=" << ego_v << " ego_forward_v="
+           << ego_forward_v << " block_v=" << ego_lane_slow_v << " block_dist=" << ego_lane_slow_dist << " ego_free="
+           << ego_free << " slow_final=" << slow_final << " ego_pos=" << ego_pos << " cutin_final=" << cutin_final
+           << " final_gap=" << final_gap << " min_final_dist=" << catchup_min_final_dist;
+  }
+  return !can_catch_up;
+}
+
+void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, const std::string& gap_rear_id,
+                                              const std::string& gap_lane_id,
+                                              const std::vector<pnc::PathPoint>& target_path, const State& init_state,
+                                              const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
+                                              const DcpAction& action, EudmScenario* const scenario,
+                                              Frame* const frame, const std::vector<pnc::PathPoint>** path_ptr,
+                                              double* lat_track_offset,
+                                              const std::pair<std::string, LonState>& ego_leading_vehicle) {
+  *path_ptr = &target_path;
+
+  // 领航车所在车道为右转道时，清除 lat_track_offset，跳过 gap 横向偏移
+  if (!lead_vehicle_target_lane_id_.empty()) {
+    auto lead_lane_ref_line = frame->FindReferenceLineInfoById(lead_vehicle_target_lane_id_);
+    if (lead_lane_ref_line != nullptr && lead_lane_ref_line->reference_line().is_right_turn_lane()) {
+      lat_track_offset_ = 0.0;
+      *lat_track_offset = 0.0;
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] ApplyGap: lead on right-turn lane (" << lead_vehicle_target_lane_id_ << "), skip gap offset";
+      }
+      return;
+    }
+  }
+
+  // If a non-zero offset was computed in a previous step, reuse it directly.
+  if (lat_track_offset_ != 0.0) {
+    const std::string& target_lane_id = gap_lane_id.empty() ? lead_vehicle_target_lane_id_ : gap_lane_id;
+    auto target_lane_ref_line = frame->FindReferenceLineInfoById(target_lane_id);
+    if (target_lane_ref_line != nullptr) { *path_ptr = &target_lane_ref_line->reference_line().reference_points(); }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] ApplyGap: using persisted lat_track_offset_=" << lat_track_offset_;
+    }
+    return;
+  }
+
+  if (gap_front_id.empty() && gap_rear_id.empty()) return;
+
+  const std::string& target_lane_id = gap_lane_id.empty() ? lead_vehicle_target_lane_id_ : gap_lane_id;
+
+  pnc::SLPoint ego_sl_platoon;
+  bool acquire_platoon_ref_line = true;
+  if (LeadVehicle::Instance()->is_valided() && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
+    auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (!platoon_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &ego_sl_platoon)) {
+     acquire_platoon_ref_line = false;
+    }
+  } else { acquire_platoon_ref_line = false; }
+  // Get the reference line for the gap (target) lane, so that ego_sl and ego_sl_boundary are computed in the same
+  // coordinate system as the gap vehicles.
+  auto target_lane_ref_line = frame->FindReferenceLineInfoById(target_lane_id);
+  if (target_lane_ref_line == nullptr) return;
+  // If lead vehicle and ego are on the same lane (nearest non-platoon ref line),no gap check needed.
+  std::string ego_lane_id = FindEgoLaneId(frame, pnc::Vec2d(init_state(0), init_state(1)));
+  if (!ego_lane_id.empty() && (ego_lane_id == target_lane_id || RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, target_lane_id))) {
+     AINFO << "[EUDM/ForwardSim] ApplyGap: lead and ego on same lane, return";
+    return;
+  }
+  // Look up gap vehicles by ID across ALL obstacle groups (may be on a different lane from the ego).
+  // Track which lane each is in so that SL values used in gap calculations can be projected onto the target lane
+  // reference line if needed.
+  const ObstacleInfo* front_obst = nullptr;
+  const ObstacleInfo* rear_obst = nullptr;
+  std::string rear_obst_lane_id;
+  for (const auto& kv : obstacle_groups_) {
+    for (const auto& obs : kv.second) {
+      if (!gap_front_id.empty() && obs.obst_id == gap_front_id) { front_obst = &obs; }
+      if (!gap_rear_id.empty() && obs.obst_id == gap_rear_id) {
+        rear_obst = &obs;
+        rear_obst_lane_id = kv.first;
+      }
+    }
+  }
+
+  // If rear_obst is on a different lane from the target lane, project its bounding box onto target_lane_ref_line to
+  // get SL values in the target lane's coordinate system.
+  SLBoundary rear_obst_sl_on_target;
+  SLBoundary rear_obst_init_sl_on_target;
+  bool rear_obst_on_different_lane = false;
+  if (rear_obst != nullptr && !rear_obst_lane_id.empty() && rear_obst_lane_id != target_lane_id && target_lane_ref_line != nullptr) {
+    if (target_lane_ref_line->reference_line().GetSLBoundaryFast(rear_obst->bounding_box, &rear_obst_sl_on_target) &&
+        target_lane_ref_line->reference_line().GetSLBoundaryFast(rear_obst->init_box, &rear_obst_init_sl_on_target)) {
+      rear_obst_on_different_lane = true;
+    }
+  }
+
+  // Look up the ego's leading vehicle across ALL obstacle groups (may be on a different lane from the gap
+  // vehicles).
+  const ObstacleInfo* ego_lead_obst = nullptr;
+  if (!ego_leading_vehicle.first.empty()) {
+    for (const auto& kv : obstacle_groups_) {
+      for (const auto& obs : kv.second) {
+        if (obs.obst_id == ego_leading_vehicle.first) {
+          ego_lead_obst = &obs;
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] ApplyGap: ego_lead_obst found in lane=" << kv.first << " id=" << obs.obst_id;
+          }
+          break;
+        }
+      }
+      if (ego_lead_obst != nullptr) break;
+    }
+  }
+
+  // Get ego's SL on the target lane (same coordinate system as gap vehicles)
+  pnc::SLPoint ego_sl;
+  if (!target_lane_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &ego_sl)) return;
+
+  const double ego_s = ego_sl.s();
+  const double ego_v = init_state(3);
+  const double s_dot_pref = scenario->desired_speed();
+
+  // Get ego's SL boundary (start_s, end_s) on the target lane
+  pnc::PathPoint ego_pp;
+  ego_pp.set_x(init_state(0));
+  ego_pp.set_y(init_state(1));
+  ego_pp.set_theta(init_state(2));
+  pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed() ? pnc::TruckHelper::TractorTrailerBox(ego_pp)
+          : pnc::TruckHelper::TractorBox(ego_pp);
+  SLBoundary ego_sl_boundary;
+  double ego_start_s = ego_sl.s();
+  double ego_end_s = ego_sl.s();
+  if (target_lane_ref_line->reference_line().GetSLBoundaryFast(ego_box, &ego_sl_boundary, ego_s)) {
+    ego_start_s = ego_sl_boundary.start_s();
+    ego_end_s = ego_sl_boundary.end_s();
+  }
+
+  double s_r = -std::numeric_limits<double>::max();
+  double s_dot_r = 0.0;
+  if (rear_obst) {
+    s_r = rear_obst_on_different_lane ? rear_obst_sl_on_target.end_s() : rear_obst->sl_boundary.end_s();
+    s_dot_r = rear_obst->pt.v();
+  }
+
+  double s_f = std::numeric_limits<double>::max();
+  double s_dot_f = std::numeric_limits<double>::max();
+  if (front_obst) {
+    s_f = front_obst->sl_boundary.start_s();
+    s_dot_f = front_obst->pt.v();
+  }
+
+  constexpr double s_min = 5.0;
+  constexpr double Tr_safe = 0.5;
+  // Rear gap headway on the rear vehicle's own speed, so the gap grows with speed.
+  constexpr double Tr_headway = 0.3;
+  constexpr double Tf_safe = 0.8;
+  constexpr double T_ttc = 0.8;
+  constexpr double eps = 2;
+  constexpr double eps_l = 0.1;
+
+  // For lane change actions, also check gap feasibility
+  bool is_lane_change =
+      (action.lat_action() == EudmLatAction::LANE_CHANGE_LEFT || action.lat_action() == EudmLatAction::LANE_CHANGE_RIGHT ||
+       (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && acquire_platoon_ref_line));
+  //AINFO << "[EUDM/ForwardSim] ApplyGap: is_lane_change = " << is_lane_change;
+  if (is_lane_change) {
+    double v_rel = s_dot_r - ego_v;
+    v_rel = std::max(v_rel, -5.0);
+    // Get rear obstacle's first trajectory point speed from key_obstacles
+    double rear_init_v = 0.0;
+    double rear_init_end_s = 0.0;
+    for (int ki = 0; ki < scenario->key_obstacles_size(); ++ki) {
+      const auto& key_obs = scenario->key_obstacles(ki);
+      if (key_obs.id() == gap_rear_id && key_obs.trajectory_size() > 0) {
+        rear_init_v = key_obs.trajectory(0).v();
+        if (rear_obst != nullptr) {
+          rear_init_end_s = rear_obst_on_different_lane ? rear_obst_init_sl_on_target.end_s() : rear_obst->init_sl_boundary.end_s();
+        }
+        break;
+      }
+    }
+    double init_speed_error = rear_init_v - plannig_start_point_.v();
+    double init_pos_error = 0.0;
+    {
+      // Build ego box from plannig_start_point_ xy and project onto the target reference line to get its start_s.
+      pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
+              ? pnc::TruckHelper::TractorTrailerBox(plannig_start_point_.path_point())
+              : pnc::TruckHelper::TractorBox(plannig_start_point_.path_point());
+      SLBoundary ego_sl_on_target;
+      if (target_lane_ref_line->reference_line().GetSLBoundaryFast(ego_box, &ego_sl_on_target)) {
+        init_pos_error = ego_sl_on_target.start_s() - rear_init_end_s;
+      }
+    }
+    double s_safe_init = 0.0;
+    const double s_safe_base = s_min + Tr_headway * rear_init_v + Tr_safe * init_speed_error;
+    if (rear_init_v <= 0.1) {
+      s_safe_init = std::max(s_safe_base, s_min / 2);
+    } else { s_safe_init = std::max(s_safe_base, s_min * 0.8); }
+
+    double s_tr = 0.0;
+    const double s_tr_base = s_r + s_min + Tr_headway * s_dot_r + Tr_safe * v_rel;
+    if (s_dot_r <= 0.1) {
+      s_tr = std::max(s_tr_base, s_r + s_min / 2);
+    } else { s_tr = std::max(s_tr_base, s_r + s_min * 0.8); }
+    double s_tf = s_f - Tf_safe * ego_v;
+
+    double ego_length = pnc::TruckConfigProvider::GetConfig().tractor_config().length();
+    if (pnc::TruckStateProvider::is_trailer_jointed()) { ego_length += pnc::TruckConfigProvider::GetConfig().trailer_config().length(); }
+
+    double ego_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width();
+
+    bool gap_too_small = (s_f - s_r < ego_length + eps);
+
+    // If the ego has already entered the target lane by 0.2m (i.e. lane half width minus the ego's distance to the
+    // lane centerline is greater than 0.2m), the lateral track offset is no longer needed.
+    double lane_left_width = 0.0;
+    double lane_right_width = 0.0;
+    double lane_half_width = 0.0;
+    double ego_lane_half_width = 0.0;
+    lane_half_width = target_lane_ref_line->reference_line().lane_width() * 0.5;
+    if (!ego_lane_id.empty())
+    {
+      auto ego_lane_ref_line = frame->FindReferenceLineInfoById(ego_lane_id);
+      ego_lane_half_width = ego_lane_ref_line->reference_line().lane_width() * 0.5;
+    } else { ego_lane_half_width = std::abs(ego_sl.l()) - lane_half_width; }
+
+    constexpr double kEnteredLaneOffset = 0.2;
+    const bool ego_entered_target_lane = lane_half_width - std::fabs(ego_sl.l()) > kEnteredLaneOffset;
+
+    // Check if rear obstacle's predicted trajectory drifts away from ego's side
+    auto rear_obst_drifting_away = [&]() -> bool {
+      if (rear_obst == nullptr || target_lane_ref_line == nullptr || rear_obst->prediction_traj.empty()) return false;
+
+      auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+      if (platoon_ref_line == nullptr) return false;
+
+      const auto& ref_points = platoon_ref_line->reference_line().reference_points();
+      const double lane_hw = target_lane_ref_line->reference_line().lane_width() * 0.5;
+
+      // Find first point on platoon ref line that projects into target lane
+      pnc::SLPoint cross_sl;
+      auto cross_it = std::find_if(ref_points.begin(), ref_points.end(), [&](const pnc::PathPoint& pt) { pnc::SLPoint sl;
+            if (target_lane_ref_line->reference_line().XYToSL(pnc::Vec2d(pt.x(), pt.y()), &sl) &&
+                   sl.s() > ego_s && std::fabs(sl.l()) <= lane_hw) {
+              cross_sl = sl;
+              return true;
+            }
+            return false;
+          });
+
+      // Find obstacle's future position: use cross_time if available, else last point
+      const auto& pred_traj = rear_obst->prediction_traj;
+      auto obst_it = pred_traj.end();
+      double dist_to_cross = -1.0;
+      double cross_time = -1.0;
+
+      if (cross_it != ref_points.end() && ego_v > 1) {
+        // cross_sl.s() > ego_s is guaranteed by find_if condition
+        dist_to_cross = cross_sl.s() - ego_s;
+        cross_time = dist_to_cross / ego_v;
+        const double target_time = pred_traj.front().relative_time() + cross_time;
+        obst_it = std::lower_bound(pred_traj.begin(), pred_traj.end(), target_time, [](const CandidateTrajectoryPoint& pt, double t) {
+              return pt.relative_time() < t;
+            });
+      }
+      if (obst_it == pred_traj.end()) { obst_it = std::prev(pred_traj.end()); }
+
+      pnc::SLPoint init_sl_platoon;
+      pnc::SLPoint future_sl_platoon;
+      bool future_clear_of_ego_lane = false;
+      bool drifting_away = false;
+      double init_l_platoon = std::numeric_limits<double>::max();
+      double future_l_platoon = std::numeric_limits<double>::max();
+      const bool platoon_projection_ok =
+          platoon_ref_line->reference_line().XYToSL(rear_obst->init_box.center(), &init_sl_platoon) &&
+          platoon_ref_line->reference_line().XYToSL(pnc::Vec2d(obst_it->path_point().x(), obst_it->path_point().y()), &future_sl_platoon);
+      if (platoon_projection_ok) {
+        init_l_platoon = init_sl_platoon.l();
+        future_l_platoon = future_sl_platoon.l();
+        const double ego_half_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width() * 0.5;
+        constexpr double kEgoLaneClearance = 1.0;  // m
+        constexpr double kLateralDriftThreshold = 2.0;  // m
+        const double lc_side = ego_sl.l() >= 0.0 ? -1.0 : 1.0;
+        future_clear_of_ego_lane = lc_side * future_l_platoon > ego_half_width + kEgoLaneClearance;
+        drifting_away = lc_side * (future_l_platoon - init_l_platoon) > kLateralDriftThreshold;
+      }
+      const bool result = future_clear_of_ego_lane || drifting_away;
+
+      return result;
+    };
+
+    // Determine whether rear_obst is longitudinally ahead of ego.
+    const bool rear_obst_ahead = rear_obst != nullptr &&
+        (rear_obst_on_different_lane ? rear_obst_sl_on_target.end_s() : rear_obst->sl_boundary.end_s()) > ego_start_s;
+    const double lat_offset_large = rear_obst_ahead ? (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.2)
+            : (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.4);
+    const double lat_offset_small = rear_obst_ahead ? (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.4)
+            : (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
+
+    if (!ego_entered_target_lane && rear_obst != nullptr && !rear_obst_drifting_away() &&
+        (s_tr > ego_start_s || gap_too_small || ego_end_s > s_tf ||
+            (init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < s_safe_init)) {
+      if ((rear_obst_on_different_lane ? rear_obst_sl_on_target.start_l() : rear_obst->sl_boundary.start_l()) - eps_l > ego_sl_boundary.end_l() &&
+          ego_sl_boundary.end_l() < 0 && ego_start_s > s_r) {
+        const double rear_obst_start_l = rear_obst_on_different_lane ? rear_obst_sl_on_target.start_l() : rear_obst->sl_boundary.start_l();
+        const double lateral_gap =rear_obst_start_l - ego_sl_boundary.end_l();
+        if (lateral_gap > 0.7) {
+          *lat_track_offset = lat_offset_small;
+        } else { *lat_track_offset = lat_offset_large; }
+      } else if ((rear_obst_on_different_lane ? rear_obst_sl_on_target.end_l() : rear_obst->sl_boundary.end_l()) + eps_l <
+                     ego_sl_boundary.start_l() &&
+                 ego_sl_boundary.start_l() > 0 && ego_start_s > s_r) {
+        const double rear_obst_end_l = rear_obst_on_different_lane ? rear_obst_sl_on_target.end_l() : rear_obst->sl_boundary.end_l();
+        const double lateral_gap = ego_sl_boundary.start_l() - rear_obst_end_l;
+        if (lateral_gap > 0.7) {
+          *lat_track_offset = lat_offset_small;
+        } else { *lat_track_offset = lat_offset_large; }
+      } else if (ego_start_s <= s_tr) {
+        *lat_track_offset = lat_offset_large;
+      } else if ((init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < s_safe_init) {
+        *lat_track_offset = lat_offset_large;
+      } else { *lat_track_offset = 0.0; }
+    }
+
+    // If lat_track_offset is assigned (non-zero), switch the follow path to the target lane's reference line so that
+    // the lateral controller tracks the target lane center instead of the action's original reference line.
+    if (lat_track_offset != nullptr && *lat_track_offset != 0.0) {
+      *path_ptr = &target_lane_ref_line->reference_line().reference_points();
+    }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] ApplyGap: lat_track_offset="
+             << (lat_track_offset != nullptr ? *lat_track_offset : 0.0) << " lane_half_width=" << lane_half_width
+             << " ego_lane_half_width=" << ego_lane_half_width << " [EUDM/ForwardSim] ApplyGap: ego_s=" << ego_sl.l();
+    }
+  }
+}
+}  // namespace planning
+}  // namespace deepway
