@@ -39,6 +39,9 @@ struct RiskConfig {
   // Only source-qualified, evaluated collision evidence can use this fast path.
   std::size_t critical_confirm_frames = 1;
   double confirmation_max_gap_sec = 1.0;
+  // Ordinary perception vehicles / VRUs must strictly exceed this track age
+  // before their evidence may reach IMMINENT. OCC / barriers / leads exempt.
+  double min_obstacle_tracking_time_for_upgrade_sec = 0.12;
   // Forward gap thresholds relative to the speed-dependent safety distance.
   double imminent_safety_distance_ratio = 1.0;
   double critical_safety_distance_ratio = 0.5;
@@ -185,6 +188,11 @@ struct PredictionObstacleProcessingConfig {
   std::size_t fitted_min_points = 4;
   double fitted_min_dt_sec = 0.3;
   double fitted_min_displacement_m = 0.5;
+  // Historical direction / path is usable only above this fitted speed.
+  // Prediction speed magnitude continues to come from the native velocity.
+  double fitted_min_speed_mps = 1.0;
+  bool risk_triggered_frenet_fit_enabled = true;
+  double risk_triggered_frenet_fit_hold_sec = 0.5;
   // History classification is independent of fitted_min_displacement_m.
   double history_static_speed_mps = 0.2;
   double history_moving_speed_mps = 0.5;

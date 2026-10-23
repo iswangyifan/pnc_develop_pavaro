@@ -88,6 +88,7 @@ struct PredictionObstacleEnrichmentOptions {
   std::size_t fitted_min_points = 4;
   double fitted_min_dt_sec = 0.3;
   double fitted_min_displacement_m = 0.5;
+  double fitted_min_speed_mps = 1.0;
   double history_static_speed_mps = 0.2;
   double history_moving_speed_mps = 0.5;
   double history_static_max_displacement_m = 0.5;

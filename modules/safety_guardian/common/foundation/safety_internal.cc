@@ -8,6 +8,7 @@ namespace deepway {
 namespace safety_guardian {
 
 void SafetyInternal::Init() {
+  risk_triggered_frenet_fit.Reset();
   sequence_num_ = 0;
   guardian_state_ = GuardianState::OBSERVE;
   tight_curve_brake_only = false;

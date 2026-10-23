@@ -328,6 +328,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &config->risk.confirmation_max_gap_sec,
                        line_num, error_message);
   }
+  if (key == "risk.min_obstacle_tracking_time_for_upgrade_sec") {
+    return ApplyDouble(
+        key, value, &config->risk.min_obstacle_tracking_time_for_upgrade_sec,
+        line_num, error_message);
+  }
   if (key == "risk.imminent_safety_distance_ratio") {
     return ApplyDouble(key, value, &config->risk.imminent_safety_distance_ratio,
                        line_num, error_message);
@@ -719,6 +724,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "prediction_obstacle_processing.fitted_min_displacement_m") {
     return ApplyDouble(key, value,
                        &prediction_processing.fitted_min_displacement_m,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.fitted_min_speed_mps") {
+    return ApplyDouble(key, value, &prediction_processing.fitted_min_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.risk_triggered_frenet_fit_enabled") {
+    return ApplyBool(key, value,
+                     &prediction_processing.risk_triggered_frenet_fit_enabled,
+                     line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.risk_triggered_frenet_fit_hold_sec") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.risk_triggered_frenet_fit_hold_sec,
                        line_num, error_message);
   }
 
@@ -2632,6 +2651,10 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
                p.fitted_min_dt_sec <= p.history_window_sec &&
                std::isfinite(p.fitted_min_displacement_m) &&
                p.fitted_min_displacement_m >= 0.0 &&
+               std::isfinite(p.fitted_min_speed_mps) &&
+               p.fitted_min_speed_mps >= 0.0 &&
+               std::isfinite(p.risk_triggered_frenet_fit_hold_sec) &&
+               p.risk_triggered_frenet_fit_hold_sec >= 0.0 &&
                std::isfinite(p.history_static_speed_mps) &&
                p.history_static_speed_mps >= 0.0 &&
                std::isfinite(p.history_moving_speed_mps) &&
@@ -2776,6 +2799,8 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     return false;
   }
   if (risk.critical_confirm_frames == 0 ||
+      !std::isfinite(risk.min_obstacle_tracking_time_for_upgrade_sec) ||
+      risk.min_obstacle_tracking_time_for_upgrade_sec < 0.0 ||
       !std::isfinite(risk.confirmation_max_gap_sec) ||
       risk.confirmation_max_gap_sec <= 0.0 ||
       !std::isfinite(risk.imminent_safety_distance_ratio) ||
