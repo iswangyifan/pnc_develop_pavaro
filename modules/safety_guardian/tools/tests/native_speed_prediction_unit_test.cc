@@ -1,6 +1,7 @@
 /******************************************************************************
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
+#include <array>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -345,6 +346,156 @@ void TestProcessingAndCollision(bool frenet) {
     }
   }
 }
+sg::WorldModelObstacle ProcessHistorySamples(
+    const std::vector<std::array<double, 3>>& samples, bool frenet,
+    double threshold = 1.0, double native_vx = 0.0, double native_vy = 0.8) {
+  sg::SafetyGuardianConfig config;
+  config.prediction_obstacle_processing.drop_radar_only = false;
+  config.prediction_obstacle_processing.fitted_min_dt_sec = 0.7;
+  config.prediction_obstacle_processing.fitted_min_speed_mps = threshold;
+  config.prediction_obstacle_collision.obstacle_direction_source =
+      sg::ObstacleDirectionSource::kFitted;
+  config.prediction_obstacle_collision.obstacle_trajectory_source = "history_fit";
+  auto injector = std::make_shared<sg::DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  sg::PredictionObstacleProcessTask task(injector);
+  const double ego_speed = frenet ? 10.0 : 2.0;
+  sg::WorldModelObstacle result;
+  for (std::size_t i = 0; i < samples.size(); ++i) {
+    const auto& sample = samples[i];
+    const double t = 10.0 + sample[0];
+    sg::InputSnapshot input;
+    input.reference_line_snapshot.has_message = true;
+    input.reference_line_snapshot.timestamp_sec = t;
+    sg::LaneLineSnapshot line;
+    line.id = "reference_line_55";
+    line.type = "REFERENCE_LINE_LANE";
+    for (int x = -100; x <= 200; ++x) {
+      sg::LanePointSnapshot p;
+      p.x = x;
+      line.points.push_back(p);
+    }
+    input.reference_line_snapshot.lines.push_back(line);
+    sg::Frame frame;
+    frame.Init(i + 1, t, input);
+    auto* ego = frame.mutable_ego_model();
+    ego->has_state = true;
+    ego->state.valid = true;
+    ego->state.world_x = ego_speed * sample[0];
+    ego->state.speed_mps = ego_speed;
+    sg::WorldModelObstacle obstacle;
+    obstacle.id = 57243;
+    obstacle.type = sg::WorldModelObstacle::ObstacleType::PEDESTRIAN;
+    obstacle.length = 1.0;
+    obstacle.width = 0.7;
+    obstacle.x = sample[1] - ego->state.world_x;
+    obstacle.y = sample[2];
+    obstacle.vx = native_vx;
+    obstacle.vy = native_vy;
+    auto* world = frame.mutable_world_model();
+    world->has_prediction_obstacles = true;
+    world->prediction_obstacles.push_back(obstacle);
+    sg::GuardianOutput output;
+    Check(task.Execute(&frame, &output), "history speed gate processing executes");
+    Check(world->processed_prediction_obstacles.size() == 1,
+          "slow traffic participant remains a collision target");
+    if (!world->processed_prediction_obstacles.empty()) {
+      result = world->processed_prediction_obstacles.front();
+    }
+  }
+  return result;
+}
+
+void TestHistorySpeedGate(bool frenet, double history_speed,
+                          double threshold = 1.0) {
+  std::vector<std::array<double, 3>> samples;
+  for (int i = 0; i <= 8; ++i) {
+    // Binary-exact times and positions exercise strict equality at 1 m/s.
+    const double t = i * 0.125;
+    samples.push_back({t, 20.0 + history_speed * t, -2.5});
+  }
+  const auto processed = ProcessHistorySamples(samples, frenet, threshold);
+  const bool allowed = history_speed > threshold;
+  Near(processed.history_speed_mps, history_speed, 1e-9,
+       "gate uses unscaled historical regression speed");
+  Check(processed.has_fitted_direction == allowed,
+        "XY direction obeys strict configured speed gate");
+  Near(processed.vx, allowed ? 0.8 : 0.0, 1e-9,
+       "direction is fitted above threshold and native otherwise");
+  Near(processed.vy, allowed ? 0.0 : 0.8, 1e-9,
+       "fallback restores native lateral velocity as well as magnitude");
+  if (!allowed) {
+    Check(!processed.frenet_fit.valid &&
+              processed.frenet_fit.prediction.empty() &&
+              processed.frenet_fit.reason == "history_speed_below_threshold",
+          "slow history cannot leave a usable Frenet or XY path");
+  }
+  sg::PredictionObstacleCollisionConfig config;
+  config.obstacle_trajectory_source = "history_fit";
+  std::string source, reason;
+  const auto trajectories =
+      sg::SelectCollisionTrajectories(processed, config, &source, &reason);
+  Check(source == (allowed ? (frenet ? "history_frenet" : "history_xy")
+                           : "kinematic"),
+        "collision selection enforces the gate on both history branches");
+  Check(!trajectories.empty(), "slow target still has a collision prediction");
+  if (trajectories.empty()) return;
+  for (const auto& p : trajectories.front().points) {
+    Near(p.v, 0.8, 1e-8, "historical speed never replaces native magnitude");
+    Near(p.x, processed.x + (allowed ? 0.8 : 0.0) * p.relative_time,
+         1e-8, "prediction x follows the selected velocity");
+    Near(p.y, processed.y + (allowed ? 0.0 : 0.8) * p.relative_time,
+         1e-8, "prediction y follows the selected velocity");
+  }
+  if (!allowed) {
+    // The priority CA branch must not resurrect a rejected history path.
+    auto decelerating = processed;
+    decelerating.lon_ca_active = true;
+    decelerating.lon_ca_a_mps2 = -0.2;
+    decelerating.lon_ca_heading = M_PI / 2.0;
+    const auto ca = sg::SelectCollisionTrajectories(
+        decelerating, config, &source, &reason);
+    Check(!ca.empty() && source == "kinematic_ca_lon",
+          "history CA also falls back when fitted speed is too low");
+  }
+}
+
+void TestFrame145HistorySpeedFallback() {
+  // Target 57243's compensated positions used to yield a Frenet prediction
+  // moving toward ego at about 1.11 m/s, despite native vy of 0.037 m/s.
+  const std::vector<std::array<double, 3>> samples = {
+      {-0.646250, 36.053472, -4.038812},
+      {-0.543096, 36.274970, -4.007453},
+      {-0.440967, 36.183157, -3.954824},
+      {-0.346709, 35.821707, -3.916483},
+      {-0.237036, 36.172176, -3.929082},
+      {-0.133506, 36.426717, -3.949644},
+      {-0.045164, 35.857149, -3.939763},
+      {0.060961, 35.969294, -3.921053}};
+  const auto processed =
+      ProcessHistorySamples(samples, true, 1.0, -1.800182, 0.036655);
+  Near(processed.history_speed_mps, 0.367415, 1e-4,
+       "frame 145 robust history speed is retained for diagnostics");
+  Check(processed.history_motion_valid &&
+            processed.frenet_fit.history.size() == 8 &&
+            !processed.frenet_fit.valid &&
+            processed.frenet_fit.reason == "history_speed_below_threshold",
+        "frame 145 retains history statistics but rejects its fitted path");
+  sg::PredictionObstacleCollisionConfig config;
+  config.obstacle_trajectory_source = "history_fit";
+  std::string source, reason;
+  const auto trajectories =
+      sg::SelectCollisionTrajectories(processed, config, &source, &reason);
+  Check(source == "kinematic" && !trajectories.empty(),
+        "frame 145 selects native kinematics rather than history Frenet");
+  if (trajectories.empty()) return;
+  const auto& end = trajectories.front().points.back();
+  Near(end.y - processed.y, 0.036655 * end.relative_time, 1e-8,
+       "frame 145 does not fabricate a 5.56 meter lateral crossing");
+  Near(end.x - processed.x, -1.800182 * end.relative_time, 1e-8,
+       "frame 145 retains native reverse motion");
+}
 }  // namespace
 int main() {
   TestLongitudinalPathMotion();
@@ -353,6 +504,13 @@ int main() {
   TestOffsetCurveNativeSpeed();
   TestProcessingAndCollision(true);
   TestProcessingAndCollision(false);
+  for (bool frenet : {false, true}) {
+    TestHistorySpeedGate(frenet, 0.5);
+    TestHistorySpeedGate(frenet, 1.0);
+    TestHistorySpeedGate(frenet, 1.25);
+    TestHistorySpeedGate(frenet, 1.25, 1.5);
+  }
+  TestFrame145HistorySpeedFallback();
   sg::SafetyGuardianDebugFrame frame;
   sg::DebugObstacle obstacle;
   obstacle.native_vx = 10.63;

@@ -663,11 +663,11 @@ void TestWholeHistoryRejectsJumpingEndpoint() {
   auto ego = MakeEgo();
   ego.speed_mps = 0.0;
   auto obstacle = MakeBoxObstacle(95, 20.0, -6.0, 4.0, 2.0);
-  // Uneven sampling: an endpoint difference reports 3 m/s, while six
-  // consistent observations agree on 1 m/s and the newest one jumps.
+  // Uneven sampling: an endpoint difference reports 4 m/s, while six
+  // consistent observations agree on 2 m/s and the newest one jumps.
   const double times[] = {0.0, 0.09, 0.21, 0.38, 0.51, 0.74, 1.0};
   for (const double t : times) {
-    obstacle.x = 20.0 + t + (t == 1.0 ? 2.0 : 0.0);
+    obstacle.x = 20.0 + 2.0 * t + (t == 1.0 ? 2.0 : 0.0);
     obstacle.vx = 8.0;
     EnrichPredictionObstacle(ego, 0.0, t, MakeStraightPath(0.0), nullptr,
                              options, &filter, nullptr, &obstacle, nullptr,
@@ -676,7 +676,7 @@ void TestWholeHistoryRejectsJumpingEndpoint() {
   ExpectTrue(obstacle.has_fitted_direction, "robust whole-history fit usable");
   ExpectNear(obstacle.fitted_heading, 0.0, 1.0e-8,
              "endpoint outlier cannot dictate fitted direction");
-  ExpectNear(obstacle.history_speed_mps, 1.0, 1.0e-8,
+  ExpectNear(obstacle.history_speed_mps, 2.0, 1.0e-8,
              "motion evidence still uses robust history regression");
   ExpectNear(obstacle.vx, 8.0, 1.0e-8,
              "history direction retains native speed");

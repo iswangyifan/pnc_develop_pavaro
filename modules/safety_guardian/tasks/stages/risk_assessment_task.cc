@@ -4,12 +4,14 @@
 
 #include "tasks/stages/risk_assessment_task.h"
 
+#include <cmath>
 #include <sstream>
 #include <string>
 
 #include "common/logger.h"
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_identity.h"
+#include "tasks/risk/collision/classified_alarm_utils.h"
 #include "tasks/risk/collision/collision_risk_task.h"
 #include "tasks/risk/dynamics/dynamics_monitor_task.h"
 #include "tasks/risk/planning/planning_risk_task.h"
@@ -19,6 +21,80 @@
 namespace deepway {
 namespace safety_guardian {
 namespace {
+
+bool IsTrackingTimeLimitedType(WorldModelObstacle::ObstacleType type) {
+  using Type = WorldModelObstacle::ObstacleType;
+  return type == Type::VEHICLE || type == Type::PEDESTRIAN ||
+         type == Type::BICYCLE;
+}
+
+// Apply after observer confirmation so it cannot bypass target maturity.
+void CapShortTrackedObstacleEvidence(const WorldModel& world,
+                                    double min_tracking_time_sec,
+                                    RiskEvidence* evidence) {
+  if (!IsObstacleRiskType(evidence->type) ||
+      evidence->type == RiskType::OCC_BODY_COLLISION ||
+      evidence->type == RiskType::PLATOON_LEAD_FCW ||
+      evidence->severity < RiskSeverity::IMMINENT) {
+    return;
+  }
+  uint32_t id = 0;
+  uint32_t type = 0;
+  if (const auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&evidence->details)) {
+    id = collision->obstacle_id;
+    type = collision->obstacle_type;
+  } else if (const auto* near =
+                 std::get_if<ObstacleNearDetails>(&evidence->details)) {
+    id = near->obstacle_id;
+    type = near->obstacle_type;
+  } else {
+    return;
+  }
+
+  const WorldModelObstacle* target = nullptr;
+  for (const auto& obstacle : world.QueryProcessedPredictionObstacles()) {
+    if (obstacle.id == id) {
+      target = &obstacle;
+      break;
+    }
+  }
+  if (target == nullptr) {
+    for (const auto& obstacle : world.QueryPredictionObstacles()) {
+      if (obstacle.id == id) {
+        target = &obstacle;
+        break;
+      }
+    }
+  }
+  if (target != nullptr) {
+    // Guardrails remain exempt even when a coarse traffic type is supplied.
+    if (target->is_platoon_lead || target->message_source != 0 ||
+        target->source == TargetSource::OCC || target->fusion_state == 8 ||
+        target->fusion_state == 10 ||
+        target->type == WorldModelObstacle::ObstacleType::BARRIER ||
+        target->sub_type == WorldModelObstacle::ObstacleSubType::ST_BARRIER ||
+        (!classified_alarm::IsVehicle(*target) &&
+         !classified_alarm::IsVru(*target))) {
+      return;
+    }
+    if (std::isfinite(target->tracking_time) &&
+        target->tracking_time > min_tracking_time_sec) {
+      return;
+    }
+  } else if (!IsTrackingTimeLimitedType(
+                 static_cast<WorldModelObstacle::ObstacleType>(type))) {
+    return;
+  }
+
+  // Missing current targets in the observer hold have no verified track age.
+  evidence->severity = RiskSeverity::WARNING;
+  evidence->upgraded_by_observer_emergency = false;
+  evidence->suggested_action = SuggestedAction{};
+  AINFO << "obstacle_tracking_time_gate: id=" << id
+        << " tracking_time=" << (target != nullptr ? target->tracking_time : 0.0)
+        << " threshold=" << min_tracking_time_sec << " severity=WARNING";
+}
 
 std::string ObserverEmUpgradeHits(const RiskLedger& ledger) {
   std::ostringstream hits;
@@ -92,6 +168,9 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
         evidence.upgraded_by_observer_emergency = false;
         evidence.suggested_action = SuggestedAction{};
       }
+      CapShortTrackedObstacleEvidence(
+          frame->world_model(),
+          config.risk.min_obstacle_tracking_time_for_upgrade_sec, &evidence);
     }
     const std::size_t hold_after = observer_emergency_confirm_.hold().size();
     const std::size_t frames_after =

@@ -82,9 +82,13 @@ void TestLegacyCompatibilityAndNewKeyPrecedence() {
 }
 
 void TestRiskConfirmationConfiguration() {
+  Expect(SafetyGuardianConfig{}.risk
+                 .min_obstacle_tracking_time_for_upgrade_sec == 0.12,
+         "obstacle tracking-time upgrade gate defaults to 0.12 seconds");
   const auto config = LoadConfigText(
       "risk.critical_confirm_frames = 2\n"
       "risk.confirmation_max_gap_sec = 0.5\n"
+      "risk.min_obstacle_tracking_time_for_upgrade_sec = 0.2\n"
       "risk.oncoming_imminent_ttc_sec = 2.0\n"
       "risk.oncoming_critical_ttc_sec = 1.0\n"
       "risk.imminent_safety_distance_ratio = 0.8\n"
@@ -101,6 +105,7 @@ void TestRiskConfirmationConfiguration() {
       "risk.conf");
   Expect(config.risk.critical_confirm_frames == 2 &&
              config.risk.confirmation_max_gap_sec == 0.5 &&
+             config.risk.min_obstacle_tracking_time_for_upgrade_sec == 0.2 &&
              config.risk.oncoming_imminent_ttc_sec == 2.0 &&
              config.risk.oncoming_critical_ttc_sec == 1.0 &&
              config.risk.imminent_safety_distance_ratio == 0.8 &&
@@ -118,6 +123,9 @@ void TestRiskConfirmationConfiguration() {
   const std::string path = "/tmp/control_permission_config_invalid_risk.conf";
   for (const auto& text : {"risk.critical_confirm_frames = 0\n",
                            "risk.confirmation_max_gap_sec = 0\n",
+                           "risk.min_obstacle_tracking_time_for_upgrade_sec = -0.1\n",
+                           "risk.min_obstacle_tracking_time_for_upgrade_sec = nan\n",
+                           "risk.min_obstacle_tracking_time_for_upgrade_sec = inf\n",
                            "risk.oncoming_critical_ttc_sec = 3.0\n",
                            "risk.critical_safety_distance_ratio = 1.1\n",
                            "risk.critical_safety_distance_ratio = 0\n",
@@ -154,7 +162,13 @@ void TestSideCollisionGapConfiguration() {
 }
 
 void TestObstacleHistoryConfiguration() {
+  Expect(SafetyGuardianConfig{}.prediction_obstacle_processing
+                 .fitted_min_speed_mps == 1.0,
+         "history direction speed threshold defaults to one meter per second");
   const auto config = LoadConfigText(
+      "prediction_obstacle_processing.fitted_min_speed_mps = 1.2\n"
+      "prediction_obstacle_processing.risk_triggered_frenet_fit_enabled = false\n"
+      "prediction_obstacle_processing.risk_triggered_frenet_fit_hold_sec = 0.75\n"
       "prediction_obstacle_processing.history_static_speed_mps = 0.1\n"
       "prediction_obstacle_processing.history_moving_speed_mps = 0.4\n"
       "prediction_obstacle_processing.history_static_max_displacement_m = 0.4\n"
@@ -169,6 +183,9 @@ void TestObstacleHistoryConfiguration() {
       "prediction_obstacle_processing.history_moving_confirm_samples = 2\n",
       "history.conf");
   const auto& p = config.prediction_obstacle_processing;
+  Expect(!p.risk_triggered_frenet_fit_enabled &&
+             p.risk_triggered_frenet_fit_hold_sec == 0.75,
+         "risk-triggered Frenet fit switch and hold interval are loaded");
   Expect(p.history_static_speed_mps == 0.1 &&
              p.history_moving_speed_mps == 0.4 &&
              p.history_static_confirm_samples == 4 &&
@@ -179,11 +196,18 @@ void TestObstacleHistoryConfiguration() {
              p.history_pose_max_extrapolation_sec == 0.08,
          "history motion parameters load from conf");
   Expect(p.history_max_dimension_change_m == 0.4 &&
+             p.fitted_min_speed_mps == 1.2 &&
              p.history_max_dimension_change_ratio == 0.08,
          "dimension quality parameters load from conf");
   const std::string path = "/tmp/control_permission_config_bad_history.conf";
   for (const auto& text :
        {"prediction_obstacle_processing.history_static_confirm_samples = 0\n",
+        "prediction_obstacle_processing.fitted_min_speed_mps = -0.1\n",
+        "prediction_obstacle_processing.fitted_min_speed_mps = nan\n",
+        "prediction_obstacle_processing.fitted_min_speed_mps = inf\n",
+        "prediction_obstacle_processing.risk_triggered_frenet_fit_hold_sec = -0.1\n",
+        "prediction_obstacle_processing.risk_triggered_frenet_fit_hold_sec = nan\n",
+        "prediction_obstacle_processing.risk_triggered_frenet_fit_hold_sec = inf\n",
         "prediction_obstacle_processing.history_moving_speed_mps = 0.1\n",
         "prediction_obstacle_processing.history_fit_residual_gate_m = 0\n",
         "prediction_obstacle_processing.history_window_sec = 0.1\n",
