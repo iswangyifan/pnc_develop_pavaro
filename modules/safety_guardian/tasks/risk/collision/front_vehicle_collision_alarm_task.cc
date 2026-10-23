@@ -8,17 +8,17 @@
 #include <cmath>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "common/logger.h"
 #include "common/types/trajectory_point.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
+#include "tasks/risk/collision/front_vehicle_risk.h"
 
 namespace deepway {
 namespace safety_guardian {
 namespace {
-
-constexpr double kCollisionUnsetSentinel = 1.0e8;
 
 const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
   switch (type) {
@@ -36,8 +36,8 @@ const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
 using classified_alarm::Yn;
 
 const char* MissReason(bool enabled, std::size_t processed_n,
-                       std::size_t vehicle_n, std::size_t region_n, bool raw_hit,
-                       bool active) {
+                       std::size_t vehicle_n, std::size_t region_n,
+                       bool raw_hit, bool active) {
   if (!enabled) {
     return "disabled";
   }
@@ -59,100 +59,6 @@ const char* MissReason(bool enabled, std::size_t processed_n,
   return "ok";
 }
 
-bool CollisionValueSet(double value) {
-  return std::isfinite(value) && value < kCollisionUnsetSentinel;
-}
-
-bool PassesCollisionTtc(const WorldModelObstacle& obstacle, double ttc_sec) {
-  const auto& collision = obstacle.collision_info;
-  if (!collision.has_collision || !CollisionValueSet(collision.ttc_sec)) {
-    return false;
-  }
-  return collision.ttc_sec >= 0.0 && collision.ttc_sec < ttc_sec;
-}
-
-bool CurrentlyRearOrigin(const WorldModelObstacle& obstacle) {
-  if (obstacle.region.front_driving_area) {
-    return false;
-  }
-  return obstacle.region.ego_rear_area;
-}
-
-bool CurrentlySideOrigin(const WorldModelObstacle& obstacle) {
-  if (obstacle.region.front_driving_area) {
-    return false;
-  }
-  return obstacle.region.ego_left_area || obstacle.region.ego_right_area;
-}
-
-bool IsFrontContactRegion(CollisionContactRegion region) {
-  return region == CollisionContactRegion::FRONT ||
-         region == CollisionContactRegion::FRONT_LEFT ||
-         region == CollisionContactRegion::FRONT_RIGHT;
-}
-
-bool IsCrossingContactRegion(CollisionContactRegion region) {
-  // Crossing FCW also accepts pure side first-entry (LEFT/RIGHT): lateral
-  // cut-through often hits the flank before the front bumper corner.
-  return IsFrontContactRegion(region) ||
-         region == CollisionContactRegion::LEFT ||
-         region == CollisionContactRegion::RIGHT;
-}
-
-bool InDrivingCorridor(const WorldModelObstacle& obstacle) {
-  if (obstacle.collision_info.has_collision) {
-    const CollisionContactRegion region =
-        obstacle.collision_info.contact_region;
-    if (IsFrontContactRegion(region)) {
-      // FRONT_* contact enters the corridor only together with the
-      // front-driving polygon. Contact alone is not enough.
-      return obstacle.region.front_driving_area;
-    }
-    if (region == CollisionContactRegion::REAR ||
-        region == CollisionContactRegion::REAR_LEFT ||
-        region == CollisionContactRegion::REAR_RIGHT ||
-        region == CollisionContactRegion::LEFT ||
-        region == CollisionContactRegion::RIGHT) {
-      return false;
-    }
-  }
-  return obstacle.region.front_driving_area;
-}
-
-bool InCrossingArea(const WorldModelObstacle& obstacle) {
-  if (!obstacle.collision_info.has_collision ||
-      !IsCrossingContactRegion(obstacle.collision_info.contact_region)) {
-    return false;
-  }
-  // Crossing polygon + front/side contact (not REAR_*) are both required.
-  return obstacle.region.left_crossing_area ||
-         obstacle.region.right_crossing_area;
-}
-
-// True when |heading_diff| is in (min, max). Invalid range disables the gate.
-bool PassesCrossingHeading(const WorldModelObstacle& obstacle,
-                           const EgoState& ego,
-                           const FrontVehicleCollisionAlarmConfig& config) {
-  const double min_deg = config.crossing_heading_min_deg;
-  const double max_deg = config.crossing_heading_max_deg;
-  if (!std::isfinite(min_deg) || !std::isfinite(max_deg) || min_deg >= max_deg) {
-    return true;
-  }
-  const double hd_deg = classified_alarm::HeadingAbsDiffDeg(obstacle, ego);
-  return hd_deg > min_deg && hd_deg < max_deg;
-}
-
-bool PassesCloseLongitudinal(const WorldModelObstacle& obstacle,
-                              double ego_front_offset_m,
-                              const FrontVehicleCollisionAlarmConfig& config) {
-  if (!(config.warning_longitudinal_distance_m > 0.0)) {
-    return false;
-  }
-  const double gap = FrontHardBrakeGapM(obstacle, ego_front_offset_m);
-  return std::isfinite(gap) && gap >= 0.0 &&
-         gap < config.warning_longitudinal_distance_m;
-}
-
 }  // namespace
 
 FrontVehicleCollisionAlarmTask::FrontVehicleCollisionAlarmTask(
@@ -168,21 +74,6 @@ void FrontVehicleCollisionAlarmTask::Reset() {
   confirmation_.Reset();
 }
 
-bool FrontVehicleCollisionAlarmTask::EvaluateDrivingCorridor(
-    const WorldModelObstacle& obstacle,
-    const FrontVehicleCollisionAlarmConfig& config,
-    double ego_front_offset_m) const {
-  return PassesCollisionTtc(obstacle, config.ttc_sec) ||
-         PassesCloseLongitudinal(obstacle, ego_front_offset_m, config);
-}
-
-bool FrontVehicleCollisionAlarmTask::EvaluateCrossing(
-    const WorldModelObstacle& obstacle, const EgoState& ego,
-    const FrontVehicleCollisionAlarmConfig& config) const {
-  return PassesCollisionTtc(obstacle, config.ttc_sec) &&
-         PassesCrossingHeading(obstacle, ego, config);
-}
-
 bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
                                              GuardianOutput* output) {
   (void)output;
@@ -192,7 +83,6 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
 
   FrontVehicleCollisionAlarmConfig config;
   double ego_front_offset_m = 6.521;
-  double lead_bound_margin_m = 0.0;
   const std::vector<double>* safety_dist_speed_kph = nullptr;
   const std::vector<double>* safety_dist_m = nullptr;
   double decel_gain = 1.0;
@@ -206,7 +96,6 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.front_vehicle_collision;
     ego_front_offset_m = root.ego_geometry.ego_front_offset_m;
-    lead_bound_margin_m = root.ego_region_map.front_driving_lead_bound_margin_m;
     safety_dist_speed_kph = &root.lon_brake.safety_dist_speed_kph;
     safety_dist_m = &root.lon_brake.safety_dist_m;
     decel_gain = root.lon_brake.decel_gain;
@@ -253,6 +142,7 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
                            root_config.risk.confirmation_max_gap_sec);
   RiskSeverity best_severity = RiskSeverity::NONE;
   const WorldModelObstacle* best_obstacle = nullptr;
+  std::vector<std::pair<const WorldModelObstacle*, RiskSeverity>> confirmed_targets;
   bool raw_hit = false;
   uint32_t hit_id = 0;
   std::size_t vehicle_n = 0;
@@ -271,151 +161,64 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       ADEBUG << "front vehicle skip oncoming id=" << obstacle.id;
       continue;
     }
-    const bool in_corridor = InDrivingCorridor(obstacle);
-    const bool in_crossing = InCrossingArea(obstacle);
-    const bool front_contact =
-        obstacle.collision_info.has_collision &&
-        IsFrontContactRegion(obstacle.collision_info.contact_region);
-    const bool collision_ttc_ok =
-        PassesCollisionTtc(obstacle, config.ttc_sec);
-    const bool inside_ds = classified_alarm::BumperGapInsideSafetyDist(
-        obstacle, ego, ego_front_offset_m, safety_dist_speed_kph, safety_dist_m,
-        root_config.ego_geometry.ego_half_width_m,
-        root_config.risk.imminent_safety_distance_ratio);
-    if (in_corridor || in_crossing || (front_contact && collision_ttc_ok) ||
-        inside_ds) {
+    const auto assessment =
+        AssessFrontVehicleRisk(obstacle, ego, frame->input_snapshot(), ego_path,
+                               root_config, config, grade_params);
+    if (assessment.in_corridor || assessment.in_crossing ||
+        (assessment.front_contact && assessment.collision_ttc_ok) ||
+        assessment.inside_ds) {
       ++region_n;
     }
-    if (!in_corridor && !in_crossing) {
-      if (CurrentlyRearOrigin(obstacle)) {
-        if (front_contact || inside_ds) {
-          ++skipped_rear_n;
-          ADEBUG << "front vehicle skip rear-origin FRONT contact id="
-                 << obstacle.id << " contact="
-                 << classified_alarm::ContactRegionName(
-                        obstacle.collision_info.contact_region)
-                 << " ttc=" << obstacle.collision_info.ttc_sec;
-        }
-        continue;
+    if (assessment.rear_origin || assessment.side_origin) {
+      if (assessment.front_contact || assessment.inside_ds) {
+        skipped_rear_n += assessment.rear_origin ? 1 : 0;
+        skipped_side_n += assessment.side_origin ? 1 : 0;
       }
-      if (CurrentlySideOrigin(obstacle)) {
-        if (front_contact || inside_ds) {
-          ++skipped_side_n;
-          ADEBUG << "front vehicle skip side-origin FRONT contact id="
-                 << obstacle.id << " contact="
-                 << classified_alarm::ContactRegionName(
-                        obstacle.collision_info.contact_region)
-                 << " ttc=" << obstacle.collision_info.ttc_sec;
-        }
-        continue;
-      }
-      if (!(front_contact && collision_ttc_ok) && !inside_ds) {
-        continue;
-      }
-    }
-
-    const bool close_ok =
-        PassesCloseLongitudinal(obstacle, ego_front_offset_m, config);
-    const bool corridor_lead_ok =
-        classified_alarm::CrossingCollisionWithinLeadRear(
-            obstacle, ego, frame->input_snapshot(), ego_path,
-            lead_bound_margin_m);
-    const bool crossing_lead_ok =
-        classified_alarm::CrossingCollisionWithinLeadRearAtTtc(
-            obstacle, ego, frame->input_snapshot(), ego_path,
-            lead_bound_margin_m);
-    const bool driving_hit =
-        in_corridor &&
-        EvaluateDrivingCorridor(obstacle, config, ego_front_offset_m) &&
-        corridor_lead_ok;
-    const bool crossing_heading_ok =
-        PassesCrossingHeading(obstacle, ego, config);
-    const bool crossing_hit =
-        in_crossing && EvaluateCrossing(obstacle, ego, config) &&
-        crossing_lead_ok;
-    const bool overlap_hit = !in_corridor && !in_crossing &&
-                             collision_ttc_ok && corridor_lead_ok;
-    const bool decel_hit =
-        in_corridor &&
-        classified_alarm::HasIndependentForwardDecelRisk(
-            obstacle, ego, ego_front_offset_m, grade_params) &&
-        classified_alarm::CurrentForwardTargetWithinLeadRear(
-            obstacle, ego, frame->input_snapshot(), ego_path,
-            lead_bound_margin_m);
-    const bool hit =
-        driving_hit || crossing_hit || overlap_hit || inside_ds || decel_hit;
-
-    const char* gate = "none";
-    if (inside_ds) {
-      gate = "inside_ds";
-    } else if (decel_hit) {
-      gate = "required_decel";
-    } else if (driving_hit) {
-      gate = collision_ttc_ok ? "corridor_coll_ttc" : "corridor_near";
-    } else if (crossing_hit) {
-      gate = "crossing_coll_ttc";
-    } else if (overlap_hit) {
-      gate = "overlap_coll_ttc";
-    } else if (!corridor_lead_ok) {
-      gate = "past_lead";
-    } else if (in_crossing && !crossing_lead_ok) {
-      gate = "past_lead_ttc";
-    } else if (in_crossing && !crossing_heading_ok) {
-      gate = "crossing_heading";
-    } else if (!collision_ttc_ok) {
-      gate = "coll_ttc";
-    } else {
-      gate = "fail_gates";
+      continue;
     }
 
     ADEBUG << "front vehicle cand id=" << obstacle.id
-          << " type=" << ObstacleTypeName(obstacle.type)
-          << " static=" << Yn(obstacle.is_static)
-          << " s=" << obstacle.sl_coordinate.SL_s
-          << " l=" << obstacle.sl_coordinate.SL_l
-          << " l_dot=" << obstacle.sl_coordinate.SL_l_dot
-          << " corridor=" << Yn(in_corridor)
-          << " cross_L=" << Yn(obstacle.region.left_crossing_area)
-          << " cross_R=" << Yn(obstacle.region.right_crossing_area)
-          << " hd_deg=" << classified_alarm::HeadingAbsDiffDeg(obstacle, ego)
-          << "/" << config.crossing_heading_min_deg << "~"
-          << config.crossing_heading_max_deg
-          << " cross_hd_ok=" << Yn(crossing_heading_ok)
-          << " coll=" << Yn(obstacle.collision_info.has_collision)
-          << " ev=" << Yn(obstacle.collision_info.evaluated)
-          << " contact="
-          << classified_alarm::ContactRegionName(
-                 obstacle.collision_info.contact_region)
-          << " coll_ttc=" << obstacle.collision_info.ttc_sec << "/"
-          << config.ttc_sec << " coll_ttc_ok=" << Yn(collision_ttc_ok)
-          << " gap=" << (obstacle.sl_coordinate.SL_s -
-                         std::max(0.0, ego_front_offset_m))
-          << "/" << config.warning_longitudinal_distance_m
-          << " close_ok=" << Yn(close_ok)
-          << " path_s=" << obstacle.collision_info.path_s
-          << " vx_rel=" << obstacle.vel_x_rel
-          << " driving_hit=" << Yn(driving_hit)
-          << " crossing_hit=" << Yn(crossing_hit)
-          << " overlap_hit=" << Yn(overlap_hit)
-          << " inside_ds=" << Yn(inside_ds)
-          << " corridor_lead_ok=" << Yn(corridor_lead_ok)
-          << " crossing_lead_ok=" << Yn(crossing_lead_ok)
-          << " gate=" << gate << " hit=" << Yn(hit);
-    if (hit) {
+           << " type=" << ObstacleTypeName(obstacle.type)
+           << " static=" << Yn(obstacle.is_static)
+           << " s=" << obstacle.sl_coordinate.SL_s
+           << " l=" << obstacle.sl_coordinate.SL_l
+           << " l_dot=" << obstacle.sl_coordinate.SL_l_dot
+           << " corridor=" << Yn(assessment.in_corridor)
+           << " cross_L=" << Yn(obstacle.region.left_crossing_area)
+           << " cross_R=" << Yn(obstacle.region.right_crossing_area)
+           << " hd_deg=" << classified_alarm::HeadingAbsDiffDeg(obstacle, ego)
+           << "/" << config.crossing_heading_min_deg << "~"
+           << config.crossing_heading_max_deg
+           << " cross_hd_ok=" << Yn(assessment.crossing_heading_ok)
+           << " coll=" << Yn(obstacle.collision_info.has_collision)
+           << " ev=" << Yn(obstacle.collision_info.evaluated) << " contact="
+           << classified_alarm::ContactRegionName(
+                  obstacle.collision_info.contact_region)
+           << " coll_ttc=" << obstacle.collision_info.ttc_sec << "/"
+           << config.ttc_sec
+           << " coll_ttc_ok=" << Yn(assessment.collision_ttc_ok) << " gap="
+           << FrontHardBrakeGapM(obstacle, ego_front_offset_m)
+           << "/" << config.warning_longitudinal_distance_m
+           << " close_ok=" << Yn(assessment.close_ok)
+           << " path_s=" << obstacle.collision_info.path_s
+           << " vx_rel=" << obstacle.vel_x_rel
+           << " driving_hit=" << Yn(assessment.driving_hit)
+           << " crossing_hit=" << Yn(assessment.crossing_hit)
+           << " overlap_hit=" << Yn(assessment.overlap_hit)
+           << " inside_ds=" << Yn(assessment.inside_ds)
+           << " corridor_lead_ok=" << Yn(assessment.corridor_lead_ok)
+           << " crossing_lead_ok=" << Yn(assessment.crossing_lead_ok)
+           << " gate=" << assessment.gate << " hit=" << Yn(assessment.hit);
+    if (assessment.hit) {
       raw_hit = true;
-      const RiskSeverity severity =
-          classified_alarm::CapObstacleEvidenceSeverity(
-              classified_alarm::GradeTtcAndDecelProximity(
-                  obstacle, ego, ego_front_offset_m, grade_params),
-              &obstacle);
-      const bool critical =
-          classified_alarm::HasEvaluatedFrontCollision(obstacle) &&
-          classified_alarm::IsCriticalCollision(severity, obstacle,
-                                                config.ttc_sec) &&
-          obstacle.collision_info.ttc_sec < config.ttc_sec;
-      const bool confirmed = confirmation_.Observe(
-          obstacle.id, required_frames, critical,
-          root_config.risk.critical_confirm_frames);
+      const RiskSeverity severity = assessment.severity;
+      const bool critical = assessment.critical;
+      const bool confirmed =
+          confirmation_.Observe(obstacle.id, required_frames, critical,
+                                root_config.risk.critical_confirm_frames);
+      if (confirmed) {
+        confirmed_targets.emplace_back(&obstacle, severity);
+      }
       if (confirmed && classified_alarm::BetterCollisionCandidate(
                            severity, obstacle, best_severity, best_obstacle)) {
         best_obstacle = &obstacle;
@@ -430,27 +233,33 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
   alarm->active = best_obstacle != nullptr;
   if (alarm->active) {
     alarms->front_warn.active = true;
-    const WorldModelObstacle* hit_obs = best_obstacle;
-    const RiskSeverity severity = best_severity;
-    classified_alarm::AppendClassifiedEvidenceWithSeverity(
-        &frame->mutable_safety_codriver_model()->risk_ledger,
-        RiskType::FRONT_VEHICLE, severity, "front_vehicle_collision",
-        RiskDirection::FRONT, false, false, true, hit_obs, &ego,
-        hit_obs == nullptr
-            ? std::nullopt
-            : classified_alarm::OptionalRequiredEgoDecel(
-                  *hit_obs, ego, ego_front_offset_m, &grade_params),
-        ego_front_offset_m, hit_obs == nullptr ? nullptr : &grade_params);
+    const auto append_evidence = [&](const WorldModelObstacle* obstacle,
+                                     RiskSeverity severity) {
+      classified_alarm::AppendClassifiedEvidenceWithSeverity(
+          &frame->mutable_safety_codriver_model()->risk_ledger,
+          RiskType::FRONT_VEHICLE, severity, "front_vehicle_collision",
+          RiskDirection::FRONT, false, false, true, obstacle, &ego,
+          classified_alarm::OptionalRequiredEgoDecel(
+              *obstacle, ego, ego_front_offset_m, &grade_params),
+          ego_front_offset_m, &grade_params);
+    };
+    // Preserve the representative alarm first, but retain every confirmed
+    // target so response aggregation cannot lose a stronger brake request.
+    append_evidence(best_obstacle, best_severity);
+    for (const auto& target : confirmed_targets) {
+      if (target.first != best_obstacle) {
+        append_evidence(target.first, target.second);
+      }
+    }
   }
   {
     std::ostringstream info;
     info << "front vehicle collision: active=" << Yn(alarm->active)
          << " raw_pred=" << raw_pred_n << " processed=" << processed_n
          << " vehicle=" << vehicle_n << " region=" << region_n
-         << " skip_rear=" << skipped_rear_n
-         << " skip_side=" << skipped_side_n << " hit_id=" << hit_id
-         << " consecutive=" << consecutive_hit_frames_ << "/"
-         << required_frames << " raw_hit=" << Yn(raw_hit);
+         << " skip_rear=" << skipped_rear_n << " skip_side=" << skipped_side_n
+         << " hit_id=" << hit_id << " consecutive=" << consecutive_hit_frames_
+         << "/" << required_frames << " raw_hit=" << Yn(raw_hit);
     if (!alarm->active) {
       info << " miss="
            << MissReason(true, processed_n, vehicle_n, region_n, raw_hit,

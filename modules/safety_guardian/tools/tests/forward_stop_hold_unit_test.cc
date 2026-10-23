@@ -8,6 +8,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <variant>
 
 #include "common/config/safety_guardian_config_loader.h"
 #include "common/ego/ego_predicted_trajectory_builder.h"
@@ -151,8 +152,8 @@ void TestRetainsBrakeAcrossLowSpeedRiskReset() {
           "reproduce risk disappearance after speed gate/collision clearance");
       const auto output = runner.Run(&frame);
       Check(output.decelerate_isvalid &&
-                std::fabs(output.decelerate + 2.0) < 1e-6,
-            "low-speed risk disappearance must retain default -2 brake");
+                std::fabs(output.decelerate + 3.0) < 1e-6,
+            "inside safety distance low-speed risk reset must retain -3 brake");
       Check(
           output.reason.find("forward stop hold") != std::string::npos,
           "retained action reports stop hold instead of tight-curve admission");
@@ -243,6 +244,7 @@ void TestHoldCapabilityAndInterruptedRelease() {
   auto overlap = MakeFrame(2, 0.0, true);
   overlap.mutable_world_model()->processed_prediction_obstacles.front().x = 5.8;
   auto *limits = &overlap.mutable_ego_model()->capability_limits;
+  overlap.mutable_ego_model()->has_capability_limits = true;
   limits->valid = true;
   limits->max_brake_deceleration_mps2 = -0.4;
   limits->min_allowed_decelerate_mps2 = -0.4;
@@ -269,15 +271,24 @@ void TestHoldCapabilityAndInterruptedRelease() {
   calibrated.Arm();
   auto held = MakeFrame(2, 0.0, true);
   output = calibrated.Run(&held);
+  Check(output.decelerate_isvalid && std::fabs(output.decelerate + 3.0) < 1e-6,
+        "inside safety distance floor overrides a weaker holding calibration");
+  auto outside = MakeFrame(3, 0.0, true, 4.0);
+  outside.mutable_world_model()->processed_prediction_obstacles.front()
+      .sl_coordinate.SL_s = 20.0;
+  output = calibrated.Run(&outside);
   Check(output.decelerate_isvalid && std::fabs(output.decelerate + 0.6) < 1e-6,
-        "holding calibration below intelligent-brake floor is respected");
+        "outside safety distance the holding calibration is respected");
 }
 
 void TestConfiguration() {
   const std::string path = "/tmp/forward_stop_hold_unit_test.conf";
   for (const auto &text : {"lon_brake.stop_hold_enter_speed_mps = "
                            "0.7\nlon_brake.stop_hold_decel_mps2 = 1.3\n"
-                           "lon_brake.stop_hold_release_margin_m = 1.5\n",
+                           "lon_brake.stop_hold_release_margin_m = 1.5\n"
+                           "lon_brake.inside_safety_dist_min_decel_mps2 = 3.5\n",
+                           "lon_brake.inside_safety_dist_min_decel_mps2 = 0\n",
+                           "lon_brake.inside_safety_dist_min_decel_mps2 = -1\n",
                            "lon_brake.stop_hold_decel_mps2 = 0\n",
                            "lon_brake.stop_hold_enter_speed_mps = -1\n",
                            "lon_brake.stop_hold_release_margin_m = -1\n"}) {
@@ -290,8 +301,9 @@ void TestConfiguration() {
     const bool valid = LoadSafetyGuardianConfig(path, &config, &error);
     if (config.lon_brake.stop_hold_enter_speed_mps == 0.7) {
       Check(valid && config.lon_brake.stop_hold_decel_mps2 == 1.3 &&
-                config.lon_brake.stop_hold_release_margin_m == 1.5,
-            "stop-hold calibration loads");
+                config.lon_brake.stop_hold_release_margin_m == 1.5 &&
+                config.lon_brake.inside_safety_dist_min_decel_mps2 == 3.5,
+            "stop-hold and safety-distance brake calibration loads");
     } else {
       Check(!valid && !error.empty(),
             "invalid stop-hold calibration is rejected");
@@ -312,7 +324,7 @@ void TestReappearingRiskCannotWeakenStopHold() {
 
     // Frame 483: an IMMINENT front VRU reappears at 0.304905 m/s.
     // Its a_req is only about 0.177 m/s^2, so ordinary intelligent braking
-    // requests the 1 m/s^2 floor. An already armed stop hold must keep 2.
+    // requests the 1 m/s^2 floor. Inside 3m, braking and stop hold must keep 3.
     auto weak = MakeFrame(2, 0.304905, tight, 1.210673);
     auto &obstacle =
         weak.mutable_world_model()->processed_prediction_obstacles.front();
@@ -329,18 +341,18 @@ void TestReappearingRiskCannotWeakenStopHold() {
     AddFrontRisk(&weak, RiskSeverity::IMMINENT);
     auto output = runner.Run(&weak);
     Check(
-        output.decelerate_isvalid && std::fabs(output.decelerate + 2.0) < 1e-6,
-        "reappearing weak front risk must not reduce stop hold from -2 to -1");
+        output.decelerate_isvalid && std::fabs(output.decelerate + 3.0) < 1e-6,
+        "reappearing weak front risk inside safety distance must retain -3");
     Check(std::fabs(weak.safety_codriver_model()
                         .action_workspace.selected_trajectory()
                         .deceleration_mps2 -
-                    2.0) < 1e-6,
+                    3.0) < 1e-6,
           "selected trajectory and actual stop-hold command stay consistent");
     const auto& response = weak.safety_codriver_model()
                                .action_workspace.selected_trajectory().points;
     Check(!response.empty() &&
-              std::fabs(response.front().acceleration + 2.0) < 1e-6,
-          "response trajectory must use the same -2 deceleration as the command");
+              std::fabs(response.front().acceleration + 3.0) < 1e-6,
+          "response trajectory must use the same -3 deceleration as the command");
 
     auto strong = MakeFrame(3, 0.3, tight);
     auto &braking_target =
@@ -355,25 +367,27 @@ void TestReappearingRiskCannotWeakenStopHold() {
     auto disappeared = MakeFrame(4, 0.14, tight);
     output = runner.Run(&disappeared);
     Check(
-        output.decelerate_isvalid && std::fabs(output.decelerate + 2.0) < 1e-6,
-        "risk disappearing again returns to -2 stop hold");
+        output.decelerate_isvalid && std::fabs(output.decelerate + 3.0) < 1e-6,
+        "risk disappearing inside safety distance retains -3 stop hold");
   }
 }
 
-void TestLongitudinalReleaseMargin() {
+void TestLongitudinalReleaseMargin(bool is_platoon_lead = false) {
   Runner runner;
   auto config = runner.injector->internal()->config();
   config.lon_brake.safety_dist_speed_kph = {0.0, 10.0};
   config.lon_brake.safety_dist_m = {3.0, 3.0};
   runner.injector->internal()->set_config(config);
   runner.Arm();
+  const double release_gap = is_platoon_lead ? 3.5 : 4.0;
   auto at_gap = [&](uint64_t sequence, double buffered_gap) {
     auto frame = MakeFrame(sequence, 0.0, true, 0.0, true);
-    auto &obstacle =
+    auto& obstacle =
         frame.mutable_world_model()->processed_prediction_obstacles.front();
     obstacle.heading = 0.0;
     obstacle.length = 0.6;
     obstacle.width = 0.6;
+    obstacle.is_platoon_lead = is_platoon_lead;
     obstacle.x = config.ego_geometry.ego_front_offset_m + buffered_gap +
                  obstacle.length * 0.5 +
                  PredictionObstacleBufferM(config.prediction_obstacle_collision,
@@ -381,22 +395,164 @@ void TestLongitudinalReleaseMargin() {
     return frame;
   };
   for (uint64_t sequence = 2; sequence <= 5; ++sequence) {
-    auto frame = at_gap(sequence, sequence == 2 ? 3.01 : 3.99);
+    auto frame = at_gap(
+        sequence, sequence == 2 ? release_gap - 0.99 : release_gap - 0.01);
     Check(runner.Run(&frame).decelerate_isvalid &&
               runner.injector->internal()->planning_clear_exit_count() == 0,
-          "3m safety gap plus 1m margin retains brake until target clears 4m");
+          "target safety gap plus 1m margin retains brake until target clears");
   }
-  auto clear_once = at_gap(6, 4.01);
+  auto clear_once = at_gap(6, release_gap + 0.01);
   Check(runner.Run(&clear_once).decelerate_isvalid,
         "clearing release margin once still retains brake");
-  auto returns = at_gap(7, 3.99);
+  auto returns = at_gap(7, release_gap - 0.01);
   Check(runner.Run(&returns).decelerate_isvalid &&
             runner.injector->internal()->planning_clear_exit_count() == 0,
         "returning inside release margin resets confirmation");
   for (uint64_t sequence = 8; sequence <= 10; ++sequence) {
-    auto clear = at_gap(sequence, 4.01);
-    Check(runner.Run(&clear).decelerate_isvalid == (sequence < 10),
-          "target beyond 4m with safe plan releases after three clear frames");
+    auto clear = at_gap(sequence, release_gap + 0.01);
+    Check(
+        runner.Run(&clear).decelerate_isvalid == (sequence < 10),
+        "target beyond release gap with safe plan releases after three frames");
+  }
+}
+
+void TestLeadExternalIdKeepsStopHold() {
+  Runner runner;
+  auto config = runner.injector->internal()->config();
+  config.lon_brake.safety_dist_m = {3.0, 3.0, 3.0, 3.0, 4.0, 4.5};
+  runner.injector->internal()->set_config(config);
+  auto initial = MakeFrame(1, 0.8, false);
+  AddFrontRisk(&initial);
+  auto* evidence = &initial.mutable_safety_codriver_model()
+                        ->risk_ledger.mutable_evidences()->front();
+  evidence->type = RiskType::PLATOON_LEAD_FCW;
+  std::get<ObstacleCollisionDetails>(evidence->details).target_id = "E2521_1455";
+  auto& lead = initial.mutable_world_model()->processed_prediction_obstacles.front();
+  lead.is_platoon_lead = true;
+  lead.platoon_target_id = "E2521_1455";
+  runner.Run(&initial);
+  Check(runner.injector->internal()->forward_stop_hold.armed,
+        "released lead brake arms ordinary stop hold");
+  for (uint64_t sequence = 2; sequence <= 5; ++sequence) {
+    auto frame = MakeFrame(sequence, 0.1, false);
+    auto& target = frame.mutable_world_model()->processed_prediction_obstacles.front();
+    target.is_platoon_lead = true;
+    target.platoon_target_id = "E2521_1455";
+    target.id = 0;  // The V2V external identity survives a numeric ID reset.
+    const double gap = sequence == 3 ? 2.75 : 2.49;
+    target.heading = 0.0;
+    target.length = 0.6;
+    target.width = 0.6;
+    target.x = config.ego_geometry.ego_front_offset_m + gap + 0.3;
+    target.sl_coordinate.SL_s = target.x;
+    const auto output = runner.Run(&frame);
+    const double expected_decel = gap < 2.5 ? 3.0 : 2.0;
+    Check(output.decelerate_isvalid &&
+              std::fabs(output.decelerate + expected_decel) < 1e-6,
+          "lead external ID applies the -3 hold floor only inside reduced gap");
+  }
+}
+
+void TestInsideSafetyDistanceBrakeFloor() {
+  struct TestCase {
+    double speed;
+    double gap;
+    double target_speed;
+    double target_accel;
+    double capability;
+    double expected_decel;
+    double min_decel = 3.0;
+    bool speed_based_margin = false;
+    double lead_expected_decel = -1.0;
+  };
+  // The replay used v=0.517578m/s and gap=1.781749m. Its raw a_req is
+  // 1.6073m/s^2; the command floor must apply before tracking, including v=0.
+  for (const auto type :
+       {RiskType::FRONT_VEHICLE, RiskType::PLATOON_LEAD_FCW}) {
+    for (const auto& test :
+         {TestCase{0.517578, 1.781749, 0.0, 0.0, 5.0, 3.0},
+          TestCase{0.1, 2.99, 0.0, 0.0, 5.0, 3.0, 3.0, false, 1.0},
+          TestCase{0.0, 1.78, 0.0, 0.0, 5.0, 3.0},
+          TestCase{0.5, 3.0, 0.5, 0.0, 5.0, 3.0, 3.0, false, 0.0},
+          TestCase{0.517578, 3.01, 0.0, 0.0, 5.0, 1.607321915704, 3.0, false,
+                   1.0},
+          TestCase{0.5, 3.01, 0.5, 0.0, 5.0, 0.0},
+          TestCase{0.517578, 1.78, 0.0, -1.5, 5.0, 3.407321915704},
+          TestCase{2.0, 1.78, 0.0, 0.0, 5.0, 5.0},
+          TestCase{0.517578, 1.78, 0.0, 0.0, 2.0, 2.0},
+          TestCase{0.517578, 1.78, 0.0, 0.0, 5.0, 3.5, 3.5},
+          TestCase{10.0, 2.5, 10.0, 0.0, 5.0, 3.0, 3.0, true},
+          TestCase{10.0, 3.5, 10.0, 0.0, 5.0, 3.0, 3.0, true, 0.0},
+          TestCase{0.5, 2.5, 0.5, 0.0, 5.0, 3.0},
+          TestCase{0.5, 2.51, 0.5, 0.0, 5.0, 3.0, 3.0, false, 0.0}}) {
+      const double expected_decel =
+          type == RiskType::PLATOON_LEAD_FCW && test.lead_expected_decel >= 0.0
+              ? test.lead_expected_decel
+              : test.expected_decel;
+      Runner runner;
+      auto config = runner.injector->internal()->config();
+      config.lon_brake.safety_dist_speed_kph = {0.0, 10.0};
+      config.lon_brake.safety_dist_m = {3.0, 3.0};
+      config.lon_brake.response_time_sec = 0.5;
+      config.lon_brake.inside_safety_dist_min_decel_mps2 = test.min_decel;
+      if (test.speed_based_margin) {
+        // d_s(v_rel=0)=2m, d_s(v_ego=36km/h)=3.8m: entry follows ego speed.
+        config.lon_brake.safety_dist_speed_kph = {0.0, 40.0};
+        config.lon_brake.safety_dist_m = {2.0, 4.0};
+      }
+      runner.injector->internal()->set_config(config);
+      auto frame = MakeFrame(1, test.speed, true, 0.0);
+      auto& target =
+          frame.mutable_world_model()->processed_prediction_obstacles.front();
+      target.type = WorldModelObstacle::ObstacleType::VEHICLE;
+      target.heading = 0.0;
+      target.length = 2.0;
+      target.width = 2.0;
+      target.x = config.ego_geometry.ego_front_offset_m + test.gap + 1.0;
+      target.sl_coordinate.SL_s = target.x;
+      target.vx = test.target_speed;
+      target.ax = test.target_accel;
+      target.has_acceleration = true;
+      target.is_static = test.target_speed == 0.0;
+      target.is_platoon_lead = type == RiskType::PLATOON_LEAD_FCW;
+      auto* limits = &frame.mutable_ego_model()->capability_limits;
+      frame.mutable_ego_model()->has_capability_limits = true;
+      limits->valid = true;
+      limits->max_brake_deceleration_mps2 = -test.capability;
+      limits->min_allowed_decelerate_mps2 = -test.capability;
+      AddFrontRisk(&frame, RiskSeverity::IMMINENT);
+      frame.mutable_safety_codriver_model()
+          ->risk_ledger.mutable_evidences()
+          ->front()
+          .type = type;
+      const auto output = runner.Run(&frame);
+      Check(std::fabs(output.decelerate + expected_decel) < 1e-6 &&
+                output.decelerate_isvalid == (expected_decel > 0.0),
+            "lead/ordinary forward brake respects safety floor, stronger "
+            "demand, zero demand outside margin and capability cap");
+      const auto& selected =
+          frame.safety_codriver_model().action_workspace.selected_trajectory();
+      if (std::fabs(output.decelerate + expected_decel) >= 1e-6 ||
+          std::fabs(selected.deceleration_mps2 - expected_decel) >= 1e-6) {
+        std::cerr << "brake case: type=" << static_cast<int>(type)
+                  << " speed=" << test.speed << " gap=" << test.gap
+                  << " target_speed=" << test.target_speed
+                  << " target_accel=" << test.target_accel
+                  << " capability=" << test.capability
+                  << " expected=" << expected_decel
+                  << " output=" << output.decelerate
+                  << " selected=" << selected.deceleration_mps2 << '\n';
+      }
+      Check(std::fabs(selected.deceleration_mps2 - expected_decel) < 1e-6,
+            "selected trajectory uses the same safety-distance brake floor");
+      if (expected_decel > 0.0) {
+        Check(!selected.points.empty() &&
+                  std::fabs(selected.points.front().acceleration +
+                            (test.speed > 0.0 ? expected_decel : 0.0)) < 1e-6,
+              "moving response uses command deceleration; stopped path stays "
+              "at rest");
+      }
+    }
   }
 }
 
@@ -412,8 +568,11 @@ int main() {
   TestMissingTargetFreshInputAndReset();
   TestHoldCapabilityAndInterruptedRelease();
   TestLongitudinalReleaseMargin();
+  TestLongitudinalReleaseMargin(true);
   TestReappearingRiskCannotWeakenStopHold();
   TestConfiguration();
+  TestLeadExternalIdKeepsStopHold();
+  TestInsideSafetyDistanceBrakeFloor();
   if (failures == 0) std::cout << "forward stop hold tests passed\n";
   return failures == 0 ? 0 : 1;
 }

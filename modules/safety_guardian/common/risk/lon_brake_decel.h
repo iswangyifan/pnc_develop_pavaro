@@ -24,6 +24,8 @@ constexpr double kLonBrakeMinLeadSpeedMps = -2.0;
 constexpr double kLonBrakeMinLeadAccelMps2 = -7.0;
 constexpr double kLonBrakeAccelDeadbandMps2 = 0.3;
 constexpr double kLonBrakeUnsetGapSentinel = 1.0e8;
+// Leave room for the primary driver's lead-following stop target.
+constexpr double kPlatoonLeadSafetyDistReductionM = 0.5;
 
 // Unclamped avoidance decel. Command clamp is applied later via capability.
 struct LonBrakeKinematics {
@@ -85,11 +87,16 @@ inline double ObstacleLongitudinalHalfExtentM(double heading_rel_rad,
          std::abs(half_w * std::sin(heading_rel_rad));
 }
 
-// Current bumper-to-bumper gap: ego front bumper to the near (rear) face of
-// the obstacle box. `SL_s` / `x` are the obstacle center. Do not use future
-// overlap `path_s`.
+// Current gap from enrichment: minimum obstacle-contour station minus maximum
+// tractor-front station on one reference. No future overlap path_s is used.
+// The legacy approximation is only for inputs that have not been enriched.
 inline double FrontHardBrakeGapM(const WorldModelObstacle& obstacle,
                                  double ego_front_offset_m) {
+  if (obstacle.front_gap.evaluated) {
+    return obstacle.front_gap.valid
+               ? obstacle.front_gap.gap_m
+               : std::numeric_limits<double>::quiet_NaN();
+  }
   const double front = std::max(0.0, ego_front_offset_m);
   if (std::isfinite(obstacle.sl_coordinate.SL_s)) {
     const double heading_rel =
@@ -122,26 +129,43 @@ inline double RearApproachGapM(const WorldModelObstacle& obstacle,
   return ego_rear_x - (obstacle.sl_coordinate.SL_s + half);
 }
 
+// Absolute near-point station, for lead-bound comparisons; this is not a gap.
+inline double FrontObstacleNearSM(const WorldModelObstacle& obstacle) {
+  if (obstacle.front_gap.evaluated) {
+    return obstacle.front_gap.valid
+               ? obstacle.front_gap.near_s
+               : std::numeric_limits<double>::quiet_NaN();
+  }
+  return FrontHardBrakeGapM(obstacle, 0.0);
+}
+
 // Stop residual d_s from the configured relative-speed table. Empty or
 // mismatched tables fall back to RssSafeDistanceBufferM (same default).
+// Only the designated platoon lead uses d_s - 0.5m, clamped at zero.
 inline double LonBrakeSafetyDistM(double v_rel_mps,
                                   const std::vector<double>& speed_kph,
-                                  const std::vector<double>& dist_m) {
+                                  const std::vector<double>& dist_m,
+                                  bool is_platoon_lead = false) {
+  double safety_dist_m = 0.0;
   if (speed_kph.size() != dist_m.size() || speed_kph.empty()) {
-    return RssSafeDistanceBufferM(v_rel_mps * 3.6);
+    safety_dist_m = RssSafeDistanceBufferM(v_rel_mps * 3.6);
+  } else {
+    safety_dist_m = PiecewiseClampLookup(speed_kph.data(), dist_m.data(),
+                                         static_cast<int>(speed_kph.size()),
+                                         v_rel_mps * 3.6);
   }
-  return std::max(0.0, PiecewiseClampLookup(
-                           speed_kph.data(), dist_m.data(),
-                           static_cast<int>(speed_kph.size()), v_rel_mps * 3.6));
+  return std::max(
+      0.0, safety_dist_m -
+               (is_platoon_lead ? kPlatoonLeadSafetyDistReductionM : 0.0));
 }
 
 inline LonBrakeKinematics ComputeLonBrakeKinematics(
     double ego_speed_mps, double lead_speed_mps, double lead_accel_mps2,
     bool has_acceleration, double gap_m,
     const std::vector<double>& safety_dist_speed_kph = {},
-    const std::vector<double>& safety_dist_m = {},
-    double decel_gain = 1.0,
-    double response_time_sec = kLonBrakeResponseTimeSec) {
+    const std::vector<double>& safety_dist_m = {}, double decel_gain = 1.0,
+    double response_time_sec = kLonBrakeResponseTimeSec,
+    bool is_platoon_lead = false) {
   LonBrakeKinematics out;
   const bool gap_valid =
       std::isfinite(gap_m) && gap_m >= 0.0 && gap_m < kLonBrakeUnsetGapSentinel;
@@ -151,18 +175,20 @@ inline LonBrakeKinematics ComputeLonBrakeKinematics(
   const double ego_speed = std::max(0.0, ego_speed_mps);
   out.gap_m = gap_m;
   out.v_lead_mps = std::isfinite(lead_speed_mps)
-      ? std::max(kLonBrakeMinLeadSpeedMps, lead_speed_mps) : 0.0;
+                       ? std::max(kLonBrakeMinLeadSpeedMps, lead_speed_mps)
+                       : 0.0;
   out.v_rel_mps = std::max(0.0, ego_speed - out.v_lead_mps);
-  out.safety_dist_m =
-      LonBrakeSafetyDistM(out.v_rel_mps, safety_dist_speed_kph, safety_dist_m);
+  out.safety_dist_m = LonBrakeSafetyDistM(out.v_rel_mps, safety_dist_speed_kph,
+                                          safety_dist_m, is_platoon_lead);
   const double response_time =
       (std::isfinite(response_time_sec) && response_time_sec >= 0.0)
           ? response_time_sec
           : kLonBrakeResponseTimeSec;
   double brake_distance =
       gap_m - out.safety_dist_m - response_time * out.v_rel_mps;
-  brake_distance = std::min(kLonBrakeMaxBrakeDistanceM,
-                            std::max(kLonBrakeMinBrakeDistanceM, brake_distance));
+  brake_distance =
+      std::min(kLonBrakeMaxBrakeDistanceM,
+               std::max(kLonBrakeMinBrakeDistanceM, brake_distance));
   out.s_brake_m = brake_distance;
   out.s_brake_at_min =
       brake_distance <= kLonBrakeMinBrakeDistanceM + 1.0e-9;
@@ -183,8 +209,9 @@ inline LonBrakeKinematics ComputeLonBrakeKinematics(
 
 // Shared input contract for classified forward risk and intelligent braking.
 inline LonBrakeKinematics ComputeObstacleLonBrakeKinematics(
-    const EgoState& ego, double ego_speed_mps, const WorldModelObstacle& obstacle,
-    double gap_m, const std::vector<double>& safety_dist_speed_kph,
+    const EgoState& ego, double ego_speed_mps,
+    const WorldModelObstacle& obstacle, double gap_m,
+    const std::vector<double>& safety_dist_speed_kph,
     const std::vector<double>& safety_dist_m, double decel_gain,
     double response_time_sec) {
   return ComputeLonBrakeKinematics(
@@ -192,7 +219,8 @@ inline LonBrakeKinematics ComputeObstacleLonBrakeKinematics(
       ObstacleLongitudinalSpeedMps(obstacle, ego.loc_heading),
       ObstacleLongitudinalAccelMps2(obstacle, ego.loc_heading),
       obstacle.speed_accel_filter.valid || obstacle.has_acceleration, gap_m,
-      safety_dist_speed_kph, safety_dist_m, decel_gain, response_time_sec);
+      safety_dist_speed_kph, safety_dist_m, decel_gain, response_time_sec,
+      obstacle.is_platoon_lead);
 }
 
 inline bool IsOncomingObstacleForLonBrake(const WorldModelObstacle& obstacle,

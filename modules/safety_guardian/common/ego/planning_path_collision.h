@@ -43,6 +43,14 @@ bool PredictedTrajectoryHasImminentCollision(
     const EgoPredictedTrajectory& predicted, const Frame& frame,
     const SafetyGuardianConfig& config);
 
+// Caller-specified horizon for action admission. Uses risk-task buffers,
+// current_escape_occ_enabled and excludes targets currently behind the ego.
+bool QueryResponsePathCollision(const EgoPredictedTrajectory& predicted,
+                                const Frame& frame,
+                                const SafetyGuardianConfig& config,
+                                double horizon_sec,
+                                std::vector<PathCollisionTarget>* targets);
+
 // Followed/regenerated escape path still has geometric imminent collision.
 bool EscapePathHasImminentCollision(const Frame& frame,
                                     const SafetyInternal& internal);

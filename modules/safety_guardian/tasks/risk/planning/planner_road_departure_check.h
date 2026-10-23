@@ -6,7 +6,6 @@
 #define SAFETY_GUARDIAN_TASKS_RISK_PLANNING_PLANNER_ROAD_DEPARTURE_CHECK_H_
 
 #include <cstddef>
-#include <cstdint>
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
@@ -24,16 +23,6 @@ class PlannerRoadDepartureCheck {
   PlanningMonitorCheckResult Check(const Frame& frame,
                                    const PlanningMonitorConfig& config,
                                    double ego_half_width_m);
-
-  // Stateless handback check of the unadjusted planning prediction. Uses its
-  // already buffered polygons, including t=0 and both trailer sides. Check
-  // current-body risk directly; a predicted WARNING alone does not block exit.
-  // Explicit virtual edges provide coverage without imposing a hard boundary;
-  // missing coverage on a previously departing side cannot confirm clear.
-  static bool IsPlanningTrajectoryBoundaryClear(
-      const Frame& frame, const SafetyGuardianConfig& config,
-      double horizon_sec, uint8_t required_sides,
-      std::string* reason);
 
  private:
   struct BoundaryHit {

@@ -565,6 +565,7 @@ export function App(): JSX.Element {
     () => loadEgoKinematicPredictSettings().horizonSec,
   );
   const [showDebugInfo, setShowDebugInfo] = useState(true);
+  const [accelerationObstacleId, setAccelerationObstacleId] = useState<number | null>(null);
   const [showCustomPlots, setShowCustomPlots] = useState(false);
   const [selectedLateralEscapeCandidateId, setSelectedLateralEscapeCandidateId] =
     useState<string | null>(null);
@@ -2089,6 +2090,8 @@ export function App(): JSX.Element {
             frames={frames}
             currentIndex={currentIndex}
             onSelectFrame={selectFrame}
+            accelerationObstacleId={accelerationObstacleId}
+            onSelectAccelerationObstacle={setAccelerationObstacleId}
             activeLateralEscapeCandidateId={activeLateralEscapeCandidateId}
             currentFrame={currentFrame}
             onOpenTaskTiming={openTaskTimingAnalysis}

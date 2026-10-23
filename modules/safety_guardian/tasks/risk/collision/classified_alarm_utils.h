@@ -587,7 +587,7 @@ inline bool CurrentForwardTargetWithinLeadRear(
   if (!LeadRearPathS(input, ego, path, margin_m, &lead_rear_s)) {
     return true;
   }
-  const double target_rear_s = FrontHardBrakeGapM(obstacle, 0.0);
+  const double target_rear_s = FrontObstacleNearSM(obstacle);
   return std::isfinite(target_rear_s) && target_rear_s < 1.0e8 &&
          target_rear_s <= lead_rear_s + 1.0e-6;
 }
@@ -740,7 +740,8 @@ inline bool BumperGapInsideSafetyDist(
   const double d_s = LonBrakeSafetyDistM(
       std::max(0.0, ego.speed_mps),
       safety_dist_speed_kph != nullptr ? *safety_dist_speed_kph : kEmpty,
-      safety_dist_m != nullptr ? *safety_dist_m : kEmpty);
+      safety_dist_m != nullptr ? *safety_dist_m : kEmpty,
+      obstacle.is_platoon_lead);
   return std::isfinite(safety_distance_ratio) && safety_distance_ratio > 0.0 &&
          gap < d_s * safety_distance_ratio;
 }
@@ -1223,8 +1224,9 @@ inline bool IsNearRiskType(RiskType type) {
 inline bool AllowsImminentObstacleEvidence(
     const WorldModelObstacle* obstacle) {
   return obstacle != nullptr &&
-         obstacle->is_debug_obstacle == kPrimaryDebugObstacle &&
-         obstacle->fusion_state != kOccOnlyFusionState;
+         (obstacle->is_platoon_lead ||
+          (obstacle->is_debug_obstacle == kPrimaryDebugObstacle &&
+           obstacle->fusion_state != kOccOnlyFusionState));
 }
 
 inline RiskSeverity CapObstacleEvidenceSeverity(

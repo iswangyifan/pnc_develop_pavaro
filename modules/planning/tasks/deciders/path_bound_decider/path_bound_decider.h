@@ -210,6 +210,10 @@ class PathBoundDecider : public Task {
       std::vector<std::tuple<double, double, double>>* const obstacles_bound,
       std::string* const blocking_obstacle_id, bool* const is_bound_clear);
 
+  void ApplyLeadIntervalRoadWidthConstraint(
+      const ReferenceLineInfo& reference_line_info,
+      PathBound* const lane_bound, PathBound* const obstacles_bound) const;
+
   bool GenerateStaticObstaclesBound(
       const ReferenceLineInfo& reference_line_info,
       std::vector<std::tuple<double, double, double>>* const obstacles_bound,
