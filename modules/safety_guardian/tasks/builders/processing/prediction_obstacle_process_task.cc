@@ -539,6 +539,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
         frame->ego_model().PredictedTrajectory().PathPointsAsTrajectory();
     const auto frenet_path = BuildEgoFrenetReferencePath(
         ego, world_model->QueryEgoHistoryPath(), predicted_path);
+    PrepareEgoFrontProjection(ego, frenet_path, &enrichment_options);
     const EgoRegionMap* region_map =
         world_model->HasEgoRegionMap() ? &world_model->QueryEgoRegionMap()
                                        : nullptr;

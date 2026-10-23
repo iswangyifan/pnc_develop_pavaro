@@ -253,11 +253,20 @@ DEFINE_double(speed_using_occ_in_speed_planning, 8.33, "speed using occ in speed
 // 直接使用v2v加速度
 DEFINE_bool(enable_direct_use_v2v_acceleration, false, "Enable direct use of V2V acceleration flag");
 
+// 障碍物按感知时刻对齐到规划时刻（预测零点用激光时刻、感知位置补时延）
+DEFINE_bool(enable_obstacle_time_alignment, true,
+            "Align obstacles from perception time to planning time");
+
 // 是否要在非收费站场景下使用occ进行路径规划
 DEFINE_bool(enable_use_occ_in_path_planning_in_non_toll_gate_scenario, false, "Enable use of OCC in path planning in non-toll gate scenario flag");
 
 // 有长宽的目标是否改用融合多边形做几何（SL 边界、MCTO 约束和评价）
 DEFINE_bool(use_polygon_for_sized_obstacle, false, "use fused polygon instead of box for obstacles with length and width");
+
+DEFINE_bool(enable_observed_road_width_constraint_in_virtual_lane, false,
+            "Enable additional observed road-width constraints in regular "
+            "path bounds, including virtual lanes");
+
 DEFINE_bool(enable_toll_gate_avm_far_right_extra_buffer, true,
             "Enable additional right-side AVM tightening in toll gates");
 DEFINE_double(toll_gate_avm_far_right_extra_buffer_scale, 1.0,

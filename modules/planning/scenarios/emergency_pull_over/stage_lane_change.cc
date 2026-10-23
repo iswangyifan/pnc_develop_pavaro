@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "scenarios/emergency_pull_over/stage_lane_change.h"
+#include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
 
 #include "common/time/time.h"
 #include "common/logger.h"
@@ -35,7 +36,22 @@ Stage::Status EmergencyPullOverStageLaneChange::Process(
                                ->mutable_emergency_pull_over_status();
   pull_over_status->set_lane_change_right(true);
 
-  bool lane_decider_status = lane_decider_ptr_->Process(frame);
+  // 自车已驶出当前车道或道路（如跟领航车转弯），直接沿领航车线停车
+  auto cur_reference_line_info = frame->GetCurrentReferenceLineInfo();
+  auto leader_reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
+  bool lane_decider_status = false;
+  if (cur_reference_line_info && leader_reference_line_info &&
+      LeadVehicle::Instance()->is_valided() &&
+      EmergencyPullOverScenario::IsEgoOffReferenceLine(
+          *cur_reference_line_info, *frame)) {
+    frame->SetPrioritizedReferenceLineInfos({leader_reference_line_info});
+    UpdateStatus(LaneChangeStatus::LANE_FOLLOW,
+                 frame->planning_start_time(),
+                 leader_reference_line_info->path_id());
+    lane_decider_status = true;
+  } else {
+    lane_decider_status = lane_decider_ptr_->Process(frame);
+  }
   if (!lane_decider_status && LeadVehicle::Instance()->is_valided()) {
     lane_decider_status = lane_decider_ptr_->PlatooningProcess(frame);
   } else if (!lane_decider_status &&

@@ -11,6 +11,7 @@
 #include "common/ego/planning_path_collision.h"
 #include "common/input/hnp_status.h"
 #include "common/risk/risk_common.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "common/types/trajectory_point.h"
 
 namespace deepway {
@@ -62,10 +63,10 @@ void LimitCandidateAction(const Frame& frame, GuardianOutput* output) {
   }
 }
 
-double FeedforwardSteeringDeg(double kappa, double wheel_base_m,
-                              double steering_ratio) {
+double FeedforwardSteeringDeg(double kappa, double wheel_base_m) {
   const double L = wheel_base_m > 1.0e-6 ? wheel_base_m : 5.0;
-  const double ratio = steering_ratio > 1.0e-6 ? steering_ratio : 18.0;
+  const double ratio =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
   return std::atan(L * kappa) * ratio * kRadToDeg;
 }
 
@@ -88,8 +89,7 @@ ResponseTrajectoryPoint ToTrackingPoint(
   point.acceleration = src.a;
   point.curvature = src.kappa;
   point.steering_feedforward = FeedforwardSteeringDeg(
-      src.kappa, escape_config.tractor_wheel_base_m,
-      escape_config.steering_ratio);
+      src.kappa, escape_config.tractor_wheel_base_m);
   point.dynamics_valid = true;
   return point;
 }

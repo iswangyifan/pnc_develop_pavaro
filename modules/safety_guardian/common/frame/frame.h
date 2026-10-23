@@ -9,6 +9,7 @@
 
 #include "common/debug/collision_event_debug.h"
 #include "common/debug/occ_collision_debug.h"
+#include "common/debug/planner_sway_debug.h"
 #include "common/debug/prediction_obstacle_collision_debug.h"
 #include "common/debug/task_trace_debug.h"
 #include "common/ego/ego_model.h"
@@ -80,6 +81,13 @@ class Frame {
   TaskTraceDebugList* mutable_task_trace_debug() { return &task_trace_debug_; }
   const TaskTraceDebugList& task_trace_debug() const { return task_trace_debug_; }
 
+  PlannerSwayDebug* mutable_planner_sway_debug() {
+    return &planner_sway_debug_;
+  }
+  const PlannerSwayDebug& planner_sway_debug() const {
+    return planner_sway_debug_;
+  }
+
   // Wall-clock of SafetyGuardian::RunOnce from BuildFrame through diagnosis.
   // This is the outer compute duration published as latency_stats.total_time_ms.
   void set_process_time_ms(double process_time_ms) {
@@ -100,6 +108,7 @@ class Frame {
   PredictionObstacleCollisionDebug prediction_obstacle_collision_debug_;
   CollisionEventDebugList collision_event_debug_;
   TaskTraceDebugList task_trace_debug_;
+  PlannerSwayDebug planner_sway_debug_;
   double process_time_ms_ = 0.0;
 };
 

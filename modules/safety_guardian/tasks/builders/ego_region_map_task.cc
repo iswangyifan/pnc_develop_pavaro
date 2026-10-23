@@ -978,9 +978,10 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
 
   // 5/6) Wide side bands; 7/8) high-risk body strips. Trailer pose valid →
   // merge tractor + trailer. Both families are flush at the tail (no rear
-  // extend past the combination/tractor rear bumper). Wide bands still use
-  // side_longitudinal_extend_m ahead of the bumper; high-risk body is
-  // bumper-flush, with the forward cap paved later along the planning path.
+  // extend past the combination/tractor rear bumper). Wide bands use
+  // side_longitudinal_extend_m ahead of the bumper (0 = bumper flush).
+  // High-risk body is bumper-flush, with the forward cap paved later along
+  // the planning path.
   const double side_outer =
       half_w + config.side_adjacent_lane_count * lane_width;
   const double high_risk_outer = half_w + config.high_risk_lateral_m;

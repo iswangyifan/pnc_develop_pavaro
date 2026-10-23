@@ -66,7 +66,8 @@ geom::Polygon2D OccPolygonToQueryPolygon(const WorldModelOccPolygon& occ) {
 bool QueryObjectOnPredictedPath(
     const EgoPredictedTrajectory& predicted, const CollisionQueryObject& object,
     const EgoGeometryConfig& ego_geometry, bool trailer_jointed,
-    double imminent_ttc_sec) {
+    double imminent_ttc_sec,
+    std::vector<PathCollisionTarget>* targets = nullptr) {
   if (object.polygon.size() < 3U) {
     return false;
   }
@@ -75,14 +76,27 @@ bool QueryObjectOnPredictedPath(
   const auto clearance = QueryStaticPredictionPathCollision(
       predicted, objects, ego_geometry, trailer_jointed, imminent_ttc_sec,
       /*broad_phase_expansion_m=*/0.0);
-  return IsImminentBodyOverlap(clearance, imminent_ttc_sec);
+  const bool hit = IsImminentBodyOverlap(clearance, imminent_ttc_sec);
+  if (hit && targets != nullptr) {
+    PathCollisionTarget target;
+    target.source = PathCollisionTargetSource::OCC;
+    target.object_index = object.index;
+    target.contact_detail = clearance.contact_detail;
+    target.time_sec = clearance.contact_detail.valid
+        ? clearance.contact_detail.time_sec : clearance.closest_point.relative_time;
+    target.path_s = clearance.contact_detail.valid
+        ? clearance.contact_detail.path_s : clearance.closest_point.s;
+    targets->push_back(target);
+  }
+  return hit;
 }
 
 bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
                                    const Frame& frame,
                                    const SafetyGuardianConfig& config,
                                    double imminent_ttc_sec, bool include_occ,
-                                   bool exclude_currently_behind_ego = false) {
+                                   bool exclude_currently_behind_ego = false,
+                                   std::vector<PathCollisionTarget>* targets = nullptr) {
   if (!predicted.HasTimeTrajectory()) {
     return false;
   }
@@ -101,15 +115,16 @@ bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
           : world_model.QueryPredictionObstacles();
   // Same static/dynamic geometry as PredictionObstacleCollisionTask; does not
   // write obstacle.collision_info.
-  if (HasImminentPredictionObstacleCollision(
+  bool has_collision = HasImminentPredictionObstacleCollision(
           predicted, prediction_obstacles, trailer_jointed, config,
-          imminent_ttc_sec, exclude_currently_behind_ego)) {
+          imminent_ttc_sec, exclude_currently_behind_ego, targets);
+  if (has_collision && targets == nullptr) {
     return true;
   }
 
   const auto& occ_config = config.occ_collision;
   if (!include_occ) {
-    return false;
+    return has_collision;
   }
   const auto& occ_polygons = world_model.HasProcessedOccPolygons()
                                  ? world_model.QueryProcessedOccPolygons()
@@ -136,11 +151,12 @@ bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
       continue;
     }
     if (QueryObjectOnPredictedPath(predicted, object, ego_geometry,
-                                   trailer_jointed, imminent_ttc_sec)) {
-      return true;
+                                   trailer_jointed, imminent_ttc_sec, targets)) {
+      if (targets == nullptr) return true;
+      has_collision = true;
     }
   }
-  return false;
+  return has_collision;
 }
 
 SafetyGuardianConfig MakePlanningClearCollisionConfig(
@@ -170,10 +186,6 @@ bool StopHoldTargetBlocksStartup(const Frame& frame,
                                 const SafetyInternal& internal) {
   const auto& config = internal.config();
   const std::string target = EvidenceTargetId(internal.forward_stop_hold.evidence);
-  const double front_limit = config.ego_geometry.ego_front_offset_m +
-      LonBrakeSafetyDistM(0.0, config.lon_brake.safety_dist_speed_kph,
-                         config.lon_brake.safety_dist_m) +
-      config.lon_brake.stop_hold_release_margin_m;
   const double half_width = config.ego_geometry.ego_half_width_m +
       CollisionBufferOrZero(config.ego_geometry.collision_buffer_m);
   const auto& world = frame.world_model();
@@ -181,9 +193,15 @@ bool StopHoldTargetBlocksStartup(const Frame& frame,
       ? world.QueryProcessedPredictionObstacles()
       : world.QueryPredictionObstacles();
   for (const auto& obstacle : obstacles) {
-    if (std::to_string(obstacle.id) != target) {
+    if (std::to_string(obstacle.id) != target &&
+        !(obstacle.is_platoon_lead && obstacle.platoon_target_id == target)) {
       continue;
     }
+    const double front_limit = config.ego_geometry.ego_front_offset_m +
+        LonBrakeSafetyDistM(0.0, config.lon_brake.safety_dist_speed_kph,
+                           config.lon_brake.safety_dist_m,
+                           obstacle.is_platoon_lead) +
+        config.lon_brake.stop_hold_release_margin_m;
     geom::Polygon2D polygon;
     if (!BuildPredictionObstaclePolygon(
             obstacle, PredictionObstacleBufferM(
@@ -209,7 +227,7 @@ bool StopHoldTargetBlocksStartup(const Frame& frame,
   return false;
 }
 
-bool StopHoldCanRelease(const Frame& frame, const SafetyInternal& internal) {
+bool StopHoldCanRelease(Frame& frame, const SafetyInternal& internal) {
   const auto& config = internal.config();
   const auto& input = frame.input_snapshot();
   const double now = frame.timestamp_sec();
@@ -228,7 +246,7 @@ bool StopHoldCanRelease(const Frame& frame, const SafetyInternal& internal) {
   }
   return !HasRiskAtLeastImminent(frame) &&
          !StopHoldTargetBlocksStartup(frame, internal) &&
-         !PlanningPathHasImminentCollision(frame, config);
+         EvaluatePlanningPathCollision(frame, config).IsClear();
 }
 
 }  // namespace
@@ -258,6 +276,7 @@ void RecordForwardBrakeForStopHold(const Frame& frame,
     }
     if (evidence.type != RiskType::FRONT_VEHICLE &&
         evidence.type != RiskType::FRONT_VRU &&
+        evidence.type != RiskType::PLATOON_LEAD_FCW &&
         evidence.type != RiskType::WRONG_WAY) {
       continue;
     }
@@ -282,12 +301,43 @@ bool PredictedTrajectoryHasImminentCollision(
 }
 
 bool PlanningPathHasImminentCollision(const Frame& frame,
-                                      const SafetyGuardianConfig& config) {
+                                      const SafetyGuardianConfig& config,
+                                      std::vector<PathCollisionTarget>* targets) {
   return PredictedHasImminentCollision(
       frame.ego_model().planning_ego_predicted_trajectory, frame,
       MakePlanningClearCollisionConfig(config),
       PlanningCollisionTtcSec(config),
-      config.lateral_escape.planning_path_occ_enabled, true);
+      config.lateral_escape.planning_path_occ_enabled, true, targets);
+}
+
+bool QueryResponsePathCollision(const EgoPredictedTrajectory& predicted,
+                                const Frame& frame,
+                                const SafetyGuardianConfig& config,
+                                double horizon_sec,
+                                std::vector<PathCollisionTarget>* targets) {
+  return PredictedHasImminentCollision(
+      predicted, frame, config, horizon_sec,
+      config.lateral_escape.current_escape_occ_enabled, true, targets);
+}
+
+const PlanningPathCollisionResult& EvaluatePlanningPathCollision(
+    Frame& frame, const SafetyGuardianConfig& config) {
+  auto* result =
+      &frame.mutable_safety_codriver_model()->planning_path_collision;
+  if (result->evaluated &&
+      result->frame_sequence_num == frame.sequence_num()) {
+    return *result;
+  }
+  *result = PlanningPathCollisionResult{};
+  result->frame_sequence_num = frame.sequence_num();
+  result->trajectory_available = frame.ego_model()
+      .planning_ego_predicted_trajectory.HasTimeTrajectory();
+  if (result->trajectory_available) {
+    result->has_imminent_collision =
+        PlanningPathHasImminentCollision(frame, config, &result->targets);
+  }
+  result->evaluated = true;
+  return *result;
 }
 
 bool EscapePathHasImminentCollision(const Frame& frame,
@@ -347,7 +397,9 @@ bool UpdateTightCurveBrakeOnly(const Frame& frame, SafetyInternal* internal) {
   if (internal == nullptr) return false;
   if (internal->tight_curve_has_sequence &&
       internal->tight_curve_sequence == frame.sequence_num()) {
-    return internal->tight_curve_brake_only && !internal->lateral_avoidance_started;
+    return internal->tight_curve_brake_only &&
+           !internal->lateral_avoidance_started &&
+           !internal->road_departure_on_active_entry;
   }
   internal->tight_curve_has_sequence = true;
   internal->tight_curve_sequence = frame.sequence_num();
@@ -413,16 +465,26 @@ bool UpdateTightCurveBrakeOnly(const Frame& frame, SafetyInternal* internal) {
   } else {
     internal->tight_curve_clear_since = -1.0;
   }
-  return internal->tight_curve_brake_only && !internal->lateral_avoidance_started;
+  return internal->tight_curve_brake_only &&
+         !internal->lateral_avoidance_started &&
+         !internal->road_departure_on_active_entry;
 }
 
-SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
+SearchFsmState UpdateSearchFsm(Frame& frame, SafetyInternal* internal,
+                              bool separation_brake_pending) {
   if (internal == nullptr) {
     return SearchFsmState::IDLE;
   }
   UpdateTightCurveBrakeOnly(frame, internal);
   if (!internal->begin_search_fsm_update(frame.sequence_num())) {
     return internal->search_fsm_state();
+  }
+
+  bool road_departure_imminent = false;
+  for (const auto& evidence : frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.type != RiskType::EGO_ROAD_DEPARTURE) continue;
+    road_departure_imminent = road_departure_imminent ||
+        evidence.severity >= RiskSeverity::IMMINENT;
   }
 
   auto& hold = internal->forward_stop_hold;
@@ -446,6 +508,7 @@ SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
     internal->set_search_fsm_mode(SearchFsmMode::NONE);
     if (HasRiskAtLeastImminent(frame) || internal->followed_escape_path().valid) {
       // Risk-side evidence is already confirmed; act in the same frame.
+      internal->road_departure_on_active_entry = road_departure_imminent;
       internal->set_search_fsm_state(SearchFsmState::ACTIVE);
       internal->set_search_fsm_mode(SearchFsmMode::SEARCH);
       internal->set_search_fsm_reason(
@@ -469,14 +532,20 @@ SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
         "keep avoidance: evidence at or above imminent");
     return SearchFsmState::ACTIVE;
   }
-  if (!frame.ego_model()
-           .planning_ego_predicted_trajectory.HasTimeTrajectory()) {
+  if (separation_brake_pending) {
+    internal->reset_planning_clear_exit_count();
+    internal->set_search_fsm_reason(
+        "keep avoidance: squeeze separation brake pending");
+    return SearchFsmState::ACTIVE;
+  }
+  const auto& planning_collision = EvaluatePlanningPathCollision(frame, config);
+  if (!planning_collision.trajectory_available) {
     internal->reset_planning_clear_exit_count();
     internal->set_search_fsm_reason(
         "keep avoidance: planning predicted trajectory unavailable");
     return SearchFsmState::ACTIVE;
   }
-  if (PlanningPathHasImminentCollision(frame, config)) {
+  if (planning_collision.has_imminent_collision) {
     internal->reset_planning_clear_exit_count();
     internal->set_search_fsm_reason(
         "keep followed escape while planning path still collides");
@@ -499,7 +568,7 @@ SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal) {
   return SearchFsmState::IDLE;
 }
 
-bool IsSearchFsmActive(const Frame& frame, SafetyInternal* internal) {
+bool IsSearchFsmActive(Frame& frame, SafetyInternal* internal) {
   return UpdateSearchFsm(frame, internal) == SearchFsmState::ACTIVE;
 }
 

@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "common/geometry/geometry2d.h"
+#include "common/truck_config/truck_config_provider.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -94,7 +95,11 @@ LateralEscapeDynamicsResult ValidateLateralEscapeDynamics(
   const double wheel_base_m =
       PositiveOr(escape_config.tractor_wheel_base_m, 5.0);
   const double steering_ratio =
-      PositiveOr(escape_config.steering_ratio, 18.0);
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+  if (!std::isfinite(steering_ratio) || steering_ratio <= geom::kEpsilon) {
+    result.blocked_reason = "invalid truck_config steer_ratio";
+    return result;
+  }
   const double fallback_speed_mps =
       ego_model.HasChassis()
           ? std::max(0.0, ego_model.Chassis().speed_mps)

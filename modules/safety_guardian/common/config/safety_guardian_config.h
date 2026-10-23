@@ -47,14 +47,6 @@ struct RiskConfig {
   double oncoming_critical_ttc_sec = 1.5;
 };
 
-// Test-only ingest shift. Applied only to live prediction obstacles in the
-// vehicle frame. Does not move OCC, virtual-scene injections, ego, lanes,
-// or the platoon lead.
-struct DebugConfig {
-  // +left / -right (Planning). 0 disables.
-  double target_lateral_buffer_m = 0.0;
-};
-
 // ---------------------------------------------------------------------------
 // Context build
 // ---------------------------------------------------------------------------
@@ -137,10 +129,10 @@ struct EgoRegionMapConfig {
   double max_lane_width_m = 5.0;
   double rear_lane_count = 3.0;
 
-  // Wide side bands: front extend past bumper only; rear is always flush
-  // with the tractor/trailer tail (no rearward stretch).
-  double side_longitudinal_extend_m = 2.0;
-  double side_adjacent_lane_count = 2.0;
+  // Wide side bands: front and rear stay flush with the bumper and the
+  // tractor/trailer tail. A positive value still extends ahead of the bumper.
+  double side_longitudinal_extend_m = 0.0;
+  double side_adjacent_lane_count = 1.0;
   double high_risk_lateral_m = 2.0;
   // High-risk strip: body rear is flush with the tail by default; forward
   // cap follows planning path up to this length, shortened by driving stop /
@@ -283,6 +275,28 @@ struct PlanningTrajectorySanityConfig {
   double min_delta_time_sec = -1.0e-3;
 };
 
+// One sway OR-channel: signed scalar half-cycle + peak-to-peak gates.
+struct SwayChannelConfig {
+  // Half-cycle exceed gate (|x| > thresh). Units: deg / m / deg/s by channel.
+  double thresh = 0.0;
+  std::size_t warn_count = 3;
+  std::size_t brake_count = 5;
+  // Peak-to-peak over sway_total_window_sec for warn / brake.
+  double warn_ptp = 0.0;
+  double brake_ptp = 0.0;
+  // EMA alpha per frame; <=0 disables filtering.
+  double filter_alpha = 0.7;
+};
+
+inline SwayChannelConfig MakeSwayChannel(double thresh, double warn_ptp,
+                                         double brake_ptp) {
+  SwayChannelConfig channel;
+  channel.thresh = thresh;
+  channel.warn_ptp = warn_ptp;
+  channel.brake_ptp = brake_ptp;
+  return channel;
+}
+
 struct PlanningMonitorConfig {
   bool enabled = true;
   bool planner_sway_enabled = true;
@@ -292,27 +306,44 @@ struct PlanningMonitorConfig {
   // Align safety_monitor FLAGS_enable_planner_crosslane_follow_mode: skip
   // crosslane while chassis ipts_function_mode_req == TRAJ_FOLLOW (2).
   bool skip_crosslane_in_follow_mode = true;
-  // Handwheel angle half-cycle gate (deg). Mild truck sway is often 20-40°.
-  double sway_angle_threshold_deg = 25.0;
-  // Soft ay veto after EMA; <=0 disables. Strong opposite ay blocks a
-  // half-cycle (curve unwind); weak/noisy ay does not require same-sign.
-  double sway_lat_acc_threshold_mps2 = 0.15;
-  // Max time between opposite half-cycles to form one sway event.
-  double sway_pair_window_sec = 8.0;
-  // Event / sample retention window for counts and peak-to-peak.
-  double sway_total_window_sec = 18.0;
-  std::size_t sway_min_count = 2;
-  std::size_t sway_brake_min_count = 4;
-  // Require steer peak-to-peak in the total window before latching.
-  double sway_peak_to_peak_min_deg = 30.0;
-  // Suppress when most large-angle samples share one sign (sustained curve).
-  double sway_same_sign_max_ratio = 0.75;
-  // EMA alpha for ay (per frame). Higher = faster tracking; >=0.65 needed so
-  // a single-frame ay flip past threshold keeps the correct sign.
-  double sway_ay_filter_alpha = 0.7;
+  // Shared oscillation windows (heading / lat / corner / yaw_rate).
+  double sway_pair_window_sec = 6.0;
+  double sway_total_window_sec = 14.0;
+  double sway_min_half_cycle_sec = 0.4;
+  // Clear/suppress while planning LaneChangeStatus PREPARE(2)/CHANGE(3)
+  // or emergency pull-over lane-change stage.
+  bool sway_suppress_on_lane_change = true;
+  // Clear/suppress while exclusive chassis blinker or planning turn_signal.
+  bool sway_suppress_on_turn_signal = true;
   // Sway-only speed floor (m/s), strictly greater. Road-departure may use
   // planning_monitor.min_ego_speed_mps separately.
   double sway_min_ego_speed_mps = 3.0;
+  // Ch1: path heading error ψ (deg).
+  SwayChannelConfig sway_heading = MakeSwayChannel(2.0, 5.0, 10.0);
+  // Ch2: path lateral error l (m).
+  SwayChannelConfig sway_lat = MakeSwayChannel(0.15, 0.4, 0.8);
+  // Ch3: signed FL/FR corner excess over half-width (m); also magnitude gates.
+  SwayChannelConfig sway_corner = MakeSwayChannel(0.10, 0.25, 0.40);
+  // Ch3 magnitude on excess = max(|d_FL|,|d_FR|) - ego_half_width.
+  double sway_corner_warn_dev_m = 0.20;
+  double sway_corner_brake_dev_m = 0.28;
+  std::size_t sway_corner_dev_hold_frames = 2;
+  // Ch4: ego yaw_rate (deg/s) oscillation + absolute magnitude gates.
+  SwayChannelConfig sway_yaw = MakeSwayChannel(4.0, 10.0, 16.0);
+  // Type B joint-mag: |yaw| warn/brake (deg/s).
+  double sway_yaw_warn_abs_dps = 8.0;
+  double sway_yaw_brake_abs_dps = 11.0;
+  std::size_t sway_yaw_abs_hold_frames = 2;
+  // Type B: block joint-mag after corner_signed same-sign longer than this
+  // (sec). <=0 disables the gate.
+  double sway_mag_max_same_sign_sec = 1.5;
+  // Type C: single large half-cycle (1+ osc event + large excess/ptp + yaw).
+  bool sway_single_swing_enabled = true;
+  std::size_t sway_single_swing_min_events = 1;
+  double sway_single_swing_excess_m = 0.35;
+  double sway_single_swing_ptp_m = 0.45;
+  double sway_single_swing_yaw_peak_dps = 4.0;
+  double sway_single_swing_yaw_window_sec = 2.5;
   double crosslane_boundary_margin_m = 0.0;
   double crosslane_continuous_sec = 2.0;
   double crosslane_window_sec = 5.0;
@@ -326,13 +357,28 @@ struct PlanningMonitorConfig {
   bool road_departure_upgrade_enabled = true;
   // Road departure, sway, and crosslane require ego speed strictly above this.
   double min_ego_speed_mps = 1.0;
+  // Current-body warning margins (lane/freespace and OCC guardrail respectively).
   double road_departure_margin_m = 0.15;
-  // OCC guardrail (type=3/sub_type=28) uses a separate margin from lane/freespace.
   double road_departure_occ_guardrail_margin_m = 0.6;
+  // Predicted-body margins used for TTC escalation, independent of warning.
+  double road_departure_upgrade_margin_m = 0.15;
+  double road_departure_occ_guardrail_upgrade_margin_m = 0.15;
   // Prediction channel (ELKA): when false, the future-departure check only
   // uses physical road boundaries (ROAD_BOUNDARY / CURB / GUARDRAIL lane
   // lines) and ignores OCC guardrail (type=3/sub_type=28) polylines.
   bool road_departure_predicted_occ_guardrail_enabled = false;
+  // Prediction report window (s): a future-departure hit is only reported when
+  // its earliest TTC is at or below this.  The yaw-rate extrapolation runs to
+  // the full ego horizon (4 s, sample_dt 0.2 s) while the predicted-body margin
+  // is only road_departure_upgrade_margin_m (0.15 m): any persistent yaw rate
+  // above ~1 deg/s -- ordinary curve following and the lane-keeping trim of a
+  // straight road -- meets that margin seconds ahead, so far-ahead hits are
+  // extrapolation noise rather than a departure.  Keeps the HMI warning and the
+  // ledger evidence meaningful.  Must stay at or above
+  // elka.prediction_imminent_ttc_sec or a future departure could never escalate
+  // to IMMINENT and ELKA could never arm; PlanningMonitorTask clamps it up to
+  // that value.  <=0 keeps the legacy ungated behavior (report any hit).
+  double road_departure_prediction_report_ttc_sec = 2.0;
   std::size_t road_departure_consecutive_frames = 3;
   double road_departure_max_abs_sample_x_m = 5.0;
   double road_departure_max_abs_boundary_l_m = 8.0;
@@ -345,14 +391,24 @@ struct PlanningMonitorConfig {
   double hard_steering_timer_sec = 0.2;
   double hard_steering_nominal_period_sec = 0.1;
   double hard_steering_max_delta_time_sec = 1.0;
+  // Multiply speed-scheduled limits so tracking near the control cap does not alarm.
+  double hard_steering_limit_margin = 1.15;
+  // |path κ| above this doubles the steer-rate limit (SteerAngleOptimizer).
+  double hard_steering_curve_kappa_on = 0.02;
+  double hard_steering_curve_rate_scale = 2.0;
+  // Handwheel deg/s vs speed (km/h). Matches STEER_ANGLE_OPTIMIZER
+  // steer_rate_gain_scheduler.
   std::vector<double> hard_steering_speed_steer_rate_limit_x = {
-      0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 70.0, 90.0, 110.0};
+      0.0, 1.8, 3.6, 9.0, 16.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0};
   std::vector<double> hard_steering_speed_steer_rate_limit_y = {
-      200.0, 200.0, 200.0, 150.0, 140.0, 90.0, 70.0, 55.0, 45.0};
-  std::vector<double> hard_steering_kappa_steer_angle_limit_x = {
-      0.0, 0.005, 0.01, 0.02, 0.04, 0.06, 0.08, 0.10};
-  std::vector<double> hard_steering_kappa_steer_angle_limit_y = {
-      40.0, 97.0, 153.0, 266.0, 486.0, 694.0, 888.0, 900.0};
+      30.0, 50.0, 350.0, 550.0, 550.0, 400.0, 200.0, 120.0, 80.0, 60.0, 60.0,
+      60.0, 60.0};
+  // Handwheel deg vs speed (km/h). Matches STEER_ANGLE_OPTIMIZER
+  // steer_gain_scheduler.
+  std::vector<double> hard_steering_speed_steer_angle_limit_x = {
+      10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 72.0, 90.0};
+  std::vector<double> hard_steering_speed_steer_angle_limit_y = {
+      900.0, 900.0, 270.0, 160.0, 110.0, 60.0, 40.0, 30.0};
 };
 
 struct DynamicsMonitorConfig {
@@ -631,9 +687,10 @@ struct RearFastApproachingAlarmConfig {
   double min_ego_speed_mps = 0.2;
   // Floor for gap-TTC closing speed. Not a standalone "fast enough" gate.
   double min_closing_speed_mps = 0.5;
-  // Gap TTC under constant relative accel: s(t)=gap - v t - 0.5 a t^2,
-  // v=vel_x_rel, a=accel_x_rel. Non-finite a falls back to gap / v.
-  // WARNING latch requires gap TTC < ttc_sec (plus deviation + same side).
+  // Gap TTC is constant speed: gap / vel_x_rel. Relative acceleration is
+  // not used. gap is the Frenet distance from the active rear bumper
+  // (trailer rear when jointed) to the obstacle forward face. WARNING
+  // latch requires gap TTC < ttc_sec (plus deviation + same side).
   double ttc_sec = 4.0;
   // Under WARNING premise: CollisionInfo TTC selects ledger severity.
   // CRITICAL ≤ critical_ttc_coll_sec; IMMINENT ≤ imminent_ttc_coll_sec;
@@ -758,20 +815,17 @@ struct ClassifiedRiskConfig {
   WrongWayVehicleAlarmConfig wrong_way_vehicle;
 };
 
-// Lead FCW via control-adjusted planning-trajectory body overlap vs lead
-// (prediction or CV). Same-direction first (all severities). Hit =
-// path overlap within warning_ttc_sec OR bumper gap in
-// [0, warning_longitudinal_distance_m). Both higher levels use the same
-// gap OR required decel OR collision TTC predicate with different thresholds.
+// Lead FCW uses the ordinary vehicle collision and front-risk functions.
+// Target selection and same-direction eligibility precede shared collision,
+// proximity, safety-distance and required-deceleration entry gates.
 struct PlatoonSafetyConfig {
   bool enabled = true;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // Same-direction gate for WARNING / IMMINENT / CRITICAL, before path collision.
   double same_direction_heading_deg = 60.0;
-  // Path-collision search horizon / WARNING path-hit gate (s). Sweep is along
-  // the control-adjusted planning trajectory (planning v/relative_time) at
-  // 0.2 s steps, not the coasting ego_predicted_trajectory.
+  // Body-collision TTC gate (s), using the same measured-ego motion and
+  // collision queries as ordinary vehicles.
   double warning_ttc_sec = 3.5;
   // WARNING hit OR (same as front FCW): bumper gap in [0, this) meters.
   // 0 disables the gap branch.
@@ -814,6 +868,13 @@ struct LonBrakeConfig {
   // Reaction delay in s_brake = gap - d_s - response_time * v_rel.
   // <0 or non-finite falls back to 0.4 in ComputeLonBrakeKinematics.
   double response_time_sec = 0.4;
+  // Positive command floor once the current bumper gap is inside d_s(v_ego).
+  // Applies to forward braking and stop hold, subject to ego capability.
+  double inside_safety_dist_min_decel_mps2 = 3.0;
+  // Cap a faster vehicle's brake request at the above magnitude while its
+  // speed advantage survives the acceleration preview. Does not change a_req.
+  double mild_brake_speed_advantage_mps = 1.5;
+  double mild_brake_preview_time_sec = 2.0;
   // A previously released forward brake enters stop hold below this speed.
   double stop_hold_enter_speed_mps = 0.5;
   // Positive holding deceleration, still clamped by ego capability/output gates.
@@ -843,7 +904,6 @@ struct LateralEscapeConfig {
   double minimum_side_clearance_delta_m = 0.2;
   bool dynamics_validation_enabled = true;
   double tractor_wheel_base_m = 5.0;
-  double steering_ratio = 18.0;
   // Debug/test: when true, TrajectoryTrackingTask follows upstream planning
   // (ego predicted path) instead of TrajectorySearchTask avoidance geometry.
   // Compute and output only while IsHnpStatusReady (function active).
@@ -869,6 +929,9 @@ struct LateralEscapeConfig {
   // Inward lateral inflation of road boundaries and OCC guardrails in occupied l.
   // Added before the vehicle half-width and lat_search_buffer_m inset.
   double occupied_boundary_buffer_m = 1.0;
+  // Extra inward displacement: same-side front corner's closing speed
+  // along the boundary normal times this horizon (s). Zero disables it.
+  double occupied_boundary_closing_time_sec = 0.5;
   // Consecutive planning-path-clear frames before dropping a followed escape.
   // Matches LTCP locp_exit_active_confirm_cycles (default 3). Values < 1
   // are treated as 1 (cancel on the first clear frame).
@@ -920,26 +983,20 @@ struct ElkaConfig {
   // NOTE: no speed gate.  ELKA triggers regardless of vehicle speed.
   // The trigger is also independent of the turn signal.
 
-  // Trigger severity gate.  ELKA only fires when the highest
-  // EGO_ROAD_DEPARTURE evidence is at or above this severity.
-  // EGO_ROAD_DEPARTURE severity is derived from the predicted TTC:
-  //   TTC < prediction_critical_ttc_sec (1.0s) -> CRITICAL
-  //   TTC < prediction_imminent_ttc_sec (2.0s) -> IMMINENT
-  //   otherwise                                -> WARNING
-  // Default IMMINENT => trigger only for predicted TTC < 2.0s
-  // (i.e. IMMINENT or CRITICAL), never for WARNING.
+  // Current-frame EGO_ROAD_DEPARTURE gate, with a hard IMMINENT floor.
   RiskSeverity min_severity = RiskSeverity::IMMINENT;
 
-  // Target lateral offset: 0 = back to lane centerline.
+  // Preferred LEAD offset; projected into the existing lat_search space.
   double target_l_offset_m = 0.0;
-  // Slew rate for target_l (m/s).  Gentle correction.
+  // Legacy config compatibility; pursuit uses the stitched start state.
   double target_l_slew_mps = 0.4;
-  // Lateral acceleration limit (m/s²).  Gentle.
+  // Legacy config compatibility; pursuit uses the ego capability limit.
   double max_lateral_accel_mps2 = 0.8;
   // When |ego_l| drops below this, consider correction complete.
   double completion_l_threshold_m = 0.15;
-  // Timeout: stop correcting after this many seconds.
-  double max_active_sec = 5.0;
+  // Legacy config compatibility only. Handback is based on confirmed primary
+  // planning safety, never elapsed ELKA time.
+  double max_active_sec = 0.0;
 
   // Prediction TTC thresholds (seconds).
   // When the yaw-rate predicted trajectory's future body corners cross a
@@ -950,41 +1007,13 @@ struct ElkaConfig {
   double prediction_imminent_ttc_sec = 2.0;   // TTC < this → IMMINENT
   double prediction_critical_ttc_sec = 1.0;   // TTC < this → CRITICAL
 
-  // Reference-path fallback chain.
-  // ELKA needs a path that represents "where the lane goes" so that the
-  // measured offset (ego_l) actually reflects lateral drift.  The EM lane
-  // centreline is the only true lane centreline; when it is unavailable
-  // (e.g. /perception/em/lanes stale) ELKA would otherwise surrender and
-  // hand control back to SearchFSM, which may steer toward the road edge
-  // because it only reasons about obstacles, never about boundaries.
-  //   false = EM lane centreline only (legacy behaviour)
-  //   true  = EM lane centreline -> LEAD reference line -> planning path
-  // Every source must be expressed in the EGO VEHICLE frame (ego rear axle
-  // at the origin).  NOTE: the planning path starts at the ego pose, so the
-  // offset measured against it degenerates towards zero; it is a last resort
-  // that at least stops SearchFSM from steering into the boundary.
+  // Legacy config compatibility. ELKA now requires LEAD, like lat_search.
   bool centerline_fallback = false;
 
-  // Completion exit.
-  // When true (legacy) ELKA declares "correction complete" as soon as both
-  // the measured lateral offset and the commanded offset fall inside
-  // completion_l_threshold_m.  Whenever the vehicle already sits within that
-  // threshold of the reference this fires on the second frame, which is
-  // exactly the road-departure case ELKA is meant to hold.
-  // When false, ELKA keeps correcting until the departure evidence clears
-  // (handled by the caller) or max_active_sec elapses.
+  // Optional completion exit: offset and heading must both be corrected.
   bool exit_on_completion = true;
 
-  // Trigger debounce / exit hold (seconds).
-  // EGO_ROAD_DEPARTURE severity is a step function of the predicted TTC, so a
-  // TTC hovering around prediction_imminent_ttc_sec flips the evidence between
-  // IMMINENT and WARNING every few frames.  Without a hold ELKA switches off on
-  // the WARNING frames while SearchFSM (which needs 2 confirm frames and does
-  // not treat EGO_ROAD_DEPARTURE as a lateral-steering risk) is still counting,
-  // so the vehicle coasts with no lateral action for the dip.
-  // Once the evidence has reached min_severity, keep ELKA armed for this window
-  // even if the evidence drops below it again.  <= 0 disables the hold
-  // (legacy behaviour).
+  // Legacy config compatibility. Historical evidence cannot trigger ELKA.
   double evidence_hold_sec = 1.0;
 
   // Brake coupling.
@@ -1026,8 +1055,6 @@ struct SafetyGuardianConfig {
   // When true, still run the full pipeline; suppress published control/alarms
   // until IsHnpStatusReady (CONTROL / MRM). Default: always publish.
   bool require_hnp_ready_to_run = false;
-
-  DebugConfig debug;
 
   // Runtime / gate
   StagePipelineConfig stage;

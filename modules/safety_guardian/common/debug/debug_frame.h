@@ -10,14 +10,17 @@
 #include <string>
 #include <vector>
 
-#include "common/action/trajectory_tracking_control.h"
 #include "common/action/trajectory_response.h"
+#include "common/action/trajectory_tracking_control.h"
 #include "common/debug/collision_event_debug.h"
 #include "common/debug/frenet_fit_debug.h"
-#include "common/guardian/guardian_output.h"
+#include "common/debug/lateral_escape_debug.h"
 #include "common/debug/occ_collision_debug.h"
+#include "common/debug/planner_sway_debug.h"
 #include "common/debug/prediction_obstacle_collision_debug.h"
 #include "common/debug/task_trace_debug.h"
+#include "common/ego/planning_path_collision_result.h"
+#include "common/guardian/guardian_output.h"
 #include "common/world/lane_topology.h"
 
 namespace deepway {
@@ -136,6 +139,17 @@ struct DebugObstacleRegion {
   bool right_front_cut_in_area = false;
 };
 
+struct DebugFrontGapProjection {
+  bool evaluated = false;
+  bool valid = false;
+  bool on_path = false;
+  double near_x = std::numeric_limits<double>::quiet_NaN();
+  double near_y = std::numeric_limits<double>::quiet_NaN();
+  double near_s = std::numeric_limits<double>::quiet_NaN();
+  double ego_front_s = std::numeric_limits<double>::quiet_NaN();
+  double gap_m = std::numeric_limits<double>::quiet_NaN();
+};
+
 struct DebugObstacle {
   struct PredictionTrajectoryPoint {
     double x = 0.0;
@@ -165,6 +179,7 @@ struct DebugObstacle {
   double fitted_heading = 0.0;
   double tangential_accel_mps2 = std::numeric_limits<double>::quiet_NaN();
   double req_decel_mps2 = std::numeric_limits<double>::quiet_NaN();
+  DebugFrontGapProjection front_gap;
   FrenetFitDebug frenet_fit;
   bool has_fitted_direction = false;
   std::string direction_source;
@@ -589,6 +604,7 @@ struct DebugLateralEscapeSide {
 };
 
 struct DebugLateralEscape {
+  LateralAdmissionDebug admission;
   std::string avoidance_state;
   std::string avoidance_mode;
   std::string avoidance_reason;
@@ -791,7 +807,9 @@ struct SafetyGuardianDebugFrame {
   std::vector<DebugOccPolygon> processed_occ_polygons;
   DebugEgoRegionMap ego_region_map;
   OccCollisionDebug occ_collision;
+  PlannerSwayDebug planner_sway;
   PredictionObstacleCollisionDebug prediction_obstacle_collision;
+  PlanningPathCollisionResult planning_path_collision;
   std::vector<DebugRiskTrigger> risk_triggers;
   std::vector<CollisionEventDebug> collision_events;
   std::vector<DebugRiskEvidence> risk_evidences;

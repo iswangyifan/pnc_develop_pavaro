@@ -1,18 +1,12 @@
 modules {
     module : "module/base/health_master.module"
-    module : "module/base/mode_service.module"
     module : "module/safety_guardian_close_loop.module"
+    module : "module/planning.module"
+    module : "module/control.module"
     module : "module/safety_guardian.module"
     module : "module/base/sim_time.module"
     module : "module/pnc_play_ebag.module"
     module : "module/lichtblick_bridge.module"
-    mode {
-        name : "safety_live_pnc"
-        type : Hard
-        load_type : Serial
-        module : "module/planning.module"
-        module : "module/control.module"
-    }
 }
 
 messages { message : "message/message_buffer.config" }

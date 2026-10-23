@@ -25,6 +25,13 @@ struct LateralEscapePathPlan {
   std::string reject_reason;
 };
 
+// Forward-only pure-pursuit rollout on the offset LEAD reference: controller
+// period 0.2s, horizon 3s. Uses the same start-state stitch as the search path.
+LateralEscapePathPlan PlanElkaPursuitPath(
+    const WorldModel& world_model, const EgoModel& ego_model, double target_l,
+    const LateralEscapeConfig& escape_config, const ElkaConfig& elka_config,
+    const LateralEscapeQuinticStitch& prev_stitch = {});
+
 // Absolute Frenet target_l on the LEAD reference (fallback: predicted path).
 // Used while following so the sticky offset is not stacked on current ego_l.
 // If already at target_l, samples a constant-l hold along the remaining

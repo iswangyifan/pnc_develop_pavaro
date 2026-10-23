@@ -14,7 +14,7 @@ bool ValidateNativeSpeedKalmanOptions(const NativeSpeedKalmanOptions& o) {
       positive(o.initial_accel_std_mps2) && positive(o.accel_limit_mps2) &&
       positive(o.min_dt_sec) && positive(o.max_gap_sec) &&
       o.min_dt_sec < o.max_gap_sec && positive(o.innovation_gate_sigma) &&
-      positive(o.innovation_gate_mps);
+      positive(o.innovation_gate_mps) && positive(o.innovation_soft_gate_sigma);
 }
 
 NativeSpeedKalmanResult UpdateNativeSpeedKalman(
@@ -62,12 +62,12 @@ NativeSpeedKalmanResult UpdateNativeSpeedKalman(
       q * dt * dt * dt / 3;
   const double va = state->p_va + dt * state->p_aa + q * dt * dt / 2;
   const double aa = state->p_aa + q * dt;
-  const double r = o.measurement_std_mps * o.measurement_std_mps;
-  const double innovation_variance = vv + r;
+  double r = o.measurement_std_mps * o.measurement_std_mps;
+  const double nominal_innovation_variance = vv + r;
   const double innovation = speed - predicted_speed;
   state->timestamp_sec = t;
   if (std::abs(innovation) > std::max(o.innovation_gate_mps,
-      o.innovation_gate_sigma * std::sqrt(innovation_variance))) {
+      o.innovation_gate_sigma * std::sqrt(nominal_innovation_variance))) {
     state->speed = std::max(0.0, predicted_speed);
     state->p_vv = vv;
     state->p_va = va;
@@ -77,6 +77,17 @@ NativeSpeedKalmanResult UpdateNativeSpeedKalman(
     state->last_result = result;
     return result;
   }
+  const double soft_limit =
+      o.innovation_soft_gate_sigma * o.measurement_std_mps;
+  if (std::abs(innovation) > soft_limit) {
+    // Keep the same residual-based rule on every sample. A fixed sample count
+    // must not amplify a speed rebound by switching back to nominal variance.
+    const double scale = std::abs(innovation) / soft_limit;
+    r *= scale * scale;
+  }
+  // Reweight the observation, not the acceleration output. Use the same
+  // effective variance in both state and Joseph covariance updates.
+  const double innovation_variance = vv + r;
   const double kv = vv / innovation_variance;
   const double ka = va / innovation_variance;
   state->speed = std::max(0.0, predicted_speed + kv * innovation);

@@ -7,9 +7,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <iomanip>
 #include <memory>
 #include <map>
 #include <mutex>
+#include <sstream>
 #include <string>
 
 #include "chassis_msgs/proto/ChassisInfo.pb.h"
@@ -23,8 +25,11 @@
 #include "safety_guardian_msgs/proto/SafetyGuardian.pb.h"
 #include "safety_guardian_msgs/proto/SafetyGuardianDebug.pb.h"
 
+#include "control_arbitration.h"
+#include "longitudinal_actuator.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
+#include "common/interface/ros/safety_close_topic.h"
 
 namespace deepway {
 namespace simulator {
@@ -331,7 +336,8 @@ class SafetyControlArbitratorComponent
         safety_guardian_msgs::msg::SafetyGuardian>(
         kGuardianTopic, [this](const auto& msg) { OnGuardian(msg); });
     control_sub_ = _node->CreateSubscriber<control_msgs::msg::Control>(
-        kBaseControlTopic, [this](const auto& msg) { OnControl(msg); });
+        deepway::pnc::SafetyClosePncInputTopic(kBaseControlTopic),
+        [this](const auto& msg) { OnControl(msg); });
     return true;
   }
 
@@ -361,35 +367,33 @@ class SafetyControlArbitratorComponent
     auto output = std::make_shared<control_msgs::msg::Control>(base);
     const double now = pnc::Time::NowInSeconds();
     const bool fresh = has_guardian_ && now - guardian_time_sec_ <= 0.3;
-    const bool brake_overridden = fresh && guardian_.decelerate_isvalid;
+    const bool brake_overridden = fresh && guardian_.decelerate_isvalid &&
+        ApplyStrongerLongitudinalBrake(base, guardian_.decelerate, output.get());
+    const bool guardian_brake_selected = brake_overridden &&
+        guardian_.decelerate <= output->decelerate();
     const bool steer_overridden = fresh && guardian_.steering_isvalid;
-    if (brake_overridden) {
-      output->set_acceleration(guardian_.decelerate);
-      output->set_decelerate(guardian_.decelerate);
-      output->set_decelerate_isvalid(true);
-      output->set_wheel_torque(0.0);
-      output->set_wheel_torque_isvalid(false);
-      output->set_emergency_brake_flag(true);
-    }
     if (steer_overridden) {
       output->set_steering(guardian_.steering);
       output->set_steering_rate(guardian_.steering_rate);
       output->set_steering_isvalid(true);
     }
-    const bool guardian_selected = brake_overridden || steer_overridden;
+    const bool guardian_selected = guardian_brake_selected || steer_overridden;
     if (guardian_selected != last_guardian_selected_ ||
         now - last_log_time_sec_ >= 1.0) {
       AINFO << "Safety arbitrator source="
             << (guardian_selected ? "guardian" : "control")
             << " guardian_fresh=" << fresh
             << " brake_overridden=" << brake_overridden
+            << " guardian_brake_selected=" << guardian_brake_selected
             << " steer_overridden=" << steer_overridden
             << " raw_brake=" << base.emergency_brake_flag()
+            << " raw_acceleration=" << base.acceleration()
             << " raw_decelerate=" << base.decelerate()
             << " raw_steer=" << base.steering()
             << " guardian_decelerate=" << guardian_.decelerate
             << " guardian_steer=" << guardian_.steering
             << " final_brake=" << output->emergency_brake_flag()
+            << " final_acceleration=" << output->acceleration()
             << " final_decelerate=" << output->decelerate()
             << " final_steer=" << output->steering();
       last_guardian_selected_ = guardian_selected;
@@ -416,6 +420,10 @@ class SafetyDynamicModelComponent
  public:
   bool Init(const std::string&) {
     hold_hnp_ = EnvEnabled("SAFETY_CLOSE_HOLD_HNP");
+    const double configured_tau = EnvDouble(
+        "SAFETY_CLOSE_LONGITUDINAL_TAU_SEC", kDefaultLongitudinalTimeConstantSec);
+    longitudinal_tau_sec_ = std::isfinite(configured_tau) && configured_tau >= 0.0
+        ? configured_tau : kDefaultLongitudinalTimeConstantSec;
     localization_pub_ = _node->CreatePublisher<localization_msgs::msg::LocalizeOutput>(kSimLocalization);
     chassis_pub_ = _node->CreatePublisher<chassis_msgs::msg::ChassisInfo>(kSimChassis);
     vehicle_body_pub_ = _node->CreatePublisher<chassis_msgs::msg::VehicleBodyInfo>(kSimVehicleBody);
@@ -476,7 +484,8 @@ class SafetyDynamicModelComponent
     });
     timer_ = apollo::os::computing::Timer::Instance()->AddTask(
         [this] { Step(); }, _node, std::chrono::milliseconds(10));
-    AINFO << "Safety dynamic model initialized hold_hnp=" << hold_hnp_;
+    AINFO << "Safety dynamic model initialized hold_hnp=" << hold_hnp_
+          << " longitudinal_tau_sec=" << longitudinal_tau_sec_;
     return timer_ != nullptr;
   }
 
@@ -520,6 +529,7 @@ class SafetyDynamicModelComponent
     trailer_heading_ = heading_;
     initialized_ = true;
     last_time_sec_ = pnc::Time::NowInSeconds();
+    last_actuator_log_time_sec_ = -1.0;
     PublishLocked(last_time_sec_);
   }
 
@@ -553,8 +563,21 @@ class SafetyDynamicModelComponent
     const bool locked = gear_state_ == chassis_msgs::msg::ChassisInfo::GEAR_P ||
         parking_brake_command_ == 1 ||
         (standstill_brake_command_ && speed_ <= kStandstillBrakeLockSpeedMps);
-    acceleration_ = locked ? 0.0 : std::clamp(acceleration_cmd_, -8.0, 3.0);
-    speed_ = locked ? 0.0 : std::max(0.0, speed_ + acceleration_ * dt);
+    const auto response = UpdateLongitudinalActuator(
+        acceleration_, acceleration_cmd_, dt, longitudinal_tau_sec_);
+    acceleration_ = locked ? 0.0 : response.acceleration_mps2;
+    speed_ = locked ? 0.0 : std::max(0.0, speed_ + response.delta_speed_mps);
+    if (last_actuator_log_time_sec_ < 0.0 ||
+        now - last_actuator_log_time_sec_ >= 0.02) {
+      std::ostringstream trace;
+      trace << "Safety actuator response t=" << std::fixed << std::setprecision(6)
+            << now << " dt=" << dt << " tau=" << longitudinal_tau_sec_
+            << " target_acceleration=" << response.target_acceleration_mps2
+            << " actual_acceleration=" << acceleration_
+            << " speed=" << speed_ << " locked=" << locked;
+      AINFO << trace.str();
+      last_actuator_log_time_sec_ = now;
+    }
     const double front_angle = steering_wheel_deg_ * M_PI / 180.0 / 20.0;
     const double yaw_rate = motion_sign_ * speed_ * std::tan(front_angle) / 5.2;
     heading_ = NormalizeAngle(heading_ + yaw_rate * dt);
@@ -734,6 +757,8 @@ class SafetyDynamicModelComponent
   bool hold_hnp_ = false;
   uint64_t sequence_ = 0;
   double last_time_sec_ = 0.0;
+  double longitudinal_tau_sec_ = kDefaultLongitudinalTimeConstantSec;
+  double last_actuator_log_time_sec_ = -1.0;
   double x_ = 0.0, y_ = 0.0, heading_ = 0.0;
   double trailer_heading_ = 0.0, speed_ = 0.0, acceleration_ = 0.0;
   double acceleration_cmd_ = 0.0, steering_wheel_deg_ = 0.0;

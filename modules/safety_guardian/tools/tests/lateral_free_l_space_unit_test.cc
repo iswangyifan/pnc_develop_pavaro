@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -9,18 +10,19 @@
 #include <string>
 #include <vector>
 
+#include "common/ego/ego_predicted_trajectory_builder.h"
+#include "common/ego/escape_predicted_trajectory.h"
+#include "common/ego/planning_path_collision.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
+#include "common/gflags/global_gflags.h"
 #include "common/guardian/guardian_output.h"
 #include "common/risk/risk_evidence.h"
-#include "common/ego/escape_predicted_trajectory.h"
-#include "common/ego/ego_predicted_trajectory_builder.h"
-#include "common/ego/planning_path_collision.h"
-#include "tasks/action/lateral_free_l_space.h"
 #include "common/world/prediction_obstacle_utils.h"
+#include "tasks/action/control/trajectory_tracking_task.h"
+#include "tasks/action/lateral_free_l_space.h"
 #include "tasks/action/search_space_task.h"
 #include "tasks/action/trajectory_search_task.h"
-#include "tasks/action/control/trajectory_tracking_task.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -304,7 +306,7 @@ void TestFreeLExpandsWhenObstacleEntersLater() {
              "right of the entering obstacle should stay open");
 }
 
-void TestFreeLStopsAtObstacleCollisionTime() {
+void TestFreeLStopsHalfSecondAfterObstacleCollision() {
   WorldModel world_model;
   AddStraightLeadReferenceLine(&world_model);
   auto obstacle = MakeMovingBox(31, 0.0, 3.0, 0.0);
@@ -325,13 +327,21 @@ void TestFreeLStopsAtObstacleCollisionTime() {
                  "current occupancy remains included");
     }
   };
-  check_min(0.8, "include exact off-grid TTC and omit later rightward sweep");
+  check_min(-1.2, "occupancy extends 0.5 s beyond collision TTC");
   auto& collision =
       world_model.processed_prediction_obstacles.front().collision_info;
+  collision.ttc_sec = 0.35;
+  check_min(-1.4, "include the exact off-grid TTC plus 0.5 s cutoff");
   collision.ttc_sec = 0.4;
-  check_min(0.4, "include collision on a grid boundary");
+  check_min(-1.6, "include the exact 0.9 s cutoff between grid samples");
   collision.ttc_sec = 0.0;
-  check_min(2.0, "current collision retains only t=0 occupancy");
+  check_min(0.0, "current collision projects occupancy through 0.5 s");
+  collision.ttc_sec = 1.4;
+  check_min(-5.6, "TTC plus 0.5 s below 2 s retains the exact cutoff");
+  collision.ttc_sec = 1.5;
+  check_min(-6.0, "TTC plus 0.5 s reaches the 2 s horizon");
+  collision.ttc_sec = 1.8;
+  check_min(-6.0, "TTC plus 0.5 s is capped at 2 s");
   collision.ttc_sec = 3.0;
   check_min(-6.0, "collision after horizon keeps original 2s occupancy");
   collision.ttc_sec = 0.3;
@@ -352,7 +362,7 @@ void TestFreeLStopsAtObstacleCollisionTime() {
   const auto independent = BuildLateralFreeLSpace(world_model, ego);
   ExpectTrue(HasInterval(independent.occupied, -8.0, -2.0, 1.0e-9),
              "another obstacle without collision still occupies its full horizon");
-  ExpectTrue(HasInterval(independent.occupied, 0.8, 4.0, 1.0e-9),
+  ExpectTrue(HasInterval(independent.occupied, -1.2, 4.0, 1.0e-9),
              "collision cutoff remains local to the colliding obstacle");
 }
 
@@ -387,9 +397,71 @@ void TestFreeLOccupiesStaticInside3sWindow() {
       BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
   ExpectTrue(space.valid, "static-in-3s-window scene should be valid");
   ExpectNear(space.window_front_m, 5.0, 1.0e-6,
-             "moving/boundary window stays 0.5s");
+             "moving window stays 0.5s");
   ExpectTrue(HasInterval(space.occupied, 2.0, 4.0, 0.05),
              "static 25m ahead at 10 m/s should occupy under the 3s window");
+}
+
+void TestBoundariesUseStatic3sWindow() {
+  struct WindowCase {
+    double speed;
+    double start_x;
+    double end_x;
+    bool occupied;
+  };
+  for (const auto& sample : std::vector<WindowCase>{
+           {10.0, 20.0, 24.0, true},
+           {-10.0, 20.0, 24.0, true},
+           {10.0, 38.0, 40.0, false},
+           {10.0, -9.0, -8.0, false},
+           {0.0, 9.0, 10.0, true},
+           {1.0, 9.0, 10.0, true},
+           {0.0, 13.0, 14.0, false}}) {
+    for (const std::string kind : {"ROAD_BOUNDARY", "GUARDRAIL", "OCC"}) {
+      for (double side : {-1.0, 1.0}) {
+        WorldModel world;
+        AddStraightLeadReferenceLine(&world);
+        const double y = side * 3.0;
+        if (kind == "OCC") {
+          WorldModelOccPolygon rail;
+          rail.type = kOccGuardrailType;
+          rail.sub_type = kOccGuardrailSubType;
+          rail.is_static = true;
+          rail.points = {{sample.start_x, y}, {sample.end_x, y}};
+          world.has_processed_occ_polygons = true;
+          world.processed_occ_polygons.push_back(rail);
+        } else {
+          WorldModelLaneLine line;
+          line.type = kind;
+          line.points = {{sample.start_x, y}, {sample.end_x, y}};
+          world.has_lane_lines = true;
+          world.lane_lines.push_back(line);
+        }
+        const auto space = BuildLateralFreeLSpace(
+            world, MakeEgo(sample.speed), 6.521, -1.454, 1.275, 0.2, 0.2,
+            0.6, 6.0, 0.8);
+        const std::string label = kind + " speed=" +
+            std::to_string(sample.speed) + " start=" +
+            std::to_string(sample.start_x) + " side=" + std::to_string(side);
+        ExpectTrue(space.valid, label + " is valid");
+        if (sample.occupied) {
+          const double edge = side * (3.0 - 0.8);
+          ExpectTrue(HasInterval(space.occupied,
+                         side < 0.0 ? -6.0 : edge,
+                         side < 0.0 ? edge : 6.0, 1.0e-6),
+                     label + " contributes static occupancy with boundary buffer");
+          const double center_edge = side * (3.0 - 0.8 - 1.275 - 0.2);
+          ExpectTrue(HasInterval(space.lat_search_space,
+                         side < 0.0 ? center_edge : 0.0,
+                         side < 0.0 ? 0.0 : center_edge, 1.0e-6),
+                     label + " preserves body half-width and search buffer");
+        } else {
+          ExpectTrue(space.occupied.empty(),
+                     label + " outside static bumper window stays excluded");
+        }
+      }
+    }
+  }
 }
 
 void TestFreeLStaticOutsideWindowDoesNotOccupy() {
@@ -664,6 +736,164 @@ void TestSearchSpaceUsesBoundaryBuffer() {
   }
 }
 
+LateralFreeLSpace MakeClosingBoundarySpace(const EgoModel& ego, double heading,
+                                         int boundary_kind, bool reverse,
+                                         double closing_time = 0.5) {
+  WorldModel world;
+  AddAngledLeadReferenceLine(&world, heading);
+  const double c = std::cos(heading);
+  const double s = std::sin(heading);
+  for (double side : {-1.0, 1.0}) {
+    WorldModelLaneLine line;
+    line.type = boundary_kind == 1 ? "GUARDRAIL" : "ROAD_BOUNDARY";
+    for (double arc : {-10.0, 10.0, 30.0}) {
+      line.points.push_back(
+          WorldModelLanePoint{arc * c - side * 6.0 * s,
+                               arc * s + side * 6.0 * c});
+    }
+    if (reverse) std::reverse(line.points.begin(), line.points.end());
+    if (boundary_kind == 2) {
+      WorldModelOccPolygon rail;
+      rail.type = kOccGuardrailType;
+      rail.sub_type = kOccGuardrailSubType;
+      rail.is_static = true;
+      for (const auto& p : line.points) rail.points.push_back({p.x, p.y});
+      world.has_processed_occ_polygons = true;
+      world.processed_occ_polygons.push_back(rail);
+    } else {
+      world.has_lane_lines = true;
+      world.lane_lines.push_back(line);
+    }
+  }
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  *frame.mutable_world_model() = world;
+  *frame.mutable_ego_model() = ego;
+  SafetyGuardianConfig config;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_half_width_m = 1.275;
+  config.lateral_escape.occupied_boundary_buffer_m = 0.8;
+  config.lateral_escape.occupied_boundary_closing_time_sec = closing_time;
+  config.lateral_escape.lateral_domain_m = 10.0;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  SearchSpaceTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "closing boundary space executes");
+  return frame.safety_codriver_model().action_workspace.search_space()
+      .lateral_free_l;
+}
+
+void ExpectClosingBoundaryEdges(const LateralFreeLSpace& space,
+                               double extra_left, double extra_right) {
+  ExpectTrue(space.valid, "closing boundary space is valid");
+  const double left = 5.2 - extra_left;
+  const double right = -5.2 + extra_right;
+  ExpectTrue(HasInterval(space.occupied, left, 10.0, 1e-6),
+             "left boundary uses its own front corner closing speed");
+  ExpectTrue(HasInterval(space.occupied, -10.0, right, 1e-6),
+             "right boundary uses its own front corner closing speed");
+  ExpectTrue(HasInterval(space.lat_search_space, right + 1.475, 0.0, 1e-6) &&
+                 HasInterval(space.lat_search_space, 0.0, left - 1.475, 1e-6),
+             "search space adds the existing half-width and search buffer");
+}
+
+void TestBoundaryClosingSpeedMargin() {
+  for (int kind : {0, 1, 2}) {
+    for (bool reverse : {false, true}) {
+      auto ego = MakeEgo(7.063802);
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, 0.0, kind, reverse), 0.0, 0.0);
+      for (double side : {-1.0, 1.0}) {
+        ego.state.lateral_speed_mps = side * 0.6;
+        ExpectClosingBoundaryEdges(
+            MakeClosingBoundarySpace(ego, 0.0, kind, reverse),
+            side > 0.0 ? 0.3 : 0.0, side < 0.0 ? 0.3 : 0.0);
+      }
+      ego.state.lateral_speed_mps = 0.0;
+      ego.state.yaw_rate = -0.071565;
+      const double heading = 9.792141221770564 * std::acos(-1.0) / 180.0;
+      const double closing = ego.state.speed_mps * std::sin(heading) -
+          ego.state.yaw_rate *
+              (6.521 * std::cos(heading) - 1.275 * std::sin(heading));
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, heading, kind, reverse),
+          0.0, 0.5 * closing);
+      // Mirror both the scene and motion to exercise the left front corner.
+      ego.state.yaw_rate *= -1.0;
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, -heading, kind, reverse),
+          0.5 * closing, 0.0);
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, -heading, kind, reverse, 0.0),
+          0.0, 0.0);
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, -heading, kind, reverse, 0.25),
+          0.25 * closing, 0.0);
+      // The rear corner closes faster here; it must not determine the margin.
+      ego.state.lateral_speed_mps = -1.0;
+      ego.state.yaw_rate = 0.1;
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, 0.0, kind, reverse),
+          0.0, 0.5 * (1.0 - 0.1 * 6.521));
+      ego.state.yaw_rate = std::numeric_limits<double>::quiet_NaN();
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, 0.0, kind, reverse), 0.0, 0.0);
+      ego.state.yaw_rate = 0.0;
+      ego.state.lateral_speed_mps = std::numeric_limits<double>::infinity();
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, 0.0, kind, reverse), 0.0, 0.0);
+      ego = MakeEgo(7.0);
+      ego.has_state = false;
+      ExpectClosingBoundaryEdges(
+          MakeClosingBoundarySpace(ego, 0.0, kind, reverse), 0.0, 0.0);
+      ego = MakeEgo(7.0);
+      ego.state.lateral_speed_mps = 30.0;
+      const auto blocked = MakeClosingBoundarySpace(ego, 0.0, kind, reverse);
+      ExpectTrue(blocked.valid && blocked.lat_search_space.empty() &&
+                     HasInterval(blocked.occupied, -10.0, 10.0, 1e-6),
+                 "inward shift crossing LEAD retains side and can block space");
+    }
+  }
+}
+
+void TestBoundaryClosingNormalProjection() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  AddRoadBoundary(&world, "left", 20.0);
+  AddRoadBoundary(&world, "right", -20.0);
+  for (auto& line : world.lane_lines) {
+    for (auto& point : line.points) point.y += 0.2 * point.x;
+  }
+  const auto ego = MakeEgo(10.0);
+  const auto baseline = BuildLateralFreeLSpace(
+      world, ego, 6.521, -1.454, 1.275, 0.2, 0.2, 0.0, 30.0, 0.8, 0.0);
+  const auto dynamic = BuildLateralFreeLSpace(
+      world, ego, 6.521, -1.454, 1.275, 0.2, 0.2, 0.0, 30.0, 0.8, 0.5);
+  ExpectTrue(baseline.valid && dynamic.valid &&
+                 baseline.occupied.size() == 2 && dynamic.occupied.size() == 2,
+             "slanted boundaries retain both occupied sides");
+  if (baseline.occupied.size() == 2 && dynamic.occupied.size() == 2) {
+    ExpectNear(dynamic.occupied.front().l_max - baseline.occupied.front().l_max,
+               0.5 * 10.0 * 0.2 / 1.04, 1e-6,
+               "normal displacement is projected back onto LEAD l");
+    ExpectNear(dynamic.occupied.back().l_min, baseline.occupied.back().l_min,
+               1e-6, "the receding boundary gets no dynamic margin");
+  }
+  // Duplicate points have no tangent: retain the static boundary constraint.
+  world.lane_lines.clear();
+  AddRoadBoundary(&world, "right", -6.0);
+  world.lane_lines.back().points = {{0.0, -6.0}, {0.0, -6.0}};
+  auto closing_ego = MakeEgo(10.0);
+  closing_ego.state.lateral_speed_mps = -1.0;
+  const auto no_tangent = BuildLateralFreeLSpace(
+      world, closing_ego, 6.521, -1.454, 1.275, 0.2, 0.2,
+      0.0, 10.0, 0.8, 0.5);
+  ExpectTrue(HasInterval(no_tangent.occupied, -10.0, -5.2, 1e-6),
+             "missing boundary direction retains the base margin");
+}
+
 void FillStraightPredictedTrajectory(EgoModel* ego, double speed_mps) {
   auto* predicted = &ego->ego_predicted_trajectory;
   predicted->source = EgoPredictedTrajectorySource::PLANNING;
@@ -747,6 +977,7 @@ void TestTrajectorySearchSamplesOnlyLatSearchSpace() {
   FillStraightPredictedTrajectory(ego, kSpeedMps);
   frame.mutable_world_model()->valid = true;
   AddFrontCollisionEvidence(&frame, RiskSeverity::CRITICAL, 42, 2.5);
+  AddSideSqueezeEvidence(&frame, RiskSeverity::IMMINENT);
 
   auto* free_l = &frame.mutable_safety_codriver_model()
                       ->action_workspace.mutable_search_space()
@@ -796,6 +1027,7 @@ void TestTrajectorySearchStopsSideAfterLateralAccelReject() {
   AddLatSearchReadyFrame(&frame, /*speed_mps=*/10.0);
   AddStraightLeadReferenceLine(frame.mutable_world_model());
   AddFrontCollisionEvidence(&frame, RiskSeverity::CRITICAL, 42, 2.5);
+  AddSideSqueezeEvidence(&frame, RiskSeverity::IMMINENT);
   frame.mutable_ego_model()->capability_limits.max_lateral_acceleration_mps2 =
       0.01;
   auto* free_l = &frame.mutable_safety_codriver_model()
@@ -844,6 +1076,7 @@ void TestTrajectorySearchSkipsEmptyLatSearch() {
   ego->chassis.speed_mps = kSpeedMps;
   FillStraightPredictedTrajectory(ego, kSpeedMps);
   AddFrontCollisionEvidence(&frame, RiskSeverity::CRITICAL, 42, 2.5);
+  AddSideSqueezeEvidence(&frame, RiskSeverity::IMMINENT);
   auto* free_l = &frame.mutable_safety_codriver_model()
                       ->action_workspace.mutable_search_space()
                       ->lateral_free_l;
@@ -953,7 +1186,7 @@ void TestTrajectorySearchBrakesFrontCriticalOnPath() {
              "heavy-overlap critical front should report BRAKE_ONLY mode");
 }
 
-void TestTrajectorySearchAllowsLateralWhenFrontAbsLWide() {
+void TestTrajectorySearchWideFrontCriticalRequiresAdmission() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   AddLatSearchReadyFrame(&frame);
@@ -966,23 +1199,17 @@ void TestTrajectorySearchAllowsLateralWhenFrontAbsLWide() {
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output),
-             "wide front critical should still search lateral");
+             "wide front critical should evaluate lateral admission");
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   ExpectTrue(selected.reason.find("heavy-overlap") == std::string::npos,
              "small overlap should not take the heavy-overlap brake gate");
-  ExpectTrue(!frame.safety_codriver_model()
-                  .lateral_escape_debug.candidates.empty(),
-             "overlap below brake threshold should search lat_search_space");
-  if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
-      selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
-    ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
-               "feasible dodge with remaining critical risk should brake");
-  }
-  if (selected.type == ResponseTrajectoryType::BRAKE) {
-    ExpectTrue(selected.reason.find("no feasible offset") != std::string::npos,
-               "brake after a wide-front search must be the no-offset fallback");
-  }
+  ExpectTrue(
+      frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
+      "front risk without a valid brake-failure check cannot search");
+  ExpectTrue(selected.type == ResponseTrajectoryType::BRAKE &&
+                 selected.reason.find("admission denied") != std::string::npos,
+             "front critical alone falls back to the existing brake request");
 }
 
 void TestTrajectorySearchBrakesFrontImminentOnPath() {
@@ -1018,7 +1245,7 @@ void TestTrajectorySearchBrakesFrontImminentOnPath() {
              "heavy-overlap imminent front should report BRAKE_ONLY mode");
 }
 
-void TestTrajectorySearchAllowsLateralWhenImminentFrontAbsLWide() {
+void TestTrajectorySearchWideFrontImminentRequiresAdmission() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   AddLatSearchReadyFrame(&frame);
@@ -1031,23 +1258,19 @@ void TestTrajectorySearchAllowsLateralWhenImminentFrontAbsLWide() {
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output),
-             "wide front imminent should still search lateral");
+             "wide front imminent should evaluate lateral admission");
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   ExpectTrue(selected.reason.find("heavy-overlap") == std::string::npos,
              "small overlap should not take the heavy-overlap brake gate");
   ExpectTrue(selected.reason.find("low-speed front") == std::string::npos,
              "speed above low-speed gate should not brake-only");
-  ExpectTrue(!frame.safety_codriver_model()
-                  .lateral_escape_debug.candidates.empty(),
-             "overlap below brake threshold should search lat_search_space");
-  if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
-      selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
-    ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
-               "imminent dodge should also command RSS lon brake");
-    ExpectTrue(selected.reason.find("lon brake") != std::string::npos,
-               "lateral selection should record the lon-brake coupling");
-  }
+  ExpectTrue(
+      frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
+      "small overlap alone cannot authorize a lateral maneuver");
+  ExpectTrue(selected.type == ResponseTrajectoryType::BRAKE &&
+                 selected.reason.find("admission denied") != std::string::npos,
+             "front imminent alone falls back to the existing brake request");
 }
 
 void TestTrajectorySearchLowSpeedFrontImminentBrakeOnly() {
@@ -1462,7 +1685,7 @@ void TestTrajectorySearchMixedRiskArbitratesBrake(
   }
 }
 
-void TestTrajectorySearchAllowsLateralWhenOverlapSmall() {
+void TestTrajectorySearchSmallOverlapRequiresAdmission() {
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
   AddLatSearchReadyFrame(&frame);
@@ -1476,19 +1699,16 @@ void TestTrajectorySearchAllowsLateralWhenOverlapSmall() {
   TrajectorySearchTask task(injector);
   GuardianOutput output;
   ExpectTrue(task.Execute(&frame, &output),
-             "small overlap should still search lateral");
+             "small overlap should evaluate lateral admission");
   const auto& selected =
       frame.safety_codriver_model().action_workspace.selected_trajectory();
   ExpectTrue(selected.reason.find("heavy-overlap") == std::string::npos,
              "overlap below brake threshold should not force brake");
-  ExpectTrue(!frame.safety_codriver_model()
-                  .lateral_escape_debug.candidates.empty(),
-             "overlap below brake threshold should search lat_search_space");
-  if (selected.type == ResponseTrajectoryType::LATERAL_LEFT ||
-      selected.type == ResponseTrajectoryType::LATERAL_RIGHT) {
-    ExpectTrue(selected.deceleration_mps2 > 1.0e-3,
-               "small-overlap dodge with remaining critical risk should brake");
-  }
+  ExpectTrue(
+      frame.safety_codriver_model().lateral_escape_debug.candidates.empty(),
+      "overlap below brake-only threshold still needs lateral admission");
+  ExpectTrue(selected.type == ResponseTrajectoryType::BRAKE,
+             "missing brake-failure prediction keeps a longitudinal response");
 }
 
 void TestTrajectorySearchBrakesWhenWideObstacleOverlaps() {
@@ -1618,6 +1838,9 @@ void TestTrajectorySearchHoldLonBrakeKeepsFollowedPathGeometry() {
   auto* ego = frame.mutable_ego_model();
   ego->state.speed_mps = 10.0;
   ego->chassis.speed_mps = 10.0;
+  // Replace the 6m/s fixture instead of appending another 0..20m path,
+  // which would fold its regenerated endpoint back to the ego origin.
+  ego->ego_predicted_trajectory = {};
   FillStraightPredictedTrajectory(ego, 10.0);
   AddPlanningPathBox(&frame, 8.0, -2.0);
 
@@ -1992,6 +2215,10 @@ void TestSideVruCurrentFrontOverlapBrakesBeforeSearchOrHold() {
 }  // namespace deepway
 
 int main(int argc, char** argv) {
+  const std::string source_path = __FILE__;
+  FLAGS_truck_config_file =
+      source_path.substr(0, source_path.find_last_of('/')) +
+      "/../../../configs/common/truck_config.pb.txt";
   deepway::safety_guardian::TestFreeLSplitsAroundTwoObstaclesInsideBoundaries();
   deepway::safety_guardian::TestLatSearchUsesConfiguredHalfWidthAndBuffer();
   deepway::safety_guardian::TestLatSearchKeepsNearestGapEachSide();
@@ -1999,9 +2226,10 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestLatSearchDropsNarrowIntervals();
   deepway::safety_guardian::TestFreeLRespectsConfiguredLateralDomain();
   deepway::safety_guardian::TestFreeLExpandsWhenObstacleEntersLater();
-  deepway::safety_guardian::TestFreeLStopsAtObstacleCollisionTime();
+  deepway::safety_guardian::TestFreeLStopsHalfSecondAfterObstacleCollision();
   deepway::safety_guardian::TestFreeLOccupiesStaticAtT0Only();
   deepway::safety_guardian::TestFreeLOccupiesStaticInside3sWindow();
+  deepway::safety_guardian::TestBoundariesUseStatic3sWindow();
   deepway::safety_guardian::TestFreeLStaticOutsideWindowDoesNotOccupy();
   deepway::safety_guardian::TestFreeLIgnoresRawPredictionObstacles();
   deepway::safety_guardian::TestFreeLIgnoresNonPrimaryDebugObstacles();
@@ -2013,6 +2241,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestOccupiedUsesObstacleBuffer();
   deepway::safety_guardian::TestSearchSpaceTaskStoresFreeL();
   deepway::safety_guardian::TestSearchSpaceUsesBoundaryBuffer();
+  deepway::safety_guardian::TestBoundaryClosingSpeedMargin();
+  deepway::safety_guardian::TestBoundaryClosingNormalProjection();
   if (argc > 1 && std::string(argv[1]) == "--free-l-only") {
     using namespace deepway::safety_guardian;
     WorldModel world;
@@ -2047,10 +2277,11 @@ int main(int argc, char** argv) {
       TestTrajectorySearchStopsSideAfterLateralAccelReject();
   deepway::safety_guardian::TestTrajectorySearchSkipsEmptyLatSearch();
   deepway::safety_guardian::TestTrajectorySearchBrakesFrontCriticalOnPath();
-  deepway::safety_guardian::TestTrajectorySearchAllowsLateralWhenFrontAbsLWide();
+  deepway::safety_guardian::
+      TestTrajectorySearchWideFrontCriticalRequiresAdmission();
   deepway::safety_guardian::TestTrajectorySearchBrakesFrontImminentOnPath();
   deepway::safety_guardian::
-      TestTrajectorySearchAllowsLateralWhenImminentFrontAbsLWide();
+      TestTrajectorySearchWideFrontImminentRequiresAdmission();
   deepway::safety_guardian::TestTrajectorySearchLowSpeedFrontImminentBrakeOnly();
   deepway::safety_guardian::
       TestTrajectorySearchLeadBrakeAccelIncreasesDecel();
@@ -2069,7 +2300,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestTrajectorySearchSideFallbackWithParallelTarget();
   deepway::safety_guardian::TestTrajectorySearchMixedRiskArbitratesBrake();
   deepway::safety_guardian::TestTrajectorySearchMixedRiskArbitratesBrake(true);
-  deepway::safety_guardian::TestTrajectorySearchAllowsLateralWhenOverlapSmall();
+  deepway::safety_guardian::TestTrajectorySearchSmallOverlapRequiresAdmission();
   deepway::safety_guardian::TestTrajectorySearchBrakesWhenWideObstacleOverlaps();
   deepway::safety_guardian::TestSideVruCurrentFrontOverlapBrakesBeforeSearchOrHold();
   deepway::safety_guardian::

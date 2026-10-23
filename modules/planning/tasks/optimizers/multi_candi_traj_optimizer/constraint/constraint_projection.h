@@ -32,6 +32,22 @@ class ConstraintProjection {
     eudm_allow_cross_lane_ = allow_cross_lane;
   }
 
+  // 持续往自车这边横移的车，BuildStepConstraints 之前调用。
+  void SetClosingVehicles(const ClosingVehicles* closing) {
+    closing_ = closing;
+  }
+
+  // 持续往各参考线横移的车，BuildStepConstraints 之前调用。
+  void SetApproachingVehicles(const ApproachingVehicles* approaching) {
+    approaching_ = approaching;
+  }
+
+  // ApproachingVehicles 的键
+  static std::string ApproachKey(const std::string& ref_id,
+                                 const std::string& obs_id) {
+    return ref_id + "|" + obs_id;
+  }
+
   // 挑出本候选需要建约束的障碍物，并采样它们的逐步预测。
   bool CollectObstacles(
       Frame* const frame,
@@ -48,7 +64,8 @@ class ConstraintProjection {
   bool ProjectControl(const std::vector<Control>& U_traj,
                       AdmmData* const admm_data);
 
-  // 一步控制的上下限：幅值，加上相对上一步的转角速率。v 是这一步起点的车速。
+  // 一步控制的上下限：幅值、a >= -v/dt，以及相对上一步的转角速率。
+  // v 是这一步起点的车速；静止制动保持不是负运动学加速度。
   void ControlBounds(const Control& u_prev, double v, Control* const lo,
                      Control* const hi) const;
 
@@ -125,11 +142,33 @@ class ConstraintProjection {
   // 加速度下限，即最大减速度（负值）。
   double acc_min() const { return u_min_(0); }
 
+  // 每步横向边界数据，用于可视化
+  struct StepBoundInfo {
+    Position n = Position::Zero();  // 参考线左法向
+    Position proj_point = Position::Zero();  // 参考线上的投影点
+    double lo = 0.0;                // n·x 的下界（含车道钳位）
+    double hi = 0.0;                // n·x 的上界（含车道钳位）
+    double road_lo = 0.0;           // 硬路沿下界
+    double road_hi = 0.0;           // 硬路沿上界
+    bool has_bound = false;         // 这一步是否建了约束
+    bool road_hard = false;         // road_lo/road_hi 是否来自地图
+  };
+  std::vector<StepBoundInfo> GetStepBounds() const;
+
+  // 障碍物边界数据，用于可视化
+  struct ObstacleBoundInfo {
+    std::string obstacle_id;                 // 障碍物 ID
+    std::vector<std::vector<Position>> polygons_per_step;  // 每步的碰撞多边形顶点
+  };
+  std::vector<ObstacleBoundInfo> GetObstacleBounds() const;
+
  private:
   friend class ConstraintProjectionTest;
 
   // 起点左右越界量的剩余恢复余量，顺序为下界 / 上界。
   Position RoadRecovery(int step) const;
+  // 起点越界量在第 step 步还剩的比例。
+  double RecoveryDecay(int step) const;
 
   // 每步的 Minkowski 碰撞多边形，自车轮廓按 X_ref 的航向摆放。
   void BuildCollisionPolygons(const std::vector<State>& X_ref);
@@ -175,11 +214,11 @@ class ConstraintProjection {
       const ConstraintObstacle& obs, const std::vector<State>& X_ref,
       const Eigen::MatrixXd& tx_ref, const Eigen::MatrixXd& ty_ref) const;
 
-  // 目标是不是要切进自车跟随的这条参考线：预测轨迹里它的边缘压到参考线半个
-  // 自车宽以内，且自车按最大减速度退得到它车尾后面。
-  bool IsCutInAhead(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
-                    const ConstraintObstacle& obs,
-                    const std::vector<State>& X_ref) const;
+  // 原始预测里目标边缘压进参考线半个自车宽以内的第一步（entry），和压进至少
+  // kCutInMinDepth 的第一步（deep），没有为 -1。
+  void CutInSteps(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+                  const ConstraintObstacle& obs, int* const entry,
+                  int* const deep) const;
 
   // 种子从哪一步起和它车身重叠（死区内的也算），没有返回 -1。
   int SeedOverlapStep(const ConstraintObstacle& obs,
@@ -188,6 +227,15 @@ class ConstraintProjection {
   // 第 0 步它和自车车身按自车航向量横向错开，即眼下不在自车路径上。
   bool LateralClearAtStart(const ConstraintObstacle& obs,
                            const State& x0) const;
+
+  // 第 0 步它和自车车身按自车航向量的横向净距，负值是横向有重叠。
+  double LateralGapAtStart(const ConstraintObstacle& obs,
+                           const State& x0) const;
+
+  // 种子在第 step 步之前按起点航向往 dir 一侧（1 左 / -1 右）横移超过
+  // kSeedTowardTol。按自车量不按路量：评估里比的是谁离它更近。
+  static bool SeedMovesToward(const std::vector<State>& X_ref, int step,
+                              int dir);
 
   // 是否横穿参考线：在动，按原始预测压进参考线半个车宽以内，且与切向夹角够大。
   // 是则返回压进来的那一步，否则 -1。
@@ -204,6 +252,29 @@ class ConstraintProjection {
   // 负值即刹不住。
   double MinGapWhenBraking(const ConstraintObstacle& obs,
                            const std::vector<State>& X_ref, int step) const;
+
+  // 此刻自车车头到目标车尾的纵向车距（负值是纵向重叠），并回传纵向速度差
+  // （正值是它比自车快）。取不到自车轮廓时返回负无穷。
+  double LonGapNow(const ConstraintObstacle& obs,
+                   const std::vector<State>& X_ref, double* const dv) const;
+
+  // 第 step 步自车车头到目标车尾的纵向车距，取不到自车轮廓时返回负无穷。
+  double LonGapAt(const ConstraintObstacle& obs,
+                  const std::vector<State>& X_ref, int step) const;
+
+  // 车尾领先自车车头超过纵向余量、比自车快，且前 3 s 预测里一直如此。
+  bool StaysAhead(const ConstraintObstacle& obs,
+                  const std::vector<State>& X_ref) const;
+
+  // 挤压车是不是要切进来：持续往自车这边靠、按现在的横速 5 s 内会贴上，且
+  // 贴上之前不靠自车刹车它就整个到了车头前面。contact_step 返回贴上那一步。
+  bool IsClosingCutIn(const ConstraintObstacle& obs,
+                      const std::vector<State>& X_ref,
+                      int* const contact_step) const;
+
+  // 目标是不是真在往本候选参考线横移（跨帧确认过），返回横向速度，没在靠返回 0。
+  double ApproachSpeed(const ReferenceLineInfo& ref_info,
+                       const ConstraintObstacle& obs) const;
 
   // 参考轨迹陷进 polys 最深的那一步，没有则 -1。同时回传冲突起始步和累计步
   // 数，让调用方判来不来得及躲。i=0 是固定初始状态，不参与判定。
@@ -222,6 +293,8 @@ class ConstraintProjection {
   struct LateralBounds {
     double road_min = 0.0;
     double road_max = 0.0;
+    // 地图路沿在硬间距外两侧再多留的量，只收求解走廊，冲突时可退。
+    double road_extra = 0.0;
     double motion_min = 0.0;
     double motion_max = 0.0;
     // 避让上限：车身外缘最多出车道线 0.5m；本参考线的车身已出车道或没有车道
@@ -260,9 +333,13 @@ class ConstraintProjection {
   ObstacleSelector selector_;
   bool has_eudm_decision_ = false;
   bool eudm_allow_cross_lane_ = true;
+  const ClosingVehicles* closing_ = nullptr;
+  const ApproachingVehicles* approaching_ = nullptr;
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
   Position initial_road_violation_ = Position::Zero();
+  // 起点在硬间距和多留那层之间的部分，单独恢复。
+  Position initial_extra_violation_ = Position::Zero();
   int road_too_narrow_steps_ = 0;
   int bound_missing_steps_ = 0;
   int lane_dropped_step_ = -1;
@@ -280,6 +357,7 @@ class ConstraintProjection {
   // 对（含车道钳位），road_lo/road_hi 是里面那层硬路沿。
   struct StepRoadBound {
     Position n = Position::Zero();  // 参考线左法向
+    Position proj_point = Position::Zero();  // 参考线上的投影点
     double lo = 0.0;                // n·x 的下界
     double hi = 0.0;                // n·x 的上界
     double road_lo = 0.0;
@@ -332,6 +410,8 @@ class ConstraintProjection {
   std::vector<int> step_obstacle_planes_;
   // step_half_planes_[i] 里属于挤压车的墙的下标。
   std::vector<std::vector<int>> step_squeeze_planes_;
+  // 这一步旁边有正在退让的挤压车，路沿不多留。
+  std::vector<char> step_squeeze_yield_;
   int infeasible_steps_ = 0;
   double worst_infeasibility_ = 0.0;
 };

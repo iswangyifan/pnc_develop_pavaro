@@ -100,10 +100,12 @@ PathSample QueryNearestPointByPosition(
 // point.s is required: preview distance is based on the current ego speed.
 PathSample QueryPointByPathDistance(
     const std::vector<ResponseTrajectoryPoint>& trajectory,
-    const PathSample& start, double distance_m) {
+    const PathSample& start, double distance_m, bool* complete = nullptr) {
+  if (complete != nullptr) *complete = false;
   PathSample current = start;
   double remaining_m = std::max(0.0, distance_m);
   if (remaining_m <= geom::kEpsilon) {
+    if (complete != nullptr) *complete = true;
     return current;
   }
   for (std::size_t i = start.index + 1; i < trajectory.size(); ++i) {
@@ -111,6 +113,7 @@ PathSample QueryPointByPathDistance(
     const double length_m = std::hypot(next.x - current.x, next.y - current.y);
     if (length_m > geom::kEpsilon) {
       if (remaining_m <= length_m) {
+        if (complete != nullptr) *complete = true;
         return InterpolatePathSample(current, next, remaining_m / length_m);
       }
       remaining_m -= length_m;
@@ -141,16 +144,13 @@ void ResolveVehicleParams(const Frame& frame,
                           double* wheelbase_m, double* steer_ratio,
                           double* max_steer_deg) {
   *wheelbase_m = PositiveOr(escape_config.tractor_wheel_base_m, 5.0);
-  *steer_ratio = PositiveOr(escape_config.steering_ratio, 18.0);
   *max_steer_deg = MaxSteerDeg(frame, escape_config);
   const auto& tractor =
       pnc::TruckConfigProvider::GetConfig().tractor_config();
   if (tractor.has_wheel_base() && tractor.wheel_base() > 0.0) {
     *wheelbase_m = tractor.wheel_base();
   }
-  if (tractor.has_steer_ratio() && tractor.steer_ratio() > 0.0) {
-    *steer_ratio = tractor.steer_ratio();
-  }
+  *steer_ratio = tractor.steer_ratio();
 }
 
 double ResolveVehicleMassKg(const Frame& frame) {
@@ -558,10 +558,15 @@ TrajectoryTrackingControl LateralTracker::Evaluate(
   }
 
   double wheelbase_m = 5.0;
-  double steer_ratio = 18.0;
+  double steer_ratio = 0.0;
   double max_steer_deg = 540.0;
   ResolveVehicleParams(frame, escape_config, &wheelbase_m, &steer_ratio,
                        &max_steer_deg);
+  if (!std::isfinite(steer_ratio) || steer_ratio <= geom::kEpsilon) {
+    Reset();
+    control.rejection_reason = "invalid truck_config steer_ratio";
+    return control;
+  }
   const double vehicle_mass_kg = ResolveVehicleMassKg(frame);
 
   const EgoState& ego = frame.ego_model().State();
@@ -581,8 +586,18 @@ TrajectoryTrackingControl LateralTracker::Evaluate(
       preview_time_interpolation_->Interpolate(std::make_pair(
           std::fabs(speed_mps * 3.6), std::fabs(target.kappa)));
   const double lookahead_m = speed_mps * std::max(0.0, preview_lookup_time);
+  bool preview_complete = false;
   const PathSample lookahead =
-      QueryPointByPathDistance(plan.points, target, lookahead_m);
+      QueryPointByPathDistance(plan.points, target, lookahead_m, &preview_complete);
+  const auto& end = plan.points.back();
+  const double forward_end =
+      (end.x - ego.loc_x) * std::cos(ego.loc_heading) +
+      (end.y - ego.loc_y) * std::sin(ego.loc_heading);
+  if (!preview_complete || forward_end <= geom::kEpsilon) {
+    Reset();
+    control.rejection_reason = "maneuver trajectory has insufficient forward coverage";
+    return control;
+  }
   // Heading feedback: ego heading vs preview reference heading, not the
   // path-heading difference between the nearest and preview points.
   const double preview_heading_error =

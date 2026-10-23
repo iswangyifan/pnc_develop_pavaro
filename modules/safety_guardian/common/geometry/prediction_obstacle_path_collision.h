@@ -15,6 +15,7 @@
 #include "common/ego/ego_predicted_trajectory.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
+#include "common/geometry/path_collision_target.h"
 #include "common/risk/risk_common.h"
 #include "common/world/world_model.h"
 
@@ -96,12 +97,15 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
     PredictionObstacleCollisionDebug* debug);
 
 // Body overlap within [0, imminent_ttc_sec]. Static -> path query; dynamic ->
-// future trajectory query. Does not mutate obstacle.collision_info.
+// future trajectory query. Does not mutate obstacle.collision_info. With a
+// non-null targets list, append all hits from this same pass instead of
+// returning at the first overlap.
 bool HasImminentPredictionObstacleCollision(
     const EgoPredictedTrajectory& predicted,
     const std::vector<WorldModelObstacle>& obstacles, bool trailer_jointed,
     const SafetyGuardianConfig& config, double imminent_ttc_sec,
-    bool exclude_currently_behind_ego = false);
+    bool exclude_currently_behind_ego = false,
+    std::vector<PathCollisionTarget>* targets = nullptr);
 
 }  // namespace safety_guardian
 }  // namespace deepway

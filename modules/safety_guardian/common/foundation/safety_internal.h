@@ -62,6 +62,8 @@ class SafetyInternal {
   bool tight_curve_brake_only = false;
   // Admission gate exemption lasts until the current avoidance episode ends.
   bool lateral_avoidance_started = false;
+  // Entry-time IMMINENT+ road departure bypasses the tight-curve steering gate.
+  bool road_departure_on_active_entry = false;
   double tight_curve_clear_since = -1.0;
   double tight_curve_last_time = -1.0;
   double tight_curve_min_radius_m = 0.0;
@@ -108,6 +110,7 @@ class SafetyInternal {
     search_fsm_state_ = state;
     if (state == SearchFsmState::IDLE) {
       lateral_avoidance_started = false;
+      road_departure_on_active_entry = false;
       forward_stop_hold = ForwardStopHold{};
     }
   }
@@ -120,6 +123,7 @@ class SafetyInternal {
   void reset_search_fsm() {
     forward_stop_hold = ForwardStopHold{};
     lateral_avoidance_started = false;
+    road_departure_on_active_entry = false;
     followed_escape_path_ = FollowedEscapePath{};
     search_fsm_state_ = SearchFsmState::IDLE;
     search_fsm_mode_ = SearchFsmMode::NONE;

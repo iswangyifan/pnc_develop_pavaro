@@ -283,11 +283,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return false;
   }
 
-  if (key == "debug.target_lateral_buffer_m") {
-    return ApplyDouble(key, value, &config->debug.target_lateral_buffer_m,
-                       line_num, error_message);
-  }
-
   // Runtime / gate
   if (key == "require_hnp_ready_to_run") {
     return ApplyBool(key, value, &config->require_hnp_ready_to_run, line_num,
@@ -608,7 +603,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
       {"min_dt_sec", &speed_accel.min_dt_sec},
       {"max_gap_sec", &speed_accel.max_gap_sec},
       {"innovation_gate_sigma", &speed_accel.innovation_gate_sigma},
-      {"innovation_gate_mps", &speed_accel.innovation_gate_mps}};
+      {"innovation_gate_mps", &speed_accel.innovation_gate_mps},
+      {"innovation_soft_gate_sigma", &speed_accel.innovation_soft_gate_sigma}};
   for (const auto& parameter : speed_accel_parameters) {
     if (key == std::string("prediction_obstacle_processing.speed_accel.") + parameter.first) {
       return ApplyDouble(key, value, parameter.second, line_num, error_message);
@@ -898,15 +894,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &planning_monitor.skip_crosslane_in_follow_mode,
                      line_num, error_message);
   }
-  if (key == "planning_monitor.sway_angle_threshold_deg") {
-    return ApplyDouble(key, value, &planning_monitor.sway_angle_threshold_deg,
-                       line_num, error_message);
-  }
-  if (key == "planning_monitor.sway_lat_acc_threshold_mps2") {
-    return ApplyDouble(key, value,
-                       &planning_monitor.sway_lat_acc_threshold_mps2, line_num,
-                       error_message);
-  }
   if (key == "planning_monitor.sway_pair_window_sec") {
     return ApplyDouble(key, value, &planning_monitor.sway_pair_window_sec,
                        line_num, error_message);
@@ -915,32 +902,179 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &planning_monitor.sway_total_window_sec,
                        line_num, error_message);
   }
-  if (key == "planning_monitor.sway_min_count") {
-    return ApplySize(key, value, &planning_monitor.sway_min_count, line_num,
-                     error_message);
-  }
-  if (key == "planning_monitor.sway_brake_min_count") {
-    return ApplySize(key, value, &planning_monitor.sway_brake_min_count,
-                     line_num, error_message);
-  }
   if (key == "planning_monitor.sway_upgrade_enabled") {
     return ApplyBool(key, value, &planning_monitor.sway_upgrade_enabled,
                      line_num, error_message);
   }
-  if (key == "planning_monitor.sway_peak_to_peak_min_deg") {
-    return ApplyDouble(key, value, &planning_monitor.sway_peak_to_peak_min_deg,
+  if (key == "planning_monitor.sway_min_half_cycle_sec") {
+    return ApplyDouble(key, value, &planning_monitor.sway_min_half_cycle_sec,
                        line_num, error_message);
   }
-  if (key == "planning_monitor.sway_same_sign_max_ratio") {
-    return ApplyDouble(key, value, &planning_monitor.sway_same_sign_max_ratio,
-                       line_num, error_message);
+  if (key == "planning_monitor.sway_suppress_on_lane_change") {
+    return ApplyBool(key, value,
+                     &planning_monitor.sway_suppress_on_lane_change, line_num,
+                     error_message);
   }
-  if (key == "planning_monitor.sway_ay_filter_alpha") {
-    return ApplyDouble(key, value, &planning_monitor.sway_ay_filter_alpha,
-                       line_num, error_message);
+  if (key == "planning_monitor.sway_suppress_on_turn_signal") {
+    return ApplyBool(key, value,
+                     &planning_monitor.sway_suppress_on_turn_signal, line_num,
+                     error_message);
   }
   if (key == "planning_monitor.sway_min_ego_speed_mps") {
     return ApplyDouble(key, value, &planning_monitor.sway_min_ego_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_heading_thresh_deg") {
+    return ApplyDouble(key, value, &planning_monitor.sway_heading.thresh,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_heading_warn_count") {
+    return ApplySize(key, value, &planning_monitor.sway_heading.warn_count,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_heading_brake_count") {
+    return ApplySize(key, value, &planning_monitor.sway_heading.brake_count,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_heading_warn_ptp_deg") {
+    return ApplyDouble(key, value, &planning_monitor.sway_heading.warn_ptp,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_heading_brake_ptp_deg") {
+    return ApplyDouble(key, value, &planning_monitor.sway_heading.brake_ptp,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_heading_filter_alpha") {
+    return ApplyDouble(key, value, &planning_monitor.sway_heading.filter_alpha,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_lat_thresh_m") {
+    return ApplyDouble(key, value, &planning_monitor.sway_lat.thresh, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.sway_lat_warn_count") {
+    return ApplySize(key, value, &planning_monitor.sway_lat.warn_count,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_lat_brake_count") {
+    return ApplySize(key, value, &planning_monitor.sway_lat.brake_count,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_lat_warn_ptp_m") {
+    return ApplyDouble(key, value, &planning_monitor.sway_lat.warn_ptp,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_lat_brake_ptp_m") {
+    return ApplyDouble(key, value, &planning_monitor.sway_lat.brake_ptp,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_lat_filter_alpha") {
+    return ApplyDouble(key, value, &planning_monitor.sway_lat.filter_alpha,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_corner_thresh_m") {
+    return ApplyDouble(key, value, &planning_monitor.sway_corner.thresh,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_corner_warn_count") {
+    return ApplySize(key, value, &planning_monitor.sway_corner.warn_count,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_corner_brake_count") {
+    return ApplySize(key, value, &planning_monitor.sway_corner.brake_count,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_corner_warn_ptp_m") {
+    return ApplyDouble(key, value, &planning_monitor.sway_corner.warn_ptp,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_corner_brake_ptp_m") {
+    return ApplyDouble(key, value, &planning_monitor.sway_corner.brake_ptp,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_corner_filter_alpha") {
+    return ApplyDouble(key, value, &planning_monitor.sway_corner.filter_alpha,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_corner_warn_dev_m") {
+    return ApplyDouble(key, value, &planning_monitor.sway_corner_warn_dev_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_corner_brake_dev_m") {
+    return ApplyDouble(key, value, &planning_monitor.sway_corner_brake_dev_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_corner_dev_hold_frames") {
+    return ApplySize(key, value, &planning_monitor.sway_corner_dev_hold_frames,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_yaw_thresh_dps") {
+    return ApplyDouble(key, value, &planning_monitor.sway_yaw.thresh, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.sway_yaw_warn_count") {
+    return ApplySize(key, value, &planning_monitor.sway_yaw.warn_count,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_yaw_brake_count") {
+    return ApplySize(key, value, &planning_monitor.sway_yaw.brake_count,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_yaw_warn_ptp_dps") {
+    return ApplyDouble(key, value, &planning_monitor.sway_yaw.warn_ptp,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_yaw_brake_ptp_dps") {
+    return ApplyDouble(key, value, &planning_monitor.sway_yaw.brake_ptp,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_yaw_filter_alpha") {
+    return ApplyDouble(key, value, &planning_monitor.sway_yaw.filter_alpha,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_yaw_warn_abs_dps") {
+    return ApplyDouble(key, value, &planning_monitor.sway_yaw_warn_abs_dps,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_yaw_brake_abs_dps") {
+    return ApplyDouble(key, value, &planning_monitor.sway_yaw_brake_abs_dps,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_yaw_abs_hold_frames") {
+    return ApplySize(key, value, &planning_monitor.sway_yaw_abs_hold_frames,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_mag_max_same_sign_sec") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.sway_mag_max_same_sign_sec, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.sway_single_swing_enabled") {
+    return ApplyBool(key, value, &planning_monitor.sway_single_swing_enabled,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_single_swing_min_events") {
+    return ApplySize(key, value,
+                     &planning_monitor.sway_single_swing_min_events, line_num,
+                     error_message);
+  }
+  if (key == "planning_monitor.sway_single_swing_excess_m") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.sway_single_swing_excess_m, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.sway_single_swing_ptp_m") {
+    return ApplyDouble(key, value, &planning_monitor.sway_single_swing_ptp_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_single_swing_yaw_peak_dps") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.sway_single_swing_yaw_peak_dps,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.sway_single_swing_yaw_window_sec") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.sway_single_swing_yaw_window_sec,
                        line_num, error_message);
   }
   if (key == "planning_monitor.crosslane_boundary_margin_m") {
@@ -1001,11 +1135,26 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         key, value, &planning_monitor.road_departure_occ_guardrail_margin_m,
         line_num, error_message);
   }
+  if (key == "planning_monitor.road_departure_upgrade_margin_m") {
+    return ApplyDouble(key, value, &planning_monitor.road_departure_upgrade_margin_m,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_occ_guardrail_upgrade_margin_m") {
+    return ApplyDouble(
+        key, value, &planning_monitor.road_departure_occ_guardrail_upgrade_margin_m,
+        line_num, error_message);
+  }
   if (key == "planning_monitor.road_departure_predicted_occ_guardrail_enabled") {
     return ApplyBool(
         key, value,
         &planning_monitor.road_departure_predicted_occ_guardrail_enabled,
         line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_prediction_report_ttc_sec") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor.road_departure_prediction_report_ttc_sec, line_num,
+        error_message);
   }
   if (key == "planning_monitor.road_departure_consecutive_frames") {
     return ApplySize(key, value,
@@ -1055,6 +1204,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &planning_monitor.hard_steering_max_delta_time_sec,
                        line_num, error_message);
   }
+  if (key == "planning_monitor.hard_steering_limit_margin") {
+    return ApplyDouble(key, value, &planning_monitor.hard_steering_limit_margin,
+                       line_num, error_message);
+  }
+  if (key == "planning_monitor.hard_steering_curve_kappa_on") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.hard_steering_curve_kappa_on, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.hard_steering_curve_rate_scale") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.hard_steering_curve_rate_scale,
+                       line_num, error_message);
+  }
   if (key == "planning_monitor.hard_steering_speed_steer_rate_limit_x") {
     return ApplyDoubleList(
         key, value, &planning_monitor.hard_steering_speed_steer_rate_limit_x,
@@ -1065,14 +1228,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         key, value, &planning_monitor.hard_steering_speed_steer_rate_limit_y,
         line_num, error_message);
   }
-  if (key == "planning_monitor.hard_steering_kappa_steer_angle_limit_x") {
+  if (key == "planning_monitor.hard_steering_speed_steer_angle_limit_x") {
     return ApplyDoubleList(
-        key, value, &planning_monitor.hard_steering_kappa_steer_angle_limit_x,
+        key, value, &planning_monitor.hard_steering_speed_steer_angle_limit_x,
         line_num, error_message);
   }
-  if (key == "planning_monitor.hard_steering_kappa_steer_angle_limit_y") {
+  if (key == "planning_monitor.hard_steering_speed_steer_angle_limit_y") {
     return ApplyDoubleList(
-        key, value, &planning_monitor.hard_steering_kappa_steer_angle_limit_y,
+        key, value, &planning_monitor.hard_steering_speed_steer_angle_limit_y,
         line_num, error_message);
   }
 
@@ -1991,6 +2154,18 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
 
   // Response action
   auto &lon_brake = config->lon_brake;
+  if (key == "lon_brake.mild_brake_speed_advantage_mps") {
+    return ApplyDouble(key, value, &lon_brake.mild_brake_speed_advantage_mps,
+                       line_num, error_message);
+  }
+  if (key == "lon_brake.mild_brake_preview_time_sec") {
+    return ApplyDouble(key, value, &lon_brake.mild_brake_preview_time_sec,
+                       line_num, error_message);
+  }
+  if (key == "lon_brake.inside_safety_dist_min_decel_mps2") {
+    return ApplyDouble(key, value, &lon_brake.inside_safety_dist_min_decel_mps2,
+                       line_num, error_message);
+  }
   if (key == "lon_brake.stop_hold_enter_speed_mps") {
     return ApplyDouble(key, value, &lon_brake.stop_hold_enter_speed_mps,
                        line_num, error_message);
@@ -2059,10 +2234,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.tractor_wheel_base_m,
                        line_num, error_message);
   }
-  if (key == "lateral_escape.steering_ratio") {
-    return ApplyDouble(key, value, &lateral_escape.steering_ratio, line_num,
-                       error_message);
-  }
   if (key == "lateral_escape.tracking_test_use_planning_path") {
     return ApplyBool(key, value,
                      &lateral_escape.tracking_test_use_planning_path, line_num,
@@ -2095,6 +2266,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "lateral_escape.occupied_boundary_buffer_m") {
     return ApplyDouble(key, value, &lateral_escape.occupied_boundary_buffer_m,
                        line_num, error_message);
+  }
+  if (key == "lateral_escape.occupied_boundary_closing_time_sec") {
+    double seconds = 0.0;
+    if (!ApplyDouble(key, value, &seconds, line_num, error_message)) {
+      return false;
+    }
+    if (!std::isfinite(seconds) || seconds < 0.0) {
+      if (error_message != nullptr) {
+        *error_message = key + " must be finite and nonnegative";
+      }
+      return false;
+    }
+    lateral_escape.occupied_boundary_closing_time_sec = seconds;
+    return true;
   }
   if (key == "lateral_escape.tight_curve_brake_only.enabled") {
     return ApplyBool(key, value, &lateral_escape.tight_curve_brake_only_enabled,
@@ -2207,6 +2392,7 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        error_message);
   }
   if (key == "elka.max_active_sec") {
+    // Accepted for existing deployments; there is no elapsed-time control gate.
     return ApplyDouble(key, value, &elka.max_active_sec, line_num,
                        error_message);
   }
@@ -2568,6 +2754,18 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     }
   }
   const auto& risk = config->risk;
+  if (!std::isfinite(config->lon_brake.mild_brake_speed_advantage_mps) ||
+      config->lon_brake.mild_brake_speed_advantage_mps < 0.0 ||
+      !std::isfinite(config->lon_brake.mild_brake_preview_time_sec) ||
+      config->lon_brake.mild_brake_preview_time_sec <= 0.0) {
+    SetError(0, "invalid mild-brake speed advantage configuration", error_message);
+    return false;
+  }
+  if (!std::isfinite(config->lon_brake.inside_safety_dist_min_decel_mps2) ||
+      config->lon_brake.inside_safety_dist_min_decel_mps2 <= 0.0) {
+    SetError(0, "invalid inside-safety-distance brake floor", error_message);
+    return false;
+  }
   if (!std::isfinite(config->lon_brake.stop_hold_enter_speed_mps) ||
       config->lon_brake.stop_hold_enter_speed_mps < 0.0 ||
       !std::isfinite(config->lon_brake.stop_hold_decel_mps2) ||

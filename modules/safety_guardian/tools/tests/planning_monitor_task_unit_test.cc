@@ -8,9 +8,11 @@
 #include <string>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "common/scene/scene_context.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "tasks/risk/planning/planning_monitor_task.h"
 
 namespace deepway {
@@ -43,21 +45,73 @@ SafetyGuardianConfig MakePlanningMonitorConfig() {
   config.planning_monitor.enabled = true;
   config.planning_monitor.planner_sway_enabled = true;
   config.planning_monitor.planner_crosslane_enabled = true;
-  config.planning_monitor.sway_angle_threshold_deg = 25.0;
-  config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.15;
-  config.planning_monitor.sway_pair_window_sec = 8.0;
-  config.planning_monitor.sway_total_window_sec = 18.0;
-  config.planning_monitor.sway_min_count = 2;
-  config.planning_monitor.sway_brake_min_count = 4;
-  config.planning_monitor.sway_peak_to_peak_min_deg = 30.0;
-  config.planning_monitor.sway_same_sign_max_ratio = 0.75;
-  config.planning_monitor.sway_ay_filter_alpha = 0.7;
+  config.planning_monitor.sway_upgrade_enabled = true;
+  config.planning_monitor.sway_pair_window_sec = 6.0;
+  config.planning_monitor.sway_total_window_sec = 14.0;
+  config.planning_monitor.sway_min_half_cycle_sec = 0.4;
+  config.planning_monitor.sway_suppress_on_lane_change = true;
+  config.planning_monitor.sway_suppress_on_turn_signal = true;
   config.planning_monitor.sway_min_ego_speed_mps = 3.0;
+  // Fast unit-test latch: 2 half-cycle pairs + low ptp.
+  auto tighten = [](SwayChannelConfig* channel, double thresh, double ptp) {
+    channel->thresh = thresh;
+    channel->warn_count = 2;
+    channel->brake_count = 4;
+    channel->warn_ptp = ptp;
+    channel->brake_ptp = ptp * 2.0;
+    channel->filter_alpha = 0.0;
+  };
+  tighten(&config.planning_monitor.sway_heading, 2.0, 5.0);
+  tighten(&config.planning_monitor.sway_lat, 0.15, 0.4);
+  tighten(&config.planning_monitor.sway_corner, 0.10, 0.25);
+  tighten(&config.planning_monitor.sway_yaw, 4.0, 10.0);
+  config.planning_monitor.sway_corner_warn_dev_m = 0.20;
+  config.planning_monitor.sway_corner_brake_dev_m = 0.28;
+  config.planning_monitor.sway_corner_dev_hold_frames = 2;
+  config.planning_monitor.sway_yaw_warn_abs_dps = 8.0;
+  config.planning_monitor.sway_yaw_brake_abs_dps = 11.0;
+  config.planning_monitor.sway_yaw_abs_hold_frames = 2;
+  config.planning_monitor.sway_mag_max_same_sign_sec = 1.5;
+  config.planning_monitor.sway_single_swing_enabled = true;
+  config.planning_monitor.sway_single_swing_min_events = 1;
+  config.planning_monitor.sway_single_swing_excess_m = 0.35;
+  config.planning_monitor.sway_single_swing_ptp_m = 0.45;
+  config.planning_monitor.sway_single_swing_yaw_peak_dps = 4.0;
+  config.planning_monitor.sway_single_swing_yaw_window_sec = 2.5;
   config.ego_geometry.ego_half_width_m = 1.3;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
   config.planning_monitor.crosslane_continuous_sec = 0.1;
   config.planning_monitor.road_departure_consecutive_frames = 3;
   config.planning_monitor.road_departure_toll_buffer_m = 50.0;
   return config;
+}
+
+void FillStraightPlanningPath(Frame* frame) {
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  primary->planning.trajectory.clear();
+  for (int i = -5; i <= 40; ++i) {
+    WorldModelTrajectoryPoint point;
+    point.x = static_cast<double>(i);
+    point.y = 0.0;
+    point.theta = 0.0;
+    point.relative_time = 0.1 * i;
+    primary->planning.trajectory.push_back(point);
+  }
+}
+
+void FillEgoPose(double loc_x, double loc_y, double loc_heading_rad,
+                 double yaw_rate_radps, Frame* frame) {
+  auto* ego = frame->mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.loc_x = loc_x;
+  ego->state.loc_y = loc_y;
+  ego->state.loc_heading = loc_heading_rad;
+  ego->state.speed_mps = 5.0;
+  ego->state.yaw_rate = yaw_rate_radps;
 }
 
 void FillChassis(double steer_angle_deg, Frame* frame) {
@@ -67,22 +121,6 @@ void FillChassis(double steer_angle_deg, Frame* frame) {
   ego_model->chassis.steer_angle_valid = true;
   ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
   ego_model->chassis.speed_mps = 5.0;
-}
-
-void FillSteerOnly(double steer_angle_deg, Frame* frame) {
-  auto* ego_model = frame->mutable_ego_model();
-  ego_model->has_chassis = true;
-  ego_model->chassis.valid = false;
-  ego_model->chassis.steer_angle_valid = true;
-  ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
-  ego_model->chassis.speed_mps = 5.0;
-}
-
-void FillLatAcc(double lat_acc_mps2, Frame* frame) {
-  auto* ego_model = frame->mutable_ego_model();
-  ego_model->has_state = true;
-  ego_model->state.valid = true;
-  ego_model->state.lateral_acceleration_mps2 = lat_acc_mps2;
 }
 
 void AddLaneMark(double y_m, Frame* frame) {
@@ -203,79 +241,75 @@ void ExpectPlanningMonitorIssue(const Frame& frame,
 
 }  // namespace
 
+void FillSwayYawFrame(uint64_t seq, double t_sec, double yaw_rate_dps,
+                      Frame* frame) {
+  *frame = MakeFrame(seq, t_sec);
+  FillEgoPose(0.0, 0.0, 0.0, yaw_rate_dps * kDegToRad, frame);
+  FillChassis(0.0, frame);
+}
+
+void FillSwayLatFrame(uint64_t seq, double t_sec, double loc_y_m, Frame* frame) {
+  *frame = MakeFrame(seq, t_sec);
+  FillStraightPlanningPath(frame);
+  FillEgoPose(0.0, loc_y_m, 0.0, 0.0, frame);
+  FillChassis(0.0, frame);
+}
+
 void TestPlannerSwayRecordsModelIssue() {
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
 
-  auto frame0 = MakeFrame(1, 0.0);
-  FillChassis(50.0, &frame0);
+  Frame frame0;
+  FillSwayYawFrame(1, 0.0, 10.0, &frame0);
   ExpectTrue(task.Execute(&frame0, &output), "sway frame 0");
   ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
              "first threshold exceed should not alert");
 
-  auto frame1 = MakeFrame(2, 0.5);
-  FillChassis(-50.0, &frame1);
+  Frame frame1;
+  FillSwayYawFrame(2, 0.5, -10.0, &frame1);
   ExpectTrue(task.Execute(&frame1, &output), "sway frame 1");
   ExpectTrue(frame1.safety_codriver_model().risk_ledger.evidences().empty(),
              "first direction change should not alert");
 
-  auto frame2 = MakeFrame(3, 1.0);
-  FillChassis(50.0, &frame2);
+  Frame frame2;
+  FillSwayYawFrame(3, 1.0, 10.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "sway frame 2");
   ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
   ExpectTrue(frame2.safety_codriver_model().alarms.ego_sway_warn.active,
-             "two reversals should set ego_sway_warn");
+             "two yaw reversals should set ego_sway_warn");
   ExpectTrue(!frame2.safety_codriver_model().alarms.ego_sway_brake.active,
              "two reversals should not set ego_sway_brake");
+  ExpectTrue(frame2.planner_sway_debug().or_warn, "debug or_warn");
+  ExpectTrue(frame2.planner_sway_debug().yaw.warn, "debug yaw warn");
 }
 
 void TestPlannerSwayBrakeRecordsImminentIssue() {
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
-
-  auto frame0 = MakeFrame(1, 0.0);
-  FillChassis(50.0, &frame0);
-  ExpectTrue(task.Execute(&frame0, &output), "sway brake frame 0");
-
-  auto frame1 = MakeFrame(2, 0.5);
-  FillChassis(-50.0, &frame1);
-  ExpectTrue(task.Execute(&frame1, &output), "sway brake frame 1");
-
-  auto frame2 = MakeFrame(3, 1.0);
-  FillChassis(50.0, &frame2);
-  ExpectTrue(task.Execute(&frame2, &output), "sway brake frame 2");
-  ExpectTrue(frame2.safety_codriver_model().alarms.ego_sway_warn.active,
-             "warn should latch at two reversals");
-  ExpectTrue(!frame2.safety_codriver_model().alarms.ego_sway_brake.active,
-             "two reversals should not set ego_sway_brake");
-
-  auto frame3 = MakeFrame(4, 1.5);
-  FillChassis(-50.0, &frame3);
-  ExpectTrue(task.Execute(&frame3, &output), "sway brake frame 3");
-  ExpectTrue(frame3.safety_codriver_model().alarms.ego_sway_warn.active,
-             "warn should already be active before brake");
-  ExpectTrue(!frame3.safety_codriver_model().alarms.ego_sway_brake.active,
-             "fourth reverse is required for brake");
-
-  auto frame4 = MakeFrame(5, 2.0);
-  FillChassis(50.0, &frame4);
-  ExpectTrue(task.Execute(&frame4, &output), "sway brake frame 4");
-  ExpectPlanningMonitorIssue(frame4, "PLANNER_SWAY", RiskSeverity::IMMINENT);
-  ExpectTrue(frame4.safety_codriver_model().alarms.ego_sway_warn.active,
+  Frame last;
+  for (int i = 0; i < 5; ++i) {
+    Frame frame;
+    FillSwayYawFrame(static_cast<uint64_t>(i + 1), 0.5 * i,
+                     (i % 2 == 0) ? 12.0 : -12.0, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "sway brake frame");
+    last = frame;
+  }
+  ExpectPlanningMonitorIssue(last, "PLANNER_SWAY", RiskSeverity::IMMINENT);
+  ExpectTrue(last.safety_codriver_model().alarms.ego_sway_warn.active,
              "brake level should keep ego_sway_warn");
-  ExpectTrue(frame4.safety_codriver_model().alarms.ego_sway_brake.active,
-             "four reversals should set ego_sway_brake");
+  ExpectTrue(last.safety_codriver_model().alarms.ego_sway_brake.active,
+             "four yaw reversals should set ego_sway_brake");
 }
 
 void TestPlannerSwayUpgradeDisabledPreservesWarning() {
   auto config = MakePlanningMonitorConfig();
   config.planning_monitor.sway_upgrade_enabled = false;
-  auto injector = MakeInjector(config);
-  PlanningMonitorTask task(injector);
+  PlanningMonitorTask task(MakeInjector(config));
   GuardianOutput output;
   for (int i = 0; i < 5; ++i) {
-    auto frame = MakeFrame(i + 1, 0.5 * i);
-    FillChassis(i % 2 == 0 ? 50.0 : -50.0, &frame);
+    Frame frame;
+    FillSwayYawFrame(static_cast<uint64_t>(i + 1), 0.5 * i,
+                     (i % 2 == 0) ? 12.0 : -12.0, &frame);
     ExpectTrue(task.Execute(&frame, &output), "warning-only sway execute");
     ExpectTrue(!frame.safety_codriver_model().alarms.ego_sway_brake.active,
                "disabled sway upgrade never emits the level-two brake alarm");
@@ -287,74 +321,148 @@ void TestPlannerSwayUpgradeDisabledPreservesWarning() {
   }
 }
 
-void TestPlannerSwayRecordsWithoutSpeedValidChassis() {
+void TestPlannerSwayLatChannelLatches() {
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
-
-  auto frame0 = MakeFrame(1, 0.0);
-  FillSteerOnly(50.0, &frame0);
-  ExpectTrue(task.Execute(&frame0, &output), "steer-only sway frame 0");
-  ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
-             "steer-only first threshold exceed should not alert");
-
-  auto frame1 = MakeFrame(2, 0.5);
-  FillSteerOnly(-50.0, &frame1);
-  ExpectTrue(task.Execute(&frame1, &output), "steer-only sway frame 1");
-  ExpectTrue(frame1.safety_codriver_model().risk_ledger.evidences().empty(),
-             "steer-only first direction change should not alert");
-
-  auto frame2 = MakeFrame(3, 1.0);
-  FillSteerOnly(50.0, &frame2);
-  ExpectTrue(task.Execute(&frame2, &output), "steer-only sway frame 2");
+  Frame frame0;
+  FillSwayLatFrame(1, 0.0, 0.5, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "lat sway 0");
+  Frame frame1;
+  FillSwayLatFrame(2, 0.5, -0.5, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "lat sway 1");
+  Frame frame2;
+  FillSwayLatFrame(3, 1.0, 0.5, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "lat sway 2");
   ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
+  ExpectTrue(frame2.planner_sway_debug().lat.warn, "lat channel warn");
 }
 
-void TestPlannerSwayMatchesMonitorMinCount() {
+void TestPlannerSwayCornerMagnitudeLatches() {
   auto config = MakePlanningMonitorConfig();
-  config.planning_monitor.sway_angle_threshold_deg = 60.0;
-  config.planning_monitor.sway_pair_window_sec = 3.5;
-  config.planning_monitor.sway_total_window_sec = 9.0;
-  config.planning_monitor.sway_min_count = 4;
-  config.planning_monitor.sway_brake_min_count = 5;
+  // Gate is on excess = corner_dev - half_width; loc_y=0.8 → excess≈0.8.
+  config.planning_monitor.sway_corner_warn_dev_m = 0.4;
+  config.planning_monitor.sway_corner_dev_hold_frames = 2;
+  config.planning_monitor.sway_yaw_warn_abs_dps = 0.0;
+  config.planning_monitor.sway_single_swing_enabled = false;
+  // Keep osc channels quiet — corner mag alone must not raise PLANNER_SWAY.
+  config.planning_monitor.sway_yaw.thresh = 100.0;
+  config.planning_monitor.sway_lat.thresh = 100.0;
+  config.planning_monitor.sway_heading.thresh = 100.0;
+  config.planning_monitor.sway_corner.thresh = 100.0;
   PlanningMonitorTask task(MakeInjector(config));
   GuardianOutput output;
 
-  auto below = MakeFrame(1, 0.0);
-  FillChassis(50.0, &below);
-  ExpectTrue(task.Execute(&below, &output), "monitor-threshold below frame");
-  ExpectTrue(below.safety_codriver_model().risk_ledger.evidences().empty(),
-             "50deg should not count against 60deg monitor threshold");
-
-  auto frame0 = MakeFrame(2, 0.5);
-  FillChassis(70.0, &frame0);
-  ExpectTrue(task.Execute(&frame0, &output), "monitor-count frame 0");
+  Frame frame0;
+  FillSwayLatFrame(1, 0.0, 0.8, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "corner mag 0");
   ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
-             "first 70deg exceed should not alert");
+             "corner mag needs hold frames");
 
-  auto frame1 = MakeFrame(3, 1.0);
-  FillChassis(-70.0, &frame1);
-  ExpectTrue(task.Execute(&frame1, &output), "monitor-count frame 1");
-  ExpectTrue(frame1.safety_codriver_model().risk_ledger.evidences().empty(),
-             "first 70deg direction change should not alert");
+  Frame frame1;
+  FillSwayLatFrame(2, 0.1, 0.8, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "corner mag 1");
+  ExpectTrue(frame1.primary_driver_model().issues.empty(),
+             "corner mag alone must not issue PLANNER_SWAY");
+  ExpectTrue(frame1.planner_sway_debug().corner_mag_warn, "corner mag flag");
+  ExpectTrue(!frame1.planner_sway_debug().or_warn, "corner mag alone not or_warn");
+  ExpectTrue(frame1.planner_sway_debug().corner_excess_m > 0.4,
+             "corner excess should exceed half-width gate");
+}
 
-  auto frame2 = MakeFrame(4, 1.5);
-  FillChassis(70.0, &frame2);
-  ExpectTrue(task.Execute(&frame2, &output), "monitor-count frame 2");
-  ExpectTrue(frame2.safety_codriver_model().risk_ledger.evidences().empty(),
-             "second 70deg direction change should not alert at min_count 4");
+void TestPlannerSwayJointMagnitudeLatches() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.sway_corner_warn_dev_m = 0.4;
+  config.planning_monitor.sway_corner_dev_hold_frames = 2;
+  config.planning_monitor.sway_yaw_warn_abs_dps = 8.0;
+  config.planning_monitor.sway_yaw_abs_hold_frames = 2;
+  config.planning_monitor.sway_single_swing_enabled = false;
+  config.planning_monitor.sway_yaw.thresh = 100.0;
+  config.planning_monitor.sway_lat.thresh = 100.0;
+  config.planning_monitor.sway_heading.thresh = 100.0;
+  config.planning_monitor.sway_corner.thresh = 100.0;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
 
-  auto frame3 = MakeFrame(5, 2.0);
-  FillChassis(-70.0, &frame3);
-  ExpectTrue(task.Execute(&frame3, &output), "monitor-count frame 3");
-  ExpectTrue(frame3.safety_codriver_model().risk_ledger.evidences().empty(),
-             "third 70deg direction change should not alert at min_count 4");
+  Frame frame0;
+  FillSwayLatFrame(1, 0.0, 0.8, &frame0);
+  frame0.mutable_ego_model()->state.yaw_rate = 10.0 * kDegToRad;
+  ExpectTrue(task.Execute(&frame0, &output), "joint mag 0");
+  ExpectTrue(!frame0.planner_sway_debug().or_warn, "joint mag needs hold");
 
-  auto frame4 = MakeFrame(6, 2.5);
-  FillChassis(70.0, &frame4);
-  ExpectTrue(task.Execute(&frame4, &output), "monitor-count frame 4");
-  ExpectPlanningMonitorIssue(frame4, "PLANNER_SWAY");
-  ExpectTrue(!frame4.safety_codriver_model().alarms.ego_sway_brake.active,
-             "min_count 4 with brake_count 5 should stay at warn");
+  Frame frame1;
+  FillSwayLatFrame(2, 0.1, 0.8, &frame1);
+  frame1.mutable_ego_model()->state.yaw_rate = 10.0 * kDegToRad;
+  ExpectTrue(task.Execute(&frame1, &output), "joint mag 1");
+  ExpectTrue(frame1.planner_sway_debug().corner_mag_warn, "joint corner mag");
+  ExpectTrue(frame1.planner_sway_debug().yaw_mag_warn, "joint yaw mag");
+  ExpectTrue(frame1.planner_sway_debug().or_warn, "corner+yaw mag should warn");
+  ExpectPlanningMonitorIssue(frame1, "PLANNER_SWAY");
+}
+
+void TestPlannerSwaySameSignBlocksJointMag() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.sway_corner_warn_dev_m = 0.4;
+  config.planning_monitor.sway_corner_dev_hold_frames = 2;
+  config.planning_monitor.sway_yaw_warn_abs_dps = 8.0;
+  config.planning_monitor.sway_yaw_abs_hold_frames = 2;
+  config.planning_monitor.sway_mag_max_same_sign_sec = 0.05;
+  config.planning_monitor.sway_single_swing_enabled = false;
+  config.planning_monitor.sway_yaw.thresh = 100.0;
+  config.planning_monitor.sway_lat.thresh = 100.0;
+  config.planning_monitor.sway_heading.thresh = 100.0;
+  config.planning_monitor.sway_corner.thresh = 100.0;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+
+  Frame frame0;
+  FillSwayLatFrame(1, 0.0, 0.8, &frame0);
+  frame0.mutable_ego_model()->state.yaw_rate = 10.0 * kDegToRad;
+  ExpectTrue(task.Execute(&frame0, &output), "same-sign block 0");
+
+  Frame frame1;
+  FillSwayLatFrame(2, 0.1, 0.8, &frame1);
+  frame1.mutable_ego_model()->state.yaw_rate = 10.0 * kDegToRad;
+  ExpectTrue(task.Execute(&frame1, &output), "same-sign block 1");
+  ExpectTrue(frame1.planner_sway_debug().corner_mag_warn, "mag flags still set");
+  ExpectTrue(frame1.planner_sway_debug().yaw_mag_warn, "yaw mag flags still set");
+  ExpectTrue(frame1.planner_sway_debug().mag_same_sign_blocked,
+             "long same-sign should block Type B");
+  ExpectTrue(!frame1.planner_sway_debug().or_warn,
+             "blocked joint-mag must not or_warn");
+}
+
+void TestPlannerSwaySingleSwingLatches() {
+  auto config = MakePlanningMonitorConfig();
+  // Disable Type A warn (high warn_count) and Type B (high yaw abs).
+  config.planning_monitor.sway_corner.warn_count = 99;
+  config.planning_monitor.sway_corner.brake_count = 99;
+  config.planning_monitor.sway_corner.filter_alpha = 0.0;
+  config.planning_monitor.sway_yaw_warn_abs_dps = 100.0;
+  config.planning_monitor.sway_lat.thresh = 100.0;
+  config.planning_monitor.sway_heading.thresh = 100.0;
+  config.planning_monitor.sway_yaw.thresh = 100.0;
+  config.planning_monitor.sway_single_swing_enabled = true;
+  config.planning_monitor.sway_single_swing_min_events = 1;
+  config.planning_monitor.sway_single_swing_excess_m = 0.35;
+  config.planning_monitor.sway_single_swing_yaw_peak_dps = 4.0;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+
+  // One half-cycle pair (+ then -) with moderate yaw → Type C.
+  Frame frame0;
+  FillSwayLatFrame(1, 0.0, 0.8, &frame0);
+  frame0.mutable_ego_model()->state.yaw_rate = 5.0 * kDegToRad;
+  ExpectTrue(task.Execute(&frame0, &output), "single swing 0");
+
+  Frame frame1;
+  FillSwayLatFrame(2, 0.5, -0.8, &frame1);
+  frame1.mutable_ego_model()->state.yaw_rate = 5.0 * kDegToRad;
+  ExpectTrue(task.Execute(&frame1, &output), "single swing 1");
+  ExpectTrue(frame1.planner_sway_debug().corner.events >= 1,
+             "single swing needs one osc event");
+  ExpectTrue(frame1.planner_sway_debug().single_swing_warn, "single_swing flag");
+  ExpectTrue(frame1.planner_sway_debug().or_warn, "single_swing or_warn");
+  ExpectPlanningMonitorIssue(frame1, "PLANNER_SWAY");
 }
 
 void TestPlannerSwayHoldsIssueForMinDuration() {
@@ -365,163 +473,27 @@ void TestPlannerSwayHoldsIssueForMinDuration() {
   PlanningMonitorTask task(MakeInjector(config));
   GuardianOutput output;
 
-  auto frame0 = MakeFrame(1, 0.0);
-  FillChassis(50.0, &frame0);
+  Frame frame0;
+  FillSwayYawFrame(1, 0.0, 10.0, &frame0);
   ExpectTrue(task.Execute(&frame0, &output), "sway hold frame 0");
-
-  auto frame1 = MakeFrame(2, 0.3);
-  FillChassis(-50.0, &frame1);
+  Frame frame1;
+  FillSwayYawFrame(2, 0.3, -10.0, &frame1);
   ExpectTrue(task.Execute(&frame1, &output), "sway hold frame 1");
-
-  auto frame2 = MakeFrame(3, 0.6);
-  FillChassis(50.0, &frame2);
+  Frame frame2;
+  FillSwayYawFrame(3, 0.6, 10.0, &frame2);
   ExpectTrue(task.Execute(&frame2, &output), "sway hold frame 2");
   ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
 
-  // Events at 0.3/0.6; total_window=1.2 → first event drops after t=1.5
-  // (count<2, raw off). Hold from latch@0.6 lasts until 1.6.
-  auto held = MakeFrame(4, 1.55);
-  FillChassis(0.0, &held);
+  Frame held;
+  FillSwayYawFrame(4, 1.55, 0.0, &held);
   ExpectTrue(task.Execute(&held, &output), "sway hold active");
   ExpectPlanningMonitorIssue(held, "PLANNER_SWAY");
 
-  auto expired = MakeFrame(5, 1.65);
-  FillChassis(0.0, &expired);
+  Frame expired;
+  FillSwayYawFrame(5, 1.65, 0.0, &expired);
   ExpectTrue(task.Execute(&expired, &output), "sway hold expired");
   ExpectTrue(expired.primary_driver_model().issues.empty(),
              "sway issue should drop after min_alarm_hold_sec");
-}
-
-void TestPlannerSwayTinyAyDoesNotBlockSteerOscillation() {
-  // Bag loc ay often sits in a noisy |ay|<thresh band; that must not veto.
-  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
-  GuardianOutput output;
-
-  const double angles[] = {50.0, -50.0, 50.0};
-  for (int i = 0; i < 2; ++i) {
-    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
-    FillChassis(angles[i], &frame);
-    FillLatAcc(0.02 * (angles[i] > 0.0 ? 1.0 : -1.0), &frame);
-    ExpectTrue(task.Execute(&frame, &output), "tiny-ay sway pre-latch");
-    ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-               "tiny ay needs 2 pair events");
-  }
-  auto frame2 = MakeFrame(3, 1.0);
-  FillChassis(angles[2], &frame2);
-  FillLatAcc(0.02 * (angles[2] > 0.0 ? 1.0 : -1.0), &frame2);
-  ExpectTrue(task.Execute(&frame2, &output), "tiny-ay sway latch");
-  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
-  ExpectTrue(frame2.safety_codriver_model().alarms.ego_sway_warn.active,
-             "tiny ay must not block bag-like steer oscillation");
-}
-
-void TestPlannerSwayIgnoresCurveUnwind() {
-  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
-  GuardianOutput output;
-
-  const double angles[] = {50.0, -50.0, 50.0, -50.0};
-  for (int i = 0; i < 4; ++i) {
-    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
-    FillChassis(angles[i], &frame);
-    FillLatAcc(0.5, &frame);
-    ExpectTrue(task.Execute(&frame, &output), "curve-unwind sway frame");
-    ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-               "same-sign ay with opposite steer should not count a pair");
-    ExpectTrue(!frame.safety_codriver_model().alarms.ego_sway_warn.active,
-               "curve unwind should not set ego_sway_warn");
-  }
-}
-
-void TestPlannerSwayRequiresMatchingLatAcc() {
-  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
-  GuardianOutput output;
-
-  // Two frames per half-cycle so EMA can track ay sign flips.
-  // Pair events form at the first frame of each opposite half-cycle:
-  // index 2 → 1st event; index 4 → 2nd event latches warn.
-  const double angles[] = {50.0, 50.0, -50.0, -50.0, 50.0};
-  const double ays[] = {0.5, 0.5, -0.5, -0.5, 0.5};
-  for (int i = 0; i < 4; ++i) {
-    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
-    FillChassis(angles[i], &frame);
-    FillLatAcc(ays[i], &frame);
-    ExpectTrue(task.Execute(&frame, &output), "matching-ay sway pre-latch");
-    ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-               "matching ay needs 2 pair events");
-  }
-  auto frame4 = MakeFrame(5, 2.0);
-  FillChassis(angles[4], &frame4);
-  FillLatAcc(ays[4], &frame4);
-  ExpectTrue(task.Execute(&frame4, &output), "matching-ay sway latch");
-  ExpectPlanningMonitorIssue(frame4, "PLANNER_SWAY");
-  ExpectTrue(frame4.safety_codriver_model().alarms.ego_sway_warn.active,
-             "matching ay reversals should set ego_sway_warn");
-}
-
-void TestPlannerSwayMildAmplitudeLatches() {
-  // Bag-like mild sway: ~30deg half-cycles (below old 45deg gate).
-  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
-  GuardianOutput output;
-  const double angles[] = {30.0, -30.0, 30.0};
-  for (int i = 0; i < 2; ++i) {
-    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 2.0 * i);
-    FillChassis(angles[i], &frame);
-    ExpectTrue(task.Execute(&frame, &output), "mild sway pre-latch");
-    ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-               "mild sway should need 2 reversals");
-  }
-  auto frame2 = MakeFrame(3, 4.0);
-  FillChassis(angles[2], &frame2);
-  ExpectTrue(task.Execute(&frame2, &output), "mild sway latch");
-  ExpectPlanningMonitorIssue(frame2, "PLANNER_SWAY");
-}
-
-void TestPlannerSwayBagLikeSegmentLatchesOnce() {
-  // Mimic PlotJuggler 60-80s: ~40°/-60° @ ~2.5s half-cycle, noisy |ay|~0.1
-  // with occasional same-sign peaks. Expect warn after 2 pairs, not before.
-  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
-  GuardianOutput output;
-  // Full cycles: L,R,L,R,L,R → pairs at R,L,R,L,R (5 events by last R).
-  const double angles[] = {40.0, -63.0, 40.0, -63.0, 40.0, -63.0, 40.0, -63.0};
-  bool saw_warn = false;
-  for (int i = 0; i < 8; ++i) {
-    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 2.5 * i);
-    FillChassis(angles[i], &frame);
-    // Noisy weak ay + brief same-sign spikes (not a hard veto).
-    const double ay =
-        (i % 3 == 0) ? 0.25 * (angles[i] > 0.0 ? 1.0 : -1.0) : 0.08;
-    FillLatAcc(ay, &frame);
-    ExpectTrue(task.Execute(&frame, &output), "bag-like sway frame");
-    const bool warn = frame.safety_codriver_model().alarms.ego_sway_warn.active;
-    if (i < 2) {
-      ExpectTrue(!warn, "bag-like sway should not warn before 2 pairs");
-    }
-    if (warn) {
-      saw_warn = true;
-    }
-  }
-  ExpectTrue(saw_warn, "bag-like 60-80s segment must latch ego_sway_warn");
-}
-
-void TestPlannerSwayIgnoresSustainedCurve() {
-  auto config = MakePlanningMonitorConfig();
-  // Disable ay so steer-only half-cycles can form; same-sign guard suppresses.
-  config.planning_monitor.sway_lat_acc_threshold_mps2 = 0.0;
-  PlanningMonitorTask task(MakeInjector(config));
-  GuardianOutput output;
-  // 9x +40deg with a single opposite blip → same-sign ratio ~0.9 > 0.75.
-  for (int i = 0; i < 10; ++i) {
-    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), 0.5 * i);
-    FillChassis(i == 5 ? -30.0 : 40.0, &frame);
-    ExpectTrue(task.Execute(&frame, &output), "curve sway frame");
-  }
-  auto last = MakeFrame(11, 5.0);
-  FillChassis(40.0, &last);
-  ExpectTrue(task.Execute(&last, &output), "curve sway last");
-  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
-             "sustained same-sign steer must not latch sway");
-  ExpectTrue(!last.safety_codriver_model().alarms.ego_sway_warn.active,
-             "sustained curve should not set ego_sway_warn");
 }
 
 void FillTrajectoryFollowMode(Frame* frame) {
@@ -529,6 +501,132 @@ void FillTrajectoryFollowMode(Frame* frame) {
   ego_model->has_chassis = true;
   ego_model->chassis.has_ipts_function_mode_req = true;
   ego_model->chassis.ipts_function_mode_req = 2;  // TRAJ_FOLLOW
+}
+
+void SetPlanningTurnSignal(uint32_t turn_signal, Frame* frame) {
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  primary->planning.turn_signal = turn_signal;
+}
+
+void SetLaneChangeStatus(uint32_t status, Frame* frame) {
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  primary->planning.lane_change_status = status;
+}
+
+void SetPlanningKappa(double kappa, Frame* frame) {
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  WorldModelTrajectoryPoint point;
+  point.x = 0.0;
+  point.y = 0.0;
+  point.theta = 0.0;
+  point.relative_time = 0.0;
+  point.kappa = kappa;
+  primary->planning.trajectory = {point};
+}
+
+void TestPlannerSwaySuppressesOnTurnSignal() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+  Frame last;
+  for (int i = 0; i < 5; ++i) {
+    Frame frame;
+    FillSwayYawFrame(static_cast<uint64_t>(i + 1), 0.5 * i,
+                     (i % 2 == 0) ? 10.0 : -10.0, &frame);
+    SetPlanningTurnSignal(1, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "turn-signal sway frame");
+    last = frame;
+  }
+  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
+             "turn signal should suppress sway latch");
+  ExpectTrue(!last.safety_codriver_model().alarms.ego_sway_warn.active,
+             "turn signal should not set ego_sway_warn");
+}
+
+void TestPlannerSwaySuppressesOnLaneChangeStatus() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+  Frame last;
+  for (int i = 0; i < 5; ++i) {
+    Frame frame;
+    FillSwayYawFrame(static_cast<uint64_t>(i + 1), 0.5 * i,
+                     (i % 2 == 0) ? 10.0 : -10.0, &frame);
+    SetLaneChangeStatus(3, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "lane-change sway frame");
+    last = frame;
+  }
+  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
+             "lane_change_status should suppress sway latch");
+}
+
+void TestPlannerSwayStillAlarmsInTrajectoryFollow() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+  Frame last;
+  for (int i = 0; i < 5; ++i) {
+    Frame frame;
+    FillSwayYawFrame(static_cast<uint64_t>(i + 1), 0.5 * i,
+                     (i % 2 == 0) ? 10.0 : -10.0, &frame);
+    FillTrajectoryFollowMode(&frame);
+    ExpectTrue(task.Execute(&frame, &output), "follow-mode sway frame");
+    last = frame;
+  }
+  ExpectPlanningMonitorIssue(last, "PLANNER_SWAY");
+}
+
+void TestPlannerSwayMinHalfCycleIgnoresPremature() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.sway_min_half_cycle_sec = 1.0;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+  Frame last;
+  for (int i = 0; i < 8; ++i) {
+    Frame frame;
+    FillSwayYawFrame(static_cast<uint64_t>(i + 1), 0.3 * i,
+                     (i % 2 == 0) ? 10.0 : -10.0, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "premature half-cycle frame");
+    last = frame;
+  }
+  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
+             "half-cycles shorter than min should not latch");
+}
+
+void TestPlannerSwayResetsBelowMinSpeed() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+  Frame frame0;
+  FillSwayYawFrame(1, 0.0, 10.0, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "sway speed ok 0");
+  Frame frame1;
+  FillSwayYawFrame(2, 0.5, -10.0, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "sway speed ok 1");
+
+  Frame slow;
+  FillSwayYawFrame(3, 1.0, 10.0, &slow);
+  slow.mutable_ego_model()->state.speed_mps = 1.0;
+  slow.mutable_ego_model()->chassis.speed_mps = 1.0;
+  ExpectTrue(task.Execute(&slow, &output), "sway below min speed");
+  ExpectTrue(slow.safety_codriver_model().risk_ledger.evidences().empty(),
+             "below sway min speed should reset and not alert");
+}
+
+double TestTractorSteeringRatio() {
+  const double steering_ratio =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+  return std::isfinite(steering_ratio) && steering_ratio > 1.0e-3
+             ? steering_ratio
+             : 18.0;
+}
+
+double TestTractorWheelBaseM() {
+  const double wheel_base =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+  return std::isfinite(wheel_base) && wheel_base >= 1.0 ? wheel_base : 5.9;
 }
 
 bool CrosslaneActive(const Frame& frame) {
@@ -623,6 +721,7 @@ void FillHardSteering(double speed_mps, double yaw_rate,
   ego_model->state.yaw_rate = yaw_rate;
   ego_model->has_chassis = true;
   ego_model->chassis.valid = true;
+  ego_model->chassis.speed_mps = speed_mps;
   ego_model->chassis.steer_angle_valid = true;
   ego_model->chassis.steer_angle_speed_valid = true;
   ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
@@ -665,28 +764,74 @@ void TestPlannerHardSteeringRecordsModelIssue() {
   ExpectPlanningMonitorIssue(frame1, "VEHICLE_HARD_STEERING");
 }
 
-void TestPlannerHardSteeringRequiresBothGates() {
-  PlanningMonitorTask task(MakeInjector(MakeHardSteeringConfig()));
+void RunHardSteeringPair(PlanningMonitorTask* task, double speed_mps,
+                         double steer_deg, double rate_dps, double kappa,
+                         bool set_kappa, Frame* last_frame) {
   GuardianOutput output;
+  auto frame0 = MakeFrame(1, 0.0);
+  FillHardSteering(speed_mps, 0.0, steer_deg, rate_dps, &frame0);
+  if (set_kappa) {
+    SetPlanningKappa(kappa, &frame0);
+  }
+  ExpectTrue(task->Execute(&frame0, &output), "hard steering pair frame 0");
+  ExpectTrue(!HardSteeringActive(frame0),
+             "first hard steering frame should not set alarm");
+  auto frame1 = MakeFrame(2, 0.1);
+  FillHardSteering(speed_mps, 0.0, steer_deg, rate_dps, &frame1);
+  if (set_kappa) {
+    SetPlanningKappa(kappa, &frame1);
+  }
+  ExpectTrue(task->Execute(&frame1, &output), "hard steering pair frame 1");
+  *last_frame = frame1;
+}
 
-  auto rate_only0 = MakeFrame(1, 0.0);
-  FillHardSteering(20.0, 0.0, 10.0, 120.0, &rate_only0);
-  ExpectTrue(task.Execute(&rate_only0, &output), "rate-only frame 0");
-  auto rate_only1 = MakeFrame(2, 0.1);
-  FillHardSteering(20.0, 0.0, 10.0, 120.0, &rate_only1);
-  ExpectTrue(task.Execute(&rate_only1, &output), "rate-only frame 1");
-  ExpectTrue(!HardSteeringActive(rate_only1),
-             "rate-only should not alarm without large steer angle");
+void TestPlannerHardSteeringGatesAreIndependent() {
+  // 20 m/s = 72 km/h: angle cap 40*1.15=46 deg, rate cap 60*1.15=69 deg/s.
+  PlanningMonitorTask task(MakeInjector(MakeHardSteeringConfig()));
+  Frame last;
+
+  RunHardSteeringPair(&task, 20.0, 30.0, 40.0, 0.0, false, &last);
+  ExpectTrue(!HardSteeringActive(last),
+             "steer inside both speed caps should not alarm");
 
   task.Reset();
-  auto angle_only0 = MakeFrame(1, 0.0);
-  FillHardSteering(20.0, 0.0, 80.0, 10.0, &angle_only0);
-  ExpectTrue(task.Execute(&angle_only0, &output), "angle-only frame 0");
-  auto angle_only1 = MakeFrame(2, 0.1);
-  FillHardSteering(20.0, 0.0, 80.0, 10.0, &angle_only1);
-  ExpectTrue(task.Execute(&angle_only1, &output), "angle-only frame 1");
-  ExpectTrue(!HardSteeringActive(angle_only1),
-             "angle-only should not alarm without large steer rate");
+  RunHardSteeringPair(&task, 20.0, 10.0, 120.0, 0.0, false, &last);
+  ExpectTrue(HardSteeringActive(last),
+             "rate above the speed cap should alarm without a large angle");
+
+  task.Reset();
+  RunHardSteeringPair(&task, 20.0, 80.0, 10.0, 0.0, false, &last);
+  ExpectTrue(HardSteeringActive(last),
+             "angle above the speed cap should alarm without a large rate");
+}
+
+void TestPlannerHardSteeringCurveTrackingDoesNotAlarm() {
+  // κ=0.04. Feedforward uses tractor wheel base and steer ratio.
+  // |κ|>0.02 doubles the 69 deg/s rate cap to 138. Residual 80 deg
+  // stays above the 46 deg angle cap.
+  PlanningMonitorTask task(MakeInjector(MakeHardSteeringConfig()));
+  Frame last;
+  const double kappa = 0.04;
+  const double wheelbase_m = TestTractorWheelBaseM();
+  const double steering_ratio = TestTractorSteeringRatio();
+  const double feedforward_deg =
+      std::atan(wheelbase_m * kappa) * steering_ratio *
+      (180.0 / 3.14159265358979323846);
+
+  RunHardSteeringPair(&task, 20.0, feedforward_deg, 100.0, kappa, true, &last);
+  ExpectTrue(!HardSteeringActive(last),
+             "curve tracking inside the doubled rate cap should not alarm");
+
+  task.Reset();
+  RunHardSteeringPair(&task, 20.0, feedforward_deg, 200.0, kappa, true, &last);
+  ExpectTrue(HardSteeringActive(last),
+             "curve rate above the doubled cap should alarm");
+
+  task.Reset();
+  RunHardSteeringPair(&task, 20.0, feedforward_deg + 80.0, 10.0, kappa, true,
+                      &last);
+  ExpectTrue(HardSteeringActive(last),
+             "curve residual above the angle cap should alarm");
 }
 
 void TestRoadDepartureLaneBoundaryLatches() {
@@ -725,7 +870,7 @@ void TestRoadDepartureUpgradeSwitchCapsPredictedTtc() {
       config.elka.prediction_imminent_ttc_sec = 1.5;
       PlanningMonitorTask task(MakeInjector(config));
       Frame frame = MakeFrame(1, 1.0);
-      AddRoadBoundary(3.0, &frame);
+      AddRoadBoundary(1.4, &frame);
       auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
       yaw.trajectory_valid = true;
       EgoPredictedTrajectorySample sample;
@@ -741,6 +886,272 @@ void TestRoadDepartureUpgradeSwitchCapsPredictedTtc() {
                                             : RiskSeverity::IMMINENT;
       ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE", expected);
     }
+  }
+}
+
+void TestRoadDeparturePredictionReportWindow() {
+  const auto check = [](double ttc_sec, double report_window_sec,
+                        bool expect_reported,
+                        RiskSeverity expected_severity) {
+    auto config = MakePlanningMonitorConfig();
+    config.planning_monitor.road_departure_consecutive_frames = 1;
+    config.planning_monitor.road_departure_upgrade_enabled = true;
+    config.planning_monitor.road_departure_prediction_report_ttc_sec =
+        report_window_sec;
+    config.elka.prediction_critical_ttc_sec = 0.8;
+    config.elka.prediction_imminent_ttc_sec = 1.5;
+    PlanningMonitorTask task(MakeInjector(config));
+    Frame frame = MakeFrame(1, 1.0);
+    // The boundary sits outside the current-body alarm band (half width 1.3 +
+    // margin 0.15 = 1.45), so only the prediction channel can raise the alarm
+    // and the report window is the sole gate under test.
+    AddRoadBoundary(1.6, &frame);
+    auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+    yaw.trajectory_valid = true;
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = ttc_sec;
+    sample.x = 1.0;
+    sample.y = 2.0;
+    yaw.trajectory_samples.push_back(sample);
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output), "prediction window execute");
+    const auto& evidences =
+        frame.safety_codriver_model().risk_ledger.evidences();
+    ExpectTrue(RoadDepartureActive(frame) == expect_reported,
+               "prediction report window gates the road departure alarm");
+    ExpectTrue(evidences.empty() == !expect_reported,
+               "prediction report window gates the road departure evidence");
+    if (expect_reported) {
+      ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE",
+                                 expected_severity);
+    } else {
+      bool has_departure_issue = false;
+      for (const auto& issue : frame.primary_driver_model().issues) {
+        if (issue.code == "PLANNER_ROAD_DEPARTURE") has_departure_issue = true;
+      }
+      ExpectTrue(!has_departure_issue,
+                 "suppressed prediction writes no road departure issue");
+    }
+  };
+  // Frame 353: a 3.8s-ahead prediction with the body still 0.096m clear of the
+  // boundary is extrapolation noise, not a departure.
+  check(3.8, 2.0, false, RiskSeverity::NONE);
+  // Inside the window the TTC escalation is unchanged.
+  check(1.8, 2.0, true, RiskSeverity::WARNING);
+  check(1.2, 2.0, true, RiskSeverity::IMMINENT);
+  check(0.5, 2.0, true, RiskSeverity::CRITICAL);
+  // <=0 disables the gate (legacy behavior: any hit reports).
+  check(3.8, 0.0, true, RiskSeverity::WARNING);
+  // A window below the ELKA arming threshold is clamped up, so a future
+  // departure can still escalate to IMMINENT and arm ELKA.
+  check(1.2, 0.5, true, RiskSeverity::IMMINENT);
+  check(2.0, 0.5, false, RiskSeverity::NONE);
+}
+
+void TestRoadDepartureWarningAndUpgradeMarginsAreIndependent() {
+  for (bool occ_guardrail : {false, true}) {
+    for (double side : {-1.0, 1.0}) {
+      for (double warning_margin : {0.15, 0.6}) {
+        auto config = MakePlanningMonitorConfig();
+        auto& monitor = config.planning_monitor;
+        monitor.road_departure_consecutive_frames = 1;
+        monitor.road_departure_predicted_occ_guardrail_enabled = true;
+        monitor.road_departure_margin_m = warning_margin;
+        monitor.road_departure_occ_guardrail_margin_m = warning_margin;
+        config.elka.prediction_critical_ttc_sec = 0.8;
+        config.elka.prediction_imminent_ttc_sec = 1.5;
+        const auto add_boundary = [&](Frame* frame) {
+          if (occ_guardrail) {
+            AddOccGuardrail(side * 1.8, frame);
+          } else {
+            AddRoadBoundary(side * 1.8, frame);
+          }
+        };
+
+        // Current body edge is at 1.3m: a 0.5m gap only hits the 0.6m alarm.
+        Frame current = MakeFrame(1, 1.0);
+        add_boundary(&current);
+        PlanningMonitorTask current_task(MakeInjector(config));
+        GuardianOutput output;
+        ExpectTrue(current_task.Execute(&current, &output),
+                   "current road departure warning executes");
+        ExpectTrue(RoadDepartureActive(current) == (warning_margin == 0.6),
+                   "current warning uses only its configured alarm margin");
+        if (warning_margin == 0.6) {
+          ExpectPlanningMonitorIssue(current, "PLANNER_ROAD_DEPARTURE");
+        }
+
+        for (double upgrade_margin : {0.15, 0.4}) {
+          monitor.road_departure_upgrade_margin_m = upgrade_margin;
+          monitor.road_departure_occ_guardrail_upgrade_margin_m = upgrade_margin;
+          Frame predicted = MakeFrame(1, 1.0);
+          add_boundary(&predicted);
+          auto& yaw = predicted.mutable_ego_model()->yaw_rate_predicted_trajectory;
+          yaw.trajectory_valid = true;
+          for (int i = 0; i < 2; ++i) {
+            EgoPredictedTrajectorySample sample;
+            sample.relative_time = i == 0 ? 0.5 : 1.2;
+            sample.tractor_polygon = {{1.0, side * (i == 0 ? 1.6 : 1.7)}};
+            yaw.trajectory_samples.push_back(sample);
+          }
+          PlanningMonitorTask predicted_task(MakeInjector(config));
+          ExpectTrue(predicted_task.Execute(&predicted, &output),
+                     "predicted road departure upgrade executes");
+          ExpectTrue(RoadDepartureActive(predicted),
+                     "future departure is independent of current alarm margin");
+          const auto severity = upgrade_margin == 0.15
+              ? RiskSeverity::IMMINENT : RiskSeverity::CRITICAL;
+          ExpectPlanningMonitorIssue(predicted, "PLANNER_ROAD_DEPARTURE", severity);
+          const auto& issues = predicted.primary_driver_model().issues;
+          ExpectTrue(!issues.empty() &&
+                         std::fabs(issues.front().metric_value -
+                                   (upgrade_margin == 0.15 ? 1.2 : 0.5)) < 1e-9,
+                     "TTC uses upgrade margin independently of alarm margin");
+        }
+      }
+    }
+  }
+}
+
+void TestRoadDeparturePredictionIndependentOfCurrentAlarm() {
+  for (bool occ_guardrail : {false, true}) {
+    for (double side : {-1.0, 1.0}) {
+      for (int scenario = 0; scenario < 5; ++scenario) {
+        auto config = MakePlanningMonitorConfig();
+        auto& monitor = config.planning_monitor;
+        monitor.road_departure_consecutive_frames = 1;
+        monitor.road_departure_predicted_occ_guardrail_enabled = true;
+        monitor.road_departure_max_abs_sample_x_m = 0.5;
+        const double near_y = occ_guardrail ? 1.8 : 1.4;
+        Frame frame = MakeFrame(1, 1.0);
+        auto* world = frame.mutable_world_model();
+        const auto add_boundary = [&](bool is_occ, double y, double extent) {
+          if (is_occ) {
+            AddOccGuardrail(y, &frame);
+            world->processed_occ_polygons.back().points =
+                {{-extent, y}, {extent, y}};
+          } else {
+            AddRoadBoundary(y, &frame);
+            world->lane_lines.back().points = {{-extent, y}, {extent, y}};
+          }
+        };
+        add_boundary(occ_guardrail, side * near_y, 1.0);
+        double corner_x = 0.0;
+        double corner_y = side * 3.2;
+        if (scenario == 0) {
+          // Prediction can independently identify the opposite-side hazard.
+          add_boundary(occ_guardrail, -side * 3.0, 5.0);
+          corner_y = -side * 3.2;
+        } else if (scenario == 1 || scenario == 2) {
+          // A different forward boundary/source can independently supply TTC,
+          // even though the current warning comes from a shorter edge.
+          add_boundary(scenario == 1 ? occ_guardrail : !occ_guardrail,
+                       side * 3.0, 20.0);
+          corner_x = 10.0;
+        } else if (scenario == 3) {
+          // An admitted edge with upgrade disabled remains a current alarm.
+          monitor.road_departure_upgrade_enabled = false;
+        } else {
+          // Physical prediction works independently of a freespace warning.
+          world->lane_lines.clear();
+          world->has_lane_lines = false;
+          world->processed_occ_polygons.clear();
+          world->has_processed_occ_polygons = false;
+          add_boundary(occ_guardrail, side * 3.0, 5.0);
+          AddFreespaceRoad(1.2, -1.2, &frame);
+        }
+        auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+        yaw.trajectory_valid = true;
+        EgoPredictedTrajectorySample sample;
+        sample.relative_time = 0.5;
+        sample.tractor_polygon = {{corner_x, corner_y}};
+        yaw.trajectory_samples.push_back(sample);
+        PlanningMonitorTask task(MakeInjector(config));
+        GuardianOutput output;
+        ExpectTrue(task.Execute(&frame, &output), "gated road departure executes");
+        ExpectTrue(RoadDepartureActive(frame), "current road alarm is preserved");
+        ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE",
+            scenario == 3 ? RiskSeverity::WARNING : RiskSeverity::CRITICAL);
+        const auto& issues = frame.primary_driver_model().issues;
+        ExpectTrue(!issues.empty() && issues.front().metric_name ==
+                       (scenario == 3 ? "road_boundary_exceed"
+                                      : "predicted_road_boundary_exceed_ttc_sec"),
+                   "prediction uses its own physical boundary candidates");
+      }
+    }
+  }
+}
+
+void TestPredictionOnlyDepartureConfirmationAndFilters() {
+  for (bool occ : {false, true}) {
+    for (int scenario = 0; scenario < 5; ++scenario) {
+      auto config = MakePlanningMonitorConfig();
+      config.planning_monitor.road_departure_consecutive_frames = 2;
+      config.planning_monitor.road_departure_predicted_occ_guardrail_enabled = true;
+      config.elka.prediction_imminent_ttc_sec = 1.5;
+      config.elka.prediction_critical_ttc_sec = 0.8;
+      if (scenario == 1) config.planning_monitor.road_departure_upgrade_enabled = false;
+      if (scenario == 2) config.planning_monitor.road_departure_predicted_occ_guardrail_enabled = false;
+      PlanningMonitorTask task(MakeInjector(config));
+      GuardianOutput output;
+      for (int cycle = 0; cycle < 2; ++cycle) {
+        auto frame = MakeFrame(cycle + 1, 1.0 + cycle * 0.1);
+        const double boundary_y = scenario == 4 ? 30.0 : 3.0;
+        if (occ) {
+          AddOccGuardrail(boundary_y, &frame, 3, scenario == 3 ? 0 : 28);
+        } else {
+          AddRoadBoundary(boundary_y, &frame, scenario == 3 ? 4 : 1);
+        }
+        auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+        yaw.trajectory_valid = true;
+        EgoPredictedTrajectorySample sample;
+        sample.relative_time = 1.2;
+        sample.tractor_polygon = {{1.0, 2.9}};
+        yaw.trajectory_samples.push_back(sample);
+        ExpectTrue(task.Execute(&frame, &output), "prediction-only road departure executes");
+        const bool expected = cycle == 1 && scenario != 1 && scenario != 3 &&
+                              scenario != 4 && (!occ || scenario != 2);
+        ExpectTrue(RoadDepartureActive(frame) == expected,
+                   "prediction-only evidence respects confirmation, source and upgrade switches");
+        if (expected) {
+          ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE", RiskSeverity::IMMINENT);
+        }
+      }
+    }
+  }
+}
+
+void TestRoadDeparturePredictsAllAlarmedSides() {
+  for (bool occ_guardrail : {false, true}) {
+    auto config = MakePlanningMonitorConfig();
+    config.planning_monitor.road_departure_consecutive_frames = 1;
+    config.planning_monitor.road_departure_margin_m = 0.6;
+    config.planning_monitor.road_departure_predicted_occ_guardrail_enabled = true;
+    Frame frame = MakeFrame(1, 1.0);
+    if (occ_guardrail) {
+      AddOccGuardrail(1.8, &frame);
+      // One polygon represents both sides; admission must retain each side.
+      frame.mutable_world_model()->processed_occ_polygons.front().points =
+          {{-5.0, 1.8}, {5.0, 1.8}, {5.0, -1.8}, {-5.0, -1.8}};
+    } else {
+      AddRoadBoundary(1.8, &frame);
+      AddRoadBoundary(-1.8, &frame);
+    }
+    auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+    yaw.trajectory_valid = true;
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = 0.5;
+    sample.tractor_polygon = {{0.0, -2.0}};
+    yaw.trajectory_samples.push_back(sample);
+    PlanningMonitorTask task(MakeInjector(config));
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output), "two-sided road alarm executes");
+    ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE",
+                               RiskSeverity::CRITICAL);
+    const auto& evidence = frame.safety_codriver_model().risk_ledger.evidences();
+    ExpectTrue(!evidence.empty() &&
+                   std::get<EgoPlanningDetails>(evidence.front().details).side == "right",
+               "earliest admitted prediction supplies the matching side");
   }
 }
 
@@ -986,23 +1397,31 @@ int main() {
   deepway::safety_guardian::TestPlannerSwayRecordsModelIssue();
   deepway::safety_guardian::TestPlannerSwayBrakeRecordsImminentIssue();
   deepway::safety_guardian::TestPlannerSwayUpgradeDisabledPreservesWarning();
-  deepway::safety_guardian::TestPlannerSwayRecordsWithoutSpeedValidChassis();
-  deepway::safety_guardian::TestPlannerSwayMatchesMonitorMinCount();
+  deepway::safety_guardian::TestPlannerSwayLatChannelLatches();
+  deepway::safety_guardian::TestPlannerSwayCornerMagnitudeLatches();
+  deepway::safety_guardian::TestPlannerSwayJointMagnitudeLatches();
+  deepway::safety_guardian::TestPlannerSwaySameSignBlocksJointMag();
+  deepway::safety_guardian::TestPlannerSwaySingleSwingLatches();
   deepway::safety_guardian::TestPlannerSwayHoldsIssueForMinDuration();
-  deepway::safety_guardian::TestPlannerSwayTinyAyDoesNotBlockSteerOscillation();
-  deepway::safety_guardian::TestPlannerSwayIgnoresCurveUnwind();
-  deepway::safety_guardian::TestPlannerSwayRequiresMatchingLatAcc();
-  deepway::safety_guardian::TestPlannerSwayMildAmplitudeLatches();
-  deepway::safety_guardian::TestPlannerSwayBagLikeSegmentLatchesOnce();
-  deepway::safety_guardian::TestPlannerSwayIgnoresSustainedCurve();
+  deepway::safety_guardian::TestPlannerSwaySuppressesOnTurnSignal();
+  deepway::safety_guardian::TestPlannerSwaySuppressesOnLaneChangeStatus();
+  deepway::safety_guardian::TestPlannerSwayStillAlarmsInTrajectoryFollow();
+  deepway::safety_guardian::TestPlannerSwayMinHalfCycleIgnoresPremature();
+  deepway::safety_guardian::TestPlannerSwayResetsBelowMinSpeed();
   deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
   deepway::safety_guardian::TestPlannerCrosslaneSkippedInTrajectoryFollow();
   deepway::safety_guardian::TestPlannerCrosslaneFollowSkipCanBeDisabled();
   deepway::safety_guardian::TestPlanningMonitorCanBeDisabled();
   deepway::safety_guardian::TestPlannerHardSteeringRecordsModelIssue();
-  deepway::safety_guardian::TestPlannerHardSteeringRequiresBothGates();
+  deepway::safety_guardian::TestPlannerHardSteeringGatesAreIndependent();
+  deepway::safety_guardian::TestPlannerHardSteeringCurveTrackingDoesNotAlarm();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
   deepway::safety_guardian::TestRoadDepartureUpgradeSwitchCapsPredictedTtc();
+  deepway::safety_guardian::TestRoadDeparturePredictionReportWindow();
+  deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMarginsAreIndependent();
+  deepway::safety_guardian::TestRoadDeparturePredictionIndependentOfCurrentAlarm();
+  deepway::safety_guardian::TestRoadDeparturePredictsAllAlarmedSides();
+  deepway::safety_guardian::TestPredictionOnlyDepartureConfirmationAndFilters();
   deepway::safety_guardian::TestRoadDepartureOccGuardrailLatches();
   deepway::safety_guardian::TestRoadDepartureNonGuardrailOccIgnored();
   deepway::safety_guardian::TestRoadDepartureInsideLaneIgnored();

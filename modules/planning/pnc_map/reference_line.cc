@@ -444,8 +444,7 @@ bool ReferenceLine::XYToSLWithHint(const pnc::Vec2d& xy_point, double s_hint,
   double s = 0.0;
   double l = 0.0;
   if (!segments_.GetProjectionWithHint(xy_point, s_hint, &s, &l)) {
-    AERROR << "Cannot get nearest point from reference line with hint.";
-    return false;
+    return XYToSL(xy_point, sl_point);
   }
   sl_point->set_s(s);
   sl_point->set_l(l);
@@ -547,8 +546,8 @@ bool ReferenceLine::GetSLBoundaryFast(
 }
 
 bool ReferenceLine::GetSLBoundaryFast(
-    const pnc::Box2d& box, double s_hint,
-    planning::SLBoundary* const sl_boundary) const {
+    const pnc::Box2d& box, planning::SLBoundary* const sl_boundary,
+    double s_hint) const {
   // 风险评估：检测是否需要退化到原版 GetSLBoundary
   // 风险场景：
   // 1. 参考线曲率较大（急弯）：增量搜索可能偏离真实最近点
@@ -1125,6 +1124,7 @@ void ReferenceLine::set_path_points(
     s += pnc::Distance(path_points_[i - 1], path_points_[i]);
     accumulated_s_.push_back(s);
   }
+  segments_.BuildIndex();
   length_ = accumulated_s_.back();
 }
 

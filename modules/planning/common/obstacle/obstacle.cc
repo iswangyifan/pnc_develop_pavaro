@@ -346,6 +346,8 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
         continue;
       }
       //TODO,imagine obstacle has one trajectory.
+      AlignToPlanningTime(prediction_trajectory->trajectory(), is_static,
+                          perception_obstacle);
       add_obstacle(new Obstacle(
           obstacle_id, *perception_obstacle,
           prediction_trajectory->trajectory(), is_static,
@@ -355,6 +357,34 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
   }
   ADEBUG << "polygon-only obstacle size: " << occ_count;
   return obstacles;
+}
+
+void Obstacle::AlignToPlanningTime(const pnc::Trajectory& trajectory,
+                                  const bool is_static,
+                                  pnc::PerceptionObstacle* const obstacle) {
+  constexpr double kMinMovingSpeed = 0.5;  // m/s
+  constexpr double kZeroTimeTol = 1e-3;    // s
+  if (!FLAGS_enable_obstacle_time_alignment || is_static ||
+      obstacle->message_source() != 0 ||
+      trajectory.trajectory_point().empty() ||
+      std::hypot(obstacle->velocity().x(), obstacle->velocity().y()) <
+          kMinMovingSpeed) {
+    return;
+  }
+  // AlignPredictionTime 补出了 t=0 点才挪；首点不在 0 就是没对齐，保持原样
+  const auto& p = trajectory.trajectory_point(0);
+  if (std::fabs(p.relative_time()) > kZeroTimeTol) {
+    return;
+  }
+  // Keep the polygon's position relative to its center unchanged during alignment.
+  const double dx = p.path_point().x() - obstacle->position().x();
+  const double dy = p.path_point().y() - obstacle->position().y();
+  for (auto& point : *obstacle->mutable_polygon_point()) {
+    point.set_x(point.x() + dx);
+    point.set_y(point.y() + dy);
+  }
+  obstacle->mutable_position()->set_x(p.path_point().x());
+  obstacle->mutable_position()->set_y(p.path_point().y());
 }
 
 std::unique_ptr<Obstacle> Obstacle::CreateObstacle(

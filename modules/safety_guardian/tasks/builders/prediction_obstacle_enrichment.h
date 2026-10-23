@@ -21,15 +21,27 @@
 namespace deepway {
 namespace safety_guardian {
 
+struct EgoFrontProjection {
+  bool on_path = false;
+  double s = 0.0;
+  double ego_path_heading = 0.0;
+};
+
 // Parameters used when enriching a single obstacle. Defaults match collision /
 // region-map geometry so bumper-aware gaps stay consistent with the rest of
 // safety_guardian.
 struct PredictionObstacleEnrichmentOptions {
+  // Selected leads already supply velocity/acceleration. Reuse geometry,
+  // projection and regions while bypassing the ordinary motion estimators.
+  bool use_provided_kinematics = false;
   NativeSpeedKalmanOptions speed_accel;
   std::optional<double> fit_lead_s;
   double fit_lead_heading = 0.0;
   double ego_front_offset_m = 6.521;
   double ego_half_width_m = 1.3;
+  // Prepared once per frame on the same reference used for obstacle SL.
+  // Standalone enrichment callers may omit it; they compute it on demand.
+  std::optional<EgoFrontProjection> ego_front_projection;
   // Soft upper bound written into obstacle.ttc_sec / thw_sec when there is no
   // meaningful closing risk (matches WorldModelObstacle field defaults).
   double no_risk_time_sec = 25.0;
@@ -168,6 +180,11 @@ using ObstacleHistoryMap = std::unordered_map<uint32_t, ObstacleHistoryBuffer>;
 std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
     const EgoState& ego, const WorldModelHistoryTrajectory& ego_history,
     const std::vector<WorldModelTrajectoryPoint>& predicted_path);
+
+void PrepareEgoFrontProjection(
+    const EgoState& ego,
+    const std::vector<WorldModelTrajectoryPoint>& frenet_path,
+    PredictionObstacleEnrichmentOptions* options);
 
 // Fills geometry, ego-frame kinematics, Frenet (s,l) on the ego history +
 // predicted-path reference, SL-based TTC/THW, and EgoRegionMap overlap flags

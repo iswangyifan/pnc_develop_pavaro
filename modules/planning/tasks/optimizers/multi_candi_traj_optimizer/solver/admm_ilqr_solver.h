@@ -29,6 +29,16 @@ public:
       constraints_.SetEudmDecision(scenario, allow_cross_lane);
     }
 
+    // 持续往自车这边横移的车，Solve 前调用，转给约束层。
+    void SetClosingVehicles(const ClosingVehicles* closing) {
+      constraints_.SetClosingVehicles(closing);
+    }
+
+    // 持续往各参考线横移的车，Solve 前调用，转给约束层。
+    void SetApproachingVehicles(const ApproachingVehicles* approaching) {
+      constraints_.SetApproachingVehicles(approaching);
+    }
+
     // 帧间一致性开关，Solve 前设。used_consistency 表示这次求解真的用上了。
     void set_use_consistency(bool use) { use_consistency_ = use; }
     bool used_consistency() const { return !prev_path_.empty(); }
@@ -41,6 +51,16 @@ public:
                std::vector<Control>* const opt_U);
 
     double GetFinalCost() const;
+
+    // 获取约束边界数据，用于可视化
+    std::vector<ConstraintProjection::StepBoundInfo> GetStepBounds() const {
+      return constraints_.GetStepBounds();
+    }
+
+    // 获取障碍物边界数据，用于可视化
+    std::vector<ConstraintProjection::ObstacleBoundInfo> GetObstacleBounds() const {
+      return constraints_.GetObstacleBounds();
+    }
 
 private:
     // Core iLQR methods

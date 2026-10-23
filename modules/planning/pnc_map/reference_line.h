@@ -105,6 +105,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   
   bool GetLaneWidth(const double s, double* const left, double* const right) const;
   bool GetRoadWidth(const double s, double* const left, double* const right) const;
+  bool HasRoadWidthProfile() const { return !road_width_section_.empty(); }
   bool GetTollGateAvmRoadBoundaryByRelativeS(
       const double relative_s,
       TollGateAvmRoadBoundaryObservation* const observation) const;
@@ -161,8 +162,9 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   // 快速版本：同时包含 4 角点和增量搜索优化
   // 内部会自动检测风险（参考线曲率、box 与参考线夹角），在高风险时自动退化到原版 GetSLBoundary
   // s_hint: 上次的 s 值，用于增量搜索。传入 0 或负值表示不使用增量搜索
-  bool GetSLBoundaryFast(const pnc::Box2d& box, double s_hint,
-                                 planning::SLBoundary* const sl_boundary) const;
+  bool GetSLBoundaryFast(const pnc::Box2d& box,
+                         planning::SLBoundary* const sl_boundary,
+                         double s_hint) const;
 
   bool GetSpeedLimitFromS(const double s, double* const speed) const;
 

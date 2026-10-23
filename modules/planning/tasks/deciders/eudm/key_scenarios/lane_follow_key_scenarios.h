@@ -5,10 +5,11 @@
 #ifndef PLANNING_TASKS_DECIDERS_EUDM_KEY_SCENARIOS_LANE_FOLLOW_KEY_SCENARIOS_H_
 #define PLANNING_TASKS_DECIDERS_EUDM_KEY_SCENARIOS_LANE_FOLLOW_KEY_SCENARIOS_H_
 
+#include <deque>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
-#include "common/filter/mean_filter.h"
 #include "tasks/deciders/eudm/key_scenarios/key_scenarios.h"
 
 namespace deepway {
@@ -92,11 +93,9 @@ class LaneFollowKeyScenarios : public KeyScenarios {
 
   double CalMaxCentricAccelerationLimit(const double min_radius);
 
-  // Estimate the current longitudinal acceleration of a key obstacle by
-  // velocity difference over consecutive frames, smoothed with a mean filter
-  // (ported from SpeedDecider::GetTargetObstacleAcc).  Only called for
-  // obstacles that are in filtered_obstcles_.
-  double EstimateKeyObstacleAcc(const Obstacle* obstacle);
+  // Least-squares fit of recent speeds against measurement time; the slope is
+  // the longitudinal acceleration. Only called for filtered_obstcles_.
+  double EstimateKeyObstacleAcc(const Obstacle* obstacle, double measure_time);
 
   bool IsAttentionONRightLane(Frame* const frame,
         const Obstacle* const obstacle);
@@ -118,13 +117,30 @@ class LaneFollowKeyScenarios : public KeyScenarios {
   std::unordered_map<std::string, const Obstacle*> filtered_obstcles_;
   std::unordered_map<std::string, double> desired_speed_;
 
-  // Per-obstacle acceleration estimator state (velocity-diff + mean filter),
-  // keyed by obstacle id.  Only maintained for obstacles in filtered_obstcles_.
+  // Recent (measurement time, de-jumped speed) samples per obstacle id. Only
+  // obstacles in filtered_obstcles_ are kept.
   struct ObstacleAccEstimator {
-    std::string pre_obs_id_ = "";
-    double pre_obs_v_ = 0.0;
-    pnc::MeanFilter acc_mean_filter_ = pnc::MeanFilter(5);
+    std::deque<std::pair<double, double>> samples;
+    double first_time = 0.0;  // when estimation started, for warm-up
+    double last_raw_v = 0.0;  // previous raw speed
+    double last_acc = 0.0;    // previous fitted value (clamped)
+    bool has_acc = false;
   };
+
+  // 0.8 s window, at least 0.4 s span, and output only after 1 s of estimation:
+  // a new track's speed has not converged, so use the perceived acceleration
+  // during warm-up.
+  static constexpr double kAccWindow = 0.8;
+  static constexpr double kAccMinSpan = 0.4;
+  static constexpr double kAccWarmUp = 1.0;
+  // A change between consecutive speeds above this that also differs from the
+  // expected change by as much is treated as a perception jump.
+  static constexpr double kAccJumpSpeed = 0.8;
+  // Below this speed the magnitude makes speed noise all positive, so a
+  // positive fitted acceleration is unreliable.
+  static constexpr double kAccStaticSpeed = 1.0;
+
+  static double FitSlope(const std::deque<std::pair<double, double>>& samples);
   std::unordered_map<std::string, ObstacleAccEstimator>
       obstacle_acc_estimators_;
   // Pre-computed estimated acceleration per filtered obstacle, refreshed once

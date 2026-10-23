@@ -1060,12 +1060,27 @@ bool LeadVehicle::GenerateReferenceLine(
   pnc::Box2d ego_tractor_box = pnc::TruckHelper::TractorBox(ego_pos);
   double width = pnc::TruckConfigProvider::GetConfig().tractor_config().width();
   ego_tractor_box.Extend(0.0, width);
-  SLPoint leader_sl;
-  reference_line_.XYToSL(Vec2d(leader_pose_in_ego_.x(), leader_pose_in_ego_.y()), &leader_sl);
+  // 掉头后自车身后的历史段会折到领航车旁边，全局找最近点会投到那段上、
+  // 把线截在自车处。领航车只在自车之后的点里找。
+  SLPoint ego_sl;
+  reference_line_.XYToSL(Vec2d(ego_pos.x(), ego_pos.y()), &ego_sl);
+  double leader_s = ego_sl.s();
+  double min_dist_sqr = std::numeric_limits<double>::max();
+  for (const auto& pt : path_points) {
+    if (pt.s() < ego_sl.s()) {
+      continue;
+    }
+    const double dx = pt.x() - leader_pose_in_ego_.x();
+    const double dy = pt.y() - leader_pose_in_ego_.y();
+    if (dx * dx + dy * dy < min_dist_sqr) {
+      min_dist_sqr = dx * dx + dy * dy;
+      leader_s = pt.s();
+    }
+  }
   size_t index = 0;
   for (size_t i = 0; i < path_points.size(); ++i) {
     const pnc::PathPoint& pt = path_points[i];
-    if (pt.s() < leader_sl.s() + 15.0) {
+    if (pt.s() < leader_s + 15.0) {
       continue;
     }
 
@@ -1427,6 +1442,9 @@ void LeadVehicle::FindLaneOfLeadVehicle(
   pnc::SLPoint lv_sl;
   constexpr double longi_offset_thres = 0.0;
   constexpr double longi_tail_extend_thres = 30.0;
+  // 汇入/分岔处两条线重合，最近的只差几厘米，不比上一帧的车道近这么多就不换。
+  constexpr double kLaneSwitchHysteresis = 0.2;
+  double last_lane_dis = std::numeric_limits<double>::infinity();
   for (const auto& reference_line : reference_lines) {
     if (!reference_line.XYToSL(lv, &lv_sl)) {
       continue;
@@ -1436,6 +1454,9 @@ void LeadVehicle::FindLaneOfLeadVehicle(
         lv_sl.s() > reference_line.reference_points().back().s() +
                         longi_tail_extend_thres) {
       continue;
+    }
+    if (reference_line.id() == last_lane_id_) {
+      last_lane_dis = std::fabs(lv_sl.l());
     }
 
     if (!RoadTopologyHelper::Instance()->HasOverlap(reference_line.id())) {
@@ -1451,6 +1472,11 @@ void LeadVehicle::FindLaneOfLeadVehicle(
       lv_dis2_nearest_lane_ = std::fabs(lv_sl.l());
       lane_id_ = reference_line.id();
     }
+  }
+  if (!last_lane_id_.empty() && lane_id_ != last_lane_id_ &&
+      last_lane_dis < lv_dis2_nearest_lane_ + kLaneSwitchHysteresis) {
+    lv_dis2_nearest_lane_ = last_lane_dis;
+    lane_id_ = last_lane_id_;
   }
   if (lv_dis2_nearest_lane_ > 2.8) {
     lane_id_ = "";

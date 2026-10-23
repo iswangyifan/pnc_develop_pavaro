@@ -10,7 +10,7 @@ namespace deepway {
 namespace safety_guardian {
 
 struct NativeSpeedKalmanOptions {
-  double jerk_std_mps3 = 6.0;
+  double jerk_std_mps3 = 2.0;
   double measurement_std_mps = 0.3;
   double initial_accel_std_mps2 = 4.0;
   double accel_limit_mps2 = 8.0;
@@ -18,6 +18,9 @@ struct NativeSpeedKalmanOptions {
   double max_gap_sec = 0.5;
   double innovation_gate_sigma = 6.0;
   double innovation_gate_mps = 3.0;
+  // Inflate measurement variance continuously with residual magnitude. Repeated
+  // large residuals must not abruptly restore full observation weight.
+  double innovation_soft_gate_sigma = 2.0;
 };
 
 // Internal validity and sampling metadata are not serialized as diagnostics.

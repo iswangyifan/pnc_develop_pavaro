@@ -28,6 +28,7 @@
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
 #include "common/geometry/geometry2d.h"
+#include "common/gflags/global_gflags.h"
 #include "common/guardian/guardian_state.h"
 #include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_evidence.h"
@@ -36,6 +37,23 @@
 
 namespace deepway {
 namespace safety_guardian {
+class TrajectorySearchTaskTestPeer {
+ public:
+  static double CurrentTarget(TrajectorySearchTask* task, const Frame& frame,
+                               double target_l, bool previous_valid = false,
+                               double previous_l = 0.0) {
+    return task->ComputeSlewedCurrentTargetL(
+        frame, target_l, previous_valid, previous_l);
+  }
+  static void Commit(TrajectorySearchTask* task, Frame* frame,
+                     SelectedTrajectory* selected, double current_l) {
+    task->CommitCurrentTargetL(frame, selected, 0.0, false, current_l);
+  }
+  static bool Previous(const TrajectorySearchTask& task, double* previous_l) {
+    return task.PrevCurrentTargetL(SelectedTrajectory{}, previous_l);
+  }
+};
+
 namespace {
 
 namespace geom = ::deepway::safety_guardian::geometry;
@@ -75,15 +93,10 @@ void ResolveTestVehicleParams(const LateralEscapeConfig& escape_config,
   *wheelbase_m = escape_config.tractor_wheel_base_m > 1.0e-6
                      ? escape_config.tractor_wheel_base_m
                      : 5.0;
-  *steer_ratio = escape_config.steering_ratio > 1.0e-6
-                     ? escape_config.steering_ratio
-                     : 18.0;
   const auto& tractor = pnc::TruckConfigProvider::GetConfig().tractor_config();
+  *steer_ratio = tractor.steer_ratio();
   if (tractor.has_wheel_base() && tractor.wheel_base() > 0.0) {
     *wheelbase_m = tractor.wheel_base();
-  }
-  if (tractor.has_steer_ratio() && tractor.steer_ratio() > 0.0) {
-    *steer_ratio = tractor.steer_ratio();
   }
 }
 
@@ -130,6 +143,21 @@ WorldModelObstacle MakeObstacle(uint32_t id, double x, double y,
   obstacle.length = length;
   obstacle.width = width;
   return obstacle;
+}
+
+void CacheConstantVelocityPrediction(WorldModelObstacle* obstacle) {
+  WorldModelObstacle::PredictionTrajectory trajectory;
+  trajectory.probability = 1.0;
+  for (int i = 0; i <= 30; ++i) {
+    WorldModelObstacle::TrajectoryPoint point;
+    point.relative_time = i * 0.2;
+    point.x = obstacle->x + obstacle->vx * point.relative_time;
+    point.y = obstacle->y + obstacle->vy * point.relative_time;
+    point.theta = obstacle->heading;
+    trajectory.points.push_back(point);
+  }
+  obstacle->collision_prediction_cached = true;
+  obstacle->collision_prediction_trajectories.push_back(trajectory);
 }
 
 std::vector<WorldModelTrajectoryPoint> BuildStraightTrajectory() {
@@ -588,6 +616,243 @@ WorldModel MakeStraightLeadWorld(double y = 0.0) {
   return world_model;
 }
 
+EgoModel MakePursuitEgo(double speed = 10.0) {
+  EgoModel ego;
+  ego.has_chassis = true;
+  ego.chassis.valid = true;
+  ego.chassis.speed_mps = speed;
+  return ego;
+}
+
+void TestElkaPursuitRolloutAndStitch() {
+  const auto world = MakeStraightLeadWorld();
+  const auto ego = MakePursuitEgo();
+  LateralEscapeConfig config;
+  config.max_stitch_err_m = 1.2;
+  ElkaConfig elka;
+  const auto plan = PlanElkaPursuitPath(world, ego, 1.0, config, elka);
+  ExpectTrue(plan.reject_reason.empty() && plan.points.size() > 15,
+             "pursuit should generate a spatially sampled path");
+  if (plan.points.size() < 2) return;
+  ExpectNear(plan.points.front().x, 0.0, 1e-9, "fresh pursuit starts at ego x");
+  ExpectNear(plan.points.front().y, 0.0, 1e-9, "fresh pursuit starts at ego y");
+  ExpectNear(plan.points.front().theta, 0.0, 1e-9,
+             "fresh pursuit starts at ego heading");
+  ExpectNear(plan.points.back().relative_time, 3.0, 1e-9,
+             "pursuit horizon is three seconds");
+  ExpectNear(plan.points.back().s, 30.0, 1e-9,
+             "pursuit uses ego speed for forward rollout");
+  ExpectTrue(plan.points.back().y > 0.5 && plan.points.back().y < 1.3,
+             "pursuit should approach the offset LEAD reference");
+  for (std::size_t i = 1; i < plan.points.size(); ++i) {
+    const auto& point = plan.points[i];
+    ExpectTrue(point.s > plan.points[i - 1].s &&
+                   point.s - plan.points[i - 1].s <= 1.0 + 1e-9,
+               "pursuit preserves search spatial resolution");
+    ExpectTrue(100.0 * std::fabs(point.curvature) <=
+                   0.95 * ego.CapabilityLimits().max_lateral_acceleration_mps2 +
+                       1e-9,
+               "pursuit command respects lateral acceleration limit");
+  }
+  ExpectTrue(plan.stitch.valid && !plan.stitch.samples.empty(),
+             "pursuit keeps sampled stitch states");
+  const auto next = PlanElkaPursuitPath(world, ego, 1.0, config, elka, plan.stitch);
+  ExpectTrue(next.stitch_used && next.reject_reason.empty(),
+             "next pursuit starts from the previous sampled stitch");
+  if (!next.points.empty()) {
+    ExpectNear(next.points.front().y, plan.points[1].y, 1e-6,
+               "sampled stitch uses existing speed*0.1 advancement");
+    ExpectNear(next.points.front().theta, plan.points[1].theta, 1e-6,
+               "sampled stitch preserves heading");
+    ExpectNear(next.points.front().curvature, plan.points[1].curvature, 1e-6,
+               "sampled stitch preserves curvature");
+  }
+  LateralEscapeQuinticStitch previous;
+  previous.valid = true;
+  previous.total_s_m = 20.0;
+  previous.coeffs = {0.4, 0.03, 0.001, 0.0, 0.0, 0.0};
+  const auto stitched = PlanElkaPursuitPath(world, ego, 1.0, config, elka, previous);
+  ExpectTrue(stitched.stitch_used && stitched.reject_reason.empty(),
+             "pursuit accepts the existing quintic stitch");
+  if (!stitched.points.empty()) {
+    ExpectNear(stitched.points.front().y, 0.431, 1e-9,
+               "quintic stitch is evaluated at existing stitch distance");
+    ExpectNear(stitched.points.front().theta, std::atan(0.032), 1e-9,
+               "pursuit keeps quintic stitch slope");
+  }
+  previous.coeffs[0] = 4.0;
+  const auto rejected = PlanElkaPursuitPath(world, ego, 1.0, config, elka, previous);
+  ExpectTrue(!rejected.stitch_used, "stitch error guard is retained");
+  const auto search = PlanLateralEscapePathToTargetL(
+      world, ego, {}, 1.0, config, plan.stitch, 3.0);
+  ExpectTrue(search.stitch_used,
+             "ordinary search can consume the pursuit stitch on fallback");
+}
+
+void TestElkaPursuitUsesEgoAccelerationLimit() {
+  const auto world = MakeStraightLeadWorld();
+  for (const double target_l : {-3.0, 3.0}) {
+    for (const double ay_limit : {0.4, 1.5, 1.7}) {
+      auto ego = MakePursuitEgo();
+      ego.capability_limits.max_lateral_acceleration_mps2 = ay_limit;
+      ElkaConfig elka;
+      // Neither a tighter nor a looser legacy ELKA value changes the cap.
+      for (const double legacy_limit : {0.01, 100.0}) {
+        elka.max_lateral_accel_mps2 = legacy_limit;
+        const auto plan = PlanElkaPursuitPath(
+            world, ego, target_l, LateralEscapeConfig{}, elka);
+        ExpectTrue(plan.reject_reason.empty() && plan.points.size() > 1,
+                   "pursuit accepts the unified ego acceleration limit");
+        double peak_ay = 0.0;
+        for (const auto& point : plan.points) {
+          peak_ay = std::max(peak_ay, point.v * point.v *
+                                        std::fabs(point.curvature));
+        }
+        ExpectNear(peak_ay, 0.95 * ay_limit, 1e-9,
+                   "both correction directions reserve 5 percent of the ego cap");
+        auto checked_path = plan.points;
+        const auto dynamics = ValidateLateralEscapeDynamics(
+            ego, {}, world, ego.CapabilityLimits(), LateralEscapeConfig{},
+            TrailerCollisionConfig{}, {},
+            std::chrono::steady_clock::now() + std::chrono::seconds(1),
+            nullptr, &checked_path);
+        ExpectTrue(dynamics.valid && dynamics.dynamics_valid &&
+                       dynamics.max_lateral_acceleration_mps2 <= ay_limit,
+                   "saturated pursuit passes the unchanged chord-based check");
+      }
+    }
+  }
+  auto invalid_ego = MakePursuitEgo();
+  invalid_ego.capability_limits.max_lateral_acceleration_mps2 = 0.0;
+  const auto invalid = PlanElkaPursuitPath(
+      world, invalid_ego, 3.0, LateralEscapeConfig{}, ElkaConfig{});
+  ExpectTrue(!invalid.reject_reason.empty(),
+             "invalid ego acceleration capability rejects pursuit");
+
+  auto excessive_ego = MakePursuitEgo();
+  excessive_ego.capability_limits.max_lateral_acceleration_mps2 = 3.0;
+  auto excessive = PlanElkaPursuitPath(
+      world, excessive_ego, 3.0, LateralEscapeConfig{}, ElkaConfig{});
+  auto check_limits = excessive_ego.CapabilityLimits();
+  check_limits.max_lateral_acceleration_mps2 = 1.5;
+  const auto rejected = ValidateLateralEscapeDynamics(
+      excessive_ego, {}, world, check_limits, LateralEscapeConfig{},
+      TrailerCollisionConfig{}, {},
+      std::chrono::steady_clock::now() + std::chrono::seconds(1),
+      nullptr, &excessive.points);
+  ExpectTrue(!rejected.valid && rejected.blocked_reason ==
+                 "lateral acceleration exceeds capability limit",
+             "unchanged dynamics check still rejects genuinely excessive ay");
+}
+
+void TestElkaPursuitForwardReference() {
+  auto world = MakeStraightLeadWorld();
+  for (auto& point : world.lead_reference_line.points) {
+    point.y = std::tan(0.6) * point.x;
+  }
+  ElkaConfig elka;
+  const auto plan = PlanElkaPursuitPath(
+      world, MakePursuitEgo(5.0), 0.0, LateralEscapeConfig{}, elka);
+  ExpectTrue(plan.reject_reason.empty(), "large heading error can use pursuit");
+  if (plan.points.size() > 1) {
+    ExpectNear(plan.points.front().theta, 0.0, 1e-9,
+               "large heading error starts from ego instead of reference tangent");
+    ExpectTrue(plan.points.back().theta > 0.2,
+               "forward preview turns toward the yawed reference");
+  }
+  auto curved = MakeStraightLeadWorld();
+  for (auto& point : curved.lead_reference_line.points) {
+    const double angle = point.x / 100.0;
+    point.x = 100.0 * std::sin(angle);
+    point.y = 100.0 * (1.0 - std::cos(angle));
+  }
+  const auto curved_plan = PlanElkaPursuitPath(
+      curved, MakePursuitEgo(5.0), 0.5, LateralEscapeConfig{}, elka);
+  ExpectTrue(curved_plan.reject_reason.empty(), "pursuit follows a curved offset reference");
+  const auto curved_next = PlanElkaPursuitPath(
+      curved, MakePursuitEgo(5.0), 0.5, LateralEscapeConfig{}, elka,
+      curved_plan.stitch);
+  ExpectTrue(curved_next.stitch_used && curved_next.reject_reason.empty(),
+             "sampled stitch also supports curved references");
+  auto limited_ego = MakePursuitEgo();
+  limited_ego.capability_limits.max_abs_steering_rate_degps = 9.0;
+  const auto limited = PlanElkaPursuitPath(
+      MakeStraightLeadWorld(), limited_ego, 1.0, LateralEscapeConfig{}, elka);
+  ExpectTrue(limited.reject_reason.empty(), "rate-limited pursuit produces a path");
+  const double steering_ratio =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+  double previous_steering = 0.0;
+  for (std::size_t i = 1; i + 1 < limited.points.size(); i += 2) {
+    const double steering = std::atan(5.0 * limited.points[i].curvature) *
+                            steering_ratio * 180.0 / std::acos(-1.0);
+    ExpectTrue(std::fabs(steering - previous_steering) <= 9.0 * 0.2 + 1e-9,
+               "pursuit respects steering rate at the 0.2s controller period");
+    ExpectNear(limited.points[i].curvature, limited.points[i + 1].curvature,
+               1e-9, "pursuit holds each command between controller updates");
+    previous_steering = steering;
+  }
+  world.lead_reference_line.points.resize(23);
+  const auto short_plan = PlanElkaPursuitPath(
+      world, MakePursuitEgo(), 0.0, LateralEscapeConfig{}, elka);
+  ExpectTrue(!short_plan.reject_reason.empty() && !short_plan.stitch.valid,
+             "insufficient forward reference rejects ELKA for search fallback");
+  const auto missing = PlanElkaPursuitPath(
+      WorldModel{}, MakePursuitEgo(), 0.0, LateralEscapeConfig{}, elka);
+  ExpectTrue(!missing.reject_reason.empty(), "ELKA requires the LEAD reference");
+  const auto stopped = PlanElkaPursuitPath(
+      MakeStraightLeadWorld(), MakePursuitEgo(0.0), 0.0,
+      LateralEscapeConfig{}, elka);
+  ExpectTrue(!stopped.reject_reason.empty(), "stopped rollout cannot create a path");
+}
+
+void TestElkaUsesExistingCandidateCollisionChecks() {
+  const auto world = MakeStraightLeadWorld();
+  const auto ego = MakePursuitEgo();
+  LateralEscapeConfig config;
+  EgoGeometryConfig geometry;
+  geometry.ego_half_width_m = 1.0;
+  geometry.ego_front_offset_m = 1.0;
+  geometry.ego_rear_offset_m = 1.0;
+  geometry.collision_buffer_m = 0.2;
+  const auto plan = PlanElkaPursuitPath(world, ego, 0.0, config, ElkaConfig{});
+  auto evaluate = [&](double x, double y, bool moving,
+                      const LateralEscapeConfig& cfg) {
+    LateralEscapeObstaclePolygon obstacle;
+    obstacle.polygon = geom::BuildOrientedBox({x, y}, 0.0, 1.0, 1.0);
+    obstacle.has_velocity = moving;
+    return EvaluateLateralEscapeOptionWithDynamics(
+        world, ego, {}, {}, {obstacle}, cfg, geometry, EgoCapabilityLimits{},
+        TrailerCollisionConfig{}, 1, 0.0,
+        std::chrono::steady_clock::now() + std::chrono::seconds(1),
+        nullptr, {}, nullptr, &plan);
+  };
+  ExpectTrue(!evaluate(12.0, 0.0, true, config).valid,
+             "ELKA moving collision within existing 2s horizon blocks");
+  ExpectTrue(evaluate(25.0, 0.0, true, config).valid,
+             "ELKA retains existing 2s moving collision horizon");
+  ExpectTrue(!evaluate(25.0, 0.0, false, config).valid,
+             "ELKA retains existing 3s static collision horizon");
+  auto short_config = config;
+  short_config.max_consider_path_s_m = 10.0;
+  ExpectTrue(evaluate(18.0, 0.0, false, short_config).valid,
+             "ELKA collision check retains configured search distance cap");
+  ExpectTrue(!evaluate(12.0, 1.65, false, config).valid,
+             "ELKA retains existing ego collision buffer");
+  auto shifted_plan = PlanElkaPursuitPath(
+      world, ego, 1.0, config, ElkaConfig{});
+  const auto accepted = EvaluateLateralEscapeOptionWithDynamics(
+      world, ego, {}, {}, {}, config, geometry, EgoCapabilityLimits{},
+      TrailerCollisionConfig{}, 1, 1.0,
+      std::chrono::steady_clock::now() + std::chrono::seconds(1),
+      nullptr, {}, nullptr, &shifted_plan);
+  ExpectTrue(accepted.valid && accepted.avoidance_path.size() == shifted_plan.points.size(),
+             "validator uses the supplied pursuit path without quintic regeneration");
+  if (!accepted.avoidance_path.empty()) {
+    ExpectNear(accepted.avoidance_path.back().y, shifted_plan.points.back().y,
+               1e-9, "candidate validation does not apply lateral shift twice");
+  }
+}
+
 void TestLtcpStitchStartsFromPreviousQuintic() {
   EgoModel ego_model;
   ego_model.has_chassis = true;
@@ -868,6 +1133,15 @@ void TestDynamicsValidationAcceptsLowSpeedTractorPath() {
              "detached trailer should not block maneuver validation");
   ExpectTrue(path.front().dynamics_valid,
              "validated path should carry per-point dynamics");
+  const double steering_ratio =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+  ExpectTrue(std::isfinite(steering_ratio) && steering_ratio > 0.0,
+             "truck config must provide a valid steering ratio");
+  const double expected_steering_deg =
+      std::atan(escape_config.tractor_wheel_base_m * 0.03 / 5.0) *
+      steering_ratio * 180.0 / std::acos(-1.0);
+  ExpectNear(path.front().steering_feedforward, expected_steering_deg, 1.0e-9,
+             "dynamics feedforward must use truck_config steering ratio");
 }
 
 void TestDynamicsValidationRejectsExcessiveLateralAcceleration() {
@@ -1129,9 +1403,9 @@ void TestTrackerPreviewInterpolatesAlongPathFromEgoProjection() {
   frame.mutable_ego_model()->chassis.speed_mps = 50.0;
   tracker.Reset();
   control = tracker.Evaluate(frame, plan, escape_config);
-  ExpectNear(control.target_x, 3.0, 1.0e-6, "path-end preview x");
-  ExpectNear(control.target_y, 10.0, 1.0e-6,
-             "preview longer than remaining path should stop at its end");
+  ExpectTrue(!control.tracking_valid &&
+                 control.rejection_reason.find("forward coverage") != std::string::npos,
+             "preview beyond the path end rejects the depleted trajectory");
 }
 
 void TestTrackerPreviewInterpolatesHeadingAcrossPi() {
@@ -1293,7 +1567,7 @@ void TestTrackerCurvatureFeedforwardWhenEnabled() {
              "enabled curvature feedforward should still track");
 
   double wheelbase_m = 5.0;
-  double steer_ratio = 18.0;
+  double steer_ratio = 0.0;
   ResolveTestVehicleParams(escape_config, &wheelbase_m, &steer_ratio);
   const double l0 = conf.curvature_feedforward_wheel_base() > 1.0e-6
                         ? conf.curvature_feedforward_wheel_base()
@@ -1348,7 +1622,7 @@ void TestTrackerCurvatureFeedforwardUsesPreviewPoint() {
              "2 m/s * 0.5s should sample kappa 1m ahead, not the match point");
 
   double wheelbase_m = 5.0;
-  double steer_ratio = 18.0;
+  double steer_ratio = 0.0;
   ResolveTestVehicleParams(escape_config, &wheelbase_m, &steer_ratio);
   const double l0 = conf.curvature_feedforward_wheel_base() > 1.0e-6
                         ? conf.curvature_feedforward_wheel_base()
@@ -1528,12 +1802,13 @@ void TestFilterForceIncludesPrimaryTarget() {
              "force-include must keep MotionPlanner primary target");
 }
 
-void TestFilterDropsAlreadyOverlappingCurrentEgo() {
+void TestFilterDelaysAlreadyOverlappingCurrentEgo() {
   WorldModel world_model;
   world_model.has_processed_prediction_obstacles = true;
   WorldModelObstacle squeezer = MakeObstacle(99991, 0.2, -2.8, 8.0, 2.5);
   squeezer.is_static = false;
   squeezer.vx = 12.0;
+  CacheConstantVelocityPrediction(&squeezer);
   world_model.processed_prediction_obstacles.push_back(squeezer);
   WorldModelObstacle ahead = MakeObstacle(7, 20.0, 0.0, 4.0, 2.0);
   ahead.is_static = true;
@@ -1556,12 +1831,19 @@ void TestFilterDropsAlreadyOverlappingCurrentEgo() {
              "scene should collect overlapping squeezer and ahead obstacle");
   const auto filtered = FilterLateralEscapeObstaclePolygonsForSearch(
       collected, trajectory, escape_config, ego_geometry);
-  ExpectTrue(filtered.size() == 1 && filtered.front().source_id == "7",
-             "t=0 overlapping squeezer should be dropped from search");
+  ExpectTrue(filtered.size() == 2 && filtered.front().source_id == "99991",
+             "t=0 overlapping squeezer should remain in search");
+  if (filtered.size() == 2) {
+    ExpectNear(filtered.front().collision_check_start_time_sec, 1.0, 1e-9,
+               "current-overlap target is checked from 1 s");
+    ExpectNear(filtered.back().collision_check_start_time_sec, 0.0, 1e-9,
+               "ordinary target is checked from 0 s");
+  }
   const auto force_kept = FilterLateralEscapeObstaclePolygonsForSearch(
       collected, trajectory, escape_config, ego_geometry, "99991");
-  ExpectTrue(force_kept.size() == 1 && force_kept.front().source_id == "7",
-             "force-include must not keep a t=0 overlapping peel-away target");
+  ExpectTrue(force_kept.size() == 2 &&
+                 force_kept.front().collision_check_start_time_sec == 1.0,
+             "force-include preserves the delayed current-overlap target");
 }
 
 void TestSearchPeelsAwayFromAlreadyOverlappingSqueezer() {
@@ -1570,6 +1852,7 @@ void TestSearchPeelsAwayFromAlreadyOverlappingSqueezer() {
   WorldModelObstacle squeezer = MakeObstacle(99991, 0.2, -2.8, 8.0, 2.5);
   squeezer.is_static = false;
   squeezer.vx = 12.0;
+  CacheConstantVelocityPrediction(&squeezer);
   world_model.processed_prediction_obstacles.push_back(squeezer);
 
   EgoGeometryConfig ego_geometry;
@@ -1589,19 +1872,20 @@ void TestSearchPeelsAwayFromAlreadyOverlappingSqueezer() {
       std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
   const auto filtered = FilterLateralEscapeObstaclePolygonsForSearch(
       collected, trajectory, escape_config, ego_geometry);
-  ExpectTrue(filtered.empty(),
-             "overlapping squeezer should be excluded before search");
+  ExpectTrue(filtered.size() == 1 &&
+                 filtered.front().collision_check_start_time_sec == 1.0,
+             "overlapping squeezer stays in search with a 1 s start");
   LateralEscapeSideDebug left_debug;
   const auto left = EvaluateBestLateralEscapeOption(
       world_model, trajectory, filtered, escape_config, ego_geometry, 1,
       deadline, &left_debug, nullptr);
   ExpectTrue(left.valid,
-             "left peel-away should succeed after dropping t=0 overlap");
+             "left peel-away should succeed when the target clears after 1 s");
   ExpectTrue(left.lateral_shift_m > 0.0,
              "left peel-away should pick a positive offset");
 }
 
-void TestCollectDropsT0CollisionInfoSqueezer() {
+void TestCollectDelaysT0CollisionInfoSqueezer() {
   WorldModel world_model;
   world_model.has_processed_prediction_obstacles = true;
   WorldModelObstacle squeezer = MakeObstacle(99991, 1.28, -3.08, 8.0, 2.5);
@@ -1610,6 +1894,9 @@ void TestCollectDropsT0CollisionInfoSqueezer() {
   squeezer.collision_info.has_collision = true;
   squeezer.collision_info.ttc_sec = 0.0;
   squeezer.collision_info.path_s = 0.0;
+  CacheConstantVelocityPrediction(&squeezer);
+  squeezer.collision_prediction_trajectories.push_back(
+      squeezer.collision_prediction_trajectories.front());
   world_model.processed_prediction_obstacles.push_back(squeezer);
   WorldModelObstacle ahead = MakeObstacle(14309, 16.08, 3.69, 4.93, 1.89);
   ahead.is_static = false;
@@ -1618,8 +1905,32 @@ void TestCollectDropsT0CollisionInfoSqueezer() {
 
   const auto collected =
       CollectLateralEscapeObstaclePolygons(world_model, SafetyGuardianConfig{});
-  ExpectTrue(collected.size() == 1 && collected.front().source_id == "14309",
-             "t=0 collision_info squeezer should not enter escape search");
+  ExpectTrue(collected.size() == 3 && collected.front().source_id == "99991",
+             "t=0 collision_info squeezer should enter escape search");
+  if (collected.size() == 3) {
+    ExpectNear(collected.front().collision_check_start_time_sec, 1.0, 1e-9,
+               "t=0 collision_info target is checked from 1 s");
+    ExpectNear(collected[1].collision_check_start_time_sec, 1.0, 1e-9,
+               "all selected predictions inherit the 1 s check start");
+    ExpectNear(collected.back().collision_check_start_time_sec, 0.0, 1e-9,
+               "ordinary collected target is checked from 0 s");
+  }
+}
+
+void TestCollectDelaysT0CollisionInfoOcc() {
+  WorldModel world;
+  world.has_processed_occ_polygons = true;
+  auto occ = MakeOccBox(0.0, 0.0, 1.0, 1.0);
+  occ.is_static = true;
+  occ.collision_info.has_collision = true;
+  occ.collision_info.ttc_sec = 0.0;
+  world.processed_occ_polygons.push_back(occ);
+  SafetyGuardianConfig config;
+  config.lateral_escape.search_candidate_occ_enabled = true;
+  const auto collected = CollectLateralEscapeObstaclePolygons(world, config);
+  ExpectTrue(collected.size() == 1 &&
+                 collected.front().collision_check_start_time_sec == 1.0,
+             "t=0 OCC collision target is kept and checked from 1 s");
 }
 
 void TestSearchPeelsAwayFromT0CollisionInfoNearMissSqueezer() {
@@ -1628,6 +1939,7 @@ void TestSearchPeelsAwayFromT0CollisionInfoNearMissSqueezer() {
   WorldModelObstacle squeezer = MakeObstacle(99991, 1.28, -3.08, 8.0, 2.5);
   squeezer.is_static = false;
   squeezer.vx = 11.56;
+  CacheConstantVelocityPrediction(&squeezer);
   squeezer.collision_info.has_collision = true;
   squeezer.collision_info.ttc_sec = 0.0;
   squeezer.collision_info.path_s = 0.0;
@@ -1649,8 +1961,9 @@ void TestSearchPeelsAwayFromT0CollisionInfoNearMissSqueezer() {
   config.prediction_obstacle_collision.obstacle_buffer_m = 0.2;
   const auto collected =
       CollectLateralEscapeObstaclePolygons(world_model, config);
-  ExpectTrue(collected.empty(),
-             "near-miss t=0 collision_info squeezer should be dropped in collect");
+  ExpectTrue(collected.size() == 1 &&
+                 collected.front().collision_check_start_time_sec == 1.0,
+             "near-miss t=0 collision_info squeezer is checked from 1 s");
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
   LateralEscapeSideDebug left_debug;
@@ -1658,17 +1971,18 @@ void TestSearchPeelsAwayFromT0CollisionInfoNearMissSqueezer() {
       world_model, trajectory, collected, escape_config, ego_geometry, 1,
       deadline, &left_debug, nullptr);
   ExpectTrue(left.valid,
-             "left peel-away should succeed once the t=0 squeezer is ignored");
+             "left peel-away should succeed when the t=0 squeezer clears");
   ExpectTrue(left.lateral_shift_m > 0.0 && left.lateral_shift_m < 1.0,
              "left peel-away should take a small offset, not a 3.6m lane jump");
 }
 
-void TestSearchSkipsT0OverlappingSqueezerWithoutFilter() {
+void TestSearchDelaysT0OverlappingSqueezerWithoutFilter() {
   WorldModel world_model;
   world_model.has_processed_prediction_obstacles = true;
   WorldModelObstacle squeezer = MakeObstacle(99991, 0.2, -2.8, 8.0, 2.5);
   squeezer.is_static = false;
   squeezer.vx = 12.0;
+  CacheConstantVelocityPrediction(&squeezer);
   world_model.processed_prediction_obstacles.push_back(squeezer);
 
   EgoGeometryConfig ego_geometry;
@@ -1691,9 +2005,58 @@ void TestSearchSkipsT0OverlappingSqueezerWithoutFilter() {
       world_model, trajectory, collected, escape_config, ego_geometry, 1,
       deadline, &left_debug, nullptr);
   ExpectTrue(left.valid,
-             "left search should skip an obstacle that already overlaps at t=0");
+             "left search delays a t=0 overlap and checks the later path");
   ExpectTrue(left.lateral_shift_m > 0.0,
              "left search should still pick a positive offset");
+}
+
+void TestInitialOverlapCheckStartsAtOneSecond() {
+  LateralEscapeConfig config;
+  config.dynamics_validation_enabled = false;
+  config.max_consider_path_s_m = 40.0;
+  config.candidate_collision_horizon_sec = 2.0;
+  EgoGeometryConfig geometry;
+  geometry.ego_front_offset_m = 0.1;
+  geometry.ego_rear_offset_m = 0.1;
+  geometry.ego_half_width_m = 0.1;
+  geometry.collision_buffer_m = 0.0;
+  auto evaluate = [&](double obstacle_x, double check_start, bool stationary,
+                      bool moving = false) {
+    LateralEscapePathPlan plan;
+    // The segment [0.8, 1.2] straddles the 1 s boundary.
+    for (double time : {0.0, 0.8, 1.2, 2.0, 3.2}) {
+      LateralEscapePathPoint point;
+      point.x = point.s = stationary ? 0.0 : time * 10.0;
+      point.theta = 0.0;
+      point.v = stationary ? 0.0 : 10.0;
+      point.relative_time = time;
+      plan.points.push_back(point);
+    }
+    LateralEscapeObstaclePolygon obstacle;
+    obstacle.polygon =
+        geom::BuildOrientedBox({obstacle_x, 0.0}, 0.0, 0.1, 0.1);
+    obstacle.has_velocity = moving;
+    obstacle.collision_check_start_time_sec = check_start;
+    return EvaluateLateralEscapeOptionWithDynamics(
+        WorldModel{}, EgoModel{}, {}, {}, {obstacle}, config, geometry,
+        EgoCapabilityLimits{}, TrailerCollisionConfig{}, 1, 0.2,
+        std::chrono::steady_clock::now() + std::chrono::seconds(1),
+        nullptr, {}, nullptr, &plan);
+  };
+  ExpectTrue(evaluate(5.0, 1.0, false).valid,
+             "delayed target collision only before 1 s is ignored");
+  ExpectTrue(!evaluate(5.0, 0.0, false).valid,
+             "ordinary target collision before 1 s is still checked");
+  ExpectTrue(!evaluate(9.8, 1.0, false).valid,
+             "contact at exactly 1 s is checked after interpolation");
+  ExpectTrue(!evaluate(15.0, 1.0, false).valid,
+             "delayed target collision after 1 s rejects the candidate");
+  ExpectTrue(!evaluate(0.0, 0.0, true).valid,
+             "unfiltered t=0 overlap is retained and checked after 1 s");
+  ExpectTrue(!evaluate(25.0, 1.0, false).valid,
+             "delayed static target retains the 3 s horizon");
+  ExpectTrue(evaluate(25.0, 1.0, false, true).valid,
+             "delayed moving target retains the 2 s horizon");
 }
 
 void TestTrackingFailsafeOnLateralTrackingError() {
@@ -1920,6 +2283,35 @@ void TestTrajectoryTrackingKeepsFollowedEscapeWhenPlanningStillHits() {
              "held escape must not use the planning-clear cancel reason");
 }
 
+void TestExhaustedEscapePathCannotBeTrackedOrHeld() {
+  auto frame = BuildTrackerTestFrame(0.0);
+  auto plan = MakeTrackingLeftEscape();
+  auto injector = MakeInjector();
+  CaptureFollowedEscapePath(injector->internal().get(), frame, plan);
+  frame.mutable_ego_model()->state.world_x = 10.0;
+  SelectedTrajectory held;
+  ExpectTrue(!FillSelectedFromFollowedEscapePath(*injector->internal(), frame, &held),
+             "HOLD rejects an old path whose end is at ego");
+  frame.mutable_ego_model()->state.world_x = 11.0;
+  ExpectTrue(!FillSelectedFromFollowedEscapePath(*injector->internal(), frame, &held),
+             "HOLD rejects an old path entirely behind ego");
+  frame.mutable_ego_model()->state.world_x = 9.0;
+  ExpectTrue(FillSelectedFromFollowedEscapePath(*injector->internal(), frame, &held),
+             "HOLD still accepts an old path with forward coverage");
+
+  for (double end_x : {-1.0, 0.0, 0.1}) {
+    auto exhausted = plan;
+    exhausted.points[0].x = end_x - 10.0;
+    exhausted.points[1].x = end_x - 5.0;
+    exhausted.points[2].x = end_x;
+    LateralTracker tracker;
+    const auto control = tracker.Evaluate(frame, exhausted, LateralEscapeConfig{});
+    ExpectTrue(!control.tracking_valid &&
+                   control.rejection_reason.find("forward coverage") != std::string::npos,
+               "tracker rejects exhausted or too-short preview instead of clamping to the end");
+  }
+}
+
 void TestTrajectoryTrackingCancelsWhenPlanningPathClear() {
   Frame frame = BuildTrackerTestFrame(0.0);
   FillPlanningPredictedForTracking(&frame, 2.0);
@@ -1947,6 +2339,151 @@ void TestTrajectoryTrackingCancelsWhenPlanningPathClear() {
   ExpectTrue(output.state == GuardianState::OBSERVE &&
                  !output.steering_isvalid && !output.decelerate_isvalid,
              "clear planning path must not keep lateral override");
+}
+
+double HeadingAtDistance(const std::vector<LateralEscapePathPoint>& path,
+                          double distance) {
+  for (std::size_t i = 1; i < path.size(); ++i) {
+    const double length = std::hypot(path[i].x - path[i - 1].x,
+                                     path[i].y - path[i - 1].y);
+    if (length <= geom::kEpsilon) continue;
+    if (distance > length) {
+      distance -= length;
+      continue;
+    }
+    return geom::NormalizeAngle(path[i - 1].theta + distance / length *
+        geom::NormalizeAngle(path[i].theta - path[i - 1].theta));
+  }
+  return std::numeric_limits<double>::quiet_NaN();
+}
+
+void TestCurrentTargetInitializesFromPreviewHeading() {
+  for (double mirror : {-1.0, 1.0}) {
+    SafetyGuardianConfig config;
+    config.lateral_escape.target_l_slew_mps = 0.6;
+    config.lateral_escape.target_l_slew_escape_mps = 0.8;
+    auto injector = MakeInjector(config);
+    // Initialization uses a fixed 0.5 s without a controller preview table.
+    Frame frame;
+    frame.Init(1, 10.0, InputSnapshot{});
+    auto* ego = frame.mutable_ego_model();
+    ego->has_state = true;
+    ego->state.valid = true;
+    ego->state.speed_mps = 7.0;
+    // Candidate geometry is vehicle-local even with a nonzero loc heading.
+    ego->state.loc_heading = 1.2;
+    ego->has_chassis = true;
+    ego->chassis.valid = true;
+    ego->chassis.speed_mps = 7.0;
+    ego->has_capability_limits = true;
+    ego->capability_limits.valid = true;
+    ego->capability_limits.max_lateral_acceleration_mps2 = 3.0;
+    EgoLongitudinalMotionEstimate motion;
+    motion.valid = true;
+    motion.speed_mps = 7.0;
+    BuildEgoPredictedTrajectory(
+        *ego, BuildStraightTrajectory(), motion, config.ego_predicted_trajectory,
+        config.ego_geometry, config.ego_geometry.trailer,
+        &ego->ego_predicted_trajectory);
+    auto* world = frame.mutable_world_model();
+    world->valid = true;
+    world->has_processed_prediction_obstacles = true;
+    world->has_lead_reference_line = true;
+    for (int i = -20; i <= 160; ++i) {
+      const double x = i * 0.5;
+      world->lead_reference_line.points.push_back(
+          {x, mirror * (0.5 + 0.07 * x + 0.001 * x * x)});
+    }
+    auto* free_l = &frame.mutable_safety_codriver_model()->action_workspace
+                       .mutable_search_space()->lateral_free_l;
+    free_l->valid = true;
+    free_l->ego_l_m = -mirror * 0.5;
+    free_l->lat_search_space = mirror > 0.0
+        ? std::vector<LateralLInterval>{{-4.5, -1.5}}
+        : std::vector<LateralLInterval>{{1.5, 4.5}};
+    RiskEvidence evidence;
+    evidence.type = RiskType::SIDE_SQUEEZE;
+    evidence.severity = RiskSeverity::CRITICAL;
+    frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+    const double target = -mirror * 3.0;
+    TrajectorySearchTask task(injector);
+    const double initial =
+        TrajectorySearchTaskTestPeer::CurrentTarget(&task, frame, target);
+    ExpectTrue(std::isfinite(initial) &&
+                   initial >= std::min(free_l->ego_l_m, target) &&
+                   initial <= std::max(free_l->ego_l_m, target),
+               "initial current_target_l stays between ego_l and target_l");
+    const auto initialized = PlanLateralEscapePathToTargetL(
+        *world, *ego, {}, initial, config.lateral_escape, {}, 3.0);
+    const double heading = HeadingAtDistance(initialized.points, 3.5);
+    ExpectTrue(std::isfinite(heading) && -mirror * heading >= -1e-6,
+               "preview heading starts toward the selected escape side");
+    const double old_initial = SlewCurrentTargetL(
+        target, 0.0, false, free_l->ego_l_m, 0.1, 0.6, true, 0.8);
+    const auto old_plan = PlanLateralEscapePathToTargetL(
+        *world, *ego, {}, old_initial, config.lateral_escape, {}, 3.0);
+    ExpectTrue(std::fabs(heading) <
+                   std::fabs(HeadingAtDistance(old_plan.points, 3.5)),
+               "preview is closer to ego heading than the ego_l-based seed");
+    ExpectNear(initialized.points.front().y, 0.0, 0.01,
+               "selecting the terminal offset does not move the path start");
+
+    const double narrow_target = -mirror * 1.5;
+    ExpectTrue(!std::isfinite(TrajectorySearchTaskTestPeer::CurrentTarget(
+                   &task, frame, narrow_target)),
+               "heading alignment cannot extend initialization beyond target_l");
+    const auto curved_reference = world->lead_reference_line;
+    world->lead_reference_line =
+        MakeStraightLeadWorld(mirror * 0.5).lead_reference_line;
+    ExpectNear(TrajectorySearchTaskTestPeer::CurrentTarget(&task, frame, target),
+               free_l->ego_l_m, 1e-9,
+               "closed interval includes ego_l when its preview is aligned");
+    world->lead_reference_line = curved_reference;
+    ExpectNear(TrajectorySearchTaskTestPeer::CurrentTarget(
+                   &task, frame, free_l->ego_l_m),
+               free_l->ego_l_m, 1e-9, "equal ego and target l needs no sampling");
+
+    SelectedTrajectory selected;
+    TrajectorySearchTaskTestPeer::Commit(&task, &frame, &selected, initial);
+    double previous = 0.0;
+    ExpectTrue(TrajectorySearchTaskTestPeer::Previous(task, &previous),
+               "heading-based initialization is retained for continuation");
+    Frame next_frame;
+    next_frame.Init(2, 10.1, InputSnapshot{});
+    *next_frame.mutable_ego_model() = *ego;
+    // Empty search intervals must not trigger reseeding on a continuation.
+    next_frame.mutable_safety_codriver_model()->action_workspace
+        .mutable_search_space()->lateral_free_l.ego_l_m = free_l->ego_l_m;
+    next_frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+    const double next = TrajectorySearchTaskTestPeer::CurrentTarget(
+        &task, next_frame, target, true, previous);
+    const double expected = SlewCurrentTargetL(
+        target, initial, true, free_l->ego_l_m, 0.1, 0.6, true, 0.8);
+    ExpectNear(next, expected, 1e-9,
+               "subsequent current_target_l uses the original slew rate");
+    ExpectTrue(std::fabs(next - initial) <= 0.08 + 1e-9,
+               "only initialization bypasses the per-frame target step");
+    task.Reset();
+    ExpectTrue(!TrajectorySearchTaskTestPeer::Previous(task, &previous),
+               "reset clears the initialized terminal offset");
+
+    free_l->lat_search_space = mirror > 0.0
+        ? std::vector<LateralLInterval>{{-4.5, -1.5}}
+        : std::vector<LateralLInterval>{{1.5, 4.5}};
+    auto obstacle = MakeObstacle(991, 5.0, 0.0, 100.0, 100.0);
+    obstacle.is_static = true;
+    world->processed_prediction_obstacles.push_back(obstacle);
+    ExpectTrue(!std::isfinite(
+                   TrajectorySearchTaskTestPeer::CurrentTarget(&task, frame, target)),
+               "colliding candidates cannot initialize current_target_l");
+    ExpectTrue(!TrajectorySearchTaskTestPeer::Previous(task, &previous),
+               "rejected initialization does not commit slew state");
+    config.lateral_escape.target_l_slew_mps = 0.0;
+    config.lateral_escape.target_l_slew_escape_mps = 0.0;
+    injector->internal()->set_config(config);
+    ExpectNear(TrajectorySearchTaskTestPeer::CurrentTarget(&task, frame, target),
+               target, 1e-9, "disabled slew keeps the existing snap-to-target behavior");
+  }
 }
 
 void TestTargetLSlewRateLimitsExpandingOffset() {
@@ -2024,6 +2561,42 @@ void TestC5LatSearchUsesStickyNotCurrent() {
 }  // namespace deepway
 
 int main(int argc, char** argv) {
+  const std::string source_path = __FILE__;
+  FLAGS_truck_config_file =
+      source_path.substr(0, source_path.find_last_of('/')) +
+      "/../../../configs/common/truck_config.pb.txt";
+  if (argc > 1 && std::string(argv[1]) == "--heading-seed-only") {
+    deepway::safety_guardian::TestCurrentTargetInitializesFromPreviewHeading();
+    deepway::safety_guardian::TestTargetLSlewRateLimitsExpandingOffset();
+    deepway::safety_guardian::TestTargetLSlewUsesEscapeRateWhenCritical();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
+  if (argc > 1 && std::string(argv[1]) == "--initial-overlap-only") {
+    deepway::safety_guardian::TestFilterDelaysAlreadyOverlappingCurrentEgo();
+    deepway::safety_guardian::TestCollectDelaysT0CollisionInfoSqueezer();
+    deepway::safety_guardian::TestCollectDelaysT0CollisionInfoOcc();
+    deepway::safety_guardian::TestSearchPeelsAwayFromAlreadyOverlappingSqueezer();
+    deepway::safety_guardian::TestSearchPeelsAwayFromT0CollisionInfoNearMissSqueezer();
+    deepway::safety_guardian::TestSearchDelaysT0OverlappingSqueezerWithoutFilter();
+    deepway::safety_guardian::TestInitialOverlapCheckStartsAtOneSecond();
+    deepway::safety_guardian::TestCandidateCollisionHorizonIgnoresLaterOnPathObstacle();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
+  deepway::safety_guardian::TestExhaustedEscapePathCannotBeTrackedOrHeld();
+  deepway::safety_guardian::TestElkaPursuitRolloutAndStitch();
+  deepway::safety_guardian::TestElkaPursuitUsesEgoAccelerationLimit();
+  deepway::safety_guardian::TestElkaPursuitForwardReference();
+  deepway::safety_guardian::TestElkaUsesExistingCandidateCollisionChecks();
+  if (argc > 1 && std::string(argv[1]) == "--elka-only") {
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
+  if (argc > 1 && std::string(argv[1]) == "--steering-ratio-only") {
+    deepway::safety_guardian::
+        TestDynamicsValidationAcceptsLowSpeedTractorPath();
+    deepway::safety_guardian::TestTrackerCurvatureFeedforwardWhenEnabled();
+    deepway::safety_guardian::TestTrackerCurvatureFeedforwardUsesPreviewPoint();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   if (argc > 1 && std::string(argv[1]) == "--analytic-ay-only") {
     deepway::safety_guardian::TestLtcpAnalyticAyRejectsExcessiveAcceleration();
     deepway::safety_guardian::TestOptionRejectedForLateralAccelerationReasons();
@@ -2095,14 +2668,16 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::
       TestTrajectoryTrackingClearsCandidateWithoutAction();
   deepway::safety_guardian::TestFilterForceIncludesPrimaryTarget();
-  deepway::safety_guardian::TestFilterDropsAlreadyOverlappingCurrentEgo();
+  deepway::safety_guardian::TestFilterDelaysAlreadyOverlappingCurrentEgo();
   deepway::safety_guardian::
       TestSearchPeelsAwayFromAlreadyOverlappingSqueezer();
-  deepway::safety_guardian::TestCollectDropsT0CollisionInfoSqueezer();
+  deepway::safety_guardian::TestCollectDelaysT0CollisionInfoSqueezer();
+  deepway::safety_guardian::TestCollectDelaysT0CollisionInfoOcc();
   deepway::safety_guardian::
       TestSearchPeelsAwayFromT0CollisionInfoNearMissSqueezer();
   deepway::safety_guardian::
-      TestSearchSkipsT0OverlappingSqueezerWithoutFilter();
+      TestSearchDelaysT0OverlappingSqueezerWithoutFilter();
+  deepway::safety_guardian::TestInitialOverlapCheckStartsAtOneSecond();
   deepway::safety_guardian::TestTrackingFailsafeOnLateralTrackingError();
   deepway::safety_guardian::
       TestTrackingTestModeFollowsPlanningInsteadOfAvoidance();
@@ -2112,6 +2687,7 @@ int main(int argc, char** argv) {
       TestTrajectoryTrackingKeepsFollowedEscapeWhenPlanningStillHits();
   deepway::safety_guardian::      TestTrajectoryTrackingCancelsWhenPlanningPathClear();
   deepway::safety_guardian::TestTargetLSlewRateLimitsExpandingOffset();
+  deepway::safety_guardian::TestCurrentTargetInitializesFromPreviewHeading();
   deepway::safety_guardian::TestTargetLSlewNonPositiveSnapsToTarget();
   deepway::safety_guardian::TestTargetLSlewRetractsTowardTargetAtRate();
   deepway::safety_guardian::TestTargetLSlewIgnoresLatSearch();

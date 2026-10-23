@@ -33,6 +33,12 @@ struct LaneChangeByPaddle{
   bool lane_change_trigger; 
 };
 
+// safety_guardian 的紧急转向/制动请求
+struct SafetyGuardianRequest {
+  bool emergency_steering_required = false;
+  bool emergency_brake_required = false;
+};
+
 struct LocalView {
   static inline std::shared_mutex prediction_obstacles_mutex = {};
   static inline std::shared_mutex chassis_info_mutex = {};
@@ -70,7 +76,7 @@ struct LocalView {
   std::shared_ptr<pnc::PlatoonState> platoon_state;
   std::shared_ptr<control::ControlCommand> control_command;
   std::shared_ptr<pnc::SafetyOutput> safety_output;
-  bool safety_guardian_emergency_steering_required = false;
+  SafetyGuardianRequest safety_guardian_request;
   // 从板最近一次收到主板 /pnc/control 的时刻，0 表示没收到过
   double master_control_time = 0.0;
   
@@ -223,8 +229,7 @@ struct LocalView {
 
     {
       std::shared_lock<std::shared_mutex> lock(safety_guardian_mutex);
-      this->safety_guardian_emergency_steering_required =
-          local_view.safety_guardian_emergency_steering_required;
+      this->safety_guardian_request = local_view.safety_guardian_request;
     }
 
     {

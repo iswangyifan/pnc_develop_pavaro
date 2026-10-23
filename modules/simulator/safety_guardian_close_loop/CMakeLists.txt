@@ -68,6 +68,24 @@ target_link_libraries(ebag_topic_remapper
   ${APOLLO_CORE_LIBRARIES}
 )
 
+add_executable(hybrid_pnc_handoff_unit_test EXCLUDE_FROM_ALL
+  tools/tests/hybrid_pnc_handoff_unit_test.cc
+)
+target_link_libraries(hybrid_pnc_handoff_unit_test
+  planning_msgs control_msgs common_msgs ${PROTOBUF_LIBRARIES} pthread
+)
+
+add_executable(control_arbitration_unit_test EXCLUDE_FROM_ALL
+  tools/tests/control_arbitration_unit_test.cc
+)
+target_link_libraries(control_arbitration_unit_test
+  control_msgs common_msgs ${PROTOBUF_LIBRARIES}
+)
+
+add_executable(longitudinal_actuator_unit_test EXCLUDE_FROM_ALL
+  tools/tests/longitudinal_actuator_unit_test.cc
+)
+
 install(TARGETS safety_guardian_close_loop_component DESTINATION lib/)
 install(TARGETS ebag_topic_remapper DESTINATION bin/)
 install(FILES module/safety_guardian_close_loop.module DESTINATION module/)

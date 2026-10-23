@@ -17,6 +17,7 @@
 #include "platoon/lead_vehicle.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/path_speed_post_optimizer.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/visualization/debug_visualization.h"
 
 namespace deepway {
 namespace planning {
@@ -45,6 +46,10 @@ void MultiCandiTrajOptimizer::Reset() {
   last_pose_ = pnc::LocalizePose();
   consecutive_fallback_count_ = 0;
   last_best_lane_id_.clear();
+  closing_frames_.clear();
+  closing_speed_.clear();
+  approaching_frames_.clear();
+  approaching_speed_.clear();
   path_speed_post_optimizer_.Reset();
 }
 
@@ -77,14 +82,18 @@ bool MultiCandiTrajOptimizer::Process(
     return ok;
   }
 
+  UpdateClosingVehicles(frame);
+  UpdateApproachingVehicles(frame);
   candidates_ = BuildCandidates(frame, reference_line_info);
   const double t_build_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
   step_start = pnc::Time::WallNowInSeconds();
 
   std::vector<std::vector<State>> all_optimized_states;
   std::vector<std::vector<Control>> all_optimized_controls;
+  std::vector<std::vector<ConstraintProjection::StepBoundInfo>> all_step_bounds;
+  std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>> all_obstacle_bounds;
   if (!SolveCandidates(frame, &candidates_, &all_optimized_states,
-                       &all_optimized_controls)) {
+                       &all_optimized_controls, &all_step_bounds, &all_obstacle_bounds)) {
     // EUDM 断供或候选全部求解失败。整帧判失败会让下游拿不到轨迹，改成用上一帧
     // 结果顶上。
     return FallbackToLastTrajectory(reference_line_info);
@@ -93,7 +102,7 @@ bool MultiCandiTrajOptimizer::Process(
   step_start = pnc::Time::WallNowInSeconds();
 
   if (!EvaluateAndOutput(frame, reference_line_info, all_optimized_states,
-                         all_optimized_controls)) {
+                         all_optimized_controls, all_step_bounds, all_obstacle_bounds)) {
     return false;
   }
   const double t_eval_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
@@ -437,9 +446,13 @@ std::vector<CandidateTrajectory> MultiCandiTrajOptimizer::BuildCandidates(
 bool MultiCandiTrajOptimizer::SolveCandidates(
     Frame* const frame, std::vector<CandidateTrajectory>* const candidates,
     std::vector<std::vector<State>>* const all_optimized_states,
-    std::vector<std::vector<Control>>* const all_optimized_controls) {
+    std::vector<std::vector<Control>>* const all_optimized_controls,
+    std::vector<std::vector<ConstraintProjection::StepBoundInfo>>* const all_step_bounds,
+    std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>>* const all_obstacle_bounds) {
   all_optimized_states->clear();
   all_optimized_controls->clear();
+  all_step_bounds->clear();
+  all_obstacle_bounds->clear();
   if (candidates->empty()) {
     return false;
   }
@@ -447,6 +460,8 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
   const size_t num = candidates->size();
   std::vector<std::vector<State>> states(num);
   std::vector<std::vector<Control>> controls(num);
+  std::vector<std::vector<ConstraintProjection::StepBoundInfo>> step_bounds(num);
+  std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>> obstacle_bounds(num);
   std::vector<uint8_t> success(num, 0);
 
   Control u_prev_init;
@@ -466,11 +481,17 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
         solver.Init(internal_, task_config_);
         solver.SetEudmDecision(candidate.eudm_scenario,
                                candidate.eudm_allow_cross_lane);
+        solver.SetClosingVehicles(&closing_speed_);
+        solver.SetApproachingVehicles(&approaching_speed_);
         solver.set_use_consistency(use_consistency);
         success[i] = static_cast<uint8_t>(
             solver.Solve(init_state_, u_prev_init, candidate.controls,
                          candidate.reference, frame, candidate.ref_line_info,
                          &states[i], &controls[i]));
+        if (success[i]) {
+          step_bounds[i] = solver.GetStepBounds();
+          obstacle_bounds[i] = solver.GetObstacleBounds();
+        }
         if (success[i] || !solver.used_consistency()) {
           break;
         }
@@ -491,6 +512,8 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
     solved.push_back(std::move((*candidates)[i]));
     all_optimized_states->push_back(std::move(states[i]));
     all_optimized_controls->push_back(std::move(controls[i]));
+    all_step_bounds->push_back(std::move(step_bounds[i]));
+    all_obstacle_bounds->push_back(std::move(obstacle_bounds[i]));
   }
   *candidates = std::move(solved);
 
@@ -505,7 +528,9 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     const std::vector<std::vector<State>>& all_optimized_states,
-    const std::vector<std::vector<Control>>& all_optimized_controls) {
+    const std::vector<std::vector<Control>>& all_optimized_controls,
+    const std::vector<std::vector<ConstraintProjection::StepBoundInfo>>& all_step_bounds,
+    const std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>>& all_obstacle_bounds) {
   const auto& obstacles = frame->obstacles();
 
   std::vector<EvaluatorCandidate> eval_candidates;
@@ -562,7 +587,27 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
     last_pose_ = pnc::TruckStateProvider::localize_pose();
     consecutive_fallback_count_ = 0;
     ADEBUG << "last_best_lane_id_: " << last_best_lane_id_;
+
+    // Draw EUDM-MCTO debug chart: EUDM #1 vs MCTO best
+    DrawEudmMctoDebugInfo(internal_,
+                          all_optimized_states[target_index],
+                          frame,
+                          candidates_[target_index].label);
+
+    // Save step bounds for visualization
+    last_step_bounds_ = all_step_bounds[target_index];
+    last_obstacle_bounds_ = all_obstacle_bounds[target_index];
+
+    // Draw MCTO debug chart with constraints
+    DrawMctoDebugInfo(internal_,
+                      all_optimized_states[target_index], candidates_[target_index].ref_line_info,
+                      last_step_bounds_, last_obstacle_bounds_,
+                      task_config_.time_step());
   }
+
+  // Draw EUDM top candidates debug chart from raw EUDM data (always, regardless of best_idx)
+  DrawEudmTopCandidatesDebugInfo(internal_, frame, 3);
+
   return true;
 }
 
@@ -627,12 +672,134 @@ void MultiCandiTrajOptimizer::Prepare(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     Frame* const frame) {
   planning_start_point_ = frame->planning_start_point();
+  // Snap numerical speed residue to zero before initializing MCTO.
+  // Stitching can carry tiny positive speeds across frames and repeatedly
+  // regenerate tiny braking accelerations through the a >= -v/dt bound.
+  // This is a numerical cleanup threshold, not a standstill threshold.
+  constexpr double kNumericalZeroSpeed = 1e-9;  // m/s
+  const double start_speed = planning_start_point_.v();
+  if (start_speed >= 0.0 && start_speed < kNumericalZeroSpeed) {
+    planning_start_point_.set_v(0.0);
+  }
   init_state_ << planning_start_point_.path_point().x(),
       planning_start_point_.path_point().y(),
       planning_start_point_.path_point().theta(), planning_start_point_.v();
 
   pnc::Vec2d truck_xy{init_state_(0), init_state_(1)};
   reference_line_info->reference_line().XYToSL(truck_xy, &truck_sl_);
+}
+
+void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
+  // 朝自车的横向速度超过它、连续这么多帧（约 0.3 s），才算在往自车这边靠。
+  constexpr double kClosingLatSpeed = 0.15;  // m/s
+  constexpr int kClosingFrames = 3;
+  // 只看自车附近的车
+  constexpr double kClosingRangeS = 30.0;  // m
+  constexpr double kClosingRangeL = 6.0;   // m
+
+  closing_speed_.clear();
+  const auto lane = frame->ego_lane_id().empty()
+                        ? nullptr
+                        : frame->FindReferenceLineInfoById(frame->ego_lane_id());
+  pnc::SLPoint ego_sl;
+  if (lane == nullptr ||
+      !lane->reference_line().XYToSL(
+          pnc::Vec2d(init_state_(0), init_state_(1)), &ego_sl)) {
+    closing_frames_.clear();
+    return;
+  }
+  const auto& ref_line = lane->reference_line();
+  std::unordered_map<std::string, int> frames;
+  for (const Obstacle* obs : frame->obstacles()) {
+    if (obs == nullptr || obs->is_occ() || obs->is_static()) {
+      continue;
+    }
+    const auto& po = obs->perception_obstacle();
+    pnc::SLPoint sl;
+    if (!ref_line.XYToSL(pnc::Vec2d(po.position().x(), po.position().y()),
+                         &sl) ||
+        std::abs(sl.s() - ego_sl.s()) > kClosingRangeS ||
+        std::abs(sl.l() - ego_sl.l()) > kClosingRangeL) {
+      continue;
+    }
+    // 横向速度按车道方向量，不按自车航向：车头偏 1° 在 20 m/s 下就差 0.35 m/s。
+    const pnc::Vec2d dir =
+        pnc::Vec2d::CreateUnitVec2d(ref_line.GetReferencePoint(sl.s()).theta());
+    const double v_lat =
+        dir.CrossProd(pnc::Vec2d(po.velocity().x(), po.velocity().y()));
+    const double v_close = sl.l() < ego_sl.l() ? v_lat : -v_lat;
+    if (v_close < kClosingLatSpeed) {
+      continue;
+    }
+    const auto it = closing_frames_.find(obs->id());
+    const int n = (it == closing_frames_.end() ? 0 : it->second) + 1;
+    frames[obs->id()] = n;
+    if (n >= kClosingFrames) {
+      closing_speed_[obs->id()] = v_close;
+      ADEBUG << "[MultiCandiOpt] obst " << obs->id() << " closing in on ego at "
+             << v_close << "m/s for " << n << " frames";
+    }
+  }
+  closing_frames_ = std::move(frames);
+}
+
+void MultiCandiTrajOptimizer::UpdateApproachingVehicles(Frame* const frame) {
+  // 口径同 UpdateClosingVehicles：横向速度超过它、连续这么多帧才算在靠。
+  constexpr double kApproachLatSpeed = 0.15;  // m/s
+  constexpr int kApproachFrames = 3;
+  // 2.5 s 内要切进来的车可能在前方较远处，范围比挤压车放宽
+  constexpr double kApproachRangeFront = 60.0;  // m
+  constexpr double kApproachRangeBack = 30.0;   // m
+  constexpr double kApproachRangeL = 8.0;       // m
+
+  approaching_speed_.clear();
+  const pnc::Vec2d ego_xy(init_state_(0), init_state_(1));
+  std::unordered_map<std::string, int> frames;
+  for (const auto& ref_info : frame->GetReferenceLineInfos()) {
+    if (ref_info == nullptr) {
+      continue;
+    }
+    const auto& ref_line = ref_info->reference_line();
+    pnc::SLPoint ego_sl;
+    if (!ref_line.XYToSL(ego_xy, &ego_sl)) {
+      continue;
+    }
+    for (const Obstacle* obs : frame->obstacles()) {
+      if (obs == nullptr || obs->is_occ() || obs->is_static()) {
+        continue;
+      }
+      const auto& po = obs->perception_obstacle();
+      const pnc::Vec2d xy(po.position().x(), po.position().y());
+      // 先按直线距离粗筛，少做投影
+      if (xy.DistanceTo(ego_xy) > kApproachRangeFront + kApproachRangeL) {
+        continue;
+      }
+      pnc::SLPoint sl;
+      if (!ref_line.XYToSL(xy, &sl) ||
+          sl.s() - ego_sl.s() > kApproachRangeFront ||
+          ego_sl.s() - sl.s() > kApproachRangeBack ||
+          std::abs(sl.l()) > kApproachRangeL) {
+        continue;
+      }
+      const pnc::Vec2d dir = pnc::Vec2d::CreateUnitVec2d(
+          ref_line.GetReferencePoint(sl.s()).theta());
+      const double v_lat =
+          dir.CrossProd(pnc::Vec2d(po.velocity().x(), po.velocity().y()));
+      const double v_close = sl.l() < 0.0 ? v_lat : -v_lat;
+      if (v_close < kApproachLatSpeed) {
+        continue;
+      }
+      const std::string key =
+          ConstraintProjection::ApproachKey(ref_line.id(), obs->id());
+      const auto it = approaching_frames_.find(key);
+      const int n = (it == approaching_frames_.end() ? 0 : it->second) + 1;
+      frames[key] = n;
+      if (n >= kApproachFrames) {
+        approaching_speed_[key] = v_close;
+      }
+    }
+  }
+  approaching_frames_ = std::move(frames);
 }
 
 void MultiCandiTrajOptimizer::LimitLongitudinalControl(double dt,

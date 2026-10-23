@@ -179,11 +179,18 @@ DECLARE_double(speed_using_occ_in_speed_planning);
 // 直接使用v2v加速度
 DECLARE_bool(enable_direct_use_v2v_acceleration);
 
+// 障碍物按感知时刻对齐到规划时刻
+DECLARE_bool(enable_obstacle_time_alignment);
+
 // 是否要在非收费站场景下使用occ进行路径规划
 DECLARE_bool(enable_use_occ_in_path_planning_in_non_toll_gate_scenario);
 
 // 有长宽的目标是否改用融合多边形做几何
 DECLARE_bool(use_polygon_for_sized_obstacle);
+
+// Additional observed road-width constraints for path-bound generation.
+DECLARE_bool(enable_observed_road_width_constraint_in_virtual_lane);
+
 DECLARE_bool(enable_toll_gate_avm_far_right_extra_buffer);
 DECLARE_double(toll_gate_avm_far_right_extra_buffer_scale);
 

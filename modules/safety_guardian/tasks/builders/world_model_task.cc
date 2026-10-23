@@ -11,7 +11,6 @@
 #include "common/util/coordinate.h"
 #include "common/world/lane_topology_calculator.h"
 #include "common/world/prediction_obstacle_utils.h"
-#include "common/world/target_lateral_buffer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -169,9 +168,9 @@ WorldModelObstacle ToWorldModelObstacle(
 }
 
 void AppendPredictionObstacles(const pnc::PredictionObstacles& snapshot,
-                               bool is_virtual, double lateral_buffer_m,
-                               WorldModel* world_model, double now,
-                               double timeout, double future_tolerance,
+                               bool is_virtual, WorldModel* world_model,
+                               double now, double timeout,
+                               double future_tolerance,
                                const std::unordered_map<uint32_t, double>& times) {
   if (world_model == nullptr) {
     return;
@@ -198,7 +197,6 @@ void AppendPredictionObstacles(const pnc::PredictionObstacles& snapshot,
          measurement_time > now + std::max(0.0, future_tolerance))) {
       continue;
     }
-    ApplyTargetLateralBuffer(lateral_buffer_m, &world_obstacle);
     world_model->prediction_obstacles.emplace_back(std::move(world_obstacle));
   }
   world_model->has_prediction_obstacles =
@@ -740,7 +738,6 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
   const auto& input_snapshot = frame->input_snapshot();
   const auto& root_config = injector_->internal()->config();
   const auto& config = root_config.world_model;
-  const double lateral_buffer_m = root_config.debug.target_lateral_buffer_m;
   auto* world_model = frame->mutable_world_model();
   *world_model = WorldModel{};
   auto* ego_model = frame->mutable_ego_model();
@@ -867,12 +864,12 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
       IsFresh(input_snapshot.prediction, frame->timestamp_sec(),
               config.topic_timeout_sec);
   AppendPredictionObstacles(input_snapshot.prediction_snapshot, false,
-                            lateral_buffer_m, world_model, frame->timestamp_sec(),
+                            world_model, frame->timestamp_sec(),
                             config.topic_timeout_sec,
                             config.prediction_future_tolerance_sec, {});
   if (input_snapshot.has_virtual_prediction) {
     AppendPredictionObstacles(input_snapshot.virtual_prediction_snapshot, true,
-                              lateral_buffer_m, world_model, frame->timestamp_sec(),
+                              world_model, frame->timestamp_sec(),
                               config.topic_timeout_sec,
                               config.prediction_future_tolerance_sec,
                               input_snapshot.virtual_prediction_measurement_times);

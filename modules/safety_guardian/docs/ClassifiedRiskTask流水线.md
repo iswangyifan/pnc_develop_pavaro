@@ -42,7 +42,7 @@ flowchart TD
 | G0 | 子 Task 开关 | `classified_risk.<name>.enabled` | 见子表 |
 | G1 | 自车速 | `ego.speed > min_ego_speed_mps`（盲区是 **上限** kph） | 0.2 m/s |
 | G2 | 输入 | 只扫 `QueryProcessedPredictionObstacles()`，不扫原始 prediction / OCC | — |
-| G3 | 连续帧 | `raw_hit` 连续 `consecutive_frames` 帧才点灯、才入账；miss 清零 | 多数 **2**；后方快近 **3** |
+| G3 | 连续帧 | `raw_hit` 连续 `consecutive_frames` 帧才点灯、才入账；miss 清零 | 默认 **2** |
 | G-IMM | **≥ IMMINENT 封顶** | `is_debug_obstacle==1` **且** `fusion_state≠8` 才允许 IMM/CRIT；0/2 或 OCC-only(8) 一律压成 WARNING | `CapObstacleEvidenceSeverity` |
 | G-LAT-REAR | 横向避让升级范围 | side_squeeze / side_merging / side_vru / potential_cut_in / rear_fast_approaching 的目标中心必须满足当前车体系 `x >= 整车尾部x - 10m`，否则最高 WARNING；挂车连接且模型启用时以挂车尾部为准 | `CapLateralObstacleEvidenceSeverity` |
 
@@ -117,14 +117,16 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 | T3 | `FrontBlindZoneAlarmTask` `FRONT_BLIND_ZONE` | Y | 自车速 `[0, 15) kph`。stay：盲区里 debug=1 **或** 2。vanish：上一帧 debug=1 在盲区、本帧 id 消失（无连续帧）。同 id 本帧已有前车/前 VRU 证据则 suppress | 固定 WARNING（`ClassifiedActionSeverity`） | `front_blind_zone_warn` + `front_warn` |
 | T4 | `PotentialCutInAlarmTask` `POTENTIAL_CUT_IN` | Y | `IsVehicle` 且只在 `left/right_front_cut_in_area`（**不是** `front_driving_area`）。S-COLL 非 NONE，或 occupancy `0≤gap≤warning_gap`。TTC 路径还要到达窗：`s + vel_x_rel·ttc_lat` 落在保险杠 + `v_ego·warning_arrival_thw` 内 | S-COLL：`warning_ttc_lat=3` `imm_coll=2` `crit_coll=1.5`；occupancy 只 WARNING | `potential_cut_in_warn`；方向 LEFT/RIGHT |
 | T5 | `SideSqueezeAlarmTask` `SIDE_SQUEEZE` | Y | `IsVehicle` 且 `ego_left/right_area`。过航向交叉带、纵向远离、内收角等否决。任务内**不再**用 `suppress_when_potential_cut_in`（仍写账本）；同 ID 与 cut-in/前车/后车灯优先级见流水线后 `SuppressSameIdClassifiedHmiAlarms`。occupancy 另要高风险侧带 | S-SQUEEZE：侧碰 TTC `≤0.5/0.8`（CRIT/IMM，conf `critical/imminent_ttc_coll_sec`）或间隙 `≤0.30/0.50`；WARNING = 软 TTC≤3 **或** 间隙≤0.70 且慢离 | `side_squeeze_warn` |
-| T6 | `SideMergingAlarmTask` `SIDE_MERGING` | **N** | 默认关。开时：ramp APPROACH/ON，`IsVehicle` 侧区，S-COLL≠NONE。同 id T4 suppress | S-COLL | `side_merging_warn`。**不进 C8** |
-| T7 | `SideVruAlarmTask` `SIDE_VRU` | Y | `IsVru` 且 `ego_*_high_risk_area` | 侧碰 TTC 或间隙+逼近；否则 WARNING | `side_vru_warn`。**不进 C8** |
-| T8 | `RearFastApproachingAlarmTask` `REAR_FAST_APPROACH` | Y | 须先解析偏离侧（转向灯 / 头车变道 / 规划路径横偏 / 压线；conf `deviation_source_mask=7` = 前三源，**不含压线**）。`IsVehicle`、`ego_rear_area`、同向、`vel_x_rel≥min_closing`、后向间隙 TTC `<4.0s`、目标侧 = 偏离侧；`consecutive=3` | S-COLL（无重叠则 WARNING）：`ttc_sec=4` `imm=2` `crit=1.5` | `rear_fast_approach_veh_warn`；禁入偏离侧 |
+| T6 | `SideMergingAlarmTask` `SIDE_MERGING` | **N** | 默认关。开时：ramp APPROACH/ON，`IsVehicle` 侧区，S-COLL≠NONE。同 id T4 suppress | S-COLL | `side_merging_warn`。IMMINENT+ 可进入动作层 C8 |
+| T7 | `SideVruAlarmTask` `SIDE_VRU` | Y | `IsVru` 且 `ego_*_high_risk_area` | 侧碰 TTC 或间隙+逼近；否则 WARNING | `side_vru_warn`。IMMINENT+ 可进入动作层 C8 |
+| T8 | `RearFastApproachingAlarmTask` `REAR_FAST_APPROACH` | Y | 须先解析偏离侧（转向灯 / 头车变道 / 规划路径横偏 / 压线；conf `deviation_source_mask=7` = 前三源，**不含压线**）。`IsVehicle`、`ego_rear_area`、同向、`vel_x_rel≥min_closing`、后向间隙 TTC `<4.0s`、目标侧 = 偏离侧；`consecutive=2` | S-COLL（无重叠则 WARNING）：`ttc_sec=4` `imm=2` `crit=1.5` | `rear_fast_approach_veh_warn`；禁入偏离侧 |
 | T9 | `MultipleVruAlarmTask` `MULTIPLE_VRU` | **N** | `InVruAlarmScope` 的 VRU 数 `≥ min_count`（2） | `ClassifiedActionSeverity`（硬编码重叠/软 TTC ≤1.5/0.8 才 IMM/CRIT，再过 G-IMM） | `multiple_vru_warn` + `front_warn` |
 | T10 | `VruAbnormalBehaviorAlarmTask` `VRU_ABNORMAL` | **N** | `IsVru` 且 scope 内：横向冲向自车 `≥ min_lat_speed` **或** 走廊内对向。同 id 已有前 VRU 则 skip | 同 T9 | `vru_abnormal_behavior_warn` |
 | T11 | `WrongWayVehicleAlarmTask` `WRONG_WAY_VEHICLE` | Y | 默认开。`IsVehicle`、走廊或前碰、对向、`speed≥min_speed`、重叠 TTC `< ttc_sec`（动目标不因 `is_static` 免拦截） | S-DECEL：`ttc=3` `hard_brake=3` `critical=5` `dist=40` | `wrong_way_veh_warn` |
 
 `lead_ok`（T1/T2 走廊/横穿/重叠 TTC）：无头车则过；有头车则重叠点纵向 s 必须 ≤ 头车后端（未知拦截点失败）。`gap < d_s` 命中不走这道门。
+
+T1 对每个目标独立做连续帧确认，并保留所有已确认的前车证据；代表目标仍按严重度优先、同级最小 TTC 选取。动作层分别计算各目标制动（包含速度优势限幅），再取最大强度，避免只保留代表目标而漏掉另一目标的更强制动需求。
 
 前车/前 VRU bumper 间隙 = `FrontHardBrakeGapM`（`SL_s − 前杠 − 沿路径半长`）。`d_s` 升档按自车车速查表，与刹停公式里按 \(v_{\mathrm{rel}}\) 查表分开。
 
@@ -133,7 +135,7 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 - 不写 `GuardianOutput` 控制量，不选轨迹。
 - 不改 `processed_prediction_obstacles`，不填 `collision_info`。
 - 不用 OCC 多边形当分类目标（`fusion_state==8` 即使 debug=1 也不能 ≥ IMMINENT）。
-- 不把 `SIDE_MERGING` / `SIDE_VRU` 算进搜索 C8。
+- 分类任务只写证据；`SIDE_MERGING` / `SIDE_VRU` 的 IMMINENT+ 横向准入由动作层 C8 处理。
 - `Reset()` 只清各子 Task 连续帧（经 `pipeline_.Reset()`）。
 
 `frame==nullptr` 或 `output==nullptr` 时 `ClassifiedRiskTask::Execute` 返回 `false`。子 Task `frame==nullptr` 也 `false`；关开关 / 车速不够返回 `true`。
@@ -159,7 +161,7 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 |---|---|
 | C1 `MaxSeverity ≥ IMMINENT` | 任一条过 G-IMM 的 IMM/CRIT（含前车 S-DECEL） |
 | C4 低速前向或车头前方重重叠 | 低速分支要求IMMINENT+且方向FRONT；重叠分支按目标当前车身几何和前杠前方位置检查，支持碰撞及近距证据（包括SIDE_VRU），不依赖证据方向或避让路径SL_l |
-| C8 侧向 IMM | `SIDE_SQUEEZE ≥ IMMINENT` **或** 证据方向 LEFT/RIGHT 的车身碰撞。加塞/侧 VRU/汇入不靠类型进 C8 |
+| C8 横向准入 | 明确 IMMINENT+ 侧碰或 SIDE_SQUEEZE/SIDE_MERGING/SIDE_VRU；仅前向紧急风险须纯制动复核仍碰撞才允许首次横搜。既有横向避让按原续行逻辑处理。 |
 
 顶栏 `risk.severity` 要等 `TrajectoryTrackingTask` 选出刹车/横向轨迹才从 NONE 跳到 IMMINENT。WARNING 只在 `risk_evidences` 和 HMI 灯上。
 
@@ -178,3 +180,9 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 碰撞类 evidence 的普通确认默认连续2帧（OCC、各分类及编队），已评估的合格 CRITICAL 碰撞仍使用独立1帧通道。动作层收到已确认的 IMMINENT/CRITICAL 后当帧进入 ACTIVE；规划清除确认和停车保持释放规则沿用原逻辑。
 
 前向车辆和VRU的req分支独立命中：目标在front_driving_area、未越过领航边界、当前横向车身重合且req达到本类IMMINENT/CRITICAL门限时，不要求has_collision、碰撞TTC、2m近距或hard_brake_distance。领航边界比较的是目标当前近端面s与领航车当前车尾s；此分支不复用未来碰撞点的领航检查。普通命中仍按2帧确认；仅req达到CRITICAL而没有合格已评估碰撞时，不走1帧快通道。横穿/旁侧/后方入口及来源封顶沿用原逻辑。
+
+领航车经数据适配后，与普通障碍车共用 `EvaluatePredictionObstacleCollision`（自车实测运动预测 + yaw-rate 双轨迹碰撞）和 `AssessFrontVehicleRisk`（碰撞、近距、安全距离、所需减速度入口及分级）。不再沿规划 v/t 单独做领航车碰撞采样。领航车本身不参与“被领航车遮挡”的边界否决；目标选择、同向约束、编队配置及 `PLATOON_LEAD_FCW` 身份保留。
+
+领航车直接保留有效的 `LeadVehicle.accelerate()`，跳过普通障碍物的速度/加速度估计，并设置加速度有效标记。无效值（缺失、非有限、超出 [-10,5]）保持无效。领航车适配结果进入 processed obstacles，供制动路径、规划清空及停车保持复用；停车保持支持编队外部 ID。
+
+领航车的有效安全余量为 `max(0, lon_brake.safety_dist_m 插值结果 - 0.5m)`，普通障碍仍使用原表。距离入口及距离分级按自车速度查询，所需减速度按相对速度查询，统一在共用 `LonBrakeSafetyDistM` 中扣减；当前低速配置下领航车为2.5m，给主功能3m停车目标留出0.5m间隔。碰撞TTC与前车制动等独立入口继续有效。

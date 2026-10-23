@@ -4,6 +4,9 @@
 
 #include "scenarios/emergency_pull_over/stage_standby.h"
 
+#include <cmath>
+
+#include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
 #include "common/logger.h"
 #include "common/time/time.h"
 #include "common/truck_config/truck_config_provider.h"
@@ -28,19 +31,11 @@ EmergencyPullOverStageStandby::EmergencyPullOverStageStandby(
 Stage::Status EmergencyPullOverStageStandby::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
-  auto reference_line_info = frame->GetCurrentReferenceLineInfo();
+  auto reference_line_info =
+      EmergencyPullOverScenario::SelectReferenceLineInfo(frame);
   if (reference_line_info == nullptr) {
-    if (LeadVehicle::Instance()->is_valided() &&
-        frame->GetPlatoonLeaderReferenceLineInfo()) {
-      reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
-    } else if (FLAGS_enable_vehicle_follow_scenario &&
-               TargetVehicle::Instance()->has_target_vehicle() &&
-               frame->GetSocialTargetVehicleReferenceLineInfo()) {
-      reference_line_info = frame->GetSocialTargetVehicleReferenceLineInfo();
-    } else {
-      AERROR << "Current ref line is nullptr";
-      return Stage::Status::ERROR;
-    }
+    AERROR << "Current ref line is nullptr";
+    return Stage::Status::ERROR;
   }
 
   const auto& emergency_pull_over_status =
@@ -84,6 +79,8 @@ Stage::Status EmergencyPullOverStageStandby::Process(
     if (distance <= 0.0) {
       stop_line_s = ego_front_edge_s + stop_distance;
     }
+    // 领航车线较短时停车线会超出线尾，截到线尾
+    stop_line_s = std::fmin(stop_line_s, reference_line.length());
     ADEBUG << "stop_distance: " << stop_distance
            << ", pull_over_s: " << pull_over_sl.s()
            << ", stop_line_s: " << stop_line_s

@@ -29,7 +29,8 @@ class RearFastApproachingAlarmTask : public Task {
 
  private:
   bool EvaluateRear(const WorldModelObstacle& obstacle, const EgoState& ego,
-                    const RearFastApproachingAlarmConfig& config) const;
+                    const RearFastApproachingAlarmConfig& config,
+                    double ego_rear_x) const;
 
   std::size_t consecutive_hit_frames_ = 0;
   TargetRiskConfirmation confirmation_;

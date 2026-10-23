@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "scenarios/emergency_pull_over/stage_slow_down.h"
+#include "scenarios/emergency_pull_over/emergency_pull_over_scenario.h"
 
 #include "common/time/time.h"
 #include "common/logger.h"
@@ -24,19 +25,11 @@ EmergencyPullOverStageSlowDown::EmergencyPullOverStageSlowDown(
 Stage::Status EmergencyPullOverStageSlowDown::Process(
     Frame* frame, DiscretizedTrajectory* const adc_trajectory) {
   Stage::Process(frame, adc_trajectory);
-  auto reference_line_info = frame->GetCurrentReferenceLineInfo();
+  auto reference_line_info =
+      EmergencyPullOverScenario::SelectReferenceLineInfo(frame);
   if (reference_line_info == nullptr) {
-    if (LeadVehicle::Instance()->is_valided() &&
-        frame->GetPlatoonLeaderReferenceLineInfo()) {
-      reference_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
-    } else if (FLAGS_enable_vehicle_follow_scenario &&
-               TargetVehicle::Instance()->has_target_vehicle() &&
-               frame->GetSocialTargetVehicleReferenceLineInfo()) {
-      reference_line_info = frame->GetSocialTargetVehicleReferenceLineInfo();
-    } else {
-      AERROR << "Current ref line is nullptr";
-      return Stage::Status::ERROR;
-    }
+    AERROR << "Current ref line is nullptr";
+    return Stage::Status::ERROR;
   }
 
   const double target_slow_down_speed =

@@ -5,6 +5,7 @@
 #include "tasks/deciders/path_bound_decider/path_bound_decider.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
@@ -27,6 +28,7 @@
 #include "common/reference_line_info/reference_line_info.h"
 
 #include "common/math/box2d.h"
+#include "common/math/line_segment2d.h"
 #include "common/math/lookup_table_1d.h"
 #include "common/util/coordinate.h"
 #include "common/util/truck_helper.h"
@@ -102,6 +104,9 @@ constexpr double kTollGateAvmPassThroughMinForwardDistance = 5.0;
 constexpr double kTollGateAvmCenterEquivalentHalfWidth = 1.55;
 // Center eligibility only, not a safety margin. Non-positive restores legacy.
 constexpr double kTollGateAvmCenterCandidateTolerance = 0.15;
+// Center confidence only: neither parameter changes the hard boundaries.
+constexpr double kTollGateAvmSingleSideWideCorridorThreshold = 3.55;
+constexpr double kTollGateAvmSingleSideCenterObservationTolerance = 0.20;
 constexpr double kTollGateAvmFarSafetyBufferStartRelativeS = 9.5;
 constexpr double kTollGateAvmFarSafetyBuffer = 0.1;
 constexpr double kTollGateAvmFarSafetyMinCorridorWidth = 2.85;
@@ -1868,6 +1873,13 @@ void PathBoundDecider::Init(const pnc::TaskConfig& config) {
 }
 
 void PathBoundDecider::Reset() {
+  if (toll_gate_avm_center_suppression_active_) {
+    ResetTollGateAvmCenterLEma();
+    ResetTollGateAvmCenterRamp();
+  }
+  toll_gate_avm_center_suppression_active_ = false;
+  toll_gate_avm_left_center_coverage_ = false;
+  toll_gate_avm_right_center_coverage_ = false;
   bound_filter_ = pnc::MeanFilter(
       static_cast<std::uint_fast8_t>(task_config_.bound_filter_window()));
   bound_filter_.Clear();
@@ -3245,6 +3257,11 @@ bool PathBoundDecider::GenerateRegularBound(
   ApplyPreparedTollGateAvmRoadBoundaryConstraint(lane_bound,
                                                   obstacles_bound);
 
+  if (FLAGS_enable_observed_road_width_constraint_in_virtual_lane) {
+    ApplyLeadIntervalRoadWidthConstraint(reference_line_info, lane_bound,
+                                        obstacles_bound);
+  }
+
   CheckBlocking(reference_line_info,
                 externded_left_obstacle_bound_sections,
                 externded_right_obstacle_bound_sections, 
@@ -3265,12 +3282,534 @@ bool PathBoundDecider::GenerateRegularBound(
   return true;
 }
 
+void PathBoundDecider::ApplyLeadIntervalRoadWidthConstraint(
+    const ReferenceLineInfo& reference_line_info,
+    PathBound* const lane_bound, PathBound* const obstacles_bound) const {
+  constexpr double kSampleStep = 2.0;
+  constexpr double kRoadWidthLookaheadTime = 3.0;
+  constexpr double kMinRoadWidthLookaheadDistance = 20.0;
+  constexpr double kMaxRoadWidthLookaheadDistance = 40.0;
+  constexpr double kRoadWidthVsLaneWidthTolerance = 0.05;
+  constexpr double kMaxCachedSourceSJump = 5.0;
+  constexpr double kMaxHeadingDifference = M_PI / 12.0;
+  constexpr double kMaxEdgeSOffset = 2.0;
+  constexpr double kMaxEdgeChangePerSample = 1.0;
+  constexpr double kSideSwitchHysteresis = 0.2;
+  constexpr double kLeadIntervalRoadEdgeSafetyMargin = 0.5;
+  constexpr double kBoundEpsilon = 1e-6;
+  const auto scenario_type =
+      internal_->planning_status().scenario_status().scenario_type();
+  if (scenario_type == pnc::ScenarioType::PLATOON_TOLL_GATE) {
+    return;
+  }
+  if (frame_ == nullptr || lane_bound == nullptr || obstacles_bound == nullptr ||
+      lane_bound->empty() || lane_bound->size() != obstacles_bound->size()) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Lead interval road width skipped: invalid frame or path bounds.";
+#endif
+    return;
+  }
+
+  const auto& active_line = reference_line_info.reference_line();
+  if (active_line.reference_points().size() < 2 ||
+      !std::isfinite(adc_frenet_l_) || !std::isfinite(adc_width_) ||
+      adc_width_ <= 0.0) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Lead interval road width skipped: invalid active reference "
+           << active_line.id() << " or ego width.";
+#endif
+    return;
+  }
+  const double ego_speed = std::fabs(pnc::TruckStateProvider::speed());
+  if (!std::isfinite(adc_frenet_s_) || !std::isfinite(ego_speed)) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Lead interval road width skipped: invalid ego s or speed on "
+           << active_line.id();
+#endif
+    return;
+  }
+  const double lookahead_distance = std::clamp(
+      ego_speed * kRoadWidthLookaheadTime,
+      kMinRoadWidthLookaheadDistance, kMaxRoadWidthLookaheadDistance);
+  const double start_s = std::max(adc_frenet_s_, std::get<0>(lane_bound->front()));
+  const double end_s = std::min(adc_frenet_s_ + lookahead_distance,
+                                std::get<0>(lane_bound->back()));
+  if (!std::isfinite(start_s) || !std::isfinite(end_s) ||
+      end_s - start_s < kSampleStep) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Lead interval road width skipped: short/invalid range on "
+           << active_line.id() << ", start_s=" << start_s
+           << ", end_s=" << end_s;
+#endif
+    return;
+  }
+
+  // Preserve the bound already limited by nearby dynamic traffic.
+  if (limit_nudge_additional_buffer_by_borrow_side_dynamic_obstacle_) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Lead interval road width skipped: active_ref="
+           << active_line.id() << ", reason=borrow_side_dynamic_limitation";
+#endif
+    return;
+  }
+
+  // Leave the existing turn-around virtual bound in control of this phase.
+  double phase_start_s = 0.0;
+  double apex_s = 0.0;
+  if (FindPlatoonLeftTurnAroundPhase(active_line, &phase_start_s, &apex_s)) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Lead interval road width skipped: active_ref="
+           << active_line.id() << ", reason=platoon_left_turn_around"
+           << ", phase_start_s=" << phase_start_s << ", apex_s=" << apex_s;
+#endif
+    return;
+  }
+
+  // GetReferenceLineInfos returns a small list of shared pointers. Keep it
+  // alive while the samples hold raw ReferenceLine pointers.
+  const auto reference_line_infos = frame_->GetReferenceLineInfos();
+  std::vector<const ReferenceLine*> real_lines;
+  real_lines.reserve(reference_line_infos.size());
+  for (const auto& info : reference_line_infos) {
+    if (info != nullptr && info->reference_line().id() != "9999" &&
+        info->reference_line().HasRoadWidthProfile() &&
+        info->reference_line().reference_points().size() >= 2) {
+      real_lines.push_back(&info->reference_line());
+    }
+  }
+  if (real_lines.empty()) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Lead interval road width skipped: no non-9999 reference "
+              "line with a road-width profile, active_ref="
+           << active_line.id() << ", reference_infos="
+           << reference_line_infos.size();
+#endif
+    return;
+  }
+
+  enum class Side { kNone, kLeft, kRight };
+  struct RoadSample {
+    double s;
+    const ReferenceLine* lane = nullptr;
+    Side side = Side::kNone;
+    double limit_l = 0.0;
+    double opposite_road_l = 0.0;
+  };
+  const ReferenceLine* cached_lane = nullptr;
+  double cached_lane_s = 0.0;
+  Side previous_side = Side::kNone;
+  std::vector<RoadSample> samples;
+  samples.reserve(static_cast<size_t>(std::ceil((end_s - start_s) /
+                                                kSampleStep)) + 1);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  size_t unmatched_real_line_count = 0;
+  size_t invalid_width_count = 0;
+  size_t edge_transform_failure_count = 0;
+  size_t edge_projection_failure_count = 0;
+  size_t undecided_side_count = 0;
+  size_t projected_edge_sample_count = 0;
+  size_t projection_or_range_reject_count = 0;
+  size_t heading_reject_count = 0;
+  size_t cached_hint_hit_count = 0;
+  size_t full_projection_count = 0;
+  size_t no_effective_shrink_point_count = 0;
+#endif
+
+  auto sample_road = [&](const double sample_s) {
+    RoadSample sample{sample_s};
+    const auto active_point = active_line.GetReferencePoint(sample_s);
+    if (!std::isfinite(active_point.x()) ||
+        !std::isfinite(active_point.y()) ||
+        !std::isfinite(active_point.theta())) {
+      previous_side = Side::kNone;
+      return sample;
+    }
+    const pnc::Vec2d xy(active_point.x(), active_point.y());
+    auto project_on_lane = [&](const ReferenceLine& lane,
+                               const bool use_hint,
+                               pnc::SLPoint* const sl) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      if (!use_hint) {
+        ++full_projection_count;
+      }
+#endif
+      const bool projected = use_hint
+          ? lane.XYToSLWithHint(xy, cached_lane_s + kSampleStep, sl)
+          : lane.XYToSL(xy, sl);
+      if (!projected || !std::isfinite(sl->s()) ||
+          !std::isfinite(sl->l()) ||
+          sl->s() < lane.reference_points().front().s() ||
+          sl->s() > lane.reference_points().back().s() ||
+          (use_hint &&
+           std::fabs(sl->s() - cached_lane_s) > kMaxCachedSourceSJump)) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+        ++projection_or_range_reject_count;
+#endif
+        return false;
+      }
+      const double heading_difference = std::fabs(pnc::NormalizeAngle(
+          active_point.theta() - lane.GetReferencePoint(sl->s()).theta()));
+      if (!std::isfinite(heading_difference) ||
+          heading_difference > kMaxHeadingDifference) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+        ++heading_reject_count;
+#endif
+        return false;
+      }
+      return true;
+    };
+
+    const ReferenceLine* source_lane = nullptr;
+    pnc::SLPoint source_sl;
+    if (cached_lane != nullptr &&
+        project_on_lane(*cached_lane, true, &source_sl)) {
+      source_lane = cached_lane;
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ++cached_hint_hit_count;
+#endif
+    } else {
+      double smallest_abs_l = std::numeric_limits<double>::infinity();
+      for (const auto* lane : real_lines) {
+        pnc::SLPoint candidate_sl;
+        if (project_on_lane(*lane, false, &candidate_sl) &&
+            std::fabs(candidate_sl.l()) < smallest_abs_l) {
+          smallest_abs_l = std::fabs(candidate_sl.l());
+          source_lane = lane;
+          source_sl = candidate_sl;
+        }
+      }
+    }
+    if (source_lane == nullptr) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ++unmatched_real_line_count;
+#endif
+      cached_lane = nullptr;
+      previous_side = Side::kNone;
+      return sample;
+    }
+    if (source_lane != cached_lane) {
+      previous_side = Side::kNone;
+    }
+    cached_lane = source_lane;
+    cached_lane_s = source_sl.s();
+
+    double road_left = 0.0;
+    double road_right = 0.0;
+    double lane_left = 0.0;
+    double lane_right = 0.0;
+    if (!source_lane->GetRoadWidth(source_sl.s(), &road_left, &road_right) ||
+        !source_lane->GetLaneWidth(source_sl.s(), &lane_left, &lane_right) ||
+        !std::isfinite(road_left) || !std::isfinite(road_right) ||
+        !std::isfinite(lane_left) || !std::isfinite(lane_right) ||
+        road_left <= 0.0 || road_right <= 0.0 ||
+        road_left + kRoadWidthVsLaneWidthTolerance < lane_left ||
+        road_right + kRoadWidthVsLaneWidthTolerance < lane_right) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ++invalid_width_count;
+      ADEBUG << "Lead interval road width rejected: active_ref="
+             << active_line.id() << ", active_s=" << sample_s
+             << ", source_ref=" << source_lane->id()
+             << ", source_s=" << source_sl.s()
+             << ", road_width_left=" << road_left
+             << ", road_width_right=" << road_right
+             << ", lane_width_left=" << lane_left
+             << ", lane_width_right=" << lane_right;
+#endif
+      previous_side = Side::kNone;
+      return sample;
+    }
+
+    pnc::SLPoint road_edge;
+    road_edge.set_s(source_sl.s());
+    pnc::Vec2d left_xy;
+    pnc::Vec2d right_xy;
+    road_edge.set_l(road_left);
+    if (!source_lane->SLToXY(road_edge, &left_xy)) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ++edge_transform_failure_count;
+#endif
+      previous_side = Side::kNone;
+      return sample;
+    }
+    road_edge.set_l(-road_right);
+    if (!source_lane->SLToXY(road_edge, &right_xy)) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ++edge_transform_failure_count;
+#endif
+      previous_side = Side::kNone;
+      return sample;
+    }
+    auto project_edge = [&](const pnc::Vec2d& edge_xy,
+                            pnc::SLPoint* const edge_sl) {
+      if (!std::isfinite(edge_xy.x()) || !std::isfinite(edge_xy.y())) {
+        return false;
+      }
+      const bool hint_valid = active_line.XYToSLWithHint(
+          edge_xy, sample_s, edge_sl) &&
+          std::isfinite(edge_sl->s()) && std::isfinite(edge_sl->l()) &&
+          std::fabs(edge_sl->s() - sample_s) <= kMaxEdgeSOffset;
+      if (!hint_valid &&
+          (!active_line.XYToSL(edge_xy, edge_sl) ||
+           !std::isfinite(edge_sl->s()) || !std::isfinite(edge_sl->l()) ||
+           std::fabs(edge_sl->s() - sample_s) > kMaxEdgeSOffset)) {
+        return false;
+      }
+      return true;
+    };
+    pnc::SLPoint left_edge_sl;
+    pnc::SLPoint right_edge_sl;
+    if (!project_edge(left_xy, &left_edge_sl) ||
+        !project_edge(right_xy, &right_edge_sl) ||
+        left_edge_sl.l() <= 0.0 || right_edge_sl.l() >= 0.0 ||
+        left_edge_sl.l() <= right_edge_sl.l()) {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ++edge_projection_failure_count;
+#endif
+      previous_side = Side::kNone;
+      return sample;
+    }
+
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ++projected_edge_sample_count;
+#endif
+    if (road_left + kSideSwitchHysteresis < road_right) {
+      sample.side = Side::kLeft;
+      sample.limit_l = left_edge_sl.l();
+      sample.opposite_road_l = right_edge_sl.l();
+    } else if (road_right + kSideSwitchHysteresis < road_left) {
+      sample.side = Side::kRight;
+      sample.limit_l = right_edge_sl.l();
+      sample.opposite_road_l = left_edge_sl.l();
+    } else if (previous_side != Side::kNone) {
+      sample.side = previous_side;
+      sample.limit_l = previous_side == Side::kLeft
+                           ? left_edge_sl.l() : right_edge_sl.l();
+      sample.opposite_road_l = previous_side == Side::kLeft
+                                   ? right_edge_sl.l() : left_edge_sl.l();
+    }
+    if (sample.side != Side::kNone) {
+      sample.lane = source_lane;
+    } else {
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      ++undecided_side_count;
+#endif
+    }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+    ADEBUG << "Lead interval road width sample: active_ref="
+           << active_line.id() << ", active_s=" << sample_s
+           << ", source_ref=" << source_lane->id()
+           << ", source_s=" << source_sl.s()
+           << ", source_l=" << source_sl.l()
+           << ", source_road_width_left=" << road_left
+           << ", source_road_width_right=" << road_right
+           << ", active_edge_left_l=" << left_edge_sl.l()
+           << ", active_edge_right_l=" << right_edge_sl.l()
+           << ", active_lateral_clearance_left=" << left_edge_sl.l()
+           << ", active_lateral_clearance_right=" << -right_edge_sl.l()
+           << ", selected_side="
+           << (sample.side == Side::kLeft
+                   ? "LEFT" : sample.side == Side::kRight ? "RIGHT" : "NONE");
+#endif
+    previous_side = sample.side;
+    return sample;
+  };
+
+  for (double s = start_s; s < end_s; s += kSampleStep) {
+    samples.push_back(sample_road(s));
+  }
+  if (samples.empty() || end_s - samples.back().s > kBoundEpsilon) {
+    samples.push_back(sample_road(end_s));
+  }
+
+  size_t segment = 0;
+  size_t constrained_count = 0;
+  double max_shrink = 0.0;
+  for (size_t i = 0; i < lane_bound->size(); ++i) {
+    const double s = std::get<0>(lane_bound->at(i));
+    if (s < start_s || s > end_s) {
+      continue;
+    }
+    if (!std::isfinite(s) ||
+        std::fabs(s - std::get<0>(obstacles_bound->at(i))) > kBoundEpsilon) {
+      continue;
+    }
+    while (segment + 1 < samples.size() && samples[segment + 1].s < s) {
+      ++segment;
+    }
+    if (segment + 1 >= samples.size()) {
+      break;
+    }
+    const auto& lower = samples[segment];
+    const auto& upper = samples[segment + 1];
+    if (lower.lane == nullptr || lower.lane != upper.lane ||
+        lower.side == Side::kNone || lower.side != upper.side ||
+        upper.s <= lower.s ||
+        std::fabs(upper.limit_l - lower.limit_l) >
+            kMaxEdgeChangePerSample) {
+      continue;
+    }
+    const double ratio = (s - lower.s) / (upper.s - lower.s);
+    const double limit_l = lower.limit_l +
+                           ratio * (upper.limit_l - lower.limit_l);
+    const bool opposite_road_continuous =
+        std::fabs(upper.opposite_road_l - lower.opposite_road_l) <=
+        kMaxEdgeChangePerSample;
+    const double opposite_road_l = lower.opposite_road_l +
+        ratio * (upper.opposite_road_l - lower.opposite_road_l);
+    if (!std::isfinite(limit_l) || !std::isfinite(opposite_road_l)) {
+      continue;
+    }
+    auto& lane_point = lane_bound->at(i);
+    auto& obstacle_point = obstacles_bound->at(i);
+    const double lane_right = std::get<1>(lane_point);
+    const double lane_left = std::get<2>(lane_point);
+    const double obstacle_right = std::get<1>(obstacle_point);
+    const double obstacle_left = std::get<2>(obstacle_point);
+    if (!std::isfinite(lane_right) || !std::isfinite(lane_left) ||
+        !std::isfinite(obstacle_right) || !std::isfinite(obstacle_left)) {
+      continue;
+    }
+    if (lower.side == Side::kLeft) {
+      const double safe_limit_l =
+          limit_l - kLeadIntervalRoadEdgeSafetyMargin;
+      double applied_limit_l = safe_limit_l;
+      if (s <= adc_frenet_s_ + kSampleStep &&
+          safe_limit_l < adc_frenet_l_ + adc_width_ / 2.0) {
+        // Preserve the original road-edge constraint if only the new margin
+        // conflicts with the current vehicle footprint.
+        applied_limit_l = limit_l;
+        if (applied_limit_l < adc_frenet_l_ + adc_width_ / 2.0) {
+          continue;
+        }
+      }
+      const double old_effective_left = std::min(lane_left, obstacle_left);
+      const double raw_road_left = std::min(old_effective_left, limit_l);
+      const double applied_road_left =
+          std::min(old_effective_left, applied_limit_l);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      if (old_effective_left - applied_road_left <= kBoundEpsilon) {
+        ++no_effective_shrink_point_count;
+      }
+#endif
+      // Compensate only the additional narrowing caused by the safety margin.
+      const double margin_loss = raw_road_left - applied_road_left;
+      const double new_lane_left = std::min(lane_left, applied_limit_l);
+      const double new_obstacle_left =
+          std::min(obstacle_left, applied_limit_l);
+      double new_lane_right = lane_right;
+      if (margin_loss > kBoundEpsilon && opposite_road_continuous) {
+        const double effective_right = std::max(lane_right, obstacle_right);
+        // Keep the obstacle bound unchanged: it caps the effective expansion.
+        const double candidate_lane_right = std::min(
+            lane_right,
+            std::max(opposite_road_l, effective_right - margin_loss));
+        if (std::max(candidate_lane_right, obstacle_right) <
+            effective_right - kBoundEpsilon) {
+          new_lane_right = candidate_lane_right;
+        }
+      }
+      if (new_lane_left == lane_left && new_obstacle_left == obstacle_left &&
+          new_lane_right == lane_right) {
+        continue;
+      }
+      max_shrink = std::max(max_shrink,
+                            old_effective_left - applied_road_left);
+      std::get<2>(lane_point) = new_lane_left;
+      std::get<2>(obstacle_point) = new_obstacle_left;
+      std::get<1>(lane_point) = new_lane_right;
+    } else {
+      const double safe_limit_l =
+          limit_l + kLeadIntervalRoadEdgeSafetyMargin;
+      double applied_limit_l = safe_limit_l;
+      if (s <= adc_frenet_s_ + kSampleStep &&
+          safe_limit_l > adc_frenet_l_ - adc_width_ / 2.0) {
+        // Preserve the original road-edge constraint if only the new margin
+        // conflicts with the current vehicle footprint.
+        applied_limit_l = limit_l;
+        if (applied_limit_l > adc_frenet_l_ - adc_width_ / 2.0) {
+          continue;
+        }
+      }
+      const double old_effective_right =
+          std::max(lane_right, obstacle_right);
+      const double raw_road_right =
+          std::max(old_effective_right, limit_l);
+      const double applied_road_right =
+          std::max(old_effective_right, applied_limit_l);
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+      if (applied_road_right - old_effective_right <= kBoundEpsilon) {
+        ++no_effective_shrink_point_count;
+      }
+#endif
+      // Compensate only the additional narrowing caused by the safety margin.
+      const double margin_loss = applied_road_right - raw_road_right;
+      const double new_lane_right = std::max(lane_right, applied_limit_l);
+      const double new_obstacle_right =
+          std::max(obstacle_right, applied_limit_l);
+      double new_lane_left = lane_left;
+      if (margin_loss > kBoundEpsilon && opposite_road_continuous) {
+        const double effective_left = std::min(lane_left, obstacle_left);
+        // Keep the obstacle bound unchanged: it caps the effective expansion.
+        const double candidate_lane_left = std::max(
+            lane_left,
+            std::min(opposite_road_l, effective_left + margin_loss));
+        if (std::min(candidate_lane_left, obstacle_left) >
+            effective_left + kBoundEpsilon) {
+          new_lane_left = candidate_lane_left;
+        }
+      }
+      if (new_lane_right == lane_right &&
+          new_obstacle_right == obstacle_right &&
+          new_lane_left == lane_left) {
+        continue;
+      }
+      max_shrink = std::max(max_shrink,
+                            applied_road_right - old_effective_right);
+      std::get<1>(lane_point) = new_lane_right;
+      std::get<1>(obstacle_point) = new_obstacle_right;
+      std::get<2>(lane_point) = new_lane_left;
+    }
+    ++constrained_count;
+  }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  size_t valid_samples = 0;
+  for (const auto& sample : samples) {
+    valid_samples += sample.lane != nullptr;
+  }
+  ADEBUG << "Lead interval road width constraint: ref_id="
+         << active_line.id() << ", scenario="
+         << static_cast<int>(scenario_type)
+         << ", ego_speed=" << ego_speed
+         << ", lookahead_distance=" << lookahead_distance
+         << ", s=[" << start_s << ", " << end_s
+         << "], samples=" << samples.size()
+         << ", projected_edge_samples=" << projected_edge_sample_count
+         << ", valid_samples=" << valid_samples
+         << ", unmatched_real_line=" << unmatched_real_line_count
+         << ", projection_or_range_reject="
+         << projection_or_range_reject_count
+         << ", heading_reject=" << heading_reject_count
+         << ", cached_hint_hits=" << cached_hint_hit_count
+         << ", full_projections=" << full_projection_count
+         << ", no_effective_shrink_points="
+         << no_effective_shrink_point_count
+         << ", invalid_width=" << invalid_width_count
+         << ", edge_transform_failed=" << edge_transform_failure_count
+         << ", edge_projection_failed=" << edge_projection_failure_count
+         << ", undecided_side=" << undecided_side_count
+         << ", constrained_points=" << constrained_count
+         << ", max_shrink=" << max_shrink;
+#endif
+}
+
 void PathBoundDecider::PrepareTollGateAvmRoadBoundaryConstraint(
     const ReferenceLineInfo& reference_line_info,
     const PathBound& lane_bound) {
   toll_gate_avm_boundary_samples_.clear();
   toll_gate_avm_constraint_valid_ = false;
   toll_gate_avm_ego_s_ = 0.0;
+  toll_gate_avm_left_center_coverage_ = false;
+  toll_gate_avm_right_center_coverage_ = false;
   has_toll_gate_bilateral_constraint_ = false;
   auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
   (*name_value1)["path_bound.toll_gate.avm_constraint_count"] = 0.0;
@@ -3313,8 +3852,10 @@ void PathBoundDecider::PrepareTollGateAvmRoadBoundaryConstraint(
     return;
   }
   toll_gate_avm_ego_s_ = ego_sl.s();
+  TollGateAvmCenterObservations center_observations{};
+  PrepareTollGateAvmCenterObservations(ego_reference_line, center_observations);
   has_toll_gate_bilateral_constraint_ =
-      HasTollGateAvmNarrowCorridorForWeights(ego_reference_line);
+      HasTollGateAvmNarrowCorridorForWeights(center_observations);
 
   bool has_last_left = false;
   bool has_last_right = false;
@@ -4040,10 +4581,76 @@ bool PathBoundDecider::FindTollGateOccPassThroughPoint(
   return true;
 }
 
+void PathBoundDecider::PrepareTollGateAvmCenterObservations(
+    const ReferenceLine& avm_reference_line,
+    TollGateAvmCenterObservations& observations) {
+  constexpr double kSampleRelativeS[] = {0.5, 2.0, 4.0, 6.0};
+  bool left_covered = true;
+  bool right_covered = true;
+  for (size_t i = 0; i < observations.size(); ++i) {
+    auto& prepared = observations[i];
+    auto& observation = prepared.boundary;
+    const bool queried =
+        avm_reference_line.GetTollGateAvmRoadBoundaryByRelativeS(
+            kSampleRelativeS[i], &observation);
+    prepared.left_curb_valid = queried && observation.left_valid &&
+        observation.left_type == pnc::ROAD_BOUNDARY_TYPE_CURB &&
+        std::isfinite(observation.left_xy.x()) &&
+        std::isfinite(observation.left_xy.y());
+    prepared.right_curb_valid = queried && observation.right_valid &&
+        observation.right_type == pnc::ROAD_BOUNDARY_TYPE_CURB &&
+        std::isfinite(observation.right_xy.x()) &&
+        std::isfinite(observation.right_xy.y());
+    left_covered = left_covered && prepared.left_curb_valid;
+    right_covered = right_covered && prepared.right_curb_valid;
+  }
+  toll_gate_avm_left_center_coverage_ = left_covered;
+  toll_gate_avm_right_center_coverage_ = right_covered;
+}
+
+double PathBoundDecider::CalculateTollGateAvmSingleSideCenterWeight(
+    const TollGateAvmBoundarySample& sample, const double center_l,
+    const double occ_center_l) const {
+  // Caller validates both centers and OCC availability once before use.
+  if (!sample.left_observed || !sample.right_observed ||
+      sample.left_center_eligible == sample.right_center_eligible) {
+    return 1.0;
+  }
+  const bool opposite_covered = sample.left_center_eligible
+      ? toll_gate_avm_right_center_coverage_
+      : toll_gate_avm_left_center_coverage_;
+  const double width = sample.left_l - sample.right_l;
+  if (opposite_covered && std::isfinite(width) &&
+      width > kTollGateAvmSingleSideWideCorridorThreshold + pnc::kMathEpsilon &&
+      std::fabs(center_l - occ_center_l) >
+          kTollGateAvmSingleSideCenterObservationTolerance + pnc::kMathEpsilon) {
+    return 0.0;
+  }
+  return 1.0;
+}
+
+void PathBoundDecider::UpdateTollGateAvmCenterSuppressionFilter(
+    const TollGateAvmCenterSelection& selection) const {
+  const bool suppressed = selection.suppressed_count > 0U;
+  if (suppressed != toll_gate_avm_center_suppression_active_) {
+    ResetTollGateAvmCenterLEma();
+  }
+  if (suppressed && selection.suppressed_count == selection.candidate_count) {
+    ResetTollGateAvmCenterLEma();
+    ResetTollGateAvmCenterRamp();
+  }
+  toll_gate_avm_center_suppression_active_ = suppressed;
+}
+
 bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
     const ReferenceLineInfo& reference_line_info,
-    TollGatePassThroughTarget* const target) const {
-  if (target == nullptr) {
+    const TollGatePassThroughTarget* occ_target,
+    TollGateAvmCenterSelection* const selection) const {
+  if (selection == nullptr) {
+    return false;
+  }
+  *selection = TollGateAvmCenterSelection();
+  if (internal_ == nullptr) {
     return false;
   }
   auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
@@ -4062,10 +4669,16 @@ bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
       kTollGateAvmPassThroughMinForwardDistance);
   const double effective_end_relative_s =
       kTollGateAvmCoverageEndRelativeS + kTollGateAvmCoverageEndOffset;
+  const bool evaluate_single_side_weight = occ_target != nullptr &&
+      std::isfinite(occ_target->s) && std::isfinite(occ_target->l) &&
+      (toll_gate_avm_left_center_coverage_ ||
+       toll_gate_avm_right_center_coverage_);
+  const double occ_center_l = evaluate_single_side_weight ? occ_target->l : 0.0;
   bool found = false;
   double nearest_bilateral_s = std::numeric_limits<double>::max();
   double last_bilateral_s = -std::numeric_limits<double>::max();
   double center_l_sum = 0.0;
+  double raw_center_l_sum = 0.0;
   size_t count = 0U;
   for (const auto& sample : toll_gate_avm_boundary_samples_) {
     const double relative_s = sample.s - toll_gate_avm_ego_s_;
@@ -4088,12 +4701,30 @@ bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
     if (!std::isfinite(center_l)) {
       continue;
     }
+    ++selection->candidate_count;
+    raw_center_l_sum += center_l;
+    if (evaluate_single_side_weight &&
+        CalculateTollGateAvmSingleSideCenterWeight(
+            sample, center_l, occ_center_l) <= 0.0) {
+      ++selection->suppressed_count;
+      continue;
+    }
     found = true;
     nearest_bilateral_s = std::min(nearest_bilateral_s, sample.s);
     last_bilateral_s = std::max(last_bilateral_s, sample.s);
     center_l_sum += center_l;
     ++count;
   }
+  if (selection->candidate_count > 0U) {
+    (*name_value1)["path_bound.toll_gate.avm_center_l"] =
+        raw_center_l_sum / static_cast<double>(selection->candidate_count);
+  }
+#if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
+  ADEBUG << "Toll-gate AVM center selection: candidates="
+         << selection->candidate_count << ", suppressed="
+         << selection->suppressed_count << ", retained=" << count
+         << ", zero_weight=" << (selection->suppressed_count > 0U && count == 0U);
+#endif
   if (!found || count == 0U) {
     return false;
   }
@@ -4104,9 +4735,8 @@ bool PathBoundDecider::FindTollGateAvmPassThroughPoint(
   if (!std::isfinite(target_s) || !std::isfinite(target_l)) {
     return false;
   }
-  target->s = target_s;
-  target->l = target_l;
-  (*name_value1)["path_bound.toll_gate.avm_center_l"] = target_l;
+  selection->target.s = target_s;
+  selection->target.l = target_l;
 #if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
   ADEBUG << "Toll-gate AVM pass-through point: candidates=" << count
          << ", ego_s=" << toll_gate_avm_ego_s_
@@ -4194,11 +4824,14 @@ void PathBoundDecider::SetTollGateAvmOccPassThroughPoint(
   }
 
   TollGatePassThroughTarget occ_target;
-  TollGatePassThroughTarget avm_target;
+  TollGateAvmCenterSelection avm_selection;
   bool has_occ_pass_through = FindTollGateOccPassThroughPoint(
       *regular_boundary, &occ_target);
   bool has_avm_pass_through = FindTollGateAvmPassThroughPoint(
-      reference_line_info, &avm_target);
+      reference_line_info, has_occ_pass_through ? &occ_target : nullptr,
+      &avm_selection);
+  UpdateTollGateAvmCenterSuppressionFilter(avm_selection);
+  TollGatePassThroughTarget avm_target = avm_selection.target;
   auto* name_value1 = internal_->mutable_debug_info()->mutable_name_value1();
   (*name_value1)["path_bound.toll_gate.avm_occ_fused_l"] = 0.0;
   const double occ_center_l = has_occ_pass_through
@@ -4232,6 +4865,9 @@ void PathBoundDecider::SetTollGateAvmOccPassThroughPoint(
   } else if (has_occ_pass_through) {
     selected_target = occ_target;
     selected_l = selected_target.l;
+    if (avm_selection.suppressed_count > 0U) {
+      (*name_value1)["path_bound.toll_gate.avm_occ_fused_l"] = selected_l;
+    }
   }
 
   if (has_avm_pass_through) {
@@ -6671,29 +7307,51 @@ void PathBoundDecider::UpdateObstaclesBoundaryAndCenterLine(
 }
 
 bool PathBoundDecider::HasTollGateAvmNarrowCorridorForWeights(
-    const ReferenceLine& ego_reference_line) const {
-  constexpr double kSampleRelativeS[] = {0.5, 2.0, 4.0, 6.0};
-  constexpr double kMaxAvmWidth = 3.6;
-  for (const double relative_s : kSampleRelativeS) {
-    TollGateAvmRoadBoundaryObservation observation;
-    if (!ego_reference_line.GetTollGateAvmRoadBoundaryByRelativeS(
-            relative_s, &observation) ||
-        !observation.left_valid || !observation.right_valid ||
-        observation.left_type != pnc::ROAD_BOUNDARY_TYPE_CURB ||
-        observation.right_type != pnc::ROAD_BOUNDARY_TYPE_CURB ||
-        !std::isfinite(observation.left_xy.x()) ||
-        !std::isfinite(observation.left_xy.y()) ||
-        !std::isfinite(observation.right_xy.x()) ||
-        !std::isfinite(observation.right_xy.y())) {
+    const TollGateAvmCenterObservations& observations) const {
+  constexpr double kMaxAvmWidth = 3.8;
+  constexpr double kMaxNearBoundaryLineResidual = 0.10;
+  std::array<pnc::Vec2d, 3> left_points;
+  std::array<pnc::Vec2d, 3> right_points;
+  for (size_t i = 0; i < observations.size(); ++i) {
+    const auto& prepared = observations[i];
+    const auto& observation = prepared.boundary;
+    if (!prepared.left_curb_valid || !prepared.right_curb_valid) {
       return false;
     }
     const double width = observation.left_xy.DistanceTo(observation.right_xy);
-    if (!std::isfinite(width) || width <= pnc::kMathEpsilon ||
-        width >= kMaxAvmWidth - pnc::kMathEpsilon) {
+    if (!std::isfinite(width) || width <= pnc::kMathEpsilon) {
       return false;
     }
+    if (i < left_points.size()) {
+      if (width >= kMaxAvmWidth - pnc::kMathEpsilon) {
+        return false;
+      }
+      left_points[i] = observation.left_xy;
+      right_points[i] = observation.right_xy;
+    } else if (width < kMaxAvmWidth - pnc::kMathEpsilon) {
+      return true;
+    }
   }
-  return true;
+  // A wider 6 m observation must not veto an already straight near corridor.
+  // Keep both sides independent; a straight center alone can hide bad edges.
+  const pnc::LineSegment2d left_line(left_points[0], left_points[2]);
+  const pnc::LineSegment2d right_line(right_points[0], right_points[2]);
+  if (!std::isfinite(left_line.length()) ||
+      !std::isfinite(right_line.length()) ||
+      left_line.length() <= pnc::kMathEpsilon ||
+      right_line.length() <= pnc::kMathEpsilon) {
+    return false;
+  }
+  const double left_residual_sqr = left_line.DistanceSquareTo(left_points[1]);
+  const double right_residual_sqr =
+      right_line.DistanceSquareTo(right_points[1]);
+  const double max_residual =
+      kMaxNearBoundaryLineResidual + pnc::kMathEpsilon;
+  return std::isfinite(left_residual_sqr) &&
+      std::isfinite(right_residual_sqr) && left_residual_sqr >= 0.0 &&
+      right_residual_sqr >= 0.0 &&
+      left_residual_sqr <= max_residual * max_residual &&
+      right_residual_sqr <= max_residual * max_residual;
 }
 
 bool PathBoundDecider::GeneratePathBoundary(

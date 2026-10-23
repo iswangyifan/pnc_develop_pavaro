@@ -506,7 +506,7 @@ default_task_config: {
       delta_acc: 5.0
       delta_steer: 1500.0
       consistency: 30.0
-      consistency_time: 2.0
+      consistency_time: 3.0
     }
     evaluate_weights {
       safety: 2.0

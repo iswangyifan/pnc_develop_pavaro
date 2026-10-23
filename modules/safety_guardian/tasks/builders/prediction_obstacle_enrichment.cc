@@ -103,15 +103,6 @@ void FillBoxCornersFromPolygon(const geom::Polygon2D& polygon,
   obstacle->box_corners.box_lb_y = polygon[3].y;
 }
 
-// Half-size of the obstacle AABB projected onto ego longitudinal axis.
-double ObstacleLongitudinalHalfExtent(double heading_rel_rad, double length,
-                                      double width) {
-  const double half_l = std::max(0.0, length) * 0.5;
-  const double half_w = std::max(0.0, width) * 0.5;
-  return std::abs(half_l * std::cos(heading_rel_rad)) +
-         std::abs(half_w * std::sin(heading_rel_rad));
-}
-
 struct PathProjection {
   bool valid = false;
   bool clamped_to_endpoint = false;
@@ -200,6 +191,75 @@ bool ProjectPointToPath(
   }
   *projection = best;
   return true;
+}
+
+std::pair<geom::Point2D, geom::Point2D> EgoFrontEdge(
+    const EgoState& ego, const PredictionObstacleEnrichmentOptions& options) {
+  const double c = std::cos(ego.loc_heading);
+  const double s = std::sin(ego.loc_heading);
+  const double front = std::max(0.0, options.ego_front_offset_m);
+  const double half = std::max(0.0, options.ego_half_width_m);
+  const geom::Point2D center{ego.loc_x + front * c, ego.loc_y + front * s};
+  return {{center.x - half * s, center.y + half * c},
+          {center.x + half * s, center.y - half * c}};
+}
+
+EgoFrontProjection ComputeEgoFrontProjection(
+    const EgoState& ego,
+    const std::vector<WorldModelTrajectoryPoint>& path,
+    const PredictionObstacleEnrichmentOptions& options) {
+  EgoFrontProjection front;
+  front.s = std::max(0.0, options.ego_front_offset_m);
+  front.ego_path_heading = ego.loc_heading;
+  const auto edge = EgoFrontEdge(ego, options);
+  PathProjection left, right, origin;
+  if (ProjectPointToPath(edge.first.x, edge.first.y, path, &left) &&
+      ProjectPointToPath(edge.second.x, edge.second.y, path, &right) &&
+      ProjectPointToPath(ego.loc_x, ego.loc_y, path, &origin)) {
+    front.on_path = true;
+    front.s = std::max(left.s, right.s);
+    front.ego_path_heading = std::atan2(origin.tangent_y, origin.tangent_x);
+  }
+  return front;
+}
+
+WorldModelObstacle::FrontGapProjection ComputeFrontGap(
+    const EgoState& ego, const geom::Polygon2D& polygon,
+    const std::vector<WorldModelTrajectoryPoint>& path,
+    const PredictionObstacleEnrichmentOptions& options,
+    const EgoFrontProjection& front) {
+  WorldModelObstacle::FrontGapProjection gap;
+  gap.evaluated = true;
+  if (polygon.empty() || !std::isfinite(options.ego_front_offset_m) ||
+      !std::isfinite(options.ego_half_width_m) || !std::isfinite(front.s)) {
+    return gap;
+  }
+  gap.ego_front_s = front.s;
+  gap.on_path = front.on_path;
+  double min_s = std::numeric_limits<double>::infinity();
+  const double c = std::cos(ego.loc_heading);
+  const double s = std::sin(ego.loc_heading);
+  // Choose the near face in the reference's longitudinal coordinate, never by
+  // XY distance. Every contour vertex uses exactly the same ego reference.
+  for (const auto& point : polygon) {
+    if (!geom::IsFinitePoint(point)) return gap;
+    double point_s = (point.x - ego.loc_x) * c + (point.y - ego.loc_y) * s;
+    if (front.on_path) {
+      PathProjection projected;
+      if (!ProjectPointToPath(point.x, point.y, path, &projected)) return gap;
+      point_s = projected.s;
+    }
+    if (!std::isfinite(point_s)) return gap;
+    if (point_s < min_s) {
+      min_s = point_s;
+      gap.near_x = point.x;
+      gap.near_y = point.y;
+    }
+  }
+  gap.near_s = min_s;
+  gap.gap_m = min_s - gap.ego_front_s;
+  gap.valid = std::isfinite(gap.gap_m);
+  return gap;
 }
 
 bool AcceptLocalFrenetProjection(const PathProjection& projection,
@@ -1157,11 +1217,34 @@ std::vector<WorldModelTrajectoryPoint> BuildEgoFrenetReferencePath(
       AppendFrenetPathPoint(HistoryPointToVehicle(point, ego), &path);
     }
   }
+  // A stopped planning path may end behind the measured ego pose. Appending
+  // that prefix after the history creates a backward segment and makes the
+  // current pose an interior endpoint, preventing forward SL extrapolation.
+  // Trim only the leading past geometry; keep subsequent curves intact.
+  bool reached_future = path.empty();
   for (const auto& point : predicted_path) {
+    if (!reached_future) {
+      const double forward = (point.x - ego.loc_x) * std::cos(ego.loc_heading) +
+                             (point.y - ego.loc_y) * std::sin(ego.loc_heading);
+      if (forward < -kEps) {
+        continue;
+      }
+      reached_future = true;
+    }
     AppendFrenetPathPoint(point, &path);
   }
   RecomputeFrenetPathS(&path);
   return path;
+}
+
+void PrepareEgoFrontProjection(
+    const EgoState& ego,
+    const std::vector<WorldModelTrajectoryPoint>& frenet_path,
+    PredictionObstacleEnrichmentOptions* options) {
+  if (options != nullptr) {
+    options->ego_front_projection =
+        ComputeEgoFrontProjection(ego, frenet_path, *options);
+  }
 }
 
 bool ProjectHistoryFitLead(const std::vector<WorldModelTrajectoryPoint>& path,
@@ -1202,6 +1285,11 @@ void EnrichPredictionObstacle(
   // ----- 1) Geometry: oriented box + named corners -----
   const geom::Polygon2D obstacle_polygon = BuildObstaclePolygon(*obstacle);
   FillBoxCornersFromPolygon(obstacle_polygon, obstacle);
+  const auto front_projection = options.ego_front_projection.has_value()
+      ? *options.ego_front_projection
+      : ComputeEgoFrontProjection(ego, frenet_path, options);
+  obstacle->front_gap = ComputeFrontGap(ego, obstacle_polygon, frenet_path,
+                                        options, front_projection);
 
   // ----- 2) Native speed, historical direction, CA Kalman diagnostics
   PathProjection projection;
@@ -1212,12 +1300,14 @@ void EnrichPredictionObstacle(
       std::isfinite(obstacle->heading) && std::isfinite(options.fit_lead_heading) &&
       std::cos(obstacle->heading - options.fit_lead_heading) >= std::cos(M_PI / 6.0) &&
       projection.s > *options.fit_lead_s + 20.0;
-  const bool new_sample = AppendObstacleHistorySample(
-      measurement_timestamp_sec == -1.0 ? timestamp_sec
-                                        : measurement_timestamp_sec,
-      measurement_ego != nullptr ? *measurement_ego : ego, *obstacle, options,
-      history);
-  if (history != nullptr && !obstacle->history_fit_skipped) {
+  const bool new_sample = !options.use_provided_kinematics &&
+      AppendObstacleHistorySample(
+          measurement_timestamp_sec == -1.0 ? timestamp_sec
+                                            : measurement_timestamp_sec,
+          measurement_ego != nullptr ? *measurement_ego : ego, *obstacle,
+          options, history);
+  if (!options.use_provided_kinematics && history != nullptr &&
+      !obstacle->history_fit_skipped) {
     FitObstacleDirectionFromHistory(ego, *history, options, obstacle);
     if (obstacle->has_fitted_direction) {
       history->has_trend_velocity = true;
@@ -1234,30 +1324,35 @@ void EnrichPredictionObstacle(
     }
     UpdateHistoryMotionState(new_sample, options, history, obstacle);
   }
-  UpdateObstacleKinematicFilter(ego, timestamp_sec, options, accel_filter,
-                                obstacle);
-  obstacle->kalman_vx = obstacle->vx;
-  obstacle->kalman_vy = obstacle->vy;
-  ApplySelectedObstacleDirection(options, obstacle);
-  if (obstacle->history_fit_skipped) {
-    obstacle->vx = obstacle->native_vx;
-    obstacle->vy = obstacle->native_vy;
-    obstacle->direction_source = "native";
+  if (options.use_provided_kinematics) {
+    obstacle->direction_source = "provided_lead";
+    obstacle->speed_accel_filter = {};
+  } else {
+    UpdateObstacleKinematicFilter(ego, timestamp_sec, options, accel_filter,
+                                  obstacle);
+    obstacle->kalman_vx = obstacle->vx;
+    obstacle->kalman_vy = obstacle->vy;
+    ApplySelectedObstacleDirection(options, obstacle);
+    if (obstacle->history_fit_skipped) {
+      obstacle->vx = obstacle->native_vx;
+      obstacle->vy = obstacle->native_vy;
+      obstacle->direction_source = "native";
+    }
+    obstacle->speed_accel_filter = UpdateNativeSpeedKalman(
+        obstacle->native_vx, obstacle->native_vy,
+        measurement_timestamp_sec == -1.0 ? timestamp_sec : measurement_timestamp_sec,
+        options.speed_accel, accel_filter != nullptr ? &accel_filter->speed_accel : nullptr);
+    const double motion_heading = std::atan2(obstacle->vy, obstacle->vx);
+    const double tx = std::cos(motion_heading), ty = std::sin(motion_heading);
+    // Historical XY Kalman remains a normal-motion diagnostic. Only native
+    // speed observations determine the signed tangential acceleration.
+    const double normal_accel = -obstacle->ax * ty + obstacle->ay * tx;
+    const double tangential_accel = obstacle->speed_accel_filter.valid
+        ? obstacle->speed_accel_filter.accel_mps2 : 0.0;
+    obstacle->ax = tangential_accel * tx - normal_accel * ty;
+    obstacle->ay = tangential_accel * ty + normal_accel * tx;
+    obstacle->has_acceleration = obstacle->speed_accel_filter.valid;
   }
-  obstacle->speed_accel_filter = UpdateNativeSpeedKalman(
-      obstacle->native_vx, obstacle->native_vy,
-      measurement_timestamp_sec == -1.0 ? timestamp_sec : measurement_timestamp_sec,
-      options.speed_accel, accel_filter != nullptr ? &accel_filter->speed_accel : nullptr);
-  const double motion_heading = std::atan2(obstacle->vy, obstacle->vx);
-  const double tx = std::cos(motion_heading), ty = std::sin(motion_heading);
-  // Historical XY Kalman remains a normal-motion diagnostic. Only native
-  // speed observations determine the signed tangential acceleration.
-  const double normal_accel = -obstacle->ax * ty + obstacle->ay * tx;
-  const double tangential_accel = obstacle->speed_accel_filter.valid
-      ? obstacle->speed_accel_filter.accel_mps2 : 0.0;
-  obstacle->ax = tangential_accel * tx - normal_accel * ty;
-  obstacle->ay = tangential_accel * ty + normal_accel * tx;
-  obstacle->has_acceleration = obstacle->speed_accel_filter.valid;
   const EgoFrameAxes axes = MakeAxes(ego.loc_heading);
   const geom::Point2D ego_v_world = EgoVelocityWorld(ego);
   const geom::Point2D ego_a_world = EgoAccelerationWorld(ego);
@@ -1292,11 +1387,8 @@ void EnrichPredictionObstacle(
         obstacle->vy * projection.tangent_x;
     obstacle->sl_coordinate.path_heading =
         std::atan2(projection.tangent_y, projection.tangent_x);
-    PathProjection ego_projection;
     obstacle->sl_coordinate.ego_path_heading =
-        ProjectPointToPath(ego.loc_x, ego.loc_y, frenet_path, &ego_projection)
-            ? std::atan2(ego_projection.tangent_y, ego_projection.tangent_x)
-            : ego.loc_heading;
+        front_projection.ego_path_heading;
     if (frenet_projected != nullptr) {
       *frenet_projected = true;
     }
@@ -1310,15 +1402,7 @@ void EnrichPredictionObstacle(
     obstacle->ttc_sec = options.no_risk_time_sec;
     obstacle->thw_sec = options.no_risk_time_sec;
   } else {
-    const double path_heading = obstacle->sl_coordinate.path_heading;
-    const double heading_rel =
-        geom::NormalizeAngle(obstacle->heading - path_heading);
-    const double obs_half_extent = ObstacleLongitudinalHalfExtent(
-        heading_rel, obstacle->length, obstacle->width);
-    // Positive gap => obstacle front face is still ahead of ego bumper along s.
-    const double gap_m =
-        obstacle->sl_coordinate.SL_s -
-        std::max(0.0, options.ego_front_offset_m) - obs_half_extent;
+    const double gap_m = FrontHardBrakeGapM(*obstacle, options.ego_front_offset_m);
     const bool in_front_corridor =
         gap_m > kEps &&
         std::fabs(obstacle->sl_coordinate.SL_l) <=
@@ -1361,7 +1445,9 @@ void EnrichPredictionObstacle(
   } else {
     obstacle->region = WorldModelObstacle::Region{};
   }
-  SuppressAdjacentLaneLateralAccel(has_frenet, options, obstacle);
+  if (!options.use_provided_kinematics) {
+    SuppressAdjacentLaneLateralAccel(has_frenet, options, obstacle);
+  }
   const auto final_relative_a = WorldVectorToEgo(
       obstacle->ax - ego_a_world.x, obstacle->ay - ego_a_world.y, axes);
   obstacle->accel_x_rel = final_relative_a.x;

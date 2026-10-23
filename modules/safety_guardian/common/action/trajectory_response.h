@@ -103,11 +103,20 @@ struct TrajectorySearchSpace {
   LateralFreeLSpace lateral_free_l;
 };
 
-// Previous-frame quintic, used only for the selected path (LTCP stitch).
+struct LateralEscapeStitchSample {
+  double s = 0.0;
+  double l = 0.0;
+  double dl = 0.0;
+  double ddl = 0.0;
+};
+
+// Previous selected path in LEAD Frenet coordinates. Empty samples retain
+// the existing quintic representation; pursuit paths store sampled states.
 struct LateralEscapeQuinticStitch {
   bool valid = false;
   std::array<double, 6> coeffs{};
   double total_s_m = 0.0;
+  std::vector<LateralEscapeStitchSample> samples;
 };
 
 struct TrajectoryCheckResult {

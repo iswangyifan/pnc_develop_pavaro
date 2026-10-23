@@ -40,6 +40,17 @@ class PatternManager {
   void UpdatePlanningInternal(
       const PatternType& pattern_type);
 
+  // 在 s >= min_s 的参考点里找离 xy 最近的点，返回它的 s，dist 为距离
+  static double NearestSAhead(const ReferenceLine& reference_line,
+                              const pnc::Vec2d& xy, double min_s,
+                              double* dist);
+
+  // 领航车被投到自车身后折回来的线上时，改按自车之后的线重算 s 范围
+  static void ProjectLeaderAheadOfEgo(const ReferenceLine& reference_line,
+                                      const pnc::Box2d& leader_box,
+                                      double ego_s, double* start_s,
+                                      double* end_s);
+
  private:
   PatternType default_pattern_type_;
   std::unique_ptr<Pattern> current_pattern_;

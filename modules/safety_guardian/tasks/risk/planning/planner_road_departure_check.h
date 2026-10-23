@@ -6,6 +6,7 @@
 #define SAFETY_GUARDIAN_TASKS_RISK_PLANNING_PLANNER_ROAD_DEPARTURE_CHECK_H_
 
 #include <cstddef>
+#include <vector>
 
 #include "common/config/safety_guardian_config.h"
 #include "common/frame/frame.h"
@@ -24,10 +25,21 @@ class PlannerRoadDepartureCheck {
                                    double ego_half_width_m);
 
  private:
+  struct BoundaryHit {
+    const WorldModelLaneLine* lane = nullptr;
+    const WorldModelOccPolygon* guardrail = nullptr;
+    int side = 0;
+  };
+  static void AddBoundaryHit(const BoundaryHit& hit,
+                            std::vector<BoundaryHit>* hits);
+  std::vector<BoundaryHit> CollectPredictedBoundaryCandidates(
+      const Frame& frame, const PlanningMonitorConfig& config,
+      double ego_half_width_m) const;
   bool EvaluateLaneBoundary(const Frame& frame,
                             const PlanningMonitorConfig& config,
                             double ego_half_width_m, std::string* side,
-                            double* exceed_m) const;
+                            double* exceed_m,
+                            std::vector<BoundaryHit>* hits) const;
   bool EvaluateFreespace(const Frame& frame,
                          const PlanningMonitorConfig& config,
                          double ego_half_width_m, std::string* side,
@@ -35,11 +47,12 @@ class PlannerRoadDepartureCheck {
   bool EvaluateOccGuardrail(const Frame& frame,
                             const PlanningMonitorConfig& config,
                             double ego_half_width_m, std::string* side,
-                            double* exceed_m) const;
+                            double* exceed_m,
+                            std::vector<BoundaryHit>* hits) const;
   // Predict future road departure from the yaw-rate predicted trajectory.
-  // For each future sample the body corners (tractor, plus trailer on the
-  // matching lateral side) are tested against physical lane boundaries
-  // (ROAD_BOUNDARY / CURB / GUARDRAIL lane lines). OCC guardrail
+  // Boundaries are admitted by the current/predicted body bounds, independently
+  // of the current-body alarm. For each future sample the body corners (tractor, plus
+  // trailer on the matching lateral side) are checked. OCC guardrail
   // (type=3/sub_type=28) polylines are only consulted when
   // config.road_departure_predicted_occ_guardrail_enabled is true (default
   // off, to avoid OCC-noise-driven ELKA). Freespace is intentionally NOT
@@ -49,6 +62,7 @@ class PlannerRoadDepartureCheck {
   // "predicted_occ_guardrail").
   bool EvaluatePredictedDeparture(const Frame& frame,
                                   const PlanningMonitorConfig& config,
+                                  const std::vector<BoundaryHit>& hits,
                                   double ego_half_width_m, std::string* side,
                                   double* exceed_m, double* ttc_sec,
                                   std::string* source) const;

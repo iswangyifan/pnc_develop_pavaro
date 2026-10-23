@@ -1355,6 +1355,7 @@ void FillLateralEscapeDebug(const Frame& frame,
   }
   const auto& source = frame.safety_codriver_model().lateral_escape_debug;
   auto* lateral_escape = &debug_frame->lateral_escape;
+  lateral_escape->admission = source.admission;
   lateral_escape->avoidance_state = source.avoidance_state;
   lateral_escape->avoidance_mode = source.avoidance_mode;
   lateral_escape->avoidance_reason = source.avoidance_reason;
@@ -1675,6 +1676,17 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.l = sl.SL_l;
   debug_obstacle.s_dot = sl.SL_s_dot;
   debug_obstacle.l_dot = sl.SL_l_dot;
+  const auto& gap = kinematics.front_gap;
+  debug_obstacle.front_gap.evaluated = gap.evaluated;
+  debug_obstacle.front_gap.valid = gap.valid;
+  debug_obstacle.front_gap.on_path = gap.on_path;
+  if (gap.valid) {
+    debug_obstacle.front_gap.near_x = gap.near_x;
+    debug_obstacle.front_gap.near_y = gap.near_y;
+    debug_obstacle.front_gap.near_s = gap.near_s;
+    debug_obstacle.front_gap.ego_front_s = gap.ego_front_s;
+    debug_obstacle.front_gap.gap_m = gap.gap_m;
+  }
   debug_obstacle.length = obstacle.length;
   debug_obstacle.width = obstacle.width;
   debug_obstacle.type = static_cast<uint32_t>(obstacle.type);
@@ -2298,8 +2310,11 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   frame.occ_collision = processing_frame.occ_collision_debug();
   frame.occ_collision.raw_occ_polygon_count =
       processing_frame.world_model().occ_polygons.size();
+  frame.planner_sway = processing_frame.planner_sway_debug();
   frame.prediction_obstacle_collision =
       processing_frame.prediction_obstacle_collision_debug();
+  frame.planning_path_collision =
+      processing_frame.safety_codriver_model().planning_path_collision;
 
   frame.risk_evidences.reserve(
       processing_frame.safety_codriver_model().risk_ledger.evidences().size());

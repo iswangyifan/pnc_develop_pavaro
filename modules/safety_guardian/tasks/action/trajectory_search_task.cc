@@ -9,16 +9,17 @@
 #include <cmath>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/ego/braking_path_collision.h"
 #include "common/ego/ego_capability_limits.h"
-#include "common/logger/logger.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
 #include "common/geometry/geometry2d.h"
-#include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/prediction_obstacle_path_collision.h"
+#include "common/logger/logger.h"
 #include "common/risk/lon_brake_decel.h"
 #include "common/risk/risk_evidence.h"
 #include "common/world/world_model.h"
@@ -38,9 +39,11 @@ using SteadyClock = std::chrono::steady_clock;
 
 constexpr double kLatSearchShiftStepM = 0.2;
 constexpr double kSearchTimeBudgetMs = 40.0;
+constexpr double kInitialTargetHeadingPreviewSec = 0.5;
 constexpr double kDefaultEgoHalfWidthM = 1.3;
 constexpr double kMinLateralOnlyBrakeMps2 = 2.0;
 constexpr double kLateralFallbackBrakeMps2 = 3.0;
+constexpr double kSqueezeBrakeMinHoldSec = 1.0;
 constexpr double kLonSafetyMinCmdDecelMps2 = 1.0;
 constexpr double kLonSafetyMaxCmdDecelFallbackMps2 = 5.0;
 
@@ -59,27 +62,6 @@ struct LateralShiftSample {
 };
 
 constexpr double kStickySeedAbsMinM = 0.05;
-
-// ELKA: re-seed the slew command when the resolved reference changes.  The
-// command is a per-activation quantity measured against one reference; the
-// first-point move threshold detects a different lane / switched source, and
-// the deadband ignores near-zero offsets when comparing signs.
-constexpr double kElkaRefReseedShiftM = 0.5;
-constexpr double kElkaRefReseedDeadbandM = 0.05;
-
-const char* SeverityName(RiskSeverity severity) {
-  switch (severity) {
-    case RiskSeverity::WARNING:
-      return "WARNING";
-    case RiskSeverity::IMMINENT:
-      return "IMMINENT";
-    case RiskSeverity::CRITICAL:
-      return "CRITICAL";
-    case RiskSeverity::NONE:
-    default:
-      return "NONE";
-  }
-}
 
 // ── ELKA helpers ──
 // Returns the highest-severity EGO_ROAD_DEPARTURE evidence whose severity is
@@ -105,19 +87,6 @@ const RiskEvidence* FindLaneDepartureEvidence(const Frame& frame,
     }
   }
   return best;
-}
-
-// Returns true when an obstacle-related risk ≥ IMMINENT is present.
-bool HasActiveCollisionRisk(const Frame& frame) {
-  for (const auto& evidence :
-       frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (IsObstacleRiskType(evidence.type) &&
-        static_cast<int>(evidence.severity) >=
-            static_cast<int>(RiskSeverity::IMMINENT)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 ResponseTrajectoryPoint LerpPathPoint(const ResponseTrajectoryPoint& start,
@@ -538,6 +507,35 @@ bool IsLateralRiskEvidence(const RiskEvidence& evidence) {
   return direction == RiskDirection::LEFT || direction == RiskDirection::RIGHT;
 }
 
+// A retained obstacle WARNING may continue an ACTIVE braking response. Road
+// departure WARNING and an empty ledger are not longitudinal brake requests.
+const RiskEvidence* FindBrakeEvidence(const Frame& frame) {
+  const RiskEvidence* obstacle = nullptr;
+  const RiskEvidence* other = nullptr;
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.severity < RiskSeverity::WARNING) continue;
+    if (IsForwardRiskEvidence(evidence) || IsLateralRiskEvidence(evidence)) {
+      if (obstacle == nullptr || evidence.severity > obstacle->severity) {
+        obstacle = &evidence;
+      }
+    } else if (EvidenceAtLeastImminent(evidence) &&
+               (other == nullptr || evidence.severity > other->severity)) {
+      other = &evidence;
+    }
+  }
+  // A road-departure TTC is not a front-obstacle gap. Use the actual obstacle
+  // request when present; road-only failed planning retains its failsafe.
+  if (obstacle != nullptr &&
+      (other == nullptr ||
+       (EvidenceAtLeastImminent(*obstacle) &&
+        (other->type == RiskType::EGO_ROAD_DEPARTURE ||
+         obstacle->severity >= other->severity)))) {
+    return obstacle;
+  }
+  return other;
+}
+
 // severity>=IMMINENT and EvidenceDirection==FRONT (any RiskType).
 const RiskEvidence* FindImminentFrontDirectionEvidence(const Frame& frame) {
   const RiskEvidence* chosen = nullptr;
@@ -559,21 +557,19 @@ const RiskEvidence* FindImminentFrontDirectionEvidence(const Frame& frame) {
   return chosen;
 }
 
-// C8: BRAKE_ONLY → SEARCH only for side body collision or SIDE_SQUEEZE.
+// Explicit lateral evidence can admit a new search without a front brake test.
 bool HasImminentLateralCollisionOrSqueeze(const Frame& frame) {
   for (const auto& evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
     if (!EvidenceAtLeastImminent(evidence)) {
       continue;
     }
-    if (evidence.type == RiskType::SIDE_SQUEEZE) {
+    if (!IsLateralSteeringRiskType(evidence.type)) continue;
+    if (IsSideDodgeFirstType(evidence.type)) {
       return true;
     }
-    const auto* collision =
-        std::get_if<ObstacleCollisionDetails>(&evidence.details);
-    if (collision != nullptr &&
-        (collision->direction == RiskDirection::LEFT ||
-         collision->direction == RiskDirection::RIGHT)) {
+    if (EvidenceDirection(evidence) == RiskDirection::LEFT ||
+        EvidenceDirection(evidence) == RiskDirection::RIGHT) {
       return true;
     }
   }
@@ -692,6 +688,65 @@ const WorldModelObstacle* FindWorldObstacleById(const Frame& frame,
   return nullptr;
 }
 
+const WorldModelObstacle* FindBrakeObstacle(const Frame& frame,
+                                            const RiskEvidence& evidence) {
+  uint32_t obstacle_id = 0;
+  std::string target_id;
+  if (const auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
+    obstacle_id = collision->obstacle_id;
+    target_id = collision->target_id;
+  } else if (const auto* near =
+                 std::get_if<ObstacleNearDetails>(&evidence.details)) {
+    obstacle_id = near->obstacle_id;
+    target_id = near->target_id;
+  }
+  if (const auto* obstacle = FindWorldObstacleById(frame, obstacle_id)) {
+    return obstacle;
+  }
+  if (!target_id.empty()) {
+    const auto& world = frame.world_model();
+    const auto& obstacles = world.HasProcessedPredictionObstacles()
+                                ? world.QueryProcessedPredictionObstacles()
+                                : world.QueryPredictionObstacles();
+    for (const auto& obstacle : obstacles) {
+      if (obstacle.is_platoon_lead && obstacle.platoon_target_id == target_id) {
+        return &obstacle;
+      }
+    }
+  }
+  return nullptr;
+}
+
+double InsideSafetyDistanceBrakeFloorMps2(const WorldModelObstacle& obstacle,
+                                          double gap_m, double ego_speed_mps,
+                                          const LonBrakeConfig& config) {
+  const double safety_dist_m =
+      LonBrakeSafetyDistM(ego_speed_mps, config.safety_dist_speed_kph,
+                          config.safety_dist_m, obstacle.is_platoon_lead);
+  return std::isfinite(gap_m) && gap_m < kLonBrakeUnsetGapSentinel &&
+                 gap_m <= safety_dist_m + geom::kEpsilon
+             ? config.inside_safety_dist_min_decel_mps2
+             : 0.0;
+}
+
+double ForwardStopHoldDecelMps2(const Frame& frame,
+                                const SafetyInternal& internal) {
+  const auto& config = internal.config();
+  const auto* obstacle =
+      FindBrakeObstacle(frame, internal.forward_stop_hold.evidence);
+  // Use the current target geometry, never a historical evidence gap.
+  const double floor =
+      obstacle != nullptr
+          ? InsideSafetyDistanceBrakeFloorMps2(
+                *obstacle,
+                FrontHardBrakeGapM(*obstacle, EgoFrontOffsetM(config)),
+                std::max(0.0, frame.ego_model().SpeedMpsOr(0.0)),
+                config.lon_brake)
+          : 0.0;
+  return std::max(config.lon_brake.stop_hold_decel_mps2, floor);
+}
+
 double ClampLonSafetyBrakeDecelMps2(const Frame& frame, double decel,
                                     double min_decel_mps2) {
   if (std::isfinite(min_decel_mps2) && min_decel_mps2 > 0.0) {
@@ -703,38 +758,33 @@ double ClampLonSafetyBrakeDecelMps2(const Frame& frame, double decel,
 }
 
 // Avoidance command (positive m/s^2): a_req = (a_kin - a_lead) * decel_gain,
-// then clamp [1, |ego_capability_limits.max_brake_deceleration_mps2|].
+// with positive demand clamped to [1, |max_brake_deceleration_mps2|].
+// Inside d_s(v_ego), apply the configured command floor even at low/zero speed.
+// Outside d_s, valid zero demand remains zero.
 // Same a_req as S-DECEL grade (unclamped).
 double ForwardLonBrakeDecelMps2(const Frame& frame,
-                                 const RiskEvidence* evidence,
-                                 double min_decel_mps2,
-                                 double ego_front_offset_m,
-                                 const LonBrakeConfig& lon_brake) {
+                                const RiskEvidence* evidence,
+                                double min_decel_mps2,
+                                double ego_front_offset_m,
+                                const LonBrakeConfig& lon_brake) {
   const double ego_speed = std::max(0.0, frame.ego_model().SpeedMpsOr(0.0));
   const double max_cmd = LonSafetyMaxCmdDecelMps2(frame);
   if (evidence == nullptr) {
-    return ClampLonSafetyBrakeDecelMps2(frame, max_cmd, min_decel_mps2);
+    return 0.0;
   }
-  uint32_t obstacle_id = 0;
-  if (const auto* collision =
-          std::get_if<ObstacleCollisionDetails>(&evidence->details)) {
-    obstacle_id = collision->obstacle_id;
-  } else if (const auto* near =
-                 std::get_if<ObstacleNearDetails>(&evidence->details)) {
-    obstacle_id = near->obstacle_id;
-  }
-  const WorldModelObstacle* obstacle =
-      FindWorldObstacleById(frame, obstacle_id);
+  const WorldModelObstacle* obstacle = FindBrakeObstacle(frame, *evidence);
   double gap_m = EvidenceLongitudinalDistanceM(*evidence);
   WorldModelObstacle fallback_obstacle;
+  fallback_obstacle.is_platoon_lead =
+      evidence->type == RiskType::PLATOON_LEAD_FCW;
   if (obstacle != nullptr) {
     gap_m = FrontHardBrakeGapM(*obstacle, ego_front_offset_m);
   }
-  const EgoState ego = frame.ego_model().HasState()
-      ? frame.ego_model().State() : EgoState{};
+  const EgoState ego =
+      frame.ego_model().HasState() ? frame.ego_model().State() : EgoState{};
   const LonBrakeKinematics kin = ComputeObstacleLonBrakeKinematics(
-      ego, ego_speed, obstacle != nullptr ? *obstacle : fallback_obstacle, gap_m,
-      lon_brake.safety_dist_speed_kph, lon_brake.safety_dist_m,
+      ego, ego_speed, obstacle != nullptr ? *obstacle : fallback_obstacle,
+      gap_m, lon_brake.safety_dist_speed_kph, lon_brake.safety_dist_m,
       lon_brake.decel_gain, lon_brake.response_time_sec);
   if (!kin.valid) {
     return ClampLonSafetyBrakeDecelMps2(frame, max_cmd, min_decel_mps2);
@@ -744,9 +794,46 @@ double ForwardLonBrakeDecelMps2(const Frame& frame,
   if (!(kin.s_brake_at_min && ego_speed > 1.0)) {
     decel = kin.a_req_mps2;
   }
-  if (!std::isfinite(decel) || decel <= 0.0) {
+  if (!std::isfinite(decel)) {
     decel = max_cmd;
   }
+  decel =
+      std::max(decel, InsideSafetyDistanceBrakeFloorMps2(
+                          obstacle != nullptr ? *obstacle : fallback_obstacle,
+                          gap_m, ego_speed, lon_brake));
+  // Apply per target before aggregation, including exhausted-distance requests.
+  // Use the signed, unclipped longitudinal motion, not nonnegative v_rel or
+  // the deadbanded/clamped acceleration used by a_req. Missing motion never
+  // qualifies for a weaker brake. Keep smaller/zero requests unchanged.
+  if (obstacle != nullptr && ego.valid && std::isfinite(ego.speed_mps) &&
+      obstacle->type == WorldModelObstacle::ObstacleType::VEHICLE &&
+      (obstacle->speed_accel_filter.valid || obstacle->has_acceleration) &&
+      decel > lon_brake.inside_safety_dist_min_decel_mps2) {
+    const double ego_v =
+        EgoLongitudinalSpeedMps(ego, ego_speed, obstacle->sl_coordinate);
+    const double obstacle_v =
+        ObstacleLongitudinalSpeedMps(*obstacle, ego.loc_heading);
+    const double obstacle_a =
+        ObstacleLongitudinalAccelMps2(*obstacle, ego.loc_heading);
+    const double advantage = obstacle_v - ego_v;
+    const double future_advantage =
+        advantage + std::min(obstacle_a, 0.0) *
+                        lon_brake.mild_brake_preview_time_sec;
+    if (std::isfinite(ego_v) && std::isfinite(obstacle_v) &&
+        std::isfinite(obstacle_a) &&
+        advantage > lon_brake.mild_brake_speed_advantage_mps &&
+        future_advantage > lon_brake.mild_brake_speed_advantage_mps) {
+      AINFO << "forward mild brake target=" << obstacle->id
+            << " speed_advantage=" << advantage
+            << " future_speed_advantage=" << future_advantage
+            << " target_accel=" << obstacle_a << " original_decel=" << decel
+            << " limited_decel="
+            << lon_brake.inside_safety_dist_min_decel_mps2;
+      decel = lon_brake.inside_safety_dist_min_decel_mps2;
+    }
+  }
+  // Outside the safety distance, valid zero demand is not a failed calculation.
+  if (decel <= geom::kEpsilon) return 0.0;
   return ClampLonSafetyBrakeDecelMps2(frame, decel, min_decel_mps2);
 }
 
@@ -755,17 +842,27 @@ double IntelligentLonBrakeDecelMps2(const Frame& frame,
                                     double min_decel_mps2,
                                     double ego_front_offset_m,
                                     const LonBrakeConfig& lon_brake,
-                                    bool lat_search_available = false) {
-  // Preserve the existing response for risks outside obstacle avoidance.
-  if (evidence == nullptr ||
-      (!IsForwardRiskEvidence(*evidence) && !IsLateralRiskEvidence(*evidence))) {
+                                    bool lat_search_available = false,
+                                    const RiskEvidence** controlling = nullptr) {
+  evidence = FindBrakeEvidence(frame);
+  if (controlling != nullptr) *controlling = evidence;
+  if (evidence == nullptr) return 0.0;
+  // Preserve confirmed non-obstacle failsafes, but do not let a road-departure
+  // evidence mask the actual obstacle braking requests in the same frame.
+  if (!IsForwardRiskEvidence(*evidence) && !IsLateralRiskEvidence(*evidence)) {
     return ForwardLonBrakeDecelMps2(frame, evidence, min_decel_mps2,
-                                   ego_front_offset_m, lon_brake);
+                                    ego_front_offset_m, lon_brake);
   }
 
   bool has_forward = false;
   bool has_lateral = IsLateralRiskEvidence(*evidence);
   double decel = 0.0;
+  if (evidence->severity == RiskSeverity::WARNING &&
+      IsForwardRiskEvidence(*evidence)) {
+    has_forward = true;
+    decel = ForwardLonBrakeDecelMps2(
+        frame, evidence, min_decel_mps2, ego_front_offset_m, lon_brake);
+  }
   for (const auto& candidate :
        frame.safety_codriver_model().risk_ledger.evidences()) {
     if (!EvidenceAtLeastImminent(candidate)) {
@@ -774,8 +871,12 @@ double IntelligentLonBrakeDecelMps2(const Frame& frame,
     has_lateral = has_lateral || IsLateralRiskEvidence(candidate);
     if (IsForwardRiskEvidence(candidate)) {
       has_forward = true;
-      decel = std::max(decel, ForwardLonBrakeDecelMps2(
-          frame, &candidate, min_decel_mps2, ego_front_offset_m, lon_brake));
+      const double target_decel = ForwardLonBrakeDecelMps2(
+          frame, &candidate, min_decel_mps2, ego_front_offset_m, lon_brake);
+      if (target_decel > decel) {
+        decel = target_decel;
+        if (controlling != nullptr) *controlling = &candidate;
+      }
     }
   }
   if (has_lateral && !lat_search_available) {
@@ -783,15 +884,23 @@ double IntelligentLonBrakeDecelMps2(const Frame& frame,
     decel = std::max(decel, kLateralFallbackBrakeMps2);
   }
   if (has_forward || has_lateral) {
+    // Keep valid zero demand through aggregation. A side-only fallback, when
+    // required, has already been applied above.
+    if (decel <= geom::kEpsilon) return 0.0;
     return ClampLonSafetyBrakeDecelMps2(frame, decel, min_decel_mps2);
   }
-  // A retained front WARNING in BRAKE_ONLY keeps its original calculation.
-  return ForwardLonBrakeDecelMps2(frame, evidence, min_decel_mps2,
-                                 ego_front_offset_m, lon_brake);
+  return 0.0;
 }
 
 double LonBrakeMinDecelMps2(const Frame& frame) {
-  return HasImminentForwardRisk(frame) ? 0.0 : kMinLateralOnlyBrakeMps2;
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.severity >= RiskSeverity::WARNING &&
+        IsForwardRiskEvidence(evidence)) {
+      return 0.0;
+    }
+  }
+  return kMinLateralOnlyBrakeMps2;
 }
 
 void FillIntelligentLonBrake(const Frame& frame, const RiskEvidence* evidence,
@@ -800,11 +909,18 @@ void FillIntelligentLonBrake(const Frame& frame, const RiskEvidence* evidence,
                              double min_decel_mps2, double ego_front_offset_m,
                              const LonBrakeConfig& lon_brake,
                              double fixed_decel_mps2 = -1.0) {
+  if (fixed_decel_mps2 <= 0.0) evidence = FindBrakeEvidence(frame);
   const double speed = std::max(0.0, frame.ego_model().SpeedMpsOr(0.0));
   const double decel = fixed_decel_mps2 > 0.0
       ? std::min(LonSafetyMaxCmdDecelMps2(frame), fixed_decel_mps2)
       : IntelligentLonBrakeDecelMps2(
-          frame, evidence, min_decel_mps2, ego_front_offset_m, lon_brake);
+          frame, evidence, min_decel_mps2, ego_front_offset_m, lon_brake,
+          /*lat_search_available=*/false, &evidence);
+  if (decel <= geom::kEpsilon) {
+    *selected = SelectedTrajectory{};
+    selected->reason = "no brake demand: " + reason;
+    return;
+  }
   const auto geometry =
       PredictedSamplesAsResponsePath(frame.ego_model().PredictedTrajectory());
   selected->valid = true;
@@ -818,6 +934,9 @@ void FillIntelligentLonBrake(const Frame& frame, const RiskEvidence* evidence,
   selected->deceleration_mps2 = decel;
   StampSelectedEvidence(evidence, selected);
   selected->reason = reason;
+  if (evidence == nullptr && fixed_decel_mps2 > 0.0) {
+    selected->reason += ", unsafe followed path failsafe";
+  }
   if (evidence != nullptr && IsLateralRiskEvidence(*evidence) &&
       !HasImminentForwardRisk(frame)) {
     selected->reason += ", lateral fallback brake";
@@ -829,6 +948,59 @@ void FillIntelligentLonBrake(const Frame& frame, const RiskEvidence* evidence,
   selected->check.dynamics_valid = true;
   selected->check.control_reachable = true;
   FillSelectedTimestamps(frame, selected);
+}
+
+bool FillContinuedForwardBrake(Frame* frame, SafetyInternal* internal,
+                               SelectedTrajectory* selected) {
+  const auto& hold = internal->forward_stop_hold;
+  if (!hold.armed || hold.holding || internal->followed_escape_path().valid ||
+      HasRiskAtLeastImminent(*frame) || FindBrakeEvidence(*frame) != nullptr ||
+      ForbidsBrake(hold.evidence.suggested_action.lon_not_action)) {
+    return false;
+  }
+  const auto* original =
+      std::get_if<ObstacleCollisionDetails>(&hold.evidence.details);
+  if (original == nullptr) return false;
+  const auto& config = internal->config();
+  const auto& planning = EvaluatePlanningPathCollision(*frame, config);
+  const auto hit = std::find_if(planning.targets.begin(), planning.targets.end(),
+      [original](const PathCollisionTarget& target) {
+        if (target.source != PathCollisionTargetSource::PREDICTION ||
+            target.obstacle_id != original->obstacle_id) return false;
+        const auto region = target.contact_detail.region;
+        return region == CollisionContactRegion::FRONT ||
+               region == CollisionContactRegion::FRONT_LEFT ||
+               region == CollisionContactRegion::FRONT_RIGHT;
+      });
+  if (!planning.has_imminent_collision || hit == planning.targets.end()) {
+    return false;
+  }
+  // No fallback to historical obstacle motion if the current target is absent.
+  const auto* obstacle = FindWorldObstacleById(*frame, original->obstacle_id);
+  if (obstacle == nullptr) return false;
+
+  RiskEvidence retained = hold.evidence;
+  retained.severity = RiskSeverity::NONE;  // Do not invent a current risk grade.
+  ObstacleCollisionDetails details;
+  details.obstacle_id = obstacle->id;
+  details.target_id = std::to_string(obstacle->id);
+  details.obstacle_type = static_cast<uint32_t>(obstacle->type);
+  details.direction = RiskDirection::FRONT;
+  details.ttc_sec = details.time_to_overlap_sec = hit->time_sec;
+  details.longitudinal_distance_m =
+      FrontHardBrakeGapM(*obstacle, EgoFrontOffsetM(config));
+  retained.details = details;
+  retained.reason = "continue front brake: current planning collision";
+  const double decel = ForwardLonBrakeDecelMps2(
+      *frame, &retained, 0.0, EgoFrontOffsetM(config), config.lon_brake);
+  if (decel <= geom::kEpsilon) return false;
+  // fixed_decel here is this frame's newly calculated command, not a held
+  // value.
+  FillIntelligentLonBrake(*frame, &retained, retained.reason, selected, 0.0,
+                          EgoFrontOffsetM(config), config.lon_brake, decel);
+  internal->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+  internal->set_search_fsm_reason(retained.reason);
+  return true;
 }
 
 void FillAvoidanceFsmDebug(const SafetyInternal& internal,
@@ -845,10 +1017,10 @@ void FillAvoidanceFsmDebug(const SafetyInternal& internal,
 }
 
 void ApplyLonBrakeIfNeeded(Frame* frame, SelectedTrajectory* selected,
-                           bool lat_search_available,
-                           double ego_front_offset_m,
+                           bool lat_search_available, double ego_front_offset_m,
                            const LonBrakeConfig& lon_brake,
-                           double separation_brake_mps2 = 0.0) {
+                           double separation_brake_mps2 = 0.0,
+                           double admitted_brake_mps2 = -1.0) {
   if (frame == nullptr || selected == nullptr || !selected->valid ||
       (!ShouldCoupleLonBrake(*frame, lat_search_available) &&
        separation_brake_mps2 <= 0.0)) {
@@ -857,11 +1029,13 @@ void ApplyLonBrakeIfNeeded(Frame* frame, SelectedTrajectory* selected,
   const auto* evidence = frame->safety_codriver_model()
                              .risk_ledger.HighestSeverityEvidence();
   const double speed = std::max(0.0, frame->ego_model().SpeedMpsOr(0.0));
-  const double existing_decel = ShouldCoupleLonBrake(*frame, lat_search_available)
-      ? IntelligentLonBrakeDecelMps2(*frame, evidence,
-          LonBrakeMinDecelMps2(*frame), ego_front_offset_m, lon_brake,
-          lat_search_available)
-      : 0.0;
+  const double existing_decel =
+      admitted_brake_mps2 >= 0.0 ? admitted_brake_mps2
+      : ShouldCoupleLonBrake(*frame, lat_search_available)
+          ? IntelligentLonBrakeDecelMps2(
+                *frame, evidence, LonBrakeMinDecelMps2(*frame),
+                ego_front_offset_m, lon_brake, lat_search_available)
+          : 0.0;
   const double decel = std::min(LonSafetyMaxCmdDecelMps2(*frame),
       std::max(separation_brake_mps2, existing_decel));
   selected->deceleration_mps2 = decel;
@@ -906,13 +1080,13 @@ void FillFollowedEscapeDebug(const SelectedTrajectory& selected,
   }
 }
 
-bool SearchFirstFeasibleLatSearch(Frame* frame,
-                                  const SafetyGuardianConfig& config,
-                                  const std::vector<LateralShiftSample>& samples,
-                                  double search_origin_l,
-                                  SelectedTrajectory* selected,
-                                  LateralEscapeQuinticStitch* stitch,
-                                  double separation_brake_mps2) {
+bool SearchFirstFeasibleLatSearch(
+    Frame* frame, const SafetyGuardianConfig& config,
+    const std::vector<LateralShiftSample>& samples, double search_origin_l,
+    SelectedTrajectory* selected, LateralEscapeQuinticStitch* stitch,
+    double separation_brake_mps2,
+    const LateralEscapeQuinticStitch& prev_stitch = {},
+    double admitted_brake_mps2 = -1.0) {
   if (frame == nullptr || selected == nullptr || samples.empty()) {
     return false;
   }
@@ -954,7 +1128,7 @@ bool SearchFirstFeasibleLatSearch(Frame* frame,
         frame->world_model(), frame->ego_model(), path_geometry, trajectory,
         obstacles, config.lateral_escape, config.ego_geometry,
         limits, config.ego_geometry.trailer, sample.direction, sample.shift_m,
-        deadline, side_debug, LateralEscapeQuinticStitch{},
+        deadline, side_debug, prev_stitch,
         &candidate_stitch);
     LateralEscapeSideDebug candidate_debug;
     FillLateralEscapeSideDebug(option, &candidate_debug);
@@ -996,10 +1170,14 @@ bool SearchFirstFeasibleLatSearch(Frame* frame,
         ShouldCoupleLonBrake(*frame, /*lat_search_available=*/true)) {
       const auto* evidence = frame->safety_codriver_model()
                                  .risk_ledger.HighestSeverityEvidence();
-      const double existing_decel = ShouldCoupleLonBrake(*frame, true)
-          ? IntelligentLonBrakeDecelMps2(*frame, evidence,
-              LonBrakeMinDecelMps2(*frame), EgoFrontOffsetM(config),
-              config.lon_brake, /*lat_search_available=*/true) : 0.0;
+      const double existing_decel =
+          admitted_brake_mps2 >= 0.0 ? admitted_brake_mps2
+          : ShouldCoupleLonBrake(*frame, true)
+              ? IntelligentLonBrakeDecelMps2(
+                    *frame, evidence, LonBrakeMinDecelMps2(*frame),
+                    EgoFrontOffsetM(config), config.lon_brake,
+                    /*lat_search_available=*/true)
+              : 0.0;
       const double decel = std::min(LonSafetyMaxCmdDecelMps2(*frame),
           std::max(separation_brake_mps2, existing_decel));
       selected->deceleration_mps2 = decel;
@@ -1027,54 +1205,6 @@ bool SearchFirstFeasibleLatSearch(Frame* frame,
   return false;
 }
 
-// Convert a lane-line polyline (x/y only, no heading) into a trajectory path.
-// Heading comes from the segment direction and curvature from the heading
-// change, so the tracking feed-forward stays sane.  Points that are not
-// finite or that collapse onto the previous point are dropped.
-std::vector<WorldModelTrajectoryPoint> LanePolylineToPath(
-    const std::vector<WorldModelLanePoint>& points) {
-  std::vector<WorldModelTrajectoryPoint> path;
-  path.reserve(points.size());
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    if (!geom::IsFinite(points[i].x) || !geom::IsFinite(points[i].y)) {
-      continue;
-    }
-    WorldModelTrajectoryPoint out;
-    out.x = points[i].x;
-    out.y = points[i].y;
-    if (path.empty()) {
-      // Seed the first heading from the outgoing segment when available.
-      if (i + 1 < points.size() && geom::IsFinite(points[i + 1].x) &&
-          geom::IsFinite(points[i + 1].y)) {
-        out.theta = std::atan2(points[i + 1].y - out.y,
-                               points[i + 1].x - out.x);
-      }
-      out.s = 0.0;
-    } else {
-      const auto& prev = path.back();
-      const double dx = out.x - prev.x;
-      const double dy = out.y - prev.y;
-      const double ds = std::hypot(dx, dy);
-      if (ds <= geom::kEpsilon) {
-        continue;
-      }
-      out.theta = std::atan2(dy, dx);
-      out.s = prev.s + ds;
-    }
-    path.emplace_back(out);
-  }
-  // Central-difference curvature; endpoints keep kappa = 0.
-  for (std::size_t i = 1; i + 1 < path.size(); ++i) {
-    const double ds = path[i + 1].s - path[i - 1].s;
-    if (ds > geom::kEpsilon) {
-      path[i].kappa = geom::NormalizeAngle(path[i + 1].theta -
-                                           path[i - 1].theta) /
-                      ds;
-    }
-  }
-  return path;
-}
-
 }  // namespace
 
 TrajectorySearchTask::TrajectorySearchTask(
@@ -1090,21 +1220,24 @@ void TrajectorySearchTask::Reset() {
   ClearTargetLSlewState();
   ResetElkaState();
   squeeze_target_valid_ = false;
-  squeeze_separated_frames_ = 0;
+  squeeze_brake_start_sec_ = -1.0;
   squeeze_brake_mps2_ = 0.0;
+  squeeze_brake_evidence_ = RiskEvidence{};
   squeeze_brake_timestamp_sec_ = -1.0;
 }
 
 void TrajectorySearchTask::UpdateSqueezeSeparationBrake(
-    const Frame& frame, bool active) {
-  const double dt = squeeze_brake_timestamp_sec_ >= 0.0
-      ? std::clamp(frame.timestamp_sec() - squeeze_brake_timestamp_sec_, 0.0, 0.2)
-      : 0.0;
+    Frame& frame, bool active) {
+  if (squeeze_target_valid_ &&
+      frame.timestamp_sec() < squeeze_brake_timestamp_sec_) {
+    squeeze_brake_start_sec_ = frame.timestamp_sec();
+  }
   squeeze_brake_timestamp_sec_ = frame.timestamp_sec();
   if (!active) {
     squeeze_target_valid_ = false;
-    squeeze_separated_frames_ = 0;
+    squeeze_brake_start_sec_ = -1.0;
     squeeze_brake_mps2_ = 0.0;
+    squeeze_brake_evidence_ = RiskEvidence{};
     return;
   }
   const auto& obstacles = frame.world_model().processed_prediction_obstacles;
@@ -1126,49 +1259,25 @@ void TrajectorySearchTask::UpdateSqueezeSeparationBrake(
           target->heading, target->length, target->width);
       if (!(target->x > 0.0 && target->x + half >
             EgoFrontOffsetM(injector_->internal()->config()))) continue;
-      squeeze_target_id_ = target->id;
       squeeze_target_valid_ = true;
-      squeeze_brake_mps2_ = 3.0;
+      squeeze_brake_start_sec_ = frame.timestamp_sec();
+      squeeze_brake_mps2_ = kLateralFallbackBrakeMps2;
+      squeeze_brake_evidence_ = evidence;
       break;
     }
   }
   if (!squeeze_target_valid_) return;
-  const auto target = std::find_if(obstacles.begin(), obstacles.end(),
-      [&](const WorldModelObstacle& obstacle) {
-        return obstacle.id == squeeze_target_id_;
-      });
-  if (target == obstacles.end()) {
-    // A missing measurement does not prove longitudinal separation.
-    squeeze_separated_frames_ = 0;
+  // Latch the start once per ACTIVE episode; evidence refreshes and target
+  // dropout must not restart the minimum hold or bypass planning clearance.
+  const double elapsed = frame.timestamp_sec() - squeeze_brake_start_sec_;
+  if (!std::isfinite(elapsed) ||
+      elapsed + geom::kEpsilon < kSqueezeBrakeMinHoldSec ||
+      !EvaluatePlanningPathCollision(
+          frame, injector_->internal()->config()).IsClear()) {
+    squeeze_brake_mps2_ = kLateralFallbackBrakeMps2;
     return;
   }
-  const auto& config = injector_->internal()->config();
-  const double current_half = ObstacleLongitudinalHalfExtentM(
-      target->heading, target->length, target->width);
-  if (!(target->x > 0.0 &&
-        target->x + current_half > EgoFrontOffsetM(config))) {
-    squeeze_target_valid_ = false;
-    squeeze_separated_frames_ = 0;
-    squeeze_brake_mps2_ = 0.0;
-    return;
-  }
-  const bool trailer = frame.ego_model().HasChassis() &&
-                       frame.ego_model().Chassis().trailer_jointed;
-  const double rear = collision_rear_filter::ActiveRearLongitudinalX(
-      trailer, config.ego_geometry.trailer, config.ego_geometry.ego_rear_offset_m);
-  const double half = ObstacleLongitudinalHalfExtentM(
-      target->heading, target->length, target->width);
-  const double gap = std::max(target->x - half - EgoFrontOffsetM(config),
-                              rear - (target->x + half));
-  if (std::isfinite(gap) && gap >= 3.5) {
-    ++squeeze_separated_frames_;
-    if (squeeze_separated_frames_ >= 2) {
-      squeeze_brake_mps2_ = std::max(0.0, squeeze_brake_mps2_ - 2.0 * dt);
-    }
-  } else {
-    squeeze_separated_frames_ = 0;
-    squeeze_brake_mps2_ = 3.0;
-  }
+  squeeze_brake_mps2_ = 0.0;
 }
 
 void TrajectorySearchTask::ClearTargetLSlewState() {
@@ -1180,17 +1289,7 @@ void TrajectorySearchTask::ClearTargetLSlewState() {
 
 void TrajectorySearchTask::ResetElkaState() {
   elka_active_ = false;
-  elka_start_valid_ = false;
-  elka_start_timestamp_sec_ = 0.0;
-  elka_has_last_timestamp_ = false;
-  elka_last_timestamp_sec_ = 0.0;
-  elka_target_l_valid_ = false;
-  elka_target_l_m_ = 0.0;
-  elka_slew_rate_mps_ = 0.0;
-  elka_ref_valid_ = false;
-  elka_ref_source_.clear();
-  elka_ref_first_x_ = 0.0;
-  elka_ref_first_y_ = 0.0;
+  elka_side_.clear();
 }
 
 bool TrajectorySearchTask::PrevCurrentTargetL(const SelectedTrajectory& selected,
@@ -1216,6 +1315,95 @@ bool TrajectorySearchTask::PrevCurrentTargetL(const SelectedTrajectory& selected
   return false;
 }
 
+bool TrajectorySearchTask::SelectInitialCurrentTargetL(
+    const Frame& frame, double target_l, double* initial_l) const {
+  if (initial_l == nullptr || !std::isfinite(target_l)) {
+    return false;
+  }
+  const auto& internal = *injector_->internal();
+  const auto& config = internal.config();
+  const auto& free_l = frame.safety_codriver_model()
+                           .action_workspace.search_space().lateral_free_l;
+  if (!free_l.valid || !std::isfinite(free_l.ego_l_m)) return false;
+  const double delta = target_l - free_l.ego_l_m;
+  if (std::fabs(delta) <= geom::kEpsilon) {
+    *initial_l = target_l;
+    return true;
+  }
+  const int direction = delta > 0.0 ? 1 : -1;
+  const auto& ego = frame.ego_model();
+  const auto fallback = ego.PredictedTrajectory().PathPointsAsTrajectory();
+  const auto trajectory = BuildLateralEscapeSearchTrajectoryPoints(
+      CollectLateralEscapeTrajectoryPoints(ego.PredictedTrajectory()),
+      config.lateral_escape);
+  const auto obstacles = FilterLateralEscapeObstaclePolygonsForSearch(
+      CollectLateralEscapeObstaclePolygons(frame.world_model(), config),
+      trajectory, config.lateral_escape, config.ego_geometry);
+  // current_target_l is an intermediate terminal offset, bounded by the
+  // current ego l and the searched target. Include both closed endpoints.
+  const double min_l = std::min(free_l.ego_l_m, target_l);
+  const double max_l = std::max(free_l.ego_l_m, target_l);
+  std::vector<LateralShiftSample> samples{
+      {direction, 0.0, free_l.ego_l_m}};
+  AppendSideShifts(direction, 0.0, std::fabs(delta), kLatSearchShiftStepM,
+                   free_l.ego_l_m, &samples);
+  const double speed = std::max(0.0, ego.SpeedMpsOr(0.0));
+  const double preview_distance = speed * kInitialTargetHeadingPreviewSec;
+  if (preview_distance <= geom::kEpsilon) return false;
+  const auto& limits = ego.CapabilityLimits();
+  const auto deadline = SteadyClock::now() +
+      std::chrono::duration_cast<SteadyClock::duration>(
+          std::chrono::duration<double, std::milli>(kSearchTimeBudgetMs));
+  double best_heading_error = std::numeric_limits<double>::infinity();
+  double best_target_gap = std::numeric_limits<double>::infinity();
+  bool found = false;
+  for (const auto& sample : samples) {
+    if (SteadyClock::now() >= deadline) break;
+    if (sample.direction != direction) continue;
+    const double candidate_l = geom::Clamp(sample.target_l_m, min_l, max_l);
+    const auto plan = PlanLateralEscapePathToTargetL(
+        frame.world_model(), ego, fallback, candidate_l,
+        config.lateral_escape, stitch_,
+        limits.valid ? limits.max_lateral_acceleration_mps2 : 0.0);
+    auto option = EvaluateLateralEscapeOptionWithDynamics(
+        frame.world_model(), ego, fallback, trajectory, obstacles,
+        config.lateral_escape, config.ego_geometry, limits,
+        config.ego_geometry.trailer, direction, sample.shift_m, deadline,
+        nullptr, stitch_, nullptr, &plan);
+    if (!option.valid) continue;
+    const auto& path = option.avoidance_path;
+    // These paths are in the current vehicle frame, so ego heading is zero.
+    // Compare ahead of the start: the start heading is already ego-aligned.
+    double remaining = preview_distance;
+    for (std::size_t i = 1; i < path.size(); ++i) {
+      const double length = std::hypot(path[i].x - path[i - 1].x,
+                                       path[i].y - path[i - 1].y);
+      if (length <= geom::kEpsilon) continue;
+      if (remaining > length + geom::kEpsilon) {
+        remaining -= length;
+        continue;
+      }
+      const auto preview = LerpPathPoint(
+          path[i - 1], path[i], remaining / length, 0.0);
+      const double heading = geom::NormalizeAngle(preview.theta);
+      // The initial path must not head opposite to the selected escape side.
+      if (direction * heading < -geom::kEpsilon) break;
+      const double error = std::fabs(heading);
+      const double gap = std::fabs(candidate_l - target_l);
+      if (error < best_heading_error - geom::kEpsilon ||
+          (std::fabs(error - best_heading_error) <= geom::kEpsilon &&
+           gap < best_target_gap)) {
+        best_heading_error = error;
+        best_target_gap = gap;
+        *initial_l = candidate_l;
+        found = true;
+      }
+      break;
+    }
+  }
+  return found;
+}
+
 double TrajectorySearchTask::ComputeSlewedCurrentTargetL(
     const Frame& frame, double target_l, bool prev_valid,
     double prev_l) const {
@@ -1229,6 +1417,14 @@ double TrajectorySearchTask::ComputeSlewedCurrentTargetL(
       frame.safety_codriver_model().risk_ledger.HighestSeverityEvidence();
   const bool critical_risk = UseEscapeTargetLSlewMps(
       evidence != nullptr ? evidence->severity : RiskSeverity::NONE);
+  if (!prev_valid && SelectTargetLSlewMps(
+          config.lateral_escape.target_l_slew_mps,
+          config.lateral_escape.target_l_slew_escape_mps,
+          critical_risk) > geom::kEpsilon) {
+    double initial_l = 0.0;
+    return SelectInitialCurrentTargetL(frame, target_l, &initial_l)
+               ? initial_l : std::numeric_limits<double>::quiet_NaN();
+  }
   return SlewCurrentTargetL(
       target_l, prev_l, prev_valid, free_l.ego_l_m, dt,
       config.lateral_escape.target_l_slew_mps, critical_risk,
@@ -1298,8 +1494,12 @@ bool TrajectorySearchTask::FillHoldFromFollowedWithSlew(
   const bool prev_valid = PrevCurrentTargetL(*selected, &prev_l);
   const double target_l =
       FollowedEscapeTargetL(internal->followed_escape_path(), free_l);
+  if (!prev_valid) {
+    stitch_ = internal->followed_escape_path().stitch;
+  }
   const double current_l =
       ComputeSlewedCurrentTargetL(*frame, target_l, prev_valid, prev_l);
+  if (!std::isfinite(current_l)) return false;
   if (!FillSelectedFromFollowedEscapePath(*internal, *frame, current_l,
                                          selected)) {
     return false;
@@ -1323,145 +1523,34 @@ bool TrajectorySearchTask::FillHoldFromFollowedWithSlew(
   return true;
 }
 
-// Slew-limited lateral-offset command for ELKA, using a trapezoidal
-// (rate + acceleration limited) profile. The command starts at ego_l on the
-// first frame and moves toward elka.target_l_offset_m with:
-//   - rate cap  : |dl/dt|            <= elka.target_l_slew_mps
-//   - accel cap : |d(dl/dt)/dt|      <= elka.max_lateral_accel_mps2
-// The square-root term sqrt(2*a*|err|) is the fastest velocity that can still
-// decelerate to a stop at the target within the acceleration limit.
-double TrajectorySearchTask::AdvanceElkaTargetL(const Frame& frame,
-                                                double ego_l,
-                                                bool ego_l_valid) {
-  const auto& cfg = injector_->internal()->config().elka;
-
-  const double dt = TargetLSlewDtSec(frame.timestamp_sec(),
-                                     elka_last_timestamp_sec_,
-                                     elka_has_last_timestamp_);
-
-  if (!elka_target_l_valid_) {
-    // Start the command exactly where the vehicle currently is (relative to
-    // the lane centerline), so the correction ramps in without a step /
-    // steering jerk. Fall back to the target offset when the offset is
-    // unavailable so we still slew rather than emitting a zero command.
-    elka_target_l_m_ = ego_l_valid ? ego_l : cfg.target_l_offset_m;
-    elka_slew_rate_mps_ = 0.0;
-    elka_target_l_valid_ = true;
-  }
-
-  const double err = cfg.target_l_offset_m - elka_target_l_m_;
-  const double v_max = std::fabs(cfg.target_l_slew_mps);
-  const double a_max = std::fabs(cfg.max_lateral_accel_mps2);
-
-  if (v_max <= geometry::kEpsilon || std::fabs(err) <= geometry::kEpsilon) {
-    elka_target_l_m_ = cfg.target_l_offset_m;
-    elka_slew_rate_mps_ = 0.0;
-    return elka_target_l_m_;
-  }
-
-  double v_desired = v_max;
-  if (a_max > geometry::kEpsilon) {
-    v_desired = std::min(v_max, std::sqrt(2.0 * a_max * std::fabs(err)));
-    const double dv = geometry::Clamp(v_desired - elka_slew_rate_mps_,
-                                      -a_max * dt, a_max * dt);
-    elka_slew_rate_mps_ = std::max(0.0, elka_slew_rate_mps_ + dv);
-  } else {
-    elka_slew_rate_mps_ = v_desired;
-  }
-
-  const double step = std::min(elka_slew_rate_mps_ * dt, std::fabs(err));
-  elka_target_l_m_ += (err > 0.0 ? step : -step);
-  return elka_target_l_m_;
-}
-
-bool TrajectorySearchTask::ResolveElkaReferencePath(
-    const Frame& frame, std::vector<WorldModelTrajectoryPoint>* path,
-    std::string* source_name) const {
-  if (path == nullptr || source_name == nullptr || injector_ == nullptr) {
-    return false;
-  }
-  const auto& ego = frame.ego_model();
-  const bool fallback = injector_->internal()->config().elka.centerline_fallback;
-
-  // 1) EM lane centreline.  The only source that is a true lane centreline,
-  //    so the measured offset really reflects lateral drift.
-  if (ego.HasEgoLaneCenterlineTrajectory() &&
-      ego.EgoLaneCenterlineTrajectory().size() >= 2U) {
-    *path = ego.EgoLaneCenterlineTrajectory();
-    *source_name = "em_lane";
-    return true;
-  }
-  if (!fallback) {
-    return false;
-  }
-
-  // 2) LEAD reference line (/pnc/ref_lines, vehicle frame).  It is the lane
-  //    the platoon is following, so it is a usable lane proxy when the
-  //    perception lane centreline is missing.  Its offset from the ego is
-  //    non-trivial, so ELKA still detects the departure.
-  if (frame.world_model().HasLeadReferenceLine()) {
-    auto candidate =
-        LanePolylineToPath(frame.world_model().QueryLeadReferenceLine().points);
-    if (candidate.size() >= 2U) {
-      *path = std::move(candidate);
-      *source_name = "lead_reference";
-      return true;
-    }
-  }
-
-  // 3) Planning path.  Weakest proxy: it starts at the ego pose, so the
-  //    measured offset degenerates towards zero.  Still useful because an
-  //    active ELKA short-circuits SearchFSM, which would otherwise steer
-  //    toward the road edge.  Use the UNADJUSTED planning trajectory so an
-  //    active escape path cannot become its own reference.
-  auto planning =
-      ego.planning_ego_predicted_trajectory.PathPointsAsTrajectory();
-  if (planning.size() >= 2U) {
-    *path = std::move(planning);
-    *source_name = "planning";
-    return true;
-  }
-  return false;
-}
-
 TrajectorySearchTask::ElkaTrigger TrajectorySearchTask::ResolveElkaTrigger(
     const Frame& frame) {
   ElkaTrigger trigger;
-  if (injector_ == nullptr || injector_->internal() == nullptr) {
-    return trigger;
-  }
   const auto& cfg = injector_->internal()->config().elka;
-  const RiskEvidence* evidence =
-      FindLaneDepartureEvidence(frame, cfg.min_severity);
-  const double now_sec = frame.timestamp_sec();
+  const auto& internal = *injector_->internal();
+  const auto& followed = internal.followed_escape_path();
+  trigger.continuing = elka_active_ &&
+      internal.search_fsm_state() == SearchFsmState::ACTIVE &&
+      followed.valid && !followed.stitch.samples.empty();
+  const auto severity = static_cast<RiskSeverity>(std::max(
+      static_cast<int>(RiskSeverity::IMMINENT),
+      static_cast<int>(cfg.min_severity)));
+  const auto* evidence = FindLaneDepartureEvidence(frame, severity);
   if (evidence != nullptr) {
     trigger.armed = true;
     trigger.severity = evidence->severity;
     trigger.source_type = evidence->type;
-    if (const auto* planning =
-            std::get_if<EgoPlanningDetails>(&evidence->details)) {
-      trigger.side = planning->side;
-      if (planning->metric_name == "predicted_road_boundary_exceed_ttc_sec" &&
-          std::isfinite(planning->metric_value)) {
-        trigger.predicted_ttc_sec = planning->metric_value;
-        trigger.has_predicted_ttc = true;
-      }
+    if (const auto* details = std::get_if<EgoPlanningDetails>(&evidence->details)) {
+      trigger.side = details->side;
     }
-    // (Re)arm the exit hold and cache the payload for a possible dip.
-    elka_hold_valid_ = true;
-    elka_hold_until_sec_ = now_sec + std::max(0.0, cfg.evidence_hold_sec);
-    elka_hold_trigger_ = trigger;
-    return trigger;
-  }
-  // Evidence dropped below min_severity this frame.  Stay armed inside the
-  // hold window, reusing the cached payload, so a one-frame predicted-TTC
-  // oscillation around the threshold cannot toggle ELKA off.
-  if (elka_hold_valid_ && now_sec < elka_hold_until_sec_) {
-    trigger = elka_hold_trigger_;
+  } else if (trigger.continuing) {
     trigger.armed = true;
-    return trigger;
+    trigger.side = elka_side_;
+    trigger.source_type = RiskType::EGO_ROAD_DEPARTURE;
+    // Continuing control must not invent or promote current risk evidence.
+    const auto* current = FindLaneDepartureEvidence(frame, RiskSeverity::NONE);
+    trigger.severity = current != nullptr ? current->severity : RiskSeverity::NONE;
   }
-  elka_hold_valid_ = false;
   return trigger;
 }
 
@@ -1470,213 +1559,151 @@ bool TrajectorySearchTask::ExecuteElkaCorrection(
   if (frame == nullptr || output == nullptr) {
     return false;
   }
-  const auto& elka_config = injector_->internal()->config().elka;
+  auto* internal = injector_->internal().get();
+  const auto& config = internal->config();
+  const auto& cfg = config.elka;
   const auto& ego = frame->ego_model();
-
-  // The trigger (side / severity / source / TTC) is resolved and debounced by
-  // the caller, so it is already armed here.
-  const std::string side = trigger.side.empty() ? "unknown" : trigger.side;
-  const double predicted_ttc_sec = trigger.predicted_ttc_sec;
-  const bool has_predicted_ttc = trigger.has_predicted_ttc;
-  const bool departing_left = (side == "left");
-
-  // Resolve the reference path to correct towards.  Preferred source is the
-  // EM lane centreline; when it is missing we fall back (elka.centerline_
-  // fallback) to the LEAD reference line / planning path instead of
-  // surrendering.  Surrendering would hand control back to SearchFSM, which
-  // searches only for an obstacle-free lateral position and is blind to road
-  // boundaries, so it may steer toward the road edge.
-  std::vector<WorldModelTrajectoryPoint> centerline;
-  std::string centerline_source;
-  if (!ResolveElkaReferencePath(*frame, &centerline, &centerline_source)) {
-    AWARN << "ELKA: no reference path available "
-          << "(em_lane/lead_reference/planning)";
-    ResetElkaState();
-    return false;
-  }
-
-  // ELKA corrects the vehicle back onto the LANE CENTERLINE, so the
-  // completion test (and the slew seed) must use the ego's lateral offset
-  // w.r.t. the lane centerline (positive = ego left of centerline). Do NOT
-  // use free_l.ego_l_m here: it is measured against the lead-vehicle
-  // reference line and degenerates to 0.0 when no lead reference exists,
-  // which falsely reports "correction complete" on the very first frame.
-  double ego_l = elka_config.target_l_offset_m;
-  double centerline_heading_error_rad = 0.0;
-  const bool ego_l_valid = ComputePathTrackingError(
-      ego, centerline, &ego_l, &centerline_heading_error_rad);
-
-  // ── Reference-change guard ──
-  // elka_target_l_m_ is a per-activation slew command seeded from ego_l
-  // measured against the reference path.  ResolveElkaReferencePath() may
-  // resolve a DIFFERENT reference on any frame (source switch, or another EM
-  // lane selected), but the command is only re-seeded when ELKA resets.  A
-  // command measured against the old reference then gets applied to the new
-  // one, building the correction path on the wrong side of the vehicle
-  // (observed: 3.2 m cross-track and a hard steer toward the road edge).
-  // Re-seed from the current ego_l whenever the reference changed, or when the
-  // command sign no longer matches the measured offset.
-  if (!ego_l_valid) {
-    // The offset cannot be measured against this reference: never carry over a
-    // command that belongs to another reference.
-    elka_target_l_valid_ = false;
-    elka_ref_valid_ = false;
-  } else {
-    const double ref_x =
-        std::isfinite(centerline.front().x) ? centerline.front().x : 0.0;
-    const double ref_y =
-        std::isfinite(centerline.front().y) ? centerline.front().y : 0.0;
-    const bool source_changed =
-        elka_ref_valid_ && centerline_source != elka_ref_source_;
-    const bool geometry_changed =
-        elka_ref_valid_ &&
-        std::hypot(ref_x - elka_ref_first_x_, ref_y - elka_ref_first_y_) >
-            kElkaRefReseedShiftM;
-    const bool sign_flipped =
-        elka_target_l_valid_ &&
-        std::fabs(ego_l) > kElkaRefReseedDeadbandM &&
-        std::fabs(elka_target_l_m_) > kElkaRefReseedDeadbandM &&
-        (ego_l > 0.0) != (elka_target_l_m_ > 0.0);
-    if (elka_target_l_valid_ &&
-        (source_changed || geometry_changed || sign_flipped)) {
-      AWARN << "ELKA: reference changed mid-activation, re-seeding lateral "
-            << "command (source=" << centerline_source << " ego_l=" << ego_l
-            << " stale_target_l=" << elka_target_l_m_ << ")";
-      elka_target_l_valid_ = false;
-      elka_slew_rate_mps_ = 0.0;
-    }
-    elka_ref_valid_ = true;
-    elka_ref_source_ = centerline_source;
-    elka_ref_first_x_ = ref_x;
-    elka_ref_first_y_ = ref_y;
-  }
-
-  const double now_sec = frame->timestamp_sec();
-
-  // First frame of a new activation: arm the timeout timer.
-  if (!elka_active_) {
-    elka_start_timestamp_sec_ = now_sec;
-    elka_start_valid_ = true;
-  }
-
-  // ── Exit 1: timeout (elka.max_active_sec) ──
-  if (elka_active_ && elka_start_valid_ &&
-      now_sec - elka_start_timestamp_sec_ > elka_config.max_active_sec) {
-    AINFO << "ELKA exit: max_active_sec exceeded";
-    ResetElkaState();
-    return false;
-  }
-
-  // ── Exit 2: correction complete (elka.completion_l_threshold_m) ──
-  // Both the vehicle (relative to the reference path) and the slew command
-  // must be within the threshold of the target lateral offset before ELKA is
-  // considered done. When the centerline offset is unavailable we never
-  // declare completion (safety: keep correcting until the timeout instead of
-  // dropping out of ELKA on a bogus zero offset).
-  // NOTE: this fires on the second frame whenever the vehicle already sits
-  // within the threshold of the reference, which is often exactly the
-  // road-departure case ELKA is meant to hold.  Setting
-  // elka.exit_on_completion = false keeps ELKA correcting until the
-  // departure evidence clears (the caller resets ELKA when the evidence
-  // disappears) or max_active_sec hits.
-  if (elka_config.exit_on_completion && elka_active_ && ego_l_valid &&
-      std::fabs(ego_l - elka_config.target_l_offset_m) <
-          elka_config.completion_l_threshold_m &&
-      std::fabs(elka_target_l_m_ - elka_config.target_l_offset_m) <
-          elka_config.completion_l_threshold_m) {
-    AINFO << "ELKA exit: correction complete, ego_l=" << ego_l;
-    ResetElkaState();
-    return false;
-  }
-
-  // ── Slew-limited lateral-offset command ──
-  const double prev_target_l = elka_target_l_m_;
-  const bool prev_target_valid = elka_target_l_valid_;
-  const double target_l = AdvanceElkaTargetL(*frame, ego_l, ego_l_valid);
-  elka_last_timestamp_sec_ = now_sec;
-  elka_has_last_timestamp_ = true;
-  const double target_dl = prev_target_valid ? target_l - prev_target_l : 0.0;
-
-  // Build SelectedTrajectory by laterally shifting the lane centerline by the
-  // slewed offset.  The Stanley controller computes the cross-track error
-  // (ego_l - target_l) and steers back naturally; as target_l -> 0 the path
-  // becomes the true lane centerline, so the correction is gentle.
   auto* workspace = &frame->mutable_safety_codriver_model()->action_workspace;
+  const auto& free_l = workspace->search_space().lateral_free_l;
+  if (!ego.HasTimeTrajectory() || !free_l.valid ||
+      free_l.lat_search_space.empty() ||
+      !frame->world_model().HasLeadReferenceLine()) {
+    return false;
+  }
+
+  // Re-select the feasible target nearest the configured LEAD offset each
+  // frame. The stitched start still connects successive correction paths.
+  const double preferred_target = cfg.target_l_offset_m;
+  double target_l = 0.0;
+  double target_error = std::numeric_limits<double>::infinity();
+  for (const auto& interval : free_l.lat_search_space) {
+    if (!std::isfinite(interval.l_min) || !std::isfinite(interval.l_max) ||
+        interval.l_min > interval.l_max) {
+      continue;
+    }
+    const double candidate = geom::Clamp(
+        preferred_target, interval.l_min, interval.l_max);
+    const double error = std::fabs(candidate - preferred_target);
+    if (error < target_error) {
+      target_error = error;
+      target_l = candidate;
+    }
+  }
+  if (!std::isfinite(target_error)) {
+    return false;
+  }
+  if (cfg.exit_on_completion && elka_active_ &&
+      std::fabs(free_l.ego_l_m - target_l) < cfg.completion_l_threshold_m) {
+    // A small lateral offset alone does not imply heading correction is done.
+    const auto& line = frame->world_model().QueryLeadReferenceLine().points;
+    if (line.size() >= 2 &&
+        std::fabs(std::atan2(line[1].y - line[0].y,
+                             line[1].x - line[0].x)) < 0.02) {
+      return false;
+    }
+  }
+  const double delta_l = target_l - free_l.ego_l_m;
+  const int direction = std::fabs(delta_l) > geom::kEpsilon
+      ? (delta_l > 0.0 ? 1 : -1) : (trigger.side == "left" ? -1 : 1);
+  auto* debug = &frame->mutable_safety_codriver_model()->lateral_escape_debug;
+  auto* side_debug = direction > 0 ? &debug->left : &debug->right;
+  const auto deadline = SteadyClock::now() +
+      std::chrono::duration_cast<SteadyClock::duration>(
+          std::chrono::duration<double, std::milli>(kSearchTimeBudgetMs));
+  const auto path_start = SteadyClock::now();
+  const auto previous = internal->followed_escape_path().valid
+      ? internal->followed_escape_path().stitch : LateralEscapeQuinticStitch{};
+  const auto plan = PlanElkaPursuitPath(frame->world_model(), ego, target_l,
+                                       config.lateral_escape, cfg, previous);
+  side_debug->avoidance_path_build_ms +=
+      std::chrono::duration<double, std::milli>(SteadyClock::now() - path_start).count();
+  const auto trajectory = BuildLateralEscapeSearchTrajectoryPoints(
+      CollectLateralEscapeTrajectoryPoints(ego.PredictedTrajectory()),
+      config.lateral_escape);
+  const auto obstacles = FilterLateralEscapeObstaclePolygonsForSearch(
+      CollectLateralEscapeObstaclePolygons(frame->world_model(), config),
+      trajectory, config.lateral_escape, config.ego_geometry);
+  debug->search_trajectory_point_count = trajectory.size();
+  debug->filtered_obstacle_polygon_count = obstacles.size();
+  auto option = EvaluateLateralEscapeOptionWithDynamics(
+      frame->world_model(), ego, ego.PredictedTrajectory().PathPointsAsTrajectory(),
+      trajectory, obstacles, config.lateral_escape, config.ego_geometry,
+      ego.CapabilityLimits(), config.ego_geometry.trailer, direction,
+      std::fabs(delta_l), deadline, side_debug, {}, nullptr, &plan);
+  LateralEscapeSideDebug candidate;
+  FillLateralEscapeSideDebug(option, side_debug);
+  FillLateralEscapeSideDebug(option, &candidate);
+  candidate.candidate_id = "ELKA:" + candidate.candidate_id;
+  candidate.selected = option.valid;
+  debug->candidates.push_back(candidate);
+  debug->evaluated = true;
+  if (!option.valid) {
+    return false;
+  }
+
   auto* selected = workspace->mutable_selected_trajectory();
   *selected = SelectedTrajectory{};
-
   selected->valid = true;
-  selected->type = departing_left ? ResponseTrajectoryType::LATERAL_RIGHT
-                                  : ResponseTrajectoryType::LATERAL_LEFT;
-  selected->direction = departing_left ? -1 : 1;
+  selected->collision_avoidable = true;
+  selected->type = direction > 0 ? ResponseTrajectoryType::LATERAL_LEFT
+                                  : ResponseTrajectoryType::LATERAL_RIGHT;
+  selected->direction = direction;
   selected->sticky_target_valid = true;
-  selected->sticky_target_l_m = elka_config.target_l_offset_m;
+  selected->sticky_target_l_m = target_l;
   selected->current_target_valid = true;
   selected->current_target_l_m = target_l;
-  selected->current_target_dl_m = target_dl;
-  selected->lateral_shift_m = std::fabs(target_l - ego_l);
+  selected->lateral_shift_m = std::fabs(delta_l);
+  selected->stitch = plan.stitch;
+  selected->points = option.avoidance_path;
+  selected->dynamics_valid = option.dynamics_valid;
+  selected->trailer_jointed = ego.HasChassis() && ego.Chassis().trailer_jointed;
+  selected->trailer_trajectory_valid = option.trailer_trajectory_valid;
   selected->severity = trigger.severity;
   selected->source = trigger.source_type;
-  selected->target_id = "lane_centerline:" + centerline_source;
-  selected->deceleration_mps2 =
-      elka_config.brake_enabled ? elka_config.brake_deceleration_mps2 : 0.0;
-
-  selected->points.reserve(centerline.size());
-  double cumulative_s = 0.0;
-  for (std::size_t i = 0; i < centerline.size(); ++i) {
-    const auto& pt = centerline[i];
-    // Shift sideways by the commanded offset along the local left normal.
-    const double nx = -std::sin(pt.theta);
-    const double ny = std::cos(pt.theta);
-    ResponseTrajectoryPoint rp;
-    rp.x = pt.x + target_l * nx;
-    rp.y = pt.y + target_l * ny;
-    rp.theta = pt.theta;
-    rp.s = (i == 0) ? 0.0 : cumulative_s;
-    rp.curvature = pt.kappa;
-    rp.v = pt.v;
-    rp.relative_time = pt.relative_time;
-    rp.dynamics_valid = true;
-    selected->points.emplace_back(rp);
-    if (i > 0) {
-      const double dx = pt.x - centerline[i - 1].x;
-      const double dy = pt.y - centerline[i - 1].y;
-      cumulative_s += std::hypot(dx, dy);
-    }
+  selected->target_id = "lead_reference";
+  const auto* evidence = FindLaneDepartureEvidence(*frame, trigger.severity);
+  if (evidence != nullptr) {
+    selected->evidence_ids.push_back(evidence->evidence_id);
   }
-
-  // Same timestamp bookkeeping as the HOLD / SEARCH branches so the debug
-  // frame carries a real trajectory_id / horizon instead of zeros.
+  double decel = cfg.brake_enabled ? cfg.brake_deceleration_mps2 : 0.0;
+  if (ShouldCoupleLonBrake(*frame, true)) {
+    decel = std::max(decel, IntelligentLonBrakeDecelMps2(
+        *frame, frame->safety_codriver_model().risk_ledger.HighestSeverityEvidence(),
+        LonBrakeMinDecelMps2(*frame), EgoFrontOffsetM(config), config.lon_brake,
+        /*lat_search_available=*/true));
+  }
+  selected->deceleration_mps2 = std::min(LonSafetyMaxCmdDecelMps2(*frame),
+                                        std::max(decel, squeeze_brake_mps2_));
+  if (selected->deceleration_mps2 > 0.0) {
+    selected->points = ApplyBrakeAlongGeometry(
+        selected->points, ego.SpeedMpsOr(0.0), selected->deceleration_mps2);
+  }
+  selected->check.valid = true;
+  selected->check.collision_free = true;
+  selected->check.road_boundary_valid = option.drivable;
+  selected->check.dynamics_valid = option.dynamics_valid;
+  selected->check.trailer_valid = option.trailer_trajectory_valid;
+  selected->check.control_reachable = true;
+  selected->check.min_distance_m = option.clearance_m;
+  selected->reason = trigger.continuing
+      ? "elka pursuit continuation on offset lead reference"
+      : "elka pursuit correction on offset lead reference";
   FillSelectedTimestamps(*frame, selected);
-
-  stitch_ = {};
-
-  auto* debug = &frame->mutable_safety_codriver_model()->lateral_escape_debug;
+  stitch_ = plan.stitch;
   debug->current_target_valid = true;
-  debug->sticky_target_l_m = elka_config.target_l_offset_m;
+  debug->sticky_target_l_m = target_l;
   debug->current_target_l_m = target_l;
-  debug->current_target_dl_m = target_dl;
-
-  output->steering_isvalid = false;  // Filled by TrajectoryTrackingTask.
-  output->decelerate_isvalid = selected->deceleration_mps2 > 0.1;
-  output->decelerate = selected->deceleration_mps2;
-  output->risk_severity = trigger.severity;
-  output->risk_source = trigger.source_type;
-  output->state = GuardianState::CONSTRAIN;
-  output->reason =
-      "elka_correction[" + centerline_source + "]: departing " + side +
-      ", target_l=" + std::to_string(target_l);
-
+  debug->selected_direction = LateralEscapeDirectionName(direction);
+  debug->selected_candidate_id = candidate.candidate_id;
+  debug->trajectory_point_count = selected->points.size();
+  internal->set_search_fsm_mode(SearchFsmMode::SEARCH);
+  // Keep the actual handback blocker/confirmation reason visible while the
+  // correction rolls forward. The selected path still records its provenance.
+  if (!trigger.continuing) internal->set_search_fsm_reason(selected->reason);
+  FillAvoidanceFsmDebug(*internal, debug);
   elka_active_ = true;
-  AINFO << "ELKA active: " << output->reason
-        << " severity=" << SeverityName(trigger.severity)
-        << " source=" << centerline_source
-        << " trigger_t=" << now_sec;
-  if (has_predicted_ttc) {
-    AINFO << "ELKA predicted road-boundary collision: side=" << side
-          << " ttc=" << predicted_ttc_sec
-          << "s collision_t=" << (now_sec + predicted_ttc_sec) << "s";
-  }
+  elka_side_ = trigger.side;
+  output->steering_isvalid = false;  // Filled by TrajectoryTrackingTask.
   return true;
 }
 
@@ -1687,26 +1714,38 @@ bool TrajectorySearchTask::Execute(Frame* frame, GuardianOutput* output) {
   auto* internal = injector_->internal().get();
   auto* selected = frame->mutable_safety_codriver_model()
                        ->action_workspace.mutable_selected_trajectory();
-  if (!internal->forward_stop_hold.holding || !selected->valid ||
-      selected->type == ResponseTrajectoryType::NONE ||
-      selected->type == ResponseTrajectoryType::WARNING) {
-    return true;
+  if (internal->search_fsm_state() != SearchFsmState::ACTIVE) return true;
+  const double stop_hold_decel = internal->forward_stop_hold.holding
+      ? ForwardStopHoldDecelMps2(*frame, *internal) : 0.0;
+  const double hold_decel = std::min(LonSafetyMaxCmdDecelMps2(*frame),
+      std::max(stop_hold_decel, squeeze_brake_mps2_));
+  if (hold_decel <= geom::kEpsilon) return true;
+  const bool squeeze_controls = squeeze_brake_mps2_ >= stop_hold_decel;
+  RiskEvidence retained = squeeze_controls ? squeeze_brake_evidence_
+                                          : internal->forward_stop_hold.evidence;
+  retained.reason = squeeze_controls ? "retained squeeze separation brake"
+                                     : "forward stop hold brake floor";
+  // Retain target and original evidence ID, without reusing historical TTC.
+  if (auto* near = std::get_if<ObstacleNearDetails>(&retained.details)) {
+    near->ttc_lat_sec = 1.0e9;
   }
-  // Reappearing risk may select intelligent braking in any search branch.
-  // Keep the stop-hold floor while retaining stronger avoidance commands.
-  const double hold_decel = std::min(
-      LonSafetyMaxCmdDecelMps2(*frame),
-      internal->config().lon_brake.stop_hold_decel_mps2);
-  if (selected->deceleration_mps2 < hold_decel) {
+  if (!selected->valid || selected->type == ResponseTrajectoryType::NONE ||
+      selected->type == ResponseTrajectoryType::WARNING) {
+    FillIntelligentLonBrake(*frame, &retained, retained.reason, selected, 0.0,
+        EgoFrontOffsetM(internal->config()), internal->config().lon_brake,
+        hold_decel);
+    internal->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+  } else if (selected->deceleration_mps2 < hold_decel) {
     selected->deceleration_mps2 = hold_decel;
     selected->points = ApplyBrakeAlongGeometry(
         selected->points, frame->ego_model().SpeedMpsOr(0.0), hold_decel);
-    selected->reason += ", forward stop hold brake floor";
-    internal->set_search_fsm_reason(selected->reason);
-    FillAvoidanceFsmDebug(*internal,
-                         &frame->mutable_safety_codriver_model()
-                              ->lateral_escape_debug);
+    selected->evidence_ids.clear();
+    StampSelectedEvidence(&retained, selected);
+    selected->reason += ", " + retained.reason;
   }
+  internal->set_search_fsm_reason(selected->reason);
+  FillAvoidanceFsmDebug(*internal,
+                       &frame->mutable_safety_codriver_model()->lateral_escape_debug);
   return true;
 }
 
@@ -1725,63 +1764,46 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
   auto* internal = injector_->internal().get();
   const auto& config = internal->config();
   const double ego_front_offset_m = EgoFrontOffsetM(config);
-  const auto avoidance_state = UpdateSearchFsm(*frame, internal);
   UpdateSqueezeSeparationBrake(*frame,
-                               avoidance_state == SearchFsmState::ACTIVE);
+      internal->search_fsm_state() == SearchFsmState::ACTIVE ||
+      HasRiskAtLeastImminent(*frame));
+  const auto avoidance_state = UpdateSearchFsm(
+      *frame, internal, squeeze_brake_mps2_ > geom::kEpsilon);
   auto* escape_debug =
       &frame->mutable_safety_codriver_model()->lateral_escape_debug;
   escape_debug->enabled = config.lateral_escape.enabled;
   FillAvoidanceFsmDebug(*internal, escape_debug);
 
-  // ── [Step 0.5] ELKA branch (Emergency Lane Keeping Assist) ──
-  // When lane departure evidence (EGO_ROAD_DEPARTURE) exists, execute a
-  // gentle correction back toward the lane centerline.  ELKA takes priority
-  // over the obstacle-avoidance SearchFSM because:
-  //   (a) SearchFSM searches in lat_search_space and may steer INTO the
-  //       road boundary when obstacles occupy the opposite side.
-  //   (b) ELKA directly follows the lane centerline trajectory, which
-  //       always steers back toward the centre (away from the boundary).
-  // ELKA runs regardless of SearchFSM state — if SearchFSM went ACTIVE
-  // due to EGO_ROAD_DEPARTURE, it is forced back to IDLE.
-  //
-  // NOTE (v3.5): ELKA has NO speed gate and NO turn-signal gate.
-  //   - Trigger is independent of vehicle speed.
-  //   - The turn-signal is intentionally ignored; road-boundary departure
-  //     (curb / guardrail / freespace edge) is a physical hazard regardless
-  //     of driver intent.  Double-yellow / solid-line crossing is left to
-  //     the main lane-keeping function and is NOT handled here (ELKA does
-  //     not consume EGO_CROSSLANE).
-  // ELKA trigger is debounced (elka.evidence_hold_sec): once the road-departure
-  // evidence has reached min_severity, ELKA stays armed for the hold window
-  // even if the evidence momentarily drops below it again.  This prevents a
-  // predicted-TTC oscillation around the severity threshold from toggling ELKA
-  // off while SearchFSM (which does not treat EGO_ROAD_DEPARTURE as a
-  // lateral-steering risk) has not yet taken over.
-  ElkaTrigger elka_trigger;
-  bool elka_run = false;
+  // Entry requires imminent road departure. Once tracked, refresh the full
+  // pursuit horizon until handback; rejected refreshes use lateral search.
+  bool elka_fallback = false;
   if (config.elka.enabled &&
       config.planning_monitor.road_departure_upgrade_enabled) {
-    elka_trigger = ResolveElkaTrigger(*frame);
-    elka_run = elka_trigger.armed && !HasActiveCollisionRisk(*frame);
-  }
-  if (elka_run) {
-    if (ExecuteElkaCorrection(frame, elka_trigger, output)) {
-      // If SearchFSM became ACTIVE (e.g. from C1 due to IMMINENT road
-      // departure), reset it so subsequent frames start from a clean
-      // IDLE state instead of continuing obstacle-avoidance logic.
-      if (avoidance_state == SearchFsmState::ACTIVE) {
-        internal->reset_search_fsm();
+    const auto trigger = ResolveElkaTrigger(*frame);
+    if (trigger.armed) {
+      if (!trigger.continuing) ResetElkaState();
+      if (ExecuteElkaCorrection(frame, trigger, output)) {
+        return true;
       }
-      return true;
+      elka_fallback = true;
     }
-    // ELKA surrendered this frame (correction complete / timed out / no
-    // centerline); its state was already cleared — fall through to SearchFSM.
-  } else {
-    // ELKA not applicable this frame — clear any residual ELKA state.
-    ResetElkaState();
+  }
+  ResetElkaState();
+
+  const auto elka_fallback_stitch = elka_fallback &&
+      internal->followed_escape_path().valid
+      ? internal->followed_escape_path().stitch : LateralEscapeQuinticStitch{};
+  const bool rejected_followed_unsafe = elka_fallback &&
+      internal->followed_escape_path().valid &&
+      EscapePathHasImminentCollision(*frame, *internal);
+  if (elka_fallback) {
+    // The old path is no longer a HOLD fallback after ELKA validation fails.
+    // Its start state is still available for stitching the search candidate.
+    internal->clear_followed_escape_path();
   }
 
   if (avoidance_state != SearchFsmState::ACTIVE) {
+    UpdateSqueezeSeparationBrake(*frame, false);
     if (!internal->followed_escape_path().valid) {
       ClearTargetLSlewState();
     }
@@ -1812,12 +1834,18 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     internal->set_search_fsm_reason(reason);
     FillIntelligentLonBrake(*frame, evidence, reason, selected, 0.0,
                             ego_front_offset_m, config.lon_brake,
-                            config.lon_brake.stop_hold_decel_mps2);
+                            ForwardStopHoldDecelMps2(*frame, *internal));
     FillAvoidanceFsmDebug(*internal, escape_debug);
     return true;
   }
 
   std::string front_brake_reason;
+  if (!elka_fallback && FillContinuedForwardBrake(frame, internal, selected)) {
+    stitch_.valid = false;
+    ClearTargetLSlewState();
+    FillAvoidanceFsmDebug(*internal, escape_debug);
+    return true;
+  }
   if (UpdateTightCurveBrakeOnly(*frame, internal)) {
     stitch_.valid = false;
     ClearTargetLSlewState();
@@ -1854,25 +1882,67 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     return true;
   }
 
-  if (internal->search_fsm_mode() == SearchFsmMode::BRAKE_ONLY &&
-      !HasImminentLateralCollisionOrSqueeze(*frame)) {
-    stitch_.valid = false;
-    ClearTargetLSlewState();
-    internal->clear_followed_escape_path();
-    internal->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
-    internal->set_search_fsm_reason(
-        "keep brake-only: no lateral collision or squeeze");
-    FillIntelligentLonBrake(
-        *frame,
-        frame->safety_codriver_model().risk_ledger.HighestSeverityEvidence(),
-        "keep brake-only: no lateral collision or squeeze", selected,
-        LonBrakeMinDecelMps2(*frame), ego_front_offset_m, config.lon_brake);
-    FillAvoidanceFsmDebug(*internal, escape_debug);
-    return true;
+  double admitted_brake_mps2 = -1.0;
+  auto& admission = escape_debug->admission;
+  admission.evaluated = true;
+  if (internal->lateral_avoidance_started || elka_fallback) {
+    admission.allowed = true;
+    admission.reason = "continue admitted lateral response";
+  } else if (HasImminentLateralCollisionOrSqueeze(*frame)) {
+    admission.allowed = true;
+    admission.reason = "imminent lateral collision or side risk";
+  } else {
+    SelectedTrajectory brake;
+    FillIntelligentLonBrake(*frame, FindBrakeEvidence(*frame),
+                            "lateral admission brake check", &brake,
+                            LonBrakeMinDecelMps2(*frame), ego_front_offset_m,
+                            config.lon_brake);
+    admission.reason = "keep brake-only: no imminent lateral or forward risk";
+    if (HasImminentForwardRisk(*frame)) {
+      const auto check =
+          EvaluateBrakingPathCollision(*frame, config, brake.deceleration_mps2);
+      admission.brake_check_valid = check.valid;
+      admission.brake_has_collision = check.has_collision;
+      admission.brake_deceleration_mps2 = check.deceleration_mps2;
+      admission.brake_response_time_sec = check.response_time_sec;
+      admission.brake_horizon_sec = check.horizon_sec;
+      admission.remaining_targets = check.targets;
+      admission.allowed = check.valid && check.has_collision;
+      admission.reason = check.reason;
+      if (check.valid) {
+        brake.points = PredictedSamplesAsResponsePath(check.trajectory);
+        brake.collision_avoidable = !check.has_collision;
+        FillSelectedTimestamps(*frame, &brake);
+      } else {
+        brake.collision_avoidable = false;
+      }
+      admitted_brake_mps2 = brake.deceleration_mps2;
+    }
+    if (!admission.allowed) {
+      if (!HasRiskAtLeastImminent(*frame) &&
+          FindBrakeEvidence(*frame) == nullptr) {
+        internal->set_search_fsm_mode(SearchFsmMode::NONE);
+        selected->reason = internal->search_fsm_reason();
+        FillAvoidanceFsmDebug(*internal, escape_debug);
+        return true;
+      }
+      stitch_.valid = false;
+      ClearTargetLSlewState();
+      internal->clear_followed_escape_path();
+      internal->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+      const std::string reason =
+          "lateral admission denied: " + admission.reason;
+      internal->set_search_fsm_reason(reason);
+      *selected = std::move(brake);
+      selected->reason = reason;
+      FillAvoidanceFsmDebug(*internal, escape_debug);
+      return true;
+    }
   }
 
   const auto& free_l = workspace->search_space().lateral_free_l;
-  const bool followed_valid = internal->followed_escape_path().valid;
+  const bool followed_valid = internal->followed_escape_path().valid &&
+                              !elka_fallback;
   const bool escape_still_hits =
       followed_valid && EscapePathHasImminentCollision(*frame, *internal);
   const double followed_target_l =
@@ -1886,12 +1956,24 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
   const auto samples = SampleShiftsFromLatSearch(
       free_l, kLatSearchShiftStepM, followed_target_l, prefer_seed);
   const bool lat_search_available = !samples.empty();
-  if (followed_valid && !escape_still_hits && !hold_l_left_lat_search) {
+  const bool can_hold_followed =
+      followed_valid && !escape_still_hits && !hold_l_left_lat_search;
+  if (can_hold_followed) {
     if (FillHoldFromFollowedWithSlew(frame, selected, lat_search_available)) {
       internal->set_search_fsm_mode(SearchFsmMode::HOLD);
       return true;
     }
     stitch_.valid = false;
+  }
+
+  // ACTIVE may be waiting for boundary coverage or clear-frame confirmation.
+  // That wait alone does not request another search or longitudinal braking.
+  if (!followed_valid && !elka_fallback && !HasRiskAtLeastImminent(*frame) &&
+      FindBrakeEvidence(*frame) == nullptr) {
+    internal->set_search_fsm_mode(SearchFsmMode::NONE);
+    selected->reason = internal->search_fsm_reason();
+    FillAvoidanceFsmDebug(*internal, escape_debug);
+    return true;
   }
 
   internal->set_search_fsm_mode(SearchFsmMode::SEARCH);
@@ -1908,9 +1990,14 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
   }
 
   const RiskEvidence* fallback_evidence =
-      frame->safety_codriver_model().risk_ledger.HighestSeverityEvidence();
+      FindBrakeEvidence(*frame);
+  const double path_failure_decel =
+      ((followed_valid && !can_hold_followed) || rejected_followed_unsafe) &&
+              fallback_evidence == nullptr
+          ? LonSafetyMaxCmdDecelMps2(*frame) : -1.0;
   if (!free_l.valid) {
-    if (FillHoldFromFollowedWithSlew(frame, selected, lat_search_available)) {
+    if (can_hold_followed &&
+        FillHoldFromFollowedWithSlew(frame, selected, lat_search_available)) {
       internal->set_search_fsm_mode(SearchFsmMode::HOLD);
       return true;
     }
@@ -1927,12 +2014,13 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
             ? "lat_search unavailable, intelligent brake"
             : free_l.invalid_reason + ", intelligent brake",
         selected, LonBrakeMinDecelMps2(*frame), ego_front_offset_m,
-        config.lon_brake);
+        config.lon_brake, path_failure_decel);
     FillAvoidanceFsmDebug(*internal, escape_debug);
     return true;
   }
   if (!frame->ego_model().HasTimeTrajectory()) {
-    if (FillHoldFromFollowedWithSlew(frame, selected, lat_search_available)) {
+    if (can_hold_followed &&
+        FillHoldFromFollowedWithSlew(frame, selected, lat_search_available)) {
       internal->set_search_fsm_mode(SearchFsmMode::HOLD);
       return true;
     }
@@ -1944,13 +2032,14 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     FillIntelligentLonBrake(*frame, fallback_evidence,
                             "ego time trajectory unavailable, intelligent brake",
                             selected, LonBrakeMinDecelMps2(*frame),
-                            ego_front_offset_m, config.lon_brake);
+                            ego_front_offset_m, config.lon_brake, path_failure_decel);
     FillAvoidanceFsmDebug(*internal, escape_debug);
     return true;
   }
 
   if (samples.empty()) {
-    if (FillHoldFromFollowedWithSlew(frame, selected, lat_search_available)) {
+    if (can_hold_followed &&
+        FillHoldFromFollowedWithSlew(frame, selected, lat_search_available)) {
       internal->set_search_fsm_mode(SearchFsmMode::HOLD);
       return true;
     }
@@ -1962,15 +2051,18 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     FillIntelligentLonBrake(*frame, fallback_evidence,
                             "lat_search_space empty, intelligent brake",
                             selected, LonBrakeMinDecelMps2(*frame),
-                            ego_front_offset_m, config.lon_brake);
+                            ego_front_offset_m, config.lon_brake, path_failure_decel);
     FillAvoidanceFsmDebug(*internal, escape_debug);
     return true;
   }
-  const LateralEscapeQuinticStitch prev_published_stitch = stitch_;
-  if (!SearchFirstFeasibleLatSearch(frame, injector_->internal()->config(),
-                                    samples, search_origin_l, selected,
-                                    &stitch_, squeeze_brake_mps2_)) {
-    if (FillHoldFromFollowedWithSlew(frame, selected, lat_search_available)) {
+  const LateralEscapeQuinticStitch prev_published_stitch =
+      elka_fallback ? elka_fallback_stitch : stitch_;
+  if (!SearchFirstFeasibleLatSearch(
+          frame, injector_->internal()->config(), samples, search_origin_l,
+          selected, &stitch_, squeeze_brake_mps2_, elka_fallback_stitch,
+          admitted_brake_mps2)) {
+    if (can_hold_followed &&
+        FillHoldFromFollowedWithSlew(frame, selected, lat_search_available)) {
       internal->set_search_fsm_mode(SearchFsmMode::HOLD);
       selected->reason =
           "search found no feasible s_end l, keep followed escape";
@@ -1984,7 +2076,8 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     FillIntelligentLonBrake(
         *frame, fallback_evidence,
         "no feasible offset in lat_search_space, intelligent brake", selected,
-        LonBrakeMinDecelMps2(*frame), ego_front_offset_m, config.lon_brake);
+        LonBrakeMinDecelMps2(*frame), ego_front_offset_m, config.lon_brake,
+        path_failure_decel);
   } else {
     if (hold_l_left_lat_search) {
       internal->set_search_fsm_reason(
@@ -1995,16 +2088,31 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     StampSelectedEvidence(fallback_evidence, selected);
     double prev_l = 0.0;
     const bool prev_valid = PrevCurrentTargetL(*selected, &prev_l);
+    // Initialization and publication must use the previously issued start
+    // state, not the full-target stitch just evaluated by the search.
+    stitch_ = prev_published_stitch;
     const double current_l = ComputeSlewedCurrentTargetL(
         *frame, selected->sticky_target_l_m, prev_valid, prev_l);
+    if (!std::isfinite(current_l)) {
+      stitch_.valid = false;
+      ClearTargetLSlewState();
+      internal->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
+      internal->set_search_fsm_reason(
+          "no feasible heading-aligned initial target: brake only");
+      FillIntelligentLonBrake(
+          *frame, fallback_evidence, internal->search_fsm_reason(), selected,
+          LonBrakeMinDecelMps2(*frame), ego_front_offset_m, config.lon_brake,
+          path_failure_decel);
+      FillAvoidanceFsmDebug(*internal, escape_debug);
+      return true;
+    }
     // Search evaluated the full sticky quintic; publish from last issued
     // current_l stitch, not the unevaluated full-jump stitch.
-    stitch_ = prev_published_stitch;
     RebuildSelectedPathToCurrentL(frame, selected, current_l);
     CommitCurrentTargetL(frame, selected, prev_l, prev_valid, current_l);
     ApplyLonBrakeIfNeeded(frame, selected, /*lat_search_available=*/true,
                           ego_front_offset_m, config.lon_brake,
-                          squeeze_brake_mps2_);
+                          squeeze_brake_mps2_, admitted_brake_mps2);
     FillSelectedTimestamps(*frame, selected);
   }
   FillAvoidanceFsmDebug(*internal, escape_debug);

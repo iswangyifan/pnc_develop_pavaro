@@ -7,6 +7,7 @@
 
 #include "common/config/safety_guardian_config.h"
 #include "common/ego/ego_predicted_trajectory.h"
+#include "common/ego/planning_path_collision_result.h"
 #include "common/foundation/safety_internal.h"
 
 namespace deepway {
@@ -26,7 +27,14 @@ void RecordForwardBrakeForStopHold(const Frame& frame,
 // planning_*_buffer_m only; does not write obstacle.collision_info and does
 // not change risk-task buffers.
 bool PlanningPathHasImminentCollision(const Frame& frame,
-                                      const SafetyGuardianConfig& config);
+                                      const SafetyGuardianConfig& config,
+                                      std::vector<PathCollisionTarget>* targets = nullptr);
+
+// Evaluate once per frame and share the result through SafetyCoDriverModel.
+// Call after planning/world-model construction with the same config throughout
+// the frame. An unavailable trajectory is not a clear planning path.
+const PlanningPathCollisionResult& EvaluatePlanningPathCollision(
+    Frame& frame, const SafetyGuardianConfig& config);
 
 // Same geometric imminent check on a predicted trajectory with the caller's
 // config buffers and a fixed 2.0s TTC (escape / non-planning callers).
@@ -34,6 +42,14 @@ bool PlanningPathHasImminentCollision(const Frame& frame,
 bool PredictedTrajectoryHasImminentCollision(
     const EgoPredictedTrajectory& predicted, const Frame& frame,
     const SafetyGuardianConfig& config);
+
+// Caller-specified horizon for action admission. Uses risk-task buffers,
+// current_escape_occ_enabled and excludes targets currently behind the ego.
+bool QueryResponsePathCollision(const EgoPredictedTrajectory& predicted,
+                                const Frame& frame,
+                                const SafetyGuardianConfig& config,
+                                double horizon_sec,
+                                std::vector<PathCollisionTarget>* targets);
 
 // Followed/regenerated escape path still has geometric imminent collision.
 bool EscapePathHasImminentCollision(const Frame& frame,
@@ -47,16 +63,18 @@ bool HasRiskAtLeastImminent(const Frame& frame);
 // must not arm the lateral SearchFSM; their response is brake/alarm only.
 bool HasImminentLateralSteeringRisk(const Frame& frame);
 
-// Effective lateral admission gate; existing lateral avoidance is exempt
-// until its IDLE transition. Curvature freshness/hysteresis still updates.
+// Effective lateral admission gate; existing lateral avoidance and IMMINENT+
+// road departure at ACTIVE entry are exempt until IDLE. Curvature updates.
 bool UpdateTightCurveBrakeOnly(const Frame& frame, SafetyInternal* internal);
 
 // Search FSM outer IDLE/ACTIVE, once per frame.sequence_num() (C1/C2).
 // SEARCH/HOLD/BRAKE_ONLY inside ACTIVE is decided by TrajectorySearchTask.
-SearchFsmState UpdateSearchFsm(const Frame& frame, SafetyInternal* internal);
+// Pending separation braking must be updated by search before exit evaluation.
+SearchFsmState UpdateSearchFsm(Frame& frame, SafetyInternal* internal,
+                              bool separation_brake_pending = false);
 
 // True while the FSM is ACTIVE. Same once-per-sequence transition as Update.
-bool IsSearchFsmActive(const Frame& frame, SafetyInternal* internal);
+bool IsSearchFsmActive(Frame& frame, SafetyInternal* internal);
 
 }  // namespace safety_guardian
 }  // namespace deepway

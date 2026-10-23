@@ -136,6 +136,9 @@ bool ObstacleSelector::Select(
   if (!EudmTimeOrigin(eudm_scenario_, &eudm_t0_)) {
     eudm_scenario_ = nullptr;
   }
+  pred_t0_ = FLAGS_enable_obstacle_time_alignment
+                 ? frame->planning_start_point().relative_time()
+                 : 0.0;
   // 关掉就用感知的原始预测。推演照查不误：后方目标放行和车道线约束还得靠它。
   const bool use_eudm_pred = config_.constraint_config().use_eudm_prediction();
   const auto& obstacles =
@@ -309,7 +312,7 @@ bool ObstacleSelector::Select(
     // 预测末点时刻：GetPointAtTime 超出末点会返回末点本身，读它的
     // relative_time 就拿到有效长度，预测长过 horizon 时正好等于 horizon
     const double pred_end =
-        obs_ptr->GetPointAtTime(horizon_ * dt_).relative_time();
+        obs_ptr->GetPointAtTime(pred_t0_ + horizon_ * dt_).relative_time();
     for (int i = 0; i <= horizon_; ++i) {
       const double t = i * dt_;
       State pred_state;
@@ -319,7 +322,7 @@ bool ObstacleSelector::Select(
         continue;
       }
       obs.prediction.emplace_back(RawPredictionAt(
-          *obs_ptr, t, dt_, pred_end,
+          *obs_ptr, pred_t0_ + t, dt_, pred_end,
           obs.prediction.empty() ? nullptr : &obs.prediction.back()));
     }
 
@@ -327,7 +330,8 @@ bool ObstacleSelector::Select(
     if (use_eudm_pred && eudm_traj != nullptr) {
       double max_dev = 0.0;
       for (int i = 0; i <= horizon_; ++i) {
-        const pnc::TrajectoryPoint p = obs_ptr->GetPointAtTime(i * dt_);
+        const pnc::TrajectoryPoint p =
+            obs_ptr->GetPointAtTime(pred_t0_ + i * dt_);
         max_dev = std::max(
             max_dev, std::hypot(obs.prediction[i](0) - p.path_point().x(),
                                 obs.prediction[i](1) - p.path_point().y()));

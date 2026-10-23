@@ -79,6 +79,14 @@ bool TimeWindowEnabled(double max_consider_time_sec) {
   return std::isfinite(max_consider_time_sec) && max_consider_time_sec >= 0.0;
 }
 
+bool PointAfterQueryStart(const WorldModelTrajectoryPoint& point,
+                          double min_consider_time_sec) {
+  return !std::isfinite(min_consider_time_sec) ||
+         min_consider_time_sec <= 0.0 ||
+         !geom::IsFinite(point.relative_time) ||
+         point.relative_time + geom::kEpsilon >= min_consider_time_sec;
+}
+
 bool PointInsideTimeWindow(const WorldModelTrajectoryPoint& point,
                            double max_consider_time_sec) {
   if (!TimeWindowEnabled(max_consider_time_sec)) {
@@ -236,6 +244,22 @@ WorldModelTrajectoryPoint ClipSegmentEndToTime(
   }
   const double ratio =
       geom::Clamp((max_consider_time_sec - start.relative_time) / dt, 0.0, 1.0);
+  return InterpolateTrajectoryPoint(start, end, ratio);
+}
+
+WorldModelTrajectoryPoint ClipSegmentStartToTime(
+    const WorldModelTrajectoryPoint& start,
+    const WorldModelTrajectoryPoint& end, double min_consider_time_sec) {
+  if (PointAfterQueryStart(start, min_consider_time_sec) ||
+      !geom::IsFinite(end.relative_time)) {
+    return start;
+  }
+  const double dt = end.relative_time - start.relative_time;
+  if (dt <= geom::kEpsilon) {
+    return start;
+  }
+  const double ratio =
+      geom::Clamp((min_consider_time_sec - start.relative_time) / dt, 0.0, 1.0);
   return InterpolateTrajectoryPoint(start, end, ratio);
 }
 
@@ -1500,6 +1524,7 @@ CollisionQueryResult QueryPathCollision(
     const auto& point = trajectory_points.front();
     if (IsUsableCollisionTrajectoryPoint(point) && point.s >= 0.0 &&
         point.s <= options.max_consider_path_s_m &&
+        PointAfterQueryStart(point, options.min_consider_time_sec) &&
         PointInsideTimeWindow(point, options.max_consider_time_sec)) {
       evaluate_segment(point, point);
     }
@@ -1519,7 +1544,12 @@ CollisionQueryResult QueryPathCollision(
     }
     const WorldModelTrajectoryPoint clipped_end =
         ClipSegmentEndToTime(start, end, options.max_consider_time_sec);
-    if (!evaluate_segment(start, clipped_end)) {
+    if (!PointAfterQueryStart(clipped_end, options.min_consider_time_sec)) {
+      continue;
+    }
+    const WorldModelTrajectoryPoint clipped_start =
+        ClipSegmentStartToTime(start, clipped_end, options.min_consider_time_sec);
+    if (!evaluate_segment(clipped_start, clipped_end)) {
       return result;
     }
   }

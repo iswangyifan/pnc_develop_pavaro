@@ -9,8 +9,10 @@
 
 #include "common/ego/ego_model.h"
 #include "common/logger.h"
+#include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_evidence_builder.h"
 #include "common/scene/scene_context.h"
+#include "common/truck_config/truck_config_provider.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -18,6 +20,13 @@ namespace {
 
 // Chassis VehicleBodyInfo.IptsFuncModeReq::TRAJ_FOLLOW.
 constexpr uint32_t kIptsTrajectoryFollowModeReq = 2;
+// LaneChangeStatus.status
+constexpr uint32_t kLaneChangePrepare = 2;
+constexpr uint32_t kLaneChangeActive = 3;
+// StageType::EMERGENCY_PULL_OVER_LANE_CHANGE
+constexpr uint32_t kEmergencyPullOverLaneChangeStage = 20;
+constexpr uint32_t kTurnSignalLeft = 1;
+constexpr uint32_t kTurnSignalRight = 2;
 
 bool ShouldSkipCrosslaneInFollow(const EgoModel& ego,
                                  const PlanningMonitorConfig& config) {
@@ -29,6 +38,92 @@ bool ShouldSkipCrosslaneInFollow(const EgoModel& ego,
     return false;
   }
   return chassis.ipts_function_mode_req == kIptsTrajectoryFollowModeReq;
+}
+
+bool IsLaneChangeIntent(const PrimaryPlanningBehavior& planning) {
+  if (planning.lane_change_status == kLaneChangePrepare ||
+      planning.lane_change_status == kLaneChangeActive) {
+    return true;
+  }
+  return planning.stage_type == kEmergencyPullOverLaneChangeStage;
+}
+
+bool IsExclusiveTurnSignalActive(const Frame& frame) {
+  const auto& chassis = frame.input_snapshot().chassis_snapshot;
+  if (chassis.has_vehicle_body_info()) {
+    const auto& body = chassis.vehicle_body_info();
+    const bool left = body.left_turn_signal();
+    const bool right = body.right_turn_signal();
+    if (left != right) {
+      return true;
+    }
+  }
+  if (!frame.primary_driver_model().HasPlanningBehavior()) {
+    return false;
+  }
+  const uint32_t signal = frame.primary_driver_model().Planning().turn_signal;
+  return signal == kTurnSignalLeft || signal == kTurnSignalRight;
+}
+
+bool ResolvePathKappa(const Frame& frame, const EgoState* ego_state,
+                      double* kappa) {
+  if (kappa == nullptr) {
+    return false;
+  }
+  *kappa = 0.0;
+  if (frame.primary_driver_model().HasPlanningTrajectory()) {
+    const auto& traj = frame.primary_driver_model().QueryPlanningTrajectory();
+    for (const auto& point : traj) {
+      if (!std::isfinite(point.kappa)) {
+        continue;
+      }
+      if (point.relative_time + 1.0e-3 < 0.0) {
+        continue;
+      }
+      *kappa = point.kappa;
+      return true;
+    }
+    for (const auto& point : traj) {
+      if (std::isfinite(point.kappa)) {
+        *kappa = point.kappa;
+        return true;
+      }
+    }
+  }
+  if (ego_state != nullptr && ego_state->valid &&
+      std::isfinite(ego_state->yaw_rate) &&
+      std::isfinite(ego_state->speed_mps) && ego_state->speed_mps > 1.0) {
+    *kappa = ego_state->yaw_rate / ego_state->speed_mps;
+    return std::isfinite(*kappa);
+  }
+  return false;
+}
+
+PlannerSwayContext BuildSwayContext(const Frame& frame,
+                                    const PlanningMonitorConfig& config,
+                                    const EgoGeometryConfig& ego_geometry) {
+  PlannerSwayContext context;
+  context.ego_front_offset_m = ego_geometry.ego_front_offset_m;
+  context.ego_rear_offset_m = ego_geometry.ego_rear_offset_m;
+  context.ego_half_width_m = ego_geometry.ego_half_width_m;
+
+  bool intent = false;
+  if (config.sway_suppress_on_lane_change &&
+      frame.primary_driver_model().HasPlanningBehavior() &&
+      IsLaneChangeIntent(frame.primary_driver_model().Planning())) {
+    intent = true;
+  }
+  if (config.sway_suppress_on_turn_signal &&
+      IsExclusiveTurnSignalActive(frame)) {
+    intent = true;
+  }
+  context.lane_change_intent_active = intent;
+
+  if (frame.primary_driver_model().HasPlanningTrajectory()) {
+    context.planning_path =
+        &frame.primary_driver_model().QueryPlanningTrajectory();
+  }
+  return context;
 }
 
 bool ShouldSuppressRoadDepartureForToll(const SceneContext& scene,
@@ -166,13 +261,14 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
                             ego_speed_mps > config.min_ego_speed_mps;
   const bool sway_speed_ok = std::isfinite(ego_speed_mps) &&
                              ego_speed_mps > config.sway_min_ego_speed_mps;
-  // Soft ay veto inside PlannerSwayCheck (strong opposite ay only).
   const auto& chassis = ego_model.chassis;
-  if (chassis.steer_angle_valid && sway_speed_ok) {
-    const EgoState* ego_state =
-        ego_model.HasState() ? &ego_model.State() : nullptr;
-    const auto sway =
-        sway_check_.Check(timestamp_sec, chassis, config, ego_state);
+  *frame->mutable_planner_sway_debug() = PlannerSwayDebug{};
+  if (sway_speed_ok) {
+    const PlannerSwayContext sway_context =
+        BuildSwayContext(*frame, config, guardian_config.ego_geometry);
+    const auto sway = sway_check_.Check(
+        timestamp_sec, ego_model, config, sway_context,
+        frame->mutable_planner_sway_debug());
     if (!config.sway_upgrade_enabled) {
       sway_brake_hold_.Reset();
     }
@@ -196,7 +292,7 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     } else {
       RecordIssue(held_warn, frame);
     }
-  } else if (chassis.steer_angle_valid) {
+  } else {
     sway_check_.Reset();
   }
   if (ShouldSkipCrosslaneInFollow(ego_model, config)) {
@@ -212,15 +308,37 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     alarms->ego_crosslane_warn.active = crosslane.triggered;
     RecordIssue(HoldIssue(&crosslane_hold_, crosslane, timestamp_sec), frame);
   }
-  if (ego_model.HasState()) {
+  if (ego_model.HasState() || chassis.steer_angle_valid) {
+    HardSteeringContext hard_context;
+    const double wheel_base =
+        pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+    hard_context.wheelbase_m =
+        std::isfinite(wheel_base) && wheel_base >= 1.0 ? wheel_base : 5.9;
+    const double steering_ratio =
+        pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+    hard_context.steering_ratio =
+        std::isfinite(steering_ratio) && steering_ratio > 1.0e-3
+            ? steering_ratio
+            : 18.0;
+    const EgoState* ego_state =
+        ego_model.HasState() ? &ego_model.State() : nullptr;
+    double path_kappa = 0.0;
+    if (ResolvePathKappa(*frame, ego_state, &path_kappa)) {
+      hard_context.path_kappa = path_kappa;
+      hard_context.path_kappa_valid = true;
+    }
+    const double hard_speed_mps =
+        ego_model.SpeedMpsOr(ego_state != nullptr ? ego_state->speed_mps : 0.0);
     const auto hard_steering = hard_steering_check_.Check(
-        timestamp_sec, ego_model.State(), chassis, config);
+        timestamp_sec, hard_speed_mps, chassis, config, &hard_context);
     if (hard_steering.triggered) {
       AWARN << "PlanningMonitorHardSteering " << hard_steering.reason;
     }
     alarms->ego_hard_steering_warn.active = hard_steering.triggered;
     RecordIssue(HoldIssue(&hard_steering_hold_, hard_steering, timestamp_sec),
                 frame);
+  } else {
+    hard_steering_check_.Reset();
   }
   PlanningMonitorCheckResult road_departure;
   if (ShouldSuppressRoadDepartureForToll(world_model.scene_context, config)) {
@@ -229,8 +347,18 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   } else if (!ego_speed_ok) {
     road_departure_check_.Reset();
   } else {
+    // The prediction report window must never fall below the ELKA arming
+    // threshold, or a future departure could not escalate to IMMINENT and ELKA
+    // could never arm. A non-positive window means "report any hit", so it is
+    // left untouched.
+    PlanningMonitorConfig check_config = config;
+    if (check_config.road_departure_prediction_report_ttc_sec > 0.0) {
+      check_config.road_departure_prediction_report_ttc_sec = std::max(
+          check_config.road_departure_prediction_report_ttc_sec,
+          guardian_config.elka.prediction_imminent_ttc_sec);
+    }
     road_departure =
-        road_departure_check_.Check(*frame, config, ego_half_width_m);
+        road_departure_check_.Check(*frame, check_config, ego_half_width_m);
   }
   alarm->active = road_departure.triggered;
   RecordIssue(HoldIssue(&road_departure_hold_, road_departure, timestamp_sec),
