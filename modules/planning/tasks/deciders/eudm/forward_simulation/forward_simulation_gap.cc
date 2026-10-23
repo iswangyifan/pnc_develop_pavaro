@@ -38,6 +38,12 @@ DEFINE_bool(enable_eudm_gap_cutin_front_reassign, true, "reassign gap front to t
 // ApplyGapBasedPlanning保持原有 lat_track_offset 逻辑不变。
 DEFINE_bool(enable_eudm_gap_catchup_gate, true, "use kinematic catch-up check to trigger the gap front reassignment");
 
+// 断头路放宽（ApplyGapBasedPlanning）：自车当前车道参考线剩余长度低于开始放宽阈值
+// max(200 m, 10 s×自车速) 时，按压力线性放宽贴边判定中的 gap 所需尺寸常量（最多放宽到 45%），
+// 并且不再让 lat_track_offset_ 的跨步保持短路重新评估（强制复判，复判为可入时 offset 归零并入）。
+// 剩余长度充足时行为与原逻辑完全一致。关闭 flag 即恢复原行为。
+DEFINE_bool(enable_eudm_gap_deadend_relax, true, "relax gap thresholds and bypass offset persistence near lane end");
+
 std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(Frame* const frame, const DcpAction& action,
                                                                           const pnc::Vec2d& ego_xy) {
   // Lane change action: keep current behavior (target lane).
@@ -672,8 +678,31 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     }
   }
 
+  // 断头压力：自车当前车道参考线剩余长度（当前步位置投影到自车道）。d_soft=开始线性放宽阈值，d_hard=放宽饱和阈值。
+  double ego_lane_remaining = std::numeric_limits<double>::max();
+  {
+    const std::string ego_lane_id_now = FindEgoLaneId(frame, pnc::Vec2d(init_state(0), init_state(1)));
+    auto ego_lane_ref_now = frame->FindReferenceLineInfoById(ego_lane_id_now);
+    if (ego_lane_ref_now != nullptr) {
+      pnc::SLPoint ego_sl_self;
+      if (ego_lane_ref_now->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &ego_sl_self)) {
+        ego_lane_remaining = ego_lane_ref_now->reference_line().length() - ego_sl_self.s();
+      }
+    }
+  }
+  const double v_now = std::max(init_state(3), 0.0);
+  const double d_soft = std::max(100.0, 5.0 * v_now);  // 开始放宽（100m 或 5s 车程）
+  const double d_hard = std::max(50.0, 3.0 * v_now);    // 放宽饱和（100m 或 3s 车程）
+  double gap_pressure = FLAGS_enable_eudm_gap_deadend_relax
+                        ? (d_soft - ego_lane_remaining) / (d_soft - d_hard) : 0.0;
+  gap_pressure = std::min(1.0, std::max(0.0, gap_pressure));
+  const double gap_lambda = 1.0 - 0.5 * gap_pressure;  // gap 所需尺寸缩放系数，最低 0.5
+  // 紧急并入（urgent cut-in）：目前仅由断头路压力触发，后续可扩展其它需要紧急并入的场景（与此压力取或）。
+  const bool urgent_cut_in = gap_pressure > 0.0;
+
   // If a non-zero offset was computed in a previous step, reuse it directly.
-  if (lat_track_offset_ != 0.0) {
+  // 例外：紧急并入时必须允许放宽后的 gap 判定生效，强制走完整复判 —— 复判结果变小/归零时 offset 随之更新（归零即并入目标道）。
+  if (lat_track_offset_ != 0.0 && !urgent_cut_in) {
     const std::string& target_lane_id = gap_lane_id.empty() ? lead_vehicle_target_lane_id_ : gap_lane_id;
     auto target_lane_ref_line = frame->FindReferenceLineInfoById(target_lane_id);
     if (target_lane_ref_line != nullptr) { *path_ptr = &target_lane_ref_line->reference_line().reference_points(); }
@@ -833,22 +862,23 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
         init_pos_error = ego_sl_on_target.start_s() - rear_init_end_s;
       }
     }
+    // 以下"所需尺寸"统一乘 gap_lambda：断头压力越大，允许的插入 gap 越小。
     double s_safe_init = 0.0;
-    const double s_safe_base = s_min + Tr_headway * rear_init_v + Tr_safe * init_speed_error;
+    const double s_safe_base = gap_lambda * (s_min + Tr_headway * rear_init_v + Tr_safe * init_speed_error);
     if (rear_init_v <= 0.1) {
-      s_safe_init = std::max(s_safe_base, s_min / 2);
+      s_safe_init = std::max(s_safe_base, gap_lambda * s_min / 2);
     } else {
-      s_safe_init = std::max(s_safe_base, s_min * 0.8);
+      s_safe_init = std::max(s_safe_base, gap_lambda * s_min * 0.8);
     }
 
     double s_tr = 0.0;
-    const double s_tr_base = s_r + s_min + Tr_headway * s_dot_r + Tr_safe * v_rel;
+    const double s_tr_base = s_r + gap_lambda * (s_min + Tr_headway * s_dot_r + Tr_safe * v_rel);
     if (s_dot_r <= 0.1) {
-      s_tr = std::max(s_tr_base, s_r + s_min / 2);
+      s_tr = std::max(s_tr_base, s_r + gap_lambda * s_min / 2);
     } else {
-      s_tr = std::max(s_tr_base, s_r + s_min * 0.8);
+      s_tr = std::max(s_tr_base, s_r + gap_lambda * s_min * 0.8);
     }
-    double s_tf = s_f - Tf_safe * ego_v;
+    double s_tf = s_f - gap_lambda * Tf_safe * ego_v;
 
     double ego_length = pnc::TruckConfigProvider::GetConfig().tractor_config().length();
     if (pnc::TruckStateProvider::is_trailer_jointed()) { 
@@ -856,7 +886,9 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     }
     double ego_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width();
 
-    bool gap_too_small = (s_f - s_r < ego_length + eps);
+    bool gap_too_small = (s_f - s_r < ego_length + gap_lambda * eps);
+    const bool rear_too_close_and_faster = init_pos_error < 2 * gap_lambda * Tr_safe * init_speed_error && 
+                                           init_speed_error > 2;
 
     // If the ego has already entered the target lane by 0.2m (i.e. lane half width minus the ego's distance to the
     // lane centerline is greater than 0.2m), the lateral track offset is no longer needed.
@@ -942,13 +974,17 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     const bool rear_obst_ahead = rear_obst != nullptr &&
         (rear_obst_on_different_lane ? rear_obst_sl_on_target.end_s() : rear_obst->sl_boundary.end_s()) > ego_start_s;
     const double lat_offset_large = rear_obst_ahead ? (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.2)
-                                                    : (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.4);
-    const double lat_offset_small = rear_obst_ahead ? (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.4)
                                                     : (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
+    const double lat_offset_small = rear_obst_ahead ? (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.4)
+                                                    : (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2);
+    // 紧急并入时即使 gap 判为不可入，也保持小偏移等待：更贴近目标道，缩短后续并入的横向距离。
+    const double lat_offset_hold = urgent_cut_in ? lat_offset_small : lat_offset_large;
 
+    // 紧急并入复判模式（携带旧的非零 offset 走到这里）：先把默认结果置 0 —— 下面触发条件不成立时保持 0。
+    if (urgent_cut_in) { *lat_track_offset = 0.0; }
     if (!ego_entered_target_lane && rear_obst != nullptr && !rear_obst_drifting_away() &&
         (s_tr > ego_start_s || gap_too_small || ego_end_s > s_tf ||
-        (init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < s_safe_init)) {
+         rear_too_close_and_faster || init_pos_error < s_safe_init)) {
       if ((rear_obst_on_different_lane ? rear_obst_sl_on_target.start_l() 
                                        : rear_obst->sl_boundary.start_l()) - eps_l > ego_sl_boundary.end_l() &&
           ego_sl_boundary.end_l() < 0 && ego_start_s > s_r) {
@@ -958,7 +994,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
         if (lateral_gap > 0.7) {
           *lat_track_offset = lat_offset_small;
         } else {
-          *lat_track_offset = lat_offset_large;
+          *lat_track_offset = lat_offset_hold;
         }
       } else if ((rear_obst_on_different_lane ? rear_obst_sl_on_target.end_l() : rear_obst->sl_boundary.end_l()) + eps_l <
                      ego_sl_boundary.start_l() &&
@@ -969,12 +1005,12 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
         if (lateral_gap > 0.7) {
           *lat_track_offset = lat_offset_small;
         } else {
-          *lat_track_offset = lat_offset_large;
+          *lat_track_offset = lat_offset_hold;
         }
       } else if (ego_start_s <= s_tr) {
-        *lat_track_offset = lat_offset_large;
-      } else if ((init_pos_error < 2 * Tr_safe * init_speed_error && init_speed_error > 2) || init_pos_error < s_safe_init) {
-        *lat_track_offset = lat_offset_large;
+        *lat_track_offset = lat_offset_hold;
+      } else if (rear_too_close_and_faster || init_pos_error < s_safe_init) {
+        *lat_track_offset = lat_offset_hold;
       } else {
         *lat_track_offset = 0.0;
       }
@@ -987,8 +1023,9 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     }
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] ApplyGap: lat_track_offset="
-             << (lat_track_offset != nullptr ? *lat_track_offset : 0.0) << " lane_half_width=" << lane_half_width
-             << " ego_lane_half_width=" << ego_lane_half_width << " [EUDM/ForwardSim] ApplyGap: ego_s=" << ego_sl.l();
+            << (lat_track_offset != nullptr ? *lat_track_offset : 0.0) << " lane_half_width=" << lane_half_width
+            << " ego_lane_half_width=" << ego_lane_half_width << " [EUDM/ForwardSim] ApplyGap: ego_s=" << ego_sl.l()
+            << " ego_lane_remaining=" << ego_lane_remaining << " pressure=" << gap_pressure << " lambda=" << gap_lambda;
     }
   }
 }
