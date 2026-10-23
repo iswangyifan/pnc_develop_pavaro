@@ -134,6 +134,128 @@ EgoModel MakeEgo(double speed_mps) {
   return ego;
 }
 
+bool ContainsL(const std::vector<LateralLInterval>& intervals, double l) {
+  for (const auto& interval : intervals) {
+    if (interval.l_min <= l && l <= interval.l_max) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void TestRearVehiclePreservesCurrentEgoLOnFutureEntry() {
+  for (double reference_y : {-0.8, 0.218735}) {
+    for (int frame : {61, 62}) {
+      WorldModel world;
+      AddStraightLeadReferenceLine(&world);
+      for (auto& point : world.lead_reference_line.points) {
+        point.y = reference_y;
+      }
+      const bool entered = frame == 62;
+      auto rear = MakeMovingBox(9735, entered ? -16.643365 : -16.978883,
+                                entered ? -0.803922 : -0.874634,
+                                entered ? 7.918171 : 7.945683);
+      rear.type = WorldModelObstacle::ObstacleType::VEHICLE;
+      rear.length = entered ? 4.353777 : 4.318821;
+      rear.width = entered ? 1.802881 : 1.796448;
+      AddProcessedObstacle(&world, rear);
+      const auto space = BuildLateralFreeLSpace(
+          world, MakeEgo(entered ? 3.939211 : 4.211298), 6.521, -1.454,
+          1.275, 0.2, 0.2, 0.6, 6.0);
+      ExpectTrue(space.valid, "rear future-entry scene should be valid");
+      ExpectNear(space.ego_l_m, -reference_y, 1.0e-6,
+                 "protect actual ego l rather than reference l=0");
+      ExpectTrue(ContainsL(space.lat_search_space, space.ego_l_m),
+                 "rear prediction entering the window must keep ego l searchable");
+    }
+  }
+}
+
+void TestRearVehicleKeepsOccupancyOutsideEgoCorridor() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  auto rear = MakeMovingBox(9735, -7.0, 0.0, 8.0);
+  rear.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  rear.width = 10.0;
+  AddProcessedObstacle(&world, rear);
+  const auto space = BuildLateralFreeLSpace(
+      world, MakeEgo(4.0), 6.521, -1.454, 1.275, 0.2, 0.2, 0.6, 6.0);
+  ExpectTrue(space.valid && ContainsL(space.lat_search_space, space.ego_l_m),
+             "rear-only occupancy leaves a usable center interval after inset");
+  ExpectTrue(ContainsL(space.occupied, -3.0) &&
+                 ContainsL(space.occupied, 3.0),
+             "rear vehicles still occupy l outside the current ego corridor");
+  for (const auto& interval : space.lat_search_space) {
+    ExpectTrue(interval.l_max - interval.l_min >= 0.1,
+               "ego protection must survive minimum-width filtering and splitting");
+  }
+}
+
+void TestOtherOccupancyCanStillExcludeCurrentEgoL() {
+  for (const std::string kind : {"front_vehicle", "overlapping_vehicle",
+                                 "rear_pedestrian", "rear_barrier",
+                                 "road_boundary"}) {
+    WorldModel world;
+    AddStraightLeadReferenceLine(&world);
+    auto rear = MakeMovingBox(9735, -7.0, 0.0, 8.0);
+    rear.type = WorldModelObstacle::ObstacleType::VEHICLE;
+    AddProcessedObstacle(&world, rear);
+    if (kind == "road_boundary") {
+      AddRoadBoundary(&world, "left_boundary", 0.5);
+    } else {
+      const bool behind = kind == "rear_pedestrian" || kind == "rear_barrier";
+      const double other_x = behind ? -5.0 :
+                             kind == "front_vehicle" ? 5.0 : -2.0;
+      auto other = MakeMovingBox(2, other_x, 0.0, 4.0);
+      other.type = kind == "rear_pedestrian"
+                       ? WorldModelObstacle::ObstacleType::PEDESTRIAN
+                       : kind == "rear_barrier"
+                             ? WorldModelObstacle::ObstacleType::BARRIER
+                             : WorldModelObstacle::ObstacleType::VEHICLE;
+      AddProcessedObstacle(&world, other);
+    }
+    const auto space = BuildLateralFreeLSpace(
+        world, MakeEgo(4.0), 6.521, -1.454, 1.275, 0.2, 0.2, 0.6, 6.0);
+    ExpectTrue(space.valid &&
+                   !ContainsL(space.lat_search_space, space.ego_l_m),
+               kind + " must still exclude ego l alongside a protected rear vehicle");
+  }
+}
+
+void TestRearVehicleProtectionUsesCurrentBodyAndActiveRear() {
+  struct Case {
+    double rear_x;
+    double length;
+    double width;
+    double heading;
+    bool is_static;
+    bool protected_l;
+  };
+  for (const auto& sample : std::vector<Case>{
+           {-1.454, 2.0, 2.0, 0.0, false, true},
+           {-1.454, 2.0, 2.0, 0.0, true, true},
+           {-12.0, 2.0, 2.0, 0.0, false, false},
+           {-1.454, 10.0, 2.0, 0.0, false, false},
+           {-1.454, 2.0, 10.0, std::acos(-1.0) * 0.5, false, false}}) {
+    WorldModel world;
+    AddStraightLeadReferenceLine(&world);
+    auto vehicle = MakeMovingBox(9735, -5.0, 0.0, 0.0);
+    vehicle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+    vehicle.length = sample.length;
+    vehicle.width = sample.width;
+    vehicle.heading = sample.heading;
+    vehicle.is_static = sample.is_static;
+    AddProcessedObstacle(&world, vehicle);
+    const auto space = BuildLateralFreeLSpace(
+        world, MakeEgo(0.0), 6.521, sample.rear_x,
+        1.275, 0.2, 0.2, 0.6, 6.0);
+    ExpectTrue(space.valid &&
+                   ContainsL(space.lat_search_space, space.ego_l_m) ==
+                       sample.protected_l,
+               "rear protection uses the whole current vehicle body and active rear");
+  }
+}
+
 void TestFreeLSplitsAroundTwoObstaclesInsideBoundaries() {
   WorldModel world_model;
   AddStraightLeadReferenceLine(&world_model);
@@ -2219,6 +2341,11 @@ int main(int argc, char** argv) {
   FLAGS_truck_config_file =
       source_path.substr(0, source_path.find_last_of('/')) +
       "/../../../configs/common/truck_config.pb.txt";
+  deepway::safety_guardian::TestRearVehiclePreservesCurrentEgoLOnFutureEntry();
+  deepway::safety_guardian::TestRearVehicleKeepsOccupancyOutsideEgoCorridor();
+  deepway::safety_guardian::TestOtherOccupancyCanStillExcludeCurrentEgoL();
+  deepway::safety_guardian::
+      TestRearVehicleProtectionUsesCurrentBodyAndActiveRear();
   deepway::safety_guardian::TestFreeLSplitsAroundTwoObstaclesInsideBoundaries();
   deepway::safety_guardian::TestLatSearchUsesConfiguredHalfWidthAndBuffer();
   deepway::safety_guardian::TestLatSearchKeepsNearestGapEachSide();

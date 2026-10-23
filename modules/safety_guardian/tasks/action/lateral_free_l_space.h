@@ -33,6 +33,11 @@ namespace safety_guardian {
 // lateral_escape.occupied_obstacle_buffer_m). lateral_domain_m clips
 // occupied/passable to [-domain, +domain] (SearchSpaceTask passes
 // lateral_escape.lateral_domain_m; <=0 falls back to 12).
+// Vehicles whose entire current uninflated body is behind ego_rear_x_m have
+// their own occupied l trimmed around the current ego l, preserving a usable
+// center interval after the half-width/buffer inset and minimum-width filter.
+// Their occupancy outside that strip is retained. Other obstacles and road
+// boundaries remain free to exclude the current ego l.
 // Road boundaries and OCC guardrails extend occupied l inward by
 // boundary_buffer_m (SearchSpaceTask passes occupied_boundary_buffer_m).
 // Additionally shift each boundary sample inward along its local normal by
