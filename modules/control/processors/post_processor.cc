@@ -88,12 +88,12 @@ bool PostProcessor::Proc(const LocalView &local_view,
 
     ADEBUG << "ESTOP, speed: "
            << local_view.chassis_info->vehicle_speed_info().speed();
-    if (local_view.chassis_info->vehicle_speed_info().speed() < 0.3) {
-      control_command->set_gear(pnc::GearPosition::GEAR_N);
-      ADEBUG << "ESTOP, full stop, set gear to N";
-    } else {
-      control_command->set_gear(pnc::GearPosition::GEAR_D);
-    }
+    // if (local_view.chassis_info->vehicle_speed_info().speed() < 0.3) {
+    //   control_command->set_gear(pnc::GearPosition::GEAR_N);
+    //   ADEBUG << "ESTOP, full stop, set gear to N";
+    // } else {
+    //   control_command->set_gear(pnc::GearPosition::GEAR_D);
+    // }
   }
   const auto hnp_status = local_view.hnp_status->status();
   if (hnp_status == pnc::HNPStatus::HNP_OFF ||

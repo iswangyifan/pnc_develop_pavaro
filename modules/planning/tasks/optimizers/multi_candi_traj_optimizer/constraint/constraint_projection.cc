@@ -176,6 +176,13 @@ void ConstraintProjection::ControlBounds(const Control& u_prev, const double v,
   } else if (steer < 0.0) {
     hi_steer = std::max(hi_steer, std::min(steer + unwind_step, 0.0));
   }
+  // Lateral jerk alone permits excessive steering changes at low speed.
+  // Always enforce the vehicle's mechanical steering-wheel rate limit.
+  const double mechanical_step =
+      truck_config_.tractor_config().max_steer_angle_rate() / 180.0 * M_PI /
+      truck_config_.tractor_config().steer_ratio() * dt_;
+  lo_steer = std::max(lo_steer, steer - mechanical_step);
+  hi_steer = std::min(hi_steer, steer + mechanical_step);
   (*lo)(1) = pnc::Clamp(lo_steer, u_min_(1), u_max_(1));
   (*hi)(1) = pnc::Clamp(hi_steer, u_min_(1), u_max_(1));
 }
