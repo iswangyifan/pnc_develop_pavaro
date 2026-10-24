@@ -398,9 +398,11 @@ class ConstraintProjection {
   EgoFootprints ego_footprints_;
   EgoFootprints occ_footprints_;
   EgoFootprints small_footprints_;
+  EgoFootprints vulnerable_footprints_;
   double ego_reach_ = 0.0;
   double occ_reach_ = 0.0;
   double small_reach_ = 0.0;
+  double vulnerable_reach_ = 0.0;
 
   // 每步的安全半平面 n·x >= b。BuildStepConstraints 建一次，ADMM 内只读。
   std::vector<std::vector<HalfPlane>> step_half_planes_;

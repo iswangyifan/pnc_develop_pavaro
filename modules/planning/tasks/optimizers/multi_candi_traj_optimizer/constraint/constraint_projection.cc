@@ -1045,8 +1045,8 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   bounds.avoid_max += recovery(1);
 
   // 过去时要留出舒适余量，只留硬间距就会贴着它并排开。
-  double margin =
-      SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3));
+  double margin = SpeedDependentLatMargin(config_.constraint_config(),
+                                          X_ref[0](3), obs.vulnerable());
   if (IsStaticSmall(obs)) {
     margin = std::max(0.0, margin - kSmallLatMarginCut);
   }
@@ -1361,7 +1361,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
           ? pnc::Clamp(SignedDistance(obs.geo_polys[0], X_ref[0].head<2>()),
                        0.0,
                        SpeedDependentLatMargin(config_.constraint_config(),
-                                               X_ref[0](3)))
+                                               X_ref[0](3), obs.vulnerable()))
           : 0.0;
   // 碰撞多边形已含纵向余量，跟车时距只补超出的部分。
   const double closing_extra_gap =
@@ -1767,6 +1767,8 @@ void ConstraintProjection::BuildCollisionPolygons(
   occ_reach_ = 0.0;
   small_footprints_ = EgoFootprints();
   small_reach_ = 0.0;
+  vulnerable_footprints_ = EgoFootprints();
+  vulnerable_reach_ = 0.0;
 
   // 复用判据要比后向伸出，预先算好，别在每 (障碍物, 步) 上重算。
   std::vector<double> rear_reach(X_ref.size());
@@ -1802,16 +1804,29 @@ void ConstraintProjection::BuildCollisionPolygons(
           MakeEgoFootprints(truck_config_, X_ref, lon_margin, small_lat);
       small_reach_ = EgoCollisionReach(truck_config_, lon_margin, small_lat);
     }
-    const EgoFootprints& fp =
-        is_occ ? occ_ego : is_small ? small_footprints_ : ego;
+    const bool is_vulnerable = !is_occ && obs.vulnerable();
+    if (is_vulnerable && vulnerable_footprints_.full.empty()) {
+      const double vulnerable_lat = SpeedDependentLatMargin(cc, v, true);
+      vulnerable_footprints_ =
+          MakeEgoFootprints(truck_config_, X_ref, lon_margin, vulnerable_lat);
+      vulnerable_reach_ =
+          EgoCollisionReach(truck_config_, lon_margin, vulnerable_lat);
+    }
+    const EgoFootprints& fp = is_occ          ? occ_ego
+                              : is_small      ? small_footprints_
+                              : is_vulnerable ? vulnerable_footprints_
+                                              : ego;
 
     // 逐步剪枝半径，与 ObstacleSelector::IsRelevant 同源：碰撞多边形含在以障碍物
     // 位姿为心、两者外接半径之和为半径的圆内，√2 是 SignedDistance 作为真实距离
     // 下界的最坏比值。超出这个半径的步，下游建墙（> kConflictRange 即跳过）和
     // 穿透判定都不会用到，建了也是白建。
-    const double prune_r =
-        (is_occ ? occ_reach : is_small ? small_reach_ : ego_reach) +
-        obs.circumradius + M_SQRT2 * kConflictRange + kStepPruneDriftMargin;
+    const double prune_r = (is_occ          ? occ_reach
+                            : is_small      ? small_reach_
+                            : is_vulnerable ? vulnerable_reach_
+                                            : ego_reach) +
+                           obs.circumradius + M_SQRT2 * kConflictRange +
+                           kStepPruneDriftMargin;
     const double prune_r_sq = prune_r * prune_r;
 
     // 上一个真正建过的步，用于静止障碍物的复用。
@@ -1858,6 +1873,7 @@ void ConstraintProjection::UseRawPrediction(ConstraintObstacle* const obs) {
   const bool is_occ = obs->obstacle_ptr->is_occ();
   const EgoFootprints& fp = is_occ                ? occ_footprints_
                             : IsStaticSmall(*obs) ? small_footprints_
+                            : obs->vulnerable()   ? vulnerable_footprints_
                                                   : ego_footprints_;
   if (static_cast<int>(fp.full.size()) != horizon_ + 1 ||
       obs->body_local.size() < 3) {
@@ -1891,14 +1907,14 @@ void ConstraintProjection::MarkSqueezing(Frame* const frame,
   const Position p0 = X_ref[0].head<2>();
   const Position t0(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
   const double along = t0.dot(p0);
-  const double margin =
-      SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3));
   for (auto& obs : obstacles_) {
     if (obs.obstacle_ptr == nullptr ||
         obs.obstacle_ptr->is_occ() || obs.geo_polys.empty() ||
         !obs.geo_polys[0].valid) {
       continue;
     }
+    const double margin = SpeedDependentLatMargin(
+        config_.constraint_config(), X_ref[0](3), obs.vulnerable());
     // 自车参考点落在 Minkowski 多边形的纵向跨度内，就是两车身纵向有重叠。
     const ConvexCollisionPoly& geo = obs.geo_polys[0];
     if (along > SupportValue(geo, t0) || along < -SupportValue(geo, -t0)) {
@@ -1967,14 +1983,18 @@ double ConstraintProjection::MaxPenetration(const std::vector<State>& X,
     const bool is_occ =
         obs.obstacle_ptr != nullptr && obs.obstacle_ptr->is_occ();
     const bool is_small = !is_occ && IsStaticSmall(obs);
-    const EgoFootprints& fp = is_occ     ? occ_footprints_
-                              : is_small ? small_footprints_
-                                         : ego_footprints_;
+    const bool is_vulnerable = !is_occ && obs.vulnerable();
+    const EgoFootprints& fp = is_occ          ? occ_footprints_
+                              : is_small      ? small_footprints_
+                              : is_vulnerable ? vulnerable_footprints_
+                                              : ego_footprints_;
     // 碰撞多边形含在以障碍物位姿为心、两者外接半径之和为半径的圆内，圆外必然
     // 无穿透。这是补建的判据，比剪枝那个半径紧（不含 √2 和漂移余量）。
-    const double reach =
-        (is_occ ? occ_reach_ : is_small ? small_reach_ : ego_reach_) +
-        obs.circumradius;
+    const double reach = (is_occ          ? occ_reach_
+                          : is_small      ? small_reach_
+                          : is_vulnerable ? vulnerable_reach_
+                                          : ego_reach_) +
+                         obs.circumradius;
     const double reach_sq = reach * reach;
     // 从 i=1 起：i=0 是固定初始状态，约束不施加在那里。
     const int last = std::min(horizon_, obs.last_step);
@@ -2037,6 +2057,9 @@ ConstraintProjection::CheckOutputPenetration(
   EgoFootprints occ_ego;
   double occ_reach = 0.0;
   bool occ_ego_built = false;
+  // 行人、骑车人余量多留，有这类障碍物时才建。
+  EgoFootprints vulnerable_ego;
+  double vulnerable_reach = 0.0;
 
   double full_max = 0.0;
   double body_max = 0.0;
@@ -2059,14 +2082,27 @@ ConstraintProjection::CheckOutputPenetration(
                                     kLatSafetyMarginOcc);
       occ_ego_built = true;
     }
-    const EgoFootprints& fp = is_occ ? occ_ego : ego;
+    const bool is_vulnerable = !is_occ && obs.vulnerable();
+    if (is_vulnerable && vulnerable_ego.full.empty()) {
+      const double vulnerable_lat = SpeedDependentLatMargin(cc, v, true);
+      vulnerable_ego =
+          MakeEgoFootprints(truck_config_, X, lon_margin, vulnerable_lat);
+      vulnerable_reach =
+          EgoCollisionReach(truck_config_, lon_margin, vulnerable_lat);
+    }
+    const EgoFootprints& fp = is_occ          ? occ_ego
+                              : is_vulnerable ? vulnerable_ego
+                                              : ego;
     const bool is_crossing =
         obs.obstacle_ptr != nullptr &&
         std::find(crossing_yield_ids_.begin(), crossing_yield_ids_.end(),
                   obs.obstacle_ptr->id()) != crossing_yield_ids_.end();
     // 碰撞多边形含在以障碍物位姿为心、两者外接半径之和为半径的圆内，圆外必然
     // 无穿透。与 MaxPenetration 的补建判据同源。
-    const double reach = (is_occ ? occ_reach : ego_reach) + obs.circumradius;
+    const double reach = (is_occ          ? occ_reach
+                          : is_vulnerable ? vulnerable_reach
+                                          : ego_reach) +
+                         obs.circumradius;
     const double reach_sq = reach * reach;
     const int last = std::min(horizon_, obs.last_step);
     for (int i = 1; i <= last; ++i) {

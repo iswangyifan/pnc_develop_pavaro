@@ -199,6 +199,16 @@ struct ConstraintObstacle {
   std::vector<ConvexCollisionPoly> collision_polys;
   // 同上，但只含车身尺寸。读绕行法向和量实际重叠只应看物理量。
   std::vector<ConvexCollisionPoly> geo_polys;
+
+  // 行人、骑车人（含摩托、三轮），横向余量比车辆多留
+  bool vulnerable() const {
+    if (obstacle_ptr == nullptr) {
+      return false;
+    }
+    const auto type = obstacle_ptr->perception_obstacle().type();
+    return type == pnc::PerceptionObstacle::PEDESTRIAN ||
+           type == pnc::PerceptionObstacle::BICYCLE;
+  }
 };
 
 // 一个候选 = EUDM 的一条 future 重采样后的初始解 + 求解它所需的全部上下文。
