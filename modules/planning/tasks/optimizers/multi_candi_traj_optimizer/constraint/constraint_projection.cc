@@ -27,8 +27,10 @@ constexpr double kClosingContactTime = 5.0;  // s
 constexpr double kClosingHeadway = 0.5;  // s
 // 车尾领先、比自车快的车，前这么久都没被追上就不躲也不刹。
 constexpr double kAheadCheckTime = 3.0;  // s
-// 从后面超上来的车比自车快这么多，余量让不开时不为它刹车（L4-38702）。
-constexpr double kOvertakerMinDv = 3.0;  // m/s
+// 并排或从后面上来的车比自车快这么多、这么久内能到车头前面，余量让不开时
+// 让它先走，不为退到它后面刹车（L4-38702、L4-39846）。
+constexpr double kFasterPassMinDv = 1.0;  // m/s
+constexpr double kFasterPassTime = 5.0;   // s
 // 种子朝它那边横移超过这么多，就算往它那边靠，照常让。
 constexpr double kSeedTowardTol = 0.2;  // m
 
@@ -691,6 +693,19 @@ bool ConstraintProjection::StaysAhead(const ConstraintObstacle& obs,
   return true;
 }
 
+int ConstraintProjection::PassAheadStep(
+    const ConstraintObstacle& obs, const std::vector<State>& X_ref) const {
+  const double margin =
+      SpeedDependentLonMargin(config_.constraint_config(), X_ref[0](3));
+  const int last = std::min(horizon_, static_cast<int>(kFasterPassTime / dt_));
+  for (int i = 1; i <= last; ++i) {
+    if (LonGapAt(obs, X_ref, i) > margin) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 double ConstraintProjection::ApproachSpeed(
     const ReferenceLineInfo& ref_info, const ConstraintObstacle& obs) const {
   if (approaching_ == nullptr || obs.obstacle_ptr == nullptr) {
@@ -902,7 +917,6 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   const ConvexCollisionPoly& geo_first =
       obs.geo_polys[first_idx].valid ? obs.geo_polys[first_idx]
                                      : obs.collision_polys[first_idx];
-  bool fast_overtaker = false;
   if (-SupportValue(geo_first, -t_first) <=
       t_first.dot(X_ref[first_idx].head<2>())) {
     const State& obs_first = obs.prediction[first_idx];
@@ -917,7 +931,7 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
       out.seed_overlap_step = SeedOverlapStep(obs, X_ref);
       return out;
     }
-    fast_overtaker = !body_conflict && out.dv > kOvertakerMinDv;
+    out.faster = !obs.vulnerable() && out.dv >= kFasterPassMinDv;
   }
 
   // 车身不撞、预测里切进参考线的，远近按切进那一步判：余量开始不够的那一步
@@ -1083,15 +1097,24 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
 
   // 上限内留不出余量就不硬挤：守在这一侧，减速退到它后面。侧方静止目标车身
   // 不撞就只让横向，不为它刹车。
-  if (out.side > 0 ? left_feasible : right_feasible) {
+  const bool side_feasible = out.side > 0 ? left_feasible : right_feasible;
+  const int pass_step =
+      !side_feasible && out.faster && !body_conflict &&
+              !SeedMovesToward(X_ref, worst_idx, -out.side)
+          ? PassAheadStep(obs, X_ref)
+          : -1;
+  if (side_feasible) {
     out.action = Action::kPass;
-  } else if (fast_overtaker &&
-             !SeedMovesToward(X_ref, worst_idx, -out.side)) {
-    // 后面快速超上来、只是余量不够的车，几秒就过去了，刹车也换不来横向余量：
-    // 只守侧不刹。往它那边靠的候选照常让，否则它不吃让行减速，在评估里反超
-    // 被选中，路径往车那边跳（L4-38702）。
-    out.action = Action::kPass;
-    out.reason = Reason::kRearOvertaker;
+  } else if (pass_step > 0) {
+    // 比自车快、只是余量不够的车，自车不刹它也会到前面去，刹车换不来横向余
+    // 量：让它先走，到了前面再按前车跟。往它那边靠的候选照常让，否则它不吃
+    // 让行减速，在评估里反超被选中，路径往车那边跳（L4-38702、L4-39846）。
+    out.action = Action::kYield;
+    out.reason = Reason::kFasterPass;
+    out.lon_wall_step = pass_step;
+    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+           << " is faster by " << out.dv << "m/s, gets ahead at step "
+           << pass_step << ", let it pass";
   } else {
     out.action = !body_conflict && IsStationary(obs) ? Action::kPass
                                                      : Action::kYield;
@@ -1226,7 +1249,8 @@ void ConstraintProjection::BuildStepConstraints(
            << " steps=" << treat.first_step << "-" << treat.worst_step << "/"
            << treat.conflict_steps << " depth=" << treat.depth
            << " dv=" << treat.dv << " need_l=" << treat.need_l << " side=["
-           << treat.side_min << "," << treat.side_max << "]";
+           << treat.side_min << "," << treat.side_max << "] faster="
+           << treat.faster;
     if (treat.action == ObstacleTreatment::Action::kGuard) {
       AppendSideGuardHalfPlanes(obs, X_ref);
       continue;
@@ -1429,13 +1453,13 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       }
     }
 
-    // 法向取"从碰撞多边形最近点指向种子"，读出贴合障碍物几何的墙。挤压车只
-    // 守横向净距，用纯横向：它斜着切进来时法向后倾，横向让不开就变成按缺口
-    // 十几倍往后退，刹到底（L4-39846）。纵向让多少归上面的纵向墙。
+    // 法向取"从碰撞多边形最近点指向种子"，读出贴合障碍物几何的墙。挤压车和
+    // 比自车快的车只守横向净距，用纯横向：它斜着切进来时法向后倾，横向让不
+    // 开就变成按缺口十几倍往后退，刹到底（L4-39846）。纵向让多少归上面的纵向墙。
     const Position n_side = treat.side > 0 ? n_ego : -n_ego;
     Position n = n_side;
     const Position sep = p_ref - NearestPointOnConvex(geo, p_ref);
-    if (!treat.squeeze && sep.norm() > 1e-6 &&
+    if (!treat.squeeze && !treat.faster && sep.norm() > 1e-6 &&
         SignedDistance(geo, p_ref) > 0.0) {
       const Position n_geo = sep.normalized();
       const double lon = n_geo.dot(t_ego);

@@ -266,6 +266,11 @@ class ConstraintProjection {
   bool StaysAhead(const ConstraintObstacle& obs,
                   const std::vector<State>& X_ref) const;
 
+  // 自车按种子走，它的车尾在 kFasterPassTime 内领先车头一个纵向余量的第一
+  // 步，到不了返回 -1。
+  int PassAheadStep(const ConstraintObstacle& obs,
+                    const std::vector<State>& X_ref) const;
+
   // 挤压车是不是要切进来：持续往自车这边靠、按现在的横速 5 s 内会贴上，且
   // 贴上之前不靠自车刹车它就整个到了车头前面。contact_step 返回贴上那一步。
   bool IsClosingCutIn(const ConstraintObstacle& obs,
