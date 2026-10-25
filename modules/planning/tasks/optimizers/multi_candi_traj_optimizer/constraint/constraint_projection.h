@@ -13,6 +13,8 @@
 #include "truck_config.pb.h"
 #include "common/frame/frame.h"
 
+#include <limits>
+
 namespace deepway {
 namespace planning {
 
@@ -112,6 +114,8 @@ class ConstraintProjection {
     double lane = 0.0;
     // 超出避让上限的量，只报不拒。
     double avoid = 0.0;
+    // 出硬边界（路沿/护栏/自然边界/沟）的量，不扣种子；前 3 s 的算进 excess。
+    double hard = 0.0;
     // 车身按输出航向摆放还会多伸出多少。约束按种子航向线性化，只报不判。
     double heading_extra = 0.0;
     bool rejected = false;
@@ -315,6 +319,10 @@ class ConstraintProjection {
     Position proj_normal = Position::Zero();
     // 路宽是不是来自地图车道。编队虚拟线的路宽是拍出来的，不算硬安全边界。
     bool road_from_map = false;
+    // 硬边界（路沿/护栏/自然边界/沟）给的区间，绝对 l，没有的一侧为 ±inf。
+    // 种子出界也不停用，验收不扣种子越界。
+    double hard_min = -std::numeric_limits<double>::infinity();
+    double hard_max = std::numeric_limits<double>::infinity();
   };
 
   // 以 xy_point 为后轴中心、ego_heading 为航向解出两组边界。地图路沿由四个车
@@ -373,6 +381,11 @@ class ConstraintProjection {
     bool has_bound = false;
     // road_lo/road_hi 来自地图才是硬边界，出口验收只认这种。
     bool road_hard = false;
+    // 硬边界那层（n·x），路沿停用后也照样建、照样验。
+    bool has_hard_lo = false;
+    bool has_hard_hi = false;
+    double hard_lo = 0.0;
+    double hard_hi = 0.0;
     // 建约束时种子在这一步的法向投影，排查越界时用来对比输出。
     double seed_proj = 0.0;
     // 建约束时车身相对道路的左右伸出，用来估算输出航向下会多出多少。
@@ -396,6 +409,8 @@ class ConstraintProjection {
   static bool IsStaticSmall(const ConstraintObstacle& obs);
   // 预测全程几乎不动
   static bool IsStationary(const ConstraintObstacle& obs);
+  // 路沿、护栏、自然边界、沟是硬边界，领航车出过也不能跟。
+  static bool IsHardRoadBoundary(const pnc::RoadBoundaryPointType type);
 
   std::vector<ConstraintObstacle> obstacles_;
 

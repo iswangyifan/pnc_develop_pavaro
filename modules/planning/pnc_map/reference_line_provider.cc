@@ -26,6 +26,8 @@ namespace planning {
 namespace {
 constexpr double kTollGateAvmForwardRange = 12.0;
 constexpr double kTollGateAvmLateralRange = 6.0;
+// 找道路边界的最远距离，再远就当这一侧没有边界。
+constexpr double kRoadEdgeSearchRange = 20.0;
 }  // namespace
 
 using deepway::pnc::RestrictedLaneType;
@@ -57,18 +59,27 @@ bool ReferenceLineProvider::CreateReferenceLines(
     AERROR << "em_lanes is nullptr!";
     return false;
   }
+
+  // 边界每帧重建，em_lanes 过期时也不沿用上一帧的。
+  left_road_boudary_.clear();
+  right_road_boudary_.clear();
+  left_road_boudary_types_.clear();
+  right_road_boudary_types_.clear();
   
   std::shared_ptr<const TollGateAvmRoadBoundaryData>
       toll_gate_avm_boundary_data;
   if (std::fabs(start - em_lanes->header().timestamp_sec()) <
           FLAGS_emlanes_msg_delay_threshold) {
-    ConstrucRoadBoundary(em_lanes->left_road_boudary(),
-                        em_lanes->right_road_boudary());
-
     em_localize_.x = em_lanes->em_pose().x();
     em_localize_.y = em_lanes->em_pose().y();
     em_localize_.heading = em_lanes->em_pose().theta();
     pnc_localize_ = pnc::TruckStateProvider::localize_pose();
+
+    // 位姿修正要用本帧位姿，所以放在位姿更新之后。
+    ConstrucRoadBoundary(em_lanes->left_road_boudary(),
+                         em_lanes->left_road_boundary_types(),
+                         em_lanes->right_road_boudary(),
+                         em_lanes->right_road_boundary_types());
 
     origin_ = Vec2d(pnc::TruckStateProvider::tractor_x(),
                     pnc::TruckStateProvider::tractor_y());
@@ -195,6 +206,11 @@ bool ReferenceLineProvider::CreateReferenceLines(
                      : toll_gate_avm_boundary_data->right_boundary.size());
 #endif
     }
+  }
+
+  // 真实道路边界等 9999 生成后一起算，9999 也要用。
+  for (auto& reference_line : *reference_lines) {
+    CalculateRoadBoundary(&reference_line);
   }
 
   ADEBUG << "reference_line size: " << reference_lines->size();
@@ -890,7 +906,9 @@ bool ReferenceLineProvider::IsUTurnLane (
 
 void ReferenceLineProvider::ConstrucRoadBoundary(
     const google::protobuf::RepeatedPtrField<Point2D>& left_boundary,
-    const google::protobuf::RepeatedPtrField<Point2D>& right_boundary) {
+    const google::protobuf::RepeatedField<int>& left_types,
+    const google::protobuf::RepeatedPtrField<Point2D>& right_boundary,
+    const google::protobuf::RepeatedField<int>& right_types) {
   google::protobuf::RepeatedPtrField<Point2D> temp_left = left_boundary;
   google::protobuf::RepeatedPtrField<Point2D> temp_right = right_boundary;
   if (config_.enable_pose_correction() && !FLAGS_use_utm_coordinate) {
@@ -898,40 +916,45 @@ void ReferenceLineProvider::ConstrucRoadBoundary(
     TransformCoordinate(&temp_right);
   }
 
-  if (temp_left.size() < 2 || temp_right.size() < 2) {
-    return;
-  }
-
-  int left_num = temp_left.size() - 1;
-  int right_num = temp_right.size() - 1;
-  left_road_boudary_.resize(left_num);
-  right_road_boudary_.resize(right_num);
-
-  for (int i = 0; i < left_num; ++i) {
-    Vec2d start_pt(temp_left[i].x(), temp_left[i].y());
-    Vec2d end_pt(temp_left[i + 1].x(), temp_left[i + 1].y());
-    left_road_boudary_[i] = LineSegment2d(start_pt, end_pt);
-  }
-
-  for (int i = 0; i < right_num; ++i) {
-    Vec2d start_pt(temp_right[i].x(), temp_right[i].y());
-    Vec2d end_pt(temp_right[i + 1].x(), temp_right[i + 1].y());
-    right_road_boudary_[i] = LineSegment2d(start_pt, end_pt);
-  }
+  // 两侧各自构建，本帧没有的一侧就是空。类型数和点数对不上时记成 NONE。
+  const auto build_side =
+      [](const google::protobuf::RepeatedPtrField<Point2D>& points,
+         const google::protobuf::RepeatedField<int>& types,
+         std::vector<LineSegment2d>* const segments,
+         std::vector<int>* const point_types) {
+        if (points.size() < 2) {
+          return;
+        }
+        const bool has_type = types.size() == points.size();
+        for (int i = 0; i < points.size(); ++i) {
+          if (i + 1 < points.size()) {
+            segments->emplace_back(
+                Vec2d(points[i].x(), points[i].y()),
+                Vec2d(points[i + 1].x(), points[i + 1].y()));
+          }
+          point_types->push_back(
+              has_type ? types.Get(i)
+                       : static_cast<int>(pnc::ROAD_BOUNDARY_TYPE_NONE));
+        }
+      };
+  build_side(temp_left, left_types, &left_road_boudary_,
+             &left_road_boudary_types_);
+  build_side(temp_right, right_types, &right_road_boudary_,
+             &right_road_boudary_types_);
 }
 
 void ReferenceLineProvider::CalculateRoadWidth(
     ReferenceLine* const reference_line) {
   
-  if (left_road_boudary_.size() < 1 ||
-      right_road_boudary_.size() < 1) {
-    AERROR << "road boundary error. "
-           << "left road boudary size is : " 
-           << left_road_boudary_.size()
-           << "right road boudary size is : " 
-           << right_road_boudary_.size();
+  if (left_road_boudary_.empty() && right_road_boudary_.empty()) {
+    AERROR << "road boundary error. both sides are empty.";
     return;
   }
+
+  // 剖面还没写入，这里读到的是按车道数算的路宽，给缺边界的一侧兜底。
+  double count_left_width = 0.0;
+  double count_right_width = 0.0;
+  reference_line->GetRoadWidth(0.0, &count_left_width, &count_right_width);
 
   double lane_width = reference_line->lane_width() / 2.0 + 0.2;
   double left_width = lane_width;
@@ -939,13 +962,81 @@ void ReferenceLineProvider::CalculateRoadWidth(
 
   const auto& reference_points = reference_line->reference_points();
   for (const auto& pt : reference_points) {
-    Distance(pt.x(), pt.y(), left_road_boudary_, &left_width);
-    Distance(pt.x(), pt.y(), right_road_boudary_, &right_width);
+    if (left_road_boudary_.empty()) {
+      left_width = count_left_width;
+    } else {
+      Distance(pt.x(), pt.y(), left_road_boudary_, &left_width);
+    }
+    if (right_road_boudary_.empty()) {
+      right_width = count_right_width;
+    } else {
+      Distance(pt.x(), pt.y(), right_road_boudary_, &right_width);
+    }
     reference_line->AddRoadWidth(
         pt.s(),
         std::fmax(lane_width, left_width),
         std::fmax(lane_width, right_width));
   }
+}
+
+void ReferenceLineProvider::CalculateRoadBoundary(
+    ReferenceLine* const reference_line) const {
+  if (reference_line == nullptr ||
+      (left_road_boudary_.empty() && right_road_boudary_.empty())) {
+    return;
+  }
+  // 最近点取离得近的那个端点的类型。
+  const auto point_type = [](const std::vector<int>& types, const size_t index,
+                             const double ratio) {
+    const size_t i = ratio < 0.5 ? index : index + 1;
+    return static_cast<pnc::RoadBoundaryPointType>(
+        i < types.size() ? types[i] : pnc::ROAD_BOUNDARY_TYPE_NONE);
+  };
+  for (const auto& pt : reference_line->reference_points()) {
+    const Vec2d point(pt.x(), pt.y());
+    RoadBoundarySection section;
+    section.s = pt.s();
+    double distance = 0.0;
+    size_t index = 0U;
+    double ratio = 0.0;
+    if (NearestRoadEdge(point, left_road_boudary_, &distance, &index,
+                        &ratio)) {
+      section.left_width = distance;
+      section.left_type = point_type(left_road_boudary_types_, index, ratio);
+    }
+    if (NearestRoadEdge(point, right_road_boudary_, &distance, &index,
+                        &ratio)) {
+      section.right_width = distance;
+      section.right_type = point_type(right_road_boudary_types_, index, ratio);
+    }
+    reference_line->AddRoadBoundary(section);
+  }
+}
+
+bool ReferenceLineProvider::NearestRoadEdge(
+    const Vec2d& point, const std::vector<LineSegment2d>& segments,
+    double* const distance, size_t* const index, double* const ratio) {
+  bool found = false;
+  double best = kRoadEdgeSearchRange;
+  for (size_t i = 0; i < segments.size(); ++i) {
+    const auto& seg = segments[i];
+    if (seg.center().DistanceTo(point) > best + 0.5 * seg.length()) {
+      continue;
+    }
+    Vec2d nearest;
+    const double d = seg.DistanceTo(point, &nearest);
+    if (d >= best) {
+      continue;
+    }
+    best = d;
+    *distance = d;
+    *index = i;
+    *ratio = seg.length() > pnc::kMathEpsilon
+                 ? nearest.DistanceTo(seg.start()) / seg.length()
+                 : 0.0;
+    found = true;
+  }
+  return found;
 }
 
 std::shared_ptr<const TollGateAvmRoadBoundaryData>
