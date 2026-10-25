@@ -493,6 +493,9 @@ class LeadVehicle {
 
   bool IsLeadVehicleLegal();
 
+  // 领航车位置或航向相对上一帧可信位姿突跳（感知跳到别的车、定位飘）。
+  bool IsPoseJump();
+
   bool IsOvertakeLeadVehicle(
       const std::list<ReferenceLine>& reference_lines);
 
@@ -662,6 +665,14 @@ class LeadVehicle {
   double last_history_s_ = 0.0;
   double forward_s_ = 0.0;
   int jump_count_ = 0;
+  // 最近一帧可信的领航车位姿（局部系），突跳帧不更新
+  LocalizationPose last_legal_pose_;
+  double last_legal_speed_ = 0.0;
+  double last_legal_time_ = 0.0;
+  bool last_legal_heading_valid_ = false;
+  bool has_last_legal_pose_ = false;
+  double pose_jump_check_time_ = -1.0;
+  bool is_pose_jump_ = false;
   Eigen::VectorXd last_supplement_coeffs_;
   Method last_supplement_method_ = Method::NO_METHOD;
   std::vector<PoseInfo> last_ref_line_pts_;
