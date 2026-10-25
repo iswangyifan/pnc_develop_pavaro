@@ -129,6 +129,10 @@ void ReferenceLine::SetTollGateAvmRoadBoundary(
 #endif
   toll_gate_avm_road_boundary_data_ = std::move(boundary_data);
 }
+
+void ReferenceLine::AddRoadBoundary(const RoadBoundarySection& section) {
+  road_boundary_section_.emplace_back(section);
+}
   
 bool ReferenceLine::GetLaneWidth(
     const double s, double* const left, double* const right) const{
@@ -242,6 +246,36 @@ bool ReferenceLine::GetTollGateAvmRoadBoundaryByRelativeS(
          << ", result=" << valid;
 #endif
   return valid;
+}
+
+bool ReferenceLine::GetRoadBoundary(
+    const double s, double* const left_width, double* const right_width,
+    pnc::RoadBoundaryPointType* const left_type,
+    pnc::RoadBoundaryPointType* const right_type) const {
+  // 采样点间距约 1 m，超过这个距离说明 s 已出剖面。
+  constexpr double kMaxSectionGap = 2.0;
+  if (left_width == nullptr || right_width == nullptr ||
+      left_type == nullptr || right_type == nullptr ||
+      road_boundary_section_.empty() || !std::isfinite(s)) {
+    return false;
+  }
+  auto it = std::lower_bound(
+      road_boundary_section_.begin(), road_boundary_section_.end(), s,
+      [](const RoadBoundarySection& e, const double query) {
+        return e.s < query;
+      });
+  if (it == road_boundary_section_.end() ||
+      (it != road_boundary_section_.begin() && s - (it - 1)->s < it->s - s)) {
+    --it;
+  }
+  if (std::fabs(it->s - s) > kMaxSectionGap) {
+    return false;
+  }
+  *left_width = it->left_width;
+  *right_width = it->right_width;
+  *left_type = it->left_type;
+  *right_type = it->right_type;
+  return true;
 }
 
 bool ReferenceLine::GetLaneMarkingType(

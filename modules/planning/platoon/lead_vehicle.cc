@@ -38,6 +38,13 @@ namespace {
   constexpr double kMaxHistorySampleIntervalM = 11.0;
   // Reject normalized heading changes strictly greater than 90 degrees (rad).
   constexpr double kMaxHistoryHeadingDiff = M_PI / 2.0;
+  // 领航车突跳门限：相对上一帧可信位姿按车速外推后的偏差，基础值 + 每秒放宽量。
+  constexpr double kPoseJumpLat = 2.0;              // m
+  constexpr double kPoseJumpLatRate = 1.0;          // m/s
+  constexpr double kPoseJumpLon = 5.0;              // m
+  constexpr double kPoseJumpLonRate = 2.0;          // m/s
+  constexpr double kPoseJumpHeading = M_PI / 9.0;   // 20°
+  constexpr double kPoseJumpHeadingRate = M_PI / 9.0;  // 20°/s
   // 感知带的自车位姿与自车定位的偏差上限：基础值 + 车速 × 系数，单位 m / s。
   constexpr double kLocalizePoseBaseDiff = 2.0;
   constexpr double kLocalizePoseDiffPerSpeed = 0.4;
@@ -229,6 +236,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   if (!id_.empty() && id_ != selected_leader_id) {
     reference_fit_state_machine_.Reset();
     v2v_speed_history_.clear();
+    has_last_legal_pose_ = false;
   }
   id_ = selected_leader_id;
   lane_id_ = "";
@@ -327,6 +335,9 @@ void LeadVehicle::reset() {
   last_history_s_ = 0.0;
   forward_s_ = 0.0;
   jump_count_ = 0;
+  has_last_legal_pose_ = false;
+  is_pose_jump_ = false;
+  pose_jump_check_time_ = -1.0;
   // 补充路径的拟合状态也清掉，接管后重新激活和刚启动一致
   last_supplement_coeffs_.resize(0);
   last_supplement_method_ = Method::NO_METHOD;
@@ -656,6 +667,11 @@ bool LeadVehicle::IsLeadVehicleLegal() {
     return false;
   }
 
+  if (IsPoseJump()) {
+    Alarm::Instance()->AddErrorType(ErrorType::kLeadVehicleFromEMError);
+    return false;
+  }
+
   double distance = Distance(origin_, current_localize_);
 
   constexpr double time_factor = 12.0;
@@ -687,6 +703,53 @@ bool LeadVehicle::IsLeadVehicleLegal() {
   }
 
   return true;
+}
+
+bool LeadVehicle::IsPoseJump() {
+  // 一帧里会调两次，同一条消息只判一次
+  if (lead_vehicle_timestamp_ == pose_jump_check_time_) {
+    return is_pose_jump_;
+  }
+  pose_jump_check_time_ = lead_vehicle_timestamp_;
+  // 感知航向正好是 0 表示没给航向，这帧不查航向
+  const bool heading_valid = info_.position().theta() != 0.0;
+
+  is_pose_jump_ = false;
+  if (has_last_legal_pose_) {
+    // 上一帧可信位姿按车速沿航向外推到当前时刻再比，门限随间隔放宽
+    const double dt =
+        std::fmax(lead_vehicle_timestamp_ - last_legal_time_, 0.0);
+    const double theta = last_legal_pose_.theta();
+    const double dx = current_localize_.x() - last_legal_pose_.x() -
+                      last_legal_speed_ * dt * std::cos(theta);
+    const double dy = current_localize_.y() - last_legal_pose_.y() -
+                      last_legal_speed_ * dt * std::sin(theta);
+    const double lon = dx * std::cos(theta) + dy * std::sin(theta);
+    const double lat = -dx * std::sin(theta) + dy * std::cos(theta);
+    const double dtheta = std::fabs(
+        pnc::NormalizeAngle(current_localize_.theta() - theta));
+    const bool check_heading = heading_valid && last_legal_heading_valid_;
+    is_pose_jump_ =
+        std::fabs(lat) > kPoseJumpLat + kPoseJumpLatRate * dt ||
+        std::fabs(lon) > kPoseJumpLon + kPoseJumpLonRate * dt ||
+        (check_heading &&
+         dtheta > kPoseJumpHeading + kPoseJumpHeadingRate * dt);
+    if (is_pose_jump_) {
+      AERROR << "Lead vehicle pose jump, lat: " << lat << ", lon: " << lon
+             << ", dtheta: " << dtheta * 180.0 / M_PI << ", dt: " << dt
+             << ", perception id: " << info_.perception_id()
+             << ", source: " << message_source_;
+    }
+  }
+
+  if (!is_pose_jump_) {
+    last_legal_pose_ = current_localize_;
+    last_legal_speed_ = speed_;
+    last_legal_time_ = lead_vehicle_timestamp_;
+    last_legal_heading_valid_ = heading_valid;
+    has_last_legal_pose_ = true;
+  }
+  return is_pose_jump_;
 }
 
 void LeadVehicle::set_prediction_trajectory() {

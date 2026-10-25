@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <limits>
 
 #include "common/math/line_segments.h"
 #include "common/math/box2d.h"
@@ -71,6 +72,16 @@ struct TollGateAvmRoadBoundaryData {
   std::vector<TollGateAvmRoadBoundaryPoint> right_boundary;
 };
 
+// 参考点处的真实道路边界。宽度是参考点到这一侧边界折线的最近距离；没有边界
+// 的一侧宽度为 +inf。
+struct RoadBoundarySection {
+  double s = 0.0;
+  double left_width = std::numeric_limits<double>::infinity();
+  double right_width = std::numeric_limits<double>::infinity();
+  pnc::RoadBoundaryPointType left_type = pnc::ROAD_BOUNDARY_TYPE_NONE;
+  pnc::RoadBoundaryPointType right_type = pnc::ROAD_BOUNDARY_TYPE_NONE;
+};
+
 class ReferenceLine {
 
 using WidthSection = std::pair<double, std::pair<double, double>>;
@@ -109,6 +120,12 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   bool GetTollGateAvmRoadBoundaryByRelativeS(
       const double relative_s,
       TollGateAvmRoadBoundaryObservation* const observation) const;
+  // 取离 s 最近的真实道路边界，没有或离得太远返回 false。
+  bool GetRoadBoundary(const double s, double* const left_width,
+                       double* const right_width,
+                       pnc::RoadBoundaryPointType* const left_type,
+                       pnc::RoadBoundaryPointType* const right_type) const;
+  bool HasRoadBoundary() const { return !road_boundary_section_.empty(); }
 
   const double max_speed_limit() const;
   const double min_speed_limit() const;
@@ -207,6 +224,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   void AddRoadWidth(const double s, const double l_w, const double r_w);
   void SetTollGateAvmRoadBoundary(
       std::shared_ptr<const TollGateAvmRoadBoundaryData> boundary_data);
+  void AddRoadBoundary(const RoadBoundarySection& section);
 
   bool IsOnLane(const pnc::Vec2d& xy) const;
   
@@ -339,6 +357,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   std::vector<WidthSection> road_width_section_;
   std::shared_ptr<const TollGateAvmRoadBoundaryData>
       toll_gate_avm_road_boundary_data_;
+  std::vector<RoadBoundarySection> road_boundary_section_;
 
   std::vector<LaneMarkingTypeSection> lane_marking_type_section_;
   std::vector<RestrictedLaneTypeSection> restricted_lane_type_section_;

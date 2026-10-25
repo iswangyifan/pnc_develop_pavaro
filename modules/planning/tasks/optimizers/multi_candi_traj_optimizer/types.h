@@ -105,7 +105,7 @@ struct ObstacleTreatment {
     kClosingSqueeze,  // 挤压车正往自车这边靠，要切进来
     kAheadFaster,  // 领先车头超过纵向余量、比自车快，前 3 s 不会被追上
     kNoRoom,  // 避让上限内留不出余量
-    kRearOvertaker,  // 后面快速超上来、余量让不开：只守侧不刹
+    kFasterPass,  // 比自车快、余量让不开：让它先走，到前面再跟
     kCrossing,
     kNoGeometry,
   };
@@ -118,8 +118,11 @@ struct ObstacleTreatment {
   // 挤压车要切进来：减速让它进来，横向最多守住自车此刻的位置，不补余量往
   // 另一侧躲；还并排时净距太近才让。
   bool closing = false;
+  // 冲突开始时还没到车头前面、比自车快的车：侧墙用纯横向，横向让不开不变成
+  // 往后退刹车（L4-39846）
+  bool faster = false;
   // 纵向墙从这一步起建：挤压车是按横速算出的贴上那步，切入车是切进参考线那
-  // 步，之前它还没挡着，不用刹。
+  // 步，让先走的快车是它到车头前面那步，之前不用刹。
   int lon_wall_step = 1;
   // 不让的后方超车和远端冲突：种子从这一步起已和它车身重叠（预测里它并进来
   // 了），出口检查从这步起不再拿它判拒
@@ -164,7 +167,7 @@ struct ObstacleTreatment {
       case Reason::kClosingSqueeze: return "closing_squeeze";
       case Reason::kAheadFaster: return "ahead_faster";
       case Reason::kNoRoom: return "no_room";
-      case Reason::kRearOvertaker: return "rear_overtaker";
+      case Reason::kFasterPass: return "faster_pass";
       case Reason::kCrossing: return "crossing";
       case Reason::kNoGeometry: return "no_geometry";
     }
@@ -199,6 +202,16 @@ struct ConstraintObstacle {
   std::vector<ConvexCollisionPoly> collision_polys;
   // 同上，但只含车身尺寸。读绕行法向和量实际重叠只应看物理量。
   std::vector<ConvexCollisionPoly> geo_polys;
+
+  // 行人、骑车人（含摩托、三轮），横向余量比车辆多留
+  bool vulnerable() const {
+    if (obstacle_ptr == nullptr) {
+      return false;
+    }
+    const auto type = obstacle_ptr->perception_obstacle().type();
+    return type == pnc::PerceptionObstacle::PEDESTRIAN ||
+           type == pnc::PerceptionObstacle::BICYCLE;
+  }
 };
 
 // 一个候选 = EUDM 的一条 future 重采样后的初始解 + 求解它所需的全部上下文。

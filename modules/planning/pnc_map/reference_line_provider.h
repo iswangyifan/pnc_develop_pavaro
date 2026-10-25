@@ -136,7 +136,19 @@ class ReferenceLineProvider {
 
   void ConstrucRoadBoundary(
       const google::protobuf::RepeatedPtrField<Point2D>& left_boundary,
-      const google::protobuf::RepeatedPtrField<Point2D>& right_boundary);
+      const google::protobuf::RepeatedField<int>& left_types,
+      const google::protobuf::RepeatedPtrField<Point2D>& right_boundary,
+      const google::protobuf::RepeatedField<int>& right_types);
+
+  // 求每个参考点到真实道路边界的左右宽度和边界类型。
+  void CalculateRoadBoundary(ReferenceLine* const reference_line) const;
+
+  // 点到边界折线的最近距离：index 是最近的线段，ratio 是最近点在线段上的
+  // 位置（0 起点、1 终点）。
+  static bool NearestRoadEdge(const Vec2d& point,
+                              const std::vector<LineSegment2d>& segments,
+                              double* const distance, size_t* const index,
+                              double* const ratio);
 
   void Distance(
       const double x, const double y,
@@ -159,6 +171,9 @@ class ReferenceLineProvider {
 
   std::vector<LineSegment2d> left_road_boudary_;
   std::vector<LineSegment2d> right_road_boudary_;
+  // 每个边界点的类型，比线段多一个。
+  std::vector<int> left_road_boudary_types_;
+  std::vector<int> right_road_boudary_types_;
 
   TopologyCognition topology_cognition_;
 
