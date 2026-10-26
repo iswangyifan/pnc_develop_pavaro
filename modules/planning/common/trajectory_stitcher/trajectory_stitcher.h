@@ -48,6 +48,16 @@ class TrajectoryStitcher {
   static bool IsMrmOnset(const pnc::HNPStatus* const hnp_status,
                          const pnc::HNPStatus::Status last_hnp_status);
 
+  // 车和上一帧轨迹都停着，轨迹 1 s 内开始起步
+  static bool IsLaunchFromStop(const pnc::TruckState& truck_state,
+                               const PublishableTrajectory& prev_trajectory,
+                               const pnc::TrajectoryPoint& time_matched_point,
+                               const double veh_relative_time);
+
+  // 车还没动起来（低于控制坡停保持车速），上一帧轨迹在加速
+  static bool IsLaunching(const pnc::TruckState& truck_state,
+                          const pnc::TrajectoryPoint& time_matched_point);
+
  private:
   static std::vector<pnc::TrajectoryPoint> ComputeReinitStitchingTrajectory(
       const double planning_cycle_time, const pnc::TruckState& truck_state);
