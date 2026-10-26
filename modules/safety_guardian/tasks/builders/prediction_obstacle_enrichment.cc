@@ -1106,6 +1106,8 @@ void FitObstacleDirectionFromHistory(
       inliers.back() == points.size() - 1 &&
       obstacle->history_fit_residual_m <= options.history_fit_residual_gate_m;
   if (!obstacle->history_dimensions_stable ||
+      !std::isfinite(obstacle->history_speed_mps) ||
+      obstacle->history_speed_mps <= options.fitted_min_speed_mps ||
       obstacle->history_speed_mps * dt < options.fitted_min_displacement_m ||
       obstacle->history_fit_residual_m > options.history_fit_residual_gate_m)
     return;

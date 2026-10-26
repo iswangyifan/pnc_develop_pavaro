@@ -33,6 +33,10 @@ class Box2d {
 
   static void ComputeLonLatGap(const Box2d& ego_box, const Box2d& obst_box,
                                double* lon_dist, double* lat_dist);
+  // 障碍物给角点（如凸多边形），口径同上
+  static void ComputeLonLatGap(const Box2d& ego_box,
+                               const std::vector<Vec2d>& obst_corners,
+                               double* lon_dist, double* lat_dist);
 
   // static double Distance(const Box2d& box1, const Box2d& box2);
   void Shift(const double vec_x, const double vec_y);

@@ -810,6 +810,7 @@ bool PrimaryDriverModelTask::Init() { return true; }
 void PrimaryDriverModelTask::Reset() {
   motion_estimator_.Reset();
   yaw_rate_estimator_.Reset();
+  yaw_rate_sanitizer_.Reset();
 }
 
 bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -857,8 +858,19 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   AddPerfTrace(frame, "InputModelPreparation", ElapsedMs(input_model_begin));
 
   const auto& guardian_config = injector_->internal()->config();
-  const double steering_ratio =
+  // Same source/fallback as planning_monitor_task hard-steering check.
+  const double truck_wheel_base =
+      pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+  const double wheel_base_m =
+      std::isfinite(truck_wheel_base) && truck_wheel_base >= 1.0
+          ? truck_wheel_base
+          : 5.9;
+  const double truck_steer_ratio =
       pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
+  const double steering_ratio =
+      std::isfinite(truck_steer_ratio) && truck_steer_ratio > 1.0e-3
+          ? truck_steer_ratio
+          : 18.0;
   EgoLongitudinalMotionEstimate motion;
   const bool localization_fresh =
       IsFresh(input.localization, frame->timestamp_sec(),
@@ -871,18 +883,57 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   double filtered_yaw_rate_radps =
       std::numeric_limits<double>::quiet_NaN();
+  ego_model->yaw_rate_sanitize_valid = false;
+  ego_model->yaw_rate_sanitize_clamped = false;
+  ego_model->yaw_rate_sanitize_raw_radps =
+      std::numeric_limits<double>::quiet_NaN();
+  ego_model->yaw_rate_sanitize_ema_radps =
+      std::numeric_limits<double>::quiet_NaN();
+  ego_model->yaw_rate_sanitize_result_radps =
+      std::numeric_limits<double>::quiet_NaN();
   const bool yaw_measurement_valid =
       localization_fresh &&
       input.localization_snapshot.has_angular_velocity() &&
       input.localization_snapshot.angular_velocity().has_z() &&
       geom::IsFinite(input.localization_snapshot.angular_velocity().z());
   if (yaw_measurement_valid) {
+    const double speed_for_validate =
+        motion.valid && geom::IsFinite(motion.speed_mps)
+            ? motion.speed_mps
+            : (ego_model->HasState() &&
+                       geom::IsFinite(ego_model->State().speed_mps)
+                   ? ego_model->State().speed_mps
+                   : 0.0);
+    // Use copied chassis even when chassis.valid is false (speed invalid);
+    // HasChassis() would skip clamp entirely on those frames.
+    const bool steer_valid =
+        ego_model->has_chassis && ego_model->Chassis().steer_angle_valid &&
+        geom::IsFinite(ego_model->Chassis().steer_angle_rad);
+    const double steer_angle_rad =
+        steer_valid ? ego_model->Chassis().steer_angle_rad : 0.0;
+    const double timestamp_sec =
+        input.localization_snapshot.header().timestamp_sec();
+    const double raw_yaw_rate_radps =
+        input.localization_snapshot.angular_velocity().z();
+    bool yaw_rate_clamped = false;
+    const double sanitized_yaw_rate_radps = yaw_rate_sanitizer_.Update(
+        timestamp_sec, raw_yaw_rate_radps, speed_for_validate, steer_valid,
+        steer_angle_rad, wheel_base_m, steering_ratio,
+        guardian_config.ego_predicted_trajectory, &yaw_rate_clamped);
     filtered_yaw_rate_radps = yaw_rate_estimator_.Update(
-        input.localization_snapshot.header().timestamp_sec(),
-        input.localization_snapshot.angular_velocity().z(),
+        timestamp_sec, sanitized_yaw_rate_radps,
         guardian_config.ego_predicted_trajectory);
+    ego_model->yaw_rate_sanitize_valid =
+        geom::IsFinite(raw_yaw_rate_radps) &&
+        geom::IsFinite(sanitized_yaw_rate_radps) &&
+        geom::IsFinite(filtered_yaw_rate_radps);
+    ego_model->yaw_rate_sanitize_clamped = yaw_rate_clamped;
+    ego_model->yaw_rate_sanitize_raw_radps = raw_yaw_rate_radps;
+    ego_model->yaw_rate_sanitize_result_radps = sanitized_yaw_rate_radps;
+    ego_model->yaw_rate_sanitize_ema_radps = filtered_yaw_rate_radps;
   } else {
     yaw_rate_estimator_.Reset();
+    yaw_rate_sanitizer_.Reset();
   }
   const auto planning_path_begin = std::chrono::steady_clock::now();
   const auto adjusted_planning_path =

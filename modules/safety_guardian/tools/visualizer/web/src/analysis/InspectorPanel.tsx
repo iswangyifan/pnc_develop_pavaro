@@ -704,7 +704,10 @@ function collisionEventStableKey(
 
 function collisionEventFields(event: CollisionEventDebug): EvidenceFieldEntry[] {
   return [
-    { label: "valid", value: formatBoolean(event.valid) },
+    {
+      label: "trajectory_source",
+      value: formatText(event.trajectory_source),
+    },
     { label: "source", value: formatText(event.source) },
     { label: "severity", value: formatText(event.severity) },
     { label: "target_id", value: formatText(event.target_id) },
@@ -980,6 +983,37 @@ function ModelTab({
   );
 }
 
+function formatYawRateSanitizeHint(
+  ego: SafetyGuardianDebugFrame["ego"] | null | undefined,
+): string | null {
+  if (
+    ego == null ||
+    ego.yaw_rate_sanitize_valid !== true ||
+    ego.yaw_rate_sanitize_clamped !== true
+  ) {
+    return null;
+  }
+  const raw = ego.yaw_rate_sanitize_raw_radps;
+  const ema = ego.yaw_rate_sanitize_ema_radps;
+  const rmv = ego.yaw_rate_sanitize_result_radps;
+  if (
+    raw == null ||
+    ema == null ||
+    rmv == null ||
+    !Number.isFinite(raw) ||
+    !Number.isFinite(ema) ||
+    !Number.isFinite(rmv)
+  ) {
+    return null;
+  }
+  // Show when sanitize changed raw → rmv (before EMA).
+  if (Math.abs(raw - rmv) < 1.0e-9) {
+    return null;
+  }
+  const toDps = (radps: number) => ((radps * 180) / Math.PI).toFixed(2);
+  return `剔除 RAW=${toDps(raw)} RMV=${toDps(rmv)} EMA=${toDps(ema)} °/s`;
+}
+
 function RiskTab({
   frame,
 }: {
@@ -996,6 +1030,7 @@ function RiskTab({
     frame != null &&
     detectedSeverity !== "NONE" &&
     detectedSeverity !== outputSeverity;
+  const yawRateSanitizeHint = formatYawRateSanitizeHint(frame?.ego);
 
   const [expandedEvidenceKeys, setExpandedEvidenceKeys] = useState<
     Record<string, boolean>
@@ -1198,6 +1233,11 @@ function RiskTab({
         <div className="panel-title">
           Collision Events{" "}
           <span className="panel-count">{collisionEvents.length}</span>
+          {yawRateSanitizeHint != null ? (
+            <span className="panel-inline-hint" title="横摆舵角变化额度限幅">
+              {yawRateSanitizeHint}
+            </span>
+          ) : null}
         </div>
         <div className="evidence-list">
           {collisionEvents.length === 0 ? (

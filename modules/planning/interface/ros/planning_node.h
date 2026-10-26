@@ -101,9 +101,6 @@ class PlanningNode : public apollo::os::computing::Component<> {
   void safety_guardian_callback(
       const std::shared_ptr<safety_guardian_msgs::msg::SafetyGuardian>& msg);
 
-  void occ_callback(
-      const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg);
-
   void PublishReferenceLins();
 
 //   void PublishOccCluster();
@@ -148,9 +145,6 @@ class PlanningNode : public apollo::os::computing::Component<> {
 
   std::shared_ptr<::apollo::os::computing::Subscriber<
       safety_guardian_msgs::msg::SafetyGuardian>> sub_safety_guardian_;
-
-  std::shared_ptr<::apollo::os::computing::Subscriber<perception_em_msgs::msg::OccObstacles>>
-      sub_occ_;
 
   // Publisher
   std::shared_ptr<::apollo::os::computing::Publisher<planning_msgs::msg::Planning>> pub_planning_;

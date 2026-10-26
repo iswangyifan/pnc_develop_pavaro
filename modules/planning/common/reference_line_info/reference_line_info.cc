@@ -134,8 +134,13 @@ Obstacle* ReferenceLineInfo::AddObstacle(
   }
 
   SLBoundary perception_sl;
-  if (!reference_line_.GetSLBoundary(obstacle->bounding_box(),
-                                     &perception_sl)) {
+  const bool sl_ok =
+      obstacle->use_polygon_geometry()
+          ? reference_line_.GetSLBoundary(obstacle->polygon().corners(),
+                                          &perception_sl)
+          : reference_line_.GetSLBoundary(obstacle->bounding_box(),
+                                          &perception_sl);
+  if (!sl_ok) {
     AERROR << "Failed to get sl boundary for obstacle: " << obstacle->id();
     return mutable_obstacle;
   }

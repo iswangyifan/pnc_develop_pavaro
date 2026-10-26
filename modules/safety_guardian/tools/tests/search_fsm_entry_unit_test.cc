@@ -1180,7 +1180,7 @@ void TestFutureFrontOverlap(Check check) {
             collision.future_overlap_valid &&
             std::fabs(collision.future_lateral_overlap_m - 2.55) < 1e-6,
         "future crossing overlap uses selected future poses and raw body width");
-  check(collision.ego_trajectory_source ==
+  check(collision.trajectory_source ==
             EgoCollisionTrajectorySource::PREDICTED,
         "future overlap follows selected collision trajectory source");
   AddFutureFrontEvidence(&frame, RiskSeverity::CRITICAL);

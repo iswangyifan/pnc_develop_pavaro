@@ -2287,7 +2287,7 @@ void TestPredictionCollisionMergesEarlierYawRateTrajectory() {
   ExpectTrue(!processed.empty(), "dual-traj processed obstacle");
   ExpectTrue(processed.front().collision_info.has_collision,
              "dual-traj should report body collision");
-  ExpectTrue(processed.front().collision_info.ego_trajectory_source ==
+  ExpectTrue(processed.front().collision_info.trajectory_source ==
                  EgoCollisionTrajectorySource::PREDICTED,
              "equal/earlier predicted pass should win on first fill");
 
@@ -2297,7 +2297,7 @@ void TestPredictionCollisionMergesEarlierYawRateTrajectory() {
              "yaw-only prediction collision Execute");
   ExpectTrue(processed.front().collision_info.has_collision,
              "yaw-only pass should still collide");
-  ExpectTrue(processed.front().collision_info.ego_trajectory_source ==
+  ExpectTrue(processed.front().collision_info.trajectory_source ==
                  EgoCollisionTrajectorySource::YAW_RATE,
              "yaw-only pass tags YAW_RATE");
 
@@ -4806,7 +4806,10 @@ void TestLeadVehicleArticulatedDebugGeometry() {
 }
 
 void TestRequireHnpReadyGateSkipsWhenNotReady() {
-  const std::string conf_path = "/tmp/safety_guardian_hnp_gate_test.conf";
+  // Temp conf must sit beside stanley_controller_conf.pb.txt.
+  const std::string conf_dir =
+      "/workspace/modules/configs/safety_guardian";
+  const std::string conf_path = conf_dir + "/_tmp_hnp_gate_unit_test.conf";
   {
     std::ofstream conf(conf_path);
     ExpectTrue(static_cast<bool>(conf), "write temp conf");
@@ -4866,6 +4869,7 @@ void TestRequireHnpReadyGateSkipsWhenNotReady() {
              "HNP_CONTROL does not suppress by HNP");
   ExpectTrue(gated.has_last_frame(), "HNP_CONTROL builds a frame");
 
+  // require=false default → permission=false: alarms ok, control suppressed.
   SafetyGuardian ungated;
   ExpectTrue(ungated.Init(""), "Init with default gate off");
   InputSnapshot ungated_off;
@@ -4875,8 +4879,45 @@ void TestRequireHnpReadyGateSkipsWhenNotReady() {
   ExpectTrue(ungated.Process(ungated_off, &ungated_output),
              "gate off Process returns true");
   ExpectTrue(ungated_output.reason.find("hnp_not_ready") == std::string::npos,
-             "gate off does not suppress when HNP_OFF");
-  ExpectTrue(ungated.has_last_frame(), "gate off still builds a frame");
+             "gate off does not use hnp_not_ready");
+  ExpectTrue(ungated.has_last_frame() &&
+                 ungated.last_frame()
+                     .safety_codriver_model()
+                     .force_suppress_control &&
+                 !ungated.last_frame()
+                      .safety_codriver_model()
+                      .hnp_output_suppressed,
+             "require=false + permission=false suppresses control only");
+
+  // require=false + permission=true → neither suppress flag.
+  const std::string allow_conf_path =
+      conf_dir + "/_tmp_hnp_gate_allow_control_unit_test.conf";
+  {
+    std::ofstream conf(allow_conf_path);
+    ExpectTrue(static_cast<bool>(conf), "write allow-control temp conf");
+    conf << "require_hnp_ready_to_run = false\n"
+         << "hnp_not_ready_control_permission = true\n";
+  }
+  SafetyGuardianConfig allow_parsed;
+  ExpectTrue(LoadSafetyGuardianConfig(allow_conf_path, &allow_parsed, &error),
+             "load hnp_not_ready_control_permission conf");
+  ExpectTrue(allow_parsed.hnp_not_ready_control_permission,
+             "conf enables control permission");
+  SafetyGuardian allow_ctrl;
+  ExpectTrue(allow_ctrl.Init(allow_conf_path), "Init with permission=true");
+  GuardianOutput allow_output;
+  ExpectTrue(allow_ctrl.Process(ungated_off, &allow_output),
+             "permission=true Process returns true");
+  ExpectTrue(allow_ctrl.has_last_frame() &&
+                 !allow_ctrl.last_frame()
+                      .safety_codriver_model()
+                      .hnp_output_suppressed &&
+                 !allow_ctrl.last_frame()
+                      .safety_codriver_model()
+                      .force_suppress_control,
+             "permission=true leaves both suppress flags clear");
+  std::remove(conf_path.c_str());
+  std::remove(allow_conf_path.c_str());
 }
 
 void TestConversionCopiesPerTaskDirectionBits() {

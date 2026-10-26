@@ -58,6 +58,12 @@ export interface EgoDebug {
   lateral_acceleration_mps2?: number | null;
   /** From Localization.angular_velocity.z (rad/s). */
   yaw_rate_radps?: number | null;
+  /** Localization raw → EMA → clamp result (rad/s). */
+  yaw_rate_sanitize_valid?: boolean | null;
+  yaw_rate_sanitize_clamped?: boolean | null;
+  yaw_rate_sanitize_raw_radps?: number | null;
+  yaw_rate_sanitize_ema_radps?: number | null;
+  yaw_rate_sanitize_result_radps?: number | null;
   /** Localization GlobalLocalizeState, e.g. 10 = AHRS_FUSE_ALL_GOOD. */
   global_state?: number | null;
   global_state_name?: string | null;
@@ -340,6 +346,7 @@ export interface CollisionEventDebug {
   valid?: boolean | null;
   source?: RiskSource | string | null;
   severity?: RiskSeverity | string | null;
+  trajectory_source?: string | null;
   target_id?: string | null;
   ttc_sec?: number | null;
   track_duration_sec?: number | null;

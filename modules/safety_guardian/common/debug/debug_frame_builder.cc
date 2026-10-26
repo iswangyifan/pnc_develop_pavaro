@@ -1463,8 +1463,8 @@ DebugCollisionInfo BuildDebugCollisionInfo(
   debug_collision.future_overlap_valid = collision.future_overlap_valid;
   debug_collision.future_lateral_overlap_m = collision.future_lateral_overlap_m;
   debug_collision.decision_stage = collision.decision_stage;
-  debug_collision.ego_trajectory_source =
-      EgoCollisionTrajectorySourceToString(collision.ego_trajectory_source);
+  debug_collision.trajectory_source =
+      EgoCollisionTrajectorySourceToString(collision.trajectory_source);
   return debug_collision;
 }
 
@@ -2030,6 +2030,14 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       ego_model.HasState() ? ego_state.lateral_acceleration_mps2 : Nan();
   frame.ego.yaw_rate_radps =
       ego_model.HasState() ? ego_state.yaw_rate : Nan();
+  frame.ego.yaw_rate_sanitize_valid = ego_model.yaw_rate_sanitize_valid;
+  frame.ego.yaw_rate_sanitize_clamped = ego_model.yaw_rate_sanitize_clamped;
+  frame.ego.yaw_rate_sanitize_raw_radps =
+      ego_model.yaw_rate_sanitize_raw_radps;
+  frame.ego.yaw_rate_sanitize_ema_radps =
+      ego_model.yaw_rate_sanitize_ema_radps;
+  frame.ego.yaw_rate_sanitize_result_radps =
+      ego_model.yaw_rate_sanitize_result_radps;
   const auto& input = processing_frame.input_snapshot();
   const auto& localization = input.localization_snapshot;
   if (localization.has_global_state()) {

@@ -288,6 +288,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &config->require_hnp_ready_to_run, line_num,
                      error_message);
   }
+  if (key == "hnp_not_ready_control_permission") {
+    return ApplyBool(key, value, &config->hnp_not_ready_control_permission,
+                     line_num, error_message);
+  }
   if (key == "stage.context_build.enabled") {
     return ApplyBool(key, value, &config->stage.context_build_enabled,
                      line_num, error_message);
@@ -327,6 +331,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "risk.confirmation_max_gap_sec") {
     return ApplyDouble(key, value, &config->risk.confirmation_max_gap_sec,
                        line_num, error_message);
+  }
+  if (key == "risk.min_obstacle_tracking_time_for_upgrade_sec") {
+    return ApplyDouble(
+        key, value, &config->risk.min_obstacle_tracking_time_for_upgrade_sec,
+        line_num, error_message);
   }
   if (key == "risk.imminent_safety_distance_ratio") {
     return ApplyDouble(key, value, &config->risk.imminent_safety_distance_ratio,
@@ -432,6 +441,66 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value,
                        &ego_predicted_trajectory.max_filter_gap_sec, line_num,
                        error_message);
+  }
+  // Deprecated: ignored (use delta_table / bicycle_band switches).
+  if (key == "ego_predicted_trajectory.yaw_rate_steer_validate_enabled") {
+    bool ignored = false;
+    return ApplyBool(key, value, &ignored, line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_steer_delta_table_enabled") {
+    return ApplyBool(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_steer_delta_table_enabled, line_num,
+        error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_steer_bicycle_band_enabled") {
+    return ApplyBool(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_steer_bicycle_band_enabled, line_num,
+        error_message);
+  }
+  if (key ==
+      "ego_predicted_trajectory.yaw_rate_steer_bicycle_abs_tol_radps") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_steer_bicycle_abs_tol_radps,
+        line_num, error_message);
+  }
+  if (key ==
+      "ego_predicted_trajectory.yaw_rate_steer_validate_min_speed_mps") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_steer_validate_min_speed_mps,
+        line_num, error_message);
+  }
+  if (key ==
+      "ego_predicted_trajectory.yaw_rate_steer_delta_deadzone_radps") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_steer_delta_deadzone_radps,
+        line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_steer_delta_eps_deg") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.yaw_rate_steer_delta_eps_deg,
+                       line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_steer_delta_speed_mps") {
+    return ApplyDoubleList(
+        key, value, &ego_predicted_trajectory.yaw_rate_steer_delta_speed_mps,
+        line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_steer_delta_abs_deg") {
+    return ApplyDoubleList(
+        key, value, &ego_predicted_trajectory.yaw_rate_steer_delta_abs_deg,
+        line_num, error_message);
+  }
+  if (key ==
+      "ego_predicted_trajectory.yaw_rate_steer_delta_max_dw_radps") {
+    return ApplyDoubleList(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_steer_delta_max_dw_radps, line_num,
+        error_message);
   }
 
   auto &ego_capability_limits = config->ego_capability_limits;
@@ -719,6 +788,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "prediction_obstacle_processing.fitted_min_displacement_m") {
     return ApplyDouble(key, value,
                        &prediction_processing.fitted_min_displacement_m,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.fitted_min_speed_mps") {
+    return ApplyDouble(key, value, &prediction_processing.fitted_min_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.risk_triggered_frenet_fit_enabled") {
+    return ApplyBool(key, value,
+                     &prediction_processing.risk_triggered_frenet_fit_enabled,
+                     line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.risk_triggered_frenet_fit_hold_sec") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.risk_triggered_frenet_fit_hold_sec,
                        line_num, error_message);
   }
 
@@ -2632,6 +2715,10 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
                p.fitted_min_dt_sec <= p.history_window_sec &&
                std::isfinite(p.fitted_min_displacement_m) &&
                p.fitted_min_displacement_m >= 0.0 &&
+               std::isfinite(p.fitted_min_speed_mps) &&
+               p.fitted_min_speed_mps >= 0.0 &&
+               std::isfinite(p.risk_triggered_frenet_fit_hold_sec) &&
+               p.risk_triggered_frenet_fit_hold_sec >= 0.0 &&
                std::isfinite(p.history_static_speed_mps) &&
                p.history_static_speed_mps >= 0.0 &&
                std::isfinite(p.history_moving_speed_mps) &&
@@ -2776,6 +2863,8 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     return false;
   }
   if (risk.critical_confirm_frames == 0 ||
+      !std::isfinite(risk.min_obstacle_tracking_time_for_upgrade_sec) ||
+      risk.min_obstacle_tracking_time_for_upgrade_sec < 0.0 ||
       !std::isfinite(risk.confirmation_max_gap_sec) ||
       risk.confirmation_max_gap_sec <= 0.0 ||
       !std::isfinite(risk.imminent_safety_distance_ratio) ||
@@ -2810,6 +2899,44 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
   if (!valid_history_config(config->prediction_obstacle_processing)) {
     SetError(0, "invalid obstacle history/motion configuration", error_message);
     return false;
+  }
+  {
+    const auto& traj = config->ego_predicted_trajectory;
+    if (!std::isfinite(traj.yaw_rate_steer_delta_deadzone_radps) ||
+        traj.yaw_rate_steer_delta_deadzone_radps < 0.0 ||
+        !std::isfinite(traj.yaw_rate_steer_delta_eps_deg) ||
+        traj.yaw_rate_steer_delta_eps_deg < 0.0 ||
+        !std::isfinite(traj.yaw_rate_steer_bicycle_abs_tol_radps) ||
+        traj.yaw_rate_steer_bicycle_abs_tol_radps < 0.0) {
+      SetError(0, "invalid yaw_rate_steer_delta deadzone/eps/bicycle tol",
+               error_message);
+      return false;
+    }
+    const auto nondecreasing = [](const std::vector<double>& xs) {
+      for (std::size_t i = 1; i < xs.size(); ++i) {
+        if (!std::isfinite(xs[i - 1]) || !std::isfinite(xs[i]) ||
+            xs[i] + 1.0e-12 < xs[i - 1]) {
+          return false;
+        }
+      }
+      return !xs.empty();
+    };
+    const std::size_t n_speed = traj.yaw_rate_steer_delta_speed_mps.size();
+    const std::size_t n_delta = traj.yaw_rate_steer_delta_abs_deg.size();
+    if (!nondecreasing(traj.yaw_rate_steer_delta_speed_mps) ||
+        !nondecreasing(traj.yaw_rate_steer_delta_abs_deg) ||
+        traj.yaw_rate_steer_delta_max_dw_radps.size() != n_speed * n_delta) {
+      SetError(0, "invalid yaw_rate_steer_delta 2D table axes/values",
+               error_message);
+      return false;
+    }
+    for (double v : traj.yaw_rate_steer_delta_max_dw_radps) {
+      if (!std::isfinite(v) || v < 0.0) {
+        SetError(0, "yaw_rate_steer_delta_max_dw_radps must be >= 0",
+                 error_message);
+        return false;
+      }
+    }
   }
   ApplyTruckConfigGeometry(config);
   return true;

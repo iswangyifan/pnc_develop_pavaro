@@ -39,6 +39,9 @@ struct RiskConfig {
   // Only source-qualified, evaluated collision evidence can use this fast path.
   std::size_t critical_confirm_frames = 1;
   double confirmation_max_gap_sec = 1.0;
+  // Ordinary perception vehicles / VRUs must strictly exceed this track age
+  // before their evidence may reach IMMINENT. OCC / barriers / leads exempt.
+  double min_obstacle_tracking_time_for_upgrade_sec = 0.12;
   // Forward gap thresholds relative to the speed-dependent safety distance.
   double imminent_safety_distance_ratio = 1.0;
   double critical_safety_distance_ratio = 0.5;
@@ -79,9 +82,30 @@ struct EgoPredictedTrajectoryConfig {
   double coarse_window_sec = 1.0;
   double speed_filter_time_constant_sec = 0.3;
   double acceleration_filter_time_constant_sec = 1.0;
-  double yaw_rate_filter_time_constant_sec = 0.5;
+  // Yaw-rate EMA after optional sanitize (0 = pass-through).
+  double yaw_rate_filter_time_constant_sec = 0.3;
   double acceleration_deadband_mps2 = 0.12;
   double max_filter_gap_sec = 1.0;
+  // Sanitize before EMA. Independent switches; both default off.
+  bool yaw_rate_steer_delta_table_enabled = false;
+  bool yaw_rate_steer_bicycle_band_enabled = false;
+  // Bicycle band half-width (rad/s) around steady-state ω.
+  double yaw_rate_steer_bicycle_abs_tol_radps = 0.06;
+  double yaw_rate_steer_validate_min_speed_mps = 1.0;
+  // Symmetric |Δω| when |Δsteer| < eps (rad/s).
+  double yaw_rate_steer_delta_deadzone_radps = 0.01;
+  // |Δsteer| below this (deg) treated as no steer change.
+  double yaw_rate_steer_delta_eps_deg = 0.3;
+  // 2D table: (speed_mps, |Δsteer|_deg) → max |Δω| (rad/s), row-major.
+  std::vector<double> yaw_rate_steer_delta_speed_mps = {1.0, 5.0, 10.0, 20.0};
+  std::vector<double> yaw_rate_steer_delta_abs_deg = {0.0, 5.0, 10.0, 20.0,
+                                                     40.0};
+  std::vector<double> yaw_rate_steer_delta_max_dw_radps = {
+      // |Δδ|:  0      5      10     20     40
+      /* 1 */ 0.00, 0.01, 0.02, 0.04, 0.06,
+      /* 5 */ 0.00, 0.015, 0.03, 0.06, 0.09,
+      /*10 */ 0.00, 0.02, 0.04, 0.08, 0.12,
+      /*20 */ 0.00, 0.025, 0.05, 0.10, 0.15};
 };
 
 struct EgoCapabilityLimitsConfig {
@@ -185,6 +209,11 @@ struct PredictionObstacleProcessingConfig {
   std::size_t fitted_min_points = 4;
   double fitted_min_dt_sec = 0.3;
   double fitted_min_displacement_m = 0.5;
+  // Historical direction / path is usable only above this fitted speed.
+  // Prediction speed magnitude continues to come from the native velocity.
+  double fitted_min_speed_mps = 1.0;
+  bool risk_triggered_frenet_fit_enabled = true;
+  double risk_triggered_frenet_fit_hold_sec = 0.5;
   // History classification is independent of fitted_min_displacement_m.
   double history_static_speed_mps = 0.2;
   double history_moving_speed_mps = 0.5;
@@ -341,7 +370,7 @@ struct PlanningMonitorConfig {
   bool sway_single_swing_enabled = true;
   std::size_t sway_single_swing_min_events = 1;
   double sway_single_swing_excess_m = 0.35;
-  double sway_single_swing_ptp_m = 0.45;
+  double sway_single_swing_ptp_m = 0.0;
   double sway_single_swing_yaw_peak_dps = 4.0;
   double sway_single_swing_yaw_window_sec = 2.5;
   double crosslane_boundary_margin_m = 0.0;
@@ -701,21 +730,23 @@ struct RearFastApproachingAlarmConfig {
   std::size_t consecutive_frames = 2;
   // Deviation side is the first enabled cue that has a side. Priority:
   // ego turn signal, lead LC (body turn or maneuver 3/5), path
-  // [path_sample_s_min_m, path_sample_s_max_m] mean |y| >
-  // path_lateral_eps_m, pressing a LANE_MARK. Then AND gap TTC < ttc_sec,
+  // [path_sample_s_min_m, path_sample_s_max_m] mean path-relative |y| >
+  // path_lateral_eps_m (relative to path-start heading; prefers ego
+  // predicted motion path in single-vehicle mode), pressing a LANE_MARK.
+  // Then AND gap TTC < ttc_sec,
   // and the target SL_l/y side must equal that deviation side.
   // Lane press uses ego_geometry half-width. HMI left/right follows the
   // hit obstacle's SL_l (fallback y; + = left). |lateral| ≤ 0.2 m falls
   // back to the deviation side. Ledger forbids the deviation side.
   double path_lateral_eps_m = 0.6;
-  // Planning-path sample window for mean |y| (ego-frame +y = left).
+  // Planning-path sample window for mean vehicle-frame |y| (+y = left).
   // If max < min after load, the path cue returns no side.
   double path_sample_s_min_m = 5.0;
   double path_sample_s_max_m = 40.0;
   // Bitmask. Clear a bit to drop that cue.
   // bit0 (1) ego chassis turn signal, else planning turn_signal
   // bit1 (2) lead turn signal or maneuver 3/5
-  // bit2 (4) path sample-window mean |y| > path_lateral_eps_m
+  // bit2 (4) path sample-window mean vehicle-frame |y| > path_lateral_eps_m
   // bit3 (8) pressing a LANE_MARK
   // 15 enables all four.
   uint32_t deviation_source_mask = 15;
@@ -1052,9 +1083,13 @@ struct VirtualSceneRuntimeConfig {
 // ---------------------------------------------------------------------------
 
 struct SafetyGuardianConfig {
-  // When true, still run the full pipeline; suppress published control/alarms
-  // until IsHnpStatusReady (CONTROL / MRM). Default: always publish.
+  // Pipeline always runs.
+  // true: suppress alarms+control until IsHnpStatusReady (CONTROL/MRM).
+  // false: always allow alarms; control gated by hnp_not_ready_control_permission.
   bool require_hnp_ready_to_run = false;
+  // Only when require_hnp_ready_to_run=false.
+  // true: allow control publish; false: alarms only (no control).
+  bool hnp_not_ready_control_permission = false;
 
   // Runtime / gate
   StagePipelineConfig stage;

@@ -149,8 +149,42 @@ void Curves() {
   Check(result.valid && result.truncated && result.prediction.back().x <= 25,
         "truncate at reference end");
 }
+void RiskPriorityRetainsFitChecks() {
+  FrenetFitShadow shadow;
+  shadow.SelectReference({Line()}, EgoState{}, 10, 1, 3.75);
+  auto history = History();
+  for (auto& p : history) p.y = 8.0;
+  auto calculate = [&](const std::vector<FrenetFitPoint>& points) {
+    return shadow.Calculate(89087, 20, 8, 0, 6, 2.5, points, 12.4, 46.5,
+                            3.75, 5.0, 4, 0.3, 0.5, 0.5, 10.0, 10.0, true);
+  };
+  const auto promoted = calculate(history);
+  Check(promoted.valid && !promoted.in_roi && promoted.reason == "risk_triggered",
+        "risk priority bypasses ROI without reporting the target inside ROI");
+  auto jitter = history;
+  jitter[5].y += 8.0;
+  Check(!calculate(jitter).valid, "risk priority still rejects high residuals");
+  auto stale = history;
+  for (auto& p : stale) p.t -= 2.0;
+  Check(!calculate(stale).valid, "risk priority still rejects stale history");
+  Check(!calculate({history.back()}).valid,
+        "risk priority still requires enough history samples");
+  auto cropped = Line();
+  cropped.crop_rear_m = 10.0;
+  cropped.crop_front_m = 10.0;
+  shadow.SelectReference({cropped}, EgoState{}, 10, 1, 3.75);
+  for (auto& p : history) p.x += 50.0;
+  const auto expanded = shadow.Calculate(89087, 70, 8, 0, 6, 2.5, history,
+      12.4, 20, 3.75, 1.0, 4, 0.3, 0.5, 0.5, 10.0, 10.0, true);
+  Check(expanded.valid && !expanded.truncated && !expanded.in_roi,
+        "risk priority can restore cropped reference coverage for its target");
+  shadow.SelectReference({}, EgoState{}, 10, 1, 3.75);
+  Check(!calculate(history).valid,
+        "risk priority cannot substitute for a reliable reference");
+}
 }  // namespace
 int main() {
+  RiskPriorityRetainsFitChecks();
   StraightAndFallback(); ReferenceChanges(); Curves();
   {
     auto full = Line();

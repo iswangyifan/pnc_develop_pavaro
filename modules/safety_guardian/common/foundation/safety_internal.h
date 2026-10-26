@@ -12,6 +12,7 @@
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/guardian/guardian_state.h"
 #include "common/risk/risk_evidence.h"
+#include "common/world/risk_triggered_frenet_fit.h"
 #include "stanley_controller_conf.pb.h"
 
 namespace deepway {
@@ -58,6 +59,7 @@ class SafetyInternal {
     double last_update_sec = 0.0;
   };
   ForwardStopHold forward_stop_hold;
+  RiskTriggeredFrenetFit risk_triggered_frenet_fit;
   void Init();
   bool tight_curve_brake_only = false;
   // Admission gate exemption lasts until the current avoidance episode ends.

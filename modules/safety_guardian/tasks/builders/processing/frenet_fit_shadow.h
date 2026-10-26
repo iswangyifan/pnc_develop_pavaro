@@ -57,7 +57,8 @@ class FrenetFitShadow {
       double length, double width, const std::vector<FrenetFitPoint>& history,
       double rear, double front, double lane_width, double horizon,
       unsigned min_points, double min_span, double residual_gate,
-      double max_sample_gap, double now, double native_speed_mps);
+      double max_sample_gap, double now, double native_speed_mps,
+      bool bypass_roi = false);
 
  private:
   FrenetFitReference selected_;

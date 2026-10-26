@@ -1885,6 +1885,14 @@ input[type="range"] {
   font-weight: 700;
 }
 
+.panel-inline-hint {
+  margin-left: 8px;
+  color: #c2410c;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
 .key-evidence-card {
   display: grid;
   gap: 9px;

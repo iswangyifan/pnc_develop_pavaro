@@ -272,6 +272,7 @@ PredictionObstacleEnrichmentOptions MakeEnrichmentOptions(
   options.fitted_min_points = processing.fitted_min_points;
   options.fitted_min_dt_sec = processing.fitted_min_dt_sec;
   options.fitted_min_displacement_m = processing.fitted_min_displacement_m;
+  options.fitted_min_speed_mps = processing.fitted_min_speed_mps;
   options.history_static_speed_mps = processing.history_static_speed_mps;
   options.history_moving_speed_mps = processing.history_moving_speed_mps;
   options.history_static_max_displacement_m =
@@ -320,6 +321,9 @@ PredictionObstacleProcessTask::PredictionObstacleProcessTask(
 bool PredictionObstacleProcessTask::Init() { return true; }
 
 void PredictionObstacleProcessTask::Reset() {
+  if (injector_ != nullptr && injector_->internal() != nullptr) {
+    injector_->internal()->risk_triggered_frenet_fit.Reset();
+  }
   frenet_fit_shadow_.Reset();
   accel_filters_.clear();
   sl_warm_starts_.clear();
@@ -448,9 +452,13 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   UpdateEgoPoseHistory(*frame);
 
   auto* world_model = frame->mutable_world_model();
+  auto* risk_fit = injector_ != nullptr && injector_->internal() != nullptr
+                       ? &injector_->internal()->risk_triggered_frenet_fit
+                       : nullptr;
   world_model->processed_prediction_obstacles.clear();
   world_model->has_processed_prediction_obstacles = false;
   if (!world_model->HasPredictionObstacles()) {
+    if (risk_fit != nullptr) risk_fit->Reset();
     const double timeout = injector_ != nullptr && injector_->internal() != nullptr
         ? injector_->internal()->config().world_model.topic_timeout_sec : 1.0;
     for (auto it = histories_.begin(); it != histories_.end();) {
@@ -524,6 +532,19 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
 
   world_model->has_processed_prediction_obstacles =
       !world_model->processed_prediction_obstacles.empty();
+  if (risk_fit != nullptr) {
+    if (config != nullptr &&
+        config->prediction_obstacle_processing.risk_triggered_frenet_fit_enabled &&
+        config->prediction_obstacle_collision.obstacle_trajectory_source ==
+            "history_fit") {
+      risk_fit->BeginFrame(
+          frame->sequence_num(), frame->timestamp_sec(),
+          world_model->processed_prediction_obstacles,
+          config->prediction_obstacle_processing.risk_triggered_frenet_fit_hold_sec);
+    } else {
+      risk_fit->Reset();
+    }
+  }
   if (!world_model->has_processed_prediction_obstacles) {
     frenet_fit_shadow_.Reset();
     accel_filters_.clear();
@@ -720,7 +741,21 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
               enrichment_options.fitted_min_dt_sec,
               enrichment_options.history_fit_residual_gate_m,
               enrichment_options.history_max_sample_gap_sec, timestamp_sec,
-              std::hypot(obstacle.native_vx, obstacle.native_vy));
+              std::hypot(obstacle.native_vx, obstacle.native_vy),
+              risk_fit != nullptr && risk_fit->ShouldForce(
+                  obstacle.id, frame->sequence_num(), timestamp_sec,
+                  config->prediction_obstacle_processing
+                      .risk_triggered_frenet_fit_hold_sec));
+        }
+        // Both history branches use the unscaled, robust Cartesian regression
+        // speed. Keep SL/history diagnostics, but do not amplify a noisy slow
+        // direction to native speed or leave a path usable by lon-CA.
+        if (!std::isfinite(obstacle.history_speed_mps) ||
+            obstacle.history_speed_mps <=
+                enrichment_options.fitted_min_speed_mps) {
+          obstacle.frenet_fit.valid = false;
+          obstacle.frenet_fit.prediction.clear();
+          obstacle.frenet_fit.reason = "history_speed_below_threshold";
         }
         if (!obstacle.frenet_fit.valid && obstacle.has_fitted_direction) {
           obstacle.frenet_fit.prediction.clear();

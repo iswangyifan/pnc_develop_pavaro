@@ -52,6 +52,7 @@ struct SafetyCoDriverModel {
     final_output_released = false;
     output_guard_applied = false;
     hnp_output_suppressed = false;
+    force_suppress_control = false;
     reason.clear();
   }
 
@@ -70,8 +71,10 @@ struct SafetyCoDriverModel {
 
   bool final_output_released = false;
   bool output_guard_applied = false;
-  // True when require_hnp_ready_to_run blocked published output only.
+  // require=true and HNP not ready → suppress alarms + control.
   bool hnp_output_suppressed = false;
+  // require=false and hnp_not_ready_control_permission=false → control only.
+  bool force_suppress_control = false;
   std::string reason;
 };
 

@@ -255,7 +255,7 @@ FrenetFitDebug FrenetFitShadow::Calculate(
     const std::vector<FrenetFitPoint>& history, double rear, double front,
     double lane_width, double horizon, unsigned min_points, double min_span,
     double residual_gate, double max_sample_gap, double now,
-    double native_speed_mps) {
+    double native_speed_mps, bool bypass_roi) {
   FrenetFitDebug result;
   auto expand_and_retry = [&]() {
     selected_.points = std::move(selected_.full_points);
@@ -267,7 +267,7 @@ FrenetFitDebug FrenetFitShadow::Calculate(
     origin_s_ = Project(selected_, 0.0, 0.0).s;
     return Calculate(id, x, y, heading, length, width, history, rear, front,
                      lane_width, horizon, min_points, min_span, residual_gate,
-                     max_sample_gap, now, native_speed_mps);
+                     max_sample_gap, now, native_speed_mps, bypass_roi);
   };
   result.reason = reason_;
   if (!has_reference_) return result;
@@ -278,7 +278,11 @@ FrenetFitDebug FrenetFitShadow::Calculate(
   result.roi_front_s = origin_s_ + front;
   result.roi_half_width_m = lane_width * 1.5;
   const auto current = Project(selected_, x, y);
-  if (!current.valid) { result.reason = "current_outside_reference"; return result; }
+  if (!current.valid) {
+    if (bypass_roi && !selected_.full_points.empty()) return expand_and_retry();
+    result.reason = "current_outside_reference";
+    return result;
+  }
   // ROI uses only the center; body geometry remains part of collision checks.
   (void)heading;
   (void)length;
@@ -289,7 +293,10 @@ FrenetFitDebug FrenetFitShadow::Calculate(
       current.s <= result.roi_front_s + margin &&
       std::abs(current.l) <= result.roi_half_width_m + margin;
   state.inside = result.in_roi; state.last_seen = now;
-  if (!result.in_roi) { result.reason = "outside_roi"; return result; }
+  if (!result.in_roi && !bypass_roi) {
+    result.reason = "outside_roi";
+    return result;
+  }
   // Reference geometry is already supplied by the frame's reference-line
   // layers. Keep its identity here instead of copying it into every target.
   double hint_s = current.s;
@@ -396,7 +403,8 @@ FrenetFitDebug FrenetFitShadow::Calculate(
   }
   result.valid = result.prediction.size() >= 2;
   result.mode = result.valid ? "FRENET" : "XY";
-  result.reason = result.truncated ? "reference_end" : "ok";
+  result.reason = result.truncated ? "reference_end"
+                  : !result.in_roi && bypass_roi ? "risk_triggered" : "ok";
   return result;
 }
 }  // namespace safety_guardian

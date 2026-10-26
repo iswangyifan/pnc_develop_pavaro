@@ -215,8 +215,8 @@ void WriteCollisionInfo(const DebugCollisionInfo& collision,
   WriteNumber(collision.future_lateral_overlap_m, output);
   *output << ",\"contact_body\":\"" << JsonEscape(collision.contact_body)
           << "\",\"decision_stage\":\"" << JsonEscape(collision.decision_stage)
-          << "\",\"ego_trajectory_source\":\""
-          << JsonEscape(collision.ego_trajectory_source) << "\"}";
+          << "\",\"trajectory_source\":\""
+          << JsonEscape(collision.trajectory_source) << "\"}";
 }
 
 void WriteObstacleRegion(const DebugObstacleRegion& region,
@@ -1074,6 +1074,8 @@ void WriteCollisionEvents(const std::vector<CollisionEventDebug>& events,
     *output << "{\"valid\":" << (event.valid ? "true" : "false")
             << ",\"source\":\"" << CollisionEventSourceToString(event.source)
             << "\",\"severity\":\"" << RiskSeverityToString(event.severity)
+            << "\",\"trajectory_source\":\""
+            << JsonEscape(event.trajectory_source)
             << "\",\"target_id\":\"" << JsonEscape(event.target_id)
             << "\",\"ttc_sec\":";
     WriteNumber(event.ttc_sec, output);
@@ -2253,6 +2255,16 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   WriteNumber(frame.ego.lateral_acceleration_mps2, &stream);
   stream << ",\"yaw_rate_radps\":";
   WriteNumber(frame.ego.yaw_rate_radps, &stream);
+  stream << ",\"yaw_rate_sanitize_valid\":"
+         << (frame.ego.yaw_rate_sanitize_valid ? "true" : "false")
+         << ",\"yaw_rate_sanitize_clamped\":"
+         << (frame.ego.yaw_rate_sanitize_clamped ? "true" : "false");
+  stream << ",\"yaw_rate_sanitize_raw_radps\":";
+  WriteNumber(frame.ego.yaw_rate_sanitize_raw_radps, &stream);
+  stream << ",\"yaw_rate_sanitize_ema_radps\":";
+  WriteNumber(frame.ego.yaw_rate_sanitize_ema_radps, &stream);
+  stream << ",\"yaw_rate_sanitize_result_radps\":";
+  WriteNumber(frame.ego.yaw_rate_sanitize_result_radps, &stream);
   stream << ",\"global_state\":";
   if (frame.ego.has_global_state) {
     stream << frame.ego.global_state;

@@ -12,8 +12,12 @@
 #include <sstream>
 #include <string>
 
+#include "common/ego/ego_model.h"
+#include "common/ego/ego_predicted_trajectory.h"
+#include "common/frame/frame.h"
 #include "common/logger.h"
 #include "common/primary_driver/primary_driver_model.h"
+#include "common/util/coordinate.h"
 #include "lead_vehicle.pb.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
 
@@ -67,32 +71,75 @@ double RearGapTtcSec(const WorldModelObstacle& obstacle, double gap_m) {
   return classified_alarm::SolveClosingTtcSec(gap_m, obstacle.vel_x_rel, 0.0);
 }
 
-// Infer LC side from planning path lateral offset.
-LaneChangeSide InferPathLaneChangeSide(const PrimaryDriverModel& primary,
-                                       double path_lateral_eps_m,
-                                       double path_sample_s_min_m,
-                                       double path_sample_s_max_m) {
+// Infer LC side from path-relative lateral in the sample window (+y = left
+// in the frame of the path start). Do NOT use ego world pose: planning and
+// localization may sit in different frames. Measuring offset relative to
+// the path's own start heading works for map-frame planning, vehicle-frame
+// motion prediction, and unit-test ego-frame stubs alike.
+LaneChangeSide SideFromPathRelativeLateral(
+    const std::vector<WorldModelTrajectoryPoint>& traj,
+    double path_lateral_eps_m, double path_sample_s_min_m,
+    double path_sample_s_max_m) {
+  constexpr double kPathLateralMaxAbsM = 8.0;
   const double eps = std::max(0.0, path_lateral_eps_m);
-  if (!std::isfinite(path_sample_s_min_m) ||
+  if (traj.size() < 2U || !std::isfinite(path_sample_s_min_m) ||
       !std::isfinite(path_sample_s_max_m) ||
       path_sample_s_max_m < path_sample_s_min_m) {
     return LaneChangeSide::kNone;
   }
-  const auto& traj = primary.QueryPlanningTrajectory();
+
+  const WorldModelTrajectoryPoint* ref = nullptr;
+  for (const auto& point : traj) {
+    if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+      continue;
+    }
+    ref = &point;
+    break;
+  }
+  if (ref == nullptr) {
+    return LaneChangeSide::kNone;
+  }
+  double ref_heading = ref->theta;
+  if (!std::isfinite(ref_heading)) {
+    // Fall back to chord heading from the first two finite points.
+    const WorldModelTrajectoryPoint* second = nullptr;
+    for (const auto& point : traj) {
+      if (&point == ref || !std::isfinite(point.x) || !std::isfinite(point.y)) {
+        continue;
+      }
+      second = &point;
+      break;
+    }
+    if (second == nullptr) {
+      return LaneChangeSide::kNone;
+    }
+    ref_heading = std::atan2(second->y - ref->y, second->x - ref->x);
+  }
+
   double sum_y = 0.0;
   std::size_t count = 0;
   for (const auto& point : traj) {
-    if (!std::isfinite(point.y) || !std::isfinite(point.s) ||
-        point.s < path_sample_s_min_m || point.s > path_sample_s_max_m) {
+    if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+        !std::isfinite(point.s) || point.s < path_sample_s_min_m ||
+        point.s > path_sample_s_max_m) {
       continue;
     }
-    sum_y += point.y;
+    double x = point.x;
+    double y = point.y;
+    pnc::TransformLocalToVehicleCoord(ref->x, ref->y, ref_heading, &x, &y);
+    if (!std::isfinite(y)) {
+      continue;
+    }
+    sum_y += y;
     ++count;
   }
   if (count == 0) {
     return LaneChangeSide::kNone;
   }
   const double lateral_m = sum_y / static_cast<double>(count);
+  if (!std::isfinite(lateral_m) || std::fabs(lateral_m) > kPathLateralMaxAbsM) {
+    return LaneChangeSide::kNone;
+  }
   if (lateral_m > eps) {
     return LaneChangeSide::kLeft;
   }
@@ -100,6 +147,34 @@ LaneChangeSide InferPathLaneChangeSide(const PrimaryDriverModel& primary,
     return LaneChangeSide::kRight;
   }
   return LaneChangeSide::kNone;
+}
+
+LaneChangeSide InferPathLaneChangeSide(const Frame& frame,
+                                       double path_lateral_eps_m,
+                                       double path_sample_s_min_m,
+                                       double path_sample_s_max_m) {
+  // Single-vehicle / non-HNP: active ego predicted path is already in the
+  // ego vehicle frame (motion/yaw-rate). Prefer it so lateral comes from
+  // actual vehicle motion rather than a stale map-frame planning path.
+  const auto& predicted = frame.ego_model().PredictedTrajectory();
+  if (predicted.HasPathGeometry()) {
+    const auto predicted_traj = predicted.PathPointsAsTrajectory();
+    const LaneChangeSide predicted_side = SideFromPathRelativeLateral(
+        predicted_traj, path_lateral_eps_m, path_sample_s_min_m,
+        path_sample_s_max_m);
+    if (predicted_side != LaneChangeSide::kNone) {
+      return predicted_side;
+    }
+    // Motion path with no LC offset: do not fall through to a mismatched
+    // planning polyline that would invent a fake side.
+    if (predicted.source == EgoPredictedTrajectorySource::SAFETY_GUARDIAN) {
+      return LaneChangeSide::kNone;
+    }
+  }
+
+  return SideFromPathRelativeLateral(
+      frame.primary_driver_model().QueryPlanningTrajectory(),
+      path_lateral_eps_m, path_sample_s_min_m, path_sample_s_max_m);
 }
 
 LaneChangeSide SideFromLateralM(double lateral_m) {
@@ -324,8 +399,7 @@ LaneChangeSide ResolveDeviationSide(const Frame& frame, double ego_half_width_m,
       {kDeviationSourceSignal, InferTurnSignalSide(frame), "signal"},
       {kDeviationSourceLead, InferLeadLaneChangeSide(frame), "lead"},
       {kDeviationSourcePath,
-       InferPathLaneChangeSide(frame.primary_driver_model(),
-                               path_lateral_eps_m, path_sample_s_min_m,
+       InferPathLaneChangeSide(frame, path_lateral_eps_m, path_sample_s_min_m,
                                path_sample_s_max_m),
        "path"},
       {kDeviationSourceLane,
