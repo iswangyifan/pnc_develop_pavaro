@@ -23,6 +23,7 @@ struct CollisionEventDebug {
   bool valid = false;
   CollisionEventSource source = CollisionEventSource::NONE;
   RiskSeverity severity = RiskSeverity::NONE;
+  std::string trajectory_source = "UNKNOWN";
   std::string target_id;
   // First body-overlap TTC relative to the current processing frame.
   double ttc_sec = 1.0e9;

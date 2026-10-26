@@ -225,7 +225,7 @@ struct WorldModelObstacle {
     // precise (see collision_decision_stage.h).
     std::string decision_stage;
     // Dual-ego-trajectory merge: which ego traj produced this hit.
-    EgoCollisionTrajectorySource ego_trajectory_source =
+    EgoCollisionTrajectorySource trajectory_source =
         EgoCollisionTrajectorySource::UNKNOWN;
   };
 

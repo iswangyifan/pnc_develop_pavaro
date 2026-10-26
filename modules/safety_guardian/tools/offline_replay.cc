@@ -550,8 +550,8 @@ DebugCollisionInfo BuildDebugCollisionInfo(
   debug_collision.path_s = collision.path_s;
   debug_collision.contact_body = collision.contact_body;
   debug_collision.decision_stage = collision.decision_stage;
-  debug_collision.ego_trajectory_source =
-      EgoCollisionTrajectorySourceToString(collision.ego_trajectory_source);
+  debug_collision.trajectory_source =
+      EgoCollisionTrajectorySourceToString(collision.trajectory_source);
   return debug_collision;
 }
 

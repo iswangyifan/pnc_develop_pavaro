@@ -6,6 +6,7 @@
 #define SAFETY_GUARDIAN_COMMON_EGO_EGO_MODEL_H_
 
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "common/ego/ego_capability_limits.h"
@@ -103,6 +104,15 @@ struct EgoModel {
   EgoPredictedTrajectory yaw_rate_predicted_trajectory;
   YawRatePredictionInput yaw_rate_prediction_input =
       YawRatePredictionInput::FILTERED_YAW_RATE;
+  // Debug: localization raw → sanitize (result) → EMA (rad/s).
+  bool yaw_rate_sanitize_valid = false;
+  bool yaw_rate_sanitize_clamped = false;
+  double yaw_rate_sanitize_raw_radps =
+      std::numeric_limits<double>::quiet_NaN();
+  double yaw_rate_sanitize_result_radps =
+      std::numeric_limits<double>::quiet_NaN();
+  double yaw_rate_sanitize_ema_radps =
+      std::numeric_limits<double>::quiet_NaN();
   // Current ego-lane centerline in the EM vehicle frame. Longitudinal motion
   // fields are associated with yaw_rate_predicted_trajectory by path distance.
   bool ego_lane_centerline_trajectory_valid = false;

@@ -218,7 +218,7 @@ void MergeEarlierBodyEval(
   if (!best->info.has_collision ||
       candidate.info.ttc_sec < best->info.ttc_sec) {
     *best = candidate;
-    best->info.ego_trajectory_source = traj_source;
+    best->info.trajectory_source = traj_source;
   }
 }
 

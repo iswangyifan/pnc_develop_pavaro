@@ -22,6 +22,7 @@ class PrimaryDriverModelTask : public Task {
  private:
   EgoLongitudinalMotionEstimator motion_estimator_;
   EgoYawRateEstimator yaw_rate_estimator_;
+  EgoYawRateSanitizer yaw_rate_sanitizer_;
 };
 
 }  // namespace safety_guardian

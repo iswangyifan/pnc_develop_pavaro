@@ -2287,7 +2287,7 @@ void TestPredictionCollisionMergesEarlierYawRateTrajectory() {
   ExpectTrue(!processed.empty(), "dual-traj processed obstacle");
   ExpectTrue(processed.front().collision_info.has_collision,
              "dual-traj should report body collision");
-  ExpectTrue(processed.front().collision_info.ego_trajectory_source ==
+  ExpectTrue(processed.front().collision_info.trajectory_source ==
                  EgoCollisionTrajectorySource::PREDICTED,
              "equal/earlier predicted pass should win on first fill");
 
@@ -2297,7 +2297,7 @@ void TestPredictionCollisionMergesEarlierYawRateTrajectory() {
              "yaw-only prediction collision Execute");
   ExpectTrue(processed.front().collision_info.has_collision,
              "yaw-only pass should still collide");
-  ExpectTrue(processed.front().collision_info.ego_trajectory_source ==
+  ExpectTrue(processed.front().collision_info.trajectory_source ==
                  EgoCollisionTrajectorySource::YAW_RATE,
              "yaw-only pass tags YAW_RATE");
 

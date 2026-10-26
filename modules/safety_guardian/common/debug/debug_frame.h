@@ -64,6 +64,15 @@ struct DebugEgo {
   double acceleration_mps2 = 0.0;
   double lateral_acceleration_mps2 = 0.0;
   double yaw_rate_radps = 0.0;
+  // Yaw-rate sanitizer (raw → EMA → clamp); UI shows when clamped.
+  bool yaw_rate_sanitize_valid = false;
+  bool yaw_rate_sanitize_clamped = false;
+  double yaw_rate_sanitize_raw_radps =
+      std::numeric_limits<double>::quiet_NaN();
+  double yaw_rate_sanitize_ema_radps =
+      std::numeric_limits<double>::quiet_NaN();
+  double yaw_rate_sanitize_result_radps =
+      std::numeric_limits<double>::quiet_NaN();
   // Chassis overlay: localization global_state / HNP / IptsFuncModeReq.
   bool has_global_state = false;
   int32_t global_state = -1;
@@ -121,7 +130,7 @@ struct DebugCollisionInfo {
   bool future_overlap_valid = false;
   double future_lateral_overlap_m = 0.0;
   std::string decision_stage;
-  std::string ego_trajectory_source = "UNKNOWN";
+  std::string trajectory_source = "UNKNOWN";
 };
 
 struct DebugObstacleRegion {

@@ -45,6 +45,29 @@ class EgoYawRateEstimator {
   double filtered_yaw_rate_radps_ = 0.0;
 };
 
+// Optional Δω table and/or bicycle band clamp on raw yaw-rate (before EMA).
+// Steer is never written as the cleaned yaw-rate output.
+class EgoYawRateSanitizer {
+ public:
+  void Reset();
+  // Returns sanitized yaw-rate, or NaN when input yaw-rate is invalid.
+  // wheel_base_m / steering_ratio used only when bicycle band is enabled.
+  // When clamped is non-null, sets whether this frame changed the raw value.
+  double Update(double timestamp_sec, double yaw_rate_radps, double speed_mps,
+                bool steer_valid, double steer_angle_rad, double wheel_base_m,
+                double steering_ratio,
+                const EgoPredictedTrajectoryConfig& config,
+                bool* clamped = nullptr);
+
+ private:
+  bool has_last_timestamp_ = false;
+  double last_timestamp_sec_ = 0.0;
+  bool has_last_out_ = false;
+  double last_out_yaw_rate_radps_ = 0.0;
+  bool has_last_steer_ = false;
+  double last_steer_angle_rad_ = 0.0;
+};
+
 // Build projected path geometry and time samples. Path-point geometry only;
 // longitudinal motion comes from the ego estimator. Used for live occupancy
 // (tracking-adjusted planning path or vehicle-motion fallback).
