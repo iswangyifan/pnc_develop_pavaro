@@ -3,7 +3,7 @@
  *****************************************************************************/
 
 // ForwardSimulation 的通用工具，从 forward_simulation.cc 拆分而来： 1) 命名空间级几何判定自由函数（FrontDistanceAlongHeading、
-// IsObstacleAheadOfEgoRear、IsObstacleInFront、IsObstacleAhead）。
+// IsObstacleAheadOfEgoRear、IsObstacleInFront、IsObstacleAhead、BoxOverlapPolygon）。
 // 这些函数的声明在 forward_simulation.h，被 safety_checker、 lane_follow_key_scenarios、forward_simulation_gap 及主文件多处使用，
 // 这里只是把定义集中到本文件。
 // 2) 无状态小工具成员函数（PredictionXYAt、FindEgoLaneId、IsLatLonSequence、 GetTargetRefLine、WheelBaseEstimation），声明仍在
@@ -155,6 +155,52 @@ bool IsObstacleAhead(const pnc::Box2d& box1, const pnc::Box2d& box2) {
   }
 
   return max_lon > half_length;
+}
+
+// 两 box 相交多边形（Sutherland-Hodgman：a 的角点多边形被 b 的四条边
+// 半平面逐次裁剪，输出顶点序列）。退化（顶点 <3，即无有效交叠）返回 false。
+bool BoxOverlapPolygon(const pnc::Box2d& a, const pnc::Box2d& b,
+                       std::vector<pnc::Vec2d>* out_poly) {
+  std::vector<pnc::Vec2d> poly;
+  a.GetAllCorners(&poly);
+  std::vector<pnc::Vec2d> clip;
+  b.GetAllCorners(&clip);
+  const pnc::Vec2d bc = b.center();
+  for (size_t i = 0; i < clip.size(); ++i) {
+    const pnc::Vec2d& p1 = clip[i];
+    const pnc::Vec2d& p2 = clip[(i + 1) % clip.size()];
+    const double ex = p2.x() - p1.x();
+    const double ey = p2.y() - p1.y();
+    // 以内侧参考（b 质心）定方向，避免依赖角点缠绕顺序
+    const double refc = ex * (bc.y() - p1.y()) - ey * (bc.x() - p1.x());
+    const auto side = [&](const pnc::Vec2d& q) {
+      return ex * (q.y() - p1.y()) - ey * (q.x() - p1.x());
+    };
+    std::vector<pnc::Vec2d> src;
+    src.swap(poly);
+    if (src.empty()) return false;
+    for (size_t k = 0; k < src.size(); ++k) {
+      const pnc::Vec2d& cur = src[k];
+      const pnc::Vec2d& prev = src[(k + src.size() - 1) % src.size()];
+      const double sc = side(cur);
+      const double sp = side(prev);
+      const bool cur_in = sc * refc >= 0.0;
+      const bool prev_in = sp * refc >= 0.0;
+      if (cur_in) {
+        if (!prev_in) {
+          const double t = sp / (sp - sc);
+          poly.push_back(prev + (cur - prev) * t);
+        }
+        poly.push_back(cur);
+      } else if (prev_in) {
+        const double t = sp / (sp - sc);
+        poly.push_back(prev + (cur - prev) * t);
+      }
+    }
+  }
+  if (poly.size() < 3) return false;
+  out_poly->swap(poly);
+  return true;
 }
 
 bool ForwardSimulation::PredictionXYAt(const std::vector<CandidateTrajectoryPoint>& traj, const double t,

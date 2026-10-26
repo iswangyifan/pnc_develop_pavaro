@@ -35,6 +35,10 @@ bool IsObstacleAhead(const pnc::Box2d& box1, const pnc::Box2d& box2);
 // heading.
 bool IsObstacleAheadOfEgoRear(const pnc::Box2d& obst_init_box, const pnc::Box2d& ego_init_box, double min_dist = 2.0);
 
+// 两 box 相交多边形（Sutherland-Hodgman：a 的角点多边形被 b 的四条边
+// 半平面逐次裁剪，输出顶点序列）。退化（顶点 <3，即无有效交叠）返回 false。
+bool BoxOverlapPolygon(const pnc::Box2d& a, const pnc::Box2d& b, std::vector<pnc::Vec2d>* out_poly);
+
 class ForwardSimulation {
  public:
   // Longitudinal state vector: [rear_bumper_s, v, a]

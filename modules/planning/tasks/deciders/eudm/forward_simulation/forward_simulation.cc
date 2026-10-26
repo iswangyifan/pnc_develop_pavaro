@@ -6,6 +6,7 @@
 
 #include <limits>
 #include <cmath>
+#include <set>
 #include "common/time/time.h"
 #include "common/logger/logger.h"
 #include "common/thread_pool/thread_pool.h"
@@ -949,8 +950,106 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
     for (int ki = 0; ki < num_key_obs; ++ki) { obstacle_key_index_map[scenario->key_obstacles(ki).id()] = ki; }
   }
 
-  // 两趟仿真：趟 0 先仿真全部非配对（is_truck_trailer_pair==false）障碍物，趟 1 再仿真配对者，
-  // 保证 pair（挂车）每步读到的 leading（卡车）状态是本 dt 步已更新的值。
+  // 感知失真后方目标筛查上下文。
+  const auto& ego_now_pt = scenario->ego_trajectory(scenario->ego_trajectory_size() - 1);
+  const pnc::Box2d ego_now_box = pnc::TruckStateProvider::is_trailer_jointed()
+      ? pnc::TruckHelper::TractorTrailerBox(ego_now_pt.path_point())
+      : pnc::TruckHelper::TractorBox(ego_now_pt.path_point());
+  std::vector<std::string> bad_perception_ids;
+
+  // 感知失真后方目标判定（各推演分支写完本步轨迹点后调用）：仅"前车是自车"的后方跟车可命中（gap 后车除外）。
+  // 判碰窗口：默认前 3 步（第 k 步时 ego_trajectory 长度 k+1）；目标与自车航向差<5°放宽到前 5 步。
+  // 轨迹首点(自车首点 x 目标首点)与本步推演点(自车当前 box x 目标当前 box)两组都判碰，任一命中即标记：
+  //  a) 该组速度差 obst.v-ego.v>4 且盒体重叠；b) 交叠多边形全部顶点"它头 obs_lon>-1 x 我尾 ego_lon<-1"，
+  //    或交叠面积>其车体面积 50% 且全部交叠顶点 ego_lon<0（大面积穿入我后半即失真，不要求头对尾）；
+  //  c) 其轨迹首点至少一角在自车首点尾边界之后（来源佐证：来自后方，允许已部分侵入）。
+  const auto rear_screen_bad_perception = [&](const ObstacleInfo& oi, bool leading_is_ego) -> bool {
+    const bool heading_aligned = std::fabs(pnc::NormalizeAngle(oi.pt.path_point().theta() -
+        ego_now_pt.path_point().theta())) < 5.0 * M_PI / 180.0;
+    if (!leading_is_ego || oi.obst_id == gap_rear_id ||
+        scenario->ego_trajectory_size() > (heading_aligned ? 6 : 4)) {
+      return false;
+    }
+    const auto idx_it = obstacle_key_index_map.find(oi.obst_id);
+    if (idx_it == obstacle_key_index_map.end() ||
+        scenario->key_obstacles(idx_it->second).trajectory_size() == 0) {
+      return false;
+    }
+    const auto& ko = scenario->key_obstacles(idx_it->second);
+    const auto& ego0 = scenario->ego_trajectory(0);
+    const auto& obs0 = ko.trajectory(0);
+    const pnc::Box2d ego_box0 = pnc::TruckStateProvider::is_trailer_jointed()
+        ? pnc::TruckHelper::TractorTrailerBox(ego0.path_point()) : pnc::TruckHelper::TractorBox(ego0.path_point());
+    const pnc::Box2d obs_box0(obs0.path_point().x(), obs0.path_point().y(), obs0.path_point().theta(),
+                              ko.obstacle().length(), ko.obstacle().width());
+    const pnc::Vec2d e0_h = pnc::Vec2d::CreateUnitVec2d(ego_box0.heading());
+    bool first_pt_behind = false;  // c) 首点盒至少一角在自车尾边界之后
+    for (const auto& c : obs_box0.corners()) {
+      if ((c - ego_box0.center()).InnerProd(e0_h) < -ego_box0.half_length()) {
+        first_pt_behind = true;
+        break;
+      }
+    }
+    if (!first_pt_behind) {
+      return false;
+    }
+    const auto contact_hit = [&](const pnc::Box2d& eb, const pnc::Box2d& ob, double dv) -> bool {
+      if (dv <= 4.0 || !eb.IsOverlap(ob)) {
+        return false;
+      }
+      std::vector<pnc::Vec2d> poly;
+      if (!BoxOverlapPolygon(eb, ob, &poly)) {
+        return false;
+      }
+      const pnc::Vec2d eh = pnc::Vec2d::CreateUnitVec2d(eb.heading());
+      const pnc::Vec2d oh = pnc::Vec2d::CreateUnitVec2d(ob.heading());
+      bool head_to_tail = true;
+      bool in_ego_rear = true;
+      double twice_area = 0.0;
+      for (size_t i = 0; i < poly.size(); ++i) {
+        const auto& q = poly[i];
+        const auto& qn = poly[(i + 1) % poly.size()];
+        twice_area += q.x() * qn.y() - q.y() * qn.x();
+        const double ego_lon = (q - eb.center()).InnerProd(eh);
+        if (ego_lon >= -1.0 || (q - ob.center()).InnerProd(oh) <= -1.0) {
+          head_to_tail = false;
+        }
+        if (ego_lon >= 0.0) {
+          in_ego_rear = false;
+        }
+      }
+      const double ratio = std::fabs(twice_area) * 0.5 / std::max(ob.length() * ob.width(), pnc::kMathEpsilon);
+      if (!head_to_tail && !(ratio > 0.5 && in_ego_rear)) {
+        return false;
+      }
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] rear-screen hit id=" << oi.obst_id
+              << " by=" << (head_to_tail ? "head_to_tail" : "area") << " ratio=" << ratio;
+      }
+      return true;
+    };
+    // 首点组判据（ego_box0/obs_box0/dv0）整条队列逐步不变，仅第一步（ego_trajectory 长度 2）判一次。
+    const bool first_step = scenario->ego_trajectory_size() == 2;
+    if ((!first_step || !contact_hit(ego_box0, obs_box0, obs0.v() - ego0.v())) &&
+        !contact_hit(ego_now_box, oi.bounding_box, oi.pt.v() - ego_now_pt.v())) {
+      return false;
+    }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] OtherAgents: bad-perception rear obs id=" << oi.obst_id
+            << " dv=" << oi.pt.v() - ego_now_pt.v() << " marked for removal";
+    }
+    bad_perception_ids.push_back(oi.obst_id);
+    return true;
+  };
+
+  // 两趟仿真：趟 0 先仿真步初未配对的障碍物，趟 1 再仿真步初已配对的（挂车读同 dt 已更新的卡车状态）。
+  // 分趟用"步初"快照而非实时 flag：趟 0 中被推演翻成配对的未配对目标已在本趟推演过，不得再进趟 1。
+  std::set<std::string> unpaired_at_entry;
+  for (const auto& snap_kv : obstacle_groups_) {
+    for (const ObstacleInfo& snap_o : snap_kv.second) {
+      if (!snap_o.is_truck_trailer_pair) { unpaired_at_entry.insert(snap_o.obst_id); }
+    }
+  }
   for (int pair_pass = 0; pair_pass < 2; ++pair_pass) {
   for (auto& group : obstacle_groups_) {
     auto target_ref_line = frame->FindReferenceLineInfoById(group.first);
@@ -994,7 +1093,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       ObstacleInfo& obst_info = obst_vec[i];
       if (obst_info.is_ego) continue;
       // 趟 0 只仿真非配对、趟 1 只仿真配对（组循环已被 pair_pass 包了两层）。
-      if (obst_info.is_truck_trailer_pair == (pair_pass == 0)) continue;
+      if ((unpaired_at_entry.count(obst_info.obst_id) > 0) != (pair_pass == 0)) continue;
 
       // If the obstacle is static, keep it at its initial position without any forward simulation.
       if (obst_info.is_static) {
@@ -1460,9 +1559,28 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       }
       obst_info.sl_boundary = sl_boundary;
       obst_info.bounding_box = bounding_box;
+      rear_screen_bad_perception(obst_info, leading_is_ego);
     }
   }
   }  // pair_pass
+
+  // 感知失真目标统一删除：后续步骤不再推演/判碰，也不会被选作 leading。
+  for (const auto& bad_id : bad_perception_ids) {
+    for (int k = scenario->key_obstacles_size() - 1; k >= 0; --k) {
+      if (scenario->key_obstacles(k).id() == bad_id) {
+        scenario->mutable_key_obstacles()->DeleteSubrange(k, 1);
+        break;
+      }
+    }
+    for (auto& kv : obstacle_groups_) {
+      auto& vec = kv.second;
+      vec.erase(std::remove_if(vec.begin(), vec.end(),
+                               [&bad_id](const ObstacleInfo& o) { return o.obst_id == bad_id; }), vec.end());
+    }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] OtherAgents: removed bad-perception rear obs id=" << bad_id;
+    }
+  }
   return true;
 }
 
