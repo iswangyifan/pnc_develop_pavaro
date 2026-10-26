@@ -175,7 +175,32 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
         truck_state, prev_trajectory->TrajectoryPointAt(position_matched_index));
   }
 
+  // 停车时实车常落后轨迹好几米，起步时先对齐到实车，免得起步途中纵向误差过门槛重规划。
+  constexpr double kLaunchAlignLonDiff = 0.5;
+  if (lon_diff > kLaunchAlignLonDiff &&
+      IsLaunchFromStop(truck_state, *prev_trajectory, time_matched_point,
+                       veh_relative_time)) {
+    AINFO << "replan longitudinally for launch from stop, lon diff: "
+          << lon_diff << ", prev v: " << time_matched_point.v()
+          << ", prev a: " << time_matched_point.a();
+    *replan = false;
+    *replan_reason = "longitudinally_for_launch";
+    return ComputeLateralReinitStitchingTrajectory(truck_state,
+                                                   time_matched_point);
+  }
+
   if (std::fabs(lon_diff) > FLAGS_replan_longitudinal_distance_threshold) {
+    // 起步途中按重规划处理，控制会清加速度滤波、起点 v=0 又像要停车，车没动起来就重进坡停保持、
+    // 扭矩回落，坡上溜车。这时只把位置对齐到实车，v/a 沿用上一帧，不算重规划。
+    if (IsLaunching(truck_state, time_matched_point)) {
+      AINFO << "replan longitudinally for lon_diff while launching, prev v: "
+            << time_matched_point.v() << ", a: " << time_matched_point.a()
+            << ", lon diff: " << lon_diff;
+      *replan = false;
+      *replan_reason = "longitudinally_for_lon_diff_launch";
+      return ComputeLateralReinitStitchingTrajectory(truck_state,
+                                                     time_matched_point);
+    }
     AINFO << "replan for lon_diff";
     *replan = true;
     *replan_reason = "lon_diff";
@@ -266,6 +291,37 @@ bool TrajectoryStitcher::IsMrmOnset(const pnc::HNPStatus* const hnp_status,
            status == pnc::HNPStatus::HNP_MRM_3;
   };
   return is_mrm(hnp_status->status()) && !is_mrm(last_hnp_status);
+}
+
+bool TrajectoryStitcher::IsLaunchFromStop(
+    const pnc::TruckState& truck_state,
+    const PublishableTrajectory& prev_trajectory,
+    const pnc::TrajectoryPoint& time_matched_point,
+    const double veh_relative_time) {
+  constexpr double kStopSpeed = 0.1;
+  constexpr double kLaunchLookahead = 1.0;  // s
+  if (std::fabs(truck_state.tractor_state().linear_velocity()) >= kStopSpeed ||
+      time_matched_point.v() >= kStopSpeed) {
+    return false;
+  }
+  size_t ahead_index;
+  if (!prev_trajectory.QueryLowerBoundPoint(
+          veh_relative_time + kLaunchLookahead, &ahead_index)) {
+    return false;
+  }
+  return prev_trajectory.TrajectoryPointAt(static_cast<uint32_t>(ahead_index))
+             .v() > kStopSpeed;
+}
+
+bool TrajectoryStitcher::IsLaunching(
+    const pnc::TruckState& truck_state,
+    const pnc::TrajectoryPoint& time_matched_point) {
+  // 0.3 和控制进坡停保持的车速一致
+  constexpr double kLaunchEgoSpeed = 0.3;
+  constexpr double kMovingSpeed = 0.1;
+  return truck_state.tractor_state().linear_velocity() < kLaunchEgoSpeed &&
+         time_matched_point.v() > kMovingSpeed &&
+         time_matched_point.a() > 0.0;
 }
 
 std::vector<pnc::TrajectoryPoint> 
