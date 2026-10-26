@@ -122,6 +122,14 @@ double Box2d::ApproximateDistance(const Box2d& box1, const Box2d& box2) {
 
 void Box2d::ComputeLonLatGap(const Box2d& ego_box, const Box2d& obst_box,
                       double* lon_dist, double* lat_dist) {
+  std::vector<Vec2d> obst_corners;
+  obst_box.GetAllCorners(&obst_corners);
+  ComputeLonLatGap(ego_box, obst_corners, lon_dist, lat_dist);
+}
+
+void Box2d::ComputeLonLatGap(const Box2d& ego_box,
+                             const std::vector<Vec2d>& obst_corners,
+                             double* lon_dist, double* lat_dist) {
   const double ego_heading = ego_box.heading();
   const double cos_h = std::cos(ego_heading);
   const double sin_h = std::sin(ego_heading);
@@ -131,9 +139,6 @@ void Box2d::ComputeLonLatGap(const Box2d& ego_box, const Box2d& obst_box,
   double max_x = std::numeric_limits<double>::lowest();
   double min_y = std::numeric_limits<double>::max();
   double max_y = std::numeric_limits<double>::lowest();
-
-  std::vector<Vec2d> obst_corners;
-  obst_box.GetAllCorners(&obst_corners);
 
   for (const auto& pt : obst_corners) {
     double dx = pt.x() - ego_center.x();
