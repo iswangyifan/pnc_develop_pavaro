@@ -1384,8 +1384,48 @@ LaneFollowKeyScenarios::ObstacleTargetLaneID(
   return nearest_lane_id.empty() ? platoon_lane_id : nearest_lane_id;
 }
 
+// 从 TruckModelOptimizerOSQP::SmoothKappa 迁移（优化器原函数仍保留）：窗口均值 + dkappa 限速 + 幅值限（0.03）。
+bool LaneFollowKeyScenarios::SmoothKappaLocal(
+    const std::vector<pnc::PathPoint>& path_points,
+    std::vector<std::pair<double, double>>* const smooth_kappas) {
+  if (smooth_kappas == nullptr || path_points.size() < 2) return false;
+  const auto Signum = [](const double v) {
+    if (v < pnc::kMathEpsilon) return -1;
+    if (v > pnc::kMathEpsilon) return 1;
+    return 0;
+  };
+  const int num = static_cast<int>(path_points.size());
+  smooth_kappas->assign(num, std::make_pair(0.0, 0.0));
+  constexpr int kWindow = 10;
+  constexpr double kMaxDKappa = 0.01 / 10.0;
+  constexpr double kMaxKappa = 0.03;
+  for (int i = 0; i < num; ++i) {
+    double sum = 0.0, size = 0.0;
+    for (int j = std::max(0, i - kWindow); j < std::min(num, i + kWindow + 1); ++j) {
+      sum += path_points[j].kappa(); ++size;
+    }
+    (*smooth_kappas)[i] = std::make_pair(path_points[i].s(), sum / size);
+    if (i > 0) {
+      const double ds = (*smooth_kappas)[i].first - (*smooth_kappas)[i - 1].first;
+      const double dkappa = ((*smooth_kappas)[i].second - (*smooth_kappas)[i - 1].second) / ds;
+      if (std::fabs(dkappa) > kMaxDKappa - pnc::kMathEpsilon) {
+        (*smooth_kappas)[i].second = (*smooth_kappas)[i - 1].second + Signum(dkappa) * kMaxDKappa * ds;
+      }
+      if (std::fabs((*smooth_kappas)[i].second) > kMaxKappa - pnc::kMathEpsilon) {
+        (*smooth_kappas)[i].second = Signum((*smooth_kappas)[i].second) * kMaxKappa;
+      }
+    }
+  }
+  return true;
+}
+
 void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {
   desired_speed_.clear();
+  // 仅领航车历史参考线用平滑曲率做限速，防止历史轨迹尖峰曲率把 desired_speed 打崩。
+  std::string leader_line_id;
+  if (frame->GetPlatoonLeaderReferenceLineInfo() != nullptr) {
+    leader_line_id = frame->GetPlatoonLeaderReferenceLineInfo()->reference_line().id();
+  }
   for (const auto& reference_line_info : frame->GetReferenceLineInfos()) {
     // 0. target speed
     const double target_speed = reference_line_info->cruise_speed();
@@ -1394,13 +1434,15 @@ void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {
     const std::vector<pnc::PathPoint>& ref_points =
         reference_line_info->reference_line().reference_points();
     double ego_s = ego_s_on_lanes_[reference_line_info->reference_line().id()];
+    std::vector<std::pair<double, double>> smooth_kappas;
+    const bool use_smooth = !leader_line_id.empty() &&
+        reference_line_info->reference_line().id() == leader_line_id &&
+        SmoothKappaLocal(ref_points, &smooth_kappas);
     double max_kappa = pnc::kMathEpsilon;
-    for (const auto& pt : ref_points) {
-      if (pt.s() < ego_s) {
-        continue;
-      }
-      max_kappa = std::max(max_kappa, std::fabs(pt.kappa()));
-      double radius = 1.0 / (std::fabs(pt.kappa()) + pnc::kMathEpsilon);
+    for (size_t pi = 0; pi < ref_points.size(); ++pi) {
+      const auto& pt = ref_points[pi];
+      if (pt.s() < ego_s) continue;
+      max_kappa = std::max(max_kappa, std::fabs(use_smooth ? smooth_kappas[pi].second : pt.kappa()));
     }
     double min_radius = 1 / max_kappa;
     min_radius = std::max(min_radius, 10.0);
@@ -1443,6 +1485,8 @@ void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {
       << reference_line_info->reference_line().id()
       << " target_speed=" << target_speed
       << " speed_limit_by_kappa=" << speed_limit_by_kappa
+      << " max_centric_a=" << max_centric_acceleration_limit
+      << " (by_radius=" << max_centric_acceleration_limit_by_steer_angle << ")"
       << " platoon_target=" << PlatoonInstruction::Instance()->command().target_speed();
     }
     desired_speed_[reference_line_info->reference_line().id()] = std::min(

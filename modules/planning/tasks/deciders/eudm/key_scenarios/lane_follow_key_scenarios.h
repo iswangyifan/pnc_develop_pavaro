@@ -91,6 +91,10 @@ class LaneFollowKeyScenarios : public KeyScenarios {
 
   void CalculateDesiredSpeed(Frame* const frame);
 
+  // 领航车历史轨迹平滑曲率表：窗口均值 + dkappa 斜率限(0.001/m) + 幅值限(|k|<=0.03)。
+  bool SmoothKappaLocal(const std::vector<pnc::PathPoint>& path_points,
+                        std::vector<std::pair<double, double>>* const smooth_kappas);
+
   double CalMaxCentricAccelerationLimit(const double min_radius);
 
   // Least-squares fit of recent speeds against measurement time; the slope is
