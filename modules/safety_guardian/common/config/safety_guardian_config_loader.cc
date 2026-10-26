@@ -288,6 +288,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &config->require_hnp_ready_to_run, line_num,
                      error_message);
   }
+  if (key == "hnp_not_ready_control_permission") {
+    return ApplyBool(key, value, &config->hnp_not_ready_control_permission,
+                     line_num, error_message);
+  }
   if (key == "stage.context_build.enabled") {
     return ApplyBool(key, value, &config->stage.context_build_enabled,
                      line_num, error_message);

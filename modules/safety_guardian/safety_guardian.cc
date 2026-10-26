@@ -418,17 +418,19 @@ bool SafetyGuardian::ApplyOutputGuards(const Frame& frame,
       configured_level == ControlPermissionLevel::MONITOR_ONLY;
   const bool hnp_blocked =
       frame.safety_codriver_model().hnp_output_suppressed;
+  const bool force_suppress_control =
+      frame.safety_codriver_model().force_suppress_control;
   const bool permission_blocks_brake =
       monitor_only || !AllowsLongitudinalBrake(configured_level);
   const bool permission_blocks_steer =
       monitor_only || !AllowsLateralControl(configured_level);
 
-  if (hnp_blocked || permission_blocks_brake) {
+  if (hnp_blocked || force_suppress_control || permission_blocks_brake) {
     output->emergency_brake_required = false;
     output->decelerate_isvalid = false;
     output->decelerate = 0.0;
   }
-  if (hnp_blocked || permission_blocks_steer) {
+  if (hnp_blocked || force_suppress_control || permission_blocks_steer) {
     output->emergency_steering_required = false;
     output->steering_isvalid = false;
     output->steering = 0.0;
@@ -439,22 +441,24 @@ bool SafetyGuardian::ApplyOutputGuards(const Frame& frame,
       permission_blocks_brake && requested_brake;
   const bool permission_steer_blocked =
       permission_blocks_steer && requested_steer;
-  if (hnp_blocked || monitor_only || permission_brake_blocked ||
-      permission_steer_blocked) {
+  if (hnp_blocked || force_suppress_control || monitor_only ||
+      permission_brake_blocked || permission_steer_blocked) {
     if (!output->reason.empty()) {
       output->reason += " | ";
     }
     if (hnp_blocked) {
       output->reason += "hnp_not_ready";
+    } else if (force_suppress_control) {
+      output->reason += "hnp_gate_alert_only";
     }
     if (monitor_only) {
-      if (hnp_blocked) {
+      if (hnp_blocked || force_suppress_control) {
         output->reason += " | ";
       }
       output->reason += "control_permission_monitor_only configured_level=";
       output->reason += ControlPermissionLevelName(configured_level);
     } else if (permission_brake_blocked || permission_steer_blocked) {
-      if (hnp_blocked) {
+      if (hnp_blocked || force_suppress_control) {
         output->reason += " | ";
       }
       output->reason += "control_permission_blocked:";
@@ -525,10 +529,17 @@ bool SafetyGuardian::RunOnce(const InputSnapshot& input_snapshot,
   }
   *output = GuardianOutput{};
 
+  const bool have_config =
+      injector_ != nullptr && injector_->internal() != nullptr;
+  const bool require_hnp =
+      have_config && injector_->internal()->config().require_hnp_ready_to_run;
   const bool hnp_not_ready =
-      injector_ != nullptr && injector_->internal() != nullptr &&
-      injector_->internal()->config().require_hnp_ready_to_run &&
-      !IsHnpStatusReady(input_snapshot);
+      require_hnp && !IsHnpStatusReady(input_snapshot);
+  // require=false + permission=false → suppress control only (alarms keep
+  // publishing). No extra HNP-ready check: inactive HNP already drops control.
+  const bool force_suppress_control =
+      have_config && !require_hnp &&
+      !injector_->internal()->config().hnp_not_ready_control_permission;
 
   Frame frame;
   const auto process_begin = std::chrono::steady_clock::now();
@@ -569,7 +580,10 @@ bool SafetyGuardian::RunOnce(const InputSnapshot& input_snapshot,
 
   if (hnp_not_ready) {
     frame.mutable_safety_codriver_model()->hnp_output_suppressed = true;
-    AINFO << "HNP status not ready, suppress safety_guardian output";
+    AINFO << "HNP status not ready, suppress alarms and control";
+  }
+  if (force_suppress_control) {
+    frame.mutable_safety_codriver_model()->force_suppress_control = true;
   }
   UpdateSafetyCoDriverActionSnapshot(&frame, *output);
   if (!ApplyOutputGuards(frame, output)) {
@@ -577,7 +591,7 @@ bool SafetyGuardian::RunOnce(const InputSnapshot& input_snapshot,
     has_last_frame_ = true;
     return false;
   }
-  if (hnp_not_ready) {
+  if (hnp_not_ready || force_suppress_control) {
     injector_->internal()->forward_stop_hold = SafetyInternal::ForwardStopHold{};
   } else {
     RecordForwardBrakeForStopHold(frame, *output, injector_->internal().get());
