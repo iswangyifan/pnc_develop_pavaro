@@ -227,7 +227,7 @@ class ForwardSimulation {
                         const State& init_state, const std::vector<pnc::PathPoint>& target_path,
                         const LonState& leading_state, Control* const last_control, State* const next_state,
                         bool use_cacc = false, double lat_track_offset = 0.0, const std::string& leading_id = "",
-                        double perception_acc = 0.0, bool protection_collision = false, bool is_rear = false,
+                        double perception_acc = 0.0, bool is_rear = false,
                         bool is_cacc_forward = false, bool use_path_theta = false, bool platoon_only = false,
                         const std::string& lc_avoid_target_id = "");
 
@@ -242,8 +242,10 @@ class ForwardSimulation {
                                                double* desired_acc,
                                                const std::string& lc_avoid_target_id = std::string()) const;
 
-  void LimitLongitudinalControl(double dt, double velocity, double steer_angle, double wheel_base, double last_acc,
-                                double* const desired_acc, double min_jerk, double min_acc);
+  void LimitLongitudinalControlEgo(double dt, double velocity, double steer_angle, double wheel_base, double last_acc,
+                                   double* const desired_acc, double min_jerk, double min_acc);
+  void LimitLongitudinalControlSocial(double dt, double velocity, double steer_angle, double wheel_base, double last_acc,
+                                      double* const desired_acc, double min_jerk, double min_acc);
   void LimitLateralControl(double dt, double velocity, double last_steer_angle, double* const steer_angle);
 
   // Like LimitLateralControl but without the steer-rate clamp (use_cacc=false).
