@@ -140,6 +140,9 @@ class ReferenceLineProvider {
       const google::protobuf::RepeatedPtrField<Point2D>& right_boundary,
       const google::protobuf::RepeatedField<int>& right_types);
 
+  // 自车所在车道（中心线离自车最近）左右车道线有一根 quality 为 0。
+  bool IsEgoLaneMarkingInvalid(const pnc::EmLanes& em_lanes);
+
   // 求每个参考点到真实道路边界的左右宽度和边界类型。
   void CalculateRoadBoundary(ReferenceLine* const reference_line) const;
 
