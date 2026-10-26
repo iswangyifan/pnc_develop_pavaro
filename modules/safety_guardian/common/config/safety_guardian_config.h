@@ -370,7 +370,7 @@ struct PlanningMonitorConfig {
   bool sway_single_swing_enabled = true;
   std::size_t sway_single_swing_min_events = 1;
   double sway_single_swing_excess_m = 0.35;
-  double sway_single_swing_ptp_m = 0.45;
+  double sway_single_swing_ptp_m = 0.0;
   double sway_single_swing_yaw_peak_dps = 4.0;
   double sway_single_swing_yaw_window_sec = 2.5;
   double crosslane_boundary_margin_m = 0.0;
@@ -730,21 +730,23 @@ struct RearFastApproachingAlarmConfig {
   std::size_t consecutive_frames = 2;
   // Deviation side is the first enabled cue that has a side. Priority:
   // ego turn signal, lead LC (body turn or maneuver 3/5), path
-  // [path_sample_s_min_m, path_sample_s_max_m] mean |y| >
-  // path_lateral_eps_m, pressing a LANE_MARK. Then AND gap TTC < ttc_sec,
+  // [path_sample_s_min_m, path_sample_s_max_m] mean path-relative |y| >
+  // path_lateral_eps_m (relative to path-start heading; prefers ego
+  // predicted motion path in single-vehicle mode), pressing a LANE_MARK.
+  // Then AND gap TTC < ttc_sec,
   // and the target SL_l/y side must equal that deviation side.
   // Lane press uses ego_geometry half-width. HMI left/right follows the
   // hit obstacle's SL_l (fallback y; + = left). |lateral| ≤ 0.2 m falls
   // back to the deviation side. Ledger forbids the deviation side.
   double path_lateral_eps_m = 0.6;
-  // Planning-path sample window for mean |y| (ego-frame +y = left).
+  // Planning-path sample window for mean vehicle-frame |y| (+y = left).
   // If max < min after load, the path cue returns no side.
   double path_sample_s_min_m = 5.0;
   double path_sample_s_max_m = 40.0;
   // Bitmask. Clear a bit to drop that cue.
   // bit0 (1) ego chassis turn signal, else planning turn_signal
   // bit1 (2) lead turn signal or maneuver 3/5
-  // bit2 (4) path sample-window mean |y| > path_lateral_eps_m
+  // bit2 (4) path sample-window mean vehicle-frame |y| > path_lateral_eps_m
   // bit3 (8) pressing a LANE_MARK
   // 15 enables all four.
   uint32_t deviation_source_mask = 15;
@@ -1081,9 +1083,13 @@ struct VirtualSceneRuntimeConfig {
 // ---------------------------------------------------------------------------
 
 struct SafetyGuardianConfig {
-  // When true, still run the full pipeline; suppress published control/alarms
-  // until IsHnpStatusReady (CONTROL / MRM). Default: always publish.
+  // Pipeline always runs.
+  // true: suppress alarms+control until IsHnpStatusReady (CONTROL/MRM).
+  // false: always allow alarms; control gated by hnp_not_ready_control_permission.
   bool require_hnp_ready_to_run = false;
+  // Only when require_hnp_ready_to_run=false.
+  // true: allow control publish; false: alarms only (no control).
+  bool hnp_not_ready_control_permission = false;
 
   // Runtime / gate
   StagePipelineConfig stage;

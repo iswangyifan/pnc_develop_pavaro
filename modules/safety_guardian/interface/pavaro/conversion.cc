@@ -409,7 +409,8 @@ bool SafetyGuardianConversion(
   const auto& permission = frame.safety_codriver_model().control_permission;
   const bool suppress_control = SuppressPublishedControl(
       permission.configured_level,
-      frame.safety_codriver_model().hnp_output_suppressed);
+      frame.safety_codriver_model().hnp_output_suppressed,
+      frame.safety_codriver_model().force_suppress_control);
   const bool suppress_alarms = SuppressPublishedAlarms(
       permission.configured_level, permission.released_level,
       frame.safety_codriver_model().hnp_output_suppressed);
