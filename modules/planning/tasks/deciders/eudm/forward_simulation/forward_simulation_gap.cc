@@ -785,6 +785,12 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
   // Get ego's SL on the target lane (same coordinate system as gap vehicles)
   pnc::SLPoint ego_sl;
   if (!target_lane_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &ego_sl)) return;
+  if (ego_sl.s() < 0.0) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] ApplyGap: ego before start of lane " << target_lane_id << ", s=" << ego_sl.s();
+    }
+    return;
+  }
 
   const double ego_s = ego_sl.s();
   const double ego_v = init_state(3);
