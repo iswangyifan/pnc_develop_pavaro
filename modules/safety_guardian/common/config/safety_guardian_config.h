@@ -82,9 +82,30 @@ struct EgoPredictedTrajectoryConfig {
   double coarse_window_sec = 1.0;
   double speed_filter_time_constant_sec = 0.3;
   double acceleration_filter_time_constant_sec = 1.0;
-  double yaw_rate_filter_time_constant_sec = 0.5;
+  // Yaw-rate EMA after optional sanitize (0 = pass-through).
+  double yaw_rate_filter_time_constant_sec = 0.3;
   double acceleration_deadband_mps2 = 0.12;
   double max_filter_gap_sec = 1.0;
+  // Sanitize before EMA. Independent switches; both default off.
+  bool yaw_rate_steer_delta_table_enabled = false;
+  bool yaw_rate_steer_bicycle_band_enabled = false;
+  // Bicycle band half-width (rad/s) around steady-state ω.
+  double yaw_rate_steer_bicycle_abs_tol_radps = 0.06;
+  double yaw_rate_steer_validate_min_speed_mps = 1.0;
+  // Symmetric |Δω| when |Δsteer| < eps (rad/s).
+  double yaw_rate_steer_delta_deadzone_radps = 0.01;
+  // |Δsteer| below this (deg) treated as no steer change.
+  double yaw_rate_steer_delta_eps_deg = 0.3;
+  // 2D table: (speed_mps, |Δsteer|_deg) → max |Δω| (rad/s), row-major.
+  std::vector<double> yaw_rate_steer_delta_speed_mps = {1.0, 5.0, 10.0, 20.0};
+  std::vector<double> yaw_rate_steer_delta_abs_deg = {0.0, 5.0, 10.0, 20.0,
+                                                     40.0};
+  std::vector<double> yaw_rate_steer_delta_max_dw_radps = {
+      // |Δδ|:  0      5      10     20     40
+      /* 1 */ 0.00, 0.01, 0.02, 0.04, 0.06,
+      /* 5 */ 0.00, 0.015, 0.03, 0.06, 0.09,
+      /*10 */ 0.00, 0.02, 0.04, 0.08, 0.12,
+      /*20 */ 0.00, 0.025, 0.05, 0.10, 0.15};
 };
 
 struct EgoCapabilityLimitsConfig {

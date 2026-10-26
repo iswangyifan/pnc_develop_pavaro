@@ -228,6 +228,8 @@ void AppendStaticCollisionEvidence(
         &geometry_contact_detail, reason);
     event.contour_distance_m = body_clearance;
     event.buffered_contour_distance_m = buffered_clearance;
+    event.trajectory_source = EgoCollisionTrajectorySourceToString(
+        obstacle.collision_info.trajectory_source);
     collision_events->push_back(std::move(event));
   }
 }
@@ -242,8 +244,11 @@ void AppendFutureCollisionEvidence(
   }
   const std::string reason = BuildFutureReason(obstacle.id, future_result);
   if (future_result.contact_detail.valid && collision_events != nullptr) {
-    collision_events->push_back(BuildFutureCollisionEvent(
-        obstacle, future_result.severity, future_result, reason));
+    CollisionEventDebug event = BuildFutureCollisionEvent(
+        obstacle, future_result.severity, future_result, reason);
+    event.trajectory_source = EgoCollisionTrajectorySourceToString(
+        obstacle.collision_info.trajectory_source);
+    collision_events->push_back(std::move(event));
   }
 }
 

@@ -1189,7 +1189,7 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
     if (polygon != nullptr) {
       FillBodyCollisionInfo(&polygon->collision_info, candidate.contact_detail,
                             ttc_sec);
-      polygon->collision_info.ego_trajectory_source = hit.traj_source;
+      polygon->collision_info.trajectory_source = hit.traj_source;
       polygon->target_source = TargetSource::OCC;
     }
     // collision_info is filled for the search window. Debug events use
@@ -1199,6 +1199,8 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
       continue;
     }
     auto collision_event = BuildCollisionEvent(candidate, BuildReason(candidate));
+    collision_event.trajectory_source =
+        EgoCollisionTrajectorySourceToString(hit.traj_source);
     frame->mutable_collision_event_debug()->events.emplace_back(
         std::move(collision_event));
   }

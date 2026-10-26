@@ -493,6 +493,203 @@ double EgoYawRateEstimator::Update(
   return filtered_yaw_rate_radps_;
 }
 
+namespace {
+
+double BilinearClampLookup(const std::vector<double>& xs,
+                            const std::vector<double>& ys,
+                            const std::vector<double>& zs, double x,
+                            double y) {
+  const int nx = static_cast<int>(xs.size());
+  const int ny = static_cast<int>(ys.size());
+  if (nx <= 0 || ny <= 0 ||
+      static_cast<int>(zs.size()) != nx * ny) {
+    return 0.0;
+  }
+  auto axis_bracket = [](const std::vector<double>& axis, double v, int* i0,
+                         int* i1, double* t) {
+    const int n = static_cast<int>(axis.size());
+    if (v <= axis.front()) {
+      *i0 = 0;
+      *i1 = 0;
+      *t = 0.0;
+      return;
+    }
+    if (v >= axis.back()) {
+      *i0 = n - 1;
+      *i1 = n - 1;
+      *t = 0.0;
+      return;
+    }
+    for (int i = 1; i < n; ++i) {
+      if (v <= axis[i]) {
+        *i0 = i - 1;
+        *i1 = i;
+        const double span = axis[i] - axis[i - 1];
+        *t = span > 1.0e-12 ? (v - axis[i - 1]) / span : 0.0;
+        return;
+      }
+    }
+    *i0 = n - 1;
+    *i1 = n - 1;
+    *t = 0.0;
+  };
+  int ix0 = 0;
+  int ix1 = 0;
+  int iy0 = 0;
+  int iy1 = 0;
+  double tx = 0.0;
+  double ty = 0.0;
+  axis_bracket(xs, x, &ix0, &ix1, &tx);
+  axis_bracket(ys, y, &iy0, &iy1, &ty);
+  const auto at = [&](int ix, int iy) {
+    return zs[static_cast<std::size_t>(ix) * static_cast<std::size_t>(ny) +
+              static_cast<std::size_t>(iy)];
+  };
+  const double z00 = at(ix0, iy0);
+  const double z01 = at(ix0, iy1);
+  const double z10 = at(ix1, iy0);
+  const double z11 = at(ix1, iy1);
+  const double z0 = z00 + ty * (z01 - z00);
+  const double z1 = z10 + ty * (z11 - z10);
+  return z0 + tx * (z1 - z0);
+}
+
+}  // namespace
+
+void EgoYawRateSanitizer::Reset() {
+  has_last_timestamp_ = false;
+  last_timestamp_sec_ = 0.0;
+  has_last_out_ = false;
+  last_out_yaw_rate_radps_ = 0.0;
+  has_last_steer_ = false;
+  last_steer_angle_rad_ = 0.0;
+}
+
+double EgoYawRateSanitizer::Update(
+    double timestamp_sec, double yaw_rate_radps, double speed_mps,
+    bool steer_valid, double steer_angle_rad, double wheel_base_m,
+    double steering_ratio, const EgoPredictedTrajectoryConfig& config,
+    bool* clamped) {
+  if (clamped != nullptr) {
+    *clamped = false;
+  }
+  if (!geom::IsFinite(timestamp_sec) || timestamp_sec <= 0.0 ||
+      !geom::IsFinite(yaw_rate_radps)) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+
+  const double max_gap_sec =
+      std::max(geom::kEpsilon, config.max_filter_gap_sec);
+  if (has_last_timestamp_) {
+    const double delta_time_sec = timestamp_sec - last_timestamp_sec_;
+    if (delta_time_sec < -geom::kEpsilon || delta_time_sec > max_gap_sec) {
+      has_last_out_ = false;
+      last_out_yaw_rate_radps_ = 0.0;
+      has_last_steer_ = false;
+      last_steer_angle_rad_ = 0.0;
+    }
+  }
+  has_last_timestamp_ = true;
+  last_timestamp_sec_ = timestamp_sec;
+
+  const bool table_on = config.yaw_rate_steer_delta_table_enabled;
+  const bool bike_on = config.yaw_rate_steer_bicycle_band_enabled;
+  const bool speed_ok = geom::IsFinite(speed_mps) &&
+                        speed_mps > config.yaw_rate_steer_validate_min_speed_mps;
+
+  double out = yaw_rate_radps;
+  if ((table_on || bike_on) && speed_ok) {
+    bool have_table = false;
+    double table_lo = 0.0;
+    double table_hi = 0.0;
+    if (table_on && has_last_out_) {
+      const double deadzone =
+          std::max(0.0, config.yaw_rate_steer_delta_deadzone_radps);
+      double d_lo = -deadzone;
+      double d_hi = deadzone;
+      const bool use_steer_budget =
+          steer_valid && geom::IsFinite(steer_angle_rad) && has_last_steer_;
+      if (use_steer_budget) {
+        constexpr double kRadToDeg = 180.0 / 3.14159265358979323846;
+        const double delta_steer_deg =
+            (steer_angle_rad - last_steer_angle_rad_) * kRadToDeg;
+        const double abs_delta_steer_deg = std::fabs(delta_steer_deg);
+        const double eps_deg =
+            std::max(0.0, config.yaw_rate_steer_delta_eps_deg);
+        double budget = BilinearClampLookup(
+            config.yaw_rate_steer_delta_speed_mps,
+            config.yaw_rate_steer_delta_abs_deg,
+            config.yaw_rate_steer_delta_max_dw_radps, speed_mps,
+            abs_delta_steer_deg);
+        if (!geom::IsFinite(budget) || budget < 0.0) {
+          budget = 0.0;
+        }
+        budget = std::max(budget, deadzone);
+        if (abs_delta_steer_deg >= eps_deg - geom::kEpsilon) {
+          if (delta_steer_deg > 0.0) {
+            d_lo = -deadzone;
+            d_hi = budget;
+          } else {
+            d_lo = -budget;
+            d_hi = deadzone;
+          }
+        }
+      }
+      table_lo = last_out_yaw_rate_radps_ + d_lo;
+      table_hi = last_out_yaw_rate_radps_ + d_hi;
+      have_table = true;
+    }
+
+    bool have_bike = false;
+    double bike_lo = 0.0;
+    double bike_hi = 0.0;
+    if (bike_on && steer_valid && geom::IsFinite(steer_angle_rad) &&
+        geom::IsFinite(wheel_base_m) && wheel_base_m > geom::kEpsilon &&
+        geom::IsFinite(steering_ratio) && steering_ratio > geom::kEpsilon) {
+      const double front_wheel = steer_angle_rad / steering_ratio;
+      const double omega_bike =
+          speed_mps * std::tan(front_wheel) / wheel_base_m;
+      if (geom::IsFinite(omega_bike)) {
+        const double tol =
+            std::max(0.0, config.yaw_rate_steer_bicycle_abs_tol_radps);
+        bike_lo = omega_bike - tol;
+        bike_hi = omega_bike + tol;
+        have_bike = true;
+      }
+    }
+
+    if (have_table && have_bike) {
+      const double lo = std::max(table_lo, bike_lo);
+      const double hi = std::min(table_hi, bike_hi);
+      if (lo <= hi + geom::kEpsilon) {
+        out = geom::Clamp(yaw_rate_radps, lo, hi);
+      } else {
+        // Empty intersection: fall back to table only.
+        out = geom::Clamp(yaw_rate_radps, table_lo, table_hi);
+      }
+    } else if (have_table) {
+      out = geom::Clamp(yaw_rate_radps, table_lo, table_hi);
+    } else if (have_bike) {
+      out = geom::Clamp(yaw_rate_radps, bike_lo, bike_hi);
+    }
+
+    if (clamped != nullptr &&
+        std::fabs(out - yaw_rate_radps) > 1.0e-9) {
+      *clamped = true;
+    }
+  }
+
+  has_last_out_ = true;
+  last_out_yaw_rate_radps_ = out;
+  if (steer_valid && geom::IsFinite(steer_angle_rad)) {
+    has_last_steer_ = true;
+    last_steer_angle_rad_ = steer_angle_rad;
+  } else {
+    has_last_steer_ = false;
+  }
+  return out;
+}
+
 void BuildEgoPredictedTrajectory(
     const EgoModel& ego_model,
     const std::vector<WorldModelTrajectoryPoint>& planning_path,

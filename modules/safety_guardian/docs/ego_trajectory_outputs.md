@@ -5,7 +5,7 @@
 每个 SafetyGuardian debug frame 独立输出以下三条轨迹，并在 Web 可视化中提供各自的显示开关：
 
 1. `planning_trajectory`：Planning 原始轨迹。
-2. `yaw_rate_predicted_trajectory`：按当前自车运动状态、纵向速度/加速度和滤波横摆角速度外推的轨迹。
+2. `yaw_rate_predicted_trajectory`：按当前自车运动状态、纵向速度/加速度和（舵角校验清洗后的）横摆角速度外推的轨迹。
 3. `ego_lane_centerline_trajectory`：当前自车所在车道的中心线，从自车当前位置的投影点开始，按当前纵向速度和加速度预测 8 秒对应的距离输出，最大仍限制为 150 米；为各点补充速度和加速度，横摆预测时域内的点同时补充相对时间。
 
 这三条轨迹写入 debug JSONL / Web，不新增 DDS topic。`ego_predicted_trajectory` 的选型规则不变。例外：`yaw_rate_predicted_trajectory` 同时挂在 `EgoModel` 上，由 `PredictionObstacleCollisionTask` / `OccCollisionTask` 在短时窗（conf 默认 **1.3 s**）内与主预测合并，保留更早 TTC——不仅是可视化。车道中心线仍只做对照展示。详见 [ego_predicted_trajectory_briefing.md](./ego_predicted_trajectory_briefing.md)。
@@ -23,7 +23,7 @@
 `PrimaryDriverModelTask::Execute` 每帧生成单独的运动预测结果：
 
 - 纵向速度和加速度沿用 `EgoLongitudinalMotionEstimator` 的估计；估计无效或尚未初始化时，诊断轨迹使用当前自车状态速度，并将加速度置零。
-- 横摆角速度字段存在且为有限值时，使用本帧滤波值。字段缺失、非有限或滤波结果无效时，若方向盘转角有效，按 `yaw_rate = v * tan(steer_angle / steering_ratio) / wheel_base` 计算；方向盘转角也无效时用零横摆角速度。无效的滤波结果不会再退回自车状态中可能陈旧的横摆值。诊断轨迹可在定位横摆字段无效、但其余自车运动状态与转角可用时继续生成，不改变安全决策使用的自车状态有效性。
+- **横摆角速度先可选限幅、再 EMA**。定位 `angular_velocity.z` → `EgoYawRateSanitizer`（查表 Δω 与/或自行车稳态带宽，两开关默认关；都开时取交集，空则回退查表）→ `EgoYawRateEstimator`（`yaw_rate_filter_time_constant_sec`；≤0 直通）。舵角**不写入**预测用横摆。低速或两路都关则原始直通后再滤波。定位横摆缺失时仍可回退：方向盘有效则按 `yaw_rate = v * tan(steer_angle / steering_ratio) / wheel_base`；否则用零。
 - 位置通过运动预测构造器积分得到。每个采样点输出 `x/y/theta/s/v/a/relative_time`，其中坐标系为自车坐标系，与 SafetyGuardian 读取的 Planning `path_point` 坐标一致。
 - 当前安全轨迹已经来自车身运动预测且运动估计有效时，复用该帧结果；其他情况下单独构造运动采样。自动驾驶使用规划轨迹时，轻量构造会跳过碰撞多边形和粗包络计算。
 
