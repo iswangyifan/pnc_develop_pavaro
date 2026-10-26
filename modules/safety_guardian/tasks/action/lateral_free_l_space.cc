@@ -226,6 +226,39 @@ void AddOccupied(double l_min, double l_max, double lateral_domain_m,
   occupied->push_back(LateralLInterval{l_min, l_max});
 }
 
+bool IsRearVehicle(const WorldModelObstacle& obstacle, double ego_rear_x_m) {
+  if (obstacle.type != WorldModelObstacle::ObstacleType::VEHICLE) {
+    return false;
+  }
+  // Classify using the current, uninflated body and the active rear bumper.
+  // A vehicle already alongside/overlapping ego keeps its full occupancy.
+  const double half_extent_x =
+      0.5 * (std::max(0.0, obstacle.length) *
+                 std::fabs(std::cos(obstacle.heading)) +
+             std::max(0.0, obstacle.width) *
+                 std::fabs(std::sin(obstacle.heading)));
+  const double front_x = obstacle.x + half_extent_x;
+  return std::isfinite(front_x) && front_x < ego_rear_x_m;
+}
+
+void AddObstacleOccupied(double l_min, double l_max, double lateral_domain_m,
+                         const LateralLInterval* protected_l,
+                         std::vector<LateralLInterval>* occupied) {
+  if (protected_l == nullptr || l_max < protected_l->l_min ||
+      l_min > protected_l->l_max) {
+    AddOccupied(l_min, l_max, lateral_domain_m, occupied);
+    return;
+  }
+  // Trim this rear vehicle's contribution before merging. Other obstacles
+  // and road boundaries can still occupy every part of the protected strip.
+  if (l_min < protected_l->l_min) {
+    AddOccupied(l_min, protected_l->l_min, lateral_domain_m, occupied);
+  }
+  if (l_max > protected_l->l_max) {
+    AddOccupied(protected_l->l_max, l_max, lateral_domain_m, occupied);
+  }
+}
+
 std::vector<LateralLInterval> MergeOccupied(
     std::vector<LateralLInterval> occupied) {
   if (occupied.empty()) {
@@ -487,7 +520,8 @@ void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
                           double s_max, double obstacle_buffer_m,
                           double lateral_domain_m,
                           std::vector<LateralLInterval>* occupied,
-                          const WorldModelObstacle::PredictionTrajectory* trajectory = nullptr) {
+                          const WorldModelObstacle::PredictionTrajectory* trajectory = nullptr,
+                          const LateralLInterval* protected_l = nullptr) {
   SamplePose pose;
   if (!SampleMovingPose(obstacle, time_sec, trajectory, &pose)) {
     return;
@@ -523,7 +557,7 @@ void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
     l_max = std::max(l_max, l);
   }
   if (in_window) {
-    AddOccupied(l_min, l_max, lateral_domain_m, occupied);
+    AddObstacleOccupied(l_min, l_max, lateral_domain_m, protected_l, occupied);
   }
 }
 
@@ -722,6 +756,15 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   }
   result.moving_obstacle_count = static_cast<int>(moving.size());
 
+  // Preserve a usable interval around the actual ego center after the later
+  // half-width/buffer inset and minimum-width filter. This applies only to
+  // each currently rear vehicle, never to the combined occupied union.
+  const double protected_half_width =
+      result.ego_half_width_m + result.lat_search_buffer_m +
+      0.5 * std::max(kMinIntervalM, result.lat_search_min_width_m) + kMinIntervalM;
+  const LateralLInterval protected_l{ego_l - protected_half_width,
+                                    ego_l + protected_half_width};
+
   std::vector<LateralLInterval> occupied;
   occupied.reserve(moving.size() * 11 + static_obstacles.size() + 4);
   // Road edges and guardrails are static constraints: use the same 3s
@@ -734,14 +777,18 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                    &result, &occupied);
   // Static obstacles: current pose only (t = 0), 3s spatial window.
   for (const auto* obstacle : static_obstacles) {
+    const auto* protection =
+        IsRearVehicle(*obstacle, ego_rear_x_m) ? &protected_l : nullptr;
     OccupyObstacleAtTime(*obstacle, reference, /*time_sec=*/0.0, speed_mps,
                          s_min, static_s_max, result.obstacle_buffer_m,
-                         result.lateral_domain_m, &occupied);
+                         result.lateral_domain_m, &occupied, nullptr, protection);
   }
   const int sample_count =
       static_cast<int>(std::floor(kHorizonSec / kSampleDtSec + 1.0e-6)) + 1;
   result.sample_count = sample_count;
   for (const auto* obstacle : moving) {
+    const auto* protection =
+        IsRearVehicle(*obstacle, ego_rear_x_m) ? &protected_l : nullptr;
     const auto& collision = obstacle->collision_info;
     const double end_time_sec =
         collision.has_collision && std::isfinite(collision.ttc_sec) &&
@@ -756,7 +803,8 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
       for (const auto& trajectory : obstacle->collision_prediction_trajectories) {
         OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,
                              s_max, result.obstacle_buffer_m,
-                             result.lateral_domain_m, &occupied, &trajectory);
+                             result.lateral_domain_m, &occupied, &trajectory,
+                             protection);
       }
       if (time_sec >= end_time_sec) {
         break;

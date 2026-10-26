@@ -257,7 +257,11 @@ PredictionObstacleCollisionTask::PredictionObstacleCollisionTask(
 
 bool PredictionObstacleCollisionTask::Init() { return true; }
 
-void PredictionObstacleCollisionTask::Reset() {}
+void PredictionObstacleCollisionTask::Reset() {
+  if (injector_ != nullptr && injector_->internal() != nullptr) {
+    injector_->internal()->risk_triggered_frenet_fit.Reset();
+  }
+}
 
 bool PredictionObstacleCollisionTask::Execute(Frame* frame,
                                               GuardianOutput* output) {
@@ -274,6 +278,7 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
   const auto& config = guardian_config.prediction_obstacle_collision;
   debug->use_kinematic_trajectory = config.use_kinematic_trajectory;
   if (!config.collision_enabled) {
+    Reset();
     ADEBUG << "prediction obstacle collision enabled=N miss=disabled";
     return true;
   }
@@ -292,6 +297,12 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
     const auto best = EvaluatePredictionObstacleCollision(
         obstacle, frame->ego_model(), guardian_config, debug);
     obstacle.collision_info = best.info;
+    if (guardian_config.prediction_obstacle_processing
+            .risk_triggered_frenet_fit_enabled &&
+        config.obstacle_trajectory_source == "history_fit") {
+      injector_->internal()->risk_triggered_frenet_fit.Observe(
+          obstacle, frame->sequence_num(), frame->timestamp_sec());
+    }
     if (!best.info.has_collision) {
       continue;
     }

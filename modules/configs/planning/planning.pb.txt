@@ -539,7 +539,7 @@ default_task_config: {
     }
     constraint_config {
       lon_safety_margin: 2.0
-      lat_safety_margin: 1.0
+      lat_safety_margin: 0.7
       rear_far_pred_time: 3.0
       normal_pred_time: 5.0
       use_eudm_prediction: true

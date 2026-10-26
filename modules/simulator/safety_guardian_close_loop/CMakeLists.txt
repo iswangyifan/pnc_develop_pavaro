@@ -87,5 +87,12 @@ add_executable(longitudinal_actuator_unit_test EXCLUDE_FROM_ALL
 )
 
 install(TARGETS safety_guardian_close_loop_component DESTINATION lib/)
+add_executable(coordinate_transform_unit_test EXCLUDE_FROM_ALL
+  tools/tests/coordinate_transform_unit_test.cc
+)
+target_link_libraries(coordinate_transform_unit_test
+  perception_em_msgs perception_nn_msgs common_msgs ${PROTOBUF_LIBRARIES}
+)
+
 install(TARGETS ebag_topic_remapper DESTINATION bin/)
 install(FILES module/safety_guardian_close_loop.module DESTINATION module/)

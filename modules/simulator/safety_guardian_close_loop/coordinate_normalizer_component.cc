@@ -40,6 +40,7 @@
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/interface/ros/safety_close_topic.h"
+#include "coordinate_transform.h"
 #include "hybrid_pnc_handoff.h"
 
 namespace deepway {
@@ -49,19 +50,6 @@ namespace {
 constexpr double kEpsilon = 1.0e-6;
 constexpr char kDynamicModelResetTopic[] =
     "/safety_close/dynamic_model/reset";
-
-struct Pose2d {
-  double x = 0.0;
-  double y = 0.0;
-  double heading = 0.0;
-  bool valid = false;
-};
-
-double NormalizeAngle(double angle) {
-  while (angle > M_PI) angle -= 2.0 * M_PI;
-  while (angle < -M_PI) angle += 2.0 * M_PI;
-  return angle;
-}
 
 class RelayStats {
  public:
@@ -152,96 +140,6 @@ class RelayStats {
   double latency_ms_ = 0.0;
 };
 
-class CoordinateTransformer {
- public:
-  CoordinateTransformer(const Pose2d& source, const Pose2d& target)
-      : source_(source), target_(target) {}
-
-  bool TransformTrafficLights(perception_nn_msgs::msg::Objects* message) const {
-    for (int i = 0; i < message->objects_size(); ++i) {
-      auto* object = message->mutable_objects(i);
-      if (!object->has_box3d()) continue;
-      auto* box = object->mutable_box3d();
-      if (box->center_size() < 2 || !std::isfinite(box->center(0)) ||
-          !std::isfinite(box->center(1))) {
-        return false;
-      }
-      double x = box->center(0);
-      double y = box->center(1);
-      TransformPoint(&x, &y);
-      box->set_center(0, static_cast<float>(x));
-      box->set_center(1, static_cast<float>(y));
-      if (box->has_yaw()) {
-        if (!std::isfinite(box->yaw())) return false;
-        box->set_yaw(static_cast<float>(TransformHeading(box->yaw())));
-      }
-    }
-    return true;
-  }
-
-  void TransformPoint(double* x, double* y, double* heading = nullptr) const {
-    VehicleToWorld(source_, x, y, heading);
-    WorldToVehicle(target_, x, y, heading);
-  }
-
-  void TransformVector(double* x, double* y) const {
-    VehicleVectorToWorld(source_, x, y);
-    WorldVectorToVehicle(target_, x, y);
-  }
-
-  double TransformHeading(double heading) const {
-    return NormalizeAngle(heading + source_.heading - target_.heading);
-  }
-
-  static void WorldToVehicle(const Pose2d& ego, double* x, double* y,
-                             double* heading = nullptr) {
-    const double dx = *x - ego.x;
-    const double dy = *y - ego.y;
-    const double c = std::cos(ego.heading);
-    const double s = std::sin(ego.heading);
-    *x = dx * c + dy * s;
-    *y = dy * c - dx * s;
-    if (heading != nullptr) {
-      *heading = NormalizeAngle(*heading - ego.heading);
-    }
-  }
-
-  static void VehicleToWorld(const Pose2d& ego, double* x, double* y,
-                             double* heading = nullptr) {
-    const double c = std::cos(ego.heading);
-    const double s = std::sin(ego.heading);
-    const double local_x = *x;
-    const double local_y = *y;
-    *x = ego.x + local_x * c - local_y * s;
-    *y = ego.y + local_y * c + local_x * s;
-    if (heading != nullptr) {
-      *heading = NormalizeAngle(*heading + ego.heading);
-    }
-  }
-
-  static void WorldVectorToVehicle(const Pose2d& ego, double* x, double* y) {
-    const double raw_x = *x;
-    const double raw_y = *y;
-    const double c = std::cos(ego.heading);
-    const double s = std::sin(ego.heading);
-    *x = raw_x * c + raw_y * s;
-    *y = raw_y * c - raw_x * s;
-  }
-
-  static void VehicleVectorToWorld(const Pose2d& ego, double* x, double* y) {
-    const double raw_x = *x;
-    const double raw_y = *y;
-    const double c = std::cos(ego.heading);
-    const double s = std::sin(ego.heading);
-    *x = raw_x * c - raw_y * s;
-    *y = raw_y * c + raw_x * s;
-  }
-
- private:
-  Pose2d source_;
-  Pose2d target_;
-};
-
 Pose2d BuildPose(const localization_msgs::msg::LocalizeOutput& message) {
   Pose2d pose;
   if (!message.has_local_localize_result()) return pose;
@@ -252,20 +150,6 @@ Pose2d BuildPose(const localization_msgs::msg::LocalizeOutput& message) {
   pose.valid = std::isfinite(pose.x) && std::isfinite(pose.y) &&
                std::isfinite(pose.heading);
   return pose;
-}
-
-Pose2d ToSimWorldPose(const Pose2d& origin, const Pose2d& pose) {
-  Pose2d out;
-  if (!origin.valid || !pose.valid) return out;
-  double x = pose.x;
-  double y = pose.y;
-  double heading = pose.heading;
-  CoordinateTransformer::WorldToVehicle(origin, &x, &y, &heading);
-  out.x = x;
-  out.y = y;
-  out.heading = heading;
-  out.valid = true;
-  return out;
 }
 
 void FillLocalizeState(common_msgs::msg::LocalizeState* state,
@@ -730,7 +614,8 @@ class CoordinateNormalizerComponent
           Pose2d replay_pose;
           Pose2d closed_pose;
           Pose2d closed_world_pose;
-          if (!GetPosePair(&replay_pose, &closed_pose, &closed_world_pose)) {
+          if (!GetPosePair(*input, &replay_pose, &closed_pose,
+                           &closed_world_pose)) {
             stats->OnPoseNotReadyDrop();
             if (publish_original_on_transform_gap) {
               auto fallback_output = std::make_shared<MessageT>(*input);
@@ -770,7 +655,8 @@ class CoordinateNormalizerComponent
           Pose2d replay_pose;
           Pose2d closed_pose;
           Pose2d closed_world_pose;
-          if (!GetPosePair(&replay_pose, &closed_pose, &closed_world_pose)) {
+          if (!GetPosePair(*input, &replay_pose, &closed_pose,
+                           &closed_world_pose)) {
             stats->OnPoseNotReadyDrop();
             return;
           }
@@ -810,14 +696,16 @@ class CoordinateNormalizerComponent
     relay_stats_.push_back(stats);
   }
 
-  bool GetPosePair(Pose2d* replay_pose, Pose2d* closed_pose,
+  template <typename MessageT>
+  bool GetPosePair(const MessageT& input, Pose2d* replay_pose, Pose2d* closed_pose,
                    Pose2d* closed_world_pose) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!sim_origin_pose_.valid || !replay_world_pose_.valid ||
         !closed_world_pose_.valid) {
       return false;
     }
-    *replay_pose = ToSimWorldPose(sim_origin_pose_, replay_world_pose_);
+    *replay_pose = ToSimWorldPose(
+        sim_origin_pose_, ReplaySourceWorldPose(input, replay_world_pose_));
     *closed_pose = ToSimWorldPose(sim_origin_pose_, closed_world_pose_);
     *closed_world_pose = closed_world_pose_;
     return replay_pose->valid && closed_pose->valid;
