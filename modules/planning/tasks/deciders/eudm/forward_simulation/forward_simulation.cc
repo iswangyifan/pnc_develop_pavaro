@@ -6,6 +6,7 @@
 
 #include <limits>
 #include <cmath>
+#include <set>
 #include "common/time/time.h"
 #include "common/logger/logger.h"
 #include "common/thread_pool/thread_pool.h"
@@ -1041,8 +1042,14 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
     return true;
   };
 
-  // 两趟仿真：趟 0 先仿真全部非配对（is_truck_trailer_pair==false）障碍物，趟 1 再仿真配对者，
-  // 保证 pair（挂车）每步读到的 leading（卡车）状态是本 dt 步已更新的值。
+  // 两趟仿真：趟 0 先仿真步初未配对的障碍物，趟 1 再仿真步初已配对的（挂车读同 dt 已更新的卡车状态）。
+  // 分趟用"步初"快照而非实时 flag：趟 0 中被推演翻成配对的未配对目标已在本趟推演过，不得再进趟 1。
+  std::set<std::string> unpaired_at_entry;
+  for (const auto& snap_kv : obstacle_groups_) {
+    for (const ObstacleInfo& snap_o : snap_kv.second) {
+      if (!snap_o.is_truck_trailer_pair) { unpaired_at_entry.insert(snap_o.obst_id); }
+    }
+  }
   for (int pair_pass = 0; pair_pass < 2; ++pair_pass) {
   for (auto& group : obstacle_groups_) {
     auto target_ref_line = frame->FindReferenceLineInfoById(group.first);
@@ -1086,7 +1093,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       ObstacleInfo& obst_info = obst_vec[i];
       if (obst_info.is_ego) continue;
       // 趟 0 只仿真非配对、趟 1 只仿真配对（组循环已被 pair_pass 包了两层）。
-      if (obst_info.is_truck_trailer_pair == (pair_pass == 0)) continue;
+      if ((unpaired_at_entry.count(obst_info.obst_id) > 0) != (pair_pass == 0)) continue;
 
       // If the obstacle is static, keep it at its initial position without any forward simulation.
       if (obst_info.is_static) {
