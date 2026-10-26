@@ -905,7 +905,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
   // instead of estimating it from the point positions.
   if (!PropagateOneStep(dt, local_idm_params, local_pp_params, wheel_base_, init_state, *path_ptr,
                         leading_vehicle.second, &last_control, &next_state, use_cacc, lat_track_offset_,
-                        leading_vehicle.first, /*perception_acc=*/0.0, /*protection_collision=*/false,
+                        leading_vehicle.first, /*perception_acc=*/0.0,
                         /*is_rear=*/false, /*is_cacc_forward=*/false, /*use_path_theta=*/true,
                         /*platoon_only=*/platoon_only, /*lc_avoid_target_id=*/lc_avoid_target_id)) return false;
 
@@ -1364,10 +1364,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
           truck_trailer_wheel_base = leading_obst->wheel_base;
         }
       }
-      // If FindObstsLeadingVehicle found the ego as this obstacle's leading vehicle (leading_id == "ego"), skip
-      // protection.
+      // 该障碍物前车是否为自车：供感知失真后方目标筛查使用。
       bool leading_is_ego = (leading_id == "ego");
-      bool protection_collision = false;
 
       // Convert leading_lon_state(0) from absolute start_s to relative gap (front bumper of obstacle to rear bumper of
       // leading vehicle).
@@ -1517,7 +1515,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       if (!PropagateOneStep(sim_dt, idm_params, pp_params, obst_info.wheel_base, init_state,
                             *obst_target_path, leading_lon_state, &last_control, &next_state,
                             /*use_cacc=*/false, /*lat_track_offset=*/0.0, leading_id, perception_acc,
-                            protection_collision, obst_info.obst_id == gap_rear_id, is_cacc_forward,
+                            obst_info.obst_id == gap_rear_id, is_cacc_forward,
                             /*use_path_theta=*/false, /*platoon_only=*/false, /*lc_avoid_target_id=*/"")) {
         return false;
       }

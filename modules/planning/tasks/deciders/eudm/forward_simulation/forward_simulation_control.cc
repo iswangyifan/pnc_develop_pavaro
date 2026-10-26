@@ -3,7 +3,7 @@
  *****************************************************************************/
 
 // ForwardSimulation 的控制与限幅部分，从 forward_simulation.cc 拆分而来： PropagateOneStep（IDM/CACC/RearCACC 纵向 + PurePursuit
-// 横向的单步推进， ego 与社会车辆共用）以及 ApplyCutInAdaptation、LimitLongitudinalControl、 SteerAngleRateLimit（含 kSteerRate
+// 横向的单步推进， ego 与社会车辆共用）以及 ApplyCutInAdaptation、LimitLongitudinalControlEgo/Social、 SteerAngleRateLimit（含 kSteerRate
 // 查表）、LimitLateralControl、 LimitLateralControlNoRate、ComputeLcObstacleAvoidanceSteerAndAcc、
 // SetEgoSimulationParams。 成员函数声明仍全部保留在 forward_simulation.h；
 // 本文件与主文件共享的 static/thread_local 成员（pedestrian_ahead_、braking_comfort_、
@@ -61,7 +61,7 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
                                          const LonState& leading_state, Control* const last_control,
                                          State* const next_state, bool use_cacc, double lat_track_offset,
                                          const std::string& leading_id, double perception_acc,
-                                         bool protection_collision, bool is_rear, bool is_cacc_forward,
+                                         bool is_rear, bool is_cacc_forward,
                                          bool use_path_theta, bool platoon_only,
                                          const std::string& lc_avoid_target_id) {
   double desired_acc = 0.0;
@@ -194,17 +194,11 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
   if (use_cacc) {
     LimitLateralControl(sim_dt, v, (*last_control)(1), &steer_angle);
   } else { LimitLateralControlNoRate(sim_dt, v, (*last_control)(1), &steer_angle); }
-  if (!protection_collision) {
-    if (is_rear && leading_id == "ego") {
-      LimitLongitudinalControl(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), 
-                               &desired_acc, min_jerk*0.8, min_acc*0.8);
-    } else {
-      LimitLongitudinalControl(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), 
-                               &desired_acc, min_jerk, min_acc);
-    }
+  if (is_rear && leading_id == "ego") { min_jerk *= 0.8; min_acc *= 0.8; }
+  if (use_cacc) {
+    LimitLongitudinalControlEgo(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), &desired_acc, min_jerk, min_acc);
   } else {
-      LimitLongitudinalControl(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), 
-                               &desired_acc, min_jerk * 1.25, min_acc * 1.25);
+    LimitLongitudinalControlSocial(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), &desired_acc, min_jerk, min_acc);
   }
 
   Control control_vector(desired_acc, steer_angle);
@@ -277,7 +271,7 @@ void ForwardSimulation::ApplyCutInAdaptation(double sim_dt, const LonState& lead
     leading_vehicle_faster_ = false;
   }
 
-  // Always compute speed comparison for LimitLongitudinalControl usage
+  // Always compute speed comparison for LimitLongitudinalControlEgo/Social usage
   double lead_speed = leading_state(1);
   double platoon_speed = std::numeric_limits<double>::max();
   if (LeadVehicle::Instance()->is_valided()) { platoon_speed = LeadVehicle::Instance()->speed(); }
@@ -350,10 +344,24 @@ void ForwardSimulation::ApplyCutInAdaptation(double sim_dt, const LonState& lead
   }
 }
 
-void ForwardSimulation::LimitLongitudinalControl(double dt, double velocity, double steer_angle, double wheel_base,
+// 自车纵向限幅：加速上限取动力性表实时值 GetMaxAcceleration()。
+void ForwardSimulation::LimitLongitudinalControlEgo(double dt, double velocity, double steer_angle, double wheel_base,
                                                  double last_acc, double* const desired_acc, double min_jerk,
                                                  double min_acc) {
-  const double max_acc = FLAGS_longitudinal_acceleration_upper_bound;
+  const double max_acc = pnc::TruckStateProvider::GetMaxAcceleration();
+  const double max_jerk = FLAGS_longitudinal_jerk_upper_bound;
+
+  double desired_jerk = (*desired_acc - last_acc) / dt;
+  desired_jerk = pnc::Clamp(desired_jerk, min_jerk, max_jerk);
+  *desired_acc = last_acc + desired_jerk * dt;
+  *desired_acc = pnc::Clamp(*desired_acc, min_acc, max_acc);
+}
+
+// 社会车辆纵向限幅：加速上限固定 2.0 m/s²。
+void ForwardSimulation::LimitLongitudinalControlSocial(double dt, double velocity, double steer_angle, double wheel_base,
+                                                       double last_acc, double* const desired_acc, double min_jerk,
+                                                       double min_acc) {
+  const double max_acc = 2.0;
   const double max_jerk = FLAGS_longitudinal_jerk_upper_bound;
 
   double desired_jerk = (*desired_acc - last_acc) / dt;
