@@ -214,8 +214,10 @@ bool ReferenceLineProvider::CreateReferenceLines(
   }
 
   // 真实道路边界等 9999 生成后一起算，9999 也要用。
+  const auto boundary_geometry = BuildRoadBoundaryGeometry();
   for (auto& reference_line : *reference_lines) {
     CalculateRoadBoundary(&reference_line);
+    reference_line.SetRoadBoundaryGeometry(boundary_geometry);
   }
 
   ADEBUG << "reference_line size: " << reference_lines->size();
@@ -1051,6 +1053,36 @@ void ReferenceLineProvider::CalculateRoadBoundary(
     }
     reference_line->AddRoadBoundary(section);
   }
+}
+
+std::shared_ptr<const RoadBoundaryGeometry>
+ReferenceLineProvider::BuildRoadBoundaryGeometry() const {
+  if (left_road_boudary_.empty() && right_road_boudary_.empty()) {
+    return nullptr;
+  }
+  const auto pack = [](const std::vector<LineSegment2d>& segments,
+                       const std::vector<int>& types,
+                       std::vector<Vec2d>* const points,
+                       std::vector<pnc::RoadBoundaryPointType>* const
+                           point_types) {
+    if (segments.empty()) {
+      return;
+    }
+    points->push_back(segments.front().start());
+    for (const auto& segment : segments) {
+      points->push_back(segment.end());
+    }
+    for (size_t i = 0; i < points->size(); ++i) {
+      point_types->push_back(static_cast<pnc::RoadBoundaryPointType>(
+          i < types.size() ? types[i] : pnc::ROAD_BOUNDARY_TYPE_NONE));
+    }
+  };
+  auto geometry = std::make_shared<RoadBoundaryGeometry>();
+  pack(left_road_boudary_, left_road_boudary_types_, &geometry->left,
+       &geometry->left_types);
+  pack(right_road_boudary_, right_road_boudary_types_, &geometry->right,
+       &geometry->right_types);
+  return geometry;
 }
 
 bool ReferenceLineProvider::NearestRoadEdge(

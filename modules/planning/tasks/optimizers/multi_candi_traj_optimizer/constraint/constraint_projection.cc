@@ -46,6 +46,13 @@ constexpr double kRoadBoundsLimitBuffer = 0.3;  // m
 
 // 硬边界只在这个时间内越界才拒候选；更远的步只约束，靠下一帧重规划收回。
 constexpr double kHardRejectTime = 3.0;  // s
+// 车身到硬边界留的间距。多出 kRoadBoundsLimitBuffer 的部分只约束，验收仍是车
+// 身真越过边界才拒。
+constexpr double kHardBoundaryBuffer = 0.5;  // m
+// 角点离硬边界超过这么远就不建半平面。
+constexpr double kHardPlaneRange = 5.0;  // m
+// 只取种子包围盒外扩这么多以内的边界折线。
+constexpr double kHardSearchMargin = 20.0;  // m
 
 // 路宽够时离地图路沿再多留这么多（共 0.5 m），窄路按余量递减。
 constexpr double kRoadEdgeExtra = 0.2;  // m
@@ -247,12 +254,19 @@ void ConstraintProjection::ProjectXyHalfPlanes(AdmmData* const admm_data) {
   constexpr int kMaxSweeps = 8;
   constexpr double kFeasTol = 1e-3;
   for (int i = 1; i <= horizon_; ++i) {
-    if (step_half_planes_[i].empty()) {
+    const std::vector<HalfPlane>* planes = &step_half_planes_[i];
+    if (i < static_cast<int>(step_hard_planes_.size()) &&
+        !step_hard_planes_[i].empty()) {
+      plane_buffer_ = step_half_planes_[i];
+      plane_buffer_.insert(plane_buffer_.end(), step_hard_planes_[i].begin(),
+                           step_hard_planes_[i].end());
+      planes = &plane_buffer_;
+    }
+    if (planes->empty()) {
       continue;
     }
     Position p = admm_data->z_x[i].head<2>();
-    const double residual =
-        ProjectOntoHalfPlanes(step_half_planes_[i], kMaxSweeps, &p);
+    const double residual = ProjectOntoHalfPlanes(*planes, kMaxSweeps, &p);
     admm_data->z_x[i](0) = p(0);
     admm_data->z_x[i](1) = p(1);
     if (residual > kFeasTol) {
@@ -360,9 +374,6 @@ bool ConstraintProjection::ComputeLateralBounds(
   }
   double delta_min = -std::numeric_limits<double>::infinity();
   double delta_max = std::numeric_limits<double>::infinity();
-  // 硬边界单独收一份，种子出界也不停用。
-  double hard_min = delta_min;
-  double hard_max = delta_max;
   // 右转车道的右路沿常画得偏外，右侧改认车道线，不留硬间距。单独收一份，最后
   // 不收得比种子更紧：种子压线时照原逻辑这一步会整个停用边界。
   double turn_min = delta_min;
@@ -406,21 +417,6 @@ bool ConstraintProjection::ComputeLateralBounds(
                 right_width - kRoadBoundsLimitBuffer, &lo, &hi);
     delta_min = std::max(delta_min, lo);
     delta_max = std::min(delta_max, hi);
-    double unused_left = 0.0;
-    double unused_right = 0.0;
-    pnc::RoadBoundaryPointType left_type = pnc::ROAD_BOUNDARY_TYPE_NONE;
-    pnc::RoadBoundaryPointType right_type = pnc::ROAD_BOUNDARY_TYPE_NONE;
-    if (road_from_map &&
-        road_line.GetRoadBoundary(corner_sl.s(), &unused_left, &unused_right,
-                                  &left_type, &right_type)) {
-      // scale 为负时 lo 对应左侧。
-      if (IsHardRoadBoundary(scale > 0.0 ? right_type : left_type)) {
-        hard_min = std::max(hard_min, lo);
-      }
-      if (IsHardRoadBoundary(scale > 0.0 ? left_type : right_type)) {
-        hard_max = std::min(hard_max, hi);
-      }
-    }
 
     pnc::LaneType lane_type;
     double lane_left = 0.0;
@@ -444,9 +440,9 @@ bool ConstraintProjection::ComputeLateralBounds(
       lane_cap_max = std::min(lane_cap_max, hi);
     }
   }
-  // 只有编队虚拟线时，再按车身四角收一层真实道路边界，和虚拟车道取更紧的。
-  // 9999 就是领航车走的线，到边界不足半车宽说明领航车车身压过了这条边界：
-  // 软边界这一处不收，只留虚拟车道；硬边界照收。
+  // 只有编队虚拟线时，再按车身四角收一层真实软边界，和虚拟车道取更紧的。
+  // 9999 就是领航车走的线，到边界不足半车宽说明领航车车身压过了这条边界，
+  // 这一处不收、只留虚拟车道。硬边界另按真实折线建，这里不管。
   if (!road_from_map && road_line.HasRoadBoundary()) {
     const double leader_half_width =
         0.5 * std::max(tractor.width(), truck_config_.trailer_config().width());
@@ -469,12 +465,12 @@ bool ConstraintProjection::ComputeLateralBounds(
       if (std::abs(scale) < kLaneYieldNormalDot) {
         continue;
       }
-      const bool left_hard = IsHardRoadBoundary(left_type);
-      const bool right_hard = IsHardRoadBoundary(right_type);
       const bool use_left = std::isfinite(left_width) &&
-                            (left_hard || left_width >= leader_half_width);
+                            !IsHardRoadBoundary(left_type) &&
+                            left_width >= leader_half_width;
       const bool use_right = std::isfinite(right_width) &&
-                             (right_hard || right_width >= leader_half_width);
+                             !IsHardRoadBoundary(right_type) &&
+                             right_width >= leader_half_width;
       const double left_l =
           use_left ? left_width - kRoadBoundsLimitBuffer
                    : std::numeric_limits<double>::infinity();
@@ -488,13 +484,6 @@ bool ConstraintProjection::ComputeLateralBounds(
       }
       delta_min = std::max(delta_min, lo);
       delta_max = std::min(delta_max, hi);
-      // scale 为负时 lo 对应左侧。
-      if (scale > 0.0 ? use_right && right_hard : use_left && left_hard) {
-        hard_min = std::max(hard_min, lo);
-      }
-      if (scale > 0.0 ? use_left && left_hard : use_right && right_hard) {
-        hard_max = std::min(hard_max, hi);
-      }
     }
   }
   if (tightened) {
@@ -503,8 +492,6 @@ bool ConstraintProjection::ComputeLateralBounds(
   }
   bounds->road_min = ref_l + delta_min;
   bounds->road_max = ref_l + delta_max;
-  bounds->hard_min = ref_l + hard_min;
-  bounds->hard_max = ref_l + hard_max;
   bounds->motion_max = bounds->road_max;
   bounds->motion_min = bounds->road_min;
   // 右转车道右侧认车道线，不多留。
@@ -1232,6 +1219,8 @@ void ConstraintProjection::BuildStepConstraints(
   step_bounds_ok_.assign(horizon_ + 1, 0);
   crossing_yield_ids_.clear();
   step_road_.assign(horizon_ + 1, StepRoadBound());
+  hard_sides_.clear();
+  step_hard_planes_.assign(horizon_ + 1, {});
   if (static_cast<int>(X_ref.size()) != horizon_ + 1) {
     AERROR << "BuildStepConstraints: X_ref size mismatch, expected "
            << horizon_ + 1 << " got " << X_ref.size();
@@ -1348,6 +1337,9 @@ void ConstraintProjection::BuildStepConstraints(
   }
   AppendRoadHalfPlanes(frame, reference_line_info, X_ref);
   RelaxInfeasibleSteps(X_ref);
+  // 硬边界单独一组，先按种子建，求解器再按当前轨迹重建。
+  PrepareHardBoundary(reference_line_info, X_ref);
+  UpdateHardBoundaryPlanes(X_ref);
 }
 
 double ConstraintProjection::MaxWallViolation(
@@ -1413,6 +1405,50 @@ bool ConstraintProjection::ShapeReference(
       worst = i;
     }
   }
+  // 硬边界：每步要往里挪多少按横向算，再向前后线性摊开，种子提前慢慢靠过去，
+  // 不在鼻端一步挪一米、车跟不上。
+  constexpr int kHardShapeRampSteps = 20;
+  std::vector<double> need(horizon_ + 1, 0.0);
+  bool any_hard = false;
+  for (int i = 1; i <= horizon_ && i < static_cast<int>(step_hard_planes_.size());
+       ++i) {
+    if (step_hard_planes_[i].empty()) {
+      continue;
+    }
+    Position p = (*X_ref)[i].head<2>();
+    ProjectOntoHalfPlanes(step_hard_planes_[i], kSweeps, &p);
+    const Position n((-std::sin((*X_ref)[i](2))), std::cos((*X_ref)[i](2)));
+    need[i] = n.dot(p - (*X_ref)[i].head<2>());
+    any_hard = any_hard || std::fabs(need[i]) >= kMinShift;
+  }
+  if (any_hard) {
+    for (int i = 1; i <= horizon_; ++i) {
+      double left = 0.0;
+      double right = 0.0;
+      const int lo = std::max(1, i - kHardShapeRampSteps);
+      const int hi = std::min(horizon_, i + kHardShapeRampSteps);
+      for (int j = lo; j <= hi; ++j) {
+        const double w =
+            1.0 - static_cast<double>(std::abs(j - i)) / kHardShapeRampSteps;
+        left = std::max(left, need[j] * w);
+        right = std::min(right, need[j] * w);
+      }
+      const double shift = left + right;
+      if (std::fabs(shift) < kMinShift) {
+        continue;
+      }
+      const Position n((-std::sin((*X_ref)[i](2))), std::cos((*X_ref)[i](2)));
+      (*X_ref)[i](0) += shift * n(0);
+      (*X_ref)[i](1) += shift * n(1);
+      if (first < 0 || i < first) {
+        first = i;
+      }
+      if (std::fabs(shift) > max_shift) {
+        max_shift = std::fabs(shift);
+        worst = i;
+      }
+    }
+  }
   if (first < 0) {
     return false;
   }
@@ -1424,8 +1460,8 @@ bool ConstraintProjection::ShapeReference(
       (*X_ref)[i](2) = std::atan2(d(1), d(0));
     }
   }
-  ADEBUG << "[MultiCandiOpt] reference shaped off squeezing obstacles from "
-         << "step " << first << ", max shift " << max_shift << "m at step "
+  ADEBUG << "[MultiCandiOpt] reference shaped off squeezing obstacles and "
+         << "hard road boundary from step " << first << ", max shift " << max_shift << "m at step "
          << worst;
   return true;
 }
@@ -1675,8 +1711,6 @@ void ConstraintProjection::AppendRoadHalfPlanes(
     bounds.motion_max += recovery(1);
     bounds.avoid_min -= recovery(0);
     bounds.avoid_max += recovery(1);
-    bounds.hard_min -= recovery(0);
-    bounds.hard_max += recovery(1);
 
     // 种子出界说明领航车已经开出了这条车道/这条路（路口、地图缺失、地图过时），
     // 边界在这儿不再成立。从这一步起停用它，而不是撑开边界去容纳种子——后者会
@@ -1687,10 +1721,6 @@ void ConstraintProjection::AppendRoadHalfPlanes(
     const Position& n = bounds.proj_normal;
     rb.n = n;
     rb.proj_point = o;
-    rb.has_hard_lo = std::isfinite(bounds.hard_min);
-    rb.has_hard_hi = std::isfinite(bounds.hard_max);
-    rb.hard_lo = n.dot(o) + bounds.hard_min;
-    rb.hard_hi = n.dot(o) + bounds.hard_max;
     if (lane_dropped_step_ < 0 &&
         (bounds.ref_l < bounds.motion_min - kRoadBoundsLimitBuffer ||
          bounds.ref_l > bounds.motion_max + kRoadBoundsLimitBuffer)) {
@@ -1702,15 +1732,6 @@ void ConstraintProjection::AppendRoadHalfPlanes(
       road_dropped_step_ = i;
     }
     if (road_dropped_step_ >= 0) {
-      // 路沿停用了，硬边界那侧照样建，不给种子让。
-      if (rb.has_hard_lo) {
-        step_half_planes_[i].push_back(HalfPlane{n, rb.hard_lo});
-        step_relaxed_b_[i].push_back(rb.hard_lo);
-      }
-      if (rb.has_hard_hi) {
-        step_half_planes_[i].push_back(HalfPlane{-n, -rb.hard_hi});
-        step_relaxed_b_[i].push_back(-rb.hard_hi);
-      }
       continue;
     }
     // 只出了车道线：退回路沿，路沿本身还有效。
@@ -1806,7 +1827,7 @@ double ConstraintProjection::RecoveryDecay(const int step) const {
 }
 
 ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
-    const std::vector<State>& X) const {
+    const std::vector<State>& X, const bool exact_hard) const {
   RoadCheck out;
   const double invalid = std::numeric_limits<double>::infinity();
   if (static_cast<int>(X.size()) != horizon_ + 1 ||
@@ -1824,19 +1845,33 @@ ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
     }
     // 硬边界不扣种子越界：种子越过路沿，输出也不许跟着越。远端种子常来自领航车
     // 预测、会甩出路外，只约束不拒。
-    if (rb.has_hard_lo || rb.has_hard_hi) {
-      const double proj = rb.n.dot(X[i].head<2>());
-      double viol = 0.0;
-      if (rb.has_hard_lo) {
-        viol = std::max(viol, rb.hard_lo - proj);
+    double hard_viol = 0.0;
+    if (exact_hard) {
+      std::vector<Position> offsets;
+      TractorCornerOffsets(X[i](2), &offsets);
+      for (const auto& side : hard_sides_) {
+        const double margin = kHardBoundaryBuffer - HardAllowance(side, i);
+        for (const auto& o : offsets) {
+          double dist = 0.0;
+          Position n = Position::Zero();
+          if (HardBoundaryDistance(side, X[i].head<2>() + o, &dist, &n)) {
+            hard_viol = std::max(hard_viol, margin - dist);
+          }
+        }
       }
-      if (rb.has_hard_hi) {
-        viol = std::max(viol, proj - rb.hard_hi);
+    } else if (i < static_cast<int>(step_hard_planes_.size())) {
+      for (const auto& h : step_hard_planes_[i]) {
+        hard_viol = std::max(hard_viol, h.b - h.n.dot(X[i].head<2>()));
       }
-      out.hard = std::max(out.hard, viol);
+    }
+    if (hard_viol > 0.0) {
+      out.hard = std::max(out.hard, hard_viol);
       if (i * dt_ <= kHardRejectTime) {
-        out.road = std::max(out.road, viol);
-        out.excess = std::max(out.excess, viol);
+        // 换算到 kRoadBoundsLimitBuffer 的口径：超过它就是车身越过了边界。
+        const double reject_viol =
+            hard_viol - (kHardBoundaryBuffer - kRoadBoundsLimitBuffer);
+        out.road = std::max(out.road, reject_viol);
+        out.excess = std::max(out.excess, reject_viol);
       }
     }
     if (!rb.has_bound) {
@@ -2091,6 +2126,199 @@ bool ConstraintProjection::IsHardRoadBoundary(
          type == pnc::ROAD_BOUNDARY_TYPE_BARRIER ||
          type == pnc::ROAD_BOUNDARY_TYPE_NATURAL ||
          type == pnc::ROAD_BOUNDARY_TYPE_DITCH;
+}
+
+void ConstraintProjection::TractorCornerOffsets(
+    const double theta, std::vector<Position>* const offsets) const {
+  const auto& tractor = truck_config_.tractor_config();
+  const double center_offset = tractor.rear_axle_to_center();
+  const std::vector<PolyPoint> corners = BuildBoxCorners(
+      center_offset * std::cos(theta), center_offset * std::sin(theta), theta,
+      0.5 * tractor.length(), 0.5 * tractor.width());
+  offsets->assign(corners.begin(), corners.end());
+}
+
+void ConstraintProjection::PrepareHardBoundary(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const std::vector<State>& X_ref) {
+  hard_sides_.clear();
+  if (reference_line_info == nullptr ||
+      static_cast<int>(X_ref.size()) != horizon_ + 1) {
+    return;
+  }
+  const auto& geometry =
+      reference_line_info->reference_line().road_boundary_geometry();
+  if (geometry == nullptr) {
+    return;
+  }
+  // 只留种子包围盒附近的那一段，环形匝道绕回来的远处不要。
+  double min_x = std::numeric_limits<double>::infinity();
+  double min_y = min_x;
+  double max_x = -min_x;
+  double max_y = -min_x;
+  for (const auto& x : X_ref) {
+    min_x = std::min(min_x, x(0));
+    max_x = std::max(max_x, x(0));
+    min_y = std::min(min_y, x(1));
+    max_y = std::max(max_y, x(1));
+  }
+  min_x -= kHardSearchMargin;
+  min_y -= kHardSearchMargin;
+  max_x += kHardSearchMargin;
+  max_y += kHardSearchMargin;
+  const auto inside = [&](const pnc::Vec2d& p) {
+    return p.x() >= min_x && p.x() <= max_x && p.y() >= min_y &&
+           p.y() <= max_y;
+  };
+  const Position start = X_ref[0].head<2>();
+  std::vector<Position> offsets;
+  TractorCornerOffsets(X_ref[0](2), &offsets);
+
+  const auto add_side = [&](const std::vector<pnc::Vec2d>& points,
+                            const std::vector<pnc::RoadBoundaryPointType>& types,
+                            const bool left) {
+    if (points.size() < 2 || types.size() != points.size()) {
+      return;
+    }
+    // 包围盒里第一个点到最后一个点，前后各多带一个点保住线段。
+    int first = -1;
+    int last = -1;
+    bool has_hard = false;
+    for (int j = 0; j < static_cast<int>(points.size()); ++j) {
+      if (inside(points[j])) {
+        first = first < 0 ? j : first;
+        last = j;
+        has_hard = has_hard || IsHardRoadBoundary(types[j]);
+      }
+    }
+    if (first < 0 || !has_hard) {
+      return;
+    }
+    first = std::max(first - 1, 0);
+    last = std::min(last + 1, static_cast<int>(points.size()) - 1);
+    if (last - first < 1) {
+      return;
+    }
+    HardBoundarySide side;
+    for (int j = first; j <= last; ++j) {
+      side.points.emplace_back(points[j].x(), points[j].y());
+      side.types.push_back(types[j]);
+    }
+    // EM 的边界点按道路方向排：左边界路在右手，右边界路在左手。不按车头判
+    // 方向，掉头时车头早就转过去了。
+    side.road_on_right = left;
+    for (const auto& o : offsets) {
+      double dist = 0.0;
+      Position n = Position::Zero();
+      if (HardBoundaryDistance(side, start + o, &dist, &n)) {
+        side.initial_violation =
+            std::max(side.initial_violation, kHardBoundaryBuffer - dist);
+      }
+    }
+    hard_sides_.push_back(std::move(side));
+  };
+  add_side(geometry->left, geometry->left_types, true);
+  add_side(geometry->right, geometry->right_types, false);
+}
+
+bool ConstraintProjection::HardBoundaryDistance(const HardBoundarySide& side,
+                                                const Position& c,
+                                                double* const dist,
+                                                Position* const n) {
+  const auto& pts = side.points;
+  double best = std::numeric_limits<double>::infinity();
+  size_t seg = 0;
+  double best_u = 0.0;
+  for (size_t j = 0; j + 1 < pts.size(); ++j) {
+    const Position d = pts[j + 1] - pts[j];
+    const double l2 = d.squaredNorm();
+    if (l2 < 1e-9) {
+      continue;
+    }
+    const double u = pnc::Clamp((c - pts[j]).dot(d) / l2, 0.0, 1.0);
+    const double dd = (pts[j] + u * d - c).squaredNorm();
+    if (dd < best) {
+      best = dd;
+      seg = j;
+      best_u = u;
+    }
+  }
+  if (!std::isfinite(best)) {
+    return false;
+  }
+  // 类型取离最近点近的那个端点。
+  if (!IsHardRoadBoundary(side.types[best_u < 0.5 ? seg : seg + 1])) {
+    return false;
+  }
+  const auto road_normal = [&](const size_t j) {
+    const Position d = pts[j + 1] - pts[j];
+    const double len = d.norm();
+    if (len < 1e-6) {
+      return Position(Position::Zero());
+    }
+    return side.road_on_right ? Position(d.y() / len, -d.x() / len)
+                              : Position(-d.y() / len, d.x() / len);
+  };
+  const Position q = pts[seg] + best_u * (pts[seg + 1] - pts[seg]);
+  Position m = road_normal(seg);
+  // 最近点落在拐点上：两侧法向的平分线判内外；在路内就按到拐点的距离算，
+  // 鼻端这种凸进来的拐点才不会把延长线当边界。
+  constexpr double kVertexU = 1e-6;
+  if (best_u <= kVertexU || best_u >= 1.0 - kVertexU) {
+    const bool at_start = best_u <= kVertexU;
+    const Position v = c - q;
+    if (!(at_start ? seg > 0 : seg + 2 < pts.size())) {
+      // 折线到头了，外面没有边界：只按到端点的距离算，不拿延长线判出界，
+      // 否则路沿断开处转弯会被拦住。
+      if (v.norm() < 1e-6) {
+        return false;
+      }
+      m = v.normalized();
+    } else {
+      const Position mid = m + road_normal(at_start ? seg - 1 : seg + 1);
+      if (mid.norm() > 1e-6) {
+        m = mid.normalized();
+      }
+      if (v.norm() > 1e-6 && v.dot(m) > 0.0) {
+        m = v.normalized();
+      }
+    }
+  }
+  if (m.norm() < 1e-6) {
+    return false;
+  }
+  *n = m;
+  *dist = m.dot(c - q);
+  return true;
+}
+
+void ConstraintProjection::UpdateHardBoundaryPlanes(
+    const std::vector<State>& X) {
+  step_hard_planes_.assign(horizon_ + 1, {});
+  if (hard_sides_.empty() || static_cast<int>(X.size()) != horizon_ + 1) {
+    return;
+  }
+  std::vector<Position> offsets;
+  for (int i = 1; i <= horizon_; ++i) {
+    if (!X[i].allFinite()) {
+      continue;
+    }
+    const Position p = X[i].head<2>();
+    TractorCornerOffsets(X[i](2), &offsets);
+    for (const auto& side : hard_sides_) {
+      const double margin = kHardBoundaryBuffer - HardAllowance(side, i);
+      for (const auto& o : offsets) {
+        double dist = 0.0;
+        Position n = Position::Zero();
+        if (!HardBoundaryDistance(side, p + o, &dist, &n) ||
+            dist > kHardPlaneRange) {
+          continue;
+        }
+        // 角点 n·(p+o) 要离边界 margin；o 按这一步航向固定，对后轴是线性的。
+        step_hard_planes_[i].push_back(HalfPlane{n, n.dot(p) + margin - dist});
+      }
+    }
+  }
 }
 
 bool ConstraintProjection::IsStationary(const ConstraintObstacle& obs) {

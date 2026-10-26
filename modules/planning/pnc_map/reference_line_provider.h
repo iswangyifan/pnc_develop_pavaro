@@ -146,6 +146,9 @@ class ReferenceLineProvider {
   // 求每个参考点到真实道路边界的左右宽度和边界类型。
   void CalculateRoadBoundary(ReferenceLine* const reference_line) const;
 
+  // 本帧左右边界折线原样打包，两侧都没有返回 nullptr。
+  std::shared_ptr<const RoadBoundaryGeometry> BuildRoadBoundaryGeometry() const;
+
   // 点到边界折线的最近距离：index 是最近的线段，ratio 是最近点在线段上的
   // 位置（0 起点、1 终点）。
   static bool NearestRoadEdge(const Vec2d& point,
