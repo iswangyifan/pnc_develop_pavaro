@@ -82,6 +82,15 @@ struct RoadBoundarySection {
   pnc::RoadBoundaryPointType right_type = pnc::ROAD_BOUNDARY_TYPE_NONE;
 };
 
+// 本帧真实道路边界折线（局部系），点按行驶方向排，类型和点一一对应。所有参考
+// 线共用一份。
+struct RoadBoundaryGeometry {
+  std::vector<pnc::Vec2d> left;
+  std::vector<pnc::Vec2d> right;
+  std::vector<pnc::RoadBoundaryPointType> left_types;
+  std::vector<pnc::RoadBoundaryPointType> right_types;
+};
+
 class ReferenceLine {
 
 using WidthSection = std::pair<double, std::pair<double, double>>;
@@ -126,6 +135,10 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
                        pnc::RoadBoundaryPointType* const left_type,
                        pnc::RoadBoundaryPointType* const right_type) const;
   bool HasRoadBoundary() const { return !road_boundary_section_.empty(); }
+  const std::shared_ptr<const RoadBoundaryGeometry>& road_boundary_geometry()
+      const {
+    return road_boundary_geometry_;
+  }
 
   const double max_speed_limit() const;
   const double min_speed_limit() const;
@@ -225,6 +238,10 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   void SetTollGateAvmRoadBoundary(
       std::shared_ptr<const TollGateAvmRoadBoundaryData> boundary_data);
   void AddRoadBoundary(const RoadBoundarySection& section);
+  void SetRoadBoundaryGeometry(
+      std::shared_ptr<const RoadBoundaryGeometry> geometry) {
+    road_boundary_geometry_ = std::move(geometry);
+  }
 
   bool IsOnLane(const pnc::Vec2d& xy) const;
   
@@ -358,6 +375,7 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
   std::shared_ptr<const TollGateAvmRoadBoundaryData>
       toll_gate_avm_road_boundary_data_;
   std::vector<RoadBoundarySection> road_boundary_section_;
+  std::shared_ptr<const RoadBoundaryGeometry> road_boundary_geometry_;
 
   std::vector<LaneMarkingTypeSection> lane_marking_type_section_;
   std::vector<RestrictedLaneTypeSection> restricted_lane_type_section_;
