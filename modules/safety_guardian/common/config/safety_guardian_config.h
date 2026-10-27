@@ -663,6 +663,15 @@ struct SideSqueezeAlarmConfig {
   double min_lon_departing_mps = 0.5;
   // Same-target POTENTIAL_CUT_IN this frame → skip squeeze HMI / ledger.
   bool suppress_when_potential_cut_in = true;
+  // History-fit closing upgrade: side body-collision TTC below
+  // fit_closing_ttc_coll_sec, gap below fit_closing_max_gap_m, valid Frenet
+  // fit and fitted |l_dot| toward ego at least fit_closing_min_lat_mps for
+  // fit_closing_consecutive_frames → IMMINENT. Ignores heading gates.
+  bool fit_closing_enabled = true;
+  double fit_closing_ttc_coll_sec = 2.0;
+  double fit_closing_max_gap_m = 1.5;
+  double fit_closing_min_lat_mps = 0.35;
+  std::size_t fit_closing_consecutive_frames = 3;
 };
 
 struct SideMergingAlarmConfig {
@@ -711,6 +720,9 @@ struct SideVruAlarmConfig {
   double critical_gap_m = 0.30;
   double imminent_ttc_coll_sec = 2.0;
   double critical_ttc_coll_sec = 1.5;
+  // VRU wholly ahead of the ego front (or behind the rear) with the bumper gap
+  // opening faster than this stays WARNING. Negative disables.
+  double min_lon_departing_mps = 0.5;
 };
 
 struct RearFastApproachingAlarmConfig {

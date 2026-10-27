@@ -322,6 +322,52 @@ void TestSideVruGapWithoutClosingSpeed() {
   }
 }
 
+RiskSeverity SideVruLonSeverity(double min_lon_departing_mps, double center_x,
+                                double vel_x_rel) {
+  auto config = MakeConfig();
+  config.classified_risk.side_vru.min_lon_departing_mps = min_lon_departing_mps;
+  SideVruAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  SetEgoSpeed(&frame, 1.0);
+  auto obstacle = MakeVru(592);
+  PlaceLeftHighRisk(&obstacle);
+  obstacle.x = center_x;
+  obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
+      obstacle.width * 0.5 + 0.2;
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.vel_x_rel = vel_x_rel;
+  AddProcessed(&frame, obstacle);
+  if (!RunTimes(&task, &frame, 3)) {
+    return RiskSeverity::NONE;
+  }
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+  if (evidence == nullptr ||
+      evidence->suggested_action.lateral_not_action !=
+          LateralNotAction::NOT_LEFT ||
+      !frame.safety_codriver_model().alarms.left_warn.active) {
+    return RiskSeverity::NONE;
+  }
+  return evidence->severity;
+}
+
+void TestSideVruLonDepartingCapsWarning() {
+  const auto config = MakeConfig();
+  const double ahead_x = config.ego_geometry.ego_front_offset_m + 2.0;
+  const double behind_x = -config.ego_geometry.ego_rear_offset_m - 2.0;
+  ExpectTrue(SideVruLonSeverity(0.5, ahead_x, 2.0) == RiskSeverity::WARNING,
+             "VRU ahead of the ego front and pulling away stays WARNING");
+  ExpectTrue(SideVruLonSeverity(0.5, behind_x, -2.0) == RiskSeverity::WARNING,
+             "VRU behind the ego rear and falling back stays WARNING");
+  ExpectTrue(SideVruLonSeverity(0.5, ahead_x, -1.0) == RiskSeverity::CRITICAL,
+             "VRU ahead while ego closes in still upgrades");
+  ExpectTrue(SideVruLonSeverity(0.5, ahead_x, 0.5) == RiskSeverity::CRITICAL,
+             "gap opening at exactly the threshold still upgrades");
+  ExpectTrue(SideVruLonSeverity(0.5, 0.0, 5.0) == RiskSeverity::CRITICAL,
+             "VRU alongside the body is never vetoed by its speed");
+  ExpectTrue(SideVruLonSeverity(-1.0, ahead_x, 2.0) == RiskSeverity::CRITICAL,
+             "negative min_lon_departing_mps disables the veto");
+}
+
 void TestSideVruUpgradeDisabledKeepsWarning() {
   auto config = MakeConfig();
   config.classified_risk.side_vru.upgrade_enabled = false;
@@ -2311,6 +2357,7 @@ int main(int argc, char** argv) {
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
   }
   deepway::safety_guardian::TestSideVruGapWithoutClosingSpeed();
+  deepway::safety_guardian::TestSideVruLonDepartingCapsWarning();
   deepway::safety_guardian::TestSideVruUpgradeDisabledKeepsWarning();
   deepway::safety_guardian::TestSideVruLatches();
   deepway::safety_guardian::TestSideVruIgnoresVehicle();

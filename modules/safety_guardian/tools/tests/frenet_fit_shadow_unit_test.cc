@@ -57,6 +57,12 @@ void StraightAndFallback() {
   Check(!Fit(shadow, {}).valid, "no history");
   auto gap = History(); gap.erase(gap.begin() + 2, gap.begin() + 9);
   Check(!Fit(shadow, gap).valid, "history time gap");
+  auto ahead = History();
+  for (auto& p : ahead) p.t += 0.127;
+  Check(Fit(shadow, ahead).valid, "measurement ahead of frame within gap");
+  for (auto& p : ahead) p.t += 0.5;
+  Check(Fit(shadow, ahead).reason == "stale_history",
+        "measurement too far ahead of frame");
   auto jitter = History(); jitter[5].y += 8;
   const auto lateral_jitter = Fit(shadow, jitter);
   Check(lateral_jitter.valid && lateral_jitter.l_residual_m > 0.5,

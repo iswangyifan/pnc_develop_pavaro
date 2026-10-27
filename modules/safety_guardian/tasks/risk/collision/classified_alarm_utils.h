@@ -972,6 +972,172 @@ inline const char* ContactRegionName(CollisionContactRegion region) {
   return CollisionContactRegionToString(region);
 }
 
+// Longitudinal extents along ego-x; shared by side squeeze and side VRU.
+constexpr double kLonExtentEps = 1.0e-3;
+
+inline void PointToEgoX(double world_x, double world_y, const EgoState& ego,
+                        double* ego_x) {
+  if (ego_x == nullptr) {
+    return;
+  }
+  const double dx = world_x - ego.loc_x;
+  const double dy = world_y - ego.loc_y;
+  const double cos_h = std::cos(ego.loc_heading);
+  const double sin_h = std::sin(ego.loc_heading);
+  *ego_x = dx * cos_h + dy * sin_h;
+}
+
+inline void ExpandX(double x, double* min_x, double* max_x) {
+  if (min_x == nullptr || max_x == nullptr || !std::isfinite(x)) {
+    return;
+  }
+  *min_x = std::min(*min_x, x);
+  *max_x = std::max(*max_x, x);
+}
+
+inline bool ExpandPolygonX(const geometry::Polygon2D& polygon, double* min_x,
+                           double* max_x) {
+  bool any = false;
+  for (const auto& point : polygon) {
+    if (!std::isfinite(point.x)) {
+      continue;
+    }
+    ExpandX(point.x, min_x, max_x);
+    any = true;
+  }
+  return any;
+}
+
+inline bool EgoLonExtent(const EgoRegionMap& regions,
+                         const EgoGeometryConfig& ego_geometry, double* rear_x,
+                         double* front_x) {
+  if (rear_x == nullptr || front_x == nullptr) {
+    return false;
+  }
+  double min_x = std::numeric_limits<double>::infinity();
+  double max_x = -std::numeric_limits<double>::infinity();
+  const bool has_tractor =
+      ExpandPolygonX(regions.tractor_polygon, &min_x, &max_x);
+  const bool has_trailer =
+      ExpandPolygonX(regions.trailer_polygon, &min_x, &max_x);
+  const bool any_body = has_tractor || has_trailer;
+  if (any_body) {
+    *rear_x = min_x;
+    *front_x = max_x;
+    return std::isfinite(min_x) && std::isfinite(max_x) && max_x >= min_x;
+  }
+  *front_x = ego_geometry.ego_front_offset_m;
+  *rear_x = -ego_geometry.ego_rear_offset_m;
+  return std::isfinite(*rear_x) && std::isfinite(*front_x) &&
+         *front_x >= *rear_x;
+}
+
+inline bool HasBoxCorners(const WorldModelObstacle::BoxCorners& corners) {
+  const double xs[4] = {corners.box_lt_x, corners.box_rt_x, corners.box_lb_x,
+                        corners.box_rb_x};
+  const double ys[4] = {corners.box_lt_y, corners.box_rt_y, corners.box_lb_y,
+                        corners.box_rb_y};
+  bool any_nonzero = false;
+  double min_x = xs[0];
+  double max_x = xs[0];
+  for (int i = 0; i < 4; ++i) {
+    if (!std::isfinite(xs[i]) || !std::isfinite(ys[i])) {
+      return false;
+    }
+    min_x = std::min(min_x, xs[i]);
+    max_x = std::max(max_x, xs[i]);
+    if (std::fabs(xs[i]) > kLonExtentEps ||
+        std::fabs(ys[i]) > kLonExtentEps) {
+      any_nonzero = true;
+    }
+  }
+  return any_nonzero || (max_x - min_x > kLonExtentEps);
+}
+
+inline double ObstacleLonHalfExtent(double heading_rel_rad, double length,
+                                    double width) {
+  const double half_l = std::max(0.0, length) * 0.5;
+  const double half_w = std::max(0.0, width) * 0.5;
+  return std::fabs(half_l * std::cos(heading_rel_rad)) +
+         std::fabs(half_w * std::sin(heading_rel_rad));
+}
+
+inline bool ObstacleLonExtent(const WorldModelObstacle& obstacle,
+                              const EgoState& ego, double* rear_x,
+                              double* front_x) {
+  if (rear_x == nullptr || front_x == nullptr) {
+    return false;
+  }
+  if (HasBoxCorners(obstacle.box_corners)) {
+    const WorldModelObstacle::BoxCorners& c = obstacle.box_corners;
+    const double xs[4] = {c.box_lt_x, c.box_rt_x, c.box_lb_x, c.box_rb_x};
+    const double ys[4] = {c.box_lt_y, c.box_rt_y, c.box_lb_y, c.box_rb_y};
+    double min_x = std::numeric_limits<double>::infinity();
+    double max_x = -std::numeric_limits<double>::infinity();
+    for (int i = 0; i < 4; ++i) {
+      double ego_x = 0.0;
+      PointToEgoX(xs[i], ys[i], ego, &ego_x);
+      ExpandX(ego_x, &min_x, &max_x);
+    }
+    if (!std::isfinite(min_x) || !std::isfinite(max_x)) {
+      return false;
+    }
+    *rear_x = min_x;
+    *front_x = max_x;
+    return max_x >= min_x;
+  }
+  if (!std::isfinite(obstacle.x) || !std::isfinite(obstacle.y)) {
+    return false;
+  }
+  double center_x = 0.0;
+  PointToEgoX(obstacle.x, obstacle.y, ego, &center_x);
+  const double heading_rel =
+      ego.valid && std::isfinite(obstacle.heading) &&
+              std::isfinite(ego.loc_heading)
+          ? geometry::NormalizeAngle(obstacle.heading - ego.loc_heading)
+          : 0.0;
+  const double half = ObstacleLonHalfExtent(heading_rel, obstacle.length,
+                                            obstacle.width);
+  *rear_x = center_x - half;
+  *front_x = center_x + half;
+  return std::isfinite(*rear_x) && std::isfinite(*front_x);
+}
+
+// true when the bumper-to-bumper gap along ego-x is opening.
+inline bool IsLongitudinallyDeparting(const WorldModelObstacle& obstacle,
+                                      const EgoState& ego, double ego_rear_x,
+                                      double ego_front_x,
+                                      double min_departing_mps,
+                                      double* gap_rate_out) {
+  if (gap_rate_out != nullptr) {
+    *gap_rate_out = 0.0;
+  }
+  if (!std::isfinite(obstacle.vel_x_rel) || !std::isfinite(min_departing_mps) ||
+      min_departing_mps < 0.0) {
+    return false;
+  }
+  double obs_rear = 0.0;
+  double obs_front = 0.0;
+  if (!ObstacleLonExtent(obstacle, ego, &obs_rear, &obs_front)) {
+    return false;
+  }
+  double gap_rate = 0.0;
+  if (obs_rear > ego_front_x + kLonExtentEps) {
+    gap_rate = obstacle.vel_x_rel;
+  } else if (obs_front < ego_rear_x - kLonExtentEps) {
+    gap_rate = -obstacle.vel_x_rel;
+  } else {
+    if (gap_rate_out != nullptr) {
+      *gap_rate_out = 0.0;
+    }
+    return false;
+  }
+  if (gap_rate_out != nullptr) {
+    *gap_rate_out = gap_rate;
+  }
+  return gap_rate > min_departing_mps;
+}
+
 inline bool InSideArea(const WorldModelObstacle& obstacle, bool left) {
   return left ? obstacle.region.ego_left_area
               : obstacle.region.ego_right_area;
