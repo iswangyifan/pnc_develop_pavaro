@@ -15,7 +15,7 @@
 做：
 
 - 用 `/pnc/ref_lines` 的 `LEAD_VEHICLE` 参考线建 Frenet。
-- 把**运动障碍**（最多 `t=0..2s` 预测，有碰撞时截至该障碍首次碰撞时间）、**静态障碍**（仅 `t=0` 当前盒子，前向路程 `v×3s`）、**硬路沿**和 **OCC 铁栏杆**（前向仍 `v×0.5s`）投到 `l`，取并集。预测障碍必须 `is_debug_obstacle == 1`。
+- 把**运动障碍**（最多 `t=0..2s` 预测，有碰撞时截至首次碰撞后 0.5 s）、**静态障碍**（仅 `t=0` 当前盒子）、**硬路沿**和 **OCC 铁栏杆**投到 `l`，取并集。运动障碍前向窗口为 `max(front_window_min_m, v×0.5s)`；静物、路沿和护栏为 `max(front_window_min_m, v×3s)`（`front_window_min_m` 默认 5 m）。预测障碍必须 `is_debug_obstacle == 1`。
 - 在横向域 `[-lateral_domain_m, +lateral_domain_m]`（默认 ±12 m）上求补集，再收成左右各至多一段车身中心搜索区间。
 
 不做：
@@ -61,6 +61,7 @@ flowchart TD
 | `lat_search_min_width_m` | `lateral_escape.lat_search_min_width_m`，负值当 0 | 0.2 m | 窄于该宽度则丢掉 |
 | `lateral_domain_m` | `lateral_escape.lateral_domain_m`，`≤0` 或非有限时用兜底 | 12 m | `occupied`/`passable` 夹到 `[-domain, +domain]` |
 | `obstacle_buffer_m` | `lateral_escape.occupied_obstacle_buffer_m`，非有限或负值当 0 | 0.6 m | 静态/运动障碍四边膨胀 |
+| `front_window_min_m` | `lateral_escape.front_window_min_m`，非有限或负值时用兜底 | 5 m | 前向窗下限 |
 
 后保险杠：已挂挂且 `trailer.enabled` 时
 
@@ -71,9 +72,9 @@ flowchart TD
 | 常量 | 值 |
 |---|---|
 | 后向窗 `kRearWindowM` | 5 m |
-| 前向窗下限 `kFrontWindowMinM` | 5 m |
-| 运动/路沿前向时间 `kFrontWindowTimeSec` | 0.5 s |
-| 静物前向时间 `kStaticFrontWindowTimeSec` | 3 s |
+| 前向窗下限兜底 `kDefaultFrontWindowMinM` | 5 m（实际值见 `front_window_min_m`） |
+| 运动前向时间 `kFrontWindowTimeSec` | 0.5 s |
+| 静物/路沿前向时间 `kStaticFrontWindowTimeSec` | 3 s |
 | 运动时域 `kHorizonSec` | 2 s（只采运动障碍；**不要**改成 4 s） |
 | 采样 `kSampleDtSec` | 0.2 s（含两端，共 11 个：0, 0.2, …, 2.0） |
 | 参考线抽稀 `kRefSampleStepM` | 2 m |
@@ -101,23 +102,23 @@ flowchart TD
 
 ## 2. 纵向窗
 
-`v = |SpeedMpsOr(0)|`。运动障碍和硬路沿共用短窗；静物单独用 3 s 路程窗。`occupied` 是 `l` 并集不是逐 `s` 走廊，路沿拉到 3 s 会在弯道上把整侧糊死。
+`v = |SpeedMpsOr(0)|`。运动障碍使用 0.5 s 路程窗；静物、硬路沿和护栏使用 3 s 路程窗。两类窗口的前延下限均为 `lateral_escape.front_window_min_m`（默认 5 m）。`occupied` 是 `l` 并集，不是逐 `s` 走廊。
 
 ```text
-window_front        = max(5 m, v * 0.5 s)   # 运动 + 路沿；debug 的 window_front_m
-static_window_front = max(5 m, v * 3 s)     # 仅静物
+window_front        = max(front_min, v * 0.5 s) # 运动；debug 的 window_front_m
+static_window_front = max(front_min, v * 3 s)   # 静物、路沿和护栏
 s_min               = rear_s - 5 m
 s_max               = front_s + window_front
 static_s_max        = front_s + static_window_front
 ```
 
-`window_back_m` 固定记 5。`v=10 m/s` 时运动/路沿前向仍是 5 m，静物前向 30 m。
+`window_back_m` 固定记 5。`v=10 m/s` 时运动前向是 5 m，静物/路沿前向 30 m；低速时前延下限为 front_window_min_m（默认 5 m）。
 
-路沿先按车体 `x` 预滤，再按 `s` 过滤（仍用短窗）：
+路沿先按车体 `x` 预滤，再按 `s` 过滤（使用静态窗口）：
 
 ```text
 x_min = min(rear_x, front_x) - 5 - 4
-x_max = max(rear_x, front_x) + window_front + 4
+x_max = max(rear_x, front_x) + static_window_front + 4
 ```
 
 ## 3. 占用

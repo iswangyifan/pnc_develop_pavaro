@@ -25,8 +25,10 @@ namespace safety_guardian {
 // t = 0..horizon, predicted poses stay in the current vehicle frame; ego
 // travel is subtracted from lead-Frenet s (not vehicle x) so a heading offset
 // between ego and the lead does not leak into occupied l. The compensated s is
-// tested against [rear - 5m, front + max(5m, v * 0.5s)] for movers
-// and [rear - 5m, front + max(5m, v * 3s)] for static obstacles/boundaries.
+// tested against [rear - 5m, front + max(front_window_min_m, v * 0.5s)] for
+// movers and [rear - 5m, front + max(front_window_min_m, v * 3s)] for static
+// obstacles/boundaries (SearchSpaceTask passes
+// lateral_escape.front_window_min_m; non-finite or negative falls back to 5m).
 // window_front_m reports the mover window. Occupied l is
 // the union over t (static contributes only t = 0). Obstacle boxes are
 // four-side inflated by obstacle_buffer_m (SearchSpaceTask passes
@@ -53,7 +55,8 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double obstacle_buffer_m = 0.0,
                                          double lateral_domain_m = 12.0,
                                          double boundary_buffer_m = 0.0,
-                                         double boundary_closing_time_sec = 0.0);
+                                         double boundary_closing_time_sec = 0.0,
+                                         double front_window_min_m = 5.0);
 
 }  // namespace safety_guardian
 }  // namespace deepway

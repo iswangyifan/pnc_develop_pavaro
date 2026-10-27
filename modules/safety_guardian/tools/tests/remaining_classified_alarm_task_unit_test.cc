@@ -322,6 +322,36 @@ void TestSideVruGapWithoutClosingSpeed() {
   }
 }
 
+void TestSideVruUpgradeDisabledKeepsWarning() {
+  auto config = MakeConfig();
+  config.classified_risk.side_vru.upgrade_enabled = false;
+  for (bool by_collision : {false, true}) {
+    SideVruAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoSpeed(&frame, 5.0);
+    auto obstacle = MakeVru(591);
+    PlaceLeftHighRisk(&obstacle);
+    if (by_collision) {
+      SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 0.8);
+    } else {
+      obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
+          obstacle.width * 0.5 + 0.1;
+    }
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3), "warning-only side vru execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::WARNING &&
+                   evidence->suggested_action.lateral_not_action ==
+                       LateralNotAction::NOT_LEFT,
+               "disabled upgrade caps gap/collision at WARNING, keeps side "
+               "forbid");
+    ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active &&
+                   frame.safety_codriver_model().alarms.left_warn.active,
+               "disabled upgrade preserves the side vru HMI alarm");
+  }
+}
+
 void TestSideVruIgnoresVehicle() {
   SideVruAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -1528,6 +1558,7 @@ void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
   for (bool upgrade_enabled : {false, true}) {
     SafetyGuardianConfig config;
     config.classified_risk.wrong_way_vehicle.upgrade_enabled = upgrade_enabled;
+    config.classified_risk.side_vru.upgrade_enabled = upgrade_enabled;
     config.planning_monitor.road_departure_upgrade_enabled = upgrade_enabled;
     config.planning_monitor.sway_upgrade_enabled = upgrade_enabled;
     config.platoon_safety.observer_emergency_confirm_enabled = true;
@@ -1538,10 +1569,15 @@ void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
     Frame frame = MakeFrame(input);
     auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
     for (RiskType type : {RiskType::WRONG_WAY, RiskType::EGO_ROAD_DEPARTURE,
-                          RiskType::EGO_SWAY, RiskType::FRONT_VEHICLE}) {
+                          RiskType::EGO_SWAY, RiskType::FRONT_VEHICLE,
+                          RiskType::SIDE_VRU}) {
       RiskEvidence evidence;
       evidence.type = type;
       evidence.severity = RiskSeverity::WARNING;
+      if (type == RiskType::SIDE_VRU) {
+        evidence.suggested_action.lateral_not_action =
+            LateralNotAction::NOT_LEFT;
+      }
       ledger->AddEvidence(evidence);
     }
     GuardianOutput output;
@@ -1560,6 +1596,12 @@ void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
     ExpectTrue(sway != nullptr && sway->severity == expected &&
                    sway->upgraded_by_observer_emergency == upgrade_enabled,
                "observer confirmation respects the sway upgrade switch");
+    const auto* side_vru = FindClassified(frame, RiskType::SIDE_VRU);
+    ExpectTrue(side_vru != nullptr && side_vru->severity == expected &&
+                   side_vru->upgraded_by_observer_emergency == upgrade_enabled &&
+                   side_vru->suggested_action.lateral_not_action ==
+                       LateralNotAction::NOT_LEFT,
+               "observer confirmation respects the side vru upgrade switch");
     const auto* front = FindClassified(frame, RiskType::FRONT_VEHICLE);
     ExpectTrue(front != nullptr && front->severity == RiskSeverity::IMMINENT,
                "wrong-way upgrade switch leaves other risk upgrades available");
@@ -1663,8 +1705,8 @@ void TestSideVruRearLeftCollisionWithHighRisk() {
              "REAR_LEFT body collision with high-risk should latch");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::IMMINENT,
-             "ttc_coll=1.8 side contact is IMMINENT");
+                 evidence->severity == RiskSeverity::WARNING,
+             "ttc_coll=1.8 rear-left contact stays WARNING");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
              "REAR_LEFT with left high-risk lights left_warn");
 }
@@ -2269,6 +2311,7 @@ int main(int argc, char** argv) {
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
   }
   deepway::safety_guardian::TestSideVruGapWithoutClosingSpeed();
+  deepway::safety_guardian::TestSideVruUpgradeDisabledKeepsWarning();
   deepway::safety_guardian::TestSideVruLatches();
   deepway::safety_guardian::TestSideVruIgnoresVehicle();
   deepway::safety_guardian::TestSideVruIgnoresFreightLabeledAsPedestrian();

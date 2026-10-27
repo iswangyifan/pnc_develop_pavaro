@@ -373,8 +373,7 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
             << (obstacle.used_by_freespace ? "true" : "false")
             << ",\"used_by_lateral_escape\":"
             << (obstacle.used_by_lateral_escape ? "true" : "false")
-            << ",\"tracking_time\":";
-    WriteNumber(obstacle.tracking_time, output);
+            << ",\"tracking_times\":" << obstacle.tracking_times;
     *output << ",\"fusion_state\":" << obstacle.fusion_state;
     *output << ",\"message_source\":" << obstacle.message_source;
     *output << ",\"is_debug_obstacle\":" << obstacle.is_debug_obstacle;
@@ -485,9 +484,8 @@ void WriteOccPolygons(const std::vector<DebugOccPolygon>& polygons,
             << (polygons[i].is_static ? "true" : "false")
             << ",\"type\":" << polygons[i].type
             << ",\"sub_type\":" << polygons[i].sub_type
-            << ",\"tracking_time\":";
-    WriteNumber(polygons[i].tracking_time, output);
-    *output << ",\"platoon_veh_order\":"
+            << ",\"tracking_times\":" << polygons[i].tracking_times
+            << ",\"platoon_veh_order\":"
             << polygons[i].platoon_veh_order
             << ",\"fusion_state\":" << polygons[i].fusion_state
             << ",\"source\":\"" << JsonEscape(polygons[i].source)

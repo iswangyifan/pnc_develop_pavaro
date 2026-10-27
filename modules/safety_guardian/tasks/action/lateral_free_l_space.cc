@@ -21,7 +21,7 @@ namespace {
 namespace geom = ::deepway::safety_guardian::geometry;
 
 constexpr double kRearWindowM = 5.0;
-constexpr double kFrontWindowMinM = 5.0;
+constexpr double kDefaultFrontWindowMinM = 5.0;
 constexpr double kFrontWindowTimeSec = 0.5;
 constexpr double kStaticFrontWindowTimeSec = 3.0;
 constexpr double kHorizonSec = 2.0;
@@ -680,7 +680,8 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double obstacle_buffer_m,
                                          double lateral_domain_m,
                                          double boundary_buffer_m,
-                                         double boundary_closing_time_sec) {
+                                         double boundary_closing_time_sec,
+                                         double front_window_min_m) {
   LateralFreeLSpace result;
   result.horizon_sec = kHorizonSec;
   result.sample_dt_sec = kSampleDtSec;
@@ -723,12 +724,16 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
     std::swap(rear_s, front_s);
   }
   const double speed_mps = std::fabs(ego_model.SpeedMpsOr(0.0));
+  const double front_min_m =
+      (std::isfinite(front_window_min_m) && front_window_min_m >= 0.0)
+          ? front_window_min_m
+          : kDefaultFrontWindowMinM;
   result.ego_s_m = ego_s;
   result.ego_l_m = ego_l;
   result.window_front_m =
-      std::max(kFrontWindowMinM, speed_mps * kFrontWindowTimeSec);
+      std::max(front_min_m, speed_mps * kFrontWindowTimeSec);
   const double static_window_front_m =
-      std::max(kFrontWindowMinM, speed_mps * kStaticFrontWindowTimeSec);
+      std::max(front_min_m, speed_mps * kStaticFrontWindowTimeSec);
   const double s_min = rear_s - result.window_back_m;
   const double s_max = front_s + result.window_front_m;
   const double static_s_max = front_s + static_window_front_m;

@@ -96,3 +96,8 @@ assert.equal(requiredDecel?.value, "4.200m/s²");
 const missingDecel = obstacleInfoFields({ id: 1, req_decel_mps2: null } as ObstacleDebug)
   .find((field) => field.label === "自车所需减速度");
 assert.equal(missingDecel?.value, "-");
+const trackingCount = obstacleInfoFields({
+  id: 96047,
+  tracking_times: 2,
+} as ObstacleDebug).find((field) => field.label === "tracking_times");
+assert.equal(trackingCount?.value, "2");

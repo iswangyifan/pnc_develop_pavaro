@@ -655,7 +655,7 @@ void TestZeroAyWhenSideRegion() {
              "side-region obstacle must zero ay even if |l| gate is loose");
 }
 
-void TestWholeHistoryRejectsJumpingEndpoint() {
+void TestWholeHistoryKeepsHighResidualFit() {
   ObstacleHistoryBuffer history;
   ObstacleAccelFilterState filter;
   PredictionObstacleEnrichmentOptions options;
@@ -663,8 +663,8 @@ void TestWholeHistoryRejectsJumpingEndpoint() {
   auto ego = MakeEgo();
   ego.speed_mps = 0.0;
   auto obstacle = MakeBoxObstacle(95, 20.0, -6.0, 4.0, 2.0);
-  // Uneven sampling: an endpoint difference reports 4 m/s, while six
-  // consistent observations agree on 2 m/s and the newest one jumps.
+  // Uneven sampling: the newest point jumps. All seven observations must
+  // contribute even though the resulting RMS exceeds the legacy threshold.
   const double times[] = {0.0, 0.09, 0.21, 0.38, 0.51, 0.74, 1.0};
   for (const double t : times) {
     obstacle.x = 20.0 + 2.0 * t + (t == 1.0 ? 2.0 : 0.0);
@@ -673,18 +673,53 @@ void TestWholeHistoryRejectsJumpingEndpoint() {
                              options, &filter, nullptr, &obstacle, nullptr,
                              &history);
   }
-  ExpectTrue(obstacle.has_fitted_direction, "robust whole-history fit usable");
+  ExpectTrue(obstacle.has_fitted_direction, "high-residual whole-history fit usable");
   ExpectNear(obstacle.fitted_heading, 0.0, 1.0e-8,
-             "endpoint outlier cannot dictate fitted direction");
-  ExpectNear(obstacle.history_speed_mps, 2.0, 1.0e-8,
-             "motion evidence still uses robust history regression");
+             "longitudinal observations retain longitudinal direction");
+  ExpectNear(obstacle.history_speed_mps, 4.0, 1.0e-8,
+             "historical speed uses endpoint displacement and actual time span");
+  ExpectNear(obstacle.history_fit_residual_m, 0.49138617071011553, 1.0e-8,
+             "high residual remains available for diagnostics");
   ExpectNear(obstacle.vx, 8.0, 1.0e-8,
              "history direction retains native speed");
-  ExpectTrue(!obstacle.history_motion_valid,
-             "jumping newest sample cannot confirm a motion state");
+  ExpectTrue(obstacle.history_motion_valid,
+             "residual does not reject motion evidence");
 }
 
-void TestFittedUnavailableAndNoisyHistoryUseCurrentRawVelocity() {
+void TestFrame567HistoryUsesAllSamples() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.direction_source = ObstacleDirectionSource::kFitted;
+  options.fitted_min_dt_sec = 0.6;
+  auto ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  auto obstacle = MakeBoxObstacle(99921, 0.0, 0.0, 6.0, 2.5);
+  const double times[] = {-0.996341, -0.865143, -0.708440, -0.561940,
+                          -0.418619, -0.316282, -0.199007, -0.054240};
+  const double xs[] = {7.150074, 8.615133, 10.138153, 12.204301,
+                       13.559084, 14.808431, 16.730736, 18.298158};
+  const double ys[] = {-3.425398, -3.415559, -3.421938, -3.480735,
+                       -3.495552, -3.512827, -3.517735, -3.539308};
+  for (int i = 0; i < 8; ++i) {
+    obstacle.x = xs[i];
+    obstacle.y = ys[i];
+    obstacle.vx = 12.0;
+    obstacle.vy = 0.0;
+    EnrichPredictionObstacle(ego, 0.0, 10.0 + times[i], MakeStraightPath(0.0),
+                             nullptr, options, &filter, nullptr, &obstacle,
+                             nullptr, &history);
+  }
+  ExpectTrue(obstacle.has_fitted_direction && obstacle.history_motion_valid,
+             "frame 567 target 99921 is no longer rejected by inlier fraction");
+  ExpectTrue(obstacle.history_speed_mps > 11.8 &&
+                 obstacle.history_speed_mps < 12.0,
+             "frame 567 endpoint speed is retained");
+  ExpectTrue(obstacle.history_ego_frame.size() == 8,
+             "frame 567 retains all eight observations");
+}
+
+void TestFittedUnavailableAndLowSpeedHistoryUseCurrentRawVelocity() {
   ObstacleHistoryBuffer history;
   ObstacleAccelFilterState filter;
   PredictionObstacleEnrichmentOptions options;
@@ -703,9 +738,8 @@ void TestFittedUnavailableAndNoisyHistoryUseCurrentRawVelocity() {
   ExpectNear(obstacle.vy, -1.0, 1.0e-9, "missing-history raw vy");
 
   for (int i = 0; i < 7; ++i) {
-    // Inconsistent observed positions must not replace raw velocity with
-    // either a failed fit or the position-driven Kalman estimate.
-    obstacle.x = 20.0 + 2.0 * (i % 2);
+    // Small position jitter leaves the fitted speed below its threshold.
+    obstacle.x = 20.0 + 0.2 * (i % 2);
     const double raw_vx = 3.0 + 0.1 * i;
     const double raw_vy = -1.0 - 0.1 * i;
     obstacle.vx = raw_vx;
@@ -715,14 +749,14 @@ void TestFittedUnavailableAndNoisyHistoryUseCurrentRawVelocity() {
                              nullptr, &history);
     ExpectTrue(!obstacle.has_fitted_direction &&
                    obstacle.direction_source == "native",
-               "short or inconsistent history selects native source");
+               "short or low-speed history selects native source");
     ExpectNear(obstacle.vx, raw_vx, 1.0e-9,
                "fallback takes the current sample raw vx");
     ExpectNear(obstacle.vy, raw_vy, 1.0e-9,
                "fallback takes the current sample raw vy");
   }
-  ExpectTrue(!obstacle.history_motion_valid,
-             "noisy-history fallback does not fabricate valid motion evidence");
+  ExpectTrue(obstacle.history_motion_valid,
+             "low-speed noisy history remains valid evidence without a residual gate");
 }
 
 void TestDimensionQualityGateRejectsFitAndKeepsRawVelocity() {
@@ -758,6 +792,7 @@ void TestHistoryExcursionCannotLookStaticByReturningToStart() {
   ObstacleHistoryBuffer history;
   ObstacleAccelFilterState filter;
   PredictionObstacleEnrichmentOptions options;
+  options.fitted_min_dt_sec = 0.3;  // Exercise the existing short excursion.
   options.history_fit_residual_gate_m = 1.0;
   auto ego = MakeEgo();
   ego.speed_mps = 0.0;
@@ -771,7 +806,7 @@ void TestHistoryExcursionCannotLookStaticByReturningToStart() {
                              &history);
   }
   ExpectNear(obstacle.history_speed_mps, 0.0, 1.0e-8,
-             "symmetric history has zero regression velocity");
+             "returning to the start has zero endpoint speed");
   ExpectTrue(obstacle.history_displacement_m >
                      options.history_static_max_displacement_m &&
                  !obstacle.history_is_static,
@@ -782,6 +817,7 @@ void TestHistorySamplingDedupRollbackAndInvalidTime() {
   ObstacleHistoryBuffer history;
   ObstacleAccelFilterState filter;
   PredictionObstacleEnrichmentOptions options;
+  options.fitted_min_dt_sec = 0.3;  // Isolate sampling and confirmation counts.
   auto ego = MakeEgo();
   auto obstacle = MakeBoxObstacle(97, 20.0, -6.0, 4.0, 2.0);
   const auto sample = [&](double t) {
@@ -1007,9 +1043,10 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestZeroAyWhenAbsLLarge();
   deepway::safety_guardian::TestKeepsAyWhenInEgoLane();
   deepway::safety_guardian::TestZeroAyWhenSideRegion();
-  deepway::safety_guardian::TestWholeHistoryRejectsJumpingEndpoint();
+  deepway::safety_guardian::TestWholeHistoryKeepsHighResidualFit();
+  deepway::safety_guardian::TestFrame567HistoryUsesAllSamples();
   deepway::safety_guardian::
-      TestFittedUnavailableAndNoisyHistoryUseCurrentRawVelocity();
+      TestFittedUnavailableAndLowSpeedHistoryUseCurrentRawVelocity();
   deepway::safety_guardian::TestHistoryExcursionCannotLookStaticByReturningToStart();
   deepway::safety_guardian::TestHistorySamplingDedupRollbackAndInvalidTime();
   deepway::safety_guardian::TestDimensionQualityGateRejectsFitAndKeepsRawVelocity();

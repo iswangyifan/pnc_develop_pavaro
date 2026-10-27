@@ -25,6 +25,7 @@
 #include "common/input/input_snapshot.h"
 #include "common/logger.h"
 #include "common/risk/lon_brake_decel.h"
+#include "common/risk/rear_collision_gate.h"
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_evidence_builder.h"
 #include "common/risk/risk_ledger.h"
@@ -1231,7 +1232,8 @@ inline bool AllowsImminentObstacleEvidence(
 
 inline RiskSeverity CapObstacleEvidenceSeverity(
     RiskSeverity severity, const WorldModelObstacle* obstacle) {
-  if (AllowsImminentObstacleEvidence(obstacle)) {
+  if (AllowsImminentObstacleEvidence(obstacle) &&
+      !rear_collision::IsRearCollision(*obstacle)) {
     return severity;
   }
   if (static_cast<int>(severity) >= static_cast<int>(RiskSeverity::IMMINENT)) {

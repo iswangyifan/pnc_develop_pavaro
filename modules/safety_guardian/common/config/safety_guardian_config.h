@@ -39,9 +39,9 @@ struct RiskConfig {
   // Only source-qualified, evaluated collision evidence can use this fast path.
   std::size_t critical_confirm_frames = 1;
   double confirmation_max_gap_sec = 1.0;
-  // Ordinary perception vehicles / VRUs must strictly exceed this track age
+  // Ordinary perception vehicles / VRUs must strictly exceed this track count
   // before their evidence may reach IMMINENT. OCC / barriers / leads exempt.
-  double min_obstacle_tracking_time_for_upgrade_sec = 0.12;
+  std::size_t min_obstacle_tracking_times_for_upgrade = 2;
   // Forward gap thresholds relative to the speed-dependent safety distance.
   double imminent_safety_distance_ratio = 1.0;
   double critical_safety_distance_ratio = 0.5;
@@ -186,7 +186,7 @@ struct PredictionObstacleProcessingConfig {
   // Timestamp-aligned, ego-motion-compensated history of observed positions.
   double history_window_sec = 1.0;
   std::size_t fitted_min_points = 4;
-  double fitted_min_dt_sec = 0.3;
+  double fitted_min_dt_sec = 0.6;
   double fitted_min_displacement_m = 0.5;
   // Historical direction / path is usable only above this fitted speed.
   // Prediction speed magnitude continues to come from the native velocity.
@@ -197,6 +197,7 @@ struct PredictionObstacleProcessingConfig {
   double history_static_speed_mps = 0.2;
   double history_moving_speed_mps = 0.5;
   double history_static_max_displacement_m = 0.5;
+  // Legacy configuration only; XY/Frenet residuals are diagnostic values.
   double history_fit_residual_gate_m = 0.3;
   double history_max_sample_gap_sec = 0.5;
   double history_max_dimension_change_m = 0.5;
@@ -674,6 +675,8 @@ struct SideMergingAlarmConfig {
 
 struct SideVruAlarmConfig {
   bool enabled = true;
+  // False keeps side-VRU evidence at WARNING, including observer confirmation.
+  bool upgrade_enabled = true;
   std::size_t consecutive_frames = 2;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
@@ -940,6 +943,9 @@ struct LateralEscapeConfig {
   // Extra inward displacement: same-side front corner's closing speed
   // along the boundary normal times this horizon (s). Zero disables it.
   double occupied_boundary_closing_time_sec = 0.5;
+  // Minimum forward s window (m) beyond the ego front bumper for occupied l:
+  // movers use max(this, v * 0.5s), static/boundaries max(this, v * 3s).
+  double front_window_min_m = 5.0;
   // Consecutive planning-path-clear frames before dropping a followed escape.
   // Matches LTCP locp_exit_active_confirm_cycles (default 3). Values < 1
   // are treated as 1 (cancel on the first clear frame).

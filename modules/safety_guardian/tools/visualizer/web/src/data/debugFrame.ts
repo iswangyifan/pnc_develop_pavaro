@@ -205,7 +205,7 @@ export interface ObstacleDebug {
   classification_reason?: string | null;
   used_by_freespace?: boolean | null;
   used_by_lateral_escape?: boolean | null;
-  tracking_time?: number | null;
+  tracking_times?: number | null;
   fusion_state?: number | null;
   is_debug_obstacle?: number | null;
   is_virtual?: boolean | null;
@@ -236,7 +236,7 @@ export interface OccPolygonDebug {
   is_static?: boolean | null;
   type?: number | null;
   sub_type?: number | null;
-  tracking_time?: number | null;
+  tracking_times?: number | null;
   platoon_veh_order?: number | null;
   fusion_state?: number | null;
   source?: string | null;

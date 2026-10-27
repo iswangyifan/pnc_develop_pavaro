@@ -86,12 +86,13 @@ struct PredictionObstacleEnrichmentOptions {
   ObstacleDirectionSource direction_source = ObstacleDirectionSource::kKalman;
   double history_window_sec = 1.0;
   std::size_t fitted_min_points = 4;
-  double fitted_min_dt_sec = 0.3;
+  double fitted_min_dt_sec = 0.6;
   double fitted_min_displacement_m = 0.5;
   double fitted_min_speed_mps = 1.0;
   double history_static_speed_mps = 0.2;
   double history_moving_speed_mps = 0.5;
   double history_static_max_displacement_m = 0.5;
+  // Legacy configuration only; XY/Frenet residuals are diagnostic values.
   double history_fit_residual_gate_m = 0.3;
   double history_max_sample_gap_sec = 0.5;
   double history_max_dimension_change_m = 0.5;
@@ -208,8 +209,9 @@ void PrepareEgoFrontProjection(
 // when non-null it is the last frame SL_s for this obstacle id.
 // When |frenet_projected| is non-null, it is set true iff Frenet projection
 // succeeded this call (callers should only refresh warm-start s then).
-// measurement_ego is the pose at the prediction message timestamp, matched by
-// the caller. timestamp_sec still belongs to the kinematic filter. Omitted
+// measurement_ego owns the supplied obstacle coordinates: the current ego pose
+// after spatial alignment, otherwise the pose at the measurement timestamp.
+// timestamp_sec still belongs to the kinematic filter. Omitted
 // measurement arguments use ego/timestamp_sec; NaN measurement time invalidates
 // history and speed acceleration. Repeated measurements never advance the
 // native-speed filter or motion/deceleration confirmation.

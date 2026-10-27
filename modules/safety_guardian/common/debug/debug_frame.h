@@ -223,7 +223,7 @@ struct DebugObstacle {
   std::string classification_reason;
   bool used_by_freespace = false;
   bool used_by_lateral_escape = false;
-  double tracking_time = 0.0;
+  uint32_t tracking_times = 0;
   int32_t fusion_state = 0;
   uint32_t message_source = 0;
   uint32_t is_debug_obstacle = 0;
@@ -249,7 +249,7 @@ struct DebugOccPolygon {
   bool is_static = true;
   uint32_t type = 0;
   uint32_t sub_type = 0;
-  double tracking_time = 0.0;
+  uint32_t tracking_times = 0;
   int32_t platoon_veh_order = -1;
   int32_t fusion_state = 0;
   std::string source;

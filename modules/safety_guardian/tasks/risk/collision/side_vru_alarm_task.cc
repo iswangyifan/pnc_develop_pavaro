@@ -333,6 +333,9 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     RiskSeverity severity = GradeSideVru(
         obstacle, probe_left, probe_right, config, ego_half_width_m, &gap_m,
         &v_close, &ttc_lat, &ttc_coll);
+    if (!config.upgrade_enabled) {
+      severity = RiskSeverity::WARNING;
+    }
 
     // Entering the side high-risk band is enough to alarm that side.
     const bool left_hit = left_hr;
