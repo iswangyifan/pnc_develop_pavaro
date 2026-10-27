@@ -1865,6 +1865,27 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.min_lon_departing_mps,
                        line_num, error_message);
   }
+  if (key == "classified_risk.side_squeeze.fit_closing_enabled") {
+    return ApplyBool(key, value, &side_squeeze.fit_closing_enabled, line_num,
+                     error_message);
+  }
+  if (key == "classified_risk.side_squeeze.fit_closing_ttc_coll_sec") {
+    return ApplyDouble(key, value, &side_squeeze.fit_closing_ttc_coll_sec,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.fit_closing_max_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.fit_closing_max_gap_m,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.fit_closing_min_lat_mps") {
+    return ApplyDouble(key, value, &side_squeeze.fit_closing_min_lat_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.fit_closing_consecutive_frames") {
+    return ApplySize(key, value,
+                     &side_squeeze.fit_closing_consecutive_frames, line_num,
+                     error_message);
+  }
 
   auto &side_merging = config->classified_risk.side_merging;
   if (key == "classified_risk.side_merging.enabled") {
@@ -1962,6 +1983,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.side_vru.critical_ttc_coll_sec") {
     return ApplyDouble(key, value, &side_vru.critical_ttc_coll_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_vru.min_lon_departing_mps") {
+    return ApplyDouble(key, value, &side_vru.min_lon_departing_mps, line_num,
                        error_message);
   }
 

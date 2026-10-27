@@ -317,8 +317,8 @@ FrenetFitDebug FrenetFitShadow::Calculate(
   if (result.history.size() < std::max(2U, min_points)) return result;
   result.span_sec = result.history.back().t - result.history.front().t;
   if (result.span_sec < min_span) return result;
-  if (result.history.back().t < -max_sample_gap ||
-      result.history.back().t > 0.1) {
+  // Frame time follows planning, so fresh measurements may lead it.
+  if (std::abs(result.history.back().t) > max_sample_gap) {
     result.reason = "stale_history";
     return result;
   }

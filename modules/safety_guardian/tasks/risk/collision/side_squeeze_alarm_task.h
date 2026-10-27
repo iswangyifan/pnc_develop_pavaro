@@ -32,6 +32,7 @@ class SideSqueezeAlarmTask : public Task {
 
   std::size_t consecutive_hit_frames_ = 0;
   TargetRiskConfirmation confirmation_;
+  TargetRiskConfirmation fit_closing_confirmation_;
 };
 
 }  // namespace safety_guardian

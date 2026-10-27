@@ -962,6 +962,114 @@ void TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn() {
              "left obstacle must not raise right_warn");
 }
 
+// Parallel body drifting inward: heading gates fail, only fitted l_dot shows it.
+WorldModelObstacle MakeFitClosingVehicle(bool left, double gap_m,
+                                         double l_dot_toward_ego,
+                                         double ttc_sec) {
+  const double sign = left ? 1.0 : -1.0;
+  WorldModelObstacle obstacle;
+  obstacle.id = left ? 611 : 612;
+  obstacle.x = MakeConfig().ego_geometry.ego_front_offset_m + 1.0;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.heading = 0.0;
+  obstacle.vx = 10.0;
+  obstacle.vy = -sign * l_dot_toward_ego;
+  obstacle.sl_coordinate.SL_l = sign * (2.3 + gap_m);
+  obstacle.sl_coordinate.SL_l_dot = -sign * l_dot_toward_ego;
+  obstacle.vel_y_rel = -sign * l_dot_toward_ego;
+  obstacle.region.ego_left_area = left;
+  obstacle.region.ego_right_area = !left;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region =
+      left ? CollisionContactRegion::LEFT : CollisionContactRegion::RIGHT;
+  obstacle.collision_info.ttc_sec = ttc_sec;
+  obstacle.frenet_fit.valid = true;
+  obstacle.frenet_fit.mode = "FRENET";
+  obstacle.frenet_fit.reason = "ok";
+  obstacle.frenet_fit.l_dot = -sign * l_dot_toward_ego;
+  return obstacle;
+}
+
+bool FitClosingImminent(const SafetyGuardianConfig& config,
+                        const WorldModelObstacle& obstacle, int runs) {
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame, obstacle);
+  if (!RunTimes(&task, &frame, runs)) {
+    return false;
+  }
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  return evidence != nullptr &&
+         RiskSeverityPriority(evidence->severity) >=
+             RiskSeverityPriority(RiskSeverity::IMMINENT);
+}
+
+void TestFitClosingRaisesImminent() {
+  const auto config = MakeConfig();
+  for (bool left : {true, false}) {
+    const auto obstacle = MakeFitClosingVehicle(left, 1.2, 0.9, 1.8);
+    ExpectTrue(!FitClosingImminent(config, obstacle, 2),
+               "fit closing needs three consecutive frames");
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3), "fit closing executes");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::IMMINENT &&
+                   evidence->suggested_action.lateral_not_action ==
+                       (left ? LateralNotAction::NOT_LEFT
+                             : LateralNotAction::NOT_RIGHT),
+               "fit closing raises IMMINENT and forbids that side");
+  }
+}
+
+void TestFitClosingGates() {
+  const auto config = MakeConfig();
+  auto no_fit = MakeFitClosingVehicle(true, 1.2, 0.9, 1.8);
+  no_fit.frenet_fit.valid = false;
+  no_fit.frenet_fit.mode = "XY";
+  ExpectTrue(!FitClosingImminent(config, no_fit, 3),
+             "fit closing requires a valid Frenet fit");
+  ExpectTrue(!FitClosingImminent(config, MakeFitClosingVehicle(true, 1.2, 0.3, 1.8), 3),
+             "fit closing requires fitted closing speed");
+  ExpectTrue(!FitClosingImminent(config, MakeFitClosingVehicle(true, 1.2, -0.9, 1.8), 3),
+             "departing fit cannot raise squeeze");
+  ExpectTrue(!FitClosingImminent(config, MakeFitClosingVehicle(true, 1.2, 0.9, 2.0), 3),
+             "fit closing TTC limit is strict");
+  ExpectTrue(!FitClosingImminent(config, MakeFitClosingVehicle(true, 1.5, 0.9, 1.8), 3),
+             "fit closing gap limit is strict");
+  auto front_left = MakeFitClosingVehicle(true, 1.2, 0.9, 1.8);
+  front_left.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
+  ExpectTrue(FitClosingImminent(config, front_left, 3),
+             "front-left contact is a left side collision");
+  auto disabled = MakeConfig();
+  disabled.classified_risk.side_squeeze.fit_closing_enabled = false;
+  ExpectTrue(!FitClosingImminent(disabled, MakeFitClosingVehicle(true, 1.2, 0.9, 1.8), 3),
+             "fit closing switch disables the upgrade");
+}
+
+void TestFitClosingResetsOnMiss() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  AddProcessed(&frame, MakeFitClosingVehicle(true, 1.2, 0.9, 1.8));
+  auto& obstacle =
+      frame.mutable_world_model()->processed_prediction_obstacles.front();
+  ExpectTrue(RunTimes(&task, &frame, 2), "fit closing first hits");
+  obstacle.frenet_fit.valid = false;
+  ExpectTrue(RunTimes(&task, &frame, 1), "fit closing miss");
+  obstacle.frenet_fit.valid = true;
+  ExpectTrue(RunTimes(&task, &frame, 2), "fit closing second hits");
+  ExpectTrue(FindClassified(frame, RiskType::SIDE_SQUEEZE) == nullptr,
+             "a missed frame restarts fit closing confirmation");
+  ExpectTrue(RunTimes(&task, &frame, 1), "fit closing third hit");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "three hits after the miss raise IMMINENT");
+}
+
 void SeedEgo(Frame* frame) {
   auto* ego = frame->mutable_ego_model();
   ego->has_state = true;
@@ -1550,6 +1658,9 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestInnerCurveParallelHeadingDoesNotSqueeze();
   deepway::safety_guardian::TestOccupancyIgnoresShallowHeading();
   deepway::safety_guardian::TestTtcFarRequiresBothInwardHeadings();
+  deepway::safety_guardian::TestFitClosingRaisesImminent();
+  deepway::safety_guardian::TestFitClosingGates();
+  deepway::safety_guardian::TestFitClosingResetsOnMiss();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }
