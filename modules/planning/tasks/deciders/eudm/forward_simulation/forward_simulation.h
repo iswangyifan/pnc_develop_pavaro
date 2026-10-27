@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <memory>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <Eigen/Dense>
@@ -147,15 +148,27 @@ class ForwardSimulation {
 
   void SortObstaclesOnEachLane();
 
-  void FindGapVehicles(Frame* const frame, EudmScenario* const scenario, const DcpAction& action,
-                       std::string* gap_front_id, std::string* gap_rear_id, std::string* gap_lane_id = nullptr);
+  // 自车道前方最近阻挡车（每动作序列在 FindGapVehicles 里查一次，向下游传递，避免逐步复判振荡）。
+  // id 为空 = 无阻挡；v 为其速度，调用方按速度分类：< 2.0 m/s 视为静止（紧急并入压力），
+  // 明显慢于自车/加塞车视为阻挡慢车（加塞改判追及）；longi 为其车头到自车车尾的纵向间隙（自车道坐标系）。
+  struct EgoLaneBlocker {
+    std::string id;
+    double v;
+    double longi;
+    // 显式构造函数（而非 NSDMI）：GCC 不允许类内默认实参依赖尚未完成的本类嵌套类型 NSDMI。
+    EgoLaneBlocker() : v(0.0), longi(std::numeric_limits<double>::max()) {}
+  };
 
-  // 自车车道上、自车前方不远处（纵向间隙 < 30m）、明显慢于自车规划起点速度、且慢于加塞车（cut_in_v，传负值则不检查该项）的最近社会车辆（阻挡慢车）。 返回其 id（无则空串），out_speed 输出其速度。
-  // 领航车、自车、静态/行人/锥桶都不算。 用于加塞改判的追及判定（FindGapVehicles）。
-  std::string FindEgoLaneSlowVehicle(Frame* const frame, const pnc::Box2d& ego_box,
-                                     const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
-                                     const std::string& target_lane_id, const std::string& lead_id, double cut_in_v,
-                                     double* out_speed, double* out_longi);
+  void FindGapVehicles(Frame* const frame, EudmScenario* const scenario, const DcpAction& action,
+                       std::string* gap_front_id, std::string* gap_rear_id, std::string* gap_lane_id = nullptr,
+                       EgoLaneBlocker* ego_blocker = nullptr);
+
+  // 自车车道上、自车前方、与自车横向走廊重叠的最近车辆（排除自车/行人/锥桶/领航车）。
+  // 只要求纵向在前（IsObstacleAhead）：横向"同车道"语义由自车道走廊判定承担，不用 IsObstacleInFront
+  // 的车身射线判据（自车压线时会误杀同车道前车）。前方影响上限 max(100 m, 6 s×自车速)。
+  // 不做速度过滤：返回最近的前方车辆，静止/慢车由调用方按 out_speed 分类判定。
+  std::string FindEgoLaneBlockingVehicle(Frame* const frame, const pnc::Box2d& ego_box, const std::string& lead_id,
+                                         double* out_speed, double* out_longi);
 
   // 加塞追及判定（FindGapVehicles 改判触发条件调用）：窗口内终点位置比较——自车以前瞻速度 + 舒适加速度上限推进，前方有阻挡慢车时终点被限制在“慢车终点位置 − 安全距离”以内； 加塞车保持速度推进。
   // 窗口结束时与加塞车的剩余距离满足“明显缩短（≥ kCatchUpCloseRatio×当前落后量，比例与窗口无关）”或“绝对贴近（≤ 允许剩余距离 = min_ego_to_cut_in_dist ×
@@ -186,7 +199,8 @@ class ForwardSimulation {
                              const State& init_state, const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
                              const DcpAction& action, EudmScenario* const scenario, Frame* const frame,
                              const std::vector<pnc::PathPoint>** path_ptr, double* lat_track_offset = nullptr,
-                             const std::pair<std::string, LonState>& ego_leading_vehicle = std::pair<std::string, LonState>("", LonState(0, 0, 0)));
+                             const std::pair<std::string, LonState>& ego_leading_vehicle = std::pair<std::string, LonState>("", LonState(0, 0, 0)),
+                             const EgoLaneBlocker& ego_blocker = EgoLaneBlocker{});
 
   bool PropagateOneAction(std::vector<double>& dt_steps, Frame* const frame, const DcpAction& action,
                           EudmScenario* const scenario, std::vector<std::string>* front_continue_skip_ids = nullptr,
@@ -215,7 +229,7 @@ class ForwardSimulation {
                                  const std::shared_ptr<ReferenceLineInfo>& target_ref_line, const DcpAction& action,
                                  EudmScenario* const scenario, const std::string& gap_front_id,
                                  const std::string& gap_rear_id, const std::string& gap_lane_id,
-                                 std::string* ego_leading_id);
+                                 const EgoLaneBlocker& ego_blocker, std::string* ego_leading_id);
 
   // Social-vehicle single-step sim; ego_leading_id comes from EgoAgentForwardSimOneStep.
   bool OtherAgentsForwardSimOneStep(double sim_dt, Frame* const frame, EudmScenario* const scenario,

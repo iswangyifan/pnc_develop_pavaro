@@ -588,7 +588,8 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
   std::string gap_front_id;
   std::string gap_rear_id;
   std::string gap_target_lane_id;
-  FindGapVehicles(frame, scenario, action, &gap_front_id, &gap_rear_id, &gap_target_lane_id);
+  EgoLaneBlocker ego_blocker;  // 自车道前方最近阻挡车：每动作查一次，供静止/慢车压力与加塞改判共用。
+  FindGapVehicles(frame, scenario, action, &gap_front_id, &gap_rear_id, &gap_target_lane_id, &ego_blocker);
 
   IdmConfigs ego_idm_params;
   PurePursuitConfigs ego_pp_params;
@@ -603,7 +604,7 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
     std::string ego_leading_id;
       if (!EgoAgentForwardSimOneStep(dt_steps[i], frame, ego_idm_params, ego_pp_params,
                                      ego_target_ref_line, action, scenario, gap_front_id,
-                                     gap_rear_id, gap_target_lane_id, &ego_leading_id)) return false;
+                                     gap_rear_id, gap_target_lane_id, ego_blocker, &ego_leading_id)) return false;
       if (!OtherAgentsForwardSimOneStep(dt_steps[i], frame, scenario, ego_leading_id, gap_rear_id)) {
           if (FLAGS_enable_eudm_debug_print) { ADEBUG << "other agents forward simulation one step failed"; }
         return false;
@@ -744,7 +745,8 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
                                                   const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
                                                   const DcpAction& action, EudmScenario* const scenario,
                                                   const std::string& gap_front_id, const std::string& gap_rear_id,
-                                                  const std::string& gap_lane_id, std::string* ego_leading_id) {
+                                                  const std::string& gap_lane_id, const EgoLaneBlocker& ego_blocker,
+                                                  std::string* ego_leading_id) {
   const auto& initial_point = scenario->ego_trajectory(scenario->ego_trajectory_size() - 1);
   // LonState 是 Eigen::Vector3d，默认构造不会被初始化。两个查找都失败时这份状态会原样进 IDM，所以先置成“无前车”的状态。
   std::pair<std::string, LonState> leading_vehicle;
@@ -896,7 +898,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
   IdmConfigs local_idm_params = idm_params;
   PurePursuitConfigs local_pp_params = pp_params;
   ApplyGapBasedPlanning(gap_front_id, gap_rear_id, gap_lane_id, target_path, init_state, target_ref_line, action,
-                        scenario, frame, &path_ptr, &lat_track_offset_, leading_vehicle);
+                        scenario, frame, &path_ptr, &lat_track_offset_, leading_vehicle, ego_blocker);
 
   // // PLATOON_FOLLOWING+CONSERVATIVE at low speed: if leader is lane-changing
 
