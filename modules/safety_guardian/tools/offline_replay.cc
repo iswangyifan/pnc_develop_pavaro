@@ -644,7 +644,7 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.l_dot = sl.SL_l_dot;
   debug_obstacle.length = obstacle.length;
   debug_obstacle.width = obstacle.width;
-  debug_obstacle.tracking_time = obstacle.tracking_time;
+  debug_obstacle.tracking_times = obstacle.tracking_times;
   debug_obstacle.fusion_state = obstacle.fusion_state;
   debug_obstacle.message_source = obstacle.message_source;
   debug_obstacle.is_debug_obstacle = obstacle.is_debug_obstacle;
@@ -962,7 +962,7 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
     debug_polygon.is_static = polygon.is_static;
     debug_polygon.type = polygon.type;
     debug_polygon.sub_type = polygon.sub_type;
-    debug_polygon.tracking_time = polygon.tracking_time;
+    debug_polygon.tracking_times = polygon.tracking_times;
     debug_polygon.platoon_veh_order = polygon.platoon_veh_order;
     debug_polygon.fusion_state = polygon.fusion_state;
     debug_polygon.source = polygon.source;

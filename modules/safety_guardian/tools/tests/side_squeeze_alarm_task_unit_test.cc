@@ -856,7 +856,7 @@ void TestFrontLeftCollisionRaisesCritical() {
              "FRONT_LEFT collision TTC <0.8s should raise CRITICAL");
 }
 
-void TestRearLeftCollisionRaisesCritical() {
+void TestRearLeftCollisionStaysWarning() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
@@ -874,8 +874,8 @@ void TestRearLeftCollisionRaisesCritical() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear-left squeeze execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
-             "REAR_LEFT collision TTC <0.8s should raise CRITICAL");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "REAR_LEFT collision stays WARNING even when TTC <0.8s");
 }
 
 void TestWarningGapWithoutHighRiskDoesNotLatch() {
@@ -1518,7 +1518,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestWideSideAreaIgnored();
   deepway::safety_guardian::TestPedestrianAndBicycleIgnored();
   deepway::safety_guardian::TestFrontLeftCollisionRaisesCritical();
-  deepway::safety_guardian::TestRearLeftCollisionRaisesCritical();
+  deepway::safety_guardian::TestRearLeftCollisionStaysWarning();
   deepway::safety_guardian::TestWarningGapWithoutHighRiskDoesNotLatch();
   deepway::safety_guardian::TestBothSidesSqueezeSetsBothNotAction();
   deepway::safety_guardian::

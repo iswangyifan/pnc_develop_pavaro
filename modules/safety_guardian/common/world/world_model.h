@@ -249,7 +249,11 @@ struct WorldModelObstacle {
   // Display attribute computed after selecting the processed motion direction.
   bool is_oncoming_vehicle = false;
 
-  // Pose in the world frame.
+  // The processing task aligns geometry using the same timestamp-matched ego
+  // pose as measurement history, before enrichment.
+  bool geometry_in_current_ego_frame = false;
+
+  // Pose in the vehicle frame (x forward, y left).
   double x = 0.0;
   double y = 0.0;
   double z = 0.0;
@@ -338,7 +342,7 @@ struct WorldModelObstacle {
   double thw_sec = 25.0;
   double confidence = 0.0;
   double age_sec = 0.0;
-  double tracking_time = 0.0;
+  uint32_t tracking_times = 0;
   // EmObstacle / PerceptionObstacle fusion_state bitmask (sensor association):
   // 1=fuod, 2=radar, 4=lod, 8=occ, 16=v2v, 32=camera.
   // PredictionObstacleProcessTask drops fusion_state==2 (radar-only) or 0
@@ -387,7 +391,7 @@ struct WorldModelOccPolygon {
   bool is_static = true;
   uint32_t type = 0;
   uint32_t sub_type = 0;
-  double tracking_time = 0.0;
+  uint32_t tracking_times = 0;
   int32_t platoon_veh_order = -1;
   // Same bitmask as WorldModelObstacle::fusion_state (1=fuod, 2=radar, 4=lod,
   // 8=occ, 16=v2v, 32=camera). Set when ingested from prediction (typically

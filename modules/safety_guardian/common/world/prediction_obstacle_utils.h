@@ -8,11 +8,17 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "common/world/world_model.h"
 #include "common/config/safety_guardian_config.h"
+#include "common/types/ego_state.h"
+#include "common/world/world_model.h"
 
 namespace deepway {
 namespace safety_guardian {
+
+// Spatial alignment only: rotate vectors and transform all measured/predicted
+// geometry without advancing obstacle motion or changing trajectory times.
+void AlignPredictionObstacleToEgo(const EgoState& source, const EgoState& ego,
+                                  WorldModelObstacle* obstacle);
 
 // Read an already selected trajectory. Interpolates pose; never reselects or
 // performs a new velocity/acceleration prediction. Endpoints are clamped.

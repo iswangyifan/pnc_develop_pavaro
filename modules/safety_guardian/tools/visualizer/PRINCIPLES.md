@@ -15,7 +15,7 @@
 - 位置：`x`、`y`、`heading`（若有）
 - 速度：`vx`、`vy`、`speed`
 - 尺寸：`length`、`width`
-- 其它感知/预测原始属性：`id`、`type`、`sub_type`、`classification`、`source`、`tracking_time` 等
+- 其它感知/预测原始属性：`id`、`type`、`sub_type`、`classification`、`source`、`tracking_times` 等
 
 ### 原始坐标系约定
 

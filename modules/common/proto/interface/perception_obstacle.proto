@@ -112,4 +112,6 @@ message PerceptionObstacle {
   optional uint32 whole_ass_status = 19;//整个生命周期的关联关系
   // Longitudinal acceleration reported by V2V chassis, in m/s^2.
   optional double v2v_chassis_acceleration = 20;
+  // Number of upstream tracking observations since detection.
+  optional uint32 tracking_times = 21;
 }

@@ -17,10 +17,12 @@
 #include "common/ego/ego_capability_limits.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
+#include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/logger/logger.h"
 #include "common/risk/lon_brake_decel.h"
+#include "common/risk/rear_collision_gate.h"
 #include "common/risk/risk_evidence.h"
 #include "common/world/world_model.h"
 #include "tasks/action/lateral_escape/lateral_escape_option.h"
@@ -43,7 +45,7 @@ constexpr double kInitialTargetHeadingPreviewSec = 0.5;
 constexpr double kDefaultEgoHalfWidthM = 1.3;
 constexpr double kMinLateralOnlyBrakeMps2 = 2.0;
 constexpr double kLateralFallbackBrakeMps2 = 3.0;
-constexpr double kSqueezeBrakeMinHoldSec = 1.0;
+constexpr double kSqueezeParallelTimeThresholdSec = 2.0;
 constexpr double kLonSafetyMinCmdDecelMps2 = 1.0;
 constexpr double kLonSafetyMaxCmdDecelFallbackMps2 = 5.0;
 
@@ -53,6 +55,52 @@ double LonSafetyMaxCmdDecelMps2(const Frame& frame) {
                                       kLonSafetyMaxCmdDecelFallbackMps2);
   }
   return kLonSafetyMaxCmdDecelFallbackMps2;
+}
+
+// Remaining longitudinal body overlap. The target holds its current vx; ego
+// either holds speed or brakes at the requested magnitude until standstill.
+double SqueezeParallelTimeSec(double ego_speed, double target_speed,
+                              double ahead_distance, double behind_distance,
+                              double deceleration) {
+  if (ahead_distance <= 0.0 || behind_distance <= 0.0) return 0.0;
+  const double relative_speed = target_speed - ego_speed;
+  const double infinity = std::numeric_limits<double>::infinity();
+  if (deceleration <= 0.0) {
+    if (relative_speed > 0.0) return ahead_distance / relative_speed;
+    if (relative_speed < 0.0) return behind_distance / -relative_speed;
+    return infinity;
+  }
+
+  const double stop_time = ego_speed / deceleration;
+  double separation_time = infinity;
+  // The target may fall behind before ego braking reverses relative motion.
+  // A tangent (zero discriminant) only touches the boundary, then re-overlaps.
+  const double discriminant =
+      relative_speed * relative_speed - 2.0 * deceleration * behind_distance;
+  if (relative_speed < 0.0 && discriminant > 0.0) {
+    const double time =
+        2.0 * behind_distance / (-relative_speed + std::sqrt(discriminant));
+    if (time <= stop_time) separation_time = time;
+  }
+  const double ahead_time = 2.0 * ahead_distance /
+                            (std::sqrt(relative_speed * relative_speed +
+                                       2.0 * deceleration * ahead_distance) +
+                             relative_speed);
+  if (ahead_time <= stop_time) {
+    separation_time = std::min(separation_time, ahead_time);
+  } else if (target_speed > 0.0) {
+    separation_time =
+        std::min(separation_time,
+                 (ahead_distance + 0.5 * ego_speed * stop_time) / target_speed);
+  }
+  if (target_speed < 0.0) {
+    const double stop_displacement =
+        target_speed * stop_time - 0.5 * ego_speed * stop_time;
+    const double time =
+        stop_time + (-behind_distance - stop_displacement) / target_speed;
+    if (time >= stop_time) separation_time = std::min(separation_time, time);
+  }
+  return separation_time;
 }
 
 struct LateralShiftSample {
@@ -515,6 +563,8 @@ const RiskEvidence* FindBrakeEvidence(const Frame& frame) {
   for (const auto& evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
     if (evidence.severity < RiskSeverity::WARNING) continue;
+    if (rear_collision::IsRearCollisionEvidence(frame.world_model(), evidence))
+      continue;
     if (IsForwardRiskEvidence(evidence) || IsLateralRiskEvidence(evidence)) {
       if (obstacle == nullptr || evidence.severity > obstacle->severity) {
         obstacle = &evidence;
@@ -865,7 +915,8 @@ double IntelligentLonBrakeDecelMps2(const Frame& frame,
   }
   for (const auto& candidate :
        frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (!EvidenceAtLeastImminent(candidate)) {
+    if (!EvidenceAtLeastImminent(candidate) ||
+        rear_collision::IsRearCollisionEvidence(frame.world_model(), candidate)) {
       continue;
     }
     has_lateral = has_lateral || IsLateralRiskEvidence(candidate);
@@ -955,6 +1006,7 @@ bool FillContinuedForwardBrake(Frame* frame, SafetyInternal* internal,
   const auto& hold = internal->forward_stop_hold;
   if (!hold.armed || hold.holding || internal->followed_escape_path().valid ||
       HasRiskAtLeastImminent(*frame) || FindBrakeEvidence(*frame) != nullptr ||
+      rear_collision::IsRearCollisionEvidence(frame->world_model(), hold.evidence) ||
       ForbidsBrake(hold.evidence.suggested_action.lon_not_action)) {
     return false;
   }
@@ -1219,65 +1271,66 @@ void TrajectorySearchTask::Reset() {
   stitch_ = {};
   ClearTargetLSlewState();
   ResetElkaState();
-  squeeze_target_valid_ = false;
-  squeeze_brake_start_sec_ = -1.0;
   squeeze_brake_mps2_ = 0.0;
   squeeze_brake_evidence_ = RiskEvidence{};
-  squeeze_brake_timestamp_sec_ = -1.0;
 }
 
-void TrajectorySearchTask::UpdateSqueezeSeparationBrake(
-    Frame& frame, bool active) {
-  if (squeeze_target_valid_ &&
-      frame.timestamp_sec() < squeeze_brake_timestamp_sec_) {
-    squeeze_brake_start_sec_ = frame.timestamp_sec();
-  }
-  squeeze_brake_timestamp_sec_ = frame.timestamp_sec();
-  if (!active) {
-    squeeze_target_valid_ = false;
-    squeeze_brake_start_sec_ = -1.0;
-    squeeze_brake_mps2_ = 0.0;
-    squeeze_brake_evidence_ = RiskEvidence{};
+void TrajectorySearchTask::UpdateSqueezeSeparationBrake(Frame& frame,
+                                                        bool active) {
+  squeeze_brake_mps2_ = 0.0;
+  squeeze_brake_evidence_ = RiskEvidence{};
+  if (!active || injector_ == nullptr || injector_->internal() == nullptr)
     return;
-  }
   const auto& obstacles = frame.world_model().processed_prediction_obstacles;
   const auto& ego = frame.ego_model().State();
-  if (!squeeze_target_valid_) {
-    for (const auto& evidence :
-         frame.safety_codriver_model().risk_ledger.evidences()) {
-      if (evidence.type != RiskType::SIDE_SQUEEZE ||
-          evidence.severity < RiskSeverity::IMMINENT) continue;
-      const auto* near = std::get_if<ObstacleNearDetails>(&evidence.details);
-      if (near == nullptr) continue;
-      const auto target = std::find_if(obstacles.begin(), obstacles.end(),
-          [&](const WorldModelObstacle& obstacle) {
-            return obstacle.id == near->obstacle_id;
-          });
-      if (target == obstacles.end() || !ego.valid ||
-          std::cos(target->heading) < std::cos(M_PI / 6.0)) continue;
-      const double half = ObstacleLongitudinalHalfExtentM(
-          target->heading, target->length, target->width);
-      if (!(target->x > 0.0 && target->x + half >
-            EgoFrontOffsetM(injector_->internal()->config()))) continue;
-      squeeze_target_valid_ = true;
-      squeeze_brake_start_sec_ = frame.timestamp_sec();
-      squeeze_brake_mps2_ = kLateralFallbackBrakeMps2;
-      squeeze_brake_evidence_ = evidence;
-      break;
-    }
-  }
-  if (!squeeze_target_valid_) return;
-  // Latch the start once per ACTIVE episode; evidence refreshes and target
-  // dropout must not restart the minimum hold or bypass planning clearance.
-  const double elapsed = frame.timestamp_sec() - squeeze_brake_start_sec_;
-  if (!std::isfinite(elapsed) ||
-      elapsed + geom::kEpsilon < kSqueezeBrakeMinHoldSec ||
-      !EvaluatePlanningPathCollision(
-          frame, injector_->internal()->config()).IsClear()) {
+  const double ego_speed = frame.ego_model().SpeedMpsOr(ego.speed_mps);
+  if (!ego.valid || !std::isfinite(ego_speed) || ego_speed < 0.0) return;
+  const auto& config = injector_->internal()->config();
+  const double ego_front = EgoFrontOffsetM(config);
+  const double ego_rear = collision_rear_filter::ActiveRearLongitudinalX(
+      frame.ego_model().HasChassis() &&
+          frame.ego_model().Chassis().trailer_jointed,
+      config.ego_geometry.trailer, config.ego_geometry.ego_rear_offset_m);
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.type != RiskType::SIDE_SQUEEZE ||
+        evidence.severity < RiskSeverity::IMMINENT)
+      continue;
+    const auto* near = std::get_if<ObstacleNearDetails>(&evidence.details);
+    if (near == nullptr) continue;
+    const auto target = std::find_if(obstacles.begin(), obstacles.end(),
+                                     [&](const WorldModelObstacle& obstacle) {
+                                       return obstacle.id == near->obstacle_id;
+                                     });
+    if (target == obstacles.end() || rear_collision::IsRearCollision(*target) ||
+        !std::isfinite(target->x) ||
+        !std::isfinite(target->vx) || !std::isfinite(target->heading) ||
+        !std::isfinite(target->length) || target->length <= 0.0 ||
+        !std::isfinite(target->width) || target->width <= 0.0 ||
+        std::cos(target->heading) < std::cos(M_PI / 6.0))
+      continue;
+    const double half = ObstacleLongitudinalHalfExtentM(
+        target->heading, target->length, target->width);
+    const double target_front = target->x + half;
+    if (target_front <= ego_front) continue;
+    const double ahead_distance = ego_front - (target->x - half);
+    const double behind_distance = target_front - ego_rear;
+    const double parallel_time = SqueezeParallelTimeSec(
+        ego_speed, target->vx, ahead_distance, behind_distance, 0.0);
+    const double brake_parallel_time =
+        SqueezeParallelTimeSec(ego_speed, target->vx, ahead_distance,
+                               behind_distance, kLateralFallbackBrakeMps2);
+    const bool brake = parallel_time > kSqueezeParallelTimeThresholdSec &&
+                       brake_parallel_time < parallel_time;
+    AINFO << "squeeze separation id=" << target->id
+          << " parallel_sec=" << parallel_time
+          << " brake_parallel_sec=" << brake_parallel_time
+          << " brake=" << brake;
+    if (!brake) continue;
     squeeze_brake_mps2_ = kLateralFallbackBrakeMps2;
+    squeeze_brake_evidence_ = evidence;
     return;
   }
-  squeeze_brake_mps2_ = 0.0;
 }
 
 void TrajectorySearchTask::ClearTargetLSlewState() {
@@ -1764,6 +1817,32 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
   auto* internal = injector_->internal().get();
   const auto& config = internal->config();
   const double ego_front_offset_m = EgoFrontOffsetM(config);
+  // A former forward target may now contact the rear. Release only its hold;
+  // unrelated front targets continue through the normal response selection.
+  if (internal->forward_stop_hold.armed &&
+      rear_collision::IsRearCollisionEvidence(
+          frame->world_model(), internal->forward_stop_hold.evidence)) {
+    internal->forward_stop_hold = SafetyInternal::ForwardStopHold{};
+  }
+  bool has_rear_warning = false;
+  bool has_other_warning = false;
+  for (const auto& evidence :
+       frame->safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.severity < RiskSeverity::WARNING) continue;
+    if (rear_collision::IsRearCollisionEvidence(frame->world_model(), evidence)) {
+      has_rear_warning = true;
+    } else {
+      has_other_warning = true;
+    }
+  }
+  if (has_rear_warning && !has_other_warning &&
+      !internal->forward_stop_hold.armed) {
+    // Do not let a retained escape path turn an alarm-only rear contact into
+    // another fallback brake or a tracking-failure brake.
+    internal->clear_followed_escape_path();
+    stitch_.valid = false;
+    ClearTargetLSlewState();
+  }
   UpdateSqueezeSeparationBrake(*frame,
       internal->search_fsm_state() == SearchFsmState::ACTIVE ||
       HasRiskAtLeastImminent(*frame));

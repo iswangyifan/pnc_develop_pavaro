@@ -1031,85 +1031,58 @@ void FitObstacleDirectionFromHistory(
       dt + kEps < std::max(0.0, options.fitted_min_dt_sec)) {
     return;
   }
-  // Median pairwise slopes seed a robust fit, so one jumping endpoint cannot
-  // dictate velocity. Then regress all consistent samples with their actual t.
-  const auto median = [](std::vector<double> values) {
-    std::sort(values.begin(), values.end());
-    const std::size_t n = values.size();
-    return n % 2 ? values[n / 2] : 0.5 * (values[n / 2 - 1] + values[n / 2]);
-  };
-  std::vector<double> slopes_x, slopes_y;
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    for (std::size_t j = i + 1; j < points.size(); ++j) {
-      const double delta_t = history.samples[j].t - history.samples[i].t;
-      if (delta_t <= kEps) continue;
-      slopes_x.push_back((points[j].x - points[i].x) / delta_t);
-      slopes_y.push_back((points[j].y - points[i].y) / delta_t);
-    }
-  }
-  if (slopes_x.empty()) return;
-  const double seed_vx = median(slopes_x), seed_vy = median(slopes_y);
-  std::vector<double> intercepts_x, intercepts_y, times;
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    const double t = history.samples[i].t - history.samples.front().t;
-    times.push_back(t);
-    intercepts_x.push_back(points[i].x - seed_vx * t);
-    intercepts_y.push_back(points[i].y - seed_vy * t);
-  }
-  const double seed_x = median(intercepts_x), seed_y = median(intercepts_y);
-  std::vector<std::size_t> inliers;
+  // Fit all samples at their actual observation times. Residuals are
+  // diagnostics only: they neither filter samples nor reject a fit.
+  std::vector<double> times;
+  times.reserve(points.size());
   double mean_t = 0.0, mean_x = 0.0, mean_y = 0.0;
   for (std::size_t i = 0; i < points.size(); ++i) {
-    if (std::hypot(points[i].x - seed_x - seed_vx * times[i],
-                   points[i].y - seed_y - seed_vy * times[i]) >
-        options.history_fit_residual_gate_m)
-      continue;
-    inliers.push_back(i);
-    mean_t += times[i];
+    const double t = history.samples[i].t - history.samples.front().t;
+    if (!std::isfinite(t)) return;
+    times.push_back(t);
+    mean_t += t;
     mean_x += points[i].x;
     mean_y += points[i].y;
   }
-  if (inliers.size() < min_points || inliers.size() * 4 < points.size() * 3 ||
-      times[inliers.back()] - times[inliers.front()] + kEps <
-          options.fitted_min_dt_sec) {
-    return;
-  }
-  mean_t /= inliers.size();
-  mean_x /= inliers.size();
-  mean_y /= inliers.size();
+  mean_t /= points.size();
+  mean_x /= points.size();
+  mean_y /= points.size();
   double variance_t = 0.0, covariance_x = 0.0, covariance_y = 0.0;
-  for (const auto i : inliers) {
+  for (std::size_t i = 0; i < points.size(); ++i) {
     const double t = times[i] - mean_t;
     variance_t += t * t;
     covariance_x += t * (points[i].x - mean_x);
     covariance_y += t * (points[i].y - mean_y);
   }
-  if (variance_t <= kEps) return;
+  if (!std::isfinite(variance_t) || variance_t <= kEps) return;
   const double vx = covariance_x / variance_t, vy = covariance_y / variance_t;
   double residual_sq = 0.0, displacement = 0.0;
-  for (const auto i : inliers) {
+  for (std::size_t i = 0; i < points.size(); ++i) {
     const double rx = points[i].x - mean_x - vx * (times[i] - mean_t);
     const double ry = points[i].y - mean_y - vy * (times[i] - mean_t);
     residual_sq += rx * rx + ry * ry;
-    for (const auto j : inliers) {
+    for (std::size_t j = 0; j < points.size(); ++j) {
       displacement = std::max(
           displacement,
           std::hypot(points[i].x - points[j].x, points[i].y - points[j].y));
     }
   }
-  obstacle->history_speed_mps = std::hypot(vx, vy);
+  // Historical speed uses endpoint displacement over the observation span.
+  // Keep the all-sample regression for direction and residual diagnostics.
+  obstacle->history_speed_mps =
+      std::hypot(points.back().x - points.front().x,
+                 points.back().y - points.front().y) / dt;
   obstacle->history_displacement_m = displacement;
-  obstacle->history_fit_residual_m = std::sqrt(residual_sq / inliers.size());
-  // A jumping newest observation cannot confirm a state transition.
+  obstacle->history_fit_residual_m = std::sqrt(residual_sq / points.size());
   obstacle->history_motion_valid =
       obstacle->history_dimensions_stable &&
-      inliers.back() == points.size() - 1 &&
-      obstacle->history_fit_residual_m <= options.history_fit_residual_gate_m;
-  if (!obstacle->history_dimensions_stable ||
-      !std::isfinite(obstacle->history_speed_mps) ||
+      std::isfinite(obstacle->history_speed_mps) &&
+      std::isfinite(obstacle->history_fit_residual_m) &&
+      std::isfinite(obstacle->history_displacement_m);
+  if (!obstacle->history_motion_valid ||
+      std::hypot(vx, vy) <= kEps ||
       obstacle->history_speed_mps <= options.fitted_min_speed_mps ||
-      obstacle->history_speed_mps * dt < options.fitted_min_displacement_m ||
-      obstacle->history_fit_residual_m > options.history_fit_residual_gate_m)
+      obstacle->history_speed_mps * dt < options.fitted_min_displacement_m)
     return;
   obstacle->fitted_heading = std::atan2(vy, vx);
   obstacle->has_fitted_direction = true;

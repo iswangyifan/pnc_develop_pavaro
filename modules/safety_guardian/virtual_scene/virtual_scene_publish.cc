@@ -21,7 +21,7 @@ void FillPerceptionObstacle(
   obs->set_type(proto.type());
   obs->set_sub_type(proto.sub_type());
   obs->set_is_debug_obstacle(proto.is_debug_obstacle());
-  obs->set_tracking_time(proto.tracking_time());
+  obs->set_tracking_times(proto.tracking_times());
   obs->set_fusion_state(proto.fusion_state());
   obs->set_message_source(proto.message_source());
   pnc::Point3DConversion(proto.position(), obs->mutable_position());

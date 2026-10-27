@@ -79,23 +79,21 @@ class RiskTriggeredFrenetFit {
   struct Target {
     double last_collision_sec = 0.0;
     uint64_t last_collision_sequence = 0;
-    double tracking_time = 0.0;
+    uint32_t tracking_times = 0;
     bool has_measurement_time = false;
     double measurement_time = 0.0;
   };
 
   static bool TrackRestarted(const WorldModelObstacle& obstacle,
                              const Target& target) {
-    return (std::isfinite(obstacle.tracking_time) &&
-            obstacle.tracking_time + 1e-6 < target.tracking_time) ||
+    return obstacle.tracking_times < target.tracking_times ||
            (target.has_measurement_time && obstacle.has_measurement_timestamp &&
             std::isfinite(obstacle.measurement_timestamp_sec) &&
             obstacle.measurement_timestamp_sec + 1e-6 < target.measurement_time);
   }
 
   static void RememberTrack(const WorldModelObstacle& obstacle, Target* target) {
-    target->tracking_time = std::isfinite(obstacle.tracking_time)
-                                ? obstacle.tracking_time : 0.0;
+    target->tracking_times = obstacle.tracking_times;
     target->has_measurement_time = obstacle.has_measurement_timestamp &&
                                   std::isfinite(obstacle.measurement_timestamp_sec);
     target->measurement_time = obstacle.measurement_timestamp_sec;

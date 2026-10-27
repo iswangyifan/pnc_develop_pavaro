@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "common/interface/ros/conversion.h"
 #include "common/config/safety_guardian_config.h"
 #include "common/config/safety_guardian_config_loader.h"
 #include "common/debug/debug_frame_builder.h"
@@ -2845,27 +2846,32 @@ void TestWorldModelTaskConsumesPredictionOccFusionStates() {
   ExpectTrue(saw_8 && saw_10, "both OCC-consumed fusion states ingested");
 }
 
-void TestWorldModelTaskPreservesPredictionObstacleTrackingTime() {
+void TestWorldModelTaskPreservesPredictionObstacleTrackingCount() {
   InputSnapshot input;
   input.prediction.received = true;
   input.prediction.last_receive_time_sec = 10.0;
   input.prediction_snapshot.mutable_header()->set_timestamp_sec(10.0);
   auto* prediction = input.prediction_snapshot.add_prediction_obstacle();
   auto* obstacle = prediction->mutable_perception_obstacle();
+  perception_em_msgs::msg::EmObstacle upstream;
+  upstream.set_tracking_times(3);
+  upstream.set_tracking_time(2.75);
+  deepway::pnc::PerceptionObstacleConversion(upstream, obstacle);
+  ExpectNear(obstacle->tracking_time(), 2.75, 1.0e-9,
+             "adding the tracking count preserves the shared duration conversion");
   obstacle->set_id(17);
   obstacle->set_length(4.0);
   obstacle->set_width(2.0);
   obstacle->mutable_position()->set_x(12.0);
   obstacle->mutable_position()->set_y(-1.5);
   obstacle->set_heading(0.0);
-  obstacle->set_tracking_time(2.75);
 
   Frame frame;
   frame.Init(1, 10.0, input);
   GuardianOutput output;
   WorldModelTask task(MakeInjector());
   ExpectTrue(task.Execute(&frame, &output),
-             "WorldModelTask prediction tracking_time Execute");
+             "WorldModelTask prediction tracking count Execute");
   ExpectTrue(frame.world_model().has_prediction_obstacles,
              "world model should contain prediction obstacles");
   ExpectTrue(frame.world_model().prediction_obstacles.size() == 1,
@@ -2873,8 +2879,8 @@ void TestWorldModelTaskPreservesPredictionObstacleTrackingTime() {
   if (!frame.world_model().prediction_obstacles.empty()) {
     const auto& world_obstacle = frame.world_model().prediction_obstacles.front();
     ExpectTrue(world_obstacle.id == 17, "prediction obstacle id value");
-    ExpectNear(world_obstacle.tracking_time, 2.75, 1.0e-9,
-               "prediction obstacle tracking_time");
+    ExpectTrue(world_obstacle.tracking_times == 3,
+               "upstream tracking_times reaches the world model");
   }
 
   const SafetyGuardianDebugFrame debug_frame =
@@ -2882,8 +2888,11 @@ void TestWorldModelTaskPreservesPredictionObstacleTrackingTime() {
   ExpectTrue(debug_frame.prediction_obstacles.size() == 1,
              "debug frame should contain one prediction obstacle");
   if (!debug_frame.prediction_obstacles.empty()) {
-    ExpectNear(debug_frame.prediction_obstacles.front().tracking_time, 2.75,
-               1.0e-9, "debug prediction obstacle tracking_time");
+    ExpectTrue(debug_frame.prediction_obstacles.front().tracking_times == 3,
+               "debug exposes upstream tracking_times");
+    ExpectTrue(DebugFrameToJson(debug_frame).find("\"tracking_times\":3") !=
+                   std::string::npos,
+               "JSONL preserves the tracking count as an integer");
   }
 }
 
@@ -5109,7 +5118,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestWorldModelTaskRecordsEgoAndLeadHistoryPaths();
   deepway::safety_guardian::TestWorldModelTaskMergesOccObstacleVelocity();
   deepway::safety_guardian::TestWorldModelTaskConsumesPredictionOccFusionStates();
-  deepway::safety_guardian::TestWorldModelTaskPreservesPredictionObstacleTrackingTime();
+  deepway::safety_guardian::TestWorldModelTaskPreservesPredictionObstacleTrackingCount();
   deepway::safety_guardian::TestWorldModelTaskMixesVirtualIntoProcessTasks();
   deepway::safety_guardian::TestPredictionFutureBodyOverlapIsImminent();
   deepway::safety_guardian::TestPredictionFutureBufferOverlapIsImminent();

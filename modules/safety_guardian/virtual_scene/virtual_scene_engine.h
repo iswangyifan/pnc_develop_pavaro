@@ -62,13 +62,15 @@ class VirtualSceneEngine {
     double spawn_veh_y = 0.0;
     double spawn_heading_offset_rad = 0.0;
     double speed_mps = 0.0;
+    uint32_t tracking_times = 0;
+    double last_tracking_timestamp_sec = 0.0;
   };
 
   const VirtualScene* FindScene(int32_t scenario_id) const;
   bool ShouldStart(const VirtualSceneEgoInput& ego) const;
   void Spawn(const VirtualSceneEgoInput& ego);
   void StepAgents(const VirtualSceneEgoInput& ego);
-  void FillOutput(const VirtualSceneEgoInput& ego, VirtualSceneTick* tick) const;
+  void FillOutput(const VirtualSceneEgoInput& ego, VirtualSceneTick* tick);
   void AgentPoseInVehicle(const LiveAgent& agent, const VirtualSceneEgoInput& ego,
                           double age_sec, double* veh_x, double* veh_y,
                           double* veh_heading, double* veh_vx,

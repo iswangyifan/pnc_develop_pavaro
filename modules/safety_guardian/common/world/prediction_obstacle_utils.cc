@@ -9,10 +9,48 @@
 #include <limits>
 #include <vector>
 
+#include "common/geometry/geometry2d.h"
 #include "common/risk/lon_brake_decel.h"
 
 namespace deepway {
 namespace safety_guardian {
+void AlignPredictionObstacleToEgo(const EgoState& source, const EgoState& ego,
+                                  WorldModelObstacle* obstacle) {
+  if (obstacle == nullptr || obstacle->geometry_in_current_ego_frame) return;
+  const double delta = source.world_heading - ego.world_heading;
+  const double c = std::cos(delta), s = std::sin(delta);
+  const double ce = std::cos(ego.world_heading);
+  const double se = std::sin(ego.world_heading);
+  const double dx = source.world_x - ego.world_x;
+  const double dy = source.world_y - ego.world_y;
+  const double tx = ce * dx + se * dy;
+  const double ty = -se * dx + ce * dy;
+  const auto rotate = [c, s](double* x, double* y) {
+    const double old_x = *x, old_y = *y;
+    *x = c * old_x - s * old_y;
+    *y = s * old_x + c * old_y;
+  };
+  const auto transform = [&](double* x, double* y) {
+    rotate(x, y);
+    *x += tx;
+    *y += ty;
+  };
+  transform(&obstacle->x, &obstacle->y);
+  obstacle->heading = geometry::NormalizeAngle(obstacle->heading + delta);
+  rotate(&obstacle->vx, &obstacle->vy);
+  rotate(&obstacle->ax, &obstacle->ay);
+  for (auto& point : obstacle->polygon_points) {
+    transform(&point.x, &point.y);
+  }
+  for (auto& trajectory : obstacle->prediction_trajectories) {
+    for (auto& point : trajectory.points) {
+      transform(&point.x, &point.y);
+      point.theta = geometry::NormalizeAngle(point.theta + delta);
+    }
+  }
+  obstacle->geometry_in_current_ego_frame = true;
+}
+
 bool SampleSelectedPredictionTrajectory(
     const WorldModelObstacle::PredictionTrajectory& trajectory, double time_sec,
     WorldModelObstacle::TrajectoryPoint* point) {

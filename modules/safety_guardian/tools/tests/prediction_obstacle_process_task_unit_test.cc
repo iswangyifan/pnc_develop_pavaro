@@ -533,7 +533,7 @@ void TestShadowFitDoesNotChangeProductionKinematics() {
                pa.direction_source == pb.direction_source &&
                pa.prediction_trajectories.size() == pb.prediction_trajectories.size(),
                "shadow preserves classification and prediction source");
-    if (i >= 5) {
+    if (i >= 7) {
       ExpectTrue(pa.frenet_fit.valid, "shadow fit is exposed on processed track");
       ExpectNear(pa.frenet_fit.l_dot, 0, 1e-8, "changing line creates no lateral motion");
       SafetyGuardianDebugFrame debug;
@@ -545,6 +545,57 @@ void TestShadowFitDoesNotChangeProductionKinematics() {
                  json.find("\"reference_type\":\"REFERENCE_LINE_LANE\"") != std::string::npos,
                  "JSONL contains independent shadow fit");
     }
+  }
+}
+
+void TestHighResidualHistoryReachesFrenetPrediction() {
+  auto injector = MakeInjector(false);
+  auto config = injector->internal()->config();
+  config.prediction_obstacle_processing.frenet_fit_debug_enabled = true;
+  config.prediction_obstacle_collision.obstacle_direction_source =
+      ObstacleDirectionSource::kFitted;
+  injector->internal()->set_config(config);
+  PredictionObstacleProcessTask task(injector);
+  for (unsigned i = 0; i <= 10; ++i) {
+    const double t = 10.0 + i * 0.1;
+    InputSnapshot input;
+    input.reference_line_snapshot.has_message = true;
+    input.reference_line_snapshot.timestamp_sec = t;
+    LaneLineSnapshot reference;
+    reference.id = "lane";
+    reference.type = "REFERENCE_LINE_LANE";
+    for (int x = -30; x <= 100; ++x) {
+      LanePointSnapshot p;
+      p.x = x;
+      reference.points.push_back(p);
+    }
+    input.reference_line_snapshot.lines.push_back(reference);
+    Frame frame;
+    frame.Init(i + 1, t, input);
+    auto* ego = frame.mutable_ego_model();
+    ego->has_state = true;
+    ego->state.valid = true;
+    ego->state.speed_mps = 10.0;
+    auto obstacle = MakeObstacle(902, 6.0, 2.5, false);
+    obstacle.x = 20.0 + 0.2 * i + (i == 10 ? 2.0 : 0.0);
+    obstacle.y = 2.5 + (i == 10 ? 2.0 : 0.0);
+    obstacle.vx = 10.0;
+    auto* world = frame.mutable_world_model();
+    world->has_prediction_obstacles = true;
+    world->prediction_obstacles.push_back(obstacle);
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output), "high-residual process executes");
+    if (i != 10) continue;
+    const auto& result = world->processed_prediction_obstacles.front();
+    ExpectTrue(result.has_fitted_direction && result.history_motion_valid &&
+                   result.history_fit_residual_m > 0.3,
+               "high-residual XY regression retains direction and speed evidence");
+    ExpectTrue(result.frenet_fit.valid && !result.frenet_fit.prediction.empty() &&
+                   result.frenet_fit.s_residual_m > 0.3 &&
+                   result.frenet_fit.l_residual_m > 0.3,
+               "high residuals do not indirectly cancel the Frenet prediction");
+    ExpectNear(std::hypot(result.vx, result.vy), 10.0, 1.0e-8,
+               "high-residual fitted direction retains native speed");
   }
 }
 
@@ -575,7 +626,8 @@ void TestFrenetRearRangeAndLowEgoSpeed() {
     ego->has_state = true;
     ego->state.valid = true;
     ego->state.world_x = i;
-    ego->state.speed_mps = i == 10 ? 2.0 : 10.0 / 3.6;
+    ego->state.speed_mps = i == 8 ? 0.0 : i == 9 ? 1.735026 :
+                           i == 10 ? 2.0 : 10.0 / 3.6;
     auto* world = frame.mutable_world_model();
     world->has_prediction_obstacles = true;
     for (int id = 1; id <= 2; ++id) {
@@ -588,18 +640,12 @@ void TestFrenetRearRangeAndLowEgoSpeed() {
     ExpectTrue(task.Execute(&frame, &output), "rear-range processing executes");
     const auto& near = world->processed_prediction_obstacles[0];
     const auto& far = world->processed_prediction_obstacles[1];
-    if (i < 5) continue;
-    if (i == 10) {
-      ExpectTrue(!near.frenet_fit.valid && near.frenet_fit.mode == "XY" &&
-                     near.frenet_fit.reason == "ego_speed_below_10_kph" &&
-                     near.collision_prediction_source == "history_xy",
-                 "low ego speed skips Frenet and retains XY fit");
-    } else {
-      ExpectTrue(near.frenet_fit.valid && near.frenet_fit.in_roi,
-                 "rear 20m is included at the 10kph boundary");
-      ExpectTrue(!far.frenet_fit.in_roi && !far.frenet_fit.valid,
-                 "beyond rear 20m remains outside Frenet ROI");
-    }
+    if (i < 7) continue;
+    ExpectTrue(near.frenet_fit.valid && near.frenet_fit.in_roi &&
+                   near.collision_prediction_source == "history_frenet",
+               "Frenet remains usable at zero and below 10kph ego speeds");
+    ExpectTrue(!far.frenet_fit.in_roi && !far.frenet_fit.valid,
+               "beyond rear 20m remains outside Frenet ROI");
   }
 }
 
@@ -659,6 +705,9 @@ class MotionHistoryHarness {
         task_(injector_),
         include_moving_target_(include_moving_target) {
     auto config = injector_->internal()->config();
+    // Keep these short fixtures focused on motion-state confirmation and
+    // timestamp handling rather than the production minimum history span.
+    config.prediction_obstacle_processing.fitted_min_dt_sec = 0.3;
     config.prediction_obstacle_collision.obstacle_direction_source =
         ObstacleDirectionSource::kNative;
     injector_->internal()->set_config(config);
@@ -886,18 +935,21 @@ void TestLegacyStaticSurvivesUncertainSpeedAndReleasesOnRealMotion() {
              "sustained reliable motion releases legacy-seeded static state");
 }
 
-void TestFreshNoisyHistoryRetainsConfirmedStatic() {
+void TestHighResidualHistoryCanConfirmMotion() {
   MotionHistoryHarness harness;
   WorldModelObstacle last;
   for (int i = 0; i <= 6; ++i) last = harness.Sample(0.1 * i, 0.1 * i + 0.08);
   for (int i = 7; i <= 25; ++i) {
     const double t = 0.1 * i;
-    last = harness.Sample(t, t + 0.08, 20.0 + 2.0 * (i % 2));
-    ExpectTrue(last.is_static && last.history_is_static,
-               "fresh position jumps retain the confirmed state beyond 0.5s");
+    last = harness.Sample(t, t + 0.08, 20.0 + 2.0 * t + 0.7 * (i % 2));
+    if (i >= 9) {
+      ExpectTrue(!last.is_static && !last.history_is_static &&
+                     last.history_motion_state == "moving",
+                 "three moving histories can release static despite high residuals");
+    }
   }
-  ExpectTrue(!last.history_motion_valid,
-             "noisy newest sample is not reliable motion");
+  ExpectTrue(last.history_motion_valid && last.history_fit_residual_m > 0.3,
+             "high-residual motion evidence remains available for state confirmation");
 }
 
 void TestGradualDimensionChangesBlockMotionConfirmation() {
@@ -1065,6 +1117,7 @@ int main() {
                  "20m boundary, opposing vehicle and missing leader retain fitting");
     }
   }
+  deepway::safety_guardian::TestHighResidualHistoryReachesFrenetPrediction();
   deepway::safety_guardian::TestFrenetRearRangeAndLowEgoSpeed();
   deepway::safety_guardian::TestOncomingVehicleDisplayAttribute();
   deepway::safety_guardian::TestNativePredictionWithoutEgoEnrichment();
@@ -1087,7 +1140,7 @@ int main() {
   deepway::safety_guardian::TestTurningEgoDoesNotInventObstacleMotion();
   deepway::safety_guardian::TestTargetsHaveIndependentMotionStates();
   deepway::safety_guardian::TestLegacyStaticSurvivesUncertainSpeedAndReleasesOnRealMotion();
-  deepway::safety_guardian::TestFreshNoisyHistoryRetainsConfirmedStatic();
+  deepway::safety_guardian::TestHighResidualHistoryCanConfirmMotion();
   deepway::safety_guardian::TestGradualDimensionChangesBlockMotionConfirmation();
   deepway::safety_guardian::TestFreshPoseMismatchRetainsStateButDoesNotAdvanceMotion();
   deepway::safety_guardian::Test4537ObservedHistoryRetainsLegacyStatic();

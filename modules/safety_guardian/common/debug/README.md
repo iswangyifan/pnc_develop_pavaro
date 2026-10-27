@@ -32,7 +32,9 @@ DebugFrame 应尽量记录算法真实使用的中间量，而不是让前端重
 
 WorldModel / obstacle 相关字段：
 
-- `prediction_obstacles[].fitted_heading` / `has_fitted_direction`：历史位置拟合的运动方向与有效性；`direction_source` 记录实际采用的方向来源。`vx/vy` 的速率始终取 `hypot(native_vx, native_vy)`，历史速率 `history_speed_mps` 仅用于动静态确认。Frenet/XY 碰撞预测和历史跳变修正均使用原始速率。
+- `prediction_obstacles[].tracking_times`：上游目标跟踪次数，缺失按 0 接入；普通感知车辆/行人/骑行者必须严格大于 `risk.min_obstacle_tracking_times_for_upgrade`（默认 2）才允许 IMMINENT/CRITICAL。门控在观察员升级后执行，次数不足时最高 WARNING 并清除控制建议；OCC、护栏及独立编队领航车沿用原豁免。SG 重复处理同一份输入不增加次数。次数回退会清除该目标的强制 Frenet 请求。prediction 转入 OCC 时保留次数；原生 OCC 未提供次数时为 0。JSONL 和可视化仅使用次数。
+
+- `prediction_obstacles[].fitted_heading` / `has_fitted_direction`：历史位置全点回归的运动方向与有效性；`direction_source` 记录实际采用的方向来源。`vx/vy` 的速率始终取 `hypot(native_vx, native_vy)`；`history_speed_mps` 使用同一当前自车系下首尾位置差的模除以对应时间差，用于历史方向/路径的最小速度门和动静态确认。Frenet/XY 碰撞预测和历史跳变修正均使用原始速率。
 - `prediction_obstacles[].classification`：processing 后的分类。常见值为 `static`、`dynamic`；多边形压到牵引车/挂车车身（区域互斥后只剩 `ego_body_area`）为 `filtered_ego_body`；仅雷达或 fusion 未置位且 `is_debug!=1` 被 policy 丢掉为 `filtered_radar_only`；`message_source` 为 1/2（领航车）丢掉为 `filtered_lead_message_source`；尺寸无效（长或宽非有限数，或 ≤ 0.001 m），或 `fusion_state` 正好为 8（仅 OCC）/10（OCC|radar）且仅保留在 raw 输入中的目标为 `invalid_geometry`。
 - `prediction_obstacles[].classification_reason`：为什么被判成该分类，例如 prediction `is_static` 标志、速度阈值、或车身重叠导致其它区域标志被抑制。
 - `prediction_obstacles[].history_motion_state`：每个目标的记忆状态 `unknown/static/moving`（历史或原逻辑静止均可确认）；持续的不确定观测保持已确认状态，连续可靠运动才能退出静止。`history_motion_state_source` 为最后确认来源 `history/legacy/unknown`，`history_dimensions_stable` 为尺寸质量门；最终静止取 `history_is_static OR legacy_is_static`。`history_timestamp_sec/history_span_sec` 是预测消息采样时间和窗口跨度；`history_motion_valid/history_speed_mps/history_displacement_m/history_fit_residual_m` 用于核查整段历史回归与静止证据。

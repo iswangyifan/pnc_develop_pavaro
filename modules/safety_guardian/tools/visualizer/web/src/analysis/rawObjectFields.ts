@@ -424,8 +424,10 @@ export function occPolygonInfoFields(
       value: fusionStateLabel(polygon.fusion_state),
     },
     {
-      label: "tracking",
-      value: formatMetric(polygon.tracking_time, 2, "s"),
+      label: "tracking_times",
+      value: Number.isFinite(polygon.tracking_times)
+        ? String(polygon.tracking_times)
+        : "-",
     },
     { label: "points", value: String(polygon.points?.length ?? 0) },
     ...collisionInfoFields(polygon.collision_info),
@@ -601,8 +603,10 @@ export function obstacleInfoFields(
       value: drawnTrajectorySourceLabel(obstacle),
     },
     {
-      label: "tracking",
-      value: formatMetric(obstacle.tracking_time, 2, "s"),
+      label: "tracking_times",
+      value: Number.isFinite(obstacle.tracking_times)
+        ? String(obstacle.tracking_times)
+        : "-",
     },
     { label: "自车所需减速度", value: formatMetric(obstacle.req_decel_mps2, 3, "m/s²") },
     ...collisionInfoFields(obstacle.collision_info),
