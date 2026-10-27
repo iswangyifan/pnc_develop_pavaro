@@ -39,9 +39,9 @@ namespace {
   // Reject normalized heading changes strictly greater than 90 degrees (rad).
   constexpr double kMaxHistoryHeadingDiff = M_PI / 2.0;
   // 领航车突跳门限：相对上一帧可信位姿按车速外推后的偏差，基础值 + 每秒放宽量。
-  constexpr double kPoseJumpLat = 2.0;              // m
+  constexpr double kPoseJumpLat = 3.0;              // m
   constexpr double kPoseJumpLatRate = 1.0;          // m/s
-  constexpr double kPoseJumpLon = 5.0;              // m
+  constexpr double kPoseJumpLon = 10.0;             // m
   constexpr double kPoseJumpLonRate = 2.0;          // m/s
   constexpr double kPoseJumpHeading = M_PI / 9.0;   // 20°
   constexpr double kPoseJumpHeadingRate = M_PI / 9.0;  // 20°/s
@@ -625,9 +625,7 @@ void LeadVehicle::set_current_localize() {
     double shift_dis =
         info_.length() / 2 - (front_edge_to_center + rear_axle_to_center);
     ADEBUG << "shift_dis: " << shift_dis;
-    if ((message_source_ == 2 ||
-         (message_source_ == 1 && info_.perception_id() == 0)) &&
-        is_trailer_towing()) {
+    if (is_position_at_center() && is_trailer_towing()) {
       x = x + shift_dis * cos(theta);
       y = y + shift_dis * sin(theta);
       if (info_.prediction_trajectory_size()) {
@@ -713,9 +711,17 @@ bool LeadVehicle::IsPoseJump() {
   pose_jump_check_time_ = lead_vehicle_timestamp_;
   // 感知航向正好是 0 表示没给航向，这帧不查航向
   const bool heading_valid = info_.position().theta() != 0.0;
+  // 切源换了参考点（后轴 <-> 几何中心）会凭空跳几米，这帧不判，直接换基准
+  const bool at_center = is_position_at_center();
+  const bool reference_switched =
+      has_last_legal_pose_ && at_center != last_legal_at_center_;
+  if (reference_switched) {
+    AWARN << "Lead vehicle reference point switched, source: "
+          << message_source_ << ", perception id: " << info_.perception_id();
+  }
 
   is_pose_jump_ = false;
-  if (has_last_legal_pose_) {
+  if (has_last_legal_pose_ && !reference_switched) {
     // 上一帧可信位姿按车速沿航向外推到当前时刻再比，门限随间隔放宽
     const double dt =
         std::fmax(lead_vehicle_timestamp_ - last_legal_time_, 0.0);
@@ -747,6 +753,7 @@ bool LeadVehicle::IsPoseJump() {
     last_legal_speed_ = speed_;
     last_legal_time_ = lead_vehicle_timestamp_;
     last_legal_heading_valid_ = heading_valid;
+    last_legal_at_center_ = at_center;
     has_last_legal_pose_ = true;
   }
   return is_pose_jump_;
