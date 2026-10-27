@@ -249,14 +249,6 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
                                     gap_m < config.side_coll_max_gap_m &&
                                     std::isfinite(ttc_coll) &&
                                     ttc_coll < collision_ttc_limit;
-  if (close_side_collision &&
-      ttc_coll < config.critical_ttc_coll_sec) {
-    return RiskSeverity::CRITICAL;
-  }
-  if (OccupancyGapEligible(occupancy_gap_m, config.critical_gap_m)) {
-    if (gap_m_out != nullptr) *gap_m_out = occupancy_gap_m;
-    return RiskSeverity::CRITICAL;
-  }
   if (close_side_collision) {
     return RiskSeverity::IMMINENT;
   }
@@ -416,8 +408,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     if (!classified_alarm::IsVehicle(obstacle)) {
       continue;
     }
-    // Soft TTC / side-collision need ego_left/right_area. Occupancy (when
-    // occupancy_require_high_risk_area) needs only the 2 m high-risk hug band.
     const bool left_area = classified_alarm::InSideArea(obstacle, true);
     const bool right_area = classified_alarm::InSideArea(obstacle, false);
     const bool left_high_risk =
@@ -515,17 +505,12 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool gap_hit =
         severity != RiskSeverity::NONE &&
         OccupancyGapEligible(gap_m, config.warning_gap_m);
-    // Occupancy region: high-risk only when required; else wide side band.
-    const bool left_occupancy_area =
-        config.occupancy_require_high_risk_area ? left_high_risk : left_area;
-    const bool right_occupancy_area =
-        config.occupancy_require_high_risk_area ? right_high_risk : right_area;
     const bool left_gap =
-        gap_hit && left_occupancy_area && on_left &&
+        gap_hit && left_high_risk && on_left &&
         LateralDepartingFromEgo(true, vel_y_rel) <=
             config.warning_max_lat_departing_mps;
     const bool right_gap =
-        gap_hit && right_occupancy_area && on_right &&
+        gap_hit && right_high_risk && on_right &&
         LateralDepartingFromEgo(false, vel_y_rel) <=
             config.warning_max_lat_departing_mps;
     const double collision_ttc_limit = past_ego_front
@@ -564,7 +549,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                            RiskSeverityPriority(RiskSeverity::IMMINENT)) {
       severity = RiskSeverity::IMMINENT;
     }
-    // A/C still require wide side area; B (left_gap/right_gap) does not.
     const bool left_hit = (left_area && (left_soft || left_coll)) || left_gap ||
                           (fit_closing && left_fit_raw);
     const bool right_hit = (right_area && (right_soft || right_coll)) ||
@@ -577,13 +561,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const char* gate = "none";
     if ((left_coll || right_coll) &&
         HasSideCollisionTtc(obstacle, left_area, right_area,
-                            config.critical_ttc_coll_sec)) {
-      gate = "critical_coll";
-    } else if (OccupancyGapEligible(gap_m, config.critical_gap_m)) {
-      gate = "critical_gap";
-    } else if ((left_coll || right_coll) &&
-               HasSideCollisionTtc(obstacle, left_area, right_area,
-                                   config.imminent_ttc_coll_sec)) {
+                            config.imminent_ttc_coll_sec)) {
       gate = "imminent_coll";
     } else if (OccupancyGapEligible(gap_m, config.imminent_gap_m)) {
       gate = "imminent_gap";
@@ -610,15 +588,8 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
             frame->ego_model().HasChassis() &&
                 frame->ego_model().Chassis().trailer_jointed);
     raw_hit = true;
-    const bool critical =
-        HasSideCollisionContact(obstacle, left_area, right_area) &&
-        classified_alarm::IsCriticalCollision(
-            severity, obstacle, config.critical_ttc_coll_sec);
     // fit_closing already carries its own consecutive-frame confirmation.
-    const bool confirmed = confirmation_.Observe(
-        obstacle.id, required_frames, critical,
-        risk_config.critical_confirm_frames);
-    if (!confirmed && !fit_closing) {
+    if (!confirmation_.Observe(obstacle.id, required_frames) && !fit_closing) {
       continue;
     }
     if (left_hit) {
@@ -643,9 +614,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   consecutive_hit_frames_ = confirmation_.Count(hit_id);
   alarm->active = best_severity != RiskSeverity::NONE;
   if (alarm->active) {
-    // Same-ID class-lamp priority vs cut-in/front/rear is applied once in
-    // ClassifiedRiskTask (SuppressSameIdClassifiedHmiAlarms). suppress_when
-    // potential_cut_in is retained in conf for compatibility but unused here.
     if (hit_left) {
       alarms->left_warn.active = true;
     }

@@ -482,9 +482,7 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
 
     const char* gate = "none";
-    if (severity == RiskSeverity::CRITICAL) {
-      gate = "coll_and_ttc_lat_crit";
-    } else if (severity == RiskSeverity::IMMINENT) {
+    if (severity == RiskSeverity::IMMINENT) {
       gate = "coll_and_ttc_lat_imm";
     } else if (ttc_warn && !gap_ok) {
       gate = "ttc_lat_and_s";
@@ -517,13 +515,7 @@ bool PotentialCutInAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
             frame->ego_model().HasChassis() &&
                 frame->ego_model().Chassis().trailer_jointed);
     raw_hit = true;
-    const bool critical =
-        (left_coll || right_coll) &&
-        classified_alarm::IsCriticalCollision(
-            severity, obstacle, config.critical_ttc_coll_sec);
-    if (!confirmation_.Observe(
-            obstacle.id, required_frames, critical,
-            risk_config.critical_confirm_frames)) {
+    if (!confirmation_.Observe(obstacle.id, required_frames)) {
       continue;
     }
     if (left_hit) {

@@ -141,14 +141,6 @@ RiskSeverity GradeSideVru(const WorldModelObstacle& obstacle, bool left,
   }
 
   if (side_coll && std::isfinite(ttc_coll) &&
-      ttc_coll <= config.critical_ttc_coll_sec) {
-    return RiskSeverity::CRITICAL;
-  }
-  if (gap_m <= config.critical_gap_m) {
-    return RiskSeverity::CRITICAL;
-  }
-
-  if (side_coll && std::isfinite(ttc_coll) &&
       ttc_coll <= config.imminent_ttc_coll_sec) {
     return RiskSeverity::IMMINENT;
   }
@@ -372,8 +364,6 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       gate = "lon_depart";
     } else if ((left_coll || right_coll) && coll_action) {
       gate = "coll";
-    } else if (gap_m <= config.critical_gap_m) {
-      gate = "critical_gap";
     } else if (gap_m <= config.imminent_gap_m) {
       gate = "imminent_gap";
     }
@@ -403,13 +393,7 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
             frame->ego_model().HasChassis() &&
                 frame->ego_model().Chassis().trailer_jointed);
     raw_hit = true;
-    const bool critical =
-        (left_coll || right_coll) &&
-        classified_alarm::IsCriticalCollision(
-            severity, obstacle, config.critical_ttc_coll_sec);
-    if (!confirmation_.Observe(
-            obstacle.id, required_frames, critical,
-            risk_config.critical_confirm_frames)) {
+    if (!confirmation_.Observe(obstacle.id, required_frames)) {
       continue;
     }
     if (left_hit) {

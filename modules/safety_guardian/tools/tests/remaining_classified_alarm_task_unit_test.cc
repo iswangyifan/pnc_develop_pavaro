@@ -82,7 +82,6 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.potential_cut_in.warning_arrival_thw_sec = 3.0;
   config.classified_risk.potential_cut_in.warning_gap_m = 0.5;
   config.classified_risk.potential_cut_in.imminent_ttc_coll_sec = 2.0;
-  config.classified_risk.potential_cut_in.critical_ttc_coll_sec = 1.5;
   config.ego_geometry.ego_half_width_m = 1.3;
   config.ego_geometry.ego_front_offset_m = 6.0;
   config.classified_risk.wrong_way_vehicle.enabled = true;
@@ -90,7 +89,6 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.wrong_way_vehicle.min_speed_mps = 1.0;
   config.classified_risk.wrong_way_vehicle.ttc_sec = 3.0;
   config.classified_risk.wrong_way_vehicle.hard_brake_decel_mps2 = 3.0;
-  config.classified_risk.wrong_way_vehicle.critical_decel_mps2 = 5.0;
   config.classified_risk.wrong_way_vehicle.hard_brake_distance_m = 40.0;
   config.classified_risk.wrong_way_vehicle.consecutive_frames = 3;
   config.lon_brake.decel_gain = 1.0;
@@ -317,7 +315,7 @@ void TestSideVruGapWithoutClosingSpeed() {
     ExpectTrue(RunTimes(&task, &frame, 3), "VRU zero closing execute");
     const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
     ExpectTrue(evidence != nullptr && evidence->severity ==
-        (gap < 0.3 ? RiskSeverity::CRITICAL : RiskSeverity::IMMINENT),
+        RiskSeverity::IMMINENT,
         "VRU gap upgrade no longer requires closing speed");
   }
 }
@@ -708,7 +706,7 @@ void TestRearFastApproachingImminentTtcStaysWarning() {
              "rear approach stays WARNING with imminent collision TTC");
 }
 
-void TestRearFastApproachingCriticalTtcStaysWarning() {
+void TestRearFastApproachingTightCollisionTtcStaysWarning() {
   RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kLeft);
@@ -720,13 +718,14 @@ void TestRearFastApproachingCriticalTtcStaysWarning() {
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::REAR_LEFT;
+  // Below imminent_ttc_coll_sec (2.0); evidence still forced WARNING.
   obstacle.collision_info.ttc_sec = 1.2;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "rear coll crit execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear coll tight execute");
   const auto* evidence = FindClassified(frame, RiskType::REAR_FAST_APPROACH);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "rear approach stays WARNING with critical collision TTC");
+             "rear approach stays WARNING with tight collision TTC");
 }
 
 void TestRearFastApproachingByTtc() {
@@ -779,6 +778,8 @@ void TestRearApproachGapUsesRearBumperToFront() {
   auto* ego = frame.mutable_ego_model();
   ego->has_chassis = true;
   ego->chassis.valid = true;
+  // SpeedMpsOr prefers chassis.speed_mps once HasChassis(); keep ego moving.
+  ego->chassis.speed_mps = frame.ego_model().State().speed_mps;
   ego->chassis.trailer_jointed = true;
   ExpectTrue(RunTimes(&task, &frame, 3), "trailer rear-to-front execute");
   ExpectTrue(frame.safety_codriver_model()
@@ -1281,6 +1282,20 @@ void TestVruAbnormalShortTtcRaisesImminent() {
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
              "collision TTC 1.2 still grades IMMINENT");
+
+  VruAbnormalBehaviorAlarmTask tight_task(MakeInjector(MakeConfig()));
+  Frame tight = MakeFrame();
+  auto tight_obstacle = MakeVru(100);
+  tight_obstacle.region.ego_left_area = true;
+  tight_obstacle.vel_y_rel = -2.0;
+  SetBodyCollision(&tight_obstacle, CollisionContactRegion::FRONT, 0.5);
+  AddProcessed(&tight, tight_obstacle);
+  ExpectTrue(RunTimes(&tight_task, &tight, 3),
+             "vru darting with very short coll ttc");
+  const auto* tight_evidence = FindClassified(tight, RiskType::VRU_ABNORMAL);
+  ExpectTrue(tight_evidence != nullptr &&
+                 tight_evidence->severity == RiskSeverity::IMMINENT,
+             "collision TTC 0.5 grades IMMINENT");
 }
 
 void TestVruAbnormalRearCollisionIgnored() {
@@ -1532,8 +1547,8 @@ void TestCutInTtcLatAndCollRaisesCritical() {
   const auto* evidence =
       FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::CRITICAL,
-             "ttc_coll=0.7 AND ttc_lat=0.62 is CRITICAL");
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "ttc_coll=0.7 AND ttc_lat=0.62 is IMMINENT");
 }
 
 void TestPotentialCutInIgnoresVru() {
@@ -1729,8 +1744,8 @@ void TestSideVruHighRiskWithCollisionLightsLeft() {
              "high-risk + LEFT collision should latch");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::CRITICAL,
-             "ttc_coll=0.8 with side contact is CRITICAL");
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "ttc_coll=0.8 with side contact is IMMINENT");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
              "high-risk left vru must light left_warn only");
@@ -1742,7 +1757,7 @@ void TestSideVruRearLeftCollisionWithHighRisk() {
   SetEgoSpeed(&frame, 5.0);
   auto obstacle = MakeVru(122);
   PlaceLeftHighRisk(&obstacle);
-  // Between critical_ttc_coll (1.5) and imminent_ttc_coll (2.0).
+  // Below imminent_ttc_coll (2.0).
   SetBodyCollision(&obstacle, CollisionContactRegion::REAR_LEFT, 1.8);
   AddProcessed(&frame, obstacle);
 
@@ -1805,8 +1820,8 @@ void TestCutInUsesFrontLeftCollision() {
   const auto* evidence =
       FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::CRITICAL,
-             "ttc_coll=0.7 AND ttc_lat=0.35 with FRONT_LEFT is CRITICAL");
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "ttc_coll=0.7 AND ttc_lat=0.35 with FRONT_LEFT is IMMINENT");
   ExpectTrue(frame.safety_codriver_model().alarms.front_warn.active &&
                  !frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
@@ -2274,8 +2289,8 @@ void TestWrongWayTtcWithoutDecelStaysWarning() {
   ExpectTrue(frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
              "intercept still latches HMI");
   const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
-             "TTC at 1.2s meets CRITICAL threshold without requiring decel");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "TTC at 1.2s meets IMMINENT threshold without requiring decel");
 }
 
 void TestWrongWayTtcAndDecelRaisesImminent() {
@@ -2298,8 +2313,8 @@ void TestWrongWayTtcAndDecelRaisesImminent() {
   ExpectTrue(RunTimes(&task, &frame, 3), "wrong-way ttc+decel execute");
   const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::CRITICAL,
-             "ttc below warning and required decel >= 5 grades CRITICAL");
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "ttc below warning and required decel grades IMMINENT");
 }
 
 void TestWrongWayFarProximityStaysWarning() {
@@ -2324,8 +2339,8 @@ void TestWrongWayFarProximityStaysWarning() {
              "intercept still latches");
   const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::CRITICAL,
-             "evaluated oncoming TTC 1.2 remains CRITICAL beyond distance gate");
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "evaluated oncoming TTC 1.2 remains IMMINENT beyond distance gate");
 }
 
 void TestWrongWayStaticWithInterceptStillLatches() {
@@ -2372,7 +2387,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestRearFastApproachingStoppedEgoIgnored();
   deepway::safety_guardian::TestRearFastApproachingByGapTtc();
   deepway::safety_guardian::TestRearFastApproachingImminentTtcStaysWarning();
-  deepway::safety_guardian::TestRearFastApproachingCriticalTtcStaysWarning();
+  deepway::safety_guardian::TestRearFastApproachingTightCollisionTtcStaysWarning();
   deepway::safety_guardian::TestRearFastApproachingByTtc();
   deepway::safety_guardian::TestRearApproachGapUsesRearBumperToFront();
   deepway::safety_guardian::TestRearFastApproachingPathSideWithoutStatusLatches();

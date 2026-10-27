@@ -32,7 +32,6 @@ struct FrontVehicleRiskAssessment {
   bool overlap_hit = false;
   bool decel_hit = false;
   bool hit = false;
-  bool critical = false;
   RiskSeverity severity = RiskSeverity::NONE;
   const char* gate = "fail_gates";
 };
@@ -151,10 +150,6 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
         classified_alarm::GradeTtcAndDecelProximity(
             obstacle, ego, root.ego_geometry.ego_front_offset_m, grade),
         &obstacle);
-    result.critical = classified_alarm::HasEvaluatedFrontCollision(obstacle) &&
-                      classified_alarm::IsCriticalCollision(
-                          result.severity, obstacle, config.ttc_sec) &&
-                      result.collision_ttc_ok;
   }
   return result;
 }

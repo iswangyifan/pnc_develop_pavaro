@@ -212,10 +212,8 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
     if (assessment.hit) {
       raw_hit = true;
       const RiskSeverity severity = assessment.severity;
-      const bool critical = assessment.critical;
       const bool confirmed =
-          confirmation_.Observe(obstacle.id, required_frames, critical,
-                                root_config.risk.critical_confirm_frames);
+          confirmation_.Observe(obstacle.id, required_frames);
       if (confirmed) {
         confirmed_targets.emplace_back(&obstacle, severity);
       }

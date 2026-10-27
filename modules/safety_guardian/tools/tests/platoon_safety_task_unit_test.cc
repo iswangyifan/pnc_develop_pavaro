@@ -50,7 +50,6 @@ SafetyGuardianConfig MakeConfig() {
   config.platoon_safety.warning_ttc_sec = 3.0;
   config.platoon_safety.warning_longitudinal_distance_m = 2.0;
   config.platoon_safety.hard_brake_decel_mps2 = 3.0;
-  config.platoon_safety.critical_decel_mps2 = 5.0;
   config.platoon_safety.hard_brake_distance_m = 40.0;
   config.platoon_safety.same_direction_heading_deg = 60.0;
   config.platoon_safety.consecutive_frames = 3;
@@ -311,7 +310,6 @@ void TestSkipsWhenEgoSpeedNotAboveMin() {
 
 void TestPathCollisionLatchesAfterThreeFrames() {
   auto config = MakeConfig();
-  config.risk.critical_confirm_frames = 3;
   PlatoonSafetyTask task(MakeInjector(config));
   Frame frame = MakeFollowFrame(20.0, 42, 21.0, 10.0, 0.0, 0.0);
   ExpectTrue(Run(&task, &frame), "path frame1");
@@ -330,23 +328,23 @@ void TestPathCollisionLatchesAfterThreeFrames() {
                "direction FRONT");
     ExpectTrue(evidence->suggested_action.lon_not_action == LonNotAction::NONE,
                "lead FCW does not forbid braking");
-    ExpectTrue(evidence->severity == RiskSeverity::CRITICAL,
-               "early path overlap should grade CRITICAL");
+    ExpectTrue(evidence->severity == RiskSeverity::IMMINENT,
+               "early path overlap should grade IMMINENT");
     ExpectTrue(
         evidence->reason.find("platoon_lead_collision") != std::string::npos,
         "reason tags path collision");
   }
 }
 
-void TestOverlapAtT0Critical() {
+void TestOverlapAtT0Imminent() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFollowFrame(10.0, 42, 10.9, 10.0, 10.0, 0.0);
-  ExpectTrue(RunTimes(&task, &frame, 1), "overlap execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "overlap execute");
   ExpectTrue(AlarmActive(frame), "t0 body overlap should latch");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(
-      evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
-      "zero path TTC meets the CRITICAL TTC threshold without closing");
+      evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+      "zero path TTC meets the IMMINENT TTC threshold without closing");
 }
 
 void TestDivertedPathDoesNotHitWhenGapBeyondNearOr() {
@@ -437,8 +435,8 @@ void TestImminentWhenTtcAndDecel() {
   ExpectTrue(AlarmActive(frame), "path hit should latch");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(
-      evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
-      "ttc below warning and required decel >= 5 grades CRITICAL");
+      evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+      "ttc below warning and required decel grades IMMINENT");
 }
 
 void TestUrgentCollisionBypassesDistanceGate() {
@@ -449,7 +447,7 @@ void TestUrgentCollisionBypassesDistanceGate() {
   ExpectTrue(AlarmActive(frame), "evaluated urgent path hit still latches");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(
-      evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
+      evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
       "evaluated urgent collision bypasses the fixed distance gate");
 }
 
@@ -538,7 +536,7 @@ void TestLeadReducedSafetyDistance() {
     if (gap == 1.4) {
       ExpectTrue(lead_evidence != nullptr &&
                      lead_evidence->severity == RiskSeverity::IMMINENT,
-                 "lead CRITICAL distance also uses the reduced safety gap");
+                 "lead IMMINENT distance also uses the reduced safety gap");
     }
 
     Frame ordinary = lead;
@@ -565,8 +563,8 @@ void TestLeadReducedSafetyDistance() {
     }
     if (gap == 1.4) {
       ExpectTrue(ordinary_evidence != nullptr &&
-                     ordinary_evidence->severity == RiskSeverity::CRITICAL,
-                 "ordinary CRITICAL distance retains the original safety gap");
+                     ordinary_evidence->severity == RiskSeverity::IMMINENT,
+                 "ordinary IMMINENT distance retains the original safety gap");
     }
   }
   ExpectTrue(LonBrakeSafetyDistM(50.0 / 3.6, {0.0, 40.0, 60.0}, {3.0, 3.0, 4.0},
@@ -696,7 +694,7 @@ int main() {
   deepway::safety_guardian::TestOppositeHeadingDoesNotAlarm();
   deepway::safety_guardian::TestSkipsWhenEgoSpeedNotAboveMin();
   deepway::safety_guardian::TestPathCollisionLatchesAfterThreeFrames();
-  deepway::safety_guardian::TestOverlapAtT0Critical();
+  deepway::safety_guardian::TestOverlapAtT0Imminent();
   deepway::safety_guardian::TestDivertedPathDoesNotHitWhenGapBeyondNearOr();
   deepway::safety_guardian::TestCloseGapWithoutCollisionTrajectory();
   deepway::safety_guardian::TestPlanningStopDoesNotHideMeasuredMotionRisk();

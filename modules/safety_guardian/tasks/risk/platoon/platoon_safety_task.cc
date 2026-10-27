@@ -215,10 +215,8 @@ FrontVehicleCollisionAlarmConfig LeadRiskConfig(
   config.ttc_sec = lead.warning_ttc_sec;
   config.warning_longitudinal_distance_m = lead.warning_longitudinal_distance_m;
   config.hard_brake_decel_mps2 = lead.hard_brake_decel_mps2;
-  config.critical_decel_mps2 = lead.critical_decel_mps2;
   config.hard_brake_distance_m = lead.hard_brake_distance_m;
   config.imminent_ttc_sec = lead.imminent_ttc_sec;
-  config.critical_ttc_sec = lead.critical_ttc_sec;
   config.consecutive_frames = lead.consecutive_frames;
   return config;
 }
@@ -367,15 +365,14 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   }
   const auto risk_config = LeadRiskConfig(config);
   auto grade_params = classified_alarm::MakeTtcAndDecelProximityParams(
-      risk_config, risk_config.ttc_sec, &config.lon_brake.safety_dist_speed_kph,
-      &config.lon_brake.safety_dist_m, config.lon_brake.decel_gain,
-      config.lon_brake.response_time_sec);
+      platoon_config, platoon_config.warning_ttc_sec,
+      &config.lon_brake.safety_dist_speed_kph, &config.lon_brake.safety_dist_m,
+      config.lon_brake.decel_gain, config.lon_brake.response_time_sec);
   classified_alarm::ConfigureForwardGrade(config, &grade_params);
   const auto assessment = AssessFrontVehicleRisk(
       proxy, ego, input, ego_path, config, risk_config, grade_params);
   const bool raw_hit = assessment.hit;
   const RiskSeverity severity = assessment.severity;
-  const bool critical = assessment.critical;
   // Keep the normalized lead available to the same response-path collision,
   // braking and stop-hold queries as ordinary processed obstacles.
   auto existing = std::find_if(processed.begin(), processed.end(),
@@ -398,8 +395,7 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   confirmation_.BeginFrame(frame->timestamp_sec(),
                            config.risk.confirmation_max_gap_sec);
   const bool platoon_alarm_active =
-      raw_hit && confirmation_.Observe(proxy.id, required_frames, critical,
-                                       config.risk.critical_confirm_frames);
+      raw_hit && confirmation_.Observe(proxy.id, required_frames);
   confirmation_.EndFrame();
   consecutive_hit_frames_ = confirmation_.Count(proxy.id);
 

@@ -86,54 +86,42 @@ void TestRiskConfirmationConfiguration() {
                  .min_obstacle_tracking_times_for_upgrade == 2,
          "obstacle tracking-count upgrade gate defaults to strictly above 2");
   const auto config = LoadConfigText(
-      "risk.critical_confirm_frames = 2\n"
       "risk.confirmation_max_gap_sec = 0.5\n"
       "risk.min_obstacle_tracking_times_for_upgrade = 3\n"
       "risk.oncoming_imminent_ttc_sec = 2.0\n"
-      "risk.oncoming_critical_ttc_sec = 1.0\n"
       "risk.imminent_safety_distance_ratio = 0.8\n"
-      "risk.critical_safety_distance_ratio = 0.4\n"
       "planning_monitor.road_departure_upgrade_enabled = false\n"
       "planning_monitor.sway_upgrade_enabled = false\n"
-      "classified_risk.front_vehicle_collision.critical_ttc_sec = 1.2\n"
-      "classified_risk.front_vru_collision.critical_ttc_sec = 1.1\n"
+      "classified_risk.front_vehicle_collision.imminent_ttc_sec = 2.2\n"
+      "classified_risk.front_vru_collision.imminent_ttc_sec = 2.3\n"
       "classified_risk.wrong_way_vehicle.imminent_ttc_sec = 2.2\n"
       "classified_risk.wrong_way_vehicle.upgrade_enabled = false\n"
-      "classified_risk.wrong_way_vehicle.critical_ttc_sec = 1.0\n"
-      "platoon.imminent_ttc_sec = 2.1\n"
-      "platoon.critical_ttc_sec = 0.9\n",
+      "platoon.imminent_ttc_sec = 2.1\n",
       "risk.conf");
-  Expect(config.risk.critical_confirm_frames == 2 &&
-             config.risk.confirmation_max_gap_sec == 0.5 &&
+  Expect(config.risk.confirmation_max_gap_sec == 0.5 &&
              config.risk.min_obstacle_tracking_times_for_upgrade == 3 &&
              config.risk.oncoming_imminent_ttc_sec == 2.0 &&
-             config.risk.oncoming_critical_ttc_sec == 1.0 &&
              config.risk.imminent_safety_distance_ratio == 0.8 &&
-             config.risk.critical_safety_distance_ratio == 0.4 &&
              !config.planning_monitor.road_departure_upgrade_enabled &&
              !config.planning_monitor.sway_upgrade_enabled &&
-             config.classified_risk.front_vehicle_collision.critical_ttc_sec == 1.2 &&
-             config.classified_risk.front_vru_collision.critical_ttc_sec == 1.1 &&
+             config.classified_risk.front_vehicle_collision.imminent_ttc_sec == 2.2 &&
+             config.classified_risk.front_vru_collision.imminent_ttc_sec == 2.3 &&
              config.classified_risk.wrong_way_vehicle.imminent_ttc_sec == 2.2 &&
              !config.classified_risk.wrong_way_vehicle.upgrade_enabled &&
-             config.classified_risk.wrong_way_vehicle.critical_ttc_sec == 1.0 &&
-             config.platoon_safety.imminent_ttc_sec == 2.1 &&
-             config.platoon_safety.critical_ttc_sec == 0.9,
+             config.platoon_safety.imminent_ttc_sec == 2.1,
          "risk escalation configuration is loaded");
   const std::string path = "/tmp/control_permission_config_invalid_risk.conf";
-  for (const auto& text : {"risk.critical_confirm_frames = 0\n",
-                           "risk.confirmation_max_gap_sec = 0\n",
+  for (const auto& text : {"risk.confirmation_max_gap_sec = 0\n",
                            "risk.min_obstacle_tracking_times_for_upgrade = -1\n",
                            "risk.min_obstacle_tracking_times_for_upgrade = 2.5\n",
                            "risk.min_obstacle_tracking_times_for_upgrade = nan\n",
                            "risk.min_obstacle_tracking_times_for_upgrade = inf\n",
-                           "risk.oncoming_critical_ttc_sec = 3.0\n",
-                           "risk.critical_safety_distance_ratio = 1.1\n",
-                           "risk.critical_safety_distance_ratio = 0\n",
-                           "classified_risk.front_vehicle_collision.critical_ttc_sec = 3\n",
-                           "classified_risk.front_vru_collision.critical_decel_mps2 = 2\n",
-                           "platoon.imminent_ttc_sec = 1\n",
-                           "classified_risk.wrong_way_vehicle.critical_ttc_sec = 3\n"}) {
+                           "risk.imminent_safety_distance_ratio = 0\n",
+                           "risk.oncoming_imminent_ttc_sec = -1\n",
+                           "classified_risk.front_vehicle_collision.hard_brake_decel_mps2 = 0\n",
+                           "classified_risk.front_vru_collision.hard_brake_decel_mps2 = 0\n",
+                           "platoon.hard_brake_decel_mps2 = 0\n",
+                           "classified_risk.wrong_way_vehicle.hard_brake_decel_mps2 = 0\n"}) {
     {
       std::ofstream output(path);
       output << text;

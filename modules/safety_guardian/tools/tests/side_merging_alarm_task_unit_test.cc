@@ -56,7 +56,6 @@ SafetyGuardianConfig MakeConfig() {
   alarm->consecutive_frames = 3;
   alarm->warning_ttc_lat_sec = 3.0;
   alarm->imminent_ttc_coll_sec = 2.0;
-  alarm->critical_ttc_coll_sec = 1.5;
   config.ego_geometry.ego_half_width_m = 1.3;
   return config;
 }
@@ -259,7 +258,7 @@ void TestCutInKinPlusCollisionIsCritical() {
   SideMergingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeMergingVehicle(58, true);
-  // gap ≈ 0.45 m; vel_y_rel=-1.0 → ttc_lat=(0.45-0.1)/1.0=0.35 AND ttc_coll=0.7 → CRITICAL
+  // gap ≈ 0.45 m; vel_y_rel=-1.0 → ttc_lat=(0.45-0.1)/1.0=0.35 AND ttc_coll=0.7 → IMMINENT
   obstacle.vel_y_rel = -1.0;
   obstacle.sl_coordinate.SL_l_dot = -1.0;
   obstacle.collision_info.evaluated = true;
@@ -272,8 +271,8 @@ void TestCutInKinPlusCollisionIsCritical() {
   ExpectTrue(AlarmActive(frame), "cut_in+kin+FRONT_LEFT coll should latch");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::CRITICAL,
-             "ttc_coll=0.7 AND ttc_lat=0.35 with FRONT_LEFT is CRITICAL");
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "ttc_coll=0.7 AND ttc_lat=0.35 with FRONT_LEFT is IMMINENT");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
              "cut_in+kin+coll lights left_warn");
 }
@@ -380,8 +379,8 @@ void TestTtcLatAndCollRaisesCritical() {
   ExpectTrue(RunTimes(&task, &frame, 3), "ttc_lat+coll crit merge execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::CRITICAL,
-             "ttc_coll=0.7 AND ttc_lat=0.62 is CRITICAL");
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "ttc_coll=0.7 AND ttc_lat=0.62 is IMMINENT");
 }
 
 void TestCollCriticalLatWarningStaysWarning() {
@@ -397,8 +396,8 @@ void TestCollCriticalLatWarningStaysWarning() {
   ExpectTrue(RunTimes(&task, &frame, 3), "coll-crit lat-warn merge execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_MERGING);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::CRITICAL,
-             "lat TTC within 3s and ttc_coll=0.7 is CRITICAL");
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "lat TTC within 3s and ttc_coll=0.7 is IMMINENT");
 }
 
 void TestSameIdCutInSuppressesMerging() {

@@ -632,18 +632,15 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     if (hit) {
       raw_hit = true;
       // Temporarily keep rear approach evidence warning-only, even when the
-      // predicted collision TTC falls in an imminent or critical band.
+      // predicted collision TTC falls in the imminent band.
       const RiskSeverity severity =
           classified_alarm::CapLateralObstacleEvidenceSeverity(
               RiskSeverity::WARNING, obstacle,
               root_config.ego_geometry,
               frame->ego_model().HasChassis() &&
                   frame->ego_model().Chassis().trailer_jointed);
-      const bool critical =
-          classified_alarm::IsCriticalCollision(severity, obstacle, config.critical_ttc_coll_sec);
-      const bool confirmed = confirmation_.Observe(
-          obstacle.id, required_frames, critical,
-          root_config.risk.critical_confirm_frames);
+      const bool confirmed =
+          confirmation_.Observe(obstacle.id, required_frames);
       if (confirmed && classified_alarm::BetterCollisionCandidate(
                            severity, obstacle, best_severity, best_obstacle)) {
         best_obstacle = &obstacle;

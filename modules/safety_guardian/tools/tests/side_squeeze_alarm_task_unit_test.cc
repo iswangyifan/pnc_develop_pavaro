@@ -437,8 +437,8 @@ void TestCriticalGapByClosingRaisesCritical() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "critical-gap closing execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
-             "gap 0.05m with closing ≥0.1 should be CRITICAL");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "gap 0.05m grades IMMINENT");
 }
 
 void TestCriticalCollTtcRaisesCritical() {
@@ -462,8 +462,8 @@ void TestCriticalCollTtcRaisesCritical() {
   ExpectTrue(RunTimes(&task, &frame, 3), "critical-coll squeeze execute");
   ExpectTrue(AlarmActive(frame), "critical_coll should latch");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
-             "side collision TTC <0.8s should be CRITICAL");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "side collision TTC <0.8s should be IMMINENT");
 }
 
 void TestWarningGapAboveImminentStaysWarning() {
@@ -548,8 +548,8 @@ void TestSideCollisionRaisesCritical() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "left collision squeeze execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
-             "side collision TTC <0.8s should be CRITICAL");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "side collision TTC <0.8s should be IMMINENT");
 }
 
 void TestSideCollisionWithoutSideAreaIgnored() {
@@ -657,7 +657,7 @@ void TestGapUpgradeWithoutClosingSpeed() {
     ExpectTrue(RunTimes(&task, &frame, 3), "zero closing gap execute");
     const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
     ExpectTrue(evidence != nullptr && evidence->severity ==
-        (gap < 0.3 ? RiskSeverity::CRITICAL : RiskSeverity::IMMINENT),
+        RiskSeverity::IMMINENT,
         "gap upgrade no longer requires closing speed");
   }
 }
@@ -717,14 +717,12 @@ void TestSideCollisionCriticalBandRaisesCritical() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "right collision critical execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
-             "RIGHT collision TTC <0.8s should raise CRITICAL");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "RIGHT collision TTC <0.8s should raise IMMINENT");
 }
 
 void TestSideCollisionImminentBandRaisesImminent() {
-  auto config = MakeConfig();
-  config.classified_risk.side_squeeze.critical_ttc_coll_sec = 0.4;
-  SideSqueezeAlarmTask task(MakeInjector(config));
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
   obstacle.id = 521;
@@ -742,7 +740,7 @@ void TestSideCollisionImminentBandRaisesImminent() {
   ExpectTrue(RunTimes(&task, &frame, 3), "coll imminent-band execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-             "side collision TTC below 0.8s and above critical is IMMINENT");
+             "side collision TTC below 0.8s is IMMINENT");
 }
 
 void TestSideCollisionTtcAtImminentLimitDoesNotUpgrade() {
@@ -852,8 +850,8 @@ void TestFrontLeftCollisionRaisesCritical() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "front-left squeeze execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::CRITICAL,
-             "FRONT_LEFT collision TTC <0.8s should raise CRITICAL");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "FRONT_LEFT collision TTC <0.8s should raise IMMINENT");
 }
 
 void TestRearLeftCollisionStaysWarning() {
