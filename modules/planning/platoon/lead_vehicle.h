@@ -292,6 +292,12 @@ class LeadVehicle {
     return info_.vehicle_config().towing() != 2;
   }
 
+  // 感知给的是几何中心（V2V 或融合单源），否则是后轴
+  bool is_position_at_center() const {
+    return message_source_ == 2 ||
+           (message_source_ == 1 && info_.perception_id() == 0);
+  }
+
   double weight() const {
     return info_.vehicle_config().weight();
   }
@@ -670,6 +676,7 @@ class LeadVehicle {
   double last_legal_speed_ = 0.0;
   double last_legal_time_ = 0.0;
   bool last_legal_heading_valid_ = false;
+  bool last_legal_at_center_ = false;
   bool has_last_legal_pose_ = false;
   double pose_jump_check_time_ = -1.0;
   bool is_pose_jump_ = false;
