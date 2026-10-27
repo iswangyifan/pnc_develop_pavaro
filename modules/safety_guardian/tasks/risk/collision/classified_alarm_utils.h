@@ -786,21 +786,17 @@ struct TtcAndDecelProximityParams {
   // Collision/soft-TTC eligibility horizon; the gap branch can hit without TTC.
   double warning_ttc_sec = 3.5;
   double hard_brake_decel_mps2 = 3.0;
-  double critical_decel_mps2 = 5.0;
   double hard_brake_distance_m = 40.0;
   // Intelligent-brake / S-DECEL d_s table. Null → RssSafeDistanceBufferM.
   const std::vector<double>* safety_dist_speed_kph = nullptr;
   const std::vector<double>* safety_dist_m = nullptr;
   double decel_gain = 1.0;
   double response_time_sec = kLonBrakeResponseTimeSec;
-  // Negative thresholds disable the corresponding TTC branch.
+  // Negative threshold disables the IMMINENT TTC branch.
   double imminent_ttc_sec = 2.5;
-  double critical_ttc_sec = 1.5;
   double imminent_safety_distance_ratio = 1.0;
-  double critical_safety_distance_ratio = 0.5;
   double ego_half_width_m = 1.3;
   double oncoming_imminent_ttc_sec = 2.5;
-  double oncoming_critical_ttc_sec = 1.5;
 };
 
 inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
@@ -808,12 +804,11 @@ inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
   params->ego_half_width_m = config.ego_geometry.ego_half_width_m;
   params->imminent_safety_distance_ratio =
       config.risk.imminent_safety_distance_ratio;
-  params->critical_safety_distance_ratio =
-      config.risk.critical_safety_distance_ratio;
   params->oncoming_imminent_ttc_sec = config.risk.oncoming_imminent_ttc_sec;
-  params->oncoming_critical_ttc_sec = config.risk.oncoming_critical_ttc_sec;
 }
 
+// Shared by front vehicle / VRU / platoon / wrong-way. Config must expose
+// hard_brake_decel_mps2, hard_brake_distance_m, imminent_ttc_sec.
 template <typename ConfigT>
 inline TtcAndDecelProximityParams MakeTtcAndDecelProximityParams(
     const ConfigT& config, double warning_ttc_sec,
@@ -824,14 +819,12 @@ inline TtcAndDecelProximityParams MakeTtcAndDecelProximityParams(
   TtcAndDecelProximityParams params;
   params.warning_ttc_sec = warning_ttc_sec;
   params.hard_brake_decel_mps2 = config.hard_brake_decel_mps2;
-  params.critical_decel_mps2 = config.critical_decel_mps2;
   params.hard_brake_distance_m = config.hard_brake_distance_m;
   params.safety_dist_speed_kph = safety_dist_speed_kph;
   params.safety_dist_m = safety_dist_m;
   params.decel_gain = decel_gain;
   params.response_time_sec = response_time_sec;
   params.imminent_ttc_sec = config.imminent_ttc_sec;
-  params.critical_ttc_sec = config.critical_ttc_sec;
   return params;
 }
 
@@ -842,14 +835,15 @@ inline bool HasIndependentForwardDecelRisk(
     double ego_front_offset_m, const TtcAndDecelProximityParams& params) {
   if (!HasCurrentLateralOverlap(obstacle, params.ego_half_width_m)) return false;
   double req = 0.0;
-  return ComputeGradeReqDecel(
-      obstacle, ego, ego_front_offset_m, &req, params.safety_dist_speed_kph,
-      params.safety_dist_m, params.decel_gain, params.response_time_sec) &&
-      (req >= params.hard_brake_decel_mps2 || req >= params.critical_decel_mps2);
+  if (!ComputeGradeReqDecel(obstacle, ego, ego_front_offset_m, &req,
+                            params.safety_dist_speed_kph, params.safety_dist_m,
+                            params.decel_gain, params.response_time_sec)) {
+    return false;
+  }
+  return req >= params.hard_brake_decel_mps2;
 }
 
-// Both levels share eligibility and the gap OR required-decel OR TTC predicate.
-// CRITICAL is checked first with stricter thresholds. Evaluated front collisions
+// Eligibility shared; gap OR required-decel OR TTC. Evaluated front collisions
 // bypass the fixed distance gate; soft TTC also requires lateral overlap.
 inline RiskSeverity GradeTtcAndDecelProximity(
     const WorldModelObstacle& obstacle, const EgoState& ego,
@@ -877,46 +871,32 @@ inline RiskSeverity GradeTtcAndDecelProximity(
       params.safety_dist_m, params.decel_gain, params.response_time_sec);
   const bool independent_decel =
       has_req && HasCurrentLateralOverlap(obstacle, params.ego_half_width_m) &&
-      (req >= params.hard_brake_decel_mps2 || req >= params.critical_decel_mps2);
+      req >= params.hard_brake_decel_mps2;
   if (!inside_ds && !collision && !soft_near && !independent_decel) {
     return RiskSeverity::WARNING;
   }
-  const char* severity_name = "WARNING";
-  RiskSeverity severity = RiskSeverity::WARNING;
   const bool oncoming = IsOncomingObstacle(obstacle, ego);
-  const auto meets_level = [&](double distance_ratio, double decel_threshold,
-                               double ttc_threshold) {
-    const bool gap_hit = BumperGapInsideSafetyDist(
-        obstacle, ego, ego_front_offset_m, params.safety_dist_speed_kph,
-        params.safety_dist_m, params.ego_half_width_m, distance_ratio);
-    const bool decel_hit = has_req && req >= decel_threshold;
-    const bool ttc_hit =
-        (collision || soft_near) && std::isfinite(ttc_threshold) &&
-        ttc_threshold >= 0.0 && ttc <= ttc_threshold;
-    return gap_hit || decel_hit || ttc_hit;
-  };
-  if (meets_level(params.critical_safety_distance_ratio,
-                  params.critical_decel_mps2,
-                  oncoming ? params.oncoming_critical_ttc_sec
-                           : params.critical_ttc_sec)) {
-    severity = RiskSeverity::CRITICAL;
-    severity_name = "CRITICAL";
-  } else if (meets_level(params.imminent_safety_distance_ratio,
-                         params.hard_brake_decel_mps2,
-                         oncoming ? params.oncoming_imminent_ttc_sec
-                                  : params.imminent_ttc_sec)) {
-    severity = RiskSeverity::IMMINENT;
-    severity_name = "IMMINENT";
-  }
+  const double ttc_threshold =
+      oncoming ? params.oncoming_imminent_ttc_sec : params.imminent_ttc_sec;
+  const bool gap_hit = BumperGapInsideSafetyDist(
+      obstacle, ego, ego_front_offset_m, params.safety_dist_speed_kph,
+      params.safety_dist_m, params.ego_half_width_m,
+      params.imminent_safety_distance_ratio);
+  const bool decel_hit = has_req && req >= params.hard_brake_decel_mps2;
+  const bool ttc_hit = (collision || soft_near) &&
+                       std::isfinite(ttc_threshold) && ttc_threshold >= 0.0 &&
+                       ttc <= ttc_threshold;
+  const RiskSeverity severity =
+      (gap_hit || decel_hit || ttc_hit) ? RiskSeverity::IMMINENT
+                                        : RiskSeverity::WARNING;
   AINFO << "fcw grade id=" << obstacle.id << " ttc=" << ttc
         << " warning_ttc=" << params.warning_ttc_sec
         << " imminent_ttc=" << params.imminent_ttc_sec
-        << " critical_ttc=" << params.critical_ttc_sec
         << " gap_inside_ds=" << (inside_ds ? "Y" : "N") << " req_decel=" << req
         << " has_req=" << (has_req ? "Y" : "N")
         << " hard_brake_decel=" << params.hard_brake_decel_mps2
-        << " critical_decel=" << params.critical_decel_mps2
-        << " severity=" << severity_name;
+        << " severity="
+        << (severity == RiskSeverity::IMMINENT ? "IMMINENT" : "WARNING");
   return severity;
 }
 
@@ -1308,7 +1288,7 @@ inline bool PassesCollTtc(bool side_coll, double ttc_coll,
 }
 
 // Merging / cut-in severity. Lateral TTC must be inside the warning band.
-// Under that prerequisite, collision TTC selects CRITICAL then IMMINENT.
+// Under that prerequisite, collision TTC ≤ imminent grades IMMINENT.
 // No collision, or a collision later than the imminent band, stays WARNING.
 template <typename ConfigT>
 inline RiskSeverity GradeMergeCutInSeverity(bool side_coll, double ttc_coll,
@@ -1317,9 +1297,6 @@ inline RiskSeverity GradeMergeCutInSeverity(bool side_coll, double ttc_coll,
   if (!PassesLatTtc(v_close, ttc_lat, config.min_lat_closing_mps,
                     config.warning_ttc_lat_sec)) {
     return RiskSeverity::NONE;
-  }
-  if (PassesCollTtc(side_coll, ttc_coll, config.critical_ttc_coll_sec)) {
-    return RiskSeverity::CRITICAL;
   }
   if (PassesCollTtc(side_coll, ttc_coll, config.imminent_ttc_coll_sec)) {
     return RiskSeverity::IMMINENT;
@@ -1354,11 +1331,7 @@ inline RiskSeverity ClassifiedActionSeverity(
   }
   // Collision overlap alone does not raise IMMINENT; only TTC does.
   constexpr double kImminentTtcSec = 1.5;
-  constexpr double kCriticalTtcSec = 0.8;
   const double ttc_sec = ClassifiedTtcSec(obstacle);
-  if (HasMeaningfulTtc(ttc_sec) && ttc_sec <= kCriticalTtcSec) {
-    return RiskSeverity::CRITICAL;
-  }
   if (HasMeaningfulTtc(ttc_sec) && ttc_sec <= kImminentTtcSec) {
     return RiskSeverity::IMMINENT;
   }
@@ -1421,19 +1394,6 @@ inline RiskSeverity CapLateralObstacleEvidenceSeverity(
     return RiskSeverity::WARNING;
   }
   return severity;
-}
-
-inline bool IsCriticalCollision(RiskSeverity severity,
-                                 const WorldModelObstacle& obstacle,
-                                 double max_ttc_sec) {
-  return severity == RiskSeverity::CRITICAL &&
-         AllowsImminentObstacleEvidence(&obstacle) &&
-         obstacle.collision_info.evaluated &&
-         obstacle.collision_info.has_collision &&
-         obstacle.collision_info.contact_region !=
-             CollisionContactRegion::UNKNOWN &&
-         HasMeaningfulTtc(obstacle.collision_info.ttc_sec) &&
-         obstacle.collision_info.ttc_sec <= max_ttc_sec;
 }
 
 inline bool BetterCollisionCandidate(RiskSeverity severity,

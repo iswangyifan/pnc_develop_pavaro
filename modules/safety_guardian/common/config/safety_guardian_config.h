@@ -36,18 +36,14 @@ struct ControlPermissionConfig {
 struct RiskConfig {
   // Hold after raw trigger drops (alarms + model issues).
   double min_alarm_hold_sec = 1.5;
-  // Only source-qualified, evaluated collision evidence can use this fast path.
-  std::size_t critical_confirm_frames = 1;
   double confirmation_max_gap_sec = 1.0;
   // Ordinary perception vehicles / VRUs must strictly exceed this track count
   // before their evidence may reach IMMINENT. OCC / barriers / leads exempt.
   std::size_t min_obstacle_tracking_times_for_upgrade = 2;
   // Forward gap thresholds relative to the speed-dependent safety distance.
   double imminent_safety_distance_ratio = 1.0;
-  double critical_safety_distance_ratio = 0.5;
   // Oncoming collision grading uses TTC instead of the following-car model.
   double oncoming_imminent_ttc_sec = 2.5;
-  double oncoming_critical_ttc_sec = 1.5;
 };
 
 // ---------------------------------------------------------------------------
@@ -557,12 +553,10 @@ struct FrontVehicleCollisionAlarmConfig {
   // Positive required ego deceleration (m/s^2): hard-brake trigger + IMM
   // floor. Evaluated front collisions bypass the fixed distance gate.
   double hard_brake_decel_mps2 = 3.0;
-  double critical_decel_mps2 = 5.0;
   double hard_brake_distance_m = 60.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
   double imminent_ttc_sec = 2.5;
-  double critical_ttc_sec = 1.5;
   // Crossing FCW requires min < |heading_diff| < max (deg). Filters parallel
   // / oncoming traffic that only clips the crossing polygon. Invalid range
   // (min >= max) disables the gate.
@@ -581,14 +575,12 @@ struct FrontVruCollisionAlarmConfig {
   double ttc_sec = 3.5;
   // Corridor hit OR: bumper gap in [0, this) meters. 0 disables.
   double warning_longitudinal_distance_m = 2.0;
-  // Both levels use gap OR required deceleration OR collision TTC.
+  // Gap OR required deceleration OR collision TTC.
   double hard_brake_decel_mps2 = 3.0;
-  double critical_decel_mps2 = 4.0;
   double hard_brake_distance_m = 25.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
   double imminent_ttc_sec = 2.5;
-  double critical_ttc_sec = 1.5;
   std::size_t consecutive_frames = 2;
 };
 
@@ -610,9 +602,9 @@ struct SideSqueezeAlarmConfig {
   // is not a squeeze scenario.
   double min_ego_speed_mps = 0.2;
   // WARNING: lateral TTC (needs min_lat_closing) or occupancy in
-  // [0, warning_gap] with slow departing. IMMINENT / CRITICAL:
-  //   side-body CollisionInfo TTC < imminent/critical_ttc_coll_sec, OR
-  //   gap in [0, imminent/critical_gap], independent of closing speed.
+  // [0, warning_gap] with slow departing. IMMINENT:
+  //   side-body CollisionInfo TTC < imminent_ttc_coll_sec, OR
+  //   gap in [0, imminent_gap], independent of closing speed.
   // Negative SideGapM is not occupancy.
   // is_static zeros lateral closing so residual vy cannot make TTC.
   // Suppress occupancy when lateral departing speed is too high (not a squeeze).
@@ -627,14 +619,9 @@ struct SideSqueezeAlarmConfig {
   // default 184°~225°; right crossing_min~(180-this) default 45°~176°.
   // Occupancy skips heading. 0 disables.
   double min_inward_heading_deg = 4.0;
-  // Legacy conf compatibility; no longer gates gap-based upgrades.
-  double imminent_closing_mps = 0.05;
-  // Legacy conf compatibility; no longer gates gap-based upgrades.
-  double critical_closing_mps = 0.1;
   double warning_ttc_lat_sec = 3.0;
-  // Kept for conf compatibility; squeeze IMMINENT/CRITICAL no longer use lat TTC.
+  // Kept for conf compatibility; squeeze IMMINENT no longer uses lat TTC.
   double imminent_ttc_lat_sec = 1.5;
-  double critical_ttc_lat_sec = 0.8;
   // Side-body collision requires gap strictly below this limit (meters).
   double side_coll_max_gap_m = 1.0;
   // TTC must also be strictly below the applicable ceiling.
@@ -642,18 +629,9 @@ struct SideSqueezeAlarmConfig {
   // Additional strict TTC ceiling when the obstacle front has not passed
   // the ego front bumper (including equality). Capped by imminent TTC.
   double not_past_front_ttc_coll_sec = 0.6;
-  double critical_ttc_coll_sec = 0.8;
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.50;
-  double critical_gap_m = 0.30;
-  // Occupancy gap (stationary / slow) is "already hugging the body" with a
-  // non-negative SideGapM. When true, occupancy uses only the 2 m high-risk
-  // side band (no longitudinal extend) and does not require the wide
-  // ego_left/right_area. Soft lateral TTC still requires the wide side band
-  // so approaching traffic remains covered; is_static targets do not use TTC.
-  // When false, occupancy falls back to the wide side band only.
-  bool occupancy_require_high_risk_area = true;
   // Crossing / perpendicular traffic is not a squeeze partner. Skip when
   // min < |heading_diff| < max. Same-direction and oncoming stay eligible.
   double crossing_heading_min_deg = 45.0;
@@ -661,8 +639,6 @@ struct SideSqueezeAlarmConfig {
   // Bumper-to-bumper gap opening along ego-x. Skip when the gap is increasing
   // faster than this. Alongside overlap is never treated as departing.
   double min_lon_departing_mps = 0.5;
-  // Same-target POTENTIAL_CUT_IN this frame → skip squeeze HMI / ledger.
-  bool suppress_when_potential_cut_in = true;
   // History-fit closing upgrade: side body-collision TTC below
   // fit_closing_ttc_coll_sec, gap below fit_closing_max_gap_m, valid Frenet
   // fit and fitted |l_dot| toward ego at least fit_closing_min_lat_mps for
@@ -681,7 +657,7 @@ struct SideMergingAlarmConfig {
   std::size_t consecutive_frames = 2;
   // Only alarm when SceneRecognition ramp is APPROACH/ON.
   bool require_lane_merge_context = true;
-  // Kinematics gate (required for WARNING / IMMINENT / CRITICAL).
+  // Kinematics gate (required for WARNING / IMMINENT).
   double min_lat_closing_mps = 0.35;
   // Subtracted from SideGapM before ttc_lat = remaining / v_close.
   double lat_ttc_safety_margin_m = 0.1;
@@ -694,11 +670,9 @@ struct SideMergingAlarmConfig {
   double min_speed_mps = 1.0;
   double same_direction_heading_deg = 60.0;
   // Lateral TTC must be within warning_ttc_lat_sec. Under that,
-  // collision TTC ≤ critical_ttc_coll_sec is CRITICAL, and
   // collision TTC ≤ imminent_ttc_coll_sec is IMMINENT. Otherwise WARNING.
   double warning_ttc_lat_sec = 3.0;
   double imminent_ttc_coll_sec = 2.0;
-  double critical_ttc_coll_sec = 1.5;
   // Same-target POTENTIAL_CUT_IN this frame → skip merging HMI / ledger.
   bool suppress_when_potential_cut_in = true;
 };
@@ -710,16 +684,10 @@ struct SideVruAlarmConfig {
   std::size_t consecutive_frames = 2;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
-  // Presence in ego_*_high_risk_area is WARNING. IMMINENT / CRITICAL upgrade
-  // via gap alone or side/corner CollisionInfo TTC.
-  // Legacy conf compatibility; no longer gates gap-based upgrades.
-  double imminent_closing_mps = 0.05;
-  // Legacy conf compatibility; no longer gates gap-based upgrades.
-  double critical_closing_mps = 0.1;
+  // Presence in ego_*_high_risk_area is WARNING. IMMINENT upgrade via gap
+  // alone or side/corner CollisionInfo TTC.
   double imminent_gap_m = 0.50;
-  double critical_gap_m = 0.30;
   double imminent_ttc_coll_sec = 2.0;
-  double critical_ttc_coll_sec = 1.5;
   // VRU wholly ahead of the ego front (or behind the rear) with the bumper gap
   // opening faster than this stays WARNING. Negative disables.
   double min_lon_departing_mps = 0.5;
@@ -736,11 +704,9 @@ struct RearFastApproachingAlarmConfig {
   // (trailer rear when jointed) to the obstacle forward face. WARNING
   // latch requires gap TTC < ttc_sec (plus deviation + same side).
   double ttc_sec = 4.0;
-  // Under WARNING premise: CollisionInfo TTC selects ledger severity.
-  // CRITICAL ≤ critical_ttc_coll_sec; IMMINENT ≤ imminent_ttc_coll_sec;
-  // otherwise WARNING. IMM+ can be Action primary; braking allowed.
+  // Collision-TTC IMMINENT threshold under the WARNING premise. Evidence is
+  // currently forced to WARNING regardless of collision TTC; keep for upgrade.
   double imminent_ttc_coll_sec = 2.0;
-  double critical_ttc_coll_sec = 1.5;
   double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 2;
   // Deviation side is the first enabled cue that has a side. Priority:
@@ -815,13 +781,12 @@ struct PotentialCutInAlarmConfig {
   //          OR occupancy: 0 ≤ SideGapM ≤ warning_gap_m (no lat-closing gate).
   // s_at_lat = SL_s + vel_x_rel * ttc_lat must stay within
   // ego_front_offset + v_ego * warning_arrival_thw_sec (filters far overtakes).
-  // IMMINENT / CRITICAL also require lateral TTC within warning_ttc_lat_sec,
-  // then collision TTC selects the grade.
+  // IMMINENT also requires lateral TTC within warning_ttc_lat_sec, then
+  // collision TTC ≤ imminent_ttc_coll_sec.
   double warning_ttc_lat_sec = 3.0;
   double warning_arrival_thw_sec = 3.0;
   double warning_gap_m = 0.5;
   double imminent_ttc_coll_sec = 2.0;
-  double critical_ttc_coll_sec = 1.5;
 };
 
 struct WrongWayVehicleAlarmConfig {
@@ -836,14 +801,13 @@ struct WrongWayVehicleAlarmConfig {
   // Required for every candidate that already passed speed + heading; is_static
   // does not skip intercept.
   double ttc_sec = 3.0;
-  // Both levels use forward gap OR required decel OR collision TTC.
+  // Gap OR required decel OR collision TTC.
   // Evaluated collisions bypass hard-brake proximity.
   double hard_brake_decel_mps2 = 3.0;
-  double critical_decel_mps2 = 5.0;
-  // TTC branches use the same predicate with different level thresholds.
-  double imminent_ttc_sec = 2.5;
-  double critical_ttc_sec = 1.5;
   double hard_brake_distance_m = 40.0;
+  // Overlap TTC <= this grades IMMINENT (OR with hard_brake_decel).
+  // < 0 disables. Oncoming uses risk.oncoming_imminent_ttc_sec.
+  double imminent_ttc_sec = 2.5;
   std::size_t consecutive_frames = 2;
 };
 
@@ -878,11 +842,8 @@ struct PlatoonSafetyConfig {
   double warning_longitudinal_distance_m = 2.0;
   // IMMINENT required-decel floor (m/s^2); same role as FCW hard_brake_decel.
   double hard_brake_decel_mps2 = 3.0;
-  // CRITICAL required-decel floor (m/s^2).
-  double critical_decel_mps2 = 5.0;
-  // TTC branches use the same predicate with different level thresholds.
+  // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   double imminent_ttc_sec = 2.5;
-  double critical_ttc_sec = 1.5;
   // Fixed distance for the soft-TTC fallback (same as FCW).
   double hard_brake_distance_m = 40.0;
   std::size_t consecutive_frames = 2;

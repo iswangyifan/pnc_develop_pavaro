@@ -363,14 +363,8 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
               classified_alarm::GradeTtcAndDecelProximity(
                   obstacle, ego, ego_front_offset_m, grade_params),
               &obstacle);
-      const bool critical =
-          classified_alarm::HasEvaluatedFrontCollision(obstacle) &&
-          classified_alarm::IsCriticalCollision(severity, obstacle,
-                                                config.ttc_sec) &&
-          obstacle.collision_info.ttc_sec < config.ttc_sec;
-      const bool confirmed = confirmation_.Observe(
-          obstacle.id, required_frames, critical,
-          root_config.risk.critical_confirm_frames);
+      const bool confirmed =
+          confirmation_.Observe(obstacle.id, required_frames);
       if (confirmed && classified_alarm::BetterCollisionCandidate(
                            severity, obstacle, best_severity, best_obstacle)) {
         best_obstacle = &obstacle;

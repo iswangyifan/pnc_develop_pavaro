@@ -50,7 +50,6 @@ SafetyGuardianConfig MakeConfig() {
   alarm->ttc_sec = 4.0;
   alarm->warning_longitudinal_distance_m = 2.0;
   alarm->hard_brake_decel_mps2 = 3.0;
-  alarm->critical_decel_mps2 = 4.0;
   alarm->hard_brake_distance_m = 25.0;
   alarm->imminent_ttc_sec = 2.5;
   alarm->consecutive_frames = 3;
@@ -492,8 +491,8 @@ void TestVruBumperGapInsideSafetyDistWithoutCorridorLatches() {
              "VRU 2.5 m bumper gap < d_s should latch without corridor or TTC");
   const auto* evidence = FindClassified(frame, RiskType::FRONT_VRU);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::CRITICAL,
-             "VRU 2.5 m gap inside d_s with large req grades CRITICAL");
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "VRU 2.5 m gap inside d_s with large req grades IMMINENT");
 }
 
 }  // namespace

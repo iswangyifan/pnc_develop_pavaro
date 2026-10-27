@@ -559,7 +559,6 @@ void TestAllConfirmedVehiclesContributeBrake() {
   for (const bool reverse_order : {false, true}) {
     auto config = TestConfig();
     config.classified_risk.front_vehicle_collision.consecutive_frames = 1;
-    config.risk.critical_confirm_frames = 1;
     Frame frame;
     InitFrame(&frame, config);
     auto faster = Box(10.0, 0.0, false);

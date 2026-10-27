@@ -39,7 +39,6 @@ std::shared_ptr<DependencyInjector> MakeInjector(bool observer = false) {
   config.platoon_safety.enabled = false;
   config.platoon_safety.observer_emergency_confirm_enabled = observer;
   config.classified_risk.side_squeeze.consecutive_frames = 1;
-  config.risk.critical_confirm_frames = 1;
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
   injector->internal()->set_config(config);
