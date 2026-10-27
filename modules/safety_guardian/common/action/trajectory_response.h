@@ -61,16 +61,15 @@ struct LateralLInterval {
 // plus matching static obstacles at t = 0 only, plus hard road boundaries
 // and OCC guardrail polylines. Other OCC polygons are ignored. At each t,
 // predicted obstacle poses are brought into the current ego frame and tested
-// against [rear_bumper - 5m, front_bumper + max(5m, v * 0.5s)] for
-// movers/boundaries/guardrails; statics use front_bumper + max(5m, v * 3s).
-// window_back_m / window_front_m store the rear pad and the moving/boundary
-// front margin.
+// against [rear_bumper - 5m, front_bumper + max(3m, v * 0.5s)] for movers;
+// statics/boundaries/guardrails use front_bumper + max(3m, v * 3s).
+// window_back_m / window_front_m store the rear pad and the moving front margin.
 struct LateralFreeLSpace {
   bool valid = false;
   std::string invalid_reason;
   double ego_s_m = 0.0;
   double window_back_m = 5.0;
-  double window_front_m = 5.0;
+  double window_front_m = 3.0;
   double horizon_sec = 2.0;
   double sample_dt_sec = 0.2;
   int sample_count = 0;

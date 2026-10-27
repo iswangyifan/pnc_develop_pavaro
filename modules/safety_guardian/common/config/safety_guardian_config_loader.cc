@@ -332,9 +332,9 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &config->risk.confirmation_max_gap_sec,
                        line_num, error_message);
   }
-  if (key == "risk.min_obstacle_tracking_time_for_upgrade_sec") {
-    return ApplyDouble(
-        key, value, &config->risk.min_obstacle_tracking_time_for_upgrade_sec,
+  if (key == "risk.min_obstacle_tracking_times_for_upgrade") {
+    return ApplySize(
+        key, value, &config->risk.min_obstacle_tracking_times_for_upgrade,
         line_num, error_message);
   }
   if (key == "risk.imminent_safety_distance_ratio") {
@@ -1865,6 +1865,27 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.min_lon_departing_mps,
                        line_num, error_message);
   }
+  if (key == "classified_risk.side_squeeze.fit_closing_enabled") {
+    return ApplyBool(key, value, &side_squeeze.fit_closing_enabled, line_num,
+                     error_message);
+  }
+  if (key == "classified_risk.side_squeeze.fit_closing_ttc_coll_sec") {
+    return ApplyDouble(key, value, &side_squeeze.fit_closing_ttc_coll_sec,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.fit_closing_max_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.fit_closing_max_gap_m,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.fit_closing_min_lat_mps") {
+    return ApplyDouble(key, value, &side_squeeze.fit_closing_min_lat_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.fit_closing_consecutive_frames") {
+    return ApplySize(key, value,
+                     &side_squeeze.fit_closing_consecutive_frames, line_num,
+                     error_message);
+  }
 
   auto &side_merging = config->classified_risk.side_merging;
   if (key == "classified_risk.side_merging.enabled") {
@@ -1928,6 +1949,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.side_vru.enabled") {
     return ApplyBool(key, value, &side_vru.enabled, line_num, error_message);
   }
+  if (key == "classified_risk.side_vru.upgrade_enabled") {
+    return ApplyBool(key, value, &side_vru.upgrade_enabled, line_num,
+                     error_message);
+  }
   if (key == "classified_risk.side_vru.consecutive_frames") {
     return ApplySize(key, value, &side_vru.consecutive_frames, line_num,
                      error_message);
@@ -1958,6 +1983,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.side_vru.critical_ttc_coll_sec") {
     return ApplyDouble(key, value, &side_vru.critical_ttc_coll_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_vru.min_lon_departing_mps") {
+    return ApplyDouble(key, value, &side_vru.min_lon_departing_mps, line_num,
                        error_message);
   }
 
@@ -2362,6 +2391,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
       return false;
     }
     lateral_escape.occupied_boundary_closing_time_sec = seconds;
+    return true;
+  }
+  if (key == "lateral_escape.front_window_min_m") {
+    double meters = 0.0;
+    if (!ApplyDouble(key, value, &meters, line_num, error_message)) {
+      return false;
+    }
+    if (!std::isfinite(meters) || meters < 0.0) {
+      if (error_message != nullptr) {
+        *error_message = key + " must be finite and nonnegative";
+      }
+      return false;
+    }
+    lateral_escape.front_window_min_m = meters;
     return true;
   }
   if (key == "lateral_escape.tight_curve_brake_only.enabled") {
@@ -2863,8 +2906,6 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     return false;
   }
   if (risk.critical_confirm_frames == 0 ||
-      !std::isfinite(risk.min_obstacle_tracking_time_for_upgrade_sec) ||
-      risk.min_obstacle_tracking_time_for_upgrade_sec < 0.0 ||
       !std::isfinite(risk.confirmation_max_gap_sec) ||
       risk.confirmation_max_gap_sec <= 0.0 ||
       !std::isfinite(risk.imminent_safety_distance_ratio) ||

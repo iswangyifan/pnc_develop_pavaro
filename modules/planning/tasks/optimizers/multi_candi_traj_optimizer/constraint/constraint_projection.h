@@ -63,6 +63,10 @@ class ConstraintProjection {
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const std::vector<State>& X_ref);
 
+  // 按 X 的位姿重建硬边界半平面：牵引车四角对真实边界折线逐点线性化。路沿只
+  // 和位置有关，车减速、横移后约束要跟着车走，所以求解器会按当前轨迹再调几次。
+  void UpdateHardBoundaryPlanes(const std::vector<State>& X);
+
   bool ProjectControl(const std::vector<Control>& U_traj,
                       AdmmData* const admm_data);
 
@@ -81,9 +85,9 @@ class ConstraintProjection {
   double MaxPenetration(const std::vector<State>& X, bool geo = false,
                         std::vector<double>* const step_depth = nullptr);
 
-  // 把种子投到挤压车的墙内，速度不动、航向按新位置重算。种子往它身上走时
-  // ADMM 从种子拉不了这么远，得先让种子守住原侧。BuildStepConstraints 之后
-  // 调用；种子没压墙返回 false、不改动。
+  // 把种子投到挤压车的墙内和硬边界内，速度不动、航向按新位置重算。种子往它
+  // 身上走、或压着路沿走时，ADMM 从种子拉不了这么远，跟踪代价还一直往外拽，
+  // 得先让种子守住。BuildStepConstraints 之后调用；种子都没压返回 false、不改动。
   bool ShapeReference(std::vector<State>* X_ref) const;
 
   // X 越过障碍物墙（含退让后的）的最大量，米。墙才是投影真正执行的要求：墙按
@@ -114,7 +118,8 @@ class ConstraintProjection {
     double lane = 0.0;
     // 超出避让上限的量，只报不拒。
     double avoid = 0.0;
-    // 出硬边界（路沿/护栏/自然边界/沟）的量，不扣种子；前 3 s 的算进 excess。
+    // 车身四角离真实硬边界（路沿/护栏/自然边界/沟）不足 0.5 m 间距的量，不扣
+    // 种子；前 3 s 越过边界本身的才算进 excess 拒掉。
     double hard = 0.0;
     // 车身按输出航向摆放还会多伸出多少。约束按种子航向线性化，只报不判。
     double heading_extra = 0.0;
@@ -126,8 +131,10 @@ class ConstraintProjection {
     double worst_seed = 0.0;   // 建约束用的种子在这一步的越界量
     double worst_psi = 0.0;    // 输出航向与道路的夹角，rad
   };
-  // 没有有效边界时三个量都置 inf 并拒。
-  RoadCheck CheckRoadViolation(const std::vector<State>& X) const;
+  // 没有有效边界时三个量都置 inf 并拒。exact_hard 为 false 时硬边界按当前半平
+  // 面量，迭代中判收敛用；出口验收要传 true，按真实折线量。
+  RoadCheck CheckRoadViolation(const std::vector<State>& X,
+                               bool exact_hard = false) const;
 
   // 上一次 z-update 中半平面交集为空的步数。
   int infeasible_steps() const { return infeasible_steps_; }
@@ -319,10 +326,6 @@ class ConstraintProjection {
     Position proj_normal = Position::Zero();
     // 路宽是不是来自地图车道。编队虚拟线的路宽是拍出来的，不算硬安全边界。
     bool road_from_map = false;
-    // 硬边界（路沿/护栏/自然边界/沟）给的区间，绝对 l，没有的一侧为 ±inf。
-    // 种子出界也不停用，验收不扣种子越界。
-    double hard_min = -std::numeric_limits<double>::infinity();
-    double hard_max = std::numeric_limits<double>::infinity();
   };
 
   // 以 xy_point 为后轴中心、ego_heading 为航向解出两组边界。地图路沿由四个车
@@ -381,11 +384,6 @@ class ConstraintProjection {
     bool has_bound = false;
     // road_lo/road_hi 来自地图才是硬边界，出口验收只认这种。
     bool road_hard = false;
-    // 硬边界那层（n·x），路沿停用后也照样建、照样验。
-    bool has_hard_lo = false;
-    bool has_hard_hi = false;
-    double hard_lo = 0.0;
-    double hard_hi = 0.0;
     // 建约束时种子在这一步的法向投影，排查越界时用来对比输出。
     double seed_proj = 0.0;
     // 建约束时车身相对道路的左右伸出，用来估算输出航向下会多出多少。
@@ -411,6 +409,37 @@ class ConstraintProjection {
   static bool IsStationary(const ConstraintObstacle& obs);
   // 路沿、护栏、自然边界、沟是硬边界，领航车出过也不能跟。
   static bool IsHardRoadBoundary(const pnc::RoadBoundaryPointType type);
+
+  // 一侧真实边界折线里本候选够得着的一段。road_on_right 表示顺着点序走路在
+  // 右手边。
+  struct HardBoundarySide {
+    std::vector<Position> points;
+    std::vector<pnc::RoadBoundaryPointType> types;
+    bool road_on_right = true;
+    // 起点车身已越过硬间距的量，按道路恢复的节奏放开。
+    double initial_violation = 0.0;
+  };
+  // 取本帧边界折线、定方向、算起点越界量，BuildStepConstraints 里调。
+  void PrepareHardBoundary(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      const std::vector<State>& X_ref);
+  // 点 c 到一侧边界的有向距离（路内为正）和把它推回路内的单位法向。最近点
+  // 不是硬类型时返回 false。
+  static bool HardBoundaryDistance(const HardBoundarySide& side,
+                                   const Position& c, double* const dist,
+                                   Position* const n);
+  // 牵引车四角相对后轴的偏移，按航向 theta 摆好。
+  void TractorCornerOffsets(double theta,
+                            std::vector<Position>* const offsets) const;
+  // 第 step 步允许多越的量（起点就越界时）。
+  double HardAllowance(const HardBoundarySide& side, int step) const {
+    return side.initial_violation * RecoveryDecay(step);
+  }
+  std::vector<HardBoundarySide> hard_sides_;
+  // 每步的硬边界半平面，投影时和 step_half_planes_ 一起解。
+  std::vector<std::vector<HalfPlane>> step_hard_planes_;
+  // 投影时拼两组半平面用，免得每轮分配。
+  std::vector<HalfPlane> plane_buffer_;
 
   std::vector<ConstraintObstacle> obstacles_;
 

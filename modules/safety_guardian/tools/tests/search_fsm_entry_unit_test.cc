@@ -960,104 +960,130 @@ void TestMixedRoadAndObstacleBraking(Check check) {
 }
 
 template <typename Check>
-void TestSeparationBrakeSurvivesEvidenceLoss(Check check) {
+void TestSqueezeSeparationTime(Check check) {
   SafetyGuardianConfig config;
+  config.ego_geometry.ego_front_offset_m = 6.0;
+  config.ego_geometry.ego_rear_offset_m = 2.0;
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
   injector->internal()->set_config(config);
-  TrajectorySearchTask search(injector);
-  TrajectoryTrackingTask tracking(injector);
-  auto sample = [&](uint64_t sequence, double x, bool evidence,
-                    bool missing = false, bool front = false,
-                    bool planning_blocked = false,
-                    bool planning_available = true) {
-    auto base = MakeRoadExitFrame(config, 3.0);
-    Frame frame;
-    frame.Init(sequence, 10.0 + sequence * 0.1, InputSnapshot{});
-    *frame.mutable_ego_model() = base.ego_model();
-    *frame.mutable_world_model() = base.world_model();
-    if (!planning_available) {
-      frame.mutable_ego_model()->planning_ego_predicted_trajectory = {};
-    }
-    if (!missing) {
-      WorldModelObstacle target;
-      target.id = 7711;
-      target.x = x;
-      target.y = 4.0;
-      target.length = 4.0;
-      target.width = 2.0;
-      frame.mutable_world_model()->processed_prediction_obstacles.push_back(target);
-    }
-    if (planning_blocked) {
-      WorldModelObstacle blocker;
-      blocker.id = 9922;
-      blocker.x = 12.0;
-      blocker.length = 4.0;
-      blocker.width = 2.0;
-      blocker.is_static = true;
-      frame.mutable_world_model()->processed_prediction_obstacles.push_back(blocker);
-    }
-    if (evidence) {
-      RiskEvidence risk;
-      risk.type = RiskType::SIDE_SQUEEZE;
-      risk.severity = RiskSeverity::IMMINENT;
-      risk.evidence_id = "original_squeeze";
-      ObstacleNearDetails details;
-      details.obstacle_id = 7711;
-      details.hit_left = true;
-      risk.details = details;
-      frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(risk);
-    }
-    if (front) {
-      RiskEvidence risk;
-      risk.type = RiskType::FRONT_VEHICLE;
-      risk.severity = RiskSeverity::CRITICAL;
-      risk.evidence_id = "fresh_front";
-      ObstacleCollisionDetails details;
-      details.obstacle_id = 9911;
-      risk.details = details;  // Confirmed request with unavailable gap: failsafe.
-      frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(risk);
-    }
-    GuardianOutput output;
-    check(search.Execute(&frame, &output) && tracking.Execute(&frame, &output),
-          "separation-brake search and output execute");
-    return output;
+  TrajectorySearchTask task(injector);
+  uint64_t sequence = 0;
+  auto sample = [&](double x, double vx, double ego_speed = 10.0,
+                    double length = 4.0) {
+    ++sequence;
+    auto frame =
+        MakeRoadExitFrame(config, 3.0, false, sequence, 10.0 + sequence * 0.1);
+    frame.mutable_ego_model()->state.speed_mps = ego_speed;
+    WorldModelObstacle target;
+    target.id = 7711;
+    target.x = x;
+    target.y = 3.0;
+    target.length = length;
+    target.width = 2.0;
+    target.vx = vx;
+    frame.mutable_world_model()->processed_prediction_obstacles.push_back(
+        target);
+    RiskEvidence evidence;
+    evidence.type = RiskType::SIDE_SQUEEZE;
+    evidence.severity = RiskSeverity::IMMINENT;
+    evidence.evidence_id = "squeeze";
+    ObstacleNearDetails details;
+    details.obstacle_id = target.id;
+    details.hit_left = true;
+    evidence.details = details;
+    frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
+    return frame;
   };
-  check(sample(1, 7.0, true).decelerate == -3.0,
-        "side-front squeeze starts separation brake");
-  for (uint64_t seq = 2; seq <= 10; ++seq) {
-    const auto output = sample(seq, seq == 7 ? 0.0 : 7.0,
-                               false, seq == 4, seq == 5);
-    check(output.decelerate_isvalid &&
-              output.decelerate == (seq == 5 ? -5.0 : -3.0) &&
-              output.controlling_evidence_id ==
-                  (seq == 5 ? "fresh_front" : "original_squeeze") &&
-              injector->internal()->search_fsm_state() == SearchFsmState::ACTIVE &&
-              injector->internal()->planning_clear_exit_count() == 0,
-          "minimum one-second hold survives evidence loss, dropout and target movement");
+  struct Case {
+    const char* name;
+    double x, vx, ego_speed, length, brake;
+  };
+  const Case cases[] = {
+      {"fast natural separation", 5, 13, 10, 4, 0},
+      {"exactly two seconds does not brake", 5, 11.5, 10, 4, 0},
+      {"above two seconds and braking helps", 5, 11.49, 10, 4, 3},
+      {"below two seconds does not brake", 5, 11.51, 10, 4, 0},
+      {"equal speeds separate with braking", 5, 10, 10, 4, 3},
+      {"slightly slower target benefits from braking", 5, 9.8, 10, 4, 3},
+      {"braking prolongs an ongoing overtake", 5, 6, 10, 4, 0},
+      {"short overtake needs no brake", 5, 0, 10, 4, 0},
+      {"stationary pair gains nothing from braking", 5, 0, 0, 4, 0},
+      {"stopped ego gains nothing from braking", 5, 1, 0, 4, 0},
+      {"ego stops beside stationary target", 5, 0, 1, 4, 0},
+      {"separation after ego stop is slower", 5, 0.1, 1, 4, 0},
+      {"target front equals ego front", 4, 10, 10, 4, 0},
+      {"target front remains behind ego front", 3, 10, 10, 4, 0},
+      {"body intervals only touch", 8, 10, 10, 4, 0},
+      {"already longitudinally separated", 10, 10, 10, 4, 0},
+      {"front extent qualifies even with center behind ego", -1, 10, 10, 16, 3},
+      {"frame 32 fast adjacent truck", 8.726165, 17.035387, 12.871094,
+       14.097845, 0},
+  };
+  for (const auto& test : cases) {
+    auto frame = sample(test.x, test.vx, test.ego_speed, test.length);
+    check(TrajectorySearchTaskTestPeer::Update(&task, frame) == test.brake,
+          test.name);
   }
-  check(sample(11, 10.0, false, false, false, true).decelerate == -3.0,
-        "after one second collision with another target retains braking");
-  check(sample(12, 10.0, false, false, false, false, false).decelerate == -3.0,
-        "unavailable planning after one second cannot release braking");
-  check(!sample(13, 10.0, false).decelerate_isvalid &&
-            injector->internal()->search_fsm_state() == SearchFsmState::ACTIVE &&
-            injector->internal()->planning_clear_exit_count() == 1,
-        "safe planning immediately removes braking and starts normal exit confirmation");
-  check(sample(14, 10.0, false, false, false, true).decelerate == -3.0,
-        "planning collision during exit confirmation restores three-mps2 braking");
-  for (uint64_t seq = 15; seq <= 17; ++seq) {
-    check(!sample(seq, 10.0, false, seq == 16).decelerate_isvalid,
-          "safe planning removes all retained braking without a ramp or gap requirement");
-    check(injector->internal()->search_fsm_state() ==
-              (seq == 17 ? SearchFsmState::IDLE : SearchFsmState::ACTIVE),
-          "handback still requires the original three planning-clear frames");
-  }
-  check(injector->internal()->search_fsm_state() == SearchFsmState::IDLE,
-        "normal planning-clear confirmation exits after timed brake release");
-  check(sample(18, 7.0, true).decelerate == -3.0 &&
-            sample(19, 10.0, false).decelerate == -3.0,
-        "immediate reentry after handback starts a fresh minimum hold");
+  auto slow = sample(5, 10);
+  check(TrajectorySearchTaskTestPeer::Update(&task, slow) == 3,
+        "long parallel starts three-mps2 separation brake");
+  auto fast = sample(5, 13);
+  check(TrajectorySearchTaskTestPeer::Update(&task, fast) == 0,
+        "new short parallel releases without the old one-second latch");
+  auto blocked = sample(5, 13);
+  auto* collision =
+      &blocked.mutable_safety_codriver_model()->planning_path_collision;
+  collision->evaluated = true;
+  collision->frame_sequence_num = blocked.sequence_num();
+  collision->trajectory_available = true;
+  collision->has_imminent_collision = true;
+  check(TrajectorySearchTaskTestPeer::Update(&task, blocked) == 0,
+        "planning collision does not override the parallel-time condition");
+  auto missing = sample(5, 10);
+  missing.mutable_world_model()->processed_prediction_obstacles.clear();
+  check(TrajectorySearchTaskTestPeer::Update(&task, missing) == 0,
+        "missing target does not retain a stale separation brake");
+  auto no_evidence = sample(5, 10);
+  no_evidence.mutable_safety_codriver_model()->risk_ledger.Clear();
+  check(TrajectorySearchTaskTestPeer::Update(&task, no_evidence) == 0,
+        "missing squeeze evidence releases separation brake");
+  auto inactive = sample(5, 10);
+  check(TrajectorySearchTaskTestPeer::Update(&task, inactive, false) == 0,
+        "inactive response cannot add separation brake");
+  auto multiple = sample(5, 13);
+  WorldModelObstacle second =
+      multiple.world_model().processed_prediction_obstacles.front();
+  second.id = 8822;
+  second.vx = 10;
+  multiple.mutable_world_model()->processed_prediction_obstacles.push_back(
+      second);
+  RiskEvidence other;
+  other.type = RiskType::SIDE_SQUEEZE;
+  other.severity = RiskSeverity::IMMINENT;
+  ObstacleNearDetails details;
+  details.obstacle_id = second.id;
+  details.hit_left = true;
+  other.details = details;
+  multiple.mutable_safety_codriver_model()->risk_ledger.AddEvidence(other);
+  check(TrajectorySearchTaskTestPeer::Update(&task, multiple) == 3,
+        "a fast-separating target does not mask another long-parallel target");
+  auto warning = sample(5, 10);
+  warning.mutable_safety_codriver_model()->risk_ledger.Clear();
+  other.severity = RiskSeverity::WARNING;
+  details.obstacle_id = 7711;
+  other.details = details;
+  warning.mutable_safety_codriver_model()->risk_ledger.AddEvidence(other);
+  check(TrajectorySearchTaskTestPeer::Update(&task, warning) == 0,
+        "warning squeeze does not gain a new brake request");
+  auto foreign = sample(5, 10);
+  foreign.mutable_safety_codriver_model()->risk_ledger.Clear();
+  other.type = RiskType::FRONT_VEHICLE;
+  other.severity = RiskSeverity::IMMINENT;
+  foreign.mutable_safety_codriver_model()->risk_ledger.AddEvidence(other);
+  check(TrajectorySearchTaskTestPeer::Update(&task, foreign) == 0,
+        "separation rule does not consume independent front risk");
+  task.Reset();
 }
 
 template <typename Check>
@@ -1373,7 +1399,7 @@ int main() {
   TestTimedPlanningZeroPose(check);
   TestRoadHandbackDoesNotCreateBrake(check);
   TestMixedRoadAndObstacleBraking(check);
-  TestSeparationBrakeSurvivesEvidenceLoss(check);
+  TestSqueezeSeparationTime(check);
   check(UpdateSearchFsm(frame, &internal) == SearchFsmState::IDLE, "no evidence stays idle");
   frame.set_sequence_num(2);
   RiskEvidence warning;
@@ -1530,67 +1556,5 @@ int main() {
       .action_workspace.selected_trajectory();
   check(!no_risk_selected.valid && no_risk_selected.deceleration_mps2 == 0.0,
         "ACTIVE tight curve alone cannot force maximum brake without evidence");
-  auto separation_injector = std::make_shared<DependencyInjector>();
-  separation_injector->internal()->Init();
-  TrajectorySearchTask separation_task(separation_injector);
-  auto separation_frame = [&](double time, double x, double vx, uint32_t id,
-                              bool planning_available = true,
-                              bool planning_blocked = false) {
-    auto sample = MakeRoadExitFrame(separation_injector->internal()->config(),
-                                    3.0, false,
-                                    static_cast<uint64_t>(time * 1000), time);
-    if (!planning_available) {
-      sample.mutable_ego_model()->planning_ego_predicted_trajectory = {};
-    }
-    WorldModelObstacle target;
-    target.id = id;
-    target.x = x;
-    target.y = 3.0;
-    target.length = 4.0;
-    target.width = 2.0;
-    target.vx = vx;
-    sample.mutable_world_model()->processed_prediction_obstacles.push_back(target);
-    if (planning_blocked) {
-      WorldModelObstacle blocker;
-      blocker.id = 9922;
-      blocker.x = 12.0;
-      blocker.length = 4.0;
-      blocker.width = 2.0;
-      blocker.is_static = true;
-      sample.mutable_world_model()->processed_prediction_obstacles.push_back(blocker);
-    }
-    RiskEvidence evidence;
-    evidence.type = RiskType::SIDE_SQUEEZE;
-    evidence.severity = RiskSeverity::IMMINENT;
-    ObstacleNearDetails details;
-    details.obstacle_id = id;
-    evidence.details = details;
-    sample.mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
-    return TrajectorySearchTaskTestPeer::Update(&separation_task, sample);
-  };
-  check(separation_frame(0.9, 0.0, 12.0, 7711) == 0.0,
-        "pure lateral faster squeeze does not force separation braking");
-  check(separation_frame(1.0, 7.0, 9.0, 7711) == 3.0,
-        "slower side-front vehicle also acquires separation brake");
-  check(separation_frame(1.1, 7.0, 12.0, 7711) == 3.0,
-        "evidence refresh does not bypass minimum brake hold");
-  check(separation_frame(1.2, 30.0, 12.0, 8822) == 3.0,
-        "a changed target does not restart or end the minimum hold");
-  check(separation_frame(1.999, 0.0, 12.0, 7711) == 3.0,
-        "target becoming purely lateral cannot release before one second");
-  check(separation_frame(2.0, 10.0, 0.0, 7711) == 0.0,
-        "at one second safe planning immediately releases braking with a stationary nearby target");
-  check(separation_frame(2.1, 10.0, 0.0, 7711, true, true) == 3.0,
-        "planning collision restores the braking floor");
-  check(separation_frame(2.2, 10.0, 0.0, 7711, false) == 3.0,
-        "missing planning trajectory retains the braking floor");
-  check(separation_frame(2.3, 10.0, 0.0, 7711) == 0.0,
-        "safe planning immediately releases braking without restarting the one-second timer");
-  check(separation_frame(1.0, 10.0, 0.0, 7711) == 3.0 &&
-            separation_frame(1.9, 10.0, 0.0, 7711) == 3.0,
-        "clock rollback restarts the minimum hold instead of allowing early release");
-  separation_task.Reset();
-  check(separation_frame(2.0, 0.0, 12.0, 7711) == 0.0,
-        "episode reset clears locked target and brake floor");
   return failures ? 1 : 0;
 }

@@ -140,8 +140,14 @@ class ReferenceLineProvider {
       const google::protobuf::RepeatedPtrField<Point2D>& right_boundary,
       const google::protobuf::RepeatedField<int>& right_types);
 
+  // 自车所在车道（中心线离自车最近）左右车道线有一根 quality 为 0。
+  bool IsEgoLaneMarkingInvalid(const pnc::EmLanes& em_lanes);
+
   // 求每个参考点到真实道路边界的左右宽度和边界类型。
   void CalculateRoadBoundary(ReferenceLine* const reference_line) const;
+
+  // 本帧左右边界折线原样打包，两侧都没有返回 nullptr。
+  std::shared_ptr<const RoadBoundaryGeometry> BuildRoadBoundaryGeometry() const;
 
   // 点到边界折线的最近距离：index 是最近的线段，ratio 是最近点在线段上的
   // 位置（0 起点、1 终点）。

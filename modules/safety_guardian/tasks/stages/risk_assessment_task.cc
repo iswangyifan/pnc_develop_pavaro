@@ -9,6 +9,7 @@
 #include <string>
 
 #include "common/logger.h"
+#include "common/risk/rear_collision_gate.h"
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_identity.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
@@ -22,7 +23,7 @@ namespace deepway {
 namespace safety_guardian {
 namespace {
 
-bool IsTrackingTimeLimitedType(WorldModelObstacle::ObstacleType type) {
+bool IsTrackingCountLimitedType(WorldModelObstacle::ObstacleType type) {
   using Type = WorldModelObstacle::ObstacleType;
   return type == Type::VEHICLE || type == Type::PEDESTRIAN ||
          type == Type::BICYCLE;
@@ -30,7 +31,7 @@ bool IsTrackingTimeLimitedType(WorldModelObstacle::ObstacleType type) {
 
 // Apply after observer confirmation so it cannot bypass target maturity.
 void CapShortTrackedObstacleEvidence(const WorldModel& world,
-                                    double min_tracking_time_sec,
+                                    std::size_t min_tracking_times,
                                     RiskEvidence* evidence) {
   if (!IsObstacleRiskType(evidence->type) ||
       evidence->type == RiskType::OCC_BODY_COLLISION ||
@@ -78,22 +79,21 @@ void CapShortTrackedObstacleEvidence(const WorldModel& world,
          !classified_alarm::IsVru(*target))) {
       return;
     }
-    if (std::isfinite(target->tracking_time) &&
-        target->tracking_time > min_tracking_time_sec) {
+    if (target->tracking_times > min_tracking_times) {
       return;
     }
-  } else if (!IsTrackingTimeLimitedType(
+  } else if (!IsTrackingCountLimitedType(
                  static_cast<WorldModelObstacle::ObstacleType>(type))) {
     return;
   }
 
-  // Missing current targets in the observer hold have no verified track age.
+  // Missing current targets in the observer hold have no verified track count.
   evidence->severity = RiskSeverity::WARNING;
   evidence->upgraded_by_observer_emergency = false;
   evidence->suggested_action = SuggestedAction{};
-  AINFO << "obstacle_tracking_time_gate: id=" << id
-        << " tracking_time=" << (target != nullptr ? target->tracking_time : 0.0)
-        << " threshold=" << min_tracking_time_sec << " severity=WARNING";
+  AINFO << "obstacle_tracking_times_gate: id=" << id
+        << " tracking_times=" << (target != nullptr ? target->tracking_times : 0)
+        << " threshold=" << min_tracking_times << " severity=WARNING";
 }
 
 std::string ObserverEmUpgradeHits(const RiskLedger& ledger) {
@@ -168,9 +168,24 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
         evidence.upgraded_by_observer_emergency = false;
         evidence.suggested_action = SuggestedAction{};
       }
+      // Side VRU stays alarm-only but keeps its forbidden lateral side.
+      if (evidence.type == RiskType::SIDE_VRU &&
+          !config.classified_risk.side_vru.upgrade_enabled) {
+        evidence.severity = RiskSeverity::WARNING;
+        evidence.upgraded_by_observer_emergency = false;
+      }
       CapShortTrackedObstacleEvidence(
           frame->world_model(),
-          config.risk.min_obstacle_tracking_time_for_upgrade_sec, &evidence);
+          config.risk.min_obstacle_tracking_times_for_upgrade, &evidence);
+      // Rear contact stays alarm-only, including observer-confirmed upgrades.
+      if (rear_collision::IsRearCollisionEvidence(
+              frame->world_model(), evidence)) {
+        if (evidence.severity >= RiskSeverity::IMMINENT) {
+          evidence.severity = RiskSeverity::WARNING;
+        }
+        evidence.upgraded_by_observer_emergency = false;
+        evidence.suggested_action = SuggestedAction{};
+      }
     }
     const std::size_t hold_after = observer_emergency_confirm_.hold().size();
     const std::size_t frames_after =

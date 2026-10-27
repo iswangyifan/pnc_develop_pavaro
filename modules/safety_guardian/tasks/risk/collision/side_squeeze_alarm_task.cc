@@ -20,7 +20,12 @@ namespace {
 
 constexpr double kEps = 1.0e-3;
 
+using classified_alarm::EgoLonExtent;
+using classified_alarm::ExpandX;
+using classified_alarm::HasBoxCorners;
+using classified_alarm::IsLongitudinallyDeparting;
 using classified_alarm::MetricStr;
+using classified_alarm::ObstacleLonExtent;
 using classified_alarm::SeverityName;
 using classified_alarm::SideGapM;
 using classified_alarm::SideLabel;
@@ -73,6 +78,16 @@ bool HasSideCollisionTtc(const WorldModelObstacle& obstacle, bool left,
          PassesSideCollisionTtc(obstacle, ttc_limit_sec);
 }
 
+// History-fit l_dot toward ego on that side; NaN without a valid Frenet fit.
+double FitClosingTowardEgo(const WorldModelObstacle& obstacle, bool left_side) {
+  const auto& fit = obstacle.frenet_fit;
+  if (obstacle.is_static || !fit.valid || fit.mode != "FRENET" ||
+      !std::isfinite(fit.l_dot)) {
+    return std::numeric_limits<double>::quiet_NaN();
+  }
+  return LateralClosingTowardEgo(left_side, fit.l_dot);
+}
+
 // Static prediction objects keep residual vy / SL_l_dot; TTC must not treat
 // that as a squeeze. Occupancy still uses the parked-car gap path.
 double EffectiveVelYRel(const WorldModelObstacle& obstacle) {
@@ -94,132 +109,6 @@ bool OccupancyGapEligible(double gap_m, double max_gap_m) {
   return std::isfinite(gap_m) && gap_m >= 0.0 && gap_m <= max_gap_m;
 }
 
-void PointToEgoX(double world_x, double world_y, const EgoState& ego,
-                 double* ego_x) {
-  if (ego_x == nullptr) {
-    return;
-  }
-  const double dx = world_x - ego.loc_x;
-  const double dy = world_y - ego.loc_y;
-  const double cos_h = std::cos(ego.loc_heading);
-  const double sin_h = std::sin(ego.loc_heading);
-  *ego_x = dx * cos_h + dy * sin_h;
-}
-
-void ExpandX(double x, double* min_x, double* max_x) {
-  if (min_x == nullptr || max_x == nullptr || !std::isfinite(x)) {
-    return;
-  }
-  *min_x = std::min(*min_x, x);
-  *max_x = std::max(*max_x, x);
-}
-
-bool ExpandPolygonX(const geometry::Polygon2D& polygon, double* min_x,
-                    double* max_x) {
-  bool any = false;
-  for (const auto& point : polygon) {
-    if (!std::isfinite(point.x)) {
-      continue;
-    }
-    ExpandX(point.x, min_x, max_x);
-    any = true;
-  }
-  return any;
-}
-
-bool EgoLonExtent(const EgoRegionMap& regions,
-                  const EgoGeometryConfig& ego_geometry, double* rear_x,
-                  double* front_x) {
-  if (rear_x == nullptr || front_x == nullptr) {
-    return false;
-  }
-  double min_x = std::numeric_limits<double>::infinity();
-  double max_x = -std::numeric_limits<double>::infinity();
-  const bool has_tractor =
-      ExpandPolygonX(regions.tractor_polygon, &min_x, &max_x);
-  const bool has_trailer =
-      ExpandPolygonX(regions.trailer_polygon, &min_x, &max_x);
-  const bool any_body = has_tractor || has_trailer;
-  if (any_body) {
-    *rear_x = min_x;
-    *front_x = max_x;
-    return std::isfinite(min_x) && std::isfinite(max_x) && max_x >= min_x;
-  }
-  *front_x = ego_geometry.ego_front_offset_m;
-  *rear_x = -ego_geometry.ego_rear_offset_m;
-  return std::isfinite(*rear_x) && std::isfinite(*front_x) &&
-         *front_x >= *rear_x;
-}
-
-bool HasBoxCorners(const WorldModelObstacle::BoxCorners& corners) {
-  const double xs[4] = {corners.box_lt_x, corners.box_rt_x, corners.box_lb_x,
-                        corners.box_rb_x};
-  const double ys[4] = {corners.box_lt_y, corners.box_rt_y, corners.box_lb_y,
-                        corners.box_rb_y};
-  bool any_nonzero = false;
-  double min_x = xs[0];
-  double max_x = xs[0];
-  for (int i = 0; i < 4; ++i) {
-    if (!std::isfinite(xs[i]) || !std::isfinite(ys[i])) {
-      return false;
-    }
-    min_x = std::min(min_x, xs[i]);
-    max_x = std::max(max_x, xs[i]);
-    if (std::fabs(xs[i]) > kEps || std::fabs(ys[i]) > kEps) {
-      any_nonzero = true;
-    }
-  }
-  return any_nonzero || (max_x - min_x > kEps);
-}
-
-double ObstacleLonHalfExtent(double heading_rel_rad, double length,
-                             double width) {
-  const double half_l = std::max(0.0, length) * 0.5;
-  const double half_w = std::max(0.0, width) * 0.5;
-  return std::fabs(half_l * std::cos(heading_rel_rad)) +
-         std::fabs(half_w * std::sin(heading_rel_rad));
-}
-
-bool ObstacleLonExtent(const WorldModelObstacle& obstacle, const EgoState& ego,
-                       double* rear_x, double* front_x) {
-  if (rear_x == nullptr || front_x == nullptr) {
-    return false;
-  }
-  if (HasBoxCorners(obstacle.box_corners)) {
-    const WorldModelObstacle::BoxCorners& c = obstacle.box_corners;
-    const double xs[4] = {c.box_lt_x, c.box_rt_x, c.box_lb_x, c.box_rb_x};
-    const double ys[4] = {c.box_lt_y, c.box_rt_y, c.box_lb_y, c.box_rb_y};
-    double min_x = std::numeric_limits<double>::infinity();
-    double max_x = -std::numeric_limits<double>::infinity();
-    for (int i = 0; i < 4; ++i) {
-      double ego_x = 0.0;
-      PointToEgoX(xs[i], ys[i], ego, &ego_x);
-      ExpandX(ego_x, &min_x, &max_x);
-    }
-    if (!std::isfinite(min_x) || !std::isfinite(max_x)) {
-      return false;
-    }
-    *rear_x = min_x;
-    *front_x = max_x;
-    return max_x >= min_x;
-  }
-  if (!std::isfinite(obstacle.x) || !std::isfinite(obstacle.y)) {
-    return false;
-  }
-  double center_x = 0.0;
-  PointToEgoX(obstacle.x, obstacle.y, ego, &center_x);
-  const double heading_rel =
-      ego.valid && std::isfinite(obstacle.heading) &&
-              std::isfinite(ego.loc_heading)
-          ? geometry::NormalizeAngle(obstacle.heading - ego.loc_heading)
-          : 0.0;
-  const double half = ObstacleLonHalfExtent(heading_rel, obstacle.length,
-                                            obstacle.width);
-  *rear_x = center_x - half;
-  *front_x = center_x + half;
-  return std::isfinite(*rear_x) && std::isfinite(*front_x);
-}
-
 bool IsCrossingHeading(const WorldModelObstacle& obstacle, const EgoState& ego,
                        const SideSqueezeAlarmConfig& config) {
   if (!ego.valid) {
@@ -232,40 +121,6 @@ bool IsCrossingHeading(const WorldModelObstacle& obstacle, const EgoState& ego,
   }
   const double hd_deg = classified_alarm::HeadingAbsDiffDeg(obstacle, ego);
   return hd_deg > min_deg && hd_deg < max_deg;
-}
-
-// true when the bumper-to-bumper gap along ego-x is opening.
-bool IsLongitudinallyDeparting(const WorldModelObstacle& obstacle,
-                               const EgoState& ego, double ego_rear_x,
-                               double ego_front_x, double min_departing_mps,
-                               double* gap_rate_out) {
-  if (gap_rate_out != nullptr) {
-    *gap_rate_out = 0.0;
-  }
-  if (!std::isfinite(obstacle.vel_x_rel) || !std::isfinite(min_departing_mps) ||
-      min_departing_mps < 0.0) {
-    return false;
-  }
-  double obs_rear = 0.0;
-  double obs_front = 0.0;
-  if (!ObstacleLonExtent(obstacle, ego, &obs_rear, &obs_front)) {
-    return false;
-  }
-  double gap_rate = 0.0;
-  if (obs_rear > ego_front_x + kEps) {
-    gap_rate = obstacle.vel_x_rel;
-  } else if (obs_front < ego_rear_x - kEps) {
-    gap_rate = -obstacle.vel_x_rel;
-  } else {
-    if (gap_rate_out != nullptr) {
-      *gap_rate_out = 0.0;
-    }
-    return false;
-  }
-  if (gap_rate_out != nullptr) {
-    *gap_rate_out = gap_rate;
-  }
-  return gap_rate > min_departing_mps;
 }
 
 // Compare body edges at the same longitudinal station, not independent AABBs.
@@ -477,6 +332,7 @@ bool SideSqueezeAlarmTask::Init() { return true; }
 void SideSqueezeAlarmTask::Reset() {
   consecutive_hit_frames_ = 0;
   confirmation_.Reset();
+  fit_closing_confirmation_.Reset();
 }
 
 bool SideSqueezeAlarmTask::EvaluateLeft(
@@ -543,6 +399,10 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
                            risk_config.confirmation_max_gap_sec);
+  fit_closing_confirmation_.BeginFrame(frame->timestamp_sec(),
+                                       risk_config.confirmation_max_gap_sec);
+  const std::size_t fit_closing_frames =
+      classified_alarm::RequiredFrames(config.fit_closing_consecutive_frames);
   bool raw_hit = false;
   bool hit_left = false;
   bool hit_right = false;
@@ -682,10 +542,33 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         gap_m < config.side_coll_max_gap_m &&
         HasRightBodyCollision(obstacle) &&
         PassesSideCollisionTtc(obstacle, collision_ttc_limit);
+    // History-fit closing: body yaw often lags a slow lateral drift, so this
+    // path skips heading gates and relies on fitted l_dot instead.
+    const bool fit_base = config.fit_closing_enabled && past_ego_rear &&
+                          std::isfinite(gap_m) &&
+                          gap_m < config.fit_closing_max_gap_m;
+    const bool left_fit_raw =
+        fit_base && (left_area || left_high_risk) &&
+        HasLeftBodyCollision(obstacle) &&
+        PassesSideCollisionTtc(obstacle, config.fit_closing_ttc_coll_sec) &&
+        FitClosingTowardEgo(obstacle, true) >= config.fit_closing_min_lat_mps;
+    const bool right_fit_raw =
+        fit_base && (right_area || right_high_risk) &&
+        HasRightBodyCollision(obstacle) &&
+        PassesSideCollisionTtc(obstacle, config.fit_closing_ttc_coll_sec) &&
+        FitClosingTowardEgo(obstacle, false) >= config.fit_closing_min_lat_mps;
+    const bool fit_closing =
+        (left_fit_raw || right_fit_raw) &&
+        fit_closing_confirmation_.Observe(obstacle.id, fit_closing_frames);
+    if (fit_closing && RiskSeverityPriority(severity) <
+                           RiskSeverityPriority(RiskSeverity::IMMINENT)) {
+      severity = RiskSeverity::IMMINENT;
+    }
     // A/C still require wide side area; B (left_gap/right_gap) does not.
-    const bool left_hit = (left_area && (left_soft || left_coll)) || left_gap;
-    const bool right_hit =
-        (right_area && (right_soft || right_coll)) || right_gap;
+    const bool left_hit = (left_area && (left_soft || left_coll)) || left_gap ||
+                          (fit_closing && left_fit_raw);
+    const bool right_hit = (right_area && (right_soft || right_coll)) ||
+                           right_gap || (fit_closing && right_fit_raw);
 
     if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
       continue;
@@ -704,6 +587,8 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       gate = "imminent_coll";
     } else if (OccupancyGapEligible(gap_m, config.imminent_gap_m)) {
       gate = "imminent_gap";
+    } else if (fit_closing) {
+      gate = "fit_closing";
     } else if (soft_ttc) {
       gate = "ttc_lat";
     } else if (gap_hit) {
@@ -729,9 +614,11 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         HasSideCollisionContact(obstacle, left_area, right_area) &&
         classified_alarm::IsCriticalCollision(
             severity, obstacle, config.critical_ttc_coll_sec);
-    if (!confirmation_.Observe(
-            obstacle.id, required_frames, critical,
-            risk_config.critical_confirm_frames)) {
+    // fit_closing already carries its own consecutive-frame confirmation.
+    const bool confirmed = confirmation_.Observe(
+        obstacle.id, required_frames, critical,
+        risk_config.critical_confirm_frames);
+    if (!confirmed && !fit_closing) {
       continue;
     }
     if (left_hit) {
@@ -752,6 +639,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   confirmation_.EndFrame();
+  fit_closing_confirmation_.EndFrame();
   consecutive_hit_frames_ = confirmation_.Count(hit_id);
   alarm->active = best_severity != RiskSeverity::NONE;
   if (alarm->active) {

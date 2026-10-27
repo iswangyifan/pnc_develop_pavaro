@@ -143,8 +143,10 @@ bool AdmmIlqrSolver::Solve(
   // 碰撞多边形 + 每步安全半平面按 X_ref 建一次，ADMM 内不变：迭代中重新线性化
   // 会产生极限环。详见设计文档 §4.3。
   constraints_.BuildStepConstraints(frame, reference_line_info, X_ref_);
-  // 种子往挤压车身上走时先挪回原侧再跟踪，热启动和代价按新种子重做。
+  // 种子往挤压车身上走、或压着硬边界时先挪回来再跟踪，热启动和代价按新种子
+  // 重做。
   if (constraints_.ShapeReference(&X_ref_)) {
+    constraints_.UpdateHardBoundaryPlanes(X_ref_);
     RolloutTowardReference(U_init);
     admm_data_.z_u = U_;
     for (int i = 0; i <= horizon_; ++i) {
@@ -183,6 +185,9 @@ bool AdmmIlqrSolver::Solve(
   int wall_stall = 0;
   double prev_road = std::numeric_limits<double>::infinity();
   int road_stall = 0;
+  // 硬边界只和位置有关，前几轮每轮按当前轨迹重建，车减速、横移后约束跟着车
+  // 走，收敛判断也量得准；之后固定住，免得来回改约束收不住。
+  constexpr int kHardRebuildIters = 10;
   for (int iter_admm = 0; iter_admm < max_admm_iter; ++iter_admm) {
     // --- Step 1: iLQR Optimization (Primal Update x, u) ---
     for (int iter_ilqr = 0; iter_ilqr < max_ilqr_iter; ++iter_ilqr) {
@@ -254,6 +259,9 @@ bool AdmmIlqrSolver::Solve(
     // --- Step 3: Multiplier Update (Dual Ascent) ---
     // 用 x_hat 而非 x_，与松弛后的 z-update 保持一致，否则 λ 会漂移。
     UpdateMultipliers(X_hat, U_hat);
+    if (iter_admm < kHardRebuildIters) {
+      constraints_.UpdateHardBoundaryPlanes(X_);
+    }
 
     // --- Step 4: Convergence Check ---
     // 原始残差 ||x - z||，按步取均值，使 tol_admm 与 horizon 无关。
@@ -326,7 +334,10 @@ bool AdmmIlqrSolver::Solve(
     const bool wall_ok = wall <= kWallTol || wall_stall >= kPenStallIters;
 
     constexpr double kRoadExcessTol = 0.1;  // m
-    const double road = constraints_.CheckRoadViolation(X_).excess;
+    // 硬边界远端只约束不拒，但收敛要看全程。
+    const ConstraintProjection::RoadCheck road_check =
+        constraints_.CheckRoadViolation(X_);
+    const double road = std::max(road_check.excess, road_check.hard);
     road_stall = (prev_road - road) < kPenProgressTol ? road_stall + 1 : 0;
     prev_road = road;
     const bool road_ok = !std::isfinite(road) || road <= kRoadExcessTol ||
@@ -368,7 +379,7 @@ bool AdmmIlqrSolver::Solve(
   // 重新前推后核对横向边界：不能以 z 的可行性代替 X 的可行性。只有出路沿才
   // 拒，车道钳位是偏好——跟车变道正常压线，不该整帧毙掉。
   const ConstraintProjection::RoadCheck road =
-      constraints_.CheckRoadViolation(X_);
+      constraints_.CheckRoadViolation(X_, true);
   if (road.rejected || road.lane_exceeded) {
     AWARN << "Lane " << reference_line_info->path_id()
           << ", road=" << road.road << "m, excess=" << road.excess

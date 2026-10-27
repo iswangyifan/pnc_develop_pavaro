@@ -493,7 +493,23 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
 
   world_model->processed_prediction_obstacles.reserve(
       world_model->prediction_obstacles.size());
-  for (const auto& obstacle : world_model->prediction_obstacles) {
+  for (auto& obstacle : world_model->prediction_obstacles) {
+    if (frame->ego_model().HasState() &&
+        frame->ego_model().State().valid &&
+        !obstacle.geometry_in_current_ego_frame) {
+      EgoState source;
+      const double max_extrapolation = config != nullptr
+          ? config->prediction_obstacle_processing
+                .history_pose_max_extrapolation_sec
+          : 0.1;
+      source.valid = obstacle.has_measurement_timestamp &&
+          MatchMeasurementPose(obstacle.measurement_timestamp_sec,
+                               max_extrapolation, &source);
+      if (source.valid) {
+        AlignPredictionObstacleToEgo(source, frame->ego_model().State(),
+                                     &obstacle);
+      }
+    }
     const bool valid_length = IsValidDimension(obstacle.length);
     const bool valid_width = IsValidDimension(obstacle.width);
     if (!valid_length) {
@@ -601,8 +617,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
         (config->prediction_obstacle_processing.frenet_fit_debug_enabled ||
          config->prediction_obstacle_collision.obstacle_trajectory_source == "history_fit");
     const auto reference_begin = std::chrono::steady_clock::now();
-    if (shadow_enabled && std::isfinite(ego_speed_mps) &&
-        ego_speed_mps >= 10.0 / 3.6) {
+    if (shadow_enabled && std::isfinite(ego_speed_mps)) {
       std::vector<FrenetFitReference> references;
       const auto& snapshot = input.reference_line_snapshot;
       references.reserve(snapshot.lines.size());
@@ -653,6 +668,12 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       EgoState measurement_ego;
       bool pose_valid = std::isfinite(measurement_time) &&
           MatchMeasurementPose(measurement_time, max_extrapolation, &measurement_ego);
+      if (obstacle.geometry_in_current_ego_frame) {
+        // Re-expressing the measurement in ego must preserve its original
+        // world position and timestamp in history. Do not transform it twice.
+        measurement_ego = ego;
+        pose_valid = std::isfinite(measurement_time);
+      }
       if (!ego_pose_history_.empty() &&
           std::max(timestamp_sec, ego_pose_history_.back().timestamp_sec) -
               measurement_time > enrichment_options.history_max_sample_gap_sec) {
@@ -695,8 +716,8 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
         obstacle.frenet_fit.reason = "ahead_of_lead_20m_same_direction";
       } else if (shadow_enabled) {
         obstacle.frenet_fit = HistoryFitPrediction{};
-        obstacle.frenet_fit.reason = "ego_speed_below_10_kph";
-        if (std::isfinite(ego_speed_mps) && ego_speed_mps >= 10.0 / 3.6) {
+        obstacle.frenet_fit.reason = "invalid_ego_speed";
+        if (std::isfinite(ego_speed_mps)) {
           std::vector<FrenetFitPoint> history;
           history.reserve(histories_[obstacle.id].samples.size());
           const double c = std::cos(ego.world_heading);
@@ -747,9 +768,9 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
                   config->prediction_obstacle_processing
                       .risk_triggered_frenet_fit_hold_sec));
         }
-        // Both history branches use the unscaled, robust Cartesian regression
-        // speed. Keep SL/history diagnostics, but do not amplify a noisy slow
-        // direction to native speed or leave a path usable by lon-CA.
+        // Both history branches use endpoint displacement over the history
+        // span. Keep SL/history diagnostics, but do not amplify
+        // a slow direction to native speed or leave a path usable by lon-CA.
         if (!std::isfinite(obstacle.history_speed_mps) ||
             obstacle.history_speed_mps <=
                 enrichment_options.fitted_min_speed_mps) {

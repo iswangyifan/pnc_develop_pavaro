@@ -288,6 +288,25 @@ void TestFreeLSplitsAroundTwoObstaclesInsideBoundaries() {
              "crossing passable yields at most one lat_search per side");
 }
 
+void TestFrontWindowMinIsConfigurable() {
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  const LateralFreeLSpace fallback =
+      BuildLateralFreeLSpace(world_model, MakeEgo(2.0), 6.521, -1.454);
+  ExpectNear(fallback.window_front_m, 5.0, 1.0e-6,
+             "low speed should default to the 5 m front margin");
+  const LateralFreeLSpace configured = BuildLateralFreeLSpace(
+      world_model, MakeEgo(2.0), 6.521, -1.454, 1.3, 0.2, 0.2, 0.0, 12.0, 0.0,
+      0.0, 3.0);
+  ExpectNear(configured.window_front_m, 3.0, 1.0e-6,
+             "front margin should follow front_window_min_m");
+  const LateralFreeLSpace invalid = BuildLateralFreeLSpace(
+      world_model, MakeEgo(2.0), 6.521, -1.454, 1.3, 0.2, 0.2, 0.0, 12.0, 0.0,
+      0.0, -1.0);
+  ExpectNear(invalid.window_front_m, 5.0, 1.0e-6,
+             "negative front margin should fall back to 5 m");
+}
+
 void TestLatSearchUsesConfiguredHalfWidthAndBuffer() {
   WorldModel world_model;
   AddStraightLeadReferenceLine(&world_model);
@@ -2347,6 +2366,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::
       TestRearVehicleProtectionUsesCurrentBodyAndActiveRear();
   deepway::safety_guardian::TestFreeLSplitsAroundTwoObstaclesInsideBoundaries();
+  deepway::safety_guardian::TestFrontWindowMinIsConfigurable();
   deepway::safety_guardian::TestLatSearchUsesConfiguredHalfWidthAndBuffer();
   deepway::safety_guardian::TestLatSearchKeepsNearestGapEachSide();
   deepway::safety_guardian::TestLatSearchPicksNearestWhenEgoInsideOccupied();

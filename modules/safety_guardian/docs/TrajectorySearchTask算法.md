@@ -115,7 +115,7 @@ C2 的 `PlanningPathHasImminentCollision`：规划时间轨迹对 **prediction**
 道路偏离证据的当前车身报警与未来越界预测独立。升级开关开启时，用当前/预测车身包围盒粗筛硬道路边界（以及开关允许的 OCC 护栏），再按原有 yaw-rate 预测轮廓计算最早 TTC；不再要求当前车身先进入报警余量。当前报警或预测命中均参与原连续帧确认，TTC 仍按 `elka.prediction_*_ttc_sec` 分级；关闭升级后不跑此预测，保留当前 WARNING 报警。统一车身膨胀和报警/升级余量保持各自配置。
 
 ELKA 和普通搜索共用前置 `lat_search_space`、LEAD 参考线和下游 Tracking。
-道路边缘、护栏（含 OCC 护栏）与静态障碍物共用 `[车尾 - 5 m, 车头 + max(5 m, |v| × 3 s)]` 空间窗口；边界采样的 x 粗筛也覆盖该范围。动态障碍物仍用原 0.5 s 近场窗口及相对运动补偿，debug 的 `window_front_m` 仍表示动态障碍物窗口。
+道路边缘、护栏（含 OCC 护栏）与静态障碍物共用 `[车尾 - 5 m, 车头 + max(front_window_min_m, |v| × 3 s)]` 空间窗口；边界采样的 x 粗筛也覆盖该范围。动态障碍物用 `[车尾 - 5 m, 车头 + max(front_window_min_m, |v| × 0.5 s)]` 近场窗口及相对运动补偿，debug 的 `window_front_m` 表示动态障碍物窗口；`front_window_min_m` 默认 5 m，可配置。
 道路占用在固定 `occupied_boundary_buffer_m` 外，增加 `occupied_boundary_closing_time_sec × max(0, v_closing)` 的动态余量（时间默认 0.5 s，设 0 关闭）。左/右边界分别只使用牵引车左/右前角点，角点速度为 `(vx - yaw_rate*y, vy + yaw_rate*x)`，沿边界局部朝外法向投影得到接近速度；样本沿法向向道路内侧移动后再投影到 LEAD。边界点倒序不影响方向，向内移动越过 LEAD 后仍保留原左右归属；无有效运动数据或线段方向时只用基础余量。该余量作用于搜索空间，报警、升级及碰撞余量保持原配置。
 ELKA 每帧重新选择当前可通行区间内最接近 `elka.target_l_offset_m`（默认 0）的 l；空间放开时目标随之靠近参考线，不锁定上一帧目标。允许零横移时只纠正航向，普通避撞搜索的目标保持逻辑不变。
 LEAD 或可通行区间缺失、前向参考长度不足时放弃该候选，进入原搜索/制动回退。
@@ -328,6 +328,8 @@ OCC 风险任务用 `occ.collision_enabled`，FreeSpace 静态 OCC 用 `freespac
 
 `ApplyLonBrakeIfNeeded`：在已有横向点列上 `ApplyBrakeAlongGeometry`。  
 `FillIntelligentLonBrake`：几何取自车预测时间轨迹，`type = BRAKE`。
+
+侧向挤压附加分离制动：仅考虑 `SIDE_SQUEEZE ≥ IMMINENT`、同向且目标最前端超过自车最前端的目标。按当前车身纵向投影范围和纵向速度，分别计算自车匀速时的剩余并行时间 `T0`，以及自车以 −3 m/s² 减速至停车时的剩余并行时间 `T3`；目标保持当前纵向速度。只有 `T0 > 2 s` 且 `T3 < T0` 才附加 −3 m/s²，否则不附加。已完全纵向分离时并行时间为 0；同速不分离时为无穷。该附加量逐帧重算，不再用至少 1 s 锁存或原规划路径是否清空延长；其它制动来源及最终能力限幅保持原逻辑。
 
 ### 5.2 减速度
 

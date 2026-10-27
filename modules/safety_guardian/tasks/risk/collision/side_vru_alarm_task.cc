@@ -273,6 +273,13 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
+  const EgoState& ego = frame->ego_model().State();
+  double ego_rear_x = 0.0;
+  double ego_front_x = 0.0;
+  const bool has_ego_lon_extent = classified_alarm::EgoLonExtent(
+      frame->world_model().QueryEgoRegionMap(), ego_geometry, &ego_rear_x,
+      &ego_front_x);
+
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
   const std::size_t processed_n = processed.size();
@@ -333,6 +340,21 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     RiskSeverity severity = GradeSideVru(
         obstacle, probe_left, probe_right, config, ego_half_width_m, &gap_m,
         &v_close, &ttc_lat, &ttc_coll);
+    if (!config.upgrade_enabled) {
+      severity = RiskSeverity::WARNING;
+    }
+    // A VRU already clear of the ego body and pulling away keeps the side
+    // alarm but must not brake; front tasks own it once it is ahead.
+    double lon_gap_rate = 0.0;
+    const bool lon_departing =
+        has_ego_lon_extent &&
+        classified_alarm::IsLongitudinallyDeparting(
+            obstacle, ego, ego_rear_x, ego_front_x,
+            config.min_lon_departing_mps, &lon_gap_rate);
+    if (lon_departing && RiskSeverityPriority(severity) >
+                             RiskSeverityPriority(RiskSeverity::WARNING)) {
+      severity = RiskSeverity::WARNING;
+    }
 
     // Entering the side high-risk band is enough to alarm that side.
     const bool left_hit = left_hr;
@@ -346,7 +368,9 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
 
     const char* gate = "high_risk";
-    if ((left_coll || right_coll) && coll_action) {
+    if (lon_departing) {
+      gate = "lon_depart";
+    } else if ((left_coll || right_coll) && coll_action) {
       gate = "coll";
     } else if (gap_m <= config.critical_gap_m) {
       gate = "critical_gap";
@@ -370,7 +394,8 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " gap=" << MetricStr(gap_m)
            << " v_close=" << MetricStr(v_close)
            << " ttc_lat=" << MetricStr(ttc_lat)
-           << " ttc_coll=" << MetricStr(ttc_coll);
+           << " ttc_coll=" << MetricStr(ttc_coll)
+           << " lon_gap_rate=" << MetricStr(lon_gap_rate);
 
     severity =
         classified_alarm::CapLateralObstacleEvidenceSeverity(

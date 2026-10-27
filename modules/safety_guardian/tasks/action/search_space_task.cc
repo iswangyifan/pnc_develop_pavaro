@@ -51,7 +51,8 @@ void FillLateralFreeL(const Frame& frame, const SafetyGuardianConfig& config,
       ego_half_width_m, lat_search_buffer_m, lat_search_min_width_m,
       obstacle_buffer_m, lateral_domain_m,
       config.lateral_escape.occupied_boundary_buffer_m,
-      config.lateral_escape.occupied_boundary_closing_time_sec);
+      config.lateral_escape.occupied_boundary_closing_time_sec,
+      config.lateral_escape.front_window_min_m);
 }
 
 }  // namespace

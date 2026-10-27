@@ -27,7 +27,7 @@ void Check(bool condition, const char* message) {
 sg::WorldModelObstacle XyCollision() {
   sg::WorldModelObstacle o;
   o.id = 89087;
-  o.tracking_time = 3.0;
+  o.tracking_times = 3;
   o.has_measurement_timestamp = true;
   o.measurement_timestamp_sec = 10.0;
   o.collision_prediction_source = "history_xy";
@@ -64,7 +64,7 @@ void TestRequestLifecycle() {
     requests.Observe(o, 10, 10.0);
     if (reset == 0) requests.BeginFrame(11, 10.125, {}, 0.5);
     if (reset == 1) {
-      o.tracking_time = 0.1;
+      o.tracking_times = 1;
       requests.BeginFrame(11, 10.125, {o}, 0.5);
     }
     if (reset == 2) {
@@ -140,7 +140,7 @@ class Harness {
       o.vy = 0.0;
       o.is_debug_obstacle = 1;
       o.fusion_state = 1;
-      o.tracking_time = 3.0 + age;
+      o.tracking_times = 3 + static_cast<uint32_t>(std::lround(age / 0.125));
       world->prediction_obstacles.push_back(o);
     }
     sg::GuardianOutput output;
@@ -176,7 +176,7 @@ class Harness {
 
   void ArmForTest(const sg::Frame& frame) {
     auto target = XyCollision();
-    target.tracking_time = 4.0;
+    target.tracking_times = 11;
     target.has_measurement_timestamp = false;
     injector_->internal()->risk_triggered_frenet_fit.Observe(
         target, frame.sequence_num(), frame.timestamp_sec());

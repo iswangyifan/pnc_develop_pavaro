@@ -83,12 +83,12 @@ void TestLegacyCompatibilityAndNewKeyPrecedence() {
 
 void TestRiskConfirmationConfiguration() {
   Expect(SafetyGuardianConfig{}.risk
-                 .min_obstacle_tracking_time_for_upgrade_sec == 0.12,
-         "obstacle tracking-time upgrade gate defaults to 0.12 seconds");
+                 .min_obstacle_tracking_times_for_upgrade == 2,
+         "obstacle tracking-count upgrade gate defaults to strictly above 2");
   const auto config = LoadConfigText(
       "risk.critical_confirm_frames = 2\n"
       "risk.confirmation_max_gap_sec = 0.5\n"
-      "risk.min_obstacle_tracking_time_for_upgrade_sec = 0.2\n"
+      "risk.min_obstacle_tracking_times_for_upgrade = 3\n"
       "risk.oncoming_imminent_ttc_sec = 2.0\n"
       "risk.oncoming_critical_ttc_sec = 1.0\n"
       "risk.imminent_safety_distance_ratio = 0.8\n"
@@ -105,7 +105,7 @@ void TestRiskConfirmationConfiguration() {
       "risk.conf");
   Expect(config.risk.critical_confirm_frames == 2 &&
              config.risk.confirmation_max_gap_sec == 0.5 &&
-             config.risk.min_obstacle_tracking_time_for_upgrade_sec == 0.2 &&
+             config.risk.min_obstacle_tracking_times_for_upgrade == 3 &&
              config.risk.oncoming_imminent_ttc_sec == 2.0 &&
              config.risk.oncoming_critical_ttc_sec == 1.0 &&
              config.risk.imminent_safety_distance_ratio == 0.8 &&
@@ -123,9 +123,10 @@ void TestRiskConfirmationConfiguration() {
   const std::string path = "/tmp/control_permission_config_invalid_risk.conf";
   for (const auto& text : {"risk.critical_confirm_frames = 0\n",
                            "risk.confirmation_max_gap_sec = 0\n",
-                           "risk.min_obstacle_tracking_time_for_upgrade_sec = -0.1\n",
-                           "risk.min_obstacle_tracking_time_for_upgrade_sec = nan\n",
-                           "risk.min_obstacle_tracking_time_for_upgrade_sec = inf\n",
+                           "risk.min_obstacle_tracking_times_for_upgrade = -1\n",
+                           "risk.min_obstacle_tracking_times_for_upgrade = 2.5\n",
+                           "risk.min_obstacle_tracking_times_for_upgrade = nan\n",
+                           "risk.min_obstacle_tracking_times_for_upgrade = inf\n",
                            "risk.oncoming_critical_ttc_sec = 3.0\n",
                            "risk.critical_safety_distance_ratio = 1.1\n",
                            "risk.critical_safety_distance_ratio = 0\n",

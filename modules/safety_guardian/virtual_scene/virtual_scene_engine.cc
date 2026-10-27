@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 #include "common/geometry/geometry2d.h"
@@ -567,7 +568,7 @@ void VirtualSceneEngine::StepAgents(const VirtualSceneEgoInput& ego) {
 }
 
 void VirtualSceneEngine::FillOutput(const VirtualSceneEgoInput& ego,
-                                    VirtualSceneTick* tick) const {
+                                    VirtualSceneTick* tick) {
   tick->prediction.Clear();
   tick->prediction.mutable_header()->set_timestamp_sec(ego.timestamp_sec);
   tick->prediction.mutable_header()->set_module_name("virtual_scene");
@@ -575,7 +576,7 @@ void VirtualSceneEngine::FillOutput(const VirtualSceneEgoInput& ego,
   tick->prediction.mutable_localization_pose()->set_y(ego.world_y);
   tick->prediction.mutable_localization_pose()->set_theta(ego.world_heading);
 
-  for (const auto& agent : agents_) {
+  for (auto& agent : agents_) {
     if (agent.config.shape().kind() == VirtualSceneShape::OCC) {
       continue;
     }
@@ -614,7 +615,13 @@ void VirtualSceneEngine::FillOutput(const VirtualSceneEgoInput& ego,
     obstacle->set_sub_type(AsObstacleSubType(shape.sub_type()));
     obstacle->set_is_debug_obstacle(ResolveDebugObstacle(shape));
     obstacle->set_fusion_state(ResolveFusionState(shape));
-    obstacle->set_tracking_time(std::max(0.0, age));
+    if ((agent.tracking_times == 0 ||
+         ego.timestamp_sec > agent.last_tracking_timestamp_sec) &&
+        agent.tracking_times < std::numeric_limits<uint32_t>::max()) {
+      ++agent.tracking_times;
+      agent.last_tracking_timestamp_sec = ego.timestamp_sec;
+    }
+    obstacle->set_tracking_times(agent.tracking_times);
     AddOrientedBox(x, y, heading, length, width, obstacle);
     AddConstantVelocityTrajectory(x, y, heading, vx, vy, po);
   }

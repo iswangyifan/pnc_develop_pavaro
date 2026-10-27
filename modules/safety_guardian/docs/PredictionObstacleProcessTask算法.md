@@ -86,7 +86,7 @@ flowchart TD
 | `obstacle_direction_source` | `collision` | conf **fitted**（C++ 结构体默认 kalman） | 只选方向；速率恒为 `hypot(native_vx,native_vy)`：`native` / `kalman` / `fitted` |
 | `history_window_sec` | `prediction_obstacle_processing` | 1.0 s | 拟合用的位置历史窗口 |
 | `fitted_min_points` | 同上 | 4 | 少于该点数本帧不采用拟合 |
-| `fitted_min_dt_sec` | 同上 | 0.3 s | 首尾时长不够则不拟合 |
+| `fitted_min_dt_sec` | 同上 | 0.6 s | 首尾时长不够则不拟合 |
 | `fitted_min_displacement_m` | 同上 | 0.5 m | 本帧车系下首尾位移不够则不拟合 |
 | `ego_front_offset_m` | `ego_geometry` | 兜底 6.521 m | TTC/THW 的前保险杠 |
 | `ego_half_width_m` | `ego_geometry` | 兜底 1.3 m | 纵向风险横向门的下限 |
@@ -199,17 +199,19 @@ p_curr = R(θ_now)^T (p_w − t_now)
 
 `θ` / `t` 用观测时间匹配的 `EgoState.world_*`（`loc_*` 是本帧原点，不能拿来做跨帧变换）。最新观测也使用匹配位姿变换到当前自车系。
 
-方向通过整段历史的稳健回归估计：先用两两位移变化率中位数确定初值，按残差剔除异常点，再对一致点按真实采样时间做最小二乘。最终仅保存回归向量的角度 `fitted_heading`，不改变车框航向。回归速率只保留为 `history_speed_mps`，用于历史动静态确认。
+进入几何和运动学处理前，目标中心、航向、轮廓、上游预测轨迹及速度/加速度向量统一到当前自车系。转换使用原历史链路按目标观测时间匹配的定位；不以 prediction 自带且可能不同步的 `localization_pose` 替换历史位姿。虚拟偏移复制体同样使用自身保留的观测时间。已对齐目标以当前自车位姿存入历史，世界位置和原始观测时间保持不变，避免再次应用旧位姿。此步骤只做空间变换，不推进目标运动、不修改预测轨迹的相对时间。
+
+方向通过整段历史按真实采样时间做最小二乘估计，所有历史点参与回归，不按残差筛点。最终仅保存回归向量的角度 `fitted_heading`，不改变车框航向。历史速率 `history_speed_mps = hypot(x_last - x_first, y_last - y_first) / (t_last - t_first)`，位置先补偿到同一当前自车系，用于最小速度检查及历史动静态确认；方向仍取全点回归结果。XY 二维残差、Frenet 纵横向残差仅作诊断，不用于拒绝拟合；旧配置 `history_fit_residual_gate_m` 保留兼容，但不再生效。
 
 同时满足才采用拟合，否则 `has_fitted_direction = false`：
 
 - 点数 ≥ `fitted_min_points`（4）
-- 首尾 Δt ≥ `fitted_min_dt_sec`（0.3 s）
-- 回归速度 × 窗口时长 ≥ `fitted_min_displacement_m`（0.5 m）
-- 至少 75% 且不少于 `fitted_min_points` 个一致点，回归残差不超过 0.3 m
+- 首尾 Δt ≥ `fitted_min_dt_sec`（0.6 s）
+- 首尾位置差速率 × 窗口时长 ≥ `fitted_min_displacement_m`（0.5 m）
+- 首尾位置差速率 > `fitted_min_speed_mps`（1.0 m/s），回归方向数值有效且非退化
 - 长宽质量门通过：窗口内尺寸变化不超过 `max(history_max_dimension_change_m, history_max_dimension_change_ratio × 最小尺寸)`（当前 0.5 m / 10%）
 
-最新点必须是一致点，才可作为动静态确认的证据。历史静止估计不受速度拟合的最小位移门限制。速度拟合失败时，`fitted` 来源回退 raw `native_vx/vy`。
+历史动静态确认使用窗口首尾位置差速率和全窗口最大位移，不再因最新点残差大而拒绝证据。历史静止估计不受方向拟合的最小速度及位移门限制。方向拟合失败时，`fitted` 来源回退 raw `native_vx/vy`。
 
 方向拟合使用位置历史；原始速率来自感知 `vx/vy`。卡尔曼把本帧 `(x, y)` 当同一轴量测，并用雷达速度当观测；两套并行，由开关选方向。
 

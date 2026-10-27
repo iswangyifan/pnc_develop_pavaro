@@ -317,8 +317,8 @@ FrenetFitDebug FrenetFitShadow::Calculate(
   if (result.history.size() < std::max(2U, min_points)) return result;
   result.span_sec = result.history.back().t - result.history.front().t;
   if (result.span_sec < min_span) return result;
-  if (result.history.back().t < -max_sample_gap ||
-      result.history.back().t > 0.1) {
+  // Frame time follows planning, so fresh measurements may lead it.
+  if (std::abs(result.history.back().t) > max_sample_gap) {
     result.reason = "stale_history";
     return result;
   }
@@ -329,10 +329,11 @@ FrenetFitDebug FrenetFitShadow::Calculate(
       result.reason = "history_gap_or_projection_jump"; return result;
     }
   }
+  // Keep the legacy residual_gate argument for caller compatibility only.
+  // Both longitudinal and lateral residuals remain diagnostic values.
   if (!LinearFit(result.history, false, &result.s_dot, &result.s_residual_m) ||
-      !LinearFit(result.history, true, &result.l_dot, &result.l_residual_m) ||
-      result.s_residual_m > residual_gate || result.l_residual_m > residual_gate) {
-    result.reason = "fit_residual"; return result;
+      !LinearFit(result.history, true, &result.l_dot, &result.l_residual_m)) {
+    result.reason = "invalid_fit"; return result;
   }
   if (std::abs(result.s_dot) > 80 || std::abs(result.l_dot) > 15) {
     result.reason = "implausible_rate"; return result;

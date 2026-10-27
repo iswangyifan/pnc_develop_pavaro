@@ -8,6 +8,7 @@
 
 #include "perception_obstacle.pb.h"
 #include "virtual_scene/virtual_scene_engine.h"
+#include "virtual_scene/virtual_scene_publish.h"
 #include "virtual_scene.pb.h"
 
 namespace deepway {
@@ -92,11 +93,27 @@ void TestOnTimeSpawnsConstantVelocity() {
   ExpectTrue(tick0.prediction.prediction_obstacle(0).perception_obstacle().id() ==
                  99991,
              "auto id starts at 99991");
+  ExpectTrue(tick0.prediction.prediction_obstacle(0).perception_obstacle()
+                 .tracking_times() == 1,
+             "first virtual observation has tracking count one");
+  const auto repeated = engine.Tick(MakeEgo(1.0, 10.0, false));
+  ExpectTrue(repeated.prediction.prediction_obstacle(0).perception_obstacle()
+                 .tracking_times() == 1,
+             "duplicate virtual observation time does not increase count");
   const auto tick1 = engine.Tick(MakeEgo(2.0, 10.0, false));
   ExpectNear(tick1.prediction.prediction_obstacle(0).perception_obstacle()
                  .position()
                  .x(),
              47.0, 1.0e-2, "v=7 m/s for 1s from x=40");
+  ExpectTrue(tick1.prediction.prediction_obstacle(0).perception_obstacle()
+                 .tracking_times() == 2,
+             "second virtual observation remains below the upgrade gate");
+  const auto tick2 = engine.Tick(MakeEgo(3.0, 10.0, false));
+  perception_em_msgs::msg::PredictionObstacles published;
+  FillVirtualPredictionMsg(tick2, 3, &published);
+  ExpectTrue(published.prediction_obstacle(0).perception_obstacle()
+                 .tracking_times() == 3,
+             "third virtual observation publishes the upstream tracking count");
 }
 
 void TestHazardRisingEdge() {

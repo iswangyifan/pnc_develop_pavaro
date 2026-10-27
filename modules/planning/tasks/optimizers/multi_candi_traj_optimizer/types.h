@@ -121,6 +121,9 @@ struct ObstacleTreatment {
   // 冲突开始时还没到车头前面、比自车快的车：侧墙用纯横向，横向让不开不变成
   // 往后退刹车（L4-39846）
   bool faster = false;
+  // 余量让不开、要退到它后面：退不到的步也按 kNoRoomRetreatDecel 先退，不等
+  // 远端墙压上来再刹满（L4-40387）。
+  bool early_retreat = false;
   // 纵向墙从这一步起建：挤压车是按横速算出的贴上那步，切入车是切进参考线那
   // 步，让先走的快车是它到车头前面那步，之前不用刹。
   int lon_wall_step = 1;

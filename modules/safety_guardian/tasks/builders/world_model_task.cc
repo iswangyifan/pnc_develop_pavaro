@@ -66,9 +66,7 @@ void AppendOccPolygonsFromPrediction(
     world_polygon.type = static_cast<uint32_t>(obstacle.type());
     world_polygon.sub_type = static_cast<uint32_t>(obstacle.sub_type());
     world_polygon.fusion_state = obstacle.fusion_state();
-    if (obstacle.has_tracking_time()) {
-      world_polygon.tracking_time = obstacle.tracking_time();
-    }
+    world_polygon.tracking_times = obstacle.tracking_times();
     world_polygon.is_virtual = is_virtual;
     world_polygon.target_source = TargetSource::OCC;
     world_polygon.source = is_virtual ? "/pnc/virtual_scene/prediction"
@@ -132,9 +130,7 @@ WorldModelObstacle ToWorldModelObstacle(
     world_point.y = point.y();
     world_obstacle.polygon_points.emplace_back(world_point);
   }
-  if (obstacle.has_tracking_time()) {
-    world_obstacle.tracking_time = obstacle.tracking_time();
-  }
+  world_obstacle.tracking_times = obstacle.tracking_times();
   world_obstacle.fusion_state = obstacle.fusion_state();
   if (obstacle.has_message_source()) {
     world_obstacle.message_source = obstacle.message_source();

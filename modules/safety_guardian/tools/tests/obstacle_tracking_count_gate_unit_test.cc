@@ -29,9 +29,9 @@ void Expect(bool condition, const std::string& message) {
 }
 
 std::shared_ptr<DependencyInjector> MakeInjector(bool observer = false,
-                                               double threshold = 0.12) {
+                                               std::size_t threshold = 2) {
   SafetyGuardianConfig config;
-  config.risk.min_obstacle_tracking_time_for_upgrade_sec = threshold;
+  config.risk.min_obstacle_tracking_times_for_upgrade = threshold;
   config.planning_trajectory_sanity.enabled = false;
   config.planning_monitor.enabled = false;
   config.dynamics_monitor.enabled = false;
@@ -45,11 +45,11 @@ std::shared_ptr<DependencyInjector> MakeInjector(bool observer = false,
   return injector;
 }
 
-WorldModelObstacle MakeTarget(uint32_t id, Type type, double track_age) {
+WorldModelObstacle MakeTarget(uint32_t id, Type type, uint32_t tracking_times) {
   WorldModelObstacle target;
   target.id = id;
   target.type = type;
-  target.tracking_time = track_age;
+  target.tracking_times = tracking_times;
   target.x = 30.0;
   target.y = -4.0;
   target.is_debug_obstacle = 1;
@@ -106,24 +106,23 @@ void Run(RiskAssessmentTask* task, Frame* frame) {
   Expect(task->Execute(frame, &output), "risk assessment executes");
 }
 
-void TestThresholdsAndInvalidTrackingTime() {
+void TestTrackingCountThresholds() {
   for (Type type : {Type::VEHICLE, Type::PEDESTRIAN, Type::BICYCLE}) {
-    for (double age : {0.0, 0.036436, 0.12, 0.120001, 2.0, -1.0,
-                       std::numeric_limits<double>::quiet_NaN(),
-                       std::numeric_limits<double>::infinity()}) {
+    for (uint32_t count : {0U, 1U, 2U, 3U, 100U,
+                           std::numeric_limits<uint32_t>::max()}) {
       for (RiskSeverity severity : {RiskSeverity::WARNING,
                                     RiskSeverity::IMMINENT,
                                     RiskSeverity::CRITICAL}) {
         RiskAssessmentTask task(MakeInjector());
-        auto target = MakeTarget(95594, type, age);
+        auto target = MakeTarget(95594, type, count);
         Frame frame = MakeFrame(1.0, {target});
         auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
         ledger->AddEvidence(MakeEvidence(target, RiskType::FRONT_VRU, severity));
         Run(&task, &frame);
         const auto& evidence = ledger->evidences().front();
-        const bool allowed = std::isfinite(age) && age > 0.12;
+        const bool allowed = count > 2;
         Expect(evidence.severity == (allowed ? severity : RiskSeverity::WARNING),
-               "vehicle / VRU severity obeys the strict finite track-age gate");
+               "vehicle / VRU severity requires strictly more than two tracks");
         if (!allowed && severity >= RiskSeverity::IMMINENT) {
           Expect(!evidence.suggested_action.target_deceleration_mps2 &&
                      !evidence.suggested_action.min_lateral_offset_m &&
@@ -136,8 +135,8 @@ void TestThresholdsAndInvalidTrackingTime() {
       }
     }
   }
-  RiskAssessmentTask task(MakeInjector(false, 0.2));
-  const auto target = MakeTarget(1, Type::VEHICLE, 0.15);
+  RiskAssessmentTask task(MakeInjector(false, 4));
+  const auto target = MakeTarget(1, Type::VEHICLE, 3);
   Frame frame = MakeFrame(1.0, {target});
   frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(
       MakeEvidence(target));
@@ -149,8 +148,8 @@ void TestThresholdsAndInvalidTrackingTime() {
 
 void TestPerTargetAndNearEvidence() {
   RiskAssessmentTask task(MakeInjector());
-  const auto short_track = MakeTarget(95594, Type::PEDESTRIAN, 0.036436);
-  const auto mature = MakeTarget(123, Type::VEHICLE, 2.0);
+  const auto short_track = MakeTarget(95594, Type::PEDESTRIAN, 2);
+  auto mature = MakeTarget(123, Type::VEHICLE, 3);
   Frame frame = MakeFrame(1.0, {short_track, mature});
   auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
   ledger->AddEvidence(MakeEvidence(short_track));
@@ -166,7 +165,7 @@ void TestPerTargetAndNearEvidence() {
 
 void TestExcludedSourcesAndGeometry() {
   for (int kind = 0; kind < 8; ++kind) {
-    auto target = MakeTarget(1, Type::VEHICLE, 0.0);
+    auto target = MakeTarget(1, Type::VEHICLE, 0);
     RiskType risk_type = RiskType::FRONT_VEHICLE;
     if (kind == 0) target.type = Type::BARRIER;
     if (kind == 1) target.sub_type = SubType::ST_BARRIER;
@@ -197,10 +196,23 @@ void TestExcludedSourcesAndGeometry() {
          "road departure severity is unchanged");
 }
 
-void TestObserverCannotBypassTrackingTime() {
-  for (double age : {0.036436, 2.0}) {
+void TestRepeatedFramesDoNotIncreaseTrackingCount() {
+  RiskAssessmentTask task(MakeInjector());
+  const auto target = MakeTarget(96047, Type::VEHICLE, 2);
+  for (int i = 0; i < 10; ++i) {
+    Frame frame = MakeFrame(1.0 + 0.1 * i, {target});
+    auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
+    ledger->AddEvidence(MakeEvidence(target, RiskType::FRONT_VEHICLE));
+    Run(&task, &frame);
+    Expect(ledger->MaxSeverity() == RiskSeverity::WARNING,
+           "reprocessing an unchanged upstream count cannot mature a target");
+  }
+}
+
+void TestObserverCannotBypassTrackingCount() {
+  for (uint32_t count : {2U, 3U}) {
     RiskAssessmentTask task(MakeInjector(true));
-    const auto target = MakeTarget(95594, Type::PEDESTRIAN, age);
+    const auto target = MakeTarget(95594, Type::PEDESTRIAN, count);
     Frame seed = MakeFrame(1.0, {target});
     seed.mutable_safety_codriver_model()->risk_ledger.AddEvidence(
         MakeEvidence(target, RiskType::FRONT_VRU, RiskSeverity::WARNING));
@@ -209,11 +221,11 @@ void TestObserverCannotBypassTrackingTime() {
     Run(&task, &rising);
     const auto& evidence =
         rising.safety_codriver_model().risk_ledger.evidences().front();
-    const bool mature = age > 0.12;
+    const bool mature = count > 2;
     Expect(evidence.severity == (mature ? RiskSeverity::IMMINENT
                                      : RiskSeverity::WARNING) &&
                evidence.upgraded_by_observer_emergency == mature,
-           "observer confirmation respects each target's tracking time");
+           "observer confirmation respects each target's tracking count");
     Frame missing = MakeFrame(1.2, {}, true);
     Run(&task, &missing);
     Expect(missing.safety_codriver_model().risk_ledger.MaxSeverity() ==
@@ -228,11 +240,12 @@ void TestObserverCannotBypassTrackingTime() {
 
 int main() {
   using namespace deepway::safety_guardian;
-  TestThresholdsAndInvalidTrackingTime();
+  TestTrackingCountThresholds();
   TestPerTargetAndNearEvidence();
   TestExcludedSourcesAndGeometry();
-  TestObserverCannotBypassTrackingTime();
+  TestRepeatedFramesDoNotIncreaseTrackingCount();
+  TestObserverCannotBypassTrackingCount();
   if (failures != 0) return 1;
-  std::cout << "obstacle tracking time gate tests passed." << std::endl;
+  std::cout << "obstacle tracking count gate tests passed." << std::endl;
   return 0;
 }

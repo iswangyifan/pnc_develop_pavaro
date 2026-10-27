@@ -291,7 +291,7 @@ void TestProcessingAndCollision(bool frenet) {
   for (int i = 0; i <= 10; ++i) {
     const double t = 10 + 0.1 * i;
     sg::InputSnapshot input;
-    input.reference_line_snapshot.has_message = true;
+    input.reference_line_snapshot.has_message = frenet;
     input.reference_line_snapshot.timestamp_sec = t;
     sg::LaneLineSnapshot line;
     line.id = "lane";
@@ -324,7 +324,7 @@ void TestProcessingAndCollision(bool frenet) {
     sg::GuardianOutput output;
     Check(task.Execute(&frame, &output), "processing executes");
     Check(world->processed_prediction_obstacles.size() == 1, "target processed");
-    if (world->processed_prediction_obstacles.empty() || i < 5) continue;
+    if (world->processed_prediction_obstacles.empty() || i < 7) continue;
     const auto& processed = world->processed_prediction_obstacles.front();
     Near(processed.history_speed_mps, 8, 1e-8, "motion evidence differs from native speed");
     Near(processed.fitted_heading, 0, 1e-8, "historical direction stays forward");
@@ -351,7 +351,7 @@ sg::WorldModelObstacle ProcessHistorySamples(
     double threshold = 1.0, double native_vx = 0.0, double native_vy = 0.8) {
   sg::SafetyGuardianConfig config;
   config.prediction_obstacle_processing.drop_radar_only = false;
-  config.prediction_obstacle_processing.fitted_min_dt_sec = 0.7;
+  config.prediction_obstacle_processing.fitted_min_dt_sec = 0.6;
   config.prediction_obstacle_processing.fitted_min_speed_mps = threshold;
   config.prediction_obstacle_collision.obstacle_direction_source =
       sg::ObstacleDirectionSource::kFitted;
@@ -366,7 +366,7 @@ sg::WorldModelObstacle ProcessHistorySamples(
     const auto& sample = samples[i];
     const double t = 10.0 + sample[0];
     sg::InputSnapshot input;
-    input.reference_line_snapshot.has_message = true;
+    input.reference_line_snapshot.has_message = frenet;
     input.reference_line_snapshot.timestamp_sec = t;
     sg::LaneLineSnapshot line;
     line.id = "reference_line_55";
@@ -475,8 +475,8 @@ void TestFrame145HistorySpeedFallback() {
       {0.060961, 35.969294, -3.921053}};
   const auto processed =
       ProcessHistorySamples(samples, true, 1.0, -1.800182, 0.036655);
-  Near(processed.history_speed_mps, 0.367415, 1e-4,
-       "frame 145 robust history speed is retained for diagnostics");
+  Near(processed.history_speed_mps, 0.2046799583166983, 1e-8,
+       "frame 145 endpoint speed is retained for diagnostics");
   Check(processed.history_motion_valid &&
             processed.frenet_fit.history.size() == 8 &&
             !processed.frenet_fit.valid &&

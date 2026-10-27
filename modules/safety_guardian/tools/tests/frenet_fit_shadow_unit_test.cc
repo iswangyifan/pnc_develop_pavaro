@@ -57,8 +57,20 @@ void StraightAndFallback() {
   Check(!Fit(shadow, {}).valid, "no history");
   auto gap = History(); gap.erase(gap.begin() + 2, gap.begin() + 9);
   Check(!Fit(shadow, gap).valid, "history time gap");
+  auto ahead = History();
+  for (auto& p : ahead) p.t += 0.127;
+  Check(Fit(shadow, ahead).valid, "measurement ahead of frame within gap");
+  for (auto& p : ahead) p.t += 0.5;
+  Check(Fit(shadow, ahead).reason == "stale_history",
+        "measurement too far ahead of frame");
   auto jitter = History(); jitter[5].y += 8;
-  Check(!Fit(shadow, jitter).valid, "bad residual");
+  const auto lateral_jitter = Fit(shadow, jitter);
+  Check(lateral_jitter.valid && lateral_jitter.l_residual_m > 0.5,
+        "lateral residual remains diagnostic without rejecting fit");
+  jitter = History(); jitter[5].x += 5;
+  const auto longitudinal_jitter = Fit(shadow, jitter);
+  Check(longitudinal_jitter.valid && longitudinal_jitter.s_residual_m > 0.5,
+        "longitudinal residual remains diagnostic without rejecting fit");
   shadow.SelectReference({}, ego, 10.1, 1, 3.75);
   Check(Fit(shadow, History()).mode == "XY", "missing reference fallback");
   auto stale = Line(); stale.timestamp_sec = 1;
@@ -163,7 +175,9 @@ void RiskPriorityRetainsFitChecks() {
         "risk priority bypasses ROI without reporting the target inside ROI");
   auto jitter = history;
   jitter[5].y += 8.0;
-  Check(!calculate(jitter).valid, "risk priority still rejects high residuals");
+  const auto noisy = calculate(jitter);
+  Check(noisy.valid && noisy.l_residual_m > 0.5,
+        "risk priority also treats residual as diagnostic only");
   auto stale = history;
   for (auto& p : stale) p.t -= 2.0;
   Check(!calculate(stale).valid, "risk priority still rejects stale history");
