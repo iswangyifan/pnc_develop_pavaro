@@ -19,6 +19,8 @@ namespace {
 // 可达性上限用的加速度。
 constexpr double kLatAccelLimit = 2.0;  // m/s^2
 constexpr double kLonDecelLimit = 2.0;  // m/s^2
+// 无空间让行从起点就按这个减速度往它后面退。
+constexpr double kNoRoomRetreatDecel = 1.5;  // m/s^2
 // 要切进来的挤压车，车身净距低于它才横向让。
 constexpr double kClosingMinClear = 0.6;  // m
 // 挤压车按现在的横速这么久还贴不上，只是慢慢偏，不算要切进来（L4-39426）。
@@ -1183,6 +1185,7 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
     out.action = !body_conflict && IsStationary(obs) ? Action::kPass
                                                      : Action::kYield;
     out.reason = Reason::kNoRoom;
+    out.early_retreat = out.action == Action::kYield;
     AWARN << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
           << " no room within avoid cap, need_l=" << need_l_left << "/"
           << need_l_right << " bounds=[" << out.side_min << ","
@@ -1478,10 +1481,13 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
   // 每步横向最多挪多少。卡车横移只能靠往前开，按种子走过的弧长先打满再
   // 回正（¼κs²）封顶：纵向归 EUDM，墙不能逼优化器加速去换横移。
   std::vector<double> lat_reach(horizon_ + 1, 0.0);
-  // 纵向让行时每步最多比种子少走多少：按 kLonDecelLimit 刹停为止。
+  // 纵向让行时每步最多比种子少走多少：按 kLonDecelLimit 刹停为止，无空间让行
+  // 按 kNoRoomRetreatDecel。
   std::vector<double> retreat(horizon_ + 1, 0.0);
   const double v0 = std::max(0.0, X_ref[0](3));
-  const double t_stop = v0 / kLonDecelLimit;
+  const double decel =
+      treat.early_retreat ? kNoRoomRetreatDecel : kLonDecelLimit;
+  const double t_stop = v0 / decel;
   double seed_s = 0.0;
   for (int i = 1; i <= horizon_; ++i) {
     seed_s += (X_ref[i].head<2>() - X_ref[i - 1].head<2>()).norm();
@@ -1489,7 +1495,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     lat_reach[i] = std::min(0.5 * kLatAccelLimit * t * t,
                             0.25 * kappa_max_ * seed_s * seed_s);
     const double tb = std::min(t, t_stop);
-    const double brake_s = v0 * tb - 0.5 * kLonDecelLimit * tb * tb;
+    const double brake_s = v0 * tb - 0.5 * decel * tb * tb;
     retreat[i] = std::max(0.0, seed_s - brake_s);
   }
   // 挤压车此刻的车身净距，封顶到横向余量。
@@ -1556,7 +1562,12 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
         const double rear = -SupportValue(full, -t_ego) - closing_extra_gap;
         const double seed = t_ego.dot(p_ref);
         behind = rear >= seed - retreat[i];
-        append(-t_ego, -(behind ? rear : seed));
+        // 无空间让行退不到的步也先退：只在远端压墙，跟踪不减速的种子会把刹车
+        // 拖到最后再刹满。
+        const double wall = behind                ? rear
+                            : treat.early_retreat ? seed - retreat[i]
+                                                  : seed;
+        append(-t_ego, -wall);
         if (behind && !treat.squeeze) {
           continue;
         }
