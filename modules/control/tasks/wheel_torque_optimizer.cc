@@ -631,6 +631,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       pnc::HNPStatus::HNP_CONTROL) {
     double wheel_torque_cmd_standstill_ = wheel_torque_cmd;
     if (pnc::TruckStateProvider::speed() < 0.3 && 
+        (preview_acceleration_reference_ <= 0.05 || preview_speed_reference_ <= 0.3) &&
         trajectory_message_->scenario_status().scenario_type() !=
         pnc::ScenarioType::PLATOON_TOLL_GATE) {
       wheel_torque_cmd_standstill_ = 0.0;
@@ -672,8 +673,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     // 退出保持别拿 wheel_torque_cmd 判：里面的扭矩观测器每帧在复位值(静阻力)和
     // 收敛值(≈0)之间跳，光这一项就有 ±1400N·m，比阈值还大，保持模式会逐帧通断，
     // 下发加速度在 -2 和 -0.0x 之间抖。改用滤波后的期望加速度判是否要起步，
-    // 0.1 是观测器收敛时原扭矩阈值的等价值。
-    const double kExitHoldModeAcc = 0.1;
+    // 0.1 是观测器收敛时原扭矩阈值的等价值，下坡和平路至少0.1 m/s²，坡度补偿后，0.1 m/s² 仍然是一个安全的阈值。
+    double vehicle_pitch_angle =
+      pnc::Clamp(pnc::TruckStateProvider::pitch(), -0.05, 0.05);
+    vehicle_pitch_angle = pitch_angle_filter_.Filter(vehicle_pitch_angle);
+    double kExitHoldModeAcc = 0.1 + pnc::Clamp(-GRA_ACC * std::sin(vehicle_pitch_angle), 0.0, 0.5);
     // 预瞄点速度滞回：上升沿需超过上阈值，下降沿需低于下阈值，避免速度在阈值附近抖动导致频繁切换
     const double kSpeedExitHoldUpper = 0.10;
     const double kSpeedExitHoldLower = 0.05;
@@ -1275,7 +1279,8 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 
   // slope calculation
   double force_grade_resistance = 0.0;
-  if (config_.enable_slope_compensation()) {
+  // if (config_.enable_slope_compensation()) {
+  if (pnc::TruckStateProvider::speed() < 2.0) {
     double vehicle_pitch_angle =
         pnc::Clamp(pnc::TruckStateProvider::pitch(), -0.05, 0.05);
     if (config_.enable_pitch_angle_filter()) {
