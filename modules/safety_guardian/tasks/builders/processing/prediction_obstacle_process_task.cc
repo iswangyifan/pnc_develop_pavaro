@@ -14,6 +14,7 @@
 
 #include "common/config/safety_guardian_config.h"
 #include "common/geometry/geometry2d.h"
+#include "common/input/hnp_status.h"
 #include "common/logger.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "tasks/builders/prediction_obstacle_enrichment.h"
@@ -528,9 +529,12 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
              << " fusion_state=" << obstacle.fusion_state;
       continue;
     }
-    if (IsLeadVehicleMessageSource(obstacle.message_source)) {
+    // Defer lead message_source to platoon only while HNP is in CONTROL.
+    if (IsHnpControl(frame->input_snapshot()) &&
+        IsLeadVehicleMessageSource(obstacle.message_source)) {
       ADEBUG << "processed obs skip lead_message_source id=" << obstacle.id
-             << " message_source=" << obstacle.message_source;
+             << " message_source=" << obstacle.message_source
+             << " hnp_control=1";
       continue;
     }
     if (ShouldDropRadarOnly(drop_radar_only, obstacle)) {

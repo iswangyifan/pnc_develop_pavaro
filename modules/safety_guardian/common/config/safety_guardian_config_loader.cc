@@ -1120,6 +1120,21 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &planning_monitor.sway_mag_max_same_sign_sec, line_num,
                        error_message);
   }
+  if (key == "planning_monitor.sway_type_b_curve_kappa_on") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.sway_type_b_curve_kappa_on, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.sway_curve_suppress_hold_sec") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.sway_curve_suppress_hold_sec, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.sway_curve_kappa_look_ahead_sec") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.sway_curve_kappa_look_ahead_sec,
+                       line_num, error_message);
+  }
   if (key == "planning_monitor.sway_single_swing_enabled") {
     return ApplyBool(key, value, &planning_monitor.sway_single_swing_enabled,
                      line_num, error_message);

@@ -113,7 +113,7 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 
 ### S-SQUEEZE / S-VRU-SIDE
 
-挤压、侧 VRU：IMM 是 **侧碰 TTC 或间隙**（逼近仅 WARNING 软 TTC 需要），WARNING 另开。挤压 WARNING = 软横向 TTC **或** occupancy 间隙；侧 VRU WARNING = 已在高风险侧带。
+挤压、侧 VRU：IMM 是 **侧碰 TTC 或间隙**（逼近仅 WARNING 软 TTC 需要；挤压另有 **fit_closing** 升 IMM），WARNING 另开。挤压 WARNING = 软横向 TTC **或** occupancy 间隙；侧 VRU WARNING = 已在高风险侧带。侧 VRU 当前 `upgrade_enabled=true`；越过车头/车尾且纵向间隙张开 > `min_lon_departing_mps` 时最高 WARNING。
 
 ## 子 Task 条件表
 
@@ -125,10 +125,10 @@ TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前�
 | T2 | `FrontVruCollisionAlarmTask` `FRONT_VRU` | Y | 同 T1 命中/lead，但 `IsVru`；横穿**无**航向门；overlap **不**排除对向 | S-DECEL；`hard_brake=3` `imminent_ttc=2.5` `dist=25` `consec=2` | `front_vru_collision_warn` + `front_warn` |
 | T3 | `FrontBlindZoneAlarmTask` `FRONT_BLIND_ZONE` | Y | 自车速 `[0, 15) kph`。stay：盲区里 debug=1 **或** 2。vanish：上一帧 debug=1 在盲区、本帧 id 消失（无连续帧）。同 id 本帧已有前车/前 VRU 证据则 suppress | 固定 WARNING（`ClassifiedActionSeverity`） | `front_blind_zone_warn` + `front_warn` |
 | T4 | `PotentialCutInAlarmTask` `POTENTIAL_CUT_IN` | **N** | 默认关。开时：`IsVehicle` 且只在 `left/right_front_cut_in_area`（**不是** `front_driving_area`）。S-COLL 非 NONE，或 occupancy `0≤gap≤warning_gap`。TTC 路径还要到达窗：`s + vel_x_rel·ttc_lat` 落在保险杠 + `v_ego·warning_arrival_thw` 内 | S-COLL：`warning_ttc_lat=3` `imm_coll=2`；occupancy 只 WARNING | `potential_cut_in_warn`；方向 LEFT/RIGHT |
-| T5 | `SideSqueezeAlarmTask` `SIDE_SQUEEZE` | Y | `IsVehicle` 且 `ego_left/right_area`。过航向交叉带、纵向远离、内收角等否决。同 ID 与 cut-in/前车/后车灯优先级见流水线后 `SuppressSameIdClassifiedHmiAlarms`。occupancy 另要高风险侧带 | S-SQUEEZE：侧碰 TTC `≤0.8`（conf `imminent_ttc_coll_sec`）或间隙 `≤0.50`；历史拟合靠近 IMMINENT：侧碰 TTC `<2s`、间隙 `<1.5m`、Frenet 拟合有效且拟合 `l_dot` 朝自车 `≥0.35m/s` 连续 3 帧（不看航向门，conf `fit_closing_*`）；WARNING = 软 TTC≤3 **或** 间隙≤0.70 且慢离 | `side_squeeze_warn` |
+| T5 | `SideSqueezeAlarmTask` `SIDE_SQUEEZE` | Y | `IsVehicle` 且（`ego_left/right_area` **或** 高危侧带）。过航向交叉带、纵向远离、内收角等否决。同 ID 与 cut-in/前车/后车灯优先级见流水线后 `SuppressSameIdClassifiedHmiAlarms`。occupancy 另要高风险侧带 | S-SQUEEZE：侧碰 TTC `<0.8`（未过前杠 `<0.6`）或切片间隙 `≤0.50`；历史拟合靠近 IMM：侧碰 TTC `<2s`、间隙 `<1.5m`、Frenet 拟合有效且拟合 `l_dot` 朝自车 `≥0.4m/s` 连续 **2** 帧（不看航向门，可旁路普通确认，conf `fit_closing_*`）；WARNING = 软 TTC≤3 **或** 间隙≤0.70 且慢离 | `side_squeeze_warn` |
 | T6 | `SideMergingAlarmTask` `SIDE_MERGING` | **N** | 默认关。开时：ramp APPROACH/ON，`IsVehicle` 侧区，S-COLL≠NONE。同 id T4 suppress | S-COLL（IMM ≤`imminent_ttc_coll`） | `side_merging_warn`。IMMINENT 可进入动作层 C8 |
-| T7 | `SideVruAlarmTask` `SIDE_VRU` | Y | `IsVru` 且 `ego_*_high_risk_area` | `upgrade_enabled=false`：恒 WARNING；开时侧碰 TTC≤2.0 或间隙≤0.50 → IMM；目标整体越过车头（或落后车尾）且纵向间隙张开 > `min_lon_departing_mps` 时最高 WARNING（gate=`lon_depart`） | `side_vru_warn`。IMMINENT（仅升级开时）可进入动作层 C8 |
-| T8 | `RearFastApproachingAlarmTask` `REAR_FAST_APPROACH` | Y | 须先解析偏离侧（转向灯 / 头车变道 / 规划路径横偏 / 压线；conf `deviation_source_mask=7` = 前三源，**不含压线**）。`IsVehicle`、`ego_rear_area`、同向、`vel_x_rel≥min_closing`、后向间隙 TTC `<4.0s`、目标侧 = 偏离侧；`consecutive=2` | 固定 WARNING（`ttc_sec=4`；`imminent_ttc_coll=2.0` 保留） | `rear_fast_approach_veh_warn`；禁入偏离侧 |
+| T7 | `SideVruAlarmTask` `SIDE_VRU` | Y | `IsVru` 且 `ego_*_high_risk_area` | 当前 `upgrade_enabled=true`：侧碰 TTC≤2.0 或间隙≤0.50 → IMM；目标整体越过车头（或落后车尾）且纵向间隙张开 > `min_lon_departing_mps`（**2.0**）时最高 WARNING（gate=`lon_depart`）；关升档则恒 WARNING | `side_vru_warn`。IMMINENT 可进入动作层 C8 |
+| T8 | `RearFastApproachingAlarmTask` `REAR_FAST_APPROACH` | Y | 须先解析偏离侧（转向灯 / 头车变道 / 规划路径横偏 / 压线；conf `deviation_source_mask=7` = 前三源，**不含压线**）。`IsVehicle`、`ego_rear_area`、同向、`vel_x_rel≥min_closing`、后向间隙 TTC `<3.0s`、目标侧 = 偏离侧；`consecutive=2` | 固定 WARNING（`ttc_sec=3`；`imminent_ttc_coll=2.0` 保留） | `rear_fast_approach_veh_warn`；禁入偏离侧 |
 | T9 | `MultipleVruAlarmTask` `MULTIPLE_VRU` | **N** | `InVruAlarmScope` 的 VRU 数 `≥ min_count`（2） | `ClassifiedActionSeverity`（TTC ≤1.5 → IMMINENT，再过 G-IMM） | `multiple_vru_warn` + `front_warn` |
 | T10 | `VruAbnormalBehaviorAlarmTask` `VRU_ABNORMAL` | **N** | `IsVru` 且 scope 内：横向冲向自车 `≥ min_lat_speed` **或** 走廊内对向。同 id 已有前 VRU 则 skip | 同 T9 | `vru_abnormal_behavior_warn` |
 | T11 | `WrongWayVehicleAlarmTask` `WRONG_WAY_VEHICLE` | Y | 默认开。`IsVehicle`、走廊或前碰、对向、`speed≥min_speed`、重叠 TTC `< ttc_sec`（动目标不因 `is_static` 免拦截） | S-DECEL：`ttc=3` `hard_brake=3` `imminent_ttc=2.5` `dist=40` | `wrong_way_veh_warn` |
@@ -182,7 +182,7 @@ T1 对每个目标独立做连续帧确认，并保留所有已确认的前车�
 | ≥ IMMINENT 谁能进 | G-IMM | `AllowsImminentObstacleEvidence` |
 | 前车/前 VRU/逆行何时 IMM | S-DECEL + T1/T2/T11 | `GradeTtcAndDecelProximity`、对应 `*.cc`、conf |
 | 加塞/汇入升档 | S-COLL + T4/T6 | `GradeMergeCutInSeverity` |
-| 挤压升档 | S-SQUEEZE + T5 | `GradeSideSqueeze` |
+| 挤压升档 | S-SQUEEZE + T5 | `GradeSideSqueeze` + Execute 内 `fit_closing` |
 | 连续帧 / 开关 / 阈值 | 子表当前值 | `safety_guardian.conf` `classified_risk.*` |
 | 搜索何时刹车-only | 不改搜索图，只保证 Ledger 类型/方向 | 状态机 C4/C8 |
 

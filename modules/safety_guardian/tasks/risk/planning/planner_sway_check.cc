@@ -225,6 +225,8 @@ void PlannerSwayCheck::ClearCountingState() {
   corner_same_sign_start_sec_ = 0.0;
   has_corner_same_sign_start_ = false;
   yaw_abs_history_.clear();
+  curve_suppress_until_sec_ = 0.0;
+  has_curve_suppress_until_ = false;
 }
 
 void PlannerSwayCheck::Reset() { ClearCountingState(); }
@@ -245,11 +247,6 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
   dbg->valid = true;
 
   if (!config.planner_sway_enabled) {
-    return result;
-  }
-
-  if (context.lane_change_intent_active) {
-    ClearCountingState();
     return result;
   }
 
@@ -410,20 +407,51 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
       same_sign_sec + kEps > config.sway_mag_max_same_sign_sec;
   dbg->mag_same_sign_blocked = mag_same_sign_blocked;
 
-  // Type A osc OR Type B joint-mag (short same-sign) OR Type C single-swing.
+  dbg->path_kappa = context.path_kappa;
+  dbg->path_kappa_valid = context.path_kappa_valid;
+  const bool curve_gate_enabled = config.sway_type_b_curve_kappa_on > 0.0;
+  const bool curve_instant =
+      curve_gate_enabled && context.path_kappa_valid &&
+      std::fabs(context.path_kappa) > config.sway_type_b_curve_kappa_on;
+  if (curve_instant && config.sway_curve_suppress_hold_sec > 0.0) {
+    curve_suppress_until_sec_ =
+        timestamp_sec + config.sway_curve_suppress_hold_sec;
+    has_curve_suppress_until_ = true;
+  }
+  const bool curve_hold_active =
+      has_curve_suppress_until_ &&
+      timestamp_sec + kEps < curve_suppress_until_sec_;
+  if (!curve_hold_active && !curve_instant) {
+    has_curve_suppress_until_ = false;
+    curve_suppress_until_sec_ = 0.0;
+  }
+  const bool type_b_curve_blocked =
+      curve_gate_enabled && (curve_instant || curve_hold_active);
+  dbg->type_b_curve_blocked = type_b_curve_blocked;
+  dbg->type_b_curve_hold_active = curve_hold_active && !curve_instant;
+
+  // Type A (osc) OR Type B (joint mag) OR Type C (single-swing).
+  // Intent gates B/C only; oscillators keep updating (no ClearCountingState).
+  const bool suppress_bc = context.lane_change_intent_active;
+  dbg->intent_suppress_bc = suppress_bc;
+
   const bool warn_heading = dbg->heading.warn;
   const bool warn_lat = dbg->lat.warn;
   const bool warn_corner_osc = dbg->corner.warn;
   const bool warn_yaw_osc = dbg->yaw.warn;
   const bool warn_corner_mag = dbg->corner_mag_warn;
   const bool warn_yaw_mag = dbg->yaw_mag_warn;
-  const bool warn_mag_both =
-      warn_corner_mag && warn_yaw_mag && !mag_same_sign_blocked;
   const bool warn_osc =
       warn_heading || warn_lat || warn_corner_osc || warn_yaw_osc;
 
-  bool warn_single_swing = false;
-  if (config.sway_single_swing_enabled && corner_valid) {
+  // Type B candidate (pre intent-gate; JSONL still shows mag flags).
+  const bool warn_mag_both_raw = warn_corner_mag && warn_yaw_mag &&
+                                 !mag_same_sign_blocked &&
+                                 !type_b_curve_blocked;
+  // Type C candidate (pre intent-gate → dbg->single_swing_warn).
+  bool warn_single_swing_raw = false;
+  if (config.sway_single_swing_enabled && corner_valid &&
+      !type_b_curve_blocked) {
     const std::size_t min_events =
         std::max<std::size_t>(1, config.sway_single_swing_min_events);
     const bool events_ok = dbg->corner.events >= min_events;
@@ -435,18 +463,20 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
     const bool yaw_ok =
         config.sway_single_swing_yaw_peak_dps > 0.0 &&
         yaw_peak + kEps >= config.sway_single_swing_yaw_peak_dps;
-    warn_single_swing = events_ok && amp_ok && yaw_ok;
+    warn_single_swing_raw = events_ok && amp_ok && yaw_ok;
   }
-  dbg->single_swing_warn = warn_single_swing;
+  dbg->single_swing_warn = warn_single_swing_raw;
 
+  const bool warn_mag_both = warn_mag_both_raw && !suppress_bc;
+  const bool warn_single_swing = warn_single_swing_raw && !suppress_bc;
   dbg->or_warn = warn_osc || warn_mag_both || warn_single_swing;
 
   const bool brake_heading = dbg->heading.brake_gate;
   const bool brake_lat = dbg->lat.brake_gate;
   const bool brake_corner_osc = dbg->corner.brake_gate;
   const bool brake_yaw_osc = dbg->yaw.brake_gate;
-  const bool brake_corner_mag = dbg->corner_mag_brake;
-  const bool brake_yaw_mag = dbg->yaw_mag_brake;
+  const bool brake_corner_mag = dbg->corner_mag_brake && !suppress_bc;
+  const bool brake_yaw_mag = dbg->yaw_mag_brake && !suppress_bc;
   const bool any_brake_gate = brake_heading || brake_lat || brake_corner_osc ||
                               brake_yaw_osc || brake_corner_mag ||
                               brake_yaw_mag;
@@ -471,12 +501,14 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
     fired_mask |= 1 << 3;
     AppendFired(&fired, "yaw_osc");
   }
-  // Mag tags when they contribute (joint mag) or annotate an osc/single warn.
-  if ((warn_osc || warn_mag_both || warn_single_swing) && warn_corner_mag) {
+  // Mag tags only when they contribute after intent gate (Type B or annotate).
+  if ((warn_osc || warn_mag_both || warn_single_swing) && warn_corner_mag &&
+      !suppress_bc) {
     fired_mask |= 1 << 4;
     AppendFired(&fired, "corner_mag");
   }
-  if ((warn_osc || warn_mag_both || warn_single_swing) && warn_yaw_mag) {
+  if ((warn_osc || warn_mag_both || warn_single_swing) && warn_yaw_mag &&
+      !suppress_bc) {
     fired_mask |= 1 << 5;
     AppendFired(&fired, "yaw_mag");
   }

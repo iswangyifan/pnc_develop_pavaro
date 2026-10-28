@@ -351,9 +351,10 @@ struct WorldModelObstacle {
   // also dropped (consumed as OCC polygons) and shown as invalid_geometry.
   // Raw prediction_obstacles keep them.
   int32_t fusion_state = 0;
-  // PerceptionObstacle.message_source: 0=社会障碍物, 1=领航车(v2v)/感知保持,
-  // 2=领航车(both). Values 1 and 2 are dropped from processed prediction and
-  // from prediction->OCC ingest; raw prediction_obstacles keep them.
+  // PerceptionObstacle.message_source: 0=社会, 1=领航(v2v)/保持, 2=领航(both).
+  // Under HNP_CONTROL, 1/2 are deferred to platoon (dropped from processed and
+  // prediction->OCC); otherwise they stay as social prediction obstacles.
+  // Raw prediction_obstacles always keep them.
   uint32_t message_source = 0;
   // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
   // is_debug==2 is not dropped by itself; it is dropped with fusion 0 or 2.

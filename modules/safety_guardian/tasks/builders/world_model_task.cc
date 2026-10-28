@@ -5,6 +5,7 @@
 #include "tasks/builders/world_model_task.h"
 
 #include "common/geometry/geometry2d.h"
+#include "common/input/hnp_status.h"
 #include "common/math/math_utils.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/types/ego_state.h"
@@ -32,19 +33,20 @@ bool IsFresh(const TopicState& topic_state, double now_sec,
 
 void AppendOccPolygonsFromPrediction(
     const pnc::PredictionObstacles& predictions, bool is_virtual,
-    WorldModel* world_model) {
+    bool defer_lead_message_source, WorldModel* world_model) {
   if (world_model == nullptr) {
     return;
   }
   for (const auto& prediction : predictions.prediction_obstacle()) {
     const auto& obstacle = prediction.perception_obstacle();
     // fusion_state 8 (OCC only) or 10 (OCC|radar) -> OCC polygons.
-    // Lead-vehicle message_source (1/2) is never ingested as OCC.
+    // Lead-vehicle message_source (1/2) is deferred to platoon (not OCC) only
+    // while HNP_CONTROL.
     if (!obstacle.has_fusion_state() ||
         !IsPredictionOccConsumedFusionState(obstacle.fusion_state())) {
       continue;
     }
-    if (obstacle.has_message_source() &&
+    if (defer_lead_message_source && obstacle.has_message_source() &&
         IsLeadVehicleMessageSource(obstacle.message_source())) {
       continue;
     }
@@ -873,7 +875,7 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
 
   if (prediction_fresh) {
     AppendOccPolygonsFromPrediction(input_snapshot.prediction_snapshot, false,
-                                    world_model);
+                                    IsHnpControl(input_snapshot), world_model);
   }
   world_model->has_occ_polygons = !world_model->occ_polygons.empty();
 

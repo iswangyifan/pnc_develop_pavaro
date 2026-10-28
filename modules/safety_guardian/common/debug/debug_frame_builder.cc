@@ -15,6 +15,7 @@
 
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
+#include "common/input/hnp_status.h"
 #include "common/permission/control_permission.h"
 #include "common/risk/risk_evidence.h"
 #include "common/risk/lon_brake_decel.h"
@@ -1609,7 +1610,8 @@ const WorldModelObstacle* FindProcessedPredictionObstacle(
 
 DebugObstacle BuildDebugPredictionObstacle(
     const WorldModelObstacle& obstacle, const WorldModel& world_model,
-    const SafetyGuardianConfig& config, const EgoState& ego) {
+    const SafetyGuardianConfig& config, const EgoState& ego,
+    bool defer_lead_message_source) {
   DebugObstacle debug_obstacle;
   debug_obstacle.id = obstacle.id;
   debug_obstacle.x = obstacle.x;
@@ -1737,12 +1739,13 @@ DebugObstacle BuildDebugPredictionObstacle(
     const bool occ_consumed =
         IsPredictionOccConsumedFusionState(obstacle.fusion_state);
     const bool lead_message_source =
+        defer_lead_message_source &&
         IsLeadVehicleMessageSource(obstacle.message_source);
     if (valid_length && valid_width && !occ_consumed && lead_message_source) {
       debug_obstacle.classification = "filtered_lead_message_source";
       debug_obstacle.classification_reason =
           "filtered by PredictionObstacleProcessTask: lead vehicle "
-          "message_source";
+          "message_source (HNP_CONTROL)";
     } else if (valid_length && valid_width && !occ_consumed &&
                (obstacle.fusion_state == 2 || obstacle.fusion_state == 0) &&
                obstacle.is_debug_obstacle != 1) {
@@ -2251,10 +2254,13 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   AppendPlatoonObjects(processing_frame.input_snapshot(), world_model,
                        processing_frame.timestamp_sec(), &frame);
 
+  const bool defer_lead_message_source =
+      IsHnpControl(processing_frame.input_snapshot());
   frame.prediction_obstacles.reserve(world_model.prediction_obstacles.size());
   for (const auto& obstacle : world_model.prediction_obstacles) {
-    frame.prediction_obstacles.emplace_back(
-        BuildDebugPredictionObstacle(obstacle, world_model, config, ego_model.State()));
+    frame.prediction_obstacles.emplace_back(BuildDebugPredictionObstacle(
+        obstacle, world_model, config, ego_model.State(),
+        defer_lead_message_source));
   }
 
   frame.occ_polygons.reserve(world_model.occ_polygons.size());

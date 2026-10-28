@@ -121,7 +121,7 @@ frame->world_model().QueryProcessedPredictionObstacles()
 | `front_driving_area` | 前方规划行驶廊道 |
 | `front_blind_area` | 车头近距离盲区（自车宽度 × `min(前 7 m, 领航车尾)`，沿规划姿态弯曲；落在车身上的目标只标 `ego_body`） |
 | `ego_left/right_area` | 左右侧广域观察带；**侧向挤压**（软横向 TTC）/ **侧向汇入** ROI；VRU 异常 / 多 VRU 邻域；若干任务用它点左/右灯 |
-| `ego_left/right_high_risk_area` | 贴身高危带；**侧向挤压占用净空** / **侧向 VRU** ROI |
+| `ego_left/right_high_risk_area` | 贴身高危带；**侧向挤压占用净空 / fit_closing** / **侧向 VRU** ROI |
 | `ego_rear_area` | 自车后方区域；倒车时置空 |
 | `left/right_crossing_area` | 左右横穿扩散区，沿规划路径铺到 `max_s` / 规划刹停（不钳领航车尾），已在上游叠加横向运动门控 |
 | `left/right_front_cut_in_area` | 前方左右切入区，已在上游叠加向本车道收敛和前向运动门控 |
@@ -265,25 +265,25 @@ SearchSpace 不读 debug 事件 / `collision_info`，只读账本。分类告警
 | `PlatoonSafetyTask`<br/>同 `front_veh_collision_warn` | **lead topic 前车**；不判 region/OD 类型；`x>0` 且 `|y|≤2.5`（写死）；**须 `v_ego > 0.2 m/s`** | **先同向** `<=60°`，再路径碰撞：`QueryPlanningTrajectory()`× lead 在 `3.5s` 内重叠 **或** bumper `[0,2m)`；定级同前车两表（§1b） | 连续 **2** 帧；S-DECEL；`hard_brake=3`，`imminent_ttc=2.5`，`dist=40` |
 | `FrontVruCollisionAlarmTask`<br/>`front_vru_collision_warn` | VRU；入口同 T1 结构；**须 `v_ego > 0.2 m/s`** | 见流水线 T2；IMM/WARN 两表见分类预警 §2 | 连续 **2** 帧；S-DECEL；`hard_brake=3`，`imminent_ttc=2.5`，`dist=25` |
 | `FrontBlindZoneAlarmTask`<br/>`front_blind_zone_warn` | processed VRU；`v_ego∈[0,15) km/h` | stay：盲区 debug=1/2 连续帧；vanish：上一帧 debug=1 在盲区、本帧 id 消失。同 id 已有 FRONT_VEHICLE/FRONT_VRU 则抑制 | 连续 **2** 帧（vanish 立即）；写 `FRONT_BLIND_ZONE` WARNING + `front_warn` |
-| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；`ego_left/right_area` | WARNING：软横 TTC≤3 或 gap≤**0.70** 且慢离；IMM：侧碰 TTC ≤**0.8** 或 gap≤**0.50**。任务内不再 suppress cut-in | **2** 帧；左/右灯；同 ID 灯见后处理 |
+| `SideSqueezeAlarmTask`<br/>`side_squeeze_warn` | 车辆；宽侧带或高危带 | WARNING：软横 TTC≤3 或 gap≤**0.70** 且慢离；IMM：侧碰 TTC &lt;**0.8** 或切片 gap≤**0.50**，或 **fit_closing**（TTC&lt;2 / gap&lt;1.5 / 拟合 `l_dot`≥0.4，连续 2 帧，不看内收角）。任务内不再 suppress cut-in | 普通 **2** 帧（fit 旁路）；左/右灯；同 ID 灯见后处理 |
 | `SideMergingAlarmTask`<br/>`side_merging_warn` | 默认 **enabled=false**；开时须 ramp APPROACH/ON | S-COLL；同 id cut-in 可 suppress 账本/灯（任务内） | **2** 帧；左/右灯 |
-| `SideVruAlarmTask`<br/>`side_vru_warn` | VRU；高危侧区 | 进高危带即 WARNING；`upgrade_enabled=false`（当前 conf）恒 WARNING，开升档时 IMM=侧碰 TTC 或间隙 | **2** 帧；左/右灯；不进搜索 C8（升档关时） |
-| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车；须偏离侧匹配 | 间隙 TTC `<4.0s`；账本当前固定 WARNING（`imminent_ttc_coll=2.0` 保留）；`deviation_source_mask=7` | **2** 帧；后/侧灯；HMI 优先于同 ID 挤压 |
+| `SideVruAlarmTask`<br/>`side_vru_warn` | VRU；高危侧区 | 进高危带即 WARNING；当前 `upgrade_enabled=true`：IMM=侧碰 TTC≤2.0 或间隙≤0.50；越过车头/车尾且纵向张开 &gt;2.0 → 最高 WARNING | **2** 帧；左/右灯；IMM 可进 C8 |
+| `RearFastApproachingAlarmTask`<br/>`rear_fast_approach_veh_warn` | 后方同向车；须偏离侧匹配 | 间隙 TTC `<3.0s`；账本当前固定 WARNING（`imminent_ttc_coll=2.0` 保留）；`deviation_source_mask=7` | **2** 帧；后/侧灯；HMI 优先于同 ID 挤压 |
 | `MultipleVruAlarmTask`<br/>`multiple_vru_warn` | 默认 **enabled=false** | VRU 数 ≥ min_count；`ClassifiedActionSeverity`（TTC≤1.5→IMM） | **2** 帧 |
 | `VruAbnormalBehaviorAlarmTask`<br/>`vru_abnormal_behavior_warn` | 默认 **enabled=false** | 横冲或对向；同 ID 前 VRU 则 skip；分级同多 VRU | **2** 帧 |
 | `PotentialCutInAlarmTask`<br/>`potential_cut_in_warn` | 默认 **enabled=false**；仅左右切入区车辆 | S-COLL / occupancy WARNING | **2** 帧；**只点 `front_warn`**（可被后处理清） |
 | `WrongWayVehicleAlarmTask`<br/>`wrong_way_veh_warn` | 默认 **enabled=true** | 对向 + 重叠 TTC；S-DECEL（`upgrade_enabled=false` 只 WARNING） | **2** 帧 |
 
-侧向挤压 / 汇入 / 切入分档取最严（代码从上往下先 IMM 再 WARN）。**汇入 / 切入的 IMMINENT 必须碰 TTC 与横向 TTC 同时到档**。**挤压 / 侧向 VRU（升档开时）的 IMM 为侧碰 TTC 与净空取 OR**。汇入 WARNING 仍只看横向 TTC；切入 WARNING 还要过到达时刻纵向窗（滤掉远距超车）。横向 TTC = `(gap − 0.1 m) / v_close`（挤压 WARNING 间距路径仍用原始 gap）。`gap = |SL_l| − 自车半宽 − 目标路径法向半宽`（`0.5(|L sin θ|+|W cos θ|)`，θ 相对规划路径）。挤压 / 切入默认 `use_frenet_lat_ttc=true`（v_close=`SL_l_dot`）；关则回退车体 `vel_y_rel`。挤压同向 WARNING 横向 TTC 还要车头朝路径内收 `≥4°`。切入运动学取车头与速度矢量较大者 `≥4°`（`min_inward_heading_deg`，挡住弯道内侧平行车、放过变道航向滞后）。汇入仍用 `vel_y_rel`。
+侧向挤压 / 汇入 / 切入分档取最严（代码从上往下先 IMM 再 WARN）。**汇入 / 切入的 IMMINENT 必须碰 TTC 与横向 TTC 同时到档**。**挤压 / 侧向 VRU（升档开时）的 IMM 为侧碰 TTC 与净空取 OR**；挤压另可用 **fit_closing**（历史 Frenet `l_dot`，不看内收角）升 IMM。汇入 WARNING 仍只看横向 TTC；切入 WARNING 还要过到达时刻纵向窗（滤掉远距超车）。横向 TTC = `(gap − 0.1 m) / v_close`（挤压 WARNING 间距路径仍用原始 gap）。`gap = |SL_l| − 自车半宽 − 目标路径法向半宽`（`0.5(|L sin θ|+|W cos θ|)`，θ 相对规划路径）。挤压 / 切入默认 `use_frenet_lat_ttc=true`（v_close=`SL_l_dot`）；关则回退车体 `vel_y_rel`。挤压同向 WARNING 横向 TTC 还要车头+速度朝路径内收 `≥4°`。切入运动学取车头与速度矢量较大者 `≥4°`（`min_inward_heading_deg`，挡住弯道内侧平行车、放过变道航向滞后）。汇入仍用 `vel_y_rel`。
 
 | 档 | 碰撞 TTC（汇入 / 切入） | 横向 TTC（要 `v≥0.3`） | 关系（汇入 / 切入） | 挤压 / 侧 VRU IMM |
 |---|---|---|---|---|
-| IMMINENT | `≤ 2.0 s` | `≤ 3 s` 门内再升 | **AND** | 挤压：侧碰 ≤**0.8s** **或** gap∈[0,**0.50**]；侧 VRU（升档开）：侧碰 ≤**2.0s** **或** gap≤**0.50** |
+| IMMINENT | `≤ 2.0 s` | `≤ 3 s` 门内再升 | **AND** | 挤压：侧碰 &lt;**0.8s** **或** 切片 gap∈[0,**0.50**] **或** fit_closing；侧 VRU：侧碰 ≤**2.0s** **或** gap≤**0.50**（纵向远离可压回 WARN） |
 | WARNING | — | `≤ 3 s` | 汇入：仅横向 TTC；切入：横向 TTC **AND** 到达纵窗 | 挤压：横 TTC≤3 **或** gap∈[0,**0.70**] 且慢离；侧 VRU：进高危带 |
 
 | 任务 | 判断区域 | 方位 | 碰撞 TTC 接触 | 尺子 |
 |---|---|---|---|---|
-| 侧向挤压 | `ego_left_area` / `ego_right_area`（必须在侧带内） | 左带 → `left_warn` + 禁左；右带 → `right_warn` + 禁右 | 左 `L/FL/RL`；右 `R/FR/RR` | 横穿 / 间隙拉开不报；WARNING=横 TTC / 净空；IMM=侧碰 TTC **或** 贴身净空（不要求逼近） |
+| 侧向挤压 | `ego_left/right_area`（soft/coll）∪ 高危带（占用 / fit） | 左带 → `left_warn` + 禁左；右带 → `right_warn` + 禁右 | 左 `L/FL/RL`；右 `R/FR/RR` | 横穿 / 间隙拉开不报；WARNING=横 TTC / 净空；IMM=侧碰 TTC **或** 贴身净空 **或** fit_closing |
 | 侧向汇入 | `left/right_front_cut_in_area` ∪ `ego_left/right_area`；须 ramp APPROACH/ON | 同上左/右灯与禁侧；另需同向 `≥1 m/s`、横逼 `≥0.3`、航向差 `≤60°` | 左 `FL/F`；右 `FR/F` | 先横向 TTC ≤ 3 s；其下侧碰 TTC ≤ 2.0 → IMMINENT |
 | 潜在切入 | `left/right_front_cut_in_area` | **只点 `front_warn`**；账本仍可禁加塞侧 | 左 `FL/F`；右 `FR/F` | WARNING=横向 TTC ≤ 3 s 且到达纵向窗，或 0.5 m 占位；IMM 在横向 TTC ≤ 3 s 下按侧碰 TTC ≤ 2.0 |
 
@@ -310,7 +310,7 @@ alarms.*    → SafetyOutputConversion → SafetyOutput（告警灯）
 - 运行配置：`modules/configs/safety_guardian/safety_guardian.conf`；
 - 配置解析：`common/config/safety_guardian_config_loader.cc`。
 
-当前 `safety_guardian.conf`：多数分类 `enabled=true`（并线 / 潜在切入 / 多 VRU / VRU 异常默认关），分类 `consecutive_frames=2`；`lon_brake.response_time_sec=0.5`、`decel_gain=1.2`。观察员紧急确认 **开**（`platoon.observer_emergency_confirm_enabled=true`）；逆行升档 / 侧向 VRU 升档当前关。见 Risk 流水线后处理。
+当前 `safety_guardian.conf`：多数分类 `enabled=true`（并线 / 潜在切入 / 多 VRU / VRU 异常默认关），分类 `consecutive_frames=2`；`lon_brake.response_time_sec=0.5`、`decel_gain=1.2`。观察员紧急确认 **开**（`platoon.observer_emergency_confirm_enabled=true`）；侧向 VRU 升档 **开**（`upgrade_enabled=true`）；逆行升档当前关。见 Risk 流水线后处理。
 
 ### 7.2 帧内与跨帧状态
 

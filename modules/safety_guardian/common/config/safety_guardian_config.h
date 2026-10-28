@@ -393,10 +393,10 @@ struct PlanningMonitorConfig {
   double sway_pair_window_sec = 6.0;
   double sway_total_window_sec = 14.0;
   double sway_min_half_cycle_sec = 0.4;
-  // Clear/suppress while planning LaneChangeStatus PREPARE(2)/CHANGE(3)
-  // or emergency pull-over lane-change stage.
+  // Gate Type B+C only (not Type A) while planning LaneChangeStatus
+  // PREPARE(2)/CHANGE(3) or emergency pull-over lane-change stage.
   bool sway_suppress_on_lane_change = true;
-  // Clear/suppress while exclusive chassis blinker or planning turn_signal.
+  // Gate Type B+C only while exclusive chassis blinker or planning turn_signal.
   bool sway_suppress_on_turn_signal = true;
   // Sway-only speed floor (m/s), strictly greater. Road-departure may use
   // planning_monitor.min_ego_speed_mps separately.
@@ -420,6 +420,15 @@ struct PlanningMonitorConfig {
   // Type B: block joint-mag after corner_signed same-sign longer than this
   // (sec). <=0 disables the gate.
   double sway_mag_max_same_sign_sec = 1.5;
+  // Type B/C: block joint-mag and single-swing when |path_kappa| exceeds this
+  // (1/m). Matches hard_steering_curve_kappa_on intent (turn / U-turn).
+  // <=0 disables the curve gate.
+  double sway_type_b_curve_kappa_on = 0.02;
+  // Keep Type B/C curve suppress for this many seconds after |κ| last exceeded
+  // the on-threshold (U-turn mid/exit often dips below thresh). <=0 = no hold.
+  double sway_curve_suppress_hold_sec = 2.0;
+  // Peak |κ| look-ahead on planning path for the curve gate (sec).
+  double sway_curve_kappa_look_ahead_sec = 2.0;
   // Type C: single large half-cycle (1+ osc event + large excess/ptp + yaw).
   bool sway_single_swing_enabled = true;
   std::size_t sway_single_swing_min_events = 1;
@@ -733,7 +742,7 @@ struct SideSqueezeAlarmConfig {
   double fit_closing_ttc_coll_sec = 2.0;
   double fit_closing_max_gap_m = 1.5;
   double fit_closing_min_lat_mps = 0.35;
-  std::size_t fit_closing_consecutive_frames = 3;
+  std::size_t fit_closing_consecutive_frames = 2;
 };
 
 struct SideMergingAlarmConfig {
@@ -789,7 +798,7 @@ struct RearFastApproachingAlarmConfig {
   // not used. gap is the Frenet distance from the active rear bumper
   // (trailer rear when jointed) to the obstacle forward face. WARNING
   // latch requires gap TTC < ttc_sec (plus deviation + same side).
-  double ttc_sec = 4.0;
+  double ttc_sec = 3.0;
   // Collision-TTC IMMINENT threshold under the WARNING premise. Evidence is
   // currently forced to WARNING regardless of collision TTC; keep for upgrade.
   double imminent_ttc_coll_sec = 2.0;
