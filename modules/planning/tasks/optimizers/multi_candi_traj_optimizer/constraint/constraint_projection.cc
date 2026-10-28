@@ -48,9 +48,14 @@ constexpr double kRoadBoundsLimitBuffer = 0.3;  // m
 
 // 硬边界只在这个时间内越界才拒候选；更远的步只约束，靠下一帧重规划收回。
 constexpr double kHardRejectTime = 3.0;  // s
-// 车身到硬边界留的间距。多出 kRoadBoundsLimitBuffer 的部分只约束，验收仍是车
-// 身真越过边界才拒。
-constexpr double kHardBoundaryBuffer = 0.5;  // m
+// 车身到硬边界留的间距，按起点车速取：kHardBufferLowSpeed 以下取 Low，
+// kHardBufferHighSpeed 以上取 kHardBoundaryBuffer，中间线性。低速时锥桶和路沿
+// 的夹道才挤得过去（L4-41503）。多出 kRoadBoundsLimitBuffer 的部分只约束，验收
+// 仍是车身真越过边界才拒。
+constexpr double kHardBoundaryBuffer = 0.5;     // m
+constexpr double kHardBoundaryBufferLow = 0.3;  // m
+constexpr double kHardBufferLowSpeed = 1.0;     // m/s
+constexpr double kHardBufferHighSpeed = 7.0;    // m/s
 // 角点离硬边界超过这么远就不建半平面。
 constexpr double kHardPlaneRange = 5.0;  // m
 // 只取种子包围盒外扩这么多以内的边界折线。
@@ -1235,6 +1240,12 @@ void ConstraintProjection::BuildStepConstraints(
   }
   recovery_dist_ =
       std::max(kRoadReturnTime * std::max(0.0, X_ref[0](3)), kRoadReturnDist);
+  hard_buffer_ =
+      kHardBoundaryBufferLow +
+      (kHardBoundaryBuffer - kHardBoundaryBufferLow) *
+          pnc::Clamp((X_ref[0](3) - kHardBufferLowSpeed) /
+                         (kHardBufferHighSpeed - kHardBufferLowSpeed),
+                     0.0, 1.0);
   recovery_s_.assign(horizon_ + 1, 0.0);
   for (int i = 1; i <= horizon_; ++i) {
     recovery_s_[i] = recovery_s_[i - 1] +
@@ -1875,7 +1886,7 @@ ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
       std::vector<Position> offsets;
       TractorCornerOffsets(X[i](2), &offsets);
       for (const auto& side : hard_sides_) {
-        const double margin = kHardBoundaryBuffer - HardAllowance(side, i);
+        const double margin = hard_buffer_ - HardAllowance(side, i);
         for (const auto& o : offsets) {
           double dist = 0.0;
           Position n = Position::Zero();
@@ -1894,7 +1905,7 @@ ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
       if (i * dt_ <= kHardRejectTime) {
         // 换算到 kRoadBoundsLimitBuffer 的口径：超过它就是车身越过了边界。
         const double reject_viol =
-            hard_viol - (kHardBoundaryBuffer - kRoadBoundsLimitBuffer);
+            hard_viol - (hard_buffer_ - kRoadBoundsLimitBuffer);
         out.road = std::max(out.road, reject_viol);
         out.excess = std::max(out.excess, reject_viol);
       }
@@ -2250,7 +2261,7 @@ void ConstraintProjection::PrepareHardBoundary(
       Position n = Position::Zero();
       if (HardBoundaryDistance(side, start + o, &dist, &n)) {
         side.initial_violation =
-            std::max(side.initial_violation, kHardBoundaryBuffer - dist);
+            std::max(side.initial_violation, hard_buffer_ - dist);
       }
     }
     hard_sides_.push_back(std::move(side));
@@ -2349,7 +2360,7 @@ void ConstraintProjection::UpdateHardBoundaryPlanes(
     const Position p = X[i].head<2>();
     TractorCornerOffsets(X[i](2), &offsets);
     for (const auto& side : hard_sides_) {
-      const double margin = kHardBoundaryBuffer - HardAllowance(side, i);
+      const double margin = hard_buffer_ - HardAllowance(side, i);
       for (const auto& o : offsets) {
         double dist = 0.0;
         Position n = Position::Zero();

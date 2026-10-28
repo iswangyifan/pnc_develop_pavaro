@@ -359,6 +359,8 @@ class ConstraintProjection {
   // 种子逐步走过的路程和收回起点越界要走的路程；为空时按时间收回。
   std::vector<double> recovery_s_;
   double recovery_dist_ = 0.0;
+  // 本帧硬边界间距，按起点车速取。
+  double hard_buffer_ = 0.5;
   int road_too_narrow_steps_ = 0;
   int bound_missing_steps_ = 0;
   int lane_dropped_step_ = -1;
