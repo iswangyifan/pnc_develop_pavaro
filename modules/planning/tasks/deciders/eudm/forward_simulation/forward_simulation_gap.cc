@@ -675,37 +675,47 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
                                               const std::pair<std::string, LonState>& ego_leading_vehicle, const EgoLaneBlocker& ego_blocker) {
   *path_ptr = &target_path;
 
-  // 横向动作交给代价打分：关闭贴边时 offset 恒为 0（含清除跨步保持），PF 候选即真实并入轨迹，与 LK 由 cost 比较择优。
-  if (!FLAGS_enable_eudm_gap_lateral) {
+  // 不做横向贴边时的统一出口：跨步保持的 offset 与出参一起清零。
+  auto clear_lat_offset = [lat_track_offset]() {
     lat_track_offset_ = 0.0;
     if (lat_track_offset != nullptr) { *lat_track_offset = 0.0; }
-    return;
-  }
+  };
 
-  // 领航车所在车道为右转道时，清除 lat_track_offset，跳过 gap 横向偏移
-  if (!lead_vehicle_target_lane_id_.empty()) {
-    auto lead_lane_ref_line = frame->FindReferenceLineInfoById(lead_vehicle_target_lane_id_);
-    if (lead_lane_ref_line != nullptr && lead_lane_ref_line->reference_line().is_right_turn_lane()) {
-      lat_track_offset_ = 0.0;
-      *lat_track_offset = 0.0;
-      if (FLAGS_enable_eudm_debug_print) {
-        AINFO << "[EUDM/ForwardSim] ApplyGap: lead on right-turn lane (" << lead_vehicle_target_lane_id_ << "), skip gap offset";
-      }
-      return;
-    }
+  // 横向动作交给代价打分：关闭贴边时 offset 恒为 0（含清除跨步保持），PF 候选即真实并入轨迹，与 LK 由 cost 比较择优。
+  if (!FLAGS_enable_eudm_gap_lateral) {
+    clear_lat_offset();
+    return;
   }
 
   const std::string ego_lane_id = FindEgoLaneId(frame, pnc::Vec2d(init_state(0), init_state(1)));
   auto ego_lane_ref_line = ego_lane_id.empty() ? nullptr : frame->FindReferenceLineInfoById(ego_lane_id);
   const std::string target_lane_id = gap_lane_id.empty() ? lead_vehicle_target_lane_id_ : gap_lane_id;
-  auto target_lane_ref_line = target_lane_id.empty() ? nullptr : frame->FindReferenceLineInfoById(target_lane_id);
-  
+  auto target_lane_ref_line = target_lane_id.empty() ? nullptr
+                            : frame->FindReferenceLineInfoById(target_lane_id);
+  auto lead_lane_ref_line = lead_vehicle_target_lane_id_.empty() ? nullptr
+                          : frame->FindReferenceLineInfoById(lead_vehicle_target_lane_id_);
+
+  // 无需横向贴边的两种情形：领航车所在车道为右转道；自车已在目标车道（同车道或拓扑重叠，不存在“并入”）。
+  const bool lead_on_right_turn_lane = lead_lane_ref_line != nullptr &&
+                                       lead_lane_ref_line->reference_line().is_right_turn_lane();
+  const bool ego_on_target_lane = !ego_lane_id.empty() && (ego_lane_id == target_lane_id ||
+                                  RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, target_lane_id));
+  if (lead_on_right_turn_lane || ego_on_target_lane) {
+    clear_lat_offset();
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] ApplyGap: skip gap offset, lead_right_turn=" << lead_on_right_turn_lane
+            << " ego_on_target_lane=" << ego_on_target_lane;
+    }
+    return;
+  }
+
+  if (target_lane_ref_line == nullptr) return;
+
   // 决定变道就越来越坚决，避免后车逼近时把已越线的自车整段拽回原车道，变道坚决度（merge progress）：自车偏离原车道中心的量 / 原车道半宽。
   double merge_progress = 0.0;
   {
     pnc::SLPoint merge_sl;
-    if (target_lane_ref_line != nullptr &&
-        target_lane_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &merge_sl)) {
+    if (target_lane_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &merge_sl)) {
       const double merge_target_half = target_lane_ref_line->reference_line().lane_width() * 0.5;
       const double merge_own_half = ego_lane_ref_line != nullptr
                                   ? ego_lane_ref_line->reference_line().lane_width() * 0.5 : 3.75 / 2.0;
@@ -759,9 +769,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
   // If a non-zero offset was computed in a previous step, reuse it directly.
   // 例外：紧急并入时必须允许放宽后的 gap 判定生效，强制走完整复判 —— 复判结果变小/归零时 offset 随之更新（归零即并入目标道）。
   if (lat_track_offset_ != 0.0 && !urgent_cut_in) {
-    if (target_lane_ref_line != nullptr) {
-      *path_ptr = &target_lane_ref_line->reference_line().reference_points();
-    }
+    *path_ptr = &target_lane_ref_line->reference_line().reference_points();
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] ApplyGap: using persisted lat_track_offset_=" << lat_track_offset_;
     }
@@ -779,13 +787,6 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     }
   } else { acquire_platoon_ref_line = false; }
 
-  if (target_lane_ref_line == nullptr) return;
-  // If lead vehicle and ego are on the same lane (nearest non-platoon ref line),no gap check needed.
-  if (!ego_lane_id.empty() && (ego_lane_id == target_lane_id || 
-      RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, target_lane_id))) {
-     AINFO << "[EUDM/ForwardSim] ApplyGap: lead and ego on same lane, return";
-    return;
-  }
   // Look up gap vehicles by ID across ALL obstacle groups (may be on a different lane from the ego).
   // Track which lane each is in so that SL values used in gap calculations can be projected onto the target lane
   // reference line if needed.
@@ -809,7 +810,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
   SLBoundary rear_obst_sl_on_target;
   SLBoundary rear_obst_init_sl_on_target;
   bool rear_obst_on_different_lane = false;
-  if (rear_obst != nullptr && !rear_obst_lane_id.empty() && rear_obst_lane_id != target_lane_id && target_lane_ref_line != nullptr) {
+  if (rear_obst != nullptr && !rear_obst_lane_id.empty() && rear_obst_lane_id != target_lane_id) {
     if (target_lane_ref_line->reference_line().GetSLBoundaryFast(rear_obst->bounding_box, &rear_obst_sl_on_target) &&
         target_lane_ref_line->reference_line().GetSLBoundaryFast(rear_obst->init_box, &rear_obst_init_sl_on_target)) {
       rear_obst_on_different_lane = true;
@@ -966,7 +967,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
 
     // Check if rear obstacle's predicted trajectory drifts away from ego's side
     auto rear_obst_drifting_away = [&]() -> bool {
-      if (rear_obst == nullptr || target_lane_ref_line == nullptr || rear_obst->prediction_traj.empty()) return false;
+      if (rear_obst == nullptr || rear_obst->prediction_traj.empty()) return false;
 
       auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
       if (platoon_ref_line == nullptr) return false;
