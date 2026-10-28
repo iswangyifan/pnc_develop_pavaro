@@ -21,6 +21,7 @@
 #endif
 #include "common/config/safety_guardian_config_loader.h"
 #include "common/gflags/global_gflags.h"
+#include "common/input/debug_lead_offset.h"
 #include "common/logger.h"
 #include "common/interface/ros/slave_topic.h"
 #include "common/interface/ros/safety_close_topic.h"
@@ -197,6 +198,12 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
             << sg_config->virtual_scene.offset.y_offset;
     }
     virtual_scene_enabled_ = spawn_enabled || offset_enabled;
+    debug_lead_offset_enabled_ =
+        sg_config->world_model.debug_lead_backward_offset_enabled;
+    if (debug_lead_offset_enabled_) {
+      AWARN << "debug lead backward offset enabled offset_m="
+            << sg_config->world_model.debug_lead_backward_offset_m;
+    }
   }
 
 #ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
@@ -308,7 +315,7 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
   pub_safety_guardian_ =
       _node->CreatePublisher<safety_guardian_msgs::msg::SafetyGuardian>(
           PubTopic("/pnc/safety_guardian"));
-  if (virtual_scene_enabled_) {
+  if (virtual_scene_enabled_ || debug_lead_offset_enabled_) {
     pub_virtual_prediction_ =
         _node->CreatePublisher<perception_em_msgs::msg::PredictionObstacles>(
             PubTopic("/pnc/safety/virtual_scene/prediction"));
@@ -531,8 +538,10 @@ void SafetyGuardianNode::map_mark_info_callback(
 }
 
 void SafetyGuardianNode::TickVirtualScene(
-    deepway::safety_guardian::InputSnapshot* snapshot) {
-  if (!virtual_scene_enabled_ || snapshot == nullptr) {
+    deepway::safety_guardian::InputSnapshot* snapshot,
+    const deepway::pnc::LeadVehicle* debug_lead) {
+  if ((!virtual_scene_enabled_ && debug_lead == nullptr) ||
+      snapshot == nullptr) {
     return;
   }
   snapshot->virtual_prediction_snapshot.Clear();
@@ -592,6 +601,15 @@ void SafetyGuardianNode::TickVirtualScene(
         std::make_shared<perception_em_msgs::msg::PredictionObstacles>();
     deepway::safety_guardian::VirtualSceneTick publish_tick;
     publish_tick.prediction = snapshot->virtual_prediction_snapshot;
+    // Published for viewing only; the SG input already holds the shifted lead.
+    if (debug_lead != nullptr) {
+      deepway::pnc::PredictionObstacle lead_obstacle;
+      if (deepway::safety_guardian::BuildDebugLeadPredictionObstacle(
+              *debug_lead, &lead_obstacle)) {
+        *publish_tick.prediction.add_prediction_obstacle() =
+            std::move(lead_obstacle);
+      }
+    }
     deepway::safety_guardian::FillVirtualPredictionMsg(
         publish_tick, virtual_scene_seq_, msg.get());
     pub_virtual_prediction_->Publish(msg);
@@ -615,7 +633,12 @@ int SafetyGuardianNode::Run() {
     input_snapshot = input_snapshot_;
   }
 
-  TickVirtualScene(&input_snapshot);
+  const deepway::pnc::LeadVehicle* debug_lead = nullptr;
+  if (debug_lead_offset_enabled_ && guardian_.config() != nullptr) {
+    debug_lead = deepway::safety_guardian::ApplyDebugLeadBackwardOffset(
+        guardian_.config()->world_model, &input_snapshot);
+  }
+  TickVirtualScene(&input_snapshot, debug_lead);
 
   deepway::safety_guardian::GuardianOutput guardian_output;
   const bool process_ok = guardian_.Process(input_snapshot, &guardian_output);

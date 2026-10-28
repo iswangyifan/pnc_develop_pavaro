@@ -76,9 +76,7 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
                             std::isfinite(ttc) && ttc >= 0.0 && ttc < 1.0e8 &&
                             ttc < config.ttc_sec;
   result.inside_ds = classified_alarm::BumperGapInsideSafetyDist(
-      obstacle, ego, root.ego_geometry.ego_front_offset_m,
-      grade.safety_dist_speed_kph, grade.safety_dist_m,
-      root.ego_geometry.ego_half_width_m,
+      obstacle, ego, root.ego_geometry.ego_front_offset_m, grade,
       root.risk.imminent_safety_distance_ratio);
   if (!result.in_corridor && !result.in_crossing) {
     result.rear_origin =

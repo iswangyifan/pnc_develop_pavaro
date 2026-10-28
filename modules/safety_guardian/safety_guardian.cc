@@ -591,6 +591,14 @@ bool SafetyGuardian::RunOnce(const InputSnapshot& input_snapshot,
     has_last_frame_ = true;
     return false;
   }
+  {
+    // Release slew starts from what was actually sent, after output guards.
+    auto& published = injector_->internal()->published_brake;
+    published.valid = output->decelerate_isvalid;
+    published.decel_mps2 =
+        output->decelerate_isvalid ? std::max(0.0, -output->decelerate) : 0.0;
+    published.time_sec = frame.timestamp_sec();
+  }
   if (hnp_not_ready || force_suppress_control) {
     injector_->internal()->forward_stop_hold = SafetyInternal::ForwardStopHold{};
   } else {

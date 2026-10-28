@@ -7,6 +7,7 @@
 
 #include "common/debug/debug_frame_builder.h"
 #include "common/frame/frame.h"
+#include "common/world/prediction_obstacle_utils.h"
 #include "tasks/builders/processing/prediction_obstacle_process_task.h"
 #include "tasks/builders/world_model_task.h"
 #include "virtual_scene/virtual_scene_offset.h"
@@ -46,6 +47,8 @@ void TestRotatedObservationFrame() {
   SafetyGuardianConfig config;
   config.prediction_obstacle_collision.obstacle_direction_source =
       ObstacleDirectionSource::kNative;
+  // Spatial transform only; time alignment is covered separately.
+  config.prediction_obstacle_processing.time_alignment_enabled = false;
   injector->internal()->set_config(config);
   WorldModelTask world_task(injector);
   PredictionObstacleProcessTask process(injector);
@@ -256,10 +259,117 @@ void TestFrame43HistoryPreserved() {
     }
   }
 }
+// Replay frame 684: the same 14.7 m/s measurement was reused one cycle later.
+// Pose alignment alone moved it back by ego travel (1.5 m) and made a parallel
+// adjacent truck look like a close front target.
+InputSnapshot MakeAlignmentInput(double loc_time, double ego_x,
+                                 double prediction_time) {
+  InputSnapshot input;
+  input.prediction.received = input.localization.received = true;
+  input.prediction.last_receive_time_sec = prediction_time;
+  input.localization.last_receive_time_sec = loc_time;
+  auto *loc = &input.localization_snapshot;
+  loc->mutable_header()->set_timestamp_sec(loc_time);
+  loc->mutable_position()->set_x(ego_x);
+  loc->mutable_position()->set_y(0);
+  loc->mutable_eular_angles()->set_x(0);
+  loc->mutable_linear_velocity()->set_x(15);
+  auto *batch = &input.prediction_snapshot;
+  batch->mutable_header()->set_timestamp_sec(prediction_time);
+  Add(batch, 42, 16.4, 3.6);
+  auto *moving = batch->mutable_prediction_obstacle(0);
+  moving->mutable_perception_obstacle()->mutable_velocity()->set_x(14.7);
+  auto *contour = moving->mutable_perception_obstacle()->add_polygon_point();
+  contour->set_x(10);
+  contour->set_y(2.2);
+  auto *trajectory = moving->add_prediction_trajectory()->mutable_trajectory();
+  for (int k = 0; k <= 2; ++k) {
+    auto *point = trajectory->add_trajectory_point();
+    point->mutable_path_point()->set_x(16.4 + 7.35 * k);
+    point->mutable_path_point()->set_y(3.6 - 0.1 * k);
+    point->set_relative_time(0.5 * k);
+    point->set_v(14.7);
+  }
+  Add(batch, 43, 30, -3.6);
+  batch->mutable_prediction_obstacle(1)
+      ->mutable_perception_obstacle()
+      ->mutable_velocity()
+      ->set_x(0.3);
+  return input;
+}
+
+void TestTimeAlignmentAdvancesMotion() {
+  for (bool enabled : {true, false}) {
+    auto injector = std::make_shared<DependencyInjector>();
+    injector->internal()->Init();
+    SafetyGuardianConfig config;
+    config.prediction_obstacle_collision.obstacle_direction_source =
+        ObstacleDirectionSource::kNative;
+    config.prediction_obstacle_processing.time_alignment_enabled = enabled;
+    injector->internal()->set_config(config);
+    WorldModelTask world_task(injector);
+    PredictionObstacleProcessTask process(injector);
+    GuardianOutput output;
+    Frame seed;
+    seed.Init(1, 100.0, MakeAlignmentInput(100.0, 0.0, 100.0));
+    world_task.Execute(&seed, &output);
+    process.Execute(&seed, &output);
+    // Reused measurement: localization is 0.1 s newer, ego moved 1.5 m.
+    Frame frame;
+    frame.Init(2, 100.1, MakeAlignmentInput(100.1, 1.5, 100.0));
+    world_task.Execute(&frame, &output);
+    process.Execute(&frame, &output);
+    const auto *moving = Find(frame.world_model().prediction_obstacles, 42);
+    const auto *slow = Find(frame.world_model().prediction_obstacles, 43);
+    const auto *processed =
+        Find(frame.world_model().processed_prediction_obstacles, 42);
+    Check(moving && slow && processed, "time alignment targets are processed");
+    if (!moving || !slow || !processed) continue;
+    if (!enabled) {
+      Check(std::abs(moving->x - 14.9) < 1e-9 &&
+                moving->time_alignment_dt_sec == 0.0,
+            "disabled alignment keeps the pose-only position");
+      continue;
+    }
+    Check(std::abs(moving->x - 16.37) < 1e-9 &&
+              std::abs(moving->y - 3.6) < 1e-9 &&
+              std::abs(moving->time_alignment_dt_sec - 0.1) < 1e-9,
+          "reused measurement advances by its own motion over the latency");
+    Check(moving->polygon_points.size() == 1 &&
+              std::abs(moving->polygon_points[0].x - 9.97) < 1e-9 &&
+              std::abs(moving->polygon_points[0].y - 2.2) < 1e-9,
+          "contour moves with the center");
+    const auto &points = moving->prediction_trajectories[0].points;
+    Check(points.size() == 3 && points[0].relative_time == 0.0 &&
+              std::abs(points[0].x - 16.37) < 1e-9 &&
+              std::abs(points[0].y - 3.58) < 1e-9 &&
+              std::abs(points[1].relative_time - 0.4) < 1e-9 &&
+              std::abs(points[2].relative_time - 0.9) < 1e-9 &&
+              std::abs(points[2].x - 29.6) < 1e-9,
+          "prediction times shift with t=0 interpolated, poses unchanged");
+    Check(std::abs(slow->x - 28.5) < 1e-9 && slow->time_alignment_dt_sec == 0.0,
+          "slow target below 0.5 m/s is not advanced");
+    Check(!processed->history_ego_frame.empty() &&
+              std::abs(processed->history_ego_frame.back().x - 14.9) < 1e-9,
+          "history keeps the measured pose at measurement time");
+    process.Execute(&frame, &output);
+    moving = Find(frame.world_model().prediction_obstacles, 42);
+    Check(moving && std::abs(moving->x - 16.37) < 1e-9,
+          "reprocessing does not advance twice");
+  }
+  WorldModelObstacle obstacle;
+  obstacle.x = 1.0;
+  obstacle.vx = 10.0;
+  Check(!AdvancePredictionObstacleTime(0.0, &obstacle) &&
+            !AdvancePredictionObstacleTime(-0.1, &obstacle) &&
+            obstacle.x == 1.0 && obstacle.time_alignment_dt_sec == 0.0,
+        "non-positive latency leaves the obstacle unchanged");
+}
 }  // namespace
 int main() {
   TestRotatedObservationFrame();
   TestFrame43HistoryPreserved();
+  TestTimeAlignmentAdvancesMotion();
   SafetyGuardianConfig config;
   config.virtual_scene.offset.enabled = true;
   config.virtual_scene.offset.y_offset = -3.75;
@@ -329,14 +439,19 @@ int main() {
     Check(std::abs(real->x - offset->x) < 1e-12 &&
               std::abs(offset->y - real->y + 3.75) < 1e-12,
           "pure lateral geometry");
-    Check(std::abs(real->x - 19.2) < 1e-9 && std::abs(scene->x - 40) < 1e-9,
-          "real and copied targets use measurement time, spawned target uses "
-          "own time");
+    // Ego and target both move at 10 m/s with a constant 20 m gap: the
+    // 80 ms old measurement is advanced to the current ego pose time.
+    Check(std::abs(real->x - 20.0) < 1e-9 && std::abs(scene->x - 40) < 1e-9,
+          "real and copied targets advance from measurement time, spawned "
+          "target uses own time");
+    Check(std::abs(real->time_alignment_dt_sec - 0.08) < 1e-9 &&
+              scene->time_alignment_dt_sec == 0.0,
+          "time alignment covers only the measurement latency");
     Check(
         !real->history_ego_frame.empty() &&
-            std::abs(real->history_ego_frame.back().x - real->x) < 1e-9 &&
-            std::abs(offset->history_ego_frame.back().x - offset->x) < 1e-9,
-        "delayed measurements have consistent history and current coordinates");
+            std::abs(real->history_ego_frame.back().x - 19.2) < 1e-9 &&
+            std::abs(offset->history_ego_frame.back().x - 19.2) < 1e-9,
+        "delayed measurements keep the measured pose in history");
     if (i >= 6) {
       Check(real->has_fitted_direction && offset->has_fitted_direction &&
                 scene->has_fitted_direction,

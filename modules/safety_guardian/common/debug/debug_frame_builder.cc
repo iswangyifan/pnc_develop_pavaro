@@ -688,6 +688,13 @@ DebugPlatoonObject BuildPlatoonObjectFromObstacle(
   object.y = obstacle.y;
   object.heading = obstacle.heading;
   object.speed_mps = std::hypot(obstacle.vx, obstacle.vy);
+  if (obstacle.speed_accel_filter.valid) {
+    object.acceleration_mps2 = obstacle.speed_accel_filter.accel_mps2;
+  } else if (obstacle.has_acceleration) {
+    object.acceleration_mps2 =
+        obstacle.ax * std::cos(obstacle.heading) +
+        obstacle.ay * std::sin(obstacle.heading);
+  }
   if (geometry::IsFinite(obstacle.length) &&
       geometry::IsFinite(obstacle.width) && obstacle.length > 1.0e-3 &&
       obstacle.width > 1.0e-3) {
@@ -710,6 +717,9 @@ DebugPlatoonObject BuildPlatoonObjectFromLeadVehicle(
   object.y = vehicle.position().y();
   object.heading = vehicle.position().theta();
   object.speed_mps = vehicle.speed();
+  if (vehicle.has_accelerate()) {
+    object.acceleration_mps2 = vehicle.accelerate();
+  }
   const double half_length =
       vehicle.length() > 1.0e-3 ? vehicle.length() * 0.5
                               : kDefaultPlatoonObjectHalfLengthM;
@@ -1698,6 +1708,7 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.is_virtual = obstacle.is_virtual;
   debug_obstacle.has_measurement_timestamp = kinematics.has_measurement_timestamp;
   debug_obstacle.measurement_timestamp_sec = kinematics.measurement_timestamp_sec;
+  debug_obstacle.time_alignment_dt_sec = kinematics.time_alignment_dt_sec;
   debug_obstacle.is_in_ego_lane =
       processed != nullptr && processed->is_in_ego_lane;
   debug_obstacle.is_oncoming_vehicle =

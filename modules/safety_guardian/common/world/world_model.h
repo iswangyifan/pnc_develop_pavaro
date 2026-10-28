@@ -363,6 +363,11 @@ struct WorldModelObstacle {
   bool is_virtual = false;
   bool has_measurement_timestamp = false;
   double measurement_timestamp_sec = 0.0;
+  // Own motion applied after pose alignment to reach the current ego pose
+  // time (current ego frame). History subtracts it to keep the measured pose.
+  double time_alignment_dt_sec = 0.0;
+  double time_alignment_dx_m = 0.0;
+  double time_alignment_dy_m = 0.0;
 
   // Predicted trajectories.
   std::vector<PredictionTrajectory> prediction_trajectories;

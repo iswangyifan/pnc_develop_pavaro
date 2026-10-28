@@ -229,6 +229,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       config, config.ttc_sec, safety_dist_speed_kph, safety_dist_m, decel_gain,
       response_time_sec);
   classified_alarm::ConfigureForwardGrade(root_config, &grade_params);
+  grade_params.side_upgrade_max_ttc_sec = config.side_upgrade_max_ttc_sec;
   const std::size_t required_frames =
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
@@ -254,8 +255,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool collision_ttc_ok =
         PassesCollisionTtc(obstacle, config.ttc_sec);
     const bool inside_ds = classified_alarm::BumperGapInsideSafetyDist(
-        obstacle, ego, ego_front_offset_m, safety_dist_speed_kph, safety_dist_m,
-        root_config.ego_geometry.ego_half_width_m,
+        obstacle, ego, ego_front_offset_m, grade_params,
         root_config.risk.imminent_safety_distance_ratio);
     if (in_corridor || in_crossing || (front_contact && collision_ttc_ok) ||
         inside_ds) {

@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -1651,12 +1652,11 @@ void TestPlanningPathClearUsesConfigurableTtcAndBuffers() {
              "default planning clear TTC");
   ExpectNear(config.lateral_escape.candidate_collision_horizon_sec, 2.0, 1.0e-9,
              "default candidate collision horizon");
-  ExpectNear(config.lateral_escape.planning_ego_collision_buffer_m, 0.4, 1.0e-9,
+  ExpectNear(PlanningEgoCollisionBufferM(config, 0.0), 0.4, 1.0e-9,
              "default planning clear ego buffer");
-  ExpectNear(config.lateral_escape.planning_obstacle_buffer_m, 0.4, 1.0e-9,
-             "default planning clear obstacle buffer");
-  ExpectNear(config.lateral_escape.planning_vru_obstacle_buffer_m, 0.8, 1.0e-9,
-             "default planning clear VRU obstacle buffer");
+  ExpectNear(MakePlanningClearCollisionConfig(config, 0.0)
+                 .prediction_obstacle_collision.obstacle_buffer_m,
+             0.4, 1.0e-9, "default planning clear obstacle buffer");
   ExpectNear(config.lateral_escape.lateral_domain_m, 12.0, 1.0e-9,
              "default free-l lateral domain");
   ExpectNear(config.ego_geometry.collision_buffer_m, 0.2, 1.0e-9,
@@ -1679,14 +1679,21 @@ void TestPlanningPathClearUsesConfigurableTtcAndBuffers() {
              "planning TTC=2s should miss collision at t=3s");
 
   // Near-miss laterally: gap ~0.55m between body edges with zero buffers
-  // (ego half_width default + obs half_width=1.0). Planning buffers 0.4/0.4
-  // close the gap; risk buffers left at 0 so EscapePath path is unaffected.
-  // Rebuild occupancy so planning_ego_collision_buffer_m is baked into boxes.
+  // (ego half_width default + obs half_width=1.0). Planning adds 0.4/0.4 on
+  // zero risk buffers close the gap; EscapePath path is unaffected.
+  // Rebuild occupancy so the planning ego buffer is baked into boxes.
+  const auto set_planning_adds = [&config](double ego_add, double obs_add,
+                                           double vru_add) {
+    config.lateral_escape.planning_buffer_add_speed_kph = {0.0};
+    config.lateral_escape.planning_ego_buffer_add_m = {ego_add};
+    config.lateral_escape.planning_obstacle_buffer_add_m = {obs_add};
+    config.lateral_escape.planning_vru_obstacle_buffer_add_m = {vru_add};
+  };
   config.lateral_escape.planning_collision_ttc_sec = 4.0;
   config.ego_geometry.collision_buffer_m = 0.0;
   config.prediction_obstacle_collision.obstacle_buffer_m = 0.0;
-  config.lateral_escape.planning_ego_collision_buffer_m = 0.4;
-  config.lateral_escape.planning_obstacle_buffer_m = 0.4;
+  config.prediction_obstacle_collision.vru_obstacle_buffer_m = -1.0;
+  set_planning_adds(0.4, 0.4, 0.4);
   FillPlanningPredictedStraight(&frame, 10.0, /*ego_collision_buffer_m=*/0.4);
   frame.mutable_world_model()->processed_prediction_obstacles.clear();
   const double ego_hw = config.ego_geometry.ego_half_width_m;
@@ -1695,16 +1702,14 @@ void TestPlanningPathClearUsesConfigurableTtcAndBuffers() {
              "planning 0.4/0.4 buffers should treat near-miss as collision");
 
   FillPlanningPredictedStraight(&frame, 10.0, /*ego_collision_buffer_m=*/0.0);
-  config.lateral_escape.planning_ego_collision_buffer_m = 0.0;
-  config.lateral_escape.planning_obstacle_buffer_m = 0.0;
+  set_planning_adds(0.0, 0.0, 0.0);
   ExpectTrue(!PlanningPathHasImminentCollision(frame, config),
              "zero planning buffers should keep the near-miss clear");
 
   // VRU near-miss: gap 0.55m with ego buffer 0 / general buffer 0.4 stays clear;
-  // planning_vru 0.8 closes it. Vehicle at same pose stays clear.
-  config.lateral_escape.planning_ego_collision_buffer_m = 0.0;
-  config.lateral_escape.planning_obstacle_buffer_m = 0.4;
-  config.lateral_escape.planning_vru_obstacle_buffer_m = 0.8;
+  // VRU add 0.8 (disabled risk VRU buffer falls back to the zero generic base)
+  // closes it. Vehicle at same pose stays clear.
+  set_planning_adds(0.0, 0.4, 0.8);
   const double vru_half = 0.4;
   const double vru_gap = 0.55;
   const double vru_y = ego_hw + vru_half + vru_gap;
@@ -1722,6 +1727,102 @@ void TestPlanningPathClearUsesConfigurableTtcAndBuffers() {
   AddProcessedOnPathBox(&frame, 8.0, ego_hw + 1.0 + vru_gap);
   ExpectTrue(!PlanningPathHasImminentCollision(frame, config),
              "vehicle near-miss should still use planning_obstacle_buffer 0.4");
+}
+
+void TestPlanningClearBufferAddLookup() {
+  SafetyGuardianConfig config;
+  // Defaults reproduce the former fixed planning-clear buffers at any speed.
+  for (double speed : {0.0, 3.0, 20.0}) {
+    const auto planning = MakePlanningClearCollisionConfig(config, speed);
+    ExpectNear(planning.ego_geometry.collision_buffer_m, 0.4, 1.0e-9,
+               "default planning ego buffer = 0.2 + 0.2");
+    ExpectNear(planning.prediction_obstacle_collision.obstacle_buffer_m, 0.4,
+               1.0e-9, "default planning vehicle buffer = 0.2 + 0.2");
+    ExpectNear(planning.prediction_obstacle_collision.truck_obstacle_buffer_m,
+               0.4, 1.0e-9, "default planning truck buffer = 0.3 + 0.1");
+    ExpectNear(planning.prediction_obstacle_collision.vru_obstacle_buffer_m,
+               0.8, 1.0e-9, "default planning VRU buffer = 0.3 + 0.5");
+  }
+  ExpectNear(config.ego_geometry.collision_buffer_m, 0.2, 1.0e-9,
+             "planning-clear config leaves the risk ego buffer unchanged");
+
+  auto& escape = config.lateral_escape;
+  escape.planning_buffer_add_speed_kph = {3.6, 18.0};
+  escape.planning_ego_buffer_add_m = {0.05, 0.2};
+  ExpectNear(PlanningEgoCollisionBufferM(config, 0.0), 0.25, 1.0e-9,
+             "below the speed axis clamps to the first add");
+  ExpectNear(PlanningEgoCollisionBufferM(config, 3.0), 0.325, 1.0e-9,
+             "between breakpoints interpolates linearly");
+  ExpectNear(PlanningEgoCollisionBufferM(config, -3.0), 0.325, 1.0e-9,
+             "lookup uses |ego speed|");
+  ExpectNear(PlanningEgoCollisionBufferM(config, 10.0), 0.4, 1.0e-9,
+             "above the speed axis clamps to the last add");
+  ExpectNear(PlanningBufferAddM(config, {-0.1, -0.1}, 3.0), 0.0, 1.0e-9,
+             "negative adds never loosen below the risk buffer");
+  ExpectNear(PlanningBufferAddM(config, {0.3}, 3.0), 0.0, 1.0e-9,
+             "size-mismatched add table adds nothing");
+
+  escape.planning_truck_obstacle_buffer_add_m = {0.1, 0.3};
+  config.prediction_obstacle_collision.truck_obstacle_buffer_m = -1.0;
+  ExpectNear(MakePlanningClearCollisionConfig(config, 10.0)
+                 .prediction_obstacle_collision.truck_obstacle_buffer_m,
+             0.5, 1.0e-9,
+             "disabled risk truck buffer uses the generic base plus truck add");
+
+  // Obstacle add follows ego speed end to end: vehicle near-miss 0.55m is
+  // clear when stopped and blocks at speed.
+  config = SafetyGuardianConfig{};
+  config.ego_geometry.collision_buffer_m = 0.0;
+  config.prediction_obstacle_collision.obstacle_buffer_m = 0.0;
+  config.lateral_escape.planning_buffer_add_speed_kph = {3.6, 18.0};
+  config.lateral_escape.planning_ego_buffer_add_m = {0.0, 0.0};
+  config.lateral_escape.planning_obstacle_buffer_add_m = {0.0, 0.8};
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  FillPlanningPredictedStraight(&frame, 10.0, /*ego_collision_buffer_m=*/0.0);
+  AddProcessedOnPathBox(&frame, 8.0,
+                        config.ego_geometry.ego_half_width_m + 1.0 + 0.55);
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 0.0;
+  ExpectTrue(!PlanningPathHasImminentCollision(frame, config),
+             "low-speed planning add keeps a 0.55m side gap clear");
+  ego->state.speed_mps = 10.0;
+  ExpectTrue(PlanningPathHasImminentCollision(frame, config),
+             "high-speed planning add treats the same gap as collision");
+
+  const std::string path = "/tmp/planning_clear_buffer_add_unit_test.conf";
+  for (const auto& text :
+       {"lateral_escape.planning_buffer_add_speed_kph = [0.0, 3.6, 18.0]\n"
+        "lateral_escape.planning_ego_buffer_add_m = [0.05, 0.05, 0.2]\n"
+        "lateral_escape.planning_obstacle_buffer_add_m = [0.0, 0.0, 0.2]\n"
+        "lateral_escape.planning_truck_obstacle_buffer_add_m = [0.0, 0.0, 0.1]\n"
+        "lateral_escape.planning_vru_obstacle_buffer_add_m = [0.1, 0.1, 0.5]\n",
+        "lateral_escape.planning_buffer_add_speed_kph = [0.0, 3.6]\n",
+        "lateral_escape.planning_buffer_add_speed_kph = [3.6, 0.0]\n"
+        "lateral_escape.planning_ego_buffer_add_m = [0.2, 0.2]\n"
+        "lateral_escape.planning_obstacle_buffer_add_m = [0.2, 0.2]\n"
+        "lateral_escape.planning_truck_obstacle_buffer_add_m = [0.1, 0.1]\n"
+        "lateral_escape.planning_vru_obstacle_buffer_add_m = [0.5, 0.5]\n",
+        "lateral_escape.planning_ego_buffer_add_m = [-0.1]\n"}) {
+    {
+      std::ofstream file(path);
+      file << text;
+    }
+    SafetyGuardianConfig loaded;
+    std::string error;
+    const bool valid = LoadSafetyGuardianConfig(path, &loaded, &error);
+    if (loaded.lateral_escape.planning_buffer_add_speed_kph.size() == 3U) {
+      ExpectTrue(valid && std::fabs(PlanningEgoCollisionBufferM(loaded, 0.5) -
+                                    0.25) < 1.0e-9,
+                 "planning-clear add tables load");
+    } else {
+      ExpectTrue(!valid && !error.empty(),
+                 "mismatched, unsorted or negative add tables are rejected");
+    }
+  }
+  std::remove(path.c_str());
 }
 
 void TestPlanningOccupancyUsesTimedTrajectoryNotEgoSpeed() {
@@ -5094,6 +5195,7 @@ int main(int argc, char** argv) {
       TestPlanningPathHasImminentCollisionDetectsDynamicObstacle();
   deepway::safety_guardian::
       TestPlanningPathClearUsesConfigurableTtcAndBuffers();
+  deepway::safety_guardian::TestPlanningClearBufferAddLookup();
   deepway::safety_guardian::
       TestPlanningOccupancyUsesTimedTrajectoryNotEgoSpeed();
   deepway::safety_guardian::

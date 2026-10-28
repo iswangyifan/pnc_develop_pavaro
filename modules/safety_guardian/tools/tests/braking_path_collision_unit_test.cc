@@ -430,11 +430,13 @@ void TestForwardDemandDoesNotBecomeFallbackOrSideFloor() {
   };
   // Relative closing speed is zero. Negative target acceleration generates
   // -a_lead * 1.2; positive acceleration gives a valid zero brake demand.
+  // Positive demand is floored at the 2 m/s^2 minimum command, never the
+  // lateral fallback or the maximum.
   const Sample samples[] = {
-      {-1.105, 16.0, 1.326},   // Frame 388-like demand must stay below 2.
-      {-0.841, 16.0, 1.0092},  // Frame 389-like demand must stay below 2.
+      {-1.105, 16.0, 2.0},     // Frame 388-like demand 1.326 -> command floor.
+      {-0.841, 16.0, 2.0},     // Frame 389-like demand 1.0092 -> command floor.
       {0.471554, 16.0, 0.0},   // Frame 390-like zero demand must not become 5.
-      {-0.5, 16.0, 1.0},  // Preserve the existing floor for positive requests.
+      {-0.5, 16.0, 2.0},  // Preserve the existing floor for positive requests.
       {0.471554, 11.0, 5.0},  // Preserve exhausted stopping-distance maximum.
       {0.471554, 7.0, 5.0},   // Preserve invalid-kinematics maximum fallback.
   };
@@ -521,7 +523,7 @@ void TestFasterVehicleBrakeCap() {
       {14.0, 0.0, false, 5.0},
       {14.0, std::numeric_limits<double>::quiet_NaN(), true, 5.0},
       {14.0, 0.5, true, 0.0, 16.0},  // Do not create/increase weak requests.
-      {14.0, -0.5, true, 1.0, 16.0},
+      {14.0, -0.5, true, 2.0, 16.0},  // Weak request hits the command floor.
   };
   for (const bool platoon_lead : {false, true}) {
     for (const auto& sample : samples) {
@@ -603,6 +605,78 @@ void TestAllConfirmedVehiclesContributeBrake() {
   }
 }
 
+// Release hold/slew: a vanished demand holds the last published brake for
+// release_hold_frames ACTIVE frames, then weaker demand falls 10 m/s^3.
+// Stronger demand, IDLE, stale or disabled paths pass through.
+void TestBrakeReleaseSlew() {
+  constexpr std::size_t kNone = std::numeric_limits<std::size_t>::max();
+  struct Sample {
+    double last_decel;
+    double last_age_sec;
+    std::size_t frames_since_demand;  // Before this frame.
+    double demand;  // 0 leaves the selected trajectory invalid.
+    bool active;
+    double jerk;
+    std::size_t hold_frames;
+    double expected;
+    const char* message;
+  };
+  const Sample samples[] = {
+      {5.0, 0.1, 0, 0.0, true, 10.0, 2, 5.0, "first lost frame holds"},
+      {5.0, 0.1, 1, 0.0, true, 10.0, 2, 5.0, "second lost frame holds"},
+      {5.0, 0.1, 2, 0.0, true, 10.0, 2, 4.0, "third lost frame ramps"},
+      {1.0, 0.1, 1, 0.0, true, 10.0, 2, 1.0, "small brake also holds"},
+      {5.0, 0.1, 0, 3.0, true, 10.0, 2, 4.0, "weaker demand ramps, no hold"},
+      {5.0, 0.1, 0, 4.5, true, 10.0, 2, 4.5, "demand above the ramp passes"},
+      {3.0, 0.1, 0, 5.0, true, 10.0, 2, 5.0, "stronger demand is not slewed"},
+      {0.5, 0.1, 2, 0.0, true, 10.0, 2, 0.0, "ramp reaching zero releases"},
+      {5.0, 0.1, 0, 0.0, true, 10.0, 0, 4.0, "zero hold frames ramps"},
+      {5.0, 0.1, 0, 0.0, true, 0.0, 2, 5.0, "hold works without slew"},
+      {5.0, 0.1, 2, 0.0, true, 0.0, 2, 0.0, "disabled slew releases after hold"},
+      {5.0, 0.1, kNone, 0.0, true, 10.0, 2, 4.0, "no demand this episode, no hold"},
+      {5.0, 0.1, 0, 0.0, false, 10.0, 2, 0.0, "leaving ACTIVE releases at once"},
+      {5.0, 0.6, 0, 0.0, true, 10.0, 2, 0.0, "stale published brake is ignored"},
+  };
+  for (const auto& sample : samples) {
+    auto config = TestConfig();
+    config.lon_brake.release_jerk_mps3 = sample.jerk;
+    config.lon_brake.release_hold_frames = sample.hold_frames;
+    Frame frame;
+    InitFrame(&frame, config);
+    if (sample.active) {
+      AddFrontEvidence(&frame, 1.0);
+    }
+    if (sample.demand > 0.0) {
+      auto* selected = frame.mutable_safety_codriver_model()
+                           ->action_workspace.mutable_selected_trajectory();
+      selected->valid = true;
+      selected->type = ResponseTrajectoryType::BRAKE;
+      selected->deceleration_mps2 = sample.demand;
+    }
+    auto injector = Injector(config);
+    auto& published = injector->internal()->published_brake;
+    published.valid = true;
+    published.decel_mps2 = sample.last_decel;
+    published.time_sec = frame.timestamp_sec() - sample.last_age_sec;
+    published.frames_since_demand = sample.frames_since_demand;
+    TrajectoryTrackingTask tracking(injector);
+    GuardianOutput output;
+    Check(tracking.Init() && tracking.Execute(&frame, &output),
+          "release slew tracking executes");
+    const double decel =
+        output.decelerate_isvalid ? -output.decelerate : 0.0;
+    if (std::abs(decel - sample.expected) >= 1e-6 ||
+        output.emergency_brake_required != (sample.expected > 0.0)) {
+      std::cerr << "release slew: " << sample.message << " got " << decel
+                << '\n';
+    }
+    Check(std::abs(decel - sample.expected) < 1e-6 &&
+              output.decelerate_isvalid == (sample.expected > 0.0) &&
+              output.emergency_brake_required == (sample.expected > 0.0),
+          sample.message);
+  }
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -623,6 +697,7 @@ int main() {
   TestForwardDemandDoesNotBecomeFallbackOrSideFloor();
   TestFasterVehicleBrakeCap();
   TestAllConfirmedVehiclesContributeBrake();
+  TestBrakeReleaseSlew();
   if (failures != 0) return 1;
   std::cout << "braking_path_collision_unit_test passed\n";
   return 0;

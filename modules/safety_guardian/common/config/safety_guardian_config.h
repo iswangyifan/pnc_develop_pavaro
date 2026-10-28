@@ -68,6 +68,18 @@ struct WorldModelConfig {
   double lane_topology_hold_sec = 1.0;
   double history_retain_length_m = 50.0;
   double history_min_point_spacing_m = 0.2;
+  // Debug only (ELK tests): shift road-boundary lines (ROAD_BOUNDARY / CURB /
+  // GUARDRAIL) along their normal in the SG world model. Positive moves the
+  // boundary toward ego (narrower road). Planning and OCC are unaffected.
+  bool debug_road_boundary_offset_enabled = false;
+  double debug_road_boundary_left_offset_m = 0.0;
+  double debug_road_boundary_right_offset_m = 0.0;
+  // Debug only: shift the followed lead and its matched perception obstacle
+  // backward along the lead heading in the SG input (positive = closer to
+  // ego). Planning is unaffected; the shifted lead is also published on the
+  // virtual-scene topic as obstacle 99990.
+  bool debug_lead_backward_offset_enabled = false;
+  double debug_lead_backward_offset_m = 0.0;
 };
 
 struct SceneRecognitionConfig {
@@ -200,6 +212,11 @@ struct PredictionObstacleProcessingConfig {
   // Primary tracks (is_debug_obstacle==1) stay in processed even if radar-only
   // or unset.
   bool drop_radar_only = true;
+  // After pose alignment, advance moving obstacles (>= 0.5 m/s, not static) by
+  // their own velocity from measurement time to the current ego pose time
+  // (0 < dt <= 0.5 s), shifting prediction times to match. Same as planning
+  // enable_obstacle_time_alignment.
+  bool time_alignment_enabled = false;  // TMP_BASELINE
   // Crossing ROI second gate: lateral closing toward ego (m/s).
   double crossing_min_lat_closing_mps = 0.3;
   // Soft (longitudinal) TTC safety buffer subtracted from bumper gap (m).
@@ -568,6 +585,9 @@ struct FrontVehicleCollisionAlarmConfig {
   // (min >= max) disables the gate.
   double crossing_heading_min_deg = 30.0;
   double crossing_heading_max_deg = 150.0;
+  // Target without buffered current lateral overlap: gap / required-decel
+  // upgrades need collision TTC <= this (TTC upgrades unchanged). < 0 disables.
+  double side_upgrade_max_ttc_sec = 2.5;
   // Non-corridor/non-crossing FRONT overlap also excludes oncoming via
   // wrong_way_vehicle.min_heading_diff_deg (see FrontVehicleCollisionAlarmTask).
   std::size_t consecutive_frames = 2;
@@ -589,6 +609,8 @@ struct FrontVruCollisionAlarmConfig {
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
   double imminent_ttc_sec = 2.5;
   double critical_ttc_sec = 1.5;
+  // Same side-target gate as FrontVehicleCollisionAlarmConfig.
+  double side_upgrade_max_ttc_sec = 2.5;
   std::size_t consecutive_frames = 2;
 };
 
@@ -927,6 +949,13 @@ struct LonBrakeConfig {
   double stop_hold_decel_mps2 = 2.0;
   // Extra longitudinal distance beyond the low-speed safety gap for release.
   double stop_hold_release_margin_m = 1.0;
+  // While avoidance stays ACTIVE, a weaker brake command falls from the last
+  // published command no faster than this (m/s^3). Stronger commands and
+  // leaving ACTIVE apply immediately. <=0 disables.
+  double release_jerk_mps3 = 10.0;
+  // Before the slew, a brake demand that vanishes (zero) while ACTIVE keeps
+  // the last published command for this many frames. 0 disables.
+  std::size_t release_hold_frames = 2;
 };
 
 struct LateralEscapeConfig {
@@ -972,6 +1001,13 @@ struct LateralEscapeConfig {
   // Four-side inflate of moving-obstacle boxes when building occupied l.
   // Independent of collision.obstacle_buffer_m (prediction body-overlap).
   double occupied_obstacle_buffer_m = 0.6;
+  // PEDESTRIAN / BICYCLE use this instead when >= 0; < 0 keeps the generic.
+  double occupied_vru_obstacle_buffer_m = 1.0;
+  // Moving-obstacle prediction horizon (s) when building occupied l; the
+  // colliding obstacle still stops at TTC + 0.5 s. VRU uses its own horizon.
+  // Non-positive falls back to 2.5 (VRU: to the vehicle horizon).
+  double occupied_dynamic_horizon_sec = 2.5;
+  double occupied_vru_dynamic_horizon_sec = 2.5;
   // Inward lateral inflation of road boundaries and OCC guardrails in occupied l.
   // Added before the vehicle half-width and lat_search_buffer_m inset.
   double occupied_boundary_buffer_m = 1.0;
@@ -999,10 +1035,23 @@ struct LateralEscapeConfig {
   bool planning_path_occ_enabled = false;
   // C5: current followed escape path vs OCC.
   bool current_escape_occ_enabled = false;
-  double planning_ego_collision_buffer_m = 0.4;
-  double planning_obstacle_buffer_m = 0.4;
-  // PEDESTRIAN / BICYCLE only in PlanningPathHasImminentCollision.
-  double planning_vru_obstacle_buffer_m = 0.8;
+  // Planning-clear buffers = risk-task buffer + add-on (m) looked up by ego
+  // speed in kph (piecewise linear on planning_buffer_add_speed_kph, clamped
+  // at both ends; negative adds are treated as 0). Ego add goes on
+  // ego_geometry.collision_buffer_m; obstacle adds go on the matching
+  // collision.{obstacle,truck,vru}_obstacle_buffer_m (a disabled truck/VRU
+  // risk buffer falls back to collision.obstacle_buffer_m as the base).
+  // Defaults reproduce the former fixed 0.4 / 0.4 / truck 0.4 / VRU 0.8.
+  std::vector<double> planning_buffer_add_speed_kph = {0.0,  10.0, 20.0,
+                                                       40.0, 60.0, 80.0};
+  std::vector<double> planning_ego_buffer_add_m = {0.2, 0.2, 0.2,
+                                                   0.2, 0.2, 0.2};
+  std::vector<double> planning_obstacle_buffer_add_m = {0.2, 0.2, 0.2,
+                                                        0.2, 0.2, 0.2};
+  std::vector<double> planning_truck_obstacle_buffer_add_m = {0.1, 0.1, 0.1,
+                                                              0.1, 0.1, 0.1};
+  std::vector<double> planning_vru_obstacle_buffer_add_m = {0.5, 0.5, 0.5,
+                                                            0.5, 0.5, 0.5};
   // TrajectorySearchTask: ego speed <= this (kph) and ledger has
   // severity>=IMMINENT with EvidenceDirection==FRONT → lon brake only
   // (no lateral search / HOLD). Negative disables the gate.

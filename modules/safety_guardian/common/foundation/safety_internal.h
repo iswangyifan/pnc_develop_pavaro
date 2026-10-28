@@ -5,7 +5,9 @@
 #ifndef SAFETY_GUARDIAN_FOUNDATION_SAFETY_INTERNAL_H_
 #define SAFETY_GUARDIAN_FOUNDATION_SAFETY_INTERNAL_H_
 
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 
 #include "common/config/safety_guardian_config.h"
@@ -59,6 +61,15 @@ class SafetyInternal {
     double last_update_sec = 0.0;
   };
   ForwardStopHold forward_stop_hold;
+  // Last brake actually published after output guards; base for release slew.
+  struct PublishedBrake {
+    bool valid = false;
+    double decel_mps2 = 0.0;  // Positive magnitude.
+    double time_sec = 0.0;
+    // ACTIVE frames since the last positive brake demand; saturates.
+    std::size_t frames_since_demand = std::numeric_limits<std::size_t>::max();
+  };
+  PublishedBrake published_brake;
   RiskTriggeredFrenetFit risk_triggered_frenet_fit;
   void Init();
   bool tight_curve_brake_only = false;
@@ -124,6 +135,7 @@ class SafetyInternal {
   }
   void reset_search_fsm() {
     forward_stop_hold = ForwardStopHold{};
+    published_brake = PublishedBrake{};
     lateral_avoidance_started = false;
     road_departure_on_active_entry = false;
     followed_escape_path_ = FollowedEscapePath{};

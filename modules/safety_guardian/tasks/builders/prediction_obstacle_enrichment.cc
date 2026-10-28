@@ -886,10 +886,11 @@ bool AppendObstacleHistorySample(
   sample.ego_world_x = ego.world_x;
   sample.ego_world_y = ego.world_y;
   sample.ego_world_heading = ego.world_heading;
-  sample.obstacle_x = obstacle.x;
-  sample.obstacle_y = obstacle.y;
-  sample.raw_obstacle_x = obstacle.x;
-  sample.raw_obstacle_y = obstacle.y;
+  // History is stamped with the measurement time: undo the time alignment.
+  sample.obstacle_x = obstacle.x - obstacle.time_alignment_dx_m;
+  sample.obstacle_y = obstacle.y - obstacle.time_alignment_dy_m;
+  sample.raw_obstacle_x = sample.obstacle_x;
+  sample.raw_obstacle_y = sample.obstacle_y;
   sample.length = obstacle.length;
   sample.width = obstacle.width;
   // Detect backward jumps in world coordinates, never in ego-relative x.

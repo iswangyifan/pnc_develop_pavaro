@@ -19,6 +19,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace deepway {
 namespace safety_guardian {
@@ -552,7 +553,60 @@ bool IsLeadVehicleLegalLikePlanning(double local_x, double local_y,
   return true;
 }
 
+bool IsRoadBoundaryLine(const std::string& type) {
+  return type.find("ROAD_BOUNDARY") != std::string::npos ||
+         type.find("CURB") != std::string::npos ||
+         type.find("GUARDRAIL") != std::string::npos;
+}
+
 }  // namespace
+
+void OffsetRoadBoundaryLines(double left_offset_m, double right_offset_m,
+                             WorldModel* world_model) {
+  if (world_model == nullptr) {
+    return;
+  }
+  for (auto& line : world_model->lane_lines) {
+    if (!IsRoadBoundaryLine(line.type) || line.points.size() < 2U) {
+      continue;
+    }
+    bool left = line.type.find("LEFT") != std::string::npos;
+    if (!left && line.type.find("RIGHT") == std::string::npos) {
+      const auto nearest = std::min_element(
+          line.points.begin(), line.points.end(),
+          [](const WorldModelLanePoint& a, const WorldModelLanePoint& b) {
+            return std::fabs(a.x) < std::fabs(b.x);
+          });
+      left = nearest->y >= 0.0;
+    }
+    const double offset = left ? left_offset_m : right_offset_m;
+    if (!std::isfinite(offset) || std::fabs(offset) < 1.0e-6) {
+      continue;
+    }
+    // Distance along the left normal of the x-increasing tangent.
+    const double along_left_normal = left ? -offset : offset;
+    const bool forward = line.points.back().x >= line.points.front().x;
+    const std::vector<WorldModelLanePoint> original = line.points;
+    const std::size_t n = original.size();
+    for (std::size_t i = 0; i < n; ++i) {
+      const auto& prev = original[i == 0U ? 0U : i - 1U];
+      const auto& next = original[i + 1U < n ? i + 1U : n - 1U];
+      double tx = next.x - prev.x;
+      double ty = next.y - prev.y;
+      const double norm = std::hypot(tx, ty);
+      if (norm < 1.0e-6) {
+        continue;
+      }
+      if (!forward) {
+        tx = -tx;
+        ty = -ty;
+      }
+      line.points[i].x += along_left_normal * (-ty / norm);
+      line.points[i].y += along_left_normal * (tx / norm);
+    }
+    line.source += "+debug_offset";
+  }
+}
 
 void WorldModelTask::UpdateLaneTopology(
     Frame* frame, WorldModel* world_model) {
@@ -882,6 +936,11 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
                                       config.topic_timeout_sec);
   if (em_lanes_fresh) {
     AppendEmLanesToWorldModel(input_snapshot.em_lane_snapshot, world_model);
+    if (config.debug_road_boundary_offset_enabled) {
+      OffsetRoadBoundaryLines(config.debug_road_boundary_left_offset_m,
+                              config.debug_road_boundary_right_offset_m,
+                              world_model);
+    }
     world_model->has_lane_lines = !world_model->lane_lines.empty();
   }
   if (config.enable_lane_topology) {

@@ -46,7 +46,7 @@ constexpr double kDefaultEgoHalfWidthM = 1.3;
 constexpr double kMinLateralOnlyBrakeMps2 = 2.0;
 constexpr double kLateralFallbackBrakeMps2 = 3.0;
 constexpr double kSqueezeParallelTimeThresholdSec = 2.0;
-constexpr double kLonSafetyMinCmdDecelMps2 = 1.0;
+constexpr double kLonSafetyMinCmdDecelMps2 = 2.0;
 constexpr double kLonSafetyMaxCmdDecelFallbackMps2 = 5.0;
 
 double LonSafetyMaxCmdDecelMps2(const Frame& frame) {
@@ -808,7 +808,7 @@ double ClampLonSafetyBrakeDecelMps2(const Frame& frame, double decel,
 }
 
 // Avoidance command (positive m/s^2): a_req = (a_kin - a_lead) * decel_gain,
-// with positive demand clamped to [1, |max_brake_deceleration_mps2|].
+// with positive demand clamped to [2, |max_brake_deceleration_mps2|].
 // Inside d_s(v_ego), apply the configured command floor even at low/zero speed.
 // Outside d_s, valid zero demand remains zero.
 // Same a_req as S-DECEL grade (unclamped).

@@ -584,7 +584,9 @@ void TestProvidedLeadAccelerationAndOrdinaryRiskParity() {
   config.classified_risk.front_vehicle_collision.hard_brake_distance_m =
       config.platoon_safety.hard_brake_distance_m;
   // Same-speed leader braking at -4: no collision needed for decel entry.
-  Frame lead_frame = MakeFollowFrame(5.0, 42, 21.0, 10.0, 5.0, -4.0);
+  // The lead stops within 3.1m, so only a ~4m gap still needs over 3 m/s^2
+  // (at the former 10m gap the ego needs under 2 m/s^2).
+  Frame lead_frame = MakeFollowFrame(5.0, 42, 15.0, 10.0, 5.0, -4.0);
   PlatoonSafetyTask task(MakeInjector(config));
   ExpectTrue(Run(&task, &lead_frame), "provided acceleration execute");
   const auto* lead_evidence = FirstPlatoonLeadEvidence(lead_frame);
@@ -638,10 +640,11 @@ void TestProvidedLeadAccelerationAndOrdinaryRiskParity() {
         std::get_if<ObstacleCollisionDetails>(&lead_evidence->details);
     const auto* right =
         std::get_if<ObstacleCollisionDetails>(&ordinary_evidence->details);
+    // Same formula; the lead's d_s is 0.5m shorter, which only adds stop room.
     ExpectTrue(
-        left != nullptr && right != nullptr &&
-            std::abs(left->req_decel_mps2 - right->req_decel_mps2) < 1e-9,
-        "lead and ordinary vehicle use the same required deceleration");
+        left != nullptr && right != nullptr && left->req_decel_mps2 >= 3.0 &&
+            left->req_decel_mps2 < right->req_decel_mps2,
+        "lead and ordinary vehicle share required deceleration up to lead d_s");
   }
 }
 

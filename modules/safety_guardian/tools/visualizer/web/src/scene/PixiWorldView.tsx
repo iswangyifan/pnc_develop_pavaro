@@ -3861,9 +3861,12 @@ function drawPlatoonObjects(
       -10,
     );
 
+    const roleLabel = object.role === "TARGET_LEAD" ? "LEAD" : object.role || "TARGET";
     addLabel(
       labels,
-      object.role === "TARGET_LEAD" ? "LEAD" : object.role || "TARGET",
+      object.acceleration_mps2 == null
+        ? roleLabel
+        : `${roleLabel}  a=${formatMetric(object.acceleration_mps2, 2, "m/s²")}`,
       objectCenter,
       transform,
       objectColor,
