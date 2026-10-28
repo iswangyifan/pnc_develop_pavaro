@@ -507,8 +507,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
            << ", integral=" << decel_error_integral_
            << ", compensation=" << decel_compensation
            << ", cmd_after=" << acceleration_cmd;
-    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(decel_error);
-    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(decel_error_kalman);
+    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(decel_error);
+    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(decel_error_kalman);
     cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_three(decel_compensation);
   } else {
     is_decel_feedback_enabled = false;
@@ -619,6 +619,60 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
     acceleration_cmd =  acceleration_cmd_for_stop_point;
   }
+  // 定点停车逻辑（非收费站）
+  double acc_old = acceleration_cmd;
+  double front_bumper_distance = trajectory_message_->platooning_status().join_platoon_status().front_bumper_distance(); // 前车保险杠距离
+  double stop_distance_safety_remain = front_bumper_distance - 4.5;  
+  double acceleration_cmd_for_front_bumper = 0.0;                                                   // 剩余安全可行驶距离，单位米
+  // 判断规划意图：综合速度差和多帧预瞄点判断起步/停车状态，避免起步时误触发
+  // 1. speed_difference < 0: 本车比前车快（正在接近），典型的停车/减速场景
+  double speed_difference = trajectory_message_->platooning_status().join_platoon_status().speed_difference();
+  bool is_closing_to_leader = (speed_difference <= -0.5);
+  // 2. 检查未来1秒内多个预瞄点：如果轨迹持续低速/低加速度，确认是停车趋势而非起步加速
+  bool is_future_stop_trend = true;
+  const int kNumCheckPoints = 15;
+  for (int i = 1; i <= kNumCheckPoints && is_future_stop_trend; ++i) {
+    double check_time = current_control_time + (config_.preview_window() + i * 10) * FLAGS_control_period;
+    auto check_point = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(check_time).second;
+    if (check_point.a() > 0.1 || check_point.v() > 3.0) {
+      is_future_stop_trend = false;
+    }
+  }
+  bool is_planning_stop_intent = is_closing_to_leader || is_future_stop_trend;
+  if (trajectory_message_->scenario_status().scenario_type() != pnc::ScenarioType::PLATOON_TOLL_GATE &&
+      front_bumper_distance > 1.0 && 
+      front_bumper_distance < 6.5 &&
+      acceleration_cmd < -0.5 && 
+      abs(preview_point_.path_point().kappa()) < 0.01 && 
+      pnc::TruckStateProvider::speed() < 3.0 &&
+      path_remain_ < 4.5 &&
+      is_planning_stop_intent) {
+    if (stop_distance_safety_remain > 0.0) {
+      double acc_exp = -(pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed()) / (2.0 * stop_distance_safety_remain);
+      acc_exp = pnc::Clamp(acc_exp, -4.0, 0.0);
+      double tar_speed = pnc::TruckStateProvider::speed() + acc_exp * FLAGS_control_period;
+      tar_speed = pnc::Clamp(tar_speed, 0.0, pnc::TruckStateProvider::speed());
+      double speed_err = tar_speed - pnc::TruckStateProvider::speed();
+      acceleration_cmd_for_front_bumper = 6.0 * speed_err + acc_exp;
+      acceleration_cmd_for_front_bumper = pnc::Clamp(acceleration_cmd_for_front_bumper, -5.0, 0.0);
+    } else {
+      acceleration_cmd_for_front_bumper = -2.0 + stop_distance_safety_remain;
+    }
+    acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_for_front_bumper);
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(stop_distance_safety_remain);
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acceleration_cmd_for_front_bumper);
+  }
+  ADEBUG << "wheel_torque_optimizer:"
+         << "front_bumper_distance = " << front_bumper_distance
+         << "stop_distance_safety_remain = " << stop_distance_safety_remain
+         << "acceleration_cmd_for_front_bumper = " << acceleration_cmd_for_front_bumper
+         << "acceleration_cmd = " << acc_old
+         << "is_planning_stop_intent = " << is_planning_stop_intent
+         << "is_closing_to_leader = " << is_closing_to_leader
+         << "is_future_stop_trend = " << is_future_stop_trend
+         << "speed_difference = " << speed_difference
+         << "preview_acceleration_reference_ = " << preview_acceleration_reference_
+         << "preview_speed_reference_ = " << preview_speed_reference_;
 
   // 6. vice longitudinal dynamics
   double wheel_torque_cmd = InverseLongitudinalModel(debug, local_view, acceleration_cmd);
@@ -631,6 +685,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       pnc::HNPStatus::HNP_CONTROL) {
     double wheel_torque_cmd_standstill_ = wheel_torque_cmd;
     if (pnc::TruckStateProvider::speed() < 0.3 && 
+        (preview_acceleration_reference_ <= 0.05 || preview_speed_reference_ <= 0.3) &&
         trajectory_message_->scenario_status().scenario_type() !=
         pnc::ScenarioType::PLATOON_TOLL_GATE) {
       wheel_torque_cmd_standstill_ = 0.0;
@@ -672,8 +727,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     // 退出保持别拿 wheel_torque_cmd 判：里面的扭矩观测器每帧在复位值(静阻力)和
     // 收敛值(≈0)之间跳，光这一项就有 ±1400N·m，比阈值还大，保持模式会逐帧通断，
     // 下发加速度在 -2 和 -0.0x 之间抖。改用滤波后的期望加速度判是否要起步，
-    // 0.1 是观测器收敛时原扭矩阈值的等价值。
-    const double kExitHoldModeAcc = 0.1;
+    // 0.1 是观测器收敛时原扭矩阈值的等价值，下坡和平路至少0.1 m/s²，坡度补偿后，0.1 m/s² 仍然是一个安全的阈值。
+    double vehicle_pitch_angle =
+      pnc::Clamp(pnc::TruckStateProvider::pitch(), -0.05, 0.05);
+    vehicle_pitch_angle = pitch_angle_filter_.Filter(vehicle_pitch_angle);
+    double kExitHoldModeAcc = 0.1 + pnc::Clamp(-GRA_ACC * std::sin(vehicle_pitch_angle), 0.0, 0.5);
     // 预瞄点速度滞回：上升沿需超过上阈值，下降沿需低于下阈值，避免速度在阈值附近抖动导致频繁切换
     const double kSpeedExitHoldUpper = 0.10;
     const double kSpeedExitHoldLower = 0.05;
@@ -705,11 +763,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 退出坡停状态后，继续增加轮扭矩，同时释放EPB
   if (!was_in_lane_break_hold_mode && is_in_lane_break_hold_mode_) {
     slope_stop_enter_time_ = pnc::Time::NowInSeconds();
-    slope_stop_epb_applied_ = false;
-    slope_stop_epb_release_pending_ = false;
-    slope_stop_epb_feedback_time_ = 0.0;
-    slope_stop_epb_hold_active_ = false;
-    AINFO << "Slope stop logic entered, start EPB timer.";
+    // 仅在 EPB 未被控制自主拉起时重置，避免起步阶段频繁切换 hold 模式导致
+    // 待释放标记被清零，造成 EPB 无法由控制侧解除。
+    if (!slope_stop_epb_release_pending_) {
+      slope_stop_epb_applied_ = false;
+      slope_stop_epb_release_pending_ = false;
+      slope_stop_epb_feedback_time_ = 0.0;
+      slope_stop_epb_hold_active_ = false;
+    }
+    AINFO << "Slope stop logic entered, start EPB timer, release_pending: "
+          << slope_stop_epb_release_pending_;
   }
 
   constexpr double kSlopeStopEpbApplyDelay = 90.0;
@@ -746,9 +809,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   if (was_in_lane_break_hold_mode && !is_in_lane_break_hold_mode_) {
-    cmd->mutable_vehicle_body_control()->set_epb_request(
-        pnc::EpbRequest::RELEASE);
-    slope_stop_epb_release_pending_ = slope_stop_epb_applied_;
+    // 退出坡停 hold 模式。如果控制自主拉过 EPB，始终保持 release_pending
+    // 标记，等待档位变为 D 后再通过下方释放循环完成带坡道补偿的释放。
+    // 使用 ||= 语义防止起步阶段 hold 频繁切换导致 release_pending 被清零。
+    slope_stop_epb_release_pending_ =
+        slope_stop_epb_release_pending_ || slope_stop_epb_applied_;
     slope_stop_epb_applied_ = false;
     if (!slope_stop_epb_release_pending_) {
       slope_stop_enter_time_ = 0.0;
@@ -757,8 +822,15 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   if (slope_stop_epb_release_pending_) {
-    cmd->mutable_vehicle_body_control()->set_epb_request(
-        pnc::EpbRequest::RELEASE);
+    // 仅在档位为 D 档时才实际下发 RELEASE 并做坡道补偿，避免非 D 档松手刹溜车。
+    const bool gear_is_d =
+        local_view.chassis_info->gear_info().has_gearbox_actual() &&
+        local_view.chassis_info->gear_info().gearbox_actual() ==
+            pnc::GearPosition::GEAR_D;
+    if (gear_is_d) {
+      cmd->mutable_vehicle_body_control()->set_epb_request(
+          pnc::EpbRequest::RELEASE);
+    }
     if (local_view.chassis_info->brake_info().has_epb_status() &&
         local_view.chassis_info->brake_info().epb_status() ==
             pnc::BrakeInfo::RELEASED) {
@@ -767,7 +839,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       slope_stop_epb_feedback_time_ = 0.0;
       slope_stop_epb_hold_active_ = false;
       AINFO << "EPB released, resume increasing wheel torque.";
-    } else {
+    } else if (gear_is_d) {
+      // 仅在 D 档且等待释放期间做坡道补偿，非 D 档时 EPB 保持施加无需补偿。
       double vehicle_pitch_angle =
       pnc::Clamp(pnc::TruckStateProvider::pitch(), -0.05, 0.05);
       vehicle_pitch_angle = pitch_angle_filter_.Filter(vehicle_pitch_angle);
@@ -1260,7 +1333,8 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
 
   // slope calculation
   double force_grade_resistance = 0.0;
-  if (config_.enable_slope_compensation()) {
+  // if (config_.enable_slope_compensation()) {
+  if (pnc::TruckStateProvider::speed() < 2.0) {
     double vehicle_pitch_angle =
         pnc::Clamp(pnc::TruckStateProvider::pitch(), -0.05, 0.05);
     if (config_.enable_pitch_angle_filter()) {
