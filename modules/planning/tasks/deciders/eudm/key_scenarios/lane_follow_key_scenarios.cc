@@ -97,8 +97,8 @@ void LaneFollowKeyScenarios::CalculateAreaScope(Frame* const frame) {
   double ego_speed = pnc::TruckStateProvider::speed();
   double a_max = pnc::TruckConfigProvider::GetConfig().
              tractor_config().max_acceleration();
-  s_front_ = config_.lon_min() + ego_speed * config_.horizon() 
-      + 0.5 * a_max * config_.horizon() * config_.horizon() + 2.0;
+  s_front_ = config_.lon_min() + ego_speed * config_.horizon() * 2 
+      + 0.5 * a_max * config_.horizon() * config_.horizon() * 4 + 2.0;
   s_back_ = -config_.lon_min() - 1.2 * ego_speed * config_.horizon();
 
   if (FLAGS_enable_eudm_debug_print) {
@@ -355,13 +355,19 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
     }
 
     // For non-ego-lane obstacles, skip if farther than platoon leader
+    // 例外：速度 < 0.5 或速度 < 领航车速度-5 或静态、且非锥桶的目标（领航车可能正绕过它们）不 continue，保留为关键目标。
     if (LeadVehicle::Instance()->is_valided() && obs_rel_s > leader_s + 4.0) {
-      if (FLAGS_enable_eudm_debug_print) {
-        AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: farther_than_leader"
-        << " obs_rel_s=" << obs_rel_s << " leader_s=" << leader_s
-        << " ego_ref_line_id=" << (ego_ref_line ? ego_ref_line->reference_line().id() : "null");
+      const bool is_cone = (obstacle->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+                            obstacle->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_OTHER_CONE);
+      if (!((obstacle->speed() < 0.5 || obstacle->speed() < LeadVehicle::Instance()->speed() - 5.0 ||
+             obstacle->is_static()) && !is_cone)) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: farther_than_leader"
+          << " obs_rel_s=" << obs_rel_s << " leader_s=" << leader_s
+          << " ego_ref_line_id=" << (ego_ref_line ? ego_ref_line->reference_line().id() : "null");
+        }
+        continue;
       }
-      continue;
     }
    
     filtered_obstcles_[obstacle->id()] = obstacle;

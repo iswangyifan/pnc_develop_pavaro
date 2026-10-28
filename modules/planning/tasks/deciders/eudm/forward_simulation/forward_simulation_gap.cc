@@ -29,20 +29,22 @@
 
 namespace deepway {
 namespace planning {
+// 横向贴边开关（ApplyGapBasedPlanning）：关闭时不做任何 lat_track_offset 偏移与跨步保持，
+// PF 候选的仿真轨迹就是“直接并入跟领航”，与 LK 候选（留在原车道）的“并入 vs 等待”完全交给代价打分决定。
+DEFINE_bool(enable_eudm_gap_lateral, true, "apply gap-based lateral creep offset; false lets PF/LK cost comparison decide merge vs wait");
+
 // Gap 加塞优化 1（FindGapVehicles）：领航车后方紧贴加塞社会车辆、且自车追不上该加塞车时，把 gap front 从领航车改判为加塞车，再找加塞车后方车辆作为新的gap rear；
 // 无 gap rear 则不做贴边博弈。
 DEFINE_bool(enable_eudm_gap_cutin_front_reassign, true, "reassign gap front to the cut-in vehicle behind the lead");
 
 // Gap 加塞优化 2（FindGapVehicles）：改判触发条件中的“追不上加塞车”用运动学追及判定（GapCutInCatchUpInfeasible）给出：
 // 在剩余仿真时间内自车（考虑自车车道前方慢车压速）能否追到与加塞车并排。 关闭时退回启发式（自车道前方不远处有比加塞车更慢的慢车阻挡 || 自车落后加塞车很多）。
-// ApplyGapBasedPlanning保持原有 lat_track_offset 逻辑不变。
 DEFINE_bool(enable_eudm_gap_catchup_gate, true, "use kinematic catch-up check to trigger the gap front reassignment");
 
 // 断头路放宽（ApplyGapBasedPlanning）：自车道剩余长度低于阈值时按压力线性放宽 gap 所需尺寸，并绕过 offset 跨步保持强制复判。
 DEFINE_bool(enable_eudm_gap_deadend_relax, true, "relax gap thresholds and bypass offset persistence near lane end");
 
-// 前方静止车放宽（ApplyGapBasedPlanning）：自车道前方有静止阻挡车（v < 2.0 m/s，FindGapVehicles 每动作查一次）时，
-// 按车距线性放宽 gap 所需尺寸（d_soft=max(100m, 5s车速) 起，d_hard=max(30m, 2s车速) 饱和），与断头压力取大触发 urgent_cut_in。
+// 前方静止车放宽（ApplyGapBasedPlanning）：自车道前方有静止阻挡车（v < 2.0 m/s，FindGapVehicles 每动作查一次）时，与断头压力取大触发 urgent_cut_in。
 DEFINE_bool(enable_eudm_gap_static_ahead_relax, true, "relax gap thresholds and bypass offset persistence when a stopped vehicle blocks the ego lane ahead");
 
 std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(Frame* const frame, const DcpAction& action,
@@ -673,31 +675,65 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
                                               const std::pair<std::string, LonState>& ego_leading_vehicle, const EgoLaneBlocker& ego_blocker) {
   *path_ptr = &target_path;
 
-  // 领航车所在车道为右转道时，清除 lat_track_offset，跳过 gap 横向偏移
-  if (!lead_vehicle_target_lane_id_.empty()) {
-    auto lead_lane_ref_line = frame->FindReferenceLineInfoById(lead_vehicle_target_lane_id_);
-    if (lead_lane_ref_line != nullptr && lead_lane_ref_line->reference_line().is_right_turn_lane()) {
-      lat_track_offset_ = 0.0;
-      *lat_track_offset = 0.0;
-      if (FLAGS_enable_eudm_debug_print) {
-        AINFO << "[EUDM/ForwardSim] ApplyGap: lead on right-turn lane (" << lead_vehicle_target_lane_id_ << "), skip gap offset";
+  // 不做横向贴边时的统一出口：跨步保持的 offset 与出参一起清零。
+  auto clear_lat_offset = [lat_track_offset]() {
+    lat_track_offset_ = 0.0;
+    if (lat_track_offset != nullptr) { *lat_track_offset = 0.0; }
+  };
+
+  // 横向动作交给代价打分：关闭贴边时 offset 恒为 0（含清除跨步保持），PF 候选即真实并入轨迹，与 LK 由 cost 比较择优。
+  if (!FLAGS_enable_eudm_gap_lateral) {
+    clear_lat_offset();
+    return;
+  }
+
+  const std::string ego_lane_id = FindEgoLaneId(frame, pnc::Vec2d(init_state(0), init_state(1)));
+  auto ego_lane_ref_line = ego_lane_id.empty() ? nullptr : frame->FindReferenceLineInfoById(ego_lane_id);
+  const std::string target_lane_id = gap_lane_id.empty() ? lead_vehicle_target_lane_id_ : gap_lane_id;
+  auto target_lane_ref_line = target_lane_id.empty() ? nullptr
+                            : frame->FindReferenceLineInfoById(target_lane_id);
+  auto lead_lane_ref_line = lead_vehicle_target_lane_id_.empty() ? nullptr
+                          : frame->FindReferenceLineInfoById(lead_vehicle_target_lane_id_);
+
+  // 无需横向贴边的两种情形：领航车所在车道为右转道；自车已在目标车道（同车道或拓扑重叠，不存在“并入”）。
+  const bool lead_on_right_turn_lane = lead_lane_ref_line != nullptr &&
+                                       lead_lane_ref_line->reference_line().is_right_turn_lane();
+  const bool ego_on_target_lane = !ego_lane_id.empty() && (ego_lane_id == target_lane_id ||
+                                  RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, target_lane_id));
+  if (lead_on_right_turn_lane || ego_on_target_lane) {
+    clear_lat_offset();
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] ApplyGap: skip gap offset, lead_right_turn=" << lead_on_right_turn_lane
+            << " ego_on_target_lane=" << ego_on_target_lane;
+    }
+    return;
+  }
+
+  if (target_lane_ref_line == nullptr) return;
+
+  // 决定变道就越来越坚决，避免后车逼近时把已越线的自车整段拽回原车道，变道坚决度（merge progress）：自车偏离原车道中心的量 / 原车道半宽。
+  double merge_progress = 0.0;
+  {
+    pnc::SLPoint merge_sl;
+    if (target_lane_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &merge_sl)) {
+      const double merge_target_half = target_lane_ref_line->reference_line().lane_width() * 0.5;
+      const double merge_own_half = ego_lane_ref_line != nullptr
+                                  ? ego_lane_ref_line->reference_line().lane_width() * 0.5 : 3.75 / 2.0;
+      const double own_center_l = merge_target_half + merge_own_half;  // 自车在本车道中心时的 |l|
+      if (merge_own_half > pnc::kMathEpsilon) {
+        merge_progress = std::min(1.0, std::max(0.0, (own_center_l - std::fabs(merge_sl.l())) / merge_own_half));
       }
-      return;
     }
   }
 
   // 断头/前方静止车压力：自车当前车道参考线剩余长度与距前方静止阻挡车车距（当前步位置投影到自车道）。
-  // d_soft=开始线性放宽阈值，d_hard=放宽饱和阈值；两路压力取大作为最终 gap_pressure。
   double ego_lane_remaining = std::numeric_limits<double>::max();
   double static_ahead_dist = std::numeric_limits<double>::max();
-  // 自车当前步所在车道：断头压力、同道检查与车道半宽查找共用。
-  const std::string ego_lane_id = FindEgoLaneId(frame, pnc::Vec2d(init_state(0), init_state(1)));
   {
-    auto ego_lane_ref_now = frame->FindReferenceLineInfoById(ego_lane_id);
-    if (ego_lane_ref_now != nullptr) {
+    if (ego_lane_ref_line != nullptr) {
       pnc::SLPoint ego_sl_self;
-      if (ego_lane_ref_now->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &ego_sl_self)) {
-        ego_lane_remaining = ego_lane_ref_now->reference_line().length() - ego_sl_self.s();
+      if (ego_lane_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &ego_sl_self)) {
+        ego_lane_remaining = ego_lane_ref_line->reference_line().length() - ego_sl_self.s();
         // 前方静止阻挡车压力：复用每动作序列在 FindGapVehicles 查好的阻挡车，按速度 < 2.0 m/s 判静止。
         if (FLAGS_enable_eudm_gap_static_ahead_relax && !ego_blocker.id.empty() && ego_blocker.v < 2.0) {
           static_ahead_dist = std::max(ego_blocker.longi, 0.0);
@@ -705,6 +741,8 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
       }
     }
   }
+
+  // d_soft=开始线性放宽阈值，d_hard=放宽饱和阈值；两路压力取大作为最终 gap_pressure。
   const double v_now = std::max(init_state(3), 0.0);
   const double d_soft = std::max(100.0, 5.0 * v_now);  // 开始放宽（100m 或 5s 车程）
   const double d_hard = std::max(30.0, 2.0 * v_now);  // 放宽饱和（30m 或 2s 车程）
@@ -718,18 +756,20 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
   if (FLAGS_enable_eudm_gap_static_ahead_relax) {
     gap_pressure = std::max(gap_pressure, linear_pressure(static_ahead_dist));
   }
-  const double gap_lambda = 1.0 - 0.5 * gap_pressure;  // gap 所需尺寸缩放系数，最低 0.5
-  // 紧急并入（urgent cut-in）：由断头路压力或前方静止阻挡车压力触发，后续可扩展其它需要紧急并入的场景（与压力取大）。
-  const bool urgent_cut_in = gap_pressure > 0.0;
+  
+  constexpr double kEudmGapPressureMaxRelax = 0.4;  // 压力饱和时的放宽比例（gap_pressure=1）
+  constexpr double kEudmGapMergeMaxRelax = 0.4;   // 并入进度放宽的最大比例（merge_progress=1 即中心越线时取满）
+  constexpr double kEudmGapMergeUrgent = 0.5;   // 达到此并入进度（偏离原车道中心半个自车道宽）即视同紧急并入（绕过 offset 跨步保持，每步复判）
+  const double pressure_lambda = 1.0 - kEudmGapPressureMaxRelax * gap_pressure;
+  const double merge_lambda = 1.0 - kEudmGapMergeMaxRelax * merge_progress;
+  const double gap_lambda = pressure_lambda * merge_lambda;
+  // 紧急并入（urgent cut-in）：断头路压力、前方静止阻挡车压力，或横向进度已达 kEudmGapMergeUrgent
+  const bool urgent_cut_in = gap_pressure > 0.0 || merge_progress >= kEudmGapMergeUrgent;
 
   // If a non-zero offset was computed in a previous step, reuse it directly.
   // 例外：紧急并入时必须允许放宽后的 gap 判定生效，强制走完整复判 —— 复判结果变小/归零时 offset 随之更新（归零即并入目标道）。
   if (lat_track_offset_ != 0.0 && !urgent_cut_in) {
-    const std::string& target_lane_id = gap_lane_id.empty() ? lead_vehicle_target_lane_id_ : gap_lane_id;
-    auto target_lane_ref_line = frame->FindReferenceLineInfoById(target_lane_id);
-    if (target_lane_ref_line != nullptr) {
-      *path_ptr = &target_lane_ref_line->reference_line().reference_points();
-    }
+    *path_ptr = &target_lane_ref_line->reference_line().reference_points();
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] ApplyGap: using persisted lat_track_offset_=" << lat_track_offset_;
     }
@@ -738,8 +778,6 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
 
   if (gap_front_id.empty() && gap_rear_id.empty()) return;
 
-  const std::string& target_lane_id = gap_lane_id.empty() ? lead_vehicle_target_lane_id_ : gap_lane_id;
-
   pnc::SLPoint ego_sl_platoon;
   bool acquire_platoon_ref_line = true;
   if (LeadVehicle::Instance()->is_valided() && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
@@ -747,19 +785,8 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     if (!platoon_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &ego_sl_platoon)) {
      acquire_platoon_ref_line = false;
     }
-  } else {
-    acquire_platoon_ref_line = false;
-  }
-  // Get the reference line for the gap (target) lane, so that ego_sl and ego_sl_boundary are computed in the same
-  // coordinate system as the gap vehicles.
-  auto target_lane_ref_line = frame->FindReferenceLineInfoById(target_lane_id);
-  if (target_lane_ref_line == nullptr) return;
-  // If lead vehicle and ego are on the same lane (nearest non-platoon ref line),no gap check needed.
-  if (!ego_lane_id.empty() && (ego_lane_id == target_lane_id || 
-      RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, target_lane_id))) {
-     AINFO << "[EUDM/ForwardSim] ApplyGap: lead and ego on same lane, return";
-    return;
-  }
+  } else { acquire_platoon_ref_line = false; }
+
   // Look up gap vehicles by ID across ALL obstacle groups (may be on a different lane from the ego).
   // Track which lane each is in so that SL values used in gap calculations can be projected onto the target lane
   // reference line if needed.
@@ -768,7 +795,9 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
   std::string rear_obst_lane_id;
   for (const auto& kv : obstacle_groups_) {
     for (const auto& obs : kv.second) {
-      if (!gap_front_id.empty() && obs.obst_id == gap_front_id) { front_obst = &obs; }
+      if (!gap_front_id.empty() && obs.obst_id == gap_front_id) {
+        front_obst = &obs;
+      }
       if (!gap_rear_id.empty() && obs.obst_id == gap_rear_id) {
         rear_obst = &obs;
         rear_obst_lane_id = kv.first;
@@ -781,7 +810,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
   SLBoundary rear_obst_sl_on_target;
   SLBoundary rear_obst_init_sl_on_target;
   bool rear_obst_on_different_lane = false;
-  if (rear_obst != nullptr && !rear_obst_lane_id.empty() && rear_obst_lane_id != target_lane_id && target_lane_ref_line != nullptr) {
+  if (rear_obst != nullptr && !rear_obst_lane_id.empty() && rear_obst_lane_id != target_lane_id) {
     if (target_lane_ref_line->reference_line().GetSLBoundaryFast(rear_obst->bounding_box, &rear_obst_sl_on_target) &&
         target_lane_ref_line->reference_line().GetSLBoundaryFast(rear_obst->init_box, &rear_obst_init_sl_on_target)) {
       rear_obst_on_different_lane = true;
@@ -927,9 +956,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     double lane_half_width = 0.0;
     double ego_lane_half_width = 0.0;
     lane_half_width = target_lane_ref_line->reference_line().lane_width() * 0.5;
-    if (!ego_lane_id.empty())
-    {
-      auto ego_lane_ref_line = frame->FindReferenceLineInfoById(ego_lane_id);
+    if (ego_lane_ref_line != nullptr) {
       ego_lane_half_width = ego_lane_ref_line->reference_line().lane_width() * 0.5;
     } else {
       ego_lane_half_width = std::abs(ego_sl.l()) - lane_half_width;
@@ -940,7 +967,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
 
     // Check if rear obstacle's predicted trajectory drifts away from ego's side
     auto rear_obst_drifting_away = [&]() -> bool {
-      if (rear_obst == nullptr || target_lane_ref_line == nullptr || rear_obst->prediction_traj.empty()) return false;
+      if (rear_obst == nullptr || rear_obst->prediction_traj.empty()) return false;
 
       auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
       if (platoon_ref_line == nullptr) return false;
@@ -1066,7 +1093,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
             << (lat_track_offset != nullptr ? *lat_track_offset : 0.0) << " lane_half_width=" << lane_half_width
             << " ego_lane_half_width=" << ego_lane_half_width << " [EUDM/ForwardSim] ApplyGap: ego_s=" << ego_sl.l()
             << " ego_lane_remaining=" << ego_lane_remaining << " static_ahead=" << static_ahead_dist
-            << " pressure=" << gap_pressure << " lambda=" << gap_lambda;
+            << " pressure=" << gap_pressure << " merge_progress=" << merge_progress << " lambda=" << gap_lambda;
     }
   }
 }

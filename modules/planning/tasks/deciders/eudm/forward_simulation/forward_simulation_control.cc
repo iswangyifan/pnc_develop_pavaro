@@ -63,7 +63,8 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
                                          const std::string& leading_id, double perception_acc,
                                          bool is_rear, bool is_cacc_forward,
                                          bool use_path_theta, bool platoon_only,
-                                         const std::string& lc_avoid_target_id) {
+                                         const std::string& lc_avoid_target_id,
+                                         const std::pair<std::string, LonState>* const second_leading) {
   double desired_acc = 0.0;
   // Cache ego speed to avoid repeated Eigen element access.
   const double v = init_state(3);
@@ -90,7 +91,7 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
     CACCController cacc;
     CACCParameters cacc_params;
     cacc_params.desired_velocity = std::min(idm_params.desired_velocity(), leading_state(1));
-    cacc_params.desired_time_gap = 1.0;
+    cacc_params.desired_time_gap = 1.2;
     cacc_params.min_safe_distance = idm_params.min_safe_distance();
     // 虚拟前车时增强参数响应
     if (leading_id.rfind("vobs_", 0) == 0) {
@@ -114,8 +115,66 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
       // 若实际跟车间距小于期望间距，强化 CACC 位置误差增益，使跟车响应更积极
       if (leading_state(0) < s_desired) { cacc_params.kP = 0.25; }
     }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] EGO_CACC_IN id=" << leading_id << " lead(gap,v,a)=" << leading_state(0)
+            << "," << leading_state(1) << "," << leading_state(2) << " s_desired=" << s_desired << " ego_v=" << v
+            << " v_desired=" << cacc_params.desired_velocity;
+    }
     desired_acc = cacc.ComputeAcceleration(v, leading_state(1), 0.0,
         leading_state(0), s_desired, leading_state(2), cacc_params.desired_velocity);
+    // 第二近前车候选：用同一套 CACC 参数再算一次纵向加速度，与主目标的取 min（更保守）。
+    // 期望时距与主目标同口径区分“是否领航车”：次近=领航车→编队 command 时距；普通社会车→通用 desired_time_gap。
+    // 激活门槛：次近速度低于主目标速度，或次近是领航车（主目标跟的是社会车时，编队间距约束仍需对领航车生效）。
+    const std::string platoon_lead_id = (LeadVehicle::Instance()->obstacle_ptr() != nullptr)
+        ? LeadVehicle::Instance()->obstacle_ptr()->id() : std::string();
+    const bool second_is_lead = second_leading != nullptr && !second_leading->first.empty() &&
+                                second_leading->first == platoon_lead_id;
+    if (second_leading != nullptr && !second_leading->first.empty() &&
+        second_leading->first != leading_id &&
+        (second_leading->second(1) < leading_state(1) || second_is_lead)) {
+      const LonState& second_state = second_leading->second;
+      CACCParameters second_cacc_params = cacc_params;
+      second_cacc_params.desired_velocity = std::min(idm_params.desired_velocity(), second_state(1));
+      CACCController cacc_second;
+      cacc_second.Init(second_cacc_params);
+      // 次近不叠加主目标加塞自适应因子（thw_factor / safe_dist_factor），用裸参数。
+      double second_thw = second_is_lead
+          ? PlatoonInstruction::Instance()->command().time_headway()
+          : second_cacc_params.desired_time_gap;
+      double second_s_desired = PlatoonInstruction::Instance()->command().min_safe_following_distance()
+          + std::fmax(0.0, v * second_thw);
+      double second_acc = cacc_second.ComputeAcceleration(v, second_state(1), 0.0,
+          second_state(0), second_s_desired, second_state(2), second_cacc_params.desired_velocity);
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] EGO_CACC_SECOND id=" << second_leading->first
+              << " is_lead=" << second_is_lead
+              << " lead(gap,v,a)=" << second_state(0) << "," << second_state(1) << "," << second_state(2)
+              << " thw=" << second_thw << " s_desired=" << second_s_desired << " ego_v=" << v
+              << " second_acc=" << second_acc << " primary_acc=" << desired_acc;
+      }
+      // 次近为锥桶且主目标是领航车时不做取 min：锥桶多是领航刚绕开的施工/占道目标，不应压过编队跟车
+      // 的纵向控制（与主目标查找里"贴线时锥桶不当前车"的口径一致）。
+      const bool second_is_cone = [&]() {
+        for (const auto& kv : obstacle_groups_) {
+          for (const auto& o : kv.second) {
+            if (o.obst_id == second_leading->first) {
+              return o.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+                     o.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE;
+            }
+          }
+        }
+        return false;
+      }();
+      const bool primary_is_lead = !leading_id.empty() && leading_id == platoon_lead_id;
+      if (second_is_cone && primary_is_lead) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] EGO_CACC_SECOND skip cone_vs_lead second=" << second_leading->first
+                << " primary=" << leading_id << " second_acc=" << second_acc << " primary_acc=" << desired_acc;
+        }
+      } else {
+        desired_acc = std::min(desired_acc, second_acc);
+      }
+    }
     // Anti-second-start
     if (leading_state(1) < 0.1 && leading_state(2) < 0.0001 && leading_state(0) <= safe_distance) {
       desired_acc = std::min(desired_acc, 0.0);
