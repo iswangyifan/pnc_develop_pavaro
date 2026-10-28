@@ -1090,7 +1090,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20261020.193555;
+    (*nv_ptr_)["lat_controller_version"] = 20261022.193555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = vehicle_x;
@@ -2958,7 +2958,8 @@ void LatController::ComputeLongitudinalLateralErrors(MpcSlDebug* const debug, co
   theta_blend_weight_ = pnc::Clamp(theta_blend_weight_, 0.0, 1.0);
   ADEBUG << "theta_blend_weight_: " << theta_blend_weight_;
 
-  heading_error = heading_error + theta_bias_ * theta_blend_weight_;
+  // zjc@20261022 Cancel theta_bias_
+  // heading_error = heading_error + theta_bias_ * theta_blend_weight_;
   // heading_error = heading_error;
   // heading_error = heading_error_mean_filter_.Update(heading_error);
   debug->set_heading_error(heading_error);
