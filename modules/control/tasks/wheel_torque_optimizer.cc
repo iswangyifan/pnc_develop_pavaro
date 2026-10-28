@@ -507,8 +507,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
            << ", integral=" << decel_error_integral_
            << ", compensation=" << decel_compensation
            << ", cmd_after=" << acceleration_cmd;
-    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(decel_error);
-    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(decel_error_kalman);
+    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(decel_error);
+    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(decel_error_kalman);
     cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_three(decel_compensation);
   } else {
     is_decel_feedback_enabled = false;
@@ -619,6 +619,60 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     }
     acceleration_cmd =  acceleration_cmd_for_stop_point;
   }
+  // 定点停车逻辑（非收费站）
+  double acc_old = acceleration_cmd;
+  double front_bumper_distance = trajectory_message_->platooning_status().join_platoon_status().front_bumper_distance(); // 前车保险杠距离
+  double stop_distance_safety_remain = front_bumper_distance - 4.5;  
+  double acceleration_cmd_for_front_bumper = 0.0;                                                   // 剩余安全可行驶距离，单位米
+  // 判断规划意图：综合速度差和多帧预瞄点判断起步/停车状态，避免起步时误触发
+  // 1. speed_difference < 0: 本车比前车快（正在接近），典型的停车/减速场景
+  double speed_difference = trajectory_message_->platooning_status().join_platoon_status().speed_difference();
+  bool is_closing_to_leader = (speed_difference <= -0.5);
+  // 2. 检查未来1秒内多个预瞄点：如果轨迹持续低速/低加速度，确认是停车趋势而非起步加速
+  bool is_future_stop_trend = true;
+  const int kNumCheckPoints = 15;
+  for (int i = 1; i <= kNumCheckPoints && is_future_stop_trend; ++i) {
+    double check_time = current_control_time + (config_.preview_window() + i * 10) * FLAGS_control_period;
+    auto check_point = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(check_time).second;
+    if (check_point.a() > 0.1 || check_point.v() > 3.0) {
+      is_future_stop_trend = false;
+    }
+  }
+  bool is_planning_stop_intent = is_closing_to_leader || is_future_stop_trend;
+  if (trajectory_message_->scenario_status().scenario_type() != pnc::ScenarioType::PLATOON_TOLL_GATE &&
+      front_bumper_distance > 1.0 && 
+      front_bumper_distance < 6.5 &&
+      acceleration_cmd < -0.5 && 
+      abs(preview_point_.path_point().kappa()) < 0.01 && 
+      pnc::TruckStateProvider::speed() < 3.0 &&
+      path_remain_ < 4.5 &&
+      is_planning_stop_intent) {
+    if (stop_distance_safety_remain > 0.0) {
+      double acc_exp = -(pnc::TruckStateProvider::speed() * pnc::TruckStateProvider::speed()) / (2.0 * stop_distance_safety_remain);
+      acc_exp = pnc::Clamp(acc_exp, -4.0, 0.0);
+      double tar_speed = pnc::TruckStateProvider::speed() + acc_exp * FLAGS_control_period;
+      tar_speed = pnc::Clamp(tar_speed, 0.0, pnc::TruckStateProvider::speed());
+      double speed_err = tar_speed - pnc::TruckStateProvider::speed();
+      acceleration_cmd_for_front_bumper = 6.0 * speed_err + acc_exp;
+      acceleration_cmd_for_front_bumper = pnc::Clamp(acceleration_cmd_for_front_bumper, -5.0, 0.0);
+    } else {
+      acceleration_cmd_for_front_bumper = -2.0 + stop_distance_safety_remain;
+    }
+    acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_for_front_bumper);
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(stop_distance_safety_remain);
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acceleration_cmd_for_front_bumper);
+  }
+  ADEBUG << "wheel_torque_optimizer:"
+         << "front_bumper_distance = " << front_bumper_distance
+         << "stop_distance_safety_remain = " << stop_distance_safety_remain
+         << "acceleration_cmd_for_front_bumper = " << acceleration_cmd_for_front_bumper
+         << "acceleration_cmd = " << acc_old
+         << "is_planning_stop_intent = " << is_planning_stop_intent
+         << "is_closing_to_leader = " << is_closing_to_leader
+         << "is_future_stop_trend = " << is_future_stop_trend
+         << "speed_difference = " << speed_difference
+         << "preview_acceleration_reference_ = " << preview_acceleration_reference_
+         << "preview_speed_reference_ = " << preview_speed_reference_;
 
   // 6. vice longitudinal dynamics
   double wheel_torque_cmd = InverseLongitudinalModel(debug, local_view, acceleration_cmd);
