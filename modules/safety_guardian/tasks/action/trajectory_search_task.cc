@@ -607,6 +607,24 @@ const RiskEvidence* FindImminentFrontDirectionEvidence(const Frame& frame) {
   return chosen;
 }
 
+// Any evidence at or above IMMINENT that is NOT a road departure. Road
+// departure is the one risk type whose response is ELKA, and elka.brake_enabled
+// is off, so a ledger holding nothing else must never be converted into a
+// longitudinal demand while the ELKA entry is still unconfirmed.
+bool HasNonRoadDepartureImminentRisk(const Frame& frame) {
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (!EvidenceAtLeastImminent(evidence)) {
+      continue;
+    }
+    if (evidence.type == RiskType::EGO_ROAD_DEPARTURE) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 // Explicit lateral evidence can admit a new search without a front brake test.
 bool HasImminentLateralCollisionOrSqueeze(const Frame& frame) {
   for (const auto& evidence :
@@ -837,6 +855,24 @@ double ForwardLonBrakeDecelMps2(const Frame& frame,
       gap_m, lon_brake.safety_dist_speed_kph, lon_brake.safety_dist_m,
       lon_brake.decel_gain, lon_brake.response_time_sec);
   if (!kin.valid) {
+    // A non-obstacle evidence (EGO_ROAD_DEPARTURE, EGO_SWAY, EGO_CROSSLANE,
+    // ...) has no obstacle to measure a gap/TTC against, so the kinematics are
+    // invalid by construction rather than because the sensor data is bad.
+    // Falling back to the full command limit there turned "the body is 5 cm
+    // over the line" into a -5 m/s^2 emergency brake: road departure is
+    // answered laterally by ELKA, with elka.brake_enabled off, so it must never
+    // be converted into a strong longitudinal demand. Only an obstacle
+    // evidence with unusable kinematics keeps the fail-safe full command.
+    const bool obstacle_evidence =
+        IsForwardRiskEvidence(*evidence) || IsLateralRiskEvidence(*evidence);
+    if (!obstacle_evidence) {
+      // min_decel_mps2 already encodes the context floor (0 with a forward
+      // risk in the ledger, 2.0 lateral-only otherwise). A non-positive floor
+      // means "no longitudinal demand at all".
+      return min_decel_mps2 > 0.0
+          ? ClampLonSafetyBrakeDecelMps2(frame, min_decel_mps2, min_decel_mps2)
+          : 0.0;
+    }
     return ClampLonSafetyBrakeDecelMps2(frame, max_cmd, min_decel_mps2);
   }
 
@@ -1271,6 +1307,7 @@ void TrajectorySearchTask::Reset() {
   stitch_ = {};
   ClearTargetLSlewState();
   ResetElkaState();
+  ResetElkaConfirmProgress();
   squeeze_brake_mps2_ = 0.0;
   squeeze_brake_evidence_ = RiskEvidence{};
 }
@@ -1340,9 +1377,30 @@ void TrajectorySearchTask::ClearTargetLSlewState() {
   last_slew_timestamp_sec_ = 0.0;
 }
 
+// Clears the tracking state only. The entry-confirmation counter is owned by
+// ResolveElkaTrigger and survives this call on purpose: SelectTrajectory calls
+// ResetElkaState() every frame that does not arm ELKA, and clearing the
+// confirmation here would keep a new entry unarmed forever.
 void TrajectorySearchTask::ResetElkaState() {
   elka_active_ = false;
   elka_side_.clear();
+}
+
+void TrajectorySearchTask::ResetElkaConfirmProgress() {
+  elka_confirm_count_ = 0;
+  elka_has_confirm_sequence_ = false;
+  elka_confirm_last_sequence_ = 0;
+}
+
+void TrajectorySearchTask::NoteElkaConfirmFrame(uint64_t sequence_num) {
+  // Count once per frame: the analysis path can revisit the same Frame.
+  if (elka_has_confirm_sequence_ &&
+      elka_confirm_last_sequence_ == sequence_num) {
+    return;
+  }
+  elka_has_confirm_sequence_ = true;
+  elka_confirm_last_sequence_ = sequence_num;
+  ++elka_confirm_count_;
 }
 
 bool TrajectorySearchTask::PrevCurrentTargetL(const SelectedTrajectory& selected,
@@ -1589,7 +1647,21 @@ TrajectorySearchTask::ElkaTrigger TrajectorySearchTask::ResolveElkaTrigger(
       static_cast<int>(RiskSeverity::IMMINENT),
       static_cast<int>(cfg.min_severity)));
   const auto* evidence = FindLaneDepartureEvidence(frame, severity);
-  if (evidence != nullptr) {
+  if (evidence == nullptr) {
+    // Entry needs a live departure; the confirmation window must restart.
+    ResetElkaConfirmProgress();
+  } else {
+    NoteElkaConfirmFrame(frame.sequence_num());
+  }
+  // A new entry has to persist for min_confirm_frames consecutive frames. The
+  // predicted channel alone can reach IMMINENT from a persistent lateral
+  // offset while the body is still inside the line, so a single marginal frame
+  // must not hand steering to ELKA. An already-tracking episode (continuing)
+  // never re-confirms: it is already inside the correction.
+  const std::size_t required =
+      std::max<std::size_t>(1, cfg.min_confirm_frames);
+  const bool confirmed = elka_confirm_count_ >= required;
+  if (evidence != nullptr && (trigger.continuing || confirmed)) {
     trigger.armed = true;
     trigger.severity = evidence->severity;
     trigger.source_type = evidence->type;
@@ -1644,6 +1716,20 @@ bool TrajectorySearchTask::ExecuteElkaCorrection(
   }
   if (!std::isfinite(target_error)) {
     return false;
+  }
+  // Cap the per-frame lateral target step. The lat_search space can jump by
+  // metres between frames (boundary buffers, LEAD reference change, map ->
+  // no-map switch), and demanding the whole jump in one frame at low speed
+  // saturates the steering angle. Frames are stitched, so a capped target still
+  // converges while each frame stays inside what the vehicle can do.
+  if (std::isfinite(cfg.max_target_delta_l_m) &&
+      cfg.max_target_delta_l_m > geom::kEpsilon) {
+    const double raw_delta_l = target_l - free_l.ego_l_m;
+    if (std::fabs(raw_delta_l) > cfg.max_target_delta_l_m) {
+      target_l = free_l.ego_l_m +
+          (raw_delta_l > 0.0 ? cfg.max_target_delta_l_m
+                             : -cfg.max_target_delta_l_m);
+    }
   }
   if (cfg.exit_on_completion && elka_active_ &&
       std::fabs(free_l.ego_l_m - target_l) < cfg.completion_l_threshold_m) {
@@ -1856,15 +1942,24 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
   // Entry requires imminent road departure. Once tracked, refresh the full
   // pursuit horizon until handback; rejected refreshes use lateral search.
   bool elka_fallback = false;
+  // A live road departure that has not yet reached elka.min_confirm_frames.
+  bool elka_awaiting_confirm = false;
   if (config.elka.enabled &&
       config.planning_monitor.road_departure_upgrade_enabled) {
     const auto trigger = ResolveElkaTrigger(*frame);
+    // Published before any early return below so a pending confirmation is
+    // visible in the debug frame.
+    escape_debug->elka_confirm_count = elka_confirm_count_;
     if (trigger.armed) {
       if (!trigger.continuing) ResetElkaState();
       if (ExecuteElkaCorrection(frame, trigger, output)) {
         return true;
       }
       elka_fallback = true;
+    } else {
+      // Confirmation progress without an armed trigger: this frame holds a
+      // qualifying departure that is still waiting for its confirmation.
+      elka_awaiting_confirm = elka_confirm_count_ > 0;
     }
   }
   ResetElkaState();
@@ -1914,6 +2009,32 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     FillIntelligentLonBrake(*frame, evidence, reason, selected, 0.0,
                             ego_front_offset_m, config.lon_brake,
                             ForwardStopHoldDecelMps2(*frame, *internal));
+    FillAvoidanceFsmDebug(*internal, escape_debug);
+    return true;
+  }
+
+  // An unconfirmed ELKA entry must not be answered longitudinally. The shared
+  // FSM enters ACTIVE on the first IMMINENT evidence, so without this guard the
+  // frame falls through to the lateral admission brake check. A road-departure
+  // only ledger has no obstacle to brake for, and the invalid-kinematics
+  // fallback in ForwardLonBrakeDecelMps2 then returns the full command limit
+  // (5 m/s^2) instead of the lateral-only floor. Road departure is answered
+  // laterally, with elka.brake_enabled off, so the correct behavior while the
+  // entry is still unconfirmed is to warn and wait. Any other imminent risk
+  // keeps the normal longitudinal handling below.
+  if (elka_awaiting_confirm && !HasNonRoadDepartureImminentRisk(*frame)) {
+    stitch_.valid = false;
+    ClearTargetLSlewState();
+    internal->clear_followed_escape_path();
+    internal->set_search_fsm_mode(SearchFsmMode::NONE);
+    const std::string reason =
+        "road departure pending ELKA confirmation: warn only, no longitudinal "
+        "action";
+    internal->set_search_fsm_reason(reason);
+    escape_debug->admission.evaluated = true;
+    escape_debug->admission.allowed = false;
+    escape_debug->admission.reason = reason;
+    selected->reason = reason;
     FillAvoidanceFsmDebug(*internal, escape_debug);
     return true;
   }

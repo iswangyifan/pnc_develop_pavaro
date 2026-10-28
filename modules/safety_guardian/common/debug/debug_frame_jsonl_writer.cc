@@ -663,6 +663,40 @@ void WriteSwayChannelDebug(const PlannerSwayChannelDebug& channel,
           << "}";
 }
 
+void WriteRoadDepartureDebug(const RoadDepartureDebug& debug,
+                             std::ostream* output) {
+  *output << "{\"gate_enabled\":" << (debug.gate_enabled ? "true" : "false")
+          << ",\"gate_active\":" << (debug.gate_active ? "true" : "false")
+          << ",\"radius_valid\":" << (debug.radius_valid ? "true" : "false")
+          << ",\"radius_m\":";
+  WriteNumber(debug.radius_m, output);
+  *output << ",\"lane_id\":" << debug.lane_id
+          << ",\"has_lane_id\":" << (debug.has_lane_id ? "true" : "false")
+          << ",\"geometry_source\":" << debug.geometry_source
+          << ",\"inside_side\":" << debug.inside_side
+          << ",\"arming_sec\":";
+  WriteNumber(debug.arming_sec, output);
+  *output << ",\"capped\":" << (debug.capped ? "true" : "false")
+          << ",\"cap_reason\":\"" << JsonEscape(debug.cap_reason) << "\""
+          << ",\"leader_untrust_enabled\":"
+          << (debug.leader_untrust_enabled ? "true" : "false")
+          << ",\"leader_untrust_side\":\""
+          << JsonEscape(debug.leader_untrust_side) << "\""
+          << ",\"leader_untrust_begin_m\":";
+  WriteNumber(debug.leader_untrust_begin_m, output);
+  *output << ",\"leader_untrust_end_m\":";
+  WriteNumber(debug.leader_untrust_end_m, output);
+  *output << ",\"leader_untrust_beyond_m\":";
+  WriteNumber(debug.leader_untrust_beyond_m, output);
+  *output << ",\"leader_x_m\":";
+  WriteNumber(debug.leader_x_m, output);
+  *output << ",\"leader_y_m\":";
+  WriteNumber(debug.leader_y_m, output);
+  *output << ",\"leader_valid\":" << (debug.leader_valid ? "true" : "false")
+          << ",\"geometry_untrusted\":"
+          << (debug.geometry_untrusted ? "true" : "false") << "}";
+}
+
 void WritePlannerSwayDebug(const PlannerSwayDebug& debug, std::ostream* output) {
   *output << "{\"valid\":" << (debug.valid ? "true" : "false")
           << ",\"tracking_valid\":" << (debug.tracking_valid ? "true" : "false")
@@ -917,6 +951,7 @@ void WriteLateralEscape(const DebugLateralEscape& lateral_escape,
           << JsonEscape(lateral_escape.avoidance_reason)
           << "\",\"planning_clear_exit_count\":"
           << lateral_escape.planning_clear_exit_count
+          << ",\"elka_confirm_count\":" << lateral_escape.elka_confirm_count
           << ",\"enabled\":" << (lateral_escape.enabled ? "true" : "false")
           << ",\"evaluated\":" << (lateral_escape.evaluated ? "true" : "false")
           << ",\"selected_direction\":\""
@@ -2378,6 +2413,10 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
 
   stream << ",\"planner_sway\":";
   WritePlannerSwayDebug(frame.planner_sway, &stream);
+
+  stream << ",\"road_departure\":";
+  WriteRoadDepartureDebug(frame.road_departure, &stream);
+
 
   stream << ",\"prediction_obstacle_collision\":";
   WritePredictionObstacleCollisionDebug(frame.prediction_obstacle_collision,

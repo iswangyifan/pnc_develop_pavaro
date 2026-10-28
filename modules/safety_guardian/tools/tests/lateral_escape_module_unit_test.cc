@@ -805,6 +805,26 @@ void TestElkaPursuitForwardReference() {
   ExpectTrue(!stopped.reject_reason.empty(), "stopped rollout cannot create a path");
 }
 
+void TestElkaPursuitLookaheadReducesTurnIn() {
+  const auto world = MakeStraightLeadWorld();
+  const auto ego = MakePursuitEgo(10.0);
+  LateralEscapeConfig config;
+  ElkaConfig base;  // historical 1.0 s
+  ElkaConfig longer;
+  longer.pursuit_lookahead_sec = 1.5;
+  const auto tight = PlanElkaPursuitPath(world, ego, 1.0, config, base);
+  const auto gentle = PlanElkaPursuitPath(world, ego, 1.0, config, longer);
+  ExpectTrue(tight.points.size() > 2 && gentle.points.size() > 2,
+             "both lookaheads produce a pursuit path");
+  if (tight.points.size() > 2 && gentle.points.size() > 2) {
+    ExpectTrue(std::fabs(gentle.points[1].curvature) <
+                   std::fabs(tight.points[1].curvature),
+               "longer lookahead must reduce the initial turn-in curvature");
+  }
+  ExpectNear(gentle.points.back().relative_time, 3.0, 1e-9,
+             "longer lookahead keeps the 3 s horizon");
+}
+
 void TestElkaUsesExistingCandidateCollisionChecks() {
   const auto world = MakeStraightLeadWorld();
   const auto ego = MakePursuitEgo();
@@ -1292,6 +1312,88 @@ void TestTrackerProducesValidCommand() {
              "straight maneuver heading error");
   ExpectTrue(control.activation_seeded,
              "first command should seed rate limit from measured steer");
+}
+
+void TestTrackerSmoothsElkaPublishedSteering() {
+  Frame frame = BuildTrackerTestFrame(1.0);
+  auto plan = BuildTrackerTestTrajectory();
+  plan.source = RiskType::EGO_ROAD_DEPARTURE;
+  LateralEscapeConfig escape_config;
+
+  ElkaConfig elka;
+  elka.publish_steer_filter_sec = 0.1;
+  LateralTracker smoothed;
+  const auto first = smoothed.Evaluate(frame, plan, escape_config, elka);
+  const auto second = smoothed.Evaluate(frame, plan, escape_config, elka);
+  ExpectTrue(first.tracking_valid && second.tracking_valid,
+             "ELKA smoothing keeps a valid command");
+  const double rate_cap_step = second.max_steer_rate_degps * 0.1;
+  const double smoothed_step =
+      std::fabs(second.limited_steering_deg - first.limited_steering_deg);
+  ExpectTrue(smoothed_step > 1.0e-3, "ELKA smoothing still moves the wheel");
+  ExpectTrue(smoothed_step <= 0.6 * rate_cap_step + 1.0e-9,
+             "first-order lag must stay below one raw rate step");
+
+  ElkaConfig raw;
+  raw.publish_steer_filter_sec = 0.0;
+  LateralTracker plain;
+  const auto raw_first = plain.Evaluate(frame, plan, escape_config, raw);
+  const auto raw_second = plain.Evaluate(frame, plan, escape_config, raw);
+  const double raw_step = std::fabs(raw_second.limited_steering_deg -
+                                    raw_first.limited_steering_deg);
+  ExpectTrue(raw_step > smoothed_step,
+             "unsmoothed ELKA publishes the full rate step");
+
+  // ELKA-only: a collision-avoidance command keeps the shared rate behavior.
+  plan.source = RiskType::UNKNOWN;
+  LateralTracker other;
+  const auto other_first = other.Evaluate(frame, plan, escape_config, elka);
+  const auto other_second = other.Evaluate(frame, plan, escape_config, elka);
+  const double other_step = std::fabs(other_second.limited_steering_deg -
+                                      other_first.limited_steering_deg);
+  ExpectTrue(other_step > smoothed_step,
+             "non-ELKA lateral escape is not smoothed");
+}
+
+void TestTrackerScalesElkaHeadingGain() {
+  Frame frame = BuildTrackerTestFrame(0.0);
+  SelectedTrajectory plan;
+  plan.valid = true;
+  plan.dynamics_valid = true;
+  plan.source = RiskType::EGO_ROAD_DEPARTURE;
+  const double heading = std::atan2(0.2, 2.0);
+  for (int i = 0; i <= 10; ++i) {
+    ResponseTrajectoryPoint point;
+    point.x = 2.0 * i;
+    point.y = 0.2 * i;
+    point.theta = heading;
+    point.s = std::hypot(2.0, 0.2) * i;
+    point.relative_time = 0.5 * i;
+    point.dynamics_valid = true;
+    plan.points.emplace_back(point);
+  }
+  LateralEscapeConfig escape_config;
+  ElkaConfig full;  // scale 1.0
+  ElkaConfig half;
+  half.heading_err_gain_scale = 0.5;
+  LateralTracker tracker_full;
+  LateralTracker tracker_half;
+  const auto a = tracker_full.Evaluate(frame, plan, escape_config, full);
+  const auto b = tracker_half.Evaluate(frame, plan, escape_config, half);
+  ExpectTrue(a.tracking_valid && b.tracking_valid,
+             "both heading gains keep tracking valid");
+  ExpectNear(a.heading_err_gain, 1.0, 1e-9, "base heading gain");
+  ExpectNear(b.heading_err_gain, 0.5, 1e-9, "ELKA heading gain is scaled");
+  ExpectTrue(std::fabs(b.stanley_steering_deg) <
+                 0.6 * std::fabs(a.stanley_steering_deg),
+             "halved heading gain lowers the Stanley demand");
+
+  // ELKA-only: the same scale must not change another lateral maneuver.
+  plan.source = RiskType::UNKNOWN;
+  LateralTracker tracker_other;
+  const auto c = tracker_other.Evaluate(frame, plan, escape_config, half);
+  ExpectNear(c.heading_err_gain, 1.0, 1e-9,
+             "heading scale is ELKA-only");
 }
 
 void TestTrackerPreviewUsesEgoSpeedInsteadOfRelativeTime() {
@@ -2586,6 +2688,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestElkaPursuitRolloutAndStitch();
   deepway::safety_guardian::TestElkaPursuitUsesEgoAccelerationLimit();
   deepway::safety_guardian::TestElkaPursuitForwardReference();
+  deepway::safety_guardian::TestElkaPursuitLookaheadReducesTurnIn();
   deepway::safety_guardian::TestElkaUsesExistingCandidateCollisionChecks();
   if (argc > 1 && std::string(argv[1]) == "--elka-only") {
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
@@ -2638,6 +2741,10 @@ int main(int argc, char** argv) {
       TestDynamicsValidationRejectsTrailerSideCollision();
   deepway::safety_guardian::
       TestTrackerProducesValidCommand();
+  deepway::safety_guardian::
+      TestTrackerSmoothsElkaPublishedSteering();
+  deepway::safety_guardian::
+      TestTrackerScalesElkaHeadingGain();
   deepway::safety_guardian::
       TestTrackerPreviewUsesEgoSpeedInsteadOfRelativeTime();
   deepway::safety_guardian::

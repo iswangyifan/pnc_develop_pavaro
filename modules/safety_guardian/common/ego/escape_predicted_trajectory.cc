@@ -263,6 +263,7 @@ void CaptureFollowedEscapePath(SafetyInternal* internal, const Frame& frame,
   stored.deceleration_mps2 =
       std::max(0.0, selected.deceleration_mps2);
   stored.type = selected.type;
+  stored.source = selected.source;
   stored.direction = selected.direction;
   stored.lateral_shift_m = selected.lateral_shift_m;
   stored.stitch = selected.stitch;

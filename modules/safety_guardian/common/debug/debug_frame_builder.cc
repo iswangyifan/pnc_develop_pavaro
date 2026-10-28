@@ -1361,6 +1361,7 @@ void FillLateralEscapeDebug(const Frame& frame,
   lateral_escape->avoidance_reason = source.avoidance_reason;
   lateral_escape->planning_clear_exit_count =
       source.planning_clear_exit_count;
+  lateral_escape->elka_confirm_count = source.elka_confirm_count;
   lateral_escape->enabled = source.enabled;
   lateral_escape->evaluated = source.evaluated;
   lateral_escape->selected_direction = source.selected_direction;
@@ -2319,6 +2320,7 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   frame.occ_collision.raw_occ_polygon_count =
       processing_frame.world_model().occ_polygons.size();
   frame.planner_sway = processing_frame.planner_sway_debug();
+  frame.road_departure = processing_frame.road_departure_debug();
   frame.prediction_obstacle_collision =
       processing_frame.prediction_obstacle_collision_debug();
   frame.planning_path_collision =

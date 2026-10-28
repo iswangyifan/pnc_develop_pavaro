@@ -323,6 +323,63 @@ inline SwayChannelConfig MakeSwayChannel(double thresh, double warn_ptp,
   return channel;
 }
 
+// Curve gate for the predicted road-departure channel (ELKA). In a curve the
+// yaw-rate extrapolation predicts the inner body corner crossing the inner
+// boundary; for a long-wheelbase truck that is normal cornering, not a lane
+// departure. When the ego-lane geometry ahead (full lane centerline,
+// then planning lane reference, then the 4 s projection, then the road
+// boundary) is a curve and only the
+// predicted channel fired with a small exceed on the inside of the turn, the
+// evidence is capped at WARNING so ELKA cannot arm. The current-body channels, the road-departure
+// HMI alarm, and the real (large-exceed) predicted departure are untouched.
+struct RoadDepartureCurveGateConfig {
+  bool enabled = false;
+  // Hysteresis on the minimum radius of the ego-lane centerline ahead.
+  double enter_radius_m = 200.0;
+  double exit_radius_m = 250.0;
+  // Radius window ahead: clamp(v * lookahead_sec, min_lookahead_m,
+  // max_lookahead_m). Time based so the window covers the curve at any speed;
+  // the minimum distance keeps low-speed turn entry visible.
+  double lookahead_sec = 4.0;
+  double min_lookahead_m = 30.0;
+  double max_lookahead_m = 40.0;
+  // Sub-window used for R = sub_window / |d_theta|; the second-smallest value
+  // is used so one lane-junction outlier cannot trigger the gate. The gate then
+  // takes min(second-smallest, whole-window net radius) so a low-speed window
+  // with very few samples does not flicker in and out of the curve state.
+  double sub_window_m = 10.0;
+  // Entry must not lag ELKA arming: ELKA arms on the first IMMINENT frame, so a
+  // positive enter_hold_sec leaves the gate unarmed exactly when a small corner
+  // cut first escalates (reason "curve_gate=arming") and the suppression never
+  // applies. Hysteresis stays on the exit side (exit_hold_sec).
+  double enter_hold_sec = 0.0;
+  double exit_hold_sec = 0.5;
+  // Hold the previous gate state across an ego-lane-id switch (centerline
+  // selector hand-over) before trusting the new geometry.
+  double lane_id_settle_sec = 0.5;
+  // If the centerline is lost, keep the previous state this long, then clear.
+  double invalid_hold_sec = 0.5;
+  // Only predicted-only hits with |exceed| below this are capped.
+  double max_predicted_exceed_m = 0.30;
+  // Extra radius sources that describe the ego's own motion / planning path
+  // instead of the EM lane pick (see PlanningMonitorTask::UpdateCurveGate).
+  // The lane center can be stale or mis-picked (EM still carries the previous
+  // map branch while planning follows the LEAD reference), while the predicted
+  // channel extrapolates the ego yaw rate: a lane-only radius then reports
+  // "straight" on the very frame a 0.16 m inner-corner cut escalates and arms
+  // ELKA. The tightest source wins and brings its own inside side, so the gate
+  // can never disagree with the geometry that actually triggers the
+  // prediction. Both default to off: the old lane-only behaviour is kept.
+  bool use_planning_path_radius = false;
+  bool use_motion_radius = false;
+  // v / |yaw_rate| is meaningless near standstill.
+  double motion_min_speed_mps = 2.0;
+  // The instantaneous sources above must stay inside enter_radius_m for this
+  // many consecutive frames, so one noisy yaw-rate sample cannot arm the gate
+  // and suppress a real escalation for a frame.
+  std::size_t extra_confirm_frames = 2;
+};
+
 struct PlanningMonitorConfig {
   bool enabled = true;
   bool planner_sway_enabled = true;
@@ -389,6 +446,15 @@ struct PlanningMonitorConfig {
   // Predicted-body margins used for TTC escalation, independent of warning.
   double road_departure_upgrade_margin_m = 0.15;
   double road_departure_occ_guardrail_upgrade_margin_m = 0.15;
+  // The yaw-rate predicted body corners already carry
+  // ego_geometry.collision_buffer_m (0.2 m). Comparing those inflated corners
+  // against road_departure_upgrade_margin_m therefore made the effective margin
+  // config + buffer, so a body still 3~6 cm inside the line reported an exceed
+  // and could escalate to IMMINENT, arming ELKA.
+  // true: subtract the buffer from both the margin and the reported exceed so
+  // the comparison uses the true body outline (effective margin == config).
+  // false: legacy inflated-corner comparison (code default; enabled by conf).
+  bool road_departure_predicted_deduct_body_buffer = false;
   // Prediction channel (ELKA): when false, the future-departure check only
   // uses physical road boundaries (ROAD_BOUNDARY / CURB / GUARDRAIL lane
   // lines) and ignores OCC guardrail (type=3/sub_type=28) polylines.
@@ -411,6 +477,26 @@ struct PlanningMonitorConfig {
   double road_departure_max_freespace_s_m = 2.0;
   // Toll plaza: suppress while ON, and within this buffer on APPROACH/EXIT.
   double road_departure_toll_buffer_m = 50.0;
+  // Curve gate for the predicted road-departure channel (ELKA).
+  RoadDepartureCurveGateConfig road_departure_curve_gate;
+  // LEAD-crossed boundary untrust (map -> no-map transition guard).
+  // When the LEAD vehicle is found clearly beyond a physical road boundary on
+  // one side, that boundary cannot be a real road edge ahead of the ego: the
+  // planner is following the LEAD reference while perception still carries the
+  // previous map branch, so the two frames disagree by metres and tens of
+  // degrees and the predicted channel reports a departure the LEAD drove
+  // across. Hits on that side are capped at WARNING (the HMI alarm stays on)
+  // so ELKA cannot arm on an impossible edge. Freespace and OCC guardrail are
+  // intentionally NOT affected: they do not depend on lane projection.
+  bool road_departure_leader_untrust_enabled = false;
+  // How far beyond the innermost boundary on that side the LEAD must be (m).
+  double road_departure_leader_untrust_min_beyond_m = 0.5;
+  // Window ahead of the LEAD that stays untrusted (m).
+  double road_departure_leader_untrust_forward_m = 40.0;
+  // Window behind the ego that stays untrusted (m); 0 starts at the ego rear.
+  double road_departure_leader_untrust_back_m = 0.0;
+  // A LEAD further ahead than this cannot certify the boundary (m).
+  double road_departure_leader_untrust_max_lead_range_m = 150.0;
   bool hard_steering_enabled = true;
   // Ego speed must be strictly above this to fire.
   double hard_steering_min_ego_speed_mps = 1.0;
@@ -996,6 +1082,15 @@ struct ElkaConfig {
   // Current-frame EGO_ROAD_DEPARTURE gate, with a hard IMMINENT floor.
   RiskSeverity min_severity = RiskSeverity::IMMINENT;
 
+  // Consecutive frames with an EGO_ROAD_DEPARTURE evidence at or above
+  // min_severity before ELKA takes over. 1 = legacy behaviour (arm on the
+  // first qualifying frame). The predicted channel alone can reach IMMINENT
+  // from a persistent lateral offset while the body is still inside the line,
+  // so a short confirmation window removes single-frame and marginal triggers
+  // without delaying a real departure. Already-tracking episodes do not
+  // re-confirm; only a new entry does.
+  std::size_t min_confirm_frames = 1;
+
   // Preferred LEAD offset; projected into the existing lat_search space.
   double target_l_offset_m = 0.0;
   // Legacy config compatibility; pursuit uses the stitched start state.
@@ -1025,6 +1120,56 @@ struct ElkaConfig {
 
   // Legacy config compatibility. Historical evidence cannot trigger ELKA.
   double evidence_hold_sec = 1.0;
+
+  // Published steering smoothing (ELKA override only). ELKA is a lane-keeping
+  // correction, while the shared tracker rate table is sized for full lateral
+  // escape authority; one first-order lag keeps the published wheel angle from
+  // stepping between frames. The shared rate limit still bounds the command.
+  // <=0 disables this stage (shared behavior).
+  double publish_steer_filter_sec = 0.10;
+
+  // Pursuit lookahead time (s): the offset reference point matched by the
+  // pursuit is max(5 m, v * this). A longer lookahead turns in more gently
+  // (lower path curvature and preview-heading demand) at the cost of slower
+  // convergence. <=0 keeps the historical 1.0 s.
+  double pursuit_lookahead_sec = 1.0;
+
+  // The longitudinal speed at which the vehicle can close a lateral offset is
+  // set by the lateral-acceleration limit, so a fixed 5 m lookahead needs
+  // kappa = 2*dl/d^2 and saturates as soon as dl > kappa_max*d^2/2. The pursuit
+  // therefore lengthens the lookahead to sqrt(2*|dl|/kappa_max) when that is
+  // larger than max(5 m, v*pursuit_lookahead_sec). <=0 disables the adaptive
+  // term (historical fixed lookahead).
+  // Cap for the adaptive lookahead (m). <=0 uses 20 m.
+  double max_pursuit_lookahead_m = 0.0;
+
+  // Per-frame cap on the lateral target step (m). The planner projects the
+  // preferred offset into the current lat_search space; when the space jumps
+  // (boundary buffers, LEAD reference change, map -> no-map switch) a single
+  // frame could otherwise ask for a 2 m shift, which at low speed demands a
+  // saturated steering angle. Successive frames are stitched, so the target
+  // still converges while each frame stays inside what the vehicle can do.
+  // <=0 disables the cap (legacy behaviour).
+  double max_target_delta_l_m = 0.0;
+
+  // Multiplies the shared speed-scheduled Stanley heading gain for ELKA only.
+  // 1.0 = unchanged; 0.5 halves the preview-heading contribution (about -0.5
+  // at the 1.0 table gain used in this speed range). <=0 disables the scaling.
+  double heading_err_gain_scale = 1.0;
+
+  // Handback confirmation frames for an ELKA episode.
+  // The shared FSM hands back after
+  // lateral_escape.planning_clear_confirm_frames consecutive frames without an
+  // IMMINENT/CRITICAL risk and without an imminent planning-path collision.
+  // That budget is sized for lateral avoidance, where the planning path is the
+  // obstacle-free path the ego is about to drive. ELKA is triggered by road
+  // departure instead and keeps the ego on the LEAD reference: once the
+  // predicted corner-cut evidence clears, staying ACTIVE only pins the
+  // correction and keeps the FSM in SEARCH. This gives ELKA its own budget.
+  // Only applies while the followed escape path was published by ELKA
+  // (selected.source == EGO_ROAD_DEPARTURE); 0 = fall back to the shared
+  // lateral_escape value (legacy behaviour).
+  std::size_t handback_confirm_frames = 0;
 
   // Brake coupling.
   bool brake_enabled = true;

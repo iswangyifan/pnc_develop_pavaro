@@ -68,6 +68,9 @@ struct LateralEscapeDebug {
   std::string avoidance_mode;
   std::string avoidance_reason;
   uint32_t planning_clear_exit_count = 0;
+  // Consecutive-frame entry confirmation for a NEW ELKA episode
+  // (elka.min_confirm_frames). 0 means no live departure this frame.
+  uint32_t elka_confirm_count = 0;
   bool enabled = false;
   bool evaluated = false;
   std::string selected_direction;

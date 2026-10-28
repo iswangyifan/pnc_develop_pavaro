@@ -327,7 +327,10 @@ const FreeSpaceSample* NearestFreespaceSample(const FreeSpace& freespace,
 
 }  // namespace
 
-void PlannerRoadDepartureCheck::Reset() { consecutive_hit_frames_ = 0; }
+void PlannerRoadDepartureCheck::Reset() {
+  consecutive_hit_frames_ = 0;
+  leader_untrust_ = BoundaryUntrustWindow{};
+}
 
 void PlannerRoadDepartureCheck::AddBoundaryHit(
     const BoundaryHit& hit, std::vector<BoundaryHit>* hits) {
@@ -590,8 +593,8 @@ PlannerRoadDepartureCheck::CollectPredictedBoundaryCandidates(
 
 bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
     const Frame& frame, const PlanningMonitorConfig& config,
-    const std::vector<BoundaryHit>& hits,
-    double ego_half_width_m, std::string* side, double* exceed_m,
+    const std::vector<BoundaryHit>& hits, double ego_half_width_m,
+    double predicted_body_buffer_m, std::string* side, double* exceed_m,
     double* ttc_sec, std::string* source) const {
   const auto& ego = frame.ego_model();
   if (!ego.HasYawRatePredictedTrajectory()) {
@@ -601,9 +604,18 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
   if (!yaw_rate.HasTimeTrajectory()) {
     return false;
   }
-  const double lane_margin = config.road_departure_upgrade_margin_m;
-  const double guardrail_margin =
-      config.road_departure_occ_guardrail_upgrade_margin_m;
+  // The yaw-rate predicted corners are already inflated by
+  // ego_geometry.collision_buffer_m, so comparing them against the configured
+  // margin made the effective margin config + buffer (0.15 + 0.2 = 0.35 m): a
+  // body still a few centimetres inside the line reported a departure. Remove
+  // that double count so the margin means what it says and the reported exceed
+  // is a true-body exceed.
+  const double body_buffer_m = std::isfinite(predicted_body_buffer_m)
+      ? std::max(0.0, predicted_body_buffer_m)
+      : 0.0;
+  const double deductible_m = config.road_departure_predicted_deduct_body_buffer
+      ? body_buffer_m
+      : 0.0;
   const LateralDir lateral_dir = DetermineLateralDir(frame);
 
   double earliest_ttc = std::numeric_limits<double>::infinity();
@@ -612,11 +624,29 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
   double hit_exceed = 0.0;
 
   // Only refine physical boundaries retained by the predicted-body broad phase.
+  // `inflated` tells whether the corner came from the predicted body polygon
+  // (already grown by ego_geometry.collision_buffer_m) or from the lateral-edge
+  // fallback (raw ego half width, no buffer). Only the inflated corners may
+  // have the buffer removed again, otherwise the fallback would be
+  // under-sensitive by one buffer.
   const auto consider_corner = [&](const geom::Point2D& corner,
-                                   bool from_trailer, double time_sec) {
+                                   bool from_trailer, bool inflated,
+                                   double time_sec) {
     if (time_sec >= earliest_ttc) {
       return;  // an earlier hit already dominates
     }
+    const double corner_buffer_m = inflated ? deductible_m : 0.0;
+    // The margin must be compared against the true body outline, never against
+    // an inflated one. `max(0, margin - buffer)` silently replaced a 0.15 m
+    // margin with the 0.2 m collision buffer, so the test degenerated into
+    // "the inflated corner touches the line": at 12 km/h a body still 16 cm
+    // inside the line escalated to IMMINENT and armed ELKA on an
+    // inflation-only touch. The inflation is now removed from the corner
+    // (body_y below) and the margin keeps its configured meaning.
+    const double lane_margin =
+        std::max(0.0, config.road_departure_upgrade_margin_m);
+    const double guardrail_margin = std::max(
+        0.0, config.road_departure_occ_guardrail_upgrade_margin_m);
     const bool allow_left =
         !from_trailer || lateral_dir == LateralDir::kLeft;
     const bool allow_right =
@@ -645,13 +675,18 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
           std::fabs(boundary_y) > config.road_departure_max_abs_boundary_l_m ||
           (left ? boundary_y <= 0.0 : boundary_y >= 0.0)) continue;
       const double margin = hit.lane != nullptr ? lane_margin : guardrail_margin;
-      if (left ? corner.y >= boundary_y - margin
-               : corner.y <= boundary_y + margin) {
+      // True body outline: the inflation grows the polygon outwards, so
+      // subtracting it moves the corner back towards the ego centre.
+      const double body_y =
+          corner.y - (left ? corner_buffer_m : -corner_buffer_m);
+      if (left ? body_y >= boundary_y - margin
+               : body_y <= boundary_y + margin) {
         earliest_ttc = time_sec;
         hit_side = left ? "left" : "right";
         hit_source = hit.lane != nullptr ? "predicted_lane_boundary"
                                          : "predicted_occ_guardrail";
-        hit_exceed = left ? corner.y - boundary_y : boundary_y - corner.y;
+        // Signed exceed on the true body outline.
+        hit_exceed = left ? body_y - boundary_y : boundary_y - body_y;
         return;
       }
     }
@@ -671,14 +706,16 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
         if (!geom::IsFinitePoint(corner)) {
           continue;
         }
-        consider_corner(corner, false, sample.relative_time);
+        consider_corner(corner, false, /*inflated=*/true,
+                        sample.relative_time);
       }
       if (sample.trailer_valid && !sample.trailer_polygon.empty()) {
         for (const auto& corner : sample.trailer_polygon) {
           if (!geom::IsFinitePoint(corner)) {
             continue;
           }
-          consider_corner(corner, true, sample.relative_time);
+          consider_corner(corner, true, /*inflated=*/true,
+                          sample.relative_time);
         }
       }
     } else if (std::isfinite(sample.x) && std::isfinite(sample.y) &&
@@ -690,10 +727,10 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
       const double ny = std::cos(sample.theta);
       consider_corner(geom::Point2D{sample.x + half_width * nx,
                                     sample.y + half_width * ny},
-                      false, sample.relative_time);
+                      false, /*inflated=*/false, sample.relative_time);
       consider_corner(geom::Point2D{sample.x - half_width * nx,
                                     sample.y - half_width * ny},
-                      false, sample.relative_time);
+                      false, /*inflated=*/false, sample.relative_time);
     }
   }
 
@@ -717,13 +754,20 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
 
 PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
     const Frame& frame, const PlanningMonitorConfig& config,
-    double ego_half_width_m) {
+    double ego_half_width_m, double predicted_body_buffer_m) {
   PlanningMonitorCheckResult result;
   result.target_id = "planner_road_departure";
   if (!config.road_departure_enabled) {
     consecutive_hit_frames_ = 0;
+    leader_untrust_ = BoundaryUntrustWindow{};
     return result;
   }
+
+  // A physical road boundary the LEAD vehicle has already driven across
+  // cannot be a real road edge ahead of the ego. Evaluate the window once per
+  // frame; it only gates the lane-line channels below (freespace and OCC
+  // guardrails are independent of lane projection and stay untouched).
+  leader_untrust_ = ComputeLeaderBoundaryUntrust(frame, config);
 
   std::string side;
   double exceed_m = 0.0;
@@ -751,8 +795,9 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   std::string pred_source;
   const bool pred_detected = config.road_departure_upgrade_enabled &&
       !boundary_hits.empty() && EvaluatePredictedDeparture(
-          frame, config, boundary_hits, ego_half_width_m, &pred_side,
-          &pred_exceed_m, &pred_ttc_sec, &pred_source);
+          frame, config, boundary_hits, ego_half_width_m,
+          predicted_body_buffer_m, &pred_side, &pred_exceed_m, &pred_ttc_sec,
+          &pred_source);
   // A prediction that is still seconds ahead is not a departure: the yaw-rate
   // extrapolation spans the full ego horizon, so an ungated margin is met by
   // any persistent yaw rate above ~1 deg/s. Only hits inside the report window
@@ -781,6 +826,23 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
     source = pred_source.c_str();
   }
 
+  // The untrust window only applies to channels derived from the measured lane
+  // geometry. A freespace or OCC-guardrail hit keeps its full severity.
+  const bool lane_channel_winning =
+      pred_hit ? pred_source == "predicted_lane_boundary" : lane_hit;
+  bool geometry_untrusted = false;
+  if (lane_channel_winning && !side.empty()) {
+    const int sign = side == "left" ? 1 : -1;
+    // Station of the reported hit: the ego origin for a current-body channel,
+    // the predicted corner for the prediction channel. Only a hit inside the
+    // window is untrusted; a stretch of boundary the LEAD never reached is not
+    // certified by it.
+    const double hit_x_m =
+        pred_hit ? frame.ego_model().SpeedMpsOr(0.0) * pred_ttc_sec : 0.0;
+    geometry_untrusted =
+        IsBoundaryPointUntrusted(leader_untrust_, sign, hit_x_m);
+  }
+
   const std::size_t required =
       std::max<std::size_t>(1, config.road_departure_consecutive_frames);
   if (raw_hit) {
@@ -795,6 +857,9 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   result.triggered = true;
   result.code = "PLANNER_ROAD_DEPARTURE";
   result.side = side;
+  result.current_body_hit = lane_hit || freespace_hit || guardrail_hit;
+  result.exceed_m = exceed_m;
+  result.boundary_geometry_untrusted = geometry_untrusted;
   if (pred_hit && std::isfinite(pred_ttc_sec)) {
     result.metric_name = "predicted_road_boundary_exceed_ttc_sec";
     result.metric = pred_ttc_sec;
@@ -812,6 +877,12 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
          << " consecutive_frames=" << consecutive_hit_frames_;
   if (pred_hit && std::isfinite(pred_ttc_sec)) {
     stream << " predicted_ttc_sec=" << pred_ttc_sec;
+  }
+  if (geometry_untrusted) {
+    const int index = side == "left" ? kBoundarySideLeft : kBoundarySideRight;
+    stream << " boundary_geometry_untrusted=1 leader_beyond_m="
+           << leader_untrust_.leader_beyond_m[index]
+           << " leader_x_m=" << leader_untrust_.leader_x_m;
   }
   result.reason = stream.str();
   if (consecutive_hit_frames_ == required) {

@@ -6,12 +6,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <string>
 
 #include "common/ego/ego_model.h"
 #include "common/logger.h"
 #include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_evidence_builder.h"
 #include "common/scene/scene_context.h"
+#include "common/world/world_model.h"
 #include "common/truck_config/truck_config_provider.h"
 
 namespace deepway {
@@ -142,6 +145,401 @@ bool ShouldSuppressRoadDepartureForToll(const SceneContext& scene,
   return toll.distance_m <= buffer;
 }
 
+// Second-smallest curvature radius over the ego-lane centerline ahead.
+// A time-based window keeps the curve visible at low speed; the second-smallest
+// sub-window rejects a single lane-junction outlier while still picking up the
+// tight part of the curve.
+double CurveRadiusSecondSmallestM(
+    const std::vector<WorldModelTrajectoryPoint>& path, double speed_mps,
+    const RoadDepartureCurveGateConfig& config, bool* valid,
+    int* inside_side) {
+  if (valid != nullptr) {
+    *valid = false;
+  }
+  if (inside_side != nullptr) {
+    *inside_side = 0;
+  }
+  if (path.size() < 4 || config.sub_window_m <= 0.0) {
+    return 0.0;
+  }
+  std::vector<double> s(path.size(), 0.0);
+  std::vector<double> theta(path.size(), 0.0);
+  for (std::size_t i = 1; i < path.size(); ++i) {
+    const double dx = path[i].x - path[i - 1].x;
+    const double dy = path[i].y - path[i - 1].y;
+    const double ds = std::hypot(dx, dy);
+    if (!std::isfinite(ds) || ds <= 1.0e-6) {
+      s[i] = s[i - 1];
+      theta[i] = theta[i - 1];
+      continue;
+    }
+    s[i] = s[i - 1] + ds;
+    theta[i] = std::atan2(dy, dx);
+  }
+  // theta[0] is the lane tangent at the ego, not the ego heading: use the first
+  // non-degenerate segment so a lane offset does not look like curvature.
+  for (std::size_t i = 1; i < theta.size(); ++i) {
+    if (s[i] > s[i - 1] + 1.0e-6 && std::isfinite(theta[i])) {
+      theta.front() = theta[i];
+      break;
+    }
+  }
+  const double total_s = s.back();
+  if (!std::isfinite(total_s) || total_s < config.sub_window_m) {
+    return 0.0;
+  }
+  const double lookahead_m = std::min(
+      config.max_lookahead_m,
+      std::max(config.min_lookahead_m, speed_mps * config.lookahead_sec));
+  const double window_m = std::min(total_s, lookahead_m);
+  if (window_m < config.sub_window_m) {
+    return 0.0;
+  }
+  const auto theta_at = [&](double target_s) {
+    if (target_s <= 0.0) {
+      return theta.front();
+    }
+    if (target_s >= total_s) {
+      return theta.back();
+    }
+    std::size_t hi = 1;
+    while (hi < s.size() && s[hi] < target_s) {
+      ++hi;
+    }
+    const double s0 = s[hi - 1];
+    const double s1 = s[hi];
+    const double ratio = s1 > s0 ? (target_s - s0) / (s1 - s0) : 0.0;
+    const double a = theta[hi - 1];
+    const double b = theta[hi];
+    return a + ratio * std::atan2(std::sin(b - a), std::cos(b - a));
+  };
+  std::vector<double> radii;
+  const double step_m = std::max(1.0, config.sub_window_m * 0.5);
+  for (double start_s = 0.0;
+       start_s + config.sub_window_m <= window_m + 1.0e-9;
+       start_s += step_m) {
+    const double theta0 = theta_at(start_s);
+    const double theta1 = theta_at(start_s + config.sub_window_m);
+    const double dtheta =
+        std::fabs(std::atan2(std::sin(theta1 - theta0),
+                             std::cos(theta1 - theta0)));
+    if (!std::isfinite(dtheta)) {
+      continue;
+    }
+    radii.push_back(dtheta < 1.0e-4 ? 1.0e9 : config.sub_window_m / dtheta);
+  }
+  if (radii.empty()) {
+    return 0.0;
+  }
+  std::sort(radii.begin(), radii.end());
+  // n>=3: second smallest rejects one junction outlier; n<3: smallest.
+  const std::size_t index = radii.size() >= 3 ? 1 : 0;
+  double radius_m = radii[index];
+  // Whole-window net turn as a second, much smoother estimate. At low speed the
+  // window is only min_lookahead_m long, so there are very few sub-windows and
+  // the second-smallest value jumps between frames as the boundary/lane points
+  // are resampled around the ego. That flicker kept resetting the gate's
+  // enter confirmation, so the gate stayed unarmed (reason "curve_gate=arming")
+  // on the very frames the predicted channel escalated and armed ELKA. The net
+  // turn over the whole window is monotone in the mean curvature, so taking the
+  // smaller of the two keeps the gate at least as sensitive as before while
+  // removing the entry flicker. A straight path stays >> enter_radius_m and an
+  // S-curve still falls back to the sub-window value.
+  const double net_dtheta =
+      std::atan2(std::sin(theta_at(window_m) - theta_at(0.0)),
+                 std::cos(theta_at(window_m) - theta_at(0.0)));
+  if (std::isfinite(net_dtheta) && std::fabs(net_dtheta) > 1.0e-4) {
+    const double net_radius_m = window_m / std::fabs(net_dtheta);
+    if (std::isfinite(net_radius_m) && net_radius_m > 0.0) {
+      radius_m = std::min(radius_m, net_radius_m);
+    }
+    if (inside_side != nullptr) {
+      *inside_side = net_dtheta > 0.0 ? 1 : -1;
+    }
+  }
+  if (valid != nullptr) {
+    *valid = true;
+  }
+  return radius_m;
+}
+
+// Radius of the arc the ego's own yaw rate describes: R = v / |yaw rate|.
+// The predicted road-departure channel extrapolates exactly this yaw rate, so
+// a gate that only looks at the EM lane pick can report "straight" (a
+// mis-picked lane center yields R in the hundreds of metres) on the very frame
+// the prediction escalates an inner-corner cut seconds ahead.
+bool MotionRadiusM(const EgoModel& ego,
+                   const RoadDepartureCurveGateConfig& config,
+                   double* radius_m, int* inside_side) {
+  if (radius_m == nullptr || !ego.HasYawRatePredictedTrajectory()) {
+    return false;
+  }
+  const double speed_mps = std::fabs(ego.SpeedMpsOr(0.0));
+  if (!std::isfinite(speed_mps) ||
+      speed_mps < config.motion_min_speed_mps) {
+    return false;
+  }
+  // Same filtered yaw rate the yaw-rate predicted trajectory is built from.
+  double yaw_rate_radps = ego.yaw_rate_sanitize_ema_radps;
+  if (!std::isfinite(yaw_rate_radps)) {
+    yaw_rate_radps = ego.yaw_rate_sanitize_result_radps;
+  }
+  if (!ego.yaw_rate_sanitize_valid || ego.yaw_rate_sanitize_clamped ||
+      !std::isfinite(yaw_rate_radps) || std::fabs(yaw_rate_radps) < 1.0e-4) {
+    return false;
+  }
+  const double radius = speed_mps / std::fabs(yaw_rate_radps);
+  if (!std::isfinite(radius) || radius <= 0.0) {
+    return false;
+  }
+  *radius_m = radius;
+  if (inside_side != nullptr) {
+    // Positive yaw rate turns left, so the inside of the turn is the left side.
+    *inside_side = yaw_rate_radps > 0.0 ? 1 : -1;
+  }
+  return true;
+}
+
+// Tightest planning-path curvature radius within the window starting at the
+// ego. Planning kappa is the geometry the ego is about to drive, independent of
+// which EM lane the curve gate managed to pick.
+bool PlanningPathRadiusM(const EgoModel& ego, double window_m,
+                         double* radius_m, int* inside_side) {
+  if (radius_m == nullptr || !ego.HasPathGeometry()) {
+    return false;
+  }
+  double best_radius_m = std::numeric_limits<double>::infinity();
+  int best_inside_side = 0;
+  for (const auto& point : ego.PredictedTrajectory().path_points) {
+    if (!std::isfinite(point.s) || point.s < 0.0 || point.s > window_m ||
+        !std::isfinite(point.kappa)) {
+      continue;
+    }
+    const double abs_kappa = std::fabs(point.kappa);
+    const double radius = abs_kappa > 1.0e-9 ? 1.0 / abs_kappa : 1.0e9;
+    if (radius < best_radius_m) {
+      best_radius_m = radius;
+      // Positive kappa turns left, so the inside of the turn is the left side.
+      best_inside_side = point.kappa > 0.0 ? 1 : (point.kappa < 0.0 ? -1 : 0);
+    }
+  }
+  if (!std::isfinite(best_radius_m)) {
+    return false;
+  }
+  *radius_m = best_radius_m;
+  if (inside_side != nullptr) {
+    *inside_side = best_inside_side;
+  }
+  return true;
+}
+
+// Build a path from a world-model lane line, anchored at the ego. The line
+// must exist and have at least four usable points. Boundary lines can drop
+// virtual segments (crossable |l| beyond the real road edge).
+bool BuildPathFromLine(const Frame& frame, const std::string& line_id,
+                       const std::string& line_type, bool filter_virtual,
+                       std::vector<WorldModelTrajectoryPoint>* path) {
+  if (path == nullptr || !frame.world_model().has_lane_lines) {
+    return false;
+  }
+  const WorldModelLaneLine* selected = nullptr;
+  for (const auto& line : frame.world_model().lane_lines) {
+    if (line.id == line_id && line.type == line_type) {
+      selected = &line;
+      break;
+    }
+  }
+  if (selected == nullptr || selected->points.size() < 4) {
+    return false;
+  }
+  bool any_typed = false;
+  for (const auto& point : selected->points) {
+    any_typed = any_typed || point.has_boundary_type;
+  }
+  std::size_t nearest = 0;
+  double best_distance2 = std::numeric_limits<double>::max();
+  for (std::size_t i = 0; i < selected->points.size(); ++i) {
+    const auto& point = selected->points[i];
+    if (filter_virtual && any_typed && point.has_boundary_type &&
+        point.boundary_type == 4) {
+      continue;
+    }
+    const double distance2 = point.x * point.x + point.y * point.y;
+    if (distance2 < best_distance2) {
+      best_distance2 = distance2;
+      nearest = i;
+    }
+  }
+  if (best_distance2 == std::numeric_limits<double>::max()) {
+    return false;
+  }
+  // Keep one point behind the ego so the first segment carries the lane
+  // tangent at the ego station, then walk forward.
+  std::size_t start = nearest;
+  if (start > 0) {
+    const auto& previous = selected->points[start - 1];
+    const bool previous_virtual =
+        filter_virtual && any_typed && previous.has_boundary_type &&
+        previous.boundary_type == 4;
+    if (!previous_virtual) {
+      --start;
+    }
+  }
+  path->clear();
+  for (std::size_t i = start; i < selected->points.size(); ++i) {
+    const auto& point = selected->points[i];
+    if (filter_virtual && any_typed && point.has_boundary_type &&
+        point.boundary_type == 4) {
+      continue;
+    }
+    WorldModelTrajectoryPoint trajectory_point;
+    trajectory_point.x = point.x;
+    trajectory_point.y = point.y;
+    path->push_back(trajectory_point);
+  }
+  return path->size() >= 4;
+}
+
+// Lane-geometry fallback when the ego lane centerline is missing:
+//   lane center -> planning lane reference.
+// Returns 0 when neither is usable; the caller then tries the 4 s projection
+// and, only after that, the road boundary.
+int BuildLaneGeometryPath(const Frame& frame, int lane_id,
+                          std::vector<WorldModelTrajectoryPoint>* path) {
+  if (lane_id <= 0) {
+    return 0;
+  }
+  const std::string suffix = std::to_string(lane_id);
+  if (BuildPathFromLine(frame, "lane_center_" + suffix, "LANE_CENTER", false,
+                        path)) {
+    return 1;
+  }
+  if (BuildPathFromLine(frame, "reference_line_" + suffix,
+                        "REFERENCE_LINE_LANE", false, path)) {
+    return 2;
+  }
+  return 0;
+}
+
+// Reject a world-model lane center that is not plausibly the ego's own lane.
+// One lane width, not half: in a curve the ego is routinely offset from the
+// centerline it belongs to, and a lane center picked one lane over still has
+// the curvature of the road ahead (a wrong pick only ends up as a wrong
+// inside_side, which disables the cap instead of misapplying it).
+constexpr double kCurveGateMaxLaneCenterOffsetM = 5.0;
+
+// "lane_center_<id>" -> id. Lane centers are the only geometry the curve gate
+// may consume without further checks; anything else keeps its old fallback.
+bool ParseLaneCenterId(const std::string& id, int* lane_id) {
+  if (lane_id == nullptr) {
+    return false;
+  }
+  constexpr const char* kPrefix = "lane_center_";
+  const std::string prefix(kPrefix);
+  if (id.size() <= prefix.size() || id.compare(0, prefix.size(), prefix) != 0) {
+    return false;
+  }
+  int value = 0;
+  for (std::size_t i = prefix.size(); i < id.size(); ++i) {
+    const char c = id[i];
+    if (c < '0' || c > '9') {
+      return false;
+    }
+    value = value * 10 + (c - '0');
+  }
+  if (value <= 0) {
+    return false;
+  }
+  *lane_id = value;
+  return true;
+}
+
+// Distance from the ego origin to a lane-center polyline, also considering the
+// first segment extended behind the polyline start. EM lane centers are clipped
+// at the ego's front bumper, so a pure point-to-segment distance reports the
+// front overhang (6.5 m) even for the ego's own lane, which would reject every
+// candidate.
+double DistanceToLaneCenterExtension(
+    const std::vector<WorldModelLanePoint>& points) {
+  if (points.size() < 2) {
+    return std::numeric_limits<double>::max();
+  }
+  double best = std::numeric_limits<double>::max();
+  for (std::size_t i = 1; i < points.size(); ++i) {
+    const double ax = points[i - 1].x;
+    const double ay = points[i - 1].y;
+    const double dx = points[i].x - ax;
+    const double dy = points[i].y - ay;
+    const double length2 = dx * dx + dy * dy;
+    if (length2 < 1.0e-9) {
+      continue;
+    }
+    const double t = -(ax * dx + ay * dy) / length2;
+    if (t >= 0.0 && t <= 1.0) {
+      best = std::min(best, std::hypot(ax + t * dx, ay + t * dy));
+    }
+  }
+  const double ax = points[0].x;
+  const double ay = points[0].y;
+  const double dx = points[1].x - ax;
+  const double dy = points[1].y - ay;
+  const double length = std::hypot(dx, dy);
+  if (length > 1.0e-6) {
+    best = std::min(best, std::fabs(dx * ay - dy * ax) / length);
+  }
+  return best;
+}
+
+// Ego lane id for the curve gate geometry.
+//
+// EgoModel::has_ego_lane_id is only set when the primary-driver lane-centerline
+// selection succeeds. EM can still publish usable lane_center_* geometry when
+// that selection fails (e.g. selected_points=0 on a platoon-follow reference),
+// and treating that as "no lane id" dropped the radius estimate onto the noisy
+// road boundary, where it flicks between curve and straight and never arms.
+// Fall back to the world-model lane center closest to the ego instead.
+int ResolveCurveGateLaneId(const Frame& frame) {
+  const auto& ego = frame.ego_model();
+  if (ego.HasEgoLaneId() && ego.EgoLaneId() > 0) {
+    return ego.EgoLaneId();
+  }
+  if (!frame.world_model().has_lane_lines) {
+    return 0;
+  }
+  int best_id = 0;
+  double best_offset_m = std::numeric_limits<double>::max();
+  for (const auto& line : frame.world_model().lane_lines) {
+    if (line.type != "LANE_CENTER" || line.points.size() < 4) {
+      continue;
+    }
+    int lane_id = 0;
+    if (!ParseLaneCenterId(line.id, &lane_id)) {
+      continue;
+    }
+    const double offset_m = DistanceToLaneCenterExtension(line.points);
+    if (offset_m < best_offset_m) {
+      best_offset_m = offset_m;
+      best_id = lane_id;
+    }
+  }
+  return best_offset_m <= kCurveGateMaxLaneCenterOffsetM ? best_id : 0;
+}
+
+// Last-resort road-edge fallback; the boundary is noisy and may be virtual, so
+// it is only used when no lane geometry exists at all.
+int BuildBoundaryPath(const Frame& frame,
+                      std::vector<WorldModelTrajectoryPoint>* path) {
+  if (BuildPathFromLine(frame, "right_road_boundary", "RIGHT_ROAD_BOUNDARY",
+                        true, path)) {
+    return 3;
+  }
+  if (BuildPathFromLine(frame, "left_road_boundary", "LEFT_ROAD_BOUNDARY",
+                        true, path)) {
+    return 4;
+  }
+  return 0;
+}
+
 }  // namespace
 
 PlanningMonitorTask::PlanningMonitorTask(
@@ -162,6 +560,210 @@ void PlanningMonitorTask::Reset() {
   crosslane_hold_.Reset();
   hard_steering_hold_.Reset();
   road_departure_hold_.Reset();
+  curve_gate_ = CurveGateState{};
+}
+
+bool PlanningMonitorTask::UpdateCurveGate(
+    const Frame& frame, const RoadDepartureCurveGateConfig& config) {
+  if (!config.enabled) {
+    curve_gate_ = CurveGateState{};
+    return false;
+  }
+  const double now = frame.timestamp_sec();
+  const auto& ego = frame.ego_model();
+  // Resolve the ego lane even when the primary-driver lane-centerline selection
+  // failed: EM still publishes lane_center_* geometry the gate can use.
+  const int lane_id = ResolveCurveGateLaneId(frame);
+  if (lane_id > 0 &&
+      (!curve_gate_.has_lane_id || lane_id != curve_gate_.lane_id)) {
+    if (curve_gate_.has_lane_id) {
+      curve_gate_.lane_id_change_sec = now;
+      // No inside/outside decision on stale geometry: allow ELKA during the
+      // hand-over instead of suppressing on the wrong side.
+      curve_gate_.inside_side = 0;
+    }
+    curve_gate_.has_lane_id = true;
+    curve_gate_.lane_id = lane_id;
+  }
+  // Hold the previous state while the lane-centerline selector hands over.
+  if (curve_gate_.lane_id_change_sec >= 0.0 &&
+      now - curve_gate_.lane_id_change_sec < config.lane_id_settle_sec) {
+    return curve_gate_.active;
+  }
+  bool valid = false;
+  double radius_m = 0.0;
+  int geometry_source = 0;
+  std::vector<WorldModelTrajectoryPoint> geometry_path;
+  geometry_source = BuildLaneGeometryPath(frame, lane_id, &geometry_path);
+  if (geometry_source != 0) {
+    radius_m = CurveRadiusSecondSmallestM(
+        geometry_path, ego.SpeedMpsOr(0.0), config, &valid,
+        &curve_gate_.inside_side);
+  }
+  if (!valid && ego.HasEgoLaneCenterlineTrajectory()) {
+    radius_m = CurveRadiusSecondSmallestM(
+        ego.EgoLaneCenterlineTrajectory(), ego.SpeedMpsOr(0.0), config,
+        &valid, &curve_gate_.inside_side);
+    geometry_source = 5;  // 4 s projected trajectory
+  }
+  if (!valid) {
+    geometry_source = BuildBoundaryPath(frame, &geometry_path);
+    if (geometry_source != 0) {
+      radius_m = CurveRadiusSecondSmallestM(
+          geometry_path, ego.SpeedMpsOr(0.0), config, &valid,
+          &curve_gate_.inside_side);
+    }
+  }
+  // Extra radius sources built from the ego's own motion and from the planning
+  // path: the geometry that is actually tightest ahead, not the EM lane pick.
+  // A stale or mis-picked lane center made the gate report a straight road
+  // (r=1386 m from a lane whose curvature had nothing to do with the driven
+  // path) on the frame the yaw-rate prediction escalated a 0.16 m inner-corner
+  // cut to IMMINENT and armed ELKA. The tightest source wins and brings its own
+  // inside side, so the gate can never disagree with the geometry that triggers
+  // the prediction.
+  double extra_radius_m = std::numeric_limits<double>::infinity();
+  int extra_inside_side = 0;
+  int extra_source = 0;
+  const auto consider_extra = [&](double radius, int inside_side, int source) {
+    if (!std::isfinite(radius) || radius <= 0.0) {
+      return;
+    }
+    if (radius < extra_radius_m) {
+      extra_radius_m = radius;
+      extra_inside_side = inside_side;
+      extra_source = source;
+    }
+  };
+  if (config.use_planning_path_radius) {
+    const double gate_window_m =
+        std::min(config.max_lookahead_m,
+                 std::max(config.min_lookahead_m,
+                          std::fabs(ego.SpeedMpsOr(0.0)) *
+                              config.lookahead_sec));
+    double radius = 0.0;
+    int inside_side = 0;
+    if (PlanningPathRadiusM(ego, gate_window_m, &radius, &inside_side)) {
+      consider_extra(radius, inside_side, 6);
+    }
+  }
+  if (config.use_motion_radius) {
+    double radius = 0.0;
+    int inside_side = 0;
+    if (MotionRadiusM(ego, config, &radius, &inside_side)) {
+      consider_extra(radius, inside_side, 7);
+    }
+  }
+  // Both extra sources are instantaneous, so require them to hold for a few
+  // frames: one noisy yaw-rate sample must not arm the gate and swallow a real
+  // escalation. The lane-geometry sources keep their own hysteresis below.
+  if (extra_source != 0 && extra_radius_m < config.enter_radius_m) {
+    ++curve_gate_.extra_curve_frames;
+  } else {
+    curve_gate_.extra_curve_frames = 0;
+    extra_source = 0;
+  }
+  const std::size_t extra_confirm_frames =
+      std::max<std::size_t>(1, config.extra_confirm_frames);
+  if (extra_source != 0 &&
+      curve_gate_.extra_curve_frames >= extra_confirm_frames &&
+      (valid ? extra_radius_m < radius_m : true)) {
+    valid = true;
+    radius_m = extra_radius_m;
+    curve_gate_.inside_side = extra_inside_side;
+    geometry_source = extra_source;
+  }
+  if (valid) {
+    curve_gate_.source = geometry_source;
+    curve_gate_.radius_valid = true;
+    curve_gate_.radius_m = radius_m;
+  }
+  if (!valid) {
+    // Do not default to "curve" when the centerline is missing: keep the last
+    // state briefly, then clear so ELKA is not suppressed by bad data.
+    curve_gate_.inside_side = 0;
+    curve_gate_.radius_valid = false;
+    if (curve_gate_.last_valid_sec >= 0.0 &&
+        now - curve_gate_.last_valid_sec <= config.invalid_hold_sec) {
+      return curve_gate_.active;
+    }
+    curve_gate_ = CurveGateState{};
+    return false;
+  }
+  curve_gate_.last_valid_sec = now;
+  // Hysteresis. Arming progress must survive single-frame noise: the gate is
+  // advisory (it only caps a predicted-only corner cut at WARNING) while ELKA
+  // arms on the first IMMINENT frame with no confirmation of its own. Clearing
+  // enter_since_sec on every dead-band or one-frame straight sample therefore
+  // kept the gate stuck in "arming" exactly while a real curve was starting.
+  // Only a straight reading that persists for exit_hold_sec drops the progress.
+  if (radius_m > config.exit_radius_m) {
+    if (curve_gate_.exit_since_sec < 0.0) {
+      curve_gate_.exit_since_sec = now;
+    }
+  } else {
+    curve_gate_.exit_since_sec = -1.0;
+  }
+  const bool straight_confirmed =
+      curve_gate_.exit_since_sec >= 0.0 &&
+      now - curve_gate_.exit_since_sec + 1.0e-6 >= config.exit_hold_sec;
+  if (straight_confirmed) {
+    curve_gate_.enter_since_sec = -1.0;
+    curve_gate_.active = false;
+    return curve_gate_.active;
+  }
+  if (radius_m < config.enter_radius_m) {
+    if (curve_gate_.enter_since_sec < 0.0) {
+      curve_gate_.enter_since_sec = now;
+    }
+    if (!curve_gate_.active &&
+        now - curve_gate_.enter_since_sec + 1.0e-6 >= config.enter_hold_sec) {
+      curve_gate_.active = true;
+    }
+  }
+  return curve_gate_.active;
+}
+
+void PlanningMonitorTask::FillRoadDepartureDebug(
+    Frame* frame, bool gate_active, const std::string& cap_reason,
+    bool geometry_untrusted) const {
+  if (frame == nullptr) {
+    return;
+  }
+  auto* debug = frame->mutable_road_departure_debug();
+  debug->gate_enabled = injector_->internal()->config().planning_monitor
+                            .road_departure_curve_gate.enabled;
+  debug->gate_active = gate_active;
+  debug->radius_valid = curve_gate_.radius_valid;
+  debug->radius_m = curve_gate_.radius_m;
+  debug->lane_id = curve_gate_.lane_id;
+  debug->has_lane_id = curve_gate_.has_lane_id;
+  debug->geometry_source = curve_gate_.source;
+  debug->inside_side = curve_gate_.inside_side;
+  debug->capped = cap_reason == "ok";
+  debug->cap_reason = cap_reason;
+  const double now = frame->timestamp_sec();
+  debug->arming_sec = curve_gate_.enter_since_sec >= 0.0 && !gate_active
+                          ? std::max(0.0, now - curve_gate_.enter_since_sec)
+                          : 0.0;
+  const auto& untrust = road_departure_check_.leader_untrust();
+  debug->leader_untrust_enabled = untrust.enabled;
+  debug->leader_valid = untrust.leader_valid;
+  debug->leader_x_m = untrust.leader_x_m;
+  debug->leader_y_m = untrust.leader_y_m;
+  debug->geometry_untrusted = geometry_untrusted;
+  // Report the left side when both are untrusted: it is the rarer case and the
+  // window fields then still identify which side produced the decision.
+  const int reported_side = untrust.valid[kBoundarySideLeft]
+                                ? kBoundarySideLeft
+                                : kBoundarySideRight;
+  if (untrust.valid[reported_side]) {
+    debug->leader_untrust_side =
+        reported_side == kBoundarySideLeft ? "left" : "right";
+    debug->leader_untrust_begin_m = untrust.s_begin_m[reported_side];
+    debug->leader_untrust_end_m = untrust.s_end_m[reported_side];
+    debug->leader_untrust_beyond_m = untrust.leader_beyond_m[reported_side];
+  }
 }
 
 void PlanningMonitorTask::RecordIssue(
@@ -208,6 +810,15 @@ void PlanningMonitorTask::RecordIssue(
       } else if (result.predicted_ttc_sec < elka.prediction_imminent_ttc_sec) {
         severity = RiskSeverity::IMMINENT;
       }
+    }
+    // The LEAD vehicle is already well beyond this side's measured road
+    // boundary, so that edge cannot be a real road edge ahead (map -> no-map
+    // transition: planner follows the LEAD reference while perception still
+    // carries the previous map branch). Keep the HMI alarm, never escalate:
+    // ELKA requires IMMINENT and therefore cannot arm on an impossible edge.
+    if (result.boundary_geometry_untrusted &&
+        static_cast<int>(severity) > static_cast<int>(RiskSeverity::WARNING)) {
+      severity = RiskSeverity::WARNING;
     }
   }
   if (type != RiskType::UNKNOWN) {
@@ -341,6 +952,8 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     hard_steering_check_.Reset();
   }
   PlanningMonitorCheckResult road_departure;
+  const bool curve_gate_active =
+      UpdateCurveGate(*frame, config.road_departure_curve_gate);
   if (ShouldSuppressRoadDepartureForToll(world_model.scene_context, config)) {
     road_departure_check_.Reset();
     road_departure_hold_.Reset();
@@ -358,11 +971,88 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
           guardian_config.elka.prediction_imminent_ttc_sec);
     }
     road_departure =
-        road_departure_check_.Check(*frame, check_config, ego_half_width_m);
+        road_departure_check_.Check(*frame, check_config, ego_half_width_m,
+                                    guardian_config.ego_geometry
+                                        .collision_buffer_m);
   }
-  alarm->active = road_departure.triggered;
-  RecordIssue(HoldIssue(&road_departure_hold_, road_departure, timestamp_sec),
-              frame);
+  // Curve gate: a yaw-rate extrapolation in a curve predicts the inner body
+  // corner crossing the inner boundary; for a long-wheelbase truck that is
+  // normal cornering, not a departure. Cap only the predicted-only, small
+  // exceed case at WARNING so ELKA cannot arm. The current-body channels and
+  // the HMI alarm stay untouched, and a large predicted exceed still escalates.
+  // Only the inside of the turn is capped: an outside-of-turn departure is a
+  // real understeer/overshoot risk and must keep the normal escalation.
+  //
+  // The gate is applied AFTER the min-alarm hold on purpose. The hold keeps the
+  // previous triggered payload for risk.min_alarm_hold_sec, including a real
+  // predicted TTC. Capping the raw result only meant a frame that is alive
+  // through the hold could still escalate to IMMINENT and re-arm ELKA even
+  // though the gate had already armed. TriggeredIssueHold now also preserves
+  // current_body_hit / exceed_m, so the gate judges the reported result without
+  // ever capping a real current-body departure.
+  PlanningMonitorCheckResult reported =
+      HoldIssue(&road_departure_hold_, road_departure, timestamp_sec);
+  // Radius marker: a frame log alone should tell an arming frame (R just below
+  // enter_radius_m) from a straight road without a rebuild.
+  const auto gate_radius_text = [this]() {
+    if (curve_gate_.source == 0 || !std::isfinite(curve_gate_.radius_m)) {
+      return std::string();
+    }
+    return std::string(" r=") +
+           std::to_string(static_cast<long>(std::lround(curve_gate_.radius_m))) +
+           "m";
+  };
+  const bool inside_side_departure =
+      (curve_gate_.inside_side < 0 && reported.side == "right") ||
+      (curve_gate_.inside_side > 0 && reported.side == "left");
+  const bool predicted_departure =
+      reported.triggered && reported.predicted_ttc_sec < 1.0e9 &&
+      std::isfinite(reported.predicted_ttc_sec);
+  std::string cap_reason = "off";
+  if (curve_gate_active && inside_side_departure && predicted_departure &&
+      !reported.current_body_hit &&
+      std::fabs(reported.exceed_m) <
+          config.road_departure_curve_gate.max_predicted_exceed_m) {
+    reported.predicted_ttc_sec = 1.0e9;
+    reported.metric_name = "curve_gate_predicted_exceed";
+    reported.metric = reported.exceed_m;
+    reported.metric_unit = "m";
+    cap_reason = "ok";
+    const char* source_name = "lane_center";
+    if (curve_gate_.source == 2) {
+      source_name = "reference_line";
+    } else if (curve_gate_.source == 3) {
+      source_name = "right_boundary";
+    } else if (curve_gate_.source == 4) {
+      source_name = "left_boundary";
+    } else if (curve_gate_.source == 5) {
+      source_name = "projected";
+    } else if (curve_gate_.source == 6) {
+      source_name = "planning_path";
+    } else if (curve_gate_.source == 7) {
+      source_name = "motion";
+    }
+    reported.reason += std::string(" curve_gate=on source=") + source_name +
+                       gate_radius_text();
+  } else if (config.road_departure_curve_gate.enabled && predicted_departure) {
+    // Diagnostic marker: explains why the gate did not cap this departure.
+    if (curve_gate_.source == 0) {
+      cap_reason = "no_geometry";
+    } else if (!curve_gate_active) {
+      cap_reason = curve_gate_.enter_since_sec >= 0.0 ? "arming" : "off";
+    } else if (!inside_side_departure) {
+      cap_reason = "outside";
+    } else if (reported.current_body_hit) {
+      cap_reason = "body_hit";
+    } else {
+      cap_reason = "large_exceed";
+    }
+    reported.reason += (" curve_gate=" + cap_reason) + gate_radius_text();
+  }
+  FillRoadDepartureDebug(frame, curve_gate_active, cap_reason,
+                         reported.boundary_geometry_untrusted);
+  alarm->active = reported.triggered;
+  RecordIssue(reported, frame);
   return true;
 }
 

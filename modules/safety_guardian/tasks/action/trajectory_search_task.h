@@ -56,10 +56,18 @@ class TrajectorySearchTask : public Task {
   bool ExecuteElkaCorrection(Frame* frame, const ElkaTrigger& trigger,
                              GuardianOutput* output);
   void ResetElkaState();
+  // Consecutive-frame confirmation for a NEW ELKA entry (see
+  // elka.min_confirm_frames). Counted once per frame sequence; cleared as soon
+  // as no qualifying EGO_ROAD_DEPARTURE evidence is present.
+  void NoteElkaConfirmFrame(uint64_t sequence_num);
+  void ResetElkaConfirmProgress();
 
   LateralEscapeQuinticStitch stitch_;
   bool elka_active_ = false;
   std::string elka_side_;
+  uint32_t elka_confirm_count_ = 0;
+  bool elka_has_confirm_sequence_ = false;
+  uint64_t elka_confirm_last_sequence_ = 0;
 
   bool current_target_valid_ = false;
   double current_target_l_m_ = 0.0;

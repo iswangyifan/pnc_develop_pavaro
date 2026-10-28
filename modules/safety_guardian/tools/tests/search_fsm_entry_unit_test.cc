@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <tuple>
 #include <vector>
 
 #include "common/config/safety_guardian_config_loader.h"
@@ -540,6 +541,177 @@ void TestRoadDepartureUpgradeSwitchGatesElka(Check check) {
       }
     }
   }
+}
+
+// A new ELKA entry must persist for elka.min_confirm_frames consecutive frames.
+// The predicted channel alone can reach IMMINENT from a persistent lateral
+// offset while the body is still inside the lane, so a single marginal frame
+// must not hand steering to ELKA. Once tracking, the episode never re-confirms.
+template <typename Check>
+void TestElkaEntryNeedsConfirmFrames(Check check) {
+  SafetyGuardianConfig config;
+  config.elka.enabled = true;
+  config.elka.exit_on_completion = false;
+  config.elka.min_confirm_frames = 3;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  TrajectorySearchTask search(injector);
+  GuardianOutput output;
+  uint64_t sequence = 700;
+  double timestamp = 20.0;
+  const auto run_frame = [&](const SafetyGuardianConfig& frame_config,
+                             RiskSeverity severity) {
+    auto frame = MakeFutureOverlapFrame(frame_config, InputSnapshot{}, sequence,
+                                        timestamp);
+    PrepareElkaFrame(&frame, severity);
+    ++sequence;
+    timestamp += 0.1;
+    check(search.Execute(&frame, &output), "ELKA confirmation frame executes");
+    return HasElkaCandidate(frame);
+  };
+  check(!run_frame(config, RiskSeverity::IMMINENT),
+        "first imminent frame waits for ELKA confirmation");
+  check(!run_frame(config, RiskSeverity::IMMINENT),
+        "second imminent frame still waits for ELKA confirmation");
+  check(run_frame(config, RiskSeverity::IMMINENT),
+        "third consecutive imminent frame arms ELKA");
+
+  // A frame without qualifying evidence restarts the window: two imminent
+  // frames after a WARNING frame must not arm on their own.
+  SafetyGuardianConfig gapped_config = config;
+  auto gapped_injector = std::make_shared<DependencyInjector>();
+  gapped_injector->internal()->Init();
+  gapped_injector->internal()->set_config(gapped_config);
+  TrajectorySearchTask gapped_search(gapped_injector);
+  uint64_t gapped_sequence = 800;
+  double gapped_timestamp = 30.0;
+  const auto run_gapped = [&](RiskSeverity severity) {
+    auto frame = MakeFutureOverlapFrame(gapped_config, InputSnapshot{},
+                                        gapped_sequence, gapped_timestamp);
+    PrepareElkaFrame(&frame, severity);
+    ++gapped_sequence;
+    gapped_timestamp += 0.1;
+    check(gapped_search.Execute(&frame, &output),
+          "ELKA gapped confirmation frame executes");
+    return HasElkaCandidate(frame);
+  };
+  check(!run_gapped(RiskSeverity::IMMINENT), "gapped: first imminent waits");
+  check(!run_gapped(RiskSeverity::IMMINENT), "gapped: second imminent waits");
+  check(!run_gapped(RiskSeverity::WARNING),
+        "gapped: a warning frame does not arm ELKA");
+  check(!run_gapped(RiskSeverity::IMMINENT),
+        "gapped: confirmation restarts after the warning frame");
+  check(!run_gapped(RiskSeverity::IMMINENT),
+        "gapped: two imminent frames are still not enough after a gap");
+  check(run_gapped(RiskSeverity::IMMINENT),
+        "gapped: third consecutive imminent frame after the gap arms ELKA");
+}
+
+// The shared FSM enters ACTIVE on the first IMMINENT evidence, before ELKA has
+// confirmed its entry. That window must not be answered longitudinally: a
+// road-departure-only ledger has no obstacle to brake for, and the
+// invalid-kinematics fallback used to return the full command deceleration
+// (5 m/s^2) with emergency_brake set.
+template <typename Check>
+void TestElkaPendingConfirmDoesNotBrake(Check check) {
+  SafetyGuardianConfig config;
+  config.elka.enabled = true;
+  config.elka.exit_on_completion = false;
+  config.elka.min_confirm_frames = 3;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  TrajectorySearchTask search(injector);
+  GuardianOutput output;
+  uint64_t sequence = 900;
+  double timestamp = 40.0;
+  const auto run_frame = [&](bool add_front_risk) {
+    auto frame = MakeFutureOverlapFrame(config, InputSnapshot{}, sequence,
+                                        timestamp);
+    PrepareElkaFrame(&frame, RiskSeverity::IMMINENT);
+    if (add_front_risk) {
+      AddFutureFrontEvidence(&frame, RiskSeverity::IMMINENT);
+    }
+    ++sequence;
+    timestamp += 0.1;
+    check(search.Execute(&frame, &output),
+          "pending ELKA confirmation frame executes");
+    const auto& selected =
+        frame.safety_codriver_model().action_workspace.selected_trajectory();
+    const bool warns_only =
+        selected.reason.find("pending ELKA confirmation") != std::string::npos;
+    return std::make_tuple(
+        warns_only, selected.valid && selected.type == ResponseTrajectoryType::BRAKE,
+        injector->internal()->search_fsm_mode() == SearchFsmMode::BRAKE_ONLY,
+        frame.safety_codriver_model().lateral_escape_debug.elka_confirm_count);
+  };
+
+  for (uint32_t expected_count = 1; expected_count <= 2; ++expected_count) {
+    bool warns_only = false;
+    bool selected_brake = true;
+    bool brake_only_mode = true;
+    uint32_t confirm_count = 0;
+    std::tie(warns_only, selected_brake, brake_only_mode, confirm_count) =
+        run_frame(/*add_front_risk=*/false);
+    check(confirm_count == expected_count,
+          "pending ELKA confirmation counts accumulated frames");
+    check(warns_only, "a pending ELKA entry warns only");
+    check(!selected_brake,
+          "a pending ELKA entry must not select a brake trajectory");
+    check(!brake_only_mode,
+          "a pending ELKA entry must not enter BRAKE_ONLY");
+  }
+
+  // A real front risk in the same window still gets its normal handling: the
+  // guard only covers a road-departure-only ledger.
+  bool guard_bypassed = false;
+  std::tie(guard_bypassed, std::ignore, std::ignore, std::ignore) =
+      run_frame(/*add_front_risk=*/true);
+  check(!guard_bypassed,
+        "an imminent front risk is not suppressed by the ELKA pending guard");
+}
+
+// A road-departure-only ledger has no obstacle to measure a gap/TTC against,
+// so ForwardLonBrakeDecelMps2 always receives invalid kinematics for it. That
+// used to fall back to the full command limit: a 5 cm predicted exceed with a
+// 0.2 s TTC became a -5 m/s^2 emergency brake. A non-obstacle evidence must
+// instead use the contextual floor (2.0 lateral-only, or 0 with a forward risk
+// in the ledger), never the command limit.
+template <typename Check>
+void TestRoadOnlyDepartureFallsBackToLateralFloor(Check check) {
+  SafetyGuardianConfig config;
+  config.elka.enabled = true;
+  config.elka.exit_on_completion = false;
+  // Arm on the first frame so this frame reaches the brake fallback instead of
+  // the ELKA confirmation guard.
+  config.elka.min_confirm_frames = 1;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  TrajectorySearchTask search(injector);
+  GuardianOutput output;
+
+  auto frame = MakeRoadExitFrame(config, 3.0);
+  PrepareElkaFrame(&frame, RiskSeverity::CRITICAL);
+  // No lateral space: ELKA cannot execute, so the task falls through to the
+  // brake fallback holding a road-departure-only ledger.
+  auto* free_l = &frame.mutable_safety_codriver_model()->action_workspace
+                     .mutable_search_space()->lateral_free_l;
+  free_l->lat_search_space.clear();
+  check(search.Execute(&frame, &output), "road-only brake fallback executes");
+  const auto& selected =
+      frame.safety_codriver_model().action_workspace.selected_trajectory();
+  check(selected.valid && selected.type == ResponseTrajectoryType::BRAKE,
+        "road-only fallback still selects a brake trajectory");
+  check(selected.deceleration_mps2 > 1.0e-3 &&
+            selected.deceleration_mps2 <= 2.0 + 1.0e-6,
+        "road-only evidence brakes at the lateral floor, not the command limit");
+  check(injector->internal()->search_fsm_mode() == SearchFsmMode::BRAKE_ONLY,
+        "road-only fallback reports BRAKE_ONLY");
 }
 
 template <typename Check>
@@ -1390,6 +1562,9 @@ int main() {
   TestFutureFrontOverlap(check);
   TestRoadDepartureTightCurveAdmission(check);
   TestRoadDepartureUpgradeSwitchGatesElka(check);
+  TestElkaEntryNeedsConfirmFrames(check);
+  TestElkaPendingConfirmDoesNotBrake(check);
+  TestRoadOnlyDepartureFallsBackToLateralFloor(check);
   TestElkaFallbackAndTarget(check);
   TestElkaCollisionFallback(check);
   TestElkaRequiresCollisionBaseline(check);

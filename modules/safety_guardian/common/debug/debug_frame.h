@@ -18,6 +18,7 @@
 #include "common/debug/occ_collision_debug.h"
 #include "common/debug/planner_sway_debug.h"
 #include "common/debug/prediction_obstacle_collision_debug.h"
+#include "common/debug/road_departure_debug.h"
 #include "common/debug/task_trace_debug.h"
 #include "common/ego/planning_path_collision_result.h"
 #include "common/guardian/guardian_output.h"
@@ -618,6 +619,8 @@ struct DebugLateralEscape {
   std::string avoidance_mode;
   std::string avoidance_reason;
   uint32_t planning_clear_exit_count = 0;
+  // Consecutive-frame entry confirmation for a NEW ELKA episode.
+  uint32_t elka_confirm_count = 0;
   bool enabled = false;
   bool evaluated = false;
   std::string selected_direction;
@@ -817,6 +820,7 @@ struct SafetyGuardianDebugFrame {
   DebugEgoRegionMap ego_region_map;
   OccCollisionDebug occ_collision;
   PlannerSwayDebug planner_sway;
+  RoadDepartureDebug road_departure;
   PredictionObstacleCollisionDebug prediction_obstacle_collision;
   PlanningPathCollisionResult planning_path_collision;
   std::vector<DebugRiskTrigger> risk_triggers;

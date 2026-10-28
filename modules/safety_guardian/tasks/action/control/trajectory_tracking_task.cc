@@ -253,7 +253,7 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
           injector_->internal()->stanley_controller_conf());
     }
     auto control = lateral_tracker_.Evaluate(
-        *frame, *selected, config.lateral_escape);
+        *frame, *selected, config.lateral_escape, config.elka);
     frame->mutable_safety_codriver_model()->trajectory_tracking_control =
         control;
     if (control.tracking_valid) {

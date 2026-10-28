@@ -7,6 +7,7 @@
 
 #include "common/safety_codriver/alarm_output.h"
 
+#include <cmath>
 #include <type_traits>
 #include <utility>
 
@@ -32,6 +33,43 @@ template <typename T>
 struct HasPredictedTtcField<
     T, std::void_t<decltype(std::declval<T&>().predicted_ttc_sec)>>
     : std::true_type {};
+
+// Road-departure payload that is not a TTC but still decides the severity: a
+// held frame must keep "the body is currently over the line" and the signed
+// exceed, otherwise the curve gate would see a default/zero payload and cap a
+// real current-body departure at WARNING.
+template <typename T, typename = void>
+struct HasCurrentBodyHitField : std::false_type {};
+template <typename T>
+struct HasCurrentBodyHitField<
+    T, std::void_t<decltype(std::declval<T&>().current_body_hit)>>
+    : std::true_type {};
+
+template <typename T, typename = void>
+struct HasExceedField : std::false_type {};
+template <typename T>
+struct HasExceedField<T, std::void_t<decltype(std::declval<T&>().exceed_m)>>
+    : std::true_type {};
+
+// Road-departure severity cap decided by the check layer (the LEAD has already
+// driven across this side's measured boundary, so the edge cannot be a real
+// road edge ahead). A held frame replays the triggered payload -- including the
+// predicted TTC that would otherwise re-promote it to CRITICAL -- so the cap
+// flag has to survive the hold too. Without this the reason string kept
+// reporting boundary_geometry_untrusted=1 while the ledger still escalated.
+template <typename T, typename = void>
+struct HasBoundaryGeometryUntrustedField : std::false_type {};
+template <typename T>
+struct HasBoundaryGeometryUntrustedField<
+    T,
+    std::void_t<decltype(std::declval<T&>().boundary_geometry_untrusted)>>
+    : std::true_type {};
+
+// A predicted road-departure TTC at or above this value means "no prediction":
+// the field default and the curve-gate cap are both 1e9. Matches the guard used
+// when the severity is derived, so a held frame cannot be promoted from a value
+// that would not have been promoted in the current frame.
+constexpr double kMaxRestorablePredictedTtcSec = 100.0;
 
 }  // namespace internal
 
@@ -91,7 +129,26 @@ class TriggeredIssueHold {
         out.side = last_.side;
       }
       if constexpr (internal::HasPredictedTtcField<Result>::value) {
-        out.predicted_ttc_sec = last_.predicted_ttc_sec;
+        // Restore only a real prediction. min_alarm_hold_sec keeps the HMI
+        // alarm channel on, but the ledger severity has to come from the
+        // current frame: replaying an old TTC across the hold window used to
+        // re-promote a departed frame to IMMINENT and arm ELKA again for up to
+        // min_alarm_hold_sec after the true hit had already cleared (and after
+        // the curve gate had capped the frame that produced it).
+        if (std::isfinite(last_.predicted_ttc_sec) &&
+            last_.predicted_ttc_sec <
+                internal::kMaxRestorablePredictedTtcSec) {
+          out.predicted_ttc_sec = last_.predicted_ttc_sec;
+        }
+      }
+      if constexpr (internal::HasCurrentBodyHitField<Result>::value) {
+        out.current_body_hit = last_.current_body_hit;
+      }
+      if constexpr (internal::HasExceedField<Result>::value) {
+        out.exceed_m = last_.exceed_m;
+      }
+      if constexpr (internal::HasBoundaryGeometryUntrustedField<Result>::value) {
+        out.boundary_geometry_untrusted = last_.boundary_geometry_untrusted;
       }
     }
     out.triggered = active;

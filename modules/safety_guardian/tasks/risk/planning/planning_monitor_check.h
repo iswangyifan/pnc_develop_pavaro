@@ -24,6 +24,17 @@ struct PlanningMonitorCheckResult {
   // Predicted future road-departure TTC (seconds). > 0 means the departure
   // was detected from yaw-rate trajectory projection, not current geometry.
   double predicted_ttc_sec = 1.0e9;
+  // Current-body channels (lane / freespace / OCC guardrail) fired this frame.
+  // The curve gate must never cap a current-body departure.
+  bool current_body_hit = false;
+  // Signed lateral exceed of the winning channel (m). Used by the curve gate
+  // to distinguish a marginal corner cut from a real departure.
+  double exceed_m = 0.0;
+  // The winning side's physical road boundary is untrusted because the LEAD
+  // vehicle is already well beyond it (map -> no-map transition). The hit is
+  // still reported, but the ledger severity is capped at WARNING so ELKA
+  // cannot arm on an edge that cannot be a real road edge ahead.
+  bool boundary_geometry_untrusted = false;
 };
 
 }  // namespace safety_guardian
