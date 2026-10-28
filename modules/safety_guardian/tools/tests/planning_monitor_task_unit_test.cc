@@ -889,6 +889,327 @@ void TestRoadDepartureUpgradeSwitchCapsPredictedTtc() {
   }
 }
 
+void FillCurvedLaneCenterline(double radius_m, int lane_id,
+                              Frame* frame) {
+  auto* ego = frame->mutable_ego_model();
+  ego->ego_lane_centerline_trajectory.clear();
+  constexpr int kPoints = 20;
+  constexpr double kStepM = 2.0;
+  for (int i = 0; i <= kPoints; ++i) {
+    const double s = i * kStepM;
+    WorldModelTrajectoryPoint point;
+    // Right turn with constant radius; s is the arc length.
+    point.x = radius_m * std::sin(s / radius_m);
+    point.y = -radius_m * (1.0 - std::cos(s / radius_m));
+    point.theta = -s / radius_m;
+    point.s = s;
+    point.relative_time = s / 5.0;
+    ego->ego_lane_centerline_trajectory.push_back(point);
+  }
+  ego->ego_lane_centerline_trajectory_valid = true;
+  ego->has_ego_lane_id = true;
+  ego->ego_lane_id = lane_id;
+}
+
+void FillStraightLaneCenterline(int lane_id, Frame* frame) {
+  auto* ego = frame->mutable_ego_model();
+  ego->ego_lane_centerline_trajectory.clear();
+  constexpr int kPoints = 20;
+  constexpr double kStepM = 2.0;
+  for (int i = 0; i <= kPoints; ++i) {
+    WorldModelTrajectoryPoint point;
+    point.x = i * kStepM;
+    point.y = 0.0;
+    point.theta = 0.0;
+    point.s = i * kStepM;
+    point.relative_time = i * kStepM / 5.0;
+    ego->ego_lane_centerline_trajectory.push_back(point);
+  }
+  ego->ego_lane_centerline_trajectory_valid = true;
+  ego->has_ego_lane_id = true;
+  ego->ego_lane_id = lane_id;
+}
+
+void FillFullLaneCenterline(double radius_m, int lane_id, Frame* frame) {
+  auto* ego = frame->mutable_ego_model();
+  ego->has_ego_lane_id = true;
+  ego->ego_lane_id = lane_id;
+  auto* world = frame->mutable_world_model();
+  world->has_lane_lines = true;
+  WorldModelLaneLine line;
+  line.id = "lane_center_" + std::to_string(lane_id);
+  line.type = "LANE_CENTER";
+  line.source = "unit_test";
+  constexpr int kPoints = 30;
+  constexpr double kStepM = 2.0;
+  for (int i = 0; i <= kPoints; ++i) {
+    const double s = i * kStepM;
+    WorldModelLanePoint point;
+    point.x = radius_m * std::sin(s / radius_m);
+    point.y = -radius_m * (1.0 - std::cos(s / radius_m));
+    line.points.push_back(point);
+  }
+  world->lane_lines.push_back(line);
+}
+
+void FillReferenceLine(double radius_m, int lane_id, Frame* frame) {
+  auto* ego = frame->mutable_ego_model();
+  ego->has_ego_lane_id = true;
+  ego->ego_lane_id = lane_id;
+  auto* world = frame->mutable_world_model();
+  world->has_lane_lines = true;
+  WorldModelLaneLine line;
+  line.id = "reference_line_" + std::to_string(lane_id);
+  line.type = "REFERENCE_LINE_LANE";
+  line.source = "unit_test";
+  constexpr int kPoints = 30;
+  constexpr double kStepM = 2.0;
+  for (int i = 0; i <= kPoints; ++i) {
+    const double s = i * kStepM;
+    WorldModelLanePoint point;
+    point.x = radius_m * std::sin(s / radius_m);
+    point.y = -radius_m * (1.0 - std::cos(s / radius_m));
+    line.points.push_back(point);
+  }
+  world->lane_lines.push_back(line);
+}
+
+// lane_mode: 0 = no centerline, 1 = curved (right turn), 2 = straight,
+// 3 = full world-model lane centerline (longer than the 4 s projection),
+// 4 = planning lane reference line (lane center missing).
+RiskSeverity PredictedRoadDepartureSeverity(bool gate_enabled, int lane_mode,
+                                            double predicted_y) {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.road_departure_consecutive_frames = 1;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  config.elka.prediction_critical_ttc_sec = 0.8;
+  config.elka.prediction_imminent_ttc_sec = 1.5;
+  auto& gate = config.planning_monitor.road_departure_curve_gate;
+  gate.enabled = gate_enabled;
+  gate.enter_radius_m = 200.0;
+  gate.exit_radius_m = 250.0;
+  gate.lookahead_sec = 4.0;
+  gate.min_lookahead_m = 20.0;
+  gate.max_lookahead_m = 40.0;
+  gate.sub_window_m = 10.0;
+  gate.enter_hold_sec = 0.0;
+  gate.exit_hold_sec = 0.0;
+  gate.lane_id_settle_sec = 0.0;
+  gate.max_predicted_exceed_m = 0.30;
+  PlanningMonitorTask task(MakeInjector(config));
+  Frame frame = MakeFrame(1, 1.0);
+  // Right boundary outside the current-body band (1.3 + 0.15); the curved lane
+  // is a right turn, so the right side is the inside of the turn. Only the
+  // prediction channel hits.
+  AddRoadBoundary(-1.6, &frame);
+  if (lane_mode == 1) {
+    FillCurvedLaneCenterline(40.0, 66, &frame);
+  } else if (lane_mode == 2) {
+    FillStraightLaneCenterline(66, &frame);
+  } else if (lane_mode == 3) {
+    FillFullLaneCenterline(40.0, 66, &frame);
+  } else if (lane_mode == 4) {
+    FillReferenceLine(40.0, 66, &frame);
+  }
+  auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+  yaw.trajectory_valid = true;
+  EgoPredictedTrajectorySample sample;
+  sample.relative_time = 0.5;
+  sample.x = 1.0;
+  sample.y = predicted_y;
+  yaw.trajectory_samples.push_back(sample);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "curve gate execute");
+  RiskSeverity severity = RiskSeverity::NONE;
+  for (const auto& evidence :
+       frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.type == RiskType::EGO_ROAD_DEPARTURE) {
+      severity = evidence.severity;
+    }
+  }
+  return severity;
+}
+
+void TestRoadDepartureCurveGateSuppressesPredictedElka() {
+  // Small corner-cut exceed inside a curve: cap at WARNING so ELKA cannot arm.
+  ExpectTrue(PredictedRoadDepartureSeverity(true, 1, -0.5) ==
+                 RiskSeverity::WARNING,
+             "curve gate caps a small predicted corner cut at WARNING");
+  // Same geometry with the gate off: unchanged CRITICAL escalation.
+  ExpectTrue(PredictedRoadDepartureSeverity(false, 1, -0.5) ==
+                 RiskSeverity::CRITICAL,
+             "curve gate off keeps the predicted CRITICAL escalation");
+  // Valid straight centerline (lead lane change on a straight road): the gate
+  // must not suppress, because R is effectively infinite.
+  ExpectTrue(PredictedRoadDepartureSeverity(true, 2, -0.5) ==
+                 RiskSeverity::CRITICAL,
+             "straight lane is not treated as a curve");
+  // Full world-model lane centerline is preferred over the 4 s projection, so
+  // the gate sees the curve entry earlier.
+  ExpectTrue(PredictedRoadDepartureSeverity(true, 3, -0.5) ==
+                 RiskSeverity::WARNING,
+             "full lane centerline arms the curve gate");
+  // No lane centerline: fall back to the planning lane reference line.
+  ExpectTrue(PredictedRoadDepartureSeverity(true, 4, -0.5) ==
+                 RiskSeverity::WARNING,
+             "lane reference line arms the curve gate without a lane center");
+  // Missing centerline: do not default to "curve" and suppress on bad data.
+  ExpectTrue(PredictedRoadDepartureSeverity(true, 0, -0.5) ==
+                 RiskSeverity::CRITICAL,
+             "missing centerline does not suppress ELKA");
+  // A large predicted exceed is a real departure: keep CRITICAL even in a curve.
+  ExpectTrue(PredictedRoadDepartureSeverity(true, 1, -1.5) ==
+                 RiskSeverity::CRITICAL,
+             "large predicted exceed still escalates in a curve");
+}
+
+// The gate's arming progress must survive a single dead-band radius sample
+// (exit_radius_m > R > enter_radius_m). Resetting enter_since_sec on every
+// dead-band frame kept the gate stuck in "arming" while a real curve was
+// starting, and the predicted channel armed ELKA on the very same frames.
+void TestRoadDepartureCurveGateKeepsArmingAcrossDeadBand() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.road_departure_consecutive_frames = 1;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  auto& gate = config.planning_monitor.road_departure_curve_gate;
+  gate.enabled = true;
+  gate.enter_radius_m = 200.0;
+  gate.exit_radius_m = 250.0;
+  // Fix the radius window at 40 m so the test does not depend on ego speed.
+  gate.lookahead_sec = 10.0;
+  gate.min_lookahead_m = 40.0;
+  gate.max_lookahead_m = 40.0;
+  gate.sub_window_m = 10.0;
+  gate.enter_hold_sec = 0.3;
+  gate.exit_hold_sec = 0.5;
+  gate.lane_id_settle_sec = 0.0;
+  PlanningMonitorTask task(MakeInjector(config));
+
+  // R sequence: curve (150) -> dead band (220) -> curve (150) -> curve (150).
+  const double radii[4] = {150.0, 220.0, 150.0, 150.0};
+  const double times[4] = {1.0, 1.1, 1.2, 1.3};
+  GuardianOutput output;
+  for (int i = 0; i < 4; ++i) {
+    Frame frame = MakeFrame(static_cast<uint64_t>(i + 1), times[i]);
+    FillFullLaneCenterline(radii[i], 66, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "curve gate dead band execute");
+    if (i < 3) {
+      ExpectTrue(!frame.road_departure_debug().gate_active,
+                 "curve gate is still arming before enter_hold_sec");
+    } else {
+      // 0.3 s after the first curved frame, even with the dead band in between.
+      ExpectTrue(frame.road_departure_debug().gate_active,
+                 "dead band must not reset the curve gate arming progress");
+    }
+  }
+}
+
+// EM keeps publishing lane_center_* geometry when the primary-driver
+// lane-centerline selection fails, but EgoModel::has_ego_lane_id stays false.
+// Dropping to the road boundary in that case made the radius estimate flicker
+// and never arm, so the gate has to resolve the nearest world-model lane center.
+void TestRoadDepartureCurveGateResolvesLaneCenterWithoutEgoLaneId() {
+  const auto severity_without_ego_lane_id = [](bool gate_enabled) {
+    auto config = MakePlanningMonitorConfig();
+    config.planning_monitor.road_departure_consecutive_frames = 1;
+    config.planning_monitor.road_departure_upgrade_enabled = true;
+    config.elka.prediction_critical_ttc_sec = 0.8;
+    config.elka.prediction_imminent_ttc_sec = 1.5;
+    auto& gate = config.planning_monitor.road_departure_curve_gate;
+    gate.enabled = gate_enabled;
+    gate.enter_radius_m = 200.0;
+    gate.exit_radius_m = 250.0;
+    gate.lookahead_sec = 4.0;
+    gate.min_lookahead_m = 20.0;
+    gate.max_lookahead_m = 40.0;
+    gate.sub_window_m = 10.0;
+    gate.enter_hold_sec = 0.0;
+    gate.exit_hold_sec = 0.0;
+    gate.lane_id_settle_sec = 0.0;
+    gate.max_predicted_exceed_m = 0.30;
+    PlanningMonitorTask task(MakeInjector(config));
+    Frame frame = MakeFrame(1, 1.0);
+    AddRoadBoundary(-1.6, &frame);
+    FillFullLaneCenterline(40.0, 66, &frame);
+    // The lane-centerline selection did not run this frame.
+    auto* ego = frame.mutable_ego_model();
+    ego->has_ego_lane_id = false;
+    ego->ego_lane_id = 0;
+    auto& yaw = ego->yaw_rate_predicted_trajectory;
+    yaw.trajectory_valid = true;
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = 0.5;
+    sample.x = 1.0;
+    sample.y = -0.5;
+    yaw.trajectory_samples.push_back(sample);
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output),
+               "lane center fallback execute");
+    RiskSeverity severity = RiskSeverity::NONE;
+    for (const auto& evidence :
+         frame.safety_codriver_model().risk_ledger.evidences()) {
+      if (evidence.type == RiskType::EGO_ROAD_DEPARTURE) {
+        severity = evidence.severity;
+      }
+    }
+    return severity;
+  };
+  ExpectTrue(severity_without_ego_lane_id(true) == RiskSeverity::WARNING,
+             "world-model lane center arms the gate without an ego lane id");
+  ExpectTrue(severity_without_ego_lane_id(false) == RiskSeverity::CRITICAL,
+             "gate off keeps the predicted escalation");
+}
+
+// The yaw-rate predicted corners already carry ego_geometry.collision_buffer_m
+// (0.2 m). Comparing them against road_departure_upgrade_margin_m made the
+// effective margin config + buffer (0.35 m), so a body still inside the line
+// reported an exceed and could escalate to IMMINENT, arming ELKA.
+void TestRoadDeparturePredictedDeductsBodyBuffer() {
+  // corner_y is the inflated polygon corner; the true body edge is corner_y
+  // moved back by ego_geometry.collision_buffer_m (0.2 m).
+  const auto severity_with = [](bool deduct, double corner_y) {
+    auto config = MakePlanningMonitorConfig();
+    config.planning_monitor.road_departure_consecutive_frames = 1;
+    config.planning_monitor.road_departure_upgrade_enabled = true;
+    config.planning_monitor.road_departure_predicted_deduct_body_buffer =
+        deduct;
+    config.elka.prediction_critical_ttc_sec = 0.8;
+    config.elka.prediction_imminent_ttc_sec = 1.5;
+    PlanningMonitorTask task(MakeInjector(config));
+    Frame frame = MakeFrame(1, 1.0);
+    // Outside the current-body alarm band, so only the prediction channel can
+    // raise the alarm.
+    AddRoadBoundary(-1.6, &frame);
+    auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+    yaw.trajectory_valid = true;
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = 0.5;
+    sample.tractor_polygon = {{1.0, corner_y}};
+    yaw.trajectory_samples.push_back(sample);
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output),
+               "predicted body buffer execute");
+    RiskSeverity severity = RiskSeverity::NONE;
+    for (const auto& evidence :
+         frame.safety_codriver_model().risk_ledger.evidences()) {
+      if (evidence.type == RiskType::EGO_ROAD_DEPARTURE) {
+        severity = evidence.severity;
+      }
+    }
+    return severity;
+  };
+  // Legacy comparison: the inflated corner reaches the boundary + margin, so
+  // the frame reports even though the true body is 0.3 m inside the line.
+  ExpectTrue(severity_with(false, -1.5) == RiskSeverity::CRITICAL,
+             "legacy inflated corners report the boundary");
+  // Deducted comparison: true body edge at -1.3 m, still inside the line.
+  ExpectTrue(severity_with(true, -1.5) == RiskSeverity::NONE,
+             "body buffer deduction keeps a body inside the line silent");
+  // A real departure (true body edge on the boundary) still escalates.
+  ExpectTrue(severity_with(true, -1.8) == RiskSeverity::CRITICAL,
+             "body buffer deduction still reports a true departure");
+}
+
 void TestRoadDeparturePredictionReportWindow() {
   const auto check = [](double ttc_sec, double report_window_sec,
                         bool expect_reported,
@@ -1417,6 +1738,11 @@ int main() {
   deepway::safety_guardian::TestPlannerHardSteeringCurveTrackingDoesNotAlarm();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
   deepway::safety_guardian::TestRoadDepartureUpgradeSwitchCapsPredictedTtc();
+  deepway::safety_guardian::TestRoadDepartureCurveGateSuppressesPredictedElka();
+  deepway::safety_guardian::TestRoadDepartureCurveGateKeepsArmingAcrossDeadBand();
+  deepway::safety_guardian::
+      TestRoadDepartureCurveGateResolvesLaneCenterWithoutEgoLaneId();
+  deepway::safety_guardian::TestRoadDeparturePredictedDeductsBodyBuffer();
   deepway::safety_guardian::TestRoadDeparturePredictionReportWindow();
   deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMarginsAreIndependent();
   deepway::safety_guardian::TestRoadDeparturePredictionIndependentOfCurrentAlarm();

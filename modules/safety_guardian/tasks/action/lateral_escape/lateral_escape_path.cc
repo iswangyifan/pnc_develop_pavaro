@@ -26,6 +26,8 @@ constexpr double kMinHorizonM = 8.0;
 constexpr double kMaxHorizonM = 50.0;
 constexpr double kSampleStepM = 1.0;
 constexpr double kMaxAbsStartLDot = 2.0;
+// Upper bound for the adaptive ELKA pursuit lookahead when unset by config.
+constexpr double kDefaultMaxLookaheadM = 20.0;
 
 struct RefSample {
   double x = 0.0;
@@ -394,11 +396,11 @@ void FillPathCurvature(std::vector<LateralEscapePathPoint>* points) {
 
 LateralEscapePathPlan PlanElkaPursuitPath(
     const WorldModel& world_model, const EgoModel& ego_model, double target_l,
-    const LateralEscapeConfig& escape_config, const ElkaConfig&,
+    const LateralEscapeConfig& escape_config, const ElkaConfig& elka_config,
     const LateralEscapeQuinticStitch& prev_stitch) {
   constexpr double kControllerDtSec = 0.2;
   constexpr int kControllerSteps = 15;
-  constexpr double kLookaheadTimeSec = 1.0;
+  constexpr double kDefaultLookaheadTimeSec = 1.0;
   constexpr double kMinLookaheadM = 5.0;
   constexpr double kLateralAccelerationLimitRatio = 0.95;
   constexpr double kDegToRad = 0.017453292519943295;
@@ -507,7 +509,32 @@ LateralEscapePathPlan PlanElkaPursuitPath(
     steering = ego_model.Chassis().steer_angle_rad / ratio;
     state.curvature = std::tan(steering) / wheelbase;
   }
-  const double lookahead = std::max(kMinLookaheadM, speed * kLookaheadTimeSec);
+  const double lookahead_time_sec =
+      std::isfinite(elka_config.pursuit_lookahead_sec) &&
+              elka_config.pursuit_lookahead_sec > geom::kEpsilon
+          ? elka_config.pursuit_lookahead_sec
+          : kDefaultLookaheadTimeSec;
+  // Pure pursuit demands kappa = 2*dl/d^2, so with a fixed lookahead the
+  // demand exceeds the limit as soon as |dl| > kappa_max*d^2/2 -- a 1.2 m
+  // offset at the 5 m floor already saturates, and 1.96 m wants 1.55x the
+  // limit. The demand is then clamped, so the rollout would integrate at the
+  // limit without ever closing the error: the frame reports a saturated wheel
+  // angle and every following frame repeats it. Lengthen the lookahead to the
+  // distance that keeps the demand inside the limit instead.
+  const double kappa_max =
+      std::tan(max_steer) / std::max(wheelbase, geom::kEpsilon);
+  double lookahead = std::max(kMinLookaheadM, speed * lookahead_time_sec);
+  const double initial_dl = std::fabs(target_l - start_l);
+  if (kappa_max > geom::kEpsilon && std::isfinite(initial_dl) &&
+      initial_dl > geom::kEpsilon) {
+    lookahead = std::max(lookahead, std::sqrt(2.0 * initial_dl / kappa_max));
+  }
+  const double max_lookahead_m =
+      std::isfinite(elka_config.max_pursuit_lookahead_m) &&
+              elka_config.max_pursuit_lookahead_m > kMinLookaheadM
+          ? elka_config.max_pursuit_lookahead_m
+          : kDefaultMaxLookaheadM;
+  lookahead = std::min(lookahead, max_lookahead_m);
   const auto append_state = [&]() {
     plan.points.push_back(state);
     double s = 0.0;
@@ -546,18 +573,24 @@ LateralEscapePathPlan PlanElkaPursuitPath(
                             &unused_theta, &unused_kappa, &match_segment)) {
       return fail("elka pursuit: target match failed");
     }
-    const double preview_s = matched_s + lookahead;
-    if (preview_s > target.back().s + geom::kEpsilon) {
+    // The adaptive lookahead can reach past the end of the LEAD reference. Cap
+    // it to the remaining reference instead of rejecting the whole plan; the
+    // shorter step only raises the demand, which is clamped by max_steer.
+    const double remaining_s = target.back().s - matched_s;
+    if (!(remaining_s > kMinLookaheadM)) {
       return fail("elka pursuit: insufficient forward reference");
     }
+    const double effective_lookahead = std::min(lookahead, remaining_s);
+    const double effective_preview_s = matched_s + effective_lookahead;
     preview_segment = std::max(preview_segment, match_segment);
     while (preview_segment + 1 < target.size() &&
-           target[preview_segment].s < preview_s) {
+           target[preview_segment].s < effective_preview_s) {
       ++preview_segment;
     }
     const auto& b = target[preview_segment];
     const auto& a = target[preview_segment - 1];
-    const double t = geom::Clamp((preview_s - a.s) / (b.s - a.s), 0.0, 1.0);
+    const double t = geom::Clamp(
+        (effective_preview_s - a.s) / (b.s - a.s), 0.0, 1.0);
     const double dx = a.x + t * (b.x - a.x) - state.x;
     const double dy = a.y + t * (b.y - a.y) - state.y;
     const double forward = std::cos(state.theta) * dx + std::sin(state.theta) * dy;

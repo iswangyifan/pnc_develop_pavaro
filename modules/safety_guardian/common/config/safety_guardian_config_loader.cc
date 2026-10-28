@@ -1221,6 +1221,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         &planning_monitor.road_departure_predicted_occ_guardrail_enabled,
         line_num, error_message);
   }
+  if (key ==
+      "planning_monitor.road_departure_predicted_deduct_body_buffer") {
+    return ApplyBool(
+        key, value,
+        &planning_monitor.road_departure_predicted_deduct_body_buffer,
+        line_num, error_message);
+  }
   if (key == "planning_monitor.road_departure_prediction_report_ttc_sec") {
     return ApplyDouble(
         key, value,
@@ -1251,6 +1258,104 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value,
                        &planning_monitor.road_departure_toll_buffer_m,
                        line_num, error_message);
+  }
+  auto& curve_gate = planning_monitor.road_departure_curve_gate;
+  if (key == "planning_monitor.road_departure_curve_gate.enabled") {
+    return ApplyBool(key, value, &curve_gate.enabled, line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_curve_gate.enter_radius_m") {
+    return ApplyDouble(key, value, &curve_gate.enter_radius_m, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.road_departure_curve_gate.exit_radius_m") {
+    return ApplyDouble(key, value, &curve_gate.exit_radius_m, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.road_departure_curve_gate.lookahead_sec") {
+    return ApplyDouble(key, value, &curve_gate.lookahead_sec, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.road_departure_curve_gate.min_lookahead_m") {
+    return ApplyDouble(key, value, &curve_gate.min_lookahead_m, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.road_departure_curve_gate.max_lookahead_m") {
+    return ApplyDouble(key, value, &curve_gate.max_lookahead_m, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.road_departure_curve_gate.sub_window_m") {
+    return ApplyDouble(key, value, &curve_gate.sub_window_m, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.road_departure_curve_gate.enter_hold_sec") {
+    return ApplyDouble(key, value, &curve_gate.enter_hold_sec, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.road_departure_curve_gate.exit_hold_sec") {
+    return ApplyDouble(key, value, &curve_gate.exit_hold_sec, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.road_departure_curve_gate.lane_id_settle_sec") {
+    return ApplyDouble(key, value, &curve_gate.lane_id_settle_sec, line_num,
+                       error_message);
+  }
+  if (key == "planning_monitor.road_departure_curve_gate.invalid_hold_sec") {
+    return ApplyDouble(key, value, &curve_gate.invalid_hold_sec, line_num,
+                       error_message);
+  }
+  if (key ==
+      "planning_monitor.road_departure_curve_gate.max_predicted_exceed_m") {
+    return ApplyDouble(key, value, &curve_gate.max_predicted_exceed_m,
+                       line_num, error_message);
+  }
+  if (key ==
+      "planning_monitor.road_departure_curve_gate.use_planning_path_radius") {
+    return ApplyBool(key, value, &curve_gate.use_planning_path_radius,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_curve_gate.use_motion_radius") {
+    return ApplyBool(key, value, &curve_gate.use_motion_radius, line_num,
+                     error_message);
+  }
+  if (key ==
+      "planning_monitor.road_departure_curve_gate.motion_min_speed_mps") {
+    return ApplyDouble(key, value, &curve_gate.motion_min_speed_mps, line_num,
+                       error_message);
+  }
+  if (key ==
+      "planning_monitor.road_departure_curve_gate.extra_confirm_frames") {
+    return ApplySize(key, value, &curve_gate.extra_confirm_frames, line_num,
+                     error_message);
+  }
+  if (key == "planning_monitor.road_departure_leader_untrust_enabled") {
+    return ApplyBool(
+        key, value, &planning_monitor.road_departure_leader_untrust_enabled,
+        line_num, error_message);
+  }
+  if (key ==
+      "planning_monitor.road_departure_leader_untrust_min_beyond_m") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor.road_departure_leader_untrust_min_beyond_m,
+        line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_leader_untrust_forward_m") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor.road_departure_leader_untrust_forward_m, line_num,
+        error_message);
+  }
+  if (key == "planning_monitor.road_departure_leader_untrust_back_m") {
+    return ApplyDouble(
+        key, value, &planning_monitor.road_departure_leader_untrust_back_m,
+        line_num, error_message);
+  }
+  if (key ==
+      "planning_monitor.road_departure_leader_untrust_max_lead_range_m") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor.road_departure_leader_untrust_max_lead_range_m,
+        line_num, error_message);
   }
   if (key == "planning_monitor.hard_steering_enabled") {
     return ApplyBool(key, value, &planning_monitor.hard_steering_enabled,
@@ -2460,6 +2565,34 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "elka.evidence_hold_sec") {
     return ApplyDouble(key, value, &elka.evidence_hold_sec, line_num,
                        error_message);
+  }
+  if (key == "elka.publish_steer_filter_sec") {
+    return ApplyDouble(key, value, &elka.publish_steer_filter_sec, line_num,
+                       error_message);
+  }
+  if (key == "elka.pursuit_lookahead_sec") {
+    return ApplyDouble(key, value, &elka.pursuit_lookahead_sec, line_num,
+                       error_message);
+  }
+  if (key == "elka.max_pursuit_lookahead_m") {
+    return ApplyDouble(key, value, &elka.max_pursuit_lookahead_m, line_num,
+                       error_message);
+  }
+  if (key == "elka.max_target_delta_l_m") {
+    return ApplyDouble(key, value, &elka.max_target_delta_l_m, line_num,
+                       error_message);
+  }
+  if (key == "elka.heading_err_gain_scale") {
+    return ApplyDouble(key, value, &elka.heading_err_gain_scale, line_num,
+                       error_message);
+  }
+  if (key == "elka.min_confirm_frames") {
+    return ApplySize(key, value, &elka.min_confirm_frames, line_num,
+                     error_message);
+  }
+  if (key == "elka.handback_confirm_frames") {
+    return ApplySize(key, value, &elka.handback_confirm_frames, line_num,
+                     error_message);
   }
   if (key == "elka.brake_enabled") {
     return ApplyBool(key, value, &elka.brake_enabled, line_num, error_message);

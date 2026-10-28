@@ -524,7 +524,8 @@ double LateralTracker::ComputeEffectiveWheelbaseM(
 
 TrajectoryTrackingControl LateralTracker::Evaluate(
     const Frame& frame, const SelectedTrajectory& plan,
-    const LateralEscapeConfig& escape_config) {
+    const LateralEscapeConfig& escape_config,
+    const ElkaConfig& elka_config) {
   TrajectoryTrackingControl control;
   control.timestamp_sec = frame.timestamp_sec();
   control.trajectory_id = plan.trajectory_id;
@@ -535,6 +536,9 @@ TrajectoryTrackingControl LateralTracker::Evaluate(
     return control;
   }
   control.evaluated = true;
+  // ELKA is the only road-departure override; it gets its own heading gain
+  // scale and published-command smoothing without changing other maneuvers.
+  const bool is_elka = plan.source == RiskType::EGO_ROAD_DEPARTURE;
   if (plan.points.size() < 2) {
     Reset();
     control.rejection_reason = "insufficient maneuver trajectory";
@@ -608,8 +612,12 @@ TrajectoryTrackingControl LateralTracker::Evaluate(
       std::make_pair(std::fabs(current_speed_kph), std::fabs(lateral_error)));
   const double current_v_mps = pnc::Clamp(std::fabs(speed_mps),
                                           minimum_speed_protection_, 100.0);
-  const double heading_err_gain = heading_err_interpolation_->Interpolate(
+  double heading_err_gain = heading_err_interpolation_->Interpolate(
       std::fabs(current_speed_kph));
+  if (is_elka && std::isfinite(elka_config.heading_err_gain_scale) &&
+      elka_config.heading_err_gain_scale > geom::kEpsilon) {
+    heading_err_gain *= elka_config.heading_err_gain_scale;
+  }
 
   const double percent_scale =
       steer_ratio / max_steer_deg * 100.0;
@@ -707,6 +715,20 @@ TrajectoryTrackingControl LateralTracker::Evaluate(
   control.steering_rate_clamped =
       std::fabs(rate_limited - limited_steering_deg) > geom::kEpsilon;
   limited_steering_deg = rate_limited;
+  // ELKA publishes a lane-keeping correction, not a full lateral-escape
+  // maneuver. One first-order lag keeps the override from stepping between
+  // frames while the shared speed-scheduled rate table still bounds it.
+  const bool smooth_elka =
+      is_elka && has_previous_command_ &&
+      std::isfinite(elka_config.publish_steer_filter_sec) &&
+      elka_config.publish_steer_filter_sec > geom::kEpsilon &&
+      std::isfinite(rate_limit_origin_deg);
+  if (smooth_elka) {
+    const double alpha =
+        rate_dt / (elka_config.publish_steer_filter_sec + rate_dt);
+    limited_steering_deg = rate_limit_origin_deg +
+        alpha * (limited_steering_deg - rate_limit_origin_deg);
+  }
   const double steering_rate_degps =
       (limited_steering_deg - rate_limit_origin_deg) / rate_dt;
 

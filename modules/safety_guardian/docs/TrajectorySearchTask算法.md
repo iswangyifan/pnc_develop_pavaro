@@ -120,9 +120,16 @@ ELKA 和普通搜索共用前置 `lat_search_space`、LEAD 参考线和下游 Tr
 ELKA 每帧重新选择当前可通行区间内最接近 `elka.target_l_offset_m`（默认 0）的 l；空间放开时目标随之靠近参考线，不锁定上一帧目标。允许零横移时只纠正航向，普通避撞搜索的目标保持逻辑不变。
 LEAD 或可通行区间缺失、前向参考长度不足时放弃该候选，进入原搜索/制动回退。
 
-- 生成：偏移 LEAD 后，用 Pure Pursuit 每 0.2 s 更新控制量，按当前车速推演 3 s。预瞄距离为 `max(5 m, v × 1 s)`；每帧确定初始匹配位置后，匹配与预瞄索引只向前推进。
+- 生成：偏移 LEAD 后，用 Pure Pursuit 每 0.2 s 更新控制量，按当前车速推演 3 s。预瞄距离为 `max(5 m, v × elka.pursuit_lookahead_sec)`（默认 1.5 s；`<=0` 回退 1.0 s）；每帧确定初始匹配位置后，匹配与预瞄索引只向前推进。加长预瞄会让路径 turn-in 更缓、初始曲率与预瞄航向需求下降，代价是收敛略慢。
 - 起点：复用现有 stitch 距离 `max(v × 0.1 s, 0.5 m)` 和 `max_stitch_err_m` 门限，接续 l、l′、l″；首次或拼接失效时从当前自车位姿开始。保留现有五次多项式 stitch，增加 Pursuit 采样状态，支持两类路径切换。加载已跟踪的 Pursuit 路径时保留其几何，不重新拟合成五次多项式。
 - 限制：Pursuit 生成时使用 `ego_capability_limits.max_lateral_acceleration_mps2 × 0.95`，为下游弦长曲率校验预留余量；普通搜索和公共动力学校验仍使用完整能力上限，并保持转角、转角速度约束。旧 `elka.max_lateral_accel_mps2` 仅兼容读取。控制量在 0.2 s 内保持，圆弧积分点间距不超过 1 m，供原碰撞检查和实际跟踪使用。
+- ELKA 专用增益与平滑：Tracking 对 `source == EGO_ROAD_DEPARTURE` 的方向盘角，(1) 航向项乘 `elka.heading_err_gain_scale`（默认 0.5，≤0 关闭），只降低 ELKA 的预瞄航向贡献；(2) 在共享速率表之后再加一级一阶惯性 `elka.publish_steer_filter_sec`（默认 0.10 s，≤0 关闭）。速率表仍是硬上限；两项都只作用于 ELKA，不改变其他横向避让。
+- 弯道门控：`planning_monitor.road_departure_curve_gate.*` 用**自车车道中心线**（优先级：完整 `lane_center_<id>` → 规划参考线 `reference_line_<id>` → 4 s 投影 → 道路边界；时间窗 `clamp(v*4 s, 30 m, 40 m)`、子窗 10 m）判弯，而不是道路边界；直道/领航车变道时 R≈∞，不影响 ELKA。弯道内只有“**仅预测通道命中 + 当前车身未越界 + |exceed| < 0.3 m + 越界在弯道内侧（右弯右侧/左弯左侧）**”时，把道路偏离证据压回 WARNING（ELKA 不 arm，HMI 告警保留）；当前车身越界或预测越界较大仍按原逻辑升级。`lane_id` 切换或中心线丢失时保持上一状态，避免接缝假曲率；无任何几何时门控关闭，ELKA 保持原升级逻辑（安全优先）。
+  - **半径取 `min(子窗次小 R, 全窗净转角 R)`**：低速时窗口只有 `min_lookahead_m`，子窗样本很少，次小值会随边界/中心线重采样逐帧跳动，导致进入确认被反复清零（`curve_gate=arming`）而恰好错过 ELKA 首帧 arming。全窗净转角对平均曲率单调，取两者较小值在不降低灵敏度的前提下消除该抖动。
+  - **`enter_hold_sec` 默认 0**：ELKA 在首个 IMMINENT 帧就 arm 且自身没有确认帧，进入侧的确认时间只会让门控永远晚一步；滞回只保留在退出侧（`exit_hold_sec`）。死区（`enter_radius_m < R < exit_radius_m`）不再清零 `enter_since_sec`，只有持续直道满 `exit_hold_sec` 才清进度。
+  - **ego lane id 回退**：主功能车道中心线选择失败（`selected_points=0`）时 `EgoModel::has_ego_lane_id` 为 false，但 EM 仍发布 `lane_center_*`；门控改用距自车最近（考虑中心线被截断在车头、按首段延长算距离）且偏移 ≤5 m 的 `lane_center_<id>`，避免退化到抖动的道路边界。
+  - **压制发生在 min_alarm_hold 之后**：告警保持会把上一帧的 `predicted_ttc_sec` 回填，若只压 raw 结果，保持窗内的帧仍可能升到 IMMINENT 再次 arm ELKA。`TriggeredIssueHold` 同时保留 `current_body_hit` / `exceed_m`，因此保持帧不会被误判成“小越界”而压掉真实的车身越界。
+  - 门控状态发布到 debug（`road_departure`：`gate_active` / `radius_m` / `arming_sec` / `geometry_source` / `inside_side` / `capped` / `cap_reason`），issue reason 也带 `curve_gate=...` 与 `r=..m`。
 - 校验：通过 `EvaluateLateralEscapeOptionWithDynamics` 的可选已生成路径入口，完整复用现有碰撞与动力学检查；不叠加第二次横移。障碍物过滤、buffer、距离上限、运动/静物时间上限均保持原样，3 s 仅指候选生成时域。
 - 选择：通过则直接发布，保留共享 FSM 和纵向刹车/停稳保持；不因存在其他碰撞风险而跳过 ELKA 校验。失败则搜索其他目标 l，不能被“仅道路偏离”挡在 BRAKE_ONLY，也不重新 HOLD 已被拒绝的 ELKA 路径；其拼接起始状态仍可用于普通搜索。
 - 门限：首次进入仍要求当前道路偏离至少 IMMINENT，WARNING 或历史证据不能开启新一轮 ELKA。成功接管且 followed Pursuit 有效后，只要共享 FSM 仍为 ACTIVE（包括 WARNING、证据暂缺或等待退出确认），每帧更新目标 l，并从原 stitch 起点生成完整 3 s 路径。续规划保持当前风险等级，不补造 IMMINENT 证据；FSM 正常退出、跟踪丢失、开关关闭或候选失败后清除 ELKA 状态。校验失败进入原搜索回退，不 HOLD 被拒绝的路径；原路径确有碰撞且无替代路径时仍保留制动兜底。`elka.target_l_slew_mps`、`centerline_fallback`、`evidence_hold_sec`、`max_active_sec` 保留配置解析兼容。取消固定接管超时，交还由主功能安全确认决定；可选完成退出保留，实际 Stanley 控制器及其周期不变。

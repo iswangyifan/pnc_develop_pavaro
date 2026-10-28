@@ -1,0 +1,62 @@
+/******************************************************************************
+ * Copyright 2023 The DeepWay Authors. All Rights Reserved.
+ *****************************************************************************/
+
+#ifndef SAFETY_GUARDIAN_COMMON_DEBUG_ROAD_DEPARTURE_DEBUG_H_
+#define SAFETY_GUARDIAN_COMMON_DEBUG_ROAD_DEPARTURE_DEBUG_H_
+
+#include <cstdint>
+#include <string>
+
+namespace deepway {
+namespace safety_guardian {
+
+// Curve gate state for the predicted road-departure channel
+// (PlanningMonitorTask::UpdateCurveGate).
+//
+// The gate caps a predicted-only, small, inside-of-turn departure at WARNING so
+// ELKA cannot arm on a normal long-wheelbase corner cut. A missed suppression
+// used to be diagnosable only from the free-text issue reason; publishing the
+// radius, the arming progress and the cap decision makes it observable in the
+// JSONL.
+struct RoadDepartureDebug {
+  bool gate_enabled = false;
+  bool gate_active = false;
+  // Radius estimation of the ego-lane geometry ahead.
+  bool radius_valid = false;
+  double radius_m = 0.0;
+  int lane_id = 0;
+  bool has_lane_id = false;
+  // 1 lane center, 2 lane reference line, 3 right boundary, 4 left boundary,
+  // 5 4 s projected trajectory, 0 none.
+  int geometry_source = 0;
+  // +1 left turn, -1 right turn, 0 unknown / straight.
+  int inside_side = 0;
+  // Seconds the radius has been continuously below enter_radius_m; 0 when not
+  // arming. Reaching enter_hold_sec turns gate_active on.
+  double arming_sec = 0.0;
+  // Cap decision of this frame: true only when the departure was capped.
+  bool capped = false;
+  // ok / off / arming / no_geometry / outside / body_hit / large_exceed.
+  std::string cap_reason;
+  // LEAD-crossed boundary untrust. `leader_untrust_side` is "left"/"right"/""
+  // and names the side whose physical road boundary was declared untrusted
+  // because the LEAD is already well beyond it. The window fields describe
+  // where that decision applies (ego-frame x, metres).
+  bool leader_untrust_enabled = false;
+  std::string leader_untrust_side;
+  double leader_untrust_begin_m = 0.0;
+  double leader_untrust_end_m = 0.0;
+  double leader_untrust_beyond_m = 0.0;
+  double leader_x_m = 0.0;
+  double leader_y_m = 0.0;
+  bool leader_valid = false;
+  // True when this frame's reported road departure was capped to WARNING
+  // because its side is untrusted.
+  bool geometry_untrusted = false;
+};
+
+}  // namespace safety_guardian
+}  // namespace deepway
+
+#endif  // SAFETY_GUARDIAN_COMMON_DEBUG_ROAD_DEPARTURE_DEBUG_H_

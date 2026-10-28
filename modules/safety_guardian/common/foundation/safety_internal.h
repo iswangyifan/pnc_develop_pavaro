@@ -66,6 +66,11 @@ class SafetyInternal {
   bool lateral_avoidance_started = false;
   // Entry-time IMMINENT+ road departure bypasses the tight-curve steering gate.
   bool road_departure_on_active_entry = false;
+  // Latched while the current avoidance episode is driven by an ELKA path
+  // (followed path source == EGO_ROAD_DEPARTURE). Survives frames where ELKA
+  // falls back and publishes no path, so the handback budget does not flicker
+  // between ELKA's and the shared lateral-avoidance value. Cleared on IDLE.
+  bool elka_episode = false;
   double tight_curve_clear_since = -1.0;
   double tight_curve_last_time = -1.0;
   double tight_curve_min_radius_m = 0.0;
@@ -102,6 +107,9 @@ class SafetyInternal {
     if (path.valid && IsLateralEscapeType(path.type)) {
       lateral_avoidance_started = true;
     }
+    if (path.valid && path.source == RiskType::EGO_ROAD_DEPARTURE) {
+      elka_episode = true;
+    }
   }
   void clear_followed_escape_path() {
     followed_escape_path_ = FollowedEscapePath{};
@@ -113,6 +121,7 @@ class SafetyInternal {
     if (state == SearchFsmState::IDLE) {
       lateral_avoidance_started = false;
       road_departure_on_active_entry = false;
+      elka_episode = false;
       forward_stop_hold = ForwardStopHold{};
     }
   }
@@ -126,6 +135,7 @@ class SafetyInternal {
     forward_stop_hold = ForwardStopHold{};
     lateral_avoidance_started = false;
     road_departure_on_active_entry = false;
+    elka_episode = false;
     followed_escape_path_ = FollowedEscapePath{};
     search_fsm_state_ = SearchFsmState::IDLE;
     search_fsm_mode_ = SearchFsmMode::NONE;

@@ -10,6 +10,7 @@
 
 #include "common/config/safety_guardian_config.h"
 #include "common/frame/frame.h"
+#include "common/world/leader_boundary_untrust.h"
 #include "tasks/risk/planning/planning_monitor_check.h"
 
 namespace deepway {
@@ -20,9 +21,22 @@ class PlannerRoadDepartureCheck {
   PlannerRoadDepartureCheck() = default;
 
   void Reset();
+  // predicted_body_buffer_m: ego_geometry.collision_buffer_m, already baked
+  // into the yaw-rate predicted body corners. With
+  // config.road_departure_predicted_deduct_body_buffer it is subtracted from the
+  // predicted margins and the reported exceed so the comparison uses the true
+  // body outline. Pass 0 to keep the legacy inflated-corner behaviour.
   PlanningMonitorCheckResult Check(const Frame& frame,
                                    const PlanningMonitorConfig& config,
-                                   double ego_half_width_m);
+                                   double ego_half_width_m,
+                                   double predicted_body_buffer_m);
+
+  // LEAD-crossed boundary untrust evaluated by the last Check(). Reported by
+  // PlanningMonitorTask through the road_departure debug block so a missed
+  // alarm can be explained without re-deriving the geometry.
+  const BoundaryUntrustWindow& leader_untrust() const {
+    return leader_untrust_;
+  }
 
  private:
   struct BoundaryHit {
@@ -63,11 +77,13 @@ class PlannerRoadDepartureCheck {
   bool EvaluatePredictedDeparture(const Frame& frame,
                                   const PlanningMonitorConfig& config,
                                   const std::vector<BoundaryHit>& hits,
-                                  double ego_half_width_m, std::string* side,
-                                  double* exceed_m, double* ttc_sec,
-                                  std::string* source) const;
+                                  double ego_half_width_m,
+                                  double predicted_body_buffer_m,
+                                  std::string* side, double* exceed_m,
+                                  double* ttc_sec, std::string* source) const;
 
   std::size_t consecutive_hit_frames_ = 0;
+  BoundaryUntrustWindow leader_untrust_;
 };
 
 }  // namespace safety_guardian

@@ -5,7 +5,9 @@
 #ifndef SAFETY_GUARDIAN_TASKS_RISK_PLANNING_PLANNING_MONITOR_TASK_H_
 #define SAFETY_GUARDIAN_TASKS_RISK_PLANNING_PLANNING_MONITOR_TASK_H_
 
+#include <cstdint>
 #include <memory>
+#include <string>
 
 #include "common/safety_codriver/min_alarm_hold.h"
 #include "tasks/risk/planning/planner_crosslane_check.h"
@@ -33,6 +35,42 @@ class PlanningMonitorTask : public Task {
   PlanningMonitorCheckResult HoldIssue(
       TriggeredIssueHold<PlanningMonitorCheckResult>* hold,
       const PlanningMonitorCheckResult& raw, double timestamp_sec);
+  // Stateful curve gate for the predicted road-departure channel. Returns true
+  // while the ego-lane centerline ahead is a curve (with hysteresis and lane-id
+  // hand-over hold).
+  bool UpdateCurveGate(const Frame& frame,
+                       const RoadDepartureCurveGateConfig& config);
+  // Publishes the curve gate state and this frame's cap decision so a missed
+  // suppression can be diagnosed from the debug JSONL instead of the reason.
+  void FillRoadDepartureDebug(Frame* frame, bool gate_active,
+                              const std::string& cap_reason,
+                              bool geometry_untrusted) const;
+
+  struct CurveGateState {
+    bool active = false;
+    bool has_lane_id = false;
+    int32_t lane_id = 0;
+    double lane_id_change_sec = -1.0;
+    double enter_since_sec = -1.0;
+    double exit_since_sec = -1.0;
+    double last_valid_sec = -1.0;
+    // +1 left turn, -1 right turn, 0 unknown/straight. The gate only caps the
+    // departure on the inside of the turn (inner corner cut).
+    int inside_side = 0;
+    // 1 lane center, 2 lane reference line, 3 right boundary, 4 left boundary,
+    // 5 4 s projected trajectory, 6 planning path curvature, 7 ego motion
+    // curvature (v / |yaw rate|), 0 none.
+    int source = 0;
+    // Consecutive frames the instantaneous sources (6/7) stayed inside
+    // enter_radius_m; debounces single-sample yaw-rate noise.
+    std::size_t extra_curve_frames = 0;
+    // Last valid radius used for the enter/exit decision (m). Diagnostic only:
+    // it is surfaced in the road-departure reason so an "arming" frame can be
+    // told apart from a real straight-road frame without a rebuild.
+    bool radius_valid = false;
+    double radius_m = 0.0;
+  };
+  CurveGateState curve_gate_;
 
   PlannerSwayCheck sway_check_;
   PlannerCrosslaneCheck crosslane_check_;

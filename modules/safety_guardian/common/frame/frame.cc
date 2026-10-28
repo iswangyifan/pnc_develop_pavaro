@@ -22,6 +22,7 @@ bool Frame::Init(uint64_t sequence_num, double timestamp_sec,
   collision_event_debug_ = CollisionEventDebugList{};
   task_trace_debug_ = TaskTraceDebugList{};
   planner_sway_debug_ = PlannerSwayDebug{};
+  road_departure_debug_ = RoadDepartureDebug{};
   process_time_ms_ = 0.0;
   return true;
 }

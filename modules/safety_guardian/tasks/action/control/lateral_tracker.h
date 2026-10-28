@@ -26,7 +26,8 @@ class LateralTracker {
   TrajectoryTrackingControl Evaluate(
       const Frame& frame,
       const SelectedTrajectory& trajectory,
-      const LateralEscapeConfig& escape_config);
+      const LateralEscapeConfig& escape_config,
+      const ElkaConfig& elka_config = ElkaConfig{});
 
   bool Init(const deepway::control::StanleyControllerConf& conf);
   void Reset();

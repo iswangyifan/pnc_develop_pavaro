@@ -26,6 +26,10 @@ struct FollowedEscapePath {
   double origin_world_heading = 0.0;
   double deceleration_mps2 = 0.0;
   ResponseTrajectoryType type = ResponseTrajectoryType::NONE;
+  // Risk that produced this path (SelectedTrajectory.source). The shared FSM
+  // uses it to apply ELKA's own handback confirmation budget:
+  // EGO_ROAD_DEPARTURE = the path came from ELKA.
+  RiskType source = RiskType::UNKNOWN;
   int direction = 0;
   double lateral_shift_m = 0.0;
   bool sticky_target_valid = false;

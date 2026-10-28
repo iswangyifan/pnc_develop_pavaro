@@ -552,11 +552,23 @@ SearchFsmState UpdateSearchFsm(Frame& frame, SafetyInternal* internal,
     return SearchFsmState::ACTIVE;
   }
   internal->note_planning_clear_exit_frame(frame.sequence_num());
-  const std::size_t required = std::max<std::size_t>(
-      1U, config.lateral_escape.planning_clear_confirm_frames);
+  // ELKA keeps the ego on the LEAD reference and is triggered by road
+  // departure rather than by an obstacle on the planning path, so it gets its
+  // own handback budget: the lateral-avoidance value is sized for the
+  // obstacle-free planning path and would pin an ELKA correction in SEARCH
+  // long after the predicted corner cut has cleared. The override only applies
+  // while the followed path was published by ELKA; 0 keeps the shared value.
+  const bool elka_episode = internal->elka_episode;
+  const std::size_t confirm_frames =
+      elka_episode && config.elka.handback_confirm_frames > 0
+          ? config.elka.handback_confirm_frames
+          : config.lateral_escape.planning_clear_confirm_frames;
+  const std::size_t required = std::max<std::size_t>(1U, confirm_frames);
   if (internal->planning_clear_exit_count() < required) {
     internal->set_search_fsm_reason(
-        "keep avoidance: waiting planning-clear confirm frames");
+        elka_episode && config.elka.handback_confirm_frames > 0
+            ? "keep avoidance: waiting planning-clear confirm frames (elka)"
+            : "keep avoidance: waiting planning-clear confirm frames");
     return SearchFsmState::ACTIVE;
   }
   internal->clear_followed_escape_path();
