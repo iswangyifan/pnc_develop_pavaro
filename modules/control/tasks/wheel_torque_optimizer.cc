@@ -705,11 +705,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   // 退出坡停状态后，继续增加轮扭矩，同时释放EPB
   if (!was_in_lane_break_hold_mode && is_in_lane_break_hold_mode_) {
     slope_stop_enter_time_ = pnc::Time::NowInSeconds();
-    slope_stop_epb_applied_ = false;
-    slope_stop_epb_release_pending_ = false;
-    slope_stop_epb_feedback_time_ = 0.0;
-    slope_stop_epb_hold_active_ = false;
-    AINFO << "Slope stop logic entered, start EPB timer.";
+    // 仅在 EPB 未被控制自主拉起时重置，避免起步阶段频繁切换 hold 模式导致
+    // 待释放标记被清零，造成 EPB 无法由控制侧解除。
+    if (!slope_stop_epb_release_pending_) {
+      slope_stop_epb_applied_ = false;
+      slope_stop_epb_release_pending_ = false;
+      slope_stop_epb_feedback_time_ = 0.0;
+      slope_stop_epb_hold_active_ = false;
+    }
+    AINFO << "Slope stop logic entered, start EPB timer, release_pending: "
+          << slope_stop_epb_release_pending_;
   }
 
   constexpr double kSlopeStopEpbApplyDelay = 90.0;
@@ -746,9 +751,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   if (was_in_lane_break_hold_mode && !is_in_lane_break_hold_mode_) {
-    cmd->mutable_vehicle_body_control()->set_epb_request(
-        pnc::EpbRequest::RELEASE);
-    slope_stop_epb_release_pending_ = slope_stop_epb_applied_;
+    // 退出坡停 hold 模式。如果控制自主拉过 EPB，始终保持 release_pending
+    // 标记，等待档位变为 D 后再通过下方释放循环完成带坡道补偿的释放。
+    // 使用 ||= 语义防止起步阶段 hold 频繁切换导致 release_pending 被清零。
+    slope_stop_epb_release_pending_ =
+        slope_stop_epb_release_pending_ || slope_stop_epb_applied_;
     slope_stop_epb_applied_ = false;
     if (!slope_stop_epb_release_pending_) {
       slope_stop_enter_time_ = 0.0;
@@ -757,8 +764,15 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
 
   if (slope_stop_epb_release_pending_) {
-    cmd->mutable_vehicle_body_control()->set_epb_request(
-        pnc::EpbRequest::RELEASE);
+    // 仅在档位为 D 档时才实际下发 RELEASE 并做坡道补偿，避免非 D 档松手刹溜车。
+    const bool gear_is_d =
+        local_view.chassis_info->gear_info().has_gearbox_actual() &&
+        local_view.chassis_info->gear_info().gearbox_actual() ==
+            pnc::GearPosition::GEAR_D;
+    if (gear_is_d) {
+      cmd->mutable_vehicle_body_control()->set_epb_request(
+          pnc::EpbRequest::RELEASE);
+    }
     if (local_view.chassis_info->brake_info().has_epb_status() &&
         local_view.chassis_info->brake_info().epb_status() ==
             pnc::BrakeInfo::RELEASED) {
@@ -767,7 +781,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       slope_stop_epb_feedback_time_ = 0.0;
       slope_stop_epb_hold_active_ = false;
       AINFO << "EPB released, resume increasing wheel torque.";
-    } else {
+    } else if (gear_is_d) {
+      // 仅在 D 档且等待释放期间做坡道补偿，非 D 档时 EPB 保持施加无需补偿。
       double vehicle_pitch_angle =
       pnc::Clamp(pnc::TruckStateProvider::pitch(), -0.05, 0.05);
       vehicle_pitch_angle = pitch_angle_filter_.Filter(vehicle_pitch_angle);
