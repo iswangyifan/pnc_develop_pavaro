@@ -782,14 +782,22 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
     }
   }
 
+  // 距自车第二近的前车候选：由前车查找函数出参填充；有值时随 PropagateOneStep 参与 CACC 加速度取 min。
+  std::pair<std::string, LonState> second_lead;
+  second_lead.first.clear();
+  second_lead.second = LonState(1e6, 0.0, 0.0);
+
   if (turn_radius < 50.0 && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
-    if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle, lc_avoid_target_id, platoon_only)) {
+    if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle, lc_avoid_target_id, platoon_only,
+                                        &second_lead)) {
       leading_vehicle.first.clear();
       leading_vehicle.second = LonState(1e6, 0.0, 0.0);
     }
   } else {
-    if (!FindEgosLeadingVehicle(frame, initial_point, target_ref_line, action, &leading_vehicle, scenario)) {
-      if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle, lc_avoid_target_id, platoon_only)) {
+    if (!FindEgosLeadingVehicle(frame, initial_point, target_ref_line, action, &leading_vehicle, scenario,
+                                &second_lead)) {
+      if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle, lc_avoid_target_id, platoon_only,
+                                          &second_lead)) {
         leading_vehicle.first.clear();
         leading_vehicle.second = LonState(1e6, 0.0, 0.0);
       }
@@ -909,7 +917,8 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
                         leading_vehicle.second, &last_control, &next_state, use_cacc, lat_track_offset_,
                         leading_vehicle.first, /*perception_acc=*/0.0,
                         /*is_rear=*/false, /*is_cacc_forward=*/false, /*use_path_theta=*/true,
-                        /*platoon_only=*/platoon_only, /*lc_avoid_target_id=*/lc_avoid_target_id)) return false;
+                        /*platoon_only=*/platoon_only, /*lc_avoid_target_id=*/lc_avoid_target_id,
+                        /*second_leading=*/&second_lead)) return false;
 
   CandidateTrajectoryPoint next_point;
   auto* path_pt = next_point.mutable_path_point();

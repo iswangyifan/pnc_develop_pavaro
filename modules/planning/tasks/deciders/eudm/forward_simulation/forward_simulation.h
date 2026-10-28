@@ -238,7 +238,8 @@ class ForwardSimulation {
                         bool use_cacc = false, double lat_track_offset = 0.0, const std::string& leading_id = "",
                         double perception_acc = 0.0, bool is_rear = false,
                         bool is_cacc_forward = false, bool use_path_theta = false, bool platoon_only = false,
-                        const std::string& lc_avoid_target_id = "");
+                        const std::string& lc_avoid_target_id = "",
+                        const std::pair<std::string, LonState>* const second_leading = nullptr);
 
   // Nearest social vehicle on the lane-change side (side_sign: +1 left, -1 right) by init_box;
   // distance via best_dist, nullptr if none.
@@ -264,15 +265,19 @@ class ForwardSimulation {
 
   const std::shared_ptr<ReferenceLineInfo> GetTargetRefLine(const DcpAction& action, Frame* const frame);
 
+  // second_leading_vehicle：距自车第二近的前车候选（id + state(s,v,a)），仅作输出观察，默认不参与决策；
+  // second_leading_vehicle->first 为空表示无次近目标。
   bool FindEgosLeadingVehicle(Frame* const frame, const CandidateTrajectoryPoint& initial_point,
                               const std::shared_ptr<ReferenceLineInfo>& target_ref_line, const DcpAction& action,
                               std::pair<std::string, LonState>* const leading_vehicle,
-                              EudmScenario* const scenario = nullptr);
+                              EudmScenario* const scenario = nullptr,
+                              std::pair<std::string, LonState>* const second_leading_vehicle = nullptr);
 
   bool FindLeadVehicleOnLeaderRefLine(Frame* const frame, const CandidateTrajectoryPoint& initial_point,
                                       std::pair<std::string, LonState>* const leading_vehicle,
                                       const std::string& lc_avoid_target_id = std::string(),
-                                      bool platoon_only = false);
+                                      bool platoon_only = false,
+                                      std::pair<std::string, LonState>* const second_leading_vehicle = nullptr);
 
   void FindObstsLeadingVehicle(size_t index, const std::vector<ObstacleInfo>& obst_vec,
                                const std::shared_ptr<ReferenceLineInfo>& current_ref_line,
