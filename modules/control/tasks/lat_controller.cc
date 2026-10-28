@@ -1090,7 +1090,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20261022.193555;
+    (*nv_ptr_)["lat_controller_version"] = 20261026.193555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = vehicle_x;
@@ -2292,6 +2292,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
 
   // zjc@20260907 Limit error-comp when serpentine‑driving at high-speed
   // zjc@20260909 Add steer-slope to the serpentine‑driving judgment conditions
+  // zjc@20261026 Add safety_guardian ego_sway_warn to the serpentine‑driving judgment conditions
   // 判断产生画龙
   serpentine_params_.kappa_thresh = 1e-3;
   serpentine_params_.window_frame_cnt = 300U;
@@ -2318,9 +2319,15 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     serpentine_detector_.Reset();
   }
 
+  int safety_sway_warn_status = 0;
+  if (local_view.safety_guardian.get() != nullptr && local_view.safety_guardian->has_alarms()) {
+    safety_sway_warn_status = local_view.safety_guardian->alarms().ego_sway_warn();
+  }
+  AINFO << "safety_sway_warn_status: " << safety_sway_warn_status;
+
   // 画龙时减小补偿
   double target_error_comp_factor = 1.0;
-  if (is_serpentine_driving) {
+  if (is_serpentine_driving || safety_sway_warn_status > 0) {
     if (std::abs(max_kappa) < 5e-4) {
       target_error_comp_factor = 0.2;
       if (std::abs(steer_cmd_error) < std::abs(steer_heading_error_lookahead)) {
