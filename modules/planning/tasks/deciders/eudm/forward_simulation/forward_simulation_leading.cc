@@ -85,6 +85,12 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
     constexpr double kMinLateralSpeed = 0.0;
     constexpr double kEpsL = -0.05;
 
+    // 大曲率弯道（转弯半径 ≤ 120m）下盒体几何误差大，供 not_in_front 判前过滤旁路使用（与下方 No_inlane 滤除的旁路口径一致）。
+    const double ego_step_kappa = initial_point.path_point().kappa();
+    const double ego_step_turn_radius = std::abs(ego_step_kappa) > pnc::kMathEpsilon
+        ? 1.0 / std::abs(ego_step_kappa) : std::numeric_limits<double>::max();
+    const bool ego_on_sharp_curve = ego_step_turn_radius <= 120.0;
+
     bool found = false;
     double min_longi_dist = std::numeric_limits<double>::max();
     std::string min_obst_id;
@@ -104,7 +110,25 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           // 行人：放宽“在前方”判定
           in_front_tol = 0.4;
         }
-        if (!IsObstacleInFront(ego_box, obs.bounding_box, in_front_tol)) continue;
+        if (!IsObstacleInFront(ego_box, obs.bounding_box, in_front_tol)) {
+          // 大曲率弯道上，牵引车+挂车组合盒与顺弧行驶的前车做盒体“在前方”判定会误杀前车，跳过该过滤，
+          // 前后关系交由后续 SL 纵向判定（behind_front_edge / fully_behind_ego）。急弯锁存位 sharp_turn_active_
+          // 覆盖进出弯阶段曲率尚未把自车点 kappa 推到阈值内的窗口。
+          if (ego_on_sharp_curve || sharp_turn_active_) {
+            if (FLAGS_enable_eudm_debug_print) {
+              AINFO << "[EUDM/ForwardSim] FindLeadingOnLane bypass lane=" << lane_id << " obs=" << obs.obst_id
+                    << " group=" << kv.first << " why=not_in_front_on_curve radius=" << ego_step_turn_radius
+                    << " sharp_turn_active=" << sharp_turn_active_;
+            }
+          } else {
+            if (FLAGS_enable_eudm_debug_print) {
+              AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
+                    << " group=" << kv.first << " why=not_in_front v=" << obs.pt.v() << " tol=" << in_front_tol
+                    << " radius=" << ego_step_turn_radius << " sharp_turn_active=" << sharp_turn_active_;
+            }
+            continue;
+          }
+        }
         // 锥桶：自车已贴近领航车历史轨迹参考线（|l|<0.2m）时，前方锥桶多是领航车刚绕开的施工/占道锥桶，沿参考线还会投影在自车前面，不能把它当自车前车，直接跳过。
         if (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE || 
             obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
@@ -112,7 +136,13 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           if (platoon_ref_line != nullptr) {
             pnc::SLPoint ego_platoon_sl;
             if (platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_platoon_sl) && 
-                std::fabs(ego_platoon_sl.l()) < 0.2) continue;
+                std::fabs(ego_platoon_sl.l()) < 0.2) {
+              if (FLAGS_enable_eudm_debug_print) {
+                AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
+                      << " group=" << kv.first << " why=cone_ego_on_leader_line ego_l_on_leader=" << ego_platoon_sl.l();
+              }
+              continue;
+            }
           }
         }
         // Project the obstacle's bounding box onto this lane's reference line.
@@ -120,7 +150,13 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
         SLBoundary obs_sl_on_lane;
         if (kv.first == lane_ref_line->reference_line().id()) {
           obs_sl_on_lane = obs.sl_boundary;
-        } else if (!lane_ref_line->reference_line().GetSLBoundaryFast(obs.bounding_box, &obs_sl_on_lane)) continue;
+        } else if (!lane_ref_line->reference_line().GetSLBoundaryFast(obs.bounding_box, &obs_sl_on_lane)) {
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
+                  << " group=" << kv.first << " why=sl_project_fail";
+          }
+          continue;
+        }
 
         const double obs_l_min = obs_sl_on_lane.start_l();
         const double obs_l_max = obs_sl_on_lane.end_l();
@@ -129,13 +165,33 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
         double longi_dist = obs_sl_on_lane.start_s() - ego_sl_boundary.end_s();
 
         // 后方容差随目标车长缩放：允许 obs 前缘落后自车前缘至多 obs.length
-        if (longi_dist <= -obs.length) continue;
+        if (longi_dist <= -obs.length) {
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
+                  << " group=" << kv.first << " why=behind_front_edge longi=" << longi_dist
+                  << " obs_len=" << obs.length;
+          }
+          continue;
+        }
         // Obstacle must have its rear edge ahead of ego's rear edge, so vehicles that are fully behind the ego are
         // excluded.
-        if (obs_sl_on_lane.end_s() < ego_sl_boundary.end_s()) continue;
+        if (obs_sl_on_lane.end_s() < ego_sl_boundary.end_s()) {
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
+                  << " group=" << kv.first << " why=fully_behind_ego obs_s=[" << obs_sl_on_lane.start_s() << ","
+                  << obs_sl_on_lane.end_s() << "] ego_end_s=" << ego_sl_boundary.end_s();
+          }
+          continue;
+        }
         if ((obs_sl_on_lane.start_l() >= ego_sl_boundary.end_l() + lateral_range ||
             obs_sl_on_lane.end_l() <= ego_sl_boundary.start_l() - lateral_range) &&
             obs_sl_on_lane.start_s() >= ego_sl_boundary.end_s()) {
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
+                  << " group=" << kv.first << " why=lateral_out_of_ego_range obs_l=[" << obs_sl_on_lane.start_l()
+                  << "," << obs_sl_on_lane.end_l() << "] ego_l=[" << ego_sl_boundary.start_l() << ","
+                  << ego_sl_boundary.end_l() << "] lat_range=" << lateral_range << " longi=" << longi_dist;
+          }
           continue;
         }
         if (kv.first != lane_id) {
@@ -149,6 +205,12 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
             const double kappa = plannig_start_point_.path_point().kappa();
             const double turn_radius = std::abs(kappa) > pnc::kMathEpsilon ? 1.0 / std::abs(kappa) : std::numeric_limits<double>::max();
             if (turn_radius > 80.0 && ego_sl_boundary.start_l() > -lane_half_width && ego_sl_boundary.end_l() < lane_half_width) {
+              if (FLAGS_enable_eudm_debug_print) {
+                AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
+                      << " group=" << kv.first << " why=no_inlane_straight obs_l=[" << obs_l_min << "," << obs_l_max
+                      << "] half_w=" << lane_half_width << " ego_l=[" << ego_sl_boundary.start_l() << ","
+                      << ego_sl_boundary.end_l() << "] turn_radius=" << turn_radius;
+              }
               continue;
             }
           }
@@ -162,13 +224,26 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           const double signed_angle = pnc::NormalizeAngle(obs.pt.path_point().theta() - lane_heading);
 
           // Exclude oncoming / cross traffic (heading opposite to lane).
-          if (std::fabs(signed_angle) >= M_PI / 2.0) continue;
+          if (std::fabs(signed_angle) >= M_PI / 2.0) {
+            if (FLAGS_enable_eudm_debug_print) {
+              AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
+                    << " group=" << kv.first << " why=oncoming signed_angle=" << signed_angle;
+            }
+            continue;
+          }
           // Lateral velocity of the obstacle relative to the lane direction.
           const double lat_vel = obs.pt.v() * std::sin(signed_angle);
           // Cutting-in tendency: the lateral velocity must be large enough (so slow / parallel-but-straddling vehicles are
           // not counted) and must point from the obstacle's side toward the lane centerline, i.e. obs_l_center and
           // signed_angle have opposite signs.
-          if (std::fabs(lat_vel) <= kMinLateralSpeed || (obs_l_center * signed_angle) >= 0.0) continue;
+          if (std::fabs(lat_vel) <= kMinLateralSpeed || (obs_l_center * signed_angle) >= 0.0) {
+            if (FLAGS_enable_eudm_debug_print) {
+              AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
+                    << " group=" << kv.first << " why=no_cutin_tendency lat_vel=" << lat_vel
+                    << " obs_l_center=" << obs_l_center << " signed_angle=" << signed_angle;
+            }
+            continue;
+          }
         }
 
         if (longi_dist < min_longi_dist) {
@@ -200,16 +275,21 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
   bool found_ego_lane = find_leading_on_lane(ego_lane_id, &ego_lane_leading);
 
   // If PLATOON_FOLLOWING + CONSERVATIVE + leader is lane-changing,ignore the vehicle directly ahead in the ego lane.
-  if (found_ego_lane && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && 
-      action.lon_action() == EudmLonAction::CONSERVATIVE &&
-      LeadVehicle::Instance()->is_valided() && LeadVehicle::Instance()->is_lane_change()) {
-    found_ego_lane = false;
-  }
+  // if (found_ego_lane && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && 
+  //     action.lon_action() == EudmLonAction::CONSERVATIVE &&
+  //     LeadVehicle::Instance()->is_valided() && LeadVehicle::Instance()->is_lane_change()) {
+  //   found_ego_lane = false;
+  // }
   //If ego lane leading vehicle is the lead vehicle, return immediately
   if (found_ego_lane && LeadVehicle::Instance()->is_valided() && LeadVehicle::Instance()->obstacle_ptr() != nullptr &&
       ego_lane_leading.first == LeadVehicle::Instance()->obstacle_ptr()->id() &&
       !LeadVehicle::Instance()->is_lane_change()) {
     *leading_vehicle = ego_lane_leading;
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] FindEgosLeadingVehicle: final leading_id=" << leading_vehicle->first
+            << " state(s,v,a)=" << leading_vehicle->second(0) << "," << leading_vehicle->second(1)
+            << "," << leading_vehicle->second(2) << " path=ego_lane_is_lead";
+    }
     return true;
   }
 
@@ -264,7 +344,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] FindEgosLeadingVehicle: final leading_id=" << leading_vehicle->first
             << " state(s,v,a)=" << leading_vehicle->second(0) << "," << leading_vehicle->second(1)
-            << "," << leading_vehicle->second(2);
+            << "," << leading_vehicle->second(2) << " path=compare";
     }
     return true;
   } else return false;

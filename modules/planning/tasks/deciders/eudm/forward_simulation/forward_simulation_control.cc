@@ -90,7 +90,7 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
     CACCController cacc;
     CACCParameters cacc_params;
     cacc_params.desired_velocity = std::min(idm_params.desired_velocity(), leading_state(1));
-    cacc_params.desired_time_gap = 1.0;
+    cacc_params.desired_time_gap = 1.2;
     cacc_params.min_safe_distance = idm_params.min_safe_distance();
     // 虚拟前车时增强参数响应
     if (leading_id.rfind("vobs_", 0) == 0) {
@@ -113,6 +113,11 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
       s_desired += 1.5;
       // 若实际跟车间距小于期望间距，强化 CACC 位置误差增益，使跟车响应更积极
       if (leading_state(0) < s_desired) { cacc_params.kP = 0.25; }
+    }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] EGO_CACC_IN id=" << leading_id << " lead(gap,v,a)=" << leading_state(0)
+            << "," << leading_state(1) << "," << leading_state(2) << " s_desired=" << s_desired << " ego_v=" << v
+            << " v_desired=" << cacc_params.desired_velocity;
     }
     desired_acc = cacc.ComputeAcceleration(v, leading_state(1), 0.0,
         leading_state(0), s_desired, leading_state(2), cacc_params.desired_velocity);
