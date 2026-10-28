@@ -28,6 +28,8 @@ constexpr double kTollGateAvmForwardRange = 12.0;
 constexpr double kTollGateAvmLateralRange = 6.0;
 // 找道路边界的最远距离，再远就当这一侧没有边界。
 constexpr double kRoadEdgeSearchRange = 20.0;
+// 边界点比上一段往回走超过这么多就当折返丢掉；拐角、横穿车道的连接段不往回走。
+constexpr double kRoadEdgeFoldBackTolerance = 1.0;
 }  // namespace
 
 using deepway::pnc::RestrictedLaneType;
@@ -959,30 +961,55 @@ void ReferenceLineProvider::ConstrucRoadBoundary(
   }
 
   // 两侧各自构建，本帧没有的一侧就是空。类型数和点数对不上时记成 NONE。
+  // EM 的边界有时一段段倒着走、和正向段重叠（L4-41507），按线段方向判路内外
+  // 会判反：比上一段往回走的点丢掉。返回丢掉的点数。
   const auto build_side =
       [](const google::protobuf::RepeatedPtrField<Point2D>& points,
          const google::protobuf::RepeatedField<int>& types,
          std::vector<LineSegment2d>* const segments,
          std::vector<int>* const point_types) {
         if (points.size() < 2) {
-          return;
+          return 0;
         }
         const bool has_type = types.size() == points.size();
+        std::vector<Vec2d> kept;
+        int dropped = 0;
         for (int i = 0; i < points.size(); ++i) {
-          if (i + 1 < points.size()) {
-            segments->emplace_back(
-                Vec2d(points[i].x(), points[i].y()),
-                Vec2d(points[i + 1].x(), points[i + 1].y()));
+          const Vec2d p(points[i].x(), points[i].y());
+          if (kept.size() >= 2) {
+            const Vec2d dir = kept.back() - kept[kept.size() - 2];
+            const double len = dir.Length();
+            if (len > pnc::kMathEpsilon &&
+                (p - kept.back()).InnerProd(dir) / len <
+                    -kRoadEdgeFoldBackTolerance) {
+              ++dropped;
+              continue;
+            }
           }
+          if (!kept.empty()) {
+            segments->emplace_back(kept.back(), p);
+          }
+          kept.push_back(p);
           point_types->push_back(
               has_type ? types.Get(i)
                        : static_cast<int>(pnc::ROAD_BOUNDARY_TYPE_NONE));
         }
+        if (kept.size() < 2) {
+          segments->clear();
+          point_types->clear();
+        }
+        return dropped;
       };
-  build_side(temp_left, left_types, &left_road_boudary_,
-             &left_road_boudary_types_);
-  build_side(temp_right, right_types, &right_road_boudary_,
-             &right_road_boudary_types_);
+  const int left_dropped = build_side(temp_left, left_types,
+                                      &left_road_boudary_,
+                                      &left_road_boudary_types_);
+  const int right_dropped = build_side(temp_right, right_types,
+                                       &right_road_boudary_,
+                                       &right_road_boudary_types_);
+  if (left_dropped > 0 || right_dropped > 0) {
+    ADEBUG << "Road boundary folds back, dropped points left=" << left_dropped
+           << " right=" << right_dropped;
+  }
 }
 
 void ReferenceLineProvider::CalculateRoadWidth(

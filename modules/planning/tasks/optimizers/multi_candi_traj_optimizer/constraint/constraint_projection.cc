@@ -117,8 +117,11 @@ constexpr double kLaneYieldNormalDot = 0.9;
 // 自车压线起步时，把参考点收回车道内所需的时间。
 constexpr double kLaneReturnTime = 3.0;  // s
 
-// 仅用于起点已有的道路越界；不能因未来种子越界重新增加恢复余量。
-constexpr double kRoadReturnTime = 3.0;  // s
+// 仅用于起点已有的道路越界；不能因未来种子越界重新增加恢复余量。按种子走过
+// 的路程收回，路程取起点车速走 kRoadReturnTime 和 kRoadReturnDist 中大的：
+// 起步时几秒只走几米，车身横向挪不回来（L4-41502）。
+constexpr double kRoadReturnTime = 2.0;   // s
+constexpr double kRoadReturnDist = 15.0;  // m
 
 // 牵引车轮廓相对后轴点、沿道路法向的最大伸出。psi 是车身与道路的夹角：车身
 // 一斜，车头（或车尾）就替代半车宽成为最外侧的点。
@@ -1224,10 +1227,18 @@ void ConstraintProjection::BuildStepConstraints(
   step_road_.assign(horizon_ + 1, StepRoadBound());
   hard_sides_.clear();
   step_hard_planes_.assign(horizon_ + 1, {});
+  recovery_s_.clear();
   if (static_cast<int>(X_ref.size()) != horizon_ + 1) {
     AERROR << "BuildStepConstraints: X_ref size mismatch, expected "
            << horizon_ + 1 << " got " << X_ref.size();
     return;
+  }
+  recovery_dist_ =
+      std::max(kRoadReturnTime * std::max(0.0, X_ref[0](3)), kRoadReturnDist);
+  recovery_s_.assign(horizon_ + 1, 0.0);
+  for (int i = 1; i <= horizon_; ++i) {
+    recovery_s_[i] = recovery_s_[i - 1] +
+                     (X_ref[i].head<2>() - X_ref[i - 1].head<2>()).norm();
   }
 
   BuildCollisionPolygons(X_ref);
@@ -1832,7 +1843,10 @@ Position ConstraintProjection::RoadRecovery(const int step) const {
 }
 
 double ConstraintProjection::RecoveryDecay(const int step) const {
-  const double t = pnc::Clamp(step * dt_ / kRoadReturnTime, 0.0, 1.0);
+  const double t =
+      step >= 0 && step < static_cast<int>(recovery_s_.size())
+          ? pnc::Clamp(recovery_s_[step] / recovery_dist_, 0.0, 1.0)
+          : pnc::Clamp(step * dt_ / kRoadReturnTime, 0.0, 1.0);
   // smoothstep 的首尾斜率为零，避免起点立即要求非零的横向回收速度。
   return 1.0 - t * t * (3.0 - 2.0 * t);
 }
@@ -2218,6 +2232,19 @@ void ConstraintProjection::PrepareHardBoundary(
     // EM 的边界点按道路方向排：左边界路在右手，右边界路在左手。不按车头判
     // 方向，掉头时车头早就转过去了。
     side.road_on_right = left;
+    // 规划起点（后轴）已在这条边界外面，这一侧本帧不用，不往回拉：掉头从豁口
+    // 出去后 EM 还给原来那条路（L4-40979）。不分类型，从虚拟段出去也算；只有
+    // 车角压线时照常收回。
+    double start_dist = 0.0;
+    Position start_n = Position::Zero();
+    pnc::RoadBoundaryPointType start_type = pnc::ROAD_BOUNDARY_TYPE_NONE;
+    if (BoundaryDistance(side, start, &start_dist, &start_n, &start_type) &&
+        start_dist < 0.0) {
+      ADEBUG << "[MultiCandiOpt] start is " << -start_dist << "m outside the "
+             << (left ? "left" : "right") << " road boundary (type "
+             << start_type << "), ignore it";
+      return;
+    }
     for (const auto& o : offsets) {
       double dist = 0.0;
       Position n = Position::Zero();
@@ -2236,6 +2263,13 @@ bool ConstraintProjection::HardBoundaryDistance(const HardBoundarySide& side,
                                                 const Position& c,
                                                 double* const dist,
                                                 Position* const n) {
+  pnc::RoadBoundaryPointType type = pnc::ROAD_BOUNDARY_TYPE_NONE;
+  return BoundaryDistance(side, c, dist, n, &type) && IsHardRoadBoundary(type);
+}
+
+bool ConstraintProjection::BoundaryDistance(
+    const HardBoundarySide& side, const Position& c, double* const dist,
+    Position* const n, pnc::RoadBoundaryPointType* const type) {
   const auto& pts = side.points;
   double best = std::numeric_limits<double>::infinity();
   size_t seg = 0;
@@ -2258,9 +2292,7 @@ bool ConstraintProjection::HardBoundaryDistance(const HardBoundarySide& side,
     return false;
   }
   // 类型取离最近点近的那个端点。
-  if (!IsHardRoadBoundary(side.types[best_u < 0.5 ? seg : seg + 1])) {
-    return false;
-  }
+  *type = side.types[best_u < 0.5 ? seg : seg + 1];
   const auto road_normal = [&](const size_t j) {
     const Position d = pts[j + 1] - pts[j];
     const double len = d.norm();

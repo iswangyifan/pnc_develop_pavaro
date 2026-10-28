@@ -356,6 +356,9 @@ class ConstraintProjection {
   Position initial_road_violation_ = Position::Zero();
   // 起点在硬间距和多留那层之间的部分，单独恢复。
   Position initial_extra_violation_ = Position::Zero();
+  // 种子逐步走过的路程和收回起点越界要走的路程；为空时按时间收回。
+  std::vector<double> recovery_s_;
+  double recovery_dist_ = 0.0;
   int road_too_narrow_steps_ = 0;
   int bound_missing_steps_ = 0;
   int lane_dropped_step_ = -1;
@@ -428,6 +431,10 @@ class ConstraintProjection {
   static bool HardBoundaryDistance(const HardBoundarySide& side,
                                    const Position& c, double* const dist,
                                    Position* const n);
+  // 同上，不分类型，type 是最近点的类型。
+  static bool BoundaryDistance(const HardBoundarySide& side, const Position& c,
+                               double* const dist, Position* const n,
+                               pnc::RoadBoundaryPointType* const type);
   // 牵引车四角相对后轴的偏移，按航向 theta 摆好。
   void TractorCornerOffsets(double theta,
                             std::vector<Position>* const offsets) const;
