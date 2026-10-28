@@ -1069,6 +1069,25 @@ void Planning::FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb) {
         pnc::EpbRequest::APPLY);
   }
 
+  // EPB 保持锁：一旦规划请求 APPLY，锁住直到底盘反馈 D 档才允许释放。
+  if (ptr_trajectory_pb->vehicle_body_control().epb_request() ==
+      pnc::EpbRequest::APPLY) {
+    epb_holding_ = true;
+  }
+  if (epb_holding_) {
+    const bool gear_is_d =
+        local_view_.chassis_info->gear_info().has_gearbox_actual() &&
+        local_view_.chassis_info->gear_info().gearbox_actual() ==
+            pnc::GearPosition::GEAR_D;
+    if (gear_is_d) {
+      epb_holding_ = false;
+      AINFO << "EPB hold released: gear feedback is D, resume normal logic.";
+    } else {
+      ptr_trajectory_pb->mutable_vehicle_body_control()->set_epb_request(
+          pnc::EpbRequest::APPLY);
+    }
+  }
+
   if (ptr_trajectory_pb->estop().is_estop() &&
       (ptr_trajectory_pb->estop().reason() == "EGO_MANUAL_EMERGENCY_BRAKE" ||
        ptr_trajectory_pb->estop().reason() ==

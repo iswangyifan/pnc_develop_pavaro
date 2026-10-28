@@ -93,6 +93,10 @@ class Planning {
   std::string follow_vehicle_id_ = "";
   // 从板接管后已停稳过，本次接管内不再鸣笛
   bool slave_takeover_stopped_ = false;
+
+  // EPB 保持锁：一旦规划请求 APPLY，锁住直到底盘反馈 D 档才允许释放，
+  // 防止非 D 档下松手刹导致溜车
+  bool epb_holding_ = false;
 };
 
 } // namespace planning
