@@ -48,9 +48,14 @@ constexpr double kRoadBoundsLimitBuffer = 0.3;  // m
 
 // 硬边界只在这个时间内越界才拒候选；更远的步只约束，靠下一帧重规划收回。
 constexpr double kHardRejectTime = 3.0;  // s
-// 车身到硬边界留的间距。多出 kRoadBoundsLimitBuffer 的部分只约束，验收仍是车
-// 身真越过边界才拒。
-constexpr double kHardBoundaryBuffer = 0.5;  // m
+// 车身到硬边界留的间距，按起点车速取：kHardBufferLowSpeed 以下取 Low，
+// kHardBufferHighSpeed 以上取 kHardBoundaryBuffer，中间线性。低速时锥桶和路沿
+// 的夹道才挤得过去（L4-41503）。多出 kRoadBoundsLimitBuffer 的部分只约束，验收
+// 仍是车身真越过边界才拒。
+constexpr double kHardBoundaryBuffer = 0.5;     // m
+constexpr double kHardBoundaryBufferLow = 0.3;  // m
+constexpr double kHardBufferLowSpeed = 1.0;     // m/s
+constexpr double kHardBufferHighSpeed = 7.0;    // m/s
 // 角点离硬边界超过这么远就不建半平面。
 constexpr double kHardPlaneRange = 5.0;  // m
 // 只取种子包围盒外扩这么多以内的边界折线。
@@ -117,8 +122,11 @@ constexpr double kLaneYieldNormalDot = 0.9;
 // 自车压线起步时，把参考点收回车道内所需的时间。
 constexpr double kLaneReturnTime = 3.0;  // s
 
-// 仅用于起点已有的道路越界；不能因未来种子越界重新增加恢复余量。
-constexpr double kRoadReturnTime = 3.0;  // s
+// 仅用于起点已有的道路越界；不能因未来种子越界重新增加恢复余量。按种子走过
+// 的路程收回，路程取起点车速走 kRoadReturnTime 和 kRoadReturnDist 中大的：
+// 起步时几秒只走几米，车身横向挪不回来（L4-41502）。
+constexpr double kRoadReturnTime = 2.0;   // s
+constexpr double kRoadReturnDist = 15.0;  // m
 
 // 牵引车轮廓相对后轴点、沿道路法向的最大伸出。psi 是车身与道路的夹角：车身
 // 一斜，车头（或车尾）就替代半车宽成为最外侧的点。
@@ -1224,10 +1232,24 @@ void ConstraintProjection::BuildStepConstraints(
   step_road_.assign(horizon_ + 1, StepRoadBound());
   hard_sides_.clear();
   step_hard_planes_.assign(horizon_ + 1, {});
+  recovery_s_.clear();
   if (static_cast<int>(X_ref.size()) != horizon_ + 1) {
     AERROR << "BuildStepConstraints: X_ref size mismatch, expected "
            << horizon_ + 1 << " got " << X_ref.size();
     return;
+  }
+  recovery_dist_ =
+      std::max(kRoadReturnTime * std::max(0.0, X_ref[0](3)), kRoadReturnDist);
+  hard_buffer_ =
+      kHardBoundaryBufferLow +
+      (kHardBoundaryBuffer - kHardBoundaryBufferLow) *
+          pnc::Clamp((X_ref[0](3) - kHardBufferLowSpeed) /
+                         (kHardBufferHighSpeed - kHardBufferLowSpeed),
+                     0.0, 1.0);
+  recovery_s_.assign(horizon_ + 1, 0.0);
+  for (int i = 1; i <= horizon_; ++i) {
+    recovery_s_[i] = recovery_s_[i - 1] +
+                     (X_ref[i].head<2>() - X_ref[i - 1].head<2>()).norm();
   }
 
   BuildCollisionPolygons(X_ref);
@@ -1832,7 +1854,10 @@ Position ConstraintProjection::RoadRecovery(const int step) const {
 }
 
 double ConstraintProjection::RecoveryDecay(const int step) const {
-  const double t = pnc::Clamp(step * dt_ / kRoadReturnTime, 0.0, 1.0);
+  const double t =
+      step >= 0 && step < static_cast<int>(recovery_s_.size())
+          ? pnc::Clamp(recovery_s_[step] / recovery_dist_, 0.0, 1.0)
+          : pnc::Clamp(step * dt_ / kRoadReturnTime, 0.0, 1.0);
   // smoothstep 的首尾斜率为零，避免起点立即要求非零的横向回收速度。
   return 1.0 - t * t * (3.0 - 2.0 * t);
 }
@@ -1861,7 +1886,7 @@ ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
       std::vector<Position> offsets;
       TractorCornerOffsets(X[i](2), &offsets);
       for (const auto& side : hard_sides_) {
-        const double margin = kHardBoundaryBuffer - HardAllowance(side, i);
+        const double margin = hard_buffer_ - HardAllowance(side, i);
         for (const auto& o : offsets) {
           double dist = 0.0;
           Position n = Position::Zero();
@@ -1880,7 +1905,7 @@ ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
       if (i * dt_ <= kHardRejectTime) {
         // 换算到 kRoadBoundsLimitBuffer 的口径：超过它就是车身越过了边界。
         const double reject_viol =
-            hard_viol - (kHardBoundaryBuffer - kRoadBoundsLimitBuffer);
+            hard_viol - (hard_buffer_ - kRoadBoundsLimitBuffer);
         out.road = std::max(out.road, reject_viol);
         out.excess = std::max(out.excess, reject_viol);
       }
@@ -2218,12 +2243,25 @@ void ConstraintProjection::PrepareHardBoundary(
     // EM 的边界点按道路方向排：左边界路在右手，右边界路在左手。不按车头判
     // 方向，掉头时车头早就转过去了。
     side.road_on_right = left;
+    // 规划起点（后轴）已在这条边界外面，这一侧本帧不用，不往回拉：掉头从豁口
+    // 出去后 EM 还给原来那条路（L4-40979）。不分类型，从虚拟段出去也算；只有
+    // 车角压线时照常收回。
+    double start_dist = 0.0;
+    Position start_n = Position::Zero();
+    pnc::RoadBoundaryPointType start_type = pnc::ROAD_BOUNDARY_TYPE_NONE;
+    if (BoundaryDistance(side, start, &start_dist, &start_n, &start_type) &&
+        start_dist < 0.0) {
+      ADEBUG << "[MultiCandiOpt] start is " << -start_dist << "m outside the "
+             << (left ? "left" : "right") << " road boundary (type "
+             << start_type << "), ignore it";
+      return;
+    }
     for (const auto& o : offsets) {
       double dist = 0.0;
       Position n = Position::Zero();
       if (HardBoundaryDistance(side, start + o, &dist, &n)) {
         side.initial_violation =
-            std::max(side.initial_violation, kHardBoundaryBuffer - dist);
+            std::max(side.initial_violation, hard_buffer_ - dist);
       }
     }
     hard_sides_.push_back(std::move(side));
@@ -2236,6 +2274,13 @@ bool ConstraintProjection::HardBoundaryDistance(const HardBoundarySide& side,
                                                 const Position& c,
                                                 double* const dist,
                                                 Position* const n) {
+  pnc::RoadBoundaryPointType type = pnc::ROAD_BOUNDARY_TYPE_NONE;
+  return BoundaryDistance(side, c, dist, n, &type) && IsHardRoadBoundary(type);
+}
+
+bool ConstraintProjection::BoundaryDistance(
+    const HardBoundarySide& side, const Position& c, double* const dist,
+    Position* const n, pnc::RoadBoundaryPointType* const type) {
   const auto& pts = side.points;
   double best = std::numeric_limits<double>::infinity();
   size_t seg = 0;
@@ -2258,9 +2303,7 @@ bool ConstraintProjection::HardBoundaryDistance(const HardBoundarySide& side,
     return false;
   }
   // 类型取离最近点近的那个端点。
-  if (!IsHardRoadBoundary(side.types[best_u < 0.5 ? seg : seg + 1])) {
-    return false;
-  }
+  *type = side.types[best_u < 0.5 ? seg : seg + 1];
   const auto road_normal = [&](const size_t j) {
     const Position d = pts[j + 1] - pts[j];
     const double len = d.norm();
@@ -2317,7 +2360,7 @@ void ConstraintProjection::UpdateHardBoundaryPlanes(
     const Position p = X[i].head<2>();
     TractorCornerOffsets(X[i](2), &offsets);
     for (const auto& side : hard_sides_) {
-      const double margin = kHardBoundaryBuffer - HardAllowance(side, i);
+      const double margin = hard_buffer_ - HardAllowance(side, i);
       for (const auto& o : offsets) {
         double dist = 0.0;
         Position n = Position::Zero();
