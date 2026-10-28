@@ -66,6 +66,8 @@ TTC 两种，不要混：
 
 调用：前车、前 VRU、逆行（编队 FCW 同函数，不在本 Task）。前车 `hard_brake=3` / `imminent_ttc=2.5` / `dist=60`；前 VRU `dist=25`；编队/逆行 `dist=40`。连续帧确认默认 2。
 
+**当前横向重叠** `HasCurrentLateralOverlap`：\|`SL_l`\| ≤ 自车半宽 + `ego_geometry.collision_buffer_m` + 障碍物沿路径法向半宽 + 按类型的 `collision.{obstacle,truck,vru}_obstacle_buffer_m`（与碰撞检测同一套 buffer；编队兜底走廊同样带 buffer）。
+
 **升档入口**（须先满足任一，否则直接 WARNING——即使 TTC≤2.5、`req` 很大也不升）：
 
 | 入口 | 条件 |
@@ -96,11 +98,16 @@ TTC 两种，不要混：
 | 3 | 横穿侧碰：接触仅为 `LEFT` / `RIGHT`，横向未重叠——即使 TTC 很短也锁 WARNING |
 | 4 | 无车头碰撞、无横向重叠时的其它入口命中 |
 
+**侧方目标 TTC 门限**（前车/前 VRU）：当前**无**横向重叠（含 buffer）的目标，上表的间隙（< d_s）与所需减速度（≥ 3 m/s²）判据只在碰撞 TTC ≤ `side_upgrade_max_ttc_sec`（默认 **2.5**，负数关闭）时生效；碰撞 TTC 判据（#1）不受影响。理由：侧方目标的 gap/`req` 按当前保险杠间距算，而真正接触还要走 `path_s`，会被夸大并随感知抖动跳变（L4-40917 519 帧骑行者、L4-41193 576 帧斜穿大车）。逆行、编队不设该门限。
+
 conf / `lon_brake`：`response_time_sec=0.5`，`decel_gain=1.2`，`safety_dist_m=3/3/3/3/4/4.5`（对 0/10/20/40/60/80 km/h）。
 
 TTC 取值：有重叠用 `collision_info.ttc_sec`，否则才用软 TTC。前车/前 VRU 的 `warning_ttc` 就是各自 `ttc_sec=3.5`；逆行 `3.0`；编队 `platoon.warning_ttc_sec=3.5`。
 
-`req` = 未夹上限的 `a_req`（含 `-a_lead`）。gap 用 `FrontHardBrakeGapM`（当前保险杠间距：`SL_s − 前杠 − 沿路径半长`；无 Frenet 用 `x − 半长 − 前杠`。不用未来重叠 `path_s`）。智能刹用同一个 `a_req` 再夹命令。
+`req` = 未夹上限的 `a_req`：前车刹车且会在最近点前停下（含自车更慢、间距在拉开）时按两车刹停距离算，否则按响应后相对运动 `a_kin + b_lead`（公式见 TrajectorySearchTask算法 §5.2）。前车减速本身不再与 gap 无关地抬高 req。gap 用 `FrontHardBrakeGapM`（当前保险杠间距：`SL_s − 前杠 − 沿路径半长`；无 Frenet 用 `x − 半长 − 前杠`。不用未来重叠 `path_s`）。智能刹用同一个 `a_req` 再夹命令。
+
+> **关键**：横穿 RIGHT/LEFT 接触且当前无横向重叠时，`collision`/`independent_decel`/`inside_ds` 均不成立 → **锁 WARNING**（`req` 仍可写入账本）。
+
 ### S-COLL（侧向碰撞 TTC）
 
 调用：加塞/汇入 `GradeMergeCutInSeverity`。后向快近当前固定 WARNING（`imminent_ttc_coll=2.0` 保留，不升档）。

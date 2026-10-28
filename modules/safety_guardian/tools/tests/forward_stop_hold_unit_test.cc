@@ -471,11 +471,11 @@ void TestInsideSafetyDistanceBrakeFloor() {
        {RiskType::FRONT_VEHICLE, RiskType::PLATOON_LEAD_FCW}) {
     for (const auto& test :
          {TestCase{0.517578, 1.781749, 0.0, 0.0, 5.0, 3.0},
-          TestCase{0.1, 2.99, 0.0, 0.0, 5.0, 3.0, 3.0, false, 1.0},
+          TestCase{0.1, 2.99, 0.0, 0.0, 5.0, 3.0, 3.0, false, 2.0},
           TestCase{0.0, 1.78, 0.0, 0.0, 5.0, 3.0},
           TestCase{0.5, 3.0, 0.5, 0.0, 5.0, 3.0, 3.0, false, 0.0},
-          TestCase{0.517578, 3.01, 0.0, 0.0, 5.0, 1.607321915704, 3.0, false,
-                   1.0},
+          // a_req 1.6073 outside d_s is raised to the 2 m/s^2 command floor.
+          TestCase{0.517578, 3.01, 0.0, 0.0, 5.0, 2.0, 3.0, false, 2.0},
           TestCase{0.5, 3.01, 0.5, 0.0, 5.0, 0.0},
           TestCase{0.517578, 1.78, 0.0, -1.5, 5.0, 3.407321915704},
           TestCase{2.0, 1.78, 0.0, 0.0, 5.0, 5.0},

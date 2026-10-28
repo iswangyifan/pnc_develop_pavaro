@@ -324,6 +324,7 @@ export interface PlatoonObjectDebug {
   y: number | null;
   heading: number | null;
   speed_mps: number | null;
+  acceleration_mps2?: number | null;
   polygon: Point2D[];
   tractor_polygon?: Point2D[];
   hitch_point?: Point2D | null;

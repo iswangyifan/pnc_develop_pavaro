@@ -159,21 +159,6 @@ bool PredictedHasImminentCollision(const EgoPredictedTrajectory& predicted,
   return has_collision;
 }
 
-SafetyGuardianConfig MakePlanningClearCollisionConfig(
-    const SafetyGuardianConfig& config) {
-  SafetyGuardianConfig planning_config = config;
-  const auto& escape = config.lateral_escape;
-  planning_config.ego_geometry.collision_buffer_m =
-      escape.planning_ego_collision_buffer_m;
-  planning_config.prediction_obstacle_collision.obstacle_buffer_m =
-      escape.planning_obstacle_buffer_m;
-  planning_config.prediction_obstacle_collision.vru_obstacle_buffer_m =
-      escape.planning_vru_obstacle_buffer_m;
-  // Planning-clear checks keep their independent obstacle buffer.
-  planning_config.prediction_obstacle_collision.truck_obstacle_buffer_m = -1.0;
-  return planning_config;
-}
-
 double PlanningCollisionTtcSec(const SafetyGuardianConfig& config) {
   const double ttc = config.lateral_escape.planning_collision_ttc_sec;
   if (!std::isfinite(ttc) || ttc < 0.0) {
@@ -251,6 +236,59 @@ bool StopHoldCanRelease(Frame& frame, const SafetyInternal& internal) {
 
 }  // namespace
 
+double PlanningBufferAddM(const SafetyGuardianConfig& config,
+                          const std::vector<double>& add_m,
+                          double ego_speed_mps) {
+  const auto& speeds_kph = config.lateral_escape.planning_buffer_add_speed_kph;
+  if (speeds_kph.empty() || speeds_kph.size() != add_m.size()) {
+    return 0.0;
+  }
+  const double speed_kph =
+      std::isfinite(ego_speed_mps) ? std::fabs(ego_speed_mps) * 3.6 : 0.0;
+  return std::max(0.0, PiecewiseClampLookup(speeds_kph.data(), add_m.data(),
+                                            static_cast<int>(speeds_kph.size()),
+                                            speed_kph));
+}
+
+double PlanningEgoCollisionBufferM(const SafetyGuardianConfig& config,
+                                   double ego_speed_mps) {
+  return config.ego_geometry.collision_buffer_m +
+         PlanningBufferAddM(config,
+                            config.lateral_escape.planning_ego_buffer_add_m,
+                            ego_speed_mps);
+}
+
+SafetyGuardianConfig MakePlanningClearCollisionConfig(
+    const SafetyGuardianConfig& config, double ego_speed_mps) {
+  SafetyGuardianConfig planning_config = config;
+  const auto& escape = config.lateral_escape;
+  const auto& risk = config.prediction_obstacle_collision;
+  auto& planning = planning_config.prediction_obstacle_collision;
+  // A disabled truck/VRU risk buffer falls back to the generic base, but the
+  // type-specific add still applies.
+  const double truck_base = risk.truck_obstacle_buffer_m >= 0.0
+                                ? risk.truck_obstacle_buffer_m
+                                : risk.obstacle_buffer_m;
+  const double vru_base = risk.vru_obstacle_buffer_m >= 0.0
+                              ? risk.vru_obstacle_buffer_m
+                              : risk.obstacle_buffer_m;
+  planning_config.ego_geometry.collision_buffer_m =
+      PlanningEgoCollisionBufferM(config, ego_speed_mps);
+  planning.obstacle_buffer_m =
+      risk.obstacle_buffer_m +
+      PlanningBufferAddM(config, escape.planning_obstacle_buffer_add_m,
+                         ego_speed_mps);
+  planning.truck_obstacle_buffer_m =
+      truck_base +
+      PlanningBufferAddM(config, escape.planning_truck_obstacle_buffer_add_m,
+                         ego_speed_mps);
+  planning.vru_obstacle_buffer_m =
+      vru_base +
+      PlanningBufferAddM(config, escape.planning_vru_obstacle_buffer_add_m,
+                         ego_speed_mps);
+  return planning_config;
+}
+
 void RecordForwardBrakeForStopHold(const Frame& frame,
                                   const GuardianOutput& output,
                                   SafetyInternal* internal) {
@@ -305,7 +343,8 @@ bool PlanningPathHasImminentCollision(const Frame& frame,
                                       std::vector<PathCollisionTarget>* targets) {
   return PredictedHasImminentCollision(
       frame.ego_model().planning_ego_predicted_trajectory, frame,
-      MakePlanningClearCollisionConfig(config),
+      MakePlanningClearCollisionConfig(config,
+                                       frame.ego_model().SpeedMpsOr(0.0)),
       PlanningCollisionTtcSec(config),
       config.lateral_escape.planning_path_occ_enabled, true, targets);
 }

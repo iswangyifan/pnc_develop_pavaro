@@ -10,10 +10,17 @@
 
 #include "common/world/history_trajectory_tracker.h"
 #include "common/world/lane_topology.h"
+#include "common/world/world_model.h"
 #include "tasks/task.h"
 
 namespace deepway {
 namespace safety_guardian {
+
+// Debug only: shift every road-boundary line along its normal toward the ego
+// side by the per-side offset (positive narrows the road). Point boundary
+// types are kept; the line source gets a "+debug_offset" suffix.
+void OffsetRoadBoundaryLines(double left_offset_m, double right_offset_m,
+                             WorldModel* world_model);
 
 class WorldModelTask : public Task {
  public:

@@ -79,7 +79,8 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
       const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg);
   void map_mark_info_callback(
       const std::shared_ptr<map_info_msgs::msg::MapMarkInfo>& msg);
-  void TickVirtualScene(deepway::safety_guardian::InputSnapshot* snapshot);
+  void TickVirtualScene(deepway::safety_guardian::InputSnapshot* snapshot,
+                        const deepway::pnc::LeadVehicle* debug_lead);
 
  private:
   // Subscribers (12 topics)
@@ -143,6 +144,7 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
   bool virtual_scene_enabled_ = false;
   bool virtual_scene_spawn_enabled_ = false;
   bool virtual_scene_offset_enabled_ = false;
+  bool debug_lead_offset_enabled_ = false;
   uint32_t virtual_scene_seq_ = 0;
 
   // Thread-safe input snapshot

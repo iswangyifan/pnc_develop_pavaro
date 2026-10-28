@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
@@ -20,6 +21,8 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kRadToDeg = 180.0 / kPi;
+// Older published brakes are stale; the new demand applies directly.
+constexpr double kReleaseSlewMaxGapSec = 0.5;
 
 bool IsLateral(ResponseTrajectoryType type) {
   return type == ResponseTrajectoryType::LATERAL_LEFT ||
@@ -61,6 +64,49 @@ void LimitCandidateAction(const Frame& frame, GuardianOutput* output) {
         std::min(std::fabs(output->steering_rate),
                  limits.max_abs_steering_rate_degps);
   }
+}
+
+// While avoidance stays ACTIVE, a vanished brake demand first holds the last
+// published command for release_hold_frames, then any weaker demand falls at
+// release_jerk_mps3. Stronger demand passes through unchanged.
+void ApplyBrakeReleaseSlew(const Frame& frame, SafetyInternal* internal,
+                           GuardianOutput* output) {
+  const auto& lon_brake = internal->config().lon_brake;
+  auto& last = internal->published_brake;
+  const double demand =
+      output->decelerate_isvalid ? std::max(0.0, -output->decelerate) : 0.0;
+  if (demand > 0.0) {
+    last.frames_since_demand = 0;
+  } else if (last.frames_since_demand <
+             std::numeric_limits<std::size_t>::max()) {
+    ++last.frames_since_demand;
+  }
+  if (!last.valid || !(last.decel_mps2 > demand)) {
+    return;
+  }
+  const double dt = frame.timestamp_sec() - last.time_sec;
+  if (!(dt > 0.0) || dt > kReleaseSlewMaxGapSec) {
+    return;
+  }
+  double command = demand;
+  const char* tag = nullptr;
+  if (demand <= 0.0 &&
+      last.frames_since_demand <= lon_brake.release_hold_frames) {
+    command = last.decel_mps2;
+    tag = "brake release hold";
+  } else if (lon_brake.release_jerk_mps3 > 0.0) {
+    command = last.decel_mps2 - lon_brake.release_jerk_mps3 * dt;
+    tag = "brake release slew";
+  }
+  if (!(command > demand)) {
+    return;
+  }
+  output->decelerate_isvalid = true;
+  output->decelerate = -command;
+  if (!output->reason.empty()) {
+    output->reason += "; ";
+  }
+  output->reason += tag;
 }
 
 double FeedforwardSteeringDeg(double kappa, double wheel_base_m) {
@@ -184,9 +230,16 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
         &frame->safety_codriver_model().action_workspace.selected_trajectory();
   }
 
+  bool release_slew = false;
   if (!test_mode) {
     auto* internal = injector_->internal().get();
     const auto avoidance_state = UpdateSearchFsm(*frame, internal);
+    release_slew = avoidance_state == SearchFsmState::ACTIVE;
+    if (!release_slew) {
+      // A hold never carries over into a new ACTIVE episode.
+      internal->published_brake.frames_since_demand =
+          std::numeric_limits<std::size_t>::max();
+    }
     if (avoidance_state != SearchFsmState::ACTIVE) {
       // ELKA correction uses the lane centerline trajectory; track it even
       // when the obstacle-avoidance FSM is not ACTIVE.
@@ -217,6 +270,10 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
     if (test_mode && selected != nullptr) {
       output->reason = selected->reason;
     }
+    if (release_slew) {
+      ApplyBrakeReleaseSlew(*frame, injector_->internal().get(), output);
+      LimitCandidateAction(*frame, output);
+    }
     return true;
   }
 
@@ -234,6 +291,10 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
     lateral_tracker_.Reset();
     ClearFollowedEscapePath(injector_->internal().get());
     output->state = GuardianState::WARN;
+    if (release_slew) {
+      ApplyBrakeReleaseSlew(*frame, injector_->internal().get(), output);
+      LimitCandidateAction(*frame, output);
+    }
     return true;
   }
 
@@ -285,6 +346,9 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
   } else {
     ClearFollowedEscapePath(injector_->internal().get());
     lateral_tracker_.Reset();
+  }
+  if (release_slew) {
+    ApplyBrakeReleaseSlew(*frame, injector_->internal().get(), output);
   }
   LimitCandidateAction(*frame, output);
   return true;

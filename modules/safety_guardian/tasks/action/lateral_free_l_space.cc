@@ -24,10 +24,13 @@ constexpr double kRearWindowM = 5.0;
 constexpr double kDefaultFrontWindowMinM = 5.0;
 constexpr double kFrontWindowTimeSec = 0.5;
 constexpr double kStaticFrontWindowTimeSec = 3.0;
-constexpr double kHorizonSec = 2.0;
+// Fallback when the configured dynamic horizon is not positive/finite.
+constexpr double kDefaultHorizonSec = 2.5;
 constexpr double kPostCollisionProjectionSec = 0.5;
 constexpr double kSampleDtSec = 0.2;
 constexpr double kBoundarySampleStepM = 2.0;
+// OCC guardrail outline needs major/minor spread >= this to define a rail axis.
+constexpr double kOccGuardrailMinAxisRatio = 3.0;
 constexpr double kRefSampleStepM = 2.0;
 constexpr double kDefaultLateralDomainM = 12.0;
 constexpr double kMinIntervalM = 1.0e-3;
@@ -474,6 +477,47 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
   emit(hard_points.back(), last_tangent);
 }
 
+// Principal axis of an OCC guardrail outline. The outline itself is not a
+// rail face: end caps and slanted closing edges would turn ego's longitudinal
+// speed into a large closing speed. Without a dominant axis there is no usable
+// rail direction.
+bool OccGuardrailAxis(const std::vector<WorldModelLanePoint>& points,
+                      geom::Point2D* axis) {
+  if (points.size() < 2 || axis == nullptr) {
+    return false;
+  }
+  double mean_x = 0.0;
+  double mean_y = 0.0;
+  for (const auto& point : points) {
+    mean_x += point.x;
+    mean_y += point.y;
+  }
+  mean_x /= static_cast<double>(points.size());
+  mean_y /= static_cast<double>(points.size());
+  double sxx = 0.0;
+  double syy = 0.0;
+  double sxy = 0.0;
+  for (const auto& point : points) {
+    const double dx = point.x - mean_x;
+    const double dy = point.y - mean_y;
+    sxx += dx * dx;
+    syy += dy * dy;
+    sxy += dx * dy;
+  }
+  const double half_trace = 0.5 * (sxx + syy);
+  const double radius =
+      std::sqrt(0.25 * (sxx - syy) * (sxx - syy) + sxy * sxy);
+  const double major = half_trace + radius;
+  const double minor = std::max(0.0, half_trace - radius);
+  if (!std::isfinite(major) || major <= geom::kEpsilon ||
+      minor * kOccGuardrailMinAxisRatio * kOccGuardrailMinAxisRatio > major) {
+    return false;
+  }
+  const double angle = 0.5 * std::atan2(2.0 * sxy, sxx - syy);
+  *axis = geom::Point2D{std::cos(angle), std::sin(angle)};
+  return true;
+}
+
 void AppendDownsampledOccGuardrail(const WorldModelOccPolygon& polygon,
                                    double x_min, double x_max,
                                    std::vector<BoundarySample>* samples) {
@@ -495,7 +539,15 @@ void AppendDownsampledOccGuardrail(const WorldModelOccPolygon& polygon,
   if (line.points.size() < 2) {
     return;
   }
+  const std::size_t first = samples->size();
   AppendDownsampledBoundary(line, x_min, x_max, samples);
+  // Outline samples share the rail direction for the dynamic closing margin;
+  // a blob keeps only the base boundary margin.
+  geom::Point2D axis{};
+  OccGuardrailAxis(line.points, &axis);
+  for (std::size_t i = first; i < samples->size(); ++i) {
+    (*samples)[i].tangent = axis;
+  }
 }
 
 bool SampleMovingPose(const WorldModelObstacle& obstacle, double time_sec,
@@ -512,6 +564,18 @@ bool SampleMovingPose(const WorldModelObstacle& obstacle, double time_sec,
     return false;
   *pose = {point.x, point.y, point.theta};
   return true;
+}
+
+bool IsVruObstacle(const WorldModelObstacle& obstacle) {
+  return obstacle.type == WorldModelObstacle::ObstacleType::PEDESTRIAN ||
+         obstacle.type == WorldModelObstacle::ObstacleType::BICYCLE;
+}
+
+double OccupiedObstacleBufferM(const LateralFreeLSpace& space,
+                               const WorldModelObstacle& obstacle) {
+  return IsVruObstacle(obstacle) && space.vru_obstacle_buffer_m >= 0.0
+             ? space.vru_obstacle_buffer_m
+             : space.obstacle_buffer_m;
 }
 
 void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
@@ -681,15 +745,29 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double lateral_domain_m,
                                          double boundary_buffer_m,
                                          double boundary_closing_time_sec,
-                                         double front_window_min_m) {
+                                         double front_window_min_m,
+                                         double vru_obstacle_buffer_m,
+                                         double dynamic_horizon_sec,
+                                         double vru_dynamic_horizon_sec) {
   LateralFreeLSpace result;
-  result.horizon_sec = kHorizonSec;
+  const auto positive_or = [](double value, double fallback) {
+    return std::isfinite(value) && value > 0.0 ? value : fallback;
+  };
+  const double vehicle_horizon_sec =
+      positive_or(dynamic_horizon_sec, kDefaultHorizonSec);
+  const double vru_horizon_sec =
+      positive_or(vru_dynamic_horizon_sec, vehicle_horizon_sec);
+  result.horizon_sec = std::max(vehicle_horizon_sec, vru_horizon_sec);
   result.sample_dt_sec = kSampleDtSec;
   result.window_back_m = kRearWindowM;
   result.ego_half_width_m = std::max(0.0, ego_half_width_m);
   result.lat_search_buffer_m = std::max(0.0, lat_search_buffer_m);
   result.lat_search_min_width_m = std::max(0.0, lat_search_min_width_m);
   result.obstacle_buffer_m = CollisionBufferOrZero(obstacle_buffer_m);
+  result.vru_obstacle_buffer_m =
+      std::isfinite(vru_obstacle_buffer_m) && vru_obstacle_buffer_m >= 0.0
+          ? vru_obstacle_buffer_m
+          : -1.0;
   result.lateral_domain_m =
       (std::isfinite(lateral_domain_m) && lateral_domain_m > 0.0)
           ? lateral_domain_m
@@ -785,29 +863,35 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
     const auto* protection =
         IsRearVehicle(*obstacle, ego_rear_x_m) ? &protected_l : nullptr;
     OccupyObstacleAtTime(*obstacle, reference, /*time_sec=*/0.0, speed_mps,
-                         s_min, static_s_max, result.obstacle_buffer_m,
+                         s_min, static_s_max,
+                         OccupiedObstacleBufferM(result, *obstacle),
                          result.lateral_domain_m, &occupied, nullptr, protection);
   }
+  // Ceil so an off-grid horizon end (e.g. 2.5 s) is still sampled exactly.
   const int sample_count =
-      static_cast<int>(std::floor(kHorizonSec / kSampleDtSec + 1.0e-6)) + 1;
+      static_cast<int>(std::ceil(result.horizon_sec / kSampleDtSec - 1.0e-6)) +
+      1;
   result.sample_count = sample_count;
   for (const auto* obstacle : moving) {
     const auto* protection =
         IsRearVehicle(*obstacle, ego_rear_x_m) ? &protected_l : nullptr;
     const auto& collision = obstacle->collision_info;
+    const double horizon_sec =
+        IsVruObstacle(*obstacle) ? vru_horizon_sec : vehicle_horizon_sec;
     const double end_time_sec =
         collision.has_collision && std::isfinite(collision.ttc_sec) &&
                 collision.ttc_sec >= 0.0
-            ? std::min(kHorizonSec,
+            ? std::min(horizon_sec,
                        collision.ttc_sec + kPostCollisionProjectionSec)
-            : kHorizonSec;
+            : horizon_sec;
     for (int index = 0; index < sample_count; ++index) {
-      // Project through 0.5 s after the upstream first contact, capped at 2 s.
+      // Project through 0.5 s after the upstream first contact, capped at
+      // the per-type dynamic horizon.
       // Include the exact cutoff pose even between grid samples.
       const double time_sec = std::min(index * kSampleDtSec, end_time_sec);
       for (const auto& trajectory : obstacle->collision_prediction_trajectories) {
         OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,
-                             s_max, result.obstacle_buffer_m,
+                             s_max, OccupiedObstacleBufferM(result, *obstacle),
                              result.lateral_domain_m, &occupied, &trajectory,
                              protection);
       }

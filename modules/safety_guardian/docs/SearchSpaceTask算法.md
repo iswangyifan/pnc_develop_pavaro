@@ -15,7 +15,7 @@
 做：
 
 - 用 `/pnc/ref_lines` 的 `LEAD_VEHICLE` 参考线建 Frenet。
-- 把**运动障碍**（最多 `t=0..2s` 预测，有碰撞时截至首次碰撞后 0.5 s）、**静态障碍**（仅 `t=0` 当前盒子）、**硬路沿**和 **OCC 铁栏杆**投到 `l`，取并集。运动障碍前向窗口为 `max(front_window_min_m, v×0.5s)`；静物、路沿和护栏为 `max(front_window_min_m, v×3s)`（`front_window_min_m` 默认 5 m）。预测障碍必须 `is_debug_obstacle == 1`。
+- 把**运动障碍**（最多 `t=0..occupied_dynamic_horizon_sec` 预测，默认 2.5 s；行人/自行车用 `occupied_vru_dynamic_horizon_sec`，默认也是 2.5 s；有碰撞时截至首次碰撞后 0.5 s）、**静态障碍**（仅 `t=0` 当前盒子）、**硬路沿**和 **OCC 铁栏杆**投到 `l`，取并集。运动障碍前向窗口为 `max(front_window_min_m, v×0.5s)`；静物、路沿和护栏为 `max(front_window_min_m, v×3s)`（`front_window_min_m` 默认 5 m）。预测障碍必须 `is_debug_obstacle == 1`。
 - 在横向域 `[-lateral_domain_m, +lateral_domain_m]`（默认 ±12 m）上求补集，再收成左右各至多一段车身中心搜索区间。
 
 不做：
@@ -39,7 +39,7 @@ flowchart TD
   C -->|成功| D[纵向窗 s_min s_max]
   D --> E[硬路沿+OCC铁栏杆占左右外侧 0.5s 窗]
   D --> F["静态障碍 debug=1 仅 t=0，3s 路程窗占 l"]
-  D --> G["运动障碍 debug=1 t=0..2s，0.5s 窗占 l"]
+  D --> G["运动障碍 debug=1 t=0..2.5s（可配），0.5s 窗占 l"]
   E --> H[合并 occupied]
   F --> H
   G --> H
@@ -61,6 +61,7 @@ flowchart TD
 | `lat_search_min_width_m` | `lateral_escape.lat_search_min_width_m`，负值当 0 | 0.2 m | 窄于该宽度则丢掉 |
 | `lateral_domain_m` | `lateral_escape.lateral_domain_m`，`≤0` 或非有限时用兜底 | 12 m | `occupied`/`passable` 夹到 `[-domain, +domain]` |
 | `obstacle_buffer_m` | `lateral_escape.occupied_obstacle_buffer_m`，非有限或负值当 0 | 0.6 m | 静态/运动障碍四边膨胀 |
+| `vru_obstacle_buffer_m` | `lateral_escape.occupied_vru_obstacle_buffer_m`，<0 时行人/自行车用 `obstacle_buffer_m` | 1.0 m | 行人/自行车四边膨胀 |
 | `front_window_min_m` | `lateral_escape.front_window_min_m`，非有限或负值时用兜底 | 5 m | 前向窗下限 |
 
 后保险杠：已挂挂且 `trailer.enabled` 时
@@ -75,8 +76,8 @@ flowchart TD
 | 前向窗下限兜底 `kDefaultFrontWindowMinM` | 5 m（实际值见 `front_window_min_m`） |
 | 运动前向时间 `kFrontWindowTimeSec` | 0.5 s |
 | 静物/路沿前向时间 `kStaticFrontWindowTimeSec` | 3 s |
-| 运动时域 `kHorizonSec` | 2 s（只采运动障碍；**不要**改成 4 s） |
-| 采样 `kSampleDtSec` | 0.2 s（含两端，共 11 个：0, 0.2, …, 2.0） |
+| 运动时域 `lateral_escape.occupied_dynamic_horizon_sec` / `occupied_vru_dynamic_horizon_sec` | 2.5 s / 2.5 s（只采运动障碍；**不要**改成 4 s）；车辆 <=0 回退 2.5 s，VRU <=0 跟车辆相同 |
+| 采样 `kSampleDtSec` | 0.2 s（含两端；时域终点不在网格上时补采精确终点，2.5 s 共 14 个：0, 0.2, …, 2.4, 2.5） |
 | 参考线抽稀 `kRefSampleStepM` | 2 m |
 | 路沿抽稀 `kBoundarySampleStepM` | 2 m |
 | 路沿车体 `x` 外扩 `kBoundaryXPadM` | 4 m |
@@ -168,7 +169,7 @@ OCC 铁栏杆走同一套左右外侧占用（同一短窗、同一最近 `l` �
 - 复用上游统一碰撞检测写入的 `collision_info`。当 `has_collision == true` 且 `ttc_sec` 为有限非负数时，`t_end = min(2.0, ttc_sec)`；这是自车预测与横摆角速度预测合并后的该障碍最早碰撞时间。
 - 无碰撞或碰撞时间无效时，`t_end = 2.0`。不新增碰撞检测，也不使用其他障碍的 TTC 裁剪本障碍。
 - 从 `t=0` 开始按 `0.2 s` 采样，包含 `t_end`。终点不在采样网格上时，将首个超过终点的网格采样替换为精确 `t_end`，随后停止。`ttc_sec=0` 时只保留当前占用。
-- `horizon_sec` / `sample_count` 仍记录最大时域及其网格点数（2 s / 11），不代表每个障碍实际都采满。
+- `horizon_sec` / `sample_count` 仍记录两类时域中较大者及其网格点数（默认 2.5 s / 14），不代表每个障碍实际都采满。
 
 每个 `t ∈ {0, 0.2, …, t_end}`：
 
@@ -178,7 +179,7 @@ OCC 铁栏杆走同一套左右外侧占用（同一短窗、同一最近 `l` �
 4. 只统计 `s_rel ∈ [s_min, s_max]` 的角（短窗）。至少一个角在窗内，才占用这些角的 `[min l, max l]`。窗内一个角都没有则本时刻不占。
 5. 夹到 `[-domain, +domain]`，宽度 `< 1 mm` 丢掉。
 
-截至 `t_end` 的时域内只要某一时刻进窗，该 `l` 就进入并集。首次碰撞时刻的占用保留，碰撞后的预测占用不再扩大搜索限制。`t=0` 在窗外、截止前会进来的运动障碍要占。不信 2 s 之后的切入口。此截止仅用于搜索空间占用，不截断下游候选碰撞检查使用的障碍预测轨迹。
+截至 `t_end` 的时域内只要某一时刻进窗，该 `l` 就进入并集。首次碰撞时刻的占用保留，碰撞后的预测占用不再扩大搜索限制。`t=0` 在窗外、截止前会进来的运动障碍要占。不信配置时域（默认 2.5 s）之后的切入口。此截止仅用于搜索空间占用，不截断下游候选碰撞检查使用的障碍预测轨迹。
 
 ## 4. 合并与补集
 

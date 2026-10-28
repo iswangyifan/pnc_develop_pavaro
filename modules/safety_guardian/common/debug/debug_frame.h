@@ -240,6 +240,7 @@ struct DebugObstacle {
   bool is_virtual = false;
   bool has_measurement_timestamp = false;
   double measurement_timestamp_sec = 0.0;
+  double time_alignment_dt_sec = 0.0;
   std::vector<DebugPoint2D> polygon;
   std::vector<DebugPoint2D> polygon_points;
   std::vector<PredictionTrajectory> prediction_trajectories;
@@ -315,6 +316,8 @@ struct DebugPlatoonObject {
   double y = 0.0;
   double heading = 0.0;
   double speed_mps = 0.0;
+  // Raw lead accelerate (NaN when absent); platoon FCW reads the same field.
+  double acceleration_mps2 = std::numeric_limits<double>::quiet_NaN();
   std::vector<DebugPoint2D> polygon;
   std::vector<DebugPoint2D> tractor_polygon;
   DebugPoint2D hitch_point;

@@ -39,6 +39,11 @@ struct LonBrakeKinematics {
   double a_lead_mps2 = 0.0;
   double a_req_mps2 = 0.0;
   bool s_brake_at_min = false;
+  // A braking lead that stops before the relative closest approach: a_req
+  // comes from both stopping distances (a_stop) instead of a_kin - a_lead.
+  bool lead_stop_bound = false;
+  double s_stop_m = 0.0;
+  double a_stop_mps2 = 0.0;
 };
 
 // Ego and obstacle use the reference tangent at their respective positions.
@@ -184,22 +189,56 @@ inline LonBrakeKinematics ComputeLonBrakeKinematics(
       (std::isfinite(response_time_sec) && response_time_sec >= 0.0)
           ? response_time_sec
           : kLonBrakeResponseTimeSec;
-  double brake_distance =
-      gap_m - out.safety_dist_m - response_time * out.v_rel_mps;
-  brake_distance =
-      std::min(kLonBrakeMaxBrakeDistanceM,
-               std::max(kLonBrakeMinBrakeDistanceM, brake_distance));
-  out.s_brake_m = brake_distance;
-  out.s_brake_at_min =
-      brake_distance <= kLonBrakeMinBrakeDistanceM + 1.0e-9;
-  out.a_kin_mps2 = (out.v_rel_mps * out.v_rel_mps) / (2.0 * brake_distance);
   if (has_acceleration && std::isfinite(lead_accel_mps2)) {
     out.a_lead_mps2 = std::clamp(lead_accel_mps2, kLonBrakeMinLeadAccelMps2, 0.0);
     if (std::abs(out.a_lead_mps2) < kLonBrakeAccelDeadbandMps2) {
       out.a_lead_mps2 = 0.0;
     }
   }
-  out.a_req_mps2 = out.a_kin_mps2 - out.a_lead_mps2;
+  const double lead_decel = -out.a_lead_mps2;
+  const bool lead_braking = lead_decel > 0.0 && out.v_lead_mps > 0.0;
+  const double lead_stop_time =
+      lead_braking ? out.v_lead_mps / lead_decel : 0.0;
+  // The ego coasts through the response time while a braking lead already
+  // decelerates, so both branches start from the post-response state.
+  double v_rel_after = out.v_rel_mps;
+  double room = gap_m - out.safety_dist_m - response_time * out.v_rel_mps;
+  if (lead_braking) {
+    v_rel_after = ego_speed - out.v_lead_mps + lead_decel * response_time;
+    room = gap_m - out.safety_dist_m -
+           (ego_speed - out.v_lead_mps) * response_time -
+           0.5 * lead_decel * response_time * response_time;
+  }
+  // Relative motion closes to zero speed after 2 * room / v_rel; if the lead
+  // stops first (or the gap is opening), the closest approach is at rest.
+  // Exhausted room keeps the relative branch and its s_brake floor.
+  out.lead_stop_bound =
+      lead_braking &&
+      (lead_stop_time <= response_time || v_rel_after <= 0.0 ||
+       (room > kLonBrakeMinBrakeDistanceM &&
+        2.0 * room / v_rel_after > lead_stop_time - response_time));
+  const double brake_distance =
+      std::min(kLonBrakeMaxBrakeDistanceM,
+               std::max(kLonBrakeMinBrakeDistanceM, room));
+  out.s_brake_m = brake_distance;
+  // "No room" keeps its current-state meaning (gap within d_s plus response
+  // closing), independent of the branch; TrajectorySearch brakes at full
+  // command there.
+  out.s_brake_at_min =
+      gap_m - out.safety_dist_m - response_time * out.v_rel_mps <=
+      kLonBrakeMinBrakeDistanceM + 1.0e-9;
+  const double v_close = std::max(0.0, v_rel_after);
+  out.a_kin_mps2 = (v_close * v_close) / (2.0 * brake_distance);
+  out.a_req_mps2 = out.a_kin_mps2 + lead_decel;
+  if (out.lead_stop_bound) {
+    // gap + lead stop distance >= ego response travel + ego stop + d_s.
+    out.s_stop_m = std::max(
+        kLonBrakeMinBrakeDistanceM,
+        gap_m + out.v_lead_mps * out.v_lead_mps / (2.0 * lead_decel) -
+            out.safety_dist_m - ego_speed * response_time);
+    out.a_stop_mps2 = ego_speed * ego_speed / (2.0 * out.s_stop_m);
+    out.a_req_mps2 = out.a_stop_mps2;
+  }
   const double gain =
       (std::isfinite(decel_gain) && decel_gain > 0.0) ? decel_gain : 1.0;
   out.a_req_mps2 *= gain;

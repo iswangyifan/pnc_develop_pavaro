@@ -13,6 +13,7 @@
 
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/ego/escape_predicted_trajectory.h"
+#include "common/ego/planning_path_collision.h"
 #include "common/geometry/geometry2d.h"
 #include "common/truck_config/truck_config_provider.h"
 namespace deepway {
@@ -986,12 +987,11 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   const bool has_planning_path = usable_planning_point_count >= 2U;
 
   // FSM IDLE check: occupancy at planning.trajectory timed poses (LTCP Mode A).
-  // Bake planning_ego_collision_buffer_m into tractor/trailer polygons so
-  // PlanningPathHasImminentCollision uses the planning-clear ego inflate
-  // (independent of risk ego_geometry.collision_buffer_m).
+  // Bake the planning-clear ego buffer (risk ego buffer + speed-looked-up add)
+  // into tractor/trailer polygons so PlanningPathHasImminentCollision uses it.
   EgoGeometryConfig planning_ego_geometry = guardian_config.ego_geometry;
-  planning_ego_geometry.collision_buffer_m =
-      guardian_config.lateral_escape.planning_ego_collision_buffer_m;
+  planning_ego_geometry.collision_buffer_m = PlanningEgoCollisionBufferM(
+      guardian_config, ego_model->SpeedMpsOr(0.0));
   BuildEgoPredictedFromTimedTrajectory(
       *ego_model, primary_driver->planning.trajectory,
       guardian_config.ego_predicted_trajectory, planning_ego_geometry,

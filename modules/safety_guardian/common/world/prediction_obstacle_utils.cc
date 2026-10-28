@@ -51,6 +51,48 @@ void AlignPredictionObstacleToEgo(const EgoState& source, const EgoState& ego,
   obstacle->geometry_in_current_ego_frame = true;
 }
 
+constexpr double kTimeAlignEps = 1.0e-9;
+
+bool AdvancePredictionObstacleTime(double dt_sec,
+                                   WorldModelObstacle* obstacle) {
+  if (obstacle == nullptr || !std::isfinite(dt_sec) || dt_sec <= 0.0 ||
+      !std::isfinite(obstacle->vx) || !std::isfinite(obstacle->vy)) {
+    return false;
+  }
+  const double dx = obstacle->vx * dt_sec;
+  const double dy = obstacle->vy * dt_sec;
+  obstacle->x += dx;
+  obstacle->y += dy;
+  for (auto& point : obstacle->polygon_points) {
+    point.x += dx;
+    point.y += dy;
+  }
+  for (auto& trajectory : obstacle->prediction_trajectories) {
+    auto& points = trajectory.points;
+    if (points.empty()) continue;
+    for (auto& point : points) point.relative_time -= dt_sec;
+    // Insert the current-time point before dropping the past ones, so t=0
+    // does not snap to the next prediction sample.
+    WorldModelObstacle::TrajectoryPoint now;
+    const bool has_now = points.front().relative_time < 0.0 &&
+                         SampleSelectedPredictionTrajectory(trajectory, 0.0,
+                                                            &now);
+    points.erase(std::remove_if(points.begin(), points.end(),
+                                [](const WorldModelObstacle::TrajectoryPoint& p) {
+                                  return p.relative_time < 0.0;
+                                }),
+                 points.end());
+    if (has_now &&
+        (points.empty() || points.front().relative_time > kTimeAlignEps)) {
+      points.insert(points.begin(), now);
+    }
+  }
+  obstacle->time_alignment_dt_sec = dt_sec;
+  obstacle->time_alignment_dx_m = dx;
+  obstacle->time_alignment_dy_m = dy;
+  return true;
+}
+
 bool SampleSelectedPredictionTrajectory(
     const WorldModelObstacle::PredictionTrajectory& trajectory, double time_sec,
     WorldModelObstacle::TrajectoryPoint* point) {

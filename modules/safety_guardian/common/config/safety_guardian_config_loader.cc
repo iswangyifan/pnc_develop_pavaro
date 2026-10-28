@@ -356,6 +356,31 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &config->world_model.prediction_future_tolerance_sec,
                        line_num, error_message);
   }
+  if (key == "world_model.debug_road_boundary_offset_enabled") {
+    return ApplyBool(key, value,
+                     &config->world_model.debug_road_boundary_offset_enabled,
+                     line_num, error_message);
+  }
+  if (key == "world_model.debug_road_boundary_left_offset_m") {
+    return ApplyDouble(key, value,
+                       &config->world_model.debug_road_boundary_left_offset_m,
+                       line_num, error_message);
+  }
+  if (key == "world_model.debug_road_boundary_right_offset_m") {
+    return ApplyDouble(key, value,
+                       &config->world_model.debug_road_boundary_right_offset_m,
+                       line_num, error_message);
+  }
+  if (key == "world_model.debug_lead_backward_offset_enabled") {
+    return ApplyBool(key, value,
+                     &config->world_model.debug_lead_backward_offset_enabled,
+                     line_num, error_message);
+  }
+  if (key == "world_model.debug_lead_backward_offset_m") {
+    return ApplyDouble(key, value,
+                       &config->world_model.debug_lead_backward_offset_m,
+                       line_num, error_message);
+  }
   if (key == "world_model.enable_lane_topology") {
     return ApplyBool(key, value, &config->world_model.enable_lane_topology,
                      line_num, error_message);
@@ -682,6 +707,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "prediction_obstacle_processing.drop_radar_only") {
     return ApplyBool(key, value, &prediction_processing.drop_radar_only,
+                     line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.time_alignment_enabled") {
+    return ApplyBool(key, value, &prediction_processing.time_alignment_enabled,
                      line_num, error_message);
   }
   if (key ==
@@ -1781,6 +1810,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        error_message);
   }
   if (key ==
+      "classified_risk.front_vehicle_collision.side_upgrade_max_ttc_sec") {
+    return ApplyDouble(key, value, &front_vehicle.side_upgrade_max_ttc_sec,
+                       line_num, error_message);
+  }
+  if (key ==
       "classified_risk.front_vehicle_collision.hard_brake_distance_m") {
     return ApplyDouble(key, value, &front_vehicle.hard_brake_distance_m,
                        line_num, error_message);
@@ -1818,6 +1852,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.front_vru_collision.hard_brake_decel_mps2") {
     return ApplyDouble(key, value, &front_vru.hard_brake_decel_mps2, line_num,
                        error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.side_upgrade_max_ttc_sec") {
+    return ApplyDouble(key, value, &front_vru.side_upgrade_max_ttc_sec,
+                       line_num, error_message);
   }
   if (key == "classified_risk.front_vru_collision.hard_brake_distance_m") {
     return ApplyDouble(key, value, &front_vru.hard_brake_distance_m, line_num,
@@ -2329,6 +2367,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lon_brake.stop_hold_release_margin_m,
                        line_num, error_message);
   }
+  if (key == "lon_brake.release_jerk_mps3") {
+    return ApplyDouble(key, value, &lon_brake.release_jerk_mps3, line_num,
+                       error_message);
+  }
+  if (key == "lon_brake.release_hold_frames") {
+    return ApplySize(key, value, &lon_brake.release_hold_frames, line_num,
+                     error_message);
+  }
   if (key == "lon_brake.safety_dist_speed_kph") {
     return ApplyDoubleList(key, value, &lon_brake.safety_dist_speed_kph,
                            line_num, error_message);
@@ -2414,6 +2460,21 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.occupied_obstacle_buffer_m,
                        line_num, error_message);
   }
+  if (key == "lateral_escape.occupied_vru_obstacle_buffer_m") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.occupied_vru_obstacle_buffer_m,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.occupied_dynamic_horizon_sec") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.occupied_dynamic_horizon_sec, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.occupied_vru_dynamic_horizon_sec") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.occupied_vru_dynamic_horizon_sec,
+                       line_num, error_message);
+  }
   if (key == "lateral_escape.occupied_boundary_buffer_m") {
     return ApplyDouble(key, value, &lateral_escape.occupied_boundary_buffer_m,
                        line_num, error_message);
@@ -2495,19 +2556,30 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &lateral_escape.current_escape_occ_enabled,
                      line_num, error_message);
   }
-  if (key == "lateral_escape.planning_ego_collision_buffer_m") {
-    return ApplyDouble(key, value,
-                       &lateral_escape.planning_ego_collision_buffer_m,
-                       line_num, error_message);
+  if (key == "lateral_escape.planning_buffer_add_speed_kph") {
+    return ApplyDoubleList(key, value,
+                           &lateral_escape.planning_buffer_add_speed_kph,
+                           line_num, error_message);
   }
-  if (key == "lateral_escape.planning_obstacle_buffer_m") {
-    return ApplyDouble(key, value, &lateral_escape.planning_obstacle_buffer_m,
-                       line_num, error_message);
+  if (key == "lateral_escape.planning_ego_buffer_add_m") {
+    return ApplyDoubleList(key, value,
+                           &lateral_escape.planning_ego_buffer_add_m, line_num,
+                           error_message);
   }
-  if (key == "lateral_escape.planning_vru_obstacle_buffer_m") {
-    return ApplyDouble(key, value,
-                       &lateral_escape.planning_vru_obstacle_buffer_m, line_num,
-                       error_message);
+  if (key == "lateral_escape.planning_obstacle_buffer_add_m") {
+    return ApplyDoubleList(key, value,
+                           &lateral_escape.planning_obstacle_buffer_add_m,
+                           line_num, error_message);
+  }
+  if (key == "lateral_escape.planning_truck_obstacle_buffer_add_m") {
+    return ApplyDoubleList(key, value,
+                           &lateral_escape.planning_truck_obstacle_buffer_add_m,
+                           line_num, error_message);
+  }
+  if (key == "lateral_escape.planning_vru_obstacle_buffer_add_m") {
+    return ApplyDoubleList(key, value,
+                           &lateral_escape.planning_vru_obstacle_buffer_add_m,
+                           line_num, error_message);
   }
   if (key == "lateral_escape.low_speed_front_brake_only_kph") {
     return ApplyDouble(key, value,
@@ -2966,6 +3038,29 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
       config->lon_brake.stop_hold_release_margin_m < 0.0) {
     SetError(0, "invalid forward stop-hold configuration", error_message);
     return false;
+  }
+  {
+    const auto& escape = config->lateral_escape;
+    const auto& speeds = escape.planning_buffer_add_speed_kph;
+    bool valid_axis = !speeds.empty();
+    for (std::size_t i = 0; valid_axis && i < speeds.size(); ++i) {
+      valid_axis = std::isfinite(speeds[i]) &&
+                   (i == 0 || speeds[i] >= speeds[i - 1]);
+    }
+    const auto valid_add = [&speeds](const std::vector<double>& add_m) {
+      if (add_m.size() != speeds.size()) return false;
+      for (double add : add_m) {
+        if (!std::isfinite(add) || add < 0.0) return false;
+      }
+      return true;
+    };
+    if (!valid_axis || !valid_add(escape.planning_ego_buffer_add_m) ||
+        !valid_add(escape.planning_obstacle_buffer_add_m) ||
+        !valid_add(escape.planning_truck_obstacle_buffer_add_m) ||
+        !valid_add(escape.planning_vru_obstacle_buffer_add_m)) {
+      SetError(0, "invalid planning-clear buffer add tables", error_message);
+      return false;
+    }
   }
   if (!std::isfinite(risk.confirmation_max_gap_sec) ||
       risk.confirmation_max_gap_sec <= 0.0 ||
