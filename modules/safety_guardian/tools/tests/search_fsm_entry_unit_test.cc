@@ -283,8 +283,9 @@ void TestContinuedForwardBrake(Check check) {
       config.lon_brake.safety_dist_speed_kph, config.lon_brake.safety_dist_m,
       config.lon_brake.decel_gain, config.lon_brake.response_time_sec);
   check(continued.decelerate_isvalid &&
-            std::fabs(-continued.decelerate - std::max(1.0, kin.a_req_mps2)) < 1e-9 &&
-            continued.decelerate > first.decelerate &&
+            std::fabs(-continued.decelerate - std::max(2.0, kin.a_req_mps2)) < 1e-9 &&
+            // Both demands may sit on the 2 m/s^2 command floor.
+            continued.decelerate >= first.decelerate &&
             continued.controlling_evidence_id == evidence.evidence_id &&
             continuing.safety_codriver_model().risk_ledger.evidences().empty(),
         "lost risk evidence still recomputes the matched target from current motion");
@@ -955,7 +956,7 @@ void TestTimedPlanningZeroPose(Check check) {
     raw.push_back(point);
   }
   auto geometry = config.ego_geometry;
-  geometry.collision_buffer_m = config.lateral_escape.planning_ego_collision_buffer_m;
+  geometry.collision_buffer_m = PlanningEgoCollisionBufferM(config, 5.0);
   auto build = [&]() {
     BuildEgoPredictedFromTimedTrajectory(*ego, raw,
         config.ego_predicted_trajectory, geometry, geometry.trailer,

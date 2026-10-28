@@ -2,11 +2,13 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <cmath>
 #include <initializer_list>
 #include <iostream>
 #include <string>
 
 #include "common/world/world_model.h"
+#include "tasks/builders/world_model_task.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -155,6 +157,58 @@ void TestPredictionAndLaneQueriesExposeFactsWithoutSeverity() {
              "lead history query should preserve id");
 }
 
+void TestDebugRoadBoundaryOffsetMovesTowardEgo() {
+  WorldModel world_model;
+  WorldModelLaneLine left;
+  left.type = "LEFT_ROAD_BOUNDARY";
+  left.source = "perception_em_lanes.road_boundary";
+  left.points = {{-10.0, 3.0}, {0.0, 3.0}, {10.0, 3.0}};
+  left.points[1].has_boundary_type = true;
+  left.points[1].boundary_type = 1;
+  WorldModelLaneLine right_reversed;
+  right_reversed.type = "RIGHT_ROAD_BOUNDARY";
+  right_reversed.points = {{10.0, -3.0}, {0.0, -3.0}, {-10.0, -3.0}};
+  WorldModelLaneLine curb;
+  curb.type = "LANE_MARK_CURB";
+  curb.points = {{-5.0, -4.0}, {0.0, -4.0}, {5.0, -4.0}};
+  WorldModelLaneLine dashed;
+  dashed.type = "LANE_MARK_DASHED";
+  dashed.points = {{-5.0, 1.8}, {5.0, 1.8}};
+  world_model.lane_lines = {left, right_reversed, curb, dashed};
+
+  OffsetRoadBoundaryLines(1.0, 0.5, &world_model);
+  const auto& lines = world_model.lane_lines;
+  bool ok = true;
+  for (const auto& p : lines[0].points) ok = ok && std::fabs(p.y - 2.0) < 1e-9;
+  ExpectTrue(ok, "left boundary moves 1.0 m toward ego");
+  ExpectTrue(lines[0].points[1].has_boundary_type &&
+                 lines[0].points[1].boundary_type == 1 &&
+                 lines[0].source == "perception_em_lanes.road_boundary+debug_offset",
+             "offset keeps point types and marks the source");
+  ok = true;
+  for (const auto& p : lines[1].points) ok = ok && std::fabs(p.y + 2.5) < 1e-9;
+  ExpectTrue(ok, "reversed right boundary moves 0.5 m toward ego");
+  ok = true;
+  for (const auto& p : lines[2].points) ok = ok && std::fabs(p.y + 3.5) < 1e-9;
+  ExpectTrue(ok, "curb side follows its y sign");
+  ExpectTrue(std::fabs(lines[3].points[0].y - 1.8) < 1e-9,
+             "non-boundary lane marks stay unchanged");
+
+  OffsetRoadBoundaryLines(-1.0, 0.0, &world_model);
+  ExpectTrue(std::fabs(world_model.lane_lines[0].points[0].y - 3.0) < 1e-9 &&
+                 std::fabs(world_model.lane_lines[1].points[0].y + 2.5) < 1e-9,
+             "negative offset widens; zero offset leaves the side unchanged");
+
+  WorldModelLaneLine diagonal;
+  diagonal.type = "LEFT_ROAD_BOUNDARY";
+  diagonal.points = {{0.0, 3.0}, {10.0, 13.0}};
+  world_model.lane_lines = {diagonal};
+  OffsetRoadBoundaryLines(std::sqrt(2.0), 0.0, &world_model);
+  const auto& d = world_model.lane_lines[0].points[0];
+  ExpectTrue(std::fabs(d.x - 1.0) < 1e-9 && std::fabs(d.y - 2.0) < 1e-9,
+             "curved/diagonal boundary shifts along its normal");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -164,6 +218,7 @@ int main() {
   deepway::safety_guardian::TestHardRoadBoundaryTypeFilter();
   deepway::safety_guardian::
       TestPredictionAndLaneQueriesExposeFactsWithoutSeverity();
+  deepway::safety_guardian::TestDebugRoadBoundaryOffsetMovesTowardEgo();
 
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;

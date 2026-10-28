@@ -927,6 +927,76 @@ void TestBumperGapInsideSafetyDistWithoutCorridorLatches() {
       "2.5 m gap inside d_s with large req grades IMMINENT");
 }
 
+void TestCurrentLateralOverlapUsesCollisionBuffers() {
+  const auto config = MakeConfig();  // ego half 1.3, ego buffer 0.2
+  classified_alarm::TtcAndDecelProximityParams params;
+  classified_alarm::ConfigureForwardGrade(config, &params);
+  auto vehicle = MakeVehicle(61);
+  vehicle.length = 4.0;
+  vehicle.width = 2.0;
+  vehicle.sl_coordinate.SL_l = 2.6;  // 0.3 m outside the bare body
+  ExpectTrue(!classified_alarm::HasCurrentLateralOverlap(vehicle, 1.3, 0.0,
+                                                         nullptr),
+             "bare body overlap misses a 0.3 m side gap");
+  ExpectTrue(classified_alarm::HasCurrentLateralOverlap(vehicle, params),
+             "ego 0.2 + vehicle 0.2 buffers cover a 0.3 m side gap");
+  vehicle.sl_coordinate.SL_l = 2.75;  // 0.45 m
+  ExpectTrue(!classified_alarm::HasCurrentLateralOverlap(vehicle, params),
+             "vehicle 0.45 m side gap is outside 0.4 m of buffers");
+  auto truck = vehicle;
+  truck.sub_type = WorldModelObstacle::ObstacleSubType::ST_TRAILER;
+  ExpectTrue(classified_alarm::HasCurrentLateralOverlap(truck, params),
+             "truck buffer 0.3 covers a 0.45 m side gap");
+  auto pedestrian = vehicle;
+  pedestrian.type = WorldModelObstacle::ObstacleType::PEDESTRIAN;
+  ExpectTrue(classified_alarm::HasCurrentLateralOverlap(pedestrian, params),
+             "VRU buffer 0.3 covers a 0.45 m side gap");
+}
+
+void TestSideTargetGapAndDecelUpgradeWaitTtc() {
+  auto config = MakeConfig();
+  auto& alarm = config.classified_risk.front_vehicle_collision;
+  alarm.ttc_sec = 3.5;
+  alarm.side_upgrade_max_ttc_sec = 2.5;
+  auto params = classified_alarm::MakeTtcAndDecelProximityParams(
+      alarm, alarm.ttc_sec, &config.lon_brake.safety_dist_speed_kph,
+      &config.lon_brake.safety_dist_m);
+  classified_alarm::ConfigureForwardGrade(config, &params);
+  params.side_upgrade_max_ttc_sec = alarm.side_upgrade_max_ttc_sec;
+  // Below the side gate so TTC 2.4 s exercises the gap upgrade, not the TTC
+  // branch.
+  params.imminent_ttc_sec = 2.0;
+  EgoState ego;
+  ego.valid = true;
+  ego.speed_mps = 5.0;  // d_s = 3.0 m
+  const auto make = [](double l, double ttc) {
+    auto obstacle = MakeVehicle(62);
+    obstacle.length = 4.0;
+    obstacle.width = 2.0;
+    obstacle.sl_coordinate.SL_s = 6.0 + 2.0 + 1.0;  // bumper gap 1.0 m
+    obstacle.sl_coordinate.SL_l = l;
+    obstacle.x = obstacle.sl_coordinate.SL_s;
+    obstacle.y = l;
+    obstacle.vx = 5.0;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT, ttc,
+                     20.0);
+    return obstacle;
+  };
+  const auto grade = [&](const WorldModelObstacle& obstacle) {
+    return classified_alarm::GradeTtcAndDecelProximity(obstacle, ego, 6.0,
+                                                       params);
+  };
+  ExpectTrue(grade(make(-4.0, 3.0)) == RiskSeverity::WARNING,
+             "side target inside d_s stays WARNING while TTC > 2.5 s");
+  ExpectTrue(grade(make(-4.0, 2.4)) == RiskSeverity::IMMINENT,
+             "side target gap upgrade resumes once TTC <= 2.5 s");
+  ExpectTrue(grade(make(-2.6, 3.0)) == RiskSeverity::IMMINENT,
+             "target within buffered overlap ignores the side TTC gate");
+  params.side_upgrade_max_ttc_sec = -1.0;
+  ExpectTrue(grade(make(-4.0, 3.0)) == RiskSeverity::IMMINENT,
+             "negative side TTC gate keeps the gap upgrade");
+}
+
 WorldModelObstacle MakeRegressionVehicle(uint32_t id, double gap, double speed,
                                          double ttc) {
   auto obstacle = MakeVehicle(id);
@@ -979,11 +1049,21 @@ void TestFrame479RequiredDecelWithoutCollision() {
     obstacle.collision_info.evaluated = true;
     obstacle.ttc_sec = 25;
     double req = 0;
-    ExpectTrue(classified_alarm::ComputeGradeReqDecel(
-        obstacle, frame.ego_model().State(), 6.521, &req,
-        &config.lon_brake.safety_dist_speed_kph, &config.lon_brake.safety_dist_m,
-        config.lon_brake.decel_gain, config.lon_brake.response_time_sec) && req >= 3,
-        "frame479 required braking exceeds 3 without a collision");
+    const auto compute_req = [&]() {
+      return classified_alarm::ComputeGradeReqDecel(
+          obstacle, frame.ego_model().State(), 6.521, &req,
+          &config.lon_brake.safety_dist_speed_kph,
+          &config.lon_brake.safety_dist_m, config.lon_brake.decel_gain,
+          config.lon_brake.response_time_sec);
+    };
+    // Recorded -2.38: the lead stops first, so stopping distances need only
+    // 2.39 * 1.2 = 2.87 (a_kin - a_lead overstated it as 3.03).
+    ExpectTrue(compute_req() && req > 2.5 && req < 3,
+               "frame479 recorded lead braking stays below the hard-brake gate");
+    // Harder lead braking keeps the deceleration-only entry under test.
+    obstacle.speed_accel_filter.accel_mps2 = -3.5;
+    ExpectTrue(compute_req() && req >= 3 && req < 4,
+        "frame479 harder lead braking exceeds 3 without a collision");
     AddProcessed(&frame, obstacle);
     GuardianOutput output;
     const auto type = vru ? RiskType::FRONT_VRU : RiskType::FRONT_VEHICLE;
@@ -1266,8 +1346,24 @@ void CheckImminentForwardLevelPredicates(const ConfigT& config) {
     const double threshold = config.hard_brake_decel_mps2;
     auto obstacle = MakeRegressionVehicle(232, 10.0, 10.0, 3.0);
     obstacle.has_acceleration = true;
-    obstacle.ax = -(threshold + delta) / root.lon_brake.decel_gain;
-    const double req = threshold + delta;
+    // Required decel grows monotonically with lead braking; bisect the lead
+    // acceleration that lands just above/below the threshold.
+    const auto req_for = [&](double ax) {
+      obstacle.ax = ax;
+      double value = 0.0;
+      classified_alarm::ComputeGradeReqDecel(
+          obstacle, frame.ego_model().State(), 6.0, &value,
+          params.safety_dist_speed_kph, params.safety_dist_m,
+          params.decel_gain, params.response_time_sec);
+      return value;
+    };
+    double low = -7.0;
+    double high = -0.3;
+    for (int i = 0; i < 60; ++i) {
+      const double mid = 0.5 * (low + high);
+      (req_for(mid) >= threshold + delta ? low : high) = mid;
+    }
+    const double req = req_for(low);
     const RiskSeverity expected = req >= config.hard_brake_decel_mps2
                                       ? RiskSeverity::IMMINENT
                                       : RiskSeverity::WARNING;
@@ -1599,6 +1695,8 @@ int main() {
   deepway::safety_guardian::
       TestBumperGapInsideSafetyDistWithoutCorridorLatches();
   deepway::safety_guardian::TestCurvePathLeadGateUsesPathSNotHeading();
+  deepway::safety_guardian::TestCurrentLateralOverlapUsesCollisionBuffers();
+  deepway::safety_guardian::TestSideTargetGapAndDecelUpgradeWaitTtc();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

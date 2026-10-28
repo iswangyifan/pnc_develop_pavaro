@@ -181,7 +181,12 @@ void TestLongitudinalPathMotion() {
   Near(kin.v_lead_mps, 10, 1e-9, "braking reads absolute s_dot on curve");
   Near(kin.v_rel_mps, 7, 1e-9, "ego uses its own reference tangent");
   Near(kin.a_lead_mps2, -3, 1e-9, "acceleration uses obstacle path tangent");
-  Near(kin.a_req_mps2, (49 / (2 * kin.s_brake_m) + 3) * 1.2, 1e-9,
+  // The lead stops (3.33s) before the relative closest approach, so the
+  // stopping-distance bound governs: 20 + 10^2/6 - d_s(2) - 17*0.5.
+  Check(kin.lead_stop_bound, "lead stopping first selects the stop bound");
+  Near(kin.s_stop_m, 20 + 100.0 / 6 - 2 - 8.5, 1e-9,
+       "stop bound uses absolute ego response travel");
+  Near(kin.a_req_mps2, 289 / (2 * kin.s_stop_m) * 1.2, 1e-9,
        "required braking shares s-direction speed and acceleration");
   obstacle.length = 4;
   obstacle.width = 2;
@@ -496,8 +501,72 @@ void TestFrame145HistorySpeedFallback() {
   Near(end.x - processed.x, -1.800182 * end.relative_time, 1e-8,
        "frame 145 retains native reverse motion");
 }
+void TestLeadStopBound() {
+  const std::vector<double> kSpeedKph = {0.0, 10.0, 20.0, 40.0, 60.0, 80.0};
+  const std::vector<double> kDistM = {3.0, 3.0, 3.0, 3.0, 4.0, 4.5};
+  // Frame 603: slower ego, faster lead braking -2.9, gap 46.8m. a_kin - a_lead
+  // gave 2.9 * 1.2 = 3.48 regardless of the gap.
+  auto kin = sg::ComputeLonBrakeKinematics(12.28, 15.12, -2.9, true, 46.8,
+                                           kSpeedKph, kDistM, 1.2, 0.5, true);
+  Check(kin.valid && kin.lead_stop_bound, "frame 603 uses the lead-stop bound");
+  const double s_603 = 46.8 + 15.12 * 15.12 / 5.8 - 2.5 - 12.28 * 0.5;
+  Near(kin.s_stop_m, s_603, 1e-9, "frame 603 stop room includes lead stop distance");
+  Near(kin.a_req_mps2, 12.28 * 12.28 / (2 * s_603) * 1.2, 1e-9,
+       "frame 603 required decel follows the stop bound");
+  Check(kin.a_req_mps2 < 1.3, "frame 603 is far below the 3.0 hard-brake gate");
+
+  // Equal speeds but close: the lead keeps braking during the ego response,
+  // so the closest approach happens before it stops (relative branch).
+  kin = sg::ComputeLonBrakeKinematics(20, 20, -3, true, 6, kSpeedKph, kDistM,
+                                      1.0, 0.5);
+  Check(kin.valid && !kin.lead_stop_bound,
+        "close braking lead keeps the relative-motion requirement");
+  // Post-response: v_rel = 3 * 0.5, room = 6 - 3 - 0.5 * 3 * 0.25.
+  Near(kin.s_brake_m, 2.625, 1e-9, "relative room includes lead response braking");
+  Near(kin.a_req_mps2, 3 + 2.25 / 5.25, 1e-9,
+       "relative branch closes the post-response relative speed");
+
+  // Same speeds, harder lead braking: the lead stops first, and the stop
+  // bound exceeds the relative result because the ego still coasts 0.5s.
+  kin = sg::ComputeLonBrakeKinematics(15, 15, -6, true, 8, kSpeedKph, kDistM,
+                                      1.0, 0.5);
+  Check(kin.valid && kin.lead_stop_bound, "hard-braking close lead stops first");
+  Near(kin.a_req_mps2, 225 / (2 * (8 + 18.75 - 3 - 7.5)), 1e-9,
+       "stop bound includes ego response travel");
+  Check(kin.a_req_mps2 > 6, "stop bound is stricter than matching lead decel");
+
+  // Lead stops within the response time: only the stop bound applies.
+  kin = sg::ComputeLonBrakeKinematics(10, 1, -5, true, 20, kSpeedKph, kDistM,
+                                      1.0, 0.5);
+  Check(kin.valid && kin.lead_stop_bound, "lead stopped during response");
+  Near(kin.s_stop_m, 20 + 0.1 - 3 - 5, 1e-9, "stop room after lead stops early");
+
+  // Both branches solve the same post-response problem, so sweeping the lead
+  // braking across the switch must not jump.
+  double previous = std::numeric_limits<double>::quiet_NaN();
+  double max_step = 0;
+  bool saw_relative = false;
+  bool saw_stop = false;
+  for (double decel = 0.31; decel <= 7.0; decel += 0.001) {
+    kin = sg::ComputeLonBrakeKinematics(20, 17, -decel, true, 15, kSpeedKph,
+                                        kDistM, 1.2, 0.5);
+    (kin.lead_stop_bound ? saw_stop : saw_relative) = true;
+    if (std::isfinite(previous)) {
+      max_step = std::max(max_step, std::abs(kin.a_req_mps2 - previous));
+    }
+    previous = kin.a_req_mps2;
+  }
+  Check(saw_relative && saw_stop, "sweep crosses the branch switch");
+  Check(max_step < 0.01, "required decel is continuous across the branch switch");
+
+  // Non-braking lead never stops; the relative branch is unchanged.
+  kin = sg::ComputeLonBrakeKinematics(20, 10, 0, true, 30, kSpeedKph, kDistM,
+                                      1.0, 0.5);
+  Check(kin.valid && !kin.lead_stop_bound, "constant-speed lead has no stop bound");
+}
 }  // namespace
 int main() {
+  TestLeadStopBound();
   TestLongitudinalPathMotion();
   TestFrenetNativeSpeed();
   TestSelectedDirection();

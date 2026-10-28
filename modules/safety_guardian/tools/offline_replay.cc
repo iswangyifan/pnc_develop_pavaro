@@ -17,6 +17,7 @@
 #include <variant>
 #include <vector>
 
+#include "common/input/debug_lead_offset.h"
 #include "common/guardian/guardian_output.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
@@ -953,6 +954,7 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
     object.y = obstacle.y;
     object.heading = obstacle.heading;
     object.speed_mps = std::hypot(obstacle.vx, obstacle.vy);
+    object.acceleration_mps2 = obstacle.tangential_accel_mps2;
     object.polygon = obstacle.polygon;
     frame.platoon_objects.emplace_back(object);
   }
@@ -1304,8 +1306,10 @@ int main(int argc, char** argv) {
                "steering_isvalid,steering,steering_rate,reason"
             << std::endl;
   for (std::size_t i = 0; i < table.rows.size(); ++i) {
-    const InputSnapshot input =
-        BuildInputSnapshot(table, table.rows[i], options);
+    InputSnapshot input = BuildInputSnapshot(table, table.rows[i], options);
+    if (guardian.config() != nullptr) {
+      ApplyDebugLeadBackwardOffset(guardian.config()->world_model, &input);
+    }
     GuardianOutput output;
     if (!guardian.Process(input, &output)) {
       std::cerr << "SafetyGuardian process failed at row " << i + 1

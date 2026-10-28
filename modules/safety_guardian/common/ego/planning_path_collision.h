@@ -5,6 +5,8 @@
 #ifndef SAFETY_GUARDIAN_COMMON_EGO_PLANNING_PATH_COLLISION_H_
 #define SAFETY_GUARDIAN_COMMON_EGO_PLANNING_PATH_COLLISION_H_
 
+#include <vector>
+
 #include "common/config/safety_guardian_config.h"
 #include "common/ego/ego_predicted_trajectory.h"
 #include "common/ego/planning_path_collision_result.h"
@@ -21,11 +23,28 @@ void RecordForwardBrakeForStopHold(const Frame& frame,
                                   const GuardianOutput& output,
                                   SafetyInternal* internal);
 
+// Planning-clear add-on (m) over a risk-task buffer: piecewise-linear lookup
+// of add_m on lateral_escape.planning_buffer_add_speed_kph at |ego speed| kph,
+// clamped at both ends and at 0. Empty or size-mismatched tables add 0.
+double PlanningBufferAddM(const SafetyGuardianConfig& config,
+                          const std::vector<double>& add_m,
+                          double ego_speed_mps);
+
+// ego_geometry.collision_buffer_m + planning_ego_buffer_add_m(ego speed);
+// baked into planning_ego_predicted_trajectory.
+double PlanningEgoCollisionBufferM(const SafetyGuardianConfig& config,
+                                   double ego_speed_mps);
+
+// Risk config with planning-clear buffers: ego and each obstacle class
+// (generic / truck / VRU) get their risk buffer plus the speed-looked-up add.
+SafetyGuardianConfig MakePlanningClearCollisionConfig(
+    const SafetyGuardianConfig& config, double ego_speed_mps);
+
 // Ego body along planning.trajectory (timed poses) vs prediction obstacles
 // (static path + dynamic future) and OCC polygons when
-// lateral_escape.planning_path_occ_enabled. Uses lateral_escape.planning_collision_ttc_sec /
-// planning_*_buffer_m only; does not write obstacle.collision_info and does
-// not change risk-task buffers.
+// lateral_escape.planning_path_occ_enabled. Uses lateral_escape.planning_collision_ttc_sec
+// and MakePlanningClearCollisionConfig buffers at the current ego speed; does
+// not write obstacle.collision_info and does not change risk-task buffers.
 bool PlanningPathHasImminentCollision(const Frame& frame,
                                       const SafetyGuardianConfig& config,
                                       std::vector<PathCollisionTarget>* targets = nullptr);

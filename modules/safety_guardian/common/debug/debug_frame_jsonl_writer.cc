@@ -382,6 +382,8 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
             << (obstacle.has_measurement_timestamp ? "true" : "false")
             << ",\"measurement_timestamp_sec\":";
     WriteNumber(obstacle.measurement_timestamp_sec, output);
+    *output << ",\"time_alignment_dt_sec\":";
+    WriteNumber(obstacle.time_alignment_dt_sec, output);
     *output << ",\"polygon\":";
     WritePointList(obstacle.polygon, output);
     *output << ",\"polygon_points\":";
@@ -932,6 +934,8 @@ void WriteLateralFreeL(const LateralFreeLSpace& space, std::ostream* output) {
   WriteNumber(space.lateral_domain_m, output);
   *output << ",\"obstacle_buffer_m\":";
   WriteNumber(space.obstacle_buffer_m, output);
+  *output << ",\"vru_obstacle_buffer_m\":";
+  WriteNumber(space.vru_obstacle_buffer_m, output);
   *output << ",\"ego_l_m\":";
   WriteNumber(space.ego_l_m, output);
   *output << ",\"occupied\":";
@@ -1026,6 +1030,8 @@ void WritePlatoonObjects(const std::vector<DebugPlatoonObject>& objects,
     WriteNumber(object.heading, output);
     *output << ",\"speed_mps\":";
     WriteNumber(object.speed_mps, output);
+    *output << ",\"acceleration_mps2\":";
+    WriteNumber(object.acceleration_mps2, output);
     *output << ",\"polygon\":";
     WritePointList(object.polygon, output);
     *output << ",\"tractor_polygon\":";

@@ -56,7 +56,10 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double lateral_domain_m = 12.0,
                                          double boundary_buffer_m = 0.0,
                                          double boundary_closing_time_sec = 0.0,
-                                         double front_window_min_m = 5.0);
+                                         double front_window_min_m = 5.0,
+                                         double vru_obstacle_buffer_m = -1.0,
+                                         double dynamic_horizon_sec = 2.5,
+                                         double vru_dynamic_horizon_sec = 2.5);
 
 }  // namespace safety_guardian
 }  // namespace deepway

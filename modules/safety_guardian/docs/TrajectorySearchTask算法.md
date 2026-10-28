@@ -89,10 +89,12 @@ flowchart TD
 | 反应延迟 | `lon_brake.response_time_sec` | **0.5** s | 扣减 `response_time·v_rel`；`<0` 回退 0.4；与 `brake_reaction_time_sec`（hard_stop）无关 |
 | 减速度增益 | `lon_brake.decel_gain` | **1.2** | `a_req` 算出后再乘；补偿执行器偏软。`≤0` 当 1.0 |
 | 安全距离内制动下限 | `lon_brake.inside_safety_dist_min_decel_mps2` | **3.0** m/s² | 当前车距≤按自车速度查表的 d_s 时，领航车和普通前向障碍的命令强度至少为此值；低速停车保持同样生效，更强制动保留，最终受车辆能力上限约束 |
+| 制动释放斜率 | `lon_brake.release_jerk_mps3` | **10** m/s³ | TrajectoryTracking 中避让 FSM 仍 ACTIVE 时，命令变小（含本帧无制动）从上一帧**实际下发**值按此斜率下降；加大不限；回 IDLE 立即释放；与上次下发间隔 >0.5s 或时间回退不做斜率；`≤0` 关闭 |
+| 制动释放保持 | `lon_brake.release_hold_frames` | **2** 帧 | ACTIVE 期间制动需求消失（为 0）时，先原值保持上一帧实际下发值这么多帧，再按释放斜率下降；从最近一次有正需求的帧起计，保持输出不续计；需求只是变小不保持；回 IDLE 立即释放；`0` 关闭 |
 
 领航车在共用距离查表中统一减0.5m并钳制不小于0：当前低速有效 d_s 为2.5m，普通障碍为3m。风险距离分级、制动距离分母、安全距离内3m/s²命令下限与停车保持释放均使用该目标的有效 d_s。附加释放滞回仍为1m，因此领航车释放距离为3.5m、普通障碍为4m（以外扩后目标最近端判断）。碰撞TTC等独立风险入口继续生效。
 
-智能刹与分类告警 S-DECEL 共用 `ComputeLonBrakeKinematics` 的 **`a_req`**（见 §5.2）：\(s_{\mathrm{brake}} = gap - d_s - t_r v_{\mathrm{rel}}\)（\(t_r\)=`lon_brake.response_time_sec`，conf 默认 **0.5**），\(d_s\) 按相对速度查 `lon_brake.safety_dist_*`（conf：0–40 km/h → **3.0** m，60 → **4.0**，80 → **4.5**），\(a_{\mathrm{req}} = (v_{\mathrm{rel}}^{2}/(2 s_{\mathrm{brake}}) - a_{\mathrm{lead}}) \times\) `decel_gain`（**1.2**）。命令再夹 `[1, 4] m/s²`（再受能力上限）。前车航向速度 \(v_{\mathrm{lead}}\) 下限 `-2 m/s`。`a_lead` 为新切向加速度投到障碍物所在位置的路径切线，只取刹车（夹到 `[-7, 0]`，死区 `0.3`）。账本 `d_rss_m` 仍单独写 RSS，**不进**这套分母。
+智能刹与分类告警 S-DECEL 共用 `ComputeLonBrakeKinematics` 的 **`a_req`**（见 §5.2）：\(t_r\)=`lon_brake.response_time_sec`（conf 默认 **0.5**），\(d_s\) 按相对速度查 `lon_brake.safety_dist_*`（conf：0–40 km/h → **3.0** m，60 → **4.0**，80 → **4.5**）。前车不刹时 \(a_{\mathrm{req}} = v_{\mathrm{rel}}^{2}/(2(gap - d_s - t_r v_{\mathrm{rel}}))\)；前车刹车时按响应结束状态分两支：最近点在前车停下前 → 相对分支 \(b_l + v_{\mathrm{rel}}'^{2}/(2\,room)\)，否则 → 刹停分支 \(v_{\mathrm{ego}}^{2}/(2(gap + v_{\mathrm{lead}}^{2}/(2b_l) - d_s - t_r v_{\mathrm{ego}}))\)；两支都再乘 `decel_gain`（**1.2**），详见 §5.2。命令再夹 `[2, 4] m/s²`（再受能力上限）。前车航向速度 \(v_{\mathrm{lead}}\) 下限 `-2 m/s`。`a_lead` 为新切向加速度投到障碍物所在位置的路径切线，只取刹车（夹到 `[-7, 0]`，死区 `0.3`）。账本 `d_rss_m` 仍单独写 RSS，**不进**这套分母。
 
 ## 1. 入口与外层
 
@@ -105,7 +107,7 @@ flowchart TD
 
 `ACTIVE` 进入后，内层 mode 默认会先被外层置成 `SEARCH`（含刚从 IDLE 进入时）；随后本 Task 再按下面分支改写。
 
-C2 的 `PlanningPathHasImminentCollision`：规划时间轨迹对 **prediction** 做即将重叠（TTC = `planning_collision_ttc_sec`，当前 4 s）。**仅当 `lateral_escape.planning_path_occ_enabled` 为 true** 才再扫 OCC。与 `occ.collision_enabled`（风险任务）独立；buffer 用 `planning_*_buffer_m`。
+C2 的 `PlanningPathHasImminentCollision`：规划时间轨迹对 **prediction** 做即将重叠（TTC = `planning_collision_ttc_sec`，当前 4 s）。**仅当 `lateral_escape.planning_path_occ_enabled` 为 true** 才再扫 OCC。与 `occ.collision_enabled`（风险任务）独立。buffer = 风险任务 buffer + 按**自车车速**查表的增量：自车 `ego_geometry.collision_buffer_m + planning_ego_buffer_add_m(v)`；障碍物按类型 `collision.{obstacle,truck,vru}_obstacle_buffer_m + planning_{obstacle,truck_obstacle,vru_obstacle}_buffer_add_m(v)`（truck/vru 风险 buffer<0 时基准取 `obstacle_buffer_m`），共用车速轴 `planning_buffer_add_speed_kph`（自车车速 kph），分段线性、两端取端点值、增量 ≥0。增量非负保证 planning clear 不比风险检查宽松（进入/退出迟滞）。默认各速度点取常量，等价原固定值 0.4/0.4/卡车 0.4/VRU 0.8。
 
 仅当本帧没有 IMMINENT/CRITICAL evidence 时，规划 clear 才累计退出确认。
 风险重新出现、规划轨迹缺失或规划仍碰撞都清零计数；连续3帧满足无高风险且规划clear才退出。
@@ -116,7 +118,7 @@ C2 的 `PlanningPathHasImminentCollision`：规划时间轨迹对 **prediction**
 
 ELKA 和普通搜索共用前置 `lat_search_space`、LEAD 参考线和下游 Tracking。
 道路边缘、护栏（含 OCC 护栏）与静态障碍物共用 `[车尾 - 5 m, 车头 + max(front_window_min_m, |v| × 3 s)]` 空间窗口；边界采样的 x 粗筛也覆盖该范围。动态障碍物用 `[车尾 - 5 m, 车头 + max(front_window_min_m, |v| × 0.5 s)]` 近场窗口及相对运动补偿，debug 的 `window_front_m` 表示动态障碍物窗口；`front_window_min_m` 默认 5 m，可配置。
-道路占用在固定 `occupied_boundary_buffer_m` 外，增加 `occupied_boundary_closing_time_sec × max(0, v_closing)` 的动态余量（时间默认 0.5 s，设 0 关闭）。左/右边界分别只使用牵引车左/右前角点，角点速度为 `(vx - yaw_rate*y, vy + yaw_rate*x)`，沿边界局部朝外法向投影得到接近速度；样本沿法向向道路内侧移动后再投影到 LEAD。边界点倒序不影响方向，向内移动越过 LEAD 后仍保留原左右归属；无有效运动数据或线段方向时只用基础余量。该余量作用于搜索空间，报警、升级及碰撞余量保持原配置。
+道路占用在固定 `occupied_boundary_buffer_m` 外，增加 `occupied_boundary_closing_time_sec × max(0, v_closing)` 的动态余量（时间默认 0.5 s，设 0 关闭）。左/右边界分别只使用牵引车左/右前角点，角点速度为 `(vx - yaw_rate*y, vy + yaw_rate*x)`，沿边界局部朝外法向投影得到接近速度；样本沿法向向道路内侧移动后再投影到 LEAD。边界点倒序不影响方向，向内移动越过 LEAD 后仍保留原左右归属；无有效运动数据或线段方向时只用基础余量。OCC 护栏多边形的轮廓不是护栏朝向（端盖、斜边会把纵向车速算成接近速度），其样本统一用多边形顶点主轴作为切向；主/次轴散布比 < 3 视为无主轴，只用基础余量。该余量作用于搜索空间，报警、升级及碰撞余量保持原配置。
 ELKA 每帧重新选择当前可通行区间内最接近 `elka.target_l_offset_m`（默认 0）的 l；空间放开时目标随之靠近参考线，不锁定上一帧目标。允许零横移时只纠正航向，普通避撞搜索的目标保持逻辑不变。
 LEAD 或可通行区间缺失、前向参考长度不足时放弃该候选，进入原搜索/制动回退。
 
@@ -349,17 +351,31 @@ v_lead = max(-2, SL_s_dot)               # 障碍物沿路径的绝对速度；�
 v_rel  = max(0, v_ego_s - v_lead)         # 自车沿自身位置路径切线的速度
 d_s    = LonBrakeSafetyDistM(v_rel, lon_brake.safety_dist_speed_kph, lon_brake.safety_dist_m)
          # 默认 0–40 km/h → 2.0 m，60–80 → 3.5 m；表空/不等长则回退 RssSafeDistanceBufferM
-s_brake = clamp(gap - d_s - 0.5 * v_rel, 0.1, 100)  # lon_brake.response_time_sec=0.5
-a_kin  = v_rel² / (2 * s_brake)
 a_lead = clamp(a_t·cos(θ_motion - θ_path), -7, 0)  # 无加速度/非有限/死区<0.3 → 0；加速不减 req
-a_req  = (a_kin - a_lead) * decel_gain    # lon_brake.decel_gain，默认 1.2；≤0 当 1.0
+b_l    = -a_lead；t_r = lon_brake.response_time_sec（0.5）
+# 响应时间内自车匀速、刹车前车已在减速，两分支都从响应结束时刻出发
+if b_l > 0 and v_lead > 0:
+  v_rel' = v_ego_s - v_lead + b_l * t_r          # 未截断
+  room   = gap - d_s - (v_ego_s - v_lead) * t_r - 0.5 * b_l * t_r²
+else:
+  v_rel' = v_rel；room = gap - d_s - t_r * v_rel  # 与旧公式一致
+s_brake = clamp(room, 0.1, 100)
+a_kin  = max(0, v_rel')² / (2 * s_brake)
+a_req  = a_kin + b_l                              # 相对分支：最近点出现时两车都在动
+# 前车先停（或间距在拉开）→ 最近点在两车都停下时，改用刹停分支
+T = v_lead / b_l
+if b_l > 0 and v_lead > 0 and (T <= t_r or v_rel' <= 0 or (room > 0.1 and 2*room/v_rel' > T - t_r)):
+  s_stop = max(0.1, gap + v_lead²/(2 b_l) - d_s - v_ego_s * t_r)   # 自车扣绝对响应位移
+  a_req  = v_ego_s² / (2 * s_stop)
+a_req *= decel_gain                               # lon_brake.decel_gain，默认 1.2；≤0 当 1.0；两分支都乘
+# 分支切换点两式相等，a_req 对 b_l 连续。s_brake_at_min 仍按当前状态 gap - d_s - t_r·v_rel ≤ 0.1 判定（与分支无关）
 gap    = FrontHardBrakeGapM               # 所有障碍轮廓顶点投影到自车轨迹，取最小 s − 自车前沿最大 s，不按 XY 距离预筛选；无可用轨迹用车身纵轴。预处理缓存，风险/制动/软 TTC 共用，不用未来重叠 path_s
 
 # 仅智能刹命令
 a_max = 车辆制动能力幅值（无效时回退 5）
-a = a_max                                # s_brake 已钉在 0.1 且车速>1，保留原强制最大制动
+a = a_max                                # 当前间距已无余量（gap - d_s - t_r·v_rel ≤ 0.1）且车速>1，保留原强制最大制动
 a = 0                                    # 其他情况下，有效 a_req 为零
-a = clamp(a_req, max(1, min_decel), a_max) # 其他有效正需求
+a = clamp(a_req, max(2, min_decel), a_max) # 其他有效正需求
 d_s_ego = LonBrakeSafetyDistM(v_ego, lon_brake.safety_dist_speed_kph, lon_brake.safety_dist_m)
 if gap <= d_s_ego:
   a = min(a_max, max(a, lon_brake.inside_safety_dist_min_decel_mps2))  # 默认至少3

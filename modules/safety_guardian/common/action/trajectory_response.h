@@ -70,7 +70,7 @@ struct LateralFreeLSpace {
   double ego_s_m = 0.0;
   double window_back_m = 5.0;
   double window_front_m = 3.0;
-  double horizon_sec = 2.0;
+  double horizon_sec = 2.5;
   double sample_dt_sec = 0.2;
   int sample_count = 0;
   int ref_point_count = 0;
@@ -82,6 +82,8 @@ struct LateralFreeLSpace {
   // Half-width of the free-l domain: occupied/passable in [-domain, +domain].
   double lateral_domain_m = 12.0;
   double obstacle_buffer_m = 0.0;
+  // PEDESTRIAN / BICYCLE inflate; < 0 means they use obstacle_buffer_m.
+  double vru_obstacle_buffer_m = -1.0;
   double ego_l_m = 0.0;
   std::vector<LateralLInterval> occupied;
   std::vector<LateralLInterval> passable;

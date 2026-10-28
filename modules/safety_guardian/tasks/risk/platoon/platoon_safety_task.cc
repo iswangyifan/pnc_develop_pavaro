@@ -352,7 +352,9 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   if (!world->HasEgoRegionMap()) {
     proxy.region.front_driving_area =
         proxy.x > 0.0 &&
-        classified_alarm::HasCurrentLateralOverlap(proxy, tractor_half_m);
+        classified_alarm::HasCurrentLateralOverlap(
+            proxy, tractor_half_m, config.ego_geometry.collision_buffer_m,
+            &config.prediction_obstacle_collision);
   }
   proxy.collision_prediction_trajectories = SelectCollisionTrajectories(
       proxy, config.prediction_obstacle_collision,

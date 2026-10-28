@@ -270,7 +270,8 @@ void TestFreeLSplitsAroundTwoObstaclesInsideBoundaries() {
   ExpectNear(space.window_front_m, 5.0, 1.0e-6,
              "10 m/s should use the 5 m front margin");
   ExpectNear(space.ego_s_m, 30.0, 1.0e-3, "ego should project onto x=0");
-  ExpectTrue(space.sample_count == 11, "2s / 0.2s should sample 11 times");
+  ExpectTrue(space.sample_count == 14,
+             "2.5s / 0.2s samples 0..2.4 plus the exact 2.5s end");
   ExpectTrue(HasInterval(space.passable, -6.0, -4.0, 0.05),
              "right gap should sit between boundary and obstacle");
   ExpectTrue(HasInterval(space.passable, -2.0, 2.0, 0.05),
@@ -478,21 +479,23 @@ void TestFreeLStopsHalfSecondAfterObstacleCollision() {
   collision.ttc_sec = 0.0;
   check_min(0.0, "current collision projects occupancy through 0.5 s");
   collision.ttc_sec = 1.4;
-  check_min(-5.6, "TTC plus 0.5 s below 2 s retains the exact cutoff");
-  collision.ttc_sec = 1.5;
-  check_min(-6.0, "TTC plus 0.5 s reaches the 2 s horizon");
+  check_min(-5.6, "TTC plus 0.5 s below 2.5 s retains the exact cutoff");
   collision.ttc_sec = 1.8;
-  check_min(-6.0, "TTC plus 0.5 s is capped at 2 s");
+  check_min(-7.2, "TTC plus 0.5 s = 2.3 s retains the exact cutoff");
+  collision.ttc_sec = 2.0;
+  check_min(-8.0, "TTC plus 0.5 s reaches the 2.5 s horizon");
+  collision.ttc_sec = 2.3;
+  check_min(-8.0, "TTC plus 0.5 s is capped at 2.5 s");
   collision.ttc_sec = 3.0;
-  check_min(-6.0, "collision after horizon keeps original 2s occupancy");
+  check_min(-8.0, "collision after horizon keeps original 2.5s occupancy");
   collision.ttc_sec = 0.3;
   collision.has_collision = false;
-  check_min(-6.0, "no collision ignores a stale TTC");
+  check_min(-8.0, "no collision ignores a stale TTC");
   collision.has_collision = true;
   for (double invalid_ttc : {-0.1, std::numeric_limits<double>::infinity(),
                              std::numeric_limits<double>::quiet_NaN()}) {
     collision.ttc_sec = invalid_ttc;
-    check_min(-6.0, "invalid TTC keeps original 2s occupancy");
+    check_min(-8.0, "invalid TTC keeps original 2.5s occupancy");
   }
 
   collision.ttc_sec = 0.3;
@@ -501,10 +504,72 @@ void TestFreeLStopsHalfSecondAfterObstacleCollision() {
   other.native_vy = other.vy;
   AddProcessedObstacle(&world_model, other);
   const auto independent = BuildLateralFreeLSpace(world_model, ego);
-  ExpectTrue(HasInterval(independent.occupied, -8.0, -2.0, 1.0e-9),
+  ExpectTrue(HasInterval(independent.occupied, -9.0, -2.0, 1.0e-9),
              "another obstacle without collision still occupies its full horizon");
   ExpectTrue(HasInterval(independent.occupied, -1.2, 4.0, 1.0e-9),
              "collision cutoff remains local to the colliding obstacle");
+}
+
+void TestFreeLUsesPerTypeDynamicHorizon() {
+  const auto l_min_for = [](WorldModelObstacle::ObstacleType type,
+                            double vehicle_horizon_sec,
+                            double vru_horizon_sec) {
+    WorldModel world_model;
+    AddStraightLeadReferenceLine(&world_model);
+    auto obstacle = MakeMovingBox(33, 0.0, 3.0, 0.0);
+    obstacle.type = type;
+    obstacle.vy = -4.0;
+    obstacle.native_vy = obstacle.vy;
+    AddProcessedObstacle(&world_model, obstacle);
+    const auto space = BuildLateralFreeLSpace(
+        world_model, MakeEgo(0.0), 6.521, -1.454, 1.3, 0.2, 0.2, 0.0, 12.0,
+        0.0, 0.0, 5.0, -1.0, vehicle_horizon_sec, vru_horizon_sec);
+    return space.occupied.size() == 1U ? space.occupied.front().l_min : 0.0;
+  };
+  using Type = WorldModelObstacle::ObstacleType;
+  ExpectNear(l_min_for(Type::VEHICLE, 2.5, 2.5), -8.0, 1.0e-9,
+             "vehicle occupancy projects the default 2.5 s");
+  ExpectNear(l_min_for(Type::PEDESTRIAN, 2.5, 2.5), -8.0, 1.0e-9,
+             "pedestrian occupancy projects the default 2.5 s");
+  ExpectNear(l_min_for(Type::VEHICLE, 2.0, 3.0), -6.0, 1.0e-9,
+             "configured vehicle horizon 2 s");
+  ExpectNear(l_min_for(Type::BICYCLE, 2.0, 3.0), -10.0, 1.0e-9,
+             "configured VRU horizon 3 s applies to bicycles");
+  ExpectNear(l_min_for(Type::PEDESTRIAN, 2.0, -1.0), -6.0, 1.0e-9,
+             "non-positive VRU horizon falls back to the vehicle horizon");
+  ExpectNear(l_min_for(Type::VEHICLE, 0.0, 0.0), -8.0, 1.0e-9,
+             "non-positive vehicle horizon falls back to 2.5 s");
+}
+
+void TestFreeLUsesVruObstacleBuffer() {
+  const auto occupied_for = [](WorldModelObstacle::ObstacleType type,
+                               double vru_buffer_m) {
+    WorldModel world_model;
+    AddStraightLeadReferenceLine(&world_model);
+    WorldModelObstacle obstacle = MakeMovingBox(5, 0.0, 4.0, 0.0);
+    obstacle.is_static = true;
+    obstacle.type = type;
+    AddProcessedObstacle(&world_model, obstacle);
+    return BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454,
+                                  1.3, 0.2, 0.2, 0.6, 12.0, 0.0, 0.0, 5.0,
+                                  vru_buffer_m);
+  };
+  const auto pedestrian =
+      occupied_for(WorldModelObstacle::ObstacleType::PEDESTRIAN, 1.0);
+  ExpectTrue(HasInterval(pedestrian.occupied, 2.0, 6.0, 0.05),
+             "pedestrian occupies width/2 + 1.0 VRU buffer");
+  const auto bicycle =
+      occupied_for(WorldModelObstacle::ObstacleType::BICYCLE, 1.0);
+  ExpectTrue(HasInterval(bicycle.occupied, 2.0, 6.0, 0.05),
+             "bicycle occupies width/2 + 1.0 VRU buffer");
+  const auto vehicle =
+      occupied_for(WorldModelObstacle::ObstacleType::VEHICLE, 1.0);
+  ExpectTrue(HasInterval(vehicle.occupied, 2.4, 5.6, 0.05),
+             "vehicle keeps the generic 0.6 buffer");
+  const auto disabled =
+      occupied_for(WorldModelObstacle::ObstacleType::PEDESTRIAN, -1.0);
+  ExpectTrue(HasInterval(disabled.occupied, 2.4, 5.6, 0.05),
+             "negative VRU buffer falls back to the generic 0.6");
 }
 
 void TestFreeLOccupiesStaticAtT0Only() {
@@ -1035,6 +1100,50 @@ void TestBoundaryClosingNormalProjection() {
              "missing boundary direction retains the base margin");
 }
 
+// Replay frame 565: the rear end cap of an OCC guardrail outline is slanted
+// ~35 deg. Its local normal turned 16 m/s forward speed into a 9 m/s closing
+// speed and pushed the right edge from l=-6.2 to -2.5, emptying lat_search.
+void TestOccGuardrailClosingUsesRailAxis() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  WorldModelOccPolygon rail;
+  rail.type = kOccGuardrailType;
+  rail.sub_type = kOccGuardrailSubType;
+  rail.is_static = true;
+  rail.points = {{12.0, -6.2}, {11.5, -6.55}, {30.0, -6.6}, {30.0, -6.2}};
+  world.has_processed_occ_polygons = true;
+  world.processed_occ_polygons.push_back(rail);
+  const auto ego = MakeEgo(16.0);
+  const auto space = BuildLateralFreeLSpace(
+      world, ego, 6.521, -1.454, 1.275, 0.2, 0.2, 0.6, 6.0, 0.8, 0.5);
+  ExpectTrue(space.valid && space.occupied.size() == 1,
+             "occ guardrail end cap scene keeps one right occupied interval");
+  if (space.occupied.size() == 1) {
+    ExpectNear(space.occupied.front().l_max, -5.4, 0.05,
+               "end cap gets no forward-speed closing margin");
+  }
+  ExpectTrue(!space.lat_search_space.empty(),
+             "parallel occ guardrail leaves lat_search space");
+
+  // A rail approaching the path still closes along its axis.
+  auto lateral_ego = MakeEgo(16.0);
+  lateral_ego.state.lateral_speed_mps = -1.0;
+  const auto closing = BuildLateralFreeLSpace(
+      world, lateral_ego, 6.521, -1.454, 1.275, 0.2, 0.2, 0.6, 6.0, 0.8, 0.5);
+  if (closing.occupied.size() == 1 && space.occupied.size() == 1) {
+    ExpectNear(closing.occupied.front().l_max - space.occupied.front().l_max,
+               0.5, 0.05, "ego lateral speed still closes on the rail axis");
+  }
+
+  // A blob without a dominant axis keeps only the base margin.
+  rail.points = {{12.0, -6.2}, {11.0, -7.2}, {13.0, -8.2}, {14.0, -7.2}};
+  world.processed_occ_polygons = {rail};
+  const auto blob = BuildLateralFreeLSpace(
+      world, lateral_ego, 6.521, -1.454, 1.275, 0.2, 0.2, 0.6, 6.0, 0.8, 0.5);
+  ExpectTrue(HasInterval(blob.occupied, -6.0, -5.4, 1e-6),
+             "occ blob without rail axis keeps the base margin");
+}
+
 void FillStraightPredictedTrajectory(EgoModel* ego, double speed_mps) {
   auto* predicted = &ego->ego_predicted_trajectory;
   predicted->source = EgoPredictedTrajectorySource::PLANNING;
@@ -1513,7 +1622,8 @@ void TestTrajectorySearchLeadBrakeAccelIncreasesDecel() {
              "baseline intelligent brake should stay within capability cap");
   ExpectNear(lead_accel, no_accel, 1.0e-3,
              "positive lead accel must not reduce the brake command");
-  ExpectTrue(lead_braking > no_accel + 1.5,
+  // The baseline sits at the 2 m/s^2 command floor.
+  ExpectTrue(lead_braking > no_accel + 1.0,
              "lead braking of 3 m/s^2 should raise the command");
   ExpectTrue(lead_braking <= 5.0 + 1.0e-6,
              "lead-braking command must stay within capability cap");
@@ -2375,6 +2485,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestFreeLExpandsWhenObstacleEntersLater();
   deepway::safety_guardian::TestFreeLStopsHalfSecondAfterObstacleCollision();
   deepway::safety_guardian::TestFreeLOccupiesStaticAtT0Only();
+  deepway::safety_guardian::TestFreeLUsesVruObstacleBuffer();
+  deepway::safety_guardian::TestFreeLUsesPerTypeDynamicHorizon();
   deepway::safety_guardian::TestFreeLOccupiesStaticInside3sWindow();
   deepway::safety_guardian::TestBoundariesUseStatic3sWindow();
   deepway::safety_guardian::TestFreeLStaticOutsideWindowDoesNotOccupy();
@@ -2390,6 +2502,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestSearchSpaceUsesBoundaryBuffer();
   deepway::safety_guardian::TestBoundaryClosingSpeedMargin();
   deepway::safety_guardian::TestBoundaryClosingNormalProjection();
+  deepway::safety_guardian::TestOccGuardrailClosingUsesRailAxis();
   if (argc > 1 && std::string(argv[1]) == "--free-l-only") {
     using namespace deepway::safety_guardian;
     WorldModel world;

@@ -40,6 +40,10 @@ void AddProcessPerfTrace(Frame* frame, const char* name, double duration_ms) {
 constexpr double kMinimumObstacleDimensionM = 1.0e-3;
 constexpr double kDefaultStaticSpeedThresholdMps = 0.2;
 constexpr double kDefaultStaticDisplacementThresholdM = 0.5;
+// Measurement-to-current time alignment gates, as planning
+// AlignPredictionTime (latency) and AlignToPlanningTime (speed).
+constexpr double kTimeAlignmentMaxLatencySec = 0.5;
+constexpr double kTimeAlignmentMinSpeedMps = 0.5;
 // PerceptionObstacle.fusion_state bitmask: 1=fuod, 2=radar, 4=lod, 8=occ,
 // 16=v2v, 32=camera. Equality to 2 means radar is the only associated sensor.
 // 0 is unset / reserve fusion (no sensor bit).
@@ -509,6 +513,18 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       if (source.valid) {
         AlignPredictionObstacleToEgo(source, frame->ego_model().State(),
                                      &obstacle);
+        // The pose transform moves only ego; a reused measurement otherwise
+        // falls back by v_obstacle * latency (about 1.5 m at 0.1 s).
+        const double dt = ego_pose_history_.empty()
+            ? 0.0
+            : ego_pose_history_.back().timestamp_sec -
+                  obstacle.measurement_timestamp_sec;
+        if ((config == nullptr ||
+             config->prediction_obstacle_processing.time_alignment_enabled) &&
+            !obstacle.is_static && dt <= kTimeAlignmentMaxLatencySec &&
+            std::hypot(obstacle.vx, obstacle.vy) >= kTimeAlignmentMinSpeedMps) {
+          AdvancePredictionObstacleTime(dt, &obstacle);
+        }
       }
     }
     const bool valid_length = IsValidDimension(obstacle.length);

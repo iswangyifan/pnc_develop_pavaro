@@ -136,6 +136,7 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       config, config.ttc_sec, safety_dist_speed_kph, safety_dist_m, decel_gain,
       response_time_sec);
   classified_alarm::ConfigureForwardGrade(root_config, &grade_params);
+  grade_params.side_upgrade_max_ttc_sec = config.side_upgrade_max_ttc_sec;
   const std::size_t required_frames =
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
