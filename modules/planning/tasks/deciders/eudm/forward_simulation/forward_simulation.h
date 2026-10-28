@@ -164,17 +164,12 @@ class ForwardSimulation {
                        EgoLaneBlocker* ego_blocker = nullptr);
 
   // 自车车道上、自车前方、与自车横向走廊重叠的最近车辆（排除自车/行人/锥桶/领航车）。
-  // 只要求纵向在前（IsObstacleAhead）：横向"同车道"语义由自车道走廊判定承担，不用 IsObstacleInFront
-  // 的车身射线判据（自车压线时会误杀同车道前车）。前方影响上限 max(100 m, 6 s×自车速)。
-  // 不做速度过滤：返回最近的前方车辆，静止/慢车由调用方按 out_speed 分类判定。
   std::string FindEgoLaneBlockingVehicle(Frame* const frame, const pnc::Box2d& ego_box, const std::string& lead_id,
                                          double* out_speed, double* out_longi);
 
-  // 加塞追及判定（FindGapVehicles 改判触发条件调用）：窗口内终点位置比较——自车以前瞻速度 + 舒适加速度上限推进，前方有阻挡慢车时终点被限制在“慢车终点位置 − 安全距离”以内； 加塞车保持速度推进。
-  // 窗口结束时与加塞车的剩余距离满足“明显缩短（≥ kCatchUpCloseRatio×当前落后量，比例与窗口无关）”或“绝对贴近（≤ 允许剩余距离 = min_ego_to_cut_in_dist ×
-  // kCatchUpCloseRatio × 窗口比例）”任一即判为可追上（返回 false），否则返回 true（改判 gap front 为加塞车，自车跟到其后方）。
-  // min_ego_to_cut_in_dist：调用处算好的“自车明显落后加塞车”基准距离。
-  // ego_lane_slow_v / ego_lane_slow_dist：自车道前方阻挡慢车的速度（无阻挡传负值）及其与自车的纵向间距。
+  // 加塞追及判定（FindGapVehicles 改判触发条件调用）：窗口内终点位置比较——自车以前瞻速度 + 舒适加速度上限推进，前方有阻挡慢车时终点被限制在“慢车终点位置 − 安全距离”以内； 
+  // 窗口结束时与加塞车的剩余距离满足“明显缩短（≥ kCatchUpCloseRatio×当前落后量，比例与窗口无关）”或“绝对贴近（≤ 允许剩余距离 = min_ego_to_cut_in_dist × kCatchUpCloseRatio × 窗口比例）”
+  // 任一即判为可追上（返回 false），否则返回 true（改判 gap front 为加塞车，自车跟到其后方）。
   bool GapCutInCatchUpInfeasible(const ObstacleInfo& cut_in_obst, double lag_dist, double min_ego_to_cut_in_dist,
                                  double ego_v, double action_remaining_time, double ego_lane_slow_v,
                                  double ego_lane_slow_dist, const EudmScenario* const scenario) const;
