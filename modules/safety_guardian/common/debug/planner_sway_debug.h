@@ -46,9 +46,17 @@ struct PlannerSwayDebug {
   // Type B same-sign run (sec) of corner_signed; blocks joint-mag when long.
   double corner_same_sign_sec = 0.0;
   bool mag_same_sign_blocked = false;
-  // Type C single-swing diagnostics.
+  // Type B/C curve gate: peak |path_kappa| vs sway_type_b_curve_kappa_on,
+  // with optional hold after last exceed.
+  double path_kappa = 0.0;
+  bool path_kappa_valid = false;
+  bool type_b_curve_blocked = false;
+  bool type_b_curve_hold_active = false;
+  // Type C candidate before intent gate (or_warn uses gated result).
   double yaw_peak_window_dps = 0.0;
   bool single_swing_warn = false;
+  // True when LC / turn-signal intent is active → B/C suppressed; A still runs.
+  bool intent_suppress_bc = false;
   PlannerSwayChannelDebug heading;
   PlannerSwayChannelDebug lat;
   PlannerSwayChannelDebug corner;

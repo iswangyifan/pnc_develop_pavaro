@@ -167,10 +167,10 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 |---|---|---|
 | 后向快速接近 | WARNING 前提（偏离+同侧+间隙 TTC）；证据当前固定 WARNING（`imminent_ttc_coll=2.0` 保留） | 当前不当 primary；不禁刹；只禁变道侧；仍可投约束票 |
 | 前盲区 | **WARNING + 默认禁轴** | 写账本但不当 primary；Action 开盒看不到它 |
-| 侧向挤压 | Task 内自分级（航向交叉带 / 纵向远离等否决；WARNING：软横 TTC≤3s 或 gap∈[0,**0.70**] 且慢离；IMM：侧碰 TTC ≤**0.8** **或** gap∈[0,0.50]；默认 Frenet `SL_l_dot`） | 经 `AppendClassifiedEvidenceWithSeverity` 写入；同 ID 灯优先级见流水线后处理；禁命中侧 |
+| 侧向挤压 | Task 内自分级（航向交叉带 / 纵向远离等否决；WARNING：软横 TTC≤3s 或 gap∈[0,**0.70**] 且慢离；IMM：侧碰 TTC &lt;**0.8** **或** 切片 gap∈[0,0.50] **或** `fit_closing`（侧碰 TTC&lt;2 / gap&lt;1.5 / 拟合 `l_dot`≥0.4 连续 2 帧，不看内收角）；默认 Frenet `SL_l_dot`） | 经 `AppendClassifiedEvidenceWithSeverity` 写入；同 ID 灯优先级见流水线后处理；禁命中侧 |
 | 侧向汇入 | `GradeMergeCutInSeverity`（先横向 TTC ≤ 3 s；其下侧碰 TTC ≤ 2.0 → IMMINENT）；默认 **enabled=false** | 同上 |
 | 潜在切入 | 同汇入模板（WARNING=横向 TTC ≤ 3 s **AND** 到达纵向窗，或 0.5 m 占位；IMM 在横向 TTC ≤ 3 s 下侧碰 ≤ 2.0；同向须内收航向 `≥4°`；默认 Frenet `SL_l_dot`）；默认 **enabled=false** | 同上 |
-| 侧向 VRU | Task 内自分级（高风险带=WARNING；IMM 走间隙或碰 TTC）。当前 conf **`upgrade_enabled=false`** → 恒 WARNING | 同上 |
+| 侧向 VRU | Task 内自分级（高风险带=WARNING；IMM 走间隙或碰 TTC）。当前 conf **`upgrade_enabled=true`**；越过车头/车尾且纵向间隙张开 &gt;`min_lon_departing_mps`（2.0）时最高 WARNING | 同上 |
 | 前车 / 前 VRU | `GradeTtcAndDecelProximity` | 灯连续 **2** 帧。**IMM**：车头碰撞 TTC≤2.5 **或**（横向重叠且 gap`<d_s`/`req≥3`）**或**（车头碰撞且 gap`<d_s`/`req≥3`）。**WARN**：已命中但未达 IMM（含仅近距无重叠、横穿 LEFT/RIGHT 无重叠）。前车 `dist=60`；前 VRU `dist=25`；`hard_brake=3`/`imminent_ttc=2.5` |
 | **编队 lead FCW** | `GradeTtcAndDecelProximity` | 先同向再 `QueryPlanningTrajectory`。入口=路径重叠/近距/`AssessFrontVehicleRisk`；定级同前车两表（`dist=40`，`hard_brake=3`，`imminent_ttc=2.5`） |
 | **逆行** | `GradeTtcAndDecelProximity` | HMI 靠拦截闩锁；`ttc_sec=3.0`；真实对向用 `risk.oncoming_imminent_ttc_sec`（2.5），不套跟车减速度；`hard_brake=3`/`dist=40`/`imminent_ttc=2.5`。当前 conf **`upgrade_enabled=false`**（只 WARNING） |
@@ -225,7 +225,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 侧向挤压 | `side_squeeze_warn` + 左/右 | SIDE_SQUEEZE | 禁命中侧：`NOT_LEFT` / `NOT_RIGHT`；两侧都命中 → `NOT_BOTH`（一条 Evidence，灯仍可左右都亮） |
 | 侧向汇入 | `side_merging_warn` + 左/右 | SIDE_MERGING | 切入区∪侧带；**须 `scene_context.ramp` APPROACH/ON** 且 `v_ego > 0.2 m/s`；禁汇入侧 `NOT_LEFT` / `NOT_RIGHT`；两侧 → `NOT_BOTH` |
 | 侧向 VRU | `side_vru_warn` + 左/右 | SIDE_VRU | **高危侧区**（非广域带）；禁侧 `NOT_LEFT` / `NOT_RIGHT`；两侧 → `NOT_BOTH` |
-| 后向快速接近 | `rear_fast_approach_veh_warn` + `rear_warn` + **目标左右灯**（须与偏离侧同侧） | REAR_FAST_APPROACH | **不禁刹**；只禁变道侧；HMI 靠间隙 TTC `<4.0s`；账本当前固定 WARNING（`imminent_ttc_coll=2.0` 保留）；连续 **2** 帧；须 `ego_rear_area`，目标侧=偏离侧，且 `v_ego > 0.2 m/s`。偏离来源 `deviation_source_mask=7`：bit0 转向灯 / bit1 领航 / bit2 轨迹（**不含** bit3 压线） |
+| 后向快速接近 | `rear_fast_approach_veh_warn` + `rear_warn` + **目标左右灯**（须与偏离侧同侧） | REAR_FAST_APPROACH | **不禁刹**；只禁变道侧；HMI 靠间隙 TTC `<3.0s`；账本当前固定 WARNING（`imminent_ttc_coll=2.0` 保留）；连续 **2** 帧；须 `ego_rear_area`，目标侧=偏离侧，且 `v_ego > 0.2 m/s`。偏离来源 `deviation_source_mask=7`：bit0 转向灯 / bit1 领航 / bit2 轨迹（**不含** bit3 压线） |
 | 多 VRU | `multiple_vru_warn` | MULTIPLE_VRU | 默认 `NONE`；须 `v_ego > 0.2 m/s` |
 | VRU 异常 | `vru_abnormal_behavior_warn` | VRU_ABNORMAL | 默认 `NONE`；须 `v_ego > 0.2 m/s`；同 ID 已报 `FRONT_VRU` 则不参与判断 |
 | 潜在加塞 | `potential_cut_in_warn` + **仅** `front_warn` | POTENTIAL_CUT_IN | 须 `v_ego > 0.2 m/s`；禁加塞侧 `NOT_LEFT` / `NOT_RIGHT`；**汇入已报则仅抑制同侧** |
@@ -238,10 +238,10 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 轨迹合法性 | `PrimaryDriverModel.issues` + `trajectory_summary` + `EGO_TRAJECTORY_SANITY` |
 | 画龙 | issues `PLANNER_SWAY` + `EGO_SWAY` + **`ego_sway_warn`**；二级 **`ego_sway_brake`**（Ledger `IMMINENT`）。须 `v_ego > sway_min_ego_speed_mps`（默认 **3.0** m/s） |
 | 压线 | issues `PLANNER_CROSSLANE` + `EGO_CROSSLANE`；底盘 `ipts_function_mode_req=TRAJ_FOLLOW(2)` 时跳过（`skip_crosslane_in_follow_mode`，对齐 safety_monitor）。须 `v_ego > 1 m/s` |
-| 道路偏离 | issues `PLANNER_ROAD_DEPARTURE` + `EGO_ROAD_DEPARTURE` + **`road_departure_warn`**（可带左/右灯）。须 `v_ego > 1 m/s`。边界来自车道硬边界、freespace，以及 `processed_occ_polygons` 中 type=3、sub_type=28 的护栏。当前车身裕量车道/FS **0.15 m**、OCC 护栏 **0.6 m**；`upgrade_enabled=false` |
+| 道路偏离 | issues `PLANNER_ROAD_DEPARTURE` + `EGO_ROAD_DEPARTURE` + **`road_departure_warn`**（可带左/右灯）。须 `v_ego > 1 m/s`。边界来自车道硬边界、freespace，以及 `processed_occ_polygons` 中 type=3、sub_type=28 的护栏。当前车身裕量车道/FS **0.15 m**、OCC 护栏 **0.6 m**；`road_departure_upgrade_enabled=true` |
 | 急打转向 | issues `VEHICLE_HARD_STEERING` + `EGO_HARD_STEERING` + **`ego_hard_steering_warn`**。车速（优先底盘）> 1 m/s。限幅对齐 `STEER_ANGLE_OPTIMIZER`。策略见 [分类预警_测试文档.md](./分类预警_测试文档.md) §11 |
 
-画龙策略见 [分类预警_测试文档.md](./分类预警_测试文档.md) §12。三路径 OR（相对规划轨迹）：**A** 振荡（ψ / l / excess / yaw）；**B** `corner_mag ∧ yaw_mag`（\|yaw\|≥**8**，同号≤**1.5 s**）；**C** 单次大摆（events≥1 + excess/ptp 大 + 近窗 \|yaw\|peak≥**4**）。单独 mag 不报；长时偏置禁 B。共用窗 **6 / 0.4 / 14 s**。变道/转向灯抑制；不用手轮/ay。一级 `ego_sway_warn`；二级需 `sway_upgrade_enabled`（当前 **关**）。JSONL：`planner_sway`。
+画龙策略见 [分类预警_测试文档.md](./分类预警_测试文档.md) §12。三路径 OR（相对**原始** planning 轨迹）：**A** 振荡（ψ / l / excess / yaw）；**B** `corner_mag ∧ yaw_mag`（同号≤**1.5 s**）；**C** 单次大摆（events≥1 + excess + 近窗 \|yaw\|peak）。单独 mag 不报；长时偏置禁 B。急弯/调头：前瞻峰 \|κ\|>`sway_type_b_curve_kappa_on`（**0.02**）或保持（**2 s**）禁 **B+C**。共用窗 **6 / 0.4 / 14 s**。变道/转向灯 **只抑 B/C**（A 持续；debug `intent_suppress_bc`）。不用手轮/ay。一级 `ego_sway_warn`；二级需 `sway_upgrade_enabled`（当前 **开**）。JSONL：`planner_sway`。
 
 ### 5.6 动力学诊断 `DynamicsMonitorTask`（进 Ledger，WARNING，不开盒）
 

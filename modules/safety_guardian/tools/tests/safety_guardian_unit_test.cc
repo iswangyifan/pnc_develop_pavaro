@@ -2782,6 +2782,8 @@ void TestWorldModelTaskMergesOccObstacleVelocity() {
 
 void TestWorldModelTaskConsumesPredictionOccFusionStates() {
   InputSnapshot input;
+  // Lead message_source deferral to platoon (skip OCC) only under HNP_CONTROL.
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
   input.prediction.received = true;
   input.prediction.last_receive_time_sec = 10.0;
   input.prediction_snapshot.mutable_header()->set_timestamp_sec(10.0);
@@ -2820,7 +2822,7 @@ void TestWorldModelTaskConsumesPredictionOccFusionStates() {
   ExpectTrue(task.Execute(&frame, &output),
              "WorldModelTask prediction OCC fusion Execute");
   ExpectTrue(frame.world_model().occ_polygons.size() == 2,
-             "fusion_state 8/10 become OCC; message_source 1/2 skipped");
+             "HNP_CONTROL: fusion 8/10 OCC; message_source 1/2 skipped");
   ExpectTrue(frame.world_model().prediction_obstacles.size() == 5,
              "raw prediction keeps all five tracks");
   bool saw_8 = false;
@@ -2841,9 +2843,20 @@ void TestWorldModelTaskConsumesPredictionOccFusionStates() {
                  "OCC|radar polygon keeps fusion_state 10");
     }
     ExpectTrue(polygon.id != 104 && polygon.id != 105,
-               "lead message_source must not enter occ_polygons");
+               "HNP_CONTROL lead message_source must not enter occ_polygons");
   }
   ExpectTrue(saw_8 && saw_10, "both OCC-consumed fusion states ingested");
+
+  // Outside HNP_CONTROL, lead OCC tracks are not deferred to platoon.
+  InputSnapshot reject_input = input;
+  reject_input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(
+      1);  // HNP_REJECT
+  Frame reject_frame;
+  reject_frame.Init(2, 10.0, reject_input);
+  ExpectTrue(task.Execute(&reject_frame, &output),
+             "WorldModelTask OCC under HNP_REJECT");
+  ExpectTrue(reject_frame.world_model().occ_polygons.size() == 4,
+             "HNP!=CONTROL: lead message_source 1/2 also enter OCC");
 }
 
 void TestWorldModelTaskPreservesPredictionObstacleTrackingCount() {

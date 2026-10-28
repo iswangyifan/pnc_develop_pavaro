@@ -33,8 +33,9 @@ bool SampleSelectedPredictionTrajectory(
 bool IsPredictionOccConsumedFusionState(int32_t fusion_state);
 
 // PerceptionObstacle.message_source: 0=社会障碍物, 1=领航车(v2v)/感知保持,
-// 2=领航车(both). Values 1 and 2 are dropped from processed prediction and
-// from prediction->OCC polygon ingest.
+// 2=领航车(both). When HNP_CONTROL (status==3), values 1/2 are deferred to the
+// platoon channel (dropped from processed prediction and prediction->OCC
+// ingest). Outside HNP_CONTROL they are treated as social obstacles.
 bool IsLeadVehicleMessageSource(uint32_t message_source);
 
 // True when the obstacle is labeled static, or both current speed and predicted

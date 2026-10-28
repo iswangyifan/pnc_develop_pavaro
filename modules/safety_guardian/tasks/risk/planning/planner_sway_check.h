@@ -19,18 +19,23 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Per-frame inputs for four-channel path-relative sway detection.
+// Per-frame inputs for path-relative sway (A/B/C).
 struct PlannerSwayContext {
+  // LC PREPARE/ACTIVE, emergency pull-over LC stage, or exclusive turn signal.
+  // When true, Check suppresses Type B/C only (Type A keeps updating).
   bool lane_change_intent_active = false;
+  // Prefer raw planning.trajectory (not control_adjusted).
   const std::vector<WorldModelTrajectoryPoint>* planning_path = nullptr;
   double ego_front_offset_m = 6.521;
   double ego_rear_offset_m = 1.454;
   double ego_half_width_m = 1.3;
+  // Peak |κ| for Type B/C curve suppress.
+  double path_kappa = 0.0;
+  bool path_kappa_valid = false;
 };
 
-// Detects ego sway as OR of: Type A oscillation (heading/lat/corner/yaw),
-// Type B joint magnitude (corner_mag ∧ yaw_mag, short same-sign), Type C
-// single large half-cycle. Path-relative except yaw_rate.
+// OR of Type A osc / Type B joint-mag / Type C single-swing.
+// Path-relative except yaw_rate. Intent gates B+C only.
 class PlannerSwayCheck {
  public:
   PlannerSwayCheck() = default;
@@ -88,6 +93,9 @@ class PlannerSwayCheck {
   bool has_corner_same_sign_start_ = false;
   // Type C: recent |yaw| samples for peak-in-window.
   std::deque<YawSample> yaw_abs_history_;
+  // Type B/C curve suppress hold-until timestamp.
+  double curve_suppress_until_sec_ = 0.0;
+  bool has_curve_suppress_until_ = false;
 };
 
 }  // namespace safety_guardian

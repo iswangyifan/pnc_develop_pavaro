@@ -20,6 +20,7 @@
 #include "common/guardian/guardian_output.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
+#include "common/input/hnp_status.h"
 #include "common/input/input_snapshot.h"
 #include "common/risk/risk_common.h"
 #include "common/risk/risk_evidence.h"
@@ -575,7 +576,8 @@ DebugObstacleRegion BuildDebugObstacleRegion(
 
 DebugObstacle BuildDebugPredictionObstacle(
     const WorldModelObstacle& obstacle, const WorldModel& world_model,
-    const SafetyGuardianConfig& config, const EgoState& ego) {
+    const SafetyGuardianConfig& config, const EgoState& ego,
+    bool defer_lead_message_source) {
   DebugObstacle debug_obstacle;
   debug_obstacle.id = obstacle.id;
   debug_obstacle.x = obstacle.x;
@@ -680,12 +682,13 @@ DebugObstacle BuildDebugPredictionObstacle(
     const bool occ_consumed =
         IsPredictionOccConsumedFusionState(obstacle.fusion_state);
     const bool lead_message_source =
+        defer_lead_message_source &&
         IsLeadVehicleMessageSource(obstacle.message_source);
     if (valid_length && valid_width && !occ_consumed && lead_message_source) {
       debug_obstacle.classification = "filtered_lead_message_source";
       debug_obstacle.classification_reason =
           "filtered by PredictionObstacleProcessTask: lead vehicle "
-          "message_source";
+          "message_source (HNP_CONTROL)";
     } else if (valid_length && valid_width && !occ_consumed &&
                (obstacle.fusion_state == 2 || obstacle.fusion_state == 0) &&
                obstacle.is_debug_obstacle != 1) {
@@ -931,10 +934,13 @@ SafetyGuardianDebugFrame BuildDebugFrame(std::size_t row_index,
     frame.ego_predicted_trajectory.trajectory_samples.emplace_back(
         std::move(debug_sample));
   }
+  const bool defer_lead_message_source =
+      IsHnpControl(processing_frame.input_snapshot());
   frame.prediction_obstacles.reserve(world_model.prediction_obstacles.size());
   for (const auto& obstacle : world_model.prediction_obstacles) {
-    frame.prediction_obstacles.emplace_back(
-        BuildDebugPredictionObstacle(obstacle, world_model, config, ego_model.State()));
+    frame.prediction_obstacles.emplace_back(BuildDebugPredictionObstacle(
+        obstacle, world_model, config, ego_model.State(),
+        defer_lead_message_source));
   }
   if (!frame.prediction_obstacles.empty()) {
     const auto& obstacle = frame.prediction_obstacles.front();

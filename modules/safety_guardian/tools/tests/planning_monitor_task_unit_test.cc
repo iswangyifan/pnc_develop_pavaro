@@ -53,12 +53,13 @@ SafetyGuardianConfig MakePlanningMonitorConfig() {
   config.planning_monitor.sway_suppress_on_turn_signal = true;
   config.planning_monitor.sway_min_ego_speed_mps = 3.0;
   // Fast unit-test latch: 2 half-cycle pairs + low ptp.
+  // brake_ptp > 2×warn_ptp so ±warn_ptp amplitude (ptp≈2×warn) stays WARNING.
   auto tighten = [](SwayChannelConfig* channel, double thresh, double ptp) {
     channel->thresh = thresh;
     channel->warn_count = 2;
     channel->brake_count = 4;
     channel->warn_ptp = ptp;
-    channel->brake_ptp = ptp * 2.0;
+    channel->brake_ptp = ptp * 2.2;
     channel->filter_alpha = 0.0;
   };
   tighten(&config.planning_monitor.sway_heading, 2.0, 5.0);
@@ -72,6 +73,9 @@ SafetyGuardianConfig MakePlanningMonitorConfig() {
   config.planning_monitor.sway_yaw_brake_abs_dps = 11.0;
   config.planning_monitor.sway_yaw_abs_hold_frames = 2;
   config.planning_monitor.sway_mag_max_same_sign_sec = 1.5;
+  config.planning_monitor.sway_type_b_curve_kappa_on = 0.02;
+  config.planning_monitor.sway_curve_suppress_hold_sec = 2.0;
+  config.planning_monitor.sway_curve_kappa_look_ahead_sec = 2.0;
   config.planning_monitor.sway_single_swing_enabled = true;
   config.planning_monitor.sway_single_swing_min_events = 1;
   config.planning_monitor.sway_single_swing_excess_m = 0.35;
@@ -375,6 +379,8 @@ void TestPlannerSwayJointMagnitudeLatches() {
   config.planning_monitor.sway_corner_dev_hold_frames = 2;
   config.planning_monitor.sway_yaw_warn_abs_dps = 8.0;
   config.planning_monitor.sway_yaw_abs_hold_frames = 2;
+  // 10 °/s at 5 m/s → |ω/v|≈0.035; raise curve gate so Type B is not blocked.
+  config.planning_monitor.sway_type_b_curve_kappa_on = 0.05;
   config.planning_monitor.sway_single_swing_enabled = false;
   config.planning_monitor.sway_yaw.thresh = 100.0;
   config.planning_monitor.sway_lat.thresh = 100.0;
@@ -530,7 +536,8 @@ void SetPlanningKappa(double kappa, Frame* frame) {
   primary->planning.trajectory = {point};
 }
 
-void TestPlannerSwaySuppressesOnTurnSignal() {
+void TestPlannerSwayTypeAStillAlarmsOnTurnSignal() {
+  // Intent gates Type B+C only; yaw oscillation (Type A) still latches.
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
   Frame last;
@@ -539,16 +546,18 @@ void TestPlannerSwaySuppressesOnTurnSignal() {
     FillSwayYawFrame(static_cast<uint64_t>(i + 1), 0.5 * i,
                      (i % 2 == 0) ? 10.0 : -10.0, &frame);
     SetPlanningTurnSignal(1, &frame);
-    ExpectTrue(task.Execute(&frame, &output), "turn-signal sway frame");
+    ExpectTrue(task.Execute(&frame, &output), "turn-signal Type A frame");
     last = frame;
   }
-  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
-             "turn signal should suppress sway latch");
-  ExpectTrue(!last.safety_codriver_model().alarms.ego_sway_warn.active,
-             "turn signal should not set ego_sway_warn");
+  ExpectTrue(last.planner_sway_debug().intent_suppress_bc,
+             "turn signal should set intent_suppress_bc");
+  ExpectPlanningMonitorIssue(last, "PLANNER_SWAY");
+  ExpectTrue(last.safety_codriver_model().alarms.ego_sway_warn.active,
+             "Type A yaw osc should still warn under turn signal");
+  ExpectTrue(last.planner_sway_debug().yaw.warn, "yaw Type A warn under intent");
 }
 
-void TestPlannerSwaySuppressesOnLaneChangeStatus() {
+void TestPlannerSwayTypeAStillAlarmsOnLaneChangeStatus() {
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
   GuardianOutput output;
   Frame last;
@@ -557,11 +566,86 @@ void TestPlannerSwaySuppressesOnLaneChangeStatus() {
     FillSwayYawFrame(static_cast<uint64_t>(i + 1), 0.5 * i,
                      (i % 2 == 0) ? 10.0 : -10.0, &frame);
     SetLaneChangeStatus(3, &frame);
-    ExpectTrue(task.Execute(&frame, &output), "lane-change sway frame");
+    ExpectTrue(task.Execute(&frame, &output), "lane-change Type A frame");
     last = frame;
   }
-  ExpectTrue(last.safety_codriver_model().risk_ledger.evidences().empty(),
-             "lane_change_status should suppress sway latch");
+  ExpectTrue(last.planner_sway_debug().intent_suppress_bc,
+             "lane_change should set intent_suppress_bc");
+  ExpectPlanningMonitorIssue(last, "PLANNER_SWAY");
+  ExpectTrue(last.safety_codriver_model().alarms.ego_sway_warn.active,
+             "Type A yaw osc should still warn under lane_change_status");
+}
+
+void TestPlannerSwayIntentSuppressesTypeB() {
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.sway_corner_warn_dev_m = 0.4;
+  config.planning_monitor.sway_corner_dev_hold_frames = 2;
+  config.planning_monitor.sway_yaw_warn_abs_dps = 8.0;
+  config.planning_monitor.sway_yaw_abs_hold_frames = 2;
+  config.planning_monitor.sway_type_b_curve_kappa_on = 0.05;
+  config.planning_monitor.sway_single_swing_enabled = false;
+  config.planning_monitor.sway_yaw.thresh = 100.0;
+  config.planning_monitor.sway_lat.thresh = 100.0;
+  config.planning_monitor.sway_heading.thresh = 100.0;
+  config.planning_monitor.sway_corner.thresh = 100.0;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+
+  Frame frame0;
+  FillSwayLatFrame(1, 0.0, 0.8, &frame0);
+  frame0.mutable_ego_model()->state.yaw_rate = 10.0 * kDegToRad;
+  SetLaneChangeStatus(3, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "intent Type B hold 0");
+
+  Frame frame1;
+  FillSwayLatFrame(2, 0.1, 0.8, &frame1);
+  frame1.mutable_ego_model()->state.yaw_rate = 10.0 * kDegToRad;
+  SetLaneChangeStatus(3, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "intent Type B hold 1");
+  ExpectTrue(frame1.planner_sway_debug().intent_suppress_bc, "intent flag");
+  ExpectTrue(frame1.planner_sway_debug().corner_mag_warn,
+             "mag flags still computed under intent");
+  ExpectTrue(frame1.planner_sway_debug().yaw_mag_warn, "yaw mag under intent");
+  ExpectTrue(!frame1.planner_sway_debug().or_warn,
+             "Type B must not or_warn under intent");
+  ExpectTrue(frame1.primary_driver_model().issues.empty(),
+             "intent-gated Type B must not issue");
+
+  // Clear intent: same joint-mag stimulus should warn.
+  PlanningMonitorTask task2(MakeInjector(config));
+  Frame frame2;
+  FillSwayLatFrame(1, 0.0, 0.8, &frame2);
+  frame2.mutable_ego_model()->state.yaw_rate = 10.0 * kDegToRad;
+  ExpectTrue(task2.Execute(&frame2, &output), "no-intent Type B 0");
+  Frame frame3;
+  FillSwayLatFrame(2, 0.1, 0.8, &frame3);
+  frame3.mutable_ego_model()->state.yaw_rate = 10.0 * kDegToRad;
+  ExpectTrue(task2.Execute(&frame3, &output), "no-intent Type B 1");
+  ExpectTrue(!frame3.planner_sway_debug().intent_suppress_bc, "no intent");
+  ExpectTrue(frame3.planner_sway_debug().or_warn,
+             "Type B should warn without intent");
+}
+
+void TestPlannerSwayUsesRawPlanningPathForTracking() {
+  // control_adjusted absorbs lateral error; sway must prefer raw planning.
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+  Frame frame;
+  FillSwayLatFrame(1, 0.0, 0.5, &frame);
+  auto* primary = frame.mutable_primary_driver_model();
+  primary->has_control_adjusted_planning_trajectory = true;
+  primary->control_adjusted_planning_trajectory.clear();
+  for (const auto& point : primary->planning.trajectory) {
+    WorldModelTrajectoryPoint adjusted = point;
+    adjusted.y += 0.5;
+    primary->control_adjusted_planning_trajectory.push_back(adjusted);
+  }
+  ExpectTrue(task.Execute(&frame, &output), "raw path tracking frame");
+  ExpectTrue(frame.planner_sway_debug().tracking_valid, "tracking valid");
+  ExpectTrue(std::fabs(frame.planner_sway_debug().l_m - 0.5) < 0.05,
+             "l_m should reflect raw planning lateral error (~0.5 m)");
+  ExpectTrue(std::fabs(frame.planner_sway_debug().lat.raw - 0.5) < 0.05,
+             "lat channel raw should track raw-path l_m");
 }
 
 void TestPlannerSwayStillAlarmsInTrajectoryFollow() {
@@ -1724,8 +1808,10 @@ int main() {
   deepway::safety_guardian::TestPlannerSwaySameSignBlocksJointMag();
   deepway::safety_guardian::TestPlannerSwaySingleSwingLatches();
   deepway::safety_guardian::TestPlannerSwayHoldsIssueForMinDuration();
-  deepway::safety_guardian::TestPlannerSwaySuppressesOnTurnSignal();
-  deepway::safety_guardian::TestPlannerSwaySuppressesOnLaneChangeStatus();
+  deepway::safety_guardian::TestPlannerSwayTypeAStillAlarmsOnTurnSignal();
+  deepway::safety_guardian::TestPlannerSwayTypeAStillAlarmsOnLaneChangeStatus();
+  deepway::safety_guardian::TestPlannerSwayIntentSuppressesTypeB();
+  deepway::safety_guardian::TestPlannerSwayUsesRawPlanningPathForTracking();
   deepway::safety_guardian::TestPlannerSwayStillAlarmsInTrajectoryFollow();
   deepway::safety_guardian::TestPlannerSwayMinHalfCycleIgnoresPremature();
   deepway::safety_guardian::TestPlannerSwayResetsBelowMinSpeed();

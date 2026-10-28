@@ -1,10 +1,6 @@
 # 侧向 VRU 预警：代码走查与 WARNING / IMMINENT 对照
 
-入口：同目录 [`side_vru_alarm_task.cc`](side_vru_alarm_task.cc) 的 `SideVruAlarmTask::Execute`。  
-流水线位置：ClassifiedRisk **T7**（见 [`ClassifiedRiskTask流水线.md`](../../../docs/ClassifiedRiskTask流水线.md)）。  
-配置：[`safety_guardian.conf`](../../../../configs/safety_guardian/safety_guardian.conf) 的 `classified_risk.side_vru.*`（下文数值按当前 conf）。
-
-比侧向挤压简单：无宽侧带 soft TTC、无内收角、无横穿/纵向远离否决；**进 2m 高危带即告警**，升档仅靠侧碰 TTC 或间隙。当前 conf **`upgrade_enabled=false`** → 恒 WARNING。
+比侧向挤压简单：无宽侧带 soft TTC、无内收角、无横穿否决；**进 2m 高危带即告警**。当前 conf **`upgrade_enabled=true`** → 可升 IMM；目标整体越过车头（或落后车尾）且纵向间隙张开过快时，最高压回 WARNING（`lon_depart`）。
 
 ```mermaid
 flowchart TD
@@ -13,7 +9,8 @@ flowchart TD
   loop --> filt[IsVru + high_risk]
   filt --> grade[GradeSideVru]
   grade --> upg["upgrade_enabled? 否则强制 WARNING"]
-  upg --> hit["left/right_hit = 高危带"]
+  upg --> lon["lon_departing? IMM→WARNING"]
+  lon --> hit["left/right_hit = 高危带"]
   hit --> cap[CapLateral]
   cap --> conf[连续帧]
   conf --> out[side_vru_warn + 左右灯 + ledger]
@@ -27,7 +24,7 @@ flowchart TD
 2. 清本帧灯：`alarms.side_vru_warn.active = false`（左右灯不在此清，由命中后再置）。
 3. `!enabled` → `Reset()` 后返回。
 4. 自车速 `SpeedMpsOr(0) <= min_ego_speed_mps`（**0.2**）→ Reset 返回。
-5. 取 `QueryProcessedPredictionObstacles()`；`confirmation_.BeginFrame`。
+5. 算自车纵向包络 `EgoLonExtent`（供纵向远离限级）；取 `QueryProcessedPredictionObstacles()`；`confirmation_.BeginFrame`。
 
 ---
 
@@ -51,13 +48,16 @@ flowchart TD
 
 ---
 
-## 3. 升档开关、命中、确认、写输出
+## 3. 升档开关、纵向远离限级、命中、确认、写输出
 
-1. `!upgrade_enabled` → severity 强制 WARNING（当前 conf）。
-2. 命中：`left_hit = left_hr`，`right_hit = right_hr`（只要高危带，无 soft/coll/gap 三路分拆）。
-3. `CapLateralObstacleEvidenceSeverity`：分类最高 IMM；目标中心 `x < 车尾−10m` 时 IMM→WARNING。
-4. `confirmation_.Observe` 连续 **≥ 2** 帧；`BetterCandidate`（severity → 更小 ttc_coll → 更小 ttc_lat → 更小 gap）。
-5. 写 `side_vru_warn` + 对应左右灯 + `SIDE_VRU` 账本。
+1. `!upgrade_enabled` → severity 强制 WARNING（当前 conf **开**，不走此支）。
+2. **纵向远离限级** `IsLongitudinallyDeparting`（与挤压共用工具）：目标整体越过车头（或落后车尾）且 bumper 间隙张开速率 **> `min_lon_departing_mps`（2.0）** → 若本为 IMM 则 **压回 WARNING**（并排重叠不限级；`<0` 关闭）。灯仍可亮，制动交给前向任务。
+3. 命中：`left_hit = left_hr`，`right_hit = right_hr`（只要高危带，无 soft/coll/gap 三路分拆）。
+4. `CapLateralObstacleEvidenceSeverity`：分类最高 IMM；目标中心 `x < 车尾−10m` 时 IMM→WARNING。
+5. `confirmation_.Observe` 连续 **≥ 2** 帧；`BetterCandidate`（severity → 更小 ttc_coll → 更小 ttc_lat → 更小 gap）。
+6. 写 `side_vru_warn` + 对应左右灯 + `SIDE_VRU` 账本。
+
+调试 `gate`：`lon_depart` / `coll` / `imminent_gap` / `high_risk`。
 
 ---
 
@@ -67,11 +67,11 @@ flowchart TD
 |---|---|---|---|
 | **区域** | 2m 高危带 | 2m 高危带 | 2m 高危带 |
 | **接触** | 要（含后角 L/R/FL/FR/RL/RR） | 不要求 | 不要求 |
-| **纵向** | 不要求 | 不要求 | 不要求 |
+| **纵向** | 不要求；若已整段越过车头/车尾且间隙张开 > **2.0** → 压回 WARN | 同左 | 并排不限；越前后且张开快只限 IMM |
 | **间隙** | 不单独卡 | ≤ 0.50 m | 不要求 |
 | **TTC** | 碰撞 TTC ≤ 2.0 s | 不要求 | 不要求 |
 | **横向运动** | 不要求 | 不要求 | 不要求 |
 | **内收角** | 不要求 | 不要求 | 不要求 |
-| **升档** | 须 `upgrade_enabled` | 须 `upgrade_enabled` | 关则恒此档 |
+| **升档** | 须 `upgrade_enabled`（当前 **true**） | 须 `upgrade_enabled` | 关则恒此档 |
 
-说明：无挤压式 soft TTC / 慢离占用分路；WARNING = 高危带在场。
+说明：无挤压式 soft TTC / 慢离占用 / fit_closing；WARNING = 高危带在场。IMM 可进动作层 C8。

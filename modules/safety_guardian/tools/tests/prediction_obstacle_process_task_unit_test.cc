@@ -392,12 +392,14 @@ void TestDropsOccOnlyFusionAsUnprocessed() {
              "length 0.001 m should record one invalid-dimension issue");
 }
 
-void TestDropsLeadMessageSourceFromProcessed() {
-  Frame frame;
-  frame.Init(1, 0.0, InputSnapshot{});
-  auto* world_model = frame.mutable_world_model();
-  world_model->has_prediction_obstacles = true;
+InputSnapshot MakeInputWithHnp(int hnp_work_status) {
+  InputSnapshot input;
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(
+      hnp_work_status);
+  return input;
+}
 
+void SeedLeadAndSocialObstacles(WorldModel* world_model) {
   auto social = MakeObstacle(90, 4.0, 1.6, false);
   social.message_source = 0;
   social.fusion_state = 32;
@@ -415,6 +417,14 @@ void TestDropsLeadMessageSourceFromProcessed() {
   lead_both.fusion_state = 32;
   lead_both.is_debug_obstacle = 1;
   world_model->prediction_obstacles.emplace_back(lead_both);
+}
+
+void TestDropsLeadMessageSourceFromProcessedUnderHnpControl() {
+  Frame frame;
+  frame.Init(1, 0.0, MakeInputWithHnp(3));  // HNP_CONTROL
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_prediction_obstacles = true;
+  SeedLeadAndSocialObstacles(world_model);
 
   GuardianOutput output;
   PredictionObstacleProcessTask task(MakeInjector());
@@ -424,7 +434,24 @@ void TestDropsLeadMessageSourceFromProcessed() {
              "raw prediction keeps lead message_source tracks");
   ExpectTrue(world_model->processed_prediction_obstacles.size() == 1 &&
                  world_model->processed_prediction_obstacles[0].id == 90,
-             "message_source 1/2 leave processed; 0 stays");
+             "HNP_CONTROL: message_source 1/2 leave processed; 0 stays");
+}
+
+void TestKeepsLeadMessageSourceWhenNotHnpControl() {
+  // HNP_REJECT (1) matches the non-CONTROL case that must keep lead tracks in
+  // social FCW / collision processing.
+  Frame frame;
+  frame.Init(1, 0.0, MakeInputWithHnp(1));  // HNP_REJECT
+  auto* world_model = frame.mutable_world_model();
+  world_model->has_prediction_obstacles = true;
+  SeedLeadAndSocialObstacles(world_model);
+
+  GuardianOutput output;
+  PredictionObstacleProcessTask task(MakeInjector());
+  ExpectTrue(task.Execute(&frame, &output),
+             "PredictionObstacleProcessTask keep lead outside HNP_CONTROL");
+  ExpectTrue(world_model->processed_prediction_obstacles.size() == 3,
+             "HNP!=CONTROL: message_source 1/2 stay in processed with social");
 }
 
 void TestRadarOnlyPassThroughWhenDropDisabled() {
@@ -1130,7 +1157,9 @@ int main() {
   deepway::safety_guardian::TestInvalidRawObstacleDoesNotReachCollisionRisk();
   deepway::safety_guardian::TestDropsRadarOnlyFromProcessedAndKeepsRaw();
   deepway::safety_guardian::TestDropsOccOnlyFusionAsUnprocessed();
-  deepway::safety_guardian::TestDropsLeadMessageSourceFromProcessed();
+  deepway::safety_guardian::
+      TestDropsLeadMessageSourceFromProcessedUnderHnpControl();
+  deepway::safety_guardian::TestKeepsLeadMessageSourceWhenNotHnpControl();
   deepway::safety_guardian::TestRadarOnlyPassThroughWhenDropDisabled();
   deepway::safety_guardian::TestKeepsVirtualObstacleMixedWithReal();
   deepway::safety_guardian::TestProcessTaskFittedVelocityFollowsWorldMotion();

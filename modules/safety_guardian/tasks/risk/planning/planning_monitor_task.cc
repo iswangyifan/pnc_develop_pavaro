@@ -102,6 +102,92 @@ bool ResolvePathKappa(const Frame& frame, const EgoState* ego_state,
   return false;
 }
 
+// Prefer raw planning.trajectory (heading/lat stay meaningful). Fall back to
+// QueryPlanningTrajectory() only when raw is empty.
+const std::vector<WorldModelTrajectoryPoint>* SelectSwayPlanningPath(
+    const PrimaryDriverModel& primary) {
+  if (primary.HasPlanningBehavior() && !primary.Planning().trajectory.empty()) {
+    return &primary.Planning().trajectory;
+  }
+  if (primary.HasPlanningTrajectory()) {
+    return &primary.QueryPlanningTrajectory();
+  }
+  return nullptr;
+}
+
+// Peak |κ| over look-ahead for Type B/C curve suppress. Uses point.kappa and
+// |Δθ|/Δs (covers zero-filled κ on U-turns); falls back to |ω|/v.
+bool ResolveSwayPeakPathKappa(
+    const std::vector<WorldModelTrajectoryPoint>* path,
+    const EgoState* ego_state, double look_ahead_sec, double* kappa) {
+  if (kappa == nullptr) {
+    return false;
+  }
+  *kappa = 0.0;
+  double peak_abs = 0.0;
+  bool any = false;
+  constexpr double kMinDs = 0.05;
+  if (path != nullptr && !path->empty()) {
+    const double horizon = std::max(0.0, look_ahead_sec);
+    const WorldModelTrajectoryPoint* prev = nullptr;
+    for (const auto& point : *path) {
+      if (!std::isfinite(point.relative_time) ||
+          point.relative_time + 1.0e-3 < 0.0) {
+        continue;
+      }
+      if (point.relative_time > horizon + 1.0e-3) {
+        break;
+      }
+      if (std::isfinite(point.kappa)) {
+        const double abs_k = std::fabs(point.kappa);
+        if (abs_k > peak_abs) {
+          peak_abs = abs_k;
+          *kappa = point.kappa;
+        }
+        any = true;
+      }
+      if (prev != nullptr && std::isfinite(prev->x) && std::isfinite(prev->y) &&
+          std::isfinite(prev->theta) && std::isfinite(point.x) &&
+          std::isfinite(point.y) && std::isfinite(point.theta)) {
+        const double ds = std::hypot(point.x - prev->x, point.y - prev->y);
+        if (ds > kMinDs) {
+          double dtheta = point.theta - prev->theta;
+          while (dtheta > M_PI) {
+            dtheta -= 2.0 * M_PI;
+          }
+          while (dtheta < -M_PI) {
+            dtheta += 2.0 * M_PI;
+          }
+          const double geom_k = dtheta / ds;
+          if (std::isfinite(geom_k)) {
+            const double abs_k = std::fabs(geom_k);
+            if (abs_k > peak_abs) {
+              peak_abs = abs_k;
+              *kappa = geom_k;
+            }
+            any = true;
+          }
+        }
+      }
+      prev = &point;
+    }
+  }
+  if (ego_state != nullptr && ego_state->valid &&
+      std::isfinite(ego_state->yaw_rate) &&
+      std::isfinite(ego_state->speed_mps) && ego_state->speed_mps > 1.0) {
+    const double motion_k = ego_state->yaw_rate / ego_state->speed_mps;
+    if (std::isfinite(motion_k)) {
+      const double abs_k = std::fabs(motion_k);
+      if (abs_k > peak_abs) {
+        peak_abs = abs_k;
+        *kappa = motion_k;
+      }
+      any = true;
+    }
+  }
+  return any;
+}
+
 PlannerSwayContext BuildSwayContext(const Frame& frame,
                                     const PlanningMonitorConfig& config,
                                     const EgoGeometryConfig& ego_geometry) {
@@ -110,21 +196,27 @@ PlannerSwayContext BuildSwayContext(const Frame& frame,
   context.ego_rear_offset_m = ego_geometry.ego_rear_offset_m;
   context.ego_half_width_m = ego_geometry.ego_half_width_m;
 
-  bool intent = false;
+  // Intent suppresses Type B/C only (see PlannerSwayCheck); Type A keeps going.
   if (config.sway_suppress_on_lane_change &&
       frame.primary_driver_model().HasPlanningBehavior() &&
       IsLaneChangeIntent(frame.primary_driver_model().Planning())) {
-    intent = true;
+    context.lane_change_intent_active = true;
   }
   if (config.sway_suppress_on_turn_signal &&
       IsExclusiveTurnSignalActive(frame)) {
-    intent = true;
+    context.lane_change_intent_active = true;
   }
-  context.lane_change_intent_active = intent;
 
-  if (frame.primary_driver_model().HasPlanningTrajectory()) {
-    context.planning_path =
-        &frame.primary_driver_model().QueryPlanningTrajectory();
+  const auto& primary = frame.primary_driver_model();
+  context.planning_path = SelectSwayPlanningPath(primary);
+  const EgoState* ego_state =
+      frame.ego_model().HasState() ? &frame.ego_model().State() : nullptr;
+  double path_kappa = 0.0;
+  if (ResolveSwayPeakPathKappa(context.planning_path, ego_state,
+                               config.sway_curve_kappa_look_ahead_sec,
+                               &path_kappa)) {
+    context.path_kappa = path_kappa;
+    context.path_kappa_valid = true;
   }
   return context;
 }

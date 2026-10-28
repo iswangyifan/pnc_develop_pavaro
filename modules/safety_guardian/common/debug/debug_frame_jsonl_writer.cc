@@ -729,10 +729,20 @@ void WritePlannerSwayDebug(const PlannerSwayDebug& debug, std::ostream* output) 
   WriteNumber(debug.corner_same_sign_sec, output);
   *output << ",\"mag_same_sign_blocked\":"
           << (debug.mag_same_sign_blocked ? "true" : "false")
+          << ",\"path_kappa\":";
+  WriteNumber(debug.path_kappa, output);
+  *output << ",\"path_kappa_valid\":"
+          << (debug.path_kappa_valid ? "true" : "false")
+          << ",\"type_b_curve_blocked\":"
+          << (debug.type_b_curve_blocked ? "true" : "false")
+          << ",\"type_b_curve_hold_active\":"
+          << (debug.type_b_curve_hold_active ? "true" : "false")
           << ",\"yaw_peak_window_dps\":";
   WriteNumber(debug.yaw_peak_window_dps, output);
   *output << ",\"single_swing_warn\":"
-          << (debug.single_swing_warn ? "true" : "false") << ",\"heading\":";
+          << (debug.single_swing_warn ? "true" : "false")
+          << ",\"intent_suppress_bc\":"
+          << (debug.intent_suppress_bc ? "true" : "false") << ",\"heading\":";
   WriteSwayChannelDebug(debug.heading, output);
   *output << ",\"lat\":";
   WriteSwayChannelDebug(debug.lat, output);

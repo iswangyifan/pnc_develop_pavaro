@@ -191,8 +191,8 @@ void TestPredictionOccConsumedFusionStates() {
 
 void TestLeadVehicleMessageSources() {
   ExpectTrue(!IsLeadVehicleMessageSource(0), "social obstacle stays");
-  ExpectTrue(IsLeadVehicleMessageSource(1), "lead v2v/hold dropped");
-  ExpectTrue(IsLeadVehicleMessageSource(2), "lead both dropped");
+  ExpectTrue(IsLeadVehicleMessageSource(1), "lead v2v/hold tagged");
+  ExpectTrue(IsLeadVehicleMessageSource(2), "lead both tagged");
   ExpectTrue(!IsLeadVehicleMessageSource(3), "unknown source stays");
 }
 

@@ -8,6 +8,7 @@
 #include <sstream>
 #include <string>
 
+#include "common/input/hnp_status.h"
 #include "common/logger.h"
 #include "common/risk/rear_collision_gate.h"
 #include "common/risk/risk_evidence.h"
@@ -32,6 +33,7 @@ bool IsTrackingCountLimitedType(WorldModelObstacle::ObstacleType type) {
 // Apply after observer confirmation so it cannot bypass target maturity.
 void CapShortTrackedObstacleEvidence(const WorldModel& world,
                                     std::size_t min_tracking_times,
+                                    bool defer_lead_message_source,
                                     RiskEvidence* evidence) {
   if (!IsObstacleRiskType(evidence->type) ||
       evidence->type == RiskType::OCC_BODY_COLLISION ||
@@ -70,7 +72,9 @@ void CapShortTrackedObstacleEvidence(const WorldModel& world,
   }
   if (target != nullptr) {
     // Guardrails remain exempt even when a coarse traffic type is supplied.
-    if (target->is_platoon_lead || target->message_source != 0 ||
+    // Lead message_source exemption only while deferred to platoon (HNP_CONTROL).
+    if (target->is_platoon_lead ||
+        (defer_lead_message_source && target->message_source != 0) ||
         target->source == TargetSource::OCC || target->fusion_state == 8 ||
         target->fusion_state == 10 ||
         target->type == WorldModelObstacle::ObstacleType::BARRIER ||
@@ -176,7 +180,8 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
       }
       CapShortTrackedObstacleEvidence(
           frame->world_model(),
-          config.risk.min_obstacle_tracking_times_for_upgrade, &evidence);
+          config.risk.min_obstacle_tracking_times_for_upgrade,
+          IsHnpControl(frame->input_snapshot()), &evidence);
       // Rear contact stays alarm-only, including observer-confirmed upgrades.
       if (rear_collision::IsRearCollisionEvidence(
               frame->world_model(), evidence)) {
