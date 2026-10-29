@@ -602,10 +602,13 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
 
   for (size_t i = 0; i < dt_steps.size(); ++i) {
     std::string ego_leading_id;
+    std::string ego_second_leading_id;
       if (!EgoAgentForwardSimOneStep(dt_steps[i], frame, ego_idm_params, ego_pp_params,
                                      ego_target_ref_line, action, scenario, gap_front_id,
-                                     gap_rear_id, gap_target_lane_id, ego_blocker, &ego_leading_id)) return false;
-      if (!OtherAgentsForwardSimOneStep(dt_steps[i], frame, scenario, ego_leading_id, gap_rear_id)) {
+                                     gap_rear_id, gap_target_lane_id, ego_blocker, &ego_leading_id,
+                                     &ego_second_leading_id)) return false;
+      if (!OtherAgentsForwardSimOneStep(dt_steps[i], frame, scenario, ego_leading_id, gap_rear_id,
+                                        ego_second_leading_id)) {
           if (FLAGS_enable_eudm_debug_print) { ADEBUG << "other agents forward simulation one step failed"; }
         return false;
       }
@@ -746,7 +749,8 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
                                                   const DcpAction& action, EudmScenario* const scenario,
                                                   const std::string& gap_front_id, const std::string& gap_rear_id,
                                                   const std::string& gap_lane_id, const EgoLaneBlocker& ego_blocker,
-                                                  std::string* ego_leading_id) {
+                                                  std::string* ego_leading_id,
+                                                  std::string* ego_second_leading_id) {
   const auto& initial_point = scenario->ego_trajectory(scenario->ego_trajectory_size() - 1);
   // LonState 是 Eigen::Vector3d，默认构造不会被初始化。两个查找都失败时这份状态会原样进 IDM，所以先置成“无前车”的状态。
   std::pair<std::string, LonState> leading_vehicle;
@@ -806,6 +810,11 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
 
   // Output the ego's leading vehicle id for OtherAgentsForwardSimOneStep.
   if (ego_leading_id != nullptr) { *ego_leading_id = leading_vehicle.first; }
+  // 次近前车 id 输出：与主目标同 id 时置空（防御），供 OtherAgentsForwardSimOneStep 施与自车前车同款跟走待遇。
+  if (ego_second_leading_id != nullptr) {
+    *ego_second_leading_id =
+        (second_lead.first == leading_vehicle.first) ? std::string() : second_lead.first;
+  }
   // 若当前 leading_vehicle 是行人，标记 pedestrian_ahead_，后续该 future 不允许加速
   if (!leading_vehicle.first.empty()) {
     for (int i = 0; i < scenario->key_obstacles_size(); ++i) {
@@ -942,7 +951,8 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
 }
 
 bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const frame, EudmScenario* const scenario,
-                                                     const std::string& ego_leading_id, const std::string& gap_rear_id) {
+                                                     const std::string& ego_leading_id, const std::string& gap_rear_id,
+                                                     const std::string& second_leading_id) {
   IdmConfigs idm_params = config_.obst_idm_params();  // need to refine
   idm_params.set_desired_velocity(25.0);
   idm_params.set_desired_time_headway(1.5);
@@ -1203,8 +1213,11 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       // The lead vehicle (or the ego's leading vehicle) follows its predicted path, while its speed is propagated with
       // a uniform acceleration (uniformly accelerated motion along the predicted trajectory).
       const bool is_ego_leading = (obst_info.obst_id == ego_leading_id);
+      // 次近目标与自车前车同款队列跟走待遇：沿自身预测轨迹(cached_path)匀加速，不自行 FindObsts/IDM/CACC 交互推演。
+      // 注意 is_lead 标记仍只给主前车（下方 set_is_lead 判断不变），次近仅复用"跟预测路径"这一纵向待遇。
+      const bool is_second_leading = !second_leading_id.empty() && obst_info.obst_id == second_leading_id;
       if ((obst_info.is_lead_vehicle && LeadVehicle::Instance()->is_valided()) || 
-          (is_ego_leading && !obst_info.is_truck_trailer_pair)) {
+          ((is_ego_leading || is_second_leading) && !obst_info.is_truck_trailer_pair)) {
         if (obst_info.is_lead_vehicle && lead_precomputed_ && 
             lead_precomputed_step_index_ < static_cast<int>(lead_precomputed_steps_.size())) {
           const auto& pre = lead_precomputed_steps_[lead_precomputed_step_index_++];
@@ -1302,6 +1315,11 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
           obst_info.sl_boundary = sl_boundary;
           obst_info.bounding_box = bounding_box;
           continue;
+        }
+        // 次近目标无预测路径可跟（follow_path 空）→ 落入下方普通推演，打点便于回放定位。
+        if (is_second_leading && FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] OtherAgents second_leading id=" << obst_info.obst_id
+                << " no follow_path, fall back to normal sim";
         }
       }
 
