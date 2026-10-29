@@ -8,6 +8,7 @@
 #include "patterns/platoon/platoon_pattern.h"
 #include "patterns/l2_plus/level_two_plus_pattern.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "common/alarm/alarm.h"
 #include "pattern_fsm.h"
 #include "platoon/lead_vehicle.h"
 #include "platoon/target_vehicle.h"
@@ -17,6 +18,11 @@
 
 namespace deepway {
 namespace planning {
+
+namespace {
+constexpr int kTruckCutinAlarmTriggerFrames = 20;
+constexpr uint32_t kTruckCutinAlarmLocalizeState = 18;
+}  // namespace
 
 bool PatternManager::Init(
     const std::shared_ptr<PlanningInternal>& internal) {
@@ -154,6 +160,7 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   if (!LeadVehicle::Instance()->is_valided() &&
       TargetVehicle::Instance()->has_target_vehicle()) {
     ADEBUG << "follow social target vehicle";
+    truck_cutin_frames_ = 0;
     if (!social_vehicle_reference_line_info) {
       ADEBUG << "social_vehicle_reference_line_info is empty";
       return false;
@@ -210,11 +217,13 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
     reference_line_info = cur_refrence_line_info;
   } else {
     ADEBUG << "leader_refence_line_info and cur_refrence_line_info are empty";
+    truck_cutin_frames_ = 0;
     return false;
   }
 
   if (!LeadVehicle::Instance()->is_valided()) {
     ADEBUG << "no valid leading vehicle, cannot calculate platoon states";
+    truck_cutin_frames_ = 0;
     return false;
   }
 
@@ -233,6 +242,7 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
 
   double inter_distance = pnc::kMathBigEpsilon;
   bool has_blocking_obstacles = false;
+  bool has_blocking_truck = false;
   bool is_in_same_lane = false;
   double time_headway = pnc::kMathBigEpsilon;
 
@@ -366,13 +376,12 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
             if ((obst_start_s > ego_end_s && obst_start_s < leader_start_s) ||
                 (obst_end_s > ego_end_s && obst_end_s < leader_start_s)) {
               has_blocking_obstacles = true;
-              // ADEBUG << "obst_start_s: " << obst_start_s
-              //        << ", obst_end_s: " << obst_end_s;
-              // ADEBUG << "obst, x: " <<
-              // iter->perception_obstacle().position().x()
-              //        << ", y: " <<
-              //        iter->perception_obstacle().position().y();
-              break;
+              if (IsTruckSubType(iter->perception_obstacle().sub_type()) &&
+                  reference_line_info->reference_line().IsOnLane(
+                      obstacle_sl_boundary_cur, 1.2)) {
+                has_blocking_truck = true;
+                break;
+              }
             }
           }
         }
@@ -410,7 +419,37 @@ bool PatternManager::CalculatePlatoonStates(Frame& frame) {
   join_platoon_status->set_leading_vehicle_x(leader_x_vehicle);
   join_platoon_status->set_leading_vehicle_y(leader_y_vehicle);
 
+  if (has_blocking_truck &&
+      frame.GetRawGlobalLocalizationState() == kTruckCutinAlarmLocalizeState) {
+    ++truck_cutin_frames_;
+    if (truck_cutin_frames_ >= kTruckCutinAlarmTriggerFrames) {
+      Alarm::Instance()->AddErrorType(ErrorType::kLeadVehicleFromEMError);
+      if (truck_cutin_frames_ == kTruckCutinAlarmTriggerFrames) {
+        AERROR << "Truck cut in between ego and lead vehicle, localization "
+                  "state: "
+               << kTruckCutinAlarmLocalizeState << ", frames: "
+               << truck_cutin_frames_;
+      }
+    }
+  } else {
+    truck_cutin_frames_ = 0;
+  }
+
   return true;
+}
+
+bool PatternManager::IsTruckSubType(
+    pnc::PerceptionObstacle::SubType sub_type) {
+  switch (sub_type) {
+    case pnc::PerceptionObstacle::ST_LIGHT_TRUCK:
+    case pnc::PerceptionObstacle::ST_TOW_TRUCK:
+    case pnc::PerceptionObstacle::ST_TRAILER:
+    case pnc::PerceptionObstacle::ST_FREIGHT_HAULER:
+    case pnc::PerceptionObstacle::ST_ENGINEERING_TRUCK:
+      return true;
+    default:
+      return false;
+  }
 }
 
 double PatternManager::NearestSAhead(const ReferenceLine& reference_line,
