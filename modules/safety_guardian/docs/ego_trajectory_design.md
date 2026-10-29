@@ -34,7 +34,7 @@ SafetyGuardian 每帧只对外输出一条自车轨迹（`ego_predicted_trajecto
 1. 每个 debug frame **独立**输出三条轨迹，各自可单独开关显示：
    - `planning_trajectory`：Planning 原始轨迹（已有，保留）；
    - `yaw_rate_predicted_trajectory`：按当前自车运动状态 + 滤波横摆角速度外推的轨迹
-     （**新增**），语义为"只依赖自车运动学、不依赖 Planning"；**同时写入 `EgoModel`，供碰撞短时窗（conf `collision.yaw_rate_collision_horizon_sec`，当前 1.3 s）与主预测合并取更早 TTC**；
+     （**新增**），语义为"只依赖自车运动学、不依赖 Planning"；**同时写入 `EgoModel`，供碰撞短时窗（conf `collision.yaw_rate_collision_horizon_sec`，当前 **2.5 s**）与主预测合并取更早 TTC**；
    - `ego_lane_centerline_trajectory`：当前自车所在车道的中心线，从自车投影点起按约 8 s 运动距离裁剪（硬上限 150 m），并逐点补充 `v/a/relative_time`（**展示/对照为主**）。
 2. 三条轨迹统一坐标系（`EGO_VEHICLE`），统一 JSON 结构，统一前端换算路径。
 3. `diagnostic_ego` 宽松拷贝**不得**写回主 `ego_model` 的安全门控字段；诊断分支失败只能 `valid=false`。

@@ -2344,6 +2344,12 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   } else {
     stream << "null";
   }
+  stream << ",\"leader_veh_safe_stop_req\":";
+  if (frame.ego.has_leader_veh_safe_stop_req) {
+    stream << (frame.ego.leader_veh_safe_stop_req ? "true" : "false");
+  } else {
+    stream << "null";
+  }
   stream << ",\"polygon\":";
   WritePointList(frame.ego.polygon, &stream);
   stream << ",\"hitch_point\":";

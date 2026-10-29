@@ -86,7 +86,8 @@ struct RiskEvidence {
   SuggestedAction suggested_action;
   std::string reason;
   // True when this written evidence was WARNING→IMMINENT by observer
-  // emergency confirm (ego emergency_light_signal rising edge). Hold stays false.
+  // emergency confirm (ego hazard OR lead leader_veh_safe_stop_req rising
+  // edge). Hold stays false.
   bool upgraded_by_observer_emergency = false;
 };
 

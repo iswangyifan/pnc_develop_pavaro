@@ -101,7 +101,7 @@ topic 超时、未使能、距离为负或状态越界 → `valid=false`，任�
 | 底盘 `hnp_work_status==3`（HNP_CONTROL）且规划路径可用 | 沿控制修正后的规划路径 + 纵向运动估计滚出时间轨迹 |
 | 否则 | 按当前车速 / 滤波横摆 / 转角从车辆运动外推 |
 
-另建 `yaw_rate_predicted_trajectory`（短时碰撞合并，conf 默认 1.3 s）与 `planning_ego_predicted_trajectory`（避让退出确认）。细节见 [ego_predicted_trajectory_briefing.md](../../modules/safety_guardian/docs/ego_predicted_trajectory_briefing.md)。
+另建 `yaw_rate_predicted_trajectory`（短时碰撞合并，conf 默认 **2.5 s**）与 `planning_ego_predicted_trajectory`（避让退出确认）。细节见 [ego_predicted_trajectory_briefing.md](../../modules/safety_guardian/docs/ego_predicted_trajectory_briefing.md)。
 
 SearchSpace / 预测碰撞主扫掠吃 `ego_predicted_trajectory`；碰撞 Task 还会合并 yaw-rate 更早 TTC。
 

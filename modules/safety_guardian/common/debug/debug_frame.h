@@ -87,6 +87,9 @@ struct DebugEgo {
   // Chassis VehicleBodyInfo.emergency_light_signal (hazard / 双闪).
   bool has_emergency_light_signal = false;
   bool emergency_light_signal = false;
+  // PredictionLeadVehicle.veh_body_info.leader_veh_safe_stop_req (按键确认).
+  bool has_leader_veh_safe_stop_req = false;
+  bool leader_veh_safe_stop_req = false;
   std::vector<DebugPoint2D> polygon;
   DebugPoint2D hitch_point;
   bool hitch_point_valid = false;

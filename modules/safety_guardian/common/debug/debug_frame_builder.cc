@@ -2081,6 +2081,19 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       frame.ego.emergency_light_signal = body.emergency_light_signal();
     }
   }
+  if (input.lead_vehicles.received) {
+    for (const auto& lead : input.lead_vehicles_snapshot.lead_vehicles()) {
+      if (!lead.has_vehicle_body_info() ||
+          !lead.vehicle_body_info().has_leader_veh_safe_stop_req()) {
+        continue;
+      }
+      frame.ego.has_leader_veh_safe_stop_req = true;
+      if (lead.vehicle_body_info().leader_veh_safe_stop_req()) {
+        frame.ego.leader_veh_safe_stop_req = true;
+        break;
+      }
+    }
+  }
   geometry::Point2D ego_center;
   ego_center.x = frame.ego.x;
   ego_center.y = frame.ego.y;
