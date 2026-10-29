@@ -226,6 +226,30 @@ void HeadingGate() {
         "negative limit disables the heading gate");
   Check(std::isnan(Fit(shadow, History(), 3.75, 200).heading_diff_deg),
         "unprojected center has no heading difference");
+  // Resume threshold with hold time: 40 deg in, 15 deg held for 2 s out.
+  auto held = [&](unsigned id, double heading_deg, double y, double now) {
+    return shadow.Calculate(id, 20, y, heading_deg * M_PI / 180.0, 6, 2.5,
+                            History(), 12.4, 46.5, 3.75, 5.0, 4, 0.3, 0.5, 0.5,
+                            now, 10.0, false, 40.0 * M_PI / 180.0,
+                            15.0 * M_PI / 180.0, 2.0);
+  };
+  Check(held(7, 30, 3.75, 10.0).mode == "FRENET",
+        "below the entry limit keeps Frenet");
+  Check(held(8, 42, 12, 10.0).reason == "outside_roi",
+        "steep target outside the ROI");
+  Check(held(8, 20, 3.75, 10.1).reason == "heading_misaligned",
+        "latched outside the ROI, held above the resume threshold");
+  Check(held(8, 14, 3.75, 10.2).reason == "heading_misaligned",
+        "below the resume threshold starts the hold");
+  Check(held(8, 16, 3.75, 11.0).reason == "heading_misaligned" &&
+            held(8, 14, 3.75, 11.1).reason == "heading_misaligned",
+        "rising above the resume threshold restarts the hold");
+  Check(held(8, 10, 3.75, 13.0).reason == "heading_misaligned",
+        "hold not yet elapsed since the restart");
+  Check(held(8, 10, 3.75, 13.1).mode == "FRENET",
+        "returns to Frenet after the hold");
+  Check(held(8, 30, 3.75, 13.2).mode == "FRENET",
+        "after resuming only the entry limit applies");
 }
 }  // namespace
 int main() {

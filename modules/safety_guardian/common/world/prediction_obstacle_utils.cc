@@ -414,12 +414,38 @@ void UpdateLonCaGate(const PredictionObstacleCollisionConfig& config,
 }
 
 namespace {
+// A Frenet fit stops where the perception reference ends. Keep the covered
+// curve and continue along its last segment to the horizon, rather than
+// discarding it for a straight body-heading extrapolation.
+std::vector<HistoryFitPoint> HistoryFitPath(const HistoryFitPrediction& fit,
+                                            double horizon) {
+  auto path = fit.prediction;
+  if (!fit.truncated || !fit.valid || fit.mode != "FRENET" ||
+      path.size() < 2 || !std::isfinite(horizon)) return path;
+  const HistoryFitPoint a = path[path.size() - 2];
+  const HistoryFitPoint b = path.back();
+  const double span = b.t - a.t;
+  if (!(span > kEps) || !std::isfinite(b.t)) return path;
+  for (int i = 1; path.back().t < horizon; ++i) {
+    HistoryFitPoint p;
+    p.t = b.t + i * span;
+    if (p.t + kEps >= horizon) p.t = horizon;
+    const double ratio = (p.t - b.t) / span;
+    p.x = b.x + ratio * (b.x - a.x);
+    p.y = b.y + ratio * (b.y - a.y);
+    p.s = b.s + ratio * (b.s - a.s);
+    p.l = b.l + ratio * (b.l - a.l);
+    path.push_back(p);
+  }
+  return path;
+}
+
 WorldModelObstacle::PredictionTrajectory BuildDeceleratingHistoryTrajectory(
     const WorldModelObstacle& obstacle, double horizon, double dt) {
   WorldModelObstacle::PredictionTrajectory trajectory;
   const auto& fit = obstacle.frenet_fit;
-  const auto& path = fit.prediction;
-  if (fit.truncated || path.size() < 2 ||
+  const auto path = HistoryFitPath(fit, horizon);
+  if (path.size() < 2 ||
       !((fit.valid && fit.mode == "FRENET") ||
         (fit.mode == "XY" && obstacle.has_fitted_direction)) ||
       path.back().t + kEps < horizon || std::abs(path.front().t) > kEps ||
@@ -507,31 +533,31 @@ std::vector<WorldModelObstacle::PredictionTrajectory> SelectCollisionTrajectorie
   if (config.obstacle_trajectory_source == "history_fit") {
     const auto& fit = obstacle.frenet_fit;
     const bool frenet = fit.valid && fit.mode == "FRENET";
+    const auto path = HistoryFitPath(fit, config.future_trajectory_horizon_sec);
     bool usable = (frenet || (fit.mode == "XY" && obstacle.has_fitted_direction)) &&
-        !fit.truncated && fit.prediction.size() >= 2 &&
-        std::abs(fit.prediction.front().t) < 1e-6 &&
-        fit.prediction.back().t + 1e-6 >= config.future_trajectory_horizon_sec;
-    for (std::size_t i = 0; i < fit.prediction.size(); ++i) {
-      const auto& p = fit.prediction[i];
+        path.size() >= 2 && std::abs(path.front().t) < 1e-6 &&
+        path.back().t + 1e-6 >= config.future_trajectory_horizon_sec;
+    for (std::size_t i = 0; i < path.size(); ++i) {
+      const auto& p = path[i];
       usable = usable && std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.t);
-      if (i > 0) usable = usable && p.t > fit.prediction[i - 1].t;
+      if (i > 0) usable = usable && p.t > path[i - 1].t;
     }
     if (usable) {
       WorldModelObstacle::PredictionTrajectory trajectory;
       trajectory.probability = 1.0;
       double initial_direction = obstacle.heading;
-      for (std::size_t i = 1; i < fit.prediction.size(); ++i) {
-        const auto& a = fit.prediction[i - 1];
-        const auto& b = fit.prediction[i];
+      for (std::size_t i = 1; i < path.size(); ++i) {
+        const auto& a = path[i - 1];
+        const auto& b = path[i];
         if (std::hypot(b.x - a.x, b.y - a.y) > 1e-5) {
           initial_direction = std::atan2(b.y - a.y, b.x - a.x);
           break;
         }
       }
-      for (std::size_t i = 0; i < fit.prediction.size(); ++i) {
-        const auto& p = fit.prediction[i];
-        const auto& a = fit.prediction[i == 0 ? 0 : i - 1];
-        const auto& b = fit.prediction[i == 0 ? 1 : i];
+      for (std::size_t i = 0; i < path.size(); ++i) {
+        const auto& p = path[i];
+        const auto& a = path[i == 0 ? 0 : i - 1];
+        const auto& b = path[i == 0 ? 1 : i];
         WorldModelObstacle::TrajectoryPoint point;
         point.x = p.x; point.y = p.y; point.relative_time = p.t;
         point.v = std::hypot(obstacle.native_vx, obstacle.native_vy);

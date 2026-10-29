@@ -72,10 +72,23 @@ bool HasSideCollisionContact(const WorldModelObstacle& obstacle, bool left,
          (right && HasRightBodyCollision(obstacle));
 }
 
-bool HasSideCollisionTtc(const WorldModelObstacle& obstacle, bool left,
-                         bool right, double ttc_limit_sec) {
-  return HasSideCollisionContact(obstacle, left, right) &&
-         PassesSideCollisionTtc(obstacle, ttc_limit_sec);
+double BaseSideCollisionTtcLimit(const SideSqueezeAlarmConfig& config,
+                                 bool past_ego_front) {
+  return past_ego_front ? config.imminent_ttc_coll_sec
+                        : std::min(config.not_past_front_ttc_coll_sec,
+                                   config.imminent_ttc_coll_sec);
+}
+
+// A body already inside the ego front driving area is squeezing into the ego
+// path, so it gets the wider intruding ceiling. It never tightens the base.
+double SideCollisionTtcLimit(const WorldModelObstacle& obstacle,
+                             const SideSqueezeAlarmConfig& config,
+                             bool past_ego_front) {
+  const double limit = BaseSideCollisionTtcLimit(config, past_ego_front);
+  return obstacle.region.front_driving_area &&
+                 config.intruding_ttc_coll_sec > 0.0
+             ? std::max(limit, config.intruding_ttc_coll_sec)
+             : limit;
 }
 
 // History-fit l_dot toward ego on that side; NaN without a valid Frenet fit.
@@ -240,10 +253,8 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
     ttc_coll = obstacle.collision_info.ttc_sec;
   }
 
-  const double collision_ttc_limit = past_ego_front
-      ? config.imminent_ttc_coll_sec
-      : std::min(config.not_past_front_ttc_coll_sec,
-                 config.imminent_ttc_coll_sec);
+  const double collision_ttc_limit =
+      SideCollisionTtcLimit(obstacle, config, past_ego_front);
   const bool close_side_collision = side_coll && past_ego_rear &&
                                     std::isfinite(gap_m) &&
                                     gap_m < config.side_coll_max_gap_m &&
@@ -513,10 +524,8 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         gap_hit && right_high_risk && on_right &&
         LateralDepartingFromEgo(false, vel_y_rel) <=
             config.warning_max_lat_departing_mps;
-    const double collision_ttc_limit = past_ego_front
-        ? config.imminent_ttc_coll_sec
-        : std::min(config.not_past_front_ttc_coll_sec,
-                   config.imminent_ttc_coll_sec);
+    const double collision_ttc_limit =
+        SideCollisionTtcLimit(obstacle, config, past_ego_front);
     const bool left_coll =
         past_ego_rear && std::isfinite(gap_m) &&
         gap_m < config.side_coll_max_gap_m &&
@@ -559,10 +568,11 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     }
 
     const char* gate = "none";
-    if ((left_coll || right_coll) &&
-        HasSideCollisionTtc(obstacle, left_area, right_area,
-                            config.imminent_ttc_coll_sec)) {
-      gate = "imminent_coll";
+    if (left_coll || right_coll) {
+      gate = PassesSideCollisionTtc(
+                 obstacle, BaseSideCollisionTtcLimit(config, past_ego_front))
+                 ? "imminent_coll"
+                 : "intruding_coll";
     } else if (OccupancyGapEligible(gap_m, config.imminent_gap_m)) {
       gate = "imminent_gap";
     } else if (fit_closing) {

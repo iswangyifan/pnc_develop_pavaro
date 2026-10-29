@@ -826,6 +826,16 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &prediction_processing.frenet_fit_max_heading_diff_deg,
                        line_num, error_message);
   }
+  if (key == "prediction_obstacle_processing.frenet_fit_heading_resume_deg") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.frenet_fit_heading_resume_deg,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.frenet_fit_heading_resume_hold_sec") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.frenet_fit_heading_resume_hold_sec,
+                       line_num, error_message);
+  }
 
   if (key == "prediction_obstacle_processing.history_static_speed_mps") {
     return ApplyDouble(key, value,
@@ -1954,6 +1964,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.not_past_front_ttc_coll_sec,
                        line_num, error_message);
   }
+  if (key == "classified_risk.side_squeeze.intruding_ttc_coll_sec") {
+    return ApplyDouble(key, value, &side_squeeze.intruding_ttc_coll_sec,
+                       line_num, error_message);
+  }
   if (key == "classified_risk.side_squeeze.warning_gap_m") {
     return ApplyDouble(key, value, &side_squeeze.warning_gap_m, line_num,
                        error_message);
@@ -2907,6 +2921,9 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
                std::isfinite(p.risk_triggered_frenet_fit_hold_sec) &&
                p.risk_triggered_frenet_fit_hold_sec >= 0.0 &&
                std::isfinite(p.frenet_fit_max_heading_diff_deg) &&
+               std::isfinite(p.frenet_fit_heading_resume_deg) &&
+               std::isfinite(p.frenet_fit_heading_resume_hold_sec) &&
+               p.frenet_fit_heading_resume_hold_sec >= 0.0 &&
                std::isfinite(p.history_static_speed_mps) &&
                p.history_static_speed_mps >= 0.0 &&
                std::isfinite(p.history_moving_speed_mps) &&

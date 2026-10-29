@@ -151,8 +151,25 @@ int main() {
         "reverse motion must preserve initial body offset");
   obstacle.frenet_fit.truncated = true;
   result = select();
-  check(source == "kinematic" && reason == "history_reference_end" &&
-        result[0].points.back().y == 0.0, "truncation must fall back whole trajectory");
+  check(source == "history_frenet" && result[0].points.back().y == 4.0,
+        "truncated fit already covering the horizon is used as is");
+  const auto full_prediction = obstacle.frenet_fit.prediction;
+  obstacle.frenet_fit.prediction.resize(11);  // Reference ends at t=2.0.
+  result = select();
+  const auto& extended_end = result[0].points.back();
+  check(source == "history_frenet" && result[0].points.size() == 21 &&
+        extended_end.relative_time == 4.0 &&
+        std::fabs(extended_end.x - 18.0) < 1e-9 &&
+        std::fabs(extended_end.y - 2.9) < 1e-9,
+        "reference end keeps covered curve and extends its last segment");
+  obstacle.lon_ca_active = true;
+  obstacle.lon_ca_a_mps2 = -1.0;
+  obstacle.lon_ca_heading = 0.0;
+  result = select();
+  check(source == "history_frenet_ca",
+        "decelerating target keeps truncated Frenet curve");
+  obstacle.lon_ca_active = false;
+  obstacle.frenet_fit.prediction = full_prediction;
   obstacle.frenet_fit.truncated = false;
   obstacle.frenet_fit.valid = false;
   obstacle.frenet_fit.mode = "XY";
