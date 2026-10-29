@@ -993,10 +993,10 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
                                      : obs.collision_polys[first_idx];
   if (-SupportValue(geo_first, -t_first) <=
       t_first.dot(X_ref[first_idx].head<2>())) {
-    const State& obs_first = obs.prediction[first_idx];
-    // 正值是它比自车快
-    out.dv = obs_first(3) * std::cos(obs_first(2) - X_ref[first_idx](2)) -
-             X_ref[first_idx](3);
+    // 正值是它比自车快。按此刻的速度比：种子一刹，冲突推远，那一步种子已经
+    // 慢了，比自车慢的车也显得更快，被当成超车不让（L4-41839）。
+    const State& obs_now = obs.prediction[0];
+    out.dv = obs_now(3) * std::cos(obs_now(2) - X_ref[0](2)) - X_ref[0](3);
     // 无车道线时它从后面超上来：横向是它的事，自车不让。没有车道线截住避让
     // 量，按余量让会一路把自车推向另一侧；预测里它并进来撞上车身也一样，
     // 种子已经撞上的那几步出口检查不拿它判拒（L4-38285）。

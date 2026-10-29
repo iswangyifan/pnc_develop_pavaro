@@ -98,6 +98,16 @@ class MultiCandiTrajOptimizer : public Task {
   bool FallbackToLastTrajectory(
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
+  // 候选全部被拒时输出刹得最狠的那个被拒候选；一个完整解都没有返回 false。
+  bool OutputHardestBraking(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
+  // 轨迹整段走过的路程
+  static double PathLength(const std::vector<State>& states);
+
+  // 紧急停车的减速度（正值）
+  static double EmergencyStopDecel();
+
   // 加加速度与横向加加速度限幅，紧急停车轨迹生成用。
   void LimitLongitudinalControl(double dt, double last_acc,
                                 double* const desired_acc);
@@ -152,6 +162,12 @@ class MultiCandiTrajOptimizer : public Task {
   // last_states_ 所在帧的定位。规划坐标是当帧车体系，复用前按它换到当帧。
   pnc::LocalizePose last_pose_;
   int consecutive_fallback_count_ = 0;
+
+  // 本帧被拒候选里整段走得最短（刹得最狠）的那个，SolveCandidates 写。
+  std::vector<State> hardest_states_;
+  std::vector<Control> hardest_controls_;
+  std::string hardest_lane_id_;
+  std::string hardest_label_;
 
   // 各车往自车这边横移已连续几帧；本帧达标的车和它朝自车的横向速度。
   std::unordered_map<std::string, int> closing_frames_;

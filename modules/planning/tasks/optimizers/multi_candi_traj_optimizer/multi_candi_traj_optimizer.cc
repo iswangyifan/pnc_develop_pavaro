@@ -4,6 +4,9 @@
 
 #include "tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.h"
 
+#include <algorithm>
+#include <limits>
+
 #include "common/logger/logger.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/planning_gflags/planning_gflags.h"
@@ -21,6 +24,9 @@
 
 namespace deepway {
 namespace planning {
+
+// 连续这么多帧没有正常解（复用上一帧或输出被拒候选）就转紧急停车
+constexpr int kMaxConsecutiveFallback = 5;
 
 MultiCandiTrajOptimizer::MultiCandiTrajOptimizer(
     const pnc::TaskConfig& config,
@@ -94,8 +100,12 @@ bool MultiCandiTrajOptimizer::Process(
   std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>> all_obstacle_bounds;
   if (!SolveCandidates(frame, &candidates_, &all_optimized_states,
                        &all_optimized_controls, &all_step_bounds, &all_obstacle_bounds)) {
-    // EUDM 断供或候选全部求解失败。整帧判失败会让下游拿不到轨迹，改成用上一帧
-    // 结果顶上。
+    // 候选全被出口检查拒掉时输出刹得最狠的那个：上一帧轨迹没按当前障碍物查过，
+    // 有车切进来躲不开时它反而刹得轻（L4-41839）。EUDM 断供、一个完整解都没有
+    // 才用上一帧结果顶上。
+    if (OutputHardestBraking(reference_line_info)) {
+      return true;
+    }
     return FallbackToLastTrajectory(reference_line_info);
   }
   const double t_solve_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
@@ -453,6 +463,8 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
   all_optimized_controls->clear();
   all_step_bounds->clear();
   all_obstacle_bounds->clear();
+  hardest_states_.clear();
+  hardest_controls_.clear();
   if (candidates->empty()) {
     return false;
   }
@@ -463,6 +475,9 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
   std::vector<std::vector<ConstraintProjection::StepBoundInfo>> step_bounds(num);
   std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>> obstacle_bounds(num);
   std::vector<uint8_t> success(num, 0);
+  // 被出口检查拒掉的解，候选全被拒时从里面挑刹得最狠的
+  std::vector<std::vector<State>> rejected_states(num);
+  std::vector<std::vector<Control>> rejected_controls(num);
 
   Control u_prev_init;
   u_prev_init << planning_start_point_.a(),
@@ -491,6 +506,13 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
         if (success[i]) {
           step_bounds[i] = solver.GetStepBounds();
           obstacle_bounds[i] = solver.GetObstacleBounds();
+        } else {
+          std::vector<State> x;
+          std::vector<Control> u;
+          if (solver.GetCheckedTrajectory(&x, &u)) {
+            rejected_states[i] = std::move(x);
+            rejected_controls[i] = std::move(u);
+          }
         }
         if (success[i] || !solver.used_consistency()) {
           break;
@@ -502,6 +524,28 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
   }
   for (auto& task : tasks) {
     task.get();
+  }
+
+  if (std::none_of(success.begin(), success.end(),
+                   [](const uint8_t s) { return s != 0; })) {
+    // 全被拒：整段走得最短的就是刹得最狠的
+    double min_travel = std::numeric_limits<double>::infinity();
+    for (size_t i = 0; i < num; ++i) {
+      const auto& x = rejected_states[i];
+      if (x.empty() || !std::all_of(x.begin(), x.end(), [](const State& s) {
+            return s.allFinite();
+          })) {
+        continue;
+      }
+      const double travel = PathLength(x);
+      if (travel < min_travel) {
+        min_travel = travel;
+        hardest_states_ = x;
+        hardest_controls_ = rejected_controls[i];
+        hardest_lane_id_ = (*candidates)[i].lane_id;
+        hardest_label_ = (*candidates)[i].label;
+      }
+    }
   }
 
   std::vector<CandidateTrajectory> solved;
@@ -611,10 +655,61 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
   return true;
 }
 
+bool MultiCandiTrajOptimizer::OutputHardestBraking(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+  if (hardest_states_.empty()) {
+    return false;
+  }
+  // 和复用一样计数：连续被拒说明不是偶发（如误检贴在车身上），满了转紧急停
+  // 车；最狠的候选比急停刹得还狠就仍用它。
+  ++consecutive_fallback_count_;
+  const double travel = PathLength(hardest_states_);
+  const double t = (hardest_states_.size() - 1) * task_config_.time_step();
+  const double v0 = std::max(0.0, init_state_(3));
+  const double decel = EmergencyStopDecel();
+  const double t_stop = std::min(t, v0 / decel);
+  const double stop_travel = v0 * t_stop - 0.5 * decel * t_stop * t_stop;
+  if (consecutive_fallback_count_ > kMaxConsecutiveFallback &&
+      travel >= stop_travel) {
+    AERROR << "[MultiCandiOpt] all candidates rejected for "
+           << consecutive_fallback_count_
+           << " consecutive frames, emergency stop.";
+    last_states_.clear();
+    last_controls_.clear();
+    return GenerateEmergencyStopTrajectory(reference_line_info);
+  }
+  if (!GetOptimizedTrajectory(hardest_states_, hardest_controls_,
+                              reference_line_info)) {
+    return false;
+  }
+  AWARN << "[MultiCandiOpt] all candidates rejected, output the hardest "
+           "braking one: lane="
+        << hardest_lane_id_ << ", label=" << hardest_label_
+        << ", travel=" << travel << "m (emergency stop " << stop_travel
+        << "m), consecutive=" << consecutive_fallback_count_;
+  last_best_lane_id_ = hardest_lane_id_;
+  last_states_ = std::move(hardest_states_);
+  last_controls_ = std::move(hardest_controls_);
+  last_pose_ = pnc::TruckStateProvider::localize_pose();
+  return true;
+}
+
+double MultiCandiTrajOptimizer::PathLength(const std::vector<State>& states) {
+  double length = 0.0;
+  for (size_t k = 1; k < states.size(); ++k) {
+    length += (states[k].head<2>() - states[k - 1].head<2>()).norm();
+  }
+  return length;
+}
+
+double MultiCandiTrajOptimizer::EmergencyStopDecel() {
+  // 舒适减速下限的一半
+  return std::abs(FLAGS_comfortable_longitudinal_acceleration_lower_bound / 2);
+}
+
 bool MultiCandiTrajOptimizer::FallbackToLastTrajectory(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
   // 连续断供说明不是偶发抖动，外推越久越不可信，转紧急停车。
-  constexpr int kMaxConsecutiveFallback = 5;
   const int shift = 1;  // 规划周期与 time_step 同为 0.1s，平移一个点
 
   ++consecutive_fallback_count_;
@@ -1003,9 +1098,7 @@ bool MultiCandiTrajOptimizer::GenerateEmergencyStopTrajectory(
   const double dt = task_config_.time_step();
   const int horizon = static_cast<int>(kEmergencyStopDuration / dt);
   
-  // Emergency deceleration (use comfortable lower bound as emergency deceleration)
-  const double emergency_decel = 
-      std::abs(FLAGS_comfortable_longitudinal_acceleration_lower_bound / 2);
+  const double emergency_decel = EmergencyStopDecel();
   
   std::vector<State> emergency_states;
   std::vector<Control> emergency_controls;

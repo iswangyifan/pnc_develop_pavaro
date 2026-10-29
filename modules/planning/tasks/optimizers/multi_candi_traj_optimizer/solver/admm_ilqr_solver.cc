@@ -84,6 +84,7 @@ bool AdmmIlqrSolver::Solve(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     std::vector<State>* const opt_X, std::vector<Control>* const opt_U) {
   u_prev_init_ = u_prev_init;
+  checked_ = false;
   if (horizon_ == 0) {
     return false;
   }
@@ -375,6 +376,7 @@ bool AdmmIlqrSolver::Solve(
     U_[k] = ClampStep(k, U_[k], U_, X_[k](3));
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
   }
+  checked_ = true;
 
   // 重新前推后核对横向边界：不能以 z 的可行性代替 X 的可行性。只有出路沿才
   // 拒，车道钳位是偏好——跟车变道正常压线，不该整帧毙掉。
