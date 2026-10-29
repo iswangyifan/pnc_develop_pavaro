@@ -15,7 +15,8 @@
 > - `GradeTtcAndDecelProximity`：升档入口 + gap/req/TTC OR；`lon_brake` τ=**0.5**、gain=**1.2**、d_s=**3/3/3/3/4/4.5**  
 > - FCW `overlap_hit` 排除 \|Δh\|≥**150°**（交给逆行）；编队用 `QueryPlanningTrajectory`  
 > - 后方快近 `deviation_source_mask=7`；分类 `consecutive=2`  
-> - 流水线后 `SuppressSameIdClassifiedHmiAlarms`；观察员紧急确认当前 conf **开**  
+> - 流水线后 `SuppressSameIdClassifiedHmiAlarms`；观察员紧急确认当前 conf **关**  
+
 > - `require_hnp_ready_to_run`：仍跑流水线，只抑制控车输出；`configured_level=ALERT_ONLY`  
 > - 障碍方向 `obstacle_direction_source=fitted` + native `speed_accel` + lon-CA
 

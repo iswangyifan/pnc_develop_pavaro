@@ -115,6 +115,9 @@ void VehicleBodyInfoConversion(
   } else {
     proto_ptr->set_ipts_flw_vehrnd_set(GearPosition::GEAR_UNKNOWN);
   }
+  if (msg_ptr->has_leader_veh_safe_stop_req()) {
+    proto_ptr->set_leader_veh_safe_stop_req(msg_ptr->leader_veh_safe_stop_req());
+  }
 }
 
 void GearBoxInfoConversion(
@@ -233,6 +236,9 @@ void VehicleBodyInfoConversion(
   if (msg.ipts_flw_vehrnd_set() >= 0 && msg.ipts_flw_vehrnd_set() <= 4) {
     proto_ptr->set_ipts_flw_vehrnd_set(
         static_cast<GearPosition>(msg.ipts_flw_vehrnd_set()));
+  }
+  if (msg.has_leader_veh_safe_stop_req()) {
+    proto_ptr->set_leader_veh_safe_stop_req(msg.leader_veh_safe_stop_req());
   }
 }
 

@@ -1669,6 +1669,50 @@ void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
   }
 }
 
+void TestObserverConfirmViaLeadSafeStopReqOrHazard() {
+  SafetyGuardianConfig config;
+  config.platoon_safety.observer_emergency_confirm_enabled = true;
+  // Lead button alone (no ego hazard) upgrades FRONT_VEHICLE.
+  {
+    RiskAssessmentTask task(MakeInjector(config));
+    InputSnapshot input;
+    input.lead_vehicles.received = true;
+    auto* lead = input.lead_vehicles_snapshot.add_lead_vehicles();
+    lead->mutable_vehicle_body_info()->set_leader_veh_safe_stop_req(true);
+    Frame frame = MakeFrame(input);
+    auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
+    RiskEvidence evidence;
+    evidence.type = RiskType::FRONT_VEHICLE;
+    evidence.severity = RiskSeverity::WARNING;
+    ledger->AddEvidence(evidence);
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output), "lead safe-stop confirm execute");
+    const auto* front = FindClassified(frame, RiskType::FRONT_VEHICLE);
+    ExpectTrue(front != nullptr && front->severity == RiskSeverity::IMMINENT &&
+                   front->upgraded_by_observer_emergency,
+               "leader_veh_safe_stop_req alone upgrades WARNING");
+  }
+  // Ego hazard alone still upgrades (OR).
+  {
+    RiskAssessmentTask task(MakeInjector(config));
+    InputSnapshot input;
+    input.chassis_snapshot.mutable_vehicle_body_info()
+        ->set_emergency_light_signal(true);
+    Frame frame = MakeFrame(input);
+    auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
+    RiskEvidence evidence;
+    evidence.type = RiskType::FRONT_VEHICLE;
+    evidence.severity = RiskSeverity::WARNING;
+    ledger->AddEvidence(evidence);
+    GuardianOutput output;
+    ExpectTrue(task.Execute(&frame, &output), "hazard confirm execute");
+    const auto* front = FindClassified(frame, RiskType::FRONT_VEHICLE);
+    ExpectTrue(front != nullptr && front->severity == RiskSeverity::IMMINENT &&
+                   front->upgraded_by_observer_emergency,
+               "emergency_light alone still upgrades WARNING");
+  }
+}
+
 void TestWrongWaySameDirectionIgnored() {
   WrongWayVehicleAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -2434,6 +2478,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestWrongWayVehicleLatches();
   deepway::safety_guardian::TestWrongWayUpgradeDisabledKeepsWarning();
   deepway::safety_guardian::TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation();
+  deepway::safety_guardian::TestObserverConfirmViaLeadSafeStopReqOrHazard();
   deepway::safety_guardian::TestWrongWaySameDirectionIgnored();
   deepway::safety_guardian::TestWrongWaySlowIgnored();
   deepway::safety_guardian::TestRearCollisionTtcWithoutRearArea();

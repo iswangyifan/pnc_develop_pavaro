@@ -115,6 +115,30 @@ std::string ObserverEmUpgradeHits(const RiskLedger& ledger) {
   return n == 0 ? std::string("-") : hits.str();
 }
 
+// Observer confirm = ego hazard (双闪) OR lead PredictionLeadVehicle
+// veh_body_info.leader_veh_safe_stop_req (按键确认). Rising edge on the OR.
+bool EgoEmergencyLightOn(const InputSnapshot& input) {
+  return input.chassis_snapshot.has_vehicle_body_info() &&
+         input.chassis_snapshot.vehicle_body_info().emergency_light_signal();
+}
+
+bool LeadSafeStopReqOn(const InputSnapshot& input) {
+  if (!input.lead_vehicles.received) {
+    return false;
+  }
+  for (const auto& lead : input.lead_vehicles_snapshot.lead_vehicles()) {
+    if (lead.has_vehicle_body_info() &&
+        lead.vehicle_body_info().leader_veh_safe_stop_req()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool ObserverConfirmSignalOn(const InputSnapshot& input) {
+  return EgoEmergencyLightOn(input) || LeadSafeStopReqOn(input);
+}
+
 }  // namespace
 
 RiskAssessmentTask::RiskAssessmentTask(
@@ -133,7 +157,7 @@ void RiskAssessmentTask::Reset() {
   pipeline_.Reset();
   alarm_hold_.Reset();
   observer_emergency_confirm_.Reset();
-  last_emergency_light_ = false;
+  last_observer_confirm_ = false;
 }
 
 bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -146,16 +170,13 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
     const auto& config = injector_->internal()->config();
     const bool enabled =
         config.platoon_safety.observer_emergency_confirm_enabled;
-    const bool emergency_light =
-        frame->input_snapshot().chassis_snapshot.has_vehicle_body_info() &&
-        frame->input_snapshot()
-            .chassis_snapshot.vehicle_body_info()
-            .emergency_light_signal();
+    const bool observer_confirm =
+        ObserverConfirmSignalOn(frame->input_snapshot());
     const std::size_t hold_before = observer_emergency_confirm_.hold().size();
     const std::size_t frames_before =
         observer_emergency_confirm_.frames_remaining();
     observer_emergency_confirm_.Apply(
-        enabled, emergency_light, frame->timestamp_sec(), ledger,
+        enabled, observer_confirm, frame->timestamp_sec(), ledger,
         config.platoon_safety.observer_emergency_warning_hold_sec,
         config.platoon_safety.observer_emergency_upgrade_hold_frames);
     // Observer confirmation must respect per-risk WARNING-only switches.
@@ -195,21 +216,27 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
     const std::size_t hold_after = observer_emergency_confirm_.hold().size();
     const std::size_t frames_after =
         observer_emergency_confirm_.frames_remaining();
-    const bool rising = emergency_light && !last_emergency_light_;
+    const bool rising = observer_confirm && !last_observer_confirm_;
 
     if (enabled && rising && frames_after > 0) {
       AINFO << "observer_em_confirm: rising upgrade hold=" << hold_before
             << " frames_left=" << frames_after
+            << " hazard=" << EgoEmergencyLightOn(frame->input_snapshot())
+            << " lead_safe_stop="
+            << LeadSafeStopReqOn(frame->input_snapshot())
             << " upgraded=" << ObserverEmUpgradeHits(*ledger);
     } else if (enabled && rising && hold_before == 0) {
-      AINFO << "observer_em_confirm: rising ignored hold=0";
+      AINFO << "observer_em_confirm: rising ignored hold=0"
+            << " hazard=" << EgoEmergencyLightOn(frame->input_snapshot())
+            << " lead_safe_stop="
+            << LeadSafeStopReqOn(frame->input_snapshot());
     } else if (enabled && hold_after > hold_before) {
       AINFO << "observer_em_confirm: hold+ n=" << hold_after;
     } else if (enabled && frames_before > 0 && frames_after == 0) {
       AINFO << "observer_em_confirm: window done cleared_hold";
     }
 
-    last_emergency_light_ = emergency_light;
+    last_observer_confirm_ = observer_confirm;
 
     for (auto& evidence : *ledger->mutable_evidences()) {
       FillSuggestedAction(&evidence);

@@ -157,6 +157,8 @@ message VehicleBodyInfo {
   optional bool ipts_leadveh_weight_learn_set = 20;
   // 领航车设置的跟随车挡位R/N/D
   optional GearPosition ipts_flw_vehrnd_set = 21;
+  // 领航车安全停车/按键确认请求（来自 PredictionLeadVehicle.veh_body_info）
+  optional bool leader_veh_safe_stop_req = 22;
 }
 
 message WheelSpeedInfo {
