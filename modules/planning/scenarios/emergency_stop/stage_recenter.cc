@@ -273,7 +273,7 @@ bool EmergencyStopStageRecenter::IsCurReferenceLineUsable(Frame* const frame) {
     return false;
   }
 
-  constexpr double lateral_offset_thres = 3.5;
+  constexpr double lateral_offset_thres = 1.9;
   if (std::fabs(start_sl.l()) > lateral_offset_thres) {
     ADEBUG << "Lateral offset to cur ref line is " << start_sl.l()
            << ", larger than " << lateral_offset_thres;
