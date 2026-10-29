@@ -97,7 +97,8 @@ void WriteFrenetFit(const FrenetFitDebug& fit, std::ostream* output) {
   number("l_residual_m", fit.l_residual_m); number("span_sec", fit.span_sec);
   number("roi_rear_s", fit.roi_rear_s); number("roi_front_s", fit.roi_front_s);
   number("roi_half_width_m", fit.roi_half_width_m);
-  auto points = [&](const char* key, const std::vector<FrenetFitPoint>& values) {
+  number("heading_diff_deg", fit.heading_diff_deg);
+  auto points =[&](const char* key, const std::vector<FrenetFitPoint>& values) {
     *output << ",\"" << key << "\":[";
     for (std::size_t i = 0; i < values.size(); ++i) {
       if (i != 0) *output << ",";

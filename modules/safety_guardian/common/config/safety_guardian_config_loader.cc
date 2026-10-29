@@ -821,6 +821,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &prediction_processing.risk_triggered_frenet_fit_hold_sec,
                        line_num, error_message);
   }
+  if (key == "prediction_obstacle_processing.frenet_fit_max_heading_diff_deg") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.frenet_fit_max_heading_diff_deg,
+                       line_num, error_message);
+  }
 
   if (key == "prediction_obstacle_processing.history_static_speed_mps") {
     return ApplyDouble(key, value,
@@ -2901,6 +2906,7 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
                p.fitted_min_speed_mps >= 0.0 &&
                std::isfinite(p.risk_triggered_frenet_fit_hold_sec) &&
                p.risk_triggered_frenet_fit_hold_sec >= 0.0 &&
+               std::isfinite(p.frenet_fit_max_heading_diff_deg) &&
                std::isfinite(p.history_static_speed_mps) &&
                p.history_static_speed_mps >= 0.0 &&
                std::isfinite(p.history_moving_speed_mps) &&

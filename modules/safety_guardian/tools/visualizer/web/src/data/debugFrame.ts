@@ -179,6 +179,7 @@ export interface ObstacleDebug {
     roi_rear_s: number;
     roi_front_s: number;
     roi_half_width_m: number;
+    heading_diff_deg?: number | null;
     history: (Point2D & { t: number; s: number; l: number })[];
     reference: (Point2D & { t: number; s: number; l: number })[];
     prediction: (Point2D & { t: number; s: number; l: number })[];

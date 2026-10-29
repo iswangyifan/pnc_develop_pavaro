@@ -255,7 +255,7 @@ FrenetFitDebug FrenetFitShadow::Calculate(
     const std::vector<FrenetFitPoint>& history, double rear, double front,
     double lane_width, double horizon, unsigned min_points, double min_span,
     double residual_gate, double max_sample_gap, double now,
-    double native_speed_mps, bool bypass_roi) {
+    double native_speed_mps, bool bypass_roi, double max_heading_diff_rad) {
   FrenetFitDebug result;
   auto expand_and_retry = [&]() {
     selected_.points = std::move(selected_.full_points);
@@ -267,7 +267,8 @@ FrenetFitDebug FrenetFitShadow::Calculate(
     origin_s_ = Project(selected_, 0.0, 0.0).s;
     return Calculate(id, x, y, heading, length, width, history, rear, front,
                      lane_width, horizon, min_points, min_span, residual_gate,
-                     max_sample_gap, now, native_speed_mps, bypass_roi);
+                     max_sample_gap, now, native_speed_mps, bypass_roi,
+                     max_heading_diff_rad);
   };
   result.reason = reason_;
   if (!has_reference_) return result;
@@ -284,7 +285,6 @@ FrenetFitDebug FrenetFitShadow::Calculate(
     return result;
   }
   // ROI uses only the center; body geometry remains part of collision checks.
-  (void)heading;
   (void)length;
   (void)width;
   auto& state = roi_[id];
@@ -293,8 +293,29 @@ FrenetFitDebug FrenetFitShadow::Calculate(
       current.s <= result.roi_front_s + margin &&
       std::abs(current.l) <= result.roi_half_width_m + margin;
   state.inside = result.in_roi; state.last_seen = now;
+  // Constant (s_dot, l_dot) assumes travel along the reference. A target
+  // crossing it at a large angle (merging, turning) would be extrapolated
+  // across lanes, so it stays on XY until it realigns. Folding to [0, 90] deg
+  // keeps reverse travel along the reference eligible. Risk-triggered fits do
+  // not bypass this: the model, not the ROI, is what fails here.
+  constexpr double kHeadingHysteresisRad = 2.0 * M_PI / 180.0;
+  const double heading_diff = std::abs(
+      std::remainder(heading - std::atan2(current.ty, current.tx), M_PI));
+  result.heading_diff_deg = heading_diff * 180.0 / M_PI;
+  if (max_heading_diff_rad >= 0.0 && std::isfinite(heading_diff)) {
+    const double limit = state.heading_misaligned
+        ? std::max(0.0, max_heading_diff_rad - kHeadingHysteresisRad)
+        : max_heading_diff_rad;
+    state.heading_misaligned = heading_diff > limit;
+  } else {
+    state.heading_misaligned = false;
+  }
   if (!result.in_roi && !bypass_roi) {
     result.reason = "outside_roi";
+    return result;
+  }
+  if (state.heading_misaligned) {
+    result.reason = "heading_misaligned";
     return result;
   }
   // Reference geometry is already supplied by the frame's reference-line

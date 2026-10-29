@@ -196,9 +196,41 @@ void RiskPriorityRetainsFitChecks() {
   Check(!calculate(history).valid,
         "risk priority cannot substitute for a reliable reference");
 }
+void HeadingGate() {
+  FrenetFitShadow shadow;
+  EgoState ego;
+  shadow.SelectReference({Line()}, ego, 10, 1, 3.75);
+  auto fit = [&](unsigned id, double heading_deg, double y = 3.75,
+                 bool bypass = false, double max_deg = 10.0) {
+    return shadow.Calculate(id, 20, y, heading_deg * M_PI / 180.0, 6, 2.5,
+                            History(), 12.4, 46.5, 3.75, 5.0, 4, 0.3, 0.5, 0.5,
+                            10.0, 10.0, bypass, max_deg * M_PI / 180.0);
+  };
+  Check(fit(1, 6).mode == "FRENET", "aligned target keeps Frenet");
+  const auto merging = fit(2, 14.6);
+  Check(merging.mode == "XY" && merging.reason == "heading_misaligned" &&
+        std::abs(merging.heading_diff_deg - 14.6) < 1e-6,
+        "merging angle falls back to XY");
+  Check(fit(2, 9).reason == "heading_misaligned",
+        "misaligned target holds XY inside the 2 deg hysteresis");
+  Check(fit(2, 7.9).mode == "FRENET", "realigned target returns to Frenet");
+  Check(fit(2, 9).mode == "FRENET",
+        "aligned target leaves Frenet only above the limit");
+  Check(fit(3, 176).mode == "FRENET",
+        "reverse travel along the reference keeps Frenet");
+  Check(fit(4, 0, 12, true).reason == "risk_triggered",
+        "aligned risk-triggered fit still bypasses ROI");
+  Check(fit(5, 14.6, 12, true).reason == "heading_misaligned",
+        "risk-triggered fit does not bypass the heading gate");
+  Check(fit(6, 14.6, 3.75, false, -1).mode == "FRENET",
+        "negative limit disables the heading gate");
+  Check(std::isnan(Fit(shadow, History(), 3.75, 200).heading_diff_deg),
+        "unprojected center has no heading difference");
+}
 }  // namespace
 int main() {
   RiskPriorityRetainsFitChecks();
+  HeadingGate();
   StraightAndFallback(); ReferenceChanges(); Curves();
   {
     auto full = Line();

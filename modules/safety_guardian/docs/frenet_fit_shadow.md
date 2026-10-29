@@ -32,6 +32,11 @@ Frenet 拟合不限制自车最低速度；自车静止或低速时，只要参�
 关注范围为牵引车/挂车尾部后 **20** 米至自车前端加车速乘 4 秒，横向为自车道和
 参考线左右各 1.5 个车道宽度，即目标中心 `|l| <= 1.5 * lane_width`。车道宽度缺失沿用已有默认值。
 以参考线弧长划分纵向范围，仅投影目标中心，退出增加 0.5 米滞回。
+目标朝向与其中心投影点处参考线切向的夹角（折算到 0~90 度，沿参考线反向行驶仍可用）
+超过 `frenet_fit_max_heading_diff_deg`（conf **10°**）时 `reason=heading_misaligned`，
+退回 XY 拟合；夹角回落到该值减 2° 以下才恢复 Frenet。恒定 `(s_dot, l_dot)` 外推假设目标
+沿参考线行驶，斜插/汇入目标会被外推成横穿车道。夹角写入 `frenet_fit.heading_diff_deg`。
+风险触发强制拟合同样受此门限约束。
 挂车尾部距离使用整车几何配置，作为沿参考线的近似范围。
 `risk_triggered_frenet_fit_enabled=true` 时，上一帧碰撞任务对 `history_xy*` 命中目标登记的强制拟合请求，可在 hold（conf **0.5 s**）内 **bypass ROI** 仍算 Frenet（`reason=risk_triggered`），仅当 `obstacle_trajectory_source=history_fit` 生效。
 

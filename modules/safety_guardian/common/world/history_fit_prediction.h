@@ -4,6 +4,7 @@
 #ifndef SAFETY_GUARDIAN_COMMON_WORLD_HISTORY_FIT_PREDICTION_H_
 #define SAFETY_GUARDIAN_COMMON_WORLD_HISTORY_FIT_PREDICTION_H_
 
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,9 @@ struct HistoryFitPrediction {
   double roi_rear_s = 0.0;
   double roi_front_s = 0.0;
   double roi_half_width_m = 0.0;
+  // |heading - reference tangent| at the center projection, folded to
+  // [0, 90] deg. NaN until the center projects onto the reference.
+  double heading_diff_deg = std::numeric_limits<double>::quiet_NaN();
   std::vector<HistoryFitPoint> history;
   std::vector<HistoryFitPoint> reference;
   std::vector<HistoryFitPoint> prediction;
