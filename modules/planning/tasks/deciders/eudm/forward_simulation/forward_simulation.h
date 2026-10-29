@@ -218,17 +218,21 @@ class ForwardSimulation {
   void ApplyVirtualObstacle(const DcpAction& action, const CandidateTrajectoryPoint& ego_pt, Frame* const frame,
                             std::pair<std::string, LonState>* leading_vehicle);
 
-  // Ego single-step sim; outputs the ego's current leading vehicle id via ego_leading_id (empty if none).
+  // Ego single-step sim; outputs the ego's current leading vehicle id via ego_leading_id (empty if none),
+  // and the second-nearest leading candidate id via ego_second_leading_id (empty if none).
   bool EgoAgentForwardSimOneStep(double dt, Frame* const frame, const IdmConfigs& idm_params,
                                  const PurePursuitConfigs& pp_params,
                                  const std::shared_ptr<ReferenceLineInfo>& target_ref_line, const DcpAction& action,
                                  EudmScenario* const scenario, const std::string& gap_front_id,
                                  const std::string& gap_rear_id, const std::string& gap_lane_id,
-                                 const EgoLaneBlocker& ego_blocker, std::string* ego_leading_id);
+                                 const EgoLaneBlocker& ego_blocker, std::string* ego_leading_id,
+                                 std::string* ego_second_leading_id = nullptr);
 
   // Social-vehicle single-step sim; ego_leading_id comes from EgoAgentForwardSimOneStep.
+  // second_leading_id（次近目标）与自车前车同款队列跟走待遇：沿自身预测轨迹匀加速推演。
   bool OtherAgentsForwardSimOneStep(double sim_dt, Frame* const frame, EudmScenario* const scenario,
-                                    const std::string& ego_leading_id, const std::string& gap_rear_id = "");
+                                    const std::string& ego_leading_id, const std::string& gap_rear_id = "",
+                                    const std::string& second_leading_id = "");
 
   // One-step propagation (IDM/CACC longitudinal + PurePursuit lateral). use_path_theta=true only when target_path
   // carries a trustworthy heading (reference lines); obstacle predictions carry box yaw, up to 180 deg off.
