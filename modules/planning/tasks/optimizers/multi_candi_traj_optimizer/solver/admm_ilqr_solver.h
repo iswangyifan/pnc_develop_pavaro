@@ -52,6 +52,18 @@ public:
 
     double GetFinalCost() const;
 
+    // 走到出口检查的那条轨迹，被拒也留着，候选全被拒时挑刹得最狠的输出。求解
+    // 中途失败、没前推出完整轨迹时返回 false。
+    bool GetCheckedTrajectory(std::vector<State>* const X,
+                              std::vector<Control>* const U) const {
+      if (!checked_) {
+        return false;
+      }
+      *X = X_;
+      *U = U_;
+      return true;
+    }
+
     // 获取约束边界数据，用于可视化
     std::vector<ConstraintProjection::StepBoundInfo> GetStepBounds() const {
       return constraints_.GetStepBounds();
@@ -132,6 +144,8 @@ private:
     // Current Trajectories
     std::vector<State> X_;
     std::vector<Control> U_;
+    // X_/U_ 已限幅、重新前推并送出口检查
+    bool checked_ = false;
 
     // Reference Trajectory
     std::vector<State> X_ref_;
