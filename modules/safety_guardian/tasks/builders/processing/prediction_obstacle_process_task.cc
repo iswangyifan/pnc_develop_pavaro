@@ -786,7 +786,13 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
               risk_fit != nullptr && risk_fit->ShouldForce(
                   obstacle.id, frame->sequence_num(), timestamp_sec,
                   config->prediction_obstacle_processing
-                      .risk_triggered_frenet_fit_hold_sec));
+                      .risk_triggered_frenet_fit_hold_sec),
+              config->prediction_obstacle_processing
+                  .frenet_fit_max_heading_diff_deg * M_PI / 180.0,
+              config->prediction_obstacle_processing
+                  .frenet_fit_heading_resume_deg * M_PI / 180.0,
+              config->prediction_obstacle_processing
+                  .frenet_fit_heading_resume_hold_sec);
         }
         // Both history branches use endpoint displacement over the history
         // span. Keep SL/history diagnostics, but do not amplify

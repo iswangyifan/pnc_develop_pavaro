@@ -227,6 +227,13 @@ struct PredictionObstacleProcessingConfig {
   double fitted_min_speed_mps = 1.0;
   bool risk_triggered_frenet_fit_enabled = true;
   double risk_triggered_frenet_fit_hold_sec = 0.5;
+  // Heading vs reference tangent above this (deg) keeps the target on XY fit,
+  // including risk-triggered fits; it returns once the difference has stayed
+  // below frenet_fit_heading_resume_deg for frenet_fit_heading_resume_hold_sec.
+  // < 0 disables.
+  double frenet_fit_max_heading_diff_deg = 40.0;
+  double frenet_fit_heading_resume_deg = 15.0;
+  double frenet_fit_heading_resume_hold_sec = 1.4;
   // History classification is independent of fitted_min_displacement_m.
   double history_static_speed_mps = 0.2;
   double history_moving_speed_mps = 0.5;
@@ -668,7 +675,7 @@ struct FrontVehicleCollisionAlarmConfig {
   double hard_brake_distance_m = 60.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
-  double imminent_ttc_sec = 2.5;
+  double imminent_ttc_sec = 2.0;
   // Crossing FCW requires min < |heading_diff| < max (deg). Filters parallel
   // / oncoming traffic that only clips the crossing polygon. Invalid range
   // (min >= max) disables the gate.
@@ -746,6 +753,9 @@ struct SideSqueezeAlarmConfig {
   // Additional strict TTC ceiling when the obstacle front has not passed
   // the ego front bumper (including equality). Capped by imminent TTC.
   double not_past_front_ttc_coll_sec = 0.6;
+  // Wider strict TTC ceiling when the obstacle body is already inside the ego
+  // front driving area. Never tightens the ceilings above; <= 0 disables.
+  double intruding_ttc_coll_sec = 2.0;
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.50;

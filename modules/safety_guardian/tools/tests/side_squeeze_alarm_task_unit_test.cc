@@ -610,6 +610,42 @@ void TestSideCollisionFrontBumperGate() {
   }
 }
 
+void TestIntrudingSideCollisionTtcGate() {
+  // {front_driving_area, intruding ceiling, past ego front, expected ceiling}
+  struct Case { bool intruding; double ceiling; double front_delta; double expected; };
+  for (const Case& c : {Case{false, 2.0, 0.1, 0.8}, Case{true, 2.0, 0.1, 2.0},
+                        Case{true, 2.0, -0.1, 2.0}, Case{true, -1.0, 0.1, 0.8},
+                        Case{true, 0.5, 0.1, 0.8}}) {
+    for (double ttc : {0.7, 0.79, 0.8, 1.25, 1.99, 2.0, 2.5}) {
+      auto config = MakeConfig();
+      config.classified_risk.side_squeeze.intruding_ttc_coll_sec = c.ceiling;
+      SideSqueezeAlarmTask task(MakeInjector(config));
+      Frame frame = MakeFrame();
+      WorldModelObstacle obstacle;
+      obstacle.id = 590;
+      obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+      obstacle.length = 4.0;
+      obstacle.width = 2.0;
+      obstacle.x = config.ego_geometry.ego_front_offset_m + c.front_delta - 2.0;
+      obstacle.sl_coordinate.SL_l = -3.0;
+      obstacle.region.ego_right_area = true;
+      obstacle.region.front_driving_area = c.intruding;
+      obstacle.collision_info.evaluated = true;
+      obstacle.collision_info.has_collision = true;
+      obstacle.collision_info.contact_region = CollisionContactRegion::RIGHT;
+      obstacle.collision_info.ttc_sec = ttc;
+      AddProcessed(&frame, obstacle);
+      ExpectTrue(RunTimes(&task, &frame, 3), "intruding gate execute");
+      const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+      const bool upgraded = evidence != nullptr &&
+          RiskSeverityPriority(evidence->severity) >=
+              RiskSeverityPriority(RiskSeverity::IMMINENT);
+      ExpectTrue(upgraded == (ttc < c.expected),
+                 "body inside the front driving area widens the side TTC ceiling");
+    }
+  }
+}
+
 void TestSideCollisionRearBumperGate() {
   for (bool trailer : {false, true}) {
     for (double delta : {-0.1, 0.0, 0.1}) {
@@ -1597,6 +1633,7 @@ int main(int argc, char** argv) {
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
   }
   deepway::safety_guardian::TestSideCollisionFrontBumperGate();
+  deepway::safety_guardian::TestIntrudingSideCollisionTtcGate();
   deepway::safety_guardian::TestSideCollisionRequiresGapBelowConfiguredLimit();
   deepway::safety_guardian::TestEgoSpeedAtOrBelowGateDoesNotLatch();
   deepway::safety_guardian::TestHighRiskOnlyOccupancyLatches();

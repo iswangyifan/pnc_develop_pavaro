@@ -171,7 +171,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 侧向汇入 | `GradeMergeCutInSeverity`（先横向 TTC ≤ 3 s；其下侧碰 TTC ≤ 2.0 → IMMINENT）；默认 **enabled=false** | 同上 |
 | 潜在切入 | 同汇入模板（WARNING=横向 TTC ≤ 3 s **AND** 到达纵向窗，或 0.5 m 占位；IMM 在横向 TTC ≤ 3 s 下侧碰 ≤ 2.0；同向须内收航向 `≥4°`；默认 Frenet `SL_l_dot`）；默认 **enabled=false** | 同上 |
 | 侧向 VRU | Task 内自分级（高风险带=WARNING；IMM 走间隙或碰 TTC）。当前 conf **`upgrade_enabled=true`**；越过车头/车尾且纵向间隙张开 &gt;`min_lon_departing_mps`（2.0）时最高 WARNING | 同上 |
-| 前车 / 前 VRU | `GradeTtcAndDecelProximity` | 灯连续 **2** 帧。**IMM**：车头碰撞 TTC≤2.5 **或**（横向重叠且 gap`<d_s`/`req≥3`）**或**（车头碰撞且 gap`<d_s`/`req≥3`）。**WARN**：已命中但未达 IMM（含仅近距无重叠、横穿 LEFT/RIGHT 无重叠）。前车 `dist=60`；前 VRU `dist=25`；`hard_brake=3`/`imminent_ttc=2.5` |
+| 前车 / 前 VRU | `GradeTtcAndDecelProximity` | 灯连续 **2** 帧。**IMM**：车头碰撞 TTC≤`imminent_ttc` **或**（横向重叠且 gap`<d_s`/`req≥3`）**或**（车头碰撞且 gap`<d_s`/`req≥3`）。**WARN**：已命中但未达 IMM（含仅近距无重叠、横穿 LEFT/RIGHT 无重叠）。前车 `dist=60`/`imminent_ttc=2.0`；前 VRU `dist=25`/`imminent_ttc=2.5`；`hard_brake=3` |
 | **编队 lead FCW** | `GradeTtcAndDecelProximity` | 先同向再 `QueryPlanningTrajectory`。入口=路径重叠/近距/`AssessFrontVehicleRisk`；定级同前车两表（`dist=40`，`hard_brake=3`，`imminent_ttc=2.5`） |
 | **逆行** | `GradeTtcAndDecelProximity` | HMI 靠拦截闩锁；`ttc_sec=3.0`；真实对向用 `risk.oncoming_imminent_ttc_sec`（2.5），不套跟车减速度；`hard_brake=3`/`dist=40`/`imminent_ttc=2.5`。当前 conf **`upgrade_enabled=false`**（只 WARNING） |
 | 其余（多 VRU、VRU 异常等） | `ClassifiedActionSeverity` | TTC ≤ 1.5 → IMMINENT；否则 WARNING。有碰撞不自动升 IMM |

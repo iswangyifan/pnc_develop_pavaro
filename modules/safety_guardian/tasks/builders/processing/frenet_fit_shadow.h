@@ -45,8 +45,11 @@ struct FrenetFitReference {
   std::vector<FrenetFitPoint> full_points;
 };
 
-// Stateful reference/ROI hysteresis. History supplies path geometry; native
-// speed supplies the time parameterization of collision prediction.
+// Stateful reference/ROI/heading hysteresis. History supplies path geometry;
+// native speed supplies the time parameterization of collision prediction.
+// max_heading_diff_rad < 0 disables the heading gate. A misaligned target
+// returns to Frenet after staying below heading_resume_rad for
+// heading_resume_hold_sec (resume < 0: max minus 2 deg, no hold).
 class FrenetFitShadow {
  public:
   void Reset();
@@ -58,7 +61,8 @@ class FrenetFitShadow {
       double rear, double front, double lane_width, double horizon,
       unsigned min_points, double min_span, double residual_gate,
       double max_sample_gap, double now, double native_speed_mps,
-      bool bypass_roi = false);
+      bool bypass_roi = false, double max_heading_diff_rad = -1.0,
+      double heading_resume_rad = -1.0, double heading_resume_hold_sec = 0.0);
 
  private:
   FrenetFitReference selected_;
@@ -70,6 +74,9 @@ class FrenetFitShadow {
   std::string reason_ = "no_reference";
   struct RoiState {
     bool inside = false;
+    bool heading_misaligned = false;
+    bool heading_resuming = false;
+    double heading_resume_since = 0.0;
     bool has_s = false;
     double last_s = 0.0;
     double last_seen = 0.0;
