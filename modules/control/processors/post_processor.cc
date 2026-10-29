@@ -88,10 +88,12 @@ bool PostProcessor::Proc(const LocalView &local_view,
 
     ADEBUG << "ESTOP, speed: "
            << local_view.chassis_info->vehicle_speed_info().speed();
-    // if (local_view.chassis_info->vehicle_speed_info().speed() < 0.3) {
-    //   control_command->set_gear(pnc::GearPosition::GEAR_N);
-    //   ADEBUG << "ESTOP, full stop, set gear to N";
-    // } else {
+    if (local_view.chassis_info->vehicle_speed_info().speed() < 0.3 &&
+        local_view.trajectory->estop().is_estop()) {
+      control_command->set_gear(pnc::GearPosition::GEAR_N);
+      ADEBUG << "ESTOP, full stop, set gear to N";
+    } 
+    // else {
     //   control_command->set_gear(pnc::GearPosition::GEAR_D);
     // }
   }
