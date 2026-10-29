@@ -176,6 +176,10 @@ class Frame {
     return last_global_localization_state_;
   }
 
+  uint32_t GetRawGlobalLocalizationState() const {
+    return local_view_.localization->raw_global_localize_state();
+  }
+
   const pnc::ErrorCode GetPredictionErrorCode() const {
     return local_view_.prediction_obstacles->error_code();
   }

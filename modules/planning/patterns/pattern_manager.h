@@ -40,6 +40,8 @@ class PatternManager {
   void UpdatePlanningInternal(
       const PatternType& pattern_type);
 
+  static bool IsTruckSubType(pnc::PerceptionObstacle::SubType sub_type);
+
   // 在 s >= min_s 的参考点里找离 xy 最近的点，返回它的 s，dist 为距离
   static double NearestSAhead(const ReferenceLine& reference_line,
                               const pnc::Vec2d& xy, double min_s,
@@ -56,6 +58,7 @@ class PatternManager {
   std::unique_ptr<Pattern> current_pattern_;
   std::unordered_map<PatternType, PatternConfig, std::hash<int>> pattern_config_map_;
   std::shared_ptr<PlanningInternal> internal_;
+  int truck_cutin_frames_ = 0;
 };
 
 } // namespace planning

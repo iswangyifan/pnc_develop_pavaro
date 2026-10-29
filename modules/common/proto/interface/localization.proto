@@ -22,6 +22,7 @@ message Localization {
   optional double longitude = 13;
   optional string link_id = 14;
   optional string lane_id = 15;
+  optional uint32 raw_global_localize_state = 16;
 }
 
 // A unit quaternion that represents a spatial rotation. See the link below for
