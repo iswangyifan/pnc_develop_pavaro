@@ -169,8 +169,7 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
     for (auto* obstacle : frame->obstacles()) {
       if (FLAGS_enable_eudm_debug_print) {
        AINFO << "[EUDM/KeyScenarios]   obstacle: " << obstacle->id()
-        << " is_occ=" << obstacle->is_occ()
-        << " is_lead=" << obstacle->is_lead_vehicle();
+        << " is_occ=" << obstacle->is_occ();
       }
     }
   }
@@ -252,6 +251,35 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
   } else {
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/KeyScenarios] FilterObstacles LeadVehicle singleton: not valid";
+    }
+  }
+
+  // farther_than_leader 过滤改用领航参考线（frame->GetPlatoonLeaderReferenceLineInfo()）上的纵向投影距离：
+  // 急弯/变道时自车道投影的 s 不反映编队纵向关系。领航线缺失或盒体投影失败时回退自车道口径（platoon_dist_valid=false）。
+  const auto platoon_line_dist = frame->GetPlatoonLeaderReferenceLineInfo();
+  bool platoon_dist_valid = false;
+  double ego_end_s_on_platoon = 0.0;
+  double leader_s_on_platoon = leader_s;
+  if (platoon_line_dist != nullptr && LeadVehicle::Instance()->is_valided() &&
+      LeadVehicle::Instance()->obstacle_ptr() != nullptr) {
+    // 自车盒体与上方 ego_ref_line 回退检查（frame->planning_start_point + 挂车拼接三元选盒）保持同一口径。
+    const auto& ego_pp = frame->planning_start_point().path_point();
+    pnc::Box2d ego_box_pl = pnc::TruckStateProvider::is_trailer_jointed()
+        ? pnc::TruckHelper::TractorTrailerBox(ego_pp)
+        : pnc::TruckHelper::TractorBox(ego_pp);
+    const auto& leader_obst_pl = LeadVehicle::Instance()->obstacle_ptr()->perception_obstacle();
+    pnc::Box2d leader_box_pl(leader_obst_pl.position().x(),
+                             leader_obst_pl.position().y(),
+                             leader_obst_pl.heading(),
+                             leader_obst_pl.length(),
+                             leader_obst_pl.width());
+    SLBoundary ego_sl_pl;
+    SLBoundary leader_sl_pl;
+    if (platoon_line_dist->reference_line().GetSLBoundary(ego_box_pl, &ego_sl_pl) &&
+        platoon_line_dist->reference_line().GetSLBoundary(leader_box_pl, &leader_sl_pl)) {
+      ego_end_s_on_platoon = ego_sl_pl.end_s();
+      leader_s_on_platoon = std::max(0.0, leader_sl_pl.start_s() - ego_end_s_on_platoon);
+      platoon_dist_valid = true;
     }
   }
 
@@ -356,14 +384,29 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
 
     // For non-ego-lane obstacles, skip if farther than platoon leader
     // 例外：速度 < 0.5 或速度 < 领航车速度-5 或静态、且非锥桶的目标（领航车可能正绕过它们）不 continue，保留为关键目标。
-    if (LeadVehicle::Instance()->is_valided() && obs_rel_s > leader_s + 4.0) {
+    // 比较距离改为领航参考线上的纵向投影（obs 尾缘 − 自车牵引车头缘）；领航线投影不可用时回退自车道 obs_rel_s。
+    double obs_rel_s_cmp = obs_rel_s;
+    if (platoon_dist_valid) {
+      pnc::Box2d obs_box_pl(obstacle->perception_obstacle().position().x(),
+                            obstacle->perception_obstacle().position().y(),
+                            obstacle->perception_obstacle().heading(),
+                            obstacle->perception_obstacle().length(),
+                            obstacle->perception_obstacle().width());
+      SLBoundary obs_sl_pl;
+      if (platoon_line_dist->reference_line().GetSLBoundary(obs_box_pl, &obs_sl_pl)) {
+        obs_rel_s_cmp = obs_sl_pl.start_s() - ego_end_s_on_platoon;
+      }
+    }
+    if (LeadVehicle::Instance()->is_valided() && obs_rel_s_cmp > leader_s_on_platoon + 4.0) {
       const bool is_cone = (obstacle->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
                             obstacle->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_OTHER_CONE);
       if (!((obstacle->speed() < 0.5 || obstacle->speed() < LeadVehicle::Instance()->speed() - 5.0 ||
              obstacle->is_static()) && !is_cone)) {
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/KeyScenarios] FilterObstacles skip obstacle: " << obstacle->id() << " reason: farther_than_leader"
-          << " obs_rel_s=" << obs_rel_s << " leader_s=" << leader_s
+          << " obs_rel_s=" << obs_rel_s_cmp << " leader_s=" << leader_s_on_platoon
+          << " on_platoon_line=" << platoon_dist_valid
+          << " platoon_line_id=" << (platoon_line_dist ? platoon_line_dist->reference_line().id() : "null")
           << " ego_ref_line_id=" << (ego_ref_line ? ego_ref_line->reference_line().id() : "null");
         }
         continue;
