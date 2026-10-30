@@ -891,10 +891,12 @@ inline bool HasIndependentForwardDecelRisk(
 // bypass the fixed distance gate; soft TTC also requires lateral overlap.
 // A side target (no buffered current overlap) measures gap/required decel
 // against a bumper it may never reach, so those upgrades wait for collision
-// TTC <= side_upgrade_max_ttc_sec.
+// TTC <= side_upgrade_max_ttc_sec. proximity_upgrade_exempt drops the gap and
+// required-decel upgrades (caller-proven opening target); TTC upgrade remains.
 inline RiskSeverity GradeTtcAndDecelProximity(
     const WorldModelObstacle& obstacle, const EgoState& ego,
-    double ego_front_offset_m, const TtcAndDecelProximityParams& params) {
+    double ego_front_offset_m, const TtcAndDecelProximityParams& params,
+    bool proximity_upgrade_exempt = false) {
   const bool inside_ds = BumperGapInsideSafetyDist(
       obstacle, ego, ego_front_offset_m, params,
       params.imminent_safety_distance_ratio);
@@ -930,11 +932,11 @@ inline RiskSeverity GradeTtcAndDecelProximity(
   const double ttc_threshold =
       oncoming ? params.oncoming_imminent_ttc_sec : params.imminent_ttc_sec;
   const bool gap_hit =
-      side_ttc_ok &&
+      !proximity_upgrade_exempt && side_ttc_ok &&
       BumperGapInsideSafetyDist(obstacle, ego, ego_front_offset_m, params,
                                 params.imminent_safety_distance_ratio);
-  const bool decel_hit =
-      side_ttc_ok && has_req && req >= params.hard_brake_decel_mps2;
+  const bool decel_hit = !proximity_upgrade_exempt && side_ttc_ok && has_req &&
+                         req >= params.hard_brake_decel_mps2;
   const bool ttc_hit = (collision || soft_near) &&
                        std::isfinite(ttc_threshold) && ttc_threshold >= 0.0 &&
                        ttc <= ttc_threshold;
@@ -946,7 +948,9 @@ inline RiskSeverity GradeTtcAndDecelProximity(
         << " imminent_ttc=" << params.imminent_ttc_sec
         << " gap_inside_ds=" << (inside_ds ? "Y" : "N")
         << " lat_overlap=" << (lateral_overlap ? "Y" : "N")
-        << " side_ttc_ok=" << (side_ttc_ok ? "Y" : "N") << " req_decel=" << req
+        << " side_ttc_ok=" << (side_ttc_ok ? "Y" : "N")
+        << " open_exempt=" << (proximity_upgrade_exempt ? "Y" : "N")
+        << " req_decel=" << req
         << " has_req=" << (has_req ? "Y" : "N")
         << " hard_brake_decel=" << params.hard_brake_decel_mps2
         << " severity="

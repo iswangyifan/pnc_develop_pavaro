@@ -55,7 +55,10 @@ void FillLateralFreeL(const Frame& frame, const SafetyGuardianConfig& config,
       config.lateral_escape.front_window_min_m,
       config.lateral_escape.occupied_vru_obstacle_buffer_m,
       config.lateral_escape.occupied_dynamic_horizon_sec,
-      config.lateral_escape.occupied_vru_dynamic_horizon_sec);
+      config.lateral_escape.occupied_vru_dynamic_horizon_sec,
+      config.lateral_escape.occupied_lateral_horizon_sec,
+      config.lateral_escape.occupied_vru_lateral_horizon_sec,
+      config.lateral_escape.occupied_crossing_heading_deg);
 }
 
 }  // namespace

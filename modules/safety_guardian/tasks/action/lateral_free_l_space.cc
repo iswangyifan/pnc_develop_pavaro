@@ -66,42 +66,11 @@ bool IsRoadBoundaryLine(const WorldModelLaneLine& line) {
          line.type.find("GUARDRAIL") != std::string::npos;
 }
 
-// Returns true when the lane line has at least one segment (within the
-// longitudinal window [x_min, x_max]) whose both endpoints are hard road
-// boundary types (CURB(1) / BARRIER(2) / NATURAL(3) / DITCH(5)).
-// This confirms the line represents a physical (not virtual) boundary
-// near the ego vehicle. Curb points far behind do NOT count as evidence.
-bool LineHasHardBoundarySegmentInWindow(const WorldModelLaneLine& line,
-                                        double x_min, double x_max) {
-  for (std::size_t i = 1; i < line.points.size(); ++i) {
-    if (!IsHardRoadBoundarySegment(line.points[i - 1], line.points[i])) {
-      continue;
-    }
-    // Check if at least one endpoint is inside the forward window.
-    const double seg_x_min =
-        std::min(line.points[i - 1].x, line.points[i].x);
-    const double seg_x_max =
-        std::max(line.points[i - 1].x, line.points[i].x);
-    if (seg_x_max >= x_min && seg_x_min <= x_max) {
-      return true;
-    }
-  }
-  return false;
-}
-
 bool KeepBoundaryPoint(const WorldModelLanePoint& point, bool line_is_boundary) {
   if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
     return false;
   }
   if (point.has_boundary_type) {
-    // VIRTUAL(4) points on a verified road boundary line are accepted.
-    // The line-level classification (LEFT/RIGHT_ROAD_BOUNDARY with at least
-    // one hard segment) is more reliable than per-point types, which can
-    // degrade to VIRTUAL at longer perception ranges.
-    // Non-hard, non-virtual types (e.g. NONE=0) are still rejected.
-    if (line_is_boundary && point.boundary_type == 4) {
-      return true;
-    }
     return IsHardRoadBoundaryPoint(point);
   }
   return line_is_boundary;
@@ -394,16 +363,9 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
   if (samples == nullptr || x_max < x_min) {
     return;
   }
-  const bool line_is_boundary = IsRoadBoundaryLine(line);
-  // Only accept lines that have at least one hard boundary segment ahead
-  // (within [x_min, x_max]).  A purely virtual line (all points type 4) is
-  // not a verified physical boundary, even if the line type string suggests
-  // it.  Curb points far behind the vehicle do NOT verify the line.
-  if (line_is_boundary && !LineHasHardBoundarySegmentInWindow(line, x_min, x_max)) {
-    return;
-  }
   std::vector<geom::Point2D> hard_points;
   hard_points.reserve(line.points.size());
+  const bool line_is_boundary = IsRoadBoundaryLine(line);
   for (const auto& point : line.points) {
     if (!KeepBoundaryPoint(point, line_is_boundary)) {
       continue;
@@ -585,10 +547,30 @@ void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
                           double lateral_domain_m,
                           std::vector<LateralLInterval>* occupied,
                           const WorldModelObstacle::PredictionTrajectory* trajectory = nullptr,
-                          const LateralLInterval* protected_l = nullptr) {
+                          const LateralLInterval* protected_l = nullptr,
+                          double lateral_time_sec = -1.0) {
   SamplePose pose;
   if (!SampleMovingPose(obstacle, time_sec, trajectory, &pose)) {
     return;
+  }
+  // Lateral freeze: keep the box pose (l and heading) at lateral_time_sec and
+  // slide it along the lead by the center s advance up to time_sec. Falls
+  // back to the unfrozen pose when either center fails to project.
+  double frozen_ds = 0.0;
+  if (lateral_time_sec >= 0.0 && lateral_time_sec < time_sec) {
+    SamplePose lateral_pose;
+    double s_lateral = 0.0;
+    double l_lateral = 0.0;
+    double s_now = 0.0;
+    double l_now = 0.0;
+    if (SampleMovingPose(obstacle, lateral_time_sec, trajectory,
+                         &lateral_pose) &&
+        ProjectToReference(reference, lateral_pose.x, lateral_pose.y,
+                           &s_lateral, &l_lateral) &&
+        ProjectToReference(reference, pose.x, pose.y, &s_now, &l_now)) {
+      frozen_ds = s_now - s_lateral;
+      pose = lateral_pose;
+    }
   }
   // Predictions are in the current vehicle frame with absolute motion. Rewind
   // along the lead (s -= v * t) so a co-moving object stays in the current
@@ -602,7 +584,7 @@ void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
   if (corners.empty()) {
     return;
   }
-  const double s_rewind = ego_speed_mps * time_sec;
+  const double s_rewind = ego_speed_mps * time_sec - frozen_ds;
   double l_min = std::numeric_limits<double>::infinity();
   double l_max = -std::numeric_limits<double>::infinity();
   bool in_window = false;
@@ -623,6 +605,32 @@ void OccupyObstacleAtTime(const WorldModelObstacle& obstacle,
   if (in_window) {
     AddObstacleOccupied(l_min, l_max, lateral_domain_m, protected_l, occupied);
   }
+}
+
+// Crossing when the predicted center displacement over [0, end_time_sec]
+// makes at least crossing_heading_deg with the lead. Unprojectable
+// trajectories count as crossing so they keep the unfrozen occupancy.
+bool IsCrossingTrajectory(
+    const WorldModelObstacle& obstacle, const std::vector<RefVertex>& reference,
+    const WorldModelObstacle::PredictionTrajectory& trajectory,
+    double end_time_sec, double crossing_heading_deg) {
+  SamplePose start_pose;
+  SamplePose end_pose;
+  double start_s = 0.0;
+  double start_l = 0.0;
+  double end_s = 0.0;
+  double end_l = 0.0;
+  if (!SampleMovingPose(obstacle, 0.0, &trajectory, &start_pose) ||
+      !SampleMovingPose(obstacle, end_time_sec, &trajectory, &end_pose) ||
+      !ProjectToReference(reference, start_pose.x, start_pose.y, &start_s,
+                          &start_l) ||
+      !ProjectToReference(reference, end_pose.x, end_pose.y, &end_s, &end_l)) {
+    return true;
+  }
+  const double angle_deg =
+      std::atan2(std::fabs(end_l - start_l), std::fabs(end_s - start_s)) *
+      180.0 / M_PI;
+  return angle_deg >= crossing_heading_deg;
 }
 
 void OccupyBoundaries(const WorldModel& world_model,
@@ -748,7 +756,10 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double front_window_min_m,
                                          double vru_obstacle_buffer_m,
                                          double dynamic_horizon_sec,
-                                         double vru_dynamic_horizon_sec) {
+                                         double vru_dynamic_horizon_sec,
+                                         double lateral_horizon_sec,
+                                         double vru_lateral_horizon_sec,
+                                         double crossing_heading_deg) {
   LateralFreeLSpace result;
   const auto positive_or = [](double value, double fallback) {
     return std::isfinite(value) && value > 0.0 ? value : fallback;
@@ -758,6 +769,14 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
   const double vru_horizon_sec =
       positive_or(vru_dynamic_horizon_sec, vehicle_horizon_sec);
   result.horizon_sec = std::max(vehicle_horizon_sec, vru_horizon_sec);
+  // Non-positive lateral horizon disables the freeze (VRU: vehicle value).
+  const double vehicle_lateral_horizon_sec =
+      positive_or(lateral_horizon_sec, -1.0);
+  const double vru_lateral_horizon_sec_used =
+      positive_or(vru_lateral_horizon_sec, vehicle_lateral_horizon_sec);
+  result.lateral_horizon_sec = vehicle_lateral_horizon_sec;
+  result.vru_lateral_horizon_sec = vru_lateral_horizon_sec_used;
+  result.crossing_heading_deg = crossing_heading_deg;
   result.sample_dt_sec = kSampleDtSec;
   result.window_back_m = kRearWindowM;
   result.ego_half_width_m = std::max(0.0, ego_half_width_m);
@@ -876,27 +895,46 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
     const auto* protection =
         IsRearVehicle(*obstacle, ego_rear_x_m) ? &protected_l : nullptr;
     const auto& collision = obstacle->collision_info;
-    const double horizon_sec =
-        IsVruObstacle(*obstacle) ? vru_horizon_sec : vehicle_horizon_sec;
+    const bool is_vru = IsVruObstacle(*obstacle);
+    const double horizon_sec = is_vru ? vru_horizon_sec : vehicle_horizon_sec;
     const double end_time_sec =
         collision.has_collision && std::isfinite(collision.ttc_sec) &&
                 collision.ttc_sec >= 0.0
             ? std::min(horizon_sec,
                        collision.ttc_sec + kPostCollisionProjectionSec)
             : horizon_sec;
-    for (int index = 0; index < sample_count; ++index) {
-      // Project through 0.5 s after the upstream first contact, capped at
-      // the per-type dynamic horizon.
-      // Include the exact cutoff pose even between grid samples.
-      const double time_sec = std::min(index * kSampleDtSec, end_time_sec);
-      for (const auto& trajectory : obstacle->collision_prediction_trajectories) {
+    // After the lateral horizon, l stays frozen while s keeps following the
+    // prediction. Crossing trajectories keep their full lateral motion.
+    const double type_lateral_horizon_sec =
+        is_vru ? vru_lateral_horizon_sec_used : vehicle_lateral_horizon_sec;
+    const bool lateral_freeze_enabled =
+        type_lateral_horizon_sec > 0.0 &&
+        type_lateral_horizon_sec < horizon_sec;
+    for (const auto& trajectory : obstacle->collision_prediction_trajectories) {
+      bool freeze = false;
+      if (lateral_freeze_enabled) {
+        if (IsCrossingTrajectory(*obstacle, reference, trajectory,
+                                 end_time_sec, crossing_heading_deg)) {
+          ++result.crossing_trajectory_count;
+        } else {
+          freeze = true;
+          ++result.lateral_frozen_trajectory_count;
+        }
+      }
+      for (int index = 0; index < sample_count; ++index) {
+        // Project through 0.5 s after the upstream first contact, capped at
+        // the per-type dynamic horizon.
+        // Include the exact cutoff pose even between grid samples.
+        const double time_sec = std::min(index * kSampleDtSec, end_time_sec);
+        const double lateral_time_sec =
+            freeze ? std::min(time_sec, type_lateral_horizon_sec) : time_sec;
         OccupyObstacleAtTime(*obstacle, reference, time_sec, speed_mps, s_min,
                              s_max, OccupiedObstacleBufferM(result, *obstacle),
                              result.lateral_domain_m, &occupied, &trajectory,
-                             protection);
-      }
-      if (time_sec >= end_time_sec) {
-        break;
+                             protection, lateral_time_sec);
+        if (time_sec >= end_time_sec) {
+          break;
+        }
       }
     }
   }
