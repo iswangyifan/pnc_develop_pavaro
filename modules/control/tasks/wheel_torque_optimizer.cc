@@ -630,7 +630,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   bool is_closing_to_leader = (speed_difference <= -0.5);
   // 2. 检查未来1秒内多个预瞄点：如果轨迹持续低速/低加速度，确认是停车趋势而非起步加速
   bool is_future_stop_trend = true;
-  const int kNumCheckPoints = 15;
+  const int kNumCheckPoints = 10;  // 检查未来10个预瞄点，间隔0.2s，总计2秒
   for (int i = 1; i <= kNumCheckPoints && is_future_stop_trend; ++i) {
     double check_time = current_control_time + (config_.preview_window() + i * 10) * FLAGS_control_period;
     auto check_point = trajectory_analyzer_.QueryNearestPointByAbsoluteTime(check_time).second;
@@ -638,11 +638,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       is_future_stop_trend = false;
     }
   }
-  bool is_planning_stop_intent = is_closing_to_leader || is_future_stop_trend;
+  // 3. 判断前车是否静止：leader_speed = ego_speed + speed_difference
+  //    speed_difference = v_leader - v_ego，仅当前车接近静止时才认为需要定点停车
+  double leader_speed = pnc::TruckStateProvider::speed() + speed_difference / 3.6;  // km/h to m/s
+
+  bool is_leader_stopped = (leader_speed < 0.35);
+  bool is_planning_stop_intent = (is_closing_to_leader || is_future_stop_trend) && is_leader_stopped;
   if (trajectory_message_->scenario_status().scenario_type() != pnc::ScenarioType::PLATOON_TOLL_GATE &&
       front_bumper_distance > 1.0 && 
       front_bumper_distance < 6.5 &&
-      acceleration_cmd < -0.5 && 
+      acceleration_cmd < -0.2 && 
       abs(preview_point_.path_point().kappa()) < 0.01 && 
       pnc::TruckStateProvider::speed() < 3.0 &&
       path_remain_ < 4.5 &&
@@ -659,7 +664,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       acceleration_cmd_for_front_bumper = -2.0 + stop_distance_safety_remain;
     }
     acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_for_front_bumper);
-    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(stop_distance_safety_remain);
+    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(is_planning_stop_intent);
     cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acceleration_cmd_for_front_bumper);
   }
   ADEBUG << "wheel_torque_optimizer:"
@@ -670,6 +675,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
          << "is_planning_stop_intent = " << is_planning_stop_intent
          << "is_closing_to_leader = " << is_closing_to_leader
          << "is_future_stop_trend = " << is_future_stop_trend
+         << "is_leader_stopped = " << is_leader_stopped
+         << "leader_speed = " << leader_speed
          << "speed_difference = " << speed_difference
          << "preview_acceleration_reference_ = " << preview_acceleration_reference_
          << "preview_speed_reference_ = " << preview_speed_reference_;
