@@ -197,14 +197,19 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           }
           continue;
         }
-        if ((obs_sl_on_lane.start_l() >= ego_sl_boundary.end_l() + lateral_range ||
-            obs_sl_on_lane.end_l() <= ego_sl_boundary.start_l() - lateral_range) &&
-            obs_sl_on_lane.start_s() >= ego_sl_boundary.end_s()) {
+        // Also reject laterally-clear obstacles once the ego is alongside/past them (obs rear behind ego front):
+        // without this, a car being overtaken in the adjacent lane was picked as the leading vehicle on heading
+        // noise and braked hard on a negative gap (L4-41846). The wider margin keeps a 0.8~1.8 m band for the
+        // cut-in checks below, so genuinely cutting-in vehicles are still selected.
+        const double lateral_reject_margin = obs_sl_on_lane.start_s() < ego_sl_boundary.end_s()
+            ? lateral_range + 1.0 : lateral_range;
+        if (obs_sl_on_lane.start_l() >= ego_sl_boundary.end_l() + lateral_reject_margin ||
+            obs_sl_on_lane.end_l() <= ego_sl_boundary.start_l() - lateral_reject_margin) {
           if (FLAGS_enable_eudm_debug_print) {
             AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
                   << " group=" << kv.first << " why=lateral_out_of_ego_range obs_l=[" << obs_sl_on_lane.start_l()
                   << "," << obs_sl_on_lane.end_l() << "] ego_l=[" << ego_sl_boundary.start_l() << ","
-                  << ego_sl_boundary.end_l() << "] lat_range=" << lateral_range << " longi=" << longi_dist;
+                  << ego_sl_boundary.end_l() << "] lat_range=" << lateral_reject_margin << " longi=" << longi_dist;
           }
           continue;
         }
