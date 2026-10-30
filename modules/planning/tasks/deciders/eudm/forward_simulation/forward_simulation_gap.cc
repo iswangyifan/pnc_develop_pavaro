@@ -39,7 +39,7 @@ DEFINE_bool(enable_eudm_gap_cutin_front_reassign, true, "reassign gap front to t
 
 // Gap 加塞优化 2（FindGapVehicles）：改判触发条件中的“追不上加塞车”用运动学追及判定（GapCutInCatchUpInfeasible）给出：
 // 在剩余仿真时间内自车（考虑自车车道前方慢车压速）能否追到与加塞车并排。 关闭时退回启发式（自车道前方不远处有比加塞车更慢的慢车阻挡 || 自车落后加塞车很多）。
-DEFINE_bool(enable_eudm_gap_catchup_gate, true, "use kinematic catch-up check to trigger the gap front reassignment");
+DEFINE_bool(enable_eudm_gap_catchup_gate, false, "use kinematic catch-up check to trigger the gap front reassignment");
 
 // 断头路放宽（ApplyGapBasedPlanning）：自车道剩余长度低于阈值时按压力线性放宽 gap 所需尺寸，并绕过 offset 跨步保持强制复判。
 DEFINE_bool(enable_eudm_gap_deadend_relax, true, "relax gap thresholds and bypass offset persistence near lane end");
@@ -481,9 +481,15 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
       double ego_lane_slow_v = -1.0;  // 负 = 无阻挡（GapCutInCatchUpInfeasible 接口约定）
       double ego_lane_slow_longi = 0.0;
       std::string slow_id;
-      const double slow_blocker_reach = std::max(30.0, 3.0 * plannig_start_point_.v());
-      if (!local_blocker.id.empty() && local_blocker.v < plannig_start_point_.v() &&
-          local_blocker.v < cut_in_obst->pt.v() * 0.9 && local_blocker.longi <= slow_blocker_reach) {
+      // 阻挡车可达距离：基准距离（10m）+ 1s × 自车车速 + 2s × 追赶能力（自车 − 阻挡车速差），
+      // 再与自车车头到领航车车尾的距离取大（阻挡车比领航车更远时它决定不了自车能否追上加塞车）。
+      double slow_blocker_reach = 10.0 + plannig_start_point_.v() +
+                                  2.0 * std::max(0.0, plannig_start_point_.v() - local_blocker.v);
+      if (ego_init_on_target_ok) {
+        slow_blocker_reach = std::max(slow_blocker_reach, lead_s - ego_box_sl_on_target.end_s());
+      }
+      if (!local_blocker.id.empty() && local_blocker.longi <= slow_blocker_reach && 
+          local_blocker.v < plannig_start_point_.v() && local_blocker.v < cut_in_obst->pt.v() * 0.9) {
         slow_id = local_blocker.id;
         ego_lane_slow_v = local_blocker.v;
         ego_lane_slow_longi = local_blocker.longi;
@@ -594,6 +600,8 @@ std::string ForwardSimulation::FindEgoLaneBlockingVehicle(Frame* const frame, co
     if (!lead_id.empty() && obs.obst_id == lead_id) continue;
     // 只要求纵向在前（IsObstacleAhead）：“同车道”的横向语义由下面的自车道走廊判定承担。
     if (!IsObstacleAhead(ego_box, obs.bounding_box)) continue;
+    // 比自车快 2 m/s 以上的车会自己拉开车距，不会压住自车速度，不算阻挡车。
+    if (obs.pt.v() >= ego_speed + 2.0) continue;
     // 与自车横向走廊重叠（自车道坐标系）。
     SLBoundary obs_sl_on_lane;
     if (!ego_lane_ref->reference_line().GetSLBoundaryFast(obs.bounding_box, &obs_sl_on_lane)) continue;
@@ -642,7 +650,7 @@ bool ForwardSimulation::GapCutInCatchUpInfeasible(const ObstacleInfo& cut_in_obs
   // 3) 窗口结束时与加塞车的剩余距离 final_gap = cutin_final − ego_pos（车头-车头）。 判为可追上（任一）：a. 明显缩短； b. 绝对贴近
   const double ego_free = ego_forward_v * window + 0.5 * std::max(0.0, ego_cap_acc) * window * window;
   constexpr double kEgoSlowSafeGap = 3.0;  // m，自车被慢车压速时的跟车间距
-  constexpr double kCatchUpCloseRatio = 0.5;  // “明显缩短距离”比例
+  constexpr double kCatchUpCloseRatio = 0.3;  // “明显缩短距离”比例
   constexpr double kCatchUpRefWindow = 6.0;  // s，参考满时域
   double ego_pos = ego_free;
   double slow_final = 0.0;
@@ -654,15 +662,14 @@ bool ForwardSimulation::GapCutInCatchUpInfeasible(const ObstacleInfo& cut_in_obs
   const double cutin_final = lag_dist + cut_in_dist;
   const double final_gap = cutin_final - ego_pos;
   const double window_frac = std::min(window / kCatchUpRefWindow, 1.0);
-  const double catchup_min_final_dist = min_ego_to_cut_in_dist * kCatchUpCloseRatio * window_frac;
-  const bool gap_closed = final_gap <= kCatchUpCloseRatio * lag_dist;
-  const bool close_enough = final_gap <= catchup_min_final_dist;
+  const bool gap_closed = final_gap <= lag_dist * kCatchUpCloseRatio;
+  const bool close_enough = final_gap <= min_ego_to_cut_in_dist * kCatchUpCloseRatio * window_frac;
   const bool can_catch_up = gap_closed || close_enough;
 
   if (!can_catch_up) {
     AINFO << "[EUDM/ForwardSim] GapCutInCatchUpInfeasible: cut_in=" << cut_in_obst.obst_id
-          << " window=" << window << " lag_dist=" << lag_dist << " final_gap=" << final_gap
-          << " min_final_dist=" << catchup_min_final_dist;
+          << " window=" << window << " min_final_dist=" << min_ego_to_cut_in_dist
+          << " lag_dist=" << lag_dist << " final_gap=" << final_gap;
   }
   return !can_catch_up;
 }
@@ -695,34 +702,43 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
   auto lead_lane_ref_line = lead_vehicle_target_lane_id_.empty() ? nullptr
                           : frame->FindReferenceLineInfoById(lead_vehicle_target_lane_id_);
 
-  // 无需横向贴边的两种情形：领航车所在车道为右转道；自车已在目标车道（同车道或拓扑重叠，不存在“并入”）。
+  // 无需横向贴边的四种情形：领航车所在车道为右转道；自车已在目标车道（同车道或拓扑重叠，不存在“并入”）；
+  //                     目标车道参考线不在本帧；gap 前后车都没有（无可博弈对象）。
   const bool lead_on_right_turn_lane = lead_lane_ref_line != nullptr &&
                                        lead_lane_ref_line->reference_line().is_right_turn_lane();
   const bool ego_on_target_lane = !ego_lane_id.empty() && (ego_lane_id == target_lane_id ||
                                   RoadTopologyHelper::Instance()->IsOverlap(ego_lane_id, target_lane_id));
-  if (lead_on_right_turn_lane || ego_on_target_lane) {
+  const bool no_target_lane_ref_line = target_lane_ref_line == nullptr;
+  const bool no_gap_vehicles = gap_front_id.empty() && gap_rear_id.empty();
+  if (lead_on_right_turn_lane || ego_on_target_lane || no_target_lane_ref_line || no_gap_vehicles) {
     clear_lat_offset();
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] ApplyGap: skip gap offset, lead_right_turn=" << lead_on_right_turn_lane
-            << " ego_on_target_lane=" << ego_on_target_lane;
+            << " ego_on_target_lane=" << ego_on_target_lane
+            << " no_target_lane_ref_line=" << no_target_lane_ref_line
+            << " no_gap_vehicles=" << no_gap_vehicles;
     }
     return;
   }
 
-  if (target_lane_ref_line == nullptr) return;
+  pnc::SLPoint ego_sl;
+  if (!target_lane_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &ego_sl)) return;
+  if (ego_sl.s() < 0.0) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] ApplyGap: ego before start of lane " << target_lane_id << ", s=" << ego_sl.s();
+    }
+    return;
+  }
 
   // 决定变道就越来越坚决，避免后车逼近时把已越线的自车整段拽回原车道，变道坚决度（merge progress）：自车偏离原车道中心的量 / 原车道半宽。
   double merge_progress = 0.0;
   {
-    pnc::SLPoint merge_sl;
-    if (target_lane_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &merge_sl)) {
-      const double merge_target_half = target_lane_ref_line->reference_line().lane_width() * 0.5;
-      const double merge_own_half = ego_lane_ref_line != nullptr
-                                  ? ego_lane_ref_line->reference_line().lane_width() * 0.5 : 3.75 / 2.0;
-      const double own_center_l = merge_target_half + merge_own_half;  // 自车在本车道中心时的 |l|
-      if (merge_own_half > pnc::kMathEpsilon) {
-        merge_progress = std::min(1.0, std::max(0.0, (own_center_l - std::fabs(merge_sl.l())) / merge_own_half));
-      }
+    const double merge_target_half = target_lane_ref_line->reference_line().lane_width() * 0.5;
+    const double merge_own_half = ego_lane_ref_line != nullptr
+                                ? ego_lane_ref_line->reference_line().lane_width() * 0.5 : 3.75 / 2.0;
+    const double own_center_l = merge_target_half + merge_own_half;  // 自车在本车道中心时的 |l|
+    if (merge_own_half > pnc::kMathEpsilon) {
+      merge_progress = std::min(1.0, std::max(0.0, (own_center_l - std::fabs(ego_sl.l())) / merge_own_half));
     }
   }
 
@@ -775,8 +791,6 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     }
     return;
   }
-
-  if (gap_front_id.empty() && gap_rear_id.empty()) return;
 
   pnc::SLPoint ego_sl_platoon;
   bool acquire_platoon_ref_line = true;
@@ -833,16 +847,6 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
       }
       if (ego_lead_obst != nullptr) break;
     }
-  }
-
-  // Get ego's SL on the target lane (same coordinate system as gap vehicles)
-  pnc::SLPoint ego_sl;
-  if (!target_lane_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &ego_sl)) return;
-  if (ego_sl.s() < 0.0) {
-    if (FLAGS_enable_eudm_debug_print) {
-      AINFO << "[EUDM/ForwardSim] ApplyGap: ego before start of lane " << target_lane_id << ", s=" << ego_sl.s();
-    }
-    return;
   }
 
   const double ego_s = ego_sl.s();
@@ -1037,7 +1041,6 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
                                                     : (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2);
     // 紧急并入时即使 gap 判为不可入，也保持小偏移等待：更贴近目标道，缩短后续并入的横向距离。
     const double lat_offset_hold = urgent_cut_in ? lat_offset_small : lat_offset_large;
-    if (urgent_cut_in) { *lat_track_offset = 0.0; }
 
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] ApplyGap: CONDS entered=" << ego_entered_target_lane
@@ -1081,6 +1084,9 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
       } else {
         *lat_track_offset = 0.0;
       }
+    } else {
+      // gap 判为可入（或已驶入目标道、无后车、后车已驶离）：贴边结束，回目标道中心完成并入。
+      *lat_track_offset = 0.0;
     }
 
     // If lat_track_offset is assigned (non-zero), switch the follow path to the target lane's reference line so that
