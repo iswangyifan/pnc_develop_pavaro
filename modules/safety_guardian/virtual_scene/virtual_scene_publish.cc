@@ -4,6 +4,9 @@
 
 #include "virtual_scene/virtual_scene_publish.h"
 
+#include <limits>
+
+#include "common/input/debug_lead_offset.h"
 #include "common/interface/ros/conversion.h"
 
 namespace deepway {
@@ -37,14 +40,15 @@ void FillPerceptionObstacle(
 
 void FillVirtualPredictionMsg(
     const VirtualSceneTick& tick, uint32_t sequence_num,
-    perception_em_msgs::msg::PredictionObstacles* msg) {
+    perception_em_msgs::msg::PredictionObstacles* msg,
+    const std::string& module_name) {
   if (msg == nullptr) {
     return;
   }
   msg->Clear();
   pnc::Header header = tick.prediction.header();
   header.set_sequence_num(sequence_num);
-  header.set_module_name("virtual_scene");
+  header.set_module_name(module_name);
   pnc::HeaderConversion(header, msg->mutable_common_header());
   msg->mutable_local_localize_state()->set_x(
       tick.prediction.localization_pose().x());
@@ -67,6 +71,42 @@ void FillVirtualPredictionMsg(
       }
     }
   }
+}
+
+int AppendSubscribedVirtualObstacles(
+    const pnc::PredictionObstacles& input, pnc::PredictionObstacles* dest,
+    std::unordered_map<uint32_t, double>* measurement_times) {
+  if (dest == nullptr) {
+    return 0;
+  }
+  const bool dest_was_empty = dest->prediction_obstacle_size() == 0;
+  const double measurement_time = input.header().has_timestamp_sec()
+      ? input.header().timestamp_sec()
+      : std::numeric_limits<double>::quiet_NaN();
+  int appended = 0;
+  for (const auto& src : input.prediction_obstacle()) {
+    if (!src.has_perception_obstacle()) {
+      continue;
+    }
+    const int32_t id = src.perception_obstacle().id();
+    if (id < 0 || static_cast<uint32_t>(id) == kDebugLeadObstacleId ||
+        id > std::numeric_limits<int32_t>::max() - kSubscribedVirtualIdBase) {
+      continue;
+    }
+    auto* copy = dest->add_prediction_obstacle();
+    copy->CopyFrom(src);
+    copy->mutable_perception_obstacle()->set_id(id + kSubscribedVirtualIdBase);
+    if (measurement_times != nullptr) {
+      (*measurement_times)[static_cast<uint32_t>(
+          id + kSubscribedVirtualIdBase)] = measurement_time;
+    }
+    ++appended;
+  }
+  if (dest_was_empty && appended > 0) {
+    dest->mutable_header()->CopyFrom(input.header());
+    dest->mutable_localization_pose()->CopyFrom(input.localization_pose());
+  }
+  return appended;
 }
 
 }  // namespace safety_guardian

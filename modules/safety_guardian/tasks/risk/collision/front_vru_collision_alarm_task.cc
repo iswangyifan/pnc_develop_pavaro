@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -150,6 +151,65 @@ bool FrontVruCollisionAlarmTask::Init() { return true; }
 void FrontVruCollisionAlarmTask::Reset() {
   consecutive_hit_frames_ = 0;
   confirmation_.Reset();
+  opening_exempt_ids_.clear();
+  next_opening_exempt_ids_.clear();
+}
+
+FrontVruCollisionAlarmTask::OpeningExemptResult
+FrontVruCollisionAlarmTask::EvaluateOpeningExempt(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    double ego_front_offset_m, const FrontVruCollisionAlarmConfig& config,
+    double response_time_sec, double ego_stop_decel_mps2) {
+  OpeningExemptResult result;
+  result.gap_th_m = std::numeric_limits<double>::infinity();
+  if (!(config.opening_exempt_min_rel_speed_mps > 0.0) || !ego.valid) {
+    return result;
+  }
+  const double v_ego = EgoLongitudinalSpeedMps(
+      ego, std::max(0.0, ego.speed_mps), obstacle.sl_coordinate);
+  const double v_obs = ObstacleLongitudinalSpeedMps(obstacle, ego.loc_heading);
+  result.v_open_mps = v_obs - v_ego;
+  result.a_lon_mps2 = ObstacleLongitudinalAccelMps2(obstacle, ego.loc_heading);
+  const bool accel_valid =
+      obstacle.speed_accel_filter.valid || obstacle.has_acceleration;
+
+  // Ego stops from v_ego after the response delay; the target cannot stop
+  // faster than obs_max_decel, so its stop distance extends the gap.
+  const double t_resp =
+      std::isfinite(response_time_sec) && response_time_sec > 0.0
+          ? response_time_sec
+          : 0.0;
+  if (std::isfinite(v_ego) && ego_stop_decel_mps2 > 0.0) {
+    const double ego_stop = v_ego * t_resp +
+                            v_ego * v_ego / (2.0 * ego_stop_decel_mps2);
+    const double obs_v = std::max(0.0, v_obs);
+    const double obs_stop =
+        config.opening_exempt_obs_max_decel_mps2 > 0.0
+            ? obs_v * obs_v / (2.0 * config.opening_exempt_obs_max_decel_mps2)
+            : 0.0;
+    result.gap_th_m =
+        std::max(config.opening_exempt_min_gap_m, ego_stop - obs_stop);
+  }
+
+  const double gap = FrontHardBrakeGapM(obstacle, ego_front_offset_m);
+  const bool gate =
+      std::isfinite(v_ego) &&
+      v_ego < config.opening_exempt_max_ego_speed_kph / 3.6 && accel_valid &&
+      std::isfinite(result.a_lon_mps2) &&
+      result.a_lon_mps2 > -config.opening_exempt_max_target_decel_mps2 &&
+      std::isfinite(gap) && gap < kLonBrakeUnsetGapSentinel &&
+      gap > result.gap_th_m;
+  const bool was_exempt = opening_exempt_ids_.count(obstacle.id) > 0;
+  const double rel_speed_th =
+      was_exempt ? std::min(config.opening_exempt_exit_rel_speed_mps,
+                            config.opening_exempt_min_rel_speed_mps)
+                 : config.opening_exempt_min_rel_speed_mps;
+  result.exempt = gate && std::isfinite(result.v_open_mps) &&
+                  result.v_open_mps > rel_speed_th;
+  if (result.exempt) {
+    next_opening_exempt_ids_.insert(obstacle.id);
+  }
+  return result;
 }
 
 bool FrontVruCollisionAlarmTask::EvaluateDrivingCorridor(
@@ -179,6 +239,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const std::vector<double>* safety_dist_m = nullptr;
   double decel_gain = 1.0;
   double response_time_sec = kLonBrakeResponseTimeSec;
+  double ego_stop_decel_mps2 = 3.0;
   static const SafetyGuardianConfig default_root;
   const auto& root_config =
       injector_ != nullptr && injector_->internal() != nullptr
@@ -193,6 +254,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     safety_dist_m = &root.lon_brake.safety_dist_m;
     decel_gain = root.lon_brake.decel_gain;
     response_time_sec = root.lon_brake.response_time_sec;
+    ego_stop_decel_mps2 = root.lon_brake.inside_safety_dist_min_decel_mps2;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
@@ -234,6 +296,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
                            root_config.risk.confirmation_max_gap_sec);
+  next_opening_exempt_ids_.clear();
   RiskSeverity best_severity = RiskSeverity::NONE;
   const WorldModelObstacle* best_obstacle = nullptr;
   bool raw_hit = false;
@@ -358,10 +421,25 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
           << " gate=" << gate << " hit=" << Yn(hit);
     if (hit) {
       raw_hit = true;
+      const OpeningExemptResult opening = EvaluateOpeningExempt(
+          obstacle, ego, ego_front_offset_m, config, response_time_sec,
+          ego_stop_decel_mps2);
+      if (config.opening_exempt_min_rel_speed_mps > 0.0) {
+        ADEBUG << "front vru opening id=" << obstacle.id
+               << " v_open=" << opening.v_open_mps
+               << " a_lon=" << opening.a_lon_mps2
+               << " acc_valid="
+               << Yn(obstacle.speed_accel_filter.valid ||
+                     obstacle.has_acceleration)
+               << " gap=" << FrontHardBrakeGapM(obstacle, ego_front_offset_m)
+               << " gap_th=" << opening.gap_th_m
+               << " open_exempt=" << Yn(opening.exempt);
+      }
       const RiskSeverity severity =
           classified_alarm::CapObstacleEvidenceSeverity(
               classified_alarm::GradeTtcAndDecelProximity(
-                  obstacle, ego, ego_front_offset_m, grade_params),
+                  obstacle, ego, ego_front_offset_m, grade_params,
+                  opening.exempt),
               &obstacle);
       const bool confirmed =
           confirmation_.Observe(obstacle.id, required_frames);
@@ -375,6 +453,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   confirmation_.EndFrame();
+  opening_exempt_ids_.swap(next_opening_exempt_ids_);
   consecutive_hit_frames_ = confirmation_.Count(hit_id);
   alarm->active = best_obstacle != nullptr;
   if (alarm->active) {

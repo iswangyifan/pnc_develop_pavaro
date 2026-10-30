@@ -71,10 +71,18 @@ struct LateralFreeLSpace {
   double window_back_m = 5.0;
   double window_front_m = 3.0;
   double horizon_sec = 2.5;
+  // Moving obstacles keep l / heading frozen after this time (s still
+  // follows the prediction); <= 0 means no freeze. Crossing trajectories
+  // (displacement angle >= crossing_heading_deg) are never frozen.
+  double lateral_horizon_sec = -1.0;
+  double vru_lateral_horizon_sec = -1.0;
+  double crossing_heading_deg = 45.0;
   double sample_dt_sec = 0.2;
   int sample_count = 0;
   int ref_point_count = 0;
   int moving_obstacle_count = 0;
+  int lateral_frozen_trajectory_count = 0;
+  int crossing_trajectory_count = 0;
   int boundary_sample_count = 0;
   double ego_half_width_m = 0.0;
   double lat_search_buffer_m = 0.2;

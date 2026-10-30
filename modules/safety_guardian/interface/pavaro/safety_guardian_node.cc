@@ -15,6 +15,8 @@
 #include <string>
 #include <utility>
 
+#include <unistd.h>
+
 #ifdef SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL
 #include "common/debug/debug_frame_builder.h"
 #include "common/debug/debug_frame_jsonl_writer.h"
@@ -311,6 +313,21 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
             this->map_mark_info_callback(msg);
           });
 
+  // Virtual obstacles from another publisher (e.g. a replayed vehicle bag).
+  // Same topic as our own output, so set the tag before subscribing.
+  virtual_scene_publisher_tag_ =
+      "virtual_scene@" + std::to_string(getpid()) + "_" +
+      std::to_string(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                         std::chrono::system_clock::now().time_since_epoch())
+                         .count());
+  sub_virtual_prediction_ =
+      _node->CreateSubscriber<perception_em_msgs::msg::PredictionObstacles>(
+          PubTopic("/pnc/safety/virtual_scene/prediction"),
+          [this](const std::shared_ptr<
+                  perception_em_msgs::msg::PredictionObstacles>& msg) {
+            this->virtual_prediction_callback(msg);
+          });
+
   // Create publisher
   pub_safety_guardian_ =
       _node->CreatePublisher<safety_guardian_msgs::msg::SafetyGuardian>(
@@ -537,6 +554,18 @@ void SafetyGuardianNode::map_mark_info_callback(
                input_snapshot_.map_mark_snapshot.timestamp_sec);
 }
 
+void SafetyGuardianNode::virtual_prediction_callback(
+    const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg) {
+  if (msg == nullptr ||
+      msg->common_header().module_name() == virtual_scene_publisher_tag_) {
+    return;
+  }
+  deepway::pnc::PredictionObstacles snapshot;
+  deepway::pnc::PredictionConversion(msg, &snapshot);
+  std::lock_guard<std::mutex> lock(input_mutex_);
+  input_snapshot_.subscribed_virtual_prediction_snapshot = std::move(snapshot);
+}
+
 void SafetyGuardianNode::TickVirtualScene(
     deepway::safety_guardian::InputSnapshot* snapshot,
     const deepway::pnc::LeadVehicle* debug_lead) {
@@ -611,7 +640,8 @@ void SafetyGuardianNode::TickVirtualScene(
       }
     }
     deepway::safety_guardian::FillVirtualPredictionMsg(
-        publish_tick, virtual_scene_seq_, msg.get());
+        publish_tick, virtual_scene_seq_, msg.get(),
+        virtual_scene_publisher_tag_);
     pub_virtual_prediction_->Publish(msg);
   }
 }
@@ -639,6 +669,13 @@ int SafetyGuardianNode::Run() {
         guardian_.config()->world_model, &input_snapshot);
   }
   TickVirtualScene(&input_snapshot, debug_lead);
+  // After publishing, so subscribed obstacles are never re-published.
+  if (deepway::safety_guardian::AppendSubscribedVirtualObstacles(
+          input_snapshot.subscribed_virtual_prediction_snapshot,
+          &input_snapshot.virtual_prediction_snapshot,
+          &input_snapshot.virtual_prediction_measurement_times) > 0) {
+    input_snapshot.has_virtual_prediction = true;
+  }
 
   deepway::safety_guardian::GuardianOutput guardian_output;
   const bool process_ok = guardian_.Process(input_snapshot, &guardian_output);

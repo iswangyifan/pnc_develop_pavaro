@@ -1872,6 +1872,30 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &front_vru.side_upgrade_max_ttc_sec,
                        line_num, error_message);
   }
+  if (key == "classified_risk.front_vru_collision.opening_exempt_min_rel_speed_mps") {
+    return ApplyDouble(key, value, &front_vru.opening_exempt_min_rel_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.opening_exempt_exit_rel_speed_mps") {
+    return ApplyDouble(key, value, &front_vru.opening_exempt_exit_rel_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.opening_exempt_max_ego_speed_kph") {
+    return ApplyDouble(key, value, &front_vru.opening_exempt_max_ego_speed_kph,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.opening_exempt_max_target_decel_mps2") {
+    return ApplyDouble(key, value, &front_vru.opening_exempt_max_target_decel_mps2,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.opening_exempt_min_gap_m") {
+    return ApplyDouble(key, value, &front_vru.opening_exempt_min_gap_m,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.opening_exempt_obs_max_decel_mps2") {
+    return ApplyDouble(key, value, &front_vru.opening_exempt_obs_max_decel_mps2,
+                       line_num, error_message);
+  }
   if (key == "classified_risk.front_vru_collision.hard_brake_distance_m") {
     return ApplyDouble(key, value, &front_vru.hard_brake_distance_m, line_num,
                        error_message);
@@ -2493,6 +2517,21 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value,
                        &lateral_escape.occupied_vru_dynamic_horizon_sec,
                        line_num, error_message);
+  }
+  if (key == "lateral_escape.occupied_lateral_horizon_sec") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.occupied_lateral_horizon_sec, line_num,
+                       error_message);
+  }
+  if (key == "lateral_escape.occupied_vru_lateral_horizon_sec") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.occupied_vru_lateral_horizon_sec,
+                       line_num, error_message);
+  }
+  if (key == "lateral_escape.occupied_crossing_heading_deg") {
+    return ApplyDouble(key, value,
+                       &lateral_escape.occupied_crossing_heading_deg, line_num,
+                       error_message);
   }
   if (key == "lateral_escape.occupied_boundary_buffer_m") {
     return ApplyDouble(key, value, &lateral_escape.occupied_boundary_buffer_m,

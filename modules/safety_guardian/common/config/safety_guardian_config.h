@@ -706,6 +706,21 @@ struct FrontVruCollisionAlarmConfig {
   // Same side-target gate as FrontVehicleCollisionAlarmConfig.
   double side_upgrade_max_ttc_sec = 2.5;
   std::size_t consecutive_frames = 2;
+  // Opening exemption: a faster pure-front VRU (e.g. overtaking a slow ego)
+  // keeps WARNING instead of the gap / required-decel IMMINENT upgrade.
+  // Enter when v_obs_lon - v_ego_lon > min_rel_speed, stay until <= exit.
+  // <= 0 disables.
+  double opening_exempt_min_rel_speed_mps = -1.0;
+  double opening_exempt_exit_rel_speed_mps = 3.0;
+  // Ego longitudinal speed must be below this (kph).
+  double opening_exempt_max_ego_speed_kph = 20.0;
+  // Target acceleration must be valid and its longitudinal value above
+  // -max_target_decel (m/s^2).
+  double opening_exempt_max_target_decel_mps2 = 1.0;
+  // gap > max(min_gap, ego stop distance - target stop distance at
+  // obs_max_decel). obs_max_decel <= 0 ignores the target stop distance.
+  double opening_exempt_min_gap_m = 1.3;
+  double opening_exempt_obs_max_decel_mps2 = 6.0;
 };
 
 struct FrontBlindZoneAlarmConfig {
@@ -1074,6 +1089,14 @@ struct LateralEscapeConfig {
   // Non-positive falls back to 2.5 (VRU: to the vehicle horizon).
   double occupied_dynamic_horizon_sec = 2.5;
   double occupied_vru_dynamic_horizon_sec = 2.5;
+  // Lateral horizon (s) of moving-obstacle occupancy: after it l is frozen
+  // while s keeps following the prediction. Non-positive or >= the dynamic
+  // horizon disables the freeze (VRU non-positive: vehicle value).
+  double occupied_lateral_horizon_sec = -1.0;
+  double occupied_vru_lateral_horizon_sec = -1.0;
+  // Predicted displacement angle to the lead (deg) at or above which a
+  // trajectory counts as crossing and keeps its full lateral motion.
+  double occupied_crossing_heading_deg = 45.0;
   // Inward lateral inflation of road boundaries and OCC guardrails in occupied l.
   // Added before the vehicle half-width and lat_search_buffer_m inset.
   double occupied_boundary_buffer_m = 1.0;

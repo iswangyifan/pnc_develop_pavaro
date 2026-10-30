@@ -27,6 +27,7 @@
 
 #include "control_arbitration.h"
 #include "longitudinal_actuator.h"
+#include "steering_actuator.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/interface/ros/safety_close_topic.h"
@@ -424,6 +425,11 @@ class SafetyDynamicModelComponent
         "SAFETY_CLOSE_LONGITUDINAL_TAU_SEC", kDefaultLongitudinalTimeConstantSec);
     longitudinal_tau_sec_ = std::isfinite(configured_tau) && configured_tau >= 0.0
         ? configured_tau : kDefaultLongitudinalTimeConstantSec;
+    // <= 0 applies the steering command immediately.
+    const double configured_t95 =
+        EnvDouble("SAFETY_CLOSE_STEERING_T95_SEC", kDefaultSteeringT95Sec);
+    steering_t95_sec_ = std::isfinite(configured_t95)
+        ? configured_t95 : kDefaultSteeringT95Sec;
     localization_pub_ = _node->CreatePublisher<localization_msgs::msg::LocalizeOutput>(kSimLocalization);
     chassis_pub_ = _node->CreatePublisher<chassis_msgs::msg::ChassisInfo>(kSimChassis);
     vehicle_body_pub_ = _node->CreatePublisher<chassis_msgs::msg::VehicleBodyInfo>(kSimVehicleBody);
@@ -467,7 +473,7 @@ class SafetyDynamicModelComponent
       if (msg->steering_isvalid()) {
         has_final_steering_cmd_ = true;
         final_steering_cmd_deg_ = msg->steering();
-        steering_wheel_deg_ = final_steering_cmd_deg_;
+        steering_cmd_deg_ = final_steering_cmd_deg_;
       }
       steering_rate_degps_ = msg->steering_rate();
       if (IsValidGear(msg->gear_position())) {
@@ -485,7 +491,8 @@ class SafetyDynamicModelComponent
     timer_ = apollo::os::computing::Timer::Instance()->AddTask(
         [this] { Step(); }, _node, std::chrono::milliseconds(10));
     AINFO << "Safety dynamic model initialized hold_hnp=" << hold_hnp_
-          << " longitudinal_tau_sec=" << longitudinal_tau_sec_;
+          << " longitudinal_tau_sec=" << longitudinal_tau_sec_
+          << " steering_t95_sec=" << steering_t95_sec_;
     return timer_ != nullptr;
   }
 
@@ -506,25 +513,28 @@ class SafetyDynamicModelComponent
       acceleration_ = replay_chassis_template_.acceleration();
       control_acceleration_cmd_ = acceleration_;
       acceleration_cmd_ = acceleration_;
+      // The steering actuator starts from the replayed actual wheel angle and
+      // rate, then follows the closed-loop command with its response delay.
       steering_wheel_deg_ =
           replay_chassis_template_.steer_angle_actual() * 180.0 / M_PI;
-      steering_angle_speed_radps_ =
+      const double replay_rate_radps =
           replay_chassis_template_.steer_angle_speed();
-      last_published_steering_deg_ = steering_wheel_deg_;
-      has_last_published_steering_ = true;
+      steering_rate_actual_degps_ = std::isfinite(replay_rate_radps)
+          ? replay_rate_radps * 180.0 / M_PI : 0.0;
       if (IsValidGear(replay_chassis_template_.gearbox_actual())) {
         gear_state_ = static_cast<chassis_msgs::msg::ChassisInfo::GearType>(
             replay_chassis_template_.gearbox_actual());
         gear_command_ = replay_chassis_template_.gearbox_actual();
       }
     } else {
-      has_last_published_steering_ = false;
+      if (has_final_steering_cmd_) {
+        steering_wheel_deg_ = final_steering_cmd_deg_;
+      }
+      steering_rate_actual_degps_ = 0.0;
     }
-    if (has_final_steering_cmd_) {
-      steering_wheel_deg_ = final_steering_cmd_deg_;
-      last_published_steering_deg_ = steering_wheel_deg_;
-      has_last_published_steering_ = true;
-    }
+    steering_cmd_deg_ =
+        has_final_steering_cmd_ ? final_steering_cmd_deg_ : steering_wheel_deg_;
+    steering_angle_speed_radps_ = steering_rate_actual_degps_ * M_PI / 180.0;
     UpdateGearStateLocked();
     trailer_heading_ = heading_;
     initialized_ = true;
@@ -543,7 +553,6 @@ class SafetyDynamicModelComponent
         // A replay loop/seek invalidates the integrated state.  A new reset
         // from the switch seeds the model from the corresponding replay pose.
         initialized_ = false;
-        has_last_published_steering_ = false;
         AWARN << "Safety dynamic model time moved backwards; waiting for reset";
         return;
       }
@@ -574,10 +583,18 @@ class SafetyDynamicModelComponent
             << now << " dt=" << dt << " tau=" << longitudinal_tau_sec_
             << " target_acceleration=" << response.target_acceleration_mps2
             << " actual_acceleration=" << acceleration_
-            << " speed=" << speed_ << " locked=" << locked;
+            << " speed=" << speed_ << " locked=" << locked
+            << " steer_cmd_deg=" << steering_cmd_deg_
+            << " steer_actual_deg=" << steering_wheel_deg_;
       AINFO << trace.str();
       last_actuator_log_time_sec_ = now;
     }
+    const auto steering = UpdateSteeringActuator(
+        steering_wheel_deg_, steering_rate_actual_degps_, steering_cmd_deg_,
+        dt, steering_t95_sec_);
+    steering_wheel_deg_ = steering.angle_deg;
+    steering_rate_actual_degps_ = steering.rate_degps;
+    steering_angle_speed_radps_ = steering_rate_actual_degps_ * M_PI / 180.0;
     const double front_angle = steering_wheel_deg_ * M_PI / 180.0 / 20.0;
     const double yaw_rate = motion_sign_ * speed_ * std::tan(front_angle) / 5.2;
     heading_ = NormalizeAngle(heading_ + yaw_rate * dt);
@@ -586,14 +603,6 @@ class SafetyDynamicModelComponent
     const double articulation = NormalizeAngle(heading_ - trailer_heading_);
     trailer_heading_ = NormalizeAngle(
         trailer_heading_ + motion_sign_ * speed_ * std::sin(articulation) / 8.0 * dt);
-    if (has_last_published_steering_) {
-      steering_angle_speed_radps_ =
-          (steering_wheel_deg_ - last_published_steering_deg_) * M_PI / 180.0 / dt;
-    } else {
-      steering_angle_speed_radps_ = 0.0;
-      has_last_published_steering_ = true;
-    }
-    last_published_steering_deg_ = steering_wheel_deg_;
     last_time_sec_ = now;
     PublishLocked(now);
   }
@@ -683,7 +692,7 @@ class SafetyDynamicModelComponent
     chassis->set_speed(speed_);
     chassis->set_acceleration(acceleration_);
     chassis->set_steer_angle_actual(steering_wheel_deg_ * M_PI / 180.0);
-    chassis->set_steer_angle_command(steering_wheel_deg_ * M_PI / 180.0);
+    chassis->set_steer_angle_command(steering_cmd_deg_ * M_PI / 180.0);
     chassis->set_steer_angle_isvalid(true);
     chassis->set_steer_angle_speed(steering_angle_speed_radps_);
     chassis->set_steer_angle_speed_isvalid(true);
@@ -764,8 +773,10 @@ class SafetyDynamicModelComponent
   double acceleration_cmd_ = 0.0, steering_wheel_deg_ = 0.0;
   double control_acceleration_cmd_ = 0.0, guardian_deceleration_cmd_ = 0.0;
   double steering_rate_degps_ = 0.0, last_acceleration_command_ = 0.0;
-  double last_published_steering_deg_ = 0.0, steering_angle_speed_radps_ = 0.0;
-  bool has_last_published_steering_ = false;
+  double steering_angle_speed_radps_ = 0.0;
+  // Steering actuator: steering_wheel_deg_ is the delayed actual angle.
+  double steering_cmd_deg_ = 0.0, steering_rate_actual_degps_ = 0.0;
+  double steering_t95_sec_ = kDefaultSteeringT95Sec;
   bool guardian_brake_active_ = false;
   bool has_final_steering_cmd_ = false;
   double final_steering_cmd_deg_ = 0.0;

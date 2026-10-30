@@ -2,11 +2,14 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <string>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/config/safety_guardian_config_loader.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "common/risk/risk_evidence.h"
@@ -495,6 +498,164 @@ void TestVruBumperGapInsideSafetyDistWithoutCorridorLatches() {
              "VRU 2.5 m gap inside d_s with large req grades IMMINENT");
 }
 
+// Frame 517 style: slow ego overtaken by a bicycle now 1.81 m ahead.
+struct OpeningCase {
+  double ego_speed_mps = 0.73;
+  double rel_speed_mps = 5.2;
+  double gap_m = 1.81;
+  bool accel_valid = true;
+  double accel_mps2 = 0.2;
+  bool front_collision = false;
+};
+
+WorldModelObstacle MakeOpeningVru(const OpeningCase& c) {
+  auto obstacle = MakeVru(40, WorldModelObstacle::ObstacleType::BICYCLE);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 6.0 + c.gap_m;
+  obstacle.sl_coordinate.SL_l = 0.2;
+  obstacle.vx = c.ego_speed_mps + c.rel_speed_mps;
+  obstacle.vy = 0.0;
+  obstacle.has_acceleration = c.accel_valid;
+  obstacle.ax = c.accel_mps2;
+  obstacle.ay = 0.0;
+  if (c.front_collision) {
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.5);
+  }
+  return obstacle;
+}
+
+SafetyGuardianConfig MakeOpeningConfig(bool enabled) {
+  SafetyGuardianConfig config = MakeConfig();
+  if (enabled) {
+    config.classified_risk.front_vru_collision
+        .opening_exempt_min_rel_speed_mps = 4.0;
+  }
+  return config;
+}
+
+RiskSeverity RunOpening(const SafetyGuardianConfig& config,
+                        const OpeningCase& c) {
+  FrontVruCollisionAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame(c.ego_speed_mps);
+  AddProcessed(&frame, MakeOpeningVru(c));
+  RunTimes(&task, &frame, 3);
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VRU);
+  return evidence == nullptr ? RiskSeverity::NONE : evidence->severity;
+}
+
+void TestOpeningVruExemptKeepsWarning() {
+  const OpeningCase c;
+  ExpectTrue(RunOpening(MakeOpeningConfig(false), c) == RiskSeverity::IMMINENT,
+             "opening exemption off keeps the gap IMMINENT");
+  ExpectTrue(RunOpening(MakeOpeningConfig(true), c) == RiskSeverity::WARNING,
+             "opening VRU beyond the gap threshold stays WARNING");
+}
+
+void TestOpeningVruExemptGates() {
+  const auto config = MakeOpeningConfig(true);
+  OpeningCase near_gap;
+  near_gap.gap_m = 1.2;
+  ExpectTrue(RunOpening(config, near_gap) == RiskSeverity::IMMINENT,
+             "gap below opening_exempt_min_gap_m is not exempt");
+  OpeningCase no_accel;
+  no_accel.accel_valid = false;
+  ExpectTrue(RunOpening(config, no_accel) == RiskSeverity::IMMINENT,
+             "invalid target acceleration is not exempt");
+  OpeningCase braking;
+  braking.accel_mps2 = -2.0;
+  ExpectTrue(RunOpening(config, braking) == RiskSeverity::IMMINENT,
+             "decelerating target is not exempt");
+  OpeningCase fast_ego;
+  fast_ego.ego_speed_mps = 25.0 / 3.6;
+  fast_ego.gap_m = 2.5;
+  ExpectTrue(RunOpening(config, fast_ego) == RiskSeverity::IMMINENT,
+             "ego above opening_exempt_max_ego_speed_kph is not exempt");
+  OpeningCase slow_open;
+  slow_open.rel_speed_mps = 3.5;
+  ExpectTrue(RunOpening(config, slow_open) == RiskSeverity::IMMINENT,
+             "opening speed below the enter threshold is not exempt");
+  OpeningCase collision;
+  collision.front_collision = true;
+  ExpectTrue(RunOpening(config, collision) == RiskSeverity::IMMINENT,
+             "collision TTC upgrade is not exempt");
+}
+
+void TestOpeningVruExemptHysteresis() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeOpeningConfig(true)));
+  // Fresh frame per step: the ledger accumulates within one frame.
+  const auto step = [&task](double rel_speed_mps, int times) {
+    OpeningCase c;
+    c.rel_speed_mps = rel_speed_mps;
+    Frame frame = MakeFrame(c.ego_speed_mps);
+    AddProcessed(&frame, MakeOpeningVru(c));
+    RunTimes(&task, &frame, times);
+    const auto* evidence = FindClassified(frame, RiskType::FRONT_VRU);
+    return evidence == nullptr ? RiskSeverity::NONE : evidence->severity;
+  };
+  ExpectTrue(step(5.2, 3) == RiskSeverity::WARNING, "hysteresis enters exempt");
+  ExpectTrue(step(3.5, 1) == RiskSeverity::WARNING,
+             "exempt target stays exempt above the exit speed");
+  ExpectTrue(step(2.5, 1) == RiskSeverity::IMMINENT,
+             "exempt target leaves at the exit speed");
+  ExpectTrue(step(3.5, 1) == RiskSeverity::IMMINENT,
+             "re-entry needs the enter speed again");
+}
+
+void TestOpeningVruExemptTargetStopDistance() {
+  // ego 3 m/s, t_resp 0.4, a 3 -> ego stop 2.7 m > gap 2.5 m. The bicycle's
+  // own 8 m/s stop distance at 6 m/s^2 makes the gap sufficient.
+  OpeningCase c;
+  c.ego_speed_mps = 3.0;
+  c.rel_speed_mps = 5.0;
+  c.gap_m = 2.5;
+  auto config = MakeOpeningConfig(true);
+  config.lon_brake.response_time_sec = 0.4;
+  config.lon_brake.inside_safety_dist_min_decel_mps2 = 3.0;
+  ExpectTrue(RunOpening(config, c) == RiskSeverity::WARNING,
+             "target stop distance extends the exempt gap");
+  config.classified_risk.front_vru_collision
+      .opening_exempt_obs_max_decel_mps2 = 0.0;
+  ExpectTrue(RunOpening(config, c) == RiskSeverity::IMMINENT,
+             "obs_max_decel <= 0 uses the ego stop distance alone");
+}
+
+void TestOpeningExemptConfigLoads() {
+  const char* path = "/tmp/front_vru_opening_exempt_config_test.conf";
+  {
+    std::ofstream stream(path);
+    stream << "classified_risk.front_vru_collision."
+              "opening_exempt_min_rel_speed_mps = 4.0\n"
+           << "classified_risk.front_vru_collision."
+              "opening_exempt_exit_rel_speed_mps = 2.5\n"
+           << "classified_risk.front_vru_collision."
+              "opening_exempt_max_ego_speed_kph = 15.0\n"
+           << "classified_risk.front_vru_collision."
+              "opening_exempt_max_target_decel_mps2 = 0.5\n"
+           << "classified_risk.front_vru_collision."
+              "opening_exempt_min_gap_m = 1.5\n"
+           << "classified_risk.front_vru_collision."
+              "opening_exempt_obs_max_decel_mps2 = 5.0\n";
+  }
+  SafetyGuardianConfig loaded;
+  std::string error;
+  const auto& vru = loaded.classified_risk.front_vru_collision;
+  ExpectTrue(LoadSafetyGuardianConfig(path, &loaded, &error) &&
+                 vru.opening_exempt_min_rel_speed_mps == 4.0 &&
+                 vru.opening_exempt_exit_rel_speed_mps == 2.5 &&
+                 vru.opening_exempt_max_ego_speed_kph == 15.0 &&
+                 vru.opening_exempt_max_target_decel_mps2 == 0.5 &&
+                 vru.opening_exempt_min_gap_m == 1.5 &&
+                 vru.opening_exempt_obs_max_decel_mps2 == 5.0,
+             "opening exempt config loads: " + error);
+  const SafetyGuardianConfig defaults;
+  ExpectTrue(defaults.classified_risk.front_vru_collision
+                     .opening_exempt_min_rel_speed_mps <= 0.0,
+             "opening exemption is off by default");
+  std::remove(path);
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -522,6 +683,11 @@ int main() {
   deepway::safety_guardian::TestMovingCorridorWithoutCollisionTtcDoesNotAlarm();
   deepway::safety_guardian::TestStaticCorridorSoftTtcDoesNotLatch();
   deepway::safety_guardian::TestVruBumperGapInsideSafetyDistWithoutCorridorLatches();
+  deepway::safety_guardian::TestOpeningVruExemptKeepsWarning();
+  deepway::safety_guardian::TestOpeningVruExemptGates();
+  deepway::safety_guardian::TestOpeningVruExemptHysteresis();
+  deepway::safety_guardian::TestOpeningVruExemptTargetStopDistance();
+  deepway::safety_guardian::TestOpeningExemptConfigLoads();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

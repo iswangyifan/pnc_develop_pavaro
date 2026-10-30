@@ -4,12 +4,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "common/config/safety_guardian_config_loader.h"
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
@@ -539,6 +542,190 @@ void TestFreeLUsesPerTypeDynamicHorizon() {
              "non-positive VRU horizon falls back to the vehicle horizon");
   ExpectNear(l_min_for(Type::VEHICLE, 0.0, 0.0), -8.0, 1.0e-9,
              "non-positive vehicle horizon falls back to 2.5 s");
+}
+
+WorldModelObstacle::PredictionTrajectory MakeLinearTrajectory(
+    double x0, double y0, double vx, double vy, double theta) {
+  WorldModelObstacle::PredictionTrajectory trajectory;
+  trajectory.probability = 1.0;
+  for (int i = 0; i <= 50; ++i) {
+    const double t = 0.1 * i;
+    WorldModelObstacle::TrajectoryPoint point;
+    point.x = x0 + vx * t;
+    point.y = y0 + vy * t;
+    point.theta = theta;
+    point.v = std::hypot(vx, vy);
+    point.relative_time = t;
+    trajectory.points.push_back(point);
+  }
+  return trajectory;
+}
+
+WorldModelObstacle MakeLinearMover(
+    uint32_t id, WorldModelObstacle::ObstacleType type, double x0, double y0,
+    double vx, double vy, double theta = 0.0) {
+  WorldModelObstacle obstacle = MakeMovingBox(id, x0, y0, vx);
+  obstacle.type = type;
+  obstacle.heading = theta;
+  obstacle.vy = vy;
+  obstacle.native_vy = vy;
+  obstacle.prediction_trajectories = {
+      MakeLinearTrajectory(x0, y0, vx, vy, theta)};
+  return obstacle;
+}
+
+LateralFreeLSpace BuildWithLateralHorizon(const WorldModel& world_model,
+                                          double ego_speed_mps,
+                                          double lateral_horizon_sec,
+                                          double vru_lateral_horizon_sec,
+                                          double crossing_heading_deg = 45.0) {
+  return BuildLateralFreeLSpace(
+      world_model, MakeEgo(ego_speed_mps), 6.521, -1.454, 1.3, 0.2, 0.2, 0.0,
+      12.0, 0.0, 0.0, 5.0, -1.0, 2.5, 2.5, lateral_horizon_sec,
+      vru_lateral_horizon_sec, crossing_heading_deg);
+}
+
+void TestFreeLLateralHorizonFreezesDriftOnly() {
+  // Co-moving vehicle drifting toward ego at 1 m/s: s stays in the window,
+  // l_max = -4 + vy * t_lat + 1.
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  AddProcessedObstacle(
+      &world_model,
+      MakeLinearMover(41, WorldModelObstacle::ObstacleType::VEHICLE, 3.0,
+                      -4.0, 10.0, 1.0));
+  const auto legacy = BuildLateralFreeLSpace(
+      world_model, MakeEgo(10.0), 6.521, -1.454, 1.3, 0.2, 0.2, 0.0, 12.0,
+      0.0, 0.0, 5.0, -1.0, 2.5, 2.5);
+  ExpectTrue(HasInterval(legacy.occupied, -5.0, -0.5, 1.0e-6),
+             "default call keeps the full 2.5 s lateral drift");
+  for (double disabled : {2.5, 3.0, 0.0, -1.0}) {
+    const auto space = BuildWithLateralHorizon(world_model, 10.0, disabled,
+                                               disabled);
+    ExpectTrue(HasInterval(space.occupied, -5.0, -0.5, 1.0e-6) &&
+                   space.lateral_frozen_trajectory_count == 0,
+               "lateral horizon <= 0 or >= dynamic horizon is a no-op: " +
+                   std::to_string(disabled));
+  }
+  const auto frozen = BuildWithLateralHorizon(world_model, 10.0, 1.0, -1.0);
+  ExpectTrue(HasInterval(frozen.occupied, -5.0, -2.0, 1.0e-6),
+             "l freezes at the 1.0 s lateral horizon");
+  ExpectTrue(frozen.lateral_frozen_trajectory_count == 1 &&
+                 frozen.crossing_trajectory_count == 0,
+             "drifting vehicle counted as frozen, not crossing");
+  ExpectNear(frozen.lateral_horizon_sec, 1.0, 1.0e-9,
+             "debug lateral horizon");
+  ExpectNear(frozen.vru_lateral_horizon_sec, 1.0, 1.0e-9,
+             "non-positive VRU lateral horizon falls back to vehicle");
+}
+
+void TestFreeLLateralHorizonKeepsLongitudinalTiming() {
+  // Slower vehicle ahead (ego 10 m/s, it 5 m/s) only enters the moving
+  // window around t = 1.5 s, after the 1.0 s lateral horizon.
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  AddProcessedObstacle(
+      &world_model,
+      MakeLinearMover(42, WorldModelObstacle::ObstacleType::VEHICLE, 20.0,
+                      -4.0, 5.0, 0.5));
+  const auto baseline = BuildWithLateralHorizon(world_model, 10.0, -1.0, -1.0);
+  ExpectTrue(HasInterval(baseline.occupied, -4.2, -1.75, 1.0e-6),
+             "baseline occupies the drifted l over t = 1.6..2.5 s");
+  const auto frozen = BuildWithLateralHorizon(world_model, 10.0, 1.0, 1.0);
+  ExpectTrue(frozen.occupied.size() == 1U &&
+                 HasInterval(frozen.occupied, -4.5, -2.5, 1.0e-6),
+             "late window entry still occupies, with l frozen at 1.0 s");
+}
+
+void TestFreeLLateralHorizonSkipsCrossing() {
+  // Pedestrian crossing straight toward the lead (90 deg).
+  WorldModel world_model;
+  AddStraightLeadReferenceLine(&world_model);
+  AddProcessedObstacle(
+      &world_model,
+      MakeLinearMover(43, WorldModelObstacle::ObstacleType::PEDESTRIAN, 3.0,
+                      -5.0, 0.0, 1.5));
+  const auto baseline = BuildWithLateralHorizon(world_model, 0.0, -1.0, -1.0);
+  ExpectTrue(HasInterval(baseline.occupied, -6.0, -0.25, 1.0e-6),
+             "crossing pedestrian baseline occupancy");
+  const auto crossing = BuildWithLateralHorizon(world_model, 0.0, 1.0, 1.0);
+  ExpectTrue(HasInterval(crossing.occupied, -6.0, -0.25, 1.0e-6) &&
+                 crossing.crossing_trajectory_count == 1 &&
+                 crossing.lateral_frozen_trajectory_count == 0,
+             "crossing trajectory keeps its full lateral motion");
+  const auto forced = BuildWithLateralHorizon(world_model, 0.0, 1.0, 1.0,
+                                              /*crossing_heading_deg=*/95.0);
+  ExpectTrue(HasInterval(forced.occupied, -6.0, -2.5, 1.0e-6) &&
+                 forced.lateral_frozen_trajectory_count == 1,
+             "crossing threshold above 90 deg freezes it");
+}
+
+void TestFreeLLateralHorizonPerType() {
+  const auto l_max_for = [](WorldModelObstacle::ObstacleType type,
+                            double vehicle_lateral, double vru_lateral) {
+    WorldModel world_model;
+    AddStraightLeadReferenceLine(&world_model);
+    AddProcessedObstacle(&world_model,
+                         MakeLinearMover(44, type, 3.0, -4.0, 10.0, 1.0));
+    const auto space = BuildWithLateralHorizon(world_model, 10.0,
+                                               vehicle_lateral, vru_lateral);
+    return space.occupied.size() == 1U ? space.occupied.front().l_max : 0.0;
+  };
+  using Type = WorldModelObstacle::ObstacleType;
+  ExpectNear(l_max_for(Type::BICYCLE, 2.5, 1.0), -2.0, 1.0e-6,
+             "bicycle uses the VRU lateral horizon");
+  ExpectNear(l_max_for(Type::VEHICLE, 2.5, 1.0), -0.5, 1.0e-6,
+             "vehicle ignores the VRU lateral horizon");
+  ExpectNear(l_max_for(Type::PEDESTRIAN, 1.0, -1.0), -2.0, 1.0e-6,
+             "non-positive VRU lateral horizon uses the vehicle value");
+}
+
+void TestFreeLLateralHorizonOnAngledReference() {
+  // Lead tilted 0.3 rad; the obstacle runs along it at ego speed and drifts
+  // 1 m/s toward it. Frozen l must not pick up the along-lead advance.
+  const double heading = 0.3;
+  const double c = std::cos(heading);
+  const double s = std::sin(heading);
+  WorldModel world_model;
+  AddAngledLeadReferenceLine(&world_model, heading);
+  const double x0 = 3.0 * c + 4.0 * s;
+  const double y0 = 3.0 * s - 4.0 * c;
+  const double vx = 10.0 * c - 1.0 * s;
+  const double vy = 10.0 * s + 1.0 * c;
+  AddProcessedObstacle(
+      &world_model,
+      MakeLinearMover(45, WorldModelObstacle::ObstacleType::VEHICLE, x0, y0,
+                      vx, vy, heading));
+  const auto baseline = BuildWithLateralHorizon(world_model, 10.0, -1.0, -1.0);
+  ExpectTrue(HasInterval(baseline.occupied, -5.0, -0.5, 1.0e-6),
+             "angled lead baseline occupancy");
+  const auto frozen = BuildWithLateralHorizon(world_model, 10.0, 1.0, 1.0);
+  ExpectTrue(HasInterval(frozen.occupied, -5.0, -2.0, 1.0e-6),
+             "angled lead frozen l stays at the 1.0 s value");
+}
+
+void TestLateralHorizonConfigLoads() {
+  const char* path = "/tmp/free_l_lateral_horizon_config_test.conf";
+  {
+    std::ofstream stream(path);
+    stream << "lateral_escape.occupied_lateral_horizon_sec = 1.2\n"
+           << "lateral_escape.occupied_vru_lateral_horizon_sec = 0.8\n"
+           << "lateral_escape.occupied_crossing_heading_deg = 60.0\n";
+  }
+  SafetyGuardianConfig loaded;
+  std::string error;
+  const SafetyGuardianConfig defaults;
+  ExpectTrue(LoadSafetyGuardianConfig(path, &loaded, &error) &&
+                 loaded.lateral_escape.occupied_lateral_horizon_sec == 1.2 &&
+                 loaded.lateral_escape.occupied_vru_lateral_horizon_sec ==
+                     0.8 &&
+                 loaded.lateral_escape.occupied_crossing_heading_deg == 60.0,
+             "lateral horizon config loads: " + error);
+  ExpectTrue(defaults.lateral_escape.occupied_lateral_horizon_sec < 0.0 &&
+                 defaults.lateral_escape.occupied_vru_lateral_horizon_sec <
+                     0.0,
+             "lateral horizon defaults disable the freeze");
+  std::remove(path);
 }
 
 void TestFreeLUsesVruObstacleBuffer() {
@@ -2487,6 +2674,12 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestFreeLOccupiesStaticAtT0Only();
   deepway::safety_guardian::TestFreeLUsesVruObstacleBuffer();
   deepway::safety_guardian::TestFreeLUsesPerTypeDynamicHorizon();
+  deepway::safety_guardian::TestFreeLLateralHorizonFreezesDriftOnly();
+  deepway::safety_guardian::TestFreeLLateralHorizonKeepsLongitudinalTiming();
+  deepway::safety_guardian::TestFreeLLateralHorizonSkipsCrossing();
+  deepway::safety_guardian::TestFreeLLateralHorizonPerType();
+  deepway::safety_guardian::TestFreeLLateralHorizonOnAngledReference();
+  deepway::safety_guardian::TestLateralHorizonConfigLoads();
   deepway::safety_guardian::TestFreeLOccupiesStaticInside3sWindow();
   deepway::safety_guardian::TestBoundariesUseStatic3sWindow();
   deepway::safety_guardian::TestFreeLStaticOutsideWindowDoesNotOccupy();

@@ -921,11 +921,21 @@ void WriteLateralFreeL(const LateralFreeLSpace& space, std::ostream* output) {
   WriteNumber(space.window_front_m, output);
   *output << ",\"horizon_sec\":";
   WriteNumber(space.horizon_sec, output);
+  *output << ",\"lateral_horizon_sec\":";
+  WriteNumber(space.lateral_horizon_sec, output);
+  *output << ",\"vru_lateral_horizon_sec\":";
+  WriteNumber(space.vru_lateral_horizon_sec, output);
+  *output << ",\"crossing_heading_deg\":";
+  WriteNumber(space.crossing_heading_deg, output);
   *output << ",\"sample_dt_sec\":";
   WriteNumber(space.sample_dt_sec, output);
   *output << ",\"sample_count\":" << space.sample_count
           << ",\"ref_point_count\":" << space.ref_point_count
           << ",\"moving_obstacle_count\":" << space.moving_obstacle_count
+          << ",\"lateral_frozen_trajectory_count\":"
+          << space.lateral_frozen_trajectory_count
+          << ",\"crossing_trajectory_count\":"
+          << space.crossing_trajectory_count
           << ",\"boundary_sample_count\":" << space.boundary_sample_count
           << ",\"ego_half_width_m\":";
   WriteNumber(space.ego_half_width_m, output);

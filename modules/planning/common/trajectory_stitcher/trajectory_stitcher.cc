@@ -29,11 +29,16 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
     const PublishableTrajectory* prev_trajectory,
     bool* const replan,
     std::string* const replan_reason) {
+
+  const bool ignore_safety_request = FLAGS_ignore_safety_request_in_stitcher;
   const bool emergency_steering =
-      safety_guardian_request.emergency_steering_required ||
-      (safety_output != nullptr &&
-       safety_output->has_emergency_steering_required() &&
-       safety_output->emergency_steering_required());
+      !ignore_safety_request &&
+      (safety_guardian_request.emergency_steering_required ||
+       (safety_output != nullptr &&
+        safety_output->has_emergency_steering_required() &&
+        safety_output->emergency_steering_required()));
+  const bool emergency_brake =
+      !ignore_safety_request && safety_guardian_request.emergency_brake_required;
 
   if (!FLAGS_enable_trajectory_stitcher) {
     AINFO << "stitch is disabled by gflags.";
@@ -121,7 +126,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
         << ", longitudinal diff: " << lon_diff;
 
   // 安全紧急转向和紧急制动同时触发：横纵向都从实车起步。
-  if (emergency_steering && safety_guardian_request.emergency_brake_required) {
+  if (emergency_steering && emergency_brake) {
     AINFO << "replan for safety emergency steering and brake.";
     *replan = true;
     *replan_reason = "safety_emergency_steering_and_brake";
@@ -164,7 +169,7 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
 
   // 安全紧急制动：纵向从实车 v/a 起步，横向沿用上一帧路径（不算重规划）。
   // 放在纵向偏差判断前，制动时实车落后规划，偏差变大也走这里。
-  if (safety_guardian_request.emergency_brake_required) {
+  if (emergency_brake) {
     AINFO << "replan longitudinally for safety emergency brake, prev v: "
           << time_matched_point.v() << ", ego v: "
           << truck_state.tractor_state().linear_velocity()

@@ -254,47 +254,13 @@ bool FindRoadBoundaryAtSample(const WorldModel& world_model,
     if (explicit_side != 0 && explicit_side != side) {
       continue;
     }
-    // Pre-scan: only count hard boundary segments that are forward of
-    // the sample point (within the search window).  Curb points behind
-    // the vehicle (e.g. the first 9 points of right_road_boundary whose
-    // curb type lies behind ego) do NOT verify the line as a physical
-    // forward boundary.
-    bool line_verified = false;
-    for (std::size_t ci = 1; ci < line.points.size(); ++ci) {
-      if (!IsHardRoadBoundarySegment(line.points[ci - 1], line.points[ci])) {
-        continue;
-      }
-      const Point2D seg_start = ToPoint(line.points[ci - 1]);
-      const Point2D seg_end = ToPoint(line.points[ci]);
-      const double mid_x = (seg_start.x + seg_end.x) * 0.5;
-      const double mid_y = (seg_start.y + seg_end.y) * 0.5;
-      const double dx = mid_x - center.x;
-      const double dy = mid_y - center.y;
-      const double longitudinal = dx * forward.x + dy * forward.y;
-      if (longitudinal < -search_window) {
-        continue;  // behind the sample point, skip
-      }
-      if (longitudinal > search_window) {
-        continue;  // too far ahead, skip
-      }
-      line_verified = true;
-      break;
-    }
-    // Don't use a purely virtual line that has no hard segment ahead.
-    if (!line_verified) {
-      continue;
-    }
-
     for (std::size_t i = 1; i < line.points.size(); ++i) {
       const Point2D start = ToPoint(line.points[i - 1]);
       const Point2D end = ToPoint(line.points[i]);
-      if (!geom::IsFinitePoint(start) || !geom::IsFinitePoint(end)) {
+      if (!geom::IsFinitePoint(start) || !geom::IsFinitePoint(end) ||
+          !IsHardRoadBoundarySegment(line.points[i - 1], line.points[i])) {
         continue;
       }
-      // Once the line is verified (has at least one hard segment), accept
-      // all segments from it — virtual points at long range are still useful
-      // as the line trajectory is reliable. Individual segment hardness is
-      // no longer required at the segment level.
       const Point2D closest = ClosestPointOnSegment(center, start, end);
       const double dx = closest.x - center.x;
       const double dy = closest.y - center.y;
