@@ -2302,8 +2302,13 @@ bool ConstraintProjection::BoundaryDistance(
   if (!std::isfinite(best)) {
     return false;
   }
-  // 类型取离最近点近的那个端点。
-  *type = side.types[best_u < 0.5 ? seg : seg + 1];
+  // 两端都是硬类型这段才算硬，取近端点的类型；路沿接虚拟边界的那段整段按虚拟
+  // 算，路沿只到最后一个路沿点，不往路口开口里伸半段（L4-41306）。
+  const pnc::RoadBoundaryPointType near_type =
+      side.types[best_u < 0.5 ? seg : seg + 1];
+  const pnc::RoadBoundaryPointType far_type =
+      side.types[best_u < 0.5 ? seg + 1 : seg];
+  *type = IsHardRoadBoundary(far_type) ? near_type : far_type;
   const auto road_normal = [&](const size_t j) {
     const Position d = pts[j + 1] - pts[j];
     const double len = d.norm();
