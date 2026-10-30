@@ -433,7 +433,7 @@ class ConstraintProjection {
   static bool HardBoundaryDistance(const HardBoundarySide& side,
                                    const Position& c, double* const dist,
                                    Position* const n);
-  // 同上，不分类型，type 是最近点的类型。
+  // 同上，不分类型，type 是最近点所在段的类型（两端都硬才是硬类型）。
   static bool BoundaryDistance(const HardBoundarySide& side, const Position& c,
                                double* const dist, Position* const n,
                                pnc::RoadBoundaryPointType* const type);
