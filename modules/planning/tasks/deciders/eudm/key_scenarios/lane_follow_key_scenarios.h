@@ -89,6 +89,12 @@ class LaneFollowKeyScenarios : public KeyScenarios {
       Frame* const frame,
       const Obstacle* const obstacle);
 
+  // 对逐帧 argmin 出的最近车道做跨帧非对称迟滞锁定，避免跨线车在两条车道间来回跳。
+  std::string LatchTargetLane(
+      const std::string& obs_id,
+      const std::string& argmin_lane_id,
+      const std::unordered_map<std::string, double>& cand_l);
+
   void CalculateDesiredSpeed(Frame* const frame);
 
   // 领航车历史轨迹平滑曲率表：窗口均值 + dkappa 斜率限(0.001/m) + 幅值限(|k|<=0.03)。
@@ -152,6 +158,14 @@ class LaneFollowKeyScenarios : public KeyScenarios {
   // it, so the estimator state is not corrupted by multiple constructions of
   // the same obstacle (one per scenario).
   std::unordered_map<std::string, double> estimated_obstacle_acc_;
+
+  // 每个障碍锁定的目标车道，随 filtered_obstcles_ 一起清理。跨线车到两条参考线几乎等距，
+  // 逐帧 argmin 会来回翻，靠 LatchTargetLane 的非对称阈值抑制。
+  struct TargetLaneLatch {
+    std::string lane_id;   // lane currently in effect
+    std::string left_lane;  // lane abandoned when lane_id was entered
+  };
+  std::unordered_map<std::string, TargetLaneLatch> target_lane_latches_;
 };
 
 } // namespace planning
