@@ -11,8 +11,8 @@
 | 事实基线 | 2026-10-14 |
 | 不在本文 | SearchSpace / 轨迹搜索的完整算法（只写 Risk 必须兑现的下游合同；Action 见 [tasks/action/README.md](../../modules/safety_guardian/tasks/action/README.md)） |
 
-分类预警的 HMI 几何门槛、连续帧闩锁与 ROI 细节见
-[SafetyGuardian安全预警任务设计说明.md](./SafetyGuardian安全预警任务设计说明.md)。
+分类预警的 HMI 几何门槛、连续帧闩锁与 ROI 细节见本文 §5.4 与
+[分类预警_测试文档.md](./分类预警_测试文档.md)。
 本文管账本合同、severity 尺子与约束票；Action 算法见
 [SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md)、
 [TrajectorySearchTask状态机.md](../../modules/safety_guardian/docs/TrajectorySearchTask状态机.md)、
@@ -62,8 +62,6 @@ Builders（世界模型 / 自车 / 规划）
         → stage_info::LogRiskAssessmentSummary（有告警/账本才 INFO）
     → ResponseActionTask（SearchSpace → TrajectorySearch → Tracking）
 ```
-
-观察员紧急确认见 [编队观察员紧急确认_设计说明.md](./编队观察员紧急确认_设计说明.md)。分类同 ID HMI 优先级见 [ClassifiedRiskTask流水线.md](../../modules/safety_guardian/docs/ClassifiedRiskTask流水线.md)。
 
 `InputHealthTask` 在 `tasks/risk/health/` 里，**没有挂进** `RiskAssessmentTask`，当前空实现。
 
@@ -208,7 +206,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 ### 5.4 分类 `ClassifiedRiskTask`（11 路 HMI）
 
 - **11 路 HMI**：闩锁成功 → `alarms.*`；11 路都写一条 Evidence。`FrontBlindZoneAlarmTask` 写 **WARNING + 默认禁轴**，Action 仍看不到它当 primary。  
-- 子任务顺序与同 ID HMI 后处理见 [ClassifiedRiskTask流水线.md](../../modules/safety_guardian/docs/ClassifiedRiskTask流水线.md)（勿以预警文档旧 §2 顺序为准）。
+- 流水线后做 `SuppressSameIdClassifiedHmiAlarms` 同 ID HMI 后处理。
 - OCC 内部账本闩锁：`occ.consecutive_frames` 默认 **2**。
 - 编队 lead FCW 在 `RiskAssessmentTask` 流水线中位于 `CollisionRiskTask` **之后**（`PlatoonSafetyTask`），与 OD 前车告警共用 HMI 位（OR 置位）。
 - 前车 / 前 VRU / 侧向挤压 / 侧向 VRU / 侧向汇入 / 后向快速接近 / 多 VRU / VRU 异常 / 潜在加塞 / 逆行 / 编队 lead：自车车速须严格大于 `min_ego_speed_mps`（默认 0.2 m/s），否则清零连续帧且不报。

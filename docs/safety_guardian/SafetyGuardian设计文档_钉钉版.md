@@ -3,8 +3,7 @@
 > **行为细节以拆分为准（本文为总览；§8 等响应细节可能滞后，以 Risk 与 Action 算法文档为准）：**  
 > - Context：[设计文档-SafetyGuardian-Context.md](./设计文档-SafetyGuardian-Context.md)  
 > - Risk：[设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md)  
-> - Action：[tasks/action/README.md](../../modules/safety_guardian/tasks/action/README.md)、[SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md)、[TrajectorySearchTask状态机.md](../../modules/safety_guardian/docs/TrajectorySearchTask状态机.md)、[TrajectorySearchTask算法.md](../../modules/safety_guardian/docs/TrajectorySearchTask算法.md)  
-> - 分类预警 / Prediction / OCC：[SafetyGuardian安全预警任务设计说明.md](./SafetyGuardian安全预警任务设计说明.md)
+> - Action：[tasks/action/README.md](../../modules/safety_guardian/tasks/action/README.md)、[SearchSpaceTask算法.md](../../modules/safety_guardian/docs/SearchSpaceTask算法.md)、[TrajectorySearchTask状态机.md](../../modules/safety_guardian/docs/TrajectorySearchTask状态机.md)、[TrajectorySearchTask算法.md](../../modules/safety_guardian/docs/TrajectorySearchTask算法.md)
 
 > 文档状态：总览（细节以拆分文档为准）  
 > 版本：V1.3  
@@ -330,7 +329,7 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 | 后 | `ObserverEmergencyConfirm`（可选） | 双闪上升沿 WARNING→IMMINENT | `upgraded_by_observer_emergency` |
 | 后 | `FillSuggestedAction` / `alarm_hold_` | 禁轴 / HMI 最短保持 1.5 s | — |
 
-任一步失败 Pipeline 立即停止。细则：[设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md)、[ClassifiedRiskTask流水线.md](../../modules/safety_guardian/docs/ClassifiedRiskTask流水线.md)。
+任一步失败 Pipeline 立即停止。
 
 ### 7.2 PlanningRiskTask：主规划诊断
 

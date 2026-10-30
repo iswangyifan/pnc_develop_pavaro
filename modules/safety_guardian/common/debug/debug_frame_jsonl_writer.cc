@@ -745,7 +745,9 @@ void WritePlannerSwayDebug(const PlannerSwayDebug& debug, std::ostream* output) 
   *output << ",\"single_swing_warn\":"
           << (debug.single_swing_warn ? "true" : "false")
           << ",\"intent_suppress_bc\":"
-          << (debug.intent_suppress_bc ? "true" : "false") << ",\"heading\":";
+          << (debug.intent_suppress_bc ? "true" : "false")
+          << ",\"type_a_suppressed\":"
+          << (debug.type_a_suppressed ? "true" : "false") << ",\"heading\":";
   WriteSwayChannelDebug(debug.heading, output);
   *output << ",\"lat\":";
   WriteSwayChannelDebug(debug.lat, output);

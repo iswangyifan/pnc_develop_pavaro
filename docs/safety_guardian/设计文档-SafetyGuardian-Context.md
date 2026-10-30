@@ -10,8 +10,7 @@
 | 下游 | [Risk](./设计文档-SafetyGuardian-Risk.md) → [Action](../../modules/safety_guardian/tasks/action/README.md) |
 | 事实基线 | 2026-10-14 |
 
-代码里没有名为 contest 的模块。整机顺序是 **Context → Risk → Active**；本文写 Context。区域多边形几何细则见
-[EgoRegionMap区域地图设计说明.md](./EgoRegionMap区域地图设计说明.md)。
+代码里没有名为 contest 的模块。整机顺序是 **Context → Risk → Active**；本文写 Context。
 
 ---
 
@@ -112,10 +111,6 @@ SearchSpace / 预测碰撞主扫掠吃 `ego_predicted_trajectory`；碰撞 Task 
 本步 **只画区域**，不给障碍物打标。
 
 ### 2.5 `PredictionObstacleProcessTask` — 障碍物可被 Risk 使用
-
-步骤、门控、卡尔曼、轨迹改写和静动分类以
-[PredictionObstacleProcessTask算法.md](../../modules/safety_guardian/docs/PredictionObstacleProcessTask算法.md)
-为准。本节只列产出：
 
 从原始 Prediction 生成 `processed_prediction_obstacles`：
 

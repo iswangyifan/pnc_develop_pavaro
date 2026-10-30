@@ -432,13 +432,16 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
 
   // Type A (osc) OR Type B (joint mag) OR Type C (single-swing).
   // Intent gates B/C only; oscillators keep updating (no ClearCountingState).
+  // HNP!=CONTROL gates Type A only; B/C keep running.
   const bool suppress_bc = context.lane_change_intent_active;
+  const bool suppress_type_a = context.suppress_type_a;
   dbg->intent_suppress_bc = suppress_bc;
+  dbg->type_a_suppressed = suppress_type_a;
 
-  const bool warn_heading = dbg->heading.warn;
-  const bool warn_lat = dbg->lat.warn;
-  const bool warn_corner_osc = dbg->corner.warn;
-  const bool warn_yaw_osc = dbg->yaw.warn;
+  const bool warn_heading = dbg->heading.warn && !suppress_type_a;
+  const bool warn_lat = dbg->lat.warn && !suppress_type_a;
+  const bool warn_corner_osc = dbg->corner.warn && !suppress_type_a;
+  const bool warn_yaw_osc = dbg->yaw.warn && !suppress_type_a;
   const bool warn_corner_mag = dbg->corner_mag_warn;
   const bool warn_yaw_mag = dbg->yaw_mag_warn;
   const bool warn_osc =
@@ -471,10 +474,10 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
   const bool warn_single_swing = warn_single_swing_raw && !suppress_bc;
   dbg->or_warn = warn_osc || warn_mag_both || warn_single_swing;
 
-  const bool brake_heading = dbg->heading.brake_gate;
-  const bool brake_lat = dbg->lat.brake_gate;
-  const bool brake_corner_osc = dbg->corner.brake_gate;
-  const bool brake_yaw_osc = dbg->yaw.brake_gate;
+  const bool brake_heading = dbg->heading.brake_gate && !suppress_type_a;
+  const bool brake_lat = dbg->lat.brake_gate && !suppress_type_a;
+  const bool brake_corner_osc = dbg->corner.brake_gate && !suppress_type_a;
+  const bool brake_yaw_osc = dbg->yaw.brake_gate && !suppress_type_a;
   const bool brake_corner_mag = dbg->corner_mag_brake && !suppress_bc;
   const bool brake_yaw_mag = dbg->yaw_mag_brake && !suppress_bc;
   const bool any_brake_gate = brake_heading || brake_lat || brake_corner_osc ||
