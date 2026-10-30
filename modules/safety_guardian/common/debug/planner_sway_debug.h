@@ -57,6 +57,8 @@ struct PlannerSwayDebug {
   bool single_swing_warn = false;
   // True when LC / turn-signal intent is active → B/C suppressed; A still runs.
   bool intent_suppress_bc = false;
+  // True when HNP is not CONTROL (status!=3) → Type A osc does not fire.
+  bool type_a_suppressed = false;
   PlannerSwayChannelDebug heading;
   PlannerSwayChannelDebug lat;
   PlannerSwayChannelDebug corner;

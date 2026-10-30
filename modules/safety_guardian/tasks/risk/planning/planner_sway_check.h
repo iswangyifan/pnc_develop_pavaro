@@ -24,6 +24,9 @@ struct PlannerSwayContext {
   // LC PREPARE/ACTIVE, emergency pull-over LC stage, or exclusive turn signal.
   // When true, Check suppresses Type B/C only (Type A keeps updating).
   bool lane_change_intent_active = false;
+  // HNP_CONTROL (hnp_work_status==3) only: Type A osc can fire. Outside HNP,
+  // oscillators still update (B/C may use corner/yaw) but Type A is masked.
+  bool suppress_type_a = false;
   // Prefer raw planning.trajectory (not control_adjusted).
   const std::vector<WorldModelTrajectoryPoint>* planning_path = nullptr;
   double ego_front_offset_m = 6.521;

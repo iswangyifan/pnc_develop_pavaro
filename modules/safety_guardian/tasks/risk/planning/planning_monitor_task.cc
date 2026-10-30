@@ -10,6 +10,7 @@
 #include <string>
 
 #include "common/ego/ego_model.h"
+#include "common/input/hnp_status.h"
 #include "common/logger.h"
 #include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_evidence_builder.h"
@@ -206,6 +207,7 @@ PlannerSwayContext BuildSwayContext(const Frame& frame,
       IsExclusiveTurnSignalActive(frame)) {
     context.lane_change_intent_active = true;
   }
+  context.suppress_type_a = !IsHnpControl(frame.input_snapshot());
 
   const auto& primary = frame.primary_driver_model();
   context.planning_path = SelectSwayPlanningPath(primary);
