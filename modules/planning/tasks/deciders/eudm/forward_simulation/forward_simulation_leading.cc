@@ -6,7 +6,7 @@
 // FindLeadVehicleOnLeaderRefLine（领航参考线上的前车搜索）、 FindNearestLcSideObstacle（变道侧最近社会车辆）、
 // FindObstsLeadingVehicle（社会车辆的前车搜索）、 PrecomputeLeadVehicle（领航车 30 步轨迹预计算）、
 // ApplyVirtualObstacle（虚拟障碍物并入自车前车）。 成员函数声明仍全部保留在 forward_simulation.h；
-// 与主文件共享的 static/thread_local 成员（obstacle_groups_、plannig_start_point_、
+// 与主文件共享的 static 成员（obstacle_groups_、plannig_start_point_、
 // lead_vehicle_target_lane_id_、lead_precomputed_* 等）的定义保留在 forward_simulation.cc，这里通过头文件声明直接访问，行为与拆分前一致。
 // 几何判定（IsObstacleInFront 等）与 FindEgoLaneId 实现在 forward_simulation_util.cc。
 
@@ -43,7 +43,6 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
     second_leading_vehicle->first.clear();
     second_leading_vehicle->second = LonState(1e6, 0.0, 0.0);
   }
-  const double lateral_range = 0.8;
   // Build ego bounding box
   pnc::Vec2d ego_xy(initial_point.path_point().x(), initial_point.path_point().y());
   pnc::Box2d ego_box =
@@ -197,19 +196,13 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           }
           continue;
         }
-        // Also reject laterally-clear obstacles once the ego is alongside/past them (obs rear behind ego front):
-        // without this, a car being overtaken in the adjacent lane was picked as the leading vehicle on heading
-        // noise and braked hard on a negative gap (L4-41846). The wider margin keeps a 0.8~1.8 m band for the
-        // cut-in checks below, so genuinely cutting-in vehicles are still selected.
-        const double lateral_reject_margin = obs_sl_on_lane.start_s() < ego_sl_boundary.end_s()
-            ? lateral_range + 1.0 : lateral_range;
-        if (obs_sl_on_lane.start_l() >= ego_sl_boundary.end_l() + lateral_reject_margin ||
-            obs_sl_on_lane.end_l() <= ego_sl_boundary.start_l() - lateral_reject_margin) {
+        if ((obs_sl_on_lane.start_l() >= ego_sl_boundary.end_l() + in_front_tol ||
+            obs_sl_on_lane.end_l() <= ego_sl_boundary.start_l() - in_front_tol)) {
           if (FLAGS_enable_eudm_debug_print) {
             AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
                   << " group=" << kv.first << " why=lateral_out_of_ego_range obs_l=[" << obs_sl_on_lane.start_l()
                   << "," << obs_sl_on_lane.end_l() << "] ego_l=[" << ego_sl_boundary.start_l() << ","
-                  << ego_sl_boundary.end_l() << "] lat_range=" << lateral_reject_margin << " longi=" << longi_dist;
+                  << ego_sl_boundary.end_l() << "] lat_tol=" << in_front_tol << " longi=" << longi_dist;
           }
           continue;
         }

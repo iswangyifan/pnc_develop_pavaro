@@ -183,9 +183,6 @@ class ForwardSimulation {
   static std::shared_ptr<ReferenceLineInfo> ReachableGapLane(const std::shared_ptr<ReferenceLineInfo>& ref_line,
                                                              const pnc::Vec2d& start_xy);
 
-  // Lane id of the lead vehicle from obstacle_groups_ (empty if not found).
-  std::string FindLeadVehicleLaneId();
-
   // Lane id of the ego's nearest reference line excluding the platoon lane.
   std::string FindEgoLaneId(Frame* const frame, const pnc::Vec2d& ego_xy);
 
@@ -306,10 +303,6 @@ class ForwardSimulation {
 
   bool PrecomputeLeadVehicle(Frame* const frame, EudmScenario* const scenario);
 
-  bool IsObstacleOnLane(const std::string& lane_id, const std::vector<ProjectInfo>& project_infos);
-
-  ProjectInfo FindObstacleProjectionInfo(const std::string& lane_id, const std::vector<ProjectInfo>& project_infos);
-
   double WheelBaseEstimation(double length);
 
  private:
@@ -325,29 +318,28 @@ class ForwardSimulation {
   CandidateTrajectoryPoint plannig_start_point_;
   double wheel_base_ = 0.0;
 
-  // Cut-in detection memory: previous leading-vehicle distance/id, thread-local so parallel future sims do not
-  // race.
-  static thread_local double last_leading_s_;
-  static thread_local bool cut_in_active_;
-  static thread_local double cut_in_duration_;
-  static thread_local bool braking_comfort_;
+  // Cut-in detection memory: previous leading-vehicle distance/id (global cross-frame state).
+  static double last_leading_s_;
+  static bool cut_in_active_;
+  static double cut_in_duration_;
+  static bool braking_comfort_;
   // A pedestrian was the ego's leader at some step of this future: the ego must not accelerate for the rest of it.
-  static thread_local bool pedestrian_ahead_;
+  static bool pedestrian_ahead_;
   // Gap lateral track offset: once computed for an action, all later steps reuse it; reset each planning cycle.
-  static thread_local double lat_track_offset_;
+  static double lat_track_offset_;
 
   // Per-lateral-behavior cut-in state/timer for a cut-in seen at the lay1 first step of the previous forward sim
   // (recovery via the shared cut_in_active_/cut_in_duration_ mechanism).
   static std::unordered_map<int, bool> first_step_cut_in_active_;
   static std::unordered_map<int, double> first_step_cut_in_duration_;
   // Whether the ego's leading vehicle is faster than ego (ApplyCutInAdaptation).
-  static thread_local bool leading_vehicle_faster_;
+  static bool leading_vehicle_faster_;
   // Previous leading vehicle id, for cut-in detection on id change.
-  static thread_local std::string last_leading_id_;
+  static std::string last_leading_id_;
 
   // Sharp/U-turn lock state and recovery frame counter.
-  static thread_local bool sharp_turn_active_;
-  static thread_local int sharp_turn_recovery_counter_;
+  static bool sharp_turn_active_;
+  static int sharp_turn_recovery_counter_;
 
   static std::string lead_vehicle_target_lane_id_;
 
@@ -356,17 +348,16 @@ class ForwardSimulation {
 
   static std::unordered_map<int, bool> first_step_processed_;
 
-  // Thread-local: each worker thread gets its own copy to avoid data races
-  static thread_local std::unordered_map<std::string, std::vector<ObstacleInfo>>
+  // Global cross-frame state (forward simulation is single-threaded).
+  static std::unordered_map<std::string, std::vector<ObstacleInfo>>
       obstacle_groups_;
-  static thread_local std::vector<pnc::PathPoint> shifted_path_;
   // Ego's lateral offset on the platoon leader ref line (ClosedLoopSimulate), fallback for inferring the leader's
   // turn direction.
-  static thread_local double ego_platoon_l_;
+  static double ego_platoon_l_;
   // Leader turn direction this cycle, latched from its turn signal with a hold after the signal switches off.
-  static thread_local pnc::TurnSignal lc_turn_dir_;
+  static pnc::TurnSignal lc_turn_dir_;
   // Wall-clock time lc_turn_dir_ was last refreshed (implements the hold).
-  static thread_local double lc_turn_dir_last_seen_time_;
+  static double lc_turn_dir_last_seen_time_;
   static std::unordered_map<std::string, bool> obs_is_static_;
 
   // Lead-vehicle precomputation step (only the fields used when applying it).

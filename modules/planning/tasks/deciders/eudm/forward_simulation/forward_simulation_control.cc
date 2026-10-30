@@ -6,7 +6,7 @@
 // 横向的单步推进， ego 与社会车辆共用）以及 ApplyCutInAdaptation、LimitLongitudinalControlEgo/Social、 SteerAngleRateLimit（含 kSteerRate
 // 查表）、LimitLateralControl、 LimitLateralControlNoRate、ComputeLcObstacleAvoidanceSteerAndAcc、
 // SetEgoSimulationParams。 成员函数声明仍全部保留在 forward_simulation.h；
-// 本文件与主文件共享的 static/thread_local 成员（pedestrian_ahead_、braking_comfort_、
+// 本文件与主文件共享的 static 成员（pedestrian_ahead_、braking_comfort_、
 // cut_in_active_、last_leading_s_、wheel_base_ 等）的定义保留在 forward_simulation.cc，这里通过头文件声明直接访问，行为与拆分前一致。
 // kSteerRate 三张表原为主文件命名空间级 constexpr（内部链接），只被 SteerAngleRateLimit 使用，随函数一起搬入本文件。
 

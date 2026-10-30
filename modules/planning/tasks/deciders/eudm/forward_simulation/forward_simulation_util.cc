@@ -8,8 +8,6 @@
 // 这里只是把定义集中到本文件。
 // 2) 无状态小工具成员函数（PredictionXYAt、FindEgoLaneId、IsLatLonSequence、 GetTargetRefLine、WheelBaseEstimation），声明仍在
 // forward_simulation.h。
-// 3) 文件末尾集中放置了三个当前无调用点的死代码成员函数 （FindLeadVehicleLaneId、IsObstacleOnLane、FindObstacleProjectionInfo），带 "死代码（TODO:
-// 待清理）" 标记区块，清理步骤见该处注释。
 
 #include "tasks/deciders/eudm/forward_simulation/forward_simulation.h"
 
@@ -273,38 +271,6 @@ double ForwardSimulation::WheelBaseEstimation(double length) {
   constexpr double kWheelBaseRatio = 0.6;
   constexpr double kMaxWheelBase = 6.0;
   return std::min(length * kWheelBaseRatio, kMaxWheelBase);
-}
-
-// ==================== 死代码（TODO: 待清理）====================
-// 以下 3 个成员函数经全模块 grep 确认零调用者，仅保留实现以维持链接。
-// 清理方法：删除本区块的全部函数定义，并同步删除 forward_simulation.h 中 FindLeadVehicleLaneId / IsObstacleOnLane /
-// FindObstacleProjectionInfo 的声明 （以及不再被引用的 shifted_path_ 成员，forward_simulation.h 与 forward_simulation.cc 中的定义）。
-// 删除后无需改动其它代码。
-
-std::string ForwardSimulation::FindLeadVehicleLaneId() {
-  if (!LeadVehicle::Instance()->is_valided()) return "";
-  const std::string lead_id = LeadVehicle::Instance()->obstacle_ptr()->id();
-  for (const auto& kv : obstacle_groups_) {
-    for (const auto& obs : kv.second) {
-      if (obs.obst_id == lead_id && !obs.is_ego) return kv.first;
-    }
-  }
-  return "";
-}
-
-bool ForwardSimulation::IsObstacleOnLane(const std::string& lane_id, const std::vector<ProjectInfo>& project_infos) {
-  for (const auto& pi : project_infos) {
-    if (lane_id == pi.lane_id) return true;
-  }
-  return false;
-}
-
-ProjectInfo ForwardSimulation::FindObstacleProjectionInfo(const std::string& lane_id, const std::vector<ProjectInfo>& project_infos) {
-  for (const auto& pi : project_infos) {
-    if (lane_id == pi.lane_id) return pi;
-  }
-  ProjectInfo project_info;
-  return project_info;
 }
 }  // namespace planning
 }  // namespace deepway
