@@ -50,6 +50,7 @@ DECLARE_double(replan_longitudinal_distance_threshold);
 DECLARE_double(replan_lateral_distance_threshold);
 DECLARE_uint64(trajectory_stitching_preserved_length);
 DECLARE_uint64(max_stitcher_trajectory_size);
+DECLARE_bool(ignore_safety_request_in_stitcher);
 DECLARE_double(speed_lon_decision_horizon);
 
 // parameters for trajectory planning

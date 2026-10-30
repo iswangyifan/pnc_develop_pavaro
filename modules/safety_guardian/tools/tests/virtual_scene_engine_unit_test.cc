@@ -4,7 +4,9 @@
 
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <string>
+#include <unordered_map>
 
 #include "perception_obstacle.pb.h"
 #include "virtual_scene/virtual_scene_engine.h"
@@ -740,6 +742,54 @@ void TestWorldConstantVelocityAbsolute() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
+namespace deepway {
+namespace safety_guardian {
+
+void AddSubscribedObstacle(pnc::PredictionObstacles* msg, int32_t id) {
+  auto* obstacle = msg->add_prediction_obstacle();
+  obstacle->mutable_perception_obstacle()->set_id(id);
+}
+
+void TestAppendSubscribedVirtualObstacles() {
+  pnc::PredictionObstacles input;
+  input.mutable_header()->set_timestamp_sec(12.5);
+  AddSubscribedObstacle(&input, 99991);
+  AddSubscribedObstacle(&input, 800123);
+  AddSubscribedObstacle(&input, 99990);  // view-only shifted lead
+  AddSubscribedObstacle(&input, std::numeric_limits<int32_t>::max());
+
+  pnc::PredictionObstacles dest;
+  std::unordered_map<uint32_t, double> times;
+  times[99991] = 3.0;  // locally made obstacle stays untouched
+  AddSubscribedObstacle(&dest, 99991);
+  const int appended = AppendSubscribedVirtualObstacles(input, &dest, &times);
+
+  ExpectTrue(appended == 2, "skip shifted lead and overflowing id");
+  ExpectTrue(dest.prediction_obstacle_size() == 3,
+             "subscribed obstacles appended after local ones");
+  ExpectTrue(dest.prediction_obstacle(1).perception_obstacle().id() == 1099991,
+             "subscribed scene id offset by 1000000");
+  ExpectTrue(dest.prediction_obstacle(2).perception_obstacle().id() == 1800123,
+             "subscribed lateral-offset id offset by 1000000");
+  ExpectNear(times[1099991], 12.5, 1.0e-9,
+             "subscribed measurement time from message header");
+  ExpectNear(times[99991], 3.0, 1.0e-9, "local measurement time kept");
+}
+
+void TestPublishedModuleNameTag() {
+  VirtualSceneTick tick;
+  perception_em_msgs::msg::PredictionObstacles published;
+  FillVirtualPredictionMsg(tick, 1, &published, "virtual_scene@1_2");
+  ExpectTrue(published.common_header().module_name() == "virtual_scene@1_2",
+             "publisher tag written to module_name");
+  FillVirtualPredictionMsg(tick, 2, &published);
+  ExpectTrue(published.common_header().module_name() == "virtual_scene",
+             "default module_name unchanged");
+}
+
+}  // namespace safety_guardian
+}  // namespace deepway
+
 int main() {
   deepway::safety_guardian::TestOnTimeSpawnsConstantVelocity();
   deepway::safety_guardian::TestHazardRisingEdge();
@@ -763,6 +813,8 @@ int main() {
   deepway::safety_guardian::TestLiveBrakeDoesNotSlowSpawnMotion();
   deepway::safety_guardian::TestWorldMoveToIndependentOfEgoCoast();
   deepway::safety_guardian::TestWorldConstantVelocityAbsolute();
+  deepway::safety_guardian::TestAppendSubscribedVirtualObstacles();
+  deepway::safety_guardian::TestPublishedModuleNameTag();
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures
               << " virtual scene tests failed." << std::endl;

@@ -79,6 +79,8 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
       const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg);
   void map_mark_info_callback(
       const std::shared_ptr<map_info_msgs::msg::MapMarkInfo>& msg);
+  void virtual_prediction_callback(
+      const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg);
   void TickVirtualScene(deepway::safety_guardian::InputSnapshot* snapshot,
                         const deepway::pnc::LeadVehicle* debug_lead);
 
@@ -110,6 +112,8 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
       perception_em_msgs::msg::OccObstacles>> sub_occ_obstacles_;
   std::shared_ptr<::apollo::os::computing::Subscriber<
       map_info_msgs::msg::MapMarkInfo>> sub_map_mark_info_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<
+      perception_em_msgs::msg::PredictionObstacles>> sub_virtual_prediction_;
 
   // Publisher
   std::shared_ptr<::apollo::os::computing::Publisher<
@@ -146,6 +150,9 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
   bool virtual_scene_offset_enabled_ = false;
   bool debug_lead_offset_enabled_ = false;
   uint32_t virtual_scene_seq_ = 0;
+  // Header module_name on our virtual-scene output, unique per process, so
+  // the virtual-scene subscriber drops our own messages.
+  std::string virtual_scene_publisher_tag_;
 
   // Thread-safe input snapshot
   deepway::safety_guardian::InputSnapshot input_snapshot_;

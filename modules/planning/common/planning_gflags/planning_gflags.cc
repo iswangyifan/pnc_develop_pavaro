@@ -87,6 +87,9 @@ DEFINE_double(replan_lateral_distance_threshold, 0.5,
 DEFINE_uint64(trajectory_stitching_preserved_length, 20,
               "preserved points number in trajectory stitching");
 DEFINE_uint64(max_stitcher_trajectory_size, 50, "max stitcher trajectory size.");
+DEFINE_bool(ignore_safety_request_in_stitcher, false,
+    "Debug only: stitcher ignores safety/safety_guardian steering and brake "
+    "requests, so safety_guardian tracking test can follow planning in closed loop.");
 
 
 DEFINE_double(speed_lon_decision_horizon, 200.0,

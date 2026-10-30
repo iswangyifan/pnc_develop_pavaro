@@ -178,6 +178,9 @@ struct InputSnapshot {
   // Mixed batches retain each object's measurement time, independently of
   // the common message header (spawned and offset-copy times may differ).
   std::unordered_map<uint32_t, double> virtual_prediction_measurement_times;
+  // Last /pnc/safety/virtual_scene/prediction from another publisher (e.g. a
+  // replayed bag); merged into virtual_prediction_snapshot each tick.
+  pnc::PredictionObstacles subscribed_virtual_prediction_snapshot;
 };
 
 }  // namespace safety_guardian
