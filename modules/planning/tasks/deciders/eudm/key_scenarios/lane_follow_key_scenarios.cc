@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <map>
+#include <unordered_map>
 
 #include "common/logger/logger.h"
 #include "common/math/vec2d.h"
@@ -425,6 +426,16 @@ void LaneFollowKeyScenarios::FilterObstacles(Frame* const frame) {
        it != obstacle_acc_estimators_.end();) {
     if (filtered_obstcles_.find(it->first) == filtered_obstcles_.end()) {
       it = obstacle_acc_estimators_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+
+  // Same for the target-lane latches.
+  for (auto it = target_lane_latches_.begin();
+       it != target_lane_latches_.end();) {
+    if (filtered_obstcles_.find(it->first) == filtered_obstcles_.end()) {
+      it = target_lane_latches_.erase(it);
     } else {
       ++it;
     }
@@ -1408,6 +1419,8 @@ LaneFollowKeyScenarios::ObstacleTargetLaneID(
 
   std::string nearest_lane_id;
   double min_l = std::numeric_limits<double>::infinity();
+  // |l| of every candidate lane (|l| < 3.0 m), reused by the latch decision below.
+  std::unordered_map<std::string, double> cand_l;
   for (const auto& ref_line_info : frame->GetReferenceLineInfos()) {
     if (ref_line_info->reference_line().id() == platoon_lane_id) continue;
     pnc::SLPoint sl;
@@ -1425,12 +1438,54 @@ LaneFollowKeyScenarios::ObstacleTargetLaneID(
             << ref_line_info->reference_line().id()
             << " sl.l=" << sl.l();
     }
-    if (std::fabs(sl.l()) < min_l && std::fabs(sl.l()) < 3.0) {
-      min_l = std::fabs(sl.l());
-      nearest_lane_id = ref_line_info->reference_line().id();
+    const double abs_l = std::fabs(sl.l());
+    if (abs_l < 3.0) {
+      cand_l[ref_line_info->reference_line().id()] = abs_l;
+      if (abs_l < min_l) {
+        min_l = abs_l;
+        nearest_lane_id = ref_line_info->reference_line().id();
+      }
     }
   }
-  return nearest_lane_id.empty() ? platoon_lane_id : nearest_lane_id;
+
+  if (nearest_lane_id.empty()) { return platoon_lane_id; }
+  return LatchTargetLane(obstacle->id(), nearest_lane_id, cand_l);
+}
+
+std::string LaneFollowKeyScenarios::LatchTargetLane(
+    const std::string& obs_id,
+    const std::string& argmin_lane_id,
+    const std::unordered_map<std::string, double>& cand_l) {
+  // 跨线车到两条参考线的距离只差几厘米，逐帧 argmin 会每帧翻。非对称阈值：进入新车道只需近
+  // kLaneSwitchHysteresis，退回刚放弃的车道则要求 kLaneSwitchBackHysteresis 的优势，
+  // 否则感知噪声就能把它翻回去。
+  constexpr double kLaneSwitchHysteresis = 0.2;       // m
+  constexpr double kLaneSwitchBackHysteresis = 0.4;  // m
+  auto& latch = target_lane_latches_[obs_id];
+  // 首次锁定，或 argmin 就是当前锁定车道（最常见）：直接采纳。
+  // 锁定车道已不在候选集（车已离开它 3 m 以上）时也直接采纳：此时已不存在迟滞意义。
+  if (latch.lane_id.empty() || argmin_lane_id == latch.lane_id ||
+      cand_l.find(latch.lane_id) == cand_l.end()) {
+    if (!latch.lane_id.empty() && argmin_lane_id != latch.lane_id) {
+      latch.left_lane = latch.lane_id;
+    }
+    latch.lane_id = argmin_lane_id;
+    return latch.lane_id;
+  }
+  const double advantage = cand_l.at(latch.lane_id) - cand_l.at(argmin_lane_id);
+  const bool is_back = argmin_lane_id == latch.left_lane;
+  const double need = is_back ? kLaneSwitchBackHysteresis : kLaneSwitchHysteresis;
+  if (advantage < need) {
+    return latch.lane_id;
+  }
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/KeyScenarios] ObstacleTargetLaneID switch obs=" << obs_id
+          << " " << latch.lane_id << " -> " << argmin_lane_id
+          << " adv=" << advantage << " back=" << is_back;
+  }
+  latch.left_lane = latch.lane_id;
+  latch.lane_id = argmin_lane_id;
+  return latch.lane_id;
 }
 
 // 从 TruckModelOptimizerOSQP::SmoothKappa 迁移（优化器原函数仍保留）：窗口均值 + dkappa 限速 + 幅值限（0.03）。

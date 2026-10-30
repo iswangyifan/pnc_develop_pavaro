@@ -80,21 +80,20 @@ void CleanTruckTrailerBindings(Frame* const frame) {
 }
 }  // namespace
 
-thread_local std::unordered_map<std::string, std::vector<ForwardSimulation::ObstacleInfo>> ForwardSimulation::obstacle_groups_;
-thread_local std::vector<pnc::PathPoint> ForwardSimulation::shifted_path_;
-thread_local double ForwardSimulation::last_leading_s_ = std::numeric_limits<double>::max();
-thread_local bool ForwardSimulation::cut_in_active_ = false;
-thread_local bool ForwardSimulation::braking_comfort_ = false;
-thread_local bool ForwardSimulation::pedestrian_ahead_ = false;
-thread_local double ForwardSimulation::lat_track_offset_ = 0.0;
-thread_local double ForwardSimulation::ego_platoon_l_ = 0.0;
-thread_local pnc::TurnSignal ForwardSimulation::lc_turn_dir_ = pnc::TurnSignal::TURN_NONE;
-thread_local double ForwardSimulation::lc_turn_dir_last_seen_time_ = -std::numeric_limits<double>::max();
-thread_local double ForwardSimulation::cut_in_duration_ = 0.0;
-thread_local bool ForwardSimulation::leading_vehicle_faster_ = false;
-thread_local bool ForwardSimulation::sharp_turn_active_ = false;
-thread_local int ForwardSimulation::sharp_turn_recovery_counter_ = 0;
-thread_local std::string ForwardSimulation::last_leading_id_;
+std::unordered_map<std::string, std::vector<ForwardSimulation::ObstacleInfo>> ForwardSimulation::obstacle_groups_;
+double ForwardSimulation::last_leading_s_ = std::numeric_limits<double>::max();
+bool ForwardSimulation::cut_in_active_ = false;
+bool ForwardSimulation::braking_comfort_ = false;
+bool ForwardSimulation::pedestrian_ahead_ = false;
+double ForwardSimulation::lat_track_offset_ = 0.0;
+double ForwardSimulation::ego_platoon_l_ = 0.0;
+pnc::TurnSignal ForwardSimulation::lc_turn_dir_ = pnc::TurnSignal::TURN_NONE;
+double ForwardSimulation::lc_turn_dir_last_seen_time_ = -std::numeric_limits<double>::max();
+double ForwardSimulation::cut_in_duration_ = 0.0;
+bool ForwardSimulation::leading_vehicle_faster_ = false;
+bool ForwardSimulation::sharp_turn_active_ = false;
+int ForwardSimulation::sharp_turn_recovery_counter_ = 0;
+std::string ForwardSimulation::last_leading_id_;
 std::unordered_map<std::string, bool> ForwardSimulation::obs_is_static_;
 std::string ForwardSimulation::lead_vehicle_target_lane_id_;
 std::unordered_map<int, bool> ForwardSimulation::first_step_cut_in_active_;
@@ -110,7 +109,7 @@ int ForwardSimulation::lead_precomputed_step_index_ = 0;
 
 ForwardSimulation::ForwardSimulation(const ForwardSimulationConfig& config, const std::shared_ptr<PlanningInternal>& internal)
     : config_(config), internal_(internal) {
-  // 这两个是按横向行为（lat_key）存储的全局（非 thread_local）跨帧状态，初始化应在 eudm 建立时（EUDM::Init 里构造本对象）完成，而不是每帧的 SimulationInit 里重置。
+  // 这两个是按横向行为（lat_key）存储的全局跨帧状态，初始化应在 eudm 建立时（EUDM::Init 里构造本对象）完成，而不是每帧的 SimulationInit 里重置。
   first_step_cut_in_active_.clear();
   first_step_cut_in_duration_.clear();
 }
@@ -405,6 +404,7 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame, EudmScenario* con
   scenario->add_ego_trajectory()->CopyFrom(plannig_start_point_);
 
   obstacle_groups_.clear();
+  lead_vehicle_target_lane_id_.clear();
   for (int i = 0; i < scenario->key_obstacles_size(); ++i) {
     KeyObstacle* obst = scenario->mutable_key_obstacles(i);
     const auto& perception_obst = obst->obstacle();
@@ -505,9 +505,14 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame, EudmScenario* con
 }
 
 bool ForwardSimulation::SimulateOneFuture(Frame* const frame, Future* const future) {
-  // Reset per-future state at the start of each future.
   pedestrian_ahead_ = false;
   lat_track_offset_ = 0.0;
+  braking_comfort_ = false;
+  cut_in_active_ = false;
+  cut_in_duration_ = 0.0;
+  leading_vehicle_faster_ = false;
+  last_leading_id_.clear();
+  last_leading_s_ = std::numeric_limits<double>::max();
   // 整个动作序列（第 1 层起，第 0 层是正在执行的动作）仿真结束时的相对时刻，供追及门控换算剩余仿真时间。
   {
     double total_duration = 0.0;
