@@ -84,7 +84,7 @@ double CACCController::ComputeAcceleration(double v_ego, double v_obs,
   }
 
   double s_error = effective_s_desired - s_gap;
-  s_error = std::clamp(s_error, -15.0, 60.0);
+  s_error = std::clamp(s_error, params_.s_error_lower_bound, 60.0);
   double a_position = -kP * s_error;
 
   const double kGapBlendStart = 1.5 * s_desired;
