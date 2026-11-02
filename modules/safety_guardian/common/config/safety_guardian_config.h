@@ -234,6 +234,17 @@ struct PredictionObstacleProcessingConfig {
   double frenet_fit_max_heading_diff_deg = 40.0;
   double frenet_fit_heading_resume_deg = 15.0;
   double frenet_fit_heading_resume_hold_sec = 1.4;
+  // History heading regression gives the target yaw rate. A moving target
+  // angled to the ego path by >= yaw_rate_min_relative_heading_deg with a
+  // confident |yaw rate| >= yaw_rate_min_abs_degps replaces the straight-line
+  // history prediction with constant turn rate: turning toward parallel stops
+  // at parallel, turning away is capped at perpendicular.
+  bool yaw_rate_prediction_enabled = true;
+  double yaw_rate_fit_residual_gate_deg = 3.0;
+  double yaw_rate_min_abs_degps = 3.0;
+  double yaw_rate_min_relative_heading_deg = 5.0;
+  // Body heading vs fitted motion direction above this rejects the fit.
+  double yaw_rate_max_heading_motion_diff_deg = 30.0;
   // History classification is independent of fitted_min_displacement_m.
   double history_static_speed_mps = 0.2;
   double history_moving_speed_mps = 0.5;
@@ -242,7 +253,7 @@ struct PredictionObstacleProcessingConfig {
   double history_fit_residual_gate_m = 0.3;
   double history_max_sample_gap_sec = 0.5;
   double history_max_dimension_change_m = 0.5;
-  double history_max_dimension_change_ratio = 0.1;
+  double history_max_dimension_change_ratio = 0.2;
   double history_pose_max_extrapolation_sec = 0.1;
   std::size_t history_static_confirm_samples = 3;
   std::size_t history_moving_confirm_samples = 3;
@@ -621,6 +632,11 @@ struct PredictionObstacleCollisionConfig {
   // YawRatePredictedTrajectory body-overlap horizon (s). Actual yaw-rate pass
   // uses min(future_trajectory_horizon_sec, this). <=0 disables that pass.
   double yaw_rate_collision_horizon_sec = 2.0;
+  // A collision found only on the YawRatePredictedTrajectory may upgrade
+  // severity (IMMINENT / control) only within this TTC (s); later ones up to
+  // yaw_rate_collision_horizon_sec stay warning-only. Constant-yaw-rate
+  // extrapolation is unreliable further out (e.g. tight curves).
+  double yaw_rate_upgrade_horizon_sec = 2.0;
   double min_future_trajectory_probability = 0.05;
   // Obstacle future motion for body-overlap:
   // true  = kinematic (v, a) from the current state

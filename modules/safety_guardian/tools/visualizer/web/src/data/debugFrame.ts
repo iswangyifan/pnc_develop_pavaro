@@ -117,6 +117,10 @@ export interface CollisionInfoDebug {
   path_s?: number | null;
   contact_body?: string | null;
   decision_stage?: string | null;
+  yaw_rate_relieved?: boolean | null;
+  yaw_rate_relieved_ttc_sec?: number | null;
+  predicted_ttc_sec?: number | null;
+  yaw_rate_ttc_sec?: number | null;
 }
 
 export interface ObstacleRegionDebug {
@@ -134,8 +138,36 @@ export interface ObstacleRegionDebug {
   right_front_cut_in_area?: boolean | null;
 }
 
+export type HistoryFitDebug = {
+  valid: boolean;
+  in_roi: boolean;
+  truncated: boolean;
+  mode: string;
+  reason: string;
+  reference_id: string;
+  reference_type: string;
+  reference_timestamp_sec: number;
+  s_dot: number;
+  l_dot: number;
+  s_residual_m: number;
+  l_residual_m: number;
+  span_sec: number;
+  roi_rear_s: number;
+  roi_front_s: number;
+  roi_half_width_m: number;
+  heading_diff_deg?: number | null;
+  motion_model?: string;
+  yaw_rate_radps?: number | null;
+  relative_heading_deg?: number | null;
+  history: (Point2D & { t: number; s: number; l: number })[];
+  reference: (Point2D & { t: number; s: number; l: number })[];
+  prediction: (Point2D & { t: number; s: number; l: number })[];
+};
+
 export interface ObstacleDebug {
   tangential_accel_mps2?: number | null;
+  history_yaw_rate_radps?: number | null;
+  history_yaw_rate_residual_rad?: number | null;
   req_decel_mps2?: number | null;
   collision_prediction_source?: string;
   collision_prediction_reason?: string;
@@ -164,28 +196,8 @@ export interface ObstacleDebug {
   fitted_heading?: number | null;
   has_measurement_timestamp?: boolean;
   measurement_timestamp_sec?: number | null;
-  frenet_fit?: {
-    valid: boolean;
-    in_roi: boolean;
-    truncated: boolean;
-    mode: string;
-    reason: string;
-    reference_id: string;
-    reference_type: string;
-    reference_timestamp_sec: number;
-    s_dot: number;
-    l_dot: number;
-    s_residual_m: number;
-    l_residual_m: number;
-    span_sec: number;
-    roi_rear_s: number;
-    roi_front_s: number;
-    roi_half_width_m: number;
-    heading_diff_deg?: number | null;
-    history: (Point2D & { t: number; s: number; l: number })[];
-    reference: (Point2D & { t: number; s: number; l: number })[];
-    prediction: (Point2D & { t: number; s: number; l: number })[];
-  };
+  frenet_fit?: HistoryFitDebug;
+  yaw_rate_fit?: HistoryFitDebug;
   has_fitted_direction?: boolean | null;
   direction_source?: string | null;
   history_ego_frame?: Point2D[];

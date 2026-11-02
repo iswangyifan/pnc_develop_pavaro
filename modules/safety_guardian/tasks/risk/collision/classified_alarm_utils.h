@@ -834,6 +834,29 @@ inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
   params->obstacle_collision = &config.prediction_obstacle_collision;
 }
 
+// Body-collision TTC trusted for severity upgrades: the main (PREDICTED) ego
+// trajectory hit at any TTC, the ego yaw-rate trajectory hit only within
+// collision.yaw_rate_upgrade_horizon_sec. collision_info filled outside the
+// dual-trajectory evaluator (no per-trajectory TTC) keeps ttc_sec.
+inline double CollisionUpgradeTtcSec(const WorldModelObstacle& obstacle,
+                                     const TtcAndDecelProximityParams& params) {
+  constexpr double kUnset = 1.0e8;
+  const auto& collision = obstacle.collision_info;
+  if (!collision.has_collision) return collision.ttc_sec;
+  if (!(collision.predicted_ttc_sec < kUnset) &&
+      !(collision.yaw_rate_ttc_sec < kUnset)) {
+    return collision.ttc_sec;
+  }
+  const double yaw_limit = params.obstacle_collision != nullptr
+      ? params.obstacle_collision->yaw_rate_upgrade_horizon_sec
+      : std::numeric_limits<double>::infinity();
+  double ttc = collision.predicted_ttc_sec;
+  if (collision.yaw_rate_ttc_sec <= yaw_limit) {
+    ttc = std::min(ttc, collision.yaw_rate_ttc_sec);
+  }
+  return ttc;
+}
+
 inline bool HasCurrentLateralOverlap(const WorldModelObstacle& obstacle,
                                      const TtcAndDecelProximityParams& params) {
   return HasCurrentLateralOverlap(obstacle, params.ego_half_width_m,
@@ -943,11 +966,16 @@ inline RiskSeverity GradeTtcAndDecelProximity(
   if (!inside_ds && !collision && !soft_near && !independent_decel) {
     return RiskSeverity::WARNING;
   }
+  // Upgrades only trust collision TTCs inside the yaw-rate upgrade horizon;
+  // a later yaw-rate-only hit still produced the warning above.
+  const double upgrade_ttc = obstacle.collision_info.has_collision
+                                 ? CollisionUpgradeTtcSec(obstacle, params)
+                                 : ttc;
   const bool side_ttc_ok =
       lateral_overlap || !std::isfinite(params.side_upgrade_max_ttc_sec) ||
       params.side_upgrade_max_ttc_sec < 0.0 ||
-      (std::isfinite(ttc) && ttc >= 0.0 &&
-       ttc <= params.side_upgrade_max_ttc_sec);
+      (std::isfinite(upgrade_ttc) && upgrade_ttc >= 0.0 &&
+       upgrade_ttc <= params.side_upgrade_max_ttc_sec);
   const bool oncoming = IsOncomingObstacle(obstacle, ego);
   const double ttc_threshold =
       oncoming ? params.oncoming_imminent_ttc_sec : params.imminent_ttc_sec;
@@ -960,11 +988,12 @@ inline RiskSeverity GradeTtcAndDecelProximity(
       has_req && req >= params.hard_brake_decel_mps2;
   const bool ttc_hit = (collision || soft_near) &&
                        std::isfinite(ttc_threshold) && ttc_threshold >= 0.0 &&
-                       ttc <= ttc_threshold;
+                       upgrade_ttc <= ttc_threshold;
   const RiskSeverity severity =
       (gap_hit || decel_hit || ttc_hit) ? RiskSeverity::IMMINENT
                                         : RiskSeverity::WARNING;
   AINFO << "fcw grade id=" << obstacle.id << " ttc=" << ttc
+        << " upgrade_ttc=" << upgrade_ttc
         << " warning_ttc=" << params.warning_ttc_sec
         << " imminent_ttc=" << params.imminent_ttc_sec
         << " gap_inside_ds=" << (inside_ds ? "Y" : "N")

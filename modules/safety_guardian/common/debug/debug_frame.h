@@ -135,6 +135,10 @@ struct DebugCollisionInfo {
   double future_lateral_overlap_m = 0.0;
   std::string decision_stage;
   std::string trajectory_source = "UNKNOWN";
+  bool yaw_rate_relieved = false;
+  double yaw_rate_relieved_ttc_sec = 1.0e9;
+  double predicted_ttc_sec = 1.0e9;
+  double yaw_rate_ttc_sec = 1.0e9;
 };
 
 struct DebugObstacleRegion {
@@ -191,9 +195,15 @@ struct DebugObstacle {
   double kalman_vy = 0.0;
   double fitted_heading = 0.0;
   double tangential_accel_mps2 = std::numeric_limits<double>::quiet_NaN();
+  // History heading-regression yaw rate (world, left positive); NaN unless
+  // the fit passed its residual / heading-motion gates.
+  double history_yaw_rate_radps = std::numeric_limits<double>::quiet_NaN();
+  double history_yaw_rate_residual_rad =
+      std::numeric_limits<double>::quiet_NaN();
   double req_decel_mps2 = std::numeric_limits<double>::quiet_NaN();
   DebugFrontGapProjection front_gap;
   FrenetFitDebug frenet_fit;
+  FrenetFitDebug yaw_rate_fit;
   bool has_fitted_direction = false;
   std::string direction_source;
   std::vector<DebugPoint2D> history_ego_frame;

@@ -227,6 +227,15 @@ struct WorldModelObstacle {
     // Dual-ego-trajectory merge: which ego traj produced this hit.
     EgoCollisionTrajectorySource trajectory_source =
         EgoCollisionTrajectorySource::UNKNOWN;
+    // Per ego trajectory body-collision TTC (1e9 = no hit / not evaluated);
+    // ttc_sec above is the earlier of the two. Severity upgrades trust the
+    // yaw-rate one only within collision.yaw_rate_upgrade_horizon_sec.
+    double predicted_ttc_sec = 1.0e9;
+    double yaw_rate_ttc_sec = 1.0e9;
+    // A primary-trajectory body collision (earliest TTC below) that the
+    // yaw-rate relief trajectory cancelled.
+    bool yaw_rate_relieved = false;
+    double yaw_rate_relieved_ttc_sec = 1.0e9;
   };
 
   // Basic identity and source.
@@ -292,6 +301,10 @@ struct WorldModelObstacle {
   double fitted_heading = 0.0;
   NativeSpeedKalmanResult speed_accel_filter;
   HistoryFitPrediction frenet_fit;
+  // 横摆角速度回正路径（自车系），只用于排除 frenet_fit/主轨迹算出的碰撞，
+  // 不参与产生碰撞；不满足条件时 valid=false，reason 记录原因。
+  HistoryFitPrediction yaw_rate_fit;
+  std::vector<PredictionTrajectory> yaw_rate_relief_trajectories;
   std::string collision_prediction_source;
   std::string collision_prediction_reason;
   std::vector<PredictionTrajectory> collision_prediction_trajectories;
@@ -309,6 +322,15 @@ struct WorldModelObstacle {
   bool has_fitted_direction = false;
   // 本帧实际采用的方向来源："native" | "kalman" | "fitted"。
   std::string direction_source;
+  // 历史朝向线性回归的横摆角速度（rad/s，左正），仅在历史方向有效、
+  // 朝向与运动方向一致且残差过门时有效。history_heading 为回归在最新
+  // 采样时刻的平滑朝向，history_reference_heading 为目标投影处自车路径
+  // 切向（无投影时 0），均为本帧自车系弧度。
+  bool has_history_yaw_rate = false;
+  double history_yaw_rate_radps = 0.0;
+  double history_yaw_rate_residual_rad = 0.0;
+  double history_heading = 0.0;
+  double history_reference_heading = 0.0;
   struct HistoryEgoPoint {
     double x = 0.0;
     double y = 0.0;

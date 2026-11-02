@@ -5054,6 +5054,20 @@ function drawFrame(
         drawDot(layers.prediction, center, transform, color, 5);
       }
     });
+    // Yaw-rate relief path: only cancels collisions of the fit above.
+    frame.prediction_obstacles.forEach((obstacle) => {
+      const fit = obstacle.yaw_rate_fit;
+      if (fit == null || !fit.valid || fit.prediction.length < 2) return;
+      const relieved = obstacle.collision_info?.yaw_rate_relieved === true;
+      if (visibility.historyFit !== true && !relieved) return;
+      const color = 0x22c55e;
+      const points = fit.prediction.filter((p) =>
+        isFinitePoint(p) && p.t <= timeDomainHorizonSec + 1e-6);
+      drawTrajectoryDots(layers.prediction, points, transform, color, relieved ? 4 : 2.5, 0.95);
+      addLabel(layers.labels,
+        `${obstacle.id} YawRate ω=${(fit.yaw_rate_radps ?? 0).toFixed(2)}${relieved ? " 排除碰撞" : ""}`,
+        fit.prediction[0], transform, color, 8, 26);
+    });
   }
   if (visibility.prediction) {
     const snapshotHorizonSec = predictionHorizonSec(frame);

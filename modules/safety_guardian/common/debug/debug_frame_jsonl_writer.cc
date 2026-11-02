@@ -86,7 +86,8 @@ void WriteFrenetFit(const FrenetFitDebug& fit, std::ostream* output) {
           << ",\"mode\":\"" << JsonEscape(fit.mode)
           << "\",\"reason\":\"" << JsonEscape(fit.reason)
           << "\",\"reference_id\":\"" << JsonEscape(fit.reference_id)
-          << "\",\"reference_type\":\"" << JsonEscape(fit.reference_type) << "\"";
+          << "\",\"reference_type\":\"" << JsonEscape(fit.reference_type)
+          << "\",\"motion_model\":\"" << JsonEscape(fit.motion_model) << "\"";
   auto number = [&](const char* key, double value) {
     *output << ",\"" << key << "\":";
     WriteNumber(value, output);
@@ -98,6 +99,8 @@ void WriteFrenetFit(const FrenetFitDebug& fit, std::ostream* output) {
   number("roi_rear_s", fit.roi_rear_s); number("roi_front_s", fit.roi_front_s);
   number("roi_half_width_m", fit.roi_half_width_m);
   number("heading_diff_deg", fit.heading_diff_deg);
+  number("yaw_rate_radps", fit.yaw_rate_radps);
+  number("relative_heading_deg", fit.relative_heading_deg);
   auto points =[&](const char* key, const std::vector<FrenetFitPoint>& values) {
     *output << ",\"" << key << "\":[";
     for (std::size_t i = 0; i < values.size(); ++i) {
@@ -217,7 +220,16 @@ void WriteCollisionInfo(const DebugCollisionInfo& collision,
   *output << ",\"contact_body\":\"" << JsonEscape(collision.contact_body)
           << "\",\"decision_stage\":\"" << JsonEscape(collision.decision_stage)
           << "\",\"trajectory_source\":\""
-          << JsonEscape(collision.trajectory_source) << "\"}";
+          << JsonEscape(collision.trajectory_source) << "\""
+          << ",\"yaw_rate_relieved\":"
+          << (collision.yaw_rate_relieved ? "true" : "false")
+          << ",\"yaw_rate_relieved_ttc_sec\":";
+  WriteNumber(collision.yaw_rate_relieved_ttc_sec, output);
+  *output << ",\"predicted_ttc_sec\":";
+  WriteNumber(collision.predicted_ttc_sec, output);
+  *output << ",\"yaw_rate_ttc_sec\":";
+  WriteNumber(collision.yaw_rate_ttc_sec, output);
+  *output << "}";
 }
 
 void WriteObstacleRegion(const DebugObstacleRegion& region,
@@ -275,10 +287,16 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     WriteNumber(obstacle.fitted_heading, output);
     *output << ",\"tangential_accel_mps2\":";
     WriteNumber(obstacle.tangential_accel_mps2, output);
+    *output << ",\"history_yaw_rate_radps\":";
+    WriteNumber(obstacle.history_yaw_rate_radps, output);
+    *output << ",\"history_yaw_rate_residual_rad\":";
+    WriteNumber(obstacle.history_yaw_rate_residual_rad, output);
     *output << ",\"req_decel_mps2\":";
     WriteNumber(obstacle.req_decel_mps2, output);
     *output << ",\"frenet_fit\":";
     WriteFrenetFit(obstacle.frenet_fit, output);
+    *output << ",\"yaw_rate_fit\":";
+    WriteFrenetFit(obstacle.yaw_rate_fit, output);
     *output << ",\"has_fitted_direction\":"
             << (obstacle.has_fitted_direction ? "true" : "false");
     *output << ",\"direction_source\":\"" << JsonEscape(obstacle.direction_source)

@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -1016,6 +1017,60 @@ void TestSideTargetGapAndDecelUpgradeWaitTtc() {
              "negative side TTC gate keeps the gap upgrade");
 }
 
+// Frame 578 (target 1712): a side target hit only by the ego yaw-rate
+// trajectory at TTC 2.35 s warned but upgraded via side_ttc_ok + gap/decel.
+// Yaw-rate hits upgrade only within collision.yaw_rate_upgrade_horizon_sec;
+// main (PREDICTED) trajectory hits keep the old upgrade rule.
+void TestYawRateTrajectoryCollisionUpgradesOnlyWithinHorizon() {
+  auto config = MakeConfig();
+  auto& alarm = config.classified_risk.front_vehicle_collision;
+  alarm.ttc_sec = 3.5;
+  alarm.side_upgrade_max_ttc_sec = 2.5;
+  config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 2.0;
+  auto params = classified_alarm::MakeTtcAndDecelProximityParams(
+      alarm, alarm.ttc_sec, &config.lon_brake.safety_dist_speed_kph,
+      &config.lon_brake.safety_dist_m);
+  classified_alarm::ConfigureForwardGrade(config, &params);
+  params.side_upgrade_max_ttc_sec = alarm.side_upgrade_max_ttc_sec;
+  params.imminent_ttc_sec = 2.0;
+  EgoState ego;
+  ego.valid = true;
+  ego.speed_mps = 5.0;  // d_s = 3.0 m
+  const auto make = [](double predicted_ttc, double yaw_rate_ttc) {
+    auto obstacle = MakeVehicle(1712);
+    obstacle.length = 4.0;
+    obstacle.width = 2.0;
+    obstacle.sl_coordinate.SL_s = 6.0 + 2.0 + 1.0;  // bumper gap 1.0 m
+    obstacle.sl_coordinate.SL_l = -4.0;             // no lateral overlap
+    obstacle.x = obstacle.sl_coordinate.SL_s;
+    obstacle.y = -4.0;
+    obstacle.vx = 5.0;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT,
+                     std::min(predicted_ttc, yaw_rate_ttc), 20.0);
+    obstacle.collision_info.predicted_ttc_sec = predicted_ttc;
+    obstacle.collision_info.yaw_rate_ttc_sec = yaw_rate_ttc;
+    return obstacle;
+  };
+  const auto grade = [&](const WorldModelObstacle& obstacle) {
+    return classified_alarm::GradeTtcAndDecelProximity(obstacle, ego, 6.0,
+                                                       params);
+  };
+  constexpr double kNone = 1.0e9;
+  ExpectTrue(grade(make(kNone, 2.35)) == RiskSeverity::WARNING,
+             "yaw-rate-only hit beyond 2 s stays WARNING");
+  ExpectTrue(grade(make(kNone, 1.9)) == RiskSeverity::IMMINENT,
+             "yaw-rate-only hit within 2 s still upgrades");
+  ExpectTrue(grade(make(2.35, kNone)) == RiskSeverity::IMMINENT,
+             "main trajectory hit keeps the 2.5 s side upgrade");
+  ExpectTrue(grade(make(2.45, 2.35)) == RiskSeverity::IMMINENT,
+             "a later main trajectory hit still allows the upgrade");
+  ExpectTrue(grade(make(3.0, 2.35)) == RiskSeverity::WARNING,
+             "main hit beyond the side gate plus far yaw hit stays WARNING");
+  config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 2.5;
+  ExpectTrue(grade(make(kNone, 2.35)) == RiskSeverity::IMMINENT,
+             "horizon equal to the yaw search keeps the old behaviour");
+}
+
 WorldModelObstacle MakeRegressionVehicle(uint32_t id, double gap, double speed,
                                          double ttc) {
   auto obstacle = MakeVehicle(id);
@@ -1404,8 +1459,86 @@ void TestEscalationPerTargetConfirmation() {
   frame.mutable_world_model()->processed_prediction_obstacles[0] =
       MakeRegressionVehicle(211, 12.0, 0.0, 0.3);
   ExpectTrue(RunTimes(&task, &frame, 1), "escalated IMMINENT after warning");
-  ExpectTrue(AlarmActive(frame),
-             "ordinary confirmation carries across severity escalation");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING,
+             "confirmed WARNING cannot confirm the first IMMINENT hit");
+  frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+  ExpectTrue(RunTimes(&task, &frame, 1), "second IMMINENT hit execute");
+  evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING,
+             "IMMINENT confirmation respects three-frame configuration");
+  frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+  ExpectTrue(RunTimes(&task, &frame, 1), "third IMMINENT hit execute");
+  evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "three consecutive IMMINENT hits confirm the upgrade");
+}
+
+// Frame 592: yaw-only TTC 1.55 -> WARNING; frame 593: TTC 1.5 ->
+// raw IMMINENT; frame 594: no risk. The isolated upgrade must not activate.
+void TestYawRateImminentNeedsTwoConsecutiveFrames() {
+  auto config = MakeConfig();
+  auto& alarm = config.classified_risk.front_vehicle_collision;
+  alarm.consecutive_frames = 2;
+  alarm.ttc_sec = 3.5;
+  alarm.imminent_ttc_sec = 2.0;
+  config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 1.5;
+  FrontVehicleCollisionAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame(4.656033);
+  auto obstacle = MakeRegressionVehicle(1751, 7.658347, 0.191193, 1.55);
+  obstacle.region = {};
+  obstacle.sl_coordinate.SL_l = -5.12545;
+  obstacle.y = -5.537048;
+  obstacle.collision_info.predicted_ttc_sec = 1.0e9;
+  obstacle.collision_info.yaw_rate_ttc_sec = 1.55;
+  AddProcessed(&frame, obstacle);
+
+  const auto step = [&](RiskSeverity expected, const std::string& label) {
+    frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+    ExpectTrue(RunTimes(&task, &frame, 1), label + " execute");
+    const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+    const auto actual = evidence == nullptr ? RiskSeverity::NONE
+                                            : evidence->severity;
+    ExpectTrue(actual == expected, label);
+  };
+  const auto set_ttc = [&](double ttc) {
+    auto& collision = frame.mutable_world_model()
+                          ->processed_prediction_obstacles[0].collision_info;
+    collision.ttc_sec = ttc;
+    collision.yaw_rate_ttc_sec = ttc;
+  };
+
+  step(RiskSeverity::NONE, "first WARNING hit waits for confirmation");
+  step(RiskSeverity::WARNING, "frame 592 confirms WARNING");
+  set_ttc(1.5);
+  step(RiskSeverity::WARNING, "frame 593 first IMMINENT stays WARNING");
+  frame.mutable_world_model()->processed_prediction_obstacles.clear();
+  step(RiskSeverity::NONE, "frame 594 missing risk clears confirmation");
+
+  obstacle.collision_info.ttc_sec = 1.5;
+  obstacle.collision_info.yaw_rate_ttc_sec = 1.5;
+  AddProcessed(&frame, obstacle);
+  step(RiskSeverity::NONE, "reappearing target starts from first hit");
+  step(RiskSeverity::IMMINENT, "two consecutive IMMINENT hits upgrade");
+
+  set_ttc(1.55);
+  step(RiskSeverity::WARNING, "WARNING immediately clears IMMINENT streak");
+  set_ttc(1.5);
+  step(RiskSeverity::WARNING, "interrupted IMMINENT streak restarts at one");
+  set_ttc(1.55);
+  step(RiskSeverity::WARNING, "second WARNING interruption");
+  set_ttc(1.5);
+  step(RiskSeverity::WARNING, "nonconsecutive IMMINENT hits cannot accumulate");
+  step(RiskSeverity::IMMINENT, "second consecutive hit confirms again");
+
+  frame.mutable_world_model()->processed_prediction_obstacles[0].id = 1752;
+  step(RiskSeverity::NONE, "different ID cannot inherit IMMINENT confirmation");
+  step(RiskSeverity::IMMINENT, "new ID confirms on its second IMMINENT hit");
+  task.Reset();
+  step(RiskSeverity::NONE, "task reset clears both confirmation counters");
 }
 
 void TestConfirmationTimeDiscontinuityAndMissingTarget() {
@@ -1808,6 +1941,7 @@ int main() {
   deepway::safety_guardian::TestNonUrgentGapUsesOrdinaryConfirmation();
   deepway::safety_guardian::TestEscalationChoosesQualifiedWorstTarget();
   deepway::safety_guardian::TestEscalationPerTargetConfirmation();
+  deepway::safety_guardian::TestYawRateImminentNeedsTwoConsecutiveFrames();
   deepway::safety_guardian::TestConfirmationTimeDiscontinuityAndMissingTarget();
   deepway::safety_guardian::TestNearGapRequiresLateralRisk();
   deepway::safety_guardian::
@@ -1866,6 +2000,8 @@ int main() {
   deepway::safety_guardian::TestCurvePathLeadGateUsesPathSNotHeading();
   deepway::safety_guardian::TestCurrentLateralOverlapUsesCollisionBuffers();
   deepway::safety_guardian::TestSideTargetGapAndDecelUpgradeWaitTtc();
+  deepway::safety_guardian::
+      TestYawRateTrajectoryCollisionUpgradesOnlyWithinHorizon();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }
