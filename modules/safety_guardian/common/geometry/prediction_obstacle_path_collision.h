@@ -75,6 +75,11 @@ struct PredictionObstacleFutureCollision {
   double obstacle_heading = 0.0;
   CollisionContactDetail contact_detail;
   std::string decision_stage;
+  // The primary trajectories had a body overlap at yaw_rate_relieved_time_sec
+  // that the yaw-rate relief trajectory does not have; this result is the
+  // relief evaluation.
+  bool yaw_rate_relieved = false;
+  double yaw_rate_relieved_time_sec = std::numeric_limits<double>::infinity();
 };
 
 bool BuildPredictionObstaclePolygon(const WorldModelObstacle& obstacle,
@@ -88,6 +93,9 @@ PredictionObstaclePathClearance QueryPredictionObstaclePathCollision(
 
 // Same geometry as PredictionObstacleCollisionTask dynamic branch. `debug`
 // may be null when callers only need a yes/no body-overlap result.
+// A body overlap on collision_prediction_trajectories is cancelled when the
+// obstacle's yaw_rate_relief_trajectories are clear; relief never adds a
+// collision or moves its time earlier.
 PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
     const WorldModelObstacle& obstacle,
     const EgoPredictedTrajectory& predicted_path,

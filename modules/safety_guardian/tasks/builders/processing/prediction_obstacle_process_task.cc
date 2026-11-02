@@ -278,6 +278,11 @@ PredictionObstacleEnrichmentOptions MakeEnrichmentOptions(
   options.fitted_min_dt_sec = processing.fitted_min_dt_sec;
   options.fitted_min_displacement_m = processing.fitted_min_displacement_m;
   options.fitted_min_speed_mps = processing.fitted_min_speed_mps;
+  options.yaw_rate_fit_enabled = processing.yaw_rate_prediction_enabled;
+  options.yaw_rate_fit_residual_gate_rad =
+      processing.yaw_rate_fit_residual_gate_deg * M_PI / 180.0;
+  options.yaw_rate_max_heading_motion_diff_rad =
+      processing.yaw_rate_max_heading_motion_diff_deg * M_PI / 180.0;
   options.history_static_speed_mps = processing.history_static_speed_mps;
   options.history_moving_speed_mps = processing.history_moving_speed_mps;
   options.history_static_max_displacement_m =
@@ -817,6 +822,19 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
             obstacle.frenet_fit.prediction.push_back(p);
           }
         }
+        // Observed turning toward parallel may only cancel a collision the
+        // straight history prediction finds; it never adds one. Keep it as a
+        // separate path so frenet_fit and every other consumer are unchanged.
+        const auto& processing = config->prediction_obstacle_processing;
+        obstacle.yaw_rate_fit = HistoryFitPrediction{};
+        if (processing.yaw_rate_prediction_enabled) {
+          BuildYawRateHistoryFit(
+              obstacle, frenet_path,
+              config->prediction_obstacle_collision.future_trajectory_horizon_sec,
+              processing.yaw_rate_min_abs_degps * M_PI / 180.0,
+              processing.yaw_rate_min_relative_heading_deg * M_PI / 180.0,
+              &obstacle.yaw_rate_fit);
+        }
       }
       fit_ms += ProcessElapsedMs(fit_begin);
       AINFO << "REF_LINE_FIT frame=" << frame->sequence_num()
@@ -824,6 +842,16 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
             << " reference=" << obstacle.frenet_fit.reference_id
             << " valid=" << obstacle.frenet_fit.valid
             << " reason=" << obstacle.frenet_fit.reason;
+      if (obstacle.has_history_yaw_rate) {
+        AINFO << "YAW_RATE_FIT frame=" << frame->sequence_num()
+              << " obstacle=" << obstacle.id
+              << " valid=" << obstacle.yaw_rate_fit.valid
+              << " reason=" << obstacle.yaw_rate_fit.reason
+              << " reference=" << obstacle.yaw_rate_fit.reference_type
+              << " yaw_rate=" << obstacle.history_yaw_rate_radps
+              << " rel_heading_deg="
+              << obstacle.yaw_rate_fit.relative_heading_deg;
+      }
       const auto log_begin = std::chrono::steady_clock::now();
       LogProcessedObstacle(frame->sequence_num(), ego, enrichment_options,
                            obstacle);
@@ -883,6 +911,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       hist.lon_ca_exit_streak = 0;
       obstacle.lon_ca_active = false;
       obstacle.collision_prediction_trajectories.clear();
+      obstacle.yaw_rate_relief_trajectories.clear();
       obstacle.collision_prediction_source = "static";
       obstacle.collision_prediction_reason = "static_obstacle";
       continue;
@@ -908,6 +937,8 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     obstacle.collision_prediction_trajectories = SelectCollisionTrajectories(
         obstacle, collision, &obstacle.collision_prediction_source,
         &obstacle.collision_prediction_reason);
+    obstacle.yaw_rate_relief_trajectories =
+        SelectYawRateReliefTrajectories(obstacle, collision);
   }
   const double collision_ms = ProcessElapsedMs(collision_begin);
   AddProcessPerfTrace(frame, "ReferencePreparation", reference_ms);

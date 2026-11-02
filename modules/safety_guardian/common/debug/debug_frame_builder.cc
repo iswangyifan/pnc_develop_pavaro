@@ -1477,6 +1477,11 @@ DebugCollisionInfo BuildDebugCollisionInfo(
   debug_collision.decision_stage = collision.decision_stage;
   debug_collision.trajectory_source =
       EgoCollisionTrajectorySourceToString(collision.trajectory_source);
+  debug_collision.yaw_rate_relieved = collision.yaw_rate_relieved;
+  debug_collision.yaw_rate_relieved_ttc_sec =
+      collision.yaw_rate_relieved_ttc_sec;
+  debug_collision.predicted_ttc_sec = collision.predicted_ttc_sec;
+  debug_collision.yaw_rate_ttc_sec = collision.yaw_rate_ttc_sec;
   return debug_collision;
 }
 
@@ -1648,7 +1653,16 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.tangential_accel_mps2 = kinematics.speed_accel_filter.valid
       ? kinematics.speed_accel_filter.accel_mps2
       : std::numeric_limits<double>::quiet_NaN();
+  debug_obstacle.history_yaw_rate_radps =
+      kinematics.has_history_yaw_rate
+          ? kinematics.history_yaw_rate_radps
+          : std::numeric_limits<double>::quiet_NaN();
+  debug_obstacle.history_yaw_rate_residual_rad =
+      kinematics.has_history_yaw_rate
+          ? kinematics.history_yaw_rate_residual_rad
+          : std::numeric_limits<double>::quiet_NaN();
   debug_obstacle.frenet_fit = kinematics.frenet_fit;
+  debug_obstacle.yaw_rate_fit = kinematics.yaw_rate_fit;
   debug_obstacle.has_fitted_direction = kinematics.has_fitted_direction;
   debug_obstacle.direction_source = kinematics.direction_source;
   debug_obstacle.history_timestamp_sec = kinematics.history_timestamp_sec;

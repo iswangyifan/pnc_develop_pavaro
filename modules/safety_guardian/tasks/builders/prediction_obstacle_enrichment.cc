@@ -893,6 +893,7 @@ bool AppendObstacleHistorySample(
   sample.raw_obstacle_y = sample.obstacle_y;
   sample.length = obstacle.length;
   sample.width = obstacle.width;
+  sample.obstacle_heading = obstacle.heading;
   // Detect backward jumps in world coordinates, never in ego-relative x.
   // Keep temporal displacement by aligning the old predicted position to the
   // new measurement, rather than aligning the last point to the measurement.
@@ -1089,6 +1090,91 @@ void FitObstacleDirectionFromHistory(
   obstacle->has_fitted_direction = true;
 }
 
+// Regresses the unwrapped world body heading over the same history window as
+// the direction fit. Requires a fitted direction (moving target) and a body
+// heading that agrees with it, which also rejects a box flipped by pi. The
+// reference tangent comes from the ego path projection when available.
+void FitObstacleYawRateFromHistory(
+    const EgoState& ego, const ObstacleHistoryBuffer& history,
+    const PredictionObstacleEnrichmentOptions& options,
+    const PathProjection* projection, WorldModelObstacle* obstacle) {
+  obstacle->has_history_yaw_rate = false;
+  obstacle->history_yaw_rate_radps = 0.0;
+  obstacle->history_yaw_rate_residual_rad = 0.0;
+  obstacle->history_heading = obstacle->heading;
+  obstacle->history_reference_heading =
+      projection != nullptr && projection->valid
+          ? std::atan2(projection->tangent_y, projection->tangent_x)
+          : 0.0;
+  if (!options.yaw_rate_fit_enabled || !obstacle->has_fitted_direction ||
+      !IsFiniteWorldPose(ego)) {
+    return;
+  }
+  // Consecutive body headings jumping more than this are noise or a flip.
+  constexpr double kMaxHeadingStepRad = 10.0 * M_PI / 180.0;
+  const auto& samples = history.samples;
+  const std::size_t min_points =
+      std::max<std::size_t>(2, options.fitted_min_points);
+  if (samples.size() < min_points) return;
+  std::vector<double> times, headings;
+  times.reserve(samples.size());
+  headings.reserve(samples.size());
+  for (const auto& sample : samples) {
+    const double world_heading =
+        sample.obstacle_heading + sample.ego_world_heading;
+    if (!std::isfinite(world_heading) || !std::isfinite(sample.t)) return;
+    double unwrapped = world_heading;
+    if (!headings.empty()) {
+      const double step = std::remainder(world_heading - headings.back(),
+                                         2.0 * M_PI);
+      if (std::abs(step) > kMaxHeadingStepRad) return;
+      unwrapped = headings.back() + step;
+    }
+    times.push_back(sample.t - samples.front().t);
+    headings.push_back(unwrapped);
+  }
+  const double span = times.back();
+  if (!std::isfinite(span) || span <= kEps ||
+      span + kEps < std::max(0.0, options.fitted_min_dt_sec)) {
+    return;
+  }
+  const double n = static_cast<double>(times.size());
+  double mean_t = 0.0, mean_h = 0.0;
+  for (std::size_t i = 0; i < times.size(); ++i) {
+    mean_t += times[i];
+    mean_h += headings[i];
+  }
+  mean_t /= n;
+  mean_h /= n;
+  double variance_t = 0.0, covariance = 0.0;
+  for (std::size_t i = 0; i < times.size(); ++i) {
+    variance_t += (times[i] - mean_t) * (times[i] - mean_t);
+    covariance += (times[i] - mean_t) * (headings[i] - mean_h);
+  }
+  if (!(variance_t > kEps)) return;
+  const double yaw_rate = covariance / variance_t;
+  double residual_sq = 0.0;
+  for (std::size_t i = 0; i < times.size(); ++i) {
+    const double r = headings[i] - mean_h - yaw_rate * (times[i] - mean_t);
+    residual_sq += r * r;
+  }
+  const double residual = std::sqrt(residual_sq / n);
+  // Smoothed body heading at the latest sample, in the current ego frame.
+  const double heading_now = std::remainder(
+      mean_h + yaw_rate * (span - mean_t) - ego.world_heading, 2.0 * M_PI);
+  obstacle->history_yaw_rate_residual_rad = residual;
+  if (!std::isfinite(yaw_rate) || !std::isfinite(residual) ||
+      residual > options.yaw_rate_fit_residual_gate_rad ||
+      std::abs(std::remainder(heading_now - obstacle->fitted_heading,
+                              2.0 * M_PI)) >
+          options.yaw_rate_max_heading_motion_diff_rad) {
+    return;
+  }
+  obstacle->has_history_yaw_rate = true;
+  obstacle->history_yaw_rate_radps = yaw_rate;
+  obstacle->history_heading = heading_now;
+}
+
 void UpdateHistoryMotionState(
     bool new_sample, const PredictionObstacleEnrichmentOptions& options,
     ObstacleHistoryBuffer* history, WorldModelObstacle* obstacle) {
@@ -1257,6 +1343,11 @@ void EnrichPredictionObstacle(
   obstacle->fitted_heading = 0.0;
   obstacle->history_ego_frame.clear();
   obstacle->direction_source.clear();
+  obstacle->has_history_yaw_rate = false;
+  obstacle->history_yaw_rate_radps = 0.0;
+  obstacle->history_yaw_rate_residual_rad = 0.0;
+  obstacle->history_heading = obstacle->heading;
+  obstacle->history_reference_heading = 0.0;
 
   // ----- 1) Geometry: oriented box + named corners -----
   const geom::Polygon2D obstacle_polygon = BuildObstaclePolygon(*obstacle);
@@ -1285,6 +1376,8 @@ void EnrichPredictionObstacle(
   if (!options.use_provided_kinematics && history != nullptr &&
       !obstacle->history_fit_skipped) {
     FitObstacleDirectionFromHistory(ego, *history, options, obstacle);
+    FitObstacleYawRateFromHistory(ego, *history, options,
+                                  has_frenet ? &projection : nullptr, obstacle);
     if (obstacle->has_fitted_direction) {
       history->has_trend_velocity = true;
       const double native_speed =

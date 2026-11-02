@@ -431,6 +431,24 @@ LateralEscapePathPlan PlanElkaPursuitPath(
   plan.stitch_used = TryApplyStitch(
       prev_stitch, speed, ego_l, escape_config.max_stitch_err_m,
       &start_l, &start_dl, &start_ddl);
+  // The stitch re-seeds the start from the previous path one frame of travel
+  // ahead.  When the ego lags, that point walks past the offset target and
+  // keeps walking every frame, so the tracker measures a lateral error larger
+  // than the correction actually owed and keeps commanding until the delayed
+  // steering response overshoots.  Keep the start between the ego and the
+  // target: it may lead the ego toward the correction, never past it.
+  if (plan.stitch_used && elka_config.clamp_start_to_target) {
+    const double lower_l = std::min(ego_l, target_l);
+    const double upper_l = std::max(ego_l, target_l);
+    const double clamped_start_l = geom::Clamp(start_l, lower_l, upper_l);
+    if (std::fabs(clamped_start_l - start_l) > kMinIntervalM) {
+      start_l = clamped_start_l;
+      // The stitched slope and curvature describe a path that continued past
+      // the target; keeping them would push the start back out again.
+      start_dl = 0.0;
+      start_ddl = 0.0;
+    }
+  }
   RefSample start_ref;
   InterpolateReference(reference, ego_s, &start_ref);
   LateralEscapePathPoint state;

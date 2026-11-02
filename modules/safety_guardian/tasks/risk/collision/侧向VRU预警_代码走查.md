@@ -1,6 +1,6 @@
 # 侧向 VRU 预警：代码走查与 WARNING / IMMINENT 对照
 
-比侧向挤压简单：无宽侧带 soft TTC、无内收角、无横穿否决；**进 2m 高危带即告警**。当前 conf **`upgrade_enabled=true`** → 可升 IMM；目标整体越过车头（或落后车尾）且纵向间隙张开过快时，最高压回 WARNING（`lon_depart`）。
+比侧向挤压简单：无宽侧带 soft TTC、无内收角、无横穿否决；**进 2m 高危带即告警**。当前 conf **`upgrade_enabled=true`** → 可升 IMM；目标整体越过车头（或落后车尾）且纵向间隙张开速率 > `min_lon_departing_mps`（默认 0.5 m/s）时，IMM 最高压回 WARNING（`lon_depart`）。
 
 ```mermaid
 flowchart TD
@@ -51,7 +51,7 @@ flowchart TD
 ## 3. 升档开关、纵向远离限级、命中、确认、写输出
 
 1. `!upgrade_enabled` → severity 强制 WARNING（当前 conf **开**，不走此支）。
-2. **纵向远离限级** `IsLongitudinallyDeparting`（与挤压共用工具）：目标整体越过车头（或落后车尾）且 bumper 间隙张开速率 **> `min_lon_departing_mps`（2.0）** → 若本为 IMM 则 **压回 WARNING**（并排重叠不限级；`<0` 关闭）。灯仍可亮，制动交给前向任务。
+2. **纵向远离限级** `IsLongitudinallyDeparting`（与挤压共用工具）：目标整体越过车头（或落后车尾）且 bumper 间隙张开速率 **> `min_lon_departing_mps`（默认 0.5 m/s）** → 若本为 IMM 则 **压回 WARNING**（并排重叠不限级；`<0` 关闭）。灯仍可亮，制动交给前向任务。
 3. 命中：`left_hit = left_hr`，`right_hit = right_hr`（只要高危带，无 soft/coll/gap 三路分拆）。
 4. `CapLateralObstacleEvidenceSeverity`：分类最高 IMM；目标中心 `x < 车尾−10m` 时 IMM→WARNING。
 5. `confirmation_.Observe` 连续 **≥ 2** 帧；`BetterCandidate`（severity → 更小 ttc_coll → 更小 ttc_lat → 更小 gap）。
@@ -67,7 +67,7 @@ flowchart TD
 |---|---|---|---|
 | **区域** | 2m 高危带 | 2m 高危带 | 2m 高危带 |
 | **接触** | 要（含后角 L/R/FL/FR/RL/RR） | 不要求 | 不要求 |
-| **纵向** | 不要求；若已整段越过车头/车尾且间隙张开 > **2.0** → 压回 WARN | 同左 | 并排不限；越前后且张开快只限 IMM |
+| **纵向** | 不要求；若已整段越过车头/车尾且间隙张开 > **0.5 m/s**（默认 `min_lon_departing_mps`）→ 压回 WARN | 同左 | 并排不限；越前后且张开快只限 IMM |
 | **间隙** | 不单独卡 | ≤ 0.50 m | 不要求 |
 | **TTC** | 碰撞 TTC ≤ 2.0 s | 不要求 | 不要求 |
 | **横向运动** | 不要求 | 不要求 | 不要求 |

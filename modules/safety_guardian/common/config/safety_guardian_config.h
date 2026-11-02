@@ -234,6 +234,17 @@ struct PredictionObstacleProcessingConfig {
   double frenet_fit_max_heading_diff_deg = 40.0;
   double frenet_fit_heading_resume_deg = 15.0;
   double frenet_fit_heading_resume_hold_sec = 1.4;
+  // History heading regression gives the target yaw rate. A moving target
+  // angled to the ego path by >= yaw_rate_min_relative_heading_deg with a
+  // confident |yaw rate| >= yaw_rate_min_abs_degps replaces the straight-line
+  // history prediction with constant turn rate: turning toward parallel stops
+  // at parallel, turning away is capped at perpendicular.
+  bool yaw_rate_prediction_enabled = true;
+  double yaw_rate_fit_residual_gate_deg = 3.0;
+  double yaw_rate_min_abs_degps = 3.0;
+  double yaw_rate_min_relative_heading_deg = 5.0;
+  // Body heading vs fitted motion direction above this rejects the fit.
+  double yaw_rate_max_heading_motion_diff_deg = 30.0;
   // History classification is independent of fitted_min_displacement_m.
   double history_static_speed_mps = 0.2;
   double history_moving_speed_mps = 0.5;
@@ -242,7 +253,7 @@ struct PredictionObstacleProcessingConfig {
   double history_fit_residual_gate_m = 0.3;
   double history_max_sample_gap_sec = 0.5;
   double history_max_dimension_change_m = 0.5;
-  double history_max_dimension_change_ratio = 0.1;
+  double history_max_dimension_change_ratio = 0.2;
   double history_pose_max_extrapolation_sec = 0.1;
   std::size_t history_static_confirm_samples = 3;
   std::size_t history_moving_confirm_samples = 3;
@@ -621,6 +632,11 @@ struct PredictionObstacleCollisionConfig {
   // YawRatePredictedTrajectory body-overlap horizon (s). Actual yaw-rate pass
   // uses min(future_trajectory_horizon_sec, this). <=0 disables that pass.
   double yaw_rate_collision_horizon_sec = 2.0;
+  // A collision found only on the YawRatePredictedTrajectory may upgrade
+  // severity (IMMINENT / control) only within this TTC (s); later ones up to
+  // yaw_rate_collision_horizon_sec stay warning-only. Constant-yaw-rate
+  // extrapolation is unreliable further out (e.g. tight curves).
+  double yaw_rate_upgrade_horizon_sec = 2.0;
   double min_future_trajectory_probability = 0.05;
   // Obstacle future motion for body-overlap:
   // true  = kinematic (v, a) from the current state
@@ -667,8 +683,6 @@ struct FrontVehicleCollisionAlarmConfig {
   double min_ego_speed_mps = 0.2;
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
   double ttc_sec = 3.5;
-  // Corridor WARNING OR: bumper gap in [0, this) meters. 0 disables.
-  double warning_longitudinal_distance_m = 2.0;
   // Positive required ego deceleration (m/s^2): hard-brake trigger + IMM
   // floor. Evaluated front collisions bypass the fixed distance gate.
   double hard_brake_decel_mps2 = 3.0;
@@ -684,6 +698,9 @@ struct FrontVehicleCollisionAlarmConfig {
   // Target without buffered current lateral overlap: gap / required-decel
   // upgrades need collision TTC <= this (TTC upgrades unchanged). < 0 disables.
   double side_upgrade_max_ttc_sec = 2.5;
+  // required_decel lateral gate: false = current pose overlap; true =
+  // predicted collision pose (collision_info.future_lateral_overlap_m).
+  bool required_decel_use_current_lateral_overlap = false;
   // Non-corridor/non-crossing FRONT overlap also excludes oncoming via
   // wrong_way_vehicle.min_heading_diff_deg (see FrontVehicleCollisionAlarmTask).
   std::size_t consecutive_frames = 2;
@@ -695,16 +712,17 @@ struct FrontVruCollisionAlarmConfig {
   double min_ego_speed_mps = 0.2;
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
   double ttc_sec = 3.5;
-  // Corridor hit OR: bumper gap in [0, this) meters. 0 disables.
-  double warning_longitudinal_distance_m = 2.0;
   // Gap OR required deceleration OR collision TTC.
   double hard_brake_decel_mps2 = 3.0;
   double hard_brake_distance_m = 25.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
-  double imminent_ttc_sec = 2.5;
+  double imminent_ttc_sec = 2.0;
   // Same side-target gate as FrontVehicleCollisionAlarmConfig.
   double side_upgrade_max_ttc_sec = 2.5;
+  // required_decel lateral gate: false = current pose overlap; true =
+  // predicted collision pose (collision_info.future_lateral_overlap_m).
+  bool required_decel_use_current_lateral_overlap = false;
   std::size_t consecutive_frames = 2;
   // Opening exemption: a faster pure-front VRU (e.g. overtaking a slow ego)
   // keeps WARNING instead of the gap / required-decel IMMINENT upgrade.
@@ -978,14 +996,11 @@ struct PlatoonSafetyConfig {
   double same_direction_heading_deg = 60.0;
   // Body-collision TTC gate (s), using the same measured-ego motion and
   // collision queries as ordinary vehicles.
-  double warning_ttc_sec = 3.5;
-  // WARNING hit OR (same as front FCW): bumper gap in [0, this) meters.
-  // 0 disables the gap branch.
-  double warning_longitudinal_distance_m = 2.0;
+  double warning_ttc_sec = 3.0;
   // IMMINENT required-decel floor (m/s^2); same role as FCW hard_brake_decel.
   double hard_brake_decel_mps2 = 3.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
-  double imminent_ttc_sec = 2.5;
+  double imminent_ttc_sec = 2.0;
   // Fixed distance for the soft-TTC fallback (same as FCW).
   double hard_brake_distance_m = 40.0;
   std::size_t consecutive_frames = 2;
@@ -993,8 +1008,8 @@ struct PlatoonSafetyConfig {
   // match. When false: skip both; unmatched ID falls back to the sole lead.
   bool require_follow_ipts_mode = false;
   // Observer emergency confirm. Default off.
-  // WARNING → Hold (TTL warning_hold_sec); confirm rising edge → IMMINENT for
-  // upgrade_hold_frames then clear Hold.
+  // WARNING → Hold (TTL warning_hold_sec); either source rising edge
+  // upgrades to IMMINENT for upgrade_hold_frames, then clears Hold.
   bool observer_emergency_confirm_enabled = false;
   double observer_emergency_warning_hold_sec = 1.5;
   std::size_t observer_emergency_upgrade_hold_frames = 3;
@@ -1212,13 +1227,6 @@ struct ElkaConfig {
   // Legacy config compatibility. Historical evidence cannot trigger ELKA.
   double evidence_hold_sec = 1.0;
 
-  // Published steering smoothing (ELKA override only). ELKA is a lane-keeping
-  // correction, while the shared tracker rate table is sized for full lateral
-  // escape authority; one first-order lag keeps the published wheel angle from
-  // stepping between frames. The shared rate limit still bounds the command.
-  // <=0 disables this stage (shared behavior).
-  double publish_steer_filter_sec = 0.10;
-
   // Pursuit lookahead time (s): the offset reference point matched by the
   // pursuit is max(5 m, v * this). A longer lookahead turns in more gently
   // (lower path curvature and preview-heading demand) at the cost of slower
@@ -1233,6 +1241,16 @@ struct ElkaConfig {
   // term (historical fixed lookahead).
   // Cap for the adaptive lookahead (m). <=0 uses 20 m.
   double max_pursuit_lookahead_m = 0.0;
+
+  // Clamp the stitched start offset into [ego_l, target_l] (ELKA pursuit only).
+  // The pursuit re-seeds its start from the previous path at one frame of
+  // travel.  When the ego lags the plan that point walks past the offset target
+  // and keeps walking every frame, so the tracker measures a lateral error
+  // larger than the correction the vehicle actually owes and keeps commanding
+  // until the delayed steering response overshoots.  Clamping keeps the start
+  // on the near side of the target: the path may lead the ego toward the
+  // correction, never past it.  false = legacy behaviour.
+  bool clamp_start_to_target = true;
 
   // Per-frame cap on the lateral target step (m). The planner projects the
   // preferred offset into the current lat_search space; when the space jumps

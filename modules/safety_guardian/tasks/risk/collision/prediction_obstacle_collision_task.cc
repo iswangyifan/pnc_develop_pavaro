@@ -302,6 +302,14 @@ bool PredictionObstacleCollisionTask::Execute(Frame* frame,
     const auto best = EvaluatePredictionObstacleCollision(
         obstacle, frame->ego_model(), guardian_config, debug);
     obstacle.collision_info = best.info;
+    if (best.info.yaw_rate_relieved) {
+      AINFO << "YAW_RATE_RELIEF frame=" << frame->sequence_num()
+            << " obstacle=" << obstacle.id
+            << " primary_ttc=" << best.info.yaw_rate_relieved_ttc_sec
+            << " primary_source=" << obstacle.collision_prediction_source
+            << " yaw_rate=" << obstacle.history_yaw_rate_radps
+            << " rel_heading_deg=" << obstacle.yaw_rate_fit.relative_heading_deg;
+    }
     if (guardian_config.prediction_obstacle_processing
             .risk_triggered_frenet_fit_enabled &&
         config.obstacle_trajectory_source == "history_fit") {

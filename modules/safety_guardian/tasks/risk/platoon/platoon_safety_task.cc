@@ -213,11 +213,11 @@ FrontVehicleCollisionAlarmConfig LeadRiskConfig(
   config.enabled = lead.enabled;
   config.min_ego_speed_mps = lead.min_ego_speed_mps;
   config.ttc_sec = lead.warning_ttc_sec;
-  config.warning_longitudinal_distance_m = lead.warning_longitudinal_distance_m;
   config.hard_brake_decel_mps2 = lead.hard_brake_decel_mps2;
   config.hard_brake_distance_m = lead.hard_brake_distance_m;
   config.imminent_ttc_sec = lead.imminent_ttc_sec;
   config.consecutive_frames = lead.consecutive_frames;
+  config.required_decel_use_current_lateral_overlap = false;
   return config;
 }
 
@@ -371,6 +371,8 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
       &config.lon_brake.safety_dist_speed_kph, &config.lon_brake.safety_dist_m,
       config.lon_brake.decel_gain, config.lon_brake.response_time_sec);
   classified_alarm::ConfigureForwardGrade(config, &grade_params);
+  grade_params.required_decel_use_current_lateral_overlap =
+      risk_config.required_decel_use_current_lateral_overlap;
   const auto assessment = AssessFrontVehicleRisk(
       proxy, ego, input, ego_path, config, risk_config, grade_params);
   const bool raw_hit = assessment.hit;
@@ -448,9 +450,7 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     info << "platoon lead FCW: active="
          << classified_alarm::Yn(platoon_alarm_active)
          << " lead_id=" << lead->id() << " follow_id=" << follow_vehicle_id
-         << " gap=" << gap_m << "/"
-         << platoon_config.warning_longitudinal_distance_m
-         << " gate=" << assessment.gate << " collision="
+         << " gap=" << gap_m << " gate=" << assessment.gate << " collision="
          << classified_alarm::Yn(proxy.collision_info.has_collision)
          << " ttc=" << proxy.collision_info.ttc_sec
          << " consecutive=" << consecutive_hit_frames_ << "/" << required_frames

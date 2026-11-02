@@ -836,6 +836,32 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &prediction_processing.frenet_fit_heading_resume_hold_sec,
                        line_num, error_message);
   }
+  if (key == "prediction_obstacle_processing.yaw_rate_prediction_enabled") {
+    return ApplyBool(key, value,
+                     &prediction_processing.yaw_rate_prediction_enabled,
+                     line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.yaw_rate_fit_residual_gate_deg") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.yaw_rate_fit_residual_gate_deg,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.yaw_rate_min_abs_degps") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.yaw_rate_min_abs_degps,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.yaw_rate_min_relative_heading_deg") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.yaw_rate_min_relative_heading_deg,
+                       line_num, error_message);
+  }
+  if (key ==
+      "prediction_obstacle_processing.yaw_rate_max_heading_motion_diff_deg") {
+    return ApplyDouble(
+        key, value, &prediction_processing.yaw_rate_max_heading_motion_diff_deg,
+        line_num, error_message);
+  }
 
   if (key == "prediction_obstacle_processing.history_static_speed_mps") {
     return ApplyDouble(key, value,
@@ -1692,6 +1718,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.yaw_rate_collision_horizon_sec,
                        line_num, error_message);
   }
+  if (key == "collision.yaw_rate_upgrade_horizon_sec") {
+    return ApplyDouble(key, value, &collision.yaw_rate_upgrade_horizon_sec,
+                       line_num, error_message);
+  }
   if (key == "collision.min_future_trajectory_probability") {
     return ApplyDouble(key, value, &collision.min_future_trajectory_probability,
                        line_num, error_message);
@@ -1811,9 +1841,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key ==
       "classified_risk.front_vehicle_collision.warning_longitudinal_distance_m") {
-    return ApplyDouble(key, value,
-                       &front_vehicle.warning_longitudinal_distance_m, line_num,
-                       error_message);
+    // Removed: OD front-vehicle no longer has a fixed bumper-near gate.
+    return true;
   }
   if (key ==
       "classified_risk.front_vehicle_collision.hard_brake_decel_mps2") {
@@ -1848,6 +1877,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &front_vehicle.crossing_heading_max_deg,
                        line_num, error_message);
   }
+  if (key ==
+      "classified_risk.front_vehicle_collision."
+      "required_decel_use_current_lateral_overlap") {
+    return ApplyBool(
+        key, value, &front_vehicle.required_decel_use_current_lateral_overlap,
+        line_num, error_message);
+  }
 
   auto &front_vru = config->classified_risk.front_vru_collision;
   if (key == "classified_risk.front_vru_collision.enabled") {
@@ -1860,9 +1896,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.front_vru_collision.ttc_sec") {
     return ApplyDouble(key, value, &front_vru.ttc_sec, line_num, error_message);
   }
-  if (key == "classified_risk.front_vru_collision.warning_longitudinal_distance_m") {
-    return ApplyDouble(key, value, &front_vru.warning_longitudinal_distance_m,
-                       line_num, error_message);
+  if (key ==
+      "classified_risk.front_vru_collision.warning_longitudinal_distance_m") {
+    // Removed: front VRU no longer has a fixed bumper-near gate.
+    return true;
   }
   if (key == "classified_risk.front_vru_collision.hard_brake_decel_mps2") {
     return ApplyDouble(key, value, &front_vru.hard_brake_decel_mps2, line_num,
@@ -1907,6 +1944,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.front_vru_collision.consecutive_frames") {
     return ApplySize(key, value, &front_vru.consecutive_frames, line_num,
                      error_message);
+  }
+  if (key ==
+      "classified_risk.front_vru_collision."
+      "required_decel_use_current_lateral_overlap") {
+    return ApplyBool(key, value,
+                     &front_vru.required_decel_use_current_lateral_overlap,
+                     line_num, error_message);
   }
 
   auto &front_blind = config->classified_risk.front_blind_zone;
@@ -2344,9 +2388,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        error_message);
   }
   if (key == "platoon.warning_longitudinal_distance_m") {
-    return ApplyDouble(key, value,
-                       &platoon_safety.warning_longitudinal_distance_m,
-                       line_num, error_message);
+    // Removed: platoon lead no longer has a fixed bumper-near gate.
+    return true;
   }
   if (key == "platoon.hard_brake_decel_mps2") {
     return ApplyDouble(key, value, &platoon_safety.hard_brake_decel_mps2,
@@ -2711,10 +2754,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &elka.evidence_hold_sec, line_num,
                        error_message);
   }
-  if (key == "elka.publish_steer_filter_sec") {
-    return ApplyDouble(key, value, &elka.publish_steer_filter_sec, line_num,
-                       error_message);
-  }
   if (key == "elka.pursuit_lookahead_sec") {
     return ApplyDouble(key, value, &elka.pursuit_lookahead_sec, line_num,
                        error_message);
@@ -2722,6 +2761,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "elka.max_pursuit_lookahead_m") {
     return ApplyDouble(key, value, &elka.max_pursuit_lookahead_m, line_num,
                        error_message);
+  }
+  if (key == "elka.clamp_start_to_target") {
+    return ApplyBool(key, value, &elka.clamp_start_to_target, line_num,
+                     error_message);
   }
   if (key == "elka.max_target_delta_l_m") {
     return ApplyDouble(key, value, &elka.max_target_delta_l_m, line_num,
@@ -2984,7 +3027,22 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
                p.history_pose_max_extrapolation_sec >= 0.0 &&
                p.history_pose_max_extrapolation_sec <= 0.5 &&
                p.history_static_confirm_samples > 0 &&
-               p.history_moving_confirm_samples > 0;
+               p.history_moving_confirm_samples > 0 &&
+               std::isfinite(p.yaw_rate_fit_residual_gate_deg) &&
+               p.yaw_rate_fit_residual_gate_deg > 0.0 &&
+               std::isfinite(p.yaw_rate_min_abs_degps) &&
+               p.yaw_rate_min_abs_degps >= 0.0 &&
+               std::isfinite(p.yaw_rate_min_relative_heading_deg) &&
+               p.yaw_rate_min_relative_heading_deg >= 0.0 &&
+               p.yaw_rate_min_relative_heading_deg < 90.0 &&
+               std::isfinite(p.yaw_rate_max_heading_motion_diff_deg) &&
+               p.yaw_rate_max_heading_motion_diff_deg > 0.0 &&
+               p.yaw_rate_max_heading_motion_diff_deg < 90.0;
+      };
+  const auto valid_yaw_rate_upgrade =
+      [](const PredictionObstacleCollisionConfig &c) {
+        return std::isfinite(c.yaw_rate_upgrade_horizon_sec) &&
+               c.yaw_rate_upgrade_horizon_sec >= 0.0;
       };
   if (file_path.empty()) {
     const auto valid_imminent_forward_thresholds = [](const auto &forward) {
@@ -3004,6 +3062,11 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     }
     if (!valid_history_config(config->prediction_obstacle_processing)) {
       SetError(0, "invalid obstacle history/motion configuration",
+               error_message);
+      return false;
+    }
+    if (!valid_yaw_rate_upgrade(config->prediction_obstacle_collision)) {
+      SetError(0, "invalid collision.yaw_rate_upgrade_horizon_sec",
                error_message);
       return false;
     }
@@ -3150,6 +3213,11 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
   }
   if (!valid_history_config(config->prediction_obstacle_processing)) {
     SetError(0, "invalid obstacle history/motion configuration", error_message);
+    return false;
+  }
+  if (!valid_yaw_rate_upgrade(config->prediction_obstacle_collision)) {
+    SetError(0, "invalid collision.yaw_rate_upgrade_horizon_sec",
+             error_message);
     return false;
   }
   {

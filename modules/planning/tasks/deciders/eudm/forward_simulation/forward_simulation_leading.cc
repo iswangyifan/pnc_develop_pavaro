@@ -133,6 +133,39 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
                     << " group=" << kv.first << " why=not_in_front_on_curve radius=" << ego_step_turn_radius
                     << " sharp_turn_active=" << sharp_turn_active_;
             }
+            // 弯道旁路会放行全局上并不在自车前方的目标（如右前方并排长车，其尾端在弯曲车道参考线上的投影越过
+            // 自车前缘）。仿锥桶走廊判定复核：自车贴近领航车历史轨迹（|l|<0.25）时，候选车在该历史轨迹上的最近
+            // 横向投影（跨线取 0，否则取更近边）超出领航走廊（牵引半宽-0.1）=> 不在自车跟随通道内，维持排除。
+            // 领航车自身豁免：其历史线即其路径，投影必然落在走廊内，无需复核。
+            if (!obs.is_lead_vehicle) {
+              auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+              if (platoon_ref_line != nullptr) {
+                pnc::SLPoint ego_platoon_sl;
+                if (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING &&
+                    platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_platoon_sl) &&
+                    std::fabs(ego_platoon_sl.l()) < 0.25) {
+                  SLBoundary obs_sl_on_leader;
+                  if (platoon_ref_line->reference_line().GetSLBoundaryFast(obs.bounding_box, &obs_sl_on_leader)) {
+                    const double lat_lo = obs_sl_on_leader.start_l();
+                    const double lat_hi = obs_sl_on_leader.end_l();
+                    const double obs_lat = (lat_lo <= 0.0 && lat_hi >= 0.0)
+                                               ? 0.0
+                                               : std::fmin(std::fabs(lat_lo), std::fabs(lat_hi));
+                    const double leader_corridor_half =
+                        pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0 + 0.1;
+                    if (obs_lat > leader_corridor_half) {
+                      if (FLAGS_enable_eudm_debug_print) {
+                        AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id
+                              << " obs=" << obs.obst_id << " group=" << kv.first
+                              << " why=bypass_off_leader_corridor ego_l_on_leader=" << ego_platoon_sl.l()
+                              << " obs_lat=" << obs_lat << " thr=" << leader_corridor_half;
+                      }
+                      continue;
+                    }
+                  }
+                }
+              }
+            }
           } else {
             if (FLAGS_enable_eudm_debug_print) {
               AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
@@ -140,22 +173,6 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
                     << " radius=" << ego_step_turn_radius << " sharp_turn_active=" << sharp_turn_active_;
             }
             continue;
-          }
-        }
-        // 锥桶：自车已贴近领航车历史轨迹参考线（|l|<0.2m）时，前方锥桶多是领航车刚绕开的施工/占道锥桶，沿参考线还会投影在自车前面，不能把它当自车前车，直接跳过。
-        if (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE || 
-            obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
-          auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
-          if (platoon_ref_line != nullptr) {
-            pnc::SLPoint ego_platoon_sl;
-            if (platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_platoon_sl) && 
-                std::fabs(ego_platoon_sl.l()) < 0.2) {
-              if (FLAGS_enable_eudm_debug_print) {
-                AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
-                      << " group=" << kv.first << " why=cone_ego_on_leader_line ego_l_on_leader=" << ego_platoon_sl.l();
-              }
-              continue;
-            }
           }
         }
         // Project the obstacle's bounding box onto this lane's reference line.
@@ -205,6 +222,37 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
                   << ego_sl_boundary.end_l() << "] lat_tol=" << in_front_tol << " longi=" << longi_dist;
           }
           continue;
+        }
+        // 锥桶：前提仍是自车贴近领航车历史轨迹参考线（|l|<0.2m，即自车在沿领航轨迹行驶）；此时若锥桶相对该线的
+        // 最近横向投影距离（跨线取 0，否则取更近边）大于自车半宽-0.1m，说明它不在自车车身包络内（领航已绕开且
+        // 不挡自车），跳过；仍压在走廊内的锥桶保留为前车候选（占道施工场景）。
+        if (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE || 
+            obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
+          auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+          if (platoon_ref_line != nullptr) {
+            pnc::SLPoint ego_platoon_sl;
+            if (platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_platoon_sl) && 
+                std::fabs(ego_platoon_sl.l()) < 0.25) {
+              SLBoundary cone_sl_on_leader;
+              if (platoon_ref_line->reference_line().GetSLBoundaryFast(obs.bounding_box, &cone_sl_on_leader)) {
+                const double lat_lo = cone_sl_on_leader.start_l();
+                const double lat_hi = cone_sl_on_leader.end_l();
+                const double cone_lat = (lat_lo <= 0.0 && lat_hi >= 0.0)
+                                            ? 0.0
+                                            : std::fmin(std::fabs(lat_lo), std::fabs(lat_hi));
+                const double leader_corridor_half =
+                    pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0 - 0.1;
+                if (cone_lat > leader_corridor_half) {
+                  if (FLAGS_enable_eudm_debug_print) {
+                    AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
+                          << " group=" << kv.first << " why=cone_off_leader_corridor ego_l_on_leader="
+                          << ego_platoon_sl.l() << " cone_lat=" << cone_lat << " thr=" << leader_corridor_half;
+                  }
+                  continue;
+                }
+              }
+            }
+          }
         }
         if (kv.first != lane_id) {
           // Cross-lane obstacle: count it as a leading vehicle only if it tends to cut
@@ -467,29 +515,30 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(Frame* const frame,
       double longi_dist_end = obs_sl_on_leader.end_s() - ego_sl_boundary.end_s();
       if (!obs.is_lead_vehicle && longi_dist_end <= 0.3) continue;
       // Check lateral overlap
-      double overlap = std::min(obs_sl_on_leader.end_l(), ego_sl_boundary.end_l()) -
-                 std::max(obs_sl_on_leader.start_l(), ego_sl_boundary.start_l());
-      // if (overlap < -2.0) continue; 自车中心已走在领航参考线上（ego_sl_boundary 中心横向偏移 < 20cm）时，锥桶多是领航刚绕开的施工/占道锥桶，不应选作前车。
-      const double ego_center_l = 0.5 * (ego_sl_boundary.start_l() + ego_sl_boundary.end_l());
-      if (std::fabs(ego_center_l) < 0.2 && (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
-                                            obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE)) {
+      const double overlap = std::min(obs_sl_on_leader.end_l(), ego_sl_boundary.end_l()) -
+                             std::max(obs_sl_on_leader.start_l(), ego_sl_boundary.start_l());
+      const bool is_cone = (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+                            obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE);
+      // 普通障碍允许 0.2m 未重叠；锥桶需压入自车走廊 >=0.4m 才算前车候选
+      const double min_overlap = is_cone ? 0.4 : -kLatRange;
+      // 领航车不做横向 overlap 判定：领航变道时其在领航参考线上居中，自车边界投影还在旧车道一侧，必然超限而被漏选。
+      if (!obs.is_lead_vehicle && overlap < min_overlap) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine skip obs=" << obs.obst_id
+                << " why=leader_line_lat overlap=" << overlap << " min_overlap=" << min_overlap
+                << " ego_l=[" << ego_sl_boundary.start_l() << "," << ego_sl_boundary.end_l() << "] obs_l=["
+                << obs_sl_on_leader.start_l() << "," << obs_sl_on_leader.end_l() << "]";
+        }
         continue;
       }
-      double lateral_gap = overlap > 0.0 ? 0.0 : -overlap;  // 0=重叠，>0=边缘间隙
-      // 锥桶容忍 -0.3m（放宽横向重叠判定），其余仍为 0.2m
-      const double obs_lat_range = (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE || 
-                                    obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) ? -0.4 : kLatRange;
-      // 领航车不做横向 overlap 判定：领航变道时其在领航参考线上居中，自车边界投影还在旧车道一侧，lateral_gap 必然超限而被漏选。
-      if (!obs.is_lead_vehicle && lateral_gap > obs_lat_range) continue;
-      // 后轴中心±半宽走廊二次过滤：与上面同 lat_range 口径、领航车同样豁免；投影失败时跳过该过滤保持原行为。
+      // 后轴中心±半宽走廊二次过滤：与上面同口径（带符号 overlap、锥桶需侵入 >=0.4m）、领航车同样豁免；投影失败时跳过该过滤保持原行为。
       if (rear_axle_sl_valid && !obs.is_lead_vehicle) {
-        double overlap_rear = std::min(obs_sl_on_leader.end_l(), ego_l_left) -
-                              std::max(obs_sl_on_leader.start_l(), ego_l_right);
-        double lateral_gap_rear = overlap_rear > 0.0 ? 0.0 : -overlap_rear;
-        if (lateral_gap_rear > obs_lat_range) {
+        const double overlap_rear = std::min(obs_sl_on_leader.end_l(), ego_l_left) -
+                                    std::max(obs_sl_on_leader.start_l(), ego_l_right);
+        if (overlap_rear < min_overlap) {
           if (FLAGS_enable_eudm_debug_print) {
             AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnLeaderRefLine skip obs=" << obs.obst_id
-                  << " why=rear_axle_lat_gap gap=" << lateral_gap_rear << " lat_range=" << obs_lat_range
+                  << " why=rear_axle_lat overlap=" << overlap_rear << " min_overlap=" << min_overlap
                   << " ego_l=[" << ego_l_right << "," << ego_l_left << "] obs_l=["
                   << obs_sl_on_leader.start_l() << "," << obs_sl_on_leader.end_l() << "]";
           }
