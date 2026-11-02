@@ -2337,6 +2337,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &wrong_way.upgrade_enabled, line_num,
                      error_message);
   }
+  if (key == "classified_risk.wrong_way_vehicle.upgrade_max_speed_mps") {
+    return ApplyDouble(key, value, &wrong_way.upgrade_max_speed_mps, line_num,
+                       error_message);
+  }
   if (key == "classified_risk.wrong_way_vehicle.min_ego_speed_mps") {
     return ApplyDouble(key, value, &wrong_way.min_ego_speed_mps, line_num,
                        error_message);

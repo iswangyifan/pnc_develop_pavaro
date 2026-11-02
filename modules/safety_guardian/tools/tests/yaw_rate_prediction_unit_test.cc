@@ -468,6 +468,51 @@ void TestReliefOnlyCancelsCollisions() {
              "yaw-rate path never adds a collision");
 }
 
+void TestVruCannotCancelPrimaryCollision() {
+  using Type = WorldModelObstacle::ObstacleType;
+  using SubType = WorldModelObstacle::ObstacleSubType;
+  struct TargetClass {
+    Type type;
+    SubType sub_type;
+  };
+  const TargetClass targets[] = {
+      {Type::PEDESTRIAN, SubType::ST_PEDESTRIAN},
+      {Type::BICYCLE, SubType::ST_UNKNOWN},
+      {Type::VEHICLE, SubType::ST_PEDESTRIAN},
+      {Type::VEHICLE, SubType::ST_CART},
+      {Type::VEHICLE, SubType::ST_MOTORCYCLE},
+      {Type::VEHICLE, SubType::ST_TRICYCLE},
+      {Type::PEDESTRIAN, SubType::ST_CAR},
+      {Type::BICYCLE, SubType::ST_CAR},
+      {Type::UNKNOWN, SubType::ST_CAR},
+      {Type::ANIMAL, SubType::ST_LARGE_ANIMAL},
+  };
+  const auto config = HistoryFitConfig();
+  EgoGeometryConfig geometry;
+  TrailerCollisionConfig trailer;
+  const auto ego = EgoBoxAt2s(29.0, 31.5, 0.5, 2.5);
+  for (const auto& target : targets) {
+    auto obstacle = MakeCached11985(false);
+    obstacle.type = target.type;
+    obstacle.sub_type = target.sub_type;
+    ExpectTrue(BuildStraight(obstacle, &obstacle.yaw_rate_fit),
+               "non-vehicle yaw-rate fit remains available for diagnostics");
+    const auto primary = EvaluatePredictionObstacleFutureCollision(
+        obstacle, ego, geometry, config, trailer, false, nullptr);
+    ExpectTrue(BodyHit(primary), "regression scene has a primary collision");
+    obstacle.yaw_rate_relief_trajectories =
+        SelectYawRateReliefTrajectories(obstacle, config);
+    ExpectTrue(obstacle.yaw_rate_relief_trajectories.empty(),
+               "non-vehicle and VRU subtypes cannot select relief");
+    const auto result = EvaluatePredictionObstacleFutureCollision(
+        obstacle, ego, geometry, config, trailer, false, nullptr);
+    ExpectTrue(BodyHit(result) && !result.yaw_rate_relieved,
+               "non-vehicle keeps the primary collision despite valid yaw fit");
+    ExpectNear(result.time_sec, primary.time_sec, 1e-9,
+               "non-vehicle primary collision TTC is preserved");
+  }
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
@@ -484,6 +529,7 @@ int main() {
   deepway::safety_guardian::TestAlignedTargetFollowsCurvedPath();
   deepway::safety_guardian::TestReliefSharesPrimaryLonCa();
   deepway::safety_guardian::TestReliefOnlyCancelsCollisions();
+  deepway::safety_guardian::TestVruCannotCancelPrimaryCollision();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

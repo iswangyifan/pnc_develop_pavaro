@@ -791,8 +791,17 @@ std::vector<WorldModelObstacle::PredictionTrajectory>
 SelectYawRateReliefTrajectories(
     const WorldModelObstacle& obstacle,
     const PredictionObstacleCollisionConfig& config) {
+  using Type = WorldModelObstacle::ObstacleType;
+  using SubType = WorldModelObstacle::ObstacleSubType;
+  // Path-parallel turn relief is a motor-vehicle assumption. A VRU subtype
+  // must not inherit it from a conflicting VEHICLE primary classification.
+  const bool vru_subtype = obstacle.sub_type == SubType::ST_PEDESTRIAN ||
+                           obstacle.sub_type == SubType::ST_CART ||
+                           obstacle.sub_type == SubType::ST_MOTORCYCLE ||
+                           obstacle.sub_type == SubType::ST_TRICYCLE;
   const auto& fit = obstacle.yaw_rate_fit;
-  if (obstacle.is_static || obstacle.history_fit_skipped || !fit.valid ||
+  if (obstacle.type != Type::VEHICLE || vru_subtype || obstacle.is_static ||
+      obstacle.history_fit_skipped || !fit.valid ||
       fit.motion_model != "YAW_RATE") {
     return {};
   }
