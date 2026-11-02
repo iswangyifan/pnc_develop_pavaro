@@ -835,7 +835,11 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
     }
   }
 
-  if (scenario->ego_trajectory_size() == 1) {
+  // First forward-sim step of this scenario: the ego trajectory holds only the stitching point (the push happens
+  // at the end of this function), so this is also "the first CACC solve from planning_start_point".
+  const bool is_ego_first_step = scenario->ego_trajectory_size() == 1;
+
+  if (is_ego_first_step) {
     const int lat_key = static_cast<int>(action.lat_action());
     const std::string prev_id = last_lay1_first_step_leading_id_[lat_key];
     const double prev_s = last_lay1_first_step_leading_s_[lat_key];
@@ -921,6 +925,51 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
   PurePursuitConfigs local_pp_params = pp_params;
   ApplyGapBasedPlanning(gap_front_id, gap_rear_id, gap_lane_id, target_path, init_state, target_ref_line, action,
                         scenario, frame, &path_ptr, &lat_track_offset_, leading_vehicle, ego_blocker);
+
+  // Platoon-following: decide whether the second nearest leading vehicle is considered at all. When the ego hugs
+  // the leader's history trajectory (|l| < 0.4m at the init point, no gap lateral offset applied) and the second
+  // leader's box projection on that trajectory (its |start_l|/|end_l| interval's nearest distance to l=0: 0 when
+  // the box straddles the line, else the nearer edge) is still outside the ego's half-width + 0.1m, the whole
+  // vehicle is not in the lane the ego follows -> drop it for this step.
+  if (!second_lead.first.empty() && second_lead.first != leading_vehicle.first &&
+      action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && std::fabs(lat_track_offset_) < 1e-6) {
+    auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+    if (platoon_ref_line != nullptr) {
+      pnc::SLPoint ego_sl_on_leader;
+      const pnc::Vec2d ego_xy(initial_point.path_point().x(), initial_point.path_point().y());
+      if (platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_sl_on_leader) &&
+          std::fabs(ego_sl_on_leader.l()) < 0.4) {
+        const ObstacleInfo* second_obs = nullptr;
+        for (const auto& kv : obstacle_groups_) {
+          for (const auto& obs : kv.second) {
+            if (obs.obst_id == second_lead.first && !obs.is_ego) { second_obs = &obs; break; }
+          }
+          if (second_obs != nullptr) break;
+        }
+        SLBoundary second_sl_on_leader;
+        if (second_obs != nullptr &&
+            platoon_ref_line->reference_line().GetSLBoundaryFast(second_obs->bounding_box, &second_sl_on_leader)) {
+          const double ego_half_width = pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0;
+          // Nearest lateral distance from the projected interval [start_l, end_l] to the leader line (l = 0).
+          const double lat_lo = second_sl_on_leader.start_l();
+          const double lat_hi = second_sl_on_leader.end_l();
+          const double second_lat = (lat_lo <= 0.0 && lat_hi >= 0.0)
+                                        ? 0.0
+                                        : std::fmin(std::fabs(lat_lo), std::fabs(lat_hi));
+          if (second_lat > ego_half_width + 0.1) {
+            if (FLAGS_enable_eudm_debug_print) {
+              AINFO << "[EUDM/ForwardSim] SecondLeadingDrop id=" << second_lead.first
+                    << " why=off_leader_line ego_l=" << ego_sl_on_leader.l() << " second_lat=" << second_lat
+                    << " half_w+0.1=" << ego_half_width + 0.1;
+            }
+            second_lead.first.clear();
+            second_lead.second = LonState(1e6, 0.0, 0.0);
+            if (ego_second_leading_id != nullptr) ego_second_leading_id->clear();
+          }
+        }
+      }
+    }
+  }
 
   // // PLATOON_FOLLOWING+CONSERVATIVE at low speed: if leader is lane-changing
 

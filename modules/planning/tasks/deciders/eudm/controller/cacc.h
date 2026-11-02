@@ -19,6 +19,9 @@ struct CACCParameters {
   double desired_time_gap = 1.5;    // Desired time gap [s]
   double min_safe_distance = 5.0;   // Minimum safe distance [m]
   double desired_velocity = 20.0;   // Desired velocity in free traffic [m/s]
+  // Lower bound of the clamped position error s_error = s_desired - s_gap [m]. Bounds the gap-exceeding desired
+  // by this amount, i.e. caps the position-driven acceleration at kP * |s_error_lower_bound|.
+  double s_error_lower_bound = -15.0;
 };
 
 class CACCController {

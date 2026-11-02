@@ -135,6 +135,12 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
       const LonState& second_state = second_leading->second;
       CACCParameters second_cacc_params = cacc_params;
       second_cacc_params.desired_velocity = std::min(idm_params.desired_velocity(), second_state(1));
+      const bool primary_is_lead = !leading_id.empty() && leading_id == platoon_lead_id;
+      // 主目标是领航车、次近是社车：放宽次近 CACC 的位置误差下限（-15 -> -30 m），让远处的次近社车不
+      // 拖住取 min 后的自车收间隙/跟领航请求。
+      if (!second_is_lead && primary_is_lead) {
+        second_cacc_params.s_error_lower_bound = -30.0;
+      }
       CACCController cacc_second;
       cacc_second.Init(second_cacc_params);
       // 次近不叠加主目标加塞自适应因子（thw_factor / safe_dist_factor），用裸参数。
@@ -165,7 +171,6 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
         }
         return false;
       }();
-      const bool primary_is_lead = !leading_id.empty() && leading_id == platoon_lead_id;
       if (second_is_cone && primary_is_lead) {
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] EGO_CACC_SECOND skip cone_vs_lead second=" << second_leading->first
