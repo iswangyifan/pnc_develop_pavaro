@@ -133,6 +133,39 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
                     << " group=" << kv.first << " why=not_in_front_on_curve radius=" << ego_step_turn_radius
                     << " sharp_turn_active=" << sharp_turn_active_;
             }
+            // 弯道旁路会放行全局上并不在自车前方的目标（如右前方并排长车，其尾端在弯曲车道参考线上的投影越过
+            // 自车前缘）。仿锥桶走廊判定复核：自车贴近领航车历史轨迹（|l|<0.25）时，候选车在该历史轨迹上的最近
+            // 横向投影（跨线取 0，否则取更近边）超出领航走廊（牵引半宽-0.1）=> 不在自车跟随通道内，维持排除。
+            // 领航车自身豁免：其历史线即其路径，投影必然落在走廊内，无需复核。
+            if (!obs.is_lead_vehicle) {
+              auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
+              if (platoon_ref_line != nullptr) {
+                pnc::SLPoint ego_platoon_sl;
+                if (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING &&
+                    platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_platoon_sl) &&
+                    std::fabs(ego_platoon_sl.l()) < 0.25) {
+                  SLBoundary obs_sl_on_leader;
+                  if (platoon_ref_line->reference_line().GetSLBoundaryFast(obs.bounding_box, &obs_sl_on_leader)) {
+                    const double lat_lo = obs_sl_on_leader.start_l();
+                    const double lat_hi = obs_sl_on_leader.end_l();
+                    const double obs_lat = (lat_lo <= 0.0 && lat_hi >= 0.0)
+                                               ? 0.0
+                                               : std::fmin(std::fabs(lat_lo), std::fabs(lat_hi));
+                    const double leader_corridor_half =
+                        pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0 + 0.1;
+                    if (obs_lat > leader_corridor_half) {
+                      if (FLAGS_enable_eudm_debug_print) {
+                        AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id
+                              << " obs=" << obs.obst_id << " group=" << kv.first
+                              << " why=bypass_off_leader_corridor ego_l_on_leader=" << ego_platoon_sl.l()
+                              << " obs_lat=" << obs_lat << " thr=" << leader_corridor_half;
+                      }
+                      continue;
+                    }
+                  }
+                }
+              }
+            }
           } else {
             if (FLAGS_enable_eudm_debug_print) {
               AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
