@@ -51,10 +51,9 @@ SafetyGuardianConfig MakeConfig() {
   auto* alarm = &config.classified_risk.front_vru_collision;
   alarm->enabled = true;
   alarm->ttc_sec = 4.0;
-  alarm->warning_longitudinal_distance_m = 2.0;
   alarm->hard_brake_decel_mps2 = 3.0;
   alarm->hard_brake_distance_m = 25.0;
-  alarm->imminent_ttc_sec = 2.5;
+  alarm->imminent_ttc_sec = 2.0;
   alarm->consecutive_frames = 3;
   config.ego_geometry.ego_front_offset_m = 6.0;
   config.ego_geometry.ego_half_width_m = 1.3;

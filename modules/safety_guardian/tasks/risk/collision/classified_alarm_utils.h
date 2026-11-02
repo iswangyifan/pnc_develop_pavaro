@@ -820,6 +820,8 @@ struct TtcAndDecelProximityParams {
   // Without buffered current lateral overlap, the gap and required-decel
   // upgrades need collision TTC <= this. < 0 disables.
   double side_upgrade_max_ttc_sec = -1.0;
+  // required_decel: false = current pose; true = predicted pose.
+  bool required_decel_use_current_lateral_overlap = false;
 };
 
 inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
@@ -837,6 +839,22 @@ inline bool HasCurrentLateralOverlap(const WorldModelObstacle& obstacle,
   return HasCurrentLateralOverlap(obstacle, params.ego_half_width_m,
                                   params.ego_collision_buffer_m,
                                   params.obstacle_collision);
+}
+
+inline bool HasPredictedLateralOverlap(const WorldModelObstacle& obstacle) {
+  const auto& collision = obstacle.collision_info;
+  return collision.has_collision && collision.future_overlap_valid &&
+         std::isfinite(collision.future_lateral_overlap_m) &&
+         collision.future_lateral_overlap_m > geometry::kEpsilon;
+}
+
+inline bool HasRequiredDecelLateralOverlap(
+    const WorldModelObstacle& obstacle,
+    const TtcAndDecelProximityParams& params) {
+  if (params.required_decel_use_current_lateral_overlap) {
+    return HasPredictedLateralOverlap(obstacle);
+  }
+  return HasCurrentLateralOverlap(obstacle, params);
 }
 
 inline bool BumperGapInsideSafetyDist(const WorldModelObstacle& obstacle,
@@ -877,7 +895,7 @@ inline TtcAndDecelProximityParams MakeTtcAndDecelProximityParams(
 inline bool HasIndependentForwardDecelRisk(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     double ego_front_offset_m, const TtcAndDecelProximityParams& params) {
-  if (!HasCurrentLateralOverlap(obstacle, params)) return false;
+  if (!HasRequiredDecelLateralOverlap(obstacle, params)) return false;
   double req = 0.0;
   if (!ComputeGradeReqDecel(obstacle, ego, ego_front_offset_m, &req,
                             params.safety_dist_speed_kph, params.safety_dist_m,
@@ -901,6 +919,8 @@ inline RiskSeverity GradeTtcAndDecelProximity(
       obstacle, ego, ego_front_offset_m, params,
       params.imminent_safety_distance_ratio);
   const bool lateral_overlap = HasCurrentLateralOverlap(obstacle, params);
+  const bool req_lateral_overlap =
+      HasRequiredDecelLateralOverlap(obstacle, params);
 
   const double ttc = obstacle.collision_info.has_collision
                          ? obstacle.collision_info.ttc_sec
@@ -919,7 +939,7 @@ inline RiskSeverity GradeTtcAndDecelProximity(
       obstacle, ego, ego_front_offset_m, &req, params.safety_dist_speed_kph,
       params.safety_dist_m, params.decel_gain, params.response_time_sec);
   const bool independent_decel =
-      has_req && lateral_overlap && req >= params.hard_brake_decel_mps2;
+      has_req && req_lateral_overlap && req >= params.hard_brake_decel_mps2;
   if (!inside_ds && !collision && !soft_near && !independent_decel) {
     return RiskSeverity::WARNING;
   }
@@ -935,8 +955,9 @@ inline RiskSeverity GradeTtcAndDecelProximity(
       !proximity_upgrade_exempt && side_ttc_ok &&
       BumperGapInsideSafetyDist(obstacle, ego, ego_front_offset_m, params,
                                 params.imminent_safety_distance_ratio);
-  const bool decel_hit = !proximity_upgrade_exempt && side_ttc_ok && has_req &&
-                         req >= params.hard_brake_decel_mps2;
+  const bool decel_hit =
+      !proximity_upgrade_exempt && (side_ttc_ok || req_lateral_overlap) &&
+      has_req && req >= params.hard_brake_decel_mps2;
   const bool ttc_hit = (collision || soft_near) &&
                        std::isfinite(ttc_threshold) && ttc_threshold >= 0.0 &&
                        ttc <= ttc_threshold;

@@ -1865,15 +1865,34 @@ input[type="range"] {
   font-weight: 600;
 }
 
-.vehicle-state-row.status-ok strong {
+.vehicle-state-row-pair {
+  display: flex;
+  align-items: baseline;
+  gap: 22px;
+}
+
+.vehicle-state-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.vehicle-state-pair span {
+  width: auto;
+}
+
+.vehicle-state-row.status-ok strong,
+.vehicle-state-row strong.status-ok {
   color: #1b8a5a;
 }
 
-.vehicle-state-row.status-warn strong {
+.vehicle-state-row.status-warn strong,
+.vehicle-state-row strong.status-warn {
   color: #b54708;
 }
 
-.vehicle-state-row.status-bad strong {
+.vehicle-state-row.status-bad strong,
+.vehicle-state-row strong.status-bad {
   color: #a8071a;
 }
 
