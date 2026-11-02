@@ -1391,6 +1391,27 @@ void TestStaticNegativeGapDoesNotOccupancy() {
              "negative occupancy gap must not squeeze");
 }
 
+void TestStaticAngledRearOccupancyUsesBodyClearance() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle = MakeObstacle(5908, false, true);
+  obstacle.is_static = true;
+  obstacle.region.ego_right_area = true;
+  obstacle.x = -2.088993;
+  obstacle.y = -3.307743;
+  obstacle.heading = -0.330517;
+  obstacle.length = 4.209579;
+  obstacle.width = 1.783083;
+  obstacle.sl_coordinate.SL_s = -2.086709;
+  obstacle.sl_coordinate.SL_l = -3.314920;
+  obstacle.sl_coordinate.path_heading = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "static angled rear execute");
+  ExpectTrue(!AlarmActive(frame),
+             "SL projected width must not warn when body clearance is wide");
+}
+
 void TestStaticPositiveWarningGapStillOccupancy() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -1682,6 +1703,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestSameDirClosingStillSqueezesWithEgo();
   deepway::safety_guardian::TestStaticResidualVyDoesNotTtc();
   deepway::safety_guardian::TestStaticNegativeGapDoesNotOccupancy();
+  deepway::safety_guardian::TestStaticAngledRearOccupancyUsesBodyClearance();
   deepway::safety_guardian::TestStaticPositiveWarningGapStillOccupancy();
   deepway::safety_guardian::TestSameIdCutInKeepsSqueezeLampAtTaskLevel();
   deepway::safety_guardian::TestOtherIdCutInDoesNotSuppressSqueeze();

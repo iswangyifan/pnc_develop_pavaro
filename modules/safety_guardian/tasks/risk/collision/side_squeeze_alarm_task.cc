@@ -116,10 +116,69 @@ double EffectiveLatTtcRate(const WorldModelObstacle& obstacle,
                                                 config.use_frenet_lat_ttc);
 }
 
-// Occupancy is a positive hug band. Negative SideGapM means the SL+half-width
-// model already overlaps, which is not a squeeze occupancy hit.
+// Occupancy is a positive hug band. Negative clearance means the corner is
+// already inside the ego half-width, which is not a squeeze occupancy hit.
 bool OccupancyGapEligible(double gap_m, double max_gap_m) {
   return std::isfinite(gap_m) && gap_m >= 0.0 && gap_m <= max_gap_m;
+}
+
+geometry::Polygon2D ObstacleCornersEgo(const WorldModelObstacle& obstacle,
+                                       const EgoState& ego) {
+  geometry::Polygon2D box;
+  if (HasBoxCorners(obstacle.box_corners)) {
+    const auto& c = obstacle.box_corners;
+    box = {{c.box_lt_x, c.box_lt_y},
+           {c.box_rt_x, c.box_rt_y},
+           {c.box_rb_x, c.box_rb_y},
+           {c.box_lb_x, c.box_lb_y}};
+  } else {
+    box = geometry::BuildOrientedBox(
+        {obstacle.x, obstacle.y}, obstacle.heading,
+        std::max(0.0, obstacle.length) * 0.5,
+        std::max(0.0, obstacle.width) * 0.5);
+  }
+  const double c = std::cos(ego.loc_heading);
+  const double s = std::sin(ego.loc_heading);
+  for (auto& p : box) {
+    const double dx = p.x - ego.loc_x;
+    const double dy = p.y - ego.loc_y;
+    p.x = dx * c + dy * s;
+    p.y = -dx * s + dy * c;
+  }
+  return box;
+}
+
+// Min |y|-half_w of the four corners that sit in that side's high-risk
+// polygon. Empty polygon (unit tests): region flag + same-side y.
+double HighRiskCornerMinClearance(const WorldModelObstacle& obstacle,
+                                  const EgoState& ego,
+                                  const EgoRegionMap& regions, bool left_side,
+                                  double ego_half_width_m) {
+  const geometry::Polygon2D& zone =
+      left_side ? regions.ego_left_high_risk_area
+                : regions.ego_right_high_risk_area;
+  const bool have_zone = zone.size() >= 3U;
+  const bool flag = left_side ? obstacle.region.ego_left_high_risk_area
+                              : obstacle.region.ego_right_high_risk_area;
+  if (!have_zone && !flag) {
+    return std::numeric_limits<double>::infinity();
+  }
+  const double half = std::max(0.0, ego_half_width_m);
+  double min_gap = std::numeric_limits<double>::infinity();
+  for (const auto& p : ObstacleCornersEgo(obstacle, ego)) {
+    if (!geometry::IsFinitePoint(p)) {
+      continue;
+    }
+    const bool in_zone =
+        have_zone ? geometry::IsPointInsidePolygon(p, zone)
+                  : (left_side ? p.y > kEps : p.y < -kEps);
+    if (!in_zone) {
+      continue;
+    }
+    const double clearance = left_side ? (p.y - half) : (-p.y - half);
+    min_gap = std::min(min_gap, clearance);
+  }
+  return min_gap;
 }
 
 bool IsCrossingHeading(const WorldModelObstacle& obstacle, const EgoState& ego,
@@ -136,7 +195,6 @@ bool IsCrossingHeading(const WorldModelObstacle& obstacle, const EgoState& ego,
   return hd_deg > min_deg && hd_deg < max_deg;
 }
 
-// Compare body edges at the same longitudinal station, not independent AABBs.
 double CurrentOverlapGap(const WorldModelObstacle& obstacle, const EgoState& ego,
                          const EgoRegionMap& regions, double rear_x,
                          double front_x, double half_width) {
@@ -270,11 +328,10 @@ RiskSeverity GradeSideSqueeze(const WorldModelObstacle& obstacle, bool left,
 
   const bool soft_ttc = classified_alarm::PassesLatTtc(
       v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
-  // WARNING occupancy: still fire when stationary / slowly leaving. Suppress
-  // negative overlap (SL model already inside the body) and suppress only
-  // when the target is departing too fast to be a squeeze.
+  // Occupancy can warn stationary or slowly departing vehicles.
+  // Reject negative body clearance and fast departures.
   const bool warning_gap =
-      OccupancyGapEligible(gap_m, config.warning_gap_m) &&
+      OccupancyGapEligible(occupancy_gap_m, config.warning_gap_m) &&
       v_depart <= config.warning_max_lat_departing_mps;
   if (soft_ttc || warning_gap) {
     return RiskSeverity::WARNING;
@@ -473,18 +530,20 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool past_ego_front = has_lon_extent && obstacle_front_x > ego_front_x;
     const bool past_ego_rear =
         has_lon_extent && obstacle_front_x > ego_rear_x + kEps;
+    const double overlap_gap_m = CurrentOverlapGap(
+        obstacle, ego, frame->world_model().QueryEgoRegionMap(), ego_rear_x,
+        ego_front_x, ego_half_width_m);
     RiskSeverity severity = GradeSideSqueeze(
         obstacle, grade_left, grade_right, config, ego_half_width_m,
         past_ego_front, past_ego_rear,
-        CurrentOverlapGap(obstacle, ego, frame->world_model().QueryEgoRegionMap(),
-                          ego_rear_x, ego_front_x, ego_half_width_m), &gap_m,
+        overlap_gap_m, &gap_m,
         &v_close, &ttc_lat);
 
     const double vel_y_rel = EffectiveVelYRel(obstacle);
     const double ttc_rate = EffectiveLatTtcRate(obstacle, config);
     const bool soft_ttc = classified_alarm::PassesLatTtc(
         v_close, ttc_lat, config.min_lat_closing_mps, config.warning_ttc_lat_sec);
-    const bool gap_ok = OccupancyGapEligible(gap_m, config.warning_gap_m);
+    const bool gap_ok = OccupancyGapEligible(overlap_gap_m, config.warning_gap_m);
     const double abs_body_deg =
         std::fabs(classified_alarm::PathRelativeHeading(obstacle)) /
         classified_alarm::kDegToRad;
@@ -515,7 +574,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
             config.min_lat_closing_mps;
     const bool gap_hit =
         severity != RiskSeverity::NONE &&
-        OccupancyGapEligible(gap_m, config.warning_gap_m);
+        OccupancyGapEligible(overlap_gap_m, config.warning_gap_m);
     const bool left_gap =
         gap_hit && left_high_risk && on_left &&
         LateralDepartingFromEgo(true, vel_y_rel) <=
@@ -563,6 +622,9 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool right_hit = (right_area && (right_soft || right_coll)) ||
                            right_gap || (fit_closing && right_fit_raw);
 
+    if (left_gap || right_gap) {
+      gap_m = overlap_gap_m;
+    }
     if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
       continue;
     }
@@ -573,7 +635,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                  obstacle, BaseSideCollisionTtcLimit(config, past_ego_front))
                  ? "imminent_coll"
                  : "intruding_coll";
-    } else if (OccupancyGapEligible(gap_m, config.imminent_gap_m)) {
+    } else if (OccupancyGapEligible(overlap_gap_m, config.imminent_gap_m)) {
       gate = "imminent_gap";
     } else if (fit_closing) {
       gate = "fit_closing";

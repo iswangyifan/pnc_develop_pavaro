@@ -164,10 +164,10 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 |---|---|---|
 | 后向快速接近 | WARNING 前提（偏离+同侧+间隙 TTC）；证据当前固定 WARNING（`imminent_ttc_coll=2.0` 保留） | 当前不当 primary；不禁刹；只禁变道侧；仍可投约束票 |
 | 前盲区 | **WARNING + 默认禁轴** | 写账本但不当 primary；Action 开盒看不到它 |
-| 侧向挤压 | Task 内自分级（航向交叉带 / 纵向远离等否决；WARNING：软横 TTC≤3s 或 gap∈[0,**0.70**] 且慢离；IMM：侧碰 TTC &lt;**0.8** **或** 切片 gap∈[0,0.50] **或** `fit_closing`（侧碰 TTC&lt;2 / gap&lt;1.5 / 拟合 `l_dot`≥0.4 连续 **3** 帧，不看内收角）；默认 Frenet `SL_l_dot`） | 经 `AppendClassifiedEvidenceWithSeverity` 写入；同 ID 灯优先级见流水线后处理；禁命中侧 |
+| 侧向挤压 | Task 内自分级（横穿航向 / 纵向远离否决；WARNING：软横 TTC≤3s，或 `CurrentOverlapGap`∈[0,**0.90**] 且慢离；IMMINENT：侧碰 TTC 达门限且 `SideGapM`<**1.0**，或 `CurrentOverlapGap`∈[0,**0.50**]，或 `fit_closing`〔侧碰 TTC<2s、`SideGapM`<1.5、有效 Frenet `l_dot` 朝自车≥**0.35m/s** 连续**2**帧〕；默认 Frenet `SL_l_dot`） | 写入 `SIDE_SQUEEZE`；禁命中侧；WARNING 仅告警，IMMINENT+ 才可准入横向搜索；NOT_LEFT / NOT_RIGHT 是禁行侧，不是转向命令 |
 | 侧向汇入 | `GradeMergeCutInSeverity`（先横向 TTC ≤ 3 s；其下侧碰 TTC ≤ 2.0 → IMMINENT）；默认 **enabled=false** | 同上 |
 | 潜在切入 | 同汇入模板（WARNING=横向 TTC ≤ 3 s **AND** 到达纵向窗，或 0.5 m 占位；IMM 在横向 TTC ≤ 3 s 下侧碰 ≤ 2.0；同向须内收航向 `≥4°`；默认 Frenet `SL_l_dot`）；默认 **enabled=false** | 同上 |
-| 侧向 VRU | Task 内自分级（高风险带=WARNING；IMM 走间隙或碰 TTC）。当前 conf **`upgrade_enabled=true`**；越过车头/车尾且纵向间隙张开 &gt;`min_lon_departing_mps`（2.0）时最高 WARNING | 同上 |
+| 侧向 VRU | Task 内自分级（高风险带=WARNING；IMM 走间隙或碰 TTC）。当前 conf **`upgrade_enabled=true`**；越过车头/车尾且纵向间隙张开 &gt;`min_lon_departing_mps`（默认 0.5 m/s）时最高 WARNING | 同上 |
 | 前车 / 前 VRU | `GradeTtcAndDecelProximity` | 灯连续 **2** 帧。走廊/横穿 **TTC 只报警**。制动：独立 `inside_ds`（gap`<d_s`）或 `required_decel`（走廊不要求 TTC；横穿还要碰撞 TTC\<报警门限）。重叠：非走廊非横穿 + 车头碰 TTC&lt;报警门限 可 WARN，IMM 加码才制动。前车/前 VRU 均无固定 bumper 近距。前车 `dist=60`/`imminent_ttc=2.0`；前 VRU 横穿无航向门、不排除对向，`dist=25`/`imminent_ttc=2.0`；`hard_brake=3` |
 | **编队 lead FCW** | `GradeTtcAndDecelProximity` | 先同向再 `AssessFrontVehicleRisk`。走廊 TTC 只报警（`warning_ttc=3.0`）。产品不测横穿（`crossing_hit` 代码仍会算）。制动：`inside_ds` / 走廊 `required_decel` / 重叠 IMM 加码。无固定 bumper 近距，`d_s−0.5`，`dist=40`，`imminent_ttc=2.0`，融合帽豁免 |
 | **逆行** | `GradeTtcAndDecelProximity` | HMI 靠拦截闩锁；`ttc_sec=3.0`；真实对向用 `risk.oncoming_imminent_ttc_sec`（2.5），不套跟车减速度；`hard_brake=3`/`dist=40`/`imminent_ttc=2.5`。当前 conf **`upgrade_enabled=false`**（只 WARNING） |
@@ -217,7 +217,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 前车碰撞 | `front_veh_collision_warn` + `front_warn` | FRONT_VEHICLE | 默认 `NONE`；可填目标减速度 |
 | 前方 VRU | `front_vru_collision_warn` + `front_warn` | FRONT_VRU | 默认 `NONE`；可填目标减速度 |
 | 前盲区 | `front_blind_zone_warn` + `front_warn` | FRONT_BLIND_ZONE | WARNING + 默认禁轴；不当 primary |
-| 侧向挤压 | `side_squeeze_warn` + 左/右 | SIDE_SQUEEZE | 禁命中侧：`NOT_LEFT` / `NOT_RIGHT`；两侧都命中 → `NOT_BOTH`（一条 Evidence，灯仍可左右都亮） |
+| 侧向挤压 | `side_squeeze_warn` + 左/右 | SIDE_SQUEEZE | 禁命中侧：`NOT_LEFT` / `NOT_RIGHT`；两侧都命中 → `NOT_BOTH`。这些字段表示禁止侧，不是转向命令 |
 | 侧向汇入 | `side_merging_warn` + 左/右 | SIDE_MERGING | 切入区∪侧带；**须 `scene_context.ramp` APPROACH/ON** 且 `v_ego > 0.2 m/s`；禁汇入侧 `NOT_LEFT` / `NOT_RIGHT`；两侧 → `NOT_BOTH` |
 | 侧向 VRU | `side_vru_warn` + 左/右 | SIDE_VRU | **高危侧区**（非广域带）；禁侧 `NOT_LEFT` / `NOT_RIGHT`；两侧 → `NOT_BOTH` |
 | 后向快速接近 | `rear_fast_approach_veh_warn` + `rear_warn` + **目标左右灯**（须与偏离侧同侧） | REAR_FAST_APPROACH | **不禁刹**；只禁变道侧；HMI 靠间隙 TTC `<3.0s`；账本当前固定 WARNING（`imminent_ttc_coll=2.0` 保留）；连续 **2** 帧；须 `ego_rear_area`，目标侧=偏离侧，且 `v_ego > 0.2 m/s`。偏离来源 `deviation_source_mask=7`：bit0 转向灯 / bit1 领航 / bit2 轨迹（**不含** bit3 压线） |
