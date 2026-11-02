@@ -75,6 +75,8 @@ export interface EgoDebug {
   ipts_function_mode_req_name?: string | null;
   /** Chassis VehicleBodyInfo.emergency_light_signal (hazard / 双闪). */
   emergency_light_signal?: boolean | null;
+  /** PredictionLeadVehicle.veh_body_info.leader_veh_safe_stop_req (按键确认). */
+  leader_veh_safe_stop_req?: boolean | null;
   polygon: Point2D[];
   hitch_point?: Point2D | null;
   trailer_valid?: boolean | null;

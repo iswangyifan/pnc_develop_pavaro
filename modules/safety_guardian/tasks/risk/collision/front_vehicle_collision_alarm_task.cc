@@ -137,6 +137,8 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       response_time_sec);
   classified_alarm::ConfigureForwardGrade(root_config, &grade_params);
   grade_params.side_upgrade_max_ttc_sec = config.side_upgrade_max_ttc_sec;
+  grade_params.required_decel_use_current_lateral_overlap =
+      config.required_decel_use_current_lateral_overlap;
   const std::size_t required_frames =
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
@@ -199,8 +201,6 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
            << config.ttc_sec
            << " coll_ttc_ok=" << Yn(assessment.collision_ttc_ok) << " gap="
            << FrontHardBrakeGapM(obstacle, ego_front_offset_m)
-           << "/" << config.warning_longitudinal_distance_m
-           << " close_ok=" << Yn(assessment.close_ok)
            << " path_s=" << obstacle.collision_info.path_s
            << " vx_rel=" << obstacle.vel_x_rel
            << " driving_hit=" << Yn(assessment.driving_hit)

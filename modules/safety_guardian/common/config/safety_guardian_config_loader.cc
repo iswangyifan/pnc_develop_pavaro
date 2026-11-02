@@ -1811,9 +1811,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key ==
       "classified_risk.front_vehicle_collision.warning_longitudinal_distance_m") {
-    return ApplyDouble(key, value,
-                       &front_vehicle.warning_longitudinal_distance_m, line_num,
-                       error_message);
+    // Removed: OD front-vehicle no longer has a fixed bumper-near gate.
+    return true;
   }
   if (key ==
       "classified_risk.front_vehicle_collision.hard_brake_decel_mps2") {
@@ -1848,6 +1847,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &front_vehicle.crossing_heading_max_deg,
                        line_num, error_message);
   }
+  if (key ==
+      "classified_risk.front_vehicle_collision."
+      "required_decel_use_current_lateral_overlap") {
+    return ApplyBool(
+        key, value, &front_vehicle.required_decel_use_current_lateral_overlap,
+        line_num, error_message);
+  }
 
   auto &front_vru = config->classified_risk.front_vru_collision;
   if (key == "classified_risk.front_vru_collision.enabled") {
@@ -1860,9 +1866,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.front_vru_collision.ttc_sec") {
     return ApplyDouble(key, value, &front_vru.ttc_sec, line_num, error_message);
   }
-  if (key == "classified_risk.front_vru_collision.warning_longitudinal_distance_m") {
-    return ApplyDouble(key, value, &front_vru.warning_longitudinal_distance_m,
-                       line_num, error_message);
+  if (key ==
+      "classified_risk.front_vru_collision.warning_longitudinal_distance_m") {
+    // Removed: front VRU no longer has a fixed bumper-near gate.
+    return true;
   }
   if (key == "classified_risk.front_vru_collision.hard_brake_decel_mps2") {
     return ApplyDouble(key, value, &front_vru.hard_brake_decel_mps2, line_num,
@@ -1907,6 +1914,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.front_vru_collision.consecutive_frames") {
     return ApplySize(key, value, &front_vru.consecutive_frames, line_num,
                      error_message);
+  }
+  if (key ==
+      "classified_risk.front_vru_collision."
+      "required_decel_use_current_lateral_overlap") {
+    return ApplyBool(key, value,
+                     &front_vru.required_decel_use_current_lateral_overlap,
+                     line_num, error_message);
   }
 
   auto &front_blind = config->classified_risk.front_blind_zone;
@@ -2344,9 +2358,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        error_message);
   }
   if (key == "platoon.warning_longitudinal_distance_m") {
-    return ApplyDouble(key, value,
-                       &platoon_safety.warning_longitudinal_distance_m,
-                       line_num, error_message);
+    // Removed: platoon lead no longer has a fixed bumper-near gate.
+    return true;
   }
   if (key == "platoon.hard_brake_decel_mps2") {
     return ApplyDouble(key, value, &platoon_safety.hard_brake_decel_mps2,

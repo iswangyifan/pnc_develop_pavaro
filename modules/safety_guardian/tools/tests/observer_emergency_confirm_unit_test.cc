@@ -83,7 +83,16 @@ const RiskEvidence* FindByType(const RiskLedger& ledger, RiskType type) {
 void ApplyAt(ObserverEmergencyConfirm* confirm, bool enabled, bool confirm_sig,
              double t, RiskLedger* ledger, double hold_sec = 1.5,
              std::size_t upgrade_frames = 3) {
-  confirm->Apply(enabled, confirm_sig, t, ledger, hold_sec, upgrade_frames);
+  confirm->Apply(enabled, confirm_sig, false, t, ledger, hold_sec,
+                 upgrade_frames);
+}
+
+ObserverEmergencyConfirm::ApplyResult ApplyAtSignals(
+    ObserverEmergencyConfirm* confirm, bool enabled, bool hazard_on,
+    bool lead_safe_stop_on, double t, RiskLedger* ledger,
+    double hold_sec = 1.5, std::size_t upgrade_frames = 3) {
+  return confirm->Apply(enabled, hazard_on, lead_safe_stop_on, t, ledger,
+                        hold_sec, upgrade_frames);
 }
 
 void TestEnabledOffNoUpgrade() {
@@ -213,6 +222,69 @@ void TestReArmRequiresFallingThenRising() {
              "re-arm on new rising edge");
 }
 
+void TestIndependentConfirmRisingEdges() {
+  ObserverEmergencyConfirm hazard_confirm;
+  RiskLedger lead_already_on;
+  lead_already_on.ResetForFrame(1);
+  ApplyAtSignals(&hazard_confirm, true, false, true, 1.0, &lead_already_on);
+
+  RiskLedger warning_while_lead_on;
+  warning_while_lead_on.ResetForFrame(2);
+  warning_while_lead_on.AddEvidence(
+      MakeNearWarning(RiskType::SIDE_SQUEEZE, "side-hazard"));
+  ApplyAtSignals(&hazard_confirm, true, false, true, 1.1,
+                 &warning_while_lead_on);
+  ExpectTrue(warning_while_lead_on.evidences().front().severity ==
+                 RiskSeverity::WARNING,
+             "held lead request alone does not upgrade a later WARNING");
+
+  RiskLedger hazard_rises_while_lead_on;
+  hazard_rises_while_lead_on.ResetForFrame(3);
+  const auto hazard_result =
+      ApplyAtSignals(&hazard_confirm, true, true, true, 1.2,
+                     &hazard_rises_while_lead_on);
+  const RiskEvidence* hazard_upgraded =
+      FindByType(hazard_rises_while_lead_on, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(hazard_result.hazard_rising &&
+                 !hazard_result.lead_safe_stop_rising &&
+                 hazard_result.upgrade_started,
+             "hazard edge triggers independently while "
+                 "lead request stays high");
+  ExpectTrue(hazard_upgraded != nullptr &&
+                 hazard_upgraded->severity == RiskSeverity::IMMINENT &&
+                 hazard_upgraded->upgraded_by_observer_emergency,
+             "hazard edge upgrades held side squeeze WARNING");
+
+  ObserverEmergencyConfirm lead_confirm;
+  RiskLedger hazard_already_on;
+  hazard_already_on.ResetForFrame(1);
+  ApplyAtSignals(&lead_confirm, true, true, false, 1.0, &hazard_already_on);
+
+  RiskLedger warning_while_hazard_on;
+  warning_while_hazard_on.ResetForFrame(2);
+  warning_while_hazard_on.AddEvidence(
+      MakeNearWarning(RiskType::SIDE_SQUEEZE, "side-lead"));
+  ApplyAtSignals(&lead_confirm, true, true, false, 1.1,
+                 &warning_while_hazard_on);
+
+  RiskLedger lead_rises_while_hazard_on;
+  lead_rises_while_hazard_on.ResetForFrame(3);
+  const auto lead_result =
+      ApplyAtSignals(&lead_confirm, true, true, true, 1.2,
+                     &lead_rises_while_hazard_on);
+  const RiskEvidence* lead_upgraded =
+      FindByType(lead_rises_while_hazard_on, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(!lead_result.hazard_rising &&
+                 lead_result.lead_safe_stop_rising &&
+                 lead_result.upgrade_started,
+             "lead request edge triggers independently while "
+                 "hazard stays high");
+  ExpectTrue(lead_upgraded != nullptr &&
+                 lead_upgraded->severity == RiskSeverity::IMMINENT &&
+                 lead_upgraded->upgraded_by_observer_emergency,
+             "lead request edge upgrades held side squeeze WARNING");
+}
+
 void TestMergeKeepsFrontAddsSide() {
   ObserverEmergencyConfirm confirm;
   RiskLedger frame1;
@@ -279,6 +351,7 @@ void TestWhitelistAndNonUpgrade() {
 int main() {
   using deepway::safety_guardian::TestComposeBKeepsRawOthers;
   using deepway::safety_guardian::TestEnabledOffNoUpgrade;
+  using deepway::safety_guardian::TestIndependentConfirmRisingEdges;
   using deepway::safety_guardian::TestMergeKeepsFrontAddsSide;
   using deepway::safety_guardian::TestReArmRequiresFallingThenRising;
   using deepway::safety_guardian::TestRisingEdgeUpgradesThenClears;
@@ -291,6 +364,7 @@ int main() {
   TestRisingEdgeUpgradesThenClears();
   TestRisingIgnoredWhenHoldEmpty();
   TestReArmRequiresFallingThenRising();
+  TestIndependentConfirmRisingEdges();
   TestMergeKeepsFrontAddsSide();
   TestComposeBKeepsRawOthers();
   TestWhitelistAndNonUpgrade();

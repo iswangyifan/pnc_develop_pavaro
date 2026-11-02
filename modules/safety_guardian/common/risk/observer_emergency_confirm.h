@@ -22,16 +22,25 @@ namespace safety_guardian {
 // 1) enabled → merge upgradeable WARNING into Hold (refresh present, keep
 //    absent). Each entry expires warning_hold_sec after last refresh (default
 //    1.5s). Hold is memory only; ledger stays raw unless upgrading.
-// 2) confirm rising edge while Hold non-empty → write scheme B (Hold↑IMMINENT)
-//    for upgrade_hold_frames (default 3), then clear Hold; ledger back to raw.
+// 2) either source rising edge while Hold is non-empty → write scheme
+//    B (Hold↑IMMINENT) for upgrade_hold_frames (default 3), then clear Hold;
+//    ledger back to raw.
 // 3) confirm level / falling edge / rising edge with empty Hold → no effect.
 class ObserverEmergencyConfirm {
  public:
+  struct ApplyResult {
+    bool hazard_rising = false;
+    bool lead_safe_stop_rising = false;
+    bool upgrade_started = false;
+    bool upgrade_active = false;
+  };
+
   void Reset() {
     hold_.clear();
     last_seen_sec_.clear();
     frames_remaining_ = 0;
-    last_confirm_ = false;
+    last_hazard_on_ = false;
+    last_lead_safe_stop_on_ = false;
   }
 
   const std::vector<RiskEvidence>& hold() const { return hold_; }
@@ -39,35 +48,46 @@ class ObserverEmergencyConfirm {
   std::size_t frames_remaining() const { return frames_remaining_; }
 
   // warning_hold_sec: TTL after last WARNING refresh. <0 treated as 0.
-  // upgrade_hold_frames: IMMINENT write frames after rising edge. <1 → 1.
-  void Apply(bool enabled, bool confirm, double timestamp_sec,
-             RiskLedger* ledger, double warning_hold_sec = 1.5,
-             std::size_t upgrade_hold_frames = 3) {
+  // upgrade_hold_frames: IMMINENT write frames after either source rising edge;
+  // values <1 are clamped to 1.
+  ApplyResult Apply(bool enabled, bool hazard_on, bool lead_safe_stop_on,
+                    double timestamp_sec, RiskLedger* ledger,
+                    double warning_hold_sec = 1.5,
+                    std::size_t upgrade_hold_frames = 3) {
+    ApplyResult result;
     if (ledger == nullptr) {
-      return;
+      return result;
     }
     if (!enabled) {
       Reset();
-      return;
+      return result;
     }
 
-    const bool rising = confirm && !last_confirm_;
-    last_confirm_ = confirm;
+    result.hazard_rising = hazard_on && !last_hazard_on_;
+    result.lead_safe_stop_rising =
+        lead_safe_stop_on && !last_lead_safe_stop_on_;
+    last_hazard_on_ = hazard_on;
+    last_lead_safe_stop_on_ = lead_safe_stop_on;
+    const bool rising = result.hazard_rising || result.lead_safe_stop_rising;
 
     MergeHold(*ledger, timestamp_sec);
     ExpireHold(timestamp_sec, warning_hold_sec);
 
     if (frames_remaining_ > 0) {
+      result.upgrade_active = true;
       WriteUpgradeWindow(ledger);
-      return;
+      return result;
     }
 
     if (rising && !hold_.empty()) {
+      result.upgrade_started = true;
+      result.upgrade_active = true;
       frames_remaining_ =
           std::max<std::size_t>(1U, upgrade_hold_frames);
       WriteUpgradeWindow(ledger);
-      return;
+      return result;
     }
+    return result;
   }
 
  private:
@@ -186,7 +206,8 @@ class ObserverEmergencyConfirm {
   std::vector<RiskEvidence> hold_;
   std::vector<double> last_seen_sec_;
   std::size_t frames_remaining_ = 0;
-  bool last_confirm_ = false;
+  bool last_hazard_on_ = false;
+  bool last_lead_safe_stop_on_ = false;
 };
 
 }  // namespace safety_guardian

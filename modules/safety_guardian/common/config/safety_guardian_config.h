@@ -667,8 +667,6 @@ struct FrontVehicleCollisionAlarmConfig {
   double min_ego_speed_mps = 0.2;
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
   double ttc_sec = 3.5;
-  // Corridor WARNING OR: bumper gap in [0, this) meters. 0 disables.
-  double warning_longitudinal_distance_m = 2.0;
   // Positive required ego deceleration (m/s^2): hard-brake trigger + IMM
   // floor. Evaluated front collisions bypass the fixed distance gate.
   double hard_brake_decel_mps2 = 3.0;
@@ -684,6 +682,9 @@ struct FrontVehicleCollisionAlarmConfig {
   // Target without buffered current lateral overlap: gap / required-decel
   // upgrades need collision TTC <= this (TTC upgrades unchanged). < 0 disables.
   double side_upgrade_max_ttc_sec = 2.5;
+  // required_decel lateral gate: false = current pose overlap; true =
+  // predicted collision pose (collision_info.future_lateral_overlap_m).
+  bool required_decel_use_current_lateral_overlap = false;
   // Non-corridor/non-crossing FRONT overlap also excludes oncoming via
   // wrong_way_vehicle.min_heading_diff_deg (see FrontVehicleCollisionAlarmTask).
   std::size_t consecutive_frames = 2;
@@ -695,16 +696,17 @@ struct FrontVruCollisionAlarmConfig {
   double min_ego_speed_mps = 0.2;
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
   double ttc_sec = 3.5;
-  // Corridor hit OR: bumper gap in [0, this) meters. 0 disables.
-  double warning_longitudinal_distance_m = 2.0;
   // Gap OR required deceleration OR collision TTC.
   double hard_brake_decel_mps2 = 3.0;
   double hard_brake_distance_m = 25.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
-  double imminent_ttc_sec = 2.5;
+  double imminent_ttc_sec = 2.0;
   // Same side-target gate as FrontVehicleCollisionAlarmConfig.
   double side_upgrade_max_ttc_sec = 2.5;
+  // required_decel lateral gate: false = current pose overlap; true =
+  // predicted collision pose (collision_info.future_lateral_overlap_m).
+  bool required_decel_use_current_lateral_overlap = false;
   std::size_t consecutive_frames = 2;
   // Opening exemption: a faster pure-front VRU (e.g. overtaking a slow ego)
   // keeps WARNING instead of the gap / required-decel IMMINENT upgrade.
@@ -978,14 +980,11 @@ struct PlatoonSafetyConfig {
   double same_direction_heading_deg = 60.0;
   // Body-collision TTC gate (s), using the same measured-ego motion and
   // collision queries as ordinary vehicles.
-  double warning_ttc_sec = 3.5;
-  // WARNING hit OR (same as front FCW): bumper gap in [0, this) meters.
-  // 0 disables the gap branch.
-  double warning_longitudinal_distance_m = 2.0;
+  double warning_ttc_sec = 3.0;
   // IMMINENT required-decel floor (m/s^2); same role as FCW hard_brake_decel.
   double hard_brake_decel_mps2 = 3.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
-  double imminent_ttc_sec = 2.5;
+  double imminent_ttc_sec = 2.0;
   // Fixed distance for the soft-TTC fallback (same as FCW).
   double hard_brake_distance_m = 40.0;
   std::size_t consecutive_frames = 2;
@@ -993,8 +992,8 @@ struct PlatoonSafetyConfig {
   // match. When false: skip both; unmatched ID falls back to the sole lead.
   bool require_follow_ipts_mode = false;
   // Observer emergency confirm. Default off.
-  // WARNING → Hold (TTL warning_hold_sec); confirm rising edge → IMMINENT for
-  // upgrade_hold_frames then clear Hold.
+  // WARNING → Hold (TTL warning_hold_sec); either source rising edge
+  // upgrades to IMMINENT for upgrade_hold_frames, then clears Hold.
   bool observer_emergency_confirm_enabled = false;
   double observer_emergency_warning_hold_sec = 1.5;
   std::size_t observer_emergency_upgrade_hold_frames = 3;
