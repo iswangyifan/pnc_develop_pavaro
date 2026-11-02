@@ -953,6 +953,8 @@ struct WrongWayVehicleAlarmConfig {
   bool enabled = false;
   // False keeps wrong-way evidence at WARNING, including observer confirmation.
   bool upgrade_enabled = true;
+  // Strict target-speed upper bound for upgrades (m/s); negative disables it.
+  double upgrade_max_speed_mps = -1.0;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   double min_heading_diff_deg = 150.0;

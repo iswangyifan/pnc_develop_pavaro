@@ -122,6 +122,22 @@ inline double ObstacleSpeedMps(const WorldModelObstacle& obstacle) {
   return std::hypot(obstacle.vx, obstacle.vy);
 }
 
+inline bool AllowsWrongWayUpgrade(
+    const WorldModelObstacle* obstacle,
+    const WrongWayVehicleAlarmConfig& config) {
+  if (!config.upgrade_enabled) {
+    return false;
+  }
+  if (config.upgrade_max_speed_mps < 0.0) {
+    return true;
+  }
+  if (obstacle == nullptr) {
+    return false;
+  }
+  const double speed = ObstacleSpeedMps(*obstacle);
+  return std::isfinite(speed) && speed < config.upgrade_max_speed_mps;
+}
+
 inline double HeadingAbsDiffDeg(const WorldModelObstacle& obstacle,
                                 const EgoState& ego) {
   if (!ego.valid || !std::isfinite(obstacle.heading) ||

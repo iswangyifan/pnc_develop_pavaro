@@ -104,7 +104,8 @@ bool BuildYawRateHistoryFit(
 // Relief trajectory: the unchanged primary selector applied to a copy whose
 // history geometry is obstacle.yaw_rate_fit (same lon-CA / native-speed
 // timing). Empty when not applicable. Used only to cancel a body collision
-// found on the primary trajectories.
+// found on the primary trajectories. Only VEHICLE targets without a VRU
+// subtype may use relief; yaw-rate fits remain available for VRU diagnostics.
 std::vector<WorldModelObstacle::PredictionTrajectory>
 SelectYawRateReliefTrajectories(
     const WorldModelObstacle& obstacle,

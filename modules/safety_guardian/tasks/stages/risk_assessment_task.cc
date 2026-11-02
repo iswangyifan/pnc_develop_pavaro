@@ -179,9 +179,23 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
         config.platoon_safety.observer_emergency_upgrade_hold_frames);
     // Observer confirmation must respect per-risk WARNING-only switches.
     for (auto& evidence : *ledger->mutable_evidences()) {
+      const WorldModelObstacle* wrong_way_target = nullptr;
+      if (evidence.type == RiskType::WRONG_WAY) {
+        if (const auto* details =
+                std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
+          for (const auto& obstacle :
+               frame->world_model().QueryProcessedPredictionObstacles()) {
+            if (obstacle.id == details->obstacle_id) {
+              wrong_way_target = &obstacle;
+              break;
+            }
+          }
+        }
+      }
       const bool warning_only =
           (evidence.type == RiskType::WRONG_WAY &&
-           !config.classified_risk.wrong_way_vehicle.upgrade_enabled) ||
+           !classified_alarm::AllowsWrongWayUpgrade(
+               wrong_way_target, config.classified_risk.wrong_way_vehicle)) ||
           (evidence.type == RiskType::EGO_ROAD_DEPARTURE &&
            !config.planning_monitor.road_departure_upgrade_enabled) ||
           (evidence.type == RiskType::EGO_SWAY &&
