@@ -27,6 +27,8 @@ constexpr double kClosingMinClear = 0.6;  // m
 constexpr double kClosingContactTime = 5.0;  // s
 // 要切进来的挤压车，贴上那一步自车至少留这么长的跟车时距（L4-39551）。
 constexpr double kClosingHeadway = 0.5;  // s
+// 一直并排挤的车，按现在的横速最多往前推这么久（L4-42350）。
+constexpr double kSqueezeCloseTime = 3.0;  // s
 // 车尾领先、比自车快的车，前这么久都没被追上就不躲也不刹。
 constexpr double kAheadCheckTime = 3.0;  // s
 // 并排或从后面上来的车比自车快这么多、这么久内能到车头前面，余量让不开时
@@ -817,6 +819,22 @@ bool ConstraintProjection::IsClosingCutIn(
   return t_in <= kClosingContactTime && gap >= 0.0;
 }
 
+double ConstraintProjection::SideClosingSpeed(const ConstraintObstacle& obs,
+                                              const State& x0,
+                                              const int side) const {
+  if (closing_ == nullptr) {
+    return 0.0;
+  }
+  const auto it = closing_->find(obs.obstacle_ptr->id());
+  if (it == closing_->end()) {
+    return 0.0;
+  }
+  // 车身相撞时可能换边，绕到它靠过来的方向上就不是在躲它了。
+  const Position n0(-std::sin(x0(2)), std::cos(x0(2)));
+  const Position to_obs = obs.prediction[0].head<2>() - x0.head<2>();
+  return side * n0.dot(to_obs) < 0.0 ? it->second : 0.0;
+}
+
 double ConstraintProjection::MinGapWhenBraking(
     const ConstraintObstacle& obs, const std::vector<State>& X_ref,
     const int step) const {
@@ -1179,6 +1197,9 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
           : -1;
   if (side_feasible) {
     out.action = Action::kPass;
+    if (out.squeeze) {
+      out.squeeze_close_speed = SideClosingSpeed(obs, X_ref[0], out.side);
+    }
   } else if (pass_step > 0) {
     // 比自车快、只是余量不够的车，自车不刹它也会到前面去，刹车换不来横向余
     // 量：让它先走，到了前面再按前车跟。往它那边靠的候选照常让，否则它不吃
@@ -1341,7 +1362,7 @@ void ConstraintProjection::BuildStepConstraints(
            << treat.conflict_steps << " depth=" << treat.depth
            << " dv=" << treat.dv << " need_l=" << treat.need_l << " side=["
            << treat.side_min << "," << treat.side_max << "] faster="
-           << treat.faster;
+           << treat.faster << " close=" << treat.squeeze_close_speed;
     if (treat.action == ObstacleTreatment::Action::kGuard) {
       AppendSideGuardHalfPlanes(obs, X_ref);
       continue;
@@ -1516,6 +1537,11 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     const double t = i * dt_;
     lat_reach[i] = std::min(0.5 * kLatAccelLimit * t * t,
                             0.25 * kappa_max_ * seed_s * seed_s);
+    // 外推的墙要够得着：近端要得比转角速率能动的多，求解器判越墙停滞提前退出，
+    // 后面够得着的墙也没用上（L4-42350）。
+    if (treat.squeeze_close_speed > 0.0) {
+      lat_reach[i] = std::min(lat_reach[i], kLatJerkLimit * t * t * t / 6.0);
+    }
     const double tb = std::min(t, t_stop);
     const double brake_s = v0 * tb - 0.5 * decel * tb * tb;
     retreat[i] = std::max(0.0, seed_s - brake_s);
@@ -1631,6 +1657,22 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       HalfPlane& h = step_half_planes_[i].back();
       h.b = std::max(h.b,
                      std::min(support, SupportValue(geo, n) + hold_clear));
+      // 一直并排挤的车：墙按它现在的横速外推，封顶到避让上限和路沿多留的余量。
+      if (treat.squeeze_close_speed > 0.0 && step_bounds_ok_[i]) {
+        const LateralBounds& b = step_bounds_[i];
+        const double cap_l =
+            treat.side > 0
+                ? std::min({b.motion_max, b.avoid_max,
+                            b.road_max - b.road_extra})
+                : std::max({b.motion_min, b.avoid_min,
+                            b.road_min + b.road_extra});
+        const double pushed =
+            support +
+            treat.squeeze_close_speed * std::min(i * dt_, kSqueezeCloseTime);
+        h.b = std::max(h.b, std::min({pushed, n.dot(p_ref) + lat_reach[i],
+                                      n.dot(b.proj_point +
+                                            b.proj_normal * cap_l)}));
+      }
       // 要切进来的挤压车：最多守住自车此刻在参考线上的横向位置，它的并道预测
       // 和补余量都不把自车往另一侧推。还并排的步，净距不到 kClosingMinClear
       // 才让到这个净距。

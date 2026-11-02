@@ -288,6 +288,10 @@ class ConstraintProjection {
                       const std::vector<State>& X_ref,
                       int* const contact_step) const;
 
+  // 从 side 这一侧绕开时，它往自车靠的横速，没在靠返回 0。
+  double SideClosingSpeed(const ConstraintObstacle& obs, const State& x0,
+                          int side) const;
+
   // 目标是不是真在往本候选参考线横移（跨帧确认过），返回横向速度，没在靠返回 0。
   double ApproachSpeed(const ReferenceLineInfo& ref_info,
                        const ConstraintObstacle& obs) const;
