@@ -2724,10 +2724,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &elka.evidence_hold_sec, line_num,
                        error_message);
   }
-  if (key == "elka.publish_steer_filter_sec") {
-    return ApplyDouble(key, value, &elka.publish_steer_filter_sec, line_num,
-                       error_message);
-  }
   if (key == "elka.pursuit_lookahead_sec") {
     return ApplyDouble(key, value, &elka.pursuit_lookahead_sec, line_num,
                        error_message);
@@ -2735,6 +2731,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "elka.max_pursuit_lookahead_m") {
     return ApplyDouble(key, value, &elka.max_pursuit_lookahead_m, line_num,
                        error_message);
+  }
+  if (key == "elka.clamp_start_to_target") {
+    return ApplyBool(key, value, &elka.clamp_start_to_target, line_num,
+                     error_message);
   }
   if (key == "elka.max_target_delta_l_m") {
     return ApplyDouble(key, value, &elka.max_target_delta_l_m, line_num,

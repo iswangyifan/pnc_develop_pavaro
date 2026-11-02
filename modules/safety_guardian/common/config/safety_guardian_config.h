@@ -1211,13 +1211,6 @@ struct ElkaConfig {
   // Legacy config compatibility. Historical evidence cannot trigger ELKA.
   double evidence_hold_sec = 1.0;
 
-  // Published steering smoothing (ELKA override only). ELKA is a lane-keeping
-  // correction, while the shared tracker rate table is sized for full lateral
-  // escape authority; one first-order lag keeps the published wheel angle from
-  // stepping between frames. The shared rate limit still bounds the command.
-  // <=0 disables this stage (shared behavior).
-  double publish_steer_filter_sec = 0.10;
-
   // Pursuit lookahead time (s): the offset reference point matched by the
   // pursuit is max(5 m, v * this). A longer lookahead turns in more gently
   // (lower path curvature and preview-heading demand) at the cost of slower
@@ -1232,6 +1225,16 @@ struct ElkaConfig {
   // term (historical fixed lookahead).
   // Cap for the adaptive lookahead (m). <=0 uses 20 m.
   double max_pursuit_lookahead_m = 0.0;
+
+  // Clamp the stitched start offset into [ego_l, target_l] (ELKA pursuit only).
+  // The pursuit re-seeds its start from the previous path at one frame of
+  // travel.  When the ego lags the plan that point walks past the offset target
+  // and keeps walking every frame, so the tracker measures a lateral error
+  // larger than the correction the vehicle actually owes and keeps commanding
+  // until the delayed steering response overshoots.  Clamping keeps the start
+  // on the near side of the target: the path may lead the ego toward the
+  // correction, never past it.  false = legacy behaviour.
+  bool clamp_start_to_target = true;
 
   // Per-frame cap on the lateral target step (m). The planner projects the
   // preferred offset into the current lat_search space; when the space jumps

@@ -689,6 +689,61 @@ void TestElkaPursuitRolloutAndStitch() {
              "ordinary search can consume the pursuit stitch on fallback");
 }
 
+void TestElkaPursuitClampsStartToTarget() {
+  const auto world = MakeStraightLeadWorld();
+  const auto ego = MakePursuitEgo();
+  LateralEscapeConfig config;
+  // The legacy gate is sized for metre-scale avoidance; it accepts a 0.9 m
+  // stitch so the clamp is the only thing that can bound the start.
+  config.max_stitch_err_m = 1.2;
+  ElkaConfig elka;
+  const double target_l = 0.5;
+  // Stitch is evaluated at max(v * 0.1 s, 0.5 m) = 1.0 m for v = 10 m/s:
+  // l(1.0) = 0.9 m, l'(1.0) = 0.27, i.e. a start well past target_l = 0.5 m.
+  LateralEscapeQuinticStitch previous;
+  previous.valid = true;
+  previous.total_s_m = 20.0;
+  previous.coeffs = {0.63, 0.27, 0.0, 0.0, 0.0, 0.0};
+
+  elka.clamp_start_to_target = false;
+  const auto legacy =
+      PlanElkaPursuitPath(world, ego, target_l, config, elka, previous);
+  ExpectTrue(legacy.stitch_used && legacy.reject_reason.empty(),
+             "clamp disabled: stitched start is kept");
+  if (!legacy.points.empty()) {
+    ExpectNear(legacy.points.front().y, 0.9, 1e-9,
+               "clamp disabled: start stays past the offset target");
+    ExpectNear(legacy.points.front().theta, std::atan(0.27), 1e-9,
+               "clamp disabled: stitched slope is kept");
+  }
+
+  elka.clamp_start_to_target = true;
+  const auto clamped =
+      PlanElkaPursuitPath(world, ego, target_l, config, elka, previous);
+  ExpectTrue(clamped.stitch_used && clamped.reject_reason.empty(),
+             "clamp enabled: stitch is still used, only the offset is bounded");
+  if (!clamped.points.empty()) {
+    ExpectNear(clamped.points.front().y, target_l, 1e-9,
+               "clamp pulls the start back onto the offset target");
+    ExpectNear(clamped.points.front().theta, 0.0, 1e-9,
+               "clamp drops the stitched slope so the start cannot walk out");
+  }
+
+  // A stitch inside [ego_l, target_l] must be left untouched, slope included:
+  // l(1.0) = 0.3 m, l'(1.0) = 0.27.
+  previous.coeffs = {0.03, 0.27, 0.0, 0.0, 0.0, 0.0};
+  const auto inside =
+      PlanElkaPursuitPath(world, ego, target_l, config, elka, previous);
+  ExpectTrue(inside.stitch_used && inside.reject_reason.empty(),
+             "clamp enabled: in-range stitch is accepted");
+  if (!inside.points.empty()) {
+    ExpectNear(inside.points.front().y, 0.3, 1e-9,
+               "clamp leaves an in-range start alone");
+    ExpectNear(inside.points.front().theta, std::atan(0.27), 1e-9,
+               "clamp leaves an in-range start slope alone");
+  }
+}
+
 void TestElkaPursuitUsesEgoAccelerationLimit() {
   const auto world = MakeStraightLeadWorld();
   for (const double target_l : {-3.0, 3.0}) {
@@ -1312,47 +1367,6 @@ void TestTrackerProducesValidCommand() {
              "straight maneuver heading error");
   ExpectTrue(control.activation_seeded,
              "first command should seed rate limit from measured steer");
-}
-
-void TestTrackerSmoothsElkaPublishedSteering() {
-  Frame frame = BuildTrackerTestFrame(1.0);
-  auto plan = BuildTrackerTestTrajectory();
-  plan.source = RiskType::EGO_ROAD_DEPARTURE;
-  LateralEscapeConfig escape_config;
-
-  ElkaConfig elka;
-  elka.publish_steer_filter_sec = 0.1;
-  LateralTracker smoothed;
-  const auto first = smoothed.Evaluate(frame, plan, escape_config, elka);
-  const auto second = smoothed.Evaluate(frame, plan, escape_config, elka);
-  ExpectTrue(first.tracking_valid && second.tracking_valid,
-             "ELKA smoothing keeps a valid command");
-  const double rate_cap_step = second.max_steer_rate_degps * 0.1;
-  const double smoothed_step =
-      std::fabs(second.limited_steering_deg - first.limited_steering_deg);
-  ExpectTrue(smoothed_step > 1.0e-3, "ELKA smoothing still moves the wheel");
-  ExpectTrue(smoothed_step <= 0.6 * rate_cap_step + 1.0e-9,
-             "first-order lag must stay below one raw rate step");
-
-  ElkaConfig raw;
-  raw.publish_steer_filter_sec = 0.0;
-  LateralTracker plain;
-  const auto raw_first = plain.Evaluate(frame, plan, escape_config, raw);
-  const auto raw_second = plain.Evaluate(frame, plan, escape_config, raw);
-  const double raw_step = std::fabs(raw_second.limited_steering_deg -
-                                    raw_first.limited_steering_deg);
-  ExpectTrue(raw_step > smoothed_step,
-             "unsmoothed ELKA publishes the full rate step");
-
-  // ELKA-only: a collision-avoidance command keeps the shared rate behavior.
-  plan.source = RiskType::UNKNOWN;
-  LateralTracker other;
-  const auto other_first = other.Evaluate(frame, plan, escape_config, elka);
-  const auto other_second = other.Evaluate(frame, plan, escape_config, elka);
-  const double other_step = std::fabs(other_second.limited_steering_deg -
-                                      other_first.limited_steering_deg);
-  ExpectTrue(other_step > smoothed_step,
-             "non-ELKA lateral escape is not smoothed");
 }
 
 void TestTrackerScalesElkaHeadingGain() {
@@ -2686,6 +2700,7 @@ int main(int argc, char** argv) {
   }
   deepway::safety_guardian::TestExhaustedEscapePathCannotBeTrackedOrHeld();
   deepway::safety_guardian::TestElkaPursuitRolloutAndStitch();
+  deepway::safety_guardian::TestElkaPursuitClampsStartToTarget();
   deepway::safety_guardian::TestElkaPursuitUsesEgoAccelerationLimit();
   deepway::safety_guardian::TestElkaPursuitForwardReference();
   deepway::safety_guardian::TestElkaPursuitLookaheadReducesTurnIn();
@@ -2741,8 +2756,6 @@ int main(int argc, char** argv) {
       TestDynamicsValidationRejectsTrailerSideCollision();
   deepway::safety_guardian::
       TestTrackerProducesValidCommand();
-  deepway::safety_guardian::
-      TestTrackerSmoothsElkaPublishedSteering();
   deepway::safety_guardian::
       TestTrackerScalesElkaHeadingGain();
   deepway::safety_guardian::
