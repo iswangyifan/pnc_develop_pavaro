@@ -323,6 +323,12 @@ function obstacleToWorld(obstacle: ObstacleDebug, pose: EgoPose): ObstacleDebug 
       reference: obstacle.frenet_fit.reference.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
       prediction: obstacle.frenet_fit.prediction.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
     },
+    yaw_rate_fit: obstacle.yaw_rate_fit == null ? undefined : {
+      ...obstacle.yaw_rate_fit,
+      history: obstacle.yaw_rate_fit.history.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
+      reference: obstacle.yaw_rate_fit.reference.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
+      prediction: obstacle.yaw_rate_fit.prediction.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
+    },
     prediction_trajectories: obstacle.prediction_trajectories?.map((trajectory) =>
       trajectoryToWorld(trajectory, pose),
     ),

@@ -343,8 +343,11 @@ PredictionObstaclePathClearance QueryPredictionObstaclePathCollision(
 }
 
 
-PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
+namespace {
+
+PredictionObstacleFutureCollision EvaluateFutureCollisionOnTrajectories(
     const WorldModelObstacle& obstacle,
+    const std::vector<WorldModelObstacle::PredictionTrajectory>& trajectories,
     const EgoPredictedTrajectory& predicted_path,
     const EgoGeometryConfig& ego_geometry,
     const PredictionObstacleCollisionConfig& config,
@@ -355,8 +358,6 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
   if (!predicted_path.HasTimeTrajectory()) {
     return best;
   }
-  if (!obstacle.collision_prediction_cached) return best;
-  const auto& trajectories = obstacle.collision_prediction_trajectories;
 
   std::vector<const EgoPredictedTrajectorySample*> horizon_samples;
   horizon_samples.reserve(predicted_path.trajectory_samples.size());
@@ -574,6 +575,42 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
     }
   }
   return best;
+}
+
+bool HasFutureBodyOverlap(const PredictionObstacleFutureCollision& result) {
+  return result.valid && result.body_clearance_m <= geom::kEpsilon;
+}
+
+}  // namespace
+
+PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
+    const WorldModelObstacle& obstacle,
+    const EgoPredictedTrajectory& predicted_path,
+    const EgoGeometryConfig& ego_geometry,
+    const PredictionObstacleCollisionConfig& config,
+    const TrailerCollisionConfig& trailer_config,
+    bool trailer_jointed,
+    PredictionObstacleCollisionDebug* debug) {
+  if (!obstacle.collision_prediction_cached) {
+    return PredictionObstacleFutureCollision{};
+  }
+  const auto primary = EvaluateFutureCollisionOnTrajectories(
+      obstacle, obstacle.collision_prediction_trajectories, predicted_path,
+      ego_geometry, config, trailer_config, trailer_jointed, debug);
+  if (!HasFutureBodyOverlap(primary) ||
+      obstacle.yaw_rate_relief_trajectories.empty()) {
+    return primary;
+  }
+  auto relief = EvaluateFutureCollisionOnTrajectories(
+      obstacle, obstacle.yaw_rate_relief_trajectories, predicted_path,
+      ego_geometry, config, trailer_config, trailer_jointed,
+      /*debug=*/nullptr);
+  if (HasFutureBodyOverlap(relief)) {
+    return primary;
+  }
+  relief.yaw_rate_relieved = true;
+  relief.yaw_rate_relieved_time_sec = primary.time_sec;
+  return relief;
 }
 
 

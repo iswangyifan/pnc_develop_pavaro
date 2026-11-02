@@ -836,6 +836,32 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &prediction_processing.frenet_fit_heading_resume_hold_sec,
                        line_num, error_message);
   }
+  if (key == "prediction_obstacle_processing.yaw_rate_prediction_enabled") {
+    return ApplyBool(key, value,
+                     &prediction_processing.yaw_rate_prediction_enabled,
+                     line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.yaw_rate_fit_residual_gate_deg") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.yaw_rate_fit_residual_gate_deg,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.yaw_rate_min_abs_degps") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.yaw_rate_min_abs_degps,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.yaw_rate_min_relative_heading_deg") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.yaw_rate_min_relative_heading_deg,
+                       line_num, error_message);
+  }
+  if (key ==
+      "prediction_obstacle_processing.yaw_rate_max_heading_motion_diff_deg") {
+    return ApplyDouble(
+        key, value, &prediction_processing.yaw_rate_max_heading_motion_diff_deg,
+        line_num, error_message);
+  }
 
   if (key == "prediction_obstacle_processing.history_static_speed_mps") {
     return ApplyDouble(key, value,
@@ -1690,6 +1716,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "collision.yaw_rate_collision_horizon_sec") {
     return ApplyDouble(key, value, &collision.yaw_rate_collision_horizon_sec,
+                       line_num, error_message);
+  }
+  if (key == "collision.yaw_rate_upgrade_horizon_sec") {
+    return ApplyDouble(key, value, &collision.yaw_rate_upgrade_horizon_sec,
                        line_num, error_message);
   }
   if (key == "collision.min_future_trajectory_probability") {
@@ -2984,7 +3014,22 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
                p.history_pose_max_extrapolation_sec >= 0.0 &&
                p.history_pose_max_extrapolation_sec <= 0.5 &&
                p.history_static_confirm_samples > 0 &&
-               p.history_moving_confirm_samples > 0;
+               p.history_moving_confirm_samples > 0 &&
+               std::isfinite(p.yaw_rate_fit_residual_gate_deg) &&
+               p.yaw_rate_fit_residual_gate_deg > 0.0 &&
+               std::isfinite(p.yaw_rate_min_abs_degps) &&
+               p.yaw_rate_min_abs_degps >= 0.0 &&
+               std::isfinite(p.yaw_rate_min_relative_heading_deg) &&
+               p.yaw_rate_min_relative_heading_deg >= 0.0 &&
+               p.yaw_rate_min_relative_heading_deg < 90.0 &&
+               std::isfinite(p.yaw_rate_max_heading_motion_diff_deg) &&
+               p.yaw_rate_max_heading_motion_diff_deg > 0.0 &&
+               p.yaw_rate_max_heading_motion_diff_deg < 90.0;
+      };
+  const auto valid_yaw_rate_upgrade =
+      [](const PredictionObstacleCollisionConfig &c) {
+        return std::isfinite(c.yaw_rate_upgrade_horizon_sec) &&
+               c.yaw_rate_upgrade_horizon_sec >= 0.0;
       };
   if (file_path.empty()) {
     const auto valid_imminent_forward_thresholds = [](const auto &forward) {
@@ -3004,6 +3049,11 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     }
     if (!valid_history_config(config->prediction_obstacle_processing)) {
       SetError(0, "invalid obstacle history/motion configuration",
+               error_message);
+      return false;
+    }
+    if (!valid_yaw_rate_upgrade(config->prediction_obstacle_collision)) {
+      SetError(0, "invalid collision.yaw_rate_upgrade_horizon_sec",
                error_message);
       return false;
     }
@@ -3150,6 +3200,11 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
   }
   if (!valid_history_config(config->prediction_obstacle_processing)) {
     SetError(0, "invalid obstacle history/motion configuration", error_message);
+    return false;
+  }
+  if (!valid_yaw_rate_upgrade(config->prediction_obstacle_collision)) {
+    SetError(0, "invalid collision.yaw_rate_upgrade_horizon_sec",
+             error_message);
     return false;
   }
   {

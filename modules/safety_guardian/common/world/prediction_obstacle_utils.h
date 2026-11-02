@@ -7,9 +7,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
+#include <vector>
 
 #include "common/config/safety_guardian_config.h"
 #include "common/types/ego_state.h"
+#include "common/types/trajectory_point.h"
 #include "common/world/world_model.h"
 
 namespace deepway {
@@ -81,6 +84,31 @@ void UpdateLonCaGate(const PredictionObstacleCollisionConfig& config,
                      double path_heading, bool* gate_active,
                      std::size_t* enter_streak, std::size_t* exit_streak,
                      WorldModelObstacle* obstacle, bool new_sample = true);
+
+// Builds a constant-turn-rate history path into *out (never touches
+// obstacle.frenet_fit) when the target has a confident history yaw rate, a
+// usable history prediction (Frenet, or XY with a fitted direction), its
+// heading relative to the ego path tangent is >= min_relative_heading_rad and
+// its yaw rate relative to the path (observed minus path curvature x speed)
+// is >= min_abs_yaw_rate_radps. "Parallel" is the vehicle-frame ego_path
+// tangent at each predicted point (fixed current tangent without a path):
+// turning toward parallel stops there and then follows the path; turning
+// away is capped at perpendicular. Speed is the native speed.
+// out->reason records why it was not built.
+bool BuildYawRateHistoryFit(
+    const WorldModelObstacle& obstacle,
+    const std::vector<WorldModelTrajectoryPoint>& ego_path, double horizon_sec,
+    double min_abs_yaw_rate_radps, double min_relative_heading_rad,
+    HistoryFitPrediction* out);
+
+// Relief trajectory: the unchanged primary selector applied to a copy whose
+// history geometry is obstacle.yaw_rate_fit (same lon-CA / native-speed
+// timing). Empty when not applicable. Used only to cancel a body collision
+// found on the primary trajectories.
+std::vector<WorldModelObstacle::PredictionTrajectory>
+SelectYawRateReliefTrajectories(
+    const WorldModelObstacle& obstacle,
+    const PredictionObstacleCollisionConfig& config);
 
 // Rewrites prediction_trajectories in place per UsePredictionTrajectoryByManeuver.
 void ApplyPredictionTrajectorySourcePolicy(WorldModelObstacle* obstacle,
