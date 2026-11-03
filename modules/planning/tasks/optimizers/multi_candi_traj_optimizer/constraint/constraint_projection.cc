@@ -2119,9 +2119,10 @@ void ConstraintProjection::MarkSqueezing(Frame* const frame,
   const Position t0(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
   const double along = t0.dot(p0);
   for (auto& obs : obstacles_) {
+    // 锥桶、杆子这类静止小目标不会往自车这边挤，按普通障碍物绕。
     if (obs.obstacle_ptr == nullptr ||
-        obs.obstacle_ptr->is_occ() || obs.geo_polys.empty() ||
-        !obs.geo_polys[0].valid) {
+        obs.obstacle_ptr->is_occ() || IsStaticSmall(obs) ||
+        obs.geo_polys.empty() || !obs.geo_polys[0].valid) {
       continue;
     }
     const double margin = SpeedDependentLatMargin(
