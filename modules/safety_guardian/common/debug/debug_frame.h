@@ -857,6 +857,7 @@ struct SafetyGuardianDebugFrame {
   DebugFreeSpace freespace;
   DebugLateralEscape lateral_escape;
   TrajectorySearchSpace search_space;
+  // In-memory compatibility copy; JSONL serializes search_space only.
   LateralFreeLSpace lateral_free_l;
   TaskTraceDebugList task_trace;
   DebugCapabilityLimitsDecision capability_limits_decision;

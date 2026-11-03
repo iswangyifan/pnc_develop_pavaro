@@ -2427,9 +2427,6 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   stream << ",\"search_space\":";
   WriteSearchSpace(frame.search_space, &stream);
 
-  stream << ",\"lateral_free_l\":";
-  WriteLateralFreeL(frame.lateral_free_l, &stream);
-
   stream << ",\"platoon_objects\":";
   WritePlatoonObjects(frame.platoon_objects, &stream);
 

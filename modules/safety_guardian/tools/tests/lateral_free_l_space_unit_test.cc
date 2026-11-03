@@ -1192,6 +1192,98 @@ void ExpectClosingBoundaryEdges(const LateralFreeLSpace& space,
              "search space adds the existing half-width and search buffer");
 }
 
+void TestExplicitBoundarySideSurvivesZeroCrossing() {
+  for (bool left : {false, true}) {
+    for (bool crossing : {false, true}) {
+      for (bool reverse : {false, true}) {
+        WorldModel world;
+        AddStraightLeadReferenceLine(&world);
+        WorldModelLaneLine line;
+        line.type = left ? "LEFT_ROAD_BOUNDARY" : "RIGHT_ROAD_BOUNDARY";
+        line.source = "perception_em_lanes.road_boundary";
+        const double offside_l = left ? -0.101 : 0.101;
+        const double first_l = crossing ? -offside_l : offside_l;
+        line.points = {{0.0, first_l}, {4.0, first_l},
+                       {8.0, offside_l}, {12.0, offside_l}};
+        if (reverse) std::reverse(line.points.begin(), line.points.end());
+        world.has_lane_lines = true;
+        world.lane_lines.push_back(line);
+        const auto space = BuildLateralFreeLSpace(
+            world, MakeEgo(10.0), 6.521, -1.454, 1.275,
+            0.2, 0.2, 0.0, 6.0, 0.8, 0.0);
+        const double edge = left ? -0.901 : 0.901;
+        ExpectTrue(space.valid && space.occupied.size() == 1 &&
+                       HasInterval(space.occupied, left ? edge : -6.0,
+                                   left ? 6.0 : edge, 1e-6),
+                   "explicit boundary occupies only its semantic side");
+        ExpectTrue(space.lat_search_space.size() == 1 &&
+                       HasInterval(space.lat_search_space,
+                                   left ? -4.525 : 2.376,
+                                   left ? -2.376 : 4.525, 1e-6),
+                   "offside/crossing boundary retains the opposite gap");
+      }
+    }
+  }
+}
+
+void TestExplicitBoundarySideControlsClosingMargin() {
+  for (bool left : {false, true}) {
+    for (bool reverse : {false, true}) {
+      const double sign = left ? 1.0 : -1.0;
+      const double heading = -sign * 0.2;
+      const double c = std::cos(heading);
+      const double s = std::sin(heading);
+      WorldModel world;
+      AddAngledLeadReferenceLine(&world, heading);
+      WorldModelLaneLine line;
+      line.type = left ? "LEFT_ROAD_BOUNDARY" : "RIGHT_ROAD_BOUNDARY";
+      const double l = -sign * 0.101;
+      for (double arc : {0.0, 10.0, 20.0}) {
+        line.points.push_back({arc * c - l * s, arc * s + l * c});
+      }
+      if (reverse) std::reverse(line.points.begin(), line.points.end());
+      world.has_lane_lines = true;
+      world.lane_lines.push_back(line);
+      auto ego = MakeEgo(10.0);
+      ego.state.lateral_speed_mps = sign * 0.6;
+      ego.state.yaw_rate = sign * 0.05;
+      const double corner_vx = 10.0 - ego.state.yaw_rate * sign * 1.275;
+      const double corner_vy =
+          ego.state.lateral_speed_mps + ego.state.yaw_rate * 6.521;
+      const double extra = 0.5 *
+          (corner_vx * -sign * s + corner_vy * sign * c);
+      const double edge = l - sign * (0.8 + extra);
+      const auto space = BuildLateralFreeLSpace(
+          world, ego, 6.521, -1.454, 1.275,
+          0.2, 0.2, 0.0, 6.0, 0.8, 0.5);
+      ExpectTrue(space.valid && space.occupied.size() == 1 &&
+                     HasInterval(space.occupied, left ? edge : -6.0,
+                                 left ? 6.0 : edge, 1e-6),
+                 "offside boundary uses its own normal and front corner");
+    }
+  }
+}
+
+void TestExplicitVirtualBoundaryRemainsCrossable() {
+  for (int type : {0, 4}) {
+    WorldModel world;
+    AddStraightLeadReferenceLine(&world);
+    WorldModelLaneLine line;
+    line.type = "RIGHT_ROAD_BOUNDARY";
+    line.points = {{0.0, -0.101}, {10.0, 0.101}};
+    for (auto& point : line.points) {
+      point.has_boundary_type = true;
+      point.boundary_type = type;
+    }
+    world.has_lane_lines = true;
+    world.lane_lines.push_back(line);
+    const auto space = BuildLateralFreeLSpace(world, MakeEgo(10.0));
+    ExpectTrue(space.valid && space.occupied.empty() &&
+                   space.boundary_sample_count == 0,
+               "explicit side does not make NONE/VIRTUAL boundary hard");
+  }
+}
+
 void TestBoundaryClosingSpeedMargin() {
   for (int kind : {0, 1, 2}) {
     for (bool reverse : {false, true}) {
@@ -2693,6 +2785,9 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestOccupiedUsesObstacleBuffer();
   deepway::safety_guardian::TestSearchSpaceTaskStoresFreeL();
   deepway::safety_guardian::TestSearchSpaceUsesBoundaryBuffer();
+  deepway::safety_guardian::TestExplicitBoundarySideSurvivesZeroCrossing();
+  deepway::safety_guardian::TestExplicitBoundarySideControlsClosingMargin();
+  deepway::safety_guardian::TestExplicitVirtualBoundaryRemainsCrossable();
   deepway::safety_guardian::TestBoundaryClosingSpeedMargin();
   deepway::safety_guardian::TestBoundaryClosingNormalProjection();
   deepway::safety_guardian::TestOccGuardrailClosingUsesRailAxis();

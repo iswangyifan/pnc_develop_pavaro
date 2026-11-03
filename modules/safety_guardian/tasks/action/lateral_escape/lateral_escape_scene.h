@@ -50,6 +50,13 @@ std::vector<LateralEscapeObstaclePolygon>
 CollectLateralEscapeObstaclePolygons(const WorldModel& world_model,
                                      const SafetyGuardianConfig& config);
 
+// SEARCH may remove only its triggering prediction target's own buffer.
+// Ego geometry and every other prediction/OCC target keep their buffers.
+std::vector<LateralEscapeObstaclePolygon>
+CollectLateralEscapeObstaclePolygons(
+    const WorldModel& world_model, const SafetyGuardianConfig& config,
+    const std::string& unbuffered_prediction_id);
+
 // Keep corridor and current-overlap objects. Current-overlap objects are
 // checked from 1 s so peel-away search is not rejected at s=0.
 std::vector<LateralEscapeObstaclePolygon>

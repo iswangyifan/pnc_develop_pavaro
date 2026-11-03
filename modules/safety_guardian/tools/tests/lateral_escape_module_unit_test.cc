@@ -392,6 +392,76 @@ void TestSceneUsesClassifiedPredictionObstaclesWhenAvailable() {
   ExpectTrue(has_dynamic, "classified dynamic prediction should be collected");
 }
 
+void TestSearchRemovesOnlyTriggerObstacleBuffer() {
+  SafetyGuardianConfig config;
+  config.prediction_obstacle_collision.obstacle_buffer_m = 0.2;
+  config.ego_geometry.ego_front_offset_m = 1.0;
+  config.ego_geometry.ego_rear_offset_m = 1.0;
+  config.ego_geometry.ego_half_width_m = 1.0;
+  config.ego_geometry.collision_buffer_m = 0.2;
+  config.lateral_escape.dynamics_validation_enabled = false;
+
+  WorldModel world;
+  world.has_processed_prediction_obstacles = true;
+  auto trigger = MakeObstacle(101, 5.0, 1.35, 2.0, 0.2);
+  trigger.is_static = false;
+  CacheConstantVelocityPrediction(&trigger);
+  auto other = MakeObstacle(102, 5.0, -5.0, 2.0, 0.2);
+  other.is_static = true;
+  world.processed_prediction_obstacles = {trigger, other};
+
+  LateralEscapePathPlan plan;
+  for (int x : {0, 10}) {
+    LateralEscapePathPoint point;
+    point.x = x;
+    point.s = x;
+    point.v = 5.0;
+    point.relative_time = x / 5.0;
+    plan.points.push_back(point);
+  }
+  const auto evaluate = [&](const WorldModel& scene,
+                            const std::string& trigger_id) {
+    const auto obstacles =
+        CollectLateralEscapeObstaclePolygons(scene, config, trigger_id);
+    return EvaluateLateralEscapeOptionWithDynamics(
+        scene, EgoModel{}, {}, {}, obstacles, config.lateral_escape,
+        config.ego_geometry, EgoCapabilityLimits{}, TrailerCollisionConfig{},
+        1, 0.0, std::chrono::steady_clock::now() + std::chrono::seconds(1),
+        nullptr, {}, nullptr, &plan);
+  };
+
+  ExpectTrue(!evaluate(world, "").valid,
+             "normal target buffer rejects the near-side candidate");
+  ExpectTrue(!evaluate(world, "999").valid,
+             "an unmatched trigger must not relax other targets");
+  const auto candidate = evaluate(world, "101");
+  ExpectTrue(candidate.valid,
+             "trigger target is checked without its additional buffer");
+  ExpectNear(candidate.clearance_m, 0.05, 1.0e-6,
+             "candidate retains the original 0.2m ego buffer");
+  const auto collected =
+      CollectLateralEscapeObstaclePolygons(world, config, "101");
+  ExpectNear(collected.front().prediction_half_width_m, 0.1, 1.0e-9,
+             "dynamic target projections also use its physical width");
+  ExpectNear(collected.front().prediction_half_length_m, 1.0, 1.0e-9,
+             "dynamic target projections also use its physical length");
+
+  world.processed_prediction_obstacles[1].y = -1.35;
+  ExpectTrue(!evaluate(world, "101").valid,
+             "another obstacle keeps its buffer and still blocks the path");
+  world.processed_prediction_obstacles[1].y = -5.0;
+  world.processed_prediction_obstacles[0].is_static = true;
+  ExpectTrue(evaluate(world, "101").valid,
+             "static trigger polygons also remove only their own buffer");
+  world.processed_prediction_obstacles[0].y = 1.05;
+  ExpectTrue(!evaluate(world, "101").valid,
+             "unbuffered trigger is still checked for physical overlap");
+  ExpectNear(config.ego_geometry.collision_buffer_m, 0.2, 1.0e-9,
+             "shared ego geometry is unchanged");
+  ExpectNear(config.prediction_obstacle_collision.obstacle_buffer_m, 0.2,
+             1.0e-9, "risk-task obstacle buffer is unchanged");
+}
+
 void TestSearchFindsLeftEscapeWhenRightSideBlocked() {
   WorldModel world_model;
   world_model.has_lane_lines = false;
@@ -2681,6 +2751,10 @@ int main(int argc, char** argv) {
   FLAGS_truck_config_file =
       source_path.substr(0, source_path.find_last_of('/')) +
       "/../../../configs/common/truck_config.pb.txt";
+  if (argc > 1 && std::string(argv[1]) == "--trigger-buffer-only") {
+    deepway::safety_guardian::TestSearchRemovesOnlyTriggerObstacleBuffer();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   if (argc > 1 && std::string(argv[1]) == "--heading-seed-only") {
     deepway::safety_guardian::TestCurrentTargetInitializesFromPreviewHeading();
     deepway::safety_guardian::TestTargetLSlewRateLimitsExpandingOffset();
@@ -2730,6 +2804,7 @@ int main(int argc, char** argv) {
       TestSceneUsesClassifiedOccPolygonsWhenAvailable();
   deepway::safety_guardian::
       TestSceneUsesClassifiedPredictionObstaclesWhenAvailable();
+  deepway::safety_guardian::TestSearchRemovesOnlyTriggerObstacleBuffer();
   deepway::safety_guardian::TestSearchFindsLeftEscapeWhenRightSideBlocked();
   deepway::safety_guardian::
       TestCandidateCollisionHorizonIgnoresLaterOnPathObstacle();

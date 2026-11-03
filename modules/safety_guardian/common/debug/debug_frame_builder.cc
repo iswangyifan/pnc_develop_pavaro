@@ -410,49 +410,6 @@ void AppendLaneSnapshot(const LaneSnapshot& lane_snapshot,
   }
 }
 
-std::string LaneMarkingTypeToString(uint32_t type) {
-  switch (type) {
-    case 0:
-      return "LANE_MARK_NONE";
-    case 1:
-      return "LANE_MARK_DASHED";
-    case 2:
-      return "LANE_MARK_DOUBLE_SOLID";
-    case 3:
-      return "LANE_MARK_SOLID";
-    case 4:
-      return "LANE_MARK_RIGHT_SOLID_LEFT_DASHED";
-    case 5:
-      return "LANE_MARK_LEFT_SOLID_RIGHT_DASHED";
-    case 6:
-      return "LANE_MARK_DOUBLE_WHITE_YELLOW_SOLID";
-    case 7:
-      return "LANE_MARK_DOUBLE_WHITE_YELLOW_DASHED";
-    case 9:
-      return "LANE_MARK_DOUBLE_DASHED";
-    case 10:
-      return "LANE_MARK_CURB";
-    case 11:
-      return "LANE_MARK_GUARDRAIL";
-    case 12:
-      return "LANE_MARK_VIRTUAL";
-    default:
-      return "LANE_MARK_UNKNOWN";
-  }
-}
-
-template <typename PointRange>
-std::vector<DebugPoint2D> ToDebugProtoPoints(const PointRange& points) {
-  std::vector<DebugPoint2D> debug_points;
-  debug_points.reserve(points.size());
-  for (const auto& point : points) {
-    if (geometry::IsFinite(point.x()) && geometry::IsFinite(point.y())) {
-      debug_points.push_back({point.x(), point.y()});
-    }
-  }
-  return debug_points;
-}
-
 std::string RoadBoundaryPointTypeToString(int type) {
   switch (type) {
     case 0:
@@ -472,102 +429,50 @@ std::string RoadBoundaryPointTypeToString(int type) {
   }
 }
 
-template <typename PointRange, typename TypeRange>
-void AppendRoadBoundaryLaneLine(const std::string& id, const std::string& type,
-                                const PointRange& points,
-                                const TypeRange& types,
-                                SafetyGuardianDebugFrame* debug_frame) {
-  if (debug_frame == nullptr) {
-    return;
-  }
-  std::vector<DebugPoint2D> debug_points;
-  std::vector<std::string> boundary_types;
-  debug_points.reserve(points.size());
-  boundary_types.reserve(points.size());
-  const int type_count = static_cast<int>(types.size());
-  int index = 0;
-  for (const auto& point : points) {
-    if (geometry::IsFinite(point.x()) && geometry::IsFinite(point.y())) {
-      debug_points.push_back({point.x(), point.y()});
-      const int type_value =
-          index < type_count ? static_cast<int>(types.Get(index)) : 0;
-      boundary_types.push_back(RoadBoundaryPointTypeToString(type_value));
+void AppendWorldLaneLines(const WorldModel& world_model,
+                          SafetyGuardianDebugFrame* debug_frame) {
+  // Use the exact geometry consumed by risk checks/search, including EM pose
+  // correction and optional debug offsets. Re-reading the input snapshot here
+  // would display stale observation-frame lanes at the current ego pose.
+  for (const auto& line : world_model.QueryLaneLines()) {
+    std::vector<DebugPoint2D> points;
+    std::vector<std::string> boundary_types;
+    points.reserve(line.points.size());
+    boundary_types.reserve(line.points.size());
+    bool has_boundary_types = false;
+    for (const auto& point : line.points) {
+      if (!geometry::IsFinite(point.x) || !geometry::IsFinite(point.y)) {
+        continue;
+      }
+      points.push_back({point.x, point.y});
+      has_boundary_types = has_boundary_types || point.has_boundary_type;
+      const int boundary_type =
+          point.has_boundary_type ? point.boundary_type : -1;
+      boundary_types.push_back(RoadBoundaryPointTypeToString(boundary_type));
     }
-    ++index;
-  }
-  AppendLaneLine(id, type, "perception_em_lanes.road_boundary", debug_points,
-                 debug_frame, boundary_types);
-}
-
-std::vector<DebugPoint2D> SampleCubicCurve(const pnc::CubicCurve& curve) {
-  std::vector<DebugPoint2D> points;
-  if (!geometry::IsFinite(curve.start()) ||
-      !geometry::IsFinite(curve.end()) || curve.end() <= curve.start()) {
-    return points;
-  }
-  constexpr double kSampleStepM = 1.0;
-  const std::size_t sample_count = static_cast<std::size_t>(
-      std::ceil((curve.end() - curve.start()) / kSampleStepM)) + 1;
-  points.reserve(sample_count);
-  for (std::size_t i = 0; i < sample_count; ++i) {
-    const double x = std::min(
-        static_cast<double>(curve.end()),
-        static_cast<double>(curve.start()) + i * kSampleStepM);
-    const double y = curve.c0() + curve.c1() * x + curve.c2() * x * x +
-                     curve.c3() * x * x * x;
-    if (geometry::IsFinite(x) && geometry::IsFinite(y)) {
-      points.push_back({x, y});
+    if (!has_boundary_types) {
+      boundary_types.clear();
     }
+    AppendLaneLine(line.id, line.type, line.source, points, debug_frame,
+                   boundary_types);
   }
-  return points;
-}
-
-void AppendEmLaneLines(const pnc::EmLanes& em_lanes,
-                       SafetyGuardianDebugFrame* debug_frame) {
-  for (const auto& lane_mark : em_lanes.lane_mark()) {
-    const std::string id = "lane_mark_" + IntToString(lane_mark.id());
-    const std::string type = LaneMarkingTypeToString(lane_mark.type());
-    if (lane_mark.pts_vehicle_coord_size() > 0) {
-      AppendLaneLine(id, type, "perception_em_lanes.lane_mark",
-                     ToDebugProtoPoints(lane_mark.pts_vehicle_coord()),
-                     debug_frame);
-    } else {
-      AppendLaneLine(id, type, "perception_em_lanes.lane_mark_curve",
-                     SampleCubicCurve(lane_mark.curve_vehicle_coord()),
-                     debug_frame);
-    }
-  }
-  for (const auto& lane_info : em_lanes.lane_info()) {
-    const std::string id =
-        "lane_center_" + IntToString(lane_info.lane_id());
-    if (lane_info.pts_center_size() > 0) {
-      AppendLaneLine(id, "LANE_CENTER", "perception_em_lanes.lane_info",
-                     ToDebugProtoPoints(lane_info.pts_center()), debug_frame);
-    } else {
-      AppendLaneLine(id, "LANE_CENTER",
-                     "perception_em_lanes.lane_center_curve",
-                     SampleCubicCurve(lane_info.curve_center()), debug_frame);
-    }
-  }
-  AppendRoadBoundaryLaneLine("left_road_boundary", "LEFT_ROAD_BOUNDARY",
-                             em_lanes.left_road_boudary(),
-                             em_lanes.left_road_boundary_types(), debug_frame);
-  AppendRoadBoundaryLaneLine("right_road_boundary", "RIGHT_ROAD_BOUNDARY",
-                             em_lanes.right_road_boudary(),
-                             em_lanes.right_road_boundary_types(),
-                             debug_frame);
 }
 
 void AppendLaneLines(const InputSnapshot& input,
                      const WorldModel& world_model,
+                     double now_sec, double topic_timeout_sec,
                      SafetyGuardianDebugFrame* debug_frame) {
   if (debug_frame == nullptr) {
     return;
   }
-  if (input.em_lanes.received) {
-    AppendEmLaneLines(input.em_lane_snapshot, debug_frame);
+  AppendWorldLaneLines(world_model, debug_frame);
+  // Match WorldModelTask's reference-line freshness gate. A retained raw
+  // snapshot must not reappear in JSONL after the algorithm stopped using it.
+  if (input.reference_lines.received &&
+      now_sec - input.reference_lines.last_receive_time_sec <=
+          topic_timeout_sec) {
+    AppendLaneSnapshot(input.reference_line_snapshot, debug_frame);
   }
-  AppendLaneSnapshot(input.reference_line_snapshot, debug_frame);
   for (auto& lane_line : debug_frame->lane_lines) {
     constexpr char kLaneCenterPrefix[] = "lane_center_";
     if (lane_line.id.compare(0, sizeof(kLaneCenterPrefix) - 1,
@@ -2275,7 +2180,9 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   frame.lead_history_path =
       BuildDebugHistoryTrajectory(world_model.QueryLeadHistoryPath());
 
-  AppendLaneLines(processing_frame.input_snapshot(), world_model, &frame);
+  AppendLaneLines(processing_frame.input_snapshot(), world_model,
+                  processing_frame.timestamp_sec(),
+                  config.world_model.topic_timeout_sec, &frame);
   AppendPlatoonObjects(processing_frame.input_snapshot(), world_model,
                        processing_frame.timestamp_sec(), &frame);
 
