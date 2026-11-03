@@ -9,6 +9,7 @@
 #include "tasks/deciders/eudm/safety_checker/safety_checker.h"
 #include "tasks/deciders/eudm/forward_simulation/forward_simulation.h"
 
+#include <cmath>
 #include <limits>
 
 namespace deepway {
@@ -138,6 +139,59 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
           }
           continue;
         }
+        // 驶离判定（目的：豁免侧方 FREIGHT_HAULER（卡车/半挂）转弯/驶离时
+        // 车尾甩蹭自车侧/尾的既成擦碰）：obs 为 hauler 类型，且在自车左侧其
+        // 航向比自车偏左超过 4°（或右侧且偏右超过 4°），即越行越背离自车航向，
+        // 认为驶离。此时若交叠多边形的全部顶点同时位于自车牵引车后缘之后、
+        // 且落在 obs 自身后半（其车尾半侧），视为车尾甩蹭，不计碰撞。
+        const double obst_dx = obst_box.center_x() - ego_box.center_x();
+        const double obst_dy = obst_box.center_y() - ego_box.center_y();
+        // obs 相对自车体系的横向位置：正=左侧，负=右侧
+        const double lat_obs =
+            -obst_dx * ego_box.sin_heading() + obst_dy * ego_box.cos_heading();
+        // 航向偏差：正=比自车偏左，负=偏右；需超过 4° 才算驶离
+        const double heading_offset = pnc::NormalizeAngle(
+            obst_pt.path_point().theta() - ego_pt.path_point().theta());
+        constexpr double kMinDriveAwayHeadingOffset = 4.0 * M_PI / 180.0;
+        if (scenario->key_obstacles(i).obstacle().sub_type() ==
+                pnc::PerceptionObstacle::ST_FREIGHT_HAULER &&
+            std::fabs(heading_offset) > kMinDriveAwayHeadingOffset &&
+            lat_obs * heading_offset > 0.0) {
+          // 相交多边形全部顶点都落在自车牵引车 box 后缘之后、且同时位于
+          // obst 自身后半（其车尾半侧）时，视为 obs 尾部甩蹭自车挂车，
+          // 不计碰撞。
+          std::vector<pnc::Vec2d> overlap_poly;
+          if (BoxOverlapPolygon(ego_box, obst_box, &overlap_poly)) {
+            const pnc::Box2d tractor_box =
+                pnc::TruckHelper::TractorBox(ego_pt.path_point());
+            const double tractor_rear = -tractor_box.length() * 0.5;
+            bool all_behind = true;
+            for (const auto& pt : overlap_poly) {
+              const double dt_x = pt.x() - tractor_box.center_x();
+              const double dt_y = pt.y() - tractor_box.center_y();
+              const double lon_tractor = dt_x * tractor_box.cos_heading() +
+                                         dt_y * tractor_box.sin_heading();
+              const double do_x = pt.x() - obst_box.center_x();
+              const double do_y = pt.y() - obst_box.center_y();
+              const double lon_obs =
+                  do_x * obst_box.cos_heading() + do_y * obst_box.sin_heading();
+              if (lon_tractor >= tractor_rear || lon_obs >= 0.0) {
+                all_behind = false;
+                break;
+              }
+            }
+            if (all_behind) {
+              if (FLAGS_enable_eudm_debug_print) {
+                ADEBUG << "skip obstacle[" << i << "] at index [" << j
+                       << "]: overlap polygon behind tractor rear and in "
+                          "obstacle rear half (heading_offset="
+                       << heading_offset * 180.0 / M_PI
+                       << "deg lat_obs=" << lat_obs << ")";
+              }
+              continue;
+            }
+          }
+        }
         // 标志位置位时，忽略最后 0.5s 的碰撞检测
         if (skip_last_half_second) {
           if (j > 27) {
@@ -189,7 +243,11 @@ bool SafetyChecker::StrictSafetyCheck(const int start_index,
             pnc::Box2d prev_ego_tractor_box =
                 pnc::TruckHelper::TractorBox(prev_ego_pt.path_point());
             pnc::TurnSignal lc_dir = LeadVehicle::Instance()->lane_change_direction();
-            if (!IsObstacleAhead(prev_obst_box, prev_ego_tractor_box) || scenario->key_obstacles(i).id() == gap_rear_id) {
+            // 双向投影互测：若 obs 也在 ego 车头前方（互相都在对方前方 => 对向/迎面而来而非跟随），
+            // "ego 永远是它的前车"前提不成立，豁免作废，按真实碰撞判定。
+            if (!IsObstacleAhead(prev_obst_box, prev_ego_tractor_box) ||
+                IsObstacleAhead(prev_ego_tractor_box, prev_obst_box) ||
+                scenario->key_obstacles(i).id() == gap_rear_id) {
               if (FLAGS_enable_eudm_debug_print) {
                 ADEBUG << "IsObstacleAhead";
               }

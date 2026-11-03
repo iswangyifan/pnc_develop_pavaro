@@ -433,7 +433,27 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame, EudmScenario* con
     auto* pp = ct.mutable_path_point();
     pp->set_x(init_x);
     pp->set_y(init_y);
-    pp->set_theta(perception_obst.heading());
+    // 感知 heading 存在 180° 歧义（小目标朝向翻转/倒行等）：用 pred_traj 前两个点的位置差分推初始航向
+    // （同 PurePursuit 由点序取横向基准的做法），与感知 heading 相差 >60° 时改用预测推得航向。
+    // 前两点间距 <0.5m 视为方向不可信（静止退化预测的重复点），维持感知 heading。
+    double init_theta = perception_obst.heading();
+    if (pred_traj.size() >= 2) {
+      const auto& pred_p0 = pred_traj[0].path_point();
+      const auto& pred_p1 = pred_traj[1].path_point();
+      const double pred_dx = pred_p1.x() - pred_p0.x();
+      const double pred_dy = pred_p1.y() - pred_p0.y();
+      if (std::hypot(pred_dx, pred_dy) > 0.5) {
+        const double pred_theta = std::atan2(pred_dy, pred_dx);
+        if (std::fabs(pnc::NormalizeAngle(perception_obst.heading() - pred_theta)) > 50.0 * M_PI / 180.0) {
+          init_theta = pred_theta;
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] OBST_HEADING_FLIP obs=" << obst->id()
+                  << " perc_heading=" << perception_obst.heading() << " pred_heading=" << pred_theta;
+          }
+        }
+      }
+    }
+    pp->set_theta(init_theta);
     ct.set_is_lead(false);
     ct.set_v(std::hypot(perception_obst.velocity().x(), perception_obst.velocity().y()));
     ct.set_a(perception_obst.acceleration().x() * std::cos(perception_obst.heading()) +
