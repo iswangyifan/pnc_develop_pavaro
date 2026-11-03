@@ -23,23 +23,22 @@ public:
     void Init(const std::shared_ptr<PlanningInternal>& internal,
               const MultiCandiTrajOptimizerConfig& config);
 
-    // 本候选对应的 EUDM 决策，Solve 前调用，直接转给约束层；scenario 为 nullptr
-    // 表示无 EUDM 输出。求解器本身不解释这份数据。
+    // 本候选对应的 EUDM 决策，Solve 前设置，转给约束层；nullptr 表示无 EUDM 输出
     void SetEudmDecision(const EudmScenario* scenario, bool allow_cross_lane) {
       constraints_.SetEudmDecision(scenario, allow_cross_lane);
     }
 
-    // 持续往自车这边横移的车，Solve 前调用，转给约束层。
+    // 持续向自车横移的车辆，转给约束层
     void SetClosingVehicles(const ClosingVehicles* closing) {
       constraints_.SetClosingVehicles(closing);
     }
 
-    // 持续往各参考线横移的车，Solve 前调用，转给约束层。
+    // 持续向各参考线横移的车辆，转给约束层
     void SetApproachingVehicles(const ApproachingVehicles* approaching) {
       constraints_.SetApproachingVehicles(approaching);
     }
 
-    // 帧间一致性开关，Solve 前设。used_consistency 表示这次求解真的用上了。
+    // 帧间一致性开关；used_consistency 表示本次求解实际启用
     void set_use_consistency(bool use) { use_consistency_ = use; }
     bool used_consistency() const { return !prev_path_.empty(); }
 
@@ -52,8 +51,8 @@ public:
 
     double GetFinalCost() const;
 
-    // 走到出口检查的那条轨迹，被拒也留着，候选全被拒时挑刹得最狠的输出。求解
-    // 中途失败、没前推出完整轨迹时返回 false。
+    // 送出口检查的轨迹，被拒也保留，供全部候选被拒时选制动最强的输出；求解中途
+    // 失败时返回 false。
     bool GetCheckedTrajectory(std::vector<State>* const X,
                               std::vector<Control>* const U) const {
       if (!checked_) {
@@ -92,37 +91,35 @@ private:
     bool UpdateProjection(const std::vector<State>& X_hat,
                           const std::vector<Control>& U_hat);
 
-    // 第 k 步控制的上下限，U 只读 U[k-1]，v 是这一步起点车速。前推限幅和反推
-    // 共用，两边对约束的认识一致。
+    // 第 k 步控制的上下限，只读 U[k-1]，v 为该步起点车速；前推限幅与反推共用
     void StepBounds(int k, const std::vector<Control>& U, double v,
                     Control* const lo, Control* const hi) const;
 
-    // 前推时按 StepBounds 限幅第 k 步控制，U 是正在前推的控制序列。
+    // 前推时按 StepBounds 限幅第 k 步控制
     Control ClampStep(int k, Control u, const std::vector<Control>& U,
                       double v) const;
 
     void ScheduleWeights(
         double v, std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
-    // 横穿目标让行，不进 ADMM：EUDM 种子不撞就用它；否则沿种子路径，用刚好
-    // 停在目标前面的最小减速度刹停，最大减速度也停不住就照样用最大的。
+    // 横穿目标让行，不进 ADMM：EUDM 种子无碰撞则直接采用，否则沿种子路径以刚好
+    // 停在目标前的最小减速度刹停，最大减速度也停不住时按最大减速度。
     void SolveCrossingYield(const State& x0, const std::vector<Control>& U_init,
                             const std::string& lane_id);
 
-    // 沿种子路径以 decel 刹停，结果写进 X_/U_。
+    // 沿种子路径刹停，减速度按 jerk 限制增至 decel，结果写入 X_/U_
     void BrakeAlongSeed(const State& x0, const std::vector<Control>& U_seed,
                         double decel);
 
-    // 种子被挪过后重做热启动：朝新种子前方 2s 的点打方向前推，加速度沿用
-    // 原控制。原控制前推会回到原种子上，iLQR 从那里拉不回来。
+    // 种子整形后重做热启动：朝新种子前方 2 s 处的点转向前推，加速度沿用原控制
+    // （原控制前推会回到原种子，iLQR 难以拉回）。
     void RolloutTowardReference(const std::vector<Control>& U_seed);
 
-    // 帧间一致性：取上一帧发布轨迹从起点往后的部分。功能关闭、重规划、起点
-    // 离它太远时留空，这一项就不起作用。
+    // 帧间一致性：取上一帧发布轨迹起点之后的部分；功能关闭、重规划或起点偏离
+    // 过远时留空。
     void PreparePrevPath(Frame* const frame, const State& x0);
 
-    // 把当前 X_ 在 consistency_time 内的每一步投到上一帧轨迹上。投影随 X_
-    // 变，每轮 iLQR 线性化前重算。
+    // 将 X_ 在 consistency_time 内各步投影到上一帧轨迹，每轮 iLQR 线性化前重算
     void UpdateAnchors();
 
     LateralAnchor AnchorAt(int k) const {

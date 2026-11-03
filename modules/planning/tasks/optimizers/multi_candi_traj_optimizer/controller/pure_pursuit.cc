@@ -21,16 +21,9 @@ constexpr double kMinCurvatureSpan = 2.0;  // m
 // 判定两点重合的距离阈值
 constexpr double kCoincidentDistance = 1e-3;  // m
 
-// 路径切线方向：由相邻点的位置差得到。只有调用方明确该路径的 theta 可信
-// （自车自身的参考线路径，见 PathHeadingAt 的 use_path_theta）时才改用 theta。
-// 障碍物预测轨迹的点 theta 不一定等于行进方向（实测存在 theta 与行进方向相差
-// 180°、同时 v<0 的表示，即“沿 yaw 倒车”）；若把它当作参考航向，
-// ComputeReferenceBaseline 里的 alpha_ref 会整体偏约 180°，使反馈项
-// sin(alpha - alpha_ref) 符号反向，纯追踪就会把车辆往路径外侧带，
-// 推演轨迹相对预测轨迹呈镜像。这里一律按几何切线计算，保证与轨迹几何一致。
-//
-// 返回 false 表示路径没有几何可依（点数不足，或该点前后全是重合点，例如静止
-// 目标的单点/重复点预测轨迹），此时调用方须提供可信航向，见 PathHeadingAt。
+// 路径切线方向，由相邻点位置差得到。障碍物预测点的 theta 可能与行进方向相差
+// 180°，不能作参考航向；只有 use_path_theta 时才用 theta（见 PathHeadingAt）。
+// 返回 false 表示路径无几何可依（点数不足或前后全是重合点）。
 bool TryPathHeadingAt(const std::vector<pnc::PathPoint>& path,
                       const int index, double* const heading) {
   const int n = static_cast<int>(path.size());
@@ -69,14 +62,9 @@ bool TryPathHeadingAt(const std::vector<pnc::PathPoint>& path,
   return false;
 }
 
-// 路径在 index 处的航向，两种来源：
-//   use_path_theta=false（默认，其他车的预测轨迹）：用上面的几何切向；退化路径
-//   用调用方给出的可信航向（通常是智能体自身航向）兜底。特意不退回
-//   path[index].theta()：那正是上面说明的、可能与行进方向相差 180° 的预测 box
-//   yaw，会让虚拟目标点落到车尾方向、或把横向偏移加到错误的一侧。
-//   use_path_theta=true（自车的参考线路径）：直接取 path[index].theta()。参考线
-//   的 theta 是平滑后参考线的切向（ConstructPointFromSpline），就是真实航向，
-//   比用相邻点位置差估出来的切向更准，也不受点间距、重复点影响。
+// 路径在 index 处的航向：use_path_theta=false（其他车的预测轨迹）用几何切向，
+// 退化时用调用方给的可信航向，不退回 path[index].theta()；use_path_theta=true
+// （自车参考线）直接取平滑参考线的 theta。
 double PathHeadingAt(const std::vector<pnc::PathPoint>& path, const int index,
                      const double fallback_heading,
                      const bool use_path_theta) {
@@ -89,8 +77,7 @@ double PathHeadingAt(const std::vector<pnc::PathPoint>& path, const int index,
   return heading;
 }
 
-// 路径 [lo, hi] 区间按位置累加的长度。不依赖 path[].s()：预测轨迹的 s 是
-// Frenet 站号而不是沿轨迹弧长，用它当分母会算错跨度与曲率。
+// 路径 [lo, hi] 区间按位置累加的弧长；预测轨迹的 s 是 Frenet 站号，不能用
 double PathArcLength(const std::vector<pnc::PathPoint>& path, const int lo,
                      const int hi) {
   double len = 0.0;
@@ -155,9 +142,7 @@ bool PurePursuitController::ComputeControlCommandWithShift(
 
   // Shift target_point laterally by lat_track_offset toward ego vehicle
   // along the reference line's lateral coordinate system.
-  // 平移方向取路径在投影点处的航向左法向，而不是 target_point.theta()：后者对
-  // 预测轨迹可能是与行进方向反 180° 的 box yaw，会把偏移加到错误的一侧。航向
-  // 的来源见 PathHeadingAt（自车参考线路径用可信的 theta，其他车用几何切向）。
+  // 平移方向取路径航向的左法向，不用 target_point.theta()（见 PathHeadingAt）
   const double path_heading =
       PathHeadingAt(path, closest_index, /*fallback_heading=*/vehicle_state(2),
                     use_path_theta_);
@@ -195,10 +180,8 @@ bool PurePursuitController::ComputeReferenceBaseline(
     return false;
   }
 
-  // 车位于路径起点后方超过 0.5m（沿首段方向投影为负）时，anchor 基线无几何意义：
-  // “anchor→基线目标”的弦与“车→目标”的弦不是同一段几何，α−α_ref 反而会把转向
-  // 拽向错误方向（如挂车在 leading 预测线起点后方时先向左打）。返回 false 让
-  // 调用方保持 kappa_ref/alpha_ref=0，退化为经典纯追踪、直奔 lookahead 目标点。
+  // 车在路径起点后方超过 0.5 m 时 anchor 基线无几何意义，返回 false 退化为经典
+  // 纯追踪。
   if (closest_index == 0 && path.size() > 1) {
     const double sx = path[1].x() - path[0].x();
     const double sy = path[1].y() - path[0].y();
@@ -219,16 +202,13 @@ bool PurePursuitController::ComputeReferenceBaseline(
     return false;
   }
 
-  // 不读 kappa 字段（障碍物预测轨迹全填 0），而是由航向差现算；航向来源同
-  // alpha_ref，见 PointCurvature / use_path_theta_
+  // 曲率由航向差计算，不读 kappa 字段（预测轨迹全为 0）
   double kappa = 0.0;
   if (!InterpolateCurvature(path, closest_index, x, y, &kappa)) {
     return false;
   }
   *kappa_ref = kappa;
-  // 参考航向取路径航向，而不是盲用 anchor.theta()：预测轨迹的 theta 可能相对
-  // 行进方向翻转 180°，直接拿来用会让 alpha_ref 整体偏约 180°，把反馈项符号
-  // 搞反；而自车参考线路径的 theta 可信，见 PathHeadingAt。
+  // 参考航向取路径航向而非 anchor.theta()，见 PathHeadingAt
   *alpha_ref = SightAngle(
       anchor.x(), anchor.y(),
       PathHeadingAt(path, closest_index, fallback_heading, use_path_theta_),
@@ -277,7 +257,7 @@ bool PurePursuitController::PointCurvature(
   const int last = static_cast<int>(path.size()) - 1;
   int lo = index;
   int hi = index;
-  // 跨度不够就往两边扩，免得重复点、过密点把 heading 噪声放大
+  // 跨度不足时向两侧扩展，避免重复点、过密点放大航向噪声
   while (PathArcLength(path, lo, hi) < kMinCurvatureSpan) {
     if (lo == 0 && hi == last) {
       return false;
@@ -289,9 +269,7 @@ bool PurePursuitController::PointCurvature(
   if (span <= 1e-6) {
     return false;
   }
-  // 航向差：其他车用几何切线，避免被翻转的 theta 把曲率符号算反；自车的参考线
-  // 路径用可信的 theta。路径没有几何可依（退化）时直接放弃，由调用方退化为
-  // 纯追踪。
+  // 航向来源同 PathHeadingAt；路径退化时放弃，由调用方退化为纯追踪
   double heading_lo = 0.0;
   double heading_hi = 0.0;
   if (use_path_theta_ && lo >= 0 && hi < static_cast<int>(path.size())) {
@@ -344,9 +322,7 @@ bool PurePursuitController::SearchTargetPoint(
   }
   *extrapolated = false;
   const int last_index = static_cast<int>(path.size()) - 1;
-  // 末端航向：其他车优先几何切向（退化路径即单点/重复点没有几何可依，用调用方
-  // 给的可信航向兜底，而不是退回可能是翻转 box yaw 的 path[].theta()）；自车的
-  // 参考线路径直接用可信的 theta，见 PathHeadingAt。
+  // 末端航向来源同 PathHeadingAt
   const double end_heading =
       PathHeadingAt(path, last_index, fallback_heading, use_path_theta_);
 
@@ -417,9 +393,7 @@ pnc::PathPoint PurePursuitController::ExtrapolateTargetBeyondEnd(
     const pnc::PathPoint& last_point, const double last_heading,
     const double anchor_x, const double anchor_y,
     double lookahead_dist) const {
-  // 用调用方算好的航向（其他车是几何切向，自车是可信的 theta），而不是盲用
-  // last_point.theta()：后者可能是与行进方向翻转 180° 的预测航向，会把虚拟
-  // 目标点丢到车尾方向。
+  // 用调用方算好的航向，不用 last_point.theta()（见 PathHeadingAt）
   const double heading = last_heading;
   const double dir_x = std::cos(heading);
   const double dir_y = std::sin(heading);

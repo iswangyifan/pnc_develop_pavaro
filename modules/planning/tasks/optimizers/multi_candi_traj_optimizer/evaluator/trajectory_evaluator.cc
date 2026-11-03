@@ -67,8 +67,8 @@ int TrajectoryEvaluator::Evaluate(
       continue;
     }
 
-    // 障碍物集合与预测来源都是 per-candidate 的：每个候选来自不同的 EUDM future，
-    // 各自带一套推演。关掉开关时退回原始预测，作为乐观推演的兜底基准。
+    // 障碍物集合与预测来源按候选区分（各自来自不同 EUDM future）；开关关闭时用
+    // 原始预测。
     const EudmScenario* scenario =
         task_config_.evaluator_use_eudm_prediction()
             ? candidates->at(i).eudm_scenario
@@ -157,7 +157,7 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
   //                                  frame->GetCurrentReferenceLineInfo()) *
   //     weights_.illegal_lane_change();
 
-  // 同车道两类候选的种子速度一差，Progress 就能互相反超，轨迹在两条线间横跳
+  // 同车道两类候选种子速度略有差异时 Progress 即可互相反超，导致在两条线间切换
   double leave_leader_cost =
       LeaveLeaderCost(frame, candidate->lane_id, last_best_lane_id);
 
@@ -299,8 +299,8 @@ bool TrajectoryEvaluator::CheckTrajectoryValid(
   constexpr double kRearFacingLimit = 3.0 * M_PI / 4.0;
   constexpr double kMinSpeed = -1.0;
 
-  // 朝后是相对要走的路说的。拿起点航向比，掉头转过 135° 就被误杀。
-  // 带 hint 沿弧长往前投，U 形两条腿挨得近也不会吸到另一条上。
+  // 朝后相对道路方向判断，按起点航向判掉头时会误判；带 hint 沿弧长投影，避免 U 形
+  // 路段投到另一侧。
   double ref_heading = pnc::NormalizeAngle(states.front()(2));
   double s_hint = 0.0;
   bool has_hint = false;
@@ -385,8 +385,8 @@ std::vector<const Obstacle*> TrajectoryEvaluator::FilterObstacles(
       bool is_in_current_lane =
           cur_ref_line_info->reference_line().IsCompletelyInsideLane(sl_boundary,
                                                                      0.8);
-      // 后方障碍物只有拿得到 EUDM 交互推演时才参与评价：原始预测里后车匀速直行、
-      // 不知道自车存在，会评出并不存在的碰撞。
+      // 后方障碍物仅在有 EUDM 交互推演时参与评价，原始预测不考虑自车，会评出虚假
+      // 碰撞。
       const bool has_eudm_pred = FindPrediction(scenario, obs) != nullptr;
       if (is_in_current_lane) {
         if (!has_eudm_pred &&
@@ -484,7 +484,7 @@ double TrajectoryEvaluator::ComputeSafetyCost(
   EudmTimeOrigin(scenario, &eudm_t0);
   const std::vector<const EudmTrajectory*> eudm_trajs =
       ResolvePredictions(obstacles, scenario);
-  // 预测只算前一段，后方或横向很远的目标更短，和约束同一口径
+  // 预测只算前一段，后方或横向较远的目标更短，与约束口径一致
   const auto& cc = task_config_.constraint_config();
   std::vector<double> t_last(obstacles.size(), cc.normal_pred_time());
   if (ref_line_info != nullptr && !states.empty()) {
@@ -732,7 +732,7 @@ std::vector<double> TrajectoryEvaluator::LateralProfile(
 double TrajectoryEvaluator::ComputeLateralConsistencyCost(
     const std::vector<State>& states,
     const DiscretizedTrajectory* prev_trajectory) {
-  // 死区放过正常的帧间抖动；上限让这项只当切换门槛，决策真要变时压得过。
+  // 死区忽略正常帧间抖动；上限使该项只作切换门槛，不阻止真正的决策变化
   constexpr double kDeadZone = 0.2;  // m
   constexpr double kMaxDev = 1.0;    // m
   if (prev_trajectory == nullptr || prev_trajectory->size() < 2) {
@@ -843,7 +843,7 @@ bool TrajectoryEvaluator::FollowingLeaderInLane(Frame* const frame) {
 double TrajectoryEvaluator::LeaveLeaderCost(
     Frame* const frame, const std::string& candi_lane_id,
     const std::string& last_best_lane_id) {
-  // 约同车道两类候选 Progress 能差出的量：种子差 1 m/s，6 s 后终点差 4-5 m
+  // 约为同车道两类候选 Progress 的典型差值
   constexpr double kMargin = 60.0;
   if (!FollowingLeaderInLane(frame)) {
     return 0.0;
@@ -870,7 +870,7 @@ double TrajectoryEvaluator::ComputePlatoonFollowCost(
     return 0.0;
   }
 
-  // 死区放过车道保持的正常抖动；上限留够一个车道宽，领航车变道时才有梯度。
+  // 死区忽略车道保持的正常抖动；上限留足一个车道宽，领航车变道时仍有梯度
   constexpr double kDeadZone = 0.3;
   constexpr double kMaxErr = 3.0;
 
