@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "common/ego/ego_predicted_trajectory.h"
+#include "common/ego/trailer_signal_resolver.h"
 #include "common/geometry/collision_buffer.h"
 #include "common/geometry/collision_decision_stage.h"
 #include "common/geometry/collision_query_engine.h"
@@ -1065,10 +1066,11 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
     return true;
   };
 
-  const auto &trailer_config = guardian_config.ego_geometry.trailer;
   const auto &ego_geometry = guardian_config.ego_geometry;
   auto *world_model = frame->mutable_world_model();
   const auto& ego_model = frame->ego_model();
+  const auto &trailer_config =
+      EffectiveTrailerConfig(ego_model, ego_geometry.trailer);
   const bool trailer_jointed =
       ego_model.HasChassis() && ego_model.Chassis().trailer_jointed;
   const auto& predicted_path = ego_model.PredictedTrajectory();

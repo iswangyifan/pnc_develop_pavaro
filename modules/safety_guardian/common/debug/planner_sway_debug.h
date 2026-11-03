@@ -62,11 +62,10 @@ struct PlannerSwayDebug {
   PlannerSwayChannelDebug heading;
   PlannerSwayChannelDebug lat;
   PlannerSwayChannelDebug corner;
-  PlannerSwayChannelDebug yaw;
   bool or_warn = false;
   bool or_brake = false;
-  // Bit0 heading, bit1 lat, bit2 corner_osc, bit3 yaw_osc, bit4 corner_mag,
-  // bit5 yaw_mag, bit6 single_swing.
+  // Bit0 heading, bit1 lat, bit2 corner_osc, bit3 unused,
+  // bit4 corner_mag, bit5 yaw_mag, bit6 single_swing.
   int fired_mask = 0;
   std::string fired;
 };

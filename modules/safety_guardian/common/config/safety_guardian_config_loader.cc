@@ -1051,6 +1051,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &planning_monitor.sway_min_half_cycle_sec,
                        line_num, error_message);
   }
+  if (key == "planning_monitor.sway_type_a_hnp_control_only") {
+    return ApplyBool(key, value, &planning_monitor.sway_type_a_hnp_control_only,
+                     line_num, error_message);
+  }
   if (key == "planning_monitor.sway_suppress_on_lane_change") {
     return ApplyBool(key, value,
                      &planning_monitor.sway_suppress_on_lane_change, line_num,
@@ -1060,10 +1064,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value,
                      &planning_monitor.sway_suppress_on_turn_signal, line_num,
                      error_message);
-  }
-  if (key == "planning_monitor.sway_min_ego_speed_mps") {
-    return ApplyDouble(key, value, &planning_monitor.sway_min_ego_speed_mps,
-                       line_num, error_message);
   }
   if (key == "planning_monitor.sway_heading_thresh_deg") {
     return ApplyDouble(key, value, &planning_monitor.sway_heading.thresh,
@@ -1079,10 +1079,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "planning_monitor.sway_heading_warn_ptp_deg") {
     return ApplyDouble(key, value, &planning_monitor.sway_heading.warn_ptp,
-                       line_num, error_message);
-  }
-  if (key == "planning_monitor.sway_heading_brake_ptp_deg") {
-    return ApplyDouble(key, value, &planning_monitor.sway_heading.brake_ptp,
                        line_num, error_message);
   }
   if (key == "planning_monitor.sway_heading_filter_alpha") {
@@ -1105,10 +1101,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &planning_monitor.sway_lat.warn_ptp,
                        line_num, error_message);
   }
-  if (key == "planning_monitor.sway_lat_brake_ptp_m") {
-    return ApplyDouble(key, value, &planning_monitor.sway_lat.brake_ptp,
-                       line_num, error_message);
-  }
   if (key == "planning_monitor.sway_lat_filter_alpha") {
     return ApplyDouble(key, value, &planning_monitor.sway_lat.filter_alpha,
                        line_num, error_message);
@@ -1129,10 +1121,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &planning_monitor.sway_corner.warn_ptp,
                        line_num, error_message);
   }
-  if (key == "planning_monitor.sway_corner_brake_ptp_m") {
-    return ApplyDouble(key, value, &planning_monitor.sway_corner.brake_ptp,
-                       line_num, error_message);
-  }
   if (key == "planning_monitor.sway_corner_filter_alpha") {
     return ApplyDouble(key, value, &planning_monitor.sway_corner.filter_alpha,
                        line_num, error_message);
@@ -1148,30 +1136,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "planning_monitor.sway_corner_dev_hold_frames") {
     return ApplySize(key, value, &planning_monitor.sway_corner_dev_hold_frames,
                      line_num, error_message);
-  }
-  if (key == "planning_monitor.sway_yaw_thresh_dps") {
-    return ApplyDouble(key, value, &planning_monitor.sway_yaw.thresh, line_num,
-                       error_message);
-  }
-  if (key == "planning_monitor.sway_yaw_warn_count") {
-    return ApplySize(key, value, &planning_monitor.sway_yaw.warn_count,
-                     line_num, error_message);
-  }
-  if (key == "planning_monitor.sway_yaw_brake_count") {
-    return ApplySize(key, value, &planning_monitor.sway_yaw.brake_count,
-                     line_num, error_message);
-  }
-  if (key == "planning_monitor.sway_yaw_warn_ptp_dps") {
-    return ApplyDouble(key, value, &planning_monitor.sway_yaw.warn_ptp,
-                       line_num, error_message);
-  }
-  if (key == "planning_monitor.sway_yaw_brake_ptp_dps") {
-    return ApplyDouble(key, value, &planning_monitor.sway_yaw.brake_ptp,
-                       line_num, error_message);
-  }
-  if (key == "planning_monitor.sway_yaw_filter_alpha") {
-    return ApplyDouble(key, value, &planning_monitor.sway_yaw.filter_alpha,
-                       line_num, error_message);
   }
   if (key == "planning_monitor.sway_yaw_warn_abs_dps") {
     return ApplyDouble(key, value, &planning_monitor.sway_yaw_warn_abs_dps,
@@ -1218,10 +1182,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value,
                        &planning_monitor.sway_single_swing_excess_m, line_num,
                        error_message);
-  }
-  if (key == "planning_monitor.sway_single_swing_ptp_m") {
-    return ApplyDouble(key, value, &planning_monitor.sway_single_swing_ptp_m,
-                       line_num, error_message);
   }
   if (key == "planning_monitor.sway_single_swing_yaw_peak_dps") {
     return ApplyDouble(key, value,
@@ -1469,15 +1429,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &planning_monitor.hard_steering_limit_margin,
                        line_num, error_message);
   }
-  if (key == "planning_monitor.hard_steering_curve_kappa_on") {
-    return ApplyDouble(key, value,
-                       &planning_monitor.hard_steering_curve_kappa_on, line_num,
-                       error_message);
+  if (key == "planning_monitor.hard_steering_kappa_limit_scale_x") {
+    return ApplyDoubleList(
+        key, value, &planning_monitor.hard_steering_kappa_limit_scale_x,
+        line_num, error_message);
   }
-  if (key == "planning_monitor.hard_steering_curve_rate_scale") {
-    return ApplyDouble(key, value,
-                       &planning_monitor.hard_steering_curve_rate_scale,
-                       line_num, error_message);
+  if (key == "planning_monitor.hard_steering_kappa_rate_scale_y") {
+    return ApplyDoubleList(
+        key, value, &planning_monitor.hard_steering_kappa_rate_scale_y,
+        line_num, error_message);
+  }
+  if (key == "planning_monitor.hard_steering_kappa_residual_scale_y") {
+    return ApplyDoubleList(
+        key, value, &planning_monitor.hard_steering_kappa_residual_scale_y,
+        line_num, error_message);
   }
   if (key == "planning_monitor.hard_steering_speed_steer_rate_limit_x") {
     return ApplyDoubleList(
@@ -1489,15 +1454,17 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         key, value, &planning_monitor.hard_steering_speed_steer_rate_limit_y,
         line_num, error_message);
   }
-  if (key == "planning_monitor.hard_steering_speed_steer_angle_limit_x") {
+  if (key == "planning_monitor.hard_steering_speed_steer_residual_limit_x") {
     return ApplyDoubleList(
-        key, value, &planning_monitor.hard_steering_speed_steer_angle_limit_x,
-        line_num, error_message);
+        key, value,
+        &planning_monitor.hard_steering_speed_steer_residual_limit_x, line_num,
+        error_message);
   }
-  if (key == "planning_monitor.hard_steering_speed_steer_angle_limit_y") {
+  if (key == "planning_monitor.hard_steering_speed_steer_residual_limit_y") {
     return ApplyDoubleList(
-        key, value, &planning_monitor.hard_steering_speed_steer_angle_limit_y,
-        line_num, error_message);
+        key, value,
+        &planning_monitor.hard_steering_speed_steer_residual_limit_y, line_num,
+        error_message);
   }
 
   auto &dynamics_monitor = config->dynamics_monitor;

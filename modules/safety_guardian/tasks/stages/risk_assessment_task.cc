@@ -4,6 +4,7 @@
 
 #include "tasks/stages/risk_assessment_task.h"
 
+#include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <string>
@@ -260,10 +261,28 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
     for (auto& evidence : *ledger->mutable_evidences()) {
       FillSuggestedAction(&evidence);
     }
-    alarm_hold_.Apply(
-        &frame->mutable_safety_codriver_model()->alarms,
-        frame->timestamp_sec(),
-        config.risk.min_alarm_hold_sec);
+    auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+    alarm_hold_.Apply(alarms, frame->timestamp_sec(),
+                      config.risk.min_alarm_hold_sec);
+    // Hold can keep a hard-steering light on after the raw frame was already
+    // masked. Level-1 and level-2 sway alarms both take priority.
+    if (alarms->ego_sway_warn.active || alarms->ego_sway_brake.active) {
+      alarms->ego_hard_steering_warn.active = false;
+      auto* evidences = frame->mutable_safety_codriver_model()
+                            ->risk_ledger.mutable_evidences();
+      evidences->erase(
+          std::remove_if(evidences->begin(), evidences->end(),
+                         [](const RiskEvidence& evidence) {
+                           return evidence.type == RiskType::EGO_HARD_STEERING;
+                         }),
+          evidences->end());
+      auto* issues = &frame->mutable_primary_driver_model()->issues;
+      issues->erase(std::remove_if(issues->begin(), issues->end(),
+                                   [](const ModelIssue& issue) {
+                                     return issue.code == "VEHICLE_HARD_STEERING";
+                                   }),
+                    issues->end());
+    }
     stage_info::LogRiskAssessmentSummary(frame->safety_codriver_model());
   }
   return true;

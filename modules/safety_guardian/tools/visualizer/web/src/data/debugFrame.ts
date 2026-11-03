@@ -1125,6 +1125,21 @@ export interface SearchSpaceDebug {
   lateral_free_l?: LateralFreeLSpaceDebug | null;
 }
 
+/** Resolved trailer present / length / angle after source selection. */
+export interface TrailerProbeDebug {
+  trailer_enabled_conf?: boolean | null;
+  present?: boolean | null;
+  present_source?: string | null;
+  hmi_towing?: number | null;
+  hmi_vehicle_length_m?: number | null;
+  detection_valid?: boolean | null;
+  detection_angle_deg?: number | null;
+  articulation_deg?: number | null;
+  angle_source?: string | null;
+  effective_total_length_m?: number | null;
+  trailer_rear_m?: number | null;
+}
+
 export interface SafetyGuardianDebugFrame {
   schema: typeof DEBUG_FRAME_SCHEMA;
   frame_index: number;
@@ -1175,6 +1190,7 @@ export interface SafetyGuardianDebugFrame {
   capability_limits_decision?: CapabilityLimitsDecisionDebug;
   safety_envelope_decision?: CapabilityLimitsDecisionDebug;
   scene_context?: DebugSceneContext;
+  trailer_probe?: TrailerProbeDebug;
 }
 
 export interface LayerVisibility {

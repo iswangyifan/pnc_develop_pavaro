@@ -932,6 +932,14 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
   auto *ego_model = debug_source.mutable_ego_model();
   ego_model->has_state = true;
   ego_model->state.valid = true;
+  ego_model->has_chassis = true;
+  ego_model->chassis.valid = true;
+  ego_model->chassis.trailer_jointed = true;
+  ego_model->has_trailer_articulation = true;
+  ego_model->trailer_articulation_rad = 0.0;
+  ego_model->has_trailer_heading = true;
+  ego_model->trailer_heading = 0.0;
+  ego_model->trailer_present_source = "hmi";
   GuardianOutput debug_output;
   const auto debug_frame =
       BuildSafetyGuardianDebugFrame(1, debug_source, config, debug_output);
@@ -961,7 +969,7 @@ void TestDefaultTractorGeometryAcrossRiskAndDebug() {
   if (debug_frame.ego.trailer_polygon.size() == 4U) {
     ExpectNear(debug_frame.ego.trailer_polygon[0].x, 0.55, 1.0e-9,
                "debug ego trailer front x");
-    ExpectNear(debug_frame.ego.trailer_polygon[0].y, 1.275, 1.0e-9,
+    ExpectNear(debug_frame.ego.trailer_polygon[0].y, 1.3, 1.0e-9,
                "debug ego trailer left y");
     ExpectNear(debug_frame.ego.trailer_polygon[2].x, -12.37, 1.0e-9,
                "debug ego trailer rear x");
@@ -5163,6 +5171,133 @@ void TestDebugFrameSplitsComputedAndPublishedAlarms() {
              "JSONL published_alarms follow MONITOR_ONLY");
 }
 
+void TestTrailerPresentLengthAndAngleFromHmiAndDetection() {
+  InputSnapshot input;
+  input.chassis.received = true;
+  input.chassis.last_receive_time_sec = 10.0;
+  input.chassis_snapshot.mutable_vehicle_speed_info()->set_isvalid(true);
+  input.localization.received = true;
+  input.localization.last_receive_time_sec = 10.0;
+  input.localization_snapshot.mutable_header()->set_timestamp_sec(10.0);
+  input.localization_snapshot.mutable_linear_velocity()->set_x(5.0);
+  input.hmi_vehicle_config.received = true;
+  input.hmi_vehicle_config.last_receive_time_sec = 10.0;
+  input.hmi_vehicle_config_snapshot.has_message = true;
+  input.hmi_vehicle_config_snapshot.timestamp_sec = 9.99;
+  input.hmi_vehicle_config_snapshot.has_towing = true;
+  input.hmi_vehicle_config_snapshot.towing = 1;
+  input.hmi_vehicle_config_snapshot.has_vehicle_length = true;
+  input.hmi_vehicle_config_snapshot.vehicle_length_m = 16.5;
+  input.trailer_detection.received = true;
+  input.trailer_detection.last_receive_time_sec = 10.0;
+  input.trailer_detection_snapshot.set_valid(true);
+  input.trailer_detection_snapshot.set_theta(0.12);
+  input.trailer_detection_snapshot.mutable_header()->set_timestamp_sec(9.95);
+
+  SafetyGuardianConfig config;
+  config.ego_geometry.trailer.enabled = true;
+  auto injector = MakeInjector(config);
+  Frame frame;
+  frame.Init(1, 10.0, input);
+  GuardianOutput output;
+  WorldModelTask world_task(injector);
+  ExpectTrue(world_task.Execute(&frame, &output),
+             "WorldModelTask trailer present/length Execute");
+  ExpectTrue(frame.ego_model().Chassis().trailer_jointed,
+             "towing=1 sets present");
+  ExpectTrue(frame.ego_model().trailer_present_source == "hmi",
+             "present_source is hmi");
+  ExpectTrue(frame.ego_model().HasTrailerArticulation() &&
+                 std::abs(frame.ego_model().TrailerArticulationRad() - 0.12) <
+                     1.0e-6,
+             "detection angle accepted");
+  ExpectTrue(frame.ego_model().trailer_angle_source == "detection",
+             "angle_source is detection");
+  ExpectTrue(frame.ego_model().has_trailer_geometry &&
+                 frame.ego_model().trailer_geometry.trailer_rear_offset_m >
+                     0.5,
+             "HMI length maps trailer rear");
+
+  const auto debug =
+      BuildSafetyGuardianDebugFrame(1, frame, config, output);
+  const auto& probe = debug.trailer_probe;
+  ExpectTrue(probe.present && probe.present_source == "hmi",
+             "probe present from hmi");
+  ExpectTrue(probe.has_hmi_towing && probe.hmi_towing == 1U,
+             "probe hmi_towing");
+  ExpectTrue(probe.has_hmi_vehicle_length &&
+                 std::abs(probe.hmi_vehicle_length_m - 16.5) < 1.0e-9,
+             "probe hmi length");
+  ExpectTrue(probe.angle_source == "detection", "probe angle_source");
+  const std::string json = DebugFrameToJson(debug);
+  ExpectTrue(json.find("\"present\":true") != std::string::npos &&
+                 json.find("\"present_source\":\"hmi\"") != std::string::npos,
+             "JSONL present fields");
+  ExpectTrue(json.find("\"chassis_trailer_jointed\"") == std::string::npos &&
+                 json.find("\"hmi_weight_kg\"") == std::string::npos &&
+                 json.find("\"truck_config_total_length_m\"") ==
+                     std::string::npos,
+             "JSONL omits removed probe fields");
+
+  // towing=2 clears present.
+  input.hmi_vehicle_config_snapshot.towing = 2;
+  input.hmi_vehicle_config_snapshot.vehicle_length_m = 7.0;
+  Frame no_trailer;
+  no_trailer.Init(2, 10.1, input);
+  ExpectTrue(world_task.Execute(&no_trailer, &output),
+             "WorldModelTask towing=2 Execute");
+  ExpectTrue(!no_trailer.ego_model().Chassis().trailer_jointed &&
+                 no_trailer.ego_model().trailer_present_source == "hmi",
+             "towing=2 clears present");
+}
+
+void TestTrailerAngleRejectsJumpToZeroWithSticky() {
+  SafetyGuardianConfig config;
+  config.ego_geometry.trailer.enabled = true;
+  auto injector = MakeInjector(config);
+  WorldModelTask world_task(injector);
+  GuardianOutput output;
+
+  auto make_input = [](double theta, bool valid) {
+    InputSnapshot input;
+    input.chassis.received = true;
+    input.chassis.last_receive_time_sec = 10.0;
+    input.chassis_snapshot.mutable_vehicle_speed_info()->set_isvalid(true);
+    input.localization.received = true;
+    input.localization.last_receive_time_sec = 10.0;
+    input.localization_snapshot.mutable_header()->set_timestamp_sec(10.0);
+    input.localization_snapshot.mutable_linear_velocity()->set_x(3.0);
+    input.hmi_vehicle_config.received = true;
+    input.hmi_vehicle_config.last_receive_time_sec = 10.0;
+    input.hmi_vehicle_config_snapshot.has_message = true;
+    input.hmi_vehicle_config_snapshot.has_towing = true;
+    input.hmi_vehicle_config_snapshot.towing = 1;
+    input.hmi_vehicle_config_snapshot.has_vehicle_length = true;
+    input.hmi_vehicle_config_snapshot.vehicle_length_m = 13.0;
+    input.trailer_detection.received = true;
+    input.trailer_detection.last_receive_time_sec = 10.0;
+    input.trailer_detection_snapshot.set_valid(valid);
+    input.trailer_detection_snapshot.set_theta(theta);
+    input.trailer_detection_snapshot.mutable_header()->set_timestamp_sec(10.0);
+    return input;
+  };
+
+  Frame frame0;
+  frame0.Init(1, 10.0, make_input(-0.18, true));  // ~-10 deg
+  ExpectTrue(world_task.Execute(&frame0, &output), "frame0 Execute");
+  ExpectTrue(frame0.ego_model().trailer_angle_source == "detection",
+             "frame0 uses detection");
+  const double sticky_art = frame0.ego_model().TrailerArticulationRad();
+
+  Frame frame1;
+  frame1.Init(2, 10.1, make_input(0.0, true));  // jump to 0
+  ExpectTrue(world_task.Execute(&frame1, &output), "frame1 Execute");
+  ExpectTrue(frame1.ego_model().trailer_angle_source == "sticky",
+             "jump-to-0 uses sticky");
+  ExpectNear(frame1.ego_model().TrailerArticulationRad(), sticky_art, 1.0e-3,
+             "sticky holds prior articulation");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -5279,6 +5414,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestMonitorOnlySuppressesPublishedAlarmsAndControl();
   deepway::safety_guardian::TestHnpSuppressesPublishedAlarmsAndControl();
   deepway::safety_guardian::TestDebugFrameSplitsComputedAndPublishedAlarms();
+  deepway::safety_guardian::TestTrailerPresentLengthAndAngleFromHmiAndDetection();
+  deepway::safety_guardian::TestTrailerAngleRejectsJumpToZeroWithSticky();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

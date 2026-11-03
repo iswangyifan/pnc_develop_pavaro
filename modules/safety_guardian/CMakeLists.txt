@@ -72,6 +72,7 @@ include_directories(
 link_directories(
   ${ROS2_PROTO_MSG}/chassis_msgs
   ${ROS2_PROTO_MSG}/control_msgs
+  ${ROS2_PROTO_MSG}/hmi_msgs
   ${ROS2_PROTO_MSG}/localization_msgs
   ${ROS2_PROTO_MSG}/map_info_msgs
   ${ROS2_PROTO_MSG}/perception_em_msgs
@@ -122,6 +123,7 @@ set(dependencies
     common_msgs
     chassis_msgs
     control_msgs
+    hmi_msgs
     localization_msgs
     map_info_msgs
     perception_em_msgs

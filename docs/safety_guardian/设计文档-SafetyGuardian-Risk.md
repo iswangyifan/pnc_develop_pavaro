@@ -225,12 +225,12 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 子功能 | 写到哪 |
 |---|---|
 | 轨迹合法性 | `PrimaryDriverModel.issues` + `trajectory_summary` + `EGO_TRAJECTORY_SANITY` |
-| 画龙 | issues `PLANNER_SWAY` + `EGO_SWAY` + **`ego_sway_warn`**；二级 **`ego_sway_brake`**（Ledger `IMMINENT`）。须 `v_ego > sway_min_ego_speed_mps`（默认 **3.0** m/s） |
+| 画龙 | issues `PLANNER_SWAY` + `EGO_SWAY` + **`ego_sway_warn`**；二级 **`ego_sway_brake`**（Ledger `IMMINENT`）。须 `v_ego > min_ego_speed_mps`（默认 **1.0** m/s，与压线、道路偏离共用） |
 | 压线 | issues `PLANNER_CROSSLANE` + `EGO_CROSSLANE`；底盘 `ipts_function_mode_req=TRAJ_FOLLOW(2)` 时跳过（`skip_crosslane_in_follow_mode`，对齐 safety_monitor）。须 `v_ego > 1 m/s` |
 | 道路偏离 | issues `PLANNER_ROAD_DEPARTURE` + `EGO_ROAD_DEPARTURE` + **`road_departure_warn`**（可带左/右灯）。须 `v_ego > 1 m/s`。边界来自车道硬边界、freespace，以及 `processed_occ_polygons` 中 type=3、sub_type=28 的护栏。当前车身裕量车道/FS **0.15 m**、OCC 护栏 **0.6 m**；`road_departure_upgrade_enabled=true`；预测升档 TTC \<**1.7**/0.8→IMM/CRIT（`elka.prediction_*`）；领航越界窗 `leader_untrust` 对车道通道封顶 WARNING |
-| 急打转向 | issues `VEHICLE_HARD_STEERING` + `EGO_HARD_STEERING` + **`ego_hard_steering_warn`**。车速（优先底盘）> 1 m/s。限幅对齐 `STEER_ANGLE_OPTIMIZER`。策略见 [分类预警_测试文档.md](./分类预警_测试文档.md) §11 |
+| 急打转向 | issues `VEHICLE_HARD_STEERING` + `EGO_HARD_STEERING` + **`ego_hard_steering_warn`**。车速（优先底盘）> 1 m/s。κ=`ResolveSwayPeakPathKappa`（与画龙同）；峰 \|κ\|>`sway_type_b_curve_kappa_on` 抑制。限幅对齐 `STEER_ANGLE_OPTIMIZER`。策略见 [分类预警_测试文档.md](./分类预警_测试文档.md) §11 |
 
-画龙策略见 [分类预警_测试文档.md](./分类预警_测试文档.md) §12。三路径 OR（相对**原始** planning 轨迹）：**A** 振荡（ψ / l / excess / yaw）；**B** `corner_mag ∧ yaw_mag`（同号≤**1.5 s**）；**C** 单次大摆（events≥1 + excess + 近窗 \|yaw\|peak）。单独 mag 不报；长时偏置禁 B。急弯/调头：前瞻峰 \|κ\|>`sway_type_b_curve_kappa_on`（**0.02**）或保持（**2 s**）禁 **B+C**。共用窗 **6 / 0.4 / 14 s**。变道/转向灯 **只抑 B/C**（A 持续；debug `intent_suppress_bc`）。不用手轮/ay。一级 `ego_sway_warn`；二级需 `sway_upgrade_enabled`（当前 **开**）。JSONL：`planner_sway`。
+画龙策略见 [分类预警_测试文档.md](./分类预警_测试文档.md) §12。三路径 OR（相对**原始** planning 轨迹）：**A** 振荡（ψ / l / 角点 excess，不含横摆）；**B** `corner_mag ∧ yaw_mag`（同号≤**1.5 s**）；**C** 单次大摆（events≥1 + excess + 近窗 \|yaw\|peak）。单独 mag 不报；长时偏置禁 B。急弯/调头：前瞻峰 \|κ\|>`sway_type_b_curve_kappa_on`（**0.03**）或保持（**2 s**）禁 **B+C**。共用窗 **6 / 0.4 / 14 s**。变道/转向灯 **只抑 B/C**（A 持续；debug `intent_suppress_bc`）。不用手轮/ay。一级 `ego_sway_warn`；二级需 `sway_upgrade_enabled`（当前 **开**）。JSONL：`planner_sway`。
 
 ### 5.6 动力学诊断 `DynamicsMonitorTask`（进 Ledger，WARNING，不开盒）
 

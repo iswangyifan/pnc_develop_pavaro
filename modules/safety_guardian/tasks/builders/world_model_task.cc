@@ -4,6 +4,7 @@
 
 #include "tasks/builders/world_model_task.h"
 
+#include "common/ego/trailer_signal_resolver.h"
 #include "common/geometry/geometry2d.h"
 #include "common/input/hnp_status.h"
 #include "common/math/math_utils.h"
@@ -673,6 +674,7 @@ void WorldModelTask::Reset() {
   ego_history_tracker_.Clear();
   lead_history_tracker_.Clear();
   lane_topology_history_.clear();
+  trailer_angle_sticky_ = TrailerAngleStickyState{};
 }
 
 void WorldModelTask::UpdateEgoHistoryPath(Frame* frame,
@@ -857,8 +859,8 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
         wheel_speed.rear_right_speed();
     chassis_state->gear = chassis.gear_info().gearbox_actual();
     chassis_state->direction = vehicle_speed.direction();
-    chassis_state->trailer_jointed =
-        chassis.vehicle_body_info().is_trailer_jointed();
+    // Trailer present is resolved below from HMI towing (not chassis jointed).
+    chassis_state->trailer_jointed = false;
     chassis_state->ebs_vehicle_mass_kg =
         chassis.vehicle_body_info().vehicle_mass_kg();
     chassis_state->has_ipts_function_mode_req = false;
@@ -876,41 +878,40 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
     ego_model->has_chassis = true;
   }
 
-  // TrailerDetection.angle is body-frame articulation (perception_em_msgs).
-  // Trailer heading in loc frame = loc_heading + articulation.
+  const auto& ego_geometry = root_config.ego_geometry;
+  const TrailerPresentResult present = ResolveTrailerPresent(
+      input_snapshot, ego_geometry.trailer, frame->timestamp_sec(),
+      config.topic_timeout_sec);
+  if (ego_model->has_chassis) {
+    ego_model->chassis.trailer_jointed = present.present;
+  }
+  ego_model->trailer_present_source = present.source;
+
+  const TrailerLengthResult length = ResolveTrailerLength(
+      input_snapshot, ego_geometry, present.present);
+  ego_model->trailer_geometry = length.geometry;
+  ego_model->has_trailer_geometry = true;
+  ego_model->trailer_effective_total_length_m = length.effective_total_length_m;
+
+  // Use prior-frame ego history for hitch integrate (tracker not yet updated).
+  WorldModelHistoryTrajectory prior_history;
+  ego_history_tracker_.FillTrajectory(&prior_history);
+
   ego_model->has_trailer_heading = false;
   ego_model->has_trailer_articulation = false;
   ego_model->trailer_heading = 0.0;
   ego_model->trailer_articulation_rad = 0.0;
-  if (ego_model->HasChassis() && ego_model->Chassis().trailer_jointed) {
-    const bool trailer_fresh =
-        IsFresh(input_snapshot.trailer_detection, frame->timestamp_sec(),
-                config.topic_timeout_sec);
-    const auto& trailer_detection = input_snapshot.trailer_detection_snapshot;
-    if (trailer_fresh && trailer_detection.valid() &&
-        geometry::IsFinite(trailer_detection.theta())) {
-      const double articulation =
-          geometry::NormalizeAngle(trailer_detection.theta());
-      ego_model->trailer_articulation_rad = articulation;
-      ego_model->has_trailer_articulation = true;
-      if (ego_model->HasState() &&
-               geometry::IsFinite(ego_model->State().loc_heading)) {
-      ego_model->trailer_heading =
-            geometry::NormalizeAngle(ego_model->State().loc_heading +
-                                     articulation);
-      ego_model->has_trailer_heading = true;
-    } else {
-        ego_model->trailer_heading = articulation;
-      ego_model->has_trailer_heading = true;
-      }
-    } else if (ego_model->HasState() &&
-               geometry::IsFinite(ego_model->State().loc_heading)) {
-      // Detection missing: TruckStateProvider go-straight fallback.
-      ego_model->trailer_heading =
-          geometry::NormalizeAngle(ego_model->State().loc_heading);
-      ego_model->has_trailer_heading = true;
-    }
-  }
+  const TrailerAngleResult angle = ResolveTrailerAngle(
+      input_snapshot, *ego_model, ego_model->trailer_geometry, present.present,
+      frame->timestamp_sec(), config.topic_timeout_sec, prior_history,
+      &trailer_angle_sticky_);
+  ego_model->trailer_angle_source = angle.source;
+  ego_model->trailer_detection_valid = angle.detection_valid;
+  ego_model->trailer_detection_angle_rad = angle.detection_angle_rad;
+  ego_model->has_trailer_articulation = angle.has_articulation;
+  ego_model->trailer_articulation_rad = angle.articulation_rad;
+  ego_model->has_trailer_heading = angle.has_heading;
+  ego_model->trailer_heading = angle.trailer_heading;
 
   const bool prediction_fresh =
       IsFresh(input_snapshot.prediction, frame->timestamp_sec(),

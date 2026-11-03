@@ -8,6 +8,7 @@
 #include <map>
 #include <utility>
 
+#include "common/ego/trailer_signal_resolver.h"
 #include "common/world/history_trajectory_tracker.h"
 #include "common/world/lane_topology.h"
 #include "common/world/world_model.h"
@@ -45,6 +46,7 @@ class WorldModelTask : public Task {
   HistoryTrajectoryTracker lead_history_tracker_;
   std::map<LaneTopologyKey, LaneTopologyHistoryEntry>
       lane_topology_history_;
+  TrailerAngleStickyState trailer_angle_sticky_;
 };
 
 }  // namespace safety_guardian
