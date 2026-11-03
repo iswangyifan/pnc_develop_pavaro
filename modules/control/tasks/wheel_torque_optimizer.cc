@@ -139,7 +139,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   const double task_start_time = pnc::Time::NowInMilliSeconds();
 
   // 根据EBS品牌区分：博世 vs 科密
-  bool is_bosch_ebs = local_view.chassis_info->vehicle_body_info().black_trst_vld() || FLAGS_ctrl_enable_bosch_simple_ebs_switch; // 配置或底盘反馈为博世EBS开关
+  bool is_bosch_ebs = local_view.chassis_info->vehicle_body_info().black_trst_vld() || FLAGS_ctrl_enable_bosch_simple_ebs_switch || local_view.chassis_info->vehicle_body_info().kemi_or_bosch_ebs_config(); // 配置或底盘反馈为博世EBS开关
 
   trajectory_message_ = local_view.trajectory.get();
   trajectory_analyzer_.Update(trajectory_message_);
