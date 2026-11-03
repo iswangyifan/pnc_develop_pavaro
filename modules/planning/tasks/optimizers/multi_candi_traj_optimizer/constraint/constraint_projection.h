@@ -147,6 +147,8 @@ class ConstraintProjection {
   const std::vector<std::string>& stop_ids() const { return stop_ids_; }
   // 加速度下限，即最大减速度（负值）。
   double acc_min() const { return u_min_(0); }
+  // 刹车时减速度爬升的 jerk（负值，-inf 表示瞬间到位）。
+  double brake_jerk() const { return brake_jerk_; }
 
   // 每步横向边界数据，用于可视化
   struct StepBoundInfo {
@@ -173,6 +175,12 @@ class ConstraintProjection {
   Position RoadRecovery(int step) const;
   // 起点越界量在第 step 步还剩的比例。
   double RecoveryDecay(int step) const;
+
+  // 从 (v0, a0) 起刹车：加速度按 brake_jerk_ 降到 -decel 后保持，到停为止。
+  // acc 是每步加速度（n 个），s、v 是每步起点的路程和车速（n+1 个）。
+  void BrakeProfile(double v0, double a0, double decel, int n,
+                    std::vector<double>* const acc, std::vector<double>* const s,
+                    std::vector<double>* const v = nullptr) const;
 
   // 每步的 Minkowski 碰撞多边形，自车轮廓按 X_ref 的航向摆放。
   void BuildCollisionPolygons(const std::vector<State>& X_ref);
@@ -273,9 +281,11 @@ class ConstraintProjection {
                 int step, pnc::PathPoint* const pose, double* const s,
                 double* const edge_l) const;
 
-  // 自车按最大减速度刹车，目标第 step 步压进参考线后两车的最小纵向车距，
-  // 负值即刹不住。
-  double MinGapWhenBraking(const ObsKinematics& kin, int step) const;
+  // 自车刹车、目标第 step 步压进参考线后两车的最小纵向车距，负值即刹不住。
+  // full_brake 按最大减速度（停车求解的能力），否则按 kLonDecelLimit（纵向
+  // 墙的退让能力）。
+  double MinGapWhenBraking(const ObsKinematics& kin, int step,
+                           bool full_brake) const;
 
   // 第 step 步自车车头到目标车尾的纵向车距，取不到自车轮廓时返回负无穷。
   double LonGapAt(const ConstraintObstacle& obs,
@@ -361,6 +371,13 @@ class ConstraintProjection {
   Control u_max_;
   // 打满方向时的曲率
   double kappa_max_ = 0.0;
+  double brake_jerk_ = -std::numeric_limits<double>::infinity();
+  // 本候选自车从起点按 jerk 刹车的路程和车速，kLonDecelLimit 和最大减速度
+  // 各一份，刹到停为止。
+  std::vector<double> brake_s_;
+  std::vector<double> brake_v_;
+  std::vector<double> brake_s_full_;
+  std::vector<double> brake_v_full_;
   int horizon_;
   double dt_;
 

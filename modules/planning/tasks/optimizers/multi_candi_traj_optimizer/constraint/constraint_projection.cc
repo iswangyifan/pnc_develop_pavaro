@@ -172,6 +172,39 @@ void ConstraintProjection::Init(const MultiCandiTrajOptimizerConfig& config) {
 
   u_min_ << acc_min, -steer_limit;
   u_max_ << acc_max, steer_limit;
+
+  // 刹车按舒适 jerk 爬上去；没配或配成非负就当能瞬间刹到位。
+  brake_jerk_ = FLAGS_comfortable_longitudinal_jerk_lower_bound < 0.0
+                    ? FLAGS_comfortable_longitudinal_jerk_lower_bound
+                    : -std::numeric_limits<double>::infinity();}
+
+void ConstraintProjection::BrakeProfile(const double v0, const double a0,
+                                        const double decel, const int n,
+                                        std::vector<double>* const acc,
+                                        std::vector<double>* const s,
+                                        std::vector<double>* const v) const {
+  acc->assign(n, 0.0);
+  s->assign(n + 1, 0.0);
+  if (v != nullptr) {
+    v->assign(n + 1, 0.0);
+  }
+  double vk = std::max(0.0, v0);
+  // 已经比 -decel 刹得狠的按 -decel 算
+  double a = std::max(a0, -decel);
+  for (int k = 0; k < n; ++k) {
+    if (v != nullptr) {
+      (*v)[k] = vk;
+    }
+    a = std::max(a + brake_jerk_ * dt_, -decel);
+    // 最后一步只减到 0
+    const double ak = std::max(a, -vk / dt_);
+    (*acc)[k] = ak;
+    (*s)[k + 1] = (*s)[k] + vk * dt_ + 0.5 * ak * dt_ * dt_;
+    vk = std::max(0.0, vk + ak * dt_);
+  }
+  if (v != nullptr) {
+    (*v)[n] = vk;
+  }
 }
 
 void ConstraintProjection::ControlBounds(const Control& u_prev, const double v,
@@ -819,6 +852,7 @@ bool ConstraintProjection::IsClosingCutIn(const ConstraintObstacle& obs,
   }
   // 按现在的横向速度贴到车身之前，它不靠自车刹车就整个到了车头前面，才是切
   // 进来；和自车差不多快、还并排挤着的照余量让，不然自车不躲它就一直贴过来。
+  // 车距按此刻车速外推、不按种子量：种子在为它减速时它看着就到了前面。
   const double lat_gap = std::max(0.0, kin.lat_gap);
   const double t_in = lat_gap / kin.closing_speed;
   const double gap = kin.lon_gap[0] + kin.dv * t_in;
@@ -843,14 +877,25 @@ double ConstraintProjection::SideClosingSpeed(const ConstraintObstacle& obs,
 }
 
 double ConstraintProjection::MinGapWhenBraking(const ObsKinematics& kin,
-                                               const int step) const {
+                                               const int step,
+                                               const bool full_brake) const {
   const double lon_gap = kin.lon_gap[0];
   if (!std::isfinite(lon_gap)) {
     return lon_gap;
   }
-  // 自车更快时车距在 -dv/a 时刻最小。
-  const double t_min = std::max(step * dt_, -kin.dv / kLonDecelLimit);
-  return lon_gap + kin.dv * t_min + 0.5 * kLonDecelLimit * t_min * t_min;
+  // 它保持此刻的纵向速度，自车按 jerk 刹车；车距在自车慢到它的车速时最小。
+  // 只算到自车停住：停住以后是它走过来，出口验收也不查那几步。
+  const std::vector<double>& bs = full_brake ? brake_s_full_ : brake_s_;
+  const std::vector<double>& bv = full_brake ? brake_v_full_ : brake_v_;
+  const double v_obs = kin.dv + bv[0];
+  double gap = std::numeric_limits<double>::infinity();
+  for (int i = std::max(0, step); i < static_cast<int>(bs.size()); ++i) {
+    gap = std::min(gap, lon_gap + v_obs * i * dt_ - bs[i]);
+    if (bv[i] <= std::max(v_obs, 0.0)) {
+      break;
+    }
+  }
+  return gap;
 }
 
 int ConstraintProjection::WorstConflictStep(
@@ -986,7 +1031,8 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   // 横穿目标不绕，刹得住就停下等它过去；刹不住再走横向。
   const int cross_step = CrossingStep(reference_line_info, obs);
   if (cross_step >= 0) {
-    const double gap = MinGapWhenBraking(kin, cross_step);
+    // 刹得住就交给停车求解，它能刹到最大减速度，按它的能力判。
+    const double gap = MinGapWhenBraking(kin, cross_step, true);
     ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
            << " crosses the reference at step " << cross_step
            << ", min gap braking=" << gap << "m -> "
@@ -1048,7 +1094,7 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
     // 要切进自车这条路的目标，横向让不掉，交给纵向减速。切得浅的照余量冲突让。
     if (entry_step >= 0) {
       const double gap = deep_step >= 0
-                             ? MinGapWhenBraking(kin, deep_step)
+                             ? MinGapWhenBraking(kin, deep_step, false)
                              : -std::numeric_limits<double>::infinity();
       cut_in = gap >= 0.0;
       ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
@@ -1263,6 +1309,21 @@ void ConstraintProjection::BuildStepConstraints(
           pnc::Clamp((X_ref[0](3) - kHardBufferLowSpeed) /
                          (kHardBufferHighSpeed - kHardBufferLowSpeed),
                      0.0, 1.0);
+  // 自车从规划起点按 jerk 刹车能走多短，判刹不刹得住用。刹到停为止，取够长。
+  // full 那份按最大减速度，停车求解的能力。
+  const double v0 = std::max(0.0, X_ref[0](3));
+  const double a0 = frame != nullptr ? frame->planning_start_point().a() : 0.0;
+  const auto steps_to_stop = [&](const double decel) {
+    const double ramp =
+        std::isfinite(brake_jerk_) ? (std::max(a0, 0.0) + decel) / -brake_jerk_
+                                   : 0.0;
+    return horizon_ + static_cast<int>(std::ceil((v0 / decel + ramp) / dt_));
+  };
+  std::vector<double> acc;
+  BrakeProfile(v0, a0, kLonDecelLimit, steps_to_stop(kLonDecelLimit), &acc,
+               &brake_s_, &brake_v_);
+  BrakeProfile(v0, a0, -acc_min(), steps_to_stop(-acc_min()), &acc,
+               &brake_s_full_, &brake_v_full_);
   recovery_s_.assign(horizon_ + 1, 0.0);
   for (int i = 1; i <= horizon_; ++i) {
     recovery_s_[i] = recovery_s_[i - 1] +
@@ -1519,7 +1580,8 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
   // 回正（¼κs²）封顶：纵向归 EUDM，墙不能逼优化器加速去换横移。
   std::vector<double> lat_reach(horizon_ + 1, 0.0);
   // 纵向让行时每步最多比种子少走多少：按 kLonDecelLimit 刹停为止，提前退的
-  // 按 kNoRoomRetreatDecel。
+  // 按 kNoRoomRetreatDecel。墙是给求解器的，按它的模型取恒减速、不加 jerk：
+  // 近端要得比 jerk 爬升少，解会贴上去被拒。
   std::vector<double> retreat(horizon_ + 1, 0.0);
   const double v0 = std::max(0.0, X_ref[0](3));
   const double decel = treat.lon.early ? kNoRoomRetreatDecel : kLonDecelLimit;

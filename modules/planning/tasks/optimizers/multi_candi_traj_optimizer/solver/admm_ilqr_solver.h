@@ -109,7 +109,7 @@ private:
     void SolveCrossingYield(const State& x0, const std::vector<Control>& U_init,
                             const std::string& lane_id);
 
-    // 沿种子路径以 decel 刹停，结果写进 X_/U_。
+    // 沿种子路径刹停，减速度按 jerk 爬到 decel，结果写进 X_/U_。
     void BrakeAlongSeed(const State& x0, const std::vector<Control>& U_seed,
                         double decel);
 

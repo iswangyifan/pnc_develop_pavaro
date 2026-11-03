@@ -531,14 +531,17 @@ void AdmmIlqrSolver::BrakeAlongSeed(const State& x0,
   X_[0] = x0;
   double s = 0.0;
   int j = 0;
+  // 减速度从起点加速度按 jerk 爬上去，不在第一步就跳到 decel。
+  double a = std::max(u_prev_init_(0), -decel);
   for (int k = 0; k < horizon_; ++k) {
     while (j + 1 < horizon_ && seed_s[j + 1] <= s) {
       ++j;
     }
     const double v = X_[k](3);
+    a = std::max(a + constraints_.brake_jerk() * dt, -decel);
     Control u;
     // 最后一步只减到 0，发布的加速度不比实际速度变化大。
-    u << -std::min(decel, v / dt), has_seed ? U_seed[j](1) : u_prev_init_(1);
+    u << std::max(a, -v / dt), has_seed ? U_seed[j](1) : u_prev_init_(1);
     U_[k] = ClampStep(k, u, U_, v);
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
     s += (X_[k + 1].head<2>() - X_[k].head<2>()).norm();
