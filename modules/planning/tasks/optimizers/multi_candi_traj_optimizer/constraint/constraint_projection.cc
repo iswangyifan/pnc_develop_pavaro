@@ -160,7 +160,8 @@ void ConstraintProjection::Init(
   dt_ = config_.time_step();
   
   double acc_min = FLAGS_longitudinal_acceleration_lower_bound - 0.5;
-  double acc_max = pnc::TruckStateProvider::GetMaxAcceleration() + 0.5;
+  // 只取查表值：控制把轨迹最大加速度写回 GetMaxAcceleration，再 +0.5 会逐帧涨
+  double acc_max = pnc::TruckStateProvider::GetMaxAccelerationCapacity() + 0.5;
   ADEBUG << "ConstraintProjection Init: acc_min=" << acc_min
          << ", acc_max=" << acc_max;
   double steer_ratio = truck_config_.tractor_config().steer_ratio();
@@ -1211,15 +1212,25 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
            << " is faster by " << out.dv << "m/s, gets ahead at step "
            << pass_step << ", let it pass";
   } else {
-    out.action = !body_conflict && IsStationary(obs) ? Action::kPass
-                                                     : Action::kYield;
+    // 车身左右都放不下、种子又撞上车头前的目标：绕不过去，停到它后面。EUDM 没
+    // 看它时（如 polygon）种子一路穿过去，只退不够（L4-42326）。
+    const bool body_blocked = need_l_left - margin > out.side_max &&
+                              need_l_right + margin < out.side_min;
+    if (body_conflict && body_blocked && !out.squeeze && !out.faster &&
+        LonGapAt(obs, X_ref, 0) > 0.0) {
+      out.action = Action::kStop;
+    } else {
+      out.action = !body_conflict && IsStationary(obs) ? Action::kPass
+                                                       : Action::kYield;
+    }
     out.reason = Reason::kNoRoom;
     out.early_retreat = out.action == Action::kYield;
     AWARN << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
           << " no room within avoid cap, need_l=" << need_l_left << "/"
           << need_l_right << " bounds=[" << out.side_min << ","
           << out.side_max << "] margin=" << margin
-          << " body_conflict=" << body_conflict << " -- yield on the "
+          << " body_conflict=" << body_conflict << " -- "
+          << ObstacleTreatment::Name(out.action) << " on the "
           << (out.side > 0 ? "left" : "right") << " and drop behind";
   }
   return out;

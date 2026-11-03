@@ -531,12 +531,13 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
     // 全被拒：整段走得最短的就是刹得最狠的
     double min_travel = std::numeric_limits<double>::infinity();
     for (size_t i = 0; i < num; ++i) {
-      const auto& x = rejected_states[i];
+      auto& x = rejected_states[i];
       if (x.empty() || !std::all_of(x.begin(), x.end(), [](const State& s) {
             return s.allFinite();
           })) {
         continue;
       }
+      HoldLowestSpeed(&x, &rejected_controls[i]);
       const double travel = PathLength(x);
       if (travel < min_travel) {
         min_travel = travel;
@@ -692,6 +693,46 @@ bool MultiCandiTrajOptimizer::OutputHardestBraking(
   last_controls_ = std::move(hardest_controls_);
   last_pose_ = pnc::TruckStateProvider::localize_pose();
   return true;
+}
+
+void MultiCandiTrajOptimizer::HoldLowestSpeed(
+    std::vector<State>* const states,
+    std::vector<Control>* const controls) const {
+  auto& x = *states;
+  auto& u = *controls;
+  if (x.size() != u.size() + 1) {
+    return;
+  }
+  const int last = static_cast<int>(x.size()) - 1;
+  int low = 0;
+  for (int k = 1; k <= last; ++k) {
+    if (x[k](3) < x[low](3)) {
+      low = k;
+    }
+  }
+  if (low == last) {
+    return;
+  }
+  const double v = std::max(0.0, x[low](3));
+  const double step = v * task_config_.time_step();
+  const std::vector<State> path(x.begin() + low, x.end());
+  const std::vector<Control> path_u(u.begin() + low, u.end());
+  double offset = 0.0;  // 在 path[j]、path[j + 1] 这段上走了多远
+  size_t j = 0;
+  for (int k = low; k < last; ++k) {
+    offset += step;
+    double seg = (path[j + 1].head<2>() - path[j].head<2>()).norm();
+    while (offset > seg && j + 2 < path.size()) {
+      offset -= seg;
+      ++j;
+      seg = (path[j + 1].head<2>() - path[j].head<2>()).norm();
+    }
+    const double r = seg > 1e-6 ? std::min(1.0, offset / seg) : 0.0;
+    x[k + 1] = path[j] + r * (path[j + 1] - path[j]);
+    x[k + 1](2) = path[j](2) + r * pnc::AngleDiff(path[j](2), path[j + 1](2));
+    x[k + 1](3) = v;
+    u[k] << 0.0, path_u[j](1);
+  }
 }
 
 double MultiCandiTrajOptimizer::PathLength(const std::vector<State>& states) {

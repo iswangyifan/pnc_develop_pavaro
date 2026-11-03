@@ -102,6 +102,11 @@ class MultiCandiTrajOptimizer : public Task {
   bool OutputHardestBraking(
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
+  // 过了最低速点不再加速：按最低速沿原路径走完。兜底发布的是被拒候选，后段
+  // 种子还在往前拉，不截住就是先刹后猛加速（L4-42326）。
+  void HoldLowestSpeed(std::vector<State>* states,
+                       std::vector<Control>* controls) const;
+
   // 轨迹整段走过的路程
   static double PathLength(const std::vector<State>& states);
 

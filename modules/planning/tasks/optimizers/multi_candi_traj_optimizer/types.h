@@ -90,7 +90,7 @@ struct ObstacleTreatment {
     kGuard,    // 不冲突：只加侧向护栏
     kPass,     // 从 side 一侧绕过
     kYield,    // 守在 side 一侧，纵向退到它后面
-    kStop,     // 横穿：纵向墙，求解器改为刹停
+    kStop,     // 横穿或绕不过去：纵向墙，求解器改为刹停
     kBlocked,  // 取不到几何：只加纵向墙
   };
   // 哪条规则定的，只进日志
