@@ -14,18 +14,19 @@
 #include "common/ego/ego_model.h"
 #include "common/types/ego_state.h"
 #include "common/types/trajectory_point.h"
+#include "tasks/risk/planning/planning_curve_suppress.h"
 #include "tasks/risk/planning/planning_monitor_check.h"
 
 namespace deepway {
 namespace safety_guardian {
 
-// Per-frame inputs for path-relative sway (A/B/C).
+// Per-frame inputs for path-relative sway (A / B / C).
 struct PlannerSwayContext {
   // LC PREPARE/ACTIVE, emergency pull-over LC stage, or exclusive turn signal.
-  // When true, Check suppresses Type B/C only (Type A keeps updating).
+  // Suppresses Type B/C only; Type A oscillators keep updating.
   bool lane_change_intent_active = false;
-  // HNP_CONTROL (hnp_work_status==3) only: Type A osc can fire. Outside HNP,
-  // oscillators still update (B/C may use corner/yaw) but Type A is masked.
+  // When sway_type_a_hnp_control_only is on and HNP is not CONTROL: mask Type A
+  // warn/brake. Oscillators still update; B/C are unaffected.
   bool suppress_type_a = false;
   // Prefer raw planning.trajectory (not control_adjusted).
   const std::vector<WorldModelTrajectoryPoint>* planning_path = nullptr;
@@ -37,8 +38,9 @@ struct PlannerSwayContext {
   bool path_kappa_valid = false;
 };
 
-// OR of Type A osc / Type B joint-mag / Type C single-swing.
-// Path-relative except yaw_rate. Intent gates B+C only.
+// Path-relative sway: Type A osc (≥2 of heading/lat/corner) OR Type B joint-mag
+// OR Type C single-swing. Level-2 upgrade only from A or B warn + brake gates
+// (Type C stays WARNING). Intent gates B/C only.
 class PlannerSwayCheck {
  public:
   PlannerSwayCheck() = default;
@@ -51,13 +53,14 @@ class PlannerSwayCheck {
                                    PlannerSwayDebug* debug = nullptr);
 
  private:
+  // Signed-threshold oscillator used by Type A (and corner events for Type C).
   class ChannelOscillator {
    public:
     void Clear();
     void Update(double timestamp_sec, double raw_value,
-                const SwayChannelConfig& channel,
-                double pair_window_sec, double total_window_sec,
-                double min_half_cycle_sec, PlannerSwayChannelDebug* out);
+                const SwayChannelConfig& channel, double pair_window_sec,
+                double total_window_sec, double min_half_cycle_sec,
+                PlannerSwayChannelDebug* out);
 
    private:
     struct Sample {
@@ -68,37 +71,95 @@ class PlannerSwayCheck {
       double timestamp_sec = 0.0;
     };
 
+    // side: 1 = left (+thresh), 2 = right (-thresh). Same transitions as the
+    // former duplicated left/right branches.
+    void HandleSideExceed(int side, double timestamp_sec,
+                          double pair_window_sec, double min_half_cycle_sec);
+
     std::deque<Sample> samples_;
     std::vector<Event> events_;
     double filtered_ = 0.0;
     bool has_filtered_ = false;
     double last_left_exceed_time_sec_ = 0.0;
     double last_right_exceed_time_sec_ = 0.0;
-    int state_ = 0;
+    int state_ = 0;  // 0 idle, 1 left, 2 right
   };
 
-  void ClearCountingState();
+  struct SwayGeometry {
+    bool path_valid = false;
+    bool tracking_valid = false;
+    bool corner_valid = false;
+    double corner_excess = 0.0;
+    double corner_signed_excess = 0.0;
+  };
+
+  // Intermediate warn flags for fired tags (EvaluateLevels → FillFiredAndResult).
+  struct LevelEval {
+    bool suppress_bc = false;
+    bool warn_heading = false;
+    bool warn_lat = false;
+    bool warn_corner_osc = false;
+    bool warn_corner_mag = false;
+    bool warn_yaw_mag = false;
+    bool warn_osc = false;
+    bool warn_mag_both = false;
+    bool warn_single_swing = false;
+  };
 
   struct YawSample {
     double timestamp_sec = 0.0;
     double abs_yaw_dps = 0.0;
   };
 
+  void ClearCountingState();
+
+  SwayGeometry FillGeometry(const EgoModel& ego_model,
+                            const PlannerSwayContext& context,
+                            PlannerSwayDebug* dbg) const;
+
+  void UpdateTypeAOscillators(double timestamp_sec,
+                              const PlanningMonitorConfig& config,
+                              const SwayGeometry& geom, PlannerSwayDebug* dbg);
+
+  void UpdateMagHolds(double timestamp_sec, const EgoModel& ego_model,
+                      const PlanningMonitorConfig& config,
+                      const SwayGeometry& geom, PlannerSwayDebug* dbg);
+
+  void UpdateSameSignBlock(double timestamp_sec,
+                           const PlanningMonitorConfig& config,
+                           const SwayGeometry& geom, PlannerSwayDebug* dbg);
+
+  void UpdateCurveSuppress(double timestamp_sec,
+                           const PlanningMonitorConfig& config,
+                           const PlannerSwayContext& context,
+                           PlannerSwayDebug* dbg);
+
+  LevelEval EvaluateLevels(const PlanningMonitorConfig& config,
+                           const PlannerSwayContext& context,
+                           const SwayGeometry& geom, PlannerSwayDebug* dbg);
+
+  void FillFiredAndResult(const LevelEval& levels, PlannerSwayDebug* dbg,
+                          PlanningMonitorCheckResult* result) const;
+
+  // Type A oscillators.
   ChannelOscillator heading_;
   ChannelOscillator lat_;
   ChannelOscillator corner_;
-  ChannelOscillator yaw_;
+
+  // Mag hold counters (Type B warn; brake is instantaneous).
   std::size_t corner_dev_hold_frames_ = 0;
   std::size_t yaw_abs_hold_frames_ = 0;
-  // Type B: corner_signed same-sign duration tracking.
-  int corner_same_sign_ = 0;  // -1 / 0 / +1
+
+  // Type B same-sign run of corner_signed (-1 / 0 / +1).
+  int corner_same_sign_ = 0;
   double corner_same_sign_start_sec_ = 0.0;
   bool has_corner_same_sign_start_ = false;
-  // Type C: recent |yaw| samples for peak-in-window.
+
+  // Type C recent |yaw| for peak-in-window.
   std::deque<YawSample> yaw_abs_history_;
-  // Type B/C curve suppress hold-until timestamp.
-  double curve_suppress_until_sec_ = 0.0;
-  bool has_curve_suppress_until_ = false;
+
+  // Type B/C curve suppress (shared gate with hard steering).
+  PlanningCurveSuppressGate curve_suppress_;
 };
 
 }  // namespace safety_guardian

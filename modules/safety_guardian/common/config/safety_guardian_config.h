@@ -340,21 +340,19 @@ struct PlanningTrajectorySanityConfig {
 struct SwayChannelConfig {
   // Half-cycle exceed gate (|x| > thresh). Units: deg / m / deg/s by channel.
   double thresh = 0.0;
-  std::size_t warn_count = 3;
-  std::size_t brake_count = 5;
-  // Peak-to-peak over sway_total_window_sec for warn / brake.
+  std::size_t warn_count = 2;
+  // Level 2 is two more reversals than the warning count. Peak-to-peak is not used.
+  std::size_t brake_count = 4;
+  // Peak-to-peak over sway_total_window_sec for the warning gate only.
   double warn_ptp = 0.0;
-  double brake_ptp = 0.0;
   // EMA alpha per frame; <=0 disables filtering.
   double filter_alpha = 0.7;
 };
 
-inline SwayChannelConfig MakeSwayChannel(double thresh, double warn_ptp,
-                                         double brake_ptp) {
+inline SwayChannelConfig MakeSwayChannel(double thresh, double warn_ptp) {
   SwayChannelConfig channel;
   channel.thresh = thresh;
   channel.warn_ptp = warn_ptp;
-  channel.brake_ptp = brake_ptp;
   return channel;
 }
 
@@ -424,52 +422,52 @@ struct PlanningMonitorConfig {
   // Align safety_monitor FLAGS_enable_planner_crosslane_follow_mode: skip
   // crosslane while chassis ipts_function_mode_req == TRAJ_FOLLOW (2).
   bool skip_crosslane_in_follow_mode = true;
-  // Shared oscillation windows (heading / lat / corner / yaw_rate).
+  // Shared oscillation windows (heading / lat / corner).
+  // Type A warns only when at least two channels warn together.
   double sway_pair_window_sec = 6.0;
   double sway_total_window_sec = 14.0;
   double sway_min_half_cycle_sec = 0.4;
-  // Gate Type B+C only (not Type A) while planning LaneChangeStatus
-  // PREPARE(2)/CHANGE(3) or emergency pull-over lane-change stage.
+  // When true, Type A osc alarms only in HNP_CONTROL (hnp_work_status==3).
+  // Oscillators still update when the gate is on. Default off: Type A alarms
+  // in every HNP state. Type B/C are not affected.
+  bool sway_type_a_hnp_control_only = false;
+  // Shared ResolveLaneChangeIntentActive: sway Type B/C + hard steering.
+  // LaneChangeStatus PREPARE(2)/ACTIVE(3) or emergency pull-over LC stage.
+  // Sway Type A is not gated.
   bool sway_suppress_on_lane_change = true;
-  // Gate Type B+C only while exclusive chassis blinker or planning turn_signal.
+  // Shared: exclusive chassis blinker or planning turn_signal.
   bool sway_suppress_on_turn_signal = true;
-  // Sway-only speed floor (m/s), strictly greater. Road-departure may use
-  // planning_monitor.min_ego_speed_mps separately.
-  double sway_min_ego_speed_mps = 3.0;
-  // Ch1: path heading error ψ (deg).
-  SwayChannelConfig sway_heading = MakeSwayChannel(2.0, 5.0, 10.0);
+  // Ch1: path heading error ψ (deg). Level 2 is warn_count + 2 events.
+  SwayChannelConfig sway_heading = MakeSwayChannel(2.0, 5.0);
   // Ch2: path lateral error l (m).
-  SwayChannelConfig sway_lat = MakeSwayChannel(0.15, 0.4, 0.8);
+  SwayChannelConfig sway_lat = MakeSwayChannel(0.15, 0.4);
   // Ch3: signed FL/FR corner excess over half-width (m); also magnitude gates.
-  SwayChannelConfig sway_corner = MakeSwayChannel(0.10, 0.25, 0.40);
+  SwayChannelConfig sway_corner = MakeSwayChannel(0.10, 0.25);
   // Ch3 magnitude on excess = max(|d_FL|,|d_FR|) - ego_half_width.
-  double sway_corner_warn_dev_m = 0.20;
-  double sway_corner_brake_dev_m = 0.28;
+  double sway_corner_warn_dev_m = 0.26;
+  double sway_corner_brake_dev_m = 0.30;
   std::size_t sway_corner_dev_hold_frames = 2;
-  // Ch4: ego yaw_rate (deg/s) oscillation + absolute magnitude gates.
-  SwayChannelConfig sway_yaw = MakeSwayChannel(4.0, 10.0, 16.0);
-  // Type B joint-mag: |yaw| warn/brake (deg/s).
-  double sway_yaw_warn_abs_dps = 8.0;
-  double sway_yaw_brake_abs_dps = 11.0;
+  // Type B joint-mag: |yaw| warn/brake (deg/s). Not a Type A oscillator.
+  double sway_yaw_warn_abs_dps = 10.0;
+  double sway_yaw_brake_abs_dps = 12.0;
   std::size_t sway_yaw_abs_hold_frames = 2;
   // Type B: block joint-mag after corner_signed same-sign longer than this
   // (sec). <=0 disables the gate.
   double sway_mag_max_same_sign_sec = 1.5;
   // Type B/C: block joint-mag and single-swing when |path_kappa| exceeds this
-  // (1/m). Matches hard_steering_curve_kappa_on intent (turn / U-turn).
-  // <=0 disables the curve gate.
-  double sway_type_b_curve_kappa_on = 0.02;
+  // (1/m). 0.03 is R≈33 m. <=0 disables the curve gate.
+  double sway_type_b_curve_kappa_on = 0.03;
   // Keep Type B/C curve suppress for this many seconds after |κ| last exceeded
   // the on-threshold (U-turn mid/exit often dips below thresh). <=0 = no hold.
   double sway_curve_suppress_hold_sec = 2.0;
   // Peak |κ| look-ahead on planning path for the curve gate (sec).
   double sway_curve_kappa_look_ahead_sec = 2.0;
-  // Type C: single large half-cycle (1+ osc event + large excess/ptp + yaw).
+  // Type C: corner events, current excess, and a |yaw| peak in the window.
+  // All three are required. <=0 on excess or yaw peak disables Type C.
   bool sway_single_swing_enabled = true;
   std::size_t sway_single_swing_min_events = 1;
-  double sway_single_swing_excess_m = 0.35;
-  double sway_single_swing_ptp_m = 0.0;
-  double sway_single_swing_yaw_peak_dps = 4.0;
+  double sway_single_swing_excess_m = 0.45;
+  double sway_single_swing_yaw_peak_dps = 5.0;
   double sway_single_swing_yaw_window_sec = 2.5;
   double crosslane_boundary_margin_m = 0.0;
   double crosslane_continuous_sec = 2.0;
@@ -549,9 +547,15 @@ struct PlanningMonitorConfig {
   double hard_steering_max_delta_time_sec = 1.0;
   // Multiply speed-scheduled limits so tracking near the control cap does not alarm.
   double hard_steering_limit_margin = 1.15;
-  // |path κ| above this doubles the steer-rate limit (SteerAngleOptimizer).
-  double hard_steering_curve_kappa_on = 0.02;
-  double hard_steering_curve_rate_scale = 2.0;
+  // |path κ| (1/m) breakpoints shared by the rate and residual scales.
+  std::vector<double> hard_steering_kappa_limit_scale_x = {
+      0.0, 0.005, 0.01, 0.02, 0.04, 0.08, 0.15};
+  // Rate relaxation. 1.0 through |κ|=0.02 (R≥50 m); saturates at 1.5.
+  std::vector<double> hard_steering_kappa_rate_scale_y = {
+      1.0, 1.0, 1.0, 1.0, 1.25, 1.5, 1.5};
+  // Residual relaxation for trailer lag and kappa noise. Saturates at 1.3.
+  std::vector<double> hard_steering_kappa_residual_scale_y = {
+      1.0, 1.0, 1.0, 1.1, 1.2, 1.3, 1.3};
   // Handwheel deg/s vs speed (km/h). Same breakpoints as control
   // steer_rate_gain_scheduler; urban band (3.6~30) capped at 200.
   std::vector<double> hard_steering_speed_steer_rate_limit_x = {
@@ -559,12 +563,13 @@ struct PlanningMonitorConfig {
   std::vector<double> hard_steering_speed_steer_rate_limit_y = {
       30.0, 50.0, 200.0, 200.0, 200.0, 200.0, 200.0, 120.0, 80.0, 60.0, 60.0,
       60.0, 60.0};
-  // Handwheel deg vs speed (km/h). Matches STEER_ANGLE_OPTIMIZER
-  // steer_gain_scheduler.
-  std::vector<double> hard_steering_speed_steer_angle_limit_x = {
+  // Handwheel residual |steer − curvature feedforward| vs speed (km/h).
+  // Used only when curvature feedforward is finite. Urban band is about
+  // 4–7 deg of road wheel at steer ratio 18.
+  std::vector<double> hard_steering_speed_steer_residual_limit_x = {
       10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 72.0, 90.0};
-  std::vector<double> hard_steering_speed_steer_angle_limit_y = {
-      900.0, 900.0, 270.0, 160.0, 110.0, 60.0, 40.0, 30.0};
+  std::vector<double> hard_steering_speed_steer_residual_limit_y = {
+      120.0, 100.0, 80.0, 60.0, 50.0, 40.0, 40.0, 30.0};
 };
 
 struct DynamicsMonitorConfig {

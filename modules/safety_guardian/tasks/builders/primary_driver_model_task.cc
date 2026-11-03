@@ -14,6 +14,7 @@
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
+#include "common/ego/trailer_signal_resolver.h"
 #include "common/geometry/geometry2d.h"
 #include "common/truck_config/truck_config_provider.h"
 namespace deepway {
@@ -859,6 +860,8 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   AddPerfTrace(frame, "InputModelPreparation", ElapsedMs(input_model_begin));
 
   const auto& guardian_config = injector_->internal()->config();
+  const auto& trailer_config = EffectiveTrailerConfig(
+      *ego_model, guardian_config.ego_geometry.trailer);
   // Same source/fallback as planning_monitor_task hard-steering check.
   const double truck_wheel_base =
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
@@ -990,13 +993,13 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   // Bake the planning-clear ego buffer (risk ego buffer + speed-looked-up add)
   // into tractor/trailer polygons so PlanningPathHasImminentCollision uses it.
   EgoGeometryConfig planning_ego_geometry = guardian_config.ego_geometry;
+  planning_ego_geometry.trailer = trailer_config;
   planning_ego_geometry.collision_buffer_m = PlanningEgoCollisionBufferM(
       guardian_config, ego_model->SpeedMpsOr(0.0));
   BuildEgoPredictedFromTimedTrajectory(
       *ego_model, primary_driver->planning.trajectory,
       guardian_config.ego_predicted_trajectory, planning_ego_geometry,
-      planning_ego_geometry.trailer,
-      &ego_model->planning_ego_predicted_trajectory);
+      trailer_config, &ego_model->planning_ego_predicted_trajectory);
 
   std::vector<WorldModelTrajectoryPoint> followed_escape_path;
   const bool has_followed_escape = LoadFollowedEscapePathInCurrentFrame(
@@ -1018,14 +1021,12 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
       BuildEgoPredictedTrajectory(
           *ego_model, adjusted_planning_path, motion,
           guardian_config.ego_predicted_trajectory,
-          guardian_config.ego_geometry,
-          guardian_config.ego_geometry.trailer,
+          guardian_config.ego_geometry, trailer_config,
           &ego_model->ego_predicted_trajectory);
     } else {
       BuildEgoPredictedTrajectoryFromVehicleMotion(
           *ego_model, motion, guardian_config.ego_predicted_trajectory,
-          guardian_config.ego_geometry,
-          guardian_config.ego_geometry.trailer,
+          guardian_config.ego_geometry, trailer_config,
           guardian_config.lateral_escape.tractor_wheel_base_m,
           steering_ratio,
           filtered_yaw_rate_radps,
@@ -1089,8 +1090,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
     BuildEgoPredictedTrajectoryFromVehicleMotion(
         diagnostic_ego, yaw_rate_motion,
         guardian_config.ego_predicted_trajectory,
-        guardian_config.ego_geometry,
-        guardian_config.ego_geometry.trailer,
+        guardian_config.ego_geometry, trailer_config,
         guardian_config.lateral_escape.tractor_wheel_base_m,
         steering_ratio,
         filtered_yaw_rate_radps,

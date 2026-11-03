@@ -345,7 +345,7 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 
 #### 7.2.2 PlanningMonitorTask
 
-- 规划画龙：三路径 OR — **A** 振荡 / **B** corner_mag∧yaw_mag（\|yaw\| mag，同号≤1.5s）/ **C** 单次大摆；单独 mag 不报；急弯/调头（峰\|κ\|>0.02 或保持 2s）禁 B+C；成对窗 **6 s**（半周期≥**0.4 s**）/ 总窗 **14 s**；变道/转向灯只抑 B/C（A 持续；原始 planning 路径）；须 `v_ego>3 m/s`；二级升级当前 **开**；不开盒。
+- 规划画龙：三路径 OR — **A** 振荡（航向 / 横向 / 角点，不含横摆）/ **B** corner_mag∧yaw_mag（\|yaw\| mag，同号≤1.5s）/ **C** 单次大摆；单独 mag 不报；急弯/调头（峰\|κ\|>0.02 或保持 2s）禁 B+C；成对窗 **6 s**（半周期≥**0.4 s**）/ 总窗 **14 s**；变道/转向灯只抑 B/C（A 持续；原始 planning 路径）；须 `v_ego > min_ego_speed_mps`（**1 m/s**）；二级升级当前 **开**；不开盒。
 - 持续压线：检查规划轨迹与车道边界关系，通过时序累计确认异常。底盘 `ipts_function_mode_req == TRAJ_FOLLOW(2)` 时跳过（`planning_monitor.skip_crosslane_in_follow_mode`，对齐 safety_monitor 跟车模式不判断）。
 
 当前这些检查写入 `PrimaryDriverModel.issues` 与 Risk Ledger，并点对应 HMI 通道（画龙一级 `ego_sway_warn`、二级 `ego_sway_brake`）。不直接开盒控车。

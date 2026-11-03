@@ -807,6 +807,23 @@ struct DebugFreeSpace {
   std::vector<DebugFreeSpaceSample> samples;
 };
 
+// Slim trailer debug: resolved present/length/angle after source selection.
+struct TrailerProbeDebug {
+  bool trailer_enabled_conf = false;
+  bool present = false;
+  std::string present_source = "off";
+  bool has_hmi_towing = false;
+  uint32_t hmi_towing = 0;
+  bool has_hmi_vehicle_length = false;
+  double hmi_vehicle_length_m = 0.0;
+  bool detection_valid = false;
+  double detection_angle_deg = 0.0;
+  double articulation_deg = 0.0;
+  std::string angle_source = "none";
+  double effective_total_length_m = 0.0;
+  double trailer_rear_m = 0.0;
+};
+
 struct SafetyGuardianDebugFrame {
   static const char* Schema() { return "safety_guardian.debug_frame.v2"; }
 
@@ -816,6 +833,7 @@ struct SafetyGuardianDebugFrame {
   // topic latency_stats.total_time_ms. Does not include JSONL I/O.
   double process_time_ms = 0.0;
   DebugEgo ego;
+  TrailerProbeDebug trailer_probe;
   std::vector<DebugTrajectoryPoint> planning_trajectory;
   std::vector<DebugTrajectoryPoint> control_adjusted_planning_trajectory;
   DebugTrajectorySeries yaw_rate_predicted_trajectory;

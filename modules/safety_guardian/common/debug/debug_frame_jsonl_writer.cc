@@ -771,8 +771,6 @@ void WritePlannerSwayDebug(const PlannerSwayDebug& debug, std::ostream* output) 
   WriteSwayChannelDebug(debug.lat, output);
   *output << ",\"corner\":";
   WriteSwayChannelDebug(debug.corner, output);
-  *output << ",\"yaw\":";
-  WriteSwayChannelDebug(debug.yaw, output);
   *output << ",\"or_warn\":" << (debug.or_warn ? "true" : "false")
           << ",\"or_brake\":" << (debug.or_brake ? "true" : "false")
           << ",\"fired_mask\":" << debug.fired_mask << ",\"fired\":\""
@@ -2503,6 +2501,32 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   stream << ",\"safety_codriver\":";
   WriteSafetyCoDriver(frame.safety_codriver, &stream);
 
+  stream << ",\"trailer_probe\":{";
+  const auto& probe = frame.trailer_probe;
+  stream << "\"trailer_enabled_conf\":"
+         << (probe.trailer_enabled_conf ? "true" : "false")
+         << ",\"present\":" << (probe.present ? "true" : "false")
+         << ",\"present_source\":\"" << JsonEscape(probe.present_source)
+         << "\",\"hmi_towing\":";
+  if (probe.has_hmi_towing) {
+    stream << probe.hmi_towing;
+  } else {
+    stream << "null";
+  }
+  stream << ",\"hmi_vehicle_length_m\":";
+  WriteNumber(probe.hmi_vehicle_length_m, &stream);
+  stream << ",\"detection_valid\":"
+         << (probe.detection_valid ? "true" : "false")
+         << ",\"detection_angle_deg\":";
+  WriteNumber(probe.detection_angle_deg, &stream);
+  stream << ",\"articulation_deg\":";
+  WriteNumber(probe.articulation_deg, &stream);
+  stream << ",\"angle_source\":\"" << JsonEscape(probe.angle_source)
+         << "\",\"effective_total_length_m\":";
+  WriteNumber(probe.effective_total_length_m, &stream);
+  stream << ",\"trailer_rear_m\":";
+  WriteNumber(probe.trailer_rear_m, &stream);
+  stream << "}";
 
   stream << ",\"task_trace\":";
   WriteTaskTrace(frame.task_trace, &stream);

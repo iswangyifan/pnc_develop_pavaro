@@ -13,6 +13,7 @@
 #include <string>
 #include <variant>
 
+#include "common/ego/trailer_signal_resolver.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
 #include "common/input/hnp_status.h"
@@ -37,6 +38,7 @@ constexpr double kLeadRearAxleToHitchM = 0.3;
 // Residual EM length must look like a real trailer body, not a bobtail stub.
 constexpr double kMinLeadTrailerBodyLengthM = 5.0;
 constexpr double kEgoTrailerFreshnessSec = 1.0;
+constexpr double kRadToDeg = 180.0 / M_PI;
 
 double Nan() { return std::numeric_limits<double>::quiet_NaN(); }
 
@@ -1183,7 +1185,7 @@ void FillDebugStatus(const Frame& processing_frame,
   input_health->map_quality = "";
 
   debug_frame->topic_states.clear();
-  debug_frame->topic_states.reserve(12);
+  debug_frame->topic_states.reserve(13);
   AppendDebugTopicState("/localization/output", "raw_topic",
                         input.localization,
                         input.localization_snapshot.header().timestamp_sec(),
@@ -1249,6 +1251,56 @@ void FillDebugStatus(const Frame& processing_frame,
                         input.map_mark_snapshot.has_message ? 1 : 0,
                         frame_time_sec, timeout_sec,
                         &debug_frame->topic_states);
+  AppendDebugTopicState(
+      "/hmi/vehicle_config", "raw_topic", input.hmi_vehicle_config,
+      input.hmi_vehicle_config_snapshot.timestamp_sec,
+      input.hmi_vehicle_config.received ? 1 : 0, frame_time_sec, timeout_sec,
+      &debug_frame->topic_states);
+}
+
+void FillTrailerProbeDebug(const Frame& processing_frame,
+                           const SafetyGuardianConfig& config,
+                           bool /*debug_trailer_polygon_valid*/,
+                           TrailerProbeDebug* probe) {
+  if (probe == nullptr) {
+    return;
+  }
+  *probe = TrailerProbeDebug{};
+  const auto& input = processing_frame.input_snapshot();
+  const auto& ego_model = processing_frame.ego_model();
+  const auto& trailer_cfg =
+      EffectiveTrailerConfig(ego_model, config.ego_geometry.trailer);
+
+  probe->trailer_enabled_conf = config.ego_geometry.trailer.enabled;
+  probe->present =
+      ego_model.HasChassis() && ego_model.Chassis().trailer_jointed;
+  probe->present_source = ego_model.trailer_present_source;
+
+  const auto& hmi = input.hmi_vehicle_config_snapshot;
+  probe->has_hmi_towing = hmi.has_towing;
+  probe->hmi_towing = hmi.towing;
+  probe->has_hmi_vehicle_length = hmi.has_vehicle_length;
+  probe->hmi_vehicle_length_m =
+      hmi.has_vehicle_length ? hmi.vehicle_length_m : Nan();
+
+  probe->detection_valid = ego_model.trailer_detection_valid;
+  if (probe->detection_valid &&
+      geometry::IsFinite(ego_model.trailer_detection_angle_rad)) {
+    probe->detection_angle_deg =
+        ego_model.trailer_detection_angle_rad * kRadToDeg;
+  } else {
+    probe->detection_angle_deg = Nan();
+  }
+
+  if (ego_model.HasTrailerArticulation()) {
+    probe->articulation_deg =
+        ego_model.TrailerArticulationRad() * kRadToDeg;
+  } else {
+    probe->articulation_deg = Nan();
+  }
+  probe->angle_source = ego_model.trailer_angle_source;
+  probe->effective_total_length_m = ego_model.trailer_effective_total_length_m;
+  probe->trailer_rear_m = trailer_cfg.trailer_rear_offset_m;
 }
 
 void FillLateralEscapeDebug(const Frame& frame,
@@ -2010,15 +2062,13 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
           config.ego_geometry.ego_rear_offset_m,
           config.ego_geometry.ego_half_width_m));
 
-  const auto& trailer_detection = input.trailer_detection_snapshot;
-  const auto& trailer_topic = input.trailer_detection;
-  const auto& trailer_config = config.ego_geometry.trailer;
-  const bool trailer_fresh =
-      trailer_config.enabled && trailer_detection.valid() &&
-      trailer_topic.received && geometry::IsFinite(trailer_detection.theta()) &&
-      processing_frame.timestamp_sec() - trailer_topic.last_receive_time_sec <=
-          kEgoTrailerFreshnessSec;
-  if (frame.ego.valid && trailer_fresh) {
+  const auto& trailer_config =
+      EffectiveTrailerConfig(ego_model, config.ego_geometry.trailer);
+  const bool trailer_present =
+      trailer_config.enabled && ego_model.HasChassis() &&
+      ego_model.Chassis().trailer_jointed &&
+      (ego_model.HasTrailerArticulation() || ego_model.HasTrailerHeading());
+  if (frame.ego.valid && trailer_present) {
     const double tractor_cos = std::cos(frame.ego.heading);
     const double tractor_sin = std::sin(frame.ego.heading);
     frame.ego.hitch_point.x =
@@ -2026,15 +2076,11 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
     frame.ego.hitch_point.y =
         frame.ego.y - trailer_config.tractor_rear_axle_to_hitch_m * tractor_sin;
     frame.ego.hitch_point_valid = true;
-    // TrailerDetection.angle is body-frame articulation; convert to world.
     if (ego_model.HasTrailerArticulation()) {
       frame.ego.trailer_heading = geometry::NormalizeAngle(
           frame.ego.heading + ego_model.TrailerArticulationRad());
-    } else if (ego_model.HasTrailerHeading()) {
-      frame.ego.trailer_heading = ego_model.TrailerHeading();
     } else {
-      frame.ego.trailer_heading = geometry::NormalizeAngle(
-          frame.ego.heading + trailer_detection.theta());
+      frame.ego.trailer_heading = ego_model.TrailerHeading();
     }
     const double trailer_axle_x =
         frame.ego.hitch_point.x - trailer_config.hitch_to_trailer_axle_m *
@@ -2347,6 +2393,8 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   capability_debug.steering_rate_clamped = output.steering_isvalid &&
       std::fabs(capability_debug.requested_steering_rate -
                 output.steering_rate) > 1.0e-6;
+  FillTrailerProbeDebug(processing_frame, config, frame.ego.trailer_valid,
+                        &frame.trailer_probe);
   return frame;
 }
 
