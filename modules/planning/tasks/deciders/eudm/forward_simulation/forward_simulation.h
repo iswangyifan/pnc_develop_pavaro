@@ -40,6 +40,19 @@ bool IsObstacleAheadOfEgoRear(const pnc::Box2d& obst_init_box, const pnc::Box2d&
 // 半平面逐次裁剪，输出顶点序列）。退化（顶点 <3，即无有效交叠）返回 false。
 bool BoxOverlapPolygon(const pnc::Box2d& a, const pnc::Box2d& b, std::vector<pnc::Vec2d>* out_poly);
 
+// 将点投影到路径折线（PathPoint 序列，s 沿折线累计）上，输出投影点的弧长 s、
+// 带符号横向距离 l（左正右负）与该段航向。点落在端点外时钳到最近端点；
+// 路径少于 2 个点返回 false。
+bool ProjectPointOnPath(const std::vector<pnc::PathPoint>& path, const pnc::Vec2d& xy, double* s, double* l,
+                        double* heading);
+
+// box 沿路径折线的 SL 边界：四角分别投影后取 s、l 的 min/max。
+bool BoxSLBoundaryOnPath(const std::vector<pnc::PathPoint>& path, const pnc::Box2d& box,
+                         SLBoundary* sl_boundary);
+
+// 路径折线上 s 所在段的航向（速度投影到路径切向用）。
+double PathHeadingAtS(const std::vector<pnc::PathPoint>& path, double s);
+
 class ForwardSimulation {
  public:
   // Longitudinal state vector: [rear_bumper_s, v, a]
@@ -132,6 +145,55 @@ class ForwardSimulation {
   bool SimulateOneFuture(Frame* const frame, Future* const future);
 
  private:
+  // ===== BORROW（借道）序列支持 =====
+  // 借道侧向：kLeft/kRight 由 DetermineBorrowSide 选出；kDirectlyBehind 表示自车基本
+  // 正对目标车后方（借道轨迹终点投影源点取目标车尾中点）。
+  enum class BorrowSide {
+    kLeft,            // 向左 borrow
+    kRight,           // 向右 borrow
+    kDirectlyBehind,  // 基本正对目标后方（投影源点取车尾中点）
+  };
+
+  // 确认待 borrow 目标车：以本帧规划起点自车 box 遍历 obstacle_groups_，IsObstacleInFront
+  // 过滤 + 横向重叠率>=40% + FrontDistanceAlongHeading 取最近者；输出目标车指针。
+  bool ConfirmBorrowTargetVehicle(const ObstacleInfo** borrow_target) const;
+  // 选出要 borrow 的道路 id：borrow_lane_mod_==1 返回领航车所在车道；==2 在左右参考线中
+  // 取目标车离其更远的一侧（空间大）；其余返回空串（无法 borrow）。
+  static std::string DetermineBorrowSide(const pnc::Box2d& target_box, Frame* const frame);
+  // 按借道侧向从目标盒选借道轨迹终点：向左 borrow 时过自车右前角沿自车航向作直线，取目标
+  // 盒位于直线左侧部分中最左的角点；向右镜像。
+  static pnc::Vec2d PickBorrowEndPoint(const pnc::Box2d& target_box, const pnc::Box2d& ego_box,
+                                       BorrowSide side);
+  // 生成 BORROW 借道轨迹（Bezier 自适应点 + borrow 道前方段）写入 borrow_path。
+  bool GenerateBorrowTrajectory(Frame* const frame, const ObstacleInfo* borrow_target,
+                                 const std::string& borrow_lane_id,
+                                 std::vector<pnc::PathPoint>* const borrow_path) const;
+  // 借道前置门控 + 目标/轨迹准备（车速、车道模式、目标确认、侧方车、轨迹生成与越过前轴
+  // 检查），SimulateOneFuture 在序列含 BORROW 时每 scenario 调一次；通过后写入 borrow_* 成员。
+  bool PrepareBorrowTargetAndPath(Frame* const frame);
+  // 借道动作序列专用的单步推进：CACC 纵向跟车 + PurePursuit 横向跟随借道轨迹折线
+  // （target_path 传 borrow_path 派生路径），不做 gap 横向偏移与 platoon_only 变道避让。
+  bool PropagateOneStepForBorrow(double sim_dt, IdmConfigs& idm_params,
+                                 const PurePursuitConfigs& pp_params, double wheel_base,
+                                 const State& init_state, const std::vector<pnc::PathPoint>& target_path,
+                                 const LonState& leading_state, Control* const last_control,
+                                 State* const next_state, const std::string& leading_id,
+                                 bool yield_to_side_obs = false);
+  // 以 FindLeadVehicleOnLeaderRefLine 为模板：投影基准换成借道轨迹折线 borrow_path，
+  // 沿借道轨迹查找前车；待 borrow 目标车（borrow_target_id）跳过不作为前车；必须判断
+  // 横向是否重叠（含锥桶放宽/领航车豁免，同模板）；不做 box 几何的在前方过滤。
+  bool FindLeadVehicleOnBorrowPath(const CandidateTrajectoryPoint& initial_point,
+                                   const std::vector<pnc::PathPoint>& borrow_path,
+                                   const std::string& borrow_target_id,
+                                   std::pair<std::string, LonState>* const leading_vehicle);
+  // BORROW 动作序列专用的自车前向仿真（前车只在 borrow 轨迹上查找，不做按横向行为记录的
+  // 首步加塞判断）。
+  bool EgoAgentForwardSimForBorrow(double dt, Frame* const frame, const IdmConfigs& idm_params,
+                                   const PurePursuitConfigs& pp_params,
+                                   const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
+                                   const DcpAction& action, EudmScenario* const scenario,
+                                   const std::string& gap_front_id, const std::string& gap_rear_id,
+                                   const std::string& gap_lane_id, std::string* ego_leading_id);
   bool SimulationInit(Frame* const frame);
 
   bool PrepareSimScenario(Frame* const frame, EudmScenario* const scenario);
@@ -202,6 +264,11 @@ class ForwardSimulation {
   // ignored).
   static bool IsLatLonSequence(const ActionSequence& action_sequence, EudmLatAction lat_action, EudmLonAction lon_action);
 
+  // True if any layer 1..N-1 of the action sequence carries the BORROW
+  // longitudinal action (the platoon-borrow sequence; layer 0 is the ongoing
+  // action and is ignored).
+  static bool HasBorrowAction(const ActionSequence& action_sequence);
+
   // Record a collision from the platoon-moderate forward sim; only the earliest collision is kept.
   void RecordPlatoonCollision(int obst_index, int step_index, EudmScenario* const scenario);
 
@@ -244,7 +311,10 @@ class ForwardSimulation {
 
   // Nearest social vehicle on the lane-change side (side_sign: +1 left, -1 right) by init_box;
   // distance via best_dist, nullptr if none.
-  const ObstacleInfo* FindNearestLcSideObstacle(const pnc::Box2d& ego_box, double side_sign, double* best_dist) const;
+  // consider_static: when true, static obstacles (stopped vehicles) are also considered;
+  // cones / pedestrians are still always excluded by sub_type.
+  const ObstacleInfo* FindNearestLcSideObstacle(const pnc::Box2d& ego_box, double side_sign, double* best_dist,
+                                                bool consider_static = false) const;
 
   // Lane-change side avoidance: steer least toward the side obstacle (a straight path along its heading, lateral
   // offset = both half widths + 1.0 m); also clamps desired_acc. lc_avoid_target_id empty means no avoidance.
@@ -257,6 +327,11 @@ class ForwardSimulation {
                                    double* const desired_acc, double min_jerk, double min_acc);
   void LimitLongitudinalControlSocial(double dt, double velocity, double steer_angle, double wheel_base, double last_acc,
                                       double* const desired_acc, double min_jerk, double min_acc);
+  // 借道专用纵向限幅：与 Ego 相同的 jerk/加速度基础限幅之上，叠加按方向盘转角→曲率限速
+  // （表定 + 横向加速度模型取更保守者）与直线限速 v_straight_limit 的进一步压顶。
+  void LimitLongitudinalControlForBorrow(double dt, double velocity, double steer_angle, double wheel_base,
+                                         double last_acc, double* const desired_acc, double min_jerk, double min_acc,
+                                         double v_straight_limit);
   void LimitLateralControl(double dt, double velocity, double last_steer_angle, double* const steer_angle);
 
   // Like LimitLateralControl but without the steer-rate clamp (use_cacc=false).
@@ -342,6 +417,22 @@ class ForwardSimulation {
   static int sharp_turn_recovery_counter_;
 
   static std::string lead_vehicle_target_lane_id_;
+
+  // ===== BORROW 借道跨帧状态（PrepareBorrowTargetAndPath 每 scenario 刷新，
+  // 拒绝路径与 SimulationInit 清空/复位） =====
+  // GenerateBorrowTrajectory 生成的借道轨迹（Bezier 自适应点 + borrow 道前方段）。
+  static std::vector<pnc::PathPoint> borrow_path_;
+  // 确认的待 borrow 目标车指针（指向 obstacle_groups_ 内部，可能随增删/排序失效，
+  // 使用以 id 为准）。
+  static const ObstacleInfo* borrow_target_;
+  // 待 borrow 目标车 id（= borrow_target_->obst_id）。
+  static std::string borrow_target_id_;
+  // 本帧要 borrow 的道路 id（DetermineBorrowSide 选出、轨迹生成成功后写入）。
+  static std::string borrow_lane_id_;
+  // 借道侧向（DetermineBorrowSide/GenerateBorrowTrajectory 判定），与 borrow_lane_id_ 同生命周期。
+  static BorrowSide borrow_side_;
+  // 借道车道场景模式：1=领航车道与自车道不同（借领航道），2=相同（借自车道），0=本帧未判定。
+  static int borrow_lane_mod_;
 
   static std::unordered_map<int, std::string> last_lay1_first_step_leading_id_;
   static std::unordered_map<int, double> last_lay1_first_step_leading_s_;

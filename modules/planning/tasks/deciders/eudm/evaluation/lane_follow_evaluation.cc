@@ -787,6 +787,7 @@ bool LaneFollowEvaluation::CalculateBehaviorCost(
   //    Lateral and longitudinal calculated separately
   constexpr double kLatConsistencyReward = -0.5;
   constexpr double kLonConsistencyReward = -0.2;
+  constexpr double kLonBorrowReward = -20;
   if (action_sequence.dcp_actions_size() >= 2) {
     const auto& layer0 = action_sequence.dcp_actions(0);
     const auto& layer1 = action_sequence.dcp_actions(1);
@@ -801,6 +802,10 @@ bool LaneFollowEvaluation::CalculateBehaviorCost(
     }
     if (layer1.lon_action() == EudmLonAction::CONSERVATIVE) {
       *behavior_cost += kDecelPenaltyWeight;
+    }
+    if (layer1.lon_action() == EudmLonAction::BORROW &&
+        ego_trajectory[0].v() < 3.0) {
+      *behavior_cost += kLonBorrowReward;
     }
   }
 

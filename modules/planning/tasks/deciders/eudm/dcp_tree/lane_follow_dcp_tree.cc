@@ -21,7 +21,8 @@ LaneFollowDcpTree::LaneFollowDcpTree(
 {
       lon_actions_.assign({EudmLonAction::MODERATE,
                           EudmLonAction::AGGRESSIVE,
-                          EudmLonAction::CONSERVATIVE});
+                          EudmLonAction::CONSERVATIVE,
+                          EudmLonAction::BORROW});
       // lon_actions_.assign({EudmLonAction::MODERATE});
                           //  EudmLonAction::AGGRESSIVE});
                           //EudmLonAction::CONSERVATIVE});
@@ -298,6 +299,11 @@ bool LaneFollowDcpTree::Prune(Frame* const frame) {
       }
       if (iter->dcp_actions(i ).lon_action() == EudmLonAction::AGGRESSIVE &&
            iter->dcp_actions(i).lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
+        need_erase = true;
+        break;
+      }
+      if (iter->dcp_actions(i ).lon_action() == EudmLonAction::BORROW &&
+           iter->dcp_actions(i).lat_action() != EudmLatAction::PLATOON_FOLLOWING) {
         need_erase = true;
         break;
       }

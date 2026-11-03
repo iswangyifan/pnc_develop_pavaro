@@ -599,7 +599,7 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(Frame* const frame,
 }
 
 const ForwardSimulation::ObstacleInfo*
-ForwardSimulation::FindNearestLcSideObstacle(const pnc::Box2d& ego_box, double side_sign, double* best_dist) const {
+ForwardSimulation::FindNearestLcSideObstacle(const pnc::Box2d& ego_box, double side_sign, double* best_dist, bool consider_static) const {
   const double ego_heading = ego_box.heading();
   const double cos_h = std::cos(ego_heading);
   const double sin_h = std::sin(ego_heading);
@@ -614,9 +614,10 @@ ForwardSimulation::FindNearestLcSideObstacle(const pnc::Box2d& ego_box, double s
     for (const auto& obs : kv.second) {
       if (obs.is_ego || obs.is_lead_vehicle) continue;
       // Skip pedestrians, traffic cones, other cones, and static obstacles.
-      if (obs.is_static || obs.sub_type == pnc::PerceptionObstacle::ST_PEDESTRIAN ||
-                           obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
-                           obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
+      if ((!consider_static && obs.is_static) || 
+              obs.sub_type == pnc::PerceptionObstacle::ST_PEDESTRIAN ||
+              obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+              obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE) {
         continue;
       }
       // Skip obstacles with heading differing from ego by more than 45° (crossing traffic, stationary objects facing
@@ -951,6 +952,121 @@ void ForwardSimulation::ApplyVirtualObstacle(const DcpAction& action, const Cand
           << vobs_proj_v << " a=" << virtual_obstacle.a;
   }
 }
+
+bool ForwardSimulation::FindLeadVehicleOnBorrowPath(
+    const CandidateTrajectoryPoint& initial_point,
+    const std::vector<pnc::PathPoint>& borrow_path,
+    const std::string& borrow_target_id,
+    std::pair<std::string, LonState>* const leading_vehicle) {
+  if (borrow_path.size() < 2) {
+    return false;
+  }
+
+  // 自车 box 投影到借道轨迹
+  pnc::Box2d ego_box =
+      pnc::TruckStateProvider::is_trailer_jointed()
+          ? pnc::TruckHelper::TractorTrailerBox(initial_point.path_point())
+          : pnc::TruckHelper::TractorBox(initial_point.path_point());
+  SLBoundary ego_sl_boundary;
+  if (!BoxSLBoundaryOnPath(borrow_path, ego_box, &ego_sl_boundary)) {
+    return false;
+  }
+
+  // 跨所有 obstacle group 找沿借道轨迹纵向距离最近的前方车辆，
+  // 每个障碍物的 bounding box 投影到借道轨迹折线上，横向重叠判定基于
+  // 投影后的 l 区间。
+  double kLatRange = 0.2;
+
+  double min_longi_dist = std::numeric_limits<double>::max();
+  bool found = false;
+  // 领航车必为前车：单独记录，最终优先于其它一切车辆（[FindLeadVehicleOnBorrowPath]
+  // 的其余筛选只保证领航车不被排除，距离竞争仍可能被更近社会车盖过）。
+  bool found_lead = false;
+  double lead_min_longi_dist = std::numeric_limits<double>::max();
+  std::string lead_id;
+  LonState lead_lon_state(1e6, 0.0, 0.0);
+  for (const auto& kv : obstacle_groups_) {
+    for (const auto& obs : kv.second) {
+      if (obs.is_ego) continue;
+      // 待 borrow 的目标车不作为沿借道轨迹的前车，直接跳过。
+      if (!borrow_target_id.empty() && obs.obst_id == borrow_target_id) {
+        continue;
+      }
+      // 障碍物 box 投影到借道轨迹折线。
+      SLBoundary obs_sl_on_path;
+      if (!BoxSLBoundaryOnPath(borrow_path, obs.bounding_box,
+                               &obs_sl_on_path)) {
+        continue;
+      }
+      double longi_dist = obs_sl_on_path.start_s() - ego_sl_boundary.end_s();
+      double longi_dist_end = obs_sl_on_path.end_s() - ego_sl_boundary.end_s();
+      // 纯纵向"在前方"过滤：障碍物前缘沿借道轨迹的投影须在自车后缘前方
+      // 0.3m 外（领航车豁免）。
+      if (!obs.is_lead_vehicle && longi_dist_end <= 0.3) continue;
+      // 必须判断横向是否重叠：障碍物与自车沿借道轨迹的投影 l 区间比较，
+      // 边缘间隙超过 kLatRange 的不作为前车；锥桶放宽 -0.4m、领航车豁免
+      // （与模板一致）。不做 box 几何判断（无 IsObstacleInFront/侧障碍过滤）。
+      double overlap = std::min(obs_sl_on_path.end_l(), ego_sl_boundary.end_l()) -
+                 std::max(obs_sl_on_path.start_l(), ego_sl_boundary.start_l());
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnBorrowPath: obs="
+        << obs.obst_id << " longi_dist=" << longi_dist
+        << " overlap=" << overlap;
+      }
+      double lateral_gap = overlap > 0.0 ? 0.0 : -overlap;   // 0=重叠，>0=边缘间隙
+      const double obs_lat_range =
+          (obs.sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+           obs.sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE)
+              ? -0.4 : kLatRange;
+      if (!obs.is_lead_vehicle && lateral_gap > obs_lat_range) continue;
+      // 若障碍物航向与自车航向差 > 80°，将其速度投影到借道轨迹切线方向。
+      double leading_v = obs.pt.v();
+      const double heading_diff = std::fabs(pnc::NormalizeAngle(
+          obs.pt.path_point().theta() - initial_point.path_point().theta()));
+      if (heading_diff > 80.0 * M_PI / 180.0) {
+        const double path_heading =
+            PathHeadingAtS(borrow_path, obs_sl_on_path.start_s());
+        leading_v = obs.pt.v() * std::cos(
+            pnc::NormalizeAngle(obs.pt.path_point().theta() - path_heading));
+      }
+      if (obs.is_lead_vehicle) {
+        // 领航车单独记录（多辆取纵向最近），收尾强制选为前车。
+        if (longi_dist < lead_min_longi_dist) {
+          lead_min_longi_dist = longi_dist;
+          lead_id = obs.obst_id;
+          lead_lon_state = LonState(longi_dist, leading_v, obs.pt.a());
+          found_lead = true;
+        }
+      } else if (longi_dist < min_longi_dist) {
+        min_longi_dist = longi_dist;
+        leading_vehicle->first = obs.obst_id;
+        leading_vehicle->second = LonState(longi_dist, leading_v, obs.pt.a());
+        found = true;
+      }
+    }
+  }
+
+  // 存在领航车时前车直接取领航车，覆盖更近的社会车辆候选。
+  if (found_lead) {
+    leading_vehicle->first = lead_id;
+    leading_vehicle->second = lead_lon_state;
+    found = true;
+  }
+
+  if (found) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnBorrowPath: found obst="
+      << leading_vehicle->first << " dist=" << leading_vehicle->second(0)
+      << (found_lead ? " reason=lead_vehicle_forced" : "");
+    }
+  } else {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnBorrowPath: no found";
+    }
+  }
+  return found;
+}
+
 
 }  // namespace planning
 }  // namespace deepway
