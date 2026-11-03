@@ -91,9 +91,8 @@ void ConvexCollisionPoly::FinalizeNormalized() {
   if (std::abs(area2) < 1e-9) {
     return;  // valid stays false
   }
-  // 归并的输出应当已是 CCW，这里顺手兜一次底：area2 已经算出来了，用它的符号不
-  // 额外花钱。万一绕向反了，下面的 (dy, -dx) 会算成内法向，SignedDistance 整体
-  // 反号——远处的点被判成深穿透，压上去的点被判成安全。
+  // 归并输出应已是 CCW，这里按 area2 符号兜底：绕向反了法向会朝内，有符号距离
+  // 整体反号。
   if (area2 < 0.0) {
     std::reverse(vertices.begin(), vertices.end());
     RotateToBottomStart(&vertices);
@@ -323,8 +322,7 @@ void MinkowskiSumConvexInto(const std::vector<PolyPoint>& a,
     }
   }
 
-  // 两个规范化凸多边形按极角归并，输出必然也是 CCW、无重复点、从最低点起始
-  // （最低点 = 两者最低点之和），不必再规范化一遍。
+  // 两个规范化凸多边形按极角归并，输出已是规范形式，无需再规范化
   out->FinalizeNormalized();
 }
 

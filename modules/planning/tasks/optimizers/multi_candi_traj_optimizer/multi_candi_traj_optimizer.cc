@@ -25,7 +25,7 @@
 namespace deepway {
 namespace planning {
 
-// 连续这么多帧没有正常解（复用上一帧或输出被拒候选）就转紧急停车
+// 连续无正常解（复用上一帧或输出被拒候选）的帧数上限，超过则转紧急停车
 constexpr int kMaxConsecutiveFallback = 5;
 
 MultiCandiTrajOptimizer::MultiCandiTrajOptimizer(
@@ -100,9 +100,8 @@ bool MultiCandiTrajOptimizer::Process(
   std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>> all_obstacle_bounds;
   if (!SolveCandidates(frame, &candidates_, &all_optimized_states,
                        &all_optimized_controls, &all_step_bounds, &all_obstacle_bounds)) {
-    // 候选全被出口检查拒掉时输出刹得最狠的那个：上一帧轨迹没按当前障碍物查过，
-    // 有车切进来躲不开时它反而刹得轻（L4-41839）。EUDM 断供、一个完整解都没有
-    // 才用上一帧结果顶上。
+    // 候选全被拒时输出制动最强的被拒候选，上一帧轨迹未按当前障碍物检查
+    // （L4-41839）；无完整解时才复用上一帧。
     if (OutputHardestBraking(reference_line_info)) {
       return true;
     }
@@ -377,7 +376,7 @@ bool MultiCandiTrajOptimizer::BuildCandidateFromFuture(
   const bool leader_changing_lane = on_leader_path && lead != nullptr &&
                                     lead->is_valided() &&
                                     lead->is_lane_change();
-  // 自车起点离领航车线超过半个车道：领航车已在别的车道，跟它走本身就是换道。
+  // 自车起点离领航车线超过半个车道：领航车已在其他车道，跟随即换道
   bool leader_in_other_lane = false;
   if (on_leader_path) {
     const auto& ref_line = candidate->ref_line_info->reference_line();
@@ -422,7 +421,7 @@ std::vector<CandidateTrajectory> MultiCandiTrajOptimizer::BuildCandidates(
     if (!std::isfinite(future.cost())) {
       continue;
     }
-    // 动作序列等价的 future 会解出同一条轨迹，只留一条，省掉重复的 iLQR。
+    // 动作序列等价的 future 解出同一条轨迹，只保留一条
     if (!accepted_signatures
              .insert(ActionSequenceSignature(future.action_sequence()))
              .second) {
@@ -475,7 +474,7 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
   std::vector<std::vector<ConstraintProjection::StepBoundInfo>> step_bounds(num);
   std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>> obstacle_bounds(num);
   std::vector<uint8_t> success(num, 0);
-  // 被出口检查拒掉的解，候选全被拒时从里面挑刹得最狠的
+  // 被出口检查拒绝的解，候选全被拒时从中选制动最强的
   std::vector<std::vector<State>> rejected_states(num);
   std::vector<std::vector<Control>> rejected_controls(num);
 
@@ -489,8 +488,7 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
   for (size_t i = 0; i < num; ++i) {
     tasks.push_back(pool->submit([&, i]() {
       const auto& candidate = (*candidates)[i];
-      // 帧间一致性只是偏好：带着它解出来被拒，就去掉它重解，不能让候选因此
-      // 变得不可行（比如要中止变道时，备选被拉回旧轨迹后出了路沿）。
+      // 帧间一致性只是偏好：带它求解被拒时去掉重解，不因此使候选不可行
       for (const bool use_consistency : {true, false}) {
         AdmmIlqrSolver solver;
         solver.Init(internal_, task_config_);
@@ -528,7 +526,7 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
 
   if (std::none_of(success.begin(), success.end(),
                    [](const uint8_t s) { return s != 0; })) {
-    // 全被拒：整段走得最短的就是刹得最狠的
+    // 全被拒时路程最短的即制动最强
     double min_travel = std::numeric_limits<double>::infinity();
     for (size_t i = 0; i < num; ++i) {
       auto& x = rejected_states[i];
@@ -626,7 +624,7 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
       return false;
     }
     last_best_lane_id_ = candidates_[target_index].lane_id;
-    // 留作 EUDM 断供时的兜底素材。
+    // 留作 EUDM 断供时的兜底
     last_states_ = all_optimized_states[target_index];
     last_controls_ = all_optimized_controls[target_index];
     last_pose_ = pnc::TruckStateProvider::localize_pose();
@@ -661,8 +659,7 @@ bool MultiCandiTrajOptimizer::OutputHardestBraking(
   if (hardest_states_.empty()) {
     return false;
   }
-  // 和复用一样计数：连续被拒说明不是偶发（如误检贴在车身上），满了转紧急停
-  // 车；最狠的候选比急停刹得还狠就仍用它。
+  // 与复用一同计数，达到上限转紧急停车；被拒候选制动强于急停时仍用它
   ++consecutive_fallback_count_;
   const double travel = PathLength(hardest_states_);
   const double t = (hardest_states_.size() - 1) * task_config_.time_step();
@@ -750,7 +747,7 @@ double MultiCandiTrajOptimizer::EmergencyStopDecel() {
 
 bool MultiCandiTrajOptimizer::FallbackToLastTrajectory(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
-  // 连续断供说明不是偶发抖动，外推越久越不可信，转紧急停车。
+  // 连续断供时外推越久越不可信，超过上限转紧急停车
   const int shift = 1;  // 规划周期与 time_step 同为 0.1s，平移一个点
 
   ++consecutive_fallback_count_;
@@ -764,8 +761,7 @@ bool MultiCandiTrajOptimizer::FallbackToLastTrajectory(
     return GenerateEmergencyStopTrajectory(reference_line_info);
   }
 
-  // 上一帧的轨迹在上一帧车体系里，不换过来就会粘着车头一起转，弯道里每帧
-  // 甩出去一截。
+  // 上一帧轨迹在上一帧车体系下，需换到当帧
   const pnc::LocalizePose pose = pnc::TruckStateProvider::localize_pose();
   if (!FLAGS_use_utm_coordinate && last_pose_.is_valid && pose.is_valid) {
     const double dpsi = pnc::NormalizeAngle(pose.heading - last_pose_.heading);
@@ -776,7 +772,7 @@ bool MultiCandiTrajOptimizer::FallbackToLastTrajectory(
   }
   last_pose_ = pose;
 
-  // 丢掉已经走过的头部，尾部按最后一个控制量匀速外推补齐，保持尺寸契约。
+  // 去掉已走过的头部，尾部按最后一个控制量外推补齐
   std::vector<State> states(last_states_.begin() + shift, last_states_.end());
   std::vector<Control> controls(last_controls_.begin() + shift,
                                 last_controls_.end());
@@ -826,7 +822,7 @@ void MultiCandiTrajOptimizer::Prepare(
 }
 
 void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
-  // 朝自车的横向速度超过它、连续这么多帧（约 0.3 s），才算在往自车这边靠。
+  // 朝自车的横向速度超过此值且连续若干帧（约 0.3 s）才算向自车靠近
   constexpr double kClosingLatSpeed = 0.15;  // m/s
   constexpr int kClosingFrames = 3;
   // 只看自车附近的车
@@ -858,7 +854,7 @@ void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
         std::abs(sl.l() - ego_sl.l()) > kClosingRangeL) {
       continue;
     }
-    // 横向速度按车道方向量，不按自车航向：车头偏 1° 在 20 m/s 下就差 0.35 m/s。
+    // 横向速度按车道方向量，不按自车航向：小航向偏差在高速下会带来明显横速
     const pnc::Vec2d dir =
         pnc::Vec2d::CreateUnitVec2d(ref_line.GetReferencePoint(sl.s()).theta());
     const double v_lat =
@@ -880,7 +876,7 @@ void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
 }
 
 void MultiCandiTrajOptimizer::UpdateApproachingVehicles(Frame* const frame) {
-  // 口径同 UpdateClosingVehicles：横向速度超过它、连续这么多帧才算在靠。
+  // 口径同 UpdateClosingVehicles
   constexpr double kApproachLatSpeed = 0.15;  // m/s
   constexpr int kApproachFrames = 3;
   // 2.5 s 内要切进来的车可能在前方较远处，范围比挤压车放宽
@@ -1016,8 +1012,8 @@ bool MultiCandiTrajOptimizer::GetOptimizedTrajectory(
       double kappa = planning_start_point_.path_point().kappa();
       path_point.set_kappa(kappa);
       path_point.set_s(0.0);
-      // 起点 dkappa 取自规划起点。不设的话 UpdatePlannedPath 会回头去查
-      // PATH_OPTIMIZER 填的 reference_points_，MCTO 不该依赖那个 task。
+      // 起点 dkappa 取自规划起点，避免 UpdatePlannedPath 依赖 PATH_OPTIMIZER 的
+      // reference_points_。
       path_point.set_dkappa(planning_start_point_.path_point().dkappa());
     } else if (i == optimized_state.size() - 1) {
       double s = planned_path.back().s() +
@@ -1352,11 +1348,8 @@ bool MultiCandiTrajOptimizer::IsJaywalkingPedestrian(
     ref_line_direction.Normalize();
     double velocity_regular = ref_line_direction.CrossProd(obst_velocity_vec);
 
-    // 获取障碍物在参考线坐标系下的横向偏移 l：
-    //   l > 0 表示障碍物在车道中心线左侧，l < 0 表示右侧。
-    // velocity_regular（叉积）正值表示速度分量指向左侧，负值指向右侧。
-    // 若 l 与 velocity_regular 同号，说明障碍物正在远离车道中心线，
-    // 不认为是横穿行人，避免过于保守的停车决策。
+    // l 与 velocity_regular（叉积，正值指向左侧）同号说明障碍物在远离车道中心线，
+    // 不视为横穿行人。
     pnc::Vec2d obst_xy(obst_ptr->perception_obstacle().position().x(),
                        obst_ptr->perception_obstacle().position().y());
     pnc::SLPoint obst_sl;
@@ -1377,8 +1370,7 @@ std::string MultiCandiTrajOptimizer::ActionSequenceSignature(
   std::string sig;
   sig.reserve(seq.dcp_actions_size() * 6);
   for (const auto& act : seq.dcp_actions()) {
-    // 时长为 0 的层不产生任何仿真步，带上它会把同一条轨迹判成两条。EUDM 的末层
-    // 常常是 0（during_time 被 ongoing_action 吃掉），是重复候选的主要来源。
+    // 时长为 0 的层不产生仿真步，计入签名会把同一条轨迹判成两条（EUDM 末层常为 0）
     if (act.during_time() <= pnc::kMathEpsilon) {
       continue;
     }

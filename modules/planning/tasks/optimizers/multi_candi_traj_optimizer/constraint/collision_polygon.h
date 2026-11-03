@@ -31,11 +31,10 @@ struct ConvexCollisionPoly {
   double max_y = 0.0;
   bool valid = false;  // false if degenerate (< 3 vertices or zero area)
 
-  // 由 vertices 算出 normals/offsets/AABB。要求 vertices 已经是 NormalizeConvex
-  // 的形式（CCW、无重复点、从最低点起），Minkowski 归并的输出天然满足。
+  // 由 vertices 计算 normals/offsets/AABB，要求 vertices 已经 NormalizeConvex
   void FinalizeNormalized();
 
-  // 清空但保留各 vector 的容量，供逐帧复用。新增成员时记得同步这里。
+  // 清空并保留各 vector 容量以便复用；新增成员需同步此处
   void Reset();
 
   // AABB quick-reject followed by all-half-plane test. eps admits boundary
@@ -49,33 +48,25 @@ struct ConvexCollisionPoly {
   double RayExitDistance(const PolyPoint& p, const PolyPoint& n) const;
 };
 
-// 安全半平面，约束为 n.dot(x) >= b（n 为单位向量，指向安全侧）。
-//
-// 碰撞约束 x ∉ int(C) 本身非凸，但 C = ∩_j {n_j·x <= b_j}，其补集是各边半平面
-// 的并集：非凸性完全体现在这个"并"上。由决策层选定一个分支（从哪侧绕 / 跟在
-// 后面），约束就退化成一条线性不等式，剩下的是纯凸问题。
+// 安全半平面 n.dot(x) >= b，n 为指向安全侧的单位向量。C 的补集是各边半平面的
+// 并集，决策层选定一个分支（绕行侧或跟随）后即退化为线性约束。
 struct HalfPlane {
   PolyPoint n;
   double b = 0.0;
 };
 
-// C 沿 n 的支撑值 max_{y in C} n.dot(y)。n.dot(x) >= SupportValue 即保证 x 在 C
-// 之外，是把多边形转成半平面约束的唯一入口。
+// C 沿 n 的支撑值 max_{y in C} n.dot(y)；n.dot(x) >= 支撑值即保证 x 在 C 外
 double SupportValue(const ConvexCollisionPoly& poly, const PolyPoint& n);
 
-// p 到 C 的有符号距离：内部为负（等于穿透深度的相反数），外部为正且是真实距离
-// 的下界（最近特征是顶点时偏小）。用于判定冲突窗口。
+// p 到 C 的有符号距离：内部为负的穿透深度；外部为正，最近特征为顶点时偏小
 double SignedDistance(const ConvexCollisionPoly& poly, const PolyPoint& p);
 
-// C 上离 p 最近的点，O(m)。p 在外部时是真最近点（含最近特征为顶点的情形），
-// 内部时是最近边上的垂足。(p - 返回值) 归一化即分离方向。
+// C 上离 p 最近的点：p 在外部时为真最近点，在内部时为最近边上的垂足
 PolyPoint NearestPointOnConvex(const ConvexCollisionPoly& poly,
                                const PolyPoint& p);
 
-// 把 p 投到若干半平面的交集上（循环投影 POCS），返回残余违反量：> 0 表示交集为
-// 空（例如左右两侧同时无解）。单条半平面投影是 firmly nonexpansive，其复合仍是
-// nonexpansive 且不动点集恰为交集，ADMM 的收敛性因此得以保留；代价是收敛到交集
-// 内某点而非最近点，这对 ADMM 不影响正确性。
+// 用循环投影（POCS）把 p 投到半平面交集上，返回残余违反量，> 0 表示交集为空。
+// 结果是交集内某点而非最近点；复合投影仍为 nonexpansive，不影响 ADMM 收敛。
 double ProjectOntoHalfPlanes(const std::vector<HalfPlane>& half_planes,
                              int max_sweeps, PolyPoint* const p);
 
@@ -108,20 +99,19 @@ std::vector<PolyPoint> PlaceOutline(const std::vector<PolyPoint>& local,
 ConvexCollisionPoly MinkowskiSumConvex(const std::vector<PolyPoint>& a,
                                        const std::vector<PolyPoint>& b);
 
-// 去掉重复点、统一成 CCW、并旋转到最低点（y 最小，同 y 取 x 最小）起始。归并
-// Minkowski 要求边序列按极角单调，这个起点保证了这一点。
+// 去重、统一为 CCW，并从最低点（y 最小，同 y 取 x 最小）起始，使 Minkowski
+// 归并时边序列按极角单调。
 void NormalizeConvex(std::vector<PolyPoint>* const pts);
 
-// 只做 NormalizeConvex 的最后一步。刚体变换保持去重和绕向，只有最低点会变，
-// 所以摆放后的轮廓补这一步就够了。原地旋转，不分配。
+// 仅做 NormalizeConvex 的最后一步，用于刚体摆放后的轮廓（去重和绕向不变）
 void RotateToBottomStart(std::vector<PolyPoint>* const pts);
 
-// PlaceOutline 的复用版：写进调用方的 out，复用其容量。out 不能与 local 同一对象。
+// PlaceOutline 的复用版，写入 out 并复用其容量；out 不能与 local 是同一对象
 void PlaceOutlineInto(const std::vector<PolyPoint>& local, double cx, double cy,
                       double theta, std::vector<PolyPoint>* const out);
 
-// MinkowskiSumConvex 的热路径版：要求 a、b 已 NormalizeConvex，结果写进 out
-// 并复用其容量。省掉两次入参拷贝和三遍规范化。
+// MinkowskiSumConvex 的热路径版：a、b 需已 NormalizeConvex，结果写入 out 并复用
+// 其容量
 void MinkowskiSumConvexInto(const std::vector<PolyPoint>& a,
                             const std::vector<PolyPoint>& b,
                             ConvexCollisionPoly* const out);

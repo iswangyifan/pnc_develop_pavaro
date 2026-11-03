@@ -16,11 +16,11 @@ namespace deepway {
 namespace planning {
 namespace {
 
-// 航向误差按它在这段时间里带出的横向偏移计价，见 ScheduleWeights。
+// 航向误差按该时间内引起的横向偏移计价，见 ScheduleWeights
 constexpr double kHeadingPreviewTime = 1.5;  // s
 
-// 第 0 步的曲率权重超过这个（约 R50 m 的弯）才算急弯，后段才按自己的位置降。
-// 缓弯和变道里车身下和前视的曲率差只是参考线噪声，后段一降就少打方向。
+// 第 0 步曲率权重超过此值（约 R50 m）才算急弯，后段才按各自位置降低；缓弯和
+// 变道中车身下与前视处的曲率差只是参考线噪声。
 constexpr double kSharpCurveScale = 20.0;
 
 // 横穿让行找刹停减速度：扫描步长、下限、二分精度，及余量穿透容差。
@@ -99,8 +99,7 @@ bool AdmmIlqrSolver::Solve(
     return false;
   }
   X_ref_ = reference;
-  // 起点是固定边界条件。道路恢复预算必须来自真实规划起点，不能使用可能与
-  // x0 略有偏差的 EUDM 种子首点来增加越界余量。
+  // 起点是固定边界条件，道路恢复预算按真实规划起点计算，不用种子首点。
   X_ref_[0] = x0;
 
   ScheduleWeights(x0(3), reference_line_info);
@@ -113,8 +112,8 @@ bool AdmmIlqrSolver::Solve(
     U_.assign(horizon_, Control::Zero());
   }
 
-  // 转角速率直接在前推里限：ADMM 对控制量的罚参数比转角权重小几个量级，放在
-  // 投影里压不住。
+  // 转角速率在前推中限幅：ADMM 对控制量的罚参数比转角权重小几个量级，靠投影
+  // 无法生效。
   X_[0] = x0;
   for (int k = 0; k < horizon_; ++k) {
     U_[k] = ClampStep(k, U_[k], U_, X_[k](3));
@@ -141,11 +140,10 @@ bool AdmmIlqrSolver::Solve(
                               horizon_, anchors_, &current_cost_);
 
   constraints_.CollectObstacles(frame, reference_line_info, X_ref_);
-  // 碰撞多边形 + 每步安全半平面按 X_ref 建一次，ADMM 内不变：迭代中重新线性化
-  // 会产生极限环。详见设计文档 §4.3。
+  // 碰撞多边形和每步安全半平面按 X_ref 建一次，ADMM 内不变：迭代中重新线性化
+  // 会产生极限环（设计文档 §4.3）。
   constraints_.BuildStepConstraints(frame, reference_line_info, X_ref_);
-  // 种子往挤压车身上走、或压着硬边界时先挪回来再跟踪，热启动和代价按新种子
-  // 重做。
+  // 种子贴向挤压车或压着硬边界时先整形再跟踪，热启动和代价按新种子重算
   if (constraints_.ShapeReference(&X_ref_)) {
     constraints_.UpdateHardBoundaryPlanes(X_ref_);
     RolloutTowardReference(U_init);
@@ -186,8 +184,8 @@ bool AdmmIlqrSolver::Solve(
   int wall_stall = 0;
   double prev_road = std::numeric_limits<double>::infinity();
   int road_stall = 0;
-  // 硬边界只和位置有关，前几轮每轮按当前轨迹重建，车减速、横移后约束跟着车
-  // 走，收敛判断也量得准；之后固定住，免得来回改约束收不住。
+  // 硬边界前几轮按当前轨迹重建，以跟随减速和横移；之后固定，避免约束反复变化
+  // 导致不收敛。
   constexpr int kHardRebuildIters = 10;
   for (int iter_admm = 0; iter_admm < max_admm_iter; ++iter_admm) {
     // --- Step 1: iLQR Optimization (Primal Update x, u) ---
@@ -299,9 +297,8 @@ bool AdmmIlqrSolver::Solve(
     }
 
     total_admm_iter = iter_admm + 1;
-    // 均值残差只说明迭代停住了，可行性要直接查越墙量；连续多轮无进展同样停，
-    // 再迭代是空转。详见设计文档 §4.5。穿透按含完整余量的多边形量，墙按可达
-    // 量封顶、还会退让，它降不到 0，只留作诊断。
+    // 均值残差只说明迭代停滞，可行性看越墙量，连续多轮无进展也停止。穿透含完整
+    // 余量且墙会封顶、退让，降不到 0，仅作诊断。
     constexpr double kWallTol = 0.01;  // m
     constexpr double kPenProgressTol = 0.01;
     constexpr int kPenStallIters = 3;
@@ -318,8 +315,8 @@ bool AdmmIlqrSolver::Solve(
     wall_stall = wall_progress < kPenProgressTol ? wall_stall + 1 : 0;
     prev_step_wall.swap(step_wall);
 
-    // 越墙卡住就加大罚参数，λ 是缩放形式须同比例放大。上限受约束线性化的有效
-    // 范围限制，默认关闭，详见设计文档 §5.3。
+    // 越墙停滞时放大罚参数，λ 为缩放形式需同比例放大；上限受线性化有效范围限制，
+    // 默认关闭。
     constexpr double kSigmaGrowth = 2.0;
     constexpr double kSigmaMax = 200.0;
     if (config_.admm_ilqr_solver_config().enable_adjust_sigma() &&
@@ -370,16 +367,16 @@ bool AdmmIlqrSolver::Solve(
     }
   }
 
-  // ADMM 的约束只作用在 z 上，X_/U_ 是 iLQR 的原始变量，未收敛时可以越界。发布
-  // 前限幅并重新前推，保证输出既在控制约束内、又与动力学自洽；穿透判定也据此。
+  // ADMM 约束只作用于 z，X_/U_ 未收敛时可能越界：发布前限幅并重新前推，使输出
+  // 满足控制约束且与动力学一致，出口检查也基于此。
   for (int k = 0; k < horizon_; ++k) {
     U_[k] = ClampStep(k, U_[k], U_, X_[k](3));
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
   }
   checked_ = true;
 
-  // 重新前推后核对横向边界：不能以 z 的可行性代替 X 的可行性。只有出路沿才
-  // 拒，车道钳位是偏好——跟车变道正常压线，不该整帧毙掉。
+  // 前推后按 X 复核横向边界。仅越出路沿才拒绝，车道限制是偏好：跟车变道压线
+  // 属正常。
   const ConstraintProjection::RoadCheck road =
       constraints_.CheckRoadViolation(X_, true);
   if (road.rejected || road.lane_exceeded) {
@@ -399,8 +396,8 @@ bool AdmmIlqrSolver::Solve(
   if (road.rejected) {
     return false;
   }
-  // 种子出界导致边界被停用：说明领航车路径离开了本车道/本条路。停用范围要盯着，
-  // 从第 1 步就停等于整条横向约束没了。
+  // 种子出界导致边界停用，说明领航车路径离开了本车道或本条路；从第 1 步停用
+  // 即整条横向约束失效。
   if (constraints_.lane_dropped_step() >= 0 ||
       constraints_.road_dropped_step() >= 0 ||
       constraints_.bound_missing_steps() > 0) {
@@ -411,8 +408,8 @@ bool AdmmIlqrSolver::Solve(
            << ", missing=" << constraints_.bound_missing_steps();
   }
 
-  // 判候选失败只看真实车身间隙：完整多边形的穿透里混着跟车距离和随速度变化的
-  // 舒适余量，拿它当判据会让安全阈值跟着舒适参数漂。
+  // 判拒只看车身实际间隙：完整多边形含跟车距离和舒适余量，作判据会使安全阈值
+  // 随舒适参数变化。
   const ConstraintProjection::PenetrationCheck pen =
       constraints_.CheckOutputPenetration(X_);
   if (!std::isfinite(pen.body)) {
@@ -471,8 +468,8 @@ void AdmmIlqrSolver::SolveCrossingYield(const State& x0,
     }
   }
 
-  // 找刚好停在它前面的最小减速度。减速度大停得早，从最大往下扫，某档不行
-  // 就停：再往下可能是抢在它前面过去，那不是让行。
+  // 找刚好停在其前方的最小减速度：从最大值往下扫，某档不可行即停止，再小可能
+  // 是抢在它前面通过，不属于让行。
   const double decel_max = -constraints_.acc_min();
   double decel = decel_max;
   BrakeAlongSeed(x0, U_init, decel_max);
@@ -520,7 +517,7 @@ void AdmmIlqrSolver::SolveCrossingYield(const State& x0,
 void AdmmIlqrSolver::BrakeAlongSeed(const State& x0,
                                     const std::vector<Control>& U_seed,
                                     const double decel) {
-  // 转角按弧长取种子走到同一位置时的，车速变了路径形状不变。
+  // 转角按弧长取种子在同一位置的值，车速改变时路径形状不变
   std::vector<double> seed_s(horizon_ + 1, 0.0);
   for (int j = 1; j <= horizon_; ++j) {
     seed_s[j] = seed_s[j - 1] +
@@ -531,7 +528,7 @@ void AdmmIlqrSolver::BrakeAlongSeed(const State& x0,
   X_[0] = x0;
   double s = 0.0;
   int j = 0;
-  // 减速度从起点加速度按 jerk 爬上去，不在第一步就跳到 decel。
+  // 减速度从起点加速度按 jerk 限制逐步增大，不在第一步直接跳到 decel
   double a = std::max(u_prev_init_(0), -decel);
   for (int k = 0; k < horizon_; ++k) {
     while (j + 1 < horizon_ && seed_s[j + 1] <= s) {
@@ -540,7 +537,7 @@ void AdmmIlqrSolver::BrakeAlongSeed(const State& x0,
     const double v = X_[k](3);
     a = std::max(a + constraints_.brake_jerk() * dt, -decel);
     Control u;
-    // 最后一步只减到 0，发布的加速度不比实际速度变化大。
+    // 最后一步只减到 0，发布的加速度不超过实际速度变化
     u << std::max(a, -v / dt), has_seed ? U_seed[j](1) : u_prev_init_(1);
     U_[k] = ClampStep(k, u, U_, v);
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
@@ -571,7 +568,7 @@ void AdmmIlqrSolver::RolloutTowardReference(
 }
 
 void AdmmIlqrSolver::PreparePrevPath(Frame* const frame, const State& x0) {
-  // 正常拼接时起点就在上一帧轨迹上；离得远说明车没在跟它，贴上去反而拉偏。
+  // 正常拼接时起点在上一帧轨迹上；偏离较远说明未跟随该轨迹，不再约束
   constexpr double kMaxStartOffset = 0.5;  // m
   prev_path_.clear();
   prev_kappa_.clear();
@@ -697,9 +694,8 @@ bool AdmmIlqrSolver::BackwardPass() {
     // d = -Quu^-1 * Qu
     d_vec_[k] = -lltOfQuu.solve(Qu);
 
-    // 转角超出这一步的界（速率上限按名义上一步算）就钉在界上、反馈清零，加速度
-    // 在转角钉住的条件下重解。不这样反推以为转角能随意改，前推一截断就降不了
-    // 代价，求解停在初值。加速度仍只在前推里截断，不动纵向结果。
+    // 转角越过本步上下限（速率按名义上一步算）时固定在边界、反馈清零，加速度在此
+    // 条件下重解，使反推与前推截断一致。加速度仍只在前推中截断。
     Control lo;
     Control hi;
     StepBounds(k, U_, X_[k](3), &lo, &hi);
@@ -783,8 +779,8 @@ bool AdmmIlqrSolver::ForwardPass() {
 
 void AdmmIlqrSolver::StepBounds(int k, const std::vector<Control>& U, double v,
                                 Control* const lo, Control* const hi) const {
-  // 发布轨迹第 0 点用的是规划起点曲率，第 0 步转角跟它保持一致，速率从第 1 步
-  // 起限。否则第一个 0.1 s 里曲率会连跳两步。
+  // 第 0 步转角与发布轨迹第 0 点（规划起点曲率）一致，速率从第 1 步起限制，
+  // 避免首个 0.1 s 内曲率连跳两步。
   if (k == 0) {
     constraints_.ControlBounds(u_prev_init_, v, lo, hi);
     const double steer = pnc::Clamp(u_prev_init_(1), (*lo)(1), (*hi)(1));
@@ -828,8 +824,8 @@ bool AdmmIlqrSolver::UpdateProjection(const std::vector<State>& X_hat,
 void AdmmIlqrSolver::UpdateMultipliers(const std::vector<State>& X_hat,
                                        const std::vector<Control>& U_hat) {
   double sigma = admm_data_.sigma;
-  // λ += σ(x_hat - z)。k=0 跳过：z_x[0] 恒等于 X_[0]，残差恒为零，更新它只会
-  // 在约束意外推动 z_x[0] 时无界累积。
+  // λ += σ(x_hat - z)。跳过 k=0：z_x[0] 恒等于 X_[0]，更新只会在约束意外推动
+  // z_x[0] 时无界累积。
   for (int k = 1; k < horizon_; ++k) {
     admm_data_.lambda_u[k] += sigma * (U_hat[k] - admm_data_.z_u[k]);
     admm_data_.lambda_x[k] += sigma * (X_hat[k] - admm_data_.z_x[k]);
@@ -848,10 +844,8 @@ void AdmmIlqrSolver::ScheduleWeights(
   weights.set_delta_steer(weights.delta_steer() * std::pow(speed_scale, 2) * 2);
   cost_func_.Init(weights);
 
-  // 急弯里每步按种子走到的位置取车身下和前视两处曲率，取大的，夹在第 0 步的
-  // 前视值和第 0 步的值之间，即只有出急弯时后段才降。整条轨迹都按起点算，出
-  // 掉头弯后的直道也按弯道加大横向权重、放开转角变化，纠偏会甩过头。不低于
-  // 起点前视：绕行回正还要靠它打方向。
+  // 每步按种子位置取车身下和前视两处曲率的较大值，限制在第 0 步前视值与第 0 步
+  // 值之间：只有出急弯时后段权重才降低，且不低于起点前视（绕行回正需要）。
   const auto& ref_line = reference_line_info->reference_line();
   const double end_s = ref_line.reference_points().back().s();
   const double base_s0 = reference_line_info->tractor_sl_boundary().start_s();
@@ -884,8 +878,7 @@ void AdmmIlqrSolver::ScheduleWeights(
     w.set_y(weights.y() * 20.0 * scales[k]);
     w.set_steer(weights.steer() / scales[k]);
     w.set_delta_steer(weights.delta_steer() / (20.0 * scales[k]));
-    // 航向和 y 同一口径。不加的话转角幅值代价让轨迹在视野里不回正，回正一帧
-    // 帧往后推。
+    // 航向与 y 同一口径，否则转角幅值代价使轨迹在时域内不回正、回正逐帧后移
     w.set_theta(weights.theta() +
                 w.y() * std::pow(speed_scale * kHeadingPreviewTime, 2));
   }
