@@ -23,8 +23,7 @@ class ConstraintProjection {
   ConstraintProjection() = default;
   ~ConstraintProjection() = default;
 
-  void Init(const std::shared_ptr<PlanningInternal>& internal,
-            const MultiCandiTrajOptimizerConfig& config);
+  void Init(const MultiCandiTrajOptimizerConfig& config);
 
   // 本候选的 EUDM 决策，CollectObstacles 之前调用。allow_cross_lane 为 false
   // 时参考点不得越出车道线。
@@ -81,9 +80,7 @@ class ConstraintProjection {
 
   // X 对按 X_ref 航向缓存的碰撞多边形的最大穿透（米），ADMM 迭代诊断用。剪枝
   // 按 X_ref 判、这里查的是 X_，够得着的步会补建多边形，免得闸门被剪枝漏掉。
-  // step_depth 非空时回传每步的最大穿透。
-  double MaxPenetration(const std::vector<State>& X, bool geo = false,
-                        std::vector<double>* const step_depth = nullptr);
+  double MaxPenetration(const std::vector<State>& X);
 
   // 把种子投到挤压车的墙内和硬边界内，速度不动、航向按新位置重算。种子往它
   // 身上走、或压着路沿走时，ADMM 从种子拉不了这么远，跟踪代价还一直往外拽，
@@ -103,8 +100,8 @@ class ConstraintProjection {
   struct PenetrationCheck {
     double full = 0.0;
     double body = 0.0;
-    // 横穿让行目标的含余量穿透，停车让行按它留余量。
-    double crossing_full = 0.0;
+    // 停车让行目标的含余量穿透，停车让行按它留余量。
+    double stop_full = 0.0;
     bool rejected = false;
   };
   PenetrationCheck CheckOutputPenetration(const std::vector<State>& X) const;
@@ -146,10 +143,8 @@ class ConstraintProjection {
   // 取不到可信边界（如掉头时参考线与车道近乎正交）而没建约束的步数。
   int bound_missing_steps() const { return bound_missing_steps_; }
   double worst_infeasibility() const { return worst_infeasibility_; }
-  // 本候选里要停车让行的横穿目标，非空时求解器不进 ADMM。
-  const std::vector<std::string>& crossing_yield_ids() const {
-    return crossing_yield_ids_;
-  }
+  // 本候选里要停到它后面的目标（横穿、绕不过去），非空时求解器不进 ADMM。
+  const std::vector<std::string>& stop_ids() const { return stop_ids_; }
   // 加速度下限，即最大减速度（负值）。
   double acc_min() const { return u_min_(0); }
 
@@ -174,8 +169,6 @@ class ConstraintProjection {
   std::vector<ObstacleBoundInfo> GetObstacleBounds() const;
 
  private:
-  friend class ConstraintProjectionTest;
-
   // 起点左右越界量的剩余恢复余量，顺序为下界 / 上界。
   Position RoadRecovery(int step) const;
   // 起点越界量在第 step 步还剩的比例。
@@ -184,16 +177,16 @@ class ConstraintProjection {
   // 每步的 Minkowski 碰撞多边形，自车轮廓按 X_ref 的航向摆放。
   void BuildCollisionPolygons(const std::vector<State>& X_ref);
 
-  // 按 obs.treatment 在冲突窗口内产生安全半平面：kPass 只建横向墙，kStop、
-  // kBlocked 只建纵向墙，kYield 两道都建，退得到它后面的步只留纵向墙（挤压车
-  // 两道都留）。
+  // 按 obs.treatment 的 lon、lat 在冲突窗口内产生安全半平面。纵向墙退得到它
+  // 后面的步不再建横向墙，lat.hold 的除外。
   void AppendObstacleHalfPlanes(const ConstraintObstacle& obs,
                                 const std::vector<State>& X_ref);
 
-  // 参考轨迹没碰到的障碍物：种子从侧面经过它的那几步，按种子所在那侧加一道
-  // 不许再靠近的墙。种子本身满足它，只拦被别的障碍物推过来的横移。
-  void AppendSideGuardHalfPlanes(const ConstraintObstacle& obs,
-                                 const std::vector<State>& X_ref);
+  // 侧护栏：种子整个在它一侧、余量也够的步，加一道不许比种子更近的墙。种子本
+  // 身满足它，只拦被别的障碍物推过来的横移。建了返回 true。
+  bool AppendGuardPlane(int step, const ConvexCollisionPoly& full,
+                        const ConvexCollisionPoly& geo, const Position& p_ref,
+                        const Position& n_ego);
 
   // 某步交集为空时，把障碍物半平面从"含舒适余量"逐级退向"车身 + 硬间距"。
   void RelaxInfeasibleSteps(const std::vector<State>& X_ref);
@@ -235,13 +228,28 @@ class ConstraintProjection {
   int SeedOverlapStep(const ConstraintObstacle& obs,
                       const std::vector<State>& X_ref) const;
 
-  // 第 0 步它和自车车身按自车航向量横向错开，即眼下不在自车路径上。
-  bool LateralClearAtStart(const ConstraintObstacle& obs,
-                           const State& x0) const;
-
   // 第 0 步它和自车车身按自车航向量的横向净距，负值是横向有重叠。
   double LateralGapAtStart(const ConstraintObstacle& obs,
                            const State& x0) const;
+
+  // 冲突目标相对种子的运动量，DecideTreatment 里算一次，判让不让都读它。
+  struct ObsKinematics {
+    // 每步自车车头到它车尾的纵向车距，负值是纵向重叠；取不到自车轮廓为 -inf
+    std::vector<double> lon_gap;
+    // 此刻的纵向速度差，正值是它比自车快
+    double dv = 0.0;
+    // 此刻的横向净距，见 LateralGapAtStart
+    double lat_gap = 0.0;
+    // 跨帧确认过的往自车靠的横速，没在靠为 0
+    double closing_speed = 0.0;
+    // 跨帧确认过的往本参考线横移的横速，没在靠为 0
+    double approach_speed = 0.0;
+    // 纵向余量，按起点车速
+    double lon_margin = 0.0;
+  };
+  ObsKinematics Kinematics(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      const ConstraintObstacle& obs, const std::vector<State>& X_ref) const;
 
   // 种子在第 step 步之前按起点航向往 dir 一侧（1 左 / -1 右）横移超过
   // kSeedTowardTol。按自车量不按路量：评估里比的是谁离它更近。
@@ -261,40 +269,28 @@ class ConstraintProjection {
 
   // 自车按最大减速度刹车，目标第 step 步压进参考线后两车的最小纵向车距，
   // 负值即刹不住。
-  double MinGapWhenBraking(const ConstraintObstacle& obs,
-                           const std::vector<State>& X_ref, int step) const;
-
-  // 此刻自车车头到目标车尾的纵向车距（负值是纵向重叠），并回传纵向速度差
-  // （正值是它比自车快）。取不到自车轮廓时返回负无穷。
-  double LonGapNow(const ConstraintObstacle& obs,
-                   const std::vector<State>& X_ref, double* const dv) const;
+  double MinGapWhenBraking(const ObsKinematics& kin, int step) const;
 
   // 第 step 步自车车头到目标车尾的纵向车距，取不到自车轮廓时返回负无穷。
   double LonGapAt(const ConstraintObstacle& obs,
                   const std::vector<State>& X_ref, int step) const;
 
   // 车尾领先自车车头超过纵向余量、比自车快，且前 3 s 预测里一直如此。
-  bool StaysAhead(const ConstraintObstacle& obs,
-                  const std::vector<State>& X_ref) const;
+  bool StaysAhead(const ObsKinematics& kin) const;
 
   // 自车按种子走，它的车尾在 kFasterPassTime 内领先车头一个纵向余量的第一
   // 步，到不了返回 -1。
-  int PassAheadStep(const ConstraintObstacle& obs,
-                    const std::vector<State>& X_ref) const;
+  int PassAheadStep(const ObsKinematics& kin) const;
 
   // 挤压车是不是要切进来：持续往自车这边靠、按现在的横速 5 s 内会贴上，且
   // 贴上之前不靠自车刹车它就整个到了车头前面。contact_step 返回贴上那一步。
-  bool IsClosingCutIn(const ConstraintObstacle& obs,
-                      const std::vector<State>& X_ref,
+  bool IsClosingCutIn(const ConstraintObstacle& obs, const ObsKinematics& kin,
                       int* const contact_step) const;
 
   // 从 side 这一侧绕开时，它往自车靠的横速，没在靠返回 0。
-  double SideClosingSpeed(const ConstraintObstacle& obs, const State& x0,
-                          int side) const;
-
-  // 目标是不是真在往本候选参考线横移（跨帧确认过），返回横向速度，没在靠返回 0。
-  double ApproachSpeed(const ReferenceLineInfo& ref_info,
-                       const ConstraintObstacle& obs) const;
+  static double SideClosingSpeed(const ConstraintObstacle& obs,
+                                 const ObsKinematics& kin, const State& x0,
+                                 int side);
 
   // 参考轨迹陷进 polys 最深的那一步，没有则 -1。同时回传冲突起始步和累计步
   // 数，让调用方判来不来得及躲。i=0 是固定初始状态，不参与判定。
@@ -340,6 +336,13 @@ class ConstraintProjection {
       const pnc::Vec2d& xy_point, double ego_heading, int step,
       LateralBounds* const bounds) const;
 
+  // 第 step 步的横向边界，路沿、车道、避让上限都放出起点恢复余量。判侧别和建
+  // 路沿半平面共用。
+  LateralBounds RecoveredBounds(int step) const;
+  // 路沿多留那层的左右边，b 须来自 RecoveredBounds。
+  void ExtraEdges(int step, const LateralBounds& b, double* const lo,
+                  double* const hi) const;
+
  private:
   MultiCandiTrajOptimizerConfig config_;
   pnc::TruckConfig truck_config_;
@@ -376,7 +379,7 @@ class ConstraintProjection {
   // ok 为 0 表示这步取不到。
   std::vector<LateralBounds> step_bounds_;
   std::vector<char> step_bounds_ok_;
-  std::vector<std::string> crossing_yield_ids_;
+  std::vector<std::string> stop_ids_;
 
   // 每步的横向边界，出口验收核对它。lo/hi 是实际写进 step_half_planes_ 的那
   // 对（含车道钳位），road_lo/road_hi 是里面那层硬路沿。
@@ -402,6 +405,20 @@ class ConstraintProjection {
     bool valid = false;
   };
   std::vector<StepRoadBound> step_road_;
+
+  // 余量类别，决定自车轮廓按多少外扩。
+  enum MarginClass { kVehicle = 0, kOcc, kSmall, kVulnerable, kMarginClasses };
+  // with_small 为 false 时静止小目标按车辆算，出口验收一直是这个口径。
+  static MarginClass ClassOf(const ConstraintObstacle& obs,
+                             bool with_small = true);
+  // 各类余量的逐步自车轮廓和外接距离，用到哪类才建。
+  struct FootprintSet {
+    EgoFootprints fp[kMarginClasses];
+    double reach[kMarginClasses] = {};
+  };
+  // 按 X 的航向建 c 类轮廓，余量按 X[0] 的车速取；已建过就跳过。
+  void EnsureFootprint(MarginClass c, const std::vector<State>& X,
+                       FootprintSet* const set) const;
 
   // 建一步的碰撞多边形。BuildCollisionPolygons 与 MaxPenetration 的补建共用。
   void BuildPolyAt(ConstraintObstacle* const obs, int i,
@@ -457,14 +474,7 @@ class ConstraintProjection {
   std::vector<ConstraintObstacle> obstacles_;
 
   // BuildCollisionPolygons 留下的逐步自车轮廓与外接距离，供补建复用。
-  EgoFootprints ego_footprints_;
-  EgoFootprints occ_footprints_;
-  EgoFootprints small_footprints_;
-  EgoFootprints vulnerable_footprints_;
-  double ego_reach_ = 0.0;
-  double occ_reach_ = 0.0;
-  double small_reach_ = 0.0;
-  double vulnerable_reach_ = 0.0;
+  FootprintSet footprints_;
 
   // 每步的安全半平面 n·x >= b。BuildStepConstraints 建一次，ADMM 内只读。
   std::vector<std::vector<HalfPlane>> step_half_planes_;

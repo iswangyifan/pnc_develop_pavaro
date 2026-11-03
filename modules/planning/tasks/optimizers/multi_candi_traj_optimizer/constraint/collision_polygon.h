@@ -19,7 +19,7 @@ using PolyPoint = Eigen::Vector2d;
 // Convex "collision polygon" C = O (+) (-E): the Minkowski sum of an obstacle
 // footprint O and the reflected ego footprint E. Vertices are stored CCW; the
 // half-plane form {x : normals[j].dot(x) <= offsets[j]} and the AABB are
-// pre-computed in Finalize() so per-step queries in the ADMM inner loop are
+// pre-computed in FinalizeNormalized() so per-step queries in the ADMM inner loop are
 // cheap. Identity: p in C  <=>  ego box centred at p overlaps O.
 struct ConvexCollisionPoly {
   std::vector<PolyPoint> vertices;  // CCW boundary
@@ -31,12 +31,8 @@ struct ConvexCollisionPoly {
   double max_y = 0.0;
   bool valid = false;  // false if degenerate (< 3 vertices or zero area)
 
-  // Fill normals/offsets/AABB from `vertices`. Vertices are re-ordered to CCW
-  // internally, so callers may pass either winding.
-  void Finalize();
-
-  // 同 Finalize，但要求 vertices 已经是 NormalizeConvex 的形式（CCW、无重复点、
-  // 从最低点起）。Minkowski 归并的输出天然满足，省掉一遍规范化。
+  // 由 vertices 算出 normals/offsets/AABB。要求 vertices 已经是 NormalizeConvex
+  // 的形式（CCW、无重复点、从最低点起），Minkowski 归并的输出天然满足。
   void FinalizeNormalized();
 
   // 清空但保留各 vector 的容量，供逐帧复用。新增成员时记得同步这里。
@@ -108,7 +104,7 @@ std::vector<PolyPoint> PlaceOutline(const std::vector<PolyPoint>& local,
 
 // Minkowski sum of two convex polygons via edge-angle merge, O(|A| + |B|).
 // Inputs may be either winding (re-ordered to CCW internally). Collinear edges
-// are merged. Returns a Finalize()'d ConvexCollisionPoly.
+// are merged. Returns a FinalizeNormalized()'d ConvexCollisionPoly.
 ConvexCollisionPoly MinkowskiSumConvex(const std::vector<PolyPoint>& a,
                                        const std::vector<PolyPoint>& b);
 

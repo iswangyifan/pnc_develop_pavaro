@@ -70,7 +70,7 @@ void AdmmIlqrSolver::Init(const std::shared_ptr<PlanningInternal>& internal,
       config_.time_step(),
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base());
   cost_func_.Init(config_.trajectory_weights());
-  constraints_.Init(internal, config_);
+  constraints_.Init(config_);
 }
 
 double AdmmIlqrSolver::GetFinalCost() const {
@@ -158,7 +158,7 @@ bool AdmmIlqrSolver::Solve(
                                 horizon_, anchors_, &current_cost_);
   }
 
-  if (!constraints_.crossing_yield_ids().empty()) {
+  if (!constraints_.stop_ids().empty()) {
     SolveCrossingYield(x0, U_init, reference_line_info->path_id());
     if (opt_X) {
       *opt_X = X_;
@@ -451,10 +451,10 @@ void AdmmIlqrSolver::SolveCrossingYield(const State& x0,
   const auto feasible = [this]() {
     const ConstraintProjection::PenetrationCheck pen =
         constraints_.CheckOutputPenetration(X_);
-    return !pen.rejected && pen.crossing_full <= kYieldPenTol;
+    return !pen.rejected && pen.stop_full <= kYieldPenTol;
   };
   std::string ids;
-  for (const auto& id : constraints_.crossing_yield_ids()) {
+  for (const auto& id : constraints_.stop_ids()) {
     ids += (ids.empty() ? "" : ",") + id;
   }
 
@@ -504,11 +504,11 @@ void AdmmIlqrSolver::SolveCrossingYield(const State& x0,
   const ConstraintProjection::PenetrationCheck pen =
       constraints_.CheckOutputPenetration(X_);
   const double travel = (X_[horizon_].head<2>() - x0.head<2>()).norm();
-  if (pen.rejected || pen.crossing_full > kYieldPenTol) {
+  if (pen.rejected || pen.stop_full > kYieldPenTol) {
     AWARN << "Lane " << lane_id << ", crossing obst " << ids
           << ": eudm seed collides, even max braking " << decel
           << "m/s2 still hits (hard " << pen.body << "m, margin "
-          << pen.crossing_full << "m), output it anyway, travel=" << travel
+          << pen.stop_full << "m), output it anyway, travel=" << travel
           << "m";
     return;
   }

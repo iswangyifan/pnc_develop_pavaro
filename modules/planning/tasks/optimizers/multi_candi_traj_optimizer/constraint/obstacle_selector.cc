@@ -109,9 +109,7 @@ bool ObstacleSelector::UseShortPrediction(
          std::abs(obs_l - ego_sl.l()) > kFarLateralDist;
 }
 
-void ObstacleSelector::Init(const std::shared_ptr<PlanningInternal>& internal,
-                            const MultiCandiTrajOptimizerConfig& config) {
-  internal_ = internal;
+void ObstacleSelector::Init(const MultiCandiTrajOptimizerConfig& config) {
   config_ = config;
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
   horizon_ = config_.horizon();
@@ -166,11 +164,6 @@ bool ObstacleSelector::Select(
         continue;
       }
 
-      // if (internal_->planning_status().scenario_status().scenario_type() !=
-      //     pnc::ScenarioType::PLATOON_TOLL_GATE) {
-      //   continue;
-      // }
-
       if (frame->planning_start_point().v() > 20.0) {
         continue;
       }
@@ -212,10 +205,6 @@ bool ObstacleSelector::Select(
       ADEBUG << "obstacle[" << obs_ptr->id() << "] is platoon leader, skip";
       continue;
     }
-    // ADEBUG << "obstacle[" << obs_ptr->id()
-    //        << "], has_follow: " << obs_ptr->longitudinal_decision().has_follow()
-    //        << ", has_stop: " << obs_ptr->longitudinal_decision().has_stop()
-    //        << ", has_ignore: " << obs_ptr->longitudinal_decision().has_ignore();
     if (obs_ptr->longitudinal_decision().has_stop() ||
         obs_ptr->longitudinal_decision().has_ignore()) {
       ADEBUG << "obstacle[" << obs_ptr->id() << "] is stopped/ignored, skip";

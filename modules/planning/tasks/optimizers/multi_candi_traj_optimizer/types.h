@@ -84,7 +84,8 @@ struct LateralAnchor {
   double ratio = 0.0;
 };
 
-// 约束层对一个障碍物的处理结论。DecideTreatment 只写它，建墙只读它。
+// 约束层对一个障碍物的处理结论。DecideTreatment 只写它；建墙按 action 定建哪几
+// 道墙，按 lon、lat 定墙的细节，不认是哪条规则定的。
 struct ObstacleTreatment {
   enum class Action {
     kGuard,    // 不冲突：只加侧向护栏
@@ -109,31 +110,56 @@ struct ObstacleTreatment {
     kCrossing,
     kNoGeometry,
   };
+  // 纵向墙：退得到就压在它车尾，退不到就别再往前扎。
+  struct Lon {
+    // 从这一步起建，之前它还没挡过来，不用刹。
+    int from_step = 1;
+    // 退不到的步也按 kNoRoomRetreatDecel 先退，不等远端墙压上来再刹满
+    // （L4-40387）
+    bool early = false;
+    // 不看它横向挡没挡着种子：要切进来的挤压车从贴上那步起按已并进来算
+    bool any_side = false;
+    // 车尾再往后留的跟车距离，差多少减多少（L4-39551）
+    double extra_gap = 0.0;
+  };
+  // 横向墙：从 side 一侧留够余量
+  struct Lat {
+    // 法向只取纯横向。它斜着切进来时几何法向后倾，横向让不开就变成往后退、
+    // 刹到底（L4-39846）
+    bool pure = false;
+    // 贴在旁边：不比此刻更近，退到它后面也保留，种子先投进墙内
+    bool hold = false;
+    // 按它往自车靠的横速外推。预测不带横向趋势，只补当前缺口躲不开
+    // （L4-42350）
+    double push_speed = 0.0;
+    // 最多守住自车此刻的横向位置，不补余量往另一侧躲（L4-39285）
+    bool stay = false;
+  };
+
+  // 只建侧护栏：种子从侧面经过的步，不许比种子更近
+  bool guard() const { return action == Action::kGuard; }
+  bool lateral_wall() const {
+    return action == Action::kPass || action == Action::kYield;
+  }
+  bool lon_wall_at(const int step) const {
+    return (action == Action::kYield || action == Action::kStop ||
+            action == Action::kBlocked) &&
+           step >= lon.from_step;
+  }
+
   Action action = Action::kGuard;
   Reason reason = Reason::kClear;
   int side = 0;  // 1 左 / -1 右 / 0 不分侧
-  // 有车道线时贴着自车车身、净距已不到横向余量的车：换原始预测、取满时域、
-  // 按当前净距托底、退到它后面也守侧。它离开车身前自车不再往它那边靠。
+  // 有车道线时贴着自车车身、净距已不到横向余量的车，MarkSqueezing 标：换原始
+  // 预测、取满时域，建墙时 lat.hold。
   bool squeeze = false;
-  // 挤压车要切进来：减速让它进来，横向最多守住自车此刻的位置，不补余量往
-  // 另一侧躲；还并排时净距太近才让。
-  bool closing = false;
-  // 一直并排挤、不切到前面的车往自车靠的横速，0 表示没在靠。墙按它外推：预测
-  // 不带横向趋势，只补当前缺口躲不开（L4-42350）。
-  double squeeze_close_speed = 0.0;
-  // 冲突开始时还没到车头前面、比自车快的车：侧墙用纯横向，横向让不开不变成
-  // 往后退刹车（L4-39846）
-  bool faster = false;
-  // 余量让不开、要退到它后面：退不到的步也按 kNoRoomRetreatDecel 先退，不等
-  // 远端墙压上来再刹满（L4-40387）。
-  bool early_retreat = false;
-  // 纵向墙从这一步起建：挤压车是按横速算出的贴上那步，切入车是切进参考线那
-  // 步，让先走的快车是它到车头前面那步，之前不用刹。
-  int lon_wall_step = 1;
+  Lon lon;
+  Lat lat;
   // 不让的后方超车和远端冲突：种子从这一步起已和它车身重叠（预测里它并进来
   // 了），出口检查从这步起不再拿它判拒
   int seed_overlap_step = -1;
   // 以下只进日志
+  bool faster = false;
   int first_step = -1;
   int worst_step = -1;
   int conflict_steps = 0;
@@ -142,14 +168,6 @@ struct ObstacleTreatment {
   double need_l = 0.0;
   double side_min = 0.0;
   double side_max = 0.0;
-
-  bool lateral_wall() const {
-    return action == Action::kPass || action == Action::kYield;
-  }
-  bool lon_wall() const {
-    return action == Action::kYield || action == Action::kStop ||
-           action == Action::kBlocked;
-  }
 
   static const char* Name(const Action a) {
     switch (a) {

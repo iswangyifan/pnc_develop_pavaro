@@ -24,8 +24,7 @@ class ObstacleSelector {
   ObstacleSelector() = default;
   ~ObstacleSelector() = default;
 
-  void Init(const std::shared_ptr<PlanningInternal>& internal,
-            const MultiCandiTrajOptimizerConfig& config);
+  void Init(const MultiCandiTrajOptimizerConfig& config);
 
   // scenario 非空时命中的障碍物改用 EUDM 推演的轨迹，并放行后方目标。
   void SetEudmScenario(const EudmScenario* scenario) {
@@ -76,7 +75,6 @@ class ObstacleSelector {
                      std::vector<char>* const out) const;
 
  private:
-  std::shared_ptr<PlanningInternal> internal_;
   MultiCandiTrajOptimizerConfig config_;
   pnc::TruckConfig truck_config_;
   int horizon_ = 0;

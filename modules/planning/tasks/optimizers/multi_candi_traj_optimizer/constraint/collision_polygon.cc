@@ -69,11 +69,6 @@ void ConvexCollisionPoly::Reset() {
   valid = false;
 }
 
-void ConvexCollisionPoly::Finalize() {
-  NormalizeConvex(&vertices);
-  FinalizeNormalized();
-}
-
 void ConvexCollisionPoly::FinalizeNormalized() {
   valid = false;
   normals.clear();
