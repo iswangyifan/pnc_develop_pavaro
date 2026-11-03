@@ -370,8 +370,8 @@ void TestRearTargetsCannotAdmitSteering() {
 
 void TestSideAdmissionAndTrackedContinuation() {
   const auto config = TestConfig();
-  for (const auto type : {RiskType::SIDE_SQUEEZE, RiskType::SIDE_MERGING,
-                          RiskType::SIDE_VRU, RiskType::FRONT_VEHICLE}) {
+  for (const auto type : {RiskType::SIDE_SQUEEZE, RiskType::SIDE_VRU,
+                          RiskType::FRONT_VEHICLE}) {
     Frame frame;
     InitFrame(&frame, config);
     RiskEvidence evidence;
@@ -440,8 +440,7 @@ void TestForwardDemandDoesNotBecomeFallbackOrSideFloor() {
       {0.471554, 11.0, 5.0},  // Preserve exhausted stopping-distance maximum.
       {0.471554, 7.0, 5.0},   // Preserve invalid-kinematics maximum fallback.
   };
-  for (const auto type :
-       {RiskType::FRONT_VEHICLE, RiskType::POTENTIAL_CUT_IN}) {
+  for (const auto type : {RiskType::FRONT_VEHICLE}) {
     for (const auto severity :
          {RiskSeverity::WARNING, RiskSeverity::IMMINENT}) {
       for (const auto& sample : samples) {
@@ -460,17 +459,10 @@ void TestForwardDemandDoesNotBecomeFallbackOrSideFloor() {
         RiskEvidence evidence;
         evidence.type = type;
         evidence.severity = severity;
-        if (type == RiskType::POTENTIAL_CUT_IN) {
-          ObstacleNearDetails details;
-          details.obstacle_id = obstacle.id;
-          details.hit_left = true;
-          evidence.details = details;
-        } else {
-          ObstacleCollisionDetails details;
-          details.obstacle_id = obstacle.id;
-          details.direction = RiskDirection::FRONT;
-          evidence.details = details;
-        }
+        ObstacleCollisionDetails details;
+        details.obstacle_id = obstacle.id;
+        details.direction = RiskDirection::FRONT;
+        evidence.details = details;
         frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(
             evidence);
         auto injector = Injector(config);

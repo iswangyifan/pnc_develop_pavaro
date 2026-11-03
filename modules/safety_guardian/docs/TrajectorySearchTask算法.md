@@ -181,7 +181,7 @@ overlap = min(ego_half_width, y_body + half_y)
 
 C4 和 ELKA 分支之后、首次 HOLD/SEARCH 之前检查；风险分类与升级不变。
 
-- 明确的 `IMMINENT+` 侧向碰撞、`SIDE_SQUEEZE / SIDE_MERGING / SIDE_VRU` 允许横向搜索。
+- 明确的 `IMMINENT+` 侧向碰撞、`SIDE_SQUEEZE / SIDE_VRU` 允许横向搜索。
 - 仅前向 `IMMINENT+` 时，先计算现有智能制动请求，再由
   `EvaluateBrakingPathCollision` 沿未叠加 SG 横向避让的主路径复核。
   使用同一个制动值，响应延迟取纵向配置与车辆能力反应时间的较大值；
@@ -333,7 +333,7 @@ OCC 风险任务用 `occ.collision_enabled`，FreeSpace 静态 OCC 用 `freespac
 `ShouldCoupleLonBrake(lat_search_available)`：
 
 - 无任何 `≥ IMMINENT` 风险 → 不叠刹（预测障碍账本还要求 `is_debug_obstacle == 1` 且 `fusion_state ≠ 8` 才能进 IMM+，见 PredictionObstacleProcessTask §1.1）
-- 有前向类 IMM+（`FRONT_*` / `PLATOON_LEAD_FCW` / `POTENTIAL_CUT_IN`，或方向 FRONT）→ 叠刹
+- 有前向类 IMM+（`FRONT_*` / `PLATOON_LEAD_FCW`，或方向 FRONT）→ 叠刹
 - 否则（纯侧向 IMM+）：仅当 `!lat_search_available` 才叠刹，且减速度下限 2 m/s²
 
 `ApplyLonBrakeIfNeeded`：在已有横向点列上 `ApplyBrakeAlongGeometry`。  

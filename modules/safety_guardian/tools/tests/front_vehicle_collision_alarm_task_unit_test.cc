@@ -17,7 +17,6 @@
 #include "tasks/risk/collision/classified_alarm_utils.h"
 #include "tasks/risk/collision/front_vehicle_collision_alarm_task.h"
 #include "tasks/risk/collision/front_vru_collision_alarm_task.h"
-#include "tasks/risk/collision/potential_cut_in_alarm_task.h"
 #include "tasks/risk/collision/rear_fast_approaching_alarm_task.h"
 #include "tasks/risk/collision/side_squeeze_alarm_task.h"
 #include "tasks/risk/collision/wrong_way_vehicle_alarm_task.h"
@@ -1808,40 +1807,6 @@ void TestStoppedOppositeHeadingVehicleRemainsFrontRisk() {
              "a stationary vehicle facing ego still retains front collision risk");
 }
 
-void TestCutInCannotSuppressCriticalSqueezeEvidence() {
-  auto config = MakeConfig();
-  auto injector = MakeInjector(config);
-  PotentialCutInAlarmTask cutin(injector);
-  SideSqueezeAlarmTask squeeze(injector);
-  Frame frame = MakeFrame(10.0);
-  auto obstacle = MakeRegressionVehicle(250, 2.0, 5.0, 25.0);
-  obstacle.x = obstacle.sl_coordinate.SL_s = 7.5;
-  obstacle.y = obstacle.sl_coordinate.SL_l = 2.5;
-  obstacle.vy = obstacle.vel_y_rel = obstacle.sl_coordinate.SL_l_dot = -0.15;
-  obstacle.vel_x_rel = -5.0;
-  obstacle.region = {};
-  obstacle.region.ego_left_area = true;
-  obstacle.region.ego_left_high_risk_area = true;
-  obstacle.region.left_front_cut_in_area = true;
-  obstacle.collision_info = {};
-  AddProcessed(&frame, obstacle);
-  GuardianOutput output;
-  for (int n = 0; n < 3; ++n) {
-    frame.mutable_safety_codriver_model()->risk_ledger.Clear();
-    ExpectTrue(
-        cutin.Execute(&frame, &output) && squeeze.Execute(&frame, &output),
-        "cutin/squeeze pipeline execute");
-  }
-  const auto* cutin_evidence =
-      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
-  const auto* squeeze_evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-  ExpectTrue(cutin_evidence != nullptr &&
-                 cutin_evidence->severity == RiskSeverity::WARNING &&
-                 squeeze_evidence != nullptr &&
-                 squeeze_evidence->severity == RiskSeverity::IMMINENT,
-             "cutin WARNING cannot suppress stronger squeeze evidence");
-}
-
 void TestRearChoosesWorstCollisionTarget() {
   for (bool reverse : {false, true}) {
     RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
@@ -1949,7 +1914,6 @@ int main() {
   deepway::safety_guardian::TestVruCollisionBeyondDistanceAndOncomingTtc();
   deepway::safety_guardian::TestOncomingMotionRoutesToWarningOnlyWrongWay();
   deepway::safety_guardian::TestStoppedOppositeHeadingVehicleRemainsFrontRisk();
-  deepway::safety_guardian::TestCutInCannotSuppressCriticalSqueezeEvidence();
   deepway::safety_guardian::TestRearChoosesWorstCollisionTarget();
   deepway::safety_guardian::TestDrivingTtcLatchesAfterThreeFrames();
   deepway::safety_guardian::TestSkipsWhenEgoSpeedNotAboveMin();

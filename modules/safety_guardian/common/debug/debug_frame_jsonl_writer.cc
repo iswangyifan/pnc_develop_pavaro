@@ -1736,18 +1736,10 @@ std::string RiskTypeToString(RiskType type) {
       return "FRONT_BLIND_ZONE";
     case RiskType::SIDE_SQUEEZE:
       return "SIDE_SQUEEZE";
-    case RiskType::SIDE_MERGING:
-      return "SIDE_MERGING";
     case RiskType::SIDE_VRU:
       return "SIDE_VRU";
     case RiskType::REAR_FAST_APPROACH:
       return "REAR_FAST_APPROACH";
-    case RiskType::MULTIPLE_VRU:
-      return "MULTIPLE_VRU";
-    case RiskType::VRU_ABNORMAL:
-      return "VRU_ABNORMAL";
-    case RiskType::POTENTIAL_CUT_IN:
-      return "POTENTIAL_CUT_IN";
     case RiskType::WRONG_WAY:
       return "WRONG_WAY";
     case RiskType::PLATOON_LEAD_FCW:
@@ -2073,17 +2065,9 @@ void WriteAlarmsObject(const DebugAlarms& alarms, std::ostream* output) {
           << (alarms.front_blind_zone_warn ? "true" : "false")
           << ",\"side_squeeze_warn\":"
           << (alarms.side_squeeze_warn ? "true" : "false")
-          << ",\"side_merging_warn\":"
-          << (alarms.side_merging_warn ? "true" : "false")
           << ",\"side_vru_warn\":" << (alarms.side_vru_warn ? "true" : "false")
           << ",\"rear_fast_approach_veh_warn\":"
           << (alarms.rear_fast_approach_veh_warn ? "true" : "false")
-          << ",\"multiple_vru_warn\":"
-          << (alarms.multiple_vru_warn ? "true" : "false")
-          << ",\"vru_abnormal_behavior_warn\":"
-          << (alarms.vru_abnormal_behavior_warn ? "true" : "false")
-          << ",\"potential_cut_in_warn\":"
-          << (alarms.potential_cut_in_warn ? "true" : "false")
           << ",\"wrong_way_veh_warn\":"
           << (alarms.wrong_way_veh_warn ? "true" : "false")
           << ",\"road_departure_warn\":"

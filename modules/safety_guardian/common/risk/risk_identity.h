@@ -43,18 +43,10 @@ inline const char* RiskTypeIdToken(RiskType type) {
       return "front_blind_zone";
     case RiskType::SIDE_SQUEEZE:
       return "side_squeeze";
-    case RiskType::SIDE_MERGING:
-      return "side_merging";
     case RiskType::SIDE_VRU:
       return "side_vru";
     case RiskType::REAR_FAST_APPROACH:
       return "rear_fast_approach";
-    case RiskType::MULTIPLE_VRU:
-      return "multiple_vru";
-    case RiskType::VRU_ABNORMAL:
-      return "vru_abnormal";
-    case RiskType::POTENTIAL_CUT_IN:
-      return "potential_cut_in";
     case RiskType::WRONG_WAY:
       return "wrong_way";
     case RiskType::PLATOON_LEAD_FCW:

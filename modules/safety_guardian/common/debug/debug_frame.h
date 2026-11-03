@@ -686,12 +686,8 @@ struct DebugAlarms {
   bool front_vru_collision_warn = false;
   bool front_blind_zone_warn = false;
   bool side_squeeze_warn = false;
-  bool side_merging_warn = false;
   bool side_vru_warn = false;
   bool rear_fast_approach_veh_warn = false;
-  bool multiple_vru_warn = false;
-  bool vru_abnormal_behavior_warn = false;
-  bool potential_cut_in_warn = false;
   bool wrong_way_veh_warn = false;
   bool road_departure_warn = false;
   bool ego_rollover_warn = false;
@@ -715,10 +711,9 @@ struct DebugAlarms {
 
   bool AnyActive() const {
     return front_veh_collision_warn || front_vru_collision_warn ||
-           front_blind_zone_warn || side_squeeze_warn || side_merging_warn ||
-           side_vru_warn || rear_fast_approach_veh_warn || multiple_vru_warn ||
-           vru_abnormal_behavior_warn || potential_cut_in_warn ||
-           wrong_way_veh_warn || road_departure_warn || ego_rollover_warn ||
+           front_blind_zone_warn || side_squeeze_warn || side_vru_warn ||
+           rear_fast_approach_veh_warn || wrong_way_veh_warn ||
+           road_departure_warn || ego_rollover_warn ||
            front_warn || left_warn || right_warn || rear_warn ||
            ego_inssufficient_braking_warn || ego_drifting_warn ||
            ego_sway_warn || ego_sway_brake || ego_crosslane_warn ||

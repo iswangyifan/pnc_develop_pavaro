@@ -552,12 +552,12 @@ struct PlanningMonitorConfig {
   // |path κ| above this doubles the steer-rate limit (SteerAngleOptimizer).
   double hard_steering_curve_kappa_on = 0.02;
   double hard_steering_curve_rate_scale = 2.0;
-  // Handwheel deg/s vs speed (km/h). Matches STEER_ANGLE_OPTIMIZER
-  // steer_rate_gain_scheduler.
+  // Handwheel deg/s vs speed (km/h). Same breakpoints as control
+  // steer_rate_gain_scheduler; urban band (3.6~30) capped at 200.
   std::vector<double> hard_steering_speed_steer_rate_limit_x = {
       0.0, 1.8, 3.6, 9.0, 16.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0};
   std::vector<double> hard_steering_speed_steer_rate_limit_y = {
-      30.0, 50.0, 350.0, 550.0, 550.0, 400.0, 200.0, 120.0, 80.0, 60.0, 60.0,
+      30.0, 50.0, 200.0, 200.0, 200.0, 200.0, 200.0, 120.0, 80.0, 60.0, 60.0,
       60.0, 60.0};
   // Handwheel deg vs speed (km/h). Matches STEER_ANGLE_OPTIMIZER
   // steer_gain_scheduler.
@@ -810,33 +810,6 @@ struct SideSqueezeAlarmConfig {
   std::size_t fit_closing_consecutive_frames = 2;
 };
 
-struct SideMergingAlarmConfig {
-  bool enabled = false;
-  // Ego speed must be strictly above this to fire.
-  double min_ego_speed_mps = 0.2;
-  std::size_t consecutive_frames = 2;
-  // Only alarm when SceneRecognition ramp is APPROACH/ON.
-  bool require_lane_merge_context = true;
-  // Kinematics gate (required for WARNING / IMMINENT).
-  double min_lat_closing_mps = 0.35;
-  // Subtracted from SideGapM before ttc_lat = remaining / v_close.
-  double lat_ttc_safety_margin_m = 0.1;
-  // true: kinematics + v_close from Frenet SL_l_dot (dl/dt).
-  // false: body-frame vel_y_rel. Same switch as squeeze / cut-in.
-  bool use_frenet_lat_ttc = true;
-  // Body AND velocity must both point toward the path by at least this (deg)
-  // on every severity. No occupancy skip (merging has no gap band). 0 disables.
-  double min_inward_heading_deg = 4.0;
-  double min_speed_mps = 1.0;
-  double same_direction_heading_deg = 60.0;
-  // Lateral TTC must be within warning_ttc_lat_sec. Under that,
-  // collision TTC ≤ imminent_ttc_coll_sec is IMMINENT. Otherwise WARNING.
-  double warning_ttc_lat_sec = 3.0;
-  double imminent_ttc_coll_sec = 2.0;
-  // Same-target POTENTIAL_CUT_IN this frame → skip merging HMI / ledger.
-  bool suppress_when_potential_cut_in = true;
-};
-
 struct SideVruAlarmConfig {
   bool enabled = true;
   // False keeps side-VRU evidence at WARNING, including observer confirmation.
@@ -893,62 +866,6 @@ struct RearFastApproachingAlarmConfig {
   uint32_t deviation_source_mask = 15;
 };
 
-struct MultipleVruAlarmConfig {
-  bool enabled = false;
-  // Ego speed must be strictly above this to fire.
-  double min_ego_speed_mps = 0.2;
-  std::size_t min_count = 2;
-  std::size_t consecutive_frames = 2;
-};
-
-struct VruAbnormalBehaviorAlarmConfig {
-  bool enabled = false;
-  // Ego speed must be strictly above this to fire.
-  double min_ego_speed_mps = 0.2;
-  // Lateral darting gate. Only closing-toward-ego counts; outward motion
-  // (leaving the ego centerline) is ignored even above this speed.
-  double min_lat_speed_mps = 1.5;
-  double opposite_heading_deg = 120.0;
-  std::size_t consecutive_frames = 2;
-  // Same-target FRONT_VRU this frame → skip all abnormal gates / HMI / ledger.
-  bool suppress_when_front_vru = true;
-};
-
-struct PotentialCutInAlarmConfig {
-  bool enabled = true;
-  // Ego speed must be strictly above this to fire.
-  double min_ego_speed_mps = 0.2;
-  // ROI is left/right_front_cut_in_area only (not front_driving_area).
-  std::size_t consecutive_frames = 2;
-  // Lateral closing toward ego. TTC and collision only.
-  // Occupancy (0 ≤ SideGapM ≤ warning_gap_m) does not use this gate.
-  double min_lat_closing_mps = 0.35;
-  // Subtracted from SideGapM before ttc_lat = remaining / v_close.
-  double lat_ttc_safety_margin_m = 0.1;
-  // true: kinematics + v_close from Frenet SL_l_dot (dl/dt).
-  // false: body-frame vel_y_rel.
-  bool use_frenet_lat_ttc = true;
-  // Body AND velocity must point toward the path by at least this (deg) on
-  // the TTC path (gap > warning_gap_m). Occupancy in [0, warning_gap] skips
-  // heading and min_lat_closing_mps. Same inward sign is implied by both
-  // signed-inward ≥ threshold.
-  // 0 disables.
-  double min_inward_heading_deg = 4.0;
-  double min_speed_mps = 1.0;
-  double same_direction_heading_deg = 60.0;
-  // WARNING = (lateral TTC AND arrival-time longitudinal window; needs
-  //            min_lat_closing_mps)
-  //          OR occupancy: 0 ≤ SideGapM ≤ warning_gap_m (no lat-closing gate).
-  // s_at_lat = SL_s + vel_x_rel * ttc_lat must stay within
-  // ego_front_offset + v_ego * warning_arrival_thw_sec (filters far overtakes).
-  // IMMINENT also requires lateral TTC within warning_ttc_lat_sec, then
-  // collision TTC ≤ imminent_ttc_coll_sec.
-  double warning_ttc_lat_sec = 3.0;
-  double warning_arrival_thw_sec = 3.0;
-  double warning_gap_m = 0.5;
-  double imminent_ttc_coll_sec = 2.0;
-};
-
 struct WrongWayVehicleAlarmConfig {
   bool enabled = false;
   // False keeps wrong-way evidence at WARNING, including observer confirmation.
@@ -978,12 +895,8 @@ struct ClassifiedRiskConfig {
   FrontVruCollisionAlarmConfig front_vru_collision;
   FrontBlindZoneAlarmConfig front_blind_zone;
   SideSqueezeAlarmConfig side_squeeze;
-  SideMergingAlarmConfig side_merging;
   SideVruAlarmConfig side_vru;
   RearFastApproachingAlarmConfig rear_fast_approaching;
-  MultipleVruAlarmConfig multiple_vru;
-  VruAbnormalBehaviorAlarmConfig vru_abnormal_behavior;
-  PotentialCutInAlarmConfig potential_cut_in;
   WrongWayVehicleAlarmConfig wrong_way_vehicle;
 };
 

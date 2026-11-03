@@ -134,8 +134,9 @@ PlanningMonitorCheckResult PlannerHardSteeringCheck::Check(
           : 1.0;
   const double speed_kph = speed_mps * 3.6;
   const double steer_angle_deg = chassis_state.steer_angle_rad * kRadToDeg;
-  // Chassis steer_angle_speed is treated as deg/s by EAES / old monitor.
-  const double steer_rate_dps = chassis_state.steer_angle_speed_radps;
+  // Chassis proto documents steer_angle_speed as rad/s (same as angle in rad).
+  const double steer_rate_dps =
+      chassis_state.steer_angle_speed_radps * kRadToDeg;
 
   const bool kappa_valid =
       context != nullptr && context->path_kappa_valid &&
