@@ -97,12 +97,8 @@ inline bool IsObstacleRiskType(RiskType type) {
     case RiskType::FRONT_VRU:
     case RiskType::FRONT_BLIND_ZONE:
     case RiskType::SIDE_SQUEEZE:
-    case RiskType::SIDE_MERGING:
     case RiskType::SIDE_VRU:
     case RiskType::REAR_FAST_APPROACH:
-    case RiskType::MULTIPLE_VRU:
-    case RiskType::VRU_ABNORMAL:
-    case RiskType::POTENTIAL_CUT_IN:
     case RiskType::WRONG_WAY:
     case RiskType::PLATOON_LEAD_FCW:
     case RiskType::OCC_BODY_COLLISION:
@@ -125,8 +121,7 @@ inline bool IsObserverEmergencyUpgradeableType(RiskType type) {
 }
 
 inline bool IsSideDodgeFirstType(RiskType type) {
-  return type == RiskType::SIDE_SQUEEZE || type == RiskType::SIDE_MERGING ||
-         type == RiskType::SIDE_VRU;
+  return type == RiskType::SIDE_SQUEEZE || type == RiskType::SIDE_VRU;
 }
 
 // Risk types whose safety response may be a lateral (steering) maneuver.
@@ -141,12 +136,8 @@ inline bool IsLateralSteeringRiskType(RiskType type) {
   switch (type) {
     case RiskType::FRONT_VEHICLE:
     case RiskType::FRONT_VRU:
-    case RiskType::POTENTIAL_CUT_IN:
     case RiskType::SIDE_SQUEEZE:
-    case RiskType::SIDE_MERGING:
     case RiskType::SIDE_VRU:
-    case RiskType::MULTIPLE_VRU:
-    case RiskType::VRU_ABNORMAL:
     case RiskType::WRONG_WAY:
     case RiskType::PLATOON_LEAD_FCW:
     case RiskType::OCC_BODY_COLLISION:

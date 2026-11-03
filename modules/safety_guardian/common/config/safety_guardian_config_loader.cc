@@ -1979,10 +1979,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &side_squeeze.enabled, line_num,
                      error_message);
   }
-  if (key == "classified_risk.side_squeeze.suppress_when_potential_cut_in") {
-    bool ignored = false;
-    return ApplyBool(key, value, &ignored, line_num, error_message);
-  }
   if (key == "classified_risk.side_squeeze.consecutive_frames") {
     return ApplySize(key, value, &side_squeeze.consecutive_frames, line_num,
                      error_message);
@@ -2087,60 +2083,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                      error_message);
   }
 
-  auto &side_merging = config->classified_risk.side_merging;
-  if (key == "classified_risk.side_merging.enabled") {
-    return ApplyBool(key, value, &side_merging.enabled, line_num,
-                     error_message);
-  }
-  if (key == "classified_risk.side_merging.min_ego_speed_mps") {
-    return ApplyDouble(key, value, &side_merging.min_ego_speed_mps, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.side_merging.suppress_when_potential_cut_in") {
-    return ApplyBool(key, value, &side_merging.suppress_when_potential_cut_in,
-                     line_num, error_message);
-  }
-  if (key == "classified_risk.side_merging.require_lane_merge_context") {
-    return ApplyBool(key, value, &side_merging.require_lane_merge_context,
-                     line_num, error_message);
-  }
-  if (key == "classified_risk.side_merging.min_lat_closing_mps") {
-    return ApplyDouble(key, value, &side_merging.min_lat_closing_mps, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.side_merging.lat_ttc_safety_margin_m") {
-    return ApplyDouble(key, value, &side_merging.lat_ttc_safety_margin_m,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_merging.min_inward_heading_deg") {
-    return ApplyDouble(key, value, &side_merging.min_inward_heading_deg,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_merging.use_frenet_lat_ttc") {
-    return ApplyBool(key, value, &side_merging.use_frenet_lat_ttc, line_num,
-                     error_message);
-  }
-  if (key == "classified_risk.side_merging.min_speed_mps") {
-    return ApplyDouble(key, value, &side_merging.min_speed_mps, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.side_merging.same_direction_heading_deg") {
-    return ApplyDouble(key, value, &side_merging.same_direction_heading_deg,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_merging.consecutive_frames") {
-    return ApplySize(key, value, &side_merging.consecutive_frames, line_num,
-                     error_message);
-  }
-  if (key == "classified_risk.side_merging.warning_ttc_lat_sec") {
-    return ApplyDouble(key, value, &side_merging.warning_ttc_lat_sec, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.side_merging.imminent_ttc_coll_sec") {
-    return ApplyDouble(key, value, &side_merging.imminent_ttc_coll_sec,
-                       line_num, error_message);
-  }
-
   auto &side_vru = config->classified_risk.side_vru;
   if (key == "classified_risk.side_vru.enabled") {
     return ApplyBool(key, value, &side_vru.enabled, line_num, error_message);
@@ -2230,103 +2172,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     }
     rear_fast.deviation_source_mask = static_cast<uint32_t>(parsed);
     return true;
-  }
-
-  auto &multiple_vru = config->classified_risk.multiple_vru;
-  if (key == "classified_risk.multiple_vru.enabled") {
-    return ApplyBool(key, value, &multiple_vru.enabled, line_num,
-                     error_message);
-  }
-  if (key == "classified_risk.multiple_vru.min_ego_speed_mps") {
-    return ApplyDouble(key, value, &multiple_vru.min_ego_speed_mps, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.multiple_vru.min_count") {
-    return ApplySize(key, value, &multiple_vru.min_count, line_num,
-                     error_message);
-  }
-  if (key == "classified_risk.multiple_vru.consecutive_frames") {
-    return ApplySize(key, value, &multiple_vru.consecutive_frames, line_num,
-                     error_message);
-  }
-
-  auto &vru_abnormal = config->classified_risk.vru_abnormal_behavior;
-  if (key == "classified_risk.vru_abnormal_behavior.enabled") {
-    return ApplyBool(key, value, &vru_abnormal.enabled, line_num,
-                     error_message);
-  }
-  if (key == "classified_risk.vru_abnormal_behavior.min_ego_speed_mps") {
-    return ApplyDouble(key, value, &vru_abnormal.min_ego_speed_mps, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.vru_abnormal_behavior.min_lat_speed_mps") {
-    return ApplyDouble(key, value, &vru_abnormal.min_lat_speed_mps, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.vru_abnormal_behavior.opposite_heading_deg") {
-    return ApplyDouble(key, value, &vru_abnormal.opposite_heading_deg, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.vru_abnormal_behavior.consecutive_frames") {
-    return ApplySize(key, value, &vru_abnormal.consecutive_frames, line_num,
-                     error_message);
-  }
-  if (key == "classified_risk.vru_abnormal_behavior.suppress_when_front_vru") {
-    return ApplyBool(key, value, &vru_abnormal.suppress_when_front_vru,
-                     line_num, error_message);
-  }
-
-  auto &cut_in = config->classified_risk.potential_cut_in;
-  if (key == "classified_risk.potential_cut_in.enabled") {
-    return ApplyBool(key, value, &cut_in.enabled, line_num, error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.min_ego_speed_mps") {
-    return ApplyDouble(key, value, &cut_in.min_ego_speed_mps, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.min_lat_closing_mps") {
-    return ApplyDouble(key, value, &cut_in.min_lat_closing_mps, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.lat_ttc_safety_margin_m") {
-    return ApplyDouble(key, value, &cut_in.lat_ttc_safety_margin_m, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.use_frenet_lat_ttc") {
-    return ApplyBool(key, value, &cut_in.use_frenet_lat_ttc, line_num,
-                     error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.min_inward_heading_deg") {
-    return ApplyDouble(key, value, &cut_in.min_inward_heading_deg, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.min_speed_mps") {
-    return ApplyDouble(key, value, &cut_in.min_speed_mps, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.same_direction_heading_deg") {
-    return ApplyDouble(key, value, &cut_in.same_direction_heading_deg, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.consecutive_frames") {
-    return ApplySize(key, value, &cut_in.consecutive_frames, line_num,
-                     error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.warning_ttc_lat_sec") {
-    return ApplyDouble(key, value, &cut_in.warning_ttc_lat_sec, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.warning_arrival_thw_sec") {
-    return ApplyDouble(key, value, &cut_in.warning_arrival_thw_sec, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.warning_gap_m") {
-    return ApplyDouble(key, value, &cut_in.warning_gap_m, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.potential_cut_in.imminent_ttc_coll_sec") {
-    return ApplyDouble(key, value, &cut_in.imminent_ttc_coll_sec, line_num,
-                       error_message);
   }
 
   auto &wrong_way = config->classified_risk.wrong_way_vehicle;

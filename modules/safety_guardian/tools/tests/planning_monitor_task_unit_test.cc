@@ -809,7 +809,8 @@ void FillHardSteering(double speed_mps, double yaw_rate,
   ego_model->chassis.steer_angle_valid = true;
   ego_model->chassis.steer_angle_speed_valid = true;
   ego_model->chassis.steer_angle_rad = steer_angle_deg * kDegToRad;
-  ego_model->chassis.steer_angle_speed_radps = steer_rate_dps;
+  // Chassis field is rad/s (proto); callers pass handwheel deg/s.
+  ego_model->chassis.steer_angle_speed_radps = steer_rate_dps * kDegToRad;
 }
 
 SafetyGuardianConfig MakeHardSteeringConfig() {

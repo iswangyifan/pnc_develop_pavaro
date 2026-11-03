@@ -138,19 +138,6 @@ bool RunTimes(SideSqueezeAlarmTask* task, Frame* frame, int times) {
   return true;
 }
 
-void InjectCutInEvidence(Frame* frame, uint32_t obstacle_id) {
-  RiskEvidence evidence;
-  evidence.type = RiskType::POTENTIAL_CUT_IN;
-  evidence.severity = RiskSeverity::WARNING;
-  evidence.reason = "potential_cut_in";
-  ObstacleNearDetails details;
-  details.obstacle_id = obstacle_id;
-  details.target_id = std::to_string(obstacle_id);
-  details.hit_left = true;
-  evidence.details = details;
-  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
-}
-
 void TestEgoSpeedAtOrBelowGateDoesNotLatch() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -1433,49 +1420,6 @@ void TestStaticPositiveWarningGapStillOccupancy() {
              "is_static parked hug in [0, warning_gap] should occupancy");
 }
 
-void TestSameIdCutInKeepsSqueezeLampAtTaskLevel() {
-  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
-  Frame frame = MakeFrame();
-  WorldModelObstacle obstacle;
-  obstacle.id = 51;
-  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-  obstacle.width = 2.0;
-  obstacle.region.ego_left_area = true;
-  obstacle.sl_coordinate.SL_s = 5.0;
-  obstacle.sl_coordinate.SL_l = 3.5;
-  SetLatRates(&obstacle, -0.5);
-  SetInwardHeading(&obstacle, true);
-  AddProcessed(&frame, obstacle);
-  InjectCutInEvidence(&frame, 51);
-
-  ExpectTrue(RunTimes(&task, &frame, 3), "same-id cut-in squeeze execute");
-  // Task no longer clears the lamp; ClassifiedRiskTask post-pass clears cut-in.
-  ExpectTrue(AlarmActive(frame),
-             "same-id POTENTIAL_CUT_IN must not clear squeeze at task level");
-  ExpectTrue(FindClassified(frame, RiskType::SIDE_SQUEEZE) != nullptr,
-             "SIDE_SQUEEZE evidence must still be written");
-}
-
-void TestOtherIdCutInDoesNotSuppressSqueeze() {
-  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
-  Frame frame = MakeFrame();
-  WorldModelObstacle obstacle;
-  obstacle.id = 51;
-  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-  obstacle.width = 2.0;
-  obstacle.region.ego_left_area = true;
-  obstacle.sl_coordinate.SL_s = 5.0;
-  obstacle.sl_coordinate.SL_l = 3.5;
-  SetLatRates(&obstacle, -0.5);
-  SetInwardHeading(&obstacle, true);
-  AddProcessed(&frame, obstacle);
-  InjectCutInEvidence(&frame, 99);
-
-  ExpectTrue(RunTimes(&task, &frame, 3), "other-id cut-in squeeze execute");
-  ExpectTrue(AlarmActive(frame),
-             "other-id POTENTIAL_CUT_IN must not suppress squeeze");
-}
-
 WorldModelObstacle MakeSoftTtcLeftVehicle() {
   WorldModelObstacle obstacle;
   obstacle.id = 260;
@@ -1705,8 +1649,6 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestStaticNegativeGapDoesNotOccupancy();
   deepway::safety_guardian::TestStaticAngledRearOccupancyUsesBodyClearance();
   deepway::safety_guardian::TestStaticPositiveWarningGapStillOccupancy();
-  deepway::safety_guardian::TestSameIdCutInKeepsSqueezeLampAtTaskLevel();
-  deepway::safety_guardian::TestOtherIdCutInDoesNotSuppressSqueeze();
   deepway::safety_guardian::TestFrenetLatTtcIgnoresBodyVy();
   deepway::safety_guardian::TestFrenetLatTtcUsesSlLDot();
   deepway::safety_guardian::TestBodyLatTtcWhenFrenetOff();

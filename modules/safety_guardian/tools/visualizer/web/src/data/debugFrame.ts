@@ -17,12 +17,8 @@ export type RiskType =
   | "FRONT_VRU"
   | "FRONT_BLIND_ZONE"
   | "SIDE_SQUEEZE"
-  | "SIDE_MERGING"
   | "SIDE_VRU"
   | "REAR_FAST_APPROACH"
-  | "MULTIPLE_VRU"
-  | "VRU_ABNORMAL"
-  | "POTENTIAL_CUT_IN"
   | "WRONG_WAY"
   | "PLATOON_LEAD_FCW";
 
@@ -607,12 +603,8 @@ export interface AlarmsDebug {
   front_vru_collision_warn?: boolean | null;
   front_blind_zone_warn?: boolean | null;
   side_squeeze_warn?: boolean | null;
-  side_merging_warn?: boolean | null;
   side_vru_warn?: boolean | null;
   rear_fast_approach_veh_warn?: boolean | null;
-  multiple_vru_warn?: boolean | null;
-  vru_abnormal_behavior_warn?: boolean | null;
-  potential_cut_in_warn?: boolean | null;
   wrong_way_veh_warn?: boolean | null;
   road_departure_warn?: boolean | null;
   ego_rollover_warn?: boolean | null;
@@ -644,12 +636,8 @@ export const ALARM_CHANNEL_LABELS: ReadonlyArray<{
   { key: "front_vru_collision_warn", label: "前向VRU碰撞" },
   { key: "front_blind_zone_warn", label: "前盲区目标" },
   { key: "side_squeeze_warn", label: "侧向挤压" },
-  { key: "side_merging_warn", label: "侧向汇入" },
   { key: "side_vru_warn", label: "侧向VRU" },
   { key: "rear_fast_approach_veh_warn", label: "后方快速接近" },
-  { key: "multiple_vru_warn", label: "多VRU" },
-  { key: "vru_abnormal_behavior_warn", label: "VRU异常行为" },
-  { key: "potential_cut_in_warn", label: "潜在加塞" },
   { key: "wrong_way_veh_warn", label: "逆行车辆" },
   { key: "road_departure_warn", label: "偏离道路" },
   { key: "ego_rollover_warn", label: "侧翻风险" },

@@ -526,7 +526,6 @@ bool IsForwardRiskEvidence(const RiskEvidence& evidence) {
     case RiskType::FRONT_VRU:
     case RiskType::FRONT_BLIND_ZONE:
     case RiskType::PLATOON_LEAD_FCW:
-    case RiskType::POTENTIAL_CUT_IN:
       return true;
     default:
       break;

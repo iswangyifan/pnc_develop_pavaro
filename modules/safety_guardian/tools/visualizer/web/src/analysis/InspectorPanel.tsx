@@ -888,9 +888,7 @@ function evidencePrimaryMetric(evidence: RiskEvidenceDebug): {
         unit: "m",
       };
     case "SIDE_SQUEEZE":
-    case "SIDE_MERGING":
     case "SIDE_VRU":
-    case "POTENTIAL_CUT_IN":
       return {
         label: "gap",
         value: firstFiniteMetric(evidence.gap_m, evidence.lateral_distance_m),

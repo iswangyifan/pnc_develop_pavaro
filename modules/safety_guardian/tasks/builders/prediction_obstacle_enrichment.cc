@@ -1450,7 +1450,7 @@ void EnrichPredictionObstacle(
         obstacle->vx * projection.tangent_x +
         obstacle->vy * projection.tangent_y;
     // Left-positive dl/dt: obstacle velocity along the path normal.
-    // Squeeze / cut-in lat TTC may use this instead of body-frame vel_y_rel.
+    // Squeeze lat TTC may use this instead of body-frame vel_y_rel.
     obstacle->sl_coordinate.SL_l_dot =
         obstacle->vx * (-projection.tangent_y) +
         obstacle->vy * projection.tangent_x;

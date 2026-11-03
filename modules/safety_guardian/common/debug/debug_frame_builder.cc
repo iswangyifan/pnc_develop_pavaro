@@ -317,18 +317,10 @@ std::string RiskTypeName(RiskType type) {
       return "FRONT_BLIND_ZONE";
     case RiskType::SIDE_SQUEEZE:
       return "SIDE_SQUEEZE";
-    case RiskType::SIDE_MERGING:
-      return "SIDE_MERGING";
     case RiskType::SIDE_VRU:
       return "SIDE_VRU";
     case RiskType::REAR_FAST_APPROACH:
       return "REAR_FAST_APPROACH";
-    case RiskType::MULTIPLE_VRU:
-      return "MULTIPLE_VRU";
-    case RiskType::VRU_ABNORMAL:
-      return "VRU_ABNORMAL";
-    case RiskType::POTENTIAL_CUT_IN:
-      return "POTENTIAL_CUT_IN";
     case RiskType::WRONG_WAY:
       return "WRONG_WAY";
     case RiskType::PLATOON_LEAD_FCW:
@@ -1028,14 +1020,9 @@ DebugAlarms BuildDebugAlarms(const AlarmOutput& alarms, bool emit) {
       emit && alarms.front_vru_collision_warn.active;
   debug.front_blind_zone_warn = emit && alarms.front_blind_zone_warn.active;
   debug.side_squeeze_warn = emit && alarms.side_squeeze_warn.active;
-  debug.side_merging_warn = emit && alarms.side_merging_warn.active;
   debug.side_vru_warn = emit && alarms.side_vru_warn.active;
   debug.rear_fast_approach_veh_warn =
       emit && alarms.rear_fast_approach_veh_warn.active;
-  debug.multiple_vru_warn = emit && alarms.multiple_vru_warn.active;
-  debug.vru_abnormal_behavior_warn =
-      emit && alarms.vru_abnormal_behavior_warn.active;
-  debug.potential_cut_in_warn = emit && alarms.potential_cut_in_warn.active;
   debug.wrong_way_veh_warn = emit && alarms.wrong_way_veh_warn.active;
   debug.road_departure_warn = emit && alarms.road_departure_warn.active;
   debug.ego_rollover_warn = emit && alarms.ego_rollover_warn.active;

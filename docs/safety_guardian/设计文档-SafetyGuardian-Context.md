@@ -47,7 +47,6 @@ EgoSafetyEnvelopeTask      // 内部只跑 EgoCapabilityLimitsTask
 | 下游 | 主要读 Context 的 |
 |---|---|
 | 分类预警 / 预测碰撞 | `processed_prediction_obstacles`（区域、TTC、SL、是否静态） |
-| 侧向汇入语境 | `scene_context.ramp`（APPROACH/ON） |
 | OCC 碰撞 | `processed_occ_polygons` |
 | 编队 | `PrimaryDriverModel.platoon` + 输入里的 LeadVehicles |
 | SearchSpace 横向 | `lane_lines`、`freespace`、自车预测轨迹、能力上限 |
@@ -81,7 +80,7 @@ EgoSafetyEnvelopeTask      // 内部只跑 EgoCapabilityLimitsTask
 
 topic 超时、未使能、距离为负或状态越界 → `valid=false`，任务仍成功。
 
-下游消费：`SideMergingAlarmTask` 在 `require_lane_merge_context=true`（当前默认）时，**仅**当 `scene_context.ramp` 为 `APPROACH` 或 `ON` 才允许侧向汇入告警；不读 planning/em_lanes 兜底。Active 开盒本身仍不直接读场景类型。
+下游：当前分类告警不消费 `scene_context.ramp`；Active 开盒本身仍不直接读场景类型。
 
 ### 2.3 `PrimaryDriverModelTask` — 规划 / 控制 / 自车预测轨迹
 
@@ -178,7 +177,7 @@ Context 保证「结构在、语义干净」，不保证「有碰撞」。
 - 不做 `InputHealthTask`（该类存在，但未挂进 `CreateDefaultTasks`）。
 - 默认不把仅雷达 / reserve fusion 目标送给分类预警。
 - 不把动态障碍挖出 freespace。
-- 场景 `ramp` 供侧向汇入告警消费；不直接驱动开盒 / 搜轨迹。
+- 场景 `ramp` 仍写入 `scene_context`，但当前分类告警不消费；不直接驱动开盒 / 搜轨迹。
 
 ---
 
