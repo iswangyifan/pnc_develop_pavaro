@@ -585,6 +585,26 @@ const RiskEvidence* FindBrakeEvidence(const Frame& frame) {
   return other;
 }
 
+// Match the response evidence used by StampSelectedEvidence. Do not remove
+// margins from unrelated obstacles or from stale WARNING-only triggers.
+std::string LateralSearchTriggerObstacleId(const Frame& frame) {
+  const auto* evidence = FindBrakeEvidence(frame);
+  if (evidence == nullptr || !EvidenceAtLeastImminent(*evidence) ||
+      !IsLateralSteeringRiskType(evidence->type) ||
+      evidence->type == RiskType::OCC_BODY_COLLISION) {
+    return {};
+  }
+  if (const auto* details =
+          std::get_if<ObstacleNearDetails>(&evidence->details)) {
+    return std::to_string(details->obstacle_id);
+  }
+  if (const auto* details =
+          std::get_if<ObstacleCollisionDetails>(&evidence->details)) {
+    return std::to_string(details->obstacle_id);
+  }
+  return {};
+}
+
 // severity>=IMMINENT and EvidenceDirection==FRONT (any RiskType).
 const RiskEvidence* FindImminentFrontDirectionEvidence(const Frame& frame) {
   const RiskEvidence* chosen = nullptr;
@@ -1185,9 +1205,16 @@ bool SearchFirstFeasibleLatSearch(
           frame->ego_model().PredictedTrajectory()),
       config.lateral_escape);
   debug->search_trajectory_point_count = trajectory.size();
+  const auto trigger_obstacle_id = LateralSearchTriggerObstacleId(*frame);
   const auto obstacles = FilterLateralEscapeObstaclePolygonsForSearch(
-      CollectLateralEscapeObstaclePolygons(frame->world_model(), config),
+      CollectLateralEscapeObstaclePolygons(frame->world_model(), config,
+                                           trigger_obstacle_id),
       trajectory, config.lateral_escape, config.ego_geometry);
+  if (!trigger_obstacle_id.empty()) {
+    AINFO << "lat_search unbuffered target: frame=" << frame->sequence_num()
+          << " id=" << trigger_obstacle_id
+          << " ego_buffer_m=" << config.ego_geometry.collision_buffer_m;
+  }
   debug->filtered_obstacle_polygon_count = obstacles.size();
   const auto& limits = frame->ego_model().CapabilityLimits();
   const auto deadline =
@@ -1447,7 +1474,8 @@ bool TrajectorySearchTask::SelectInitialCurrentTargetL(
       CollectLateralEscapeTrajectoryPoints(ego.PredictedTrajectory()),
       config.lateral_escape);
   const auto obstacles = FilterLateralEscapeObstaclePolygonsForSearch(
-      CollectLateralEscapeObstaclePolygons(frame.world_model(), config),
+      CollectLateralEscapeObstaclePolygons(
+          frame.world_model(), config, LateralSearchTriggerObstacleId(frame)),
       trajectory, config.lateral_escape, config.ego_geometry);
   // current_target_l is an intermediate terminal offset, bounded by the
   // current ego l and the searched target. Include both closed endpoints.

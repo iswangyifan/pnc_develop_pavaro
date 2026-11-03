@@ -301,6 +301,14 @@ std::vector<WorldModelTrajectoryPoint> BuildLateralEscapeSearchTrajectoryPoints(
 std::vector<LateralEscapeObstaclePolygon>
 CollectLateralEscapeObstaclePolygons(const WorldModel& world_model,
                                      const SafetyGuardianConfig& config) {
+  return CollectLateralEscapeObstaclePolygons(world_model, config,
+                                              std::string());
+}
+
+std::vector<LateralEscapeObstaclePolygon>
+CollectLateralEscapeObstaclePolygons(
+    const WorldModel& world_model, const SafetyGuardianConfig& config,
+    const std::string& unbuffered_prediction_id) {
   std::vector<LateralEscapeObstaclePolygon> polygons;
   for (const auto& obstacle :
        world_model.QueryProcessedPredictionObstacles()) {
@@ -311,13 +319,16 @@ CollectLateralEscapeObstaclePolygons(const WorldModel& world_model,
       debug_obstacle.collision_check_start_time_sec =
           kInitialOverlapCollisionCheckStartSec;
     }
-    const double buffer = PredictionObstacleBufferM(
-        config.prediction_obstacle_collision, obstacle);
+    debug_obstacle.source_id = std::to_string(obstacle.id);
+    const double buffer =
+        debug_obstacle.source_id == unbuffered_prediction_id
+            ? 0.0
+            : PredictionObstacleBufferM(config.prediction_obstacle_collision,
+                                        obstacle);
     if (!BuildObstaclePolygon(obstacle, buffer,
                               &debug_obstacle.polygon)) {
       continue;
     }
-    debug_obstacle.source_id = std::to_string(obstacle.id);
     if (!obstacle.is_static) {
       if (!obstacle.collision_prediction_cached ||
           obstacle.collision_prediction_trajectories.empty()) {

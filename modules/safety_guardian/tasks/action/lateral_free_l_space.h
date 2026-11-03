@@ -42,6 +42,9 @@ namespace safety_guardian {
 // boundaries remain free to exclude the current ego l.
 // Road boundaries and OCC guardrails extend occupied l inward by
 // boundary_buffer_m (SearchSpaceTask passes occupied_boundary_buffer_m).
+// LEFT_ROAD_BOUNDARY always bounds l from above; RIGHT_ROAD_BOUNDARY always
+// bounds l from below, even when their projected l crosses zero. Boundaries
+// without an explicit side (including OCC guardrails) use projected l's sign.
 // Additionally shift each boundary sample inward along its local normal by
 // boundary_closing_time_sec times the same-side tractor front corner's
 // positive closing speed, including yaw rotation. Zero disables this term.

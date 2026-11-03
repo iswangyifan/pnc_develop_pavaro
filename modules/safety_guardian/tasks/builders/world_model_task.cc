@@ -334,8 +334,54 @@ void AppendLeadReferenceLine(const LaneSnapshot& reference_lines,
   }
 }
 
+void AlignEmLaneLines(const pnc::EmLanes& em_lanes,
+                      const EgoModel& ego_model, std::size_t first_line,
+                      WorldModel* world_model) {
+  if (first_line == world_model->lane_lines.size()) {
+    return;
+  }
+  const auto& pose = em_lanes.em_pose();
+  if (!em_lanes.has_em_pose() || !pose.has_x() || !pose.has_y() ||
+      !pose.has_theta() || !std::isfinite(pose.x()) ||
+      !std::isfinite(pose.y()) || !std::isfinite(pose.theta()) ||
+      !ego_model.HasState()) {
+    ModelIssue issue;
+    issue.code = "EM_LANES_POSE_ALIGNMENT_UNAVAILABLE";
+    issue.reason = "Missing or invalid EM/current ego pose; lane geometry "
+                   "retained in the input frame";
+    issue.target_id = "perception_em_lanes";
+    world_model->issues.emplace_back(std::move(issue));
+    return;
+  }
+
+  // Same rigid transform as planning ReferenceLineProvider: EM vehicle frame
+  // -> world -> current ego frame. em_pose already describes the observation
+  // frame, so no velocity extrapolation or timestamp-based pose estimate is
+  // needed. Apply after cubic sampling and before boundary debug offsets.
+  const auto& ego = ego_model.State();
+  const double angle = pose.theta() - ego.world_heading;
+  const double c = std::cos(angle);
+  const double s = std::sin(angle);
+  const double ego_c = std::cos(ego.world_heading);
+  const double ego_s = std::sin(ego.world_heading);
+  const double dx = pose.x() - ego.world_x;
+  const double dy = pose.y() - ego.world_y;
+  const double tx = ego_c * dx + ego_s * dy;
+  const double ty = -ego_s * dx + ego_c * dy;
+  for (std::size_t i = first_line; i < world_model->lane_lines.size(); ++i) {
+    for (auto& point : world_model->lane_lines[i].points) {
+      const double x = point.x;
+      const double y = point.y;
+      point.x = c * x - s * y + tx;
+      point.y = s * x + c * y + ty;
+    }
+  }
+}
+
 void AppendEmLanesToWorldModel(const pnc::EmLanes& em_lanes,
+                               const EgoModel& ego_model,
                                WorldModel* world_model) {
+  const std::size_t first_line = world_model->lane_lines.size();
   for (const auto& lane_mark : em_lanes.lane_mark()) {
     const std::string id = "lane_mark_" + std::to_string(lane_mark.id());
     const std::string type = LaneMarkingTypeToString(lane_mark.type());
@@ -367,6 +413,7 @@ void AppendEmLanesToWorldModel(const pnc::EmLanes& em_lanes,
                             "perception_em_lanes.road_boundary",
                             em_lanes.right_road_boudary(),
                             em_lanes.right_road_boundary_types(), world_model);
+  AlignEmLaneLines(em_lanes, ego_model, first_line, world_model);
 }
 
 bool IsFinite(double value) { return std::isfinite(value); }
@@ -937,7 +984,8 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
                                       frame->timestamp_sec(),
                                       config.topic_timeout_sec);
   if (em_lanes_fresh) {
-    AppendEmLanesToWorldModel(input_snapshot.em_lane_snapshot, world_model);
+    AppendEmLanesToWorldModel(input_snapshot.em_lane_snapshot, *ego_model,
+                             world_model);
     if (config.debug_road_boundary_offset_enabled) {
       OffsetRoadBoundaryLines(config.debug_road_boundary_left_offset_m,
                               config.debug_road_boundary_right_offset_m,

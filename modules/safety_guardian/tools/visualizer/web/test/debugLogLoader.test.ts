@@ -75,4 +75,26 @@ assert.equal(
   1.5,
 );
 
+const freeL = {
+  valid: true,
+  occupied: [{ l_min: -6, l_max: 0.901 }],
+  passable: [{ l_min: 0.901, l_max: 6 }],
+  lat_search_space: [{ l_min: 2.376, l_max: 4.525 }],
+};
+for (const fields of [
+  { search_space: { lateral_free_l: freeL } },
+  { lateral_free_l: freeL },
+]) {
+  const [frame] = parseDebugJsonl(JSON.stringify({
+    schema: "safety_guardian.debug_frame.v2",
+    frame_index: 10,
+    timestamp_sec: 6,
+    ...fields,
+  }));
+  // Same canonical-first lookup used by the search-space drawing layer.
+  const displayed = frame.search_space?.lateral_free_l ?? frame.lateral_free_l;
+  assert.deepEqual(displayed?.passable, freeL.passable);
+  assert.deepEqual(displayed?.lat_search_space, freeL.lat_search_space);
+}
+
 console.log("debug log compatibility tests passed");

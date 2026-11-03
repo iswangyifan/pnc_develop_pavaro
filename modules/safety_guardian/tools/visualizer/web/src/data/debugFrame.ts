@@ -1169,7 +1169,7 @@ export interface SafetyGuardianDebugFrame {
   world_model?: WorldModelStatsDebug;
   lateral_escape?: LateralEscapeDebug;
   search_space?: SearchSpaceDebug;
-  /** Top-level free-l copy (also nested under search_space). */
+  /** Legacy JSONL alias; current writers emit search_space.lateral_free_l only. */
   lateral_free_l?: LateralFreeLSpaceDebug | null;
   task_trace?: TaskTraceDebug[];
   capability_limits_decision?: CapabilityLimitsDecisionDebug;
