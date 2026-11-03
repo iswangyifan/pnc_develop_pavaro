@@ -766,6 +766,25 @@ ConstraintProjection::ObsKinematics ConstraintProjection::Kinematics(
   return kin;
 }
 
+double ConstraintProjection::TrustTime(
+    Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const ConstraintObstacle& obs, const ObsKinematics& kin) const {
+  // 挤压车贴在旁边、静止目标位置准、眼下就在自车路径上的，全程都信
+  // （L4-38731）。
+  if (obs.treatment.squeeze || IsStationary(obs) || kin.lat_gap <= 0.0) {
+    return std::numeric_limits<double>::infinity();
+  }
+  // 有车道线、它又没真往参考线横移的，预测线沿地图并道弯进来常是假的，少信
+  // 一段（L4-38811）。没车道线时不加这条。
+  if (approaching_ != nullptr && frame != nullptr &&
+      !frame->ego_lane_id().empty() && reference_line_info != nullptr &&
+      kin.approach_speed <= 0.0) {
+    return kCutInConfirmTime;
+  }
+  return kFarConflictTime;
+}
+
 bool ConstraintProjection::StaysAhead(const ObsKinematics& kin) const {
   // 只领先车头零点几米、斜着往里挤的还得管：至少领先一个纵向余量（L4-38629）
   if (!(kin.lon_gap[0] > kin.lon_margin) || kin.dv <= 0.0) {
@@ -1002,20 +1021,11 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   }
   const int conflict_step = std::max(out.first_step, entry_step);
 
-  // 远端才冲突、眼下不在路径上的车不绕也不刹（L4-38731）。挤压车贴在旁边，
-  // 照原样守侧；静止目标的位置是准的，照常提前避让。
-  // 2.0–2.5 s 才冲突、实际没往参考线横移的（预测线沿地图并道弯进来，车不动）
-  // 也按远处处理，真在并线的照常让（L4-38811）。没车道线时不加这条。
+  // 预测只信到 TrustTime：更晚才冲突的不绕也不刹，真逼近了每帧会重判。
   const double conflict_time = conflict_step * dt_;
-  const bool unconfirmed =
-      conflict_time >= kCutInConfirmTime && conflict_time < kFarConflictTime &&
-      approaching_ != nullptr && frame != nullptr &&
-      !frame->ego_lane_id().empty() && reference_line_info != nullptr &&
-      kin.approach_speed <= 0.0;
-  if (!out.squeeze && !IsStationary(obs) &&
-      (conflict_time >= kFarConflictTime || unconfirmed) &&
-      kin.lat_gap > 0.0) {
-    if (unconfirmed) {
+  const double trust_time = TrustTime(frame, reference_line_info, obs, kin);
+  if (conflict_time >= trust_time) {
+    if (conflict_time < kFarConflictTime) {
       ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
              << " conflicts at step " << conflict_step
              << " but is not moving toward the reference, treat as far";

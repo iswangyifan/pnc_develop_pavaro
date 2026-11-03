@@ -251,6 +251,12 @@ class ConstraintProjection {
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
       const ConstraintObstacle& obs, const std::vector<State>& X_ref) const;
 
+  // 它的预测信到第几秒：冲突晚于这个时间才出现的，按远端处理不绕也不刹。
+  double TrustTime(Frame* const frame,
+                   std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+                   const ConstraintObstacle& obs,
+                   const ObsKinematics& kin) const;
+
   // 种子在第 step 步之前按起点航向往 dir 一侧（1 左 / -1 右）横移超过
   // kSeedTowardTol。按自车量不按路量：评估里比的是谁离它更近。
   static bool SeedMovesToward(const std::vector<State>& X_ref, int step,
