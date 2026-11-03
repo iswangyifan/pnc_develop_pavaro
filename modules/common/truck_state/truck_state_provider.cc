@@ -224,14 +224,17 @@ const double TruckStateProvider::GetComfortableAcceleration() {
   return confortable_acceleration_capacity;
 }
 
-const double TruckStateProvider::GetMaxAcceleration() {
+const double TruckStateProvider::GetMaxAccelerationCapacity() {
   double speed_kph = speed() * 3.6;
   double weight_t = mass();
   double max_acceleration_capacity = acceleration_capacity_scheduler_.Interpolate(
       std::pair<double, double>(speed_kph, weight_t));
   // ADEBUG << "speed, mass, max acceletation capacity: " << speed_kph << ", " << weight_t << ", " << max_acceleration_capacity;
-  max_acceleration_capacity = std::max(max_acceleration_capacity, max_acceleration_);
   return max_acceleration_capacity;
+}
+
+const double TruckStateProvider::GetMaxAcceleration() {
+  return std::max(GetMaxAccelerationCapacity(), max_acceleration_);
 }
 
 bool TruckStateProvider::UpdateMaxAcceleration(const double value) {

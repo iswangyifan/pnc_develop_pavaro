@@ -90,7 +90,7 @@ struct ObstacleTreatment {
     kGuard,    // 不冲突：只加侧向护栏
     kPass,     // 从 side 一侧绕过
     kYield,    // 守在 side 一侧，纵向退到它后面
-    kStop,     // 横穿：纵向墙，求解器改为刹停
+    kStop,     // 横穿或绕不过去：纵向墙，求解器改为刹停
     kBlocked,  // 取不到几何：只加纵向墙
   };
   // 哪条规则定的，只进日志
@@ -118,6 +118,9 @@ struct ObstacleTreatment {
   // 挤压车要切进来：减速让它进来，横向最多守住自车此刻的位置，不补余量往
   // 另一侧躲；还并排时净距太近才让。
   bool closing = false;
+  // 一直并排挤、不切到前面的车往自车靠的横速，0 表示没在靠。墙按它外推：预测
+  // 不带横向趋势，只补当前缺口躲不开（L4-42350）。
+  double squeeze_close_speed = 0.0;
   // 冲突开始时还没到车头前面、比自车快的车：侧墙用纯横向，横向让不开不变成
   // 往后退刹车（L4-39846）
   bool faster = false;
