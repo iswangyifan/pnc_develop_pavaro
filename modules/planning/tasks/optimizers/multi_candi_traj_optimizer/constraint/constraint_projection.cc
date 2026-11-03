@@ -124,12 +124,9 @@ constexpr double kPolyReuseRearTol = 0.02;  // m
 // 车道线给障碍物让位所需的法向贴合度。再斜的墙语义是"跟在后面"，该减速。
 constexpr double kLaneYieldNormalDot = 0.9;
 
-// 自车压线起步时，把参考点收回车道内所需的时间。
-constexpr double kLaneReturnTime = 3.0;  // s
-
-// 仅用于起点已有的道路越界；不能因未来种子越界重新增加恢复余量。按种子走过
-// 的路程收回，路程取起点车速走 kRoadReturnTime 和 kRoadReturnDist 中大的：
-// 起步时几秒只走几米，车身横向挪不回来（L4-41502）。
+// 仅用于起点已有的越界（路沿、车道线）；不能因未来种子越界重新增加恢复余量。
+// 按种子走过的路程收回，路程取起点车速走 kRoadReturnTime 和 kRoadReturnDist
+// 中大的：起步时几秒只走几米，车身横向挪不回来（L4-41502）。
 constexpr double kRoadReturnTime = 2.0;   // s
 constexpr double kRoadReturnDist = 15.0;  // m
 
@@ -565,10 +562,10 @@ bool ConstraintProjection::ComputeLateralBounds(
                                                 &lane_right)) {
     return true;
   }
-  // 自车已压出车道线时起点要容得下它，再按 kLaneReturnTime 线性收回车道内。
+  // 自车已压出车道线时起点要容得下它，再和路沿起点越界同一节奏收回车道内。
   const double lane_max = lane_left - proj_sl.l();
   const double lane_min = -lane_right - proj_sl.l();
-  const double keep = 1.0 - pnc::Clamp(step * dt_ / kLaneReturnTime, 0.0, 1.0);
+  const double keep = RecoveryDecay(step);
   bounds->motion_max = std::min(
       bounds->road_max, lane_max + keep * std::max(0.0, ego_l_ - lane_max));
   bounds->motion_min = std::max(
