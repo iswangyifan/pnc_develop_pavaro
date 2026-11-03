@@ -60,6 +60,9 @@ constexpr double kHardBufferLowSpeed = 1.0;     // m/s
 constexpr double kHardBufferHighSpeed = 7.0;    // m/s
 // 角点离硬边界超过这么远就不建半平面。
 constexpr double kHardPlaneRange = 5.0;  // m
+// 判侧别时，硬边界半平面法向和参考线法向的贴合度不到它的不算：横着挪几乎
+// 碰不到它。
+constexpr double kHardLateralDot = 0.5;
 // 只取种子包围盒外扩这么多以内的边界折线。
 constexpr double kHardSearchMargin = 20.0;  // m
 
@@ -1152,6 +1155,14 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
     out.side_min = std::max(out.side_min, extra_lo);
     out.side_max = std::min(out.side_max, extra_hi);
   }
+  // 真实硬边界（路沿、护栏）也算进去：路宽层只按车道扣 0.3 m，硬边界另按车
+  // 身四角留间距，漏了它会判出一侧走得通、解却被硬边界推回障碍物（L4-41503）。
+  double hard_lo = 0.0;
+  double hard_hi = 0.0;
+  HardLateralRange(worst_idx, X_ref[worst_idx].head<2>(), bounds, &hard_lo,
+                   &hard_hi);
+  out.side_min = std::max(out.side_min, hard_lo);
+  out.side_max = std::min(out.side_max, hard_hi);
   const bool left_feasible = need_l_left <= out.side_max;
   const bool right_feasible = need_l_right >= out.side_min;
 
@@ -1326,6 +1337,11 @@ void ConstraintProjection::BuildStepConstraints(
            << avoid_dropped_min_step_ << " left@" << avoid_dropped_max_step_;
   }
 
+  // 硬边界单独一组，先按种子建，求解器再按当前轨迹重建。判侧别要用，放在
+  // 障碍物决策之前。
+  PrepareHardBoundary(reference_line_info, X_ref);
+  UpdateHardBoundaryPlanes(X_ref);
+
   Eigen::MatrixXd tx_ref(1, horizon_ + 1), ty_ref(1, horizon_ + 1);
   for (int i = 0; i <= horizon_; ++i) {
     tx_ref(0, i) = std::cos(X_ref[i](2));
@@ -1367,9 +1383,6 @@ void ConstraintProjection::BuildStepConstraints(
   }
   AppendRoadHalfPlanes(frame, reference_line_info, X_ref);
   RelaxInfeasibleSteps(X_ref);
-  // 硬边界单独一组，先按种子建，求解器再按当前轨迹重建。
-  PrepareHardBoundary(reference_line_info, X_ref);
-  UpdateHardBoundaryPlanes(X_ref);
 }
 
 double ConstraintProjection::MaxWallViolation(
@@ -1863,6 +1876,34 @@ ConstraintProjection::LateralBounds ConstraintProjection::RecoveredBounds(
   b.avoid_min -= recovery(0);
   b.avoid_max += recovery(1);
   return b;
+}
+
+void ConstraintProjection::HardLateralRange(const int step,
+                                            const Position& p_ref,
+                                            const LateralBounds& b,
+                                            double* const lo,
+                                            double* const hi) const {
+  // 参考点沿参考线法向挪 d：n·(p + d·n_ref) >= b，每条半平面给 d 一个上界或
+  // 下界。四角按这一步的航向固定，对 d 是线性的。
+  double d_lo = -std::numeric_limits<double>::infinity();
+  double d_hi = std::numeric_limits<double>::infinity();
+  if (step >= 0 && step < static_cast<int>(step_hard_planes_.size())) {
+    for (const auto& h : step_hard_planes_[step]) {
+      const double dot = h.n.dot(b.proj_normal);
+      if (std::abs(dot) < kHardLateralDot) {
+        continue;
+      }
+      const double d = (h.b - h.n.dot(p_ref)) / dot;
+      if (dot > 0.0) {
+        d_lo = std::max(d_lo, d);
+      } else {
+        d_hi = std::min(d_hi, d);
+      }
+    }
+  }
+  // 不比种子更紧，种子压着硬边界时那一侧只是不许再往外。
+  *lo = b.ref_l + std::min(0.0, d_lo);
+  *hi = b.ref_l + std::max(0.0, d_hi);
 }
 
 void ConstraintProjection::ExtraEdges(const int step, const LateralBounds& b,

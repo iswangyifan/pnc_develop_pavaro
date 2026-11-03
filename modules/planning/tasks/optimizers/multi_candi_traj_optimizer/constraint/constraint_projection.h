@@ -345,6 +345,11 @@ class ConstraintProjection {
   // 第 step 步的横向边界，路沿、车道、避让上限都放出起点恢复余量。判侧别和建
   // 路沿半平面共用。
   LateralBounds RecoveredBounds(int step) const;
+  // 真实硬边界在第 step 步允许参考点横向到达的区间（本参考线上的绝对 l），
+  // 由硬边界半平面换算。p_ref 是这一步的种子位置，b 给出它的 l 和法向。
+  void HardLateralRange(int step, const Position& p_ref,
+                        const LateralBounds& b, double* const lo,
+                        double* const hi) const;
   // 路沿多留那层的左右边，b 须来自 RecoveredBounds。
   void ExtraEdges(int step, const LateralBounds& b, double* const lo,
                   double* const hi) const;
