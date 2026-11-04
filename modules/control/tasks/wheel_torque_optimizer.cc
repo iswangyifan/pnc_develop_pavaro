@@ -269,7 +269,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       enter_urgent = true;
     }
     // Level 2: 指令跳变（规划刚更新）
-    if (acceleration_cmd - previous_acceleration_cmd_ < -1.0 &&
+    if (acceleration_cmd - previous_acceleration_cmd_ < -4.0 * FLAGS_control_period &&
         acceleration_cmd < -1.0) {
       enter_urgent = true;
     }
@@ -639,7 +639,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   if (trajectory_message_->replan_reason() == "lane_break" &&
       trajectory_message_->is_replan() &&
-      (stop_point_distance < 0.3 || (stop_point_distance < 1.3 && trajectory_message_->scenario_status().scenario_type() == pnc::ScenarioType::PLATOON_TOLL_GATE))) {
+      (stop_point_distance_remaining_ < 0.3 || (stop_point_distance_remaining_ < 1.3 && trajectory_message_->scenario_status().scenario_type() == pnc::ScenarioType::PLATOON_TOLL_GATE))) {
     is_in_lane_break_hold_mode_ = true;
 
     if (pnc::TruckStateProvider::speed() < 0.3) {
@@ -671,11 +671,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
           pnc::ScenarioType::PLATOON_TOLL_GATE
           // is_bosch_ebs
       ) {
-    min_stop_distance_ = trajectory_message_->min_stop_distance();
-    stop_point_distance = trajectory_message_->min_stop_distance() - 1.60; // 收费站偏移距离，需根据实车数据修改，停止墙距收费站窗口偏移距离
+    min_stop_distance_ = trajectory_message_->min_stop_distance();                   // 收费站规划发过来的停车点距离，-1为无效值
+    stop_point_distance_remaining_ = trajectory_message_->min_stop_distance() - 0.96; // 收费站偏移距离，需根据实车数据修改，停止墙距收费站窗口偏移距离
     double planning_latency = pnc::Time::NowInMilliSeconds() -
                               trajectory_message_->header().timestamp_sec() * 1000.0;
-    stop_point_distance -= pnc::TruckStateProvider::speed() * planning_latency / 1000.0;
+    stop_point_distance_remaining_ -= pnc::TruckStateProvider::speed() * planning_latency / 1000.0;
     double tar_speed = 0.0;
     
     bool is_stop_point_valid = false;
@@ -690,14 +690,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     if (theshold_switching_stop_point_ > 100) {
       is_stop_point_valid = true;
     }
-    ADEBUG << "Stop Point Logic: stop_point_distance=" << stop_point_distance
+    ADEBUG << "Stop Point Logic: stop_point_distance_remaining=" << stop_point_distance_remaining_
            << ", planning_latency=" << planning_latency << " ms, speed=" << pnc::TruckStateProvider::speed();
 
     if(is_stop_point_valid && preview_acceleration_reference_ < 0.1) {  // 预瞄点加速度小于0.1，才进行定点停车逻辑；防止起步被锁死 L4-36660
       const double ego_speed = pnc::TruckStateProvider::speed();
 
-      if (stop_point_distance > 0.30) {
-        double acc_exp = -(ego_speed * ego_speed) / (2.0 * stop_point_distance);
+      if (stop_point_distance_remaining_ > 0.30) {
+        double acc_exp = -(ego_speed * ego_speed) / (2.0 * stop_point_distance_remaining_);
         acc_exp = pnc::Clamp(acc_exp, -2.0, 0.0);
 
         tar_speed = ego_speed + acc_exp * FLAGS_control_period;
@@ -708,13 +708,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         acceleration_cmd_for_stop_point = pnc::Clamp(acceleration_cmd_for_stop_point, -4.0, 0.0);
         // acceleration_cmd_for_stop_point = std::min(acceleration_cmd_for_stop_point, acceleration_cmd);
 
-        ADEBUG << "Stop Point Logic: approaching, dist=" << stop_point_distance
+        ADEBUG << "Stop Point Logic: approaching, dist=" << stop_point_distance_remaining_
                << ", speed=" << ego_speed << ", acc_exp=" << acc_exp
                << ", tar_speed=" << tar_speed << ", cmd=" << acceleration_cmd_for_stop_point;
-      } else if (stop_point_distance <= 0.30) {
+      } else if (stop_point_distance_remaining_ <= 0.30) {
         if (ego_speed < 0.2) {
           acceleration_cmd_for_stop_point = -2.5;
-          ADEBUG << "Stop Point Logic: stopped, dist=" << stop_point_distance
+          ADEBUG << "Stop Point Logic: stopped, dist=" << stop_point_distance_remaining_
                 << ", speed=" << ego_speed << ", apply hold brake";
         } else {
           acceleration_cmd_for_stop_point += -0.9;
@@ -726,13 +726,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(tar_speed);
       cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acceleration_cmd_for_stop_point);
     } 
-    if (min_stop_distance_ <= 1.60 && 
+    if (stop_point_distance_remaining_ <= 0.0 && 
       // pnc::TruckStateProvider::speed() < 0.3 &&
       is_stop_point_valid) {
       acceleration_cmd_for_stop_point = std::min(acceleration_cmd_for_stop_point, -2.8);
       ADEBUG << "Stop Point Logic: adjusting brake, dist=" << min_stop_distance_ << ", cmd=" << acceleration_cmd_for_stop_point;
-      if (min_stop_distance_ < 1.5) {
-        acceleration_cmd_for_stop_point = acceleration_cmd_for_stop_point + stop_point_distance * 0.5; // min_stop_distance < 1.5时，stop_point_distance为负值，增加制动
+      if (stop_point_distance_remaining_ < -0.1) {
+        acceleration_cmd_for_stop_point = acceleration_cmd_for_stop_point + stop_point_distance_remaining_; // min_stop_distance < 1.5时，stop_point_distance_remaining为负值，增加制动
       } 
     }
     acceleration_cmd =  acceleration_cmd_for_stop_point;
