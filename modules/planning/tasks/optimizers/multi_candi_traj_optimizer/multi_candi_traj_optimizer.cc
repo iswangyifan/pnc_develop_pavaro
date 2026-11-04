@@ -56,6 +56,7 @@ void MultiCandiTrajOptimizer::Reset() {
   closing_speed_.clear();
   approaching_frames_.clear();
   approaching_speed_.clear();
+  track_ages_.clear();
   path_speed_post_optimizer_.Reset();
 }
 
@@ -90,6 +91,7 @@ bool MultiCandiTrajOptimizer::Process(
 
   UpdateClosingVehicles(frame);
   UpdateApproachingVehicles(frame);
+  UpdateTrackAges(frame);
   candidates_ = BuildCandidates(frame, reference_line_info);
   const double t_build_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
   step_start = pnc::Time::WallNowInSeconds();
@@ -496,6 +498,7 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
                                candidate.eudm_allow_cross_lane);
         solver.SetClosingVehicles(&closing_speed_);
         solver.SetApproachingVehicles(&approaching_speed_);
+        solver.SetTrackAges(&track_ages_);
         solver.set_use_consistency(use_consistency);
         success[i] = static_cast<uint8_t>(
             solver.Solve(init_state_, u_prev_init, candidate.controls,
@@ -873,6 +876,18 @@ void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
     }
   }
   closing_frames_ = std::move(frames);
+}
+
+void MultiCandiTrajOptimizer::UpdateTrackAges(Frame* const frame) {
+  TrackAges ages;
+  for (const Obstacle* obs : frame->obstacles()) {
+    if (obs == nullptr || obs->is_occ()) {
+      continue;
+    }
+    const auto it = track_ages_.find(obs->id());
+    ages[obs->id()] = (it == track_ages_.end() ? 0 : it->second) + 1;
+  }
+  track_ages_ = std::move(ages);
 }
 
 void MultiCandiTrajOptimizer::UpdateApproachingVehicles(Frame* const frame) {

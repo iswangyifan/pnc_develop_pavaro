@@ -89,6 +89,10 @@ constexpr double kFarConflictTime = 2.5;  // s
 // 按远端处理。
 constexpr double kCutInConfirmTime = 2.0;  // s
 
+// 刚出现的运动目标前几帧只信近端预测，冲突晚于此时间的先观察（L4-42536）
+constexpr int kNewTrackFrames = 3;
+constexpr double kNewTrackTrustTime = 1.0;  // s
+
 // 预测中车身侵入参考线不足此深度视为噪声，不按切入减速
 constexpr double kCutInMinDepth = 0.2;  // m
 
@@ -1004,6 +1008,15 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   }
   out.worst_step = worst_idx;
   out.depth = body_conflict ? worst_penetration : crowding;
+
+  // 刚出现的目标速度常不准，远端冲突先观察几帧，近端照常处理
+  if (!out.squeeze && out.first_step * dt_ >= kNewTrackTrustTime &&
+      IsNewTrack(obs)) {
+    out.reason = Reason::kNewTrack;
+    out.seed_overlap_step = SeedOverlapStep(obs, X_ref);
+    return out;
+  }
+
   const ObsKinematics kin = Kinematics(reference_line_info, obs, X_ref);
 
   // 车尾领先超过纵向余量、比自车快且前 3 s 不被追上：并入后在前方，不避让也不
@@ -2459,6 +2472,15 @@ bool ConstraintProjection::IsStationary(const ConstraintObstacle& obs) {
     }
   }
   return true;
+}
+
+bool ConstraintProjection::IsNewTrack(const ConstraintObstacle& obs) const {
+  if (track_ages_ == nullptr || obs.obstacle_ptr == nullptr ||
+      obs.obstacle_ptr->is_occ() || IsStationary(obs)) {
+    return false;
+  }
+  const auto it = track_ages_->find(obs.obstacle_ptr->id());
+  return it != track_ages_->end() && it->second < kNewTrackFrames;
 }
 
 double ConstraintProjection::MaxPenetration(const std::vector<State>& X) {

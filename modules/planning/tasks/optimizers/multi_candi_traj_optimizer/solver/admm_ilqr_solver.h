@@ -38,6 +38,9 @@ public:
       constraints_.SetApproachingVehicles(approaching);
     }
 
+    // 各障碍物连续出现的帧数，转给约束层
+    void SetTrackAges(const TrackAges* ages) { constraints_.SetTrackAges(ages); }
+
     // 帧间一致性开关；used_consistency 表示本次求解实际启用
     void set_use_consistency(bool use) { use_consistency_ = use; }
     bool used_consistency() const { return !prev_path_.empty(); }
