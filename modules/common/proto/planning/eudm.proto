@@ -10,6 +10,7 @@ enum EudmLonAction {
   MODERATE = 0;
   AGGRESSIVE = 1;
   CONSERVATIVE = 2;
+  BORROW = 3;
 };
 
 enum EudmLatAction {
