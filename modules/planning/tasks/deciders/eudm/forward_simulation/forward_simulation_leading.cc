@@ -94,11 +94,11 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
     constexpr double kMinLateralSpeed = 0.0;
     constexpr double kEpsL = -0.05;
 
-    // 大曲率弯道（转弯半径 ≤ 120m）下盒体几何误差大，供 not_in_front 判前过滤旁路使用（与下方 No_inlane 滤除的旁路口径一致）。
+    // 大曲率弯道（转弯半径 ≤ 500m）下盒体几何误差大，供 not_in_front 判前过滤旁路使用（与下方 No_inlane 滤除的旁路口径一致）。
     const double ego_step_kappa = initial_point.path_point().kappa();
     const double ego_step_turn_radius = std::abs(ego_step_kappa) > pnc::kMathEpsilon
         ? 1.0 / std::abs(ego_step_kappa) : std::numeric_limits<double>::max();
-    const bool ego_on_sharp_curve = ego_step_turn_radius <= 120.0;
+    const bool ego_on_sharp_curve = ego_step_turn_radius <= 500.0;
 
     bool found = false;
     double min_longi_dist = std::numeric_limits<double>::max();
@@ -911,13 +911,15 @@ void ForwardSimulation::ApplyVirtualObstacle(const DcpAction& action, const Cand
   // the candidate that demands smaller acceleration (more restrictive) wins and becomes the ego's effective leading
   // vehicle.
   const double ego_v = ego_pt.v();
-  // Project the virtual obstacle's recorded speed onto the ego's heading, so that the CACC-like
-  // desired-acceleration comparison uses only the component that actually influences the ego's longitudinal
-  // following (a side-slipping vehicle, for example, would have little effect).
+  // 虚拟障碍车的速度已在 RecordPlatoonCollision 按碰撞步 ego 航向投影定稿。
+  // （不再在此处用碰撞时刻的 theta 快照对当前推演步 ego 航向逐步投影——拐弯时 cos(Δθ)
+  // 可能变负，会造出负的虚拟前车速度，导致提前重刹。）
   const double ego_heading = ego_pt.path_point().theta();
-  const double vobs_proj_v = virtual_obstacle.v * std::cos(pnc::NormalizeAngle(virtual_obstacle.theta - ego_heading));
   const double vobs_proj_a = virtual_obstacle.a < 0.0 ? virtual_obstacle.a
                                                       : virtual_obstacle.a * std::cos(pnc::NormalizeAngle(virtual_obstacle.theta - ego_heading));
+  // 投影纵向速度下限 -0.5 m/s：投影仍为较负值时不造“假倒车前车”，把速度差项钳在可接受范围。
+  constexpr double kVobsVelLowerBound = -0.5;
+  const double vobs_v = std::fmax(virtual_obstacle.v, kVobsVelLowerBound);
   double platoon_thw;
   if (LeadVehicle::Instance()->is_valided() && !(*leading_vehicle).first.empty() &&
       (*leading_vehicle).first == LeadVehicle::Instance()->obstacle_ptr()->id()) {
@@ -938,17 +940,17 @@ void ForwardSimulation::ApplyVirtualObstacle(const DcpAction& action, const Cand
   // kPGap = 0.1 if gap > s_desired, else 0.2
   const double vobs_s_desired = platoon_safe_dist + std::fmax(0.0, ego_v * 1.0);
   const double vobs_kP = (gap > vobs_s_desired) ? 0.1 : 0.2;
-  const double vobs_kV = (ego_v > vobs_proj_v) ? 0.5 : 0.4;
-  const double vobs_desired_acc = vobs_kP * (gap - vobs_s_desired) + vobs_kV * (vobs_proj_v - ego_v) + 0.9 * vobs_proj_a;
+  const double vobs_kV = (ego_v > vobs_v) ? 0.5 : 0.4;
+  const double vobs_desired_acc = vobs_kP * (gap - vobs_s_desired) + vobs_kV * (vobs_v - ego_v) + 0.9 * vobs_proj_a;
   const double lead_desired_acc = compute_lead_desired_acc((*leading_vehicle).second(0), (*leading_vehicle).second(1),
       (*leading_vehicle).second(2), ego_v);
   if (vobs_desired_acc >= lead_desired_acc) return;
   leading_vehicle->first = "vobs_" + virtual_obstacle.obst_id;
-  leading_vehicle->second = LonState(gap, vobs_proj_v, vobs_proj_a);
+  leading_vehicle->second = LonState(gap, vobs_v, vobs_proj_a);
   if (FLAGS_enable_eudm_debug_print) {
     AINFO << "[EUDM/VirtualObs] apply ego leading <- " << leading_vehicle->first << " t_now=" << t_now
-          << " t_active_until=" << virtual_obstacle.t_active_until << " gap=" << gap << " v_proj="
-          << vobs_proj_v << " a=" << virtual_obstacle.a;
+          << " t_active_until=" << virtual_obstacle.t_active_until << " gap=" << gap << " v="
+          << vobs_v << " a=" << vobs_proj_a;
   }
 }
 

@@ -141,6 +141,12 @@ class ForwardSimulation {
 
   void GetSimTimeSteps(const DcpAction& action, std::vector<double>* const dt_steps);
 
+  // 社会车让行假定：把障碍 [base_index, collide_index) 的轨迹改写为以不超过
+  // kMaxYieldDecel(1 m/s²) 的匀减速恰停在碰撞前一帧位置；失败时置 reject_reason。
+  bool RewriteObstacleYieldTrajectory(EudmScenario* const scenario, const int obst_index,
+                                      const int base_index, const int collide_index,
+                                      std::string* const reject_reason);
+
   void SetEgoSimulationParams(EudmScenario* const scenario, const DcpAction& action, IdmConfigs* const idm_params,
                               PurePursuitConfigs* const pp_params);
 
@@ -203,7 +209,7 @@ class ForwardSimulation {
   static bool IsLatLonSequence(const ActionSequence& action_sequence, EudmLatAction lat_action, EudmLonAction lon_action);
 
   // Record a collision from the platoon-moderate forward sim; only the earliest collision is kept.
-  void RecordPlatoonCollision(int obst_index, int step_index, EudmScenario* const scenario);
+  void RecordPlatoonCollision(const int obst_index, const int step_index, EudmScenario* const scenario);
 
   // Build the virtual obstacle from the recorded collision;
   // called once between the moderate and conservative forward simulations.
@@ -240,7 +246,8 @@ class ForwardSimulation {
                         double perception_acc = 0.0, bool is_rear = false,
                         bool is_cacc_forward = false, bool use_path_theta = false, bool platoon_only = false,
                         const std::string& lc_avoid_target_id = "",
-                        const std::pair<std::string, LonState>* const second_leading = nullptr);
+                        const std::pair<std::string, LonState>* const second_leading = nullptr,
+                        const std::pair<std::string, LonState>* const gap_front_on_lead_line = nullptr);
 
   // Nearest social vehicle on the lane-change side (side_sign: +1 left, -1 right) by init_box;
   // distance via best_dist, nullptr if none.

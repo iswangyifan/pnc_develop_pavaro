@@ -599,6 +599,86 @@ void ForwardSimulation::GetSimTimeSteps(const DcpAction& action, std::vector<dou
   *dt_steps = steps;
 }
 
+// 刹车行程取 [0, collide-1] 全窗口（非本动作窗口），使动作衔接帧才首次可见的重叠也能参与让行假定。
+// ego/障碍轨迹按仿真步索引时间对齐，这里只重排几何位置/v/a，不改 relative_time 与数组长度。
+bool ForwardSimulation::RewriteObstacleYieldTrajectory(EudmScenario* const scenario, const int obst_index,
+                                                       const int base_index, const int collide_index,
+                                                       std::string* const reject_reason) {
+  constexpr double kMaxYieldDecel = 1.0;  // m/s^2
+  auto reject = [&](const std::string& why) {
+    if (reject_reason != nullptr) *reject_reason = why;
+    return false;
+  };
+  if (scenario == nullptr || obst_index < 0 || obst_index >= scenario->key_obstacles_size()) {
+    return reject("bad_obst_index");
+  }
+  auto* traj = scenario->mutable_key_obstacles(obst_index)->mutable_trajectory();
+  const int n = static_cast<int>(traj->size());
+  const int stop_index = collide_index - 1;
+  if (base_index < 0 || stop_index <= base_index || stop_index >= n) {
+    return reject("collide_too_early_or_out_of_range");
+  }
+  const double v0 = (*traj)[base_index].v();
+  if (v0 < 0.1) {
+    return reject("nearly_stopped");
+  }
+  // 原几何快照 + 累积弧长表。改写循环会就地覆盖 traj 中 k>=base+1 的点，插值必须读改写前的路径，
+  // 否则会读到已被覆盖的点导致几何漂移。
+  const size_t path_size = static_cast<size_t>(stop_index - base_index) + 1;
+  std::vector<pnc::PathPoint> path_pts(path_size);
+  for (int k = base_index; k <= stop_index; ++k) {
+    path_pts[k - base_index] = (*traj)[k].path_point();
+  }
+  std::vector<double> arc(path_size, 0.0);
+  for (size_t m = 1; m < path_size; ++m) {
+    arc[m] = arc[m - 1] + std::hypot(path_pts[m].x() - path_pts[m - 1].x(),
+                                     path_pts[m].y() - path_pts[m - 1].y());
+  }
+  const double dist = arc.back();
+  if (dist < 0.5) {
+    return reject("no_braking_room");
+  }
+  const double a_req = -(v0 * v0) / (2.0 * dist);
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] SOCIAL_YIELD_CALC obs="
+          << scenario->key_obstacles(obst_index).id() << " v0=" << v0 << " dist=" << dist
+          << " a_req=" << a_req << " limit=" << -kMaxYieldDecel;
+  }
+  if (a_req < -kMaxYieldDecel) {
+    return reject("harsh_decel a_req=" + std::to_string(a_req));
+  }
+  // 轨迹统一按 -kMaxYieldDecel 匀减速生成（而非反算的 a_req）：刹停距离 v0²/2 <= dist，
+  // 障碍会更早停在碰前帧后方的路径点上，让行假定更保守。
+  const double a_gen = -kMaxYieldDecel;
+  const double dist_stop = std::min(v0 * v0 / (2.0 * kMaxYieldDecel), dist);
+  const double t_base = (*traj)[base_index].relative_time();
+  const double t_stop = v0 / kMaxYieldDecel;
+  for (int k = base_index + 1; k < n; ++k) {
+    const double dt = (*traj)[k].relative_time() - t_base;
+    const bool moving = dt < t_stop;
+    const double s = moving ? std::min(v0 * dt + 0.5 * a_gen * dt * dt, dist_stop) : dist_stop;
+    const double v = moving ? std::max(0.0, v0 + a_gen * dt) : 0.0;
+    int seg = 0;
+    while (seg + 1 < static_cast<int>(arc.size()) && arc[seg + 1] < s) {
+      ++seg;
+    }
+    const double seg_len = arc[seg + 1] - arc[seg];
+    const double alpha = seg_len > pnc::kMathEpsilon ? (s - arc[seg]) / seg_len : 0.0;
+    const auto& p0 = path_pts[seg];
+    const auto& p1 = path_pts[seg + 1];
+    auto* pt = traj->Mutable(k);
+    pt->mutable_path_point()->set_x(p0.x() + alpha * (p1.x() - p0.x()));
+    pt->mutable_path_point()->set_y(p0.y() + alpha * (p1.y() - p0.y()));
+    if (seg_len > pnc::kMathEpsilon) {
+      pt->mutable_path_point()->set_theta(std::atan2(p1.y() - p0.y(), p1.x() - p0.x()));
+    }
+    pt->mutable_path_point()->set_s(p0.s() + (s - arc[seg]));
+    pt->set_v(v);
+    pt->set_a(moving ? a_gen : 0.0);
+  }
+  return true;
+}
+
 bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame* const frame, const DcpAction& action,
                                            EudmScenario* const scenario,
                                            std::vector<std::string>* front_continue_skip_ids,
@@ -659,6 +739,58 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
   if (!safety_checker_ptr_->StrictSafetyCheck(start_index, end_index, scenario, gap_rear_id,
                                               front_continue_skip_ids, &collision_hits,
                                               skip_last_half_second, &pred_path_lengths)) {
+    // // 社会车让行假定：碰撞对象非锥桶、非领航时，若它能沿原轨迹以不超过 1 m/s² 的匀减速恰停在
+    // // 碰撞前一帧位置，默认其让行：改写该轨迹后重新进入 StrictSafetyCheck 判定。
+    // // 只对 platoon-moderate 队列生效（当前动作为 PF/MODERATE）：其它候选队列（conservative/lanekeeping）
+    // // 不改写社会车轨迹，判碰即按真碰处理，走原失败路径。
+    // const std::string platoon_lead_id = (LeadVehicle::Instance()->is_valided() &&
+    //                                      LeadVehicle::Instance()->obstacle_ptr() != nullptr)
+    //     ? LeadVehicle::Instance()->obstacle_ptr()->id() : std::string();
+    // bool yield_rewrote = false;
+    // if (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && action.lon_action() == EudmLonAction::MODERATE) {
+    //   for (const auto& hit : collision_hits) {
+    //     if (hit.obst_index < 0 || hit.obst_index >= scenario->key_obstacles_size()) continue;
+    //     const auto& ko = scenario->key_obstacles(hit.obst_index);
+    //     const auto sub_type = ko.obstacle().sub_type();
+    //     if (sub_type == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
+    //         sub_type == pnc::PerceptionObstacle::ST_OTHER_CONE ||
+    //         (!platoon_lead_id.empty() && ko.id() == platoon_lead_id)) {
+    //       continue;
+    //     }
+    //     std::string reject_reason;
+    //     // 匀减速起点 = 该障碍轨迹的第一个点（整条推演窗口都有刹车行程），不是本动作窗口的 start_index。
+    //     if (RewriteObstacleYieldTrajectory(scenario, hit.obst_index, /*base_index=*/0,
+    //                                        hit.first_overlap_index, &reject_reason)) {
+    //       yield_rewrote = true;
+    //       if (FLAGS_enable_eudm_debug_print) {
+    //         AINFO << "[EUDM/ForwardSim] SOCIAL_YIELD_ASSUMPTION obs=" << ko.id()
+    //               << " collide_index=" << hit.first_overlap_index
+    //               << " ego_hits_obs=" << hit.ego_hits_obs;
+    //       }
+    //     } else if (FLAGS_enable_eudm_debug_print) {
+    //       AINFO << "[EUDM/ForwardSim] SOCIAL_YIELD_REJECT obs=" << ko.id()
+    //             << " collide_index=" << hit.first_overlap_index
+    //             << " ego_hits_obs=" << hit.ego_hits_obs << " why=" << reject_reason;
+    //     }
+    //   }
+    // }
+    // yield_rewrote = false;
+    // if (yield_rewrote) {
+    //   collision_hits.clear();
+    //   if (safety_checker_ptr_->StrictSafetyCheck(0, end_index, scenario, gap_rear_id,
+    //                                              front_continue_skip_ids, &collision_hits,
+    //                                              skip_last_half_second, &pred_path_lengths)) {
+    //     if (FLAGS_enable_eudm_debug_print) {
+    //       AINFO << "[EUDM/ForwardSim] SOCIAL_YIELD_RECHECK_PASS lat="
+    //             << EudmLatAction_Name(action.lat_action());
+    //     }
+    //     return true;
+    //   }
+    //   if (FLAGS_enable_eudm_debug_print) {
+    //     AINFO << "[EUDM/ForwardSim] SOCIAL_YIELD_RECHECK_FAIL";
+    //   }
+    //   // 重检仍碰撞：按下面原有失败路径处理（记录编队碰撞/打印轨迹/返回 false）。
+    // }
     if (record_platoon_collision) {
       for (const auto& hit : collision_hits) {
         // Only record collisions where the ego runs into the social vehicle.
@@ -736,7 +868,15 @@ void ForwardSimulation::RecordPlatoonCollision(const int obst_index, const int s
   record.theta = obst_pt.path_point().theta();
   record.length = key_obstacle.obstacle().length();
   record.width = key_obstacle.obstacle().width();
-  record.v = obst_pt.v();
+  // v 在这里（碰撞步）用同一时刻 ego_j 点的自车航向投影成沿自车纵向的分量后定稿。
+  // 原先放在 ApplyVirtualObstacle 里逐步投影：theta 是碰撞时刻快照、ego 航向随推演步变化，
+  // 拐弯时两者时间错位使 cos(Δθ) 可能变负，虚拟前车速度成负值，导致提前重刹。
+  const double vobs_proj_cos =
+      (ego_j >= 0 && ego_j < static_cast<int>(ego_traj.size()))
+          ? std::cos(pnc::NormalizeAngle(obst_pt.path_point().theta() - ego_traj[ego_j].path_point().theta()))
+          : 1.0;
+  // 投影纵向速度下限限幅（-0.5 m/s）放在 ApplyVirtualObstacle 消费处。
+  record.v = obst_pt.v() * vobs_proj_cos;
   record.a = obst_pt.a();
   record.obs_traj.assign(obst_traj.begin(), obst_traj.end());
   platoon_moderate_collision_ = record;
@@ -946,6 +1086,48 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
   ApplyGapBasedPlanning(gap_front_id, gap_rear_id, gap_lane_id, target_path, init_state, target_ref_line, action,
                         scenario, frame, &path_ptr, &lat_track_offset_, leading_vehicle, ego_blocker);
 
+  // gap front 为社会车（非领航车）时：把该车投影到领航车目标车道参考线(lead_vehicle_target_lane_id_)上，
+  // 构成“类 second_leading”的前车态(s=该车前缘到自车后缘的纵向距离, v/a=该车当前值)，交给 ego CACC
+  // 额外取 min —— 编队在领航车道走廊内纵向不越过该 gap 前车。
+  std::pair<std::string, LonState> gap_front_on_lead_line;
+  {
+    const std::string gf_lead_id = (LeadVehicle::Instance()->is_valided() &&
+                                    LeadVehicle::Instance()->obstacle_ptr() != nullptr)
+        ? LeadVehicle::Instance()->obstacle_ptr()->id() : std::string();
+    // gap front 已是 ego 主前车或次近前车时，其约束已由主/次近 CACC 项（含取 min）覆盖，不再重复构建第三条；
+    // 领航车本身同理（gf_lead_id）。
+    const std::string gf_second_id = (ego_second_leading_id != nullptr) ? *ego_second_leading_id : std::string();
+    if (!gap_front_id.empty() && gap_front_id != gf_lead_id &&
+        gap_front_id != leading_vehicle.first && gap_front_id != gf_second_id &&
+        !lead_vehicle_target_lane_id_.empty()) {
+      auto lead_lane_ref_line = frame->FindReferenceLineInfoById(lead_vehicle_target_lane_id_);
+      const ObstacleInfo* gf_obs = nullptr;
+      for (const auto& gf_kv : obstacle_groups_) {
+        for (const auto& obs : gf_kv.second) {
+          if (!obs.is_ego && obs.obst_id == gap_front_id) { gf_obs = &obs; break; }
+        }
+        if (gf_obs != nullptr) break;
+      }
+      if (lead_lane_ref_line != nullptr && gf_obs != nullptr) {
+        const pnc::Box2d gf_ego_box = pnc::TruckStateProvider::is_trailer_jointed()
+            ? pnc::TruckHelper::TractorTrailerBox(initial_point.path_point())
+            : pnc::TruckHelper::TractorBox(initial_point.path_point());
+        SLBoundary gf_ego_sl;
+        SLBoundary gf_sl;
+        if (lead_lane_ref_line->reference_line().GetSLBoundaryFast(gf_ego_box, &gf_ego_sl) &&
+            lead_lane_ref_line->reference_line().GetSLBoundaryFast(gf_obs->bounding_box, &gf_sl)) {
+          const double gf_longi = std::max(0.0, gf_sl.start_s() - gf_ego_sl.end_s());
+          gap_front_on_lead_line = std::make_pair(gap_front_id, LonState(gf_longi, gf_obs->pt.v(), gf_obs->pt.a()));
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] GAP_FRONT_ON_LEAD_LINE id=" << gap_front_id << " lane="
+                  << lead_vehicle_target_lane_id_ << " (s,v,a)=" << gf_longi << "," << gf_obs->pt.v()
+                  << "," << gf_obs->pt.a();
+          }
+        }
+      }
+    }
+  }
+
   // Platoon-following: decide whether the second nearest leading vehicle is considered at all. When the ego hugs
   // the leader's history trajectory (|l| < 0.4m at the init point, no gap lateral offset applied) and the second
   // leader's box projection on that trajectory (its |start_l|/|end_l| interval's nearest distance to l=0: 0 when
@@ -1001,7 +1183,8 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
                         leading_vehicle.first, /*perception_acc=*/0.0,
                         /*is_rear=*/false, /*is_cacc_forward=*/false, /*use_path_theta=*/true,
                         /*platoon_only=*/platoon_only, /*lc_avoid_target_id=*/lc_avoid_target_id,
-                        /*second_leading=*/&second_lead)) return false;
+                        /*second_leading=*/&second_lead,
+                        /*gap_front_on_lead_line=*/&gap_front_on_lead_line)) return false;
 
   CandidateTrajectoryPoint next_point;
   auto* path_pt = next_point.mutable_path_point();

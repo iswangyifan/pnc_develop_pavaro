@@ -64,7 +64,8 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
                                          bool is_rear, bool is_cacc_forward,
                                          bool use_path_theta, bool platoon_only,
                                          const std::string& lc_avoid_target_id,
-                                         const std::pair<std::string, LonState>* const second_leading) {
+                                         const std::pair<std::string, LonState>* const second_leading,
+                                         const std::pair<std::string, LonState>* const gap_front_on_lead_line) {
   double desired_acc = 0.0;
   // Cache ego speed to avoid repeated Eigen element access.
   const double v = init_state(3);
@@ -179,6 +180,26 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
       } else {
         desired_acc = std::min(desired_acc, second_acc);
       }
+    }
+    // gap front 为社会车时（上游按领航目标车道线算好其“前车态”）：用编队 thw/安全距离口径再解一条 CACC
+    // 减速度，与当前结果取 min —— 编队在领航车道走廊内纵向不越过该社会车。
+    if (gap_front_on_lead_line != nullptr && !gap_front_on_lead_line->first.empty()) {
+      const LonState& gf_state = gap_front_on_lead_line->second;
+      CACCParameters gf_cacc_params = cacc_params;
+      gf_cacc_params.desired_velocity = std::min(idm_params.desired_velocity(), gf_state(1));
+      CACCController cacc_gf;
+      cacc_gf.Init(gf_cacc_params);
+      const double gf_thw = PlatoonInstruction::Instance()->command().time_headway();
+      const double gf_safe = PlatoonInstruction::Instance()->command().min_safe_following_distance();
+      const double gf_s_desired = gf_safe + std::fmax(0.0, v * gf_thw);
+      const double gf_acc = cacc_gf.ComputeAcceleration(v, gf_state(1), 0.0, gf_state(0), gf_s_desired,
+                                                        gf_state(2), gf_cacc_params.desired_velocity);
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] EGO_CACC_GAP_FRONT id=" << gap_front_on_lead_line->first
+              << " leadline(s,v,a)=" << gf_state(0) << "," << gf_state(1) << "," << gf_state(2)
+              << " s_desired=" << gf_s_desired << " gf_acc=" << gf_acc << " primary_acc=" << desired_acc;
+      }
+      desired_acc = std::min(desired_acc, gf_acc);
     }
     // Anti-second-start
     if (leading_state(1) < 0.1 && leading_state(2) < 0.0001 && leading_state(0) <= safe_distance) {
