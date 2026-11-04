@@ -154,21 +154,23 @@ int BuildStopDecisionAtStopLine(
     return 0;
   }
 
-  const double stop_distance =
-      -(context.stop_line_offset + kVirtualStopWallBuffer);
+  // 停止墙直接建在目标停车位置（停止线 + 偏移），后续控制链路无需额外补偿
+  const double wall_s = stop_line_s + context.stop_line_offset;
+  const double stop_distance = -kVirtualStopWallBuffer;
   ADEBUG << "Create stop wall for toll gate, id: " << stop_wall_id
          << ", stop_line_s: " << stop_line_s
          << ", stop_line_offset: " << context.stop_line_offset
+         << ", wall_s: " << wall_s
          << ", stop_distance: " << stop_distance;
 
   const auto* obstacle = frame->CreateStopObstacle(
-      reference_line_info, stop_wall_id, stop_line_s, kStopWallLength,
+      reference_line_info, stop_wall_id, wall_s, kStopWallLength,
       kStopWallWidth);
   if (!obstacle) {
     AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
     return -1;
   }
-  return planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
+  return planning::util::BuildStopDecision(obstacle, wall_s, stop_distance,
                                            reference_line_info);
 }
 

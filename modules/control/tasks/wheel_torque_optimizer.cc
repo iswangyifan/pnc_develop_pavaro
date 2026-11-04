@@ -235,21 +235,130 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     acc_kalman = out_a;
     acc_kalman = pnc::Clamp(acc_kalman, -6.0, 0.0);
   }
-  ADEBUG << "acceleration, acc_kalman: "
-         << acc_observation << ", " << acc_kalman;
+
+  double speed = pnc::TruckStateProvider::speed();
+  // urgent deceleration detection
+  double preview_acceleration_now =
+      trajectory_analyzer_
+          .QueryNearestPointByAbsoluteTime(current_control_time)
+          .second.a();
+  double preview_acceleration_0_2s =
+      trajectory_analyzer_
+          .QueryNearestPointByAbsoluteTime(current_control_time + 0.2)
+          .second.a();
+  double preview_acceleration_0_5s =
+      trajectory_analyzer_
+          .QueryNearestPointByAbsoluteTime(current_control_time + 0.6)
+          .second.a();
+  double preview_acceleration_1s =
+      trajectory_analyzer_
+          .QueryNearestPointByAbsoluteTime(current_control_time + 1.0)
+          .second.a();
+
+  // 急减工况提前识别：不等底盘反馈，基于预瞄轨迹提前施加前馈制动补偿
+  // 解决前车切入时制动响应延迟导致无法及时减速的问题
+  // 检测分层：当前匹配点 → 0.2s预瞄 → 0.5s/1s预瞄 → 指令跳变
+  // 滞回：上一帧已进入急减则用宽松退出条件，防止阈值附近振荡
+  static bool was_urgent_last_frame = false;
+  bool is_urgent_deceleration = false;
+
+  if (pnc::TruckStateProvider::speed() > 5.0 / 3.6 && acceleration_cmd < 0.0 && !is_bosch_ebs) {
+    // Level 3: 远预瞄已明确急减
+    bool enter_urgent = false;
+    if (preview_acceleration_0_5s < -2.0 && preview_acceleration_1s < -2.0) {
+      enter_urgent = true;
+    }
+    // Level 2: 指令跳变（规划刚更新）
+    if (acceleration_cmd - previous_acceleration_cmd_ < -4.0 * FLAGS_control_period &&
+        acceleration_cmd < -1.0) {
+      enter_urgent = true;
+    }
+    if (acceleration_cmd < -2.5) {
+      enter_urgent = true;
+    }
+    // Level 1: 近预瞄早期预警
+    if (preview_acceleration_now < -1.0 &&
+        preview_acceleration_0_2s < -1.5 &&
+        preview_acceleration_0_5s < -2.0) {
+      enter_urgent = true;
+    }
+    if (preview_acceleration_0_2s < -2.0) {
+      enter_urgent = true;
+    }
+    if (preview_speed_reference_ > 0.5 &&
+        preview_speed_reference_ < pnc::TruckStateProvider::speed() - 3.0 &&
+        preview_acceleration_0_2s < -1.0) {
+      enter_urgent = true;
+    }
+
+    if (enter_urgent) {
+      is_urgent_deceleration = true;
+    } else if (was_urgent_last_frame) {
+      bool should_exit = false;
+      // 条件1：车速已经降到很低，不再需要急减增强 
+      // 条件2：实际减速度已跟上指令（acc_kalman 接近0），闭环正常
+      // 条件3：加速度指令已转正（规划已切回加速）
+      // 条件4：预瞄轨迹全部回升到 -1.0 以上，不再有急减需求
+      if (pnc::TruckStateProvider::speed() < 3.0 / 3.6 ||
+          acc_kalman > -0.3 ||
+          acceleration_cmd > 0.1 ||
+          (preview_acceleration_now > -1.0 &&
+          preview_acceleration_0_2s > -1.0 &&
+          preview_acceleration_0_5s > -1.0 &&
+          preview_acceleration_1s > -1.0)) {
+        should_exit = true;
+      }
+      if (!should_exit) {
+        is_urgent_deceleration = true;  // 保持急减状态
+      }
+    }
+  }
+  was_urgent_last_frame = is_urgent_deceleration;
+
+  double urgent_boost = 0.0;
+  if (is_urgent_deceleration) {
+    // 提前制动：基于预瞄点减速度 severity 计算前馈 boost
+    // 预瞄越急，提前推越多，不等底盘反馈
+    // 同时参考 acc_kalman 做自适应上限：底盘已经滞后严重时允许更大 boost
+    double preview_decel =
+        std::min(preview_acceleration_0_5s, preview_acceleration_1s);
+    double base_boost = preview_decel * 0.4;  // 如 preview=-3.0 → base=-1.2
+    double max_allowed = pnc::Clamp(acc_kalman * 1.2, -2.5, -0.5);
+    urgent_boost = pnc::Clamp(base_boost, max_allowed, -0.3);
+    acceleration_cmd = acceleration_cmd + urgent_boost;
+    is_emergency_brake = true;
+  }
+  ADEBUG << "wheel_torque_optimizer:"
+           << "is_urgent_deceleration = " << is_urgent_deceleration
+           << "is_emergency_brake = " << is_emergency_brake
+           << "acc_kalman =" << acc_kalman
+           << "boost = " << urgent_boost
+           << "cmd_after = " << acceleration_cmd
+           << "preview_now = " << preview_acceleration_now
+           << "preview_0.2s = " << preview_acceleration_0_2s
+           << "preview_0.5s = " << preview_acceleration_0_5s
+           << "preview_1s = " << preview_acceleration_1s
+           << "preview_speed_ref = " << preview_speed_reference_;
 
   // a_kalman = a_actrual - a_cmd，if a_kalman < 0，then a_actrual < a_cmd
+  // 制动响应不足补偿：急减工况已提前加过 adaptive boost，不再重复叠加 acc_kalman
+  bool is_brake_compensation = false;
   if (pnc::TruckStateProvider::speed() > 0.3 && acceleration_cmd < 0.0 &&
       acc_kalman < -0.5 && !is_bosch_ebs && !is_decel_feedback_enabled) {
-    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(true);
-    cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acc_kalman);
+    is_brake_compensation = true;
+    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(true);
+    // cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acc_kalman);
 
     ADEBUG << "a_actrual, a_cmd: " << pnc::TruckStateProvider::acceleration()
            << ", " << pre_acceleration_cmd_;
     ADEBUG << "减速度响应不足，进行补偿: " << acc_kalman << " m/s2";
 
-    acceleration_cmd = acceleration_cmd + acc_kalman;
-
+    // 常规工况：叠加 kalman 残差作为补偿
+    if (!is_urgent_deceleration) {
+      acceleration_cmd = acceleration_cmd + acc_kalman;
+    }
+    // 急减工况：前馈 boost 已在上方施加，此处跳过 acc_kalman 叠加
+    // 但保留 EPB 逻辑——严重响应不足时仍需 EPB 辅助制动
     if (acc_kalman < -2.0) {
       ADEBUG << "减速度大于-2m/s2, 使用EPB额外制动";
       epb_request_ = pnc::EpbRequest::APPLY;
@@ -263,6 +372,9 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     cmd->mutable_vehicle_body_control()->set_epb_request(epb_request_);
   }
   ADEBUG << "final epb: " << cmd->vehicle_body_control().epb_request();
+
+  cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(is_urgent_deceleration ? 2 : is_brake_compensation ? 1 : 0);
+  cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(is_urgent_deceleration ? urgent_boost : is_brake_compensation ? acc_kalman : 0);
 
   // 2. judge enter full stop or not
   CalculateCommandByPathRemain(debug, &acceleration_cmd);
@@ -368,6 +480,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       ADEBUG << "Too close to leader vehicle";
       acceleration_cmd = std::min(-1.6, acceleration_cmd);
     }
+  }
+
+  // 急减工况二次确认：前馈补偿已在 acc_kalman 块提前施加，
+  // 此处仅标记紧急制动以影响 jerk 限制，不再重复叠加 boost
+  if (is_urgent_deceleration) {
+    is_emergency_brake = true;
   }
 
   // 5. acceleration rate limit
@@ -521,7 +639,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
   if (trajectory_message_->replan_reason() == "lane_break" &&
       trajectory_message_->is_replan() &&
-      (stop_point_distance < 0.3 || (stop_point_distance < 1.3 && trajectory_message_->scenario_status().scenario_type() == pnc::ScenarioType::PLATOON_TOLL_GATE))) {
+      (stop_point_distance_remaining_ < 0.3 || (stop_point_distance_remaining_ < 1.3 && trajectory_message_->scenario_status().scenario_type() == pnc::ScenarioType::PLATOON_TOLL_GATE))) {
     is_in_lane_break_hold_mode_ = true;
 
     if (pnc::TruckStateProvider::speed() < 0.3) {
@@ -553,11 +671,11 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
           pnc::ScenarioType::PLATOON_TOLL_GATE
           // is_bosch_ebs
       ) {
-    min_stop_distance_ = trajectory_message_->min_stop_distance();
-    stop_point_distance = trajectory_message_->min_stop_distance() - 1.60; // 收费站偏移距离，需根据实车数据修改，停止墙距收费站窗口偏移距离
+    min_stop_distance_ = trajectory_message_->min_stop_distance();                   // 收费站规划发过来的停车点距离，-1为无效值
+    stop_point_distance_remaining_ = trajectory_message_->min_stop_distance() - 0.96; // 收费站偏移距离，需根据实车数据修改，停止墙距收费站窗口偏移距离
     double planning_latency = pnc::Time::NowInMilliSeconds() -
                               trajectory_message_->header().timestamp_sec() * 1000.0;
-    stop_point_distance -= pnc::TruckStateProvider::speed() * planning_latency / 1000.0;
+    stop_point_distance_remaining_ -= pnc::TruckStateProvider::speed() * planning_latency / 1000.0;
     double tar_speed = 0.0;
     
     bool is_stop_point_valid = false;
@@ -572,14 +690,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     if (theshold_switching_stop_point_ > 100) {
       is_stop_point_valid = true;
     }
-    ADEBUG << "Stop Point Logic: stop_point_distance=" << stop_point_distance
+    ADEBUG << "Stop Point Logic: stop_point_distance_remaining=" << stop_point_distance_remaining_
            << ", planning_latency=" << planning_latency << " ms, speed=" << pnc::TruckStateProvider::speed();
 
     if(is_stop_point_valid && preview_acceleration_reference_ < 0.1) {  // 预瞄点加速度小于0.1，才进行定点停车逻辑；防止起步被锁死 L4-36660
       const double ego_speed = pnc::TruckStateProvider::speed();
 
-      if (stop_point_distance > 0.30) {
-        double acc_exp = -(ego_speed * ego_speed) / (2.0 * stop_point_distance);
+      if (stop_point_distance_remaining_ > 0.30) {
+        double acc_exp = -(ego_speed * ego_speed) / (2.0 * stop_point_distance_remaining_);
         acc_exp = pnc::Clamp(acc_exp, -2.0, 0.0);
 
         tar_speed = ego_speed + acc_exp * FLAGS_control_period;
@@ -590,13 +708,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         acceleration_cmd_for_stop_point = pnc::Clamp(acceleration_cmd_for_stop_point, -4.0, 0.0);
         // acceleration_cmd_for_stop_point = std::min(acceleration_cmd_for_stop_point, acceleration_cmd);
 
-        ADEBUG << "Stop Point Logic: approaching, dist=" << stop_point_distance
+        ADEBUG << "Stop Point Logic: approaching, dist=" << stop_point_distance_remaining_
                << ", speed=" << ego_speed << ", acc_exp=" << acc_exp
                << ", tar_speed=" << tar_speed << ", cmd=" << acceleration_cmd_for_stop_point;
-      } else if (stop_point_distance <= 0.30) {
+      } else if (stop_point_distance_remaining_ <= 0.30) {
         if (ego_speed < 0.2) {
           acceleration_cmd_for_stop_point = -2.5;
-          ADEBUG << "Stop Point Logic: stopped, dist=" << stop_point_distance
+          ADEBUG << "Stop Point Logic: stopped, dist=" << stop_point_distance_remaining_
                 << ", speed=" << ego_speed << ", apply hold brake";
         } else {
           acceleration_cmd_for_stop_point += -0.9;
@@ -608,13 +726,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(tar_speed);
       cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_two(acceleration_cmd_for_stop_point);
     } 
-    if (min_stop_distance_ <= 1.60 && 
+    if (stop_point_distance_remaining_ <= 0.0 && 
       // pnc::TruckStateProvider::speed() < 0.3 &&
       is_stop_point_valid) {
       acceleration_cmd_for_stop_point = std::min(acceleration_cmd_for_stop_point, -2.8);
       ADEBUG << "Stop Point Logic: adjusting brake, dist=" << min_stop_distance_ << ", cmd=" << acceleration_cmd_for_stop_point;
-      if (min_stop_distance_ < 1.5) {
-        acceleration_cmd_for_stop_point = acceleration_cmd_for_stop_point + stop_point_distance * 0.5; // min_stop_distance < 1.5时，stop_point_distance为负值，增加制动
+      if (stop_point_distance_remaining_ < -0.1) {
+        acceleration_cmd_for_stop_point = acceleration_cmd_for_stop_point + stop_point_distance_remaining_; // min_stop_distance < 1.5时，stop_point_distance_remaining为负值，增加制动
       } 
     }
     acceleration_cmd =  acceleration_cmd_for_stop_point;
@@ -995,6 +1113,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
 
       if (preview_point_.a() <= -1.2) {
         use_ebs_brake = true;
+      }
+
+      // 急减工况：强制启用EBS制动，跳过计数器延迟
+      if (is_urgent_deceleration) {
+        use_ebs_brake = true;
+        ADEBUG << "[UrgentDecel] force EBS brake";
       }
 
       // // 低速减速度缓冲区
