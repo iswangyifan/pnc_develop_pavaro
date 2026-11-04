@@ -72,6 +72,7 @@ bool FrontVehicleCollisionAlarmTask::Init() { return true; }
 void FrontVehicleCollisionAlarmTask::Reset() {
   consecutive_hit_frames_ = 0;
   confirmation_.Reset();
+  imminent_confirmation_.Reset();
 }
 
 bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
@@ -137,10 +138,14 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       response_time_sec);
   classified_alarm::ConfigureForwardGrade(root_config, &grade_params);
   grade_params.side_upgrade_max_ttc_sec = config.side_upgrade_max_ttc_sec;
+  grade_params.required_decel_use_current_lateral_overlap =
+      config.required_decel_use_current_lateral_overlap;
   const std::size_t required_frames =
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
                            root_config.risk.confirmation_max_gap_sec);
+  imminent_confirmation_.BeginFrame(
+      frame->timestamp_sec(), root_config.risk.confirmation_max_gap_sec);
   RiskSeverity best_severity = RiskSeverity::NONE;
   const WorldModelObstacle* best_obstacle = nullptr;
   std::vector<std::pair<const WorldModelObstacle*, RiskSeverity>> confirmed_targets;
@@ -199,8 +204,6 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
            << config.ttc_sec
            << " coll_ttc_ok=" << Yn(assessment.collision_ttc_ok) << " gap="
            << FrontHardBrakeGapM(obstacle, ego_front_offset_m)
-           << "/" << config.warning_longitudinal_distance_m
-           << " close_ok=" << Yn(assessment.close_ok)
            << " path_s=" << obstacle.collision_info.path_s
            << " vx_rel=" << obstacle.vel_x_rel
            << " driving_hit=" << Yn(assessment.driving_hit)
@@ -212,9 +215,16 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
            << " gate=" << assessment.gate << " hit=" << Yn(assessment.hit);
     if (assessment.hit) {
       raw_hit = true;
-      const RiskSeverity severity = assessment.severity;
+      RiskSeverity severity = assessment.severity;
       const bool confirmed =
           confirmation_.Observe(obstacle.id, required_frames);
+      if (severity >= RiskSeverity::IMMINENT &&
+          !imminent_confirmation_.Observe(obstacle.id, required_frames)) {
+        AINFO << "front vehicle imminent pending id=" << obstacle.id
+              << " consecutive=" << imminent_confirmation_.Count(obstacle.id)
+              << "/" << required_frames;
+        severity = RiskSeverity::WARNING;
+      }
       if (confirmed) {
         confirmed_targets.emplace_back(&obstacle, severity);
       }
@@ -228,6 +238,7 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
   }
 
   confirmation_.EndFrame();
+  imminent_confirmation_.EndFrame();
   consecutive_hit_frames_ = confirmation_.Count(hit_id);
   alarm->active = best_obstacle != nullptr;
   if (alarm->active) {

@@ -28,9 +28,6 @@ class RiskAssessmentTask : public Task {
   StagePipeline pipeline_;
   AlarmOutputHold alarm_hold_;
   ObserverEmergencyConfirm observer_emergency_confirm_;
-  // Edge state for observer_em_confirm AINFO (real-vehicle debug). Tracks the
-  // OR of ego hazard lights and lead leader_veh_safe_stop_req.
-  bool last_observer_confirm_ = false;
 };
 
 }  // namespace safety_guardian

@@ -127,17 +127,6 @@ bool InCrossingArea(const WorldModelObstacle& obstacle) {
          obstacle.region.right_crossing_area;
 }
 
-bool PassesCloseLongitudinal(const WorldModelObstacle& obstacle,
-                              double ego_front_offset_m,
-                              const FrontVruCollisionAlarmConfig& config) {
-  if (!(config.warning_longitudinal_distance_m > 0.0)) {
-    return false;
-  }
-  const double gap = FrontHardBrakeGapM(obstacle, ego_front_offset_m);
-  return std::isfinite(gap) && gap >= 0.0 &&
-         gap < config.warning_longitudinal_distance_m;
-}
-
 }  // namespace
 
 FrontVruCollisionAlarmTask::FrontVruCollisionAlarmTask(
@@ -214,10 +203,8 @@ FrontVruCollisionAlarmTask::EvaluateOpeningExempt(
 
 bool FrontVruCollisionAlarmTask::EvaluateDrivingCorridor(
     const WorldModelObstacle& obstacle,
-    const FrontVruCollisionAlarmConfig& config,
-    double ego_front_offset_m) const {
-  return PassesCollisionTtc(obstacle, config.ttc_sec) ||
-         PassesCloseLongitudinal(obstacle, ego_front_offset_m, config);
+    const FrontVruCollisionAlarmConfig& config) const {
+  return PassesCollisionTtc(obstacle, config.ttc_sec);
 }
 
 bool FrontVruCollisionAlarmTask::EvaluateCrossing(
@@ -292,6 +279,8 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       response_time_sec);
   classified_alarm::ConfigureForwardGrade(root_config, &grade_params);
   grade_params.side_upgrade_max_ttc_sec = config.side_upgrade_max_ttc_sec;
+  grade_params.required_decel_use_current_lateral_overlap =
+      config.required_decel_use_current_lateral_overlap;
   const std::size_t required_frames =
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
@@ -320,6 +309,9 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool inside_ds = classified_alarm::BumperGapInsideSafetyDist(
         obstacle, ego, ego_front_offset_m, grade_params,
         root_config.risk.imminent_safety_distance_ratio);
+    const bool independent_decel =
+        classified_alarm::HasIndependentForwardDecelRisk(
+            obstacle, ego, ego_front_offset_m, grade_params);
     if (in_corridor || in_crossing || (front_contact && collision_ttc_ok) ||
         inside_ds) {
       ++region_n;
@@ -342,8 +334,6 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       }
     }
 
-    const bool close_ok =
-        PassesCloseLongitudinal(obstacle, ego_front_offset_m, config);
     const bool corridor_lead_ok =
         classified_alarm::CrossingCollisionWithinLeadRear(
             obstacle, ego, frame->input_snapshot(), ego_path,
@@ -353,17 +343,15 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
             obstacle, ego, frame->input_snapshot(), ego_path,
             lead_bound_margin_m);
     const bool driving_hit =
-        in_corridor &&
-        EvaluateDrivingCorridor(obstacle, config, ego_front_offset_m) &&
+        in_corridor && EvaluateDrivingCorridor(obstacle, config) &&
         corridor_lead_ok;
     const bool crossing_hit =
         in_crossing && EvaluateCrossing(obstacle, config) && crossing_lead_ok;
     const bool overlap_hit =
         !in_corridor && !in_crossing && collision_ttc_ok && corridor_lead_ok;
     const bool decel_hit =
-        in_corridor &&
-        classified_alarm::HasIndependentForwardDecelRisk(
-            obstacle, ego, ego_front_offset_m, grade_params) &&
+        (in_corridor || (in_crossing && collision_ttc_ok)) &&
+        independent_decel &&
         classified_alarm::CurrentForwardTargetWithinLeadRear(
             obstacle, ego, frame->input_snapshot(), ego_path,
             lead_bound_margin_m);
@@ -376,7 +364,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     } else if (decel_hit) {
       gate = "required_decel";
     } else if (driving_hit) {
-      gate = collision_ttc_ok ? "corridor_coll_ttc" : "corridor_near";
+      gate = "corridor_coll_ttc";
     } else if (crossing_hit) {
       gate = "crossing_coll_ttc";
     } else if (overlap_hit) {
@@ -408,8 +396,6 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
           << " coll_ttc=" << obstacle.collision_info.ttc_sec << "/"
           << config.ttc_sec << " coll_ttc_ok=" << Yn(collision_ttc_ok)
           << " gap=" << FrontHardBrakeGapM(obstacle, ego_front_offset_m)
-          << "/" << config.warning_longitudinal_distance_m
-          << " close_ok=" << Yn(close_ok)
           << " path_s=" << obstacle.collision_info.path_s
           << " vx_rel=" << obstacle.vel_x_rel
           << " driving_hit=" << Yn(driving_hit)

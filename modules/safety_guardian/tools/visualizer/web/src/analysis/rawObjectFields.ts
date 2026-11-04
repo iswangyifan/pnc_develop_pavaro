@@ -524,6 +524,15 @@ export function obstacleInfoFields(
     },
     { label: "Frenet Fit", value: obstacle.frenet_fit == null ? "-" :
         `${obstacle.frenet_fit.mode}: ${obstacle.frenet_fit.reason}` },
+    { label: "YawRate Fit", value: obstacle.yaw_rate_fit == null ? "-" :
+        `${obstacle.yaw_rate_fit.valid ? "relief" : obstacle.yaw_rate_fit.reason} ω=${
+          obstacle.yaw_rate_fit.yaw_rate_radps == null ? "-" :
+            obstacle.yaw_rate_fit.yaw_rate_radps.toFixed(3)} rad/s Δψ=${
+          obstacle.yaw_rate_fit.relative_heading_deg == null ? "-" :
+            obstacle.yaw_rate_fit.relative_heading_deg.toFixed(1)}°${
+          obstacle.collision_info?.yaw_rate_relieved
+            ? ` · 排除碰撞 TTC ${obstacle.collision_info.yaw_rate_relieved_ttc_sec?.toFixed(2)}s`
+            : ""}` },
     { label: "Fit Reference", value: obstacle.frenet_fit == null ? "-" :
         `${obstacle.frenet_fit.reference_type} / ${obstacle.frenet_fit.reference_id}` },
     {

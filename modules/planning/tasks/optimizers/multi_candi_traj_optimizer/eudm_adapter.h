@@ -32,7 +32,7 @@ bool SampleEudmIsLead(const EudmTrajectory& traj, double t);
 // scenario 时间原点（自车轨迹首点）。障碍物与自车共用，保证第 k 步同一时刻。
 bool EudmTimeOrigin(const EudmScenario* scenario, double* const t0);
 
-// 取该 id 的推演轨迹，覆盖不到 t_end 返回 nullptr——半段 EUDM 半段原始预测会跳变。
+// 取该 id 的推演轨迹，覆盖不到 t_end 返回 nullptr，避免与原始预测拼接产生跳变
 const EudmTrajectory* FindEudmTrajectory(const EudmScenario* scenario,
                                          const std::string& id, double t_end);
 

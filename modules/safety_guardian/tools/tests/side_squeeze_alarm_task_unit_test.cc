@@ -49,6 +49,8 @@ SafetyGuardianConfig MakeConfig() {
   SafetyGuardianConfig config;
   config.classified_risk.side_squeeze.enabled = true;
   config.classified_risk.side_squeeze.consecutive_frames = 3;
+  // Match shipped conf / fit-closing unit expectations (header default is 2).
+  config.classified_risk.side_squeeze.fit_closing_consecutive_frames = 3;
   config.ego_geometry.ego_half_width_m = 1.3;
   return config;
 }
@@ -136,19 +138,6 @@ bool RunTimes(SideSqueezeAlarmTask* task, Frame* frame, int times) {
     }
   }
   return true;
-}
-
-void InjectCutInEvidence(Frame* frame, uint32_t obstacle_id) {
-  RiskEvidence evidence;
-  evidence.type = RiskType::POTENTIAL_CUT_IN;
-  evidence.severity = RiskSeverity::WARNING;
-  evidence.reason = "potential_cut_in";
-  ObstacleNearDetails details;
-  details.obstacle_id = obstacle_id;
-  details.target_id = std::to_string(obstacle_id);
-  details.hit_left = true;
-  evidence.details = details;
-  frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
 }
 
 void TestEgoSpeedAtOrBelowGateDoesNotLatch() {
@@ -294,10 +283,14 @@ void TestNonPrimaryDebugObstacleCannotReachImminent() {
     obstacle.id = 540 + debug_flag;
     obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
     obstacle.width = 2.0;
+    obstacle.length = 4.0;
     obstacle.region.ego_left_area = true;
     obstacle.region.ego_left_high_risk_area = true;
     obstacle.sl_coordinate.SL_s = 5.0;
     obstacle.sl_coordinate.SL_l = 2.8;
+    // Physical box required for CurrentOverlapGap; keep non-primary debug flag.
+    obstacle.y = obstacle.sl_coordinate.SL_l;
+    obstacle.x = 5.0;
     obstacle.vel_y_rel = 0.0;
     obstacle.is_debug_obstacle = debug_flag;
     AddProcessedRaw(&frame, obstacle);
@@ -1391,6 +1384,27 @@ void TestStaticNegativeGapDoesNotOccupancy() {
              "negative occupancy gap must not squeeze");
 }
 
+void TestStaticAngledRearOccupancyUsesBodyClearance() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle = MakeObstacle(5908, false, true);
+  obstacle.is_static = true;
+  obstacle.region.ego_right_area = true;
+  obstacle.x = -2.088993;
+  obstacle.y = -3.307743;
+  obstacle.heading = -0.330517;
+  obstacle.length = 4.209579;
+  obstacle.width = 1.783083;
+  obstacle.sl_coordinate.SL_s = -2.086709;
+  obstacle.sl_coordinate.SL_l = -3.314920;
+  obstacle.sl_coordinate.path_heading = 0.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "static angled rear execute");
+  ExpectTrue(!AlarmActive(frame),
+             "SL projected width must not warn when body clearance is wide");
+}
+
 void TestStaticPositiveWarningGapStillOccupancy() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -1410,49 +1424,6 @@ void TestStaticPositiveWarningGapStillOccupancy() {
   ExpectTrue(RunTimes(&task, &frame, 3), "static positive-gap execute");
   ExpectTrue(AlarmActive(frame),
              "is_static parked hug in [0, warning_gap] should occupancy");
-}
-
-void TestSameIdCutInKeepsSqueezeLampAtTaskLevel() {
-  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
-  Frame frame = MakeFrame();
-  WorldModelObstacle obstacle;
-  obstacle.id = 51;
-  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-  obstacle.width = 2.0;
-  obstacle.region.ego_left_area = true;
-  obstacle.sl_coordinate.SL_s = 5.0;
-  obstacle.sl_coordinate.SL_l = 3.5;
-  SetLatRates(&obstacle, -0.5);
-  SetInwardHeading(&obstacle, true);
-  AddProcessed(&frame, obstacle);
-  InjectCutInEvidence(&frame, 51);
-
-  ExpectTrue(RunTimes(&task, &frame, 3), "same-id cut-in squeeze execute");
-  // Task no longer clears the lamp; ClassifiedRiskTask post-pass clears cut-in.
-  ExpectTrue(AlarmActive(frame),
-             "same-id POTENTIAL_CUT_IN must not clear squeeze at task level");
-  ExpectTrue(FindClassified(frame, RiskType::SIDE_SQUEEZE) != nullptr,
-             "SIDE_SQUEEZE evidence must still be written");
-}
-
-void TestOtherIdCutInDoesNotSuppressSqueeze() {
-  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
-  Frame frame = MakeFrame();
-  WorldModelObstacle obstacle;
-  obstacle.id = 51;
-  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-  obstacle.width = 2.0;
-  obstacle.region.ego_left_area = true;
-  obstacle.sl_coordinate.SL_s = 5.0;
-  obstacle.sl_coordinate.SL_l = 3.5;
-  SetLatRates(&obstacle, -0.5);
-  SetInwardHeading(&obstacle, true);
-  AddProcessed(&frame, obstacle);
-  InjectCutInEvidence(&frame, 99);
-
-  ExpectTrue(RunTimes(&task, &frame, 3), "other-id cut-in squeeze execute");
-  ExpectTrue(AlarmActive(frame),
-             "other-id POTENTIAL_CUT_IN must not suppress squeeze");
 }
 
 WorldModelObstacle MakeSoftTtcLeftVehicle() {
@@ -1611,6 +1582,216 @@ void TestTtcFarRequiresBothInwardHeadings() {
              "TTC path outside occupancy needs body AND velocity inward");
 }
 
+WorldModelObstacle MakeWideHighRiskObstacle(uint32_t id, bool left_high_risk) {
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_high_risk_area = left_high_risk;
+  obstacle.region.ego_right_high_risk_area = !left_high_risk;
+  // gap ≈ 4.0-1.3-1.0 = 1.7 > default warning_gap(0.90) → gap path off.
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = left_high_risk ? 4.0 : -4.0;
+  obstacle.vel_y_rel = 0.0;
+  return obstacle;
+}
+
+void SeedFrameAt(Frame* frame, double time_sec, const WorldModelObstacle& obstacle,
+                 const InputSnapshot& input = InputSnapshot{}) {
+  frame->Init(static_cast<uint64_t>(time_sec * 100.0), time_sec, input);
+  auto* ego = frame->mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 5.0;
+  AddProcessed(frame, obstacle);
+}
+
+InputSnapshot MakeChassisTurnInput(bool left_on, bool right_on) {
+  InputSnapshot input;
+  input.chassis.received = true;
+  auto* body = input.chassis_snapshot.mutable_vehicle_body_info();
+  body->set_left_turn_signal(left_on);
+  body->set_right_turn_signal(right_on);
+  return input;
+}
+
+InputSnapshot MakeLeadInput(int32_t lead_id, uint32_t maneuver, bool left_signal,
+                            bool right_signal) {
+  InputSnapshot input;
+  input.lead_vehicles.received = true;
+  auto* lead = input.lead_vehicles_snapshot.add_lead_vehicles();
+  lead->set_id(lead_id);
+  lead->set_maneuver_type(maneuver);
+  auto* body = lead->mutable_vehicle_body_info();
+  body->set_left_turn_signal(left_signal);
+  body->set_right_turn_signal(right_signal);
+  return input;
+}
+
+void TestPresenceIntentOrDisabledByDefault() {
+  auto config = MakeConfig();
+  // Default presence_intent_or_enabled=false: dwell + turn-intent must stay off.
+  ExpectTrue(!config.classified_risk.side_squeeze.presence_intent_or_enabled,
+             "presence_intent_or_enabled defaults false");
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame;
+  GuardianOutput output;
+  const auto obstacle = MakeWideHighRiskObstacle(500, true);
+
+  SeedFrameAt(&frame, 0.0, obstacle, MakeChassisTurnInput(true, false));
+  ExpectTrue(task.Execute(&frame, &output), "presence-or-off seed");
+  SeedFrameAt(&frame, 5.01, obstacle, MakeChassisTurnInput(true, false));
+  ExpectTrue(task.Execute(&frame, &output), "presence-or-off dwell+signal");
+  SeedFrameAt(&frame, 5.11, obstacle, MakeChassisTurnInput(true, false));
+  ExpectTrue(task.Execute(&frame, &output), "presence-or-off hold1");
+  SeedFrameAt(&frame, 5.21, obstacle, MakeChassisTurnInput(true, false));
+  ExpectTrue(task.Execute(&frame, &output), "presence-or-off hold2");
+  ExpectTrue(!AlarmActive(frame),
+             "dwell/turn-intent must stay off when presence_intent_or disabled");
+}
+
+void TestHighRiskDwellLatchesAfterFiveSeconds() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  const auto obstacle = MakeWideHighRiskObstacle(501, true);
+  Frame frame;
+  GuardianOutput output;
+
+  SeedFrameAt(&frame, 0.0, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell t=0 execute");
+  ExpectTrue(!AlarmActive(frame), "dwell must not latch at t=0");
+
+  SeedFrameAt(&frame, 5.01, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell t=5.01 execute");
+  SeedFrameAt(&frame, 5.11, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell t=5.11 execute");
+  SeedFrameAt(&frame, 5.21, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell t=5.21 execute");
+  ExpectTrue(AlarmActive(frame),
+             "same-id high-risk dwell >5s must latch WARNING");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
+             "dwell left HR must light left_warn");
+}
+
+void TestHighRiskDwellResetsWhenLeavingHighRisk() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  auto obstacle = MakeWideHighRiskObstacle(502, true);
+  Frame frame;
+  GuardianOutput output;
+
+  SeedFrameAt(&frame, 0.0, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset seed execute");
+  SeedFrameAt(&frame, 3.0, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset mid execute");
+
+  obstacle.region.ego_left_high_risk_area = false;
+  SeedFrameAt(&frame, 3.5, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset leave HR execute");
+
+  obstacle.region.ego_left_high_risk_area = true;
+  SeedFrameAt(&frame, 4.0, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset reenter execute");
+  SeedFrameAt(&frame, 8.5, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset 4.5s after reenter");
+  SeedFrameAt(&frame, 8.6, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset hold1");
+  SeedFrameAt(&frame, 8.7, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset hold2");
+  ExpectTrue(!AlarmActive(frame),
+             "leaving high-risk must reset dwell timer");
+
+  SeedFrameAt(&frame, 9.1, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset past5 execute");
+  SeedFrameAt(&frame, 9.2, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset past5 hold1");
+  SeedFrameAt(&frame, 9.3, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset past5 hold2");
+  ExpectTrue(AlarmActive(frame),
+             "dwell must latch after >5s continuous from reentry");
+}
+
+void TestHighRiskDwellDoesNotInheritAcrossIds() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame;
+  GuardianOutput output;
+
+  SeedFrameAt(&frame, 0.0, MakeWideHighRiskObstacle(503, true));
+  ExpectTrue(task.Execute(&frame, &output), "dwell-id A seed");
+  SeedFrameAt(&frame, 4.5, MakeWideHighRiskObstacle(503, true));
+  ExpectTrue(task.Execute(&frame, &output), "dwell-id A mid");
+  SeedFrameAt(&frame, 5.0, MakeWideHighRiskObstacle(504, true));
+  ExpectTrue(task.Execute(&frame, &output), "dwell-id B enter");
+  SeedFrameAt(&frame, 5.1, MakeWideHighRiskObstacle(504, true));
+  ExpectTrue(task.Execute(&frame, &output), "dwell-id B hold1");
+  SeedFrameAt(&frame, 5.2, MakeWideHighRiskObstacle(504, true));
+  ExpectTrue(task.Execute(&frame, &output), "dwell-id B hold2");
+  ExpectTrue(!AlarmActive(frame),
+             "new obstacle id must not inherit prior dwell time");
+}
+
+void TestTurnIntentWithSameSideHighRiskLatches() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;  // disable
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame;
+  const auto obstacle = MakeWideHighRiskObstacle(510, true);
+  SeedFrameAt(&frame, 1.0, obstacle, MakeChassisTurnInput(true, false));
+  ExpectTrue(RunTimes(&task, &frame, 3), "ego left signal + left HR execute");
+  ExpectTrue(AlarmActive(frame),
+             "ego left turn + left high-risk vehicle must latch");
+  ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
+             "signal_hr left must light left_warn");
+}
+
+void TestTurnIntentOppositeSideDoesNotLatch() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame;
+  SeedFrameAt(&frame, 1.0, MakeWideHighRiskObstacle(511, true),
+              MakeChassisTurnInput(false, true));
+  ExpectTrue(RunTimes(&task, &frame, 3), "right signal + left HR execute");
+  ExpectTrue(!AlarmActive(frame),
+             "opposite-side turn intent must not latch squeeze");
+}
+
+void TestLeadTurnSignalWithSameSideHighRiskLatches() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame;
+  SeedFrameAt(&frame, 1.0, MakeWideHighRiskObstacle(512, false),
+              MakeLeadInput(7, 0, false, true));
+  ExpectTrue(RunTimes(&task, &frame, 3), "lead right signal + right HR execute");
+  ExpectTrue(AlarmActive(frame),
+             "lead right turn + right high-risk vehicle must latch");
+}
+
+void TestLeadLaneChangeWithSameSideHighRiskLatches() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame;
+  // maneuver 3 = left change
+  SeedFrameAt(&frame, 1.0, MakeWideHighRiskObstacle(513, true),
+              MakeLeadInput(9, 3, false, false));
+  ExpectTrue(RunTimes(&task, &frame, 3), "lead LC left + left HR execute");
+  ExpectTrue(AlarmActive(frame),
+             "lead left LC maneuver + left high-risk vehicle must latch");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -1682,9 +1863,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestSameDirClosingStillSqueezesWithEgo();
   deepway::safety_guardian::TestStaticResidualVyDoesNotTtc();
   deepway::safety_guardian::TestStaticNegativeGapDoesNotOccupancy();
+  deepway::safety_guardian::TestStaticAngledRearOccupancyUsesBodyClearance();
   deepway::safety_guardian::TestStaticPositiveWarningGapStillOccupancy();
-  deepway::safety_guardian::TestSameIdCutInKeepsSqueezeLampAtTaskLevel();
-  deepway::safety_guardian::TestOtherIdCutInDoesNotSuppressSqueeze();
   deepway::safety_guardian::TestFrenetLatTtcIgnoresBodyVy();
   deepway::safety_guardian::TestFrenetLatTtcUsesSlLDot();
   deepway::safety_guardian::TestBodyLatTtcWhenFrenetOff();
@@ -1696,6 +1876,14 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestFitClosingRaisesImminent();
   deepway::safety_guardian::TestFitClosingGates();
   deepway::safety_guardian::TestFitClosingResetsOnMiss();
+  deepway::safety_guardian::TestPresenceIntentOrDisabledByDefault();
+  deepway::safety_guardian::TestHighRiskDwellLatchesAfterFiveSeconds();
+  deepway::safety_guardian::TestHighRiskDwellResetsWhenLeavingHighRisk();
+  deepway::safety_guardian::TestHighRiskDwellDoesNotInheritAcrossIds();
+  deepway::safety_guardian::TestTurnIntentWithSameSideHighRiskLatches();
+  deepway::safety_guardian::TestTurnIntentOppositeSideDoesNotLatch();
+  deepway::safety_guardian::TestLeadTurnSignalWithSameSideHighRiskLatches();
+  deepway::safety_guardian::TestLeadLaneChangeWithSameSideHighRiskLatches();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

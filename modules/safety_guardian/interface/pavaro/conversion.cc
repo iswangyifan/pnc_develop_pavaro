@@ -463,17 +463,9 @@ bool SafetyGuardianConversion(
       emit_alarms && alarms.front_blind_zone_warn.active);
   alarm_msg->set_side_squeeze_warn(
       emit_alarms && alarms.side_squeeze_warn.active);
-  alarm_msg->set_side_merging_warn(
-      emit_alarms && alarms.side_merging_warn.active);
   alarm_msg->set_side_vru_warn(emit_alarms && alarms.side_vru_warn.active);
   alarm_msg->set_rear_fast_approach_veh_warn(
       emit_alarms && alarms.rear_fast_approach_veh_warn.active);
-  alarm_msg->set_multiple_vru_warn(emit_alarms &&
-                                  alarms.multiple_vru_warn.active);
-  alarm_msg->set_vru_abnormal_behavior_warn(
-      emit_alarms && alarms.vru_abnormal_behavior_warn.active);
-  alarm_msg->set_potential_cut_in_warn(
-      emit_alarms && alarms.potential_cut_in_warn.active);
   alarm_msg->set_wrong_way_veh_warn(emit_alarms &&
                                    alarms.wrong_way_veh_warn.active);
   alarm_msg->set_road_departure_warn(emit_alarms &&

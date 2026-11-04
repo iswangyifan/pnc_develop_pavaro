@@ -715,20 +715,6 @@ TrajectoryTrackingControl LateralTracker::Evaluate(
   control.steering_rate_clamped =
       std::fabs(rate_limited - limited_steering_deg) > geom::kEpsilon;
   limited_steering_deg = rate_limited;
-  // ELKA publishes a lane-keeping correction, not a full lateral-escape
-  // maneuver. One first-order lag keeps the override from stepping between
-  // frames while the shared speed-scheduled rate table still bounds it.
-  const bool smooth_elka =
-      is_elka && has_previous_command_ &&
-      std::isfinite(elka_config.publish_steer_filter_sec) &&
-      elka_config.publish_steer_filter_sec > geom::kEpsilon &&
-      std::isfinite(rate_limit_origin_deg);
-  if (smooth_elka) {
-    const double alpha =
-        rate_dt / (elka_config.publish_steer_filter_sec + rate_dt);
-    limited_steering_deg = rate_limit_origin_deg +
-        alpha * (limited_steering_deg - rate_limit_origin_deg);
-  }
   const double steering_rate_degps =
       (limited_steering_deg - rate_limit_origin_deg) / rate_dt;
 

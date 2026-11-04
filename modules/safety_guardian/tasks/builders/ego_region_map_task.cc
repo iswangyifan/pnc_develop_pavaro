@@ -15,6 +15,7 @@
 
 #include "common/config/safety_guardian_config.h"
 #include "common/ego/ego_model.h"
+#include "common/ego/trailer_signal_resolver.h"
 #include "common/geometry/geometry2d.h"
 #include "common/types/ego_state.h"
 #include "common/types/trajectory_point.h"
@@ -724,17 +725,15 @@ bool ResolveTrailerBody(const Frame& frame, const EgoRegionMapConfig& config,
   if (trailer_body == nullptr || articulation_rad == nullptr) {
     return false;
   }
+  (void)config;
   if (!trailer_config.enabled) {
     return false;
   }
-  const auto& input = frame.input_snapshot();
-  const auto& trailer = input.trailer_detection_snapshot;
-  const auto& topic = input.trailer_detection;
-  if (!trailer.valid() || !topic.received || !geom::IsFinite(trailer.theta())) {
+  const auto& ego_model = frame.ego_model();
+  if (!ego_model.HasChassis() || !ego_model.Chassis().trailer_jointed) {
     return false;
   }
-  if (frame.timestamp_sec() - topic.last_receive_time_sec >
-      config.trailer_freshness_sec) {
+  if (!ego_model.HasTrailerArticulation() && !ego_model.HasTrailerHeading()) {
     return false;
   }
 
@@ -743,9 +742,14 @@ bool ResolveTrailerBody(const Frame& frame, const EgoRegionMapConfig& config,
   const geom::Point2D hitch{
       ego.loc_x - trailer_config.tractor_rear_axle_to_hitch_m * cos_h,
       ego.loc_y - trailer_config.tractor_rear_axle_to_hitch_m * sin_h};
-  *articulation_rad = trailer.theta();
+  const double articulation =
+      ego_model.HasTrailerArticulation() ? ego_model.TrailerArticulationRad()
+                                         : 0.0;
+  *articulation_rad = articulation;
   const double trailer_heading =
-      geom::NormalizeAngle(ego.loc_heading + trailer.theta());
+      ego_model.HasTrailerHeading()
+          ? ego_model.TrailerHeading()
+          : geom::NormalizeAngle(ego.loc_heading + articulation);
   trailer_body->reference = {
       hitch.x - trailer_config.hitch_to_trailer_axle_m *
                     std::cos(trailer_heading),
@@ -793,7 +797,8 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   const EgoState& ego = frame->ego_model().State();
 
   const auto& ego_geometry = injector_->internal()->config().ego_geometry;
-  const auto& trailer_config = ego_geometry.trailer;
+  const auto& trailer_config = EffectiveTrailerConfig(
+      frame->ego_model(), ego_geometry.trailer);
   EgoRegionMap* regions = &world_model->ego_region_map;
 
   VehicleBodyPose tractor;

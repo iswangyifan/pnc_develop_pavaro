@@ -17,34 +17,32 @@
 namespace deepway {
 namespace planning {
 
-// 挑出本候选需要建约束的障碍物，并采样它们的逐步预测。先过语义规则（领航车、
-// 已决策跟停、对向车…）再过几何规则，几何这层只丢能证明够不着的，判不准就放行。
+// 选出本候选需建约束的障碍物并采样逐步预测。先按语义规则（领航车、对向车等）
+// 筛选，再按几何规则剔除确定不相关的，无法判定的保留。
 class ObstacleSelector {
  public:
   ObstacleSelector() = default;
   ~ObstacleSelector() = default;
 
-  void Init(const std::shared_ptr<PlanningInternal>& internal,
-            const MultiCandiTrajOptimizerConfig& config);
+  void Init(const MultiCandiTrajOptimizerConfig& config);
 
   // scenario 非空时命中的障碍物改用 EUDM 推演的轨迹，并放行后方目标。
   void SetEudmScenario(const EudmScenario* scenario) {
     eudm_scenario_ = scenario;
   }
 
-  // conflict_range 由调用方给：预筛半径从下游建墙窗口反推，同源才不会漏。
+  // conflict_range 由调用方按建墙窗口给出，保证预筛与建墙同源
   bool Select(Frame* const frame,
               std::shared_ptr<ReferenceLineInfo> const reference_line_info,
               const std::vector<State>& X_ref, double conflict_range,
               std::vector<ConstraintObstacle>* const selected);
 
-  // 车头在自车后轴之后，或起始横向离自车超过 9 m 的目标，预测只信前一段。
-  // obs 须取自 ref_line_info 的 path_decision；约束和评价都按这个判。
+  // 车头在自车后轴之后或起始横向距离超过 9 m 的目标，只信前一段预测。obs 须取自
+  // ref_line_info 的 path_decision。
   static bool UseShortPrediction(const ReferenceLineInfo& ref_line_info,
                                  const Obstacle& obs, const State& ego);
 
-  // 原始预测第 t 秒的位姿。超过预测末点 pred_end 后，从上一步 prev 按它的速度
-  // 匀速外推 dt。
+  // 原始预测第 t 秒的位姿，超过末点 pred_end 后从 prev 按其速度匀速外推 dt
   static State RawPredictionAt(const Obstacle& obs, double t, double dt,
                                double pred_end, const State* prev);
 
@@ -52,7 +50,7 @@ class ObstacleSelector {
   double pred_t0() const { return pred_t0_; }
 
  private:
-  // path_decision 的领航车是预测流拷贝，is_lead_vehicle_ 为 false，只能按 id 比。
+  // path_decision 中的领航车是预测流拷贝，is_lead_vehicle_ 为 false，只能按 id 判断
   static bool IsPlatoonLeader(const Obstacle* obs_ptr);
 
   // occ 的本体轮廓，取融合多边形。原点取轮廓重心，pose 航向取 0。
@@ -64,7 +62,7 @@ class ObstacleSelector {
   static bool PolygonBodyLocal(const Obstacle& obs,
                                std::vector<PolyPoint>* const local);
 
-  // 该障碍物在 eudm_scenario_ 里的推演轨迹。OCC 不读 prediction，直接挡掉。
+  // 该障碍物在 eudm_scenario_ 中的推演轨迹，OCC 不查
   const EudmTrajectory* FindEudmPrediction(const Obstacle* obs_ptr) const;
 
   // 这个障碍物在整个 horizon 内是否可能约束到本候选。
@@ -76,7 +74,6 @@ class ObstacleSelector {
                      std::vector<char>* const out) const;
 
  private:
-  std::shared_ptr<PlanningInternal> internal_;
   MultiCandiTrajOptimizerConfig config_;
   pnc::TruckConfig truck_config_;
   int horizon_ = 0;

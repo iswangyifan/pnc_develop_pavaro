@@ -24,6 +24,7 @@
 #include "perception_em_msgs/proto/PredictionLeadVehicles.pb.h"
 #include "perception_em_msgs/proto/PredictionObstacles.pb.h"
 #include "perception_em_msgs/proto/TrailerDetection.pb.h"
+#include "hmi_msgs/proto/HmiVehicleConfig.pb.h"
 #include "planning_msgs/proto/Planning.pb.h"
 #include "planning_msgs/proto/ReferenceLines.pb.h"
 #include "safety_guardian_msgs/proto/SafetyGuardian.pb.h"
@@ -79,6 +80,8 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
       const std::shared_ptr<perception_em_msgs::msg::OccObstacles>& msg);
   void map_mark_info_callback(
       const std::shared_ptr<map_info_msgs::msg::MapMarkInfo>& msg);
+  void hmi_vehicle_config_callback(
+      const std::shared_ptr<hmi_msgs::msg::HmiVehicleConfig>& msg);
   void virtual_prediction_callback(
       const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg);
   void TickVirtualScene(deepway::safety_guardian::InputSnapshot* snapshot,
@@ -112,6 +115,8 @@ class SafetyGuardianNode : public apollo::os::computing::Component<> {
       perception_em_msgs::msg::OccObstacles>> sub_occ_obstacles_;
   std::shared_ptr<::apollo::os::computing::Subscriber<
       map_info_msgs::msg::MapMarkInfo>> sub_map_mark_info_;
+  std::shared_ptr<::apollo::os::computing::Subscriber<
+      hmi_msgs::msg::HmiVehicleConfig>> sub_hmi_vehicle_config_;
   std::shared_ptr<::apollo::os::computing::Subscriber<
       perception_em_msgs::msg::PredictionObstacles>> sub_virtual_prediction_;
 

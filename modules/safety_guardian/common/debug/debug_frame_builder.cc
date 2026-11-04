@@ -13,6 +13,7 @@
 #include <string>
 #include <variant>
 
+#include "common/ego/trailer_signal_resolver.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/geometry2d.h"
 #include "common/input/hnp_status.h"
@@ -22,6 +23,7 @@
 #include "common/risk/risk_ordering.h"
 #include "common/safety_codriver/alarm_output.h"
 #include "common/world/prediction_obstacle_utils.h"
+#include "tasks/risk/lane_deviation_side.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -37,6 +39,7 @@ constexpr double kLeadRearAxleToHitchM = 0.3;
 // Residual EM length must look like a real trailer body, not a bobtail stub.
 constexpr double kMinLeadTrailerBodyLengthM = 5.0;
 constexpr double kEgoTrailerFreshnessSec = 1.0;
+constexpr double kRadToDeg = 180.0 / M_PI;
 
 double Nan() { return std::numeric_limits<double>::quiet_NaN(); }
 
@@ -317,18 +320,10 @@ std::string RiskTypeName(RiskType type) {
       return "FRONT_BLIND_ZONE";
     case RiskType::SIDE_SQUEEZE:
       return "SIDE_SQUEEZE";
-    case RiskType::SIDE_MERGING:
-      return "SIDE_MERGING";
     case RiskType::SIDE_VRU:
       return "SIDE_VRU";
     case RiskType::REAR_FAST_APPROACH:
       return "REAR_FAST_APPROACH";
-    case RiskType::MULTIPLE_VRU:
-      return "MULTIPLE_VRU";
-    case RiskType::VRU_ABNORMAL:
-      return "VRU_ABNORMAL";
-    case RiskType::POTENTIAL_CUT_IN:
-      return "POTENTIAL_CUT_IN";
     case RiskType::WRONG_WAY:
       return "WRONG_WAY";
     case RiskType::PLATOON_LEAD_FCW:
@@ -418,49 +413,6 @@ void AppendLaneSnapshot(const LaneSnapshot& lane_snapshot,
   }
 }
 
-std::string LaneMarkingTypeToString(uint32_t type) {
-  switch (type) {
-    case 0:
-      return "LANE_MARK_NONE";
-    case 1:
-      return "LANE_MARK_DASHED";
-    case 2:
-      return "LANE_MARK_DOUBLE_SOLID";
-    case 3:
-      return "LANE_MARK_SOLID";
-    case 4:
-      return "LANE_MARK_RIGHT_SOLID_LEFT_DASHED";
-    case 5:
-      return "LANE_MARK_LEFT_SOLID_RIGHT_DASHED";
-    case 6:
-      return "LANE_MARK_DOUBLE_WHITE_YELLOW_SOLID";
-    case 7:
-      return "LANE_MARK_DOUBLE_WHITE_YELLOW_DASHED";
-    case 9:
-      return "LANE_MARK_DOUBLE_DASHED";
-    case 10:
-      return "LANE_MARK_CURB";
-    case 11:
-      return "LANE_MARK_GUARDRAIL";
-    case 12:
-      return "LANE_MARK_VIRTUAL";
-    default:
-      return "LANE_MARK_UNKNOWN";
-  }
-}
-
-template <typename PointRange>
-std::vector<DebugPoint2D> ToDebugProtoPoints(const PointRange& points) {
-  std::vector<DebugPoint2D> debug_points;
-  debug_points.reserve(points.size());
-  for (const auto& point : points) {
-    if (geometry::IsFinite(point.x()) && geometry::IsFinite(point.y())) {
-      debug_points.push_back({point.x(), point.y()});
-    }
-  }
-  return debug_points;
-}
-
 std::string RoadBoundaryPointTypeToString(int type) {
   switch (type) {
     case 0:
@@ -480,102 +432,50 @@ std::string RoadBoundaryPointTypeToString(int type) {
   }
 }
 
-template <typename PointRange, typename TypeRange>
-void AppendRoadBoundaryLaneLine(const std::string& id, const std::string& type,
-                                const PointRange& points,
-                                const TypeRange& types,
-                                SafetyGuardianDebugFrame* debug_frame) {
-  if (debug_frame == nullptr) {
-    return;
-  }
-  std::vector<DebugPoint2D> debug_points;
-  std::vector<std::string> boundary_types;
-  debug_points.reserve(points.size());
-  boundary_types.reserve(points.size());
-  const int type_count = static_cast<int>(types.size());
-  int index = 0;
-  for (const auto& point : points) {
-    if (geometry::IsFinite(point.x()) && geometry::IsFinite(point.y())) {
-      debug_points.push_back({point.x(), point.y()});
-      const int type_value =
-          index < type_count ? static_cast<int>(types.Get(index)) : 0;
-      boundary_types.push_back(RoadBoundaryPointTypeToString(type_value));
+void AppendWorldLaneLines(const WorldModel& world_model,
+                          SafetyGuardianDebugFrame* debug_frame) {
+  // Use the exact geometry consumed by risk checks/search, including EM pose
+  // correction and optional debug offsets. Re-reading the input snapshot here
+  // would display stale observation-frame lanes at the current ego pose.
+  for (const auto& line : world_model.QueryLaneLines()) {
+    std::vector<DebugPoint2D> points;
+    std::vector<std::string> boundary_types;
+    points.reserve(line.points.size());
+    boundary_types.reserve(line.points.size());
+    bool has_boundary_types = false;
+    for (const auto& point : line.points) {
+      if (!geometry::IsFinite(point.x) || !geometry::IsFinite(point.y)) {
+        continue;
+      }
+      points.push_back({point.x, point.y});
+      has_boundary_types = has_boundary_types || point.has_boundary_type;
+      const int boundary_type =
+          point.has_boundary_type ? point.boundary_type : -1;
+      boundary_types.push_back(RoadBoundaryPointTypeToString(boundary_type));
     }
-    ++index;
-  }
-  AppendLaneLine(id, type, "perception_em_lanes.road_boundary", debug_points,
-                 debug_frame, boundary_types);
-}
-
-std::vector<DebugPoint2D> SampleCubicCurve(const pnc::CubicCurve& curve) {
-  std::vector<DebugPoint2D> points;
-  if (!geometry::IsFinite(curve.start()) ||
-      !geometry::IsFinite(curve.end()) || curve.end() <= curve.start()) {
-    return points;
-  }
-  constexpr double kSampleStepM = 1.0;
-  const std::size_t sample_count = static_cast<std::size_t>(
-      std::ceil((curve.end() - curve.start()) / kSampleStepM)) + 1;
-  points.reserve(sample_count);
-  for (std::size_t i = 0; i < sample_count; ++i) {
-    const double x = std::min(
-        static_cast<double>(curve.end()),
-        static_cast<double>(curve.start()) + i * kSampleStepM);
-    const double y = curve.c0() + curve.c1() * x + curve.c2() * x * x +
-                     curve.c3() * x * x * x;
-    if (geometry::IsFinite(x) && geometry::IsFinite(y)) {
-      points.push_back({x, y});
+    if (!has_boundary_types) {
+      boundary_types.clear();
     }
+    AppendLaneLine(line.id, line.type, line.source, points, debug_frame,
+                   boundary_types);
   }
-  return points;
-}
-
-void AppendEmLaneLines(const pnc::EmLanes& em_lanes,
-                       SafetyGuardianDebugFrame* debug_frame) {
-  for (const auto& lane_mark : em_lanes.lane_mark()) {
-    const std::string id = "lane_mark_" + IntToString(lane_mark.id());
-    const std::string type = LaneMarkingTypeToString(lane_mark.type());
-    if (lane_mark.pts_vehicle_coord_size() > 0) {
-      AppendLaneLine(id, type, "perception_em_lanes.lane_mark",
-                     ToDebugProtoPoints(lane_mark.pts_vehicle_coord()),
-                     debug_frame);
-    } else {
-      AppendLaneLine(id, type, "perception_em_lanes.lane_mark_curve",
-                     SampleCubicCurve(lane_mark.curve_vehicle_coord()),
-                     debug_frame);
-    }
-  }
-  for (const auto& lane_info : em_lanes.lane_info()) {
-    const std::string id =
-        "lane_center_" + IntToString(lane_info.lane_id());
-    if (lane_info.pts_center_size() > 0) {
-      AppendLaneLine(id, "LANE_CENTER", "perception_em_lanes.lane_info",
-                     ToDebugProtoPoints(lane_info.pts_center()), debug_frame);
-    } else {
-      AppendLaneLine(id, "LANE_CENTER",
-                     "perception_em_lanes.lane_center_curve",
-                     SampleCubicCurve(lane_info.curve_center()), debug_frame);
-    }
-  }
-  AppendRoadBoundaryLaneLine("left_road_boundary", "LEFT_ROAD_BOUNDARY",
-                             em_lanes.left_road_boudary(),
-                             em_lanes.left_road_boundary_types(), debug_frame);
-  AppendRoadBoundaryLaneLine("right_road_boundary", "RIGHT_ROAD_BOUNDARY",
-                             em_lanes.right_road_boudary(),
-                             em_lanes.right_road_boundary_types(),
-                             debug_frame);
 }
 
 void AppendLaneLines(const InputSnapshot& input,
                      const WorldModel& world_model,
+                     double now_sec, double topic_timeout_sec,
                      SafetyGuardianDebugFrame* debug_frame) {
   if (debug_frame == nullptr) {
     return;
   }
-  if (input.em_lanes.received) {
-    AppendEmLaneLines(input.em_lane_snapshot, debug_frame);
+  AppendWorldLaneLines(world_model, debug_frame);
+  // Match WorldModelTask's reference-line freshness gate. A retained raw
+  // snapshot must not reappear in JSONL after the algorithm stopped using it.
+  if (input.reference_lines.received &&
+      now_sec - input.reference_lines.last_receive_time_sec <=
+          topic_timeout_sec) {
+    AppendLaneSnapshot(input.reference_line_snapshot, debug_frame);
   }
-  AppendLaneSnapshot(input.reference_line_snapshot, debug_frame);
   for (auto& lane_line : debug_frame->lane_lines) {
     constexpr char kLaneCenterPrefix[] = "lane_center_";
     if (lane_line.id.compare(0, sizeof(kLaneCenterPrefix) - 1,
@@ -1028,14 +928,9 @@ DebugAlarms BuildDebugAlarms(const AlarmOutput& alarms, bool emit) {
       emit && alarms.front_vru_collision_warn.active;
   debug.front_blind_zone_warn = emit && alarms.front_blind_zone_warn.active;
   debug.side_squeeze_warn = emit && alarms.side_squeeze_warn.active;
-  debug.side_merging_warn = emit && alarms.side_merging_warn.active;
   debug.side_vru_warn = emit && alarms.side_vru_warn.active;
   debug.rear_fast_approach_veh_warn =
       emit && alarms.rear_fast_approach_veh_warn.active;
-  debug.multiple_vru_warn = emit && alarms.multiple_vru_warn.active;
-  debug.vru_abnormal_behavior_warn =
-      emit && alarms.vru_abnormal_behavior_warn.active;
-  debug.potential_cut_in_warn = emit && alarms.potential_cut_in_warn.active;
   debug.wrong_way_veh_warn = emit && alarms.wrong_way_veh_warn.active;
   debug.road_departure_warn = emit && alarms.road_departure_warn.active;
   debug.ego_rollover_warn = emit && alarms.ego_rollover_warn.active;
@@ -1291,7 +1186,7 @@ void FillDebugStatus(const Frame& processing_frame,
   input_health->map_quality = "";
 
   debug_frame->topic_states.clear();
-  debug_frame->topic_states.reserve(12);
+  debug_frame->topic_states.reserve(13);
   AppendDebugTopicState("/localization/output", "raw_topic",
                         input.localization,
                         input.localization_snapshot.header().timestamp_sec(),
@@ -1357,6 +1252,56 @@ void FillDebugStatus(const Frame& processing_frame,
                         input.map_mark_snapshot.has_message ? 1 : 0,
                         frame_time_sec, timeout_sec,
                         &debug_frame->topic_states);
+  AppendDebugTopicState(
+      "/hmi/vehicle_config", "raw_topic", input.hmi_vehicle_config,
+      input.hmi_vehicle_config_snapshot.timestamp_sec,
+      input.hmi_vehicle_config.received ? 1 : 0, frame_time_sec, timeout_sec,
+      &debug_frame->topic_states);
+}
+
+void FillTrailerProbeDebug(const Frame& processing_frame,
+                           const SafetyGuardianConfig& config,
+                           bool /*debug_trailer_polygon_valid*/,
+                           TrailerProbeDebug* probe) {
+  if (probe == nullptr) {
+    return;
+  }
+  *probe = TrailerProbeDebug{};
+  const auto& input = processing_frame.input_snapshot();
+  const auto& ego_model = processing_frame.ego_model();
+  const auto& trailer_cfg =
+      EffectiveTrailerConfig(ego_model, config.ego_geometry.trailer);
+
+  probe->trailer_enabled_conf = config.ego_geometry.trailer.enabled;
+  probe->present =
+      ego_model.HasChassis() && ego_model.Chassis().trailer_jointed;
+  probe->present_source = ego_model.trailer_present_source;
+
+  const auto& hmi = input.hmi_vehicle_config_snapshot;
+  probe->has_hmi_towing = hmi.has_towing;
+  probe->hmi_towing = hmi.towing;
+  probe->has_hmi_vehicle_length = hmi.has_vehicle_length;
+  probe->hmi_vehicle_length_m =
+      hmi.has_vehicle_length ? hmi.vehicle_length_m : Nan();
+
+  probe->detection_valid = ego_model.trailer_detection_valid;
+  if (probe->detection_valid &&
+      geometry::IsFinite(ego_model.trailer_detection_angle_rad)) {
+    probe->detection_angle_deg =
+        ego_model.trailer_detection_angle_rad * kRadToDeg;
+  } else {
+    probe->detection_angle_deg = Nan();
+  }
+
+  if (ego_model.HasTrailerArticulation()) {
+    probe->articulation_deg =
+        ego_model.TrailerArticulationRad() * kRadToDeg;
+  } else {
+    probe->articulation_deg = Nan();
+  }
+  probe->angle_source = ego_model.trailer_angle_source;
+  probe->effective_total_length_m = ego_model.trailer_effective_total_length_m;
+  probe->trailer_rear_m = trailer_cfg.trailer_rear_offset_m;
 }
 
 void FillLateralEscapeDebug(const Frame& frame,
@@ -1477,6 +1422,11 @@ DebugCollisionInfo BuildDebugCollisionInfo(
   debug_collision.decision_stage = collision.decision_stage;
   debug_collision.trajectory_source =
       EgoCollisionTrajectorySourceToString(collision.trajectory_source);
+  debug_collision.yaw_rate_relieved = collision.yaw_rate_relieved;
+  debug_collision.yaw_rate_relieved_ttc_sec =
+      collision.yaw_rate_relieved_ttc_sec;
+  debug_collision.predicted_ttc_sec = collision.predicted_ttc_sec;
+  debug_collision.yaw_rate_ttc_sec = collision.yaw_rate_ttc_sec;
   return debug_collision;
 }
 
@@ -1648,7 +1598,16 @@ DebugObstacle BuildDebugPredictionObstacle(
   debug_obstacle.tangential_accel_mps2 = kinematics.speed_accel_filter.valid
       ? kinematics.speed_accel_filter.accel_mps2
       : std::numeric_limits<double>::quiet_NaN();
+  debug_obstacle.history_yaw_rate_radps =
+      kinematics.has_history_yaw_rate
+          ? kinematics.history_yaw_rate_radps
+          : std::numeric_limits<double>::quiet_NaN();
+  debug_obstacle.history_yaw_rate_residual_rad =
+      kinematics.has_history_yaw_rate
+          ? kinematics.history_yaw_rate_residual_rad
+          : std::numeric_limits<double>::quiet_NaN();
   debug_obstacle.frenet_fit = kinematics.frenet_fit;
+  debug_obstacle.yaw_rate_fit = kinematics.yaw_rate_fit;
   debug_obstacle.has_fitted_direction = kinematics.has_fitted_direction;
   debug_obstacle.direction_source = kinematics.direction_source;
   debug_obstacle.history_timestamp_sec = kinematics.history_timestamp_sec;
@@ -2080,6 +2039,14 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       frame.ego.has_emergency_light_signal = true;
       frame.ego.emergency_light_signal = body.emergency_light_signal();
     }
+    if (body.has_left_turn_signal()) {
+      frame.ego.has_left_turn_signal = true;
+      frame.ego.left_turn_signal = body.left_turn_signal();
+    }
+    if (body.has_right_turn_signal()) {
+      frame.ego.has_right_turn_signal = true;
+      frame.ego.right_turn_signal = body.right_turn_signal();
+    }
   }
   if (input.lead_vehicles.received) {
     for (const auto& lead : input.lead_vehicles_snapshot.lead_vehicles()) {
@@ -2104,15 +2071,13 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
           config.ego_geometry.ego_rear_offset_m,
           config.ego_geometry.ego_half_width_m));
 
-  const auto& trailer_detection = input.trailer_detection_snapshot;
-  const auto& trailer_topic = input.trailer_detection;
-  const auto& trailer_config = config.ego_geometry.trailer;
-  const bool trailer_fresh =
-      trailer_config.enabled && trailer_detection.valid() &&
-      trailer_topic.received && geometry::IsFinite(trailer_detection.theta()) &&
-      processing_frame.timestamp_sec() - trailer_topic.last_receive_time_sec <=
-          kEgoTrailerFreshnessSec;
-  if (frame.ego.valid && trailer_fresh) {
+  const auto& trailer_config =
+      EffectiveTrailerConfig(ego_model, config.ego_geometry.trailer);
+  const bool trailer_present =
+      trailer_config.enabled && ego_model.HasChassis() &&
+      ego_model.Chassis().trailer_jointed &&
+      (ego_model.HasTrailerArticulation() || ego_model.HasTrailerHeading());
+  if (frame.ego.valid && trailer_present) {
     const double tractor_cos = std::cos(frame.ego.heading);
     const double tractor_sin = std::sin(frame.ego.heading);
     frame.ego.hitch_point.x =
@@ -2120,15 +2085,11 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
     frame.ego.hitch_point.y =
         frame.ego.y - trailer_config.tractor_rear_axle_to_hitch_m * tractor_sin;
     frame.ego.hitch_point_valid = true;
-    // TrailerDetection.angle is body-frame articulation; convert to world.
     if (ego_model.HasTrailerArticulation()) {
       frame.ego.trailer_heading = geometry::NormalizeAngle(
           frame.ego.heading + ego_model.TrailerArticulationRad());
-    } else if (ego_model.HasTrailerHeading()) {
-      frame.ego.trailer_heading = ego_model.TrailerHeading();
     } else {
-      frame.ego.trailer_heading = geometry::NormalizeAngle(
-          frame.ego.heading + trailer_detection.theta());
+      frame.ego.trailer_heading = ego_model.TrailerHeading();
     }
     const double trailer_axle_x =
         frame.ego.hitch_point.x - trailer_config.hitch_to_trailer_axle_m *
@@ -2274,7 +2235,9 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   frame.lead_history_path =
       BuildDebugHistoryTrajectory(world_model.QueryLeadHistoryPath());
 
-  AppendLaneLines(processing_frame.input_snapshot(), world_model, &frame);
+  AppendLaneLines(processing_frame.input_snapshot(), world_model,
+                  processing_frame.timestamp_sec(),
+                  config.world_model.topic_timeout_sec, &frame);
   AppendPlatoonObjects(processing_frame.input_snapshot(), world_model,
                        processing_frame.timestamp_sec(), &frame);
 
@@ -2351,6 +2314,34 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       processing_frame.world_model().occ_polygons.size();
   frame.planner_sway = processing_frame.planner_sway_debug();
   frame.road_departure = processing_frame.road_departure_debug();
+  {
+    const auto& lane_cfg = config.lane_deviation;
+    const auto& rear_cfg = config.classified_risk.rear_fast_approaching;
+    const char* source = "none";
+    const lane_intent::LaneChangeSide side = lane_intent::ResolveDeviationSide(
+        processing_frame, config.ego_geometry.ego_half_width_m,
+        lane_cfg.path_lateral_eps_m, lane_cfg.path_sample_s_min_m,
+        lane_cfg.path_sample_s_max_m, rear_cfg.deviation_source_mask, &source);
+    frame.lane_deviation.valid = true;
+    frame.lane_deviation.side =
+        side == lane_intent::LaneChangeSide::kLeft
+            ? "left"
+            : (side == lane_intent::LaneChangeSide::kRight ? "right" : "none");
+    frame.lane_deviation.source = source != nullptr ? source : "none";
+    frame.lane_deviation.source_mask = rear_cfg.deviation_source_mask;
+    const auto& chassis = processing_frame.input_snapshot().chassis_snapshot;
+    if (chassis.has_vehicle_body_info()) {
+      const auto& body = chassis.vehicle_body_info();
+      frame.lane_deviation.chassis_left_turn = body.left_turn_signal();
+      frame.lane_deviation.chassis_right_turn = body.right_turn_signal();
+    }
+    frame.lane_deviation.planning_turn_signal =
+        processing_frame.primary_driver_model().Planning().turn_signal;
+    frame.lane_deviation.intent_active =
+        lane_intent::ResolveLaneChangeIntentActive(
+            processing_frame, lane_cfg.path_lateral_eps_m,
+            lane_cfg.path_sample_s_min_m, lane_cfg.path_sample_s_max_m);
+  }
   frame.prediction_obstacle_collision =
       processing_frame.prediction_obstacle_collision_debug();
   frame.planning_path_collision =
@@ -2439,6 +2430,8 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   capability_debug.steering_rate_clamped = output.steering_isvalid &&
       std::fabs(capability_debug.requested_steering_rate -
                 output.steering_rate) > 1.0e-6;
+  FillTrailerProbeDebug(processing_frame, config, frame.ego.trailer_valid,
+                        &frame.trailer_probe);
   return frame;
 }
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 #include <vector>
 
 #include "common/geometry/geometry2d.h"
@@ -587,6 +588,238 @@ std::vector<WorldModelObstacle::PredictionTrajectory> SelectCollisionTrajectorie
     return trajectories;
   }
   return {BuildKinematicTrajectory(obstacle, config.future_trajectory_horizon_sec, 0)};
+}
+
+namespace {
+
+// Vehicle-frame ego path segment nearest to (x, y). The first call scans the
+// whole path; later calls walk from the previous segment toward closer
+// neighbours (either way: a target may travel against the path), since the
+// predicted target moves only a few segments per integration step.
+struct PathSegmentMatch {
+  bool valid = false;
+  std::size_t segment = 0;
+  double heading = 0.0;
+};
+
+double SegmentHeading(const std::vector<WorldModelTrajectoryPoint>& path,
+                      std::size_t i) {
+  return std::atan2(path[i + 1].y - path[i].y, path[i + 1].x - path[i].x);
+}
+
+double SegmentDistance(const std::vector<WorldModelTrajectoryPoint>& path,
+                       std::size_t i, double x, double y) {
+  const double dx = path[i + 1].x - path[i].x;
+  const double dy = path[i + 1].y - path[i].y;
+  const double length_sq = dx * dx + dy * dy;
+  if (!(length_sq > kEps * kEps)) {
+    return std::hypot(path[i].x - x, path[i].y - y);
+  }
+  const double u = std::clamp(
+      ((x - path[i].x) * dx + (y - path[i].y) * dy) / length_sq, 0.0, 1.0);
+  return std::hypot(path[i].x + u * dx - x, path[i].y + u * dy - y);
+}
+
+PathSegmentMatch MatchPathSegment(
+    const std::vector<WorldModelTrajectoryPoint>& path, double x, double y,
+    const PathSegmentMatch* previous) {
+  PathSegmentMatch match;
+  if (path.size() < 2U) return match;
+  const std::size_t last = path.size() - 2U;
+  if (previous != nullptr && previous->valid) {
+    std::size_t i = std::min(previous->segment, last);
+    double best = SegmentDistance(path, i, x, y);
+    for (;;) {
+      const double ahead =
+          i < last ? SegmentDistance(path, i + 1, x, y)
+                   : std::numeric_limits<double>::infinity();
+      const double behind =
+          i > 0 ? SegmentDistance(path, i - 1, x, y)
+                : std::numeric_limits<double>::infinity();
+      if (ahead < best && ahead <= behind) {
+        best = ahead;
+        ++i;
+      } else if (behind < best) {
+        best = behind;
+        --i;
+      } else {
+        break;
+      }
+    }
+    match.valid = true;
+    match.segment = i;
+  } else {
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i <= last; ++i) {
+      const double distance = SegmentDistance(path, i, x, y);
+      if (distance < best) {
+        best = distance;
+        match.valid = true;
+        match.segment = i;
+      }
+    }
+  }
+  if (match.valid) match.heading = SegmentHeading(path, match.segment);
+  return match;
+}
+
+// Path heading rate per metre around a segment (signed curvature).
+double PathCurvatureAt(const std::vector<WorldModelTrajectoryPoint>& path,
+                       std::size_t segment) {
+  constexpr double kHalfSpanM = 2.0;
+  std::size_t behind = segment, ahead = segment;
+  while (behind > 0 && path[segment].s - path[behind].s < kHalfSpanM) --behind;
+  while (ahead + 2 < path.size() && path[ahead + 1].s - path[segment + 1].s <
+                                        kHalfSpanM) {
+    ++ahead;
+  }
+  const double ds = path[ahead + 1].s - path[behind].s;
+  if (ahead == behind || !(ds > kEps)) return 0.0;
+  return std::remainder(SegmentHeading(path, ahead) -
+                            SegmentHeading(path, behind),
+                        2.0 * M_PI) /
+         (0.5 * (path[ahead + 1].s + path[ahead].s) -
+          0.5 * (path[behind + 1].s + path[behind].s));
+}
+
+}  // namespace
+
+bool BuildYawRateHistoryFit(
+    const WorldModelObstacle& obstacle,
+    const std::vector<WorldModelTrajectoryPoint>& ego_path, double horizon_sec,
+    double min_abs_yaw_rate_radps, double min_relative_heading_rad,
+    HistoryFitPrediction* out) {
+  if (out == nullptr) return false;
+  *out = HistoryFitPrediction{};
+  const auto& fit = obstacle.frenet_fit;
+  if (!obstacle.has_history_yaw_rate) {
+    out->reason = "no_yaw_rate";
+    return false;
+  }
+  out->yaw_rate_radps = obstacle.history_yaw_rate_radps;
+  if (obstacle.is_static || fit.prediction.size() < 2 ||
+      !((fit.valid && fit.mode == "FRENET") ||
+        (fit.mode == "XY" && obstacle.has_fitted_direction)) ||
+      !std::isfinite(horizon_sec) || horizon_sec <= 0.0) {
+    out->reason = "no_history_prediction";
+    return false;
+  }
+  const double speed = std::hypot(obstacle.native_vx, obstacle.native_vy);
+  const double heading = obstacle.history_heading;
+  if (!std::isfinite(obstacle.history_yaw_rate_radps) ||
+      !std::isfinite(speed) || !std::isfinite(heading) ||
+      !std::isfinite(obstacle.history_reference_heading)) {
+    out->reason = "invalid_state";
+    return false;
+  }
+  // "Parallel" follows the ego path tangent at each predicted point; without
+  // a path it is the fixed tangent at the target's current projection.
+  PathSegmentMatch match =
+      MatchPathSegment(ego_path, obstacle.x, obstacle.y, nullptr);
+  out->reference_type = match.valid ? "EGO_PATH" : "FIXED_TANGENT";
+  const double reference0 =
+      match.valid ? match.heading : obstacle.history_reference_heading;
+  // Along the path or against it, whichever is nearer.
+  const double flip = std::cos(heading - reference0) >= 0.0 ? 0.0 : M_PI;
+  double relative = std::remainder(heading - reference0 - flip, 2.0 * M_PI);
+  // The observed yaw rate includes the turn needed just to follow the path;
+  // only the remainder changes the angle to it.
+  const double path_turn_rate =
+      match.valid ? PathCurvatureAt(ego_path, match.segment) * speed *
+                        std::cos(relative) * (flip == 0.0 ? 1.0 : -1.0)
+                  : 0.0;
+  double rate = obstacle.history_yaw_rate_radps - path_turn_rate;
+  out->relative_heading_deg = relative * 180.0 / M_PI;
+  if (std::abs(rate) < min_abs_yaw_rate_radps) {
+    out->reason = "yaw_rate_below_min";
+    return false;
+  }
+  if (std::abs(relative) < min_relative_heading_rad) {
+    out->reason = "aligned_with_path";
+    return false;
+  }
+
+  constexpr double kOutputDt = 0.2;
+  constexpr int kSubsteps = 4;
+  constexpr double kDt = kOutputDt / kSubsteps;
+  double x = obstacle.x, y = obstacle.y;
+  const int steps = static_cast<int>(std::ceil(horizon_sec / kOutputDt));
+  out->prediction.reserve(steps + 1);
+  const auto push = [out, &x, &y](double t) {
+    HistoryFitPoint p;
+    p.x = x;
+    p.y = y;
+    p.t = t;
+    p.s = std::numeric_limits<double>::quiet_NaN();
+    p.l = std::numeric_limits<double>::quiet_NaN();
+    out->prediction.push_back(p);
+  };
+  push(0.0);
+  double t = 0.0;
+  for (int step = 1; step <= steps; ++step) {
+    const double t_end = std::min(horizon_sec, step * kOutputDt);
+    while (t + kEps < t_end) {
+      const double dt = std::min(kDt, t_end - t);
+      double next = relative + rate * dt;
+      if (relative * rate < 0.0 && relative * next <= 0.0) {
+        next = 0.0;  // Reached parallel: hold, never credit turning past it.
+        rate = 0.0;
+      } else if (std::abs(next) >= 0.5 * M_PI) {
+        next = std::copysign(0.5 * M_PI, next);
+        rate = 0.0;
+      }
+      if (match.valid) match = MatchPathSegment(ego_path, x, y, &match);
+      const double reference =
+          (match.valid ? match.heading : reference0) + flip;
+      const double mid = reference + 0.5 * (relative + next);
+      x += speed * std::cos(mid) * dt;
+      y += speed * std::sin(mid) * dt;
+      relative = next;
+      t += dt;
+    }
+    push(t_end);
+  }
+  out->valid = true;
+  out->mode = "YAW_RATE";
+  out->motion_model = "YAW_RATE";
+  out->reason = "ok";
+  out->span_sec = fit.span_sec;
+  return true;
+}
+
+std::vector<WorldModelObstacle::PredictionTrajectory>
+SelectYawRateReliefTrajectories(
+    const WorldModelObstacle& obstacle,
+    const PredictionObstacleCollisionConfig& config) {
+  using Type = WorldModelObstacle::ObstacleType;
+  using SubType = WorldModelObstacle::ObstacleSubType;
+  // Path-parallel turn relief is a motor-vehicle assumption. A VRU subtype
+  // must not inherit it from a conflicting VEHICLE primary classification.
+  const bool vru_subtype = obstacle.sub_type == SubType::ST_PEDESTRIAN ||
+                           obstacle.sub_type == SubType::ST_CART ||
+                           obstacle.sub_type == SubType::ST_MOTORCYCLE ||
+                           obstacle.sub_type == SubType::ST_TRICYCLE;
+  const auto& fit = obstacle.yaw_rate_fit;
+  if (obstacle.type != Type::VEHICLE || vru_subtype || obstacle.is_static ||
+      obstacle.history_fit_skipped || !fit.valid ||
+      fit.motion_model != "YAW_RATE") {
+    return {};
+  }
+  // Reuse the unchanged primary selector on a copy whose history geometry is
+  // the yaw-rate path, so relief differs from the primary only in turning
+  // (same lon-CA timing, native speed and body heading along the path).
+  WorldModelObstacle proxy = obstacle;
+  proxy.frenet_fit = fit;
+  proxy.frenet_fit.valid = true;
+  proxy.frenet_fit.mode = "FRENET";
+  proxy.frenet_fit.truncated = false;
+  auto relief_config = config;
+  relief_config.obstacle_trajectory_source = "history_fit";
+  std::string source, reason;
+  auto trajectories =
+      SelectCollisionTrajectories(proxy, relief_config, &source, &reason);
+  if (source != "history_frenet" && source != "history_frenet_ca") return {};
+  return trajectories;
 }
 
 void ApplyPredictionTrajectorySourcePolicy(WorldModelObstacle* obstacle,

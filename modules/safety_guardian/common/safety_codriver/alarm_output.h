@@ -31,11 +31,6 @@ struct AlarmSideSqueeze {
   void Clear() { *this = AlarmSideSqueeze{}; }
 };
 
-struct AlarmSideMerging {
-  bool active = false;
-  void Clear() { *this = AlarmSideMerging{}; }
-};
-
 struct AlarmSideVru {
   bool active = false;
   void Clear() { *this = AlarmSideVru{}; }
@@ -44,21 +39,6 @@ struct AlarmSideVru {
 struct AlarmRearFastApproachVeh {
   bool active = false;
   void Clear() { *this = AlarmRearFastApproachVeh{}; }
-};
-
-struct AlarmMultipleVru {
-  bool active = false;
-  void Clear() { *this = AlarmMultipleVru{}; }
-};
-
-struct AlarmVruAbnormalBehavior {
-  bool active = false;
-  void Clear() { *this = AlarmVruAbnormalBehavior{}; }
-};
-
-struct AlarmPotentialCutIn {
-  bool active = false;
-  void Clear() { *this = AlarmPotentialCutIn{}; }
 };
 
 struct AlarmWrongWayVeh {
@@ -166,12 +146,8 @@ struct AlarmOutput {
   AlarmFrontVruCollision front_vru_collision_warn;
   AlarmFrontBlindZone front_blind_zone_warn;
   AlarmSideSqueeze side_squeeze_warn;
-  AlarmSideMerging side_merging_warn;
   AlarmSideVru side_vru_warn;
   AlarmRearFastApproachVeh rear_fast_approach_veh_warn;
-  AlarmMultipleVru multiple_vru_warn;
-  AlarmVruAbnormalBehavior vru_abnormal_behavior_warn;
-  AlarmPotentialCutIn potential_cut_in_warn;
   AlarmWrongWayVeh wrong_way_veh_warn;
   AlarmRoadDeparture road_departure_warn;
   AlarmEgoRollover ego_rollover_warn;
@@ -198,12 +174,8 @@ struct AlarmOutput {
     front_vru_collision_warn.Clear();
     front_blind_zone_warn.Clear();
     side_squeeze_warn.Clear();
-    side_merging_warn.Clear();
     side_vru_warn.Clear();
     rear_fast_approach_veh_warn.Clear();
-    multiple_vru_warn.Clear();
-    vru_abnormal_behavior_warn.Clear();
-    potential_cut_in_warn.Clear();
     wrong_way_veh_warn.Clear();
     road_departure_warn.Clear();
     ego_rollover_warn.Clear();
@@ -229,9 +201,7 @@ struct AlarmOutput {
   bool AnyActive() const {
     return front_veh_collision_warn.active || front_vru_collision_warn.active ||
            front_blind_zone_warn.active || side_squeeze_warn.active ||
-           side_merging_warn.active || side_vru_warn.active ||
-           rear_fast_approach_veh_warn.active || multiple_vru_warn.active ||
-           vru_abnormal_behavior_warn.active || potential_cut_in_warn.active ||
+           side_vru_warn.active || rear_fast_approach_veh_warn.active ||
            wrong_way_veh_warn.active || road_departure_warn.active ||
            ego_rollover_warn.active || front_warn.active || left_warn.active ||
            right_warn.active || rear_warn.active ||

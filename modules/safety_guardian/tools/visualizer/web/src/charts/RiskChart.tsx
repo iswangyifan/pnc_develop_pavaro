@@ -1,10 +1,16 @@
-import { PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
+import {
+  PointerEvent as ReactPointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 
 import {
   SafetyGuardianDebugFrame,
   activeAlarmChannels,
+  collisionEventsSeverity,
   effectiveRiskSeverity,
   severityLevel,
 } from "../data/debugFrame";
@@ -33,6 +39,28 @@ interface Props {
 
 const RISK_TICK_LABELS = ["NONE", "WARN", "IMMIN", "CRIT"] as const;
 const CHART_HEIGHT = 94;
+
+type SeriesKey = "collision" | "risk" | "alarm" | "decel";
+
+const SERIES_TOGGLES: ReadonlyArray<{
+  key: SeriesKey;
+  label: string;
+  color: string;
+  /** uPlot series index (0 is x). */
+  seriesIndex: number;
+}> = [
+  { key: "collision", label: "collision", color: "#2563eb", seriesIndex: 1 },
+  { key: "risk", label: "risk", color: "#d93025", seriesIndex: 2 },
+  { key: "alarm", label: "alarms", color: "#d99a00", seriesIndex: 3 },
+  { key: "decel", label: "decel", color: "#5d6b82", seriesIndex: 4 },
+];
+
+const DEFAULT_SERIES_VISIBLE: Record<SeriesKey, boolean> = {
+  collision: false,
+  risk: true,
+  alarm: true,
+  decel: true,
+};
 
 function riskTickLabel(tick: number): string {
   const index = Math.round(tick);
@@ -75,6 +103,9 @@ export function RiskChart({
 }: Props): JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<uPlot | null>(null);
+  const [seriesVisible, setSeriesVisible] = useState(DEFAULT_SERIES_VISIBLE);
+  const seriesVisibleRef = useRef(seriesVisible);
+  seriesVisibleRef.current = seriesVisible;
   const latestPreviewFrameRef = useRef(onPreviewFrame);
   const latestPreviewStartRef = useRef(onPreviewStart);
   const latestPreviewEndRef = useRef(onPreviewEnd);
@@ -382,8 +413,12 @@ export function RiskChart({
     const alarmScaleMax = alarmAxisMax * 1.38;
     const alarmSplits = integerSplits(alarmAxisMax, 8);
 
+    const visible = seriesVisibleRef.current;
     const data = [
       frames.map((frame) => frame.frame_index),
+      frames.map((frame) =>
+        severityLevel(collisionEventsSeverity(frame)),
+      ),
       frames.map((frame) => severityLevel(effectiveRiskSeverity(frame))),
       alarmCounts,
       frames.map((frame) =>
@@ -394,6 +429,7 @@ export function RiskChart({
     const options: uPlot.Options = {
       width: Math.max(320, host.clientWidth),
       height: CHART_HEIGHT,
+      legend: { show: false },
       cursor: {
         drag: {
           setScale: false,
@@ -452,10 +488,19 @@ export function RiskChart({
       series: [
         {},
         {
+          label: "collision",
+          scale: "risk",
+          stroke: "#2563eb",
+          width: 2,
+          show: visible.collision,
+          points: { show: false },
+        },
+        {
           label: "risk",
           scale: "risk",
           stroke: "#d93025",
           width: 2,
+          show: visible.risk,
           points: { show: true, size: 5 },
         },
         {
@@ -463,6 +508,7 @@ export function RiskChart({
           scale: "alarm",
           stroke: "#d99a00",
           width: 2,
+          show: visible.alarm,
           points: { show: false },
         },
         {
@@ -471,6 +517,7 @@ export function RiskChart({
           stroke: "#5d6b82",
           width: 2,
           dash: [6, 4],
+          show: visible.decel,
           points: { show: false },
         },
       ],
@@ -618,6 +665,27 @@ export function RiskChart({
     updateSelectionOverlay();
   }, [copyRangeMode, currentIndex, debugCopyRange, frames]);
 
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (chart == null) {
+      return;
+    }
+    for (const item of SERIES_TOGGLES) {
+      chart.setSeries(item.seriesIndex, {
+        show: seriesVisible[item.key],
+      });
+    }
+    updateCurrentLineOverlay();
+    updateSelectionOverlay();
+  }, [seriesVisible]);
+
+  const toggleSeries = (key: SeriesKey) => {
+    setSeriesVisible((previous) => ({
+      ...previous,
+      [key]: !previous[key],
+    }));
+  };
+
   return (
     <div className={`risk-chart${copyRangeMode ? " copy-mode" : ""}`}>
       <div className="risk-chart-debug-toolbar">
@@ -687,6 +755,33 @@ export function RiskChart({
             title="drag to choose frames after current"
           />
         </div>
+      </div>
+      <div className="risk-chart-series-toggles" aria-label="chart series">
+        {SERIES_TOGGLES.map((item) => {
+          const checked = seriesVisible[item.key];
+          return (
+            <label
+              className={`risk-chart-series-toggle${checked ? " is-on" : ""}`}
+              key={item.key}
+              title={
+                item.key === "collision"
+                  ? "collision_events severity (hidden by default)"
+                  : item.label
+              }
+            >
+              <input
+                checked={checked}
+                onChange={() => toggleSeries(item.key)}
+                type="checkbox"
+              />
+              <i
+                className="risk-chart-series-swatch"
+                style={{ background: item.color }}
+              />
+              <span>{item.label}</span>
+            </label>
+          );
+        })}
       </div>
     </div>
   );

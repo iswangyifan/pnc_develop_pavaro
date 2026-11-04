@@ -63,6 +63,8 @@ class TruckStateProvider {
   static const double trailer_heading();
   static const double GetComfortableAcceleration();
   static const double GetMaxAcceleration();
+  // 只查车速-载重表，不含控制写回的 max_acceleration_
+  static const double GetMaxAccelerationCapacity();
   static const double GetMaxDeceleration();
 
   static bool UpdateMaxAcceleration(const double value);

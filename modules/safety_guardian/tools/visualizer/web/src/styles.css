@@ -1865,15 +1865,34 @@ input[type="range"] {
   font-weight: 600;
 }
 
-.vehicle-state-row.status-ok strong {
+.vehicle-state-row-pair {
+  display: flex;
+  align-items: baseline;
+  gap: 22px;
+}
+
+.vehicle-state-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.vehicle-state-pair span {
+  width: auto;
+}
+
+.vehicle-state-row.status-ok strong,
+.vehicle-state-row strong.status-ok {
   color: #1b8a5a;
 }
 
-.vehicle-state-row.status-warn strong {
+.vehicle-state-row.status-warn strong,
+.vehicle-state-row strong.status-warn {
   color: #b54708;
 }
 
-.vehicle-state-row.status-bad strong {
+.vehicle-state-row.status-bad strong,
+.vehicle-state-row strong.status-bad {
   color: #a8071a;
 }
 
@@ -2940,6 +2959,58 @@ input[type="range"] {
 .risk-chart-plot {
   position: relative;
   min-width: 0;
+}
+
+.risk-chart-series-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 2px 2px;
+}
+
+.risk-chart-series-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #667085;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  user-select: none;
+}
+
+.risk-chart-series-toggle.is-on {
+  color: #344054;
+}
+
+.risk-chart-series-toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.risk-chart-series-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  box-sizing: border-box;
+  opacity: 0.35;
+}
+
+.risk-chart-series-toggle.is-on .risk-chart-series-swatch {
+  opacity: 1;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.risk-chart-series-toggle:not(.is-on) span {
+  text-decoration: line-through;
+  opacity: 0.7;
 }
 
 .risk-chart-selection {

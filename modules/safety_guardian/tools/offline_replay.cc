@@ -1201,18 +1201,10 @@ std::string RiskTypeName(RiskType type) {
       return "FRONT_BLIND_ZONE";
     case RiskType::SIDE_SQUEEZE:
       return "SIDE_SQUEEZE";
-    case RiskType::SIDE_MERGING:
-      return "SIDE_MERGING";
     case RiskType::SIDE_VRU:
       return "SIDE_VRU";
     case RiskType::REAR_FAST_APPROACH:
       return "REAR_FAST_APPROACH";
-    case RiskType::MULTIPLE_VRU:
-      return "MULTIPLE_VRU";
-    case RiskType::VRU_ABNORMAL:
-      return "VRU_ABNORMAL";
-    case RiskType::POTENTIAL_CUT_IN:
-      return "POTENTIAL_CUT_IN";
     case RiskType::WRONG_WAY:
       return "WRONG_WAY";
     case RiskType::PLATOON_LEAD_FCW:

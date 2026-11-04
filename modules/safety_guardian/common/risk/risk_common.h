@@ -22,12 +22,11 @@ enum class RiskType {
   FRONT_VRU = 10,
   FRONT_BLIND_ZONE = 11,
   SIDE_SQUEEZE = 12,
-  SIDE_MERGING = 13,
+  // 13 reserved (formerly SIDE_MERGING).
   SIDE_VRU = 14,
   REAR_FAST_APPROACH = 15,
-  MULTIPLE_VRU = 16,
-  VRU_ABNORMAL = 17,
-  POTENTIAL_CUT_IN = 18,
+  // 16/17 reserved (formerly MULTIPLE_VRU / VRU_ABNORMAL).
+  // 18 reserved (formerly POTENTIAL_CUT_IN).
   WRONG_WAY = 19,
   PLATOON_LEAD_FCW = 20,
   EGO_HARD_STEERING = 21,

@@ -54,13 +54,15 @@ class MultiCandiTrajOptimizer : public Task {
   void Prepare(std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                Frame* const frame);
 
-  // 按自车车道方向量出持续往自车这边横移的车，写进 closing_speed_，供约束层判
-  // 要切进来的挤压车。并行求解前调用。
+  // 按自车车道方向统计持续向自车横移的车辆，写入 closing_speed_，并行求解前调用
   void UpdateClosingVehicles(Frame* const frame);
 
-  // 按每条参考线量出持续往它横移的车，写进 approaching_speed_，供约束层确认
-  // 2.0–2.5 s 才切进来的车是真在并线，还是只是预测线弯进来。并行求解前调用。
+  // 按参考线统计持续向其横移的车辆，写入 approaching_speed_，供约束层确认切入；
+  // 并行求解前调用。
   void UpdateApproachingVehicles(Frame* const frame);
+
+  // 统计各障碍物连续出现的帧数，写入 track_ages_，并行求解前调用
+  void UpdateTrackAges(Frame* const frame);
 
   // 遍历 opt_future 生成候选：定位目标车道的参考线、重采样初始解、剔除重复。
   std::vector<CandidateTrajectory> BuildCandidates(
@@ -98,9 +100,14 @@ class MultiCandiTrajOptimizer : public Task {
   bool FallbackToLastTrajectory(
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
-  // 候选全部被拒时输出刹得最狠的那个被拒候选；一个完整解都没有返回 false。
+  // 候选全部被拒时输出制动最强的被拒候选；无完整解时返回 false
   bool OutputHardestBraking(
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
+  // 过最低速点后不再加速，按最低速沿原路径行驶，避免兜底发布被拒候选时先刹后
+  // 急加速（L4-42326）。
+  void HoldLowestSpeed(std::vector<State>* states,
+                       std::vector<Control>* controls) const;
 
   // 轨迹整段走过的路程
   static double PathLength(const std::vector<State>& states);
@@ -159,22 +166,23 @@ class MultiCandiTrajOptimizer : public Task {
   // 上一帧被采纳的轨迹，EUDM 断供时向前平移一个周期顶上。
   std::vector<State> last_states_;
   std::vector<Control> last_controls_;
-  // last_states_ 所在帧的定位。规划坐标是当帧车体系，复用前按它换到当帧。
+  // last_states_ 所在帧的定位，复用前据此换到当帧车体系
   pnc::LocalizePose last_pose_;
   int consecutive_fallback_count_ = 0;
 
-  // 本帧被拒候选里整段走得最短（刹得最狠）的那个，SolveCandidates 写。
+  // 本帧被拒候选中路程最短（制动最强）的一个，由 SolveCandidates 写入
   std::vector<State> hardest_states_;
   std::vector<Control> hardest_controls_;
   std::string hardest_lane_id_;
   std::string hardest_label_;
 
-  // 各车往自车这边横移已连续几帧；本帧达标的车和它朝自车的横向速度。
+  // 各车连续向自车横移的帧数，及本帧达标车辆朝自车的横向速度
   std::unordered_map<std::string, int> closing_frames_;
   ClosingVehicles closing_speed_;
   // 同上，按参考线量：键是 ConstraintProjection::ApproachKey。
   std::unordered_map<std::string, int> approaching_frames_;
   ApproachingVehicles approaching_speed_;
+  TrackAges track_ages_;
 
   // 当前帧最优候选的约束边界数据，用于可视化
   std::vector<ConstraintProjection::StepBoundInfo> last_step_bounds_;

@@ -42,6 +42,13 @@ struct HistoryFitPrediction {
   // |heading - reference tangent| at the center projection, folded to
   // [0, 90] deg. NaN until the center projects onto the reference.
   double heading_diff_deg = std::numeric_limits<double>::quiet_NaN();
+  // "CV": straight / constant (s_dot, l_dot) geometry above. "YAW_RATE":
+  // constant turn rate from the heading history (WorldModelObstacle::
+  // yaw_rate_fit only); its s/l are NaN. Relative heading is body vs ego path
+  // tangent (or its reverse), signed.
+  std::string motion_model = "CV";
+  double yaw_rate_radps = 0.0;
+  double relative_heading_deg = std::numeric_limits<double>::quiet_NaN();
   std::vector<HistoryFitPoint> history;
   std::vector<HistoryFitPoint> reference;
   std::vector<HistoryFitPoint> prediction;

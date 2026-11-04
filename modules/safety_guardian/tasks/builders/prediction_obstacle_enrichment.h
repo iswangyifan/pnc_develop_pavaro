@@ -5,8 +5,10 @@
 #ifndef SAFETY_GUARDIAN_TASKS_BUILDERS_PREDICTION_OBSTACLE_ENRICHMENT_H_
 #define SAFETY_GUARDIAN_TASKS_BUILDERS_PREDICTION_OBSTACLE_ENRICHMENT_H_
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -89,6 +91,11 @@ struct PredictionObstacleEnrichmentOptions {
   double fitted_min_dt_sec = 0.6;
   double fitted_min_displacement_m = 0.5;
   double fitted_min_speed_mps = 1.0;
+  // History heading regression -> yaw rate (rad, rad/s). See
+  // PredictionObstacleProcessingConfig::yaw_rate_*.
+  bool yaw_rate_fit_enabled = true;
+  double yaw_rate_fit_residual_gate_rad = 3.0 * M_PI / 180.0;
+  double yaw_rate_max_heading_motion_diff_rad = 30.0 * M_PI / 180.0;
   double history_static_speed_mps = 0.2;
   double history_moving_speed_mps = 0.5;
   double history_static_max_displacement_m = 0.5;
@@ -96,7 +103,7 @@ struct PredictionObstacleEnrichmentOptions {
   double history_fit_residual_gate_m = 0.3;
   double history_max_sample_gap_sec = 0.5;
   double history_max_dimension_change_m = 0.5;
-  double history_max_dimension_change_ratio = 0.1;
+  double history_max_dimension_change_ratio = 0.2;
   std::size_t history_static_confirm_samples = 3;
   std::size_t history_moving_confirm_samples = 3;
 
@@ -149,6 +156,8 @@ struct ObstacleHistorySample {
   double ego_world_heading = 0.0;
   double obstacle_x = 0.0;
   double obstacle_y = 0.0;
+  // Body heading in the same ego frame as obstacle_x/y.
+  double obstacle_heading = std::numeric_limits<double>::quiet_NaN();
   // Original measurement retained when fitting coordinates are translated.
   double raw_obstacle_x = 0.0;
   double raw_obstacle_y = 0.0;

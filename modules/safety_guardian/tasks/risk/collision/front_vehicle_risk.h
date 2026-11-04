@@ -23,7 +23,6 @@ struct FrontVehicleRiskAssessment {
   bool inside_ds = false;
   bool rear_origin = false;
   bool side_origin = false;
-  bool close_ok = false;
   bool corridor_lead_ok = true;
   bool crossing_lead_ok = true;
   bool crossing_heading_ok = false;
@@ -77,6 +76,8 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
   result.inside_ds = classified_alarm::BumperGapInsideSafetyDist(
       obstacle, ego, root.ego_geometry.ego_front_offset_m, grade,
       root.risk.imminent_safety_distance_ratio);
+  const bool independent_decel = classified_alarm::HasIndependentForwardDecelRisk(
+      obstacle, ego, root.ego_geometry.ego_front_offset_m, grade);
   if (!result.in_corridor && !result.in_crossing) {
     result.rear_origin =
         !obstacle.region.front_driving_area && obstacle.region.ego_rear_area;
@@ -89,11 +90,6 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
       return result;
     }
   }
-  const double gap =
-      FrontHardBrakeGapM(obstacle, root.ego_geometry.ego_front_offset_m);
-  result.close_ok = config.warning_longitudinal_distance_m > 0.0 &&
-                    std::isfinite(gap) && gap >= 0.0 &&
-                    gap < config.warning_longitudinal_distance_m;
   const double margin = root.ego_region_map.front_driving_lead_bound_margin_m;
   result.corridor_lead_ok =
       designated_lead || classified_alarm::CrossingCollisionWithinLeadRear(
@@ -101,9 +97,8 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
   result.crossing_lead_ok =
       designated_lead || classified_alarm::CrossingCollisionWithinLeadRearAtTtc(
                              obstacle, ego, input, ego_path, margin);
-  result.driving_hit = result.in_corridor &&
-                       (result.collision_ttc_ok || result.close_ok) &&
-                       result.corridor_lead_ok;
+  result.driving_hit =
+      result.in_corridor && result.collision_ttc_ok && result.corridor_lead_ok;
   const double min_heading = config.crossing_heading_min_deg;
   const double max_heading = config.crossing_heading_max_deg;
   const double heading = classified_alarm::HeadingAbsDiffDeg(obstacle, ego);
@@ -116,9 +111,9 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
   result.overlap_hit = !result.in_corridor && !result.in_crossing &&
                        result.collision_ttc_ok && result.corridor_lead_ok;
   result.decel_hit =
-      result.in_corridor &&
-      classified_alarm::HasIndependentForwardDecelRisk(
-          obstacle, ego, root.ego_geometry.ego_front_offset_m, grade) &&
+      (result.in_corridor ||
+       (result.in_crossing && result.collision_ttc_ok)) &&
+      independent_decel &&
       (designated_lead || classified_alarm::CurrentForwardTargetWithinLeadRear(
                               obstacle, ego, input, ego_path, margin));
   result.hit = result.driving_hit || result.crossing_hit ||
@@ -128,8 +123,7 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
   } else if (result.decel_hit) {
     result.gate = "required_decel";
   } else if (result.driving_hit) {
-    result.gate =
-        result.collision_ttc_ok ? "corridor_coll_ttc" : "corridor_near";
+    result.gate = "corridor_coll_ttc";
   } else if (result.crossing_hit) {
     result.gate = "crossing_coll_ttc";
   } else if (result.overlap_hit) {
