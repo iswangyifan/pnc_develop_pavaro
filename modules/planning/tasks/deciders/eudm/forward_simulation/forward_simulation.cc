@@ -185,21 +185,31 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
 
   const double t_construct = pnc::Time::WallNowInSeconds();
 
-  bool platoon_moderate_ok = true;
+  // 队列推演成功标志（均默认 false，仅对应队列 SimulateOneFuture 成功后置
+  // true；任一成功即说明已有可用方案，lanekeeping 的 conservative/aggressive
+  // 队列不再推演，见 Phase 2）。
+  bool platoon_moderate_ok = false;
+  bool lanekeeping_moderate_ok = false;
+  bool platoon_borrow_ok = false;
   auto simulate_future = [&](Future* const future) {
     const double t_future_start = pnc::Time::WallNowInSeconds();
-    if (!SimulateOneFuture(frame, future)) {
-      future->set_cost(std::numeric_limits<double>::infinity());
+    if (SimulateOneFuture(frame, future)) {
       if (IsLatLonSequence(future->action_sequence(), EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::MODERATE)) {
-        platoon_moderate_ok = false;
+        platoon_moderate_ok = true;
+      } else if (IsLatLonSequence(future->action_sequence(), EudmLatAction::LANE_KEEPING, EudmLonAction::MODERATE)) {
+        lanekeeping_moderate_ok = true;
+      } else if (IsLatLonSequence(future->action_sequence(), EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::BORROW)) {
+        platoon_borrow_ok = true;
       }
+    } else {
+      future->set_cost(std::numeric_limits<double>::infinity());
     }
     const double t_future_end = pnc::Time::WallNowInSeconds();
   };
 
   if (FLAGS_enable_platoon_collision_virtual_obstacle) {
     // Phase 1: simulate the platoon-moderate action sequence first so a collision it hits can be recorded. 是否推演成功由
-    // simulate_future里的 platoon_moderate_ok 统一记录。
+    // simulate_future 里的 platoon_moderate_ok / lanekeeping_moderate_ok / platoon_borrow_ok 统一记录。
     for (auto& future : futures_) {
       if (IsLatLonSequence(future.action_sequence(), EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::MODERATE)) {
         simulate_future(&future);
@@ -220,10 +230,12 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
     for (auto& future : futures_) {
       if (IsLatLonSequence(future.action_sequence(), EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::MODERATE)) continue;
       if (IsLatLonSequence(future.action_sequence(), EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::BORROW)) continue;
-      // platoon-moderate 推演成功时跟车方案已可用，lanekeeping 的 conservative/aggressive 队列不再推演；
-      // 置成 inf 让下面按 cost 收集 simulated_futures 的循环直接把它剔除。
-      if (platoon_moderate_ok && (IsLatLonSequence(future.action_sequence(), EudmLatAction::LANE_KEEPING, EudmLonAction::CONSERVATIVE) ||
-                                  IsLatLonSequence(future.action_sequence(), EudmLatAction::LANE_KEEPING, EudmLonAction::AGGRESSIVE))) {
+      // platoon-moderate / lanekeeping-moderate / platoon-borrow 任一队列推演成功时，
+      // 跟车/保持车道/借道方案已可用，lanekeeping 的 conservative/aggressive 队列不再
+      // 推演；置成 inf 让下面按 cost 收集 simulated_futures 的循环直接把它剔除。
+      if ((platoon_moderate_ok || lanekeeping_moderate_ok || platoon_borrow_ok) &&
+          (IsLatLonSequence(future.action_sequence(), EudmLatAction::LANE_KEEPING, EudmLonAction::CONSERVATIVE) ||
+           IsLatLonSequence(future.action_sequence(), EudmLatAction::LANE_KEEPING, EudmLonAction::AGGRESSIVE))) {
         future.set_cost(std::numeric_limits<double>::infinity());
         continue;
       }
@@ -1797,14 +1809,27 @@ bool ForwardSimulation::ConfirmBorrowTargetVehicle(
     for (const auto& obs : kv.second) {
       // 自车与领航车均不作为待 borrow 的目标，直接跳过。
       if (obs.is_ego || obs.is_lead_vehicle) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] ConfirmBorrowTargetVehicle: skip obs_id="
+                << obs.obst_id << " reason=ego_or_lead is_ego=" << obs.is_ego
+                << " is_lead=" << obs.is_lead_vehicle;
+        }
         continue;
       }
       // 只筛选速度小于 1 m/s 的目标（借道针对低速/停滞车辆）。
       if (obs.pt.v() >= 1.0) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] ConfirmBorrowTargetVehicle: skip obs_id="
+                << obs.obst_id << " reason=too_fast v=" << obs.pt.v();
+        }
         continue;
       }
       // 候选目标必须位于自车 box 正前方（含 0.3 m 容差）。
       if (!IsObstacleInFront(ego_box, obs.bounding_box, 0.3)) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] ConfirmBorrowTargetVehicle: skip obs_id="
+                << obs.obst_id << " reason=not_in_front";
+        }
         continue;
       }
       // 横向重叠率（重叠宽度/两者较小车宽）须 >= 40%，避免把邻道车辆
@@ -1845,6 +1870,11 @@ bool ForwardSimulation::ConfirmBorrowTargetVehicle(
       const double front_dist =
           FrontDistanceAlongHeading(ego_box, obs.bounding_box);
       if (!std::isfinite(front_dist)) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] ConfirmBorrowTargetVehicle: skip obs_id="
+                << obs.obst_id << " reason=bad_front_dist front_dist="
+                << front_dist;
+        }
         continue;
       }
       if (!found || front_dist < min_front_dist) {
