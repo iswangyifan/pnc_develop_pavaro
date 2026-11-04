@@ -23,6 +23,7 @@
 #include "common/risk/risk_ordering.h"
 #include "common/safety_codriver/alarm_output.h"
 #include "common/world/prediction_obstacle_utils.h"
+#include "tasks/risk/lane_deviation_side.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -2305,6 +2306,34 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       processing_frame.world_model().occ_polygons.size();
   frame.planner_sway = processing_frame.planner_sway_debug();
   frame.road_departure = processing_frame.road_departure_debug();
+  {
+    const auto& lane_cfg = config.lane_deviation;
+    const auto& rear_cfg = config.classified_risk.rear_fast_approaching;
+    const char* source = "none";
+    const lane_intent::LaneChangeSide side = lane_intent::ResolveDeviationSide(
+        processing_frame, config.ego_geometry.ego_half_width_m,
+        lane_cfg.path_lateral_eps_m, lane_cfg.path_sample_s_min_m,
+        lane_cfg.path_sample_s_max_m, rear_cfg.deviation_source_mask, &source);
+    frame.lane_deviation.valid = true;
+    frame.lane_deviation.side =
+        side == lane_intent::LaneChangeSide::kLeft
+            ? "left"
+            : (side == lane_intent::LaneChangeSide::kRight ? "right" : "none");
+    frame.lane_deviation.source = source != nullptr ? source : "none";
+    frame.lane_deviation.source_mask = rear_cfg.deviation_source_mask;
+    const auto& chassis = processing_frame.input_snapshot().chassis_snapshot;
+    if (chassis.has_vehicle_body_info()) {
+      const auto& body = chassis.vehicle_body_info();
+      frame.lane_deviation.chassis_left_turn = body.left_turn_signal();
+      frame.lane_deviation.chassis_right_turn = body.right_turn_signal();
+    }
+    frame.lane_deviation.planning_turn_signal =
+        processing_frame.primary_driver_model().Planning().turn_signal;
+    frame.lane_deviation.intent_active =
+        lane_intent::ResolveLaneChangeIntentActive(
+            processing_frame, lane_cfg.path_lateral_eps_m,
+            lane_cfg.path_sample_s_min_m, lane_cfg.path_sample_s_max_m);
+  }
   frame.prediction_obstacle_collision =
       processing_frame.prediction_obstacle_collision_debug();
   frame.planning_path_collision =

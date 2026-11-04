@@ -19,14 +19,15 @@ struct HardSteeringContext {
   bool path_kappa_valid = false;
   double wheelbase_m = 5.0;
   double steering_ratio = 18.0;
-  // From ResolveLaneChangeIntentActive (shared with sway Type B/C).
+  // Same ResolveLaneChangeIntentActive as sway B/C: LC / turn signal / path
+  // residual. When true, Check clears both timers and returns without alarm.
   bool lane_change_intent_active = false;
 };
 
 // Chassis handwheel hard-steering: angle residual gate OR steer-rate gate.
 // WARNING only (no IMMINENT / brake). Gates accumulate independently.
-// Suppress: lane-change / turn-signal intent (shared with sway B/C) and sharp
-// curve via sway_type_b_curve_kappa_on / hold (ResolveSwayPeakPathKappa).
+// Suppress on sharp curve via sway_type_b_curve_kappa_on / hold
+// (ResolveSwayPeakPathKappa), and on lane-change intent (full early return).
 class PlannerHardSteeringCheck {
  public:
   PlannerHardSteeringCheck() = default;

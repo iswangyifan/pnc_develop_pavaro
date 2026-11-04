@@ -121,6 +121,37 @@ void SetLaneChange(Frame* frame, TestLaneChangeSide side,
   primary->planning.trajectory.push_back(p1);
 }
 
+// Constant-kappa arc in the path-start frame (+kappa → +y). Optional extra
+// lateral ramp (start-frame y) models LC on a curve / silent follow shift.
+void FillConstantKappaPath(Frame* frame, double kappa, double s_max_m,
+                           double extra_lateral_m = 0.0) {
+  SetEgoSpeed(frame, 5.0);
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  primary->planning.lane_change_status = 0;
+  primary->planning.turn_signal = 0;
+  primary->planning.trajectory.clear();
+  constexpr double kStepM = 2.0;
+  for (double s = 0.0; s <= s_max_m + 1.0e-6; s += kStepM) {
+    WorldModelTrajectoryPoint point;
+    point.s = s;
+    point.kappa = kappa;
+    const double extra =
+        (s_max_m > 1.0e-6) ? extra_lateral_m * (s / s_max_m) : 0.0;
+    if (std::fabs(kappa) < 1.0e-9) {
+      point.x = s;
+      point.y = extra;
+      point.theta = 0.0;
+    } else {
+      point.x = std::sin(kappa * s) / kappa;
+      point.y = (1.0 - std::cos(kappa * s)) / kappa + extra;
+      point.theta = kappa * s;
+    }
+    primary->planning.trajectory.push_back(point);
+  }
+}
+
 InputSnapshot MakeChassisTurnInput(bool left_on, bool right_on) {
   InputSnapshot input;
   input.chassis.received = true;
@@ -735,6 +766,61 @@ void TestRearFastApproachingWithoutPathSideIgnored() {
                  !frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
              "no path side should light no HMI");
+}
+
+void TestRearFastApproachingCurveFollowDoesNotLatch() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  // kappa=0.02 → mean |y| in [5,40] is large, but kappa residual ~0.
+  FillConstantKappaPath(&frame, 0.02, 40.0, 0.0);
+  auto obstacle = MakeClosingRearVehicle(86);
+  PlaceRearSide(&obstacle, true);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear curve-follow execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approach_veh_warn.active,
+             "pure curve follow must not invent a path deviation side");
+  ExpectTrue(FindClassified(frame, RiskType::REAR_FAST_APPROACH) == nullptr,
+             "curve follow must not write rear-fast evidence");
+}
+
+void TestRearFastApproachingCurvePlusLateralLatches() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  FillConstantKappaPath(&frame, 0.02, 40.0, 2.0 /*extra left*/);
+  auto obstacle = MakeClosingRearVehicle(87);
+  PlaceRearSide(&obstacle, true);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear curve+LC execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.rear_fast_approach_veh_warn.active,
+             "curve plus net left shift should latch path side");
+  ExpectTrue(frame.safety_codriver_model().alarms.rear_warn.active &&
+                 frame.safety_codriver_model().alarms.left_warn.active &&
+                 !frame.safety_codriver_model().alarms.right_warn.active,
+             "curve+left residual should light rear+left");
+}
+
+void TestRearFastApproachingSilentFollowShiftLatchesWithoutLeadCue() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  // Straight net left shift, no turn_signal / no lead maneuver: path cue only.
+  FillConstantKappaPath(&frame, 0.0, 40.0, 2.5);
+  auto obstacle = MakeClosingRearVehicle(88);
+  PlaceRearSide(&obstacle, true);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear silent-follow-shift execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.rear_fast_approach_veh_warn.active,
+             "silent follow lateral shift must latch via path residual");
+  ExpectTrue(FindClassified(frame, RiskType::REAR_FAST_APPROACH) != nullptr &&
+                 FindClassified(frame, RiskType::REAR_FAST_APPROACH)
+                         ->suggested_action.lateral_not_action ==
+                     LateralNotAction::NOT_LEFT,
+             "silent left shift forbids left without lead/signal cue");
 }
 
 void TestRearFastApproachingByTurnSignal() {
@@ -1569,6 +1655,9 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestRearApproachGapUsesRearBumperToFront();
   deepway::safety_guardian::TestRearFastApproachingPathSideWithoutStatusLatches();
   deepway::safety_guardian::TestRearFastApproachingWithoutPathSideIgnored();
+  deepway::safety_guardian::TestRearFastApproachingCurveFollowDoesNotLatch();
+  deepway::safety_guardian::TestRearFastApproachingCurvePlusLateralLatches();
+  deepway::safety_guardian::TestRearFastApproachingSilentFollowShiftLatchesWithoutLeadCue();
   deepway::safety_guardian::TestRearFastApproachingByTurnSignal();
   deepway::safety_guardian::TestRearFastApproachingByPlanningTurnSignal();
   deepway::safety_guardian::TestRearFastApproachingByLeadLaneChange();

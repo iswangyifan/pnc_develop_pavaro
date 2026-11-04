@@ -50,8 +50,9 @@ SafetyGuardianConfig MakePlanningMonitorConfig() {
   config.planning_monitor.sway_pair_window_sec = 6.0;
   config.planning_monitor.sway_total_window_sec = 14.0;
   config.planning_monitor.sway_min_half_cycle_sec = 0.4;
-  config.planning_monitor.sway_suppress_on_lane_change = true;
-  config.planning_monitor.sway_suppress_on_turn_signal = true;
+  config.lane_deviation.path_lateral_eps_m = 0.6;
+  config.lane_deviation.path_sample_s_min_m = 5.0;
+  config.lane_deviation.path_sample_s_max_m = 40.0;
   // Fast unit-test latch: warn at 2 reversals, level 2 at 2 more.
   // Level 2 does not use peak-to-peak.
   auto tighten = [](SwayChannelConfig* channel, double thresh, double ptp) {
@@ -997,12 +998,30 @@ void TestPlannerHardSteeringCurveSuppressBlocksAlarm() {
              "peak path kappa above curve gate should suppress hard steering");
 }
 
+// Ramp lateral offset path with finite s for lane_deviation_side path cue.
+// Start at y=0 so path-start-relative residual is nonzero (constant y is 0).
+void FillLateralOffsetPlanningPath(Frame* frame, double lateral_m) {
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  primary->planning.lane_change_status = 0;
+  primary->planning.turn_signal = 0;
+  primary->planning.trajectory.clear();
+  constexpr double kSMaxM = 40.0;
+  for (int i = 0; i <= 40; i += 2) {
+    WorldModelTrajectoryPoint point;
+    const double s = static_cast<double>(i);
+    point.s = s;
+    point.x = s;
+    point.y = lateral_m * (s / kSMaxM);
+    point.theta = 0.0;
+    point.kappa = 0.0;
+    primary->planning.trajectory.push_back(point);
+  }
+}
+
 void TestPlannerHardSteeringIntentSuppressBlocksAlarm() {
-  // Shared ResolveLaneChangeIntentActive with sway Type B/C: LC status or
-  // turn signal clears hard-steering timers even when rate would trip.
   auto config = MakeHardSteeringConfig();
-  config.planning_monitor.sway_suppress_on_lane_change = true;
-  config.planning_monitor.sway_suppress_on_turn_signal = true;
   config.planning_monitor.sway_type_b_curve_kappa_on = 0.0;
   PlanningMonitorTask task(MakeInjector(config));
   GuardianOutput output;
@@ -1034,6 +1053,18 @@ void TestPlannerHardSteeringIntentSuppressBlocksAlarm() {
   last = frame3;
   ExpectTrue(!HardSteeringActive(last),
              "planning turn_signal should suppress hard steering");
+
+  task.Reset();
+  auto frame4 = MakeFrame(1, 0.0);
+  FillHardSteering(20.0, 0.0, 10.0, 120.0, &frame4);
+  FillLateralOffsetPlanningPath(&frame4, 2.5);
+  ExpectTrue(task.Execute(&frame4, &output), "path-lateral hard steering frame 0");
+  auto frame5 = MakeFrame(2, 0.1);
+  FillHardSteering(20.0, 0.0, 10.0, 120.0, &frame5);
+  FillLateralOffsetPlanningPath(&frame5, 2.5);
+  ExpectTrue(task.Execute(&frame5, &output), "path-lateral hard steering frame 1");
+  ExpectTrue(!HardSteeringActive(frame5),
+             "path lateral residual should suppress hard steering");
 }
 
 void TestPlannerHardSteeringResidualUsesResidualTable() {

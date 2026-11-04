@@ -824,6 +824,21 @@ struct TrailerProbeDebug {
   double trailer_rear_m = 0.0;
 };
 
+// Shared lane-deviation cues for rear-fast / debug (ResolveDeviationSide).
+struct LaneDeviationDebug {
+  bool valid = false;
+  // "none" / "left" / "right"
+  std::string side = "none";
+  // "none" / "signal" / "lead" / "path" / "lane"
+  std::string source = "none";
+  uint32_t source_mask = 0;
+  bool chassis_left_turn = false;
+  bool chassis_right_turn = false;
+  // Planning turn_signal: 0=NONE, 1=LEFT, 2=RIGHT.
+  uint32_t planning_turn_signal = 0;
+  bool intent_active = false;
+};
+
 struct SafetyGuardianDebugFrame {
   static const char* Schema() { return "safety_guardian.debug_frame.v2"; }
 
@@ -834,6 +849,7 @@ struct SafetyGuardianDebugFrame {
   double process_time_ms = 0.0;
   DebugEgo ego;
   TrailerProbeDebug trailer_probe;
+  LaneDeviationDebug lane_deviation;
   std::vector<DebugTrajectoryPoint> planning_trajectory;
   std::vector<DebugTrajectoryPoint> control_adjusted_planning_trajectory;
   DebugTrajectorySeries yaw_rate_predicted_trajectory;
