@@ -106,6 +106,7 @@ struct ObstacleTreatment {
     kFasterPass,  // 比自车快、余量让不开：让它先走，到前面再跟
     kCrossing,
     kNoGeometry,
+    kNewTrack,  // 刚出现的目标，远端冲突先观察
   };
   // 纵向墙：能退到其车尾后则压在车尾，退不到则不再前进
   struct Lon {
@@ -188,6 +189,7 @@ struct ObstacleTreatment {
       case Reason::kFasterPass: return "faster_pass";
       case Reason::kCrossing: return "crossing";
       case Reason::kNoGeometry: return "no_geometry";
+      case Reason::kNewTrack: return "new_track";
     }
     return "?";
   }
@@ -199,6 +201,9 @@ using ClosingVehicles = std::unordered_map<std::string, double>;
 // 持续向某条参考线横移的车辆："参考线 id|障碍物 id" → 横向速度（m/s）。
 // 按参考线而非自车计算：跟领航车换道时参考线会扫过其他车道。
 using ApproachingVehicles = std::unordered_map<std::string, double>;
+
+// 障碍物 id → 连续出现的帧数（含本帧）
+using TrackAges = std::unordered_map<std::string, int>;
 
 // 约束层的障碍物表示：本体凸轮廓 + 逐步预测 + 逐步碰撞多边形。感知给出的
 // 盒子已在 ObstacleSelector 中转为四个角点。

@@ -61,6 +61,9 @@ class MultiCandiTrajOptimizer : public Task {
   // 并行求解前调用。
   void UpdateApproachingVehicles(Frame* const frame);
 
+  // 统计各障碍物连续出现的帧数，写入 track_ages_，并行求解前调用
+  void UpdateTrackAges(Frame* const frame);
+
   // 遍历 opt_future 生成候选：定位目标车道的参考线、重采样初始解、剔除重复。
   std::vector<CandidateTrajectory> BuildCandidates(
       Frame* const frame,
@@ -179,6 +182,7 @@ class MultiCandiTrajOptimizer : public Task {
   // 同上，按参考线量：键是 ConstraintProjection::ApproachKey。
   std::unordered_map<std::string, int> approaching_frames_;
   ApproachingVehicles approaching_speed_;
+  TrackAges track_ages_;
 
   // 当前帧最优候选的约束边界数据，用于可视化
   std::vector<ConstraintProjection::StepBoundInfo> last_step_bounds_;

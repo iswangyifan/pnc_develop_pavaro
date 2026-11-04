@@ -43,6 +43,9 @@ class ConstraintProjection {
     approaching_ = approaching;
   }
 
+  // 各障碍物连续出现的帧数，BuildStepConstraints 前调用
+  void SetTrackAges(const TrackAges* ages) { track_ages_ = ages; }
+
   // ApproachingVehicles 的键
   static std::string ApproachKey(const std::string& ref_id,
                                  const std::string& obs_id) {
@@ -376,6 +379,7 @@ class ConstraintProjection {
   bool eudm_allow_cross_lane_ = true;
   const ClosingVehicles* closing_ = nullptr;
   const ApproachingVehicles* approaching_ = nullptr;
+  const TrackAges* track_ages_ = nullptr;
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
   Position initial_road_violation_ = Position::Zero();
@@ -451,6 +455,8 @@ class ConstraintProjection {
   static bool IsStaticSmall(const ConstraintObstacle& obs);
   // 预测全程几乎不动
   static bool IsStationary(const ConstraintObstacle& obs);
+  // 刚出现不到 kNewTrackFrames 帧的运动目标，速度常不准
+  bool IsNewTrack(const ConstraintObstacle& obs) const;
   // 路沿、护栏、自然边界、沟为硬边界，领航车越过也不跟随
   static bool IsHardRoadBoundary(const pnc::RoadBoundaryPointType type);
 
