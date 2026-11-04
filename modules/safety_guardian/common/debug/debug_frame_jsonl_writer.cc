@@ -2357,6 +2357,18 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   } else {
     stream << "null";
   }
+  stream << ",\"left_turn_signal\":";
+  if (frame.ego.has_left_turn_signal) {
+    stream << (frame.ego.left_turn_signal ? "true" : "false");
+  } else {
+    stream << "null";
+  }
+  stream << ",\"right_turn_signal\":";
+  if (frame.ego.has_right_turn_signal) {
+    stream << (frame.ego.right_turn_signal ? "true" : "false");
+  } else {
+    stream << "null";
+  }
   stream << ",\"leader_veh_safe_stop_req\":";
   if (frame.ego.has_leader_veh_safe_stop_req) {
     stream << (frame.ego.leader_veh_safe_stop_req ? "true" : "false");

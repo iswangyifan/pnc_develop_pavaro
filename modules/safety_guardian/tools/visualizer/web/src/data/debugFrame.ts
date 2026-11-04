@@ -71,6 +71,10 @@ export interface EgoDebug {
   ipts_function_mode_req_name?: string | null;
   /** Chassis VehicleBodyInfo.emergency_light_signal (hazard / 双闪). */
   emergency_light_signal?: boolean | null;
+  /** Chassis VehicleBodyInfo.left_turn_signal (转向灯左). */
+  left_turn_signal?: boolean | null;
+  /** Chassis VehicleBodyInfo.right_turn_signal (转向灯右). */
+  right_turn_signal?: boolean | null;
   /** PredictionLeadVehicle.veh_body_info.leader_veh_safe_stop_req (按键确认). */
   leader_veh_safe_stop_req?: boolean | null;
   polygon: Point2D[];
@@ -1282,7 +1286,24 @@ function considerRiskCandidate(
   }
 }
 
-/** Ledger / collision detection severity (may exceed Guardian output risk). */
+/** Max severity among valid collision_events (chart-only; not Guardian risk). */
+export function collisionEventsSeverity(
+  frame: SafetyGuardianDebugFrame,
+): RiskSeverity {
+  let best: RiskSeverity = "NONE";
+  for (const event of frame.collision_events ?? []) {
+    if (event.valid === false) {
+      continue;
+    }
+    const severity = normalizeRiskSeverity(event.severity);
+    if (severityLevel(severity) > severityLevel(best)) {
+      best = severity;
+    }
+  }
+  return best;
+}
+
+/** Ledger severity from highest_risk / risk_evidences (not raw collision_events). */
 export function detectedRiskSeverity(
   frame: SafetyGuardianDebugFrame,
 ): RiskSeverity {
@@ -1311,12 +1332,8 @@ export function detectedRiskSummary(frame: SafetyGuardianDebugFrame): {
   for (const evidence of frame.risk_evidences ?? []) {
     considerRiskCandidate(evidence.severity, evidenceType(evidence), best);
   }
-  for (const event of frame.collision_events ?? []) {
-    if (event.valid === false) {
-      continue;
-    }
-    considerRiskCandidate(event.severity, event.source, best);
-  }
+  // collision_events stay in the Collision Events panel only; they must not
+  // lift chart/HUD risk to WARN by themselves.
   return best;
 }
 

@@ -90,6 +90,19 @@ export function VehicleStatePanel({
   const safeStopReq = frame?.ego?.leader_veh_safe_stop_req;
   const safeStopReqText =
     safeStopReq == null ? "-" : safeStopReq ? "开" : "关";
+  const leftTurn = frame?.ego?.left_turn_signal;
+  const rightTurn = frame?.ego?.right_turn_signal;
+  const turnSignalMissing = leftTurn == null && rightTurn == null;
+  const turnSignalText = turnSignalMissing
+    ? "-"
+    : leftTurn === true && rightTurn === true
+      ? "左右"
+      : leftTurn === true
+        ? "左"
+        : rightTurn === true
+          ? "右"
+          : "无";
+  const turnSignalActive = leftTurn === true || rightTurn === true;
   const speedKph =
     speedMps == null || !Number.isFinite(speedMps)
       ? "-"
@@ -106,6 +119,7 @@ export function VehicleStatePanel({
       : null,
     hazard === true ? "双闪" : null,
     safeStopReq === true ? "按键" : null,
+    turnSignalActive ? `转向${turnSignalText}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -196,6 +210,20 @@ export function VehicleStatePanel({
                 }
               >
                 {safeStopReqText}
+              </strong>
+            </span>
+            <span className="vehicle-state-pair">
+              <span>转向灯</span>
+              <strong
+                className={
+                  turnSignalMissing
+                    ? ""
+                    : turnSignalActive
+                      ? "status-warn"
+                      : "status-ok"
+                }
+              >
+                {turnSignalText}
               </strong>
             </span>
           </div>

@@ -87,6 +87,11 @@ struct DebugEgo {
   // Chassis VehicleBodyInfo.emergency_light_signal (hazard / 双闪).
   bool has_emergency_light_signal = false;
   bool emergency_light_signal = false;
+  // Chassis VehicleBodyInfo left/right turn signals (转向灯).
+  bool has_left_turn_signal = false;
+  bool left_turn_signal = false;
+  bool has_right_turn_signal = false;
+  bool right_turn_signal = false;
   // PredictionLeadVehicle.veh_body_info.leader_veh_safe_stop_req (按键确认).
   bool has_leader_veh_safe_stop_req = false;
   bool leader_veh_safe_stop_req = false;

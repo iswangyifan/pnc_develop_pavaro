@@ -2039,6 +2039,14 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       frame.ego.has_emergency_light_signal = true;
       frame.ego.emergency_light_signal = body.emergency_light_signal();
     }
+    if (body.has_left_turn_signal()) {
+      frame.ego.has_left_turn_signal = true;
+      frame.ego.left_turn_signal = body.left_turn_signal();
+    }
+    if (body.has_right_turn_signal()) {
+      frame.ego.has_right_turn_signal = true;
+      frame.ego.right_turn_signal = body.right_turn_signal();
+    }
   }
   if (input.lead_vehicles.received) {
     for (const auto& lead : input.lead_vehicles_snapshot.lead_vehicles()) {
