@@ -6,19 +6,45 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <string>
+#include <unordered_set>
 
 #include "common/geometry/geometry2d.h"
 #include "common/logger.h"
 #include "common/risk/risk_ordering.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
+#include "tasks/risk/lane_deviation_side.h"
 
 namespace deepway {
 namespace safety_guardian {
 namespace {
 
 constexpr double kEps = 1.0e-3;
+
+// side: 0 = left, 1 = right.
+uint64_t HighRiskDwellKey(uint32_t obstacle_id, bool left_side) {
+  return (static_cast<uint64_t>(obstacle_id) << 1) | (left_side ? 0u : 1u);
+}
+
+bool UpdateHighRiskDwell(uint32_t obstacle_id, bool in_high_risk, bool left_side,
+                         double now_sec, double dwell_sec,
+                         std::unordered_map<uint64_t, double>* first_sec,
+                         std::unordered_set<uint64_t>* seen) {
+  if (first_sec == nullptr || seen == nullptr || !std::isfinite(now_sec) ||
+      !(dwell_sec > 0.0)) {
+    return false;
+  }
+  const uint64_t key = HighRiskDwellKey(obstacle_id, left_side);
+  if (!in_high_risk) {
+    return false;
+  }
+  seen->insert(key);
+  const auto inserted = first_sec->emplace(key, now_sec);
+  const double first = inserted.first->second;
+  return (now_sec - first) > dwell_sec;
+}
 
 using classified_alarm::EgoLonExtent;
 using classified_alarm::ExpandX;
@@ -393,6 +419,7 @@ void SideSqueezeAlarmTask::Reset() {
   consecutive_hit_frames_ = 0;
   confirmation_.Reset();
   fit_closing_confirmation_.Reset();
+  high_risk_dwell_first_sec_.clear();
 }
 
 bool SideSqueezeAlarmTask::EvaluateLeft(
@@ -463,6 +490,15 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                                        risk_config.confirmation_max_gap_sec);
   const std::size_t fit_closing_frames =
       classified_alarm::RequiredFrames(config.fit_closing_consecutive_frames);
+  const double now_sec = frame->timestamp_sec();
+  const bool presence_intent_or = config.presence_intent_or_enabled;
+  if (!presence_intent_or) {
+    high_risk_dwell_first_sec_.clear();
+  }
+  const lane_intent::LaneChangeSide intent_side =
+      presence_intent_or ? lane_intent::ResolveSignalOrLeadSide(*frame)
+                         : lane_intent::LaneChangeSide::kNone;
+  std::unordered_set<uint64_t> dwell_seen;
   bool raw_hit = false;
   bool hit_left = false;
   bool hit_right = false;
@@ -482,6 +518,17 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         classified_alarm::InHighRiskSideArea(obstacle, true);
     const bool right_high_risk =
         classified_alarm::InHighRiskSideArea(obstacle, false);
+    // Dwell tracks high-risk presence only (before crossing / lon filters).
+    const bool left_dwell =
+        presence_intent_or &&
+        UpdateHighRiskDwell(obstacle.id, left_high_risk, true, now_sec,
+                            config.high_risk_dwell_sec,
+                            &high_risk_dwell_first_sec_, &dwell_seen);
+    const bool right_dwell =
+        presence_intent_or &&
+        UpdateHighRiskDwell(obstacle.id, right_high_risk, false, now_sec,
+                            config.high_risk_dwell_sec,
+                            &high_risk_dwell_first_sec_, &dwell_seen);
     if (!left_area && !right_area && !left_high_risk && !right_high_risk) {
       continue;
     }
@@ -491,7 +538,10 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool lon_departing = IsLongitudinallyDeparting(
         obstacle, ego, ego_rear_x, ego_front_x, config.min_lon_departing_mps,
         &lon_gap_rate);
-    if (crossing || lon_departing) {
+    // Dwell / turn-intent OR arms still fire under crossing or lon-depart.
+    const bool allow_motion_paths = !(crossing || lon_departing);
+    if (!allow_motion_paths && !left_dwell && !right_dwell &&
+        intent_side == lane_intent::LaneChangeSide::kNone) {
       ADEBUG << "side squeeze skip id=" << obstacle.id
              << (crossing ? " crossing" : "")
              << (lon_departing ? " lon_depart" : "")
@@ -500,6 +550,15 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
              << " vxr=" << MetricStr(obstacle.vel_x_rel)
              << " gap_rate=" << MetricStr(lon_gap_rate);
       continue;
+    }
+    if (!allow_motion_paths) {
+      ADEBUG << "side squeeze skip-motion id=" << obstacle.id
+             << (crossing ? " crossing" : "")
+             << (lon_departing ? " lon_depart" : "")
+             << " hd="
+             << MetricStr(classified_alarm::HeadingAbsDiffDeg(obstacle, ego))
+             << " vxr=" << MetricStr(obstacle.vel_x_rel)
+             << " gap_rate=" << MetricStr(lon_gap_rate);
     }
 
     double gap_m = 0.0;
@@ -565,15 +624,15 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                    false, obstacle, config.min_inward_heading_deg,
                    config.crossing_heading_min_deg));
     const bool left_soft =
-        soft_ttc && left_area && inward_L &&
+        allow_motion_paths && soft_ttc && left_area && inward_L &&
         LateralClosingTowardEgo(true, ttc_rate) >=
             config.min_lat_closing_mps;
     const bool right_soft =
-        soft_ttc && right_area && inward_R &&
+        allow_motion_paths && soft_ttc && right_area && inward_R &&
         LateralClosingTowardEgo(false, ttc_rate) >=
             config.min_lat_closing_mps;
     const bool gap_hit =
-        severity != RiskSeverity::NONE &&
+        allow_motion_paths && severity != RiskSeverity::NONE &&
         OccupancyGapEligible(overlap_gap_m, config.warning_gap_m);
     const bool left_gap =
         gap_hit && left_high_risk && on_left &&
@@ -586,19 +645,19 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const double collision_ttc_limit =
         SideCollisionTtcLimit(obstacle, config, past_ego_front);
     const bool left_coll =
-        past_ego_rear && std::isfinite(gap_m) &&
+        allow_motion_paths && past_ego_rear && std::isfinite(gap_m) &&
         gap_m < config.side_coll_max_gap_m &&
         HasLeftBodyCollision(obstacle) &&
         PassesSideCollisionTtc(obstacle, collision_ttc_limit);
     const bool right_coll =
-        past_ego_rear && std::isfinite(gap_m) &&
+        allow_motion_paths && past_ego_rear && std::isfinite(gap_m) &&
         gap_m < config.side_coll_max_gap_m &&
         HasRightBodyCollision(obstacle) &&
         PassesSideCollisionTtc(obstacle, collision_ttc_limit);
     // History-fit closing: body yaw often lags a slow lateral drift, so this
     // path skips heading gates and relies on fitted l_dot instead.
-    const bool fit_base = config.fit_closing_enabled && past_ego_rear &&
-                          std::isfinite(gap_m) &&
+    const bool fit_base = allow_motion_paths && config.fit_closing_enabled &&
+                          past_ego_rear && std::isfinite(gap_m) &&
                           gap_m < config.fit_closing_max_gap_m;
     const bool left_fit_raw =
         fit_base && (left_area || left_high_risk) &&
@@ -617,16 +676,28 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                            RiskSeverityPriority(RiskSeverity::IMMINENT)) {
       severity = RiskSeverity::IMMINENT;
     }
+    const bool left_signal_hr =
+        presence_intent_or && left_high_risk &&
+        intent_side == lane_intent::LaneChangeSide::kLeft;
+    const bool right_signal_hr =
+        presence_intent_or && right_high_risk &&
+        intent_side == lane_intent::LaneChangeSide::kRight;
     const bool left_hit = (left_area && (left_soft || left_coll)) || left_gap ||
-                          (fit_closing && left_fit_raw);
+                          (fit_closing && left_fit_raw) || left_dwell ||
+                          left_signal_hr;
     const bool right_hit = (right_area && (right_soft || right_coll)) ||
-                           right_gap || (fit_closing && right_fit_raw);
+                           right_gap || (fit_closing && right_fit_raw) ||
+                           right_dwell || right_signal_hr;
 
     if (left_gap || right_gap) {
       gap_m = overlap_gap_m;
     }
-    if (!(left_hit || right_hit) || severity == RiskSeverity::NONE) {
+    if (!(left_hit || right_hit)) {
       continue;
+    }
+    if (severity == RiskSeverity::NONE) {
+      // New OR arms (dwell / turn-intent) grade as WARNING.
+      severity = RiskSeverity::WARNING;
     }
 
     const char* gate = "none";
@@ -639,10 +710,14 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       gate = "imminent_gap";
     } else if (fit_closing) {
       gate = "fit_closing";
-    } else if (soft_ttc) {
+    } else if (soft_ttc && allow_motion_paths) {
       gate = "ttc_lat";
     } else if (gap_hit) {
       gate = "warning_gap";
+    } else if (left_dwell || right_dwell) {
+      gate = "hr_dwell";
+    } else if (left_signal_hr || right_signal_hr) {
+      gate = "signal_hr";
     }
 
     ADEBUG << "side squeeze cand id=" << obstacle.id
@@ -683,6 +758,14 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
   confirmation_.EndFrame();
   fit_closing_confirmation_.EndFrame();
+  for (auto it = high_risk_dwell_first_sec_.begin();
+       it != high_risk_dwell_first_sec_.end();) {
+    if (dwell_seen.find(it->first) == dwell_seen.end()) {
+      it = high_risk_dwell_first_sec_.erase(it);
+    } else {
+      ++it;
+    }
+  }
   consecutive_hit_frames_ = confirmation_.Count(hit_id);
   alarm->active = best_severity != RiskSeverity::NONE;
   if (alarm->active) {

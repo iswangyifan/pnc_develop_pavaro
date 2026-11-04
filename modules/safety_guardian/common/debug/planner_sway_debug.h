@@ -55,7 +55,8 @@ struct PlannerSwayDebug {
   // Type C candidate before intent gate (or_warn uses gated result).
   double yaw_peak_window_dps = 0.0;
   bool single_swing_warn = false;
-  // True when LC / turn-signal intent is active → B/C suppressed; A still runs.
+  // True when ResolveLaneChangeIntentActive (LC / turn signal / path residual)
+  // → B/C suppressed; A still runs.
   bool intent_suppress_bc = false;
   // True when HNP is not CONTROL (status!=3) → Type A osc does not fire.
   bool type_a_suppressed = false;

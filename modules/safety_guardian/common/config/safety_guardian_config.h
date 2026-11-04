@@ -431,12 +431,6 @@ struct PlanningMonitorConfig {
   // Oscillators still update when the gate is on. Default off: Type A alarms
   // in every HNP state. Type B/C are not affected.
   bool sway_type_a_hnp_control_only = false;
-  // Shared ResolveLaneChangeIntentActive: sway Type B/C + hard steering.
-  // LaneChangeStatus PREPARE(2)/ACTIVE(3) or emergency pull-over LC stage.
-  // Sway Type A is not gated.
-  bool sway_suppress_on_lane_change = true;
-  // Shared: exclusive chassis blinker or planning turn_signal.
-  bool sway_suppress_on_turn_signal = true;
   // Ch1: path heading error ψ (deg). Level 2 is warn_count + 2 events.
   SwayChannelConfig sway_heading = MakeSwayChannel(2.0, 5.0);
   // Ch2: path lateral error l (m).
@@ -813,6 +807,11 @@ struct SideSqueezeAlarmConfig {
   double fit_closing_max_gap_m = 1.5;
   double fit_closing_min_lat_mps = 0.35;
   std::size_t fit_closing_consecutive_frames = 2;
+  // Master switch for high-risk dwell OR + turn-intent OR. Default off.
+  bool presence_intent_or_enabled = false;
+  // Same obstacle ID continuous presence in ego_*_high_risk_area for longer
+  // than this wall-time (sec) → WARNING on that side. <= 0 disables dwell arm.
+  double high_risk_dwell_sec = 5.0;
 };
 
 struct SideVruAlarmConfig {
@@ -849,26 +848,31 @@ struct RearFastApproachingAlarmConfig {
   std::size_t consecutive_frames = 2;
   // Deviation side is the first enabled cue that has a side. Priority:
   // ego turn signal, lead LC (body turn or maneuver 3/5), path
-  // [path_sample_s_min_m, path_sample_s_max_m] mean path-relative |y| >
-  // path_lateral_eps_m (relative to path-start heading; prefers ego
-  // predicted motion path in single-vehicle mode), pressing a LANE_MARK.
+  // (shared LaneDeviationConfig kappa residual), pressing a LANE_MARK.
   // Then AND gap TTC < ttc_sec,
   // and the target SL_l/y side must equal that deviation side.
   // Lane press uses ego_geometry half-width. HMI left/right follows the
   // hit obstacle's SL_l (fallback y; + = left). |lateral| ≤ 0.2 m falls
   // back to the deviation side. Ledger forbids the deviation side.
-  double path_lateral_eps_m = 0.6;
-  // Planning-path sample window for mean vehicle-frame |y| (+y = left).
-  // If max < min after load, the path cue returns no side.
-  double path_sample_s_min_m = 5.0;
-  double path_sample_s_max_m = 40.0;
   // Bitmask. Clear a bit to drop that cue.
   // bit0 (1) ego chassis turn signal, else planning turn_signal
   // bit1 (2) lead turn signal or maneuver 3/5
-  // bit2 (4) path sample-window mean vehicle-frame |y| > path_lateral_eps_m
+  // bit2 (4) path sample-window kappa residual (LaneDeviationConfig)
   // bit3 (8) pressing a LANE_MARK
   // 15 enables all four.
   uint32_t deviation_source_mask = 15;
+};
+
+// Shared path lateral cue for rear_fast / planning sway B/C / hard steering
+// (lane_deviation_side::InferPathLaneChangeSide).
+struct LaneDeviationConfig {
+  // [path_sample_s_min_m, path_sample_s_max_m] mean kappa residual
+  // |y_rel - y_exp(kappa,s)| > path_lateral_eps_m (relative to path-start
+  // heading; prefers ego predicted motion path in single-vehicle mode).
+  double path_lateral_eps_m = 0.6;
+  // If max < min after load, the path cue returns no side.
+  double path_sample_s_min_m = 5.0;
+  double path_sample_s_max_m = 40.0;
 };
 
 struct WrongWayVehicleAlarmConfig {
@@ -1263,6 +1267,7 @@ struct SafetyGuardianConfig {
   // Risk assessment
   PlanningTrajectorySanityConfig planning_trajectory_sanity;
   PlanningMonitorConfig planning_monitor;
+  LaneDeviationConfig lane_deviation;
   DynamicsMonitorConfig dynamics_monitor;
   PredictionObstacleCollisionConfig prediction_obstacle_collision;
   OccCollisionConfig occ_collision;

@@ -17,8 +17,8 @@
 #include "common/scene/scene_context.h"
 #include "common/world/world_model.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "tasks/risk/lane_deviation_side.h"
 #include "tasks/risk/planning/planning_curve_suppress.h"
-#include "tasks/risk/planning/planning_lane_change_intent.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -41,17 +41,14 @@ bool ShouldSkipCrosslaneInFollow(const EgoModel& ego,
 
 PlannerSwayContext BuildSwayContext(const Frame& frame,
                                     const PlanningMonitorConfig& config,
-                                    const EgoGeometryConfig& ego_geometry) {
+                                    const EgoGeometryConfig& ego_geometry,
+                                    bool lane_change_intent_active) {
   PlannerSwayContext context;
   context.ego_front_offset_m = ego_geometry.ego_front_offset_m;
   context.ego_rear_offset_m = ego_geometry.ego_rear_offset_m;
   context.ego_half_width_m = ego_geometry.ego_half_width_m;
 
-  // Intent suppresses Type B/C only (see PlannerSwayCheck); Type A keeps going.
-  // Same ResolveLaneChangeIntentActive also gates hard steering.
-  context.lane_change_intent_active = ResolveLaneChangeIntentActive(
-      frame, config.sway_suppress_on_lane_change,
-      config.sway_suppress_on_turn_signal);
+  context.lane_change_intent_active = lane_change_intent_active;
   context.suppress_type_a =
       config.sway_type_a_hnp_control_only &&
       !IsHnpControl(frame.input_snapshot());
@@ -817,10 +814,18 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   // suppress the hard-steering alarm. The sway checker is reset below the
   // speed floor, but the hold is still advanced so a held sway alarm keeps
   // suppressing.
+  // Shared with sway Type B/C and hard-steer: LC / turn signal / path residual.
+  const auto& lane_deviation = guardian_config.lane_deviation;
+  const bool lane_change_intent_active =
+      lane_intent::ResolveLaneChangeIntentActive(
+          *frame, lane_deviation.path_lateral_eps_m,
+          lane_deviation.path_sample_s_min_m,
+          lane_deviation.path_sample_s_max_m);
   bool sway_alarm_active = false;
   if (ego_speed_ok) {
-    const PlannerSwayContext sway_context =
-        BuildSwayContext(*frame, config, guardian_config.ego_geometry);
+    const PlannerSwayContext sway_context = BuildSwayContext(
+        *frame, config, guardian_config.ego_geometry,
+        lane_change_intent_active);
     const auto sway = sway_check_.Check(
         timestamp_sec, ego_model, config, sway_context,
         frame->mutable_planner_sway_debug());
@@ -880,10 +885,7 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
         std::isfinite(steering_ratio) && steering_ratio > 1.0e-3
             ? steering_ratio
             : 18.0;
-    // Shared with sway Type B/C: PREPARE/ACTIVE / pull-over LC / turn signal.
-    hard_context.lane_change_intent_active = ResolveLaneChangeIntentActive(
-        *frame, config.sway_suppress_on_lane_change,
-        config.sway_suppress_on_turn_signal);
+    hard_context.lane_change_intent_active = lane_change_intent_active;
     const EgoState* ego_state =
         ego_model.HasState() ? &ego_model.State() : nullptr;
     // Same peak-|κ| resolver as sway curve suppress (raw path, 2 s look-ahead,

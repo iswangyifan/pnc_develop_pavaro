@@ -22,8 +22,9 @@ namespace safety_guardian {
 
 // Per-frame inputs for path-relative sway (A / B / C).
 struct PlannerSwayContext {
-  // LC PREPARE/ACTIVE, emergency pull-over LC stage, or exclusive turn signal.
-  // Suppresses Type B/C only; Type A oscillators keep updating.
+  // ResolveLaneChangeIntentActive: planning LC PREPARE/ACTIVE / pull-over LC
+  // stage, ego turn signal, or path kappa residual. No lead. Suppresses Type
+  // B/C only; Type A oscillators keep updating.
   bool lane_change_intent_active = false;
   // When sway_type_a_hnp_control_only is on and HNP is not CONTROL: mask Type A
   // warn/brake. Oscillators still update; B/C are unaffected.

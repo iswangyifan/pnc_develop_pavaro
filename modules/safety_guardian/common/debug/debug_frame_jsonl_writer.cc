@@ -2443,6 +2443,20 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   stream << ",\"occ_collision\":";
   WriteOccCollisionDebug(frame.occ_collision, &stream);
 
+  stream << ",\"lane_deviation\":{\"valid\":"
+         << (frame.lane_deviation.valid ? "true" : "false") << ",\"side\":\""
+         << JsonEscape(frame.lane_deviation.side) << "\",\"source\":\""
+         << JsonEscape(frame.lane_deviation.source)
+         << "\",\"source_mask\":" << frame.lane_deviation.source_mask
+         << ",\"chassis_left_turn\":"
+         << (frame.lane_deviation.chassis_left_turn ? "true" : "false")
+         << ",\"chassis_right_turn\":"
+         << (frame.lane_deviation.chassis_right_turn ? "true" : "false")
+         << ",\"planning_turn_signal\":"
+         << frame.lane_deviation.planning_turn_signal
+         << ",\"intent_active\":"
+         << (frame.lane_deviation.intent_active ? "true" : "false") << "}";
+
   stream << ",\"planner_sway\":";
   WritePlannerSwayDebug(frame.planner_sway, &stream);
 

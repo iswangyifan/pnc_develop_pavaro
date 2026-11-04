@@ -6,7 +6,9 @@
 #define SAFETY_GUARDIAN_TASKS_RISK_COLLISION_SIDE_SQUEEZE_ALARM_TASK_H_
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
+#include <unordered_map>
 
 #include "common/config/safety_guardian_config.h"
 #include "common/world/world_model.h"
@@ -33,6 +35,8 @@ class SideSqueezeAlarmTask : public Task {
   std::size_t consecutive_hit_frames_ = 0;
   TargetRiskConfirmation confirmation_;
   TargetRiskConfirmation fit_closing_confirmation_;
+  // key = (obstacle.id << 1) | side (0=left, 1=right) → first HR enter time.
+  std::unordered_map<uint64_t, double> high_risk_dwell_first_sec_;
 };
 
 }  // namespace safety_guardian

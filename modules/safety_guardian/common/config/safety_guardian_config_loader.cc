@@ -1018,6 +1018,30 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        error_message);
   }
 
+  auto &lane_deviation = config->lane_deviation;
+  if (key == "lane_deviation.path_lateral_eps_m" ||
+      key == "planning_monitor.path_lateral_eps_m") {
+    return ApplyDouble(key, value, &lane_deviation.path_lateral_eps_m, line_num,
+                       error_message);
+  }
+  if (key == "lane_deviation.path_sample_s_min_m" ||
+      key == "planning_monitor.path_sample_s_min_m") {
+    return ApplyDouble(key, value, &lane_deviation.path_sample_s_min_m,
+                       line_num, error_message);
+  }
+  if (key == "lane_deviation.path_sample_s_max_m" ||
+      key == "planning_monitor.path_sample_s_max_m") {
+    return ApplyDouble(key, value, &lane_deviation.path_sample_s_max_m,
+                       line_num, error_message);
+  }
+  // Deprecated always-on intent suppress switches (ignored).
+  if (key == "lane_deviation.sway_suppress_on_path_lateral" ||
+      key == "planning_monitor.sway_suppress_on_path_lateral" ||
+      key == "planning_monitor.sway_suppress_on_lane_change" ||
+      key == "planning_monitor.sway_suppress_on_turn_signal") {
+    return true;
+  }
+
   auto &planning_monitor = config->planning_monitor;
   if (key == "planning_monitor.enabled") {
     return ApplyBool(key, value, &planning_monitor.enabled, line_num,
@@ -1054,16 +1078,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "planning_monitor.sway_type_a_hnp_control_only") {
     return ApplyBool(key, value, &planning_monitor.sway_type_a_hnp_control_only,
                      line_num, error_message);
-  }
-  if (key == "planning_monitor.sway_suppress_on_lane_change") {
-    return ApplyBool(key, value,
-                     &planning_monitor.sway_suppress_on_lane_change, line_num,
-                     error_message);
-  }
-  if (key == "planning_monitor.sway_suppress_on_turn_signal") {
-    return ApplyBool(key, value,
-                     &planning_monitor.sway_suppress_on_turn_signal, line_num,
-                     error_message);
   }
   if (key == "planning_monitor.sway_heading_thresh_deg") {
     return ApplyDouble(key, value, &planning_monitor.sway_heading.thresh,
@@ -2049,6 +2063,19 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                      &side_squeeze.fit_closing_consecutive_frames, line_num,
                      error_message);
   }
+  if (key == "classified_risk.side_squeeze.presence_intent_or_enabled") {
+    return ApplyBool(key, value, &side_squeeze.presence_intent_or_enabled,
+                     line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.high_risk_dwell_sec") {
+    return ApplyDouble(key, value, &side_squeeze.high_risk_dwell_sec, line_num,
+                       error_message);
+  }
+  // Compat: old per-arm switch removed; accept and ignore.
+  if (key == "classified_risk.side_squeeze.turn_intent_alarm_enabled") {
+    bool ignored = false;
+    return ApplyBool(key, value, &ignored, line_num, error_message);
+  }
 
   auto &side_vru = config->classified_risk.side_vru;
   if (key == "classified_risk.side_vru.enabled") {
@@ -2115,17 +2142,18 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &rear_fast.consecutive_frames, line_num,
                      error_message);
   }
+  // Legacy aliases → shared lane_deviation.
   if (key == "classified_risk.rear_fast_approaching.path_lateral_eps_m") {
-    return ApplyDouble(key, value, &rear_fast.path_lateral_eps_m, line_num,
-                       error_message);
+    return ApplyDouble(key, value, &config->lane_deviation.path_lateral_eps_m,
+                       line_num, error_message);
   }
   if (key == "classified_risk.rear_fast_approaching.path_sample_s_min_m") {
-    return ApplyDouble(key, value, &rear_fast.path_sample_s_min_m, line_num,
-                       error_message);
+    return ApplyDouble(key, value, &config->lane_deviation.path_sample_s_min_m,
+                       line_num, error_message);
   }
   if (key == "classified_risk.rear_fast_approaching.path_sample_s_max_m") {
-    return ApplyDouble(key, value, &rear_fast.path_sample_s_max_m, line_num,
-                       error_message);
+    return ApplyDouble(key, value, &config->lane_deviation.path_sample_s_max_m,
+                       line_num, error_message);
   }
   if (key == "classified_risk.rear_fast_approaching.deviation_source_mask") {
     std::size_t parsed = 0;
