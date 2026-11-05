@@ -233,6 +233,29 @@ struct ConstraintObstacle {
     return type == pnc::PerceptionObstacle::PEDESTRIAN ||
            type == pnc::PerceptionObstacle::BICYCLE;
   }
+
+  // 货车、挂车、大巴等大车，横向余量比普通车辆多留；分类错时按车长兜底
+  bool large() const {
+    constexpr double kLargeVehicleLength = 8.0;  // m
+    if (obstacle_ptr == nullptr) {
+      return false;
+    }
+    const auto& po = obstacle_ptr->perception_obstacle();
+    if (po.type() != pnc::PerceptionObstacle::VEHICLE) {
+      return false;
+    }
+    switch (po.sub_type()) {
+      case pnc::PerceptionObstacle::ST_TOW_TRUCK:
+      case pnc::PerceptionObstacle::ST_TRAILER:
+      case pnc::PerceptionObstacle::ST_FREIGHT_HAULER:
+      case pnc::PerceptionObstacle::ST_ENGINEERING_TRUCK:
+      case pnc::PerceptionObstacle::ST_BUS:
+      case pnc::PerceptionObstacle::ST_FIRE_ENGINE:
+        return true;
+      default:
+        return po.length() >= kLargeVehicleLength;
+    }
+  }
 };
 
 // 一个候选：EUDM 一条 future 重采样后的初始解 + 求解所需的上下文

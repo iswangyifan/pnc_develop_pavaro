@@ -15,6 +15,8 @@ namespace planning {
 
 constexpr double kTrailerFadeInSpeed = 25.0 / 3.6;  // m/s
 constexpr double kTrailerFullSpeed = 55.0 / 3.6;    // m/s
+// 大车并排压迫感强，且感知框常比轮廓远，横向多留（L4-42721）
+constexpr double kLargeVehicleLatExtra = 0.2;  // m
 
 double MaxRearReach(const pnc::TruckConfig& truck) {
   const auto& cfg = truck.tractor_config();
@@ -39,7 +41,8 @@ double RearReach(const pnc::TruckConfig& truck, const double ego_speed) {
 }
 
 double SpeedDependentLatMargin(const ConstraintConfig& config,
-                               const double ego_speed, const bool vulnerable) {
+                               const double ego_speed, const bool vulnerable,
+                               const bool large) {
   const double base = config.lat_safety_margin();
   // 低速窄车道中旁车贴线时余量过大会引起制动，车辆低速少留（L4-40030）
   const double v_low = vulnerable ? 30.0 / 3.6 : 10.0 / 3.6;
@@ -47,7 +50,7 @@ double SpeedDependentLatMargin(const ConstraintConfig& config,
   const double low = vulnerable ? base + 0.3 : base;
   const double high = base + 0.7;
   const double r = pnc::Clamp((ego_speed - v_low) / (v_high - v_low), 0.0, 1.0);
-  return low + r * (high - low);
+  return low + r * (high - low) + (large ? kLargeVehicleLatExtra : 0.0);
 }
 
 double SpeedDependentLonMargin(const ConstraintConfig& config,
