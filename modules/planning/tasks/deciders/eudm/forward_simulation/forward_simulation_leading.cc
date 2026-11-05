@@ -630,7 +630,39 @@ ForwardSimulation::FindNearestLcSideObstacle(const pnc::Box2d& ego_box, double s
       const double lat = -rel.x() * sin_h + rel.y() * cos_h;
       // Only vehicles on the lane-change side and outside the ego body.
       if (lat * side_sign <= 0.0) continue;
-      if (std::fabs(lat) <= ego_half_width) continue;
+      if (std::fabs(lat) <= ego_half_width + obs.init_box.width() * 0.5 - 0.25) continue;
+      // obs 角点至少 3 个在自车航向投影的后方（沿自车航向投影位于自车 box 尾缘之后），视为 obs 整体落后于自车；
+      // 且 obs 有角点相对自车航向投影的横向距离 < 自车半宽-0.2：属自车道正后方的跟车，尚未从侧方露头，
+      // 不作为阻挡借道的侧向来车，直接跳过。
+      {
+        int behind_corner_count = 0;
+        for (const auto& corner : obs.init_box.corners()) {
+          const double dx = corner.x() - ego_center.x();
+          const double dy = corner.y() - ego_center.y();
+          if (dx * cos_h + dy * sin_h < -ego_half_length) ++behind_corner_count;  // 自车航向投影上位于自车box尾缘之后
+        }
+        // 除至多一个角点外全部在尾缘之后即视为整体落后（按角点数自适应）。
+        if (behind_corner_count >= static_cast<int>(obs.init_box.corners().size()) - 1) {
+          // obs 是否有角点落在自车半宽-0.2 的横向带内（相对自车航向投影）。
+          constexpr double kEgoLaneFollowingMargin = 0.2;  // m
+          bool any_corner_in_ego_lane = false;
+          for (const auto& corner : obs.init_box.corners()) {
+            const double dx = corner.x() - ego_center.x();
+            const double dy = corner.y() - ego_center.y();
+            if (std::fabs(-dx * sin_h + dy * cos_h) < ego_half_width - kEgoLaneFollowingMargin) {
+              any_corner_in_ego_lane = true;
+              break;
+            }
+          }
+          if (any_corner_in_ego_lane) {
+            if (FLAGS_enable_eudm_debug_print) {
+              AINFO << "[EUDM/ForwardSim] FindNearestLcSideObstacle skip obs=" << obs.obst_id
+                    << " why=following_behind_in_ego_lane";
+            }
+            continue;
+          }
+        }
+      }
       // Longitudinal overlap check: the social vehicle's longitudinal projection must overlap with or be within a
       // dynamic range of the ego's longitudinal extent. The front range is fixed at 1m;
       // the rear range follows the same form as s_safe_init in ApplyGapBasedPlanning (s_min + headway * v + Tr_safe *
