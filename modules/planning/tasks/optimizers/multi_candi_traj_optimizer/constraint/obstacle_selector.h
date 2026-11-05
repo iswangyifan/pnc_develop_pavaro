@@ -46,6 +46,10 @@ class ObstacleSelector {
   static State RawPredictionAt(const Obstacle& obs, double t, double dt,
                                double pred_end, const State* prev);
 
+  // 原始预测末点前的最后一步，之后的外推状态不建约束；末点已停住的不截断
+  static int RawPredictionLastStep(const Obstacle& obs, double t0, double dt,
+                                   int horizon);
+
   // X_ref 第 0 步（拼接起点）在原始预测里的时刻，Select 入口处刷新
   double pred_t0() const { return pred_t0_; }
 
