@@ -256,7 +256,8 @@ FrenetFitDebug FrenetFitShadow::Calculate(
     double lane_width, double horizon, unsigned min_points, double min_span,
     double residual_gate, double max_sample_gap, double now,
     double native_speed_mps, bool bypass_roi, double max_heading_diff_rad,
-    double heading_resume_rad, double heading_resume_hold_sec) {
+    double heading_resume_rad, double heading_resume_hold_sec,
+    double max_history_age_sec) {
   FrenetFitDebug result;
   auto expand_and_retry = [&]() {
     selected_.points = std::move(selected_.full_points);
@@ -270,7 +271,7 @@ FrenetFitDebug FrenetFitShadow::Calculate(
                      lane_width, horizon, min_points, min_span, residual_gate,
                      max_sample_gap, now, native_speed_mps, bypass_roi,
                      max_heading_diff_rad, heading_resume_rad,
-                     heading_resume_hold_sec);
+                     heading_resume_hold_sec, max_history_age_sec);
   };
   result.reason = reason_;
   if (!has_reference_) return result;
@@ -356,8 +357,14 @@ FrenetFitDebug FrenetFitShadow::Calculate(
   if (result.history.size() < std::max(2U, min_points)) return result;
   result.span_sec = result.history.back().t - result.history.front().t;
   if (result.span_sec < min_span) return result;
-  // Frame time follows planning, so fresh measurements may lead it.
-  if (std::abs(result.history.back().t) > max_sample_gap) {
+  // Sensor observations precede publication and can be reused by a later
+  // cycle. Age is not the gap between consecutive measurements. Future samples
+  // keep the existing bound; only past observation age uses the separate limit.
+  const double max_age = std::isfinite(max_history_age_sec) &&
+                                 max_history_age_sec >= 0.0
+                             ? max_history_age_sec : max_sample_gap;
+  if (-result.history.back().t > max_age ||
+      result.history.back().t > max_sample_gap) {
     result.reason = "stale_history";
     return result;
   }

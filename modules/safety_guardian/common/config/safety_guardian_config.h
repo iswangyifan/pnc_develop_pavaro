@@ -208,10 +208,9 @@ struct PredictionObstacleProcessingConfig {
   // Primary tracks (is_debug_obstacle==1) stay in processed even if radar-only
   // or unset.
   bool drop_radar_only = true;
-  // After pose alignment, advance moving obstacles (>= 0.5 m/s, not static) by
-  // their own velocity from measurement time to the current ego pose time
-  // (0 < dt <= 0.5 s), shifting prediction times to match. Same as planning
-  // enable_obstacle_time_alignment.
+  // Align the lidar observation zero and predicted trajectories to the current
+  // localization time (0 < dt <= 0.5 s). Moving targets use interpolated t=0
+  // predictions, with bounded velocity extrapolation only as a fallback.
   bool time_alignment_enabled = false;  // TMP_BASELINE
   // Crossing ROI second gate: lateral closing toward ego (m/s).
   double crossing_min_lat_closing_mps = 0.3;

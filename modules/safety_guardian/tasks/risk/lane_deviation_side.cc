@@ -135,10 +135,10 @@ LaneChangeSide InferTurnSignalSide(const Frame& frame) {
 const pnc::LeadVehicle* SelectLeadVehicle(const Frame& frame) {
   const auto& input = frame.input_snapshot();
   if (!input.lead_vehicles.received ||
-      input.lead_vehicles_snapshot.lead_vehicles_size() == 0) {
+      frame.lead_vehicles_snapshot().lead_vehicles_size() == 0) {
     return nullptr;
   }
-  const auto& leads = input.lead_vehicles_snapshot.lead_vehicles();
+  const auto& leads = frame.lead_vehicles_snapshot().lead_vehicles();
   const std::string& follow_id =
       frame.primary_driver_model().Planning().follow_vehicle_id;
   if (!follow_id.empty() && follow_id != "-1") {

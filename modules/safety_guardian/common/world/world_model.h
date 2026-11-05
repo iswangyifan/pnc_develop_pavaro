@@ -501,6 +501,15 @@ struct WorldModelHistoryTrajectory {
 };
 
 struct WorldModel {
+  bool HasUnalignedObstacleGeometry() const {
+    for (const auto& issue : issues) {
+      if (issue.code == "PREDICTION_POSE_ALIGNMENT_UNAVAILABLE" ||
+          issue.code == "OCC_POSE_ALIGNMENT_UNAVAILABLE" ||
+          (issue.code == "INPUT_POSE_ALIGNMENT_UNAVAILABLE" &&
+           issue.target_id.compare(0, 5, "lead_") == 0)) return true;
+    }
+    return false;
+  }
   bool HasOccPolygons() const {
     return has_occ_polygons && !occ_polygons.empty();
   }

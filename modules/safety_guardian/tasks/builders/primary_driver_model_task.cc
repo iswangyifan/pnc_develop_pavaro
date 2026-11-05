@@ -96,55 +96,26 @@ double PredictLongitudinalDistance(double speed_mps, double acceleration_mps2,
                                integration_time);
 }
 
-template <typename LaneInfo>
 std::vector<WorldModelTrajectoryPoint> BuildLaneCenterlineGeometry(
-    const LaneInfo& lane_info, LaneCenterlinePerf* perf) {
+    const WorldModel& world, int32_t lane_id, LaneCenterlinePerf* perf) {
   std::vector<WorldModelTrajectoryPoint> points;
-  points.reserve(static_cast<std::size_t>(lane_info.pts_center_size()));
-  for (const auto& point : lane_info.pts_center()) {
-    if (!geom::IsFinite(point.x()) || !geom::IsFinite(point.y())) {
-      continue;
-    }
-    WorldModelTrajectoryPoint converted;
-    converted.x = point.x();
-    converted.y = point.y();
-    if (points.empty() ||
-        geom::SquaredDistance({points.back().x, points.back().y},
-                              {converted.x, converted.y}) >
-            geom::kEpsilon * geom::kEpsilon) {
-      points.emplace_back(converted);
-      if (perf != nullptr) {
-        ++perf->geometry_point_count;
+  const std::string id = "lane_center_" + std::to_string(lane_id);
+  for (const auto& line : world.QueryLaneLines()) {
+    if (line.type != "LANE_CENTER" || line.id != id) continue;
+    for (const auto& point : line.points) {
+      if (!geom::IsFinite(point.x) || !geom::IsFinite(point.y)) continue;
+      WorldModelTrajectoryPoint converted;
+      converted.x = point.x;
+      converted.y = point.y;
+      if (points.empty() ||
+          geom::SquaredDistance({points.back().x, points.back().y},
+                                {converted.x, converted.y}) >
+              geom::kEpsilon * geom::kEpsilon) {
+        points.push_back(converted);
+        if (perf != nullptr) ++perf->geometry_point_count;
       }
     }
-  }
-
-  if (points.size() < 2U && lane_info.has_curve_center()) {
-    points.clear();
-    const auto& curve = lane_info.curve_center();
-    if (geom::IsFinite(curve.start()) && geom::IsFinite(curve.end()) &&
-        curve.end() > curve.start()) {
-      constexpr double kSampleStepM = 1.0;
-      const std::size_t sample_count = static_cast<std::size_t>(
-          std::ceil((curve.end() - curve.start()) / kSampleStepM)) + 1U;
-      points.reserve(sample_count);
-      for (std::size_t i = 0; i < sample_count; ++i) {
-        const double x = std::min(
-            static_cast<double>(curve.end()),
-            static_cast<double>(curve.start()) + i * kSampleStepM);
-        const double y = curve.c0() + curve.c1() * x + curve.c2() * x * x +
-                         curve.c3() * x * x * x;
-        if (geom::IsFinite(x) && geom::IsFinite(y)) {
-          WorldModelTrajectoryPoint converted;
-          converted.x = x;
-          converted.y = y;
-          points.emplace_back(converted);
-          if (perf != nullptr) {
-            ++perf->geometry_point_count;
-          }
-        }
-      }
-    }
+    break;
   }
   return points;
 }
@@ -264,7 +235,7 @@ bool ProjectLaneCenterlineFromEgo(
 // Keep the selection independent of Planning so it also runs in manual driving.
 template <typename EmLanes>
 bool SelectEgoLaneCenterline(
-    const EmLanes& em_lanes, int32_t* lane_id,
+    const EmLanes& em_lanes, const WorldModel& world, int32_t* lane_id,
     std::vector<WorldModelTrajectoryPoint>* centerline,
     double max_distance_m, LaneCenterlinePerf* perf) {
   if (lane_id == nullptr || centerline == nullptr) {
@@ -283,7 +254,7 @@ bool SelectEgoLaneCenterline(
       ++perf->candidate_lane_count;
     }
     const auto geometry_begin = std::chrono::steady_clock::now();
-    auto geometry = BuildLaneCenterlineGeometry(lane_info, perf);
+    auto geometry = BuildLaneCenterlineGeometry(world, lane_info.lane_id(), perf);
     if (perf != nullptr) {
       perf->geometry_build_ms += ElapsedMs(geometry_begin);
     }
@@ -833,7 +804,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   primary_driver->planning_message_available =
       input.planning_snapshot.has_message;
   if (input.planning_snapshot.has_message) {
-    FillPlanningBehavior(input.planning_snapshot, &primary_driver->planning);
+    FillPlanningBehavior(frame->planning_snapshot(), &primary_driver->planning);
     primary_driver->has_planning_behavior = primary_driver->planning.valid;
   }
 
@@ -1133,7 +1104,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   const bool lane_selected = diagnostic_ego.HasState() &&
       IsFresh(input.em_lanes, frame->timestamp_sec(),
               guardian_config.world_model.topic_timeout_sec) &&
-      SelectEgoLaneCenterline(input.em_lane_snapshot,
+      SelectEgoLaneCenterline(input.em_lane_snapshot, frame->world_model(),
                               &ego_model->ego_lane_id,
                               &ego_model->ego_lane_centerline_trajectory,
                               centerline_prediction_distance_m, &lane_perf);

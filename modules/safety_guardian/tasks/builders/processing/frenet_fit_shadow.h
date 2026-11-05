@@ -50,6 +50,8 @@ struct FrenetFitReference {
 // max_heading_diff_rad < 0 disables the heading gate. A misaligned target
 // returns to Frenet after staying below heading_resume_rad for
 // heading_resume_hold_sec (resume < 0: max minus 2 deg, no hold).
+// max_history_age_sec bounds the latest observation age independently of
+// inter-observation max_sample_gap; negative retains the legacy shared bound.
 class FrenetFitShadow {
  public:
   void Reset();
@@ -62,7 +64,8 @@ class FrenetFitShadow {
       unsigned min_points, double min_span, double residual_gate,
       double max_sample_gap, double now, double native_speed_mps,
       bool bypass_roi = false, double max_heading_diff_rad = -1.0,
-      double heading_resume_rad = -1.0, double heading_resume_hold_sec = 0.0);
+      double heading_resume_rad = -1.0, double heading_resume_hold_sec = 0.0,
+      double max_history_age_sec = -1.0);
 
  private:
   FrenetFitReference selected_;

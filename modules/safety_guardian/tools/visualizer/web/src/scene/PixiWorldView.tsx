@@ -1294,8 +1294,6 @@ function laneLineStyle(type: string): {
     case "REFERENCE_LINE_LEAD_VEHICLE":
     case "REFERENCE_LINE_SOCIAL_VEHICLE":
       return { color: 0xa855f7, width: 1.8, alpha: 0.68 };
-    case "REFERENCE_LINE_OVERLAP":
-      return { color: 0xf59e0b, width: 1.8, alpha: 0.7 };
     default:
       if (
         type.includes("ROAD_BOUNDARY") ||
@@ -1320,6 +1318,14 @@ function isPncRefLaneLine(laneLine: LaneLineDebug): boolean {
     return true;
   }
   return String(laneLine.type ?? "").startsWith("REFERENCE_LINE_");
+}
+
+function isReferenceOverlap(laneLine: LaneLineDebug): boolean {
+  return (
+    laneLine.type === "REFERENCE_LINE_OVERLAP" ||
+    laneLine.source === "pnc_ref_lines.overlape_points" ||
+    laneLine.source === "pnc_ref_lines.overlap_points"
+  );
 }
 
 function drawLaneLineGraphic(
@@ -4539,6 +4545,9 @@ function drawFrame(
 
   if (visibility.lane || visibility.refLines) {
     (frame.lane_lines ?? []).forEach((laneLine) => {
+      if (isReferenceOverlap(laneLine)) {
+        return;
+      }
       const isRefLine = isPncRefLaneLine(laneLine);
       if (isRefLine && !visibility.refLines) {
         return;
@@ -5695,6 +5704,9 @@ function inspectFrameAt(
 
   if (visibility.lane || visibility.refLines) {
     (frame.lane_lines ?? []).forEach((laneLine) => {
+      if (isReferenceOverlap(laneLine)) {
+        return;
+      }
       const isRefLine = isPncRefLaneLine(laneLine);
       if (isRefLine && !visibility.refLines) {
         return;

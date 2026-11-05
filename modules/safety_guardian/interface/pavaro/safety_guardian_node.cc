@@ -701,6 +701,8 @@ int SafetyGuardianNode::Run() {
     std::lock_guard<std::mutex> lock(input_mutex_);
     input_snapshot = input_snapshot_;
   }
+  input_snapshot.cycle_timestamp_sec =
+      static_cast<double>(now_sim_time_ns) * 1.0e-9;
 
   const deepway::pnc::LeadVehicle* debug_lead = nullptr;
   if (debug_lead_offset_enabled_ && guardian_.config() != nullptr) {

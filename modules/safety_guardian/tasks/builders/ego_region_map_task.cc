@@ -528,13 +528,14 @@ bool ParseFollowVehicleId(const std::string& text, int32_t* id) {
 }
 
 const pnc::LeadVehicle* SelectLeadVehicleForCutIn(
-    const InputSnapshot& input) {
+    const Frame& frame) {
+  const auto& input = frame.input_snapshot();
   if (!input.lead_vehicles.received ||
-      input.lead_vehicles_snapshot.lead_vehicles_size() == 0) {
+      frame.lead_vehicles_snapshot().lead_vehicles_size() == 0) {
     return nullptr;
   }
 
-  const auto& lead_vehicles = input.lead_vehicles_snapshot.lead_vehicles();
+  const auto& lead_vehicles = frame.lead_vehicles_snapshot().lead_vehicles();
   const auto& planning = input.planning_snapshot;
   if (!planning.follow_vehicle_id.empty() &&
       planning.follow_vehicle_id != "-1") {
@@ -684,13 +685,13 @@ bool FirstPathSEnteringLeadBox(const std::vector<WorldModelTrajectoryPoint>& pat
 // which the path has not met) does not clamp. Lead pose is the loc-frame EM
 // position used by the debug overlay.
 bool LeadRearDistanceAlongTrajectory(
-    const InputSnapshot& input, const EgoState& ego,
+    const Frame& frame, const EgoState& ego,
     const std::vector<WorldModelTrajectoryPoint>& path, double bumper_s,
     double margin_m, double query_end_s, double* distance_m) {
   if (distance_m == nullptr) {
     return false;
   }
-  const pnc::LeadVehicle* lead = SelectLeadVehicleForCutIn(input);
+  const pnc::LeadVehicle* lead = SelectLeadVehicleForCutIn(frame);
   if (lead == nullptr || !lead->has_position() ||
       !geom::IsFinite(lead->position().x()) ||
       !geom::IsFinite(lead->position().y()) || !lead->has_length() ||
@@ -872,7 +873,7 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
   if (config.front_driving_clamp_to_lead) {
     double lead_bound_m = 0.0;
     if (LeadRearDistanceAlongTrajectory(
-            frame->input_snapshot(), ego, driving_path, bumper_s, lead_margin_m,
+            *frame, ego, driving_path, bumper_s, lead_margin_m,
             driving_query_end_s, &lead_bound_m)) {
       const double bound = std::max(0.0, lead_bound_m);
       driving_max_s = std::min(driving_max_s, bumper_s + bound);
@@ -933,7 +934,7 @@ bool EgoRegionMapTask::Execute(Frame* frame, GuardianOutput* output) {
             : bumper_s + std::max(blind_length, ahead_m);
     double lead_bound_m = 0.0;
     if (LeadRearDistanceAlongTrajectory(
-            frame->input_snapshot(), ego, blind_path, bumper_s, lead_margin_m,
+            *frame, ego, blind_path, bumper_s, lead_margin_m,
             blind_query_end_s, &lead_bound_m)) {
       blind_length = std::min(blind_length, std::max(0.0, lead_bound_m));
     }

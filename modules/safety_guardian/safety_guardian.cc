@@ -5,6 +5,7 @@
 #include "safety_guardian.h"
 #include "common/ego/planning_path_collision.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <sstream>
@@ -18,8 +19,8 @@ namespace deepway {
 namespace safety_guardian {
 namespace {
 
-// Frame time is usually the planning stamp. Localization / chassis / control
-// are often a few milliseconds newer; treat that as fresh, not missing.
+// Small inter-topic timestamp skew is allowed. The cycle clock must advance
+// independently of planning; geometry has a separate localization time base.
 bool IsFresh(const TopicState& topic, double now_sec,
              double topic_timeout_sec) {
   return topic.received &&
@@ -41,6 +42,10 @@ void AddPermissionHealthIssue(const ControlPermissionBlocker& blocker,
 
 double SelectFrameTimestampSec(const InputSnapshot& input_snapshot,
                                double fallback_timestamp_sec) {
+  if (std::isfinite(input_snapshot.cycle_timestamp_sec) &&
+      input_snapshot.cycle_timestamp_sec > 0.0) {
+    return input_snapshot.cycle_timestamp_sec;
+  }
   const double candidates[] = {
       input_snapshot.planning_snapshot.timestamp_sec,
       input_snapshot.control_snapshot.timestamp_sec,
@@ -52,12 +57,13 @@ double SelectFrameTimestampSec(const InputSnapshot& input_snapshot,
       input_snapshot.occ_obstacle_snapshot.header().timestamp_sec(),
       input_snapshot.map_mark_snapshot.timestamp_sec,
   };
+  double newest = 0.0;
   for (const double timestamp_sec : candidates) {
     if (std::isfinite(timestamp_sec) && timestamp_sec > 0.0) {
-      return timestamp_sec;
+      newest = std::max(newest, timestamp_sec);
     }
   }
-  return fallback_timestamp_sec;
+  return newest > 0.0 ? newest : fallback_timestamp_sec;
 }
 
 std::string TraceRiskName(RiskSeverity severity) {
@@ -304,6 +310,11 @@ bool SafetyGuardian::UpdateControlPermission(Frame* frame) {
   if (!lane_fresh) {
     AddPermissionBlocker("LANE_GEOMETRY_UNAVAILABLE",
                          "lane or reference-line geometry is missing or stale",
+                         &health->lateral_blockers);
+  }
+  if (frame->world_model().HasUnalignedObstacleGeometry()) {
+    AddPermissionBlocker("OBSTACLE_ALIGNMENT_UNAVAILABLE",
+                         "unaligned obstacle geometry prevents lateral release",
                          &health->lateral_blockers);
   }
   health->lateral_ready = health->lateral_blockers.empty();

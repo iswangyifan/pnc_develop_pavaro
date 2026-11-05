@@ -238,6 +238,9 @@ void ProcessObstacleInputs(Frame *frame, const SafetyGuardianConfig &config) {
 void TestInputConversionsPreserveGuardianFields() {
   auto planning_msg = std::make_shared<planning_msgs::msg::Planning>();
   planning_msg->mutable_common_header()->set_timestamp_sec(12.5);
+  planning_msg->mutable_localize_state()->set_x(100.0);
+  planning_msg->mutable_localize_state()->set_y(200.0);
+  planning_msg->mutable_localize_state()->set_theta(0.3);
   planning_msg->set_collision_risk(true);
   planning_msg->set_target_speed(13.0);
   auto* planning_point = planning_msg->add_trajectory_point();
@@ -250,6 +253,10 @@ void TestInputConversionsPreserveGuardianFields() {
              "planning conversion should preserve collision_risk");
   ExpectNear(planning.timestamp_sec, 12.5, 1.0e-9,
              "planning conversion timestamp");
+  ExpectNear(planning.source_pose.x(), 100.0, 1.0e-9,
+             "planning conversion preserves the actual geometry origin");
+  ExpectNear(planning.source_pose.theta(), 0.3, 1.0e-9,
+             "planning conversion preserves the source heading");
   ExpectNear(planning.target_speed_mps, 13.0, 1.0e-9,
              "planning conversion target speed");
   ExpectTrue(planning.trajectory_points.size() == 1U,
@@ -2891,6 +2898,9 @@ void TestWorldModelTaskMergesOccObstacleVelocity() {
 
 void TestWorldModelTaskConsumesPredictionOccFusionStates() {
   InputSnapshot input;
+  // OCC is normalized into the current ego frame before fusion filtering.
+  input.localization = {true, 10.0};
+  input.localization_snapshot.mutable_header()->set_timestamp_sec(10.0);
   // Lead message_source deferral to platoon (skip OCC) only under HNP_CONTROL.
   input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
   input.prediction.received = true;

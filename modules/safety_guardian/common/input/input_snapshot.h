@@ -42,6 +42,9 @@ struct PlanningTrajectoryPointSnapshot {
 struct PlanningSnapshot {
   bool has_message = false;
   double timestamp_sec = 0.0;
+  // Actual origin of planning's vehicle-frame geometry; publication can be
+  // later than the localization used to generate the path.
+  pnc::PathPoint source_pose;
   double total_path_length = 0.0;
   double total_path_time = 0.0;
   uint32_t trajectory_type = 0;
@@ -159,6 +162,9 @@ struct HmiVehicleConfigSnapshot {
 };
 
 struct InputSnapshot {
+  // Runtime/simulation cycle clock, independent of any upstream publisher.
+  // Offline callers may omit it and use their latest received input stamp.
+  double cycle_timestamp_sec = 0.0;
   TopicState prediction;
   TopicState lead_vehicles;
   TopicState trailer_detection;
@@ -197,6 +203,18 @@ struct InputSnapshot {
   // Last /pnc/safety/virtual_scene/prediction from another publisher (e.g. a
   // replayed bag); merged into virtual_prediction_snapshot each tick.
   pnc::PredictionObstacles subscribed_virtual_prediction_snapshot;
+};
+
+// Geometry normalized once by WorldModelTask. Raw inputs remain available for
+// diagnostics and history; consumers must not reapply their source transform.
+struct AlignedInputSnapshot {
+  bool built = false;
+  // All normalized geometry and relative trajectory times use this epoch;
+  // each message timestamp remains its original publication time for health.
+  double geometry_timestamp_sec = 0.0;
+  PlanningSnapshot planning_snapshot;
+  pnc::LeadVehicles lead_vehicles_snapshot;
+  LaneSnapshot reference_line_snapshot;
 };
 
 }  // namespace safety_guardian

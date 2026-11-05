@@ -285,7 +285,7 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
     return true;
   }
 
-  const pnc::LeadVehicles& lead_vehicles = input.lead_vehicles_snapshot;
+  const pnc::LeadVehicles& lead_vehicles = frame->lead_vehicles_snapshot();
   const pnc::LeadVehicle* lead = nullptr;
   if (HasFollowVehicleId(follow_vehicle_id)) {
     lead = SelectDesignatedLead(lead_vehicles, follow_vehicle_id);

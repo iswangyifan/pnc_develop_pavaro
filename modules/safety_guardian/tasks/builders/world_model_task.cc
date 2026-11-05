@@ -35,7 +35,9 @@ bool IsFresh(const TopicState& topic_state, double now_sec,
 
 void AppendOccPolygonsFromPrediction(
     const pnc::PredictionObstacles& predictions, bool is_virtual,
-    bool defer_lead_message_source, WorldModel* world_model) {
+    bool defer_lead_message_source, const EgoState& source,
+    const EgoState& current, double observation_time, double geometry_time,
+    bool advance_time, WorldModel* world_model) {
   if (world_model == nullptr) {
     return;
   }
@@ -67,6 +69,14 @@ void AppendOccPolygonsFromPrediction(
       world_polygon.ax = obstacle.acceleration().x();
       world_polygon.ay = obstacle.acceleration().y();
     }
+    const VehicleFrameTransform transform(source, current);
+    transform.Rotate(&world_polygon.vx, &world_polygon.vy);
+    transform.Rotate(&world_polygon.ax, &world_polygon.ay);
+    const double dt = geometry_time - observation_time;
+    const bool moving = advance_time && obstacle.message_source() == 0 &&
+        dt > 0.0 && dt <= 0.5 &&
+        world_polygon.has_velocity &&
+        std::hypot(world_polygon.vx, world_polygon.vy) > 0.2;
     world_polygon.type = static_cast<uint32_t>(obstacle.type());
     world_polygon.sub_type = static_cast<uint32_t>(obstacle.sub_type());
     world_polygon.fusion_state = obstacle.fusion_state();
@@ -80,6 +90,11 @@ void AppendOccPolygonsFromPrediction(
       WorldModelOccPoint world_point;
       world_point.x = point.x();
       world_point.y = point.y();
+      transform.Transform(&world_point.x, &world_point.y);
+      if (moving) {
+        world_point.x += world_polygon.vx * dt;
+        world_point.y += world_polygon.vy * dt;
+      }
       world_polygon.points.emplace_back(world_point);
     }
     if (!world_polygon.points.empty()) {
@@ -170,7 +185,7 @@ WorldModelObstacle ToWorldModelObstacle(
 void AppendPredictionObstacles(const pnc::PredictionObstacles& snapshot,
                                bool is_virtual, WorldModel* world_model,
                                double now, double timeout,
-                               double future_tolerance,
+                               double future_tolerance, bool align_time,
                                const std::unordered_map<uint32_t, double>& times) {
   if (world_model == nullptr) {
     return;
@@ -186,7 +201,7 @@ void AppendPredictionObstacles(const pnc::PredictionObstacles& snapshot,
     world_obstacle.measurement_timestamp_sec = time_it != times.end()
         ? time_it->second
         : snapshot.header().has_timestamp_sec()
-            ? snapshot.header().timestamp_sec()
+            ? PredictionObservationTime(snapshot, align_time && !is_virtual)
             : std::numeric_limits<double>::quiet_NaN();
     const double measurement_time = world_obstacle.measurement_timestamp_sec;
     // Apply the same gate to every timestamped target. Missing measurement
@@ -553,7 +568,9 @@ bool ResolveLeadLocalPoseLikePlanning(const pnc::LeadVehicles& lead_vehicles,
   double origin_y = ego_y;
   double origin_theta = ego_theta;
   if (lead_vehicles.has_localization_pose() &&
-      lead_vehicles.localization_pose().x() != 0.0 &&
+      lead_vehicles.localization_pose().has_x() &&
+      lead_vehicles.localization_pose().has_y() &&
+      lead_vehicles.localization_pose().has_theta() &&
       IsFinite(lead_vehicles.localization_pose().x()) &&
       IsFinite(lead_vehicles.localization_pose().y()) &&
       IsFinite(lead_vehicles.localization_pose().theta())) {
@@ -718,10 +735,158 @@ WorldModelTask::WorldModelTask(
 bool WorldModelTask::Init() { return true; }
 
 void WorldModelTask::Reset() {
+  pose_history_.Clear();
   ego_history_tracker_.Clear();
   lead_history_tracker_.Clear();
   lane_topology_history_.clear();
   trailer_angle_sticky_ = TrailerAngleStickyState{};
+}
+
+void WorldModelTask::AlignInputSnapshots(Frame* frame) {
+  auto* aligned = frame->mutable_aligned_input_snapshot();
+  *aligned = AlignedInputSnapshot{};
+  aligned->built = true;
+  const auto& input = frame->input_snapshot();
+  const auto& root_config = injector_->internal()->config();
+  const double timeout = root_config.world_model.topic_timeout_sec;
+  const double max_extrapolation = root_config.prediction_obstacle_processing
+                                      .history_pose_max_extrapolation_sec;
+  auto* world = frame->mutable_world_model();
+  const auto issue = [&](const std::string& target) {
+    ModelIssue diagnostic;
+    diagnostic.code = "INPUT_POSE_ALIGNMENT_UNAVAILABLE";
+    diagnostic.target_id = target;
+    diagnostic.reason = "Cannot match observation pose; geometry omitted";
+    world->issues.emplace_back(std::move(diagnostic));
+  };
+  aligned->planning_snapshot = input.planning_snapshot;
+  aligned->planning_snapshot.trajectory_points.clear();
+  if (!frame->ego_model().HasState()) {
+    pose_history_.Clear();
+    return;
+  }
+  const auto& ego = frame->ego_model().State();
+  const double localization_time =
+      input.localization_snapshot.header().timestamp_sec();
+  const double geometry_time = IsMeasurementTimeValid(localization_time)
+      ? localization_time : frame->timestamp_sec();
+  aligned->geometry_timestamp_sec = geometry_time;
+  pose_history_.Update(geometry_time, ego);
+
+  if (input.planning_snapshot.has_message &&
+      IsFresh(input.planning, frame->timestamp_sec(), timeout)) {
+    EgoState source;
+    const double time = input.planning_snapshot.timestamp_sec;
+    if (IsMeasurementTimeValid(time) &&
+        (ReadMeasurementPose(input.planning_snapshot.source_pose, ego, &source) ||
+         pose_history_.Match(time, max_extrapolation, &source))) {
+      const VehicleFrameTransform transform(source, ego);
+      aligned->planning_snapshot.trajectory_points =
+          input.planning_snapshot.trajectory_points;
+      for (auto& point : aligned->planning_snapshot.trajectory_points) {
+        transform.Transform(&point.x, &point.y);
+        point.theta = transform.Heading(point.theta);
+        if (point.theta_sub_valid)
+          point.theta_sub = transform.Heading(point.theta_sub);
+        point.relative_time += time - geometry_time;
+      }
+    } else if (!input.planning_snapshot.trajectory_points.empty()) {
+      issue("planning");
+    }
+  }
+
+  if (input.reference_line_snapshot.has_message &&
+      IsFresh(input.reference_lines, frame->timestamp_sec(), timeout)) {
+    EgoState source;
+    if (pose_history_.Match(input.reference_line_snapshot.timestamp_sec,
+                            max_extrapolation, &source)) {
+      aligned->reference_line_snapshot = input.reference_line_snapshot;
+      const VehicleFrameTransform transform(source, ego);
+      for (auto& line : aligned->reference_line_snapshot.lines) {
+        for (auto& point : line.points)
+          transform.Transform(&point.x, &point.y);
+      }
+    } else {
+      issue("reference_lines");
+    }
+  }
+
+  if (IsFresh(input.lead_vehicles, frame->timestamp_sec(), timeout)) {
+    const auto& batch = input.lead_vehicles_snapshot;
+    const double time = batch.header().timestamp_sec();
+    EgoState source;
+    const bool pose_valid = IsMeasurementTimeValid(time) &&
+        time <= frame->timestamp_sec() +
+                    root_config.world_model.prediction_future_tolerance_sec &&
+        ((batch.has_localization_pose() &&
+          ReadMeasurementPose(batch.localization_pose(), ego, &source)) ||
+         pose_history_.Match(time, max_extrapolation, &source));
+    if (!pose_valid) {
+      if (batch.lead_vehicles_size() > 0) issue("lead_vehicles");
+      return;
+    }
+    aligned->lead_vehicles_snapshot = batch;
+    aligned->lead_vehicles_snapshot.clear_lead_vehicles();
+    auto* origin = aligned->lead_vehicles_snapshot.mutable_localization_pose();
+    origin->set_x(ego.world_x);
+    origin->set_y(ego.world_y);
+    origin->set_theta(ego.world_heading);
+    for (const auto& raw_lead : batch.lead_vehicles()) {
+      const double dt = geometry_time - time;
+      if (!raw_lead.has_position() ||
+          !std::isfinite(raw_lead.position().x()) ||
+          !std::isfinite(raw_lead.position().y()) ||
+          !std::isfinite(raw_lead.position().theta()) ||
+          !std::isfinite(raw_lead.speed()) ||
+          (dt > 0.5 && std::fabs(raw_lead.speed()) >= 0.5)) {
+        issue("lead_" + std::to_string(raw_lead.id()));
+        continue;
+      }
+      pnc::LeadVehicle lead = raw_lead;
+      WorldModelObstacle obstacle;
+      obstacle.x = lead.position().x();
+      obstacle.y = lead.position().y();
+      obstacle.heading = lead.position().theta();
+      obstacle.vx = lead.speed() * std::cos(obstacle.heading);
+      obstacle.vy = lead.speed() * std::sin(obstacle.heading);
+      obstacle.is_static = std::fabs(lead.speed()) < 0.5;
+      WorldModelObstacle::PredictionTrajectory trajectory;
+      for (const auto& point : lead.prediction_trajectory()) {
+        WorldModelObstacle::TrajectoryPoint converted;
+        converted.x = point.path_point().x();
+        converted.y = point.path_point().y();
+        converted.theta = point.path_point().theta();
+        converted.relative_time = point.relative_time();
+        converted.v = point.v();
+        converted.a = point.a();
+        trajectory.points.push_back(converted);
+      }
+      obstacle.prediction_trajectories.push_back(std::move(trajectory));
+      AlignPredictionObstacleToEgo(source, ego, &obstacle);
+      if (dt > 0.0 && dt <= 0.5)
+        AdvancePredictionObstacleTime(dt, &obstacle, !obstacle.is_static);
+      else {
+        for (auto& prediction : obstacle.prediction_trajectories)
+          for (auto& point : prediction.points) point.relative_time -= dt;
+      }
+      if (lead.has_position()) {
+        lead.mutable_position()->set_x(obstacle.x);
+        lead.mutable_position()->set_y(obstacle.y);
+        lead.mutable_position()->set_theta(obstacle.heading);
+      }
+      lead.clear_prediction_trajectory();
+      for (const auto& point : obstacle.prediction_trajectories.front().points) {
+        auto* converted = lead.add_prediction_trajectory();
+        converted->mutable_path_point()->set_x(point.x);
+        converted->mutable_path_point()->set_y(point.y);
+        converted->mutable_path_point()->set_theta(point.theta);
+        converted->set_relative_time(point.relative_time);
+        converted->set_v(point.v);
+        converted->set_a(point.a);
+      }
+      *aligned->lead_vehicles_snapshot.add_lead_vehicles() = std::move(lead);
+    }
+  }
 }
 
 void WorldModelTask::UpdateEgoHistoryPath(Frame* frame,
@@ -748,8 +913,12 @@ void WorldModelTask::UpdateEgoHistoryPath(Frame* frame,
       injector_->internal()->config().world_model.history_min_point_spacing_m;
 
   ego_history_tracker_.set_id(0);
+  const double localization_time = frame->input_snapshot()
+      .localization_snapshot.header().timestamp_sec();
   ego_history_tracker_.Update(
-      frame->timestamp_sec(), ego.world_x, ego.world_y, ego.world_heading,
+      IsMeasurementTimeValid(localization_time) ? localization_time :
+          frame->timestamp_sec(),
+      ego.world_x, ego.world_y, ego.world_heading,
       speed_mps, accel_mps2, ego.world_x, ego.world_y, ego.world_heading,
       retain_length_m, speed_mps,
       /*judge_first_segment_in_ref_frame=*/false, min_point_spacing_m);
@@ -793,12 +962,28 @@ void WorldModelTask::UpdateLeadHistoryPath(Frame* frame,
 
   const auto& ego = ego_model.State();
   const double ego_speed = ego_model.SpeedMpsOr(ego.speed_mps);
+  const double observed = input.lead_vehicles_snapshot.header().timestamp_sec();
+  EgoState source;
+  const auto& batch = input.lead_vehicles_snapshot;
+  if (!IsMeasurementTimeValid(observed) ||
+      !((batch.has_localization_pose() &&
+         ReadMeasurementPose(batch.localization_pose(), ego, &source)) ||
+        pose_history_.Match(observed,
+            injector_->internal()->config().prediction_obstacle_processing
+                .history_pose_max_extrapolation_sec, &source))) {
+    lead_history_tracker_.Clear();
+    return;
+  }
+  pnc::LeadVehicles source_batch = batch;
+  source_batch.mutable_localization_pose()->set_x(source.world_x);
+  source_batch.mutable_localization_pose()->set_y(source.world_y);
+  source_batch.mutable_localization_pose()->set_theta(source.world_heading);
   double local_x = 0.0;
   double local_y = 0.0;
   double local_theta = 0.0;
   double vehicle_x = 0.0;
   double vehicle_y = 0.0;
-  if (!ResolveLeadLocalPoseLikePlanning(input.lead_vehicles_snapshot, *lead,
+  if (!ResolveLeadLocalPoseLikePlanning(source_batch, *lead,
                                         ego.world_x, ego.world_y,
                                         ego.world_heading, &local_x, &local_y,
                                         &local_theta, &vehicle_x,
@@ -821,7 +1006,7 @@ void WorldModelTask::UpdateLeadHistoryPath(Frame* frame,
 
   // Planning LeadVehicle::set_history_trajectory has no min-spacing filter.
   lead_history_tracker_.Update(
-      frame->timestamp_sec(), local_x, local_y, local_theta, lead_speed,
+      observed, local_x, local_y, local_theta, lead_speed,
       lead_acc, ego.world_x, ego.world_y, ego.world_heading,
       config.history_retain_length_m, ego_speed,
       /*judge_first_segment_in_ref_frame=*/true,
@@ -960,24 +1145,56 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
   ego_model->has_trailer_heading = angle.has_heading;
   ego_model->trailer_heading = angle.trailer_heading;
 
+  AlignInputSnapshots(frame);
+  const bool align_time =
+      root_config.prediction_obstacle_processing.time_alignment_enabled;
   const bool prediction_fresh =
       IsFresh(input_snapshot.prediction, frame->timestamp_sec(),
               config.topic_timeout_sec);
   AppendPredictionObstacles(input_snapshot.prediction_snapshot, false,
                             world_model, frame->timestamp_sec(),
                             config.topic_timeout_sec,
-                            config.prediction_future_tolerance_sec, {});
+                            config.prediction_future_tolerance_sec,
+                            align_time, {});
   if (input_snapshot.has_virtual_prediction) {
     AppendPredictionObstacles(input_snapshot.virtual_prediction_snapshot, true,
                               world_model, frame->timestamp_sec(),
                               config.topic_timeout_sec,
                               config.prediction_future_tolerance_sec,
+                              false,
                               input_snapshot.virtual_prediction_measurement_times);
   }
 
   if (prediction_fresh) {
-    AppendOccPolygonsFromPrediction(input_snapshot.prediction_snapshot, false,
-                                    IsHnpControl(input_snapshot), world_model);
+    EgoState source;
+    const auto& batch = input_snapshot.prediction_snapshot;
+    const double observed = PredictionObservationTime(batch, align_time);
+    const auto& ego = ego_model->State();
+    if (ego_model->HasState() && IsMeasurementTimeValid(observed) &&
+        frame->timestamp_sec() - observed <= config.topic_timeout_sec &&
+        observed <= frame->timestamp_sec() +
+                        config.prediction_future_tolerance_sec &&
+        ResolvePredictionPose(batch, ego, observed, align_time,
+            [&](double time, EgoState* pose) {
+              return pose_history_.Match(time,
+                  root_config.prediction_obstacle_processing
+                      .history_pose_max_extrapolation_sec, pose);
+            }, &source)) {
+      AppendOccPolygonsFromPrediction(batch, false,
+          IsHnpControl(input_snapshot), source, ego, observed,
+          frame->aligned_input_snapshot().geometry_timestamp_sec,
+          align_time, world_model);
+    } else if (std::any_of(batch.prediction_obstacle().begin(),
+                           batch.prediction_obstacle().end(),
+                           [](const pnc::PredictionObstacle& obstacle) {
+          return IsPredictionOccConsumedFusionState(
+              obstacle.perception_obstacle().fusion_state());
+        })) {
+      ModelIssue issue;
+      issue.code = "OCC_POSE_ALIGNMENT_UNAVAILABLE";
+      issue.reason = "Cannot match OCC observation pose; polygons omitted";
+      world_model->issues.emplace_back(std::move(issue));
+    }
   }
   world_model->has_occ_polygons = !world_model->occ_polygons.empty();
 
@@ -1006,7 +1223,7 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
       IsFresh(input_snapshot.reference_lines, frame->timestamp_sec(),
               config.topic_timeout_sec);
   if (reference_lines_fresh) {
-    AppendLeadReferenceLine(input_snapshot.reference_line_snapshot,
+    AppendLeadReferenceLine(frame->reference_line_snapshot(),
                             world_model);
   }
 
