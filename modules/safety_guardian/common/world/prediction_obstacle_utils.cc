@@ -207,8 +207,8 @@ WorldModelObstacle::PredictionTrajectory BuildKinematicTrajectory(
   const double vy =
       std::isfinite(obstacle.native_vy) ? obstacle.native_vy : 0.0;
   const double speed0 = std::hypot(vx, vy);
-  const double theta0 =
-      speed0 > kEps ? std::atan2(vy, vx) : obstacle.heading;
+  // Like history XY, translate the center without rotating the body.
+  const double theta0 = obstacle.heading;
 
   const int sample_count =
       horizon <= kEps ? 1

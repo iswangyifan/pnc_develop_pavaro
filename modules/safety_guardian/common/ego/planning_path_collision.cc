@@ -167,6 +167,201 @@ double PlanningCollisionTtcSec(const SafetyGuardianConfig& config) {
   return ttc;
 }
 
+// Match BuildLeadQueryPath / ego_region_map ExtendPathPointToS: advance along
+// the sample attitude (straight when |kappa|~0, otherwise constant-kappa arc).
+void ExtendPathPointToS(WorldModelTrajectoryPoint* point, double target_s) {
+  if (point == nullptr || !std::isfinite(point->s) || !std::isfinite(target_s) ||
+      !std::isfinite(point->x) || !std::isfinite(point->y) ||
+      !std::isfinite(point->theta)) {
+    return;
+  }
+  const double ds = target_s - point->s;
+  if (!(ds > geom::kEpsilon)) {
+    point->s = target_s;
+    return;
+  }
+  const double kappa = std::isfinite(point->kappa) ? point->kappa : 0.0;
+  if (std::fabs(kappa) <= geom::kEpsilon) {
+    point->x += ds * std::cos(point->theta);
+    point->y += ds * std::sin(point->theta);
+  } else {
+    const double end_theta = point->theta + kappa * ds;
+    point->x += (std::sin(end_theta) - std::sin(point->theta)) / kappa;
+    point->y += (std::cos(point->theta) - std::cos(end_theta)) / kappa;
+    point->theta = geom::NormalizeAngle(end_theta);
+  }
+  point->s = target_s;
+}
+
+WorldModelTrajectoryPoint InterpolatePathPointAtS(
+    const WorldModelTrajectoryPoint& start,
+    const WorldModelTrajectoryPoint& end, double s) {
+  WorldModelTrajectoryPoint point = start;
+  const double span = end.s - start.s;
+  const double ratio =
+      span > geom::kEpsilon ? geom::Clamp((s - start.s) / span, 0.0, 1.0) : 0.0;
+  point.x = start.x + ratio * (end.x - start.x);
+  point.y = start.y + ratio * (end.y - start.y);
+  point.theta = geom::NormalizeAngle(
+      start.theta + ratio * geom::NormalizeAngle(end.theta - start.theta));
+  point.kappa = start.kappa + ratio * (end.kappa - start.kappa);
+  point.s = s;
+  return point;
+}
+
+void TruncatePathToS(std::vector<WorldModelTrajectoryPoint>* path,
+                     double max_s) {
+  if (path == nullptr || path->size() < 2U || !std::isfinite(max_s)) {
+    return;
+  }
+  for (std::size_t i = 1; i < path->size(); ++i) {
+    if ((*path)[i].s <= max_s + geom::kEpsilon) {
+      continue;
+    }
+    const auto& previous = (*path)[i - 1];
+    if (previous.s >= max_s - geom::kEpsilon) {
+      path->resize(i);
+      return;
+    }
+    (*path)[i] = InterpolatePathPointAtS(previous, (*path)[i], max_s);
+    path->resize(i + 1U);
+    return;
+  }
+}
+
+std::vector<WorldModelTrajectoryPoint> SlicePathByS(
+    const std::vector<WorldModelTrajectoryPoint>& path, double min_s,
+    double max_s) {
+  std::vector<WorldModelTrajectoryPoint> sliced;
+  if (path.size() < 2U || !std::isfinite(min_s) || !std::isfinite(max_s) ||
+      max_s < min_s) {
+    return sliced;
+  }
+  for (std::size_t i = 1; i < path.size(); ++i) {
+    const auto& start = path[i - 1];
+    const auto& end = path[i];
+    if (!std::isfinite(start.s) || !std::isfinite(end.s) ||
+        end.s + geom::kEpsilon < min_s || start.s > max_s + geom::kEpsilon) {
+      continue;
+    }
+    if (sliced.empty()) {
+      sliced.push_back(start.s >= min_s - geom::kEpsilon
+                           ? start
+                           : InterpolatePathPointAtS(start, end, min_s));
+    }
+    if (end.s <= max_s + geom::kEpsilon) {
+      sliced.push_back(end);
+    } else {
+      sliced.push_back(InterpolatePathPointAtS(start, end, max_s));
+      break;
+    }
+  }
+  return sliced;
+}
+
+std::vector<WorldModelTrajectoryPoint> BuildStopHoldQueryPath(
+    const Frame& frame, double release_s) {
+  std::vector<WorldModelTrajectoryPoint> path;
+  const auto& predicted = frame.ego_model().planning_ego_predicted_trajectory;
+  if (predicted.HasPathGeometry() && predicted.path_points.size() >= 2U) {
+    path = predicted.PathPointsAsTrajectory();
+  } else if (predicted.HasTimeTrajectory() &&
+             predicted.trajectory_samples.size() >= 2U) {
+    path = predicted.SamplesAsTrajectory();
+  }
+  // Drop non-increasing / coincident samples so a parked plan still yields a
+  // usable terminal attitude for extension.
+  if (path.size() >= 2U) {
+    std::vector<WorldModelTrajectoryPoint> cleaned;
+    cleaned.reserve(path.size());
+    cleaned.push_back(path.front());
+    for (std::size_t i = 1; i < path.size(); ++i) {
+      const auto& previous = cleaned.back();
+      const auto& current = path[i];
+      if (!std::isfinite(current.x) || !std::isfinite(current.y) ||
+          !std::isfinite(current.s) || !std::isfinite(current.theta)) {
+        continue;
+      }
+      const double ds = current.s - previous.s;
+      const double dist = std::hypot(current.x - previous.x, current.y - previous.y);
+      if (ds > geom::kEpsilon || dist > geom::kEpsilon) {
+        cleaned.push_back(current);
+      } else {
+        cleaned.back() = current;
+      }
+    }
+    path.swap(cleaned);
+  }
+  if (path.size() < 2U) {
+    // No usable planning geometry: fall back to an ego-frame heading ray.
+    WorldModelTrajectoryPoint start;
+    start.x = 0.0;
+    start.y = 0.0;
+    start.theta = 0.0;
+    start.kappa = 0.0;
+    start.s = 0.0;
+    WorldModelTrajectoryPoint end = start;
+    ExtendPathPointToS(&end, std::max(release_s, start.s + 1.0));
+    path.clear();
+    path.push_back(start);
+    path.push_back(end);
+    return path;
+  }
+  TruncatePathToS(&path, release_s);
+  if (path.back().s + geom::kEpsilon < release_s) {
+    auto extended = path.back();
+    ExtendPathPointToS(&extended, release_s);
+    if (extended.s > path.back().s + geom::kEpsilon) {
+      path.push_back(extended);
+    }
+  }
+  return path;
+}
+
+geom::Polygon2D BuildStopHoldReleaseCorridor(
+    const std::vector<WorldModelTrajectoryPoint>& path, double half_width) {
+  if (path.size() < 2U || !(half_width > 0.0)) {
+    return {};
+  }
+  std::vector<geom::Point2D> left;
+  std::vector<geom::Point2D> right;
+  left.reserve(path.size());
+  right.reserve(path.size());
+  for (std::size_t i = 0; i < path.size(); ++i) {
+    const auto& point = path[i];
+    if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+        !std::isfinite(point.theta)) {
+      continue;
+    }
+    double heading = point.theta;
+    if (i + 1U < path.size()) {
+      const double dx = path[i + 1U].x - point.x;
+      const double dy = path[i + 1U].y - point.y;
+      if (std::hypot(dx, dy) > geom::kEpsilon) {
+        heading = std::atan2(dy, dx);
+      }
+    } else if (i > 0U) {
+      const double dx = point.x - path[i - 1U].x;
+      const double dy = point.y - path[i - 1U].y;
+      if (std::hypot(dx, dy) > geom::kEpsilon) {
+        heading = std::atan2(dy, dx);
+      }
+    }
+    const double nx = -std::sin(heading);
+    const double ny = std::cos(heading);
+    left.push_back({point.x + nx * half_width, point.y + ny * half_width});
+    right.push_back({point.x - nx * half_width, point.y - ny * half_width});
+  }
+  if (left.size() < 2U || right.size() < 2U) {
+    return {};
+  }
+  geom::Polygon2D polygon;
+  polygon.reserve(left.size() + right.size());
+  polygon.insert(polygon.end(), left.begin(), left.end());
+  polygon.insert(polygon.end(), right.rbegin(), right.rend());
+  return polygon;
+}
+
 bool StopHoldTargetBlocksStartup(const Frame& frame,
                                 const SafetyInternal& internal) {
   const auto& config = internal.config();
@@ -182,32 +377,31 @@ bool StopHoldTargetBlocksStartup(const Frame& frame,
         !(obstacle.is_platoon_lead && obstacle.platoon_target_id == target)) {
       continue;
     }
-    const double front_limit = config.ego_geometry.ego_front_offset_m +
+    const double ego_front = config.ego_geometry.ego_front_offset_m;
+    const double release_s = ego_front +
         LonBrakeSafetyDistM(0.0, config.lon_brake.safety_dist_speed_kph,
                            config.lon_brake.safety_dist_m,
                            obstacle.is_platoon_lead) +
         config.lon_brake.stop_hold_release_margin_m;
-    geom::Polygon2D polygon;
+    geom::Polygon2D obstacle_polygon;
     if (!BuildPredictionObstaclePolygon(
             obstacle, PredictionObstacleBufferM(
                           config.prediction_obstacle_collision, obstacle),
-            &polygon)) {
+            &obstacle_polygon)) {
       return true;  // Invalid target geometry cannot confirm a safe release.
     }
-    double min_x = std::numeric_limits<double>::infinity();
-    double max_x = -min_x;
-    double min_y = min_x;
-    double max_y = -min_x;
-    for (const auto& p : polygon) {
-      min_x = std::min(min_x, p.x);
-      max_x = std::max(max_x, p.x);
-      min_y = std::min(min_y, p.y);
-      max_y = std::max(max_y, p.y);
+    // Front-of-bumper band along the planning path only. Path shorter than
+    // release_s is extended along the terminal attitude first.
+    const auto query_path = BuildStopHoldQueryPath(frame, release_s);
+    const auto release_segment =
+        SlicePathByS(query_path, ego_front, release_s);
+    const auto corridor =
+        BuildStopHoldReleaseCorridor(release_segment, half_width);
+    if (corridor.size() < 3U) {
+      return true;
     }
-    // Include targets partly inside the front body: a negative bumper gap
-    // must not release a hold after the truck has already crept forward.
-    return max_x >= 0.0 && min_x <= front_limit &&
-           max_y >= -half_width && min_y <= half_width;
+    return geom::DistancePolygonToPolygonWithBroadPhase(
+               obstacle_polygon, corridor) <= geom::kEpsilon;
   }
   return false;
 }
