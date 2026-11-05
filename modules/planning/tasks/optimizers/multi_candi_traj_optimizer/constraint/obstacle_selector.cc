@@ -385,7 +385,8 @@ bool ObstacleSelector::IsRelevant(const ConstraintObstacle& obs,
       EgoCollisionReach(truck_config_,
                         SpeedDependentLonMargin(config_.constraint_config(), v),
                         SpeedDependentLatMargin(config_.constraint_config(), v,
-                                                obs.vulnerable())) +
+                                                obs.vulnerable(),
+                                                obs.large())) +
       obs.circumradius + M_SQRT2 * conflict_range;
   const double reach_sq = reach * reach;
   const int last = std::min(horizon_, obs.last_step);
