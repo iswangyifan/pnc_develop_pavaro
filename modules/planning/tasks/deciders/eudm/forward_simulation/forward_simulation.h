@@ -148,8 +148,9 @@ class ForwardSimulation {
 
   void SortObstaclesOnEachLane();
 
-  // 自车道前方最近阻挡车（每动作序列在 FindGapVehicles 里查一次，向下游传递，避免逐步复判振荡）。
-  // id 为空 = 无阻挡；v 为其速度，调用方按速度分类：< 2.0 m/s 视为静止（紧急并入压力），
+  // 自车道前方最近阻挡车（每动作序列在 FindGapVehicles 里查一次，仅本函数内使用：
+  // 加塞改判条件 C 与静止车压力都在此算完，不再往下游传，避免逐步复判振荡）。
+  // id 为空 = 无阻挡；v 为其速度，按速度分类：< 2.0 m/s 视为静止（紧急并入压力），
   // 明显慢于自车/加塞车视为阻挡慢车（加塞改判追及）；longi 为其车头到自车车尾的纵向间隙（自车道坐标系）。
   struct EgoLaneBlocker {
     std::string id;
@@ -159,13 +160,15 @@ class ForwardSimulation {
     EgoLaneBlocker() : v(0.0), longi(std::numeric_limits<double>::max()) {}
   };
 
+  // gap 前后车与断头/静止车压力都按动作序列算一次：gap_pressure 供 ApplyGapBasedPlanning 每步复用，保证同一动作内 10 个仿真步的放宽量恒定。
   void FindGapVehicles(Frame* const frame, EudmScenario* const scenario, const DcpAction& action,
                        std::string* gap_front_id, std::string* gap_rear_id, std::string* gap_lane_id = nullptr,
-                       EgoLaneBlocker* ego_blocker = nullptr);
+                       double* gap_pressure = nullptr);
 
   // 自车车道上、自车前方、与自车横向走廊重叠的最近车辆（排除自车/行人/锥桶/领航车）。
-  std::string FindEgoLaneBlockingVehicle(Frame* const frame, const pnc::Box2d& ego_box, const std::string& lead_id,
-                                         double* out_speed, double* out_longi);
+  // ego_lane_id 由调用方传入（与本帧其余 gap 判定同一口径），不再用盒心另算一次道籍。
+  std::string FindEgoLaneBlockingVehicle(Frame* const frame, const pnc::Box2d& ego_box, const std::string& ego_lane_id,
+                                         const std::string& lead_id, double* out_speed, double* out_longi);
 
   // 加塞追及判定（FindGapVehicles 改判触发条件调用）：窗口内终点位置比较——自车以前瞻速度 + 舒适加速度上限推进，前方有阻挡慢车时终点被限制在“慢车终点位置 − 安全距离”以内； 
   // 窗口结束时与加塞车的剩余距离满足“明显缩短（≥ kCatchUpCloseRatio×当前落后量，比例与窗口无关）”或“绝对贴近（≤ 允许剩余距离 = min_ego_to_cut_in_dist × kCatchUpCloseRatio × 窗口比例）”
@@ -192,7 +195,7 @@ class ForwardSimulation {
                              const DcpAction& action, EudmScenario* const scenario, Frame* const frame,
                              const std::vector<pnc::PathPoint>** path_ptr, double* lat_track_offset = nullptr,
                              const std::pair<std::string, LonState>& ego_leading_vehicle = std::pair<std::string, LonState>("", LonState(0, 0, 0)),
-                             const EgoLaneBlocker& ego_blocker = EgoLaneBlocker{});
+                             double gap_pressure = 0.0);
 
   bool PropagateOneAction(std::vector<double>& dt_steps, Frame* const frame, const DcpAction& action,
                           EudmScenario* const scenario, std::vector<std::string>* front_continue_skip_ids = nullptr,
@@ -221,8 +224,8 @@ class ForwardSimulation {
                                  const PurePursuitConfigs& pp_params,
                                  const std::shared_ptr<ReferenceLineInfo>& target_ref_line, const DcpAction& action,
                                  EudmScenario* const scenario, const std::string& gap_front_id,
-                                 const std::string& gap_rear_id, const std::string& gap_lane_id,
-                                 const EgoLaneBlocker& ego_blocker, std::string* ego_leading_id,
+                                 const std::string& gap_rear_id, const std::string& gap_lane_id, double gap_pressure,
+                                 std::string* ego_leading_id,
                                  std::string* ego_second_leading_id = nullptr);
 
   // Social-vehicle single-step sim; ego_leading_id comes from EgoAgentForwardSimOneStep.
@@ -377,6 +380,10 @@ class ForwardSimulation {
 
   // 当前 future 整个动作序列（第 1 层起）仿真结束时的相对时间，在 SimulateOneFuture 里计算。追及判定（FindGapVehicles）用它换算“剩余仿真时间”（= sim_horizon_end_time_ − 当前仿真时刻），避免用单层 during_time 减跨层累计的时间导致后续层剩余时间恒为 0。
   double sim_horizon_end_time_ = 0.0;
+
+  // 加塞改判保持态（滞回）：改判成立后 reassign_lambda 基数抬高，退出需要输入越过更高的线；换加塞车（lead_rear 变化）即复位。层间/帧间共用。
+  bool cut_in_reassess_hold_ = false;
+  std::string cut_in_reassess_id_;
 };
 }  // namespace planning
 }  // namespace deepway
