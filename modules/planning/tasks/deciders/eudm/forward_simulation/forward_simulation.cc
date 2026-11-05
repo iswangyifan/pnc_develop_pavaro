@@ -746,8 +746,8 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
   std::string gap_front_id;
   std::string gap_rear_id;
   std::string gap_target_lane_id;
-  EgoLaneBlocker ego_blocker;  // 自车道前方最近阻挡车：每动作查一次，供静止/慢车压力与加塞改判共用。
-  FindGapVehicles(frame, scenario, action, &gap_front_id, &gap_rear_id, &gap_target_lane_id, &ego_blocker);
+  double gap_pressure = 0.0;  // 断头/静止车压力：每动作算一次，本动作内各仿真步复用。
+  FindGapVehicles(frame, scenario, action, &gap_front_id, &gap_rear_id, &gap_target_lane_id, &gap_pressure);
 
   IdmConfigs ego_idm_params;
   PurePursuitConfigs ego_pp_params;
@@ -773,7 +773,7 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
                     gap_rear_id, gap_target_lane_id, &ego_leading_id)
               : EgoAgentForwardSimOneStep(dt_steps[i], frame, ego_idm_params, ego_pp_params,
                                      ego_target_ref_line, action, scenario, gap_front_id,
-                                     gap_rear_id, gap_target_lane_id, ego_blocker, &ego_leading_id,
+                                     gap_rear_id, gap_target_lane_id, gap_pressure, &ego_leading_id,
                                      &ego_second_leading_id);
       if (!ego_step_ok) return false;
       if (!OtherAgentsForwardSimOneStep(dt_steps[i], frame, scenario, ego_leading_id, gap_rear_id,
@@ -977,7 +977,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
                                                   const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
                                                   const DcpAction& action, EudmScenario* const scenario,
                                                   const std::string& gap_front_id, const std::string& gap_rear_id,
-                                                  const std::string& gap_lane_id, const EgoLaneBlocker& ego_blocker,
+                                                  const std::string& gap_lane_id, double gap_pressure,
                                                   std::string* ego_leading_id,
                                                   std::string* ego_second_leading_id) {
   const auto& initial_point = scenario->ego_trajectory(scenario->ego_trajectory_size() - 1);
@@ -1148,7 +1148,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
   IdmConfigs local_idm_params = idm_params;
   PurePursuitConfigs local_pp_params = pp_params;
   ApplyGapBasedPlanning(gap_front_id, gap_rear_id, gap_lane_id, target_path, init_state, target_ref_line, action,
-                        scenario, frame, &path_ptr, &lat_track_offset_, leading_vehicle, ego_blocker);
+                        scenario, frame, &path_ptr, &lat_track_offset_, leading_vehicle, gap_pressure);
 
   // gap front 为社会车（非领航车）时：把该车投影到领航车目标车道参考线(lead_vehicle_target_lane_id_)上，
   // 构成“类 second_leading”的前车态(s=该车前缘到自车后缘的纵向距离, v/a=该车当前值)，交给 ego CACC

@@ -41,10 +41,10 @@ DEFINE_bool(enable_eudm_gap_cutin_front_reassign, true, "reassign gap front to t
 // 在剩余仿真时间内自车（考虑自车车道前方慢车压速）能否追到与加塞车并排。 关闭时退回启发式（自车道前方不远处有比加塞车更慢的慢车阻挡 || 自车落后加塞车很多）。
 DEFINE_bool(enable_eudm_gap_catchup_gate, false, "use kinematic catch-up check to trigger the gap front reassignment");
 
-// 断头路放宽（ApplyGapBasedPlanning）：自车道剩余长度低于阈值时按压力线性放宽 gap 所需尺寸，并绕过 offset 跨步保持强制复判。
+// 断头路放宽：自车道剩余长度低于阈值时按压力线性放宽 gap 所需尺寸（压力在 FindGapVehicles 每动作算一次），并在 ApplyGapBasedPlanning 里绕过 offset 跨步保持强制复判。
 DEFINE_bool(enable_eudm_gap_deadend_relax, true, "relax gap thresholds and bypass offset persistence near lane end");
 
-// 前方静止车放宽（ApplyGapBasedPlanning）：自车道前方有静止阻挡车（v < 2.0 m/s，FindGapVehicles 每动作查一次）时，与断头压力取大触发 urgent_cut_in。
+// 前方静止车放宽：自车道前方有静止阻挡车（v < 2.0 m/s，FindGapVehicles 每动作查一次并换算成压力）时，与断头压力取大触发 urgent_cut_in。
 DEFINE_bool(enable_eudm_gap_static_ahead_relax, true, "relax gap thresholds and bypass offset persistence when a stopped vehicle blocks the ego lane ahead");
 
 std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(Frame* const frame, const DcpAction& action,
@@ -93,9 +93,11 @@ std::shared_ptr<ReferenceLineInfo> ForwardSimulation::ReachableGapLane(const std
 
 void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const scenario, const DcpAction& action,
                                         std::string* gap_front_id, std::string* gap_rear_id, std::string* gap_lane_id,
-                                        EgoLaneBlocker* ego_blocker) {
+                                        double* gap_pressure) {
   gap_front_id->clear();
   gap_rear_id->clear();
+  
+  if (gap_pressure != nullptr) *gap_pressure = 0.0;
 
   // 当前仿真步（= 本动作序列起点）的自车轨迹点与包围盒，阻挡车查找与加塞追及判定共用。
   const auto& ego_step_pt = scenario->ego_trajectory(scenario->ego_trajectory_size() - 1);
@@ -112,11 +114,6 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
   if (LeadVehicle::Instance()->is_valided() && LeadVehicle::Instance()->obstacle_ptr() != nullptr) {
     lead_id = LeadVehicle::Instance()->obstacle_ptr()->id();
   }
-
-  // 自车道前方最近阻挡车：每个动作序列只在此查一次（动作起点位姿），供加塞改判条件 C 与 ApplyGapBasedPlanning 静止压力共用，静止/慢车由调用方按速度分类。
-  EgoLaneBlocker local_blocker;
-  local_blocker.id = FindEgoLaneBlockingVehicle(frame, ego_step_box, lead_id, &local_blocker.v, &local_blocker.longi);
-  if (ego_blocker != nullptr) *ego_blocker = local_blocker;
 
   // 大曲率弯道下 gap 查找不可靠，直接返回
   {
@@ -219,6 +216,13 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
         return;
       }
     }
+  }
+
+  // 自车道前方最近阻挡车：供加塞改判条件 C 与下方静止压力共用，静止/慢车按速度分类。
+  EgoLaneBlocker local_blocker;
+  if (!ego_lane_id.empty()) {
+    local_blocker.id = FindEgoLaneBlockingVehicle(frame, ego_step_box, ego_lane_id, lead_id,
+                                                  &local_blocker.v, &local_blocker.longi);
   }
 
   auto it = obstacle_groups_.find(target_lane_id_val);
@@ -435,6 +439,59 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
     }
   }
 
+  // 断头/静止车/离领航过远三路压力：与 gap 车辆同粒度，按动作序列起点位姿算一次。
+  double ego_lane_remaining = std::numeric_limits<double>::max();
+  double static_ahead_dist = std::numeric_limits<double>::max();
+  {
+    auto ego_lane_ref_line = ego_lane_id.empty() ? nullptr : frame->FindReferenceLineInfoById(ego_lane_id);
+    if (ego_lane_ref_line != nullptr) {
+      pnc::SLPoint ego_sl_self;
+      if (ego_lane_ref_line->reference_line().XYToSL(ego_xy, &ego_sl_self)) {
+        ego_lane_remaining = ego_lane_ref_line->reference_line().length() - ego_sl_self.s();
+        if (FLAGS_enable_eudm_gap_static_ahead_relax && !local_blocker.id.empty() && local_blocker.v < 2.0) {
+          static_ahead_dist = std::max(local_blocker.longi, 0.0);
+        }
+      }
+    }
+  }
+  // 第三路：与领航车拉开过远（编队跟不上）。方向与前两路相反——距离越大越紧急。
+  bool lead_dist_valid = false;
+  double lead_ahead_dist = 0.0;
+  if (lead_s >= 0.0) {
+    SLBoundary ego_step_sl_on_gap;
+    const double ego_front_s = ego_target_ref_line->reference_line().GetSLBoundaryFast(ego_step_box, &ego_step_sl_on_gap, ego_s)
+                             ? ego_step_sl_on_gap.end_s() : ego_s;
+    lead_ahead_dist = std::max(0.0, lead_s - ego_front_s);  // 自车车头到领航车车尾（目标车道坐标系）
+    lead_dist_valid = true;
+  }
+  // d_soft=开始线性放宽阈值，d_hard=放宽饱和阈值；三路压力取大作为最终 gap_pressure。
+  const double v_action = std::max(ego_step_pt.v(), 0.0);
+  const double d_soft = std::max(100.0, 5.0 * v_action);  // 开始放宽（100m 或 5s 车程）
+  const double d_hard = std::max(30.0, 2.0 * v_action);   // 放宽饱和（30m 或 2s 车程）
+  auto linear_pressure = [&](double remaining) {
+    return std::min(1.0, std::max(0.0, (d_soft - remaining) / (d_soft - d_hard)));
+  };
+  double pressure = 0.0;
+  if (FLAGS_enable_eudm_gap_deadend_relax) {
+    pressure = std::max(pressure, linear_pressure(ego_lane_remaining));
+  }
+  if (FLAGS_enable_eudm_gap_static_ahead_relax) {
+    pressure = std::max(pressure, linear_pressure(static_ahead_dist));
+  }
+  if (lead_dist_valid) {
+    pressure = std::max(pressure, 1.0 - linear_pressure(lead_ahead_dist));
+  }
+  if (gap_pressure != nullptr) *gap_pressure = pressure;
+
+  // 与 pressure_lambda 同一算法：自车道越不可行（压力越大），越容易判"追不上加塞车"而改判跟在其后方。
+  // lambda ≥ 1，用于放大紧贴阈值与阻挡车可达距离、缩小落后很多阈值。
+  // 改判滞回（施密特）：进入用基数 1.0，一旦改判成立保持态用基数 1.2（退出线高于进入线 ≈0.2×紧贴阈值增量），
+  // 避免 lead_to_cut_in 在阈值附近逐帧飘时整条轨迹在贴边/并入间来回跳；保持态粘滞（见函数末尾写回），层间/帧间共用。
+  constexpr double kEudmGapPressureMaxCutIn = 0.4;  // 压力饱和时的改判倾斜比例（pressure=1）
+  constexpr double kEudmGapCutInHoldBase = 1.2;     // 保持态的 lambda 基数（退出需越过更高的紧贴阈值）
+  if (lead_rear_id != cut_in_reassess_id_) cut_in_reassess_hold_ = false;  // 换加塞车（含消失）不继承旧车保持态
+  const double reassign_lambda = (cut_in_reassess_hold_ ? kEudmGapCutInHoldBase : 1.0) + kEudmGapPressureMaxCutIn * pressure;
+
   // 加塞车改判 gap front：领航车后方紧贴着一辆社会车辆，且自车追不上该加塞车时，贴边博弈拿不到加塞车前方的缺口，把加塞车作为前车跟在其后方更合理。
   // 满足时把 gap front 从领航车改为加塞车，再找加塞车正后方的车辆作为新的gap rear。
   bool cut_in_front_reassigned = false;
@@ -459,9 +516,9 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
       }
       const double lead_to_cut_in = lead_s - cut_in_sl_on_target.end_s();
       const double lead_v = LeadVehicle::Instance()->speed();
-      // 紧贴判定：所需间距 = 基准距离（2m + 自车长度）+ 0.5s × 加塞车速 + 2s × 间隙拉开速率（加塞车速差 − 领航）。
-      const double tight_gap_needed = 2.0 + ego_start_box.length() + 0.5 * cut_in_obst->pt.v() +
-                                      2.0 * std::max(0.0, cut_in_obst->pt.v() - lead_v);
+      // 紧贴判定：所需间距 = 自车长度 +〔基准距离（2m）+ 0.5s × 加塞车速 + 2s × 间隙拉开速率（加塞车速差 − 领航）〕× reassign_lambda。
+      const double tight_gap_needed = ego_start_box.length() + (2.0 + 0.5 * cut_in_obst->pt.v() +
+                                      2.0 * std::max(0.0, cut_in_obst->pt.v() - lead_v)) * reassign_lambda;
       const bool cut_in_behind_lead = lead_to_cut_in > -1.0 && lead_to_cut_in < tight_gap_needed;
 
       // 条件 B：自车比加塞车落后很多且追不动（落后距离超过追赶能力折算后的阈值）。
@@ -472,19 +529,19 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
       if (ego_init_on_target_ok) { 
         ego_to_cut_in = cut_in_sl_on_target.end_s() - ego_box_sl_on_target.start_s(); 
       }
-      // 落后很多判定：所需间距 = 基准距离（5m + 自车半长 + 加塞车半长）+ 1s × 自车车速 + 2s × 追赶能力（自车 − 加塞车速差）
-      const double far_behind_needed = 5.0 + (ego_start_box.length() + cut_in_obst->length) * 0.5 + plannig_start_point_.v() +
-                                       2.0 * std::max(0.0, plannig_start_point_.v() - cut_in_obst->pt.v());
+      // 落后很多判定：所需间距 = 自车半长 + 加塞车半长 + 〔基准距离（5m）+ 1s × 自车车速 + 2s × 追赶能力（自车 − 加塞车速差）〕/ reassign_lambda。
+      const double far_behind_needed = (ego_start_box.length() + cut_in_obst->length) * 0.5 + (5.0 + plannig_start_point_.v() +
+                                        2.0 * std::max(0.0, plannig_start_point_.v() - cut_in_obst->pt.v())) / reassign_lambda;
       const bool far_behind_cut_in = ego_to_cut_in > far_behind_needed;
 
       // 条件 C：自车车道前方不远处有阻挡慢车，且它比加塞车还慢（自车被它压制、快不起来，贴边追不上加塞车）。
       double ego_lane_slow_v = -1.0;  // 负 = 无阻挡（GapCutInCatchUpInfeasible 接口约定）
       double ego_lane_slow_longi = 0.0;
       std::string slow_id;
-      // 阻挡车可达距离：基准距离（10m）+ 1s × 自车车速 + 2s × 追赶能力（自车 − 阻挡车速差），
+      // 阻挡车可达距离：〔基准距离（10m）+ 1s × 自车车速 + 2s × 追赶能力（自车 − 阻挡车速差）〕× reassign_lambda，
       // 再与自车车头到领航车车尾的距离取大（阻挡车比领航车更远时它决定不了自车能否追上加塞车）。
-      double slow_blocker_reach = 10.0 + plannig_start_point_.v() +
-                                  2.0 * std::max(0.0, plannig_start_point_.v() - local_blocker.v);
+      double slow_blocker_reach = reassign_lambda * (10.0 + plannig_start_point_.v() +
+                                  2.0 * std::max(0.0, plannig_start_point_.v() - local_blocker.v));
       if (ego_init_on_target_ok) {
         slow_blocker_reach = std::max(slow_blocker_reach, lead_s - ego_box_sl_on_target.end_s());
       }
@@ -542,10 +599,16 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
         AINFO << "[EUDM/ForwardSim] FindGap: CUTIN_FRONT_REASSIGN front " << lead_id << " -> " << cut_in_id
               << " lead_to_cut_in=" << lead_to_cut_in << " cut_in_v=" << cut_in_obst->pt.v() << " lead_v=" << lead_v
               << " ego_to_cut_in=" << ego_to_cut_in << " slow_id=" << (slow_id.empty() ? "none" : slow_id)
-              << " slow_v=" << ego_lane_slow_v << " new_rear=" << (new_rear_id.empty() ? "none" : new_rear_id);
+              << " slow_v=" << ego_lane_slow_v << " pressure=" << pressure << " lean=" << reassign_lambda
+              << " new_rear=" << (new_rear_id.empty() ? "none" : new_rear_id);
       }
     }
   }
+
+  // 保持态只置位、不随单次评估失败清零：一帧内三层依次评估，第 2/3 层用的是推演后的位姿（并入候选已跨线，阻挡车查不到、压力归 0），
+  // 若跟着写回 false 就把第 1 层刚建立的保持态抹掉，滞回永远只作用在不需要它的深层。清除只靠上面换加塞车/加塞车消失。
+  if (cut_in_front_reassigned) cut_in_reassess_hold_ = true;
+  cut_in_reassess_id_ = lead_rear_id;
 
   if (cut_in_front_reassigned) {
     // 已改判为以加塞车为 gap front，保留上面的 gap_front/gap_rear，不再走默认分派（否则 gap_front 会被重新写回领航车）。
@@ -563,16 +626,17 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
   if (FLAGS_enable_eudm_debug_print) {
     AINFO << "[EUDM/ForwardSim] FindGap: RESULT lane=" << target_lane_id_val
           << " front=" << (gap_front_id->empty() ? "none" : *gap_front_id)
-          << " rear=" << (gap_rear_id->empty() ? "none" : *gap_rear_id);
+          << " rear=" << (gap_rear_id->empty() ? "none" : *gap_rear_id)
+          << " pressure=" << pressure << " ego_lane_remaining=" << ego_lane_remaining
+          << " static_ahead=" << static_ahead_dist
+          << " lead_ahead=" << (lead_dist_valid ? std::to_string(lead_ahead_dist) : "none");
   }
 }
 
-std::string ForwardSimulation::FindEgoLaneBlockingVehicle(Frame* const frame, const pnc::Box2d& ego_box, const std::string& lead_id,
-                                                          double* out_speed, double* out_longi) {
+std::string ForwardSimulation::FindEgoLaneBlockingVehicle(Frame* const frame, const pnc::Box2d& ego_box, const std::string& ego_lane_id,
+                                                          const std::string& lead_id, double* out_speed, double* out_longi) {
   if (out_speed != nullptr) *out_speed = 0.0;
   if (out_longi != nullptr) *out_longi = std::numeric_limits<double>::max();
-  const pnc::Vec2d ego_xy(ego_box.center().x(), ego_box.center().y());
-  const std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
   if (ego_lane_id.empty()) return "";
   auto ego_lane_ref = frame->FindReferenceLineInfoById(ego_lane_id);
   if (ego_lane_ref == nullptr) return "";
@@ -679,7 +743,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
                                               const State& init_state, const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
                                               const DcpAction& action, EudmScenario* const scenario, Frame* const frame,
                                               const std::vector<pnc::PathPoint>** path_ptr, double* lat_track_offset,
-                                              const std::pair<std::string, LonState>& ego_leading_vehicle, const EgoLaneBlocker& ego_blocker) {
+                                              const std::pair<std::string, LonState>& ego_leading_vehicle, double gap_pressure) {
   *path_ptr = &target_path;
 
   // 不做横向贴边时的统一出口：跨步保持的 offset 与出参一起清零。
@@ -742,45 +806,16 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     }
   }
 
-  // 断头/前方静止车压力：自车当前车道参考线剩余长度与距前方静止阻挡车车距（当前步位置投影到自车道）。
-  double ego_lane_remaining = std::numeric_limits<double>::max();
-  double static_ahead_dist = std::numeric_limits<double>::max();
-  {
-    if (ego_lane_ref_line != nullptr) {
-      pnc::SLPoint ego_sl_self;
-      if (ego_lane_ref_line->reference_line().XYToSL(pnc::Vec2d(init_state(0), init_state(1)), &ego_sl_self)) {
-        ego_lane_remaining = ego_lane_ref_line->reference_line().length() - ego_sl_self.s();
-        // 前方静止阻挡车压力：复用每动作序列在 FindGapVehicles 查好的阻挡车，按速度 < 2.0 m/s 判静止。
-        if (FLAGS_enable_eudm_gap_static_ahead_relax && !ego_blocker.id.empty() && ego_blocker.v < 2.0) {
-          static_ahead_dist = std::max(ego_blocker.longi, 0.0);
-        }
-      }
-    }
-  }
-
-  // d_soft=开始线性放宽阈值，d_hard=放宽饱和阈值；两路压力取大作为最终 gap_pressure。
-  const double v_now = std::max(init_state(3), 0.0);
-  const double d_soft = std::max(100.0, 5.0 * v_now);  // 开始放宽（100m 或 5s 车程）
-  const double d_hard = std::max(30.0, 2.0 * v_now);  // 放宽饱和（30m 或 2s 车程）
-  auto linear_pressure = [&](double remaining) {
-    return std::min(1.0, std::max(0.0, (d_soft - remaining) / (d_soft - d_hard)));
-  };
-  double gap_pressure = 0.0;
-  if (FLAGS_enable_eudm_gap_deadend_relax) {
-    gap_pressure = std::max(gap_pressure, linear_pressure(ego_lane_remaining));
-  }
-  if (FLAGS_enable_eudm_gap_static_ahead_relax) {
-    gap_pressure = std::max(gap_pressure, linear_pressure(static_ahead_dist));
-  }
-  
+  // gap_pressure 由 FindGapVehicles 每动作算好后传入（与 gap 车辆同一刷新粒度），本函数只用它换算放宽量。
   constexpr double kEudmGapPressureMaxRelax = 0.4;  // 压力饱和时的放宽比例（gap_pressure=1）
   constexpr double kEudmGapMergeMaxRelax = 0.4;   // 并入进度放宽的最大比例（merge_progress=1 即中心越线时取满）
   constexpr double kEudmGapMergeUrgent = 0.5;   // 达到此并入进度（偏离原车道中心半个自车道宽）即视同紧急并入（绕过 offset 跨步保持，每步复判）
+  constexpr double kEudmGapPressureUrgent = 0.3;  // 纵向压力达此饱和度才视同紧急并入；低于它只按压力放宽 gap 阈值，不绕过 offset 跨步保持
   const double pressure_lambda = 1.0 - kEudmGapPressureMaxRelax * gap_pressure;
   const double merge_lambda = 1.0 - kEudmGapMergeMaxRelax * merge_progress;
   const double gap_lambda = pressure_lambda * merge_lambda;
-  // 紧急并入（urgent cut-in）：断头路压力、前方静止阻挡车压力，或横向进度已达 kEudmGapMergeUrgent
-  const bool urgent_cut_in = gap_pressure > 0.0 || merge_progress >= kEudmGapMergeUrgent;
+  // 紧急并入（urgent cut-in）：断头路 / 前方静止阻挡车 / 离领航车过远三路压力之一达到 kEudmGapPressureUrgent，或横向进度已达 kEudmGapMergeUrgent
+  const bool urgent_cut_in = gap_pressure >= kEudmGapPressureUrgent || merge_progress >= kEudmGapMergeUrgent;
 
   // If a non-zero offset was computed in a previous step, reuse it directly.
   // 例外：紧急并入时必须允许放宽后的 gap 判定生效，强制走完整复判 —— 复判结果变小/归零时 offset 随之更新（归零即并入目标道）。
@@ -1098,7 +1133,6 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
       AINFO << "[EUDM/ForwardSim] ApplyGap: lat_track_offset="
             << (lat_track_offset != nullptr ? *lat_track_offset : 0.0) << " lane_half_width=" << lane_half_width
             << " ego_lane_half_width=" << ego_lane_half_width << " [EUDM/ForwardSim] ApplyGap: ego_s=" << ego_sl.l()
-            << " ego_lane_remaining=" << ego_lane_remaining << " static_ahead=" << static_ahead_dist
             << " pressure=" << gap_pressure << " merge_progress=" << merge_progress << " lambda=" << gap_lambda;
     }
   }
