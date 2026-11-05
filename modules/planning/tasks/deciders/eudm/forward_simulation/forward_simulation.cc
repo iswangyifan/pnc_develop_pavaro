@@ -1028,7 +1028,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
     }
   } else {
     if (!FindEgosLeadingVehicle(frame, initial_point, target_ref_line, action, &leading_vehicle, scenario,
-                                &second_lead)) {
+                                &second_lead, gap_front_id)) {
       if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle, lc_avoid_target_id, platoon_only,
                                           &second_lead)) {
         leading_vehicle.first.clear();

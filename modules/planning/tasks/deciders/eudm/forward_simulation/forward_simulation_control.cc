@@ -580,8 +580,8 @@ void ForwardSimulation::LimitLongitudinalControlForBorrow(
     double last_acc, double* const desired_acc, double min_jerk,
     double min_acc, double v_straight_limit) {
   // 1. 与 LimitLongitudinalControl 相同的基础限幅：jerk + 加速度
-  const double max_acc = FLAGS_comfortable_longitudinal_acceleration_upper_bound;
-  const double max_jerk = FLAGS_comfortable_longitudinal_jerk_upper_bound;
+  const double max_acc = FLAGS_longitudinal_acceleration_upper_bound;
+  const double max_jerk = FLAGS_longitudinal_jerk_upper_bound;
   double desired_jerk = (*desired_acc - last_acc) / dt;
   desired_jerk = pnc::Clamp(desired_jerk, min_jerk, max_jerk);
   *desired_acc = last_acc + desired_jerk * dt;

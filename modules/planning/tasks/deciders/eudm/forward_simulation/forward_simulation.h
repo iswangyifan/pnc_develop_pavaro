@@ -353,11 +353,14 @@ class ForwardSimulation {
 
   // second_leading_vehicle：距自车第二近的前车候选（id + state(s,v,a)），仅作输出观察，默认不参与决策；
   // second_leading_vehicle->first 为空表示无次近目标。
+
+
   bool FindEgosLeadingVehicle(Frame* const frame, const CandidateTrajectoryPoint& initial_point,
                               const std::shared_ptr<ReferenceLineInfo>& target_ref_line, const DcpAction& action,
                               std::pair<std::string, LonState>* const leading_vehicle,
                               EudmScenario* const scenario = nullptr,
-                              std::pair<std::string, LonState>* const second_leading_vehicle = nullptr);
+                              std::pair<std::string, LonState>* const second_leading_vehicle = nullptr,
+                              const std::string& gap_front_id = "");
 
   bool FindLeadVehicleOnLeaderRefLine(Frame* const frame, const CandidateTrajectoryPoint& initial_point,
                                       std::pair<std::string, LonState>* const leading_vehicle,
@@ -399,7 +402,6 @@ class ForwardSimulation {
   // Platoon moderate -> conservative: earliest recorded collision and the virtual obstacle derived from it.
   PlatoonCollisionRecord platoon_moderate_collision_;
   VirtualObstacle active_virtual_obstacle_;
-
   CandidateTrajectoryPoint plannig_start_point_;
   double wheel_base_ = 0.0;
 

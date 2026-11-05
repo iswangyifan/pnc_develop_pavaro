@@ -37,7 +37,8 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
                                                const DcpAction& action,
                                                std::pair<std::string, LonState>* const leading_vehicle,
                                                EudmScenario* const scenario,
-                                               std::pair<std::string, LonState>* const second_leading_vehicle) {
+                                               std::pair<std::string, LonState>* const second_leading_vehicle,
+                                               const std::string& gap_front_id) {
   // 出参先置空（无次近）：后续各路径按需填充；提前 return 的分支保持为空。
   if (second_leading_vehicle != nullptr) {
     second_leading_vehicle->first.clear();
@@ -254,7 +255,10 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
             }
           }
         }
-        if (kv.first != lane_id) {
+        // 加塞跟入场景以 gap 判定为基准：FindGapVehicles 已为本动作确立 gap 前车（自车正并入目标道，
+        // 含领航变道例外/加塞改判）时跳过跨组"切入趋势"过滤，目标道前车直接进前车候选。
+        const bool ego_cut_in_scenario = !gap_front_id.empty();
+        if (kv.first != lane_id && !ego_cut_in_scenario) {
           // Cross-lane obstacle: count it as a leading vehicle only if it tends to cut
           // in.  Besides intruding into the lane (edge inside lane half width):
           // 1. same general direction as the lane/ego (|heading diff| < 90 deg),
