@@ -36,6 +36,8 @@ constexpr char kVdcuDriveOutputExcessiveRiskAlarmName[] =
     "/PNC/CONTROL_VDCU_DRIVE_OUTPUT_EXCESSIVE_RISK";
 constexpr char kVdcuDriveOutputInsufficientRiskAlarmName[] =
     "/PNC/CONTROL_VDCU_DRIVE_OUTPUT_INSUFFICIENT_RISK";
+constexpr char kControlEstopAlarmName[] = 
+    "/PNC/CONTROL_ESTOP_WITHOUT_PLANNING_ERROR";
 
 std::string BuildTrackingErrorMessage(const std::string& axis,
                                       const double error_m,
@@ -274,6 +276,29 @@ bool ControlDiagnosis::Init(
 
 bool ControlDiagnosis::Proc(const LocalView& local_view,
                             const ControlCommand& control_command) {
+  // Report non-planning-trajectory estop to fault diagnosis module.
+  {
+    const bool is_non_planning_estop =
+        injector_ != nullptr && injector_->estop() &&
+        injector_->planning_estop_type() == PlanningEstopType::kNone;
+    std::string trigger_msg;
+    std::string restore_msg = "Control estop restored.";
+    if (is_non_planning_estop) {
+      const std::string& reason = injector_->estop_reason();
+      trigger_msg = "Control estop triggered";
+      if (!reason.empty()) {
+        trigger_msg += ", reason: " + reason;
+      }
+      
+    }
+    ReportAlarmOnStateChange(is_non_planning_estop, kControlEstopAlarmName,
+                             trigger_msg, restore_msg,
+                             &control_estop_alarm_active_);
+    ADEBUG << "control_diagnosis: " 
+           << "is_non_planning_estop = " << is_non_planning_estop
+           << "trigger_msg = " << trigger_msg;
+  }
+
   const bool safety_control_active =
       local_view.safety_control != nullptr &&
       (local_view.safety_control->emergency_brake_required() ||
