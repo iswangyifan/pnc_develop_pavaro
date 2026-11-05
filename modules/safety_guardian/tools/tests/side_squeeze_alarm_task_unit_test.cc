@@ -593,7 +593,7 @@ void TestSideCollisionFrontBumperGate() {
           const bool upgraded = evidence != nullptr &&
               RiskSeverityPriority(evidence->severity) >=
                   RiskSeverityPriority(RiskSeverity::IMMINENT);
-          const double expected_limit = front_delta > 0.0 ? 0.8
+          const double expected_limit = front_delta > 0.0 ? 0.6
               : (limit < 0.8 ? limit : 0.8);
           ExpectTrue(upgraded == (ttc < expected_limit),
                      "side collision TTC limit depends on current front position");
@@ -603,12 +603,115 @@ void TestSideCollisionFrontBumperGate() {
   }
 }
 
+void TestHeadingClosingSideCollisionTtcGate() {
+  for (bool left : {true, false}) {
+    for (double path_heading : {0.0, 0.1}) {
+      // Axis-aligned bumper equality is covered by the front-bumper gate test;
+      // rotated boxes use separated positions to avoid roundoff at equality.
+      for (double front_delta : {-0.1, 0.1}) {
+        for (double closing : {-0.3, 0.0, 0.149, 0.15, 0.151}) {
+          for (double ttc : {0.59, 0.6, 0.61, 0.7, 0.79, 0.8}) {
+            auto config = MakeConfig();
+            SideSqueezeAlarmTask task(MakeInjector(config));
+            Frame frame = MakeFrame();
+            auto obstacle = MakeObstacle(581, left, !left);
+            const double side = left ? 1.0 : -1.0;
+            const double relative_heading =
+                closing == 0.0 ? 0.0
+                               : (closing > 0.0 ? -side : side) * M_PI / 6.0;
+            const double speed =
+                closing == 0.0 ? 5.0 : 2.0 * std::fabs(closing);
+            obstacle.heading = path_heading + relative_heading;
+            obstacle.sl_coordinate.path_heading = path_heading;
+            // Keep velocity parallel to the path: only body heading should
+            // select the new TTC ceiling, not velocity heading or SL_l_dot.
+            obstacle.vx = speed * std::cos(path_heading);
+            obstacle.vy = speed * std::sin(path_heading);
+            SetLatRates(&obstacle, 0.0);
+            obstacle.length = 4.0;
+            const double half_x = 2.0 * std::fabs(std::cos(obstacle.heading)) +
+                                  std::fabs(std::sin(obstacle.heading));
+            const double half_y = 2.0 * std::fabs(std::sin(obstacle.heading)) +
+                                  std::fabs(std::cos(obstacle.heading));
+            obstacle.x =
+                config.ego_geometry.ego_front_offset_m + front_delta - half_x;
+            obstacle.y =
+                side * (config.ego_geometry.ego_half_width_m + half_y + 0.65);
+            const double path_half_y =
+                2.0 * std::fabs(std::sin(relative_heading)) +
+                std::fabs(std::cos(relative_heading));
+            obstacle.sl_coordinate.SL_l =
+                side *
+                (config.ego_geometry.ego_half_width_m + path_half_y + 0.65);
+            obstacle.region.ego_left_area = left;
+            obstacle.region.ego_right_area = !left;
+            obstacle.collision_info.has_collision = true;
+            obstacle.collision_info.contact_region =
+                left ? CollisionContactRegion::LEFT
+                     : CollisionContactRegion::RIGHT;
+            obstacle.collision_info.ttc_sec = ttc;
+            AddProcessed(&frame, obstacle);
+            ExpectTrue(RunTimes(&task, &frame, 3), "heading TTC gate execute");
+            const auto* evidence =
+                FindClassified(frame, RiskType::SIDE_SQUEEZE);
+            const bool upgraded = evidence != nullptr &&
+                                  evidence->severity >= RiskSeverity::IMMINENT;
+            const double limit =
+                front_delta > 0.0 && closing > 0.15 ? 0.8 : 0.6;
+            ExpectTrue(upgraded == (ttc < limit),
+                       "heading TTC gate: left=" + std::to_string(left) +
+                           " path=" + std::to_string(path_heading) +
+                           " front_delta=" + std::to_string(front_delta) +
+                           " closing=" + std::to_string(closing) +
+                           " ttc=" + std::to_string(ttc));
+          }
+        }
+      }
+    }
+  }
+}
+
+void TestFrame563WeakHeadingStaysWarning() {
+  auto config = MakeConfig();
+  config.ego_geometry.ego_half_width_m = 1.275;
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.classified_risk.side_squeeze.side_coll_max_gap_m = 0.7;
+  config.classified_risk.side_squeeze.warning_gap_m = 0.7;
+  config.classified_risk.side_squeeze.fit_closing_min_lat_mps = 0.7;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeObstacle(7544, true, false);
+  obstacle.x = 3.962962;
+  obstacle.y = 3.372108;
+  obstacle.heading = 0.012848;
+  obstacle.length = 10.576967;
+  obstacle.width = 2.818882;
+  obstacle.vx = 5.473111;
+  obstacle.vy = -0.165499;
+  obstacle.sl_coordinate.SL_l = 3.372147;
+  obstacle.sl_coordinate.path_heading = -0.001204;
+  SetLatRates(&obstacle, -0.158908);
+  obstacle.frenet_fit.valid = true;
+  obstacle.frenet_fit.mode = "FRENET";
+  obstacle.frenet_fit.l_dot = -0.150502;
+  obstacle.region.ego_left_area = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.ttc_sec = 0.7;
+  AddProcessed(&frame, obstacle);
+  ExpectTrue(RunTimes(&task, &frame, 3), "frame 563 weak heading execute");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "frame 563 buffered contact at 0.7s must remain WARNING");
+}
+
 void TestIntrudingSideCollisionTtcGate() {
   // {front_driving_area, intruding ceiling, past ego front, expected ceiling}
   struct Case { bool intruding; double ceiling; double front_delta; double expected; };
-  for (const Case& c : {Case{false, 2.0, 0.1, 0.8}, Case{true, 2.0, 0.1, 2.0},
-                        Case{true, 2.0, -0.1, 2.0}, Case{true, -1.0, 0.1, 0.8},
-                        Case{true, 0.5, 0.1, 0.8}}) {
+  for (const Case& c : {Case{false, 2.0, 0.1, 0.6}, Case{true, 2.0, 0.1, 2.0},
+                        Case{true, 2.0, -0.1, 2.0}, Case{true, -1.0, 0.1, 0.6},
+                        Case{true, 0.5, 0.1, 0.6}}) {
     for (double ttc : {0.7, 0.79, 0.8, 1.25, 1.99, 2.0, 2.5}) {
       auto config = MakeConfig();
       config.classified_risk.side_squeeze.intruding_ttc_coll_sec = c.ceiling;
@@ -742,6 +845,7 @@ void TestSideCollisionCriticalBandRaisesCritical() {
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::RIGHT;
   obstacle.collision_info.ttc_sec = 0.7;
+  SetInwardHeading(&obstacle, false);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "right collision critical execute");
@@ -764,6 +868,7 @@ void TestSideCollisionImminentBandRaisesImminent() {
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
   obstacle.collision_info.ttc_sec = 0.7;
+  SetInwardHeading(&obstacle, true);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "coll imminent-band execute");
@@ -1879,6 +1984,8 @@ int main(int argc, char** argv) {
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
   }
   deepway::safety_guardian::TestSideCollisionFrontBumperGate();
+  deepway::safety_guardian::TestHeadingClosingSideCollisionTtcGate();
+  deepway::safety_guardian::TestFrame563WeakHeadingStaysWarning();
   deepway::safety_guardian::TestIntrudingSideCollisionTtcGate();
   deepway::safety_guardian::TestSideCollisionRequiresGapBelowConfiguredLimit();
   deepway::safety_guardian::TestEgoSpeedAtOrBelowGateDoesNotLatch();
