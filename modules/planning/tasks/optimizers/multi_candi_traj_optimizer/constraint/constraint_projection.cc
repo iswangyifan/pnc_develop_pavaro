@@ -2136,6 +2136,10 @@ void ConstraintProjection::UseRawPrediction(ConstraintObstacle* const obs) {
         *obs->obstacle_ptr, t0 + i * dt_, dt_, pred_end,
         i > 0 ? &obs->prediction[i - 1] : nullptr);
   }
+  obs->last_step = std::min(
+      obs->last_step,
+      ObstacleSelector::RawPredictionLastStep(*obs->obstacle_ptr, t0, dt_,
+                                              horizon_));
   std::vector<PolyPoint> body;
   const int last = std::min(horizon_, obs->last_step);
   for (int i = 0; i <= horizon_; ++i) {
