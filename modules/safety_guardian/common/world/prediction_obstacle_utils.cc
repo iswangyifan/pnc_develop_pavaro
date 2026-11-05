@@ -56,18 +56,20 @@ constexpr double kTimeAlignEps = 1.0e-9;
 
 bool AdvancePredictionObstacleTime(double dt_sec,
                                    WorldModelObstacle* obstacle) {
-  if (obstacle == nullptr || !std::isfinite(dt_sec) || dt_sec <= 0.0 ||
-      !std::isfinite(obstacle->vx) || !std::isfinite(obstacle->vy)) {
+  return AdvancePredictionObstacleTime(dt_sec, obstacle, true);
+}
+
+bool AdvancePredictionObstacleTime(double dt_sec,
+                                   WorldModelObstacle* obstacle,
+                                   bool advance_current_pose) {
+  if (obstacle == nullptr || !std::isfinite(dt_sec) || dt_sec == 0.0 ||
+      (advance_current_pose && (dt_sec < 0.0 ||
+       !std::isfinite(obstacle->vx) || !std::isfinite(obstacle->vy)))) {
     return false;
   }
-  const double dx = obstacle->vx * dt_sec;
-  const double dy = obstacle->vy * dt_sec;
-  obstacle->x += dx;
-  obstacle->y += dy;
-  for (auto& point : obstacle->polygon_points) {
-    point.x += dx;
-    point.y += dy;
-  }
+  double dx = obstacle->vx * dt_sec;
+  double dy = obstacle->vy * dt_sec;
+  double best_probability = -std::numeric_limits<double>::infinity();
   for (auto& trajectory : obstacle->prediction_trajectories) {
     auto& points = trajectory.points;
     if (points.empty()) continue;
@@ -75,9 +77,15 @@ bool AdvancePredictionObstacleTime(double dt_sec,
     // Insert the current-time point before dropping the past ones, so t=0
     // does not snap to the next prediction sample.
     WorldModelObstacle::TrajectoryPoint now;
-    const bool has_now = points.front().relative_time < 0.0 &&
+    const bool has_now = points.front().relative_time <= 0.0 &&
+                         points.back().relative_time >= 0.0 &&
                          SampleSelectedPredictionTrajectory(trajectory, 0.0,
                                                             &now);
+    if (has_now && trajectory.probability >= best_probability) {
+      dx = now.x - obstacle->x;
+      dy = now.y - obstacle->y;
+      best_probability = trajectory.probability;
+    }
     points.erase(std::remove_if(points.begin(), points.end(),
                                 [](const WorldModelObstacle::TrajectoryPoint& p) {
                                   return p.relative_time < 0.0;
@@ -87,6 +95,15 @@ bool AdvancePredictionObstacleTime(double dt_sec,
         (points.empty() || points.front().relative_time > kTimeAlignEps)) {
       points.insert(points.begin(), now);
     }
+  }
+  if (!advance_current_pose) return true;
+  // Match planning: use the interpolated current prediction when available.
+  // A bounded constant-velocity advance is only a fallback without t=0 data.
+  obstacle->x += dx;
+  obstacle->y += dy;
+  for (auto& point : obstacle->polygon_points) {
+    point.x += dx;
+    point.y += dy;
   }
   obstacle->time_alignment_dt_sec = dt_sec;
   obstacle->time_alignment_dx_m = dx;

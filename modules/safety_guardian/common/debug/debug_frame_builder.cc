@@ -463,6 +463,7 @@ void AppendWorldLaneLines(const WorldModel& world_model,
 
 void AppendLaneLines(const InputSnapshot& input,
                      const WorldModel& world_model,
+                     const LaneSnapshot& reference_lines,
                      double now_sec, double topic_timeout_sec,
                      SafetyGuardianDebugFrame* debug_frame) {
   if (debug_frame == nullptr) {
@@ -474,7 +475,7 @@ void AppendLaneLines(const InputSnapshot& input,
   if (input.reference_lines.received &&
       now_sec - input.reference_lines.last_receive_time_sec <=
           topic_timeout_sec) {
-    AppendLaneSnapshot(input.reference_line_snapshot, debug_frame);
+    AppendLaneSnapshot(reference_lines, debug_frame);
   }
   for (auto& lane_line : debug_frame->lane_lines) {
     constexpr char kLaneCenterPrefix[] = "lane_center_";
@@ -682,6 +683,7 @@ DebugPlatoonObject BuildPlatoonObjectFromLeadVehicle(
 
 void AppendPlatoonObjects(const InputSnapshot& input,
                           const WorldModel& world_model,
+                          const pnc::LeadVehicles& lead_vehicles,
                           double /*frame_time_sec*/,
                           SafetyGuardianDebugFrame* debug_frame) {
   if (debug_frame == nullptr) {
@@ -695,7 +697,7 @@ void AppendPlatoonObjects(const InputSnapshot& input,
   if (input.lead_vehicles.received) {
     const pnc::LeadVehicle* matched_lead = nullptr;
     if (has_follow_id) {
-      for (const auto& vehicle : input.lead_vehicles_snapshot.lead_vehicles()) {
+      for (const auto& vehicle : lead_vehicles.lead_vehicles()) {
         if (IntToString(vehicle.id()) == planning.follow_vehicle_id) {
           matched_lead = &vehicle;
           break;
@@ -706,8 +708,8 @@ void AppendPlatoonObjects(const InputSnapshot& input,
     // platoon follow stages), still show the only perceived lead vehicle so
     // the visualizer can draw it.
     if (matched_lead == nullptr &&
-        input.lead_vehicles_snapshot.lead_vehicles_size() == 1) {
-      matched_lead = &input.lead_vehicles_snapshot.lead_vehicles(0);
+        lead_vehicles.lead_vehicles_size() == 1) {
+      matched_lead = &lead_vehicles.lead_vehicles(0);
     }
     if (matched_lead != nullptr) {
       debug_frame->platoon_objects.emplace_back(
@@ -2236,9 +2238,11 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       BuildDebugHistoryTrajectory(world_model.QueryLeadHistoryPath());
 
   AppendLaneLines(processing_frame.input_snapshot(), world_model,
+                  processing_frame.reference_line_snapshot(),
                   processing_frame.timestamp_sec(),
                   config.world_model.topic_timeout_sec, &frame);
   AppendPlatoonObjects(processing_frame.input_snapshot(), world_model,
+                       processing_frame.lead_vehicles_snapshot(),
                        processing_frame.timestamp_sec(), &frame);
 
   const bool defer_lead_message_source =

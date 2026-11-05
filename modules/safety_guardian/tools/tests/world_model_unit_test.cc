@@ -13,9 +13,12 @@
 #include "common/debug/debug_frame_builder.h"
 #include "common/debug/debug_frame_jsonl_writer.h"
 #include "common/frame/frame.h"
+#include "common/gflags/global_gflags.h"
 #include "common/world/world_model.h"
 #include "tasks/action/lateral_free_l_space.h"
 #include "tasks/builders/world_model_task.h"
+#include "tasks/builders/primary_driver_model_task.h"
+#include "safety_guardian.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -92,6 +95,7 @@ InputSnapshot MakeEmLaneInput() {
   input.reference_lines.received = true;
   input.reference_lines.last_receive_time_sec = 10.0;
   input.reference_line_snapshot.has_message = true;
+  input.reference_line_snapshot.timestamp_sec = 10.0;
   LaneLineSnapshot lead;
   lead.type = "REFERENCE_LINE_LEAD_VEHICLE";
   lead.source = "planning";
@@ -293,6 +297,28 @@ void TestJsonlWritesFreeLSpaceOnce() {
              "JSONL preserves search intervals and omits the legacy copy");
 }
 
+void TestCycleTimeDoesNotFreezeWithPlanning() {
+  SafetyGuardian guardian;
+  ExpectTrue(guardian.Init(), "clock test guardian initializes");
+  InputSnapshot input;
+  input.planning_snapshot.has_message = true;
+  input.planning_snapshot.timestamp_sec = 10.0;
+  input.planning = {true, 10.0};
+  input.localization = {true, 10.2};
+  input.localization_snapshot.mutable_header()->set_timestamp_sec(10.2);
+  GuardianOutput output;
+  guardian.Process(input, &output);
+  ExpectTrue(guardian.has_last_frame(), "clock test builds frame");
+  ExpectNear(guardian.last_frame().timestamp_sec(), 10.2,
+             "offline frame follows newer localization, not frozen planning");
+  input.cycle_timestamp_sec = 11.3;
+  guardian.Process(input, &output);
+  ExpectNear(guardian.last_frame().timestamp_sec(), 11.3,
+             "live cycle clock advances even when all publishers freeze");
+  ExpectTrue(!guardian.last_frame().ego_model().HasState(),
+             "frozen localization expires against the cycle clock");
+}
+
 void TestEmLanePoseAlignmentMatchesWorldGeometry() {
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
@@ -317,6 +343,183 @@ void TestEmLanePoseAlignmentMatchesWorldGeometry() {
                    std::cos(ego.world_heading) * point.y,
                std::sin(heading) * 10.0 + std::cos(heading) * 3.0,
                "world y invariant for arbitrary source heading/zero origin");
+  }
+}
+
+void TestAlignedCenterlinePrediction() {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  WorldModelTask world(injector);
+  PrimaryDriverModelTask primary(injector);
+  InputSnapshot input;
+  input.localization = {true, 10.0};
+  input.localization_snapshot.mutable_header()->set_timestamp_sec(10.0);
+  input.localization_snapshot.mutable_position()->set_x(2.0);
+  input.localization_snapshot.mutable_position()->set_y(1.0);
+  input.localization_snapshot.mutable_linear_velocity()->set_x(5.0);
+  input.em_lanes = {true, 9.6};
+  auto* pose = input.em_lane_snapshot.mutable_em_pose();
+  pose->set_x(0.0);
+  pose->set_y(0.0);
+  pose->set_theta(0.0);
+  auto* lane = input.em_lane_snapshot.add_lane_info();
+  lane->set_lane_id(7);
+  lane->set_width(3.75);
+  for (double x : {0.0, 10.0, 20.0}) {
+    auto* point = lane->add_pts_center();
+    point->set_x(x);
+    point->set_y(1.5);
+  }
+  Frame frame;
+  frame.Init(1, 10.0, input);
+  ExpectTrue(world.Execute(&frame, nullptr) && primary.Execute(&frame, nullptr),
+             "aligned centerline pipeline executes");
+  const auto& ego = frame.ego_model();
+  ExpectTrue(ego.HasEgoLaneCenterlineTrajectory(),
+             "aligned centerline prediction is available");
+  if (ego.HasEgoLaneCenterlineTrajectory()) {
+    ExpectNear(ego.ego_lane_centerline_trajectory.front().x, 0.0,
+               "centerline projection starts at current ego station");
+    ExpectNear(ego.ego_lane_centerline_trajectory.front().y, 0.5,
+               "prediction uses corrected centerline, not raw y=1.5");
+  }
+}
+
+void TestPlanningAndReferenceRetiming() {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  WorldModelTask task(injector);
+  InputSnapshot seed;
+  seed.localization = {true, 10.0};
+  seed.localization_snapshot.mutable_header()->set_timestamp_sec(10.0);
+  seed.localization_snapshot.mutable_linear_velocity()->set_x(10.0);
+  Frame first;
+  first.Init(1, 10.0, seed);
+  task.Execute(&first, nullptr);
+  auto input = seed;
+  input.localization.last_receive_time_sec = 10.2;
+  input.localization_snapshot.mutable_header()->set_timestamp_sec(10.2);
+  input.localization_snapshot.mutable_position()->set_x(2.0);
+  input.planning = {true, 10.0};
+  input.planning_snapshot.has_message = true;
+  input.planning_snapshot.timestamp_sec = 10.0;
+  PlanningTrajectoryPointSnapshot point;
+  point.x = 5.0;
+  point.theta_sub_valid = true;
+  point.theta_sub = 0.1;
+  point.relative_time = 0.3;
+  input.planning_snapshot.trajectory_points.push_back(point);
+  input.reference_lines = {true, 10.0};
+  input.reference_line_snapshot.has_message = true;
+  input.reference_line_snapshot.timestamp_sec = 10.0;
+  LaneLineSnapshot line;
+  line.type = "REFERENCE_LINE_LEAD_VEHICLE";
+  line.points = {{0.0, 0.0}, {10.0, 0.0}};
+  input.reference_line_snapshot.lines.push_back(line);
+  Frame frame;
+  frame.Init(2, 10.21, input);
+  task.Execute(&frame, nullptr);
+  const auto& points = frame.planning_snapshot().trajectory_points;
+  ExpectEqualSize(points.size(), 1, "old planning geometry is matched");
+  if (!points.empty()) {
+    ExpectNear(points[0].x, 3.0, "planning shifts by ego displacement");
+    ExpectNear(points[0].relative_time, 0.1,
+               "planning time is rebased to localization, not cycle stamp");
+  }
+  ExpectNear(frame.world_model().lead_reference_line.points.back().x, 8.0,
+             "planning reference uses the same cross-frame correction");
+  ExpectNear(frame.input_snapshot().planning_snapshot.trajectory_points[0].x,
+             5.0, "raw planning snapshot is retained");
+}
+
+void TestAlignedLeadAndObservationHistory() {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  WorldModelTask task(injector);
+  InputSnapshot input;
+  input.lead_vehicles = {true, 10.0};
+  input.lead_vehicles_snapshot.mutable_header()->set_timestamp_sec(10.0);
+  auto* origin = input.lead_vehicles_snapshot.mutable_localization_pose();
+  origin->set_x(0.0);
+  origin->set_y(0.0);
+  origin->set_theta(0.0);
+  auto* lead = input.lead_vehicles_snapshot.add_lead_vehicles();
+  lead->set_id(42);
+  lead->mutable_position()->set_x(20.0);
+  lead->mutable_position()->set_y(2.0);
+  lead->mutable_position()->set_theta(0.0);
+  lead->set_speed(10.0);
+  lead->set_length(4.0);
+  lead->set_width(2.0);
+  for (double t : {0.0, 0.4}) {
+    auto* point = lead->add_prediction_trajectory();
+    point->mutable_path_point()->set_x(20.0 + 10.0 * t);
+    point->mutable_path_point()->set_y(2.0);
+    point->set_relative_time(t);
+  }
+  input.planning_snapshot.follow_vehicle_id = "42";
+  for (int i = 0; i < 2; ++i) {
+    const double now = 10.2 + i * 0.1;
+    input.localization = {true, now};
+    input.localization_snapshot.mutable_header()->set_timestamp_sec(now);
+    input.localization_snapshot.mutable_position()->set_x(10.0 * (now - 10));
+    input.localization_snapshot.mutable_linear_velocity()->set_x(10.0);
+    Frame frame;
+    frame.Init(i + 1, now, input);
+    task.Execute(&frame, nullptr);
+    const auto& leads = frame.lead_vehicles_snapshot();
+    ExpectTrue(leads.lead_vehicles_size() == 1, "lead source pose is available");
+    if (leads.lead_vehicles_size() != 1) continue;
+    ExpectNear(leads.lead_vehicles(0).position().x(), 20.0,
+               "lead current center compensates both vehicles' motion");
+    ExpectNear(leads.lead_vehicles(0).prediction_trajectory(0).relative_time(),
+               0.0, "lead prediction has an interpolated current point");
+    const auto& history = frame.world_model().lead_history_path.points;
+    ExpectEqualSize(history.size(), 1, "reused lead measurement is not appended");
+    if (!history.empty()) {
+      ExpectNear(history.back().timestamp, 10.0,
+                 "lead history keeps observation time");
+      ExpectNear(history.back().x, 20.0,
+                 "lead history keeps measured world position");
+    }
+    const auto debug = BuildSafetyGuardianDebugFrame(
+        i + 1, frame, injector->internal()->config(), GuardianOutput{});
+    ExpectTrue(debug.platoon_objects.size() == 1 &&
+                   std::fabs(debug.platoon_objects[0].x - 20.0) < 1e-9,
+               "lead visualization shares the aligned model");
+  }
+}
+
+void TestPlanningUsesPublishedSourcePose() {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  WorldModelTask task(injector);
+  InputSnapshot input;
+  input.localization = {true, 10.2};
+  input.localization_snapshot.mutable_header()->set_timestamp_sec(10.2);
+  input.localization_snapshot.mutable_position()->set_x(2.0);
+  input.localization_snapshot.mutable_linear_velocity()->set_x(10.0);
+  input.planning = {true, 10.19};
+  input.planning_snapshot.has_message = true;
+  input.planning_snapshot.timestamp_sec = 10.19;
+  auto* origin = &input.planning_snapshot.source_pose;
+  origin->set_x(0.0);
+  origin->set_y(0.0);
+  origin->set_theta(0.0);
+  PlanningTrajectoryPointSnapshot point;
+  point.x = 5.0;
+  point.relative_time = 0.3;
+  input.planning_snapshot.trajectory_points.push_back(point);
+  Frame frame;
+  frame.Init(1, 10.21, input);
+  task.Execute(&frame, nullptr);
+  const auto& points = frame.planning_snapshot().trajectory_points;
+  ExpectEqualSize(points.size(), 1, "planning origin is usable at startup");
+  if (!points.empty()) {
+    ExpectNear(points[0].x, 3.0,
+               "planning geometry uses supplied pose, not publication pose");
+    ExpectNear(points[0].relative_time, 0.29,
+               "planning trajectory time still uses publication epoch");
   }
 }
 
@@ -347,6 +550,7 @@ void TestAlignedRightBoundaryPreservesSideAndPosition() {
   input.reference_lines.received = true;
   input.reference_lines.last_receive_time_sec = 10.0;
   input.reference_line_snapshot.has_message = true;
+  input.reference_line_snapshot.timestamp_sec = 10.0;
   LaneLineSnapshot lead;
   lead.type = "REFERENCE_LINE_LEAD_VEHICLE";
   lead.points = {{-20.0, 0.0}, {100.0, 0.0}};
@@ -565,6 +769,9 @@ void TestDebugRoadBoundaryOffsetMovesTowardEgo() {
 }  // namespace deepway
 
 int main() {
+  const std::string source = __FILE__;
+  FLAGS_truck_config_file = source.substr(0, source.find_last_of('/')) +
+      "/../../../configs/common/truck_config.pb.txt";
   deepway::safety_guardian::TestOccQueryReturnsRawPolygons();
   deepway::safety_guardian::TestHardRoadBoundaryTypeFilter();
   deepway::safety_guardian::
@@ -575,7 +782,12 @@ int main() {
   deepway::safety_guardian::TestDebugLaneLinesUseAlignedWorldGeometry();
   deepway::safety_guardian::TestDebugReferenceLinesFollowWorldFreshness();
   deepway::safety_guardian::TestJsonlWritesFreeLSpaceOnce();
+  deepway::safety_guardian::TestCycleTimeDoesNotFreezeWithPlanning();
   deepway::safety_guardian::TestEmLanePoseAlignmentMatchesWorldGeometry();
+  deepway::safety_guardian::TestAlignedCenterlinePrediction();
+  deepway::safety_guardian::TestPlanningAndReferenceRetiming();
+  deepway::safety_guardian::TestAlignedLeadAndObservationHistory();
+  deepway::safety_guardian::TestPlanningUsesPublishedSourcePose();
   deepway::safety_guardian::TestAlignedRightBoundaryPreservesSideAndPosition();
 
   if (deepway::safety_guardian::g_failures != 0) {

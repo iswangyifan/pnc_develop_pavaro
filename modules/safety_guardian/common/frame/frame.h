@@ -35,6 +35,27 @@ class Frame {
   const InputHealth& input_health() const { return input_health_; }
   InputHealth* mutable_input_health() { return &input_health_; }
   const InputSnapshot& input_snapshot() const { return input_snapshot_; }
+  const AlignedInputSnapshot& aligned_input_snapshot() const {
+    return aligned_input_snapshot_;
+  }
+  AlignedInputSnapshot* mutable_aligned_input_snapshot() {
+    return &aligned_input_snapshot_;
+  }
+  const PlanningSnapshot& planning_snapshot() const {
+    return aligned_input_snapshot_.built
+        ? aligned_input_snapshot_.planning_snapshot
+        : input_snapshot_.planning_snapshot;
+  }
+  const pnc::LeadVehicles& lead_vehicles_snapshot() const {
+    return aligned_input_snapshot_.built
+        ? aligned_input_snapshot_.lead_vehicles_snapshot
+        : input_snapshot_.lead_vehicles_snapshot;
+  }
+  const LaneSnapshot& reference_line_snapshot() const {
+    return aligned_input_snapshot_.built
+        ? aligned_input_snapshot_.reference_line_snapshot
+        : input_snapshot_.reference_line_snapshot;
+  }
 
   const WorldModel& world_model() const { return world_model_; }
   WorldModel* mutable_world_model() { return &world_model_; }
@@ -107,6 +128,7 @@ class Frame {
   uint64_t sequence_num_ = 0;
   double timestamp_sec_ = 0.0;
   InputSnapshot input_snapshot_;
+  AlignedInputSnapshot aligned_input_snapshot_;
   InputHealth input_health_;
   WorldModel world_model_;
   EgoModel ego_model_;

@@ -229,6 +229,7 @@ InputSnapshot BuildInputSnapshot(const CsvTable& table,
 
   const double ego_speed_mps =
       GetDouble(table, row, "ego_speed_mps", 0.0);
+  input.cycle_timestamp_sec = now_sec;
   input.localization_snapshot.mutable_header()->set_timestamp_sec(now_sec);
   input.localization_snapshot.mutable_linear_velocity()->set_x(ego_speed_mps);
   input.chassis_snapshot.mutable_vehicle_speed_info()
