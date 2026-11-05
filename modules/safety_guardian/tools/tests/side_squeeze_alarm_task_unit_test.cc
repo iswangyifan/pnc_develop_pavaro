@@ -1663,6 +1663,7 @@ void TestHighRiskDwellLatchesAfterFiveSeconds() {
   ExpectTrue(task.Execute(&frame, &output), "dwell t=0 execute");
   ExpectTrue(!AlarmActive(frame), "dwell must not latch at t=0");
 
+  // consecutive_frames=3: alarm pulses on the third dwell-true frame.
   SeedFrameAt(&frame, 5.01, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell t=5.01 execute");
   SeedFrameAt(&frame, 5.11, obstacle);
@@ -1670,9 +1671,14 @@ void TestHighRiskDwellLatchesAfterFiveSeconds() {
   SeedFrameAt(&frame, 5.21, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell t=5.21 execute");
   ExpectTrue(AlarmActive(frame),
-             "same-id high-risk dwell >5s must latch WARNING");
+             "same-id high-risk dwell >5s must pulse WARNING once");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
              "dwell left HR must light left_warn");
+
+  SeedFrameAt(&frame, 5.31, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell t=5.31 after pulse");
+  ExpectTrue(!AlarmActive(frame),
+             "same-id dwell must stay silent after one confirmed pulse");
 }
 
 void TestHighRiskDwellResetsWhenLeavingHighRisk() {
@@ -1712,7 +1718,66 @@ void TestHighRiskDwellResetsWhenLeavingHighRisk() {
   SeedFrameAt(&frame, 9.3, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell-reset past5 hold2");
   ExpectTrue(AlarmActive(frame),
-             "dwell must latch after >5s continuous from reentry");
+             "dwell must pulse after >5s continuous from reentry");
+
+  SeedFrameAt(&frame, 9.4, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset after pulse");
+  ExpectTrue(!AlarmActive(frame),
+             "dwell pulse must not re-fire while still in high-risk");
+
+  // Leave and re-enter after the first pulse: same ID must not dwell again.
+  obstacle.region.ego_left_high_risk_area = false;
+  SeedFrameAt(&frame, 10.0, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset leave after pulse");
+  obstacle.region.ego_left_high_risk_area = true;
+  SeedFrameAt(&frame, 10.1, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset reenter after pulse");
+  SeedFrameAt(&frame, 15.2, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset 5s+ after second enter");
+  SeedFrameAt(&frame, 15.3, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset second enter hold1");
+  SeedFrameAt(&frame, 15.4, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-reset second enter hold2");
+  ExpectTrue(!AlarmActive(frame),
+             "same-id dwell must not pulse again after first confirmation");
+}
+
+void TestHighRiskDwellPulseDoesNotBlockWarningGap() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
+  config.classified_risk.side_squeeze.warning_gap_m = 0.7;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  auto obstacle = MakeWideHighRiskObstacle(505, true);
+  Frame frame;
+  GuardianOutput output;
+
+  SeedFrameAt(&frame, 0.0, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-gap seed");
+  SeedFrameAt(&frame, 5.01, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-gap t=5.01");
+  SeedFrameAt(&frame, 5.11, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-gap t=5.11");
+  SeedFrameAt(&frame, 5.21, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-gap t=5.21");
+  ExpectTrue(AlarmActive(frame), "dwell pulse before gap tighten");
+
+  SeedFrameAt(&frame, 5.31, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-gap after pulse silent");
+  ExpectTrue(!AlarmActive(frame),
+             "dwell-only path must be silent after pulse");
+
+  // Tighten occupancy into warning_gap (0.7m): gap path must still latch.
+  // gap ≈ 2.8-1.3-1.0 = 0.5 ≤ 0.7.
+  obstacle.sl_coordinate.SL_l = 2.8;
+  SeedFrameAt(&frame, 5.41, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-gap tighten 1");
+  SeedFrameAt(&frame, 5.51, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-gap tighten 2");
+  SeedFrameAt(&frame, 5.61, obstacle);
+  ExpectTrue(task.Execute(&frame, &output), "dwell-gap tighten 3");
+  ExpectTrue(AlarmActive(frame),
+             "0.7m warning_gap must still latch after dwell pulse");
 }
 
 void TestHighRiskDwellDoesNotInheritAcrossIds() {
@@ -1879,6 +1944,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestPresenceIntentOrDisabledByDefault();
   deepway::safety_guardian::TestHighRiskDwellLatchesAfterFiveSeconds();
   deepway::safety_guardian::TestHighRiskDwellResetsWhenLeavingHighRisk();
+  deepway::safety_guardian::TestHighRiskDwellPulseDoesNotBlockWarningGap();
   deepway::safety_guardian::TestHighRiskDwellDoesNotInheritAcrossIds();
   deepway::safety_guardian::TestTurnIntentWithSameSideHighRiskLatches();
   deepway::safety_guardian::TestTurnIntentOppositeSideDoesNotLatch();

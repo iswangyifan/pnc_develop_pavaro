@@ -104,6 +104,7 @@ uint64_t HighRiskDwellKey(uint32_t obstacle_id, bool left_side) {
 
 bool UpdateHighRiskDwell(uint32_t obstacle_id, bool in_high_risk, bool left_side,
                          double now_sec, double dwell_sec,
+                         const std::unordered_set<uint32_t>& reported_ids,
                          std::unordered_map<uint64_t, double>* first_sec,
                          std::unordered_set<uint64_t>* seen) {
   if (first_sec == nullptr || seen == nullptr || !std::isfinite(now_sec) ||
@@ -115,6 +116,9 @@ bool UpdateHighRiskDwell(uint32_t obstacle_id, bool in_high_risk, bool left_side
     return false;
   }
   seen->insert(key);
+  if (reported_ids.find(obstacle_id) != reported_ids.end()) {
+    return false;
+  }
   const auto inserted = first_sec->emplace(key, now_sec);
   return (now_sec - inserted.first->second) > dwell_sec;
 }
@@ -553,6 +557,7 @@ void SideSqueezeAlarmTask::Reset() {
   confirmation_.Reset();
   fit_closing_confirmation_.Reset();
   high_risk_dwell_first_sec_.clear();
+  high_risk_dwell_reported_ids_.clear();
 }
 
 bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -616,6 +621,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const bool presence_intent_or = config.presence_intent_or_enabled;
   if (!presence_intent_or) {
     high_risk_dwell_first_sec_.clear();
+    high_risk_dwell_reported_ids_.clear();
   }
   const lane_intent::LaneChangeSide intent_side =
       presence_intent_or ? lane_intent::ResolveSignalOrLeadSide(*frame)
@@ -643,11 +649,13 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         presence_intent_or &&
         UpdateHighRiskDwell(obstacle.id, left_high_risk, true, now_sec,
                             config.high_risk_dwell_sec,
+                            high_risk_dwell_reported_ids_,
                             &high_risk_dwell_first_sec_, &dwell_seen);
     const bool right_dwell =
         presence_intent_or &&
         UpdateHighRiskDwell(obstacle.id, right_high_risk, false, now_sec,
                             config.high_risk_dwell_sec,
+                            high_risk_dwell_reported_ids_,
                             &high_risk_dwell_first_sec_, &dwell_seen);
     if (!left_area && !right_area && !left_high_risk && !right_high_risk) {
       continue;
@@ -773,6 +781,11 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     // fit_closing already carries its own consecutive-frame confirmation.
     if (!confirmation_.Observe(obstacle.id, required_frames) && !fit_closing) {
       continue;
+    }
+
+    // Consume dwell after confirmation so the same ID only pulses once.
+    if (left_dwell || right_dwell) {
+      high_risk_dwell_reported_ids_.insert(obstacle.id);
     }
 
     hit_left = hit_left || left_hit;
