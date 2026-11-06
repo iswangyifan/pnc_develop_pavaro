@@ -515,7 +515,7 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame, EudmScenario* con
                        pred_traj, perception_obst.sub_type()));
       obstacle_groups_[obst->target_lane_id()].back().init_sl_boundary = sl_boundary;
       obstacle_groups_[obst->target_lane_id()].back().init_box = bounding_box;
-      obstacle_groups_[obst->target_lane_id()].back().is_static = (obs_is_static_[obst->id()] && ct.v() < 0.5) ||
+      obstacle_groups_[obst->target_lane_id()].back().is_static = (obs_is_static_[obst->id()] || ct.v() < 0.1) ||
           perception_obst.sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
           perception_obst.sub_type() == pnc::PerceptionObstacle::ST_OTHER_CONE;
       // 已永久绑定：构建时直接恢复配对标志。
