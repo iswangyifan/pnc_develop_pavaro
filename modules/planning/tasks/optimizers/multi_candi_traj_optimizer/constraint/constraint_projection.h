@@ -46,6 +46,16 @@ class ConstraintProjection {
   // 各障碍物连续出现的帧数，BuildStepConstraints 前调用
   void SetTrackAges(const TrackAges* ages) { track_ages_ = ages; }
 
+  // 上一帧判 kSlowOvertake 的障碍物，BuildStepConstraints 前调用
+  void SetSlowOvertakers(const SlowOvertakers* prev) {
+    prev_slow_overtakers_ = prev;
+  }
+
+  // 本次 BuildStepConstraints 判 kSlowOvertake 的障碍物
+  const std::vector<std::string>& slow_overtakers() const {
+    return slow_overtakers_;
+  }
+
   // ApproachingVehicles 的键
   static std::string ApproachKey(const std::string& ref_id,
                                  const std::string& obs_id) {
@@ -297,6 +307,11 @@ class ConstraintProjection {
   bool IsClosingCutIn(const ConstraintObstacle& obs, const ObsKinematics& kin,
                       int* const contact_step) const;
 
+  // 正被超的慢车：比自车慢、没往自车或参考线靠、当前横向净距不小于最低净距
+  // （上一帧已判则门槛降一档）。余量让不开时守住横向位置超过去，不退到其后方。
+  bool IsSlowOvertake(const ConstraintObstacle& obs, const ObsKinematics& kin,
+                      int entry_step) const;
+
   // 从 side 侧绕行时其朝自车的横向速度，未靠近返回 0
   static double SideClosingSpeed(const ConstraintObstacle& obs,
                                  const ObsKinematics& kin, const State& x0,
@@ -380,6 +395,8 @@ class ConstraintProjection {
   const ClosingVehicles* closing_ = nullptr;
   const ApproachingVehicles* approaching_ = nullptr;
   const TrackAges* track_ages_ = nullptr;
+  const SlowOvertakers* prev_slow_overtakers_ = nullptr;
+  std::vector<std::string> slow_overtakers_;
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
   Position initial_road_violation_ = Position::Zero();
@@ -514,7 +531,7 @@ class ConstraintProjection {
   std::vector<int> step_obstacle_planes_;
   // step_half_planes_[i] 里属于挤压车的墙的下标。
   std::vector<std::vector<int>> step_squeeze_planes_;
-  // 该步旁边有正在退让的挤压车，路沿不多留
+  // 该步旁边有正在退让的挤压车或守位超过的慢车，路沿不多留
   std::vector<char> step_squeeze_yield_;
   int infeasible_steps_ = 0;
   double worst_infeasibility_ = 0.0;

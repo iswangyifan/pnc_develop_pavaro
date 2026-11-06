@@ -25,7 +25,7 @@ double MaxRearReach(const pnc::TruckConfig& truck);
 
 // 横向安全余量，按车速线性插值：车辆 10km/h 以下取 base，70km/h 以上
 // base + 0.7；行人、骑车人 30km/h 以下 base + 0.3，60km/h 以上 base + 0.7；
-// 大车在车辆基础上再加 0.2 m。
+// 大车在车辆基础上再加 0.2 m，但不超过 70km/h 的余量（约 53km/h 起逐渐收掉）。
 double SpeedDependentLatMargin(const ConstraintConfig& config,
                                double ego_speed, bool vulnerable = false,
                                bool large = false);

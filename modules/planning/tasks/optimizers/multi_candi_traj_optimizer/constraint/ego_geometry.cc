@@ -50,7 +50,9 @@ double SpeedDependentLatMargin(const ConstraintConfig& config,
   const double low = vulnerable ? base + 0.3 : base;
   const double high = base + 0.7;
   const double r = pnc::Clamp((ego_speed - v_low) / (v_high - v_low), 0.0, 1.0);
-  return low + r * (high - low) + (large ? kLargeVehicleLatExtra : 0.0);
+  const double margin = low + r * (high - low);
+  // 大车多留的部分不超过高速余量：高速再加，超宽车旁会让不开而刹车（L4-43359）
+  return large ? std::min(margin + kLargeVehicleLatExtra, high) : margin;
 }
 
 double SpeedDependentLonMargin(const ConstraintConfig& config,

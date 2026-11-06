@@ -41,6 +41,14 @@ public:
     // 各障碍物连续出现的帧数，转给约束层
     void SetTrackAges(const TrackAges* ages) { constraints_.SetTrackAges(ages); }
 
+    // 上一帧守位超过的慢车，转给约束层；slow_overtakers 返回本次判定的
+    void SetSlowOvertakers(const SlowOvertakers* prev) {
+      constraints_.SetSlowOvertakers(prev);
+    }
+    const std::vector<std::string>& slow_overtakers() const {
+      return constraints_.slow_overtakers();
+    }
+
     // 帧间一致性开关；used_consistency 表示本次求解实际启用
     void set_use_consistency(bool use) { use_consistency_ = use; }
     bool used_consistency() const { return !prev_path_.empty(); }
