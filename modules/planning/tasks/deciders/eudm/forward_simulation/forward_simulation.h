@@ -384,6 +384,12 @@ class ForwardSimulation {
   // 加塞改判保持态（滞回）：改判成立后 reassign_lambda 基数抬高，退出需要输入越过更高的线；换加塞车（lead_rear 变化）即复位。层间/帧间共用。
   bool cut_in_reassess_hold_ = false;
   std::string cut_in_reassess_id_;
+
+  // 第四路压力（等待超时）：因 gap 后车阻挡长时间切不进领航车车道且未发生改判时，按规划帧包时间累计等待时长，5 s 起压、10 s 饱和。
+  // 同帧多次评估（多 future×多层）用帧戳去重，只在帧界推进一次；改判成功、gap 后车消失或帧间隔异常（回放重启）即清零。
+  double gap_wait_time_ = 0.0;          // 已累计等待时长 (s)
+  double gap_wait_last_stamp_ = -1.0;   // 上次处理的规划帧戳 (bag time)
+  bool gap_wait_frame_blocked_ = false; // 本帧定稿的 gap 后车是否非空（改判前的领航后车或改判后的新后车都算）：非空即仍在等待，继续计时
 };
 }  // namespace planning
 }  // namespace deepway
