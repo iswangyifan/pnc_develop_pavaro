@@ -94,6 +94,30 @@ void TestAccelerationDoesNotStopOrReversePrediction() {
   ExpectNear(p_late->v, 4.0, 1.0e-6, "brake estimate does not change speed");
 }
 
+void TestKinematicTrajectoryPreservesBodyHeading() {
+  const double velocities[][2] = {{0.605304, 0.085507}, {10.0, -2.0},
+                                  {-3.0, 0.5}, {0.0, 2.0}, {0.0, 0.0}};
+  for (const auto& velocity : velocities) {
+    auto obstacle = MakeMoving(10.0, velocity[0], 0.0);
+    obstacle.y = 3.0;
+    obstacle.native_vy = velocity[1];
+    obstacle.heading = 0.3;
+    for (double horizon : {0.0, 2.0}) {
+      const auto trajectory =
+          BuildKinematicTrajectory(obstacle, horizon, 0, 0.5);
+      ExpectTrue(!trajectory.points.empty(), "CV keeps at least one sample");
+      for (const auto& point : trajectory.points) {
+        ExpectNear(point.theta, obstacle.heading, 1.0e-9,
+                   "CV preserves body heading at every sample");
+        ExpectNear(point.x, obstacle.x + velocity[0] * point.relative_time,
+                   1.0e-9, "preserving body heading does not change native vx");
+        ExpectNear(point.y, obstacle.y + velocity[1] * point.relative_time,
+                   1.0e-9, "preserving body heading does not change native vy");
+      }
+    }
+  }
+}
+
 void TestZeroNativeVelocityKeepsPose() {
   auto obstacle = MakeMoving(0.0, 10.0, -4.0);
   obstacle.native_vx = 0.0;
@@ -129,8 +153,8 @@ void Test36737FallbackDoesNotInventFrontCollision() {
                  reason == "history_unavailable_or_incomplete:outside_roi",
              "outside ROI uses kinematic fallback");
   for (const auto& point : obstacle.collision_prediction_trajectories[0].points) {
-    ExpectNear(point.theta, std::atan2(-0.384497, 8.111773), 1.0e-6,
-               "36737 retains native direction through the horizon");
+    ExpectNear(point.theta, obstacle.heading, 1.0e-6,
+               "36737 retains body heading through the horizon");
     ExpectNear(point.a, 0.0, 1.0e-6, "36737 ignores filtered acceleration");
   }
   EgoPredictedTrajectory ego;
@@ -153,6 +177,63 @@ void Test36737FallbackDoesNotInventFrontCollision() {
       false, nullptr);
   ExpectTrue(collision.severity == RiskSeverity::NONE,
              "36737 native CV fallback does not invent FRONT_LEFT collision");
+}
+
+void TestFrame69FallbackDoesNotRotateTruckIntoEgo() {
+  auto obstacle = MakeMoving(17.039669, 0.605304, 0.0);
+  obstacle.y = 3.672919;
+  obstacle.native_vy = 0.085507;
+  obstacle.vy = obstacle.native_vy;
+  obstacle.heading = 0.009463;
+  obstacle.length = 13.797045;
+  obstacle.width = 2.706951;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.sub_type = WorldModelObstacle::ObstacleSubType::ST_FREIGHT_HAULER;
+  obstacle.frenet_fit.reason = "history_speed_below_threshold";
+  PredictionObstacleCollisionConfig config;
+  config.obstacle_trajectory_source = "history_fit";
+  config.future_trajectory_horizon_sec = 4.0;
+  config.truck_obstacle_buffer_m = 0.3;
+  // The direct geometry query receives the subtype-selected buffer.
+  config.obstacle_buffer_m = PredictionObstacleBufferM(config, obstacle);
+  std::string source, reason;
+  obstacle.collision_prediction_trajectories =
+      SelectCollisionTrajectories(obstacle, config, &source, &reason);
+  obstacle.collision_prediction_cached = true;
+  ExpectTrue(source == "kinematic" &&
+                 reason == "history_unavailable_or_incomplete:"
+                           "history_speed_below_threshold",
+             "frame 69 low-speed truck uses CV fallback");
+
+  // Frame 69's buffered tractor pose at the original 0.6s collision time.
+  EgoPredictedTrajectory ego;
+  ego.trajectory_valid = true;
+  EgoPredictedTrajectorySample sample;
+  sample.relative_time = 0.6;
+  sample.x = 3.751837;
+  sample.y = -0.003820;
+  sample.theta = -0.000824;
+  sample.path_s = 3.751839;
+  sample.tractor_polygon = {{10.474050, 1.465643}, {10.471620, -1.484356},
+                            {2.096623, -1.477457}, {2.099053, 1.472542}};
+  ego.trajectory_samples.push_back(sample);
+  const auto collision = EvaluatePredictionObstacleFutureCollision(
+      obstacle, ego, EgoGeometryConfig{}, config, TrailerCollisionConfig{},
+      false, nullptr);
+  ExpectTrue(collision.severity == RiskSeverity::NONE,
+             "frame 69 body-heading CV avoids the buffered false collision");
+
+  // The old velocity-heading rotation must reproduce the reported contact.
+  for (auto& point : obstacle.collision_prediction_trajectories[0].points) {
+    point.theta = std::atan2(obstacle.native_vy, obstacle.native_vx);
+  }
+  const auto rotated_collision = EvaluatePredictionObstacleFutureCollision(
+      obstacle, ego, EgoGeometryConfig{}, config, TrailerCollisionConfig{},
+      false, nullptr);
+  ExpectTrue(rotated_collision.severity != RiskSeverity::NONE,
+             "frame 69 velocity-heading rotation reproduces false collision");
+  ExpectNear(rotated_collision.time_sec, 0.6, 1.0e-6,
+             "frame 69 original buffered collision occurs at 0.6s");
 }
 
 void TestNativeLateralMotionStillDetectsCollision() {
@@ -204,8 +285,10 @@ int main() {
   deepway::safety_guardian::
       TestNativeVelocityOverridesSelectedSpeedAndAcceleration();
   deepway::safety_guardian::TestAccelerationDoesNotStopOrReversePrediction();
+  deepway::safety_guardian::TestKinematicTrajectoryPreservesBodyHeading();
   deepway::safety_guardian::TestZeroNativeVelocityKeepsPose();
   deepway::safety_guardian::Test36737FallbackDoesNotInventFrontCollision();
+  deepway::safety_guardian::TestFrame69FallbackDoesNotRotateTruckIntoEgo();
   deepway::safety_guardian::TestNativeLateralMotionStillDetectsCollision();
   deepway::safety_guardian::TestPredictionOccConsumedFusionStates();
   deepway::safety_guardian::TestLeadVehicleMessageSources();

@@ -24,11 +24,14 @@ void AlignPredictionObstacleToEgo(const EgoState& source, const EgoState& ego,
                                   WorldModelObstacle* obstacle);
 
 // Advance an ego-aligned measurement by dt_sec of its own motion, as planning
-// AlignPredictionTime/AlignToPlanningTime: center and contour move at constant
-// velocity; prediction times shift by -dt_sec with t=0 interpolated. Records
-// the applied offset in time_alignment_*. Returns false and leaves the
-// obstacle unchanged for dt_sec <= 0 or non-finite input.
+// AlignPredictionTime/AlignToPlanningTime: use the interpolated t=0 prediction,
+// or bounded constant velocity when unavailable, and translate the contour.
+// Records the applied offset in time_alignment_*. The two-argument overload
+// rejects non-positive dt. advance_current_pose=false only rebases prediction
+// times (also for future observations), without moving the measured body.
 bool AdvancePredictionObstacleTime(double dt_sec, WorldModelObstacle* obstacle);
+bool AdvancePredictionObstacleTime(double dt_sec, WorldModelObstacle* obstacle,
+                                   bool advance_current_pose);
 
 // Read an already selected trajectory. Interpolates pose; never reselects or
 // performs a new velocity/acceleration prediction. Endpoints are clamped.

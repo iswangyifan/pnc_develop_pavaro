@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "common/config/safety_guardian_config.h"
 #include "common/world/world_model.h"
@@ -18,6 +19,9 @@
 namespace deepway {
 namespace safety_guardian {
 
+// Side squeeze (vehicles): six-way OR of soft TTC / occupancy gap / side
+// collision / fit_closing / high-risk dwell / turn-signal high-risk. Crossing
+// or longitudinally departing targets suppress motion paths only.
 class SideSqueezeAlarmTask : public Task {
  public:
   explicit SideSqueezeAlarmTask(
@@ -29,14 +33,14 @@ class SideSqueezeAlarmTask : public Task {
   bool Execute(Frame* frame, GuardianOutput* output) override;
 
  private:
-  bool EvaluateLeft(const WorldModelObstacle& obstacle) const;
-  bool EvaluateRight(const WorldModelObstacle& obstacle) const;
-
   std::size_t consecutive_hit_frames_ = 0;
   TargetRiskConfirmation confirmation_;
   TargetRiskConfirmation fit_closing_confirmation_;
   // key = (obstacle.id << 1) | side (0=left, 1=right) → first HR enter time.
   std::unordered_map<uint64_t, double> high_risk_dwell_first_sec_;
+  // Same-ID high-risk dwell pulses once after confirmation; gap/soft/coll/fit
+  // /signal paths are unaffected.
+  std::unordered_set<uint32_t> high_risk_dwell_reported_ids_;
 };
 
 }  // namespace safety_guardian

@@ -24,6 +24,10 @@ void FillLateralFreeL(const Frame& frame, const SafetyGuardianConfig& config,
   if (space == nullptr) {
     return;
   }
+  if (frame.world_model().HasUnalignedObstacleGeometry()) {
+    space->lateral_free_l.invalid_reason = "unaligned obstacle geometry";
+    return;
+  }
   double ego_front_x_m = 6.521;
   double ego_rear_offset_m = 1.454;
   if (config.ego_geometry.ego_front_offset_m > 0.0) {

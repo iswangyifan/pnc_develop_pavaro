@@ -107,9 +107,7 @@ bool Control::Proc(LocalView &local_view, ControlCommand *const cmd) {
   }
 
   post_processor_.Proc(local_view, cmd);
-  if (control_success) {
-    diagnosis_.Proc(local_view, *cmd);
-  }
+  diagnosis_.Proc(local_view, *cmd);
 
   if (enable_csv_ && control_final_log_file_.is_open()) {
     control_final_log_file_ << control_final_log_frame_id_++ << ","

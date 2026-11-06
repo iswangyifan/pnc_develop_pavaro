@@ -64,6 +64,7 @@ class ControlDiagnosis {
   bool ehps_steering_output_insufficient_risk_alarm_active_ = false;
   bool vdcu_drive_output_excessive_risk_alarm_active_ = false;
   bool vdcu_drive_output_insufficient_risk_alarm_active_ = false;
+  bool control_estop_alarm_active_ = false;
 
   double brake_output_excessive_risk_start_ms_ = 0.0;
   double brake_output_insufficient_risk_start_ms_ = 0.0;

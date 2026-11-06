@@ -78,8 +78,8 @@ State ObstacleSelector::RawPredictionAt(const Obstacle& obs, const double t,
                                         const State* const prev) {
   State state;
   if (t > pred_end && prev != nullptr) {
-    // 预测比 horizon 短时末点后按末点速度匀速外推；GetPointAtTime 会停在末点，
-    // 尾段多出一道墙。
+    // 预测比 horizon 短时末点后按末点速度匀速外推，只供纵向间距估计，不建约束
+    // （见 RawPredictionLastStep）。
     state = *prev;
     state(0) += state(3) * std::cos(state(2)) * dt;
     state(1) += state(3) * std::sin(state(2)) * dt;
@@ -89,6 +89,21 @@ State ObstacleSelector::RawPredictionAt(const Obstacle& obs, const double t,
   state << point.path_point().x(), point.path_point().y(),
       point.path_point().theta(), point.v();
   return state;
+}
+
+int ObstacleSelector::RawPredictionLastStep(const Obstacle& obs,
+                                            const double t0, const double dt,
+                                            const int horizon) {
+  // 末点车速低于此值时外推就是停在原地，可以照常建约束
+  constexpr double kStoppedSpeed = 0.5;  // m/s
+  // 预测没给满说明远端不可信，直线外推在弯道里会偏进自车道（L4-42649）
+  const pnc::TrajectoryPoint end = obs.GetPointAtTime(t0 + horizon * dt);
+  if (std::abs(end.v()) < kStoppedSpeed) {
+    return horizon;
+  }
+  const int last =
+      static_cast<int>(std::floor((end.relative_time() - t0) / dt + 1e-6));
+  return std::max(0, std::min(horizon, last));
 }
 
 bool ObstacleSelector::UseShortPrediction(
@@ -298,6 +313,8 @@ bool ObstacleSelector::Select(
     // 预测末点时刻：GetPointAtTime 超出末点时返回末点，其 relative_time 即有效长度
     const double pred_end =
         obs_ptr->GetPointAtTime(pred_t0_ + horizon_ * dt_).relative_time();
+    const int raw_last =
+        RawPredictionLastStep(*obs_ptr, pred_t0_, dt_, horizon_);
     for (int i = 0; i <= horizon_; ++i) {
       const double t = i * dt_;
       State pred_state;
@@ -305,6 +322,10 @@ bool ObstacleSelector::Select(
           InterpolateEudmState(*eudm_traj, eudm_t0_ + t, &pred_state)) {
         obs.prediction.emplace_back(pred_state);
         continue;
+      }
+      // 退回原始预测且已过末点的步不建约束
+      if (i > raw_last) {
+        obs.last_step = std::min(obs.last_step, i - 1);
       }
       obs.prediction.emplace_back(RawPredictionAt(
           *obs_ptr, pred_t0_ + t, dt_, pred_end,
@@ -385,7 +406,8 @@ bool ObstacleSelector::IsRelevant(const ConstraintObstacle& obs,
       EgoCollisionReach(truck_config_,
                         SpeedDependentLonMargin(config_.constraint_config(), v),
                         SpeedDependentLatMargin(config_.constraint_config(), v,
-                                                obs.vulnerable())) +
+                                                obs.vulnerable(),
+                                                obs.large())) +
       obs.circumradius + M_SQRT2 * conflict_range;
   const double reach_sq = reach * reach;
   const int last = std::min(horizon_, obs.last_step);

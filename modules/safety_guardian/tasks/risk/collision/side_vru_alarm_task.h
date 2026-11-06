@@ -16,6 +16,9 @@
 namespace deepway {
 namespace safety_guardian {
 
+// Side VRU: VRU inside the 2m high-risk side band → alarm. Optional IMM from
+// side-body collision TTC or body gap; longitudinally departing targets stay
+// at WARNING (braking owned by front tasks).
 class SideVruAlarmTask : public Task {
  public:
   explicit SideVruAlarmTask(const std::shared_ptr<DependencyInjector>& injector);
@@ -26,9 +29,6 @@ class SideVruAlarmTask : public Task {
   bool Execute(Frame* frame, GuardianOutput* output) override;
 
  private:
-  bool EvaluateLeft(const WorldModelObstacle& obstacle) const;
-  bool EvaluateRight(const WorldModelObstacle& obstacle) const;
-
   std::size_t consecutive_hit_frames_ = 0;
   TargetRiskConfirmation confirmation_;
 };

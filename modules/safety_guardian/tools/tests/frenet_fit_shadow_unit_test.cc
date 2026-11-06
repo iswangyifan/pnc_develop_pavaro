@@ -63,6 +63,22 @@ void StraightAndFallback() {
   for (auto& p : ahead) p.t += 0.5;
   Check(Fit(shadow, ahead).reason == "stale_history",
         "measurement too far ahead of frame");
+  auto delayed = History();
+  for (auto& p : delayed) p.t -= 0.52;
+  const auto fit_delayed = [&](const std::vector<FrenetFitPoint>& samples) {
+    return shadow.Calculate(10, 20, 3.75, 0, 6, 2.5, samples,
+        12.4, 46.5, 3.75, 5.0, 4, 0.3, 0.5, 0.5, 10.0, 10.0,
+        false, -1.0, -1.0, 0.0, 1.0);
+  };
+  Check(fit_delayed(delayed).valid,
+        "observation age and inter-sample gap have independent limits");
+  auto interrupted = delayed;
+  interrupted.erase(interrupted.begin() + 2, interrupted.begin() + 9);
+  Check(fit_delayed(interrupted).reason == "history_gap_or_projection_jump",
+        "allowing delayed observations still rejects true sampling gaps");
+  for (auto& p : delayed) p.t -= 0.5;
+  Check(fit_delayed(delayed).reason == "stale_history",
+        "expired observation is rejected by the separate age limit");
   auto jitter = History(); jitter[5].y += 8;
   const auto lateral_jitter = Fit(shadow, jitter);
   Check(lateral_jitter.valid && lateral_jitter.l_residual_m > 0.5,

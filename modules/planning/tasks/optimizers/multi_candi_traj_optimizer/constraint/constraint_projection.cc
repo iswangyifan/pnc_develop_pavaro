@@ -1171,8 +1171,9 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   const LateralBounds bounds = RecoveredBounds(worst_idx);
 
   // 绕行需留舒适余量，不只留硬间距
-  double margin = SpeedDependentLatMargin(config_.constraint_config(),
-                                          X_ref[0](3), obs.vulnerable());
+  double margin =
+      SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3),
+                              obs.vulnerable(), obs.large());
   if (IsStaticSmall(obs)) {
     margin = std::max(0.0, margin - kSmallLatMarginCut);
   }
@@ -1595,7 +1596,8 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
           ? pnc::Clamp(SignedDistance(obs.geo_polys[0], X_ref[0].head<2>()),
                        0.0,
                        SpeedDependentLatMargin(config_.constraint_config(),
-                                               X_ref[0](3), obs.vulnerable()))
+                                               X_ref[0](3), obs.vulnerable(),
+                                               obs.large()))
           : 0.0;
 
   int guarded_steps = 0;
@@ -2134,6 +2136,10 @@ void ConstraintProjection::UseRawPrediction(ConstraintObstacle* const obs) {
         *obs->obstacle_ptr, t0 + i * dt_, dt_, pred_end,
         i > 0 ? &obs->prediction[i - 1] : nullptr);
   }
+  obs->last_step = std::min(
+      obs->last_step,
+      ObstacleSelector::RawPredictionLastStep(*obs->obstacle_ptr, t0, dt_,
+                                              horizon_));
   std::vector<PolyPoint> body;
   const int last = std::min(horizon_, obs->last_step);
   for (int i = 0; i <= horizon_; ++i) {
@@ -2161,8 +2167,9 @@ void ConstraintProjection::MarkSqueezing(Frame* const frame,
         obs.geo_polys.empty() || !obs.geo_polys[0].valid) {
       continue;
     }
-    const double margin = SpeedDependentLatMargin(
-        config_.constraint_config(), X_ref[0](3), obs.vulnerable());
+    const double margin =
+        SpeedDependentLatMargin(config_.constraint_config(), X_ref[0](3),
+                                obs.vulnerable(), obs.large());
     // 自车参考点在 Minkowski 多边形纵向跨度内即两车身纵向重叠
     const ConvexCollisionPoly& geo = obs.geo_polys[0];
     if (along > SupportValue(geo, t0) || along < -SupportValue(geo, -t0)) {
@@ -2208,7 +2215,10 @@ ConstraintProjection::MarginClass ConstraintProjection::ClassOf(
   if (with_small && IsStaticSmall(obs)) {
     return kSmall;
   }
-  return obs.vulnerable() ? kVulnerable : kVehicle;
+  if (obs.vulnerable()) {
+    return kVulnerable;
+  }
+  return obs.large() ? kLarge : kVehicle;
 }
 
 void ConstraintProjection::EnsureFootprint(const MarginClass c,
@@ -2232,6 +2242,9 @@ void ConstraintProjection::EnsureFootprint(const MarginClass c,
       break;
     case kVulnerable:
       lat = SpeedDependentLatMargin(cc, v, true);
+      break;
+    case kLarge:
+      lat = SpeedDependentLatMargin(cc, v, false, true);
       break;
     default:
       break;

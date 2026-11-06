@@ -12,6 +12,7 @@ bool Frame::Init(uint64_t sequence_num, double timestamp_sec,
   sequence_num_ = sequence_num;
   timestamp_sec_ = timestamp_sec;
   input_snapshot_ = input_snapshot;
+  aligned_input_snapshot_ = AlignedInputSnapshot{};
   input_health_ = InputHealth{};
   world_model_ = WorldModel{};
   ego_model_ = EgoModel{};

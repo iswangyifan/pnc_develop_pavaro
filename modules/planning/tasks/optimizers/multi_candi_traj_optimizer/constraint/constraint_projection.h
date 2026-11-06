@@ -429,7 +429,14 @@ class ConstraintProjection {
   std::vector<StepRoadBound> step_road_;
 
   // 余量类别，决定自车轮廓按多少外扩。
-  enum MarginClass { kVehicle = 0, kOcc, kSmall, kVulnerable, kMarginClasses };
+  enum MarginClass {
+    kVehicle = 0,
+    kOcc,
+    kSmall,
+    kVulnerable,
+    kLarge,
+    kMarginClasses
+  };
   // with_small 为 false 时静止小目标按车辆计（出口验收口径）
   static MarginClass ClassOf(const ConstraintObstacle& obs,
                              bool with_small = true);

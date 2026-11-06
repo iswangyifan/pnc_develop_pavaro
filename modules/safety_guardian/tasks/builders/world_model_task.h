@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "common/ego/trailer_signal_resolver.h"
+#include "common/input/measurement_alignment.h"
 #include "common/world/history_trajectory_tracker.h"
 #include "common/world/lane_topology.h"
 #include "common/world/world_model.h"
@@ -31,6 +32,8 @@ class WorldModelTask : public Task {
   bool Execute(Frame* frame, GuardianOutput* output) override;
 
  private:
+  void AlignInputSnapshots(Frame* frame);
+  MeasurementPoseHistory pose_history_;
   void UpdateEgoHistoryPath(Frame* frame, WorldModel* world_model);
   void UpdateLeadHistoryPath(Frame* frame, WorldModel* world_model);
   void UpdateLaneTopology(Frame* frame, WorldModel* world_model);

@@ -165,6 +165,12 @@ void PlanningConversion(
   *snapshot = PlanningSnapshot{};
   snapshot->has_message = true;
   snapshot->timestamp_sec = msg->common_header().timestamp_sec();
+  if (msg->has_localize_state()) {
+    const auto& pose = msg->localize_state();
+    if (pose.has_x()) snapshot->source_pose.set_x(pose.x());
+    if (pose.has_y()) snapshot->source_pose.set_y(pose.y());
+    if (pose.has_theta()) snapshot->source_pose.set_theta(pose.theta());
+  }
   snapshot->total_path_length = msg->total_path_length();
   snapshot->total_path_time = msg->total_path_time();
   snapshot->trajectory_type = msg->trajectory_type();
