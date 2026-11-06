@@ -48,6 +48,14 @@ namespace {
   // 感知带的自车位姿与自车定位的偏差上限：基础值 + 车速 × 系数，单位 m / s。
   constexpr double kLocalizePoseBaseDiff = 2.0;
   constexpr double kLocalizePoseDiffPerSpeed = 0.4;
+  // V2V 断开时 EM 给的加速度
+  constexpr double kNoV2vAcceleration = -99.0;
+  // 感知位置估加速度：1.5 s 窗口、至少 1 s 跨度和 8 个样本；
+  // 相邻两帧位移超过 车速×dt + 2 m 算跳变，样本重来。
+  constexpr double kPerceptionAccWindow = 1.5;          // s
+  constexpr double kPerceptionAccMinSpan = 1.0;         // s
+  constexpr std::size_t kPerceptionAccMinSamples = 8;
+  constexpr double kPerceptionAccJumpDist = 2.0;        // m
   constexpr bool kEnableLowSpeedFitParamsPostProcess = true;
   constexpr double kFitParamsTransitionStartSpeedKph = 15.0;
   constexpr double kFitParamsTransitionEndSpeedKph = 20.0;
@@ -236,6 +244,7 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   if (!id_.empty() && id_ != selected_leader_id) {
     reference_fit_state_machine_.Reset();
     v2v_speed_history_.clear();
+    perception_pose_samples_.clear();
     has_last_legal_pose_ = false;
   }
   id_ = selected_leader_id;
@@ -260,11 +269,26 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
 
   double current_acc = 0.0;
   if (FLAGS_enable_direct_use_v2v_acceleration && is_v2v_localization_valid &&
-      info_.accelerate() != -99.0) {
+      info_.accelerate() != kNoV2vAcceleration) {
     current_acc = FilterV2vAcceleration(v2v_localization);
   } else {
     current_acc = info_.accelerate();
   }
+  // V2V 断开时 CACC 没了加速度前馈，改用感知位置估计，只取减速
+  is_v2v_lost_ = info_.accelerate() == kNoV2vAcceleration;
+  const double measure_time =
+      lead_vehicles.header().lidar_timestamp() > 0
+          ? lead_vehicles.header().lidar_timestamp() * 1e-9
+          : lead_vehicle_timestamp_;
+  double perception_acc = 0.0;
+  const bool has_perception_acc =
+      EstimatePerceptionAcceleration(measure_time, &perception_acc);
+  if (is_v2v_lost_ && has_perception_acc) {
+    current_acc = std::min(perception_acc, 0.0);
+  }
+  ADEBUG << "v2v lost: " << is_v2v_lost_
+         << ", perception acc: " << perception_acc
+         << ", ready: " << has_perception_acc;
 
   const double kMaxAccChange = 4.0;
   double acc_diff = std::fabs(prev_accelerate_ - current_acc);
@@ -322,6 +346,8 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
 void LeadVehicle::reset() {
   reference_fit_state_machine_.Reset();
   v2v_speed_history_.clear();
+  perception_pose_samples_.clear();
+  is_v2v_lost_ = false;
   id_ = "";
   lane_id_ = "";
   last_lane_id_ = "";
@@ -3395,6 +3421,87 @@ double LeadVehicle::FilterV2vAcceleration(
   ADEBUG << "v2v acc raw: " << raw << ", fitted: " << fitted
          << ", used: " << acc;
   return acc;
+}
+
+bool LeadVehicle::EstimatePerceptionAcceleration(const double measure_time,
+                                                 double* const acc) {
+  // 感知速度有滞后和台阶（L4-43351 一帧掉 1.6 m/s），用位置拟合更稳
+  double x = info_.position().x();
+  double y = info_.position().y();
+  double heading = info_.position().theta();
+  pnc::TransformVehicleToLocalCoord(prediction_localize_.x(),
+                                    prediction_localize_.y(),
+                                    prediction_localize_.theta(), &x, &y,
+                                    &heading);
+  auto& samples = perception_pose_samples_;
+  if (!samples.empty()) {
+    const double dt = measure_time - samples.back()[0];
+    const double move = std::hypot(x - samples.back()[1], y - samples.back()[2]);
+    // 时间倒退、断档、换目标、换源（参考点变）、位置跳都重来
+    if (dt < 0.0 || dt > kPerceptionAccWindow ||
+        info_.perception_id() != perception_sample_id_ ||
+        message_source_ != perception_sample_source_ ||
+        move > kPerceptionAccJumpDist + std::fabs(speed_) * dt) {
+      samples.clear();
+    }
+  }
+  perception_sample_id_ = info_.perception_id();
+  perception_sample_source_ = message_source_;
+  // 同一条感知消息不重复加
+  if (samples.empty() || measure_time > samples.back()[0]) {
+    samples.push_back({measure_time, x, y});
+  }
+  while (measure_time - samples.front()[0] > kPerceptionAccWindow) {
+    samples.pop_front();
+  }
+  const double span = samples.back()[0] - samples.front()[0];
+  if (samples.size() < kPerceptionAccMinSamples ||
+      span < kPerceptionAccMinSpan) {
+    return false;
+  }
+  *acc = pnc::Clamp(FitAlongHeadingAcc(samples, heading),
+                    FLAGS_longitudinal_acceleration_lower_bound,
+                    FLAGS_longitudinal_acceleration_upper_bound);
+  return true;
+}
+
+double LeadVehicle::FitAlongHeadingAcc(
+    const std::deque<std::array<double, 3>>& samples, const double heading) {
+  // 时间去均值后，二次基 q = t² - m2 - (m3/m2)·t 与 1、t 正交，
+  // 二次项系数 = Σq·p / Σq²，加速度是它的 2 倍
+  const double n = static_cast<double>(samples.size());
+  double mean_t = 0.0;
+  for (const auto& s : samples) {
+    mean_t += s[0] / n;
+  }
+  double m2 = 0.0;
+  double m3 = 0.0;
+  for (const auto& s : samples) {
+    const double dt = s[0] - mean_t;
+    m2 += dt * dt / n;
+    m3 += dt * dt * dt / n;
+  }
+  if (m2 < 1e-6) {
+    return 0.0;
+  }
+  const double x0 = samples.back()[1];
+  const double y0 = samples.back()[2];
+  double qq = 0.0;
+  double qx = 0.0;
+  double qy = 0.0;
+  for (const auto& s : samples) {
+    const double dt = s[0] - mean_t;
+    const double q = dt * dt - m2 - m3 / m2 * dt;
+    qq += q * q;
+    qx += q * (s[1] - x0);
+    qy += q * (s[2] - y0);
+  }
+  if (qq < 1e-9) {
+    return 0.0;
+  }
+  const double ax = 2.0 * qx / qq;
+  const double ay = 2.0 * qy / qq;
+  return ax * std::cos(heading) + ay * std::sin(heading);
 }
 
 void LeadVehicle::CheckIsOnHighway() {

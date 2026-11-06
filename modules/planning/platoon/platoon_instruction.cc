@@ -3,6 +3,9 @@
  *****************************************************************************/
 
 #include "platoon/platoon_instruction.h"
+
+#include <algorithm>
+
 #include "common/math/math_utils.h"
 #include "common/time/time.h"
 #include "platoon.pb.h"
@@ -30,6 +33,7 @@ constexpr double kHornMinSpeedForCutin   = 10.0 / 3.6;   // 切入鸣笛触发�
 constexpr double kHornBufferExtendForParallel = 0.2; // 并行状态下额外增加的侧向缓冲距离，单位 m
 constexpr double kHornLeaderHornWindowSec  = 20.0;  // 领航车开始鸣笛后的放宽时长，单位 s
 constexpr double kHornLeaderHornExtraBuffer = 1.0;  // 放宽期内 cut-in 横向阈值增量，单位 m
+constexpr double kV2vLostHeadwayStep = 0.01;  // V2V 断开加时距每帧最多变 0.01 s（约 0.1 s/s）
 }  // namespace
 
 pnc::HornType PlatoonInstruction::MergeHorn(pnc::HornType leader,
@@ -120,6 +124,18 @@ void PlatoonInstruction::Update(const pnc::PlatoonState& platoon_state,
     real_time_headway =
         time_headway - min_safe_distance / (v_ego / 3.6);
   }
+  // V2V 断开只剩感知，没有领航车加速度，时距加大；逐帧渐变，免得高速断连时期望车距突增急刹
+  const double v2v_lost_target = LeadVehicle::Instance()->is_v2v_lost()
+                                     ? FLAGS_v2v_lost_extra_time_headway
+                                     : 0.0;
+  v2v_lost_extra_time_headway_ += pnc::Clamp(
+      v2v_lost_target - v2v_lost_extra_time_headway_, -kV2vLostHeadwayStep,
+      kV2vLostHeadwayStep);
+  // 加完封顶到 FLAGS_max_following_time_headway，但不压低原本的时距
+  real_time_headway = std::max(
+      real_time_headway,
+      std::min(real_time_headway + v2v_lost_extra_time_headway_,
+               FLAGS_max_following_time_headway));
 
   command_.set_min_safe_following_distance(min_safe_distance);
   command_.set_time_headway(real_time_headway);

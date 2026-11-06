@@ -141,6 +141,7 @@ DECLARE_double(default_following_safe_distance);
 DECLARE_double(toll_gate_following_safe_distance_extra);
 DECLARE_double(min_following_time_headway);
 DECLARE_double(max_following_time_headway);
+DECLARE_double(v2v_lost_extra_time_headway);
 DECLARE_bool(use_leader_history_data);
 DECLARE_bool(use_quintic_curve_for_leader_vehicle);
 DECLARE_bool(prioritize_follow_leader_reference_line_in_platoon);
