@@ -206,6 +206,11 @@ class LeadVehicle {
     return is_acc_invalid_;
   }
 
+  // V2V 断开：EM 给的领航车加速度是 -99
+  bool is_v2v_lost() const {
+    return is_v2v_lost_;
+  }
+
   LocalizationPose current_localize() const {
     return current_localize_;
   }
@@ -355,6 +360,14 @@ class LeadVehicle {
   // V2V 报的加速度会在两种值之间跳（实测 -0.2/-0.9，按速度算只有 -0.27），
   // 取最近一段 V2V 速度拟合的斜率；报得更狠的急刹照收。拟合不出来时返回报的值。
   double FilterV2vAcceleration(const pnc::Localization& v2v_localization);
+
+  // V2V 断开时没有加速度，按感知位置窗口拟合估计（写法参照 EUDM EstimateKeyObstacleAcc）。
+  // 每帧都要调，样本够了才返回 true。
+  bool EstimatePerceptionAcceleration(double measure_time, double* const acc);
+
+  // 样本（时刻, x, y）二次拟合，返回加速度在 heading 方向的分量
+  static double FitAlongHeadingAcc(
+      const std::deque<std::array<double, 3>>& samples, double heading);
 
   void CreateObstacle();
 
@@ -707,6 +720,12 @@ class LeadVehicle {
   bool use_history_data_ = false;
 
   bool is_acc_invalid_ = false;
+
+  bool is_v2v_lost_ = false;
+  // 感知位置样本（测量时刻, 局部 x, y），换目标、换源、跳变时清空
+  std::deque<std::array<double, 3>> perception_pose_samples_;
+  uint32_t perception_sample_id_ = 0;
+  uint32_t perception_sample_source_ = 0;
 
  private:
   LeadVehicle() {}
