@@ -20,6 +20,8 @@ namespace toll_gate {
 
 // 判定越过停止线的缓冲，避免刹停后的控制误差略微越线就被判为已通过
 constexpr double kPassStopLineBuffer = 1.0;
+// 收费杆一般在停止线后 2–3 m；非 ETC 放行后车头还在停止线后这段内看到落杆，要重新停车
+constexpr double kNonEtcBarrierZone = 4.0;
 
 // 当前帧的收费站通行上下文
 struct TollGateContext {
@@ -48,6 +50,12 @@ struct TollGateContext {
     const double pass_s = std::fmax(stop_line_s, target_stop_s());
     return has_stop_line && ego_front_edge_s > pass_s + kPassStopLineBuffer;
   }
+
+  // 车头还没驶出收费杆所在区域（停止线后 kNonEtcBarrierZone 内）
+  bool BeforeBarrierZoneEnd() const {
+    return has_stop_line &&
+           ego_front_edge_s < stop_line_s + kNonEtcBarrierZone;
+  }
 };
 
 // 汇总当前帧的收费模式、收费杆状态与最近的收费站停止线
@@ -65,8 +73,9 @@ int BuildStopDecisionAtStopLine(
 //   ETC   —— 仅收费杆落下（含杆不可见）时停车；
 //   非 ETC —— 一律先停在停止线前，放行需同时满足「驻停时长够」与「收费杆持续
 //             抬起 confirm 时间」；驻停期间出现过落杆则驻停时长要求为 min_stop。
+//             放行后还没过收费杆又看到落杆，就近重新停车，停车位写回 context。
 // 头车强制放行或车头驶过目标停车位置时放行，并为下一个收费站复位
-bool UpdateTollGateStopDecision(const TollGateContext& context,
+bool UpdateTollGateStopDecision(TollGateContext* const context,
                                 const pnc::ScenarioConfig& scenario_config,
                                 PlatoonTollGateStatus* const status);
 

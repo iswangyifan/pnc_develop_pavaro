@@ -128,6 +128,8 @@ message PlatoonTollGateStatus {
   optional bool non_etc_stop_finished = 5;
   // 非 ETC 通道驻停期间收费杆持续抬起的起始时刻(s)，落杆时清空
   optional double non_etc_barrier_raised_start_time = 6;
+  // 非 ETC 通道放行后在收费杆前又看到落杆，就近重新停车的车头位置（相对停止线，正值为越过）
+  optional double non_etc_restop_offset = 7;
 }
 
 message LaneBreakDeciderStatus {
