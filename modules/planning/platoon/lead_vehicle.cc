@@ -47,6 +47,8 @@ namespace {
   constexpr double kPoseJumpLonRate = 2.0;          // m/s
   constexpr double kPoseJumpHeading = M_PI / 9.0;   // 20°
   constexpr double kPoseJumpHeadingRate = M_PI / 9.0;  // 20°/s
+  // 突跳持续这么久且数据自身连续，认作真实变化，换成新基准
+  constexpr double kPoseJumpRebaseTime = 0.5;       // s
   // 感知带的自车位姿与自车定位的偏差上限：基础值 + 车速 × 系数，单位 m / s。
   constexpr double kLocalizePoseBaseDiff = 2.0;
   constexpr double kLocalizePoseDiffPerSpeed = 0.4;
@@ -248,6 +250,8 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
     v2v_speed_history_.clear();
     perception_pose_samples_.clear();
     has_last_legal_pose_ = false;
+    has_last_raw_pose_ = false;
+    pose_jump_start_time_ = -1.0;
   }
   id_ = selected_leader_id;
   lane_id_ = "";
@@ -366,6 +370,8 @@ void LeadVehicle::reset() {
   has_last_legal_pose_ = false;
   is_pose_jump_ = false;
   pose_jump_check_time_ = -1.0;
+  has_last_raw_pose_ = false;
+  pose_jump_start_time_ = -1.0;
   // 补充路径的拟合状态也清掉，接管后重新激活和刚启动一致
   last_supplement_coeffs_.resize(0);
   last_supplement_method_ = Method::NO_METHOD;
@@ -737,8 +743,7 @@ bool LeadVehicle::IsPoseJump() {
     return is_pose_jump_;
   }
   pose_jump_check_time_ = lead_vehicle_timestamp_;
-  // 感知航向正好是 0 表示没给航向，这帧不查航向
-  const bool heading_valid = info_.position().theta() != 0.0;
+  // EM 必须给航向，给 0 就按真实航向 0 查，不替上游兜底（L4-43612）
   // 切源换了参考点（后轴 <-> 几何中心）会凭空跳几米，这帧不判，直接换基准
   const bool at_center = is_position_at_center();
   const bool reference_switched =
@@ -753,21 +758,12 @@ bool LeadVehicle::IsPoseJump() {
     // 上一帧可信位姿按车速沿航向外推到当前时刻再比，门限随间隔放宽
     const double dt =
         std::fmax(lead_vehicle_timestamp_ - last_legal_time_, 0.0);
-    const double theta = last_legal_pose_.theta();
-    const double dx = current_localize_.x() - last_legal_pose_.x() -
-                      last_legal_speed_ * dt * std::cos(theta);
-    const double dy = current_localize_.y() - last_legal_pose_.y() -
-                      last_legal_speed_ * dt * std::sin(theta);
-    const double lon = dx * std::cos(theta) + dy * std::sin(theta);
-    const double lat = -dx * std::sin(theta) + dy * std::cos(theta);
-    const double dtheta = std::fabs(
-        pnc::NormalizeAngle(current_localize_.theta() - theta));
-    const bool check_heading = heading_valid && last_legal_heading_valid_;
+    double lat = 0.0;
+    double lon = 0.0;
+    double dtheta = 0.0;
     is_pose_jump_ =
-        std::fabs(lat) > kPoseJumpLat + kPoseJumpLatRate * dt ||
-        std::fabs(lon) > kPoseJumpLon + kPoseJumpLonRate * dt ||
-        (check_heading &&
-         dtheta > kPoseJumpHeading + kPoseJumpHeadingRate * dt);
+        ExceedsPoseJumpLimit(last_legal_pose_, last_legal_speed_, dt,
+                             current_localize_, &lat, &lon, &dtheta);
     if (is_pose_jump_) {
       AERROR << "Lead vehicle pose jump, lat: " << lat << ", lon: " << lon
              << ", dtheta: " << dtheta * 180.0 / M_PI << ", dt: " << dt
@@ -776,15 +772,61 @@ bool LeadVehicle::IsPoseJump() {
     }
   }
 
+  // 突跳持续 0.5 s、期间数据帧间连续，认作真实变化，换成新基准，不一直报
+  if (is_pose_jump_) {
+    double lat = 0.0;
+    double lon = 0.0;
+    double dtheta = 0.0;
+    const bool raw_continuous =
+        has_last_raw_pose_ &&
+        !ExceedsPoseJumpLimit(
+            last_raw_pose_, last_raw_speed_,
+            std::fmax(lead_vehicle_timestamp_ - last_raw_time_, 0.0),
+            current_localize_, &lat, &lon, &dtheta);
+    if (pose_jump_start_time_ < 0.0 || !raw_continuous) {
+      pose_jump_start_time_ = lead_vehicle_timestamp_;
+    }
+    if (lead_vehicle_timestamp_ - pose_jump_start_time_ >=
+        kPoseJumpRebaseTime) {
+      AERROR << "Lead vehicle pose jump lasts "
+             << lead_vehicle_timestamp_ - pose_jump_start_time_
+             << " s, accept current pose as new baseline.";
+      is_pose_jump_ = false;
+    }
+  }
+  if (!is_pose_jump_) {
+    pose_jump_start_time_ = -1.0;
+  }
+  last_raw_pose_ = current_localize_;
+  last_raw_speed_ = speed_;
+  last_raw_time_ = lead_vehicle_timestamp_;
+  has_last_raw_pose_ = true;
+
   if (!is_pose_jump_) {
     last_legal_pose_ = current_localize_;
     last_legal_speed_ = speed_;
     last_legal_time_ = lead_vehicle_timestamp_;
-    last_legal_heading_valid_ = heading_valid;
     last_legal_at_center_ = at_center;
     has_last_legal_pose_ = true;
   }
   return is_pose_jump_;
+}
+
+bool LeadVehicle::ExceedsPoseJumpLimit(const LocalizationPose& ref,
+                                       const double ref_speed,
+                                       const double dt,
+                                       const LocalizationPose& cur,
+                                       double* const lat, double* const lon,
+                                       double* const dtheta) {
+  const double theta = ref.theta();
+  const double dx = cur.x() - ref.x() - ref_speed * dt * std::cos(theta);
+  const double dy = cur.y() - ref.y() - ref_speed * dt * std::sin(theta);
+  *lon = dx * std::cos(theta) + dy * std::sin(theta);
+  *lat = -dx * std::sin(theta) + dy * std::cos(theta);
+  *dtheta = std::fabs(pnc::NormalizeAngle(cur.theta() - theta));
+  return std::fabs(*lat) > kPoseJumpLat + kPoseJumpLatRate * dt ||
+         std::fabs(*lon) > kPoseJumpLon + kPoseJumpLonRate * dt ||
+         *dtheta > kPoseJumpHeading + kPoseJumpHeadingRate * dt;
 }
 
 void LeadVehicle::set_prediction_trajectory() {
