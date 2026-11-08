@@ -423,6 +423,9 @@ class LeadVehicle {
   // 历史只留领航车当前点，相当于刚启动
   void KeepLatestHistoryOnly();
 
+  // 兜底：历史和补充路径开头落在自车身后太远的点删掉，防止参考线越积越长
+  void DropPointsFarBehindEgo();
+
   bool GenerateReferencePoints(
      std::vector<pnc::PathPoint>* const smoothed_path_points);
 
@@ -514,6 +517,13 @@ class LeadVehicle {
 
   // 领航车位置或航向相对上一帧可信位姿突跳（感知跳到别的车、定位飘）。
   bool IsPoseJump();
+
+  // 参考位姿按车速沿航向外推 dt 后，当前位姿是否超出突跳门限
+  static bool ExceedsPoseJumpLimit(const LocalizationPose& ref,
+                                   const double ref_speed, const double dt,
+                                   const LocalizationPose& cur,
+                                   double* const lat, double* const lon,
+                                   double* const dtheta);
 
   bool IsOvertakeLeadVehicle(
       const std::list<ReferenceLine>& reference_lines);
@@ -688,11 +698,17 @@ class LeadVehicle {
   LocalizationPose last_legal_pose_;
   double last_legal_speed_ = 0.0;
   double last_legal_time_ = 0.0;
-  bool last_legal_heading_valid_ = false;
   bool last_legal_at_center_ = false;
   bool has_last_legal_pose_ = false;
   double pose_jump_check_time_ = -1.0;
   bool is_pose_jump_ = false;
+  // 上一帧原始位姿（不管是否突跳），用来判突跳期间数据自身是否连续
+  LocalizationPose last_raw_pose_;
+  double last_raw_speed_ = 0.0;
+  double last_raw_time_ = 0.0;
+  bool has_last_raw_pose_ = false;
+  // 这一段连续突跳的起始时刻，-1 表示当前没在突跳
+  double pose_jump_start_time_ = -1.0;
   Eigen::VectorXd last_supplement_coeffs_;
   Method last_supplement_method_ = Method::NO_METHOD;
   std::vector<PoseInfo> last_ref_line_pts_;
