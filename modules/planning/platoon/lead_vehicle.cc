@@ -28,6 +28,8 @@ namespace planning {
 
 namespace {
   constexpr double kRetainLength = 50.0;
+  // 历史/补充路径在自车身后最多留多远（纵向），正常裁剪后只有约 50 m
+  constexpr double kMaxBehindEgoLength = 80.0;
   constexpr double kReferenceLineMaxLength = 200.0;
   constexpr double kLeaderNearStationarySpeed = 10.0/3.6;
   constexpr double kMinFoldBackSegmentLength = 0.1;
@@ -1080,6 +1082,8 @@ bool LeadVehicle::GenerateReferenceLine(
     // return false;
   }
 
+  DropPointsFarBehindEgo();
+
   bool is_in_his = EgoInHistoryPath();
   bool is_in_sup = EgoInSupplementPath();
   if (!is_in_his && !is_in_sup) {
@@ -1130,6 +1134,10 @@ bool LeadVehicle::GenerateReferenceLine(
       RebuildSupplementPath(reference_lines);
       if (!GenerateReferencePoints(&path_points)) {
         AERROR << "Failed to generate path point of lead vehicle!";
+        // 坏的补充路径不留到下一帧，下一帧按刚启动重拟
+        supplement_points_.clear();
+        last_supplement_coeffs_.resize(0);
+        last_supplement_method_ = Method::NO_METHOD;
         return false;
       }
     }
@@ -1223,6 +1231,64 @@ void LeadVehicle::KeepLatestHistoryOnly() {
   history_datas_.front().s = 0.0;
   last_history_s_ = 0.0;
   forward_s_ = 0.0;
+}
+
+void LeadVehicle::DropPointsFarBehindEgo() {
+  // 正常按离自车最近点留 50 m，不会触发；那套裁剪失效时（L4-43777 历史攒到 400 m
+  // 超 500 m 门限）按自车纵向兜底，只删开头一段
+  const double cos_h = std::cos(ego_heading_);
+  const double sin_h = std::sin(ego_heading_);
+  auto far_behind = [&](const double x, const double y) {
+    return (x - origin_.x()) * cos_h + (y - origin_.y()) * sin_h <
+           -kMaxBehindEgoLength;
+  };
+
+  std::size_t his_drop = 0;
+  if (histroy_trajectory_.size() == history_datas_.size()) {
+    // 至少留一个点
+    while (his_drop + 1 < histroy_trajectory_.size() &&
+           far_behind(histroy_trajectory_[his_drop].x(),
+                      histroy_trajectory_[his_drop].y())) {
+      ++his_drop;
+    }
+  }
+  if (his_drop > 0) {
+    histroy_trajectory_.erase(histroy_trajectory_.begin(),
+                              histroy_trajectory_.begin() + his_drop);
+    history_datas_.erase(history_datas_.begin(),
+                         history_datas_.begin() + his_drop);
+    const double start_s = history_datas_.front().s;
+    for (auto& data : history_datas_) {
+      data.s -= start_s;
+    }
+    last_history_s_ = std::fmax(last_history_s_ - start_s, 0.0);
+    // 补充路径接在原历史起点前面，起点删了它也作废
+    supplement_points_.clear();
+  }
+
+  std::size_t sup_drop = 0;
+  while (sup_drop < supplement_points_.size() &&
+         far_behind(supplement_points_[sup_drop].x,
+                    supplement_points_[sup_drop].y)) {
+    ++sup_drop;
+  }
+  if (sup_drop > 0) {
+    supplement_points_.erase(supplement_points_.begin(),
+                             supplement_points_.begin() + sup_drop);
+    if (!supplement_points_.empty()) {
+      const double start_s = supplement_points_.front().s;
+      for (auto& pt : supplement_points_) {
+        pt.s -= start_s;
+      }
+    }
+  }
+
+  if (his_drop > 0 || sup_drop > 0) {
+    AERROR << "Drop lead path points far behind ego, his: " << his_drop
+           << ", sup: " << sup_drop
+           << ", his_left: " << histroy_trajectory_.size()
+           << ", sup_left: " << supplement_points_.size();
+  }
 }
 
 bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(

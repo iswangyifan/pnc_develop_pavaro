@@ -423,6 +423,9 @@ class LeadVehicle {
   // 历史只留领航车当前点，相当于刚启动
   void KeepLatestHistoryOnly();
 
+  // 兜底：历史和补充路径开头落在自车身后太远的点删掉，防止参考线越积越长
+  void DropPointsFarBehindEgo();
+
   bool GenerateReferencePoints(
      std::vector<pnc::PathPoint>* const smoothed_path_points);
 
