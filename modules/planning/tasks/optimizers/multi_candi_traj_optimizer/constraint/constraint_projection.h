@@ -307,6 +307,12 @@ class ConstraintProjection {
   bool IsClosingCutIn(const ConstraintObstacle& obs, const ObsKinematics& kin,
                       int* const contact_step) const;
 
+  // 近乎停住、车身横跨种子路径、种子停住时车头还没过它中部的前方目标
+  bool IsStoppedInPath(
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+      const ConstraintObstacle& obs, const std::vector<State>& X_ref,
+      const ObsKinematics& kin, const SLBoundary& obs_sl, int step) const;
+
   // 正被超的慢车：比自车慢、没往自车或参考线靠、当前横向净距不小于最低净距
   // （上一帧已判则门槛降一档）。余量让不开时守住横向位置超过去，不退到其后方。
   bool IsSlowOvertake(const ConstraintObstacle& obs, const ObsKinematics& kin,
@@ -326,9 +332,10 @@ class ConstraintProjection {
                         int* const first_step = nullptr,
                         int* const conflict_steps = nullptr) const;
 
-  // 离 xy_point 最近的车道中心线参考线；一条都没有时返回 nullptr。
+  // xy_point 所在的车道中心线参考线：点要在车道边线外 margin 以内，自车当前车道
+  // 优先，否则取横向最近的；一条都没有时返回 nullptr。
   std::shared_ptr<ReferenceLineInfo> FindLaneCenterReferenceLine(
-      Frame* const frame, const pnc::Vec2d& xy_point) const;
+      Frame* const frame, const pnc::Vec2d& xy_point, double margin) const;
 
   // 横向可行区间，均为本参考线上的绝对 l。road 为路沿，motion 再收到车道线内
   struct LateralBounds {
