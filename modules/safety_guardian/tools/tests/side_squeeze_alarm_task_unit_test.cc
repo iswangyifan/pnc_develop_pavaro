@@ -73,8 +73,8 @@ WorldModelObstacle MakeObstacle(uint32_t id, bool left_high_risk,
   obstacle.width = 2.0;
   obstacle.region.ego_left_high_risk_area = left_high_risk;
   obstacle.region.ego_right_high_risk_area = right_high_risk;
-  // No ego_left/right_area; gap ≈ |3|-1.3-1.0 = 0.7 ≤ warning_gap →
-  // occupancy can fire on high-risk alone.
+  // No ego_left/right_area. Default box at origin overlaps the body x-range;
+  // contour gap ≈ |3|-1.3-1.0 = 0.7 ≤ warning_gap → high-risk occupancy.
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = left_high_risk ? 3.0 : -3.0;
   obstacle.vel_y_rel = 0.0;
@@ -194,7 +194,7 @@ void TestHighRiskOnlyLargeGapDoesNotLatch() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_high_risk_area = true;
-  // gap ≈ 4.0-1.3-1.0 = 1.7 > warning_gap(0.90); no soft closing.
+  // Default box at origin; contour gap ≈ 4.0-1.3-1.0 = 1.7 > warning_gap(0.90).
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 4.0;
   obstacle.vel_y_rel = 0.0;
@@ -240,7 +240,7 @@ void TestSoftTtcWithoutSideAreaIgnored() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   // High-risk alone is not enough for soft TTC; wide side area still required.
-  // gap ≈ 3.5-1.3-1.0 = 1.2 > warning_gap → occupancy also ineligible.
+  // Contour gap ≈ 3.5-1.3-1.0 = 1.2 > warning_gap → occupancy also ineligible.
   obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
@@ -579,7 +579,11 @@ void TestSideCollisionFrontBumperGate() {
           obstacle.length = 4.0;
           obstacle.width = 2.0;
           obstacle.x = config.ego_geometry.ego_front_offset_m + front_delta - 2.0;
-          obstacle.sl_coordinate.SL_l = left ? 3.0 : -3.0;
+          // Past-front + fast ego over slow target is cut-out: ContourGap must
+          // be <= cutout_side_coll_confirm_gap_m (0.3) for side-coll IMMINENT.
+          const double abs_l = front_delta > 0.0 ? 2.3 : 3.0;
+          obstacle.sl_coordinate.SL_l = left ? abs_l : -abs_l;
+          obstacle.y = obstacle.sl_coordinate.SL_l;
           obstacle.region.ego_left_area = left;
           obstacle.region.ego_right_area = !left;
           obstacle.collision_info.evaluated = true;
@@ -723,7 +727,9 @@ void TestIntrudingSideCollisionTtcGate() {
       obstacle.length = 4.0;
       obstacle.width = 2.0;
       obstacle.x = config.ego_geometry.ego_front_offset_m + c.front_delta - 2.0;
-      obstacle.sl_coordinate.SL_l = -3.0;
+      // Past-front cut-out confirm needs ContourGap <= 0.3.
+      obstacle.sl_coordinate.SL_l = c.front_delta > 0.0 ? -2.3 : -3.0;
+      obstacle.y = obstacle.sl_coordinate.SL_l;
       obstacle.region.ego_right_area = true;
       obstacle.region.front_driving_area = c.intruding;
       obstacle.collision_info.evaluated = true;
@@ -829,6 +835,188 @@ void TestOccupancyNeedsLongitudinalOverlap() {
       RiskSeverityPriority(evidence->severity) <
           RiskSeverityPriority(RiskSeverity::IMMINENT),
       "rear corner outside overlap cannot invent a small side gap");
+}
+
+// High-risk forward band unlocks WARNING occupancy when the obstacle is just
+// past the bumper (no tractor x-overlap) but within high_risk_front_extend_m.
+// IMMINENT occupancy still requires body ContourGap (no forward extend).
+void TestHighRiskForwardBandOccupancy() {
+  auto config = MakeConfig();
+  config.ego_region_map.high_risk_front_extend_m = 8.0;
+  const double front = config.ego_geometry.ego_front_offset_m;
+  const double half_w = config.ego_geometry.ego_half_width_m;
+  const double obs_w = 2.0;
+  const double obs_l = 4.0;
+
+  {
+    // Corridor ContourGap 0.6 ∈ (imminent_gap, warning_gap] → WARNING.
+    const double contour_gap = 0.6;
+    const double y = half_w + 0.5 * obs_w + contour_gap;
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    auto obstacle = MakeObstacle(593, true, false);
+    obstacle.length = obs_l;
+    obstacle.width = obs_w;
+    // Rear just past bumper: no body x-overlap, still inside forward band.
+    obstacle.x = front + 0.5 * obs_l + 0.1;
+    obstacle.y = y;
+    obstacle.sl_coordinate.SL_l = y;
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "just-past-bumper high-risk occupancy execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::WARNING,
+               "forward-band ContourGap only grades WARNING occupancy");
+  }
+
+  {
+    // Corridor ContourGap 0.21 ≤ imminent_gap, but body gap is inf → still
+    // WARNING (not IMMINENT). Mirrors Frame 474-style ahead-only hug.
+    const double contour_gap = 0.21;
+    const double y = half_w + 0.5 * obs_w + contour_gap;
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    auto obstacle = MakeObstacle(595, true, false);
+    obstacle.length = obs_l;
+    obstacle.width = obs_w;
+    obstacle.x = front + 0.5 * obs_l + 0.1;
+    obstacle.y = y;
+    obstacle.sl_coordinate.SL_l = y;
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "forward-band tight ContourGap execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::WARNING,
+               "forward-band ContourGap<=0.5 must not upgrade to IMMINENT");
+  }
+
+  {
+    const double contour_gap = 0.6;
+    const double y = half_w + 0.5 * obs_w + contour_gap;
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    auto obstacle = MakeObstacle(594, true, false);
+    obstacle.length = obs_l;
+    obstacle.width = obs_w;
+    // Entirely beyond bumper + extend → corridor ContourGap stays inf.
+    obstacle.x =
+        front + config.ego_region_map.high_risk_front_extend_m + 0.5 * obs_l +
+        0.5;
+    obstacle.y = y;
+    obstacle.sl_coordinate.SL_l = y;
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "beyond forward-band occupancy execute");
+    ExpectTrue(!AlarmActive(frame),
+               "past high-risk forward extend must not invent occupancy");
+  }
+}
+
+WorldModelObstacle MakeCutoutSideCollObstacle(uint32_t id, double contour_gap) {
+  auto config = MakeConfig();
+  const double half_w = config.ego_geometry.ego_half_width_m;
+  const double obs_w = 2.0;
+  const double obs_l = 10.0;
+  const double y = half_w + 0.5 * obs_w + contour_gap;
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.length = obs_l;
+  obstacle.width = obs_w;
+  // rear≈3.0 < ego_front, front≈13 → lon overlap.
+  obstacle.x = 8.0;
+  obstacle.y = y;
+  obstacle.heading = 0.0;
+  obstacle.is_static = true;
+  obstacle.vx = 0.0;
+  obstacle.vy = 0.0;
+  obstacle.vel_y_rel = 0.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = y;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.ttc_sec = 0.0;
+  return obstacle;
+}
+
+// Cut-out (lon overlap + ego much faster + low target lat speed): ContourGap
+// above confirm band → Path A and Path B IMMINENT demoted to WARNING.
+// Includes 0.44 (in (0.3, 0.50], formerly occupancy-only IMMINENT).
+void TestCutoutBufferedCollDemotesWithoutActualContourRisk() {
+  auto config = MakeConfig();
+  const double front = config.ego_geometry.ego_front_offset_m;
+  const double obs_l = 10.0;
+
+  for (const double contour_gap : {0.44, 0.55, 0.6}) {
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    WorldModelObstacle obstacle = MakeCutoutSideCollObstacle(5641, contour_gap);
+    AddProcessed(&frame, obstacle);
+
+    ExpectTrue(front > (obstacle.x - 0.5 * obs_l) &&
+                   (obstacle.x + 0.5 * obs_l) > front,
+               "fixture must have lon overlap");
+    ExpectTrue(RunTimes(&task, &frame, 3), "cut-out buffered coll demote execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "cut-out ContourGap>0.3 demotes Path A/B to WARNING");
+  }
+}
+
+// Same cut-out geometry with ContourGap <= 0.3: side-coll may keep IMMINENT.
+void TestCutoutBufferedCollKeepsImminentWithActualContourRisk() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle = MakeCutoutSideCollObstacle(5642, 0.3);
+  obstacle.collision_info.ttc_sec = 0.45;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "cut-out ContourGap<=0.3 execute");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "cut-out with ContourGap<=0.3 keeps IMMINENT");
+}
+
+// Lon overlap but similar speed: not cut-out → side-coll IMMINENT even if
+// ContourGap > 0.3.
+void TestLonOverlapSameSpeedKeepsSideCollImminent() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  frame.mutable_ego_model()->state.speed_mps = 5.0;
+  WorldModelObstacle obstacle = MakeCutoutSideCollObstacle(5643, 0.6);
+  obstacle.is_static = false;
+  obstacle.history_speed_mps = 5.0;
+  obstacle.vx = 5.0;
+  obstacle.vy = 0.0;
+  obstacle.collision_info.ttc_sec = 0.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "same-speed overlap execute");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "same-speed lon overlap is not cut-out; side-coll stays IMMINENT");
+}
+
+// Lon overlap but target laterally fast: not cut-out → side-coll IMMINENT.
+void TestLonOverlapHighLatSpeedKeepsSideCollImminent() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle = MakeCutoutSideCollObstacle(5644, 0.6);
+  obstacle.is_static = false;
+  obstacle.history_speed_mps = 0.0;
+  SetLatRates(&obstacle, -1.0);  // |lat| > cutout_max_obs_lat_speed_mps
+  obstacle.collision_info.ttc_sec = 0.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "high-lat overlap execute");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "high target lat speed is not cut-out; side-coll stays IMMINENT");
 }
 
 void TestSideCollisionCriticalBandRaisesCritical() {
@@ -1974,6 +2162,11 @@ int main(int argc, char** argv) {
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
   }
   deepway::safety_guardian::TestOccupancyNeedsLongitudinalOverlap();
+  deepway::safety_guardian::TestHighRiskForwardBandOccupancy();
+  deepway::safety_guardian::TestCutoutBufferedCollDemotesWithoutActualContourRisk();
+  deepway::safety_guardian::TestCutoutBufferedCollKeepsImminentWithActualContourRisk();
+  deepway::safety_guardian::TestLonOverlapSameSpeedKeepsSideCollImminent();
+  deepway::safety_guardian::TestLonOverlapHighLatSpeedKeepsSideCollImminent();
   if (argc > 1 && std::string(argv[1]) == "--gap-only") {
     deepway::safety_guardian::TestGapUpgradeWithoutClosingSpeed();
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;

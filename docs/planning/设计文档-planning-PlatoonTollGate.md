@@ -66,6 +66,7 @@
 | `non_etc_barrier_lowered_seen` | `bool` | 驻停期间出现过落杆，按人工缴费计时（只置位不复位） |
 | `non_etc_barrier_raised_start_time` | `double` | 收费杆持续抬起的起始时刻（s），落杆时清空 |
 | `non_etc_stop_finished` | `bool` | 本次收费站驻停已完成，可放行 |
+| `non_etc_restop_offset` | `double` | 放行后又看到落杆时的就近停车位（车头相对停止线，正值为越过），复位时清空 |
 
 另外缓行阶段每帧开头强制写 `lane_break_decider_status = FOLLOW`。
 
@@ -169,6 +170,8 @@
 
 | # | 条件 | 返回 | 副作用 |
 |---|---|---|---|
+| 0 | 非 ETC、非 `CREEP`：已放行（`non_etc_stop_finished`，或没在重新停车且 `HasPassedStopTarget()`），且 `barrier_lowered`，且车头在停止线后 4m（`kNonEtcBarrierZone`）以内 | 不返回，继续往下 | 清空驻停状态，记 `non_etc_restop_offset` = 车头 + max(0.5m, v²/2) − 停止线，`barrier_lowered_seen` 置位 |
+| 0' | 非 ETC 且 `non_etc_restop_offset` 已置位 | 不返回 | 本帧 `stop_line_offset` 取 max(默认偏移, 重新停车位)，停车墙和越线判定都按它 |
 | 1 | `force_creep`（领航车 `CREEP`）或 `HasPassedStopTarget()` | `false` 放行 | 清空非 ETC 驻停状态 |
 | 2 | `is_etc` | `barrier_lowered` | 清空非 ETC 驻停状态 |
 | 3 | `non_etc_stop_finished`（本次已驻停完成） | `false` 放行 | — |
@@ -199,6 +202,8 @@ barrier_raised_time    = now - non_etc_barrier_raised_start_time   （落杆时�
 | 落杆，第 18s 抬起 | 23s | 抬杆持续 5s |
 | 落杆，第 30s 抬起 | 35s | 抬杆持续 5s |
 | 落杆且持续不抬起 | **不起步** | 需领航车 `CREEP` |
+
+**放行后重新停车**（第 0 行）：杆被前车挡住或漏检时按抬杆处理，驻停 5s 就会放行。起步后车头还没过收费杆（停止线后 4m 内）又看到落杆，就在车头前方 max(0.5m, v²/2) 处就近停车，之后按「见过落杆」重新等满 20s + 抬杆 5s（L4-43440）。重新停车进行中不重算停车位，否则停车位每帧跟着车前移、停不下来（同 5.4）。
 
 ### 4.3 TOLL_GATE_CREEP_STAGE
 
@@ -340,15 +345,16 @@ front_edge_final = stop_point_s - 5.0 = stop_line_s + stop_line_offset
 ETC 需要越过停止线停车，若沿用「只搜索车头前方停止线」的逻辑，越线后会立刻丢失目标。搜索窗口按停车偏移动态放宽：
 
 ```
-back_search_distance = max(kBackSearchDistance(1.0), stop_line_offset + kBackSearchBuffer(2.5))
+keep_behind          = is_etc ? stop_line_offset : kNonEtcBarrierZone(4.0)
+back_search_distance = max(kBackSearchDistance(1.0), keep_behind + kBackSearchBuffer(2.5))
 ```
 
 | 收费模式 | 后向搜索距离 |
 |---|---|
 | ETC | max(1.0, 2.2+2.5) = **4.7 m** |
-| 非 ETC | max(1.0, -0.64+2.5) = **1.86 m** |
+| 非 ETC | max(1.0, 4.0+2.5) = **6.5 m** |
 
-ETC 停在 +2.2m 时停止线仍在窗口内（2.2 < 4.7），可持续维持停车墙。
+ETC 停在 +2.2m 时停止线仍在窗口内（2.2 < 4.7），可持续维持停车墙。非 ETC 过了停止线、到收费杆前还可能重新停车，窗口放到 6.5m，车头在停止线后 4m 内停住时停止线仍找得到。
 
 ### 5.3 越线判定缓冲
 
@@ -361,7 +367,7 @@ ETC 停在 +2.2m 时停止线仍在窗口内（2.2 < 4.7），可持续维持停
 
 撤停车决策必须看目标停车位：ETC 目标在线后 2.2m，若只看停止线，车头过 +1.0m 就放行，落杆时停不到 +2.2m。非 ETC 目标在线前，max 取停止线，阈值仍是 +1.0m。
 
-「已通过」的可观测窗口：ETC `(3.2m, 4.7m]`，非 ETC `(1.0m, 1.86m]`。窗口漏判不影响下一个收费站——入场景时会整体清空状态。
+「已通过」的可观测窗口：ETC `(3.2m, 4.7m]`，非 ETC `(1.0m, 6.5m]`。窗口漏判不影响下一个收费站——入场景时会整体清空状态。
 
 ### 5.4 匀减速停车点的跨帧缓存
 
@@ -391,6 +397,7 @@ ETC 停在 +2.2m 时停止线仍在窗口内（2.2 < 4.7），可持续维持停
 | 4 | 依赖地图停止线 | `roadmark_type == 301` 缺失时既不入场景也不建停车墙，退化为普通跟车 |
 | 5 | 停车位置精度 | 非 ETC 目标 0.64m 余量较小，实车控制误差可能导致压线 |
 | 6 | 收费杆误报落杆 | 判据偏向放行，但若感知在自车已越过停止线后误报落杆，会触发就近停车 |
+| 7 | 杆被遮挡时先放行 | 非 ETC 驻停期间杆被前车挡住或漏检，5s 后放行，靠第 4.2 节「放行后重新停车」兜底；车头过停止线 4m 后不再管，收费杆离停止线更远时兜不住 |
 
 ---
 
@@ -406,6 +413,7 @@ ETC 停在 +2.2m 时停止线仍在窗口内（2.2 < 4.7），可持续维持停
 | `Toll gate non-ETC: start waiting` | 非 ETC 停稳，驻停计时开始 |
 | `Toll gate non-ETC stopped_time` | 驻停时长/要求、抬杆持续时长/要求、落杆锁存 |
 | `Toll gate non-ETC: stop finished` | 驻停完成放行 |
+| `Toll gate non-ETC: barrier lowered after release` | 放行后又看到落杆，重新停车位（相对停止线）、车头相对停止线、车速 |
 | `Create stop wall for toll gate` | 停车墙 id、停止线 s、偏移、`stop_distance` |
 | `ETC lane, ego passed stop line` | ETC 越线限速生效 |
 | `need_stop_at_stop_line_` | 停车阶段本帧停车决策 |

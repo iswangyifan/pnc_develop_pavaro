@@ -57,6 +57,7 @@ void MultiCandiTrajOptimizer::Reset() {
   approaching_frames_.clear();
   approaching_speed_.clear();
   track_ages_.clear();
+  slow_overtakers_.clear();
   path_speed_post_optimizer_.Reset();
 }
 
@@ -476,6 +477,7 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
   std::vector<std::vector<ConstraintProjection::StepBoundInfo>> step_bounds(num);
   std::vector<std::vector<ConstraintProjection::ObstacleBoundInfo>> obstacle_bounds(num);
   std::vector<uint8_t> success(num, 0);
+  std::vector<std::vector<std::string>> slow_ids(num);
   // 被出口检查拒绝的解，候选全被拒时从中选制动最强的
   std::vector<std::vector<State>> rejected_states(num);
   std::vector<std::vector<Control>> rejected_controls(num);
@@ -499,11 +501,13 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
         solver.SetClosingVehicles(&closing_speed_);
         solver.SetApproachingVehicles(&approaching_speed_);
         solver.SetTrackAges(&track_ages_);
+        solver.SetSlowOvertakers(&slow_overtakers_);
         solver.set_use_consistency(use_consistency);
         success[i] = static_cast<uint8_t>(
             solver.Solve(init_state_, u_prev_init, candidate.controls,
                          candidate.reference, frame, candidate.ref_line_info,
                          &states[i], &controls[i]));
+        slow_ids[i] = solver.slow_overtakers();
         if (success[i]) {
           step_bounds[i] = solver.GetStepBounds();
           obstacle_bounds[i] = solver.GetObstacleBounds();
@@ -525,6 +529,10 @@ bool MultiCandiTrajOptimizer::SolveCandidates(
   }
   for (auto& task : tasks) {
     task.get();
+  }
+  slow_overtakers_.clear();
+  for (const auto& ids : slow_ids) {
+    slow_overtakers_.insert(ids.begin(), ids.end());
   }
 
   if (std::none_of(success.begin(), success.end(),

@@ -63,6 +63,7 @@ class PlatoonInstruction {
   std::vector<ActiveHorn> active_horns_;
   bool leader_horn_on_ = false;         // 上一帧领航车是否在鸣笛
   double leader_horn_start_ts_ = -1.0;  // 领航车本次开始鸣笛的时刻
+  double v2v_lost_extra_time_headway_ = 0.0;  // V2V 断开加的时距，逐帧渐变
  private:
   PlatoonInstruction() {}
   DECLARE_SINGLETON(PlatoonInstruction)

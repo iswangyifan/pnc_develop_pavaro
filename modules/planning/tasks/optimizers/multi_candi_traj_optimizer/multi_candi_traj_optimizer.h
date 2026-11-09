@@ -183,6 +183,8 @@ class MultiCandiTrajOptimizer : public Task {
   std::unordered_map<std::string, int> approaching_frames_;
   ApproachingVehicles approaching_speed_;
   TrackAges track_ages_;
+  // 上一帧任一候选判守位超车的慢车，SolveCandidates 末尾刷新
+  SlowOvertakers slow_overtakers_;
 
   // 当前帧最优候选的约束边界数据，用于可视化
   std::vector<ConstraintProjection::StepBoundInfo> last_step_bounds_;

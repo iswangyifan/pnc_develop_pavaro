@@ -1241,6 +1241,22 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
     }
   }
 
+  // Cap the followed social vehicle's feed-forward acc by the lead speed, same as OtherAgents propagates it
+  // (the first step still holds the uncapped estimate).
+  const double lead_sim_v = LeadSimSpeed();
+  if (lead_sim_v >= 0.0) {
+    const std::string lead_id = LeadVehicle::Instance()->obstacle_ptr()->id();
+    for (auto* lead_pair : {&leading_vehicle, &second_lead}) {
+      if (lead_pair->first.empty() || lead_pair->first == lead_id) continue;
+      const double capped_acc = CapAccByLeadSpeed(lead_pair->second(1), lead_pair->second(2), lead_sim_v, dt);
+      if (FLAGS_enable_eudm_debug_print && capped_acc < lead_pair->second(2)) {
+        AINFO << "[EUDM/ForwardSim] CAP_BY_LEAD id=" << lead_pair->first << " v=" << lead_pair->second(1)
+              << " acc=" << lead_pair->second(2) << " -> " << capped_acc << " lead_v=" << lead_sim_v;
+      }
+      lead_pair->second(2) = capped_acc;
+    }
+  }
+
   // First forward-sim step of this scenario: the ego trajectory holds only the stitching point (the push happens
   // at the end of this function), so this is also "the first CACC solve from planning_start_point".
   const bool is_ego_first_step = scenario->ego_trajectory_size() == 1;
@@ -1482,6 +1498,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
   idm_params.set_min_safe_distance(9.0);
   idm_params.set_acceleration_exponent(4.0);
   PurePursuitConfigs pp_params = config_.pp_params();
+  // Read the lead speed before any agent moves, so the update order below does not matter.
+  const double lead_sim_v = LeadSimSpeed();
 
   // Pre-build obstacle_id → key_obstacles index map to avoid O(N) linear searches in the inner obstacle loop
   // (perception_acc lookup,add_trajectory, etc.).
@@ -1784,6 +1802,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
             // If the obstacle was (nearly) stationary at the start of the simulation, it must not be accelerated in the
             // forward simulation: clamp the acceleration at 0 while still allowing deceleration.
             if (obst_info.init_v < 0.1) { follow_acc = std::min(follow_acc, 0.0); }
+            // Do not extrapolate a brief speed-up over the whole horizon: stay within the lead speed.
+            follow_acc = CapAccByLeadSpeed(obst_info.pt.v(), follow_acc, lead_sim_v, sim_dt);
           }
         }
         if (!follow_path.empty()) {

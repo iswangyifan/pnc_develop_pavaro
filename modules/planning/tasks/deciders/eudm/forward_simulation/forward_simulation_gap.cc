@@ -60,8 +60,8 @@ std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(Frame*
   if (action.lat_action() == EudmLatAction::LANE_CHANGE_RIGHT) return frame->GetRightReferenceLineInfo();
   if (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
     // Follow mode: if ego is changing lanes, use the lane in the direction of the lead vehicle's lane change.
-    // const pnc::Vec2d start_xy(plannig_start_point_.path_point().x(), plannig_start_point_.path_point().y());
-    const pnc::Vec2d start_xy(pnc::TruckStateProvider::tractor_x(), pnc::TruckStateProvider::tractor_y());
+    const pnc::Vec2d start_xy(plannig_start_point_.path_point().x(), plannig_start_point_.path_point().y());
+    // const pnc::Vec2d start_xy(pnc::TruckStateProvider::tractor_x(), pnc::TruckStateProvider::tractor_y());
     pnc::TurnSignal lc_dir = LeadVehicle::Instance()->lane_change_direction();
     if (lc_dir == pnc::TurnSignal::TURN_LEFT) return ReachableGapLane(frame->GetLeftReferenceLineInfo(), start_xy);
     if (lc_dir == pnc::TurnSignal::TURN_RIGHT) return ReachableGapLane(frame->GetRightReferenceLineInfo(), start_xy);
@@ -113,16 +113,16 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
                                 : pnc::TruckHelper::TractorBox(ego_step_pt.path_point());
 
   // 自车盒：侧向 gap 后车候选、同侧判定与加塞条件 A/B 共用，不再各分支重复构造。
-  // const pnc::Box2d ego_start_box = pnc::TruckStateProvider::is_trailer_jointed()
-  //                                ? pnc::TruckHelper::TractorTrailerBox(plannig_start_point_.path_point())
-  //                                : pnc::TruckHelper::TractorBox(plannig_start_point_.path_point());
-  pnc::PathPoint ego_start_pp_real;
-  ego_start_pp_real.set_x(pnc::TruckStateProvider::tractor_x());
-  ego_start_pp_real.set_y(pnc::TruckStateProvider::tractor_y());
-  ego_start_pp_real.set_theta(pnc::TruckStateProvider::tractor_heading());
   const pnc::Box2d ego_start_box = pnc::TruckStateProvider::is_trailer_jointed()
-                                 ? pnc::TruckHelper::TractorTrailerBox(ego_start_pp_real)
-                                 : pnc::TruckHelper::TractorBox(ego_start_pp_real);
+                                 ? pnc::TruckHelper::TractorTrailerBox(plannig_start_point_.path_point())
+                                 : pnc::TruckHelper::TractorBox(plannig_start_point_.path_point());
+  // pnc::PathPoint ego_start_pp_real;
+  // ego_start_pp_real.set_x(pnc::TruckStateProvider::tractor_x());
+  // ego_start_pp_real.set_y(pnc::TruckStateProvider::tractor_y());
+  // ego_start_pp_real.set_theta(pnc::TruckStateProvider::tractor_heading());
+  // const pnc::Box2d ego_start_box = pnc::TruckStateProvider::is_trailer_jointed()
+  //                                ? pnc::TruckHelper::TractorTrailerBox(ego_start_pp_real)
+  //                                : pnc::TruckHelper::TractorBox(ego_start_pp_real);
 
   // 领航车 id：从单例取一次，阻挡车查找与后续 gap front 分派共用。
   std::string lead_id;
@@ -562,20 +562,21 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
       const double lead_to_cut_in = lead_s - cut_in_sl_on_target.end_s();
       const double lead_v = LeadVehicle::Instance()->speed();
       // 紧贴判定：所需间距 = 自车长度 +〔基准距离（2m）+ 0.5s × 加塞车速 + 2s × 间隙拉开速率（加塞车速差 − 领航）〕× reassign_lambda。
-      const double tight_gap_needed = ego_start_box.length() + (2.0 + 0.5 * cut_in_obst->pt.v() +
+      const double tight_gap_needed = ego_step_box.length() + (2.0 + 0.5 * cut_in_obst->pt.v() +
                                       2.0 * std::max(0.0, cut_in_obst->pt.v() - lead_v)) * reassign_lambda;
       const bool cut_in_behind_lead = lead_to_cut_in > -1.0 && lead_to_cut_in < tight_gap_needed;
 
       // 条件 B：自车比加塞车落后很多且追不动（落后距离超过追赶能力折算后的阈值）。
       SLBoundary ego_box_sl_on_target;
       double ego_to_cut_in = std::numeric_limits<double>::max();
-      const bool ego_init_on_target_ok =
-          ego_target_ref_line->reference_line().GetSLBoundaryFast(ego_start_box, &ego_box_sl_on_target, ego_s);
-      if (ego_init_on_target_ok) { 
+      const bool ego_on_target_ok =
+          ego_target_ref_line->reference_line().GetSLBoundaryFast(ego_step_box, &ego_box_sl_on_target, ego_s);
+      if (ego_on_target_ok) { 
         ego_to_cut_in = cut_in_sl_on_target.end_s() - ego_box_sl_on_target.start_s(); 
       }
-      // 落后很多判定：所需间距 = 自车半长 + 加塞车半长 + 〔基准距离（5m）+ 1s × 自车车速 + 2s × 追赶能力（自车 − 加塞车速差）〕/ reassign_lambda。
-      const double far_behind_needed = ego_start_box.length() + cut_in_obst->length + (5.0 + plannig_start_point_.v() +
+      // 落后很多判定：所需间距 = 自车全长 + 加塞车全长（即加塞车整体越过自车车头）+ 〔基准距离（5m）+ 1s × 自车车速
+      // + 2s × 追赶能力（自车 − 加塞车速差）〕/ reassign_lambda。自车长/间距均取 ego_step_box，与上面的 ego_to_cut_in 同盒同时间基。
+      const double far_behind_needed = ego_step_box.length() + cut_in_obst->length + (5.0 + plannig_start_point_.v() +
                                        2.0 * std::max(0.0, plannig_start_point_.v() - cut_in_obst->pt.v())) / reassign_lambda;
       const bool far_behind_cut_in = ego_to_cut_in > far_behind_needed;
 
@@ -587,7 +588,7 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
       // 再与自车车头到领航车车尾的距离取大（阻挡车比领航车更远时它决定不了自车能否追上加塞车）。
       double slow_blocker_reach = reassign_lambda * (10.0 + plannig_start_point_.v() +
                                   2.0 * std::max(0.0, plannig_start_point_.v() - local_blocker.v));
-      if (ego_init_on_target_ok) {
+      if (ego_on_target_ok) {
         slow_blocker_reach = std::max(slow_blocker_reach, lead_s - ego_box_sl_on_target.end_s());
       }
       if (!local_blocker.id.empty() && local_blocker.longi <= slow_blocker_reach && 
@@ -597,26 +598,20 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
         ego_lane_slow_longi = local_blocker.longi;
       }
 
-      // 追及判定 flag 默认为启发式（B：自车落后加塞车很多且追不动 || C：自车车道前方不远处有比加塞车更慢的阻挡慢车）
-      bool cannot_catch_cut_in = far_behind_cut_in || !slow_id.empty();
+      // 追及判定 flag 默认为启发式（B：自车落后加塞车很多且追不动 || C：自车车道前方不远处有比加塞车更慢的阻挡慢车，且加塞车已整体超越自车）
+      bool cannot_catch_cut_in = far_behind_cut_in || (!slow_id.empty() && 
+                                 ego_to_cut_in > ego_step_box.length() + cut_in_obst->length);
 
       // 追不上与否由运动学追及判定（GapCutInCatchUpInfeasible）给出：剩余仿真时间内自车（考虑自车车道前方慢车压速）能否追到与加塞车并排
       if (cut_in_behind_lead && FLAGS_enable_eudm_gap_catchup_gate) {
-        double catchup_gap_now = 0.0;
-        double catchup_remaining = 0.0;
-        SLBoundary ego_now_sl_on_target;
-        if (ego_target_ref_line->reference_line().GetSLBoundaryFast(ego_step_box, &ego_now_sl_on_target, ego_s)) {
-          // 当前时刻加塞车前缘(end_s)到自车后缘(start_s)的纵向距离（目标车道坐标系）。
-          catchup_gap_now = std::max(0.0, cut_in_sl_on_target.end_s() - ego_now_sl_on_target.start_s());
-        }
         // 剩余仿真时间 = 整个动作序列结束时刻 − 当前仿真时刻。
-        catchup_remaining = std::max(0.0, sim_horizon_end_time_ - ego_step_pt.relative_time());
-        // 阻挡慢车速度与其纵向距离（无阻挡传 -1 / 0）：运动学判定内自车终点位置被限制在“慢车按其速度推进后的终点位置 − 安全距离”以内。
-        const double catchup_pos_error = catchup_gap_now;
+        const double catchup_remaining = std::max(0.0, sim_horizon_end_time_ - ego_step_pt.relative_time());
         const double catchup_block_v = !slow_id.empty() ? ego_lane_slow_v : -1.0;
         const double catchup_block_dist = !slow_id.empty() ? ego_lane_slow_longi : 0.0;
-        cannot_catch_cut_in = GapCutInCatchUpInfeasible(*cut_in_obst, catchup_pos_error, far_behind_needed, 
-                              ego_step_pt.v(), catchup_remaining, catchup_block_v, catchup_block_dist, scenario);
+        const double catchup_gap_now = ego_on_target_ok ? std::max(0.0, ego_to_cut_in) : 0.0;
+        cannot_catch_cut_in = GapCutInCatchUpInfeasible(*cut_in_obst, catchup_gap_now, far_behind_needed, 
+                                                        ego_step_pt.v(), catchup_remaining, catchup_block_v, 
+                                                        catchup_block_dist, scenario);
       }
 
       // 最终判断：加塞车紧贴领航车后方 && 追不上加塞车
@@ -641,11 +636,14 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
         gap_rear_id->clear();
         if (!new_rear_id.empty()) *gap_rear_id = new_rear_id;
         cut_in_front_reassigned = true;
+        // 改判结论 + 判据实测/阈值成对：A 紧贴（<tight），B 落后很多（>far），C 已整体超越（eci 超过自车长+车长，需 slow 非空）。
         AINFO << "[EUDM/ForwardSim] FindGap: CUTIN_FRONT_REASSIGN front " << lead_id << " -> " << cut_in_id
-              << " lead_to_cut_in=" << lead_to_cut_in << " cut_in_v=" << cut_in_obst->pt.v() << " lead_v=" << lead_v
-              << " ego_to_cut_in=" << ego_to_cut_in << " slow_id=" << (slow_id.empty() ? "none" : slow_id)
-              << " slow_v=" << ego_lane_slow_v << " pressure=" << pressure << " lean=" << reassign_lambda
-              << " new_rear=" << (new_rear_id.empty() ? "none" : new_rear_id);
+              << " new_rear=" << (new_rear_id.empty() ? "none" : new_rear_id)
+              << " | A l2ci=" << lead_to_cut_in << "<" << tight_gap_needed
+              << " | B e2ci=" << ego_to_cut_in << ">" << far_behind_needed
+              << " | slow=" << (slow_id.empty() ? "none" : slow_id)
+              << " | ci_v=" << cut_in_obst->pt.v() << " lead_v=" << lead_v
+              << " p=" << pressure << " lean=" << reassign_lambda;
       }
     }
   }
@@ -954,10 +952,13 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     ego_end_s = ego_sl_boundary.end_s();
   }
 
+  // 后车在目标道坐标系上的投影盒（跨道后车用其投影，否则用本车道盒）：无后车时为 nullptr，所有使用处均先判空。
+  const SLBoundary* rear_sl = nullptr;
   double s_r = -std::numeric_limits<double>::max();
   double s_dot_r = 0.0;
   if (rear_obst) {
-    s_r = rear_obst_on_different_lane ? rear_obst_sl_on_target.end_s() : rear_obst->sl_boundary.end_s();
+    rear_sl = rear_obst_on_different_lane ? &rear_obst_sl_on_target : &rear_obst->sl_boundary;
+    s_r = rear_sl->end_s();
     s_dot_r = rear_obst->pt.v();
   }
 
@@ -1003,16 +1004,16 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     double init_pos_error = 0.0;
     {
       // Build ego box from the real ego pose (tractor rear axle) and project onto the target reference line to get its start_s.
-      // pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
-      //                    ? pnc::TruckHelper::TractorTrailerBox(plannig_start_point_.path_point())
-      //                    : pnc::TruckHelper::TractorBox(plannig_start_point_.path_point());
-      pnc::PathPoint ego_pp_start;
-      ego_pp_start.set_x(pnc::TruckStateProvider::tractor_x());
-      ego_pp_start.set_y(pnc::TruckStateProvider::tractor_y());
-      ego_pp_start.set_theta(pnc::TruckStateProvider::tractor_heading());
       pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
-                         ? pnc::TruckHelper::TractorTrailerBox(ego_pp_start)
-                         : pnc::TruckHelper::TractorBox(ego_pp_start);
+                         ? pnc::TruckHelper::TractorTrailerBox(plannig_start_point_.path_point())
+                         : pnc::TruckHelper::TractorBox(plannig_start_point_.path_point());
+      // pnc::PathPoint ego_pp_start;
+      // ego_pp_start.set_x(pnc::TruckStateProvider::tractor_x());
+      // ego_pp_start.set_y(pnc::TruckStateProvider::tractor_y());
+      // ego_pp_start.set_theta(pnc::TruckStateProvider::tractor_heading());
+      // pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
+      //                    ? pnc::TruckHelper::TractorTrailerBox(ego_pp_start)
+      //                    : pnc::TruckHelper::TractorBox(ego_pp_start);
       SLBoundary ego_sl_on_target;
       if (target_lane_ref_line->reference_line().GetSLBoundaryFast(ego_box, &ego_sl_on_target)) {
         init_pos_error = ego_sl_on_target.start_s() - rear_init_end_s;
@@ -1126,8 +1127,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     };
 
     // Determine whether rear_obst is longitudinally ahead of ego.
-    const bool rear_obst_ahead = rear_obst != nullptr &&
-        (rear_obst_on_different_lane ? rear_obst_sl_on_target.end_s() : rear_obst->sl_boundary.end_s()) > ego_start_s;
+    const bool rear_obst_ahead = rear_sl != nullptr && rear_sl->end_s() > ego_start_s;
     const double lat_offset_large = rear_obst_ahead ? (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.2)
                                                     : (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_width / 2 + 0.2);
     const double lat_offset_small = rear_obst_ahead ? (ego_sl.l() > 0 ? 1.0 : -1.0) * (lane_half_width + ego_lane_half_width - 0.4)
@@ -1135,48 +1135,40 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     // 紧急并入时即使 gap 判为不可入，也保持小偏移等待：更贴近目标道，缩短后续并入的横向距离。
     const double lat_offset_hold = urgent_cut_in ? lat_offset_small : lat_offset_large;
 
+    // “不可入”拆成三组，各自只要求自己依赖的车存在（drifting 是后车让行豁免，只与后车组共存）：
+    //  front_blocking：自车车头与前车的动态安全距离不足（ego_end_s > s_tf），无后车时也要拦（改判后新 front 正在超自车的场景）；
+    //  rear_blocking：后车动态间距不足（s_tr 超过自车后缘），或初始快照贴近且更快 / 初始间距不够；
+    //  gap_blocking：前后车之间的洞放不下自车（gap_too_small），两边都要有。
+    const bool front_blocking = front_obst != nullptr && ego_end_s > s_tf;
+    const bool rear_guard = rear_obst != nullptr && !rear_obst_drifting_away();
+    const bool rear_blocking = rear_guard && (s_tr > ego_start_s || rear_too_close_and_faster || init_pos_error < s_safe_init);
+    const bool gap_blocking = rear_guard && front_obst != nullptr && gap_too_small;
+
+    // 后车的“侧后方余量”：后车盒整体位于自车盒左/右侧（含 eps_l 容差）且纵向已在自车后缘之后时，取该横向间隙；其余情形为 0。
+    double rear_behind_clearance = 0.0;
+    if (rear_guard && rear_sl != nullptr && ego_start_s > s_r) {
+      if (rear_sl->start_l() - eps_l > ego_sl_boundary.end_l() && ego_sl_boundary.end_l() < 0) {
+        rear_behind_clearance = rear_sl->start_l() - ego_sl_boundary.end_l();
+      } else if (rear_sl->end_l() + eps_l < ego_sl_boundary.start_l() && ego_sl_boundary.start_l() > 0) {
+        rear_behind_clearance = ego_sl_boundary.start_l() - rear_sl->end_l();
+      }
+    }
+
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] ApplyGap: CONDS entered=" << ego_entered_target_lane
-            << " rear=" << (rear_obst != nullptr)
-            << " drifting=" << rear_obst_drifting_away()
-            << " A(s_tr>ego_start_s)=" << (s_tr > ego_start_s)
-            << " B(gap_too_small)=" << gap_too_small
-            << " C(ego_end_s>s_tf)=" << (ego_end_s > s_tf)
-            << " D(rear_too_close_and_faster)=" << rear_too_close_and_faster
-            << " E(ipe<s_safe_init)=" << (init_pos_error < s_safe_init);
+            << " F=" << front_blocking << " R=" << rear_blocking << " G=" << gap_blocking
+            << " | s_f=" << s_f << " s_tf=" << s_tf << " ego[" << ego_start_s << "," << ego_end_s << "]"
+            << " s_r=" << s_r << " s_tr=" << s_tr << " ipe=" << init_pos_error
+            << " v=" << ego_v << " lam=" << gap_lambda << " rbc=" << rear_behind_clearance
+            << " | front=" << (front_obst != nullptr) << " too_close=" << (ego_end_s > s_tf)
+            << " rear=" << (rear_obst != nullptr) << " drifting=" << rear_obst_drifting_away()
+            << " too_near=" << (s_tr > ego_start_s)
+            << " close_faster=" << rear_too_close_and_faster << " init_close=" << (init_pos_error < s_safe_init)
+            << " narrow=" << gap_too_small;
     }
-    if (!ego_entered_target_lane && rear_obst != nullptr && !rear_obst_drifting_away() &&
-        (s_tr > ego_start_s || gap_too_small || ego_end_s > s_tf ||
-         rear_too_close_and_faster || init_pos_error < s_safe_init)) {
-      if ((rear_obst_on_different_lane ? rear_obst_sl_on_target.start_l() 
-                                       : rear_obst->sl_boundary.start_l()) - eps_l > ego_sl_boundary.end_l() &&
-          ego_sl_boundary.end_l() < 0 && ego_start_s > s_r) {
-        const double rear_obst_start_l = rear_obst_on_different_lane ? rear_obst_sl_on_target.start_l()
-                                                                     : rear_obst->sl_boundary.start_l();
-        const double lateral_gap = rear_obst_start_l - ego_sl_boundary.end_l();
-        if (lateral_gap > 0.7) {
-          *lat_track_offset = lat_offset_small;
-        } else {
-          *lat_track_offset = lat_offset_hold;
-        }
-      } else if ((rear_obst_on_different_lane ? rear_obst_sl_on_target.end_l()
-                 : rear_obst->sl_boundary.end_l()) + eps_l < ego_sl_boundary.start_l() &&
-                 ego_sl_boundary.start_l() > 0 && ego_start_s > s_r) {
-        const double rear_obst_end_l = rear_obst_on_different_lane ? rear_obst_sl_on_target.end_l() 
-                                                                   : rear_obst->sl_boundary.end_l();
-        const double lateral_gap = ego_sl_boundary.start_l() - rear_obst_end_l;
-        if (lateral_gap > 0.7) {
-          *lat_track_offset = lat_offset_small;
-        } else {
-          *lat_track_offset = lat_offset_hold;
-        }
-      } else if (ego_start_s <= s_tr) {
-        *lat_track_offset = lat_offset_hold;
-      } else if (rear_too_close_and_faster || init_pos_error < s_safe_init) {
-        *lat_track_offset = lat_offset_hold;
-      } else {
-        *lat_track_offset = 0.0;
-      }
+    if (!ego_entered_target_lane && (front_blocking || rear_blocking || gap_blocking)) {
+      // 阻挡：侧后方有横向余量时用“更贴目标道”的小偏移，否则维持贴边等待（hold）。
+      *lat_track_offset = rear_behind_clearance > 0.7 ? lat_offset_small : lat_offset_hold;
     } else {
       // gap 判为可入（或已驶入目标道、无后车、后车已驶离）：贴边结束，回目标道中心完成并入。
       *lat_track_offset = 0.0;

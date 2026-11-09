@@ -1111,6 +1111,21 @@ bool ForwardSimulation::FindLeadVehicleOnBorrowPath(
   return found;
 }
 
+double ForwardSimulation::LeadSimSpeed() const {
+  if (!LeadVehicle::Instance()->is_valided() || LeadVehicle::Instance()->obstacle_ptr() == nullptr) return -1.0;
+  const std::string lead_id = LeadVehicle::Instance()->obstacle_ptr()->id();
+  for (const auto& kv : obstacle_groups_) {
+    for (const auto& obs : kv.second) {
+      if (obs.is_lead_vehicle && !obs.is_ego && obs.obst_id == lead_id) return obs.pt.v();
+    }
+  }
+  return -1.0;
+}
+
+double ForwardSimulation::CapAccByLeadSpeed(double v, double acc, double lead_v, double dt) {
+  if (acc <= 0.0 || lead_v < 0.0 || dt <= 0.0) return acc;
+  return std::min(acc, std::max(0.0, (lead_v - v) / dt));
+}
 
 }  // namespace planning
 }  // namespace deepway

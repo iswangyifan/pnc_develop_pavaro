@@ -9,6 +9,7 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <memory>
 #include "common/obstacle/obstacle.h"
@@ -104,6 +105,7 @@ struct ObstacleTreatment {
     kAheadFaster,  // 领先车头超过纵向余量、比自车快，前 3 s 不会被追上
     kNoRoom,  // 避让上限内留不出余量
     kFasterPass,  // 比自车快、余量让不开：让它先走，到前面再跟
+    kSlowOvertake,  // 比自车慢、余量让不开但净距够：守住横向位置超过去
     kCrossing,
     kNoGeometry,
     kNewTrack,  // 刚出现的目标，远端冲突先观察
@@ -130,6 +132,8 @@ struct ObstacleTreatment {
     double push_speed = 0.0;
     // 至多保持自车当前横向位置，不为补足余量向另一侧避让（L4-39285）
     bool stay = false;
+    // 墙所在的步路沿不多留：自车已在多留带内时，多留层会把车推向它（L4-43359）
+    bool no_edge_extra = false;
   };
 
   // 仅建侧向护栏：种子从侧面经过的步，净距不小于种子
@@ -187,6 +191,7 @@ struct ObstacleTreatment {
       case Reason::kAheadFaster: return "ahead_faster";
       case Reason::kNoRoom: return "no_room";
       case Reason::kFasterPass: return "faster_pass";
+      case Reason::kSlowOvertake: return "slow_overtake";
       case Reason::kCrossing: return "crossing";
       case Reason::kNoGeometry: return "no_geometry";
       case Reason::kNewTrack: return "new_track";
@@ -204,6 +209,9 @@ using ApproachingVehicles = std::unordered_map<std::string, double>;
 
 // 障碍物 id → 连续出现的帧数（含本帧）
 using TrackAges = std::unordered_map<std::string, int>;
+
+// 上一帧判 kSlowOvertake 的障碍物 id，用于净距门槛滞回
+using SlowOvertakers = std::unordered_set<std::string>;
 
 // 约束层的障碍物表示：本体凸轮廓 + 逐步预测 + 逐步碰撞多边形。感知给出的
 // 盒子已在 ObstacleSelector 中转为四个角点。

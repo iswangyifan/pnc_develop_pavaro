@@ -79,6 +79,19 @@ void WritePointList(const std::vector<DebugPoint2D>& points,
   *output << "]";
 }
 
+void WritePolygonList(
+    const std::vector<std::vector<DebugPoint2D>>& polygons,
+    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < polygons.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    WritePointList(polygons[i], output);
+  }
+  *output << "]";
+}
+
 void WriteFrenetFit(const FrenetFitDebug& fit, std::ostream* output) {
   *output << "{\"valid\":" << (fit.valid ? "true" : "false")
           << ",\"in_roi\":" << (fit.in_roi ? "true" : "false")
@@ -1503,6 +1516,8 @@ void WriteEgoPredictedTrajectorySamples(
     WriteNumber(sample.a, output);
     *output << ",\"tractor_polygon\":";
     WritePointList(sample.tractor_polygon, output);
+    *output << ",\"mirror_polygon\":";
+    WritePolygonList(sample.mirror_polygon, output);
     *output << ",\"trailer_valid\":"
             << (sample.trailer_valid ? "true" : "false")
             << ",\"trailer_polygon\":";
@@ -2377,6 +2392,8 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   }
   stream << ",\"polygon\":";
   WritePointList(frame.ego.polygon, &stream);
+  stream << ",\"mirror_polygon\":";
+  WritePolygonList(frame.ego.mirror_polygon, &stream);
   stream << ",\"hitch_point\":";
   if (frame.ego.hitch_point_valid) {
     WritePoint(frame.ego.hitch_point, &stream);

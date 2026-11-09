@@ -218,6 +218,7 @@ DEFINE_double(default_following_safe_distance, 10.0, "default following safe dia
 DEFINE_double(toll_gate_following_safe_distance_extra, 6.0, "extra following safe distance in toll gate scenario, m");
 DEFINE_double(min_following_time_headway, 0.6, "min following time headway, s");
 DEFINE_double(max_following_time_headway, 3.0, "max following time headway, s");
+DEFINE_double(v2v_lost_extra_time_headway, 1.0, "extra following time headway when V2V is lost, s");
 DEFINE_bool(use_leader_history_data, true, "use leader history trajectory");
 DEFINE_bool(use_quintic_curve_for_leader_vehicle, true, "use quintic curve for leader vehicle");
 DEFINE_bool(prioritize_follow_leader_reference_line_in_platoon, true, "prioritize following leader vehicle reference line in platoon pattern");
