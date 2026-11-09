@@ -23,9 +23,6 @@ LaneFollowDcpTree::LaneFollowDcpTree(
                           EudmLonAction::AGGRESSIVE,
                           EudmLonAction::CONSERVATIVE,
                           EudmLonAction::BORROW});
-      // lon_actions_.assign({EudmLonAction::MODERATE});
-                          //  EudmLonAction::AGGRESSIVE});
-                          //EudmLonAction::CONSERVATIVE});
     // lat_actions_.assign({EudmLatAction::LANE_KEEPING,
     //                       EudmLatAction::LANE_CHANGE_LEFT,
     //                       EudmLatAction::LANE_CHANGE_RIGHT});

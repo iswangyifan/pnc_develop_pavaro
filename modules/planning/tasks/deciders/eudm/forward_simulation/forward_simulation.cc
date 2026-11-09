@@ -109,6 +109,7 @@ int ForwardSimulation::lead_precomputed_step_index_ = 0;
 
 //Borrow
 std::vector<pnc::PathPoint> ForwardSimulation::borrow_path_;
+std::vector<pnc::Vec2d> ForwardSimulation::borrow_bezier_pts_;
 const ForwardSimulation::ObstacleInfo*
     ForwardSimulation::borrow_target_ = nullptr;
 std::string ForwardSimulation::borrow_target_id_;
@@ -123,6 +124,7 @@ ForwardSimulation::ForwardSimulation(const ForwardSimulationConfig& config, cons
   first_step_cut_in_active_.clear();
   first_step_cut_in_duration_.clear();
   borrow_path_.clear();
+  borrow_bezier_pts_.clear();
   borrow_target_id_.clear();
   borrow_lane_id_.clear();
   borrow_side_ = BorrowSide::kDirectlyBehind;
@@ -286,6 +288,7 @@ bool ForwardSimulation::SimulationInit(Frame* const frame) {
   leading_vehicle_faster_ = false;
   pedestrian_ahead_ = false;
   lat_track_offset_ = 0.0;
+  merge_away_excluded_ = false;
   borrow_target_ = nullptr;
   // Reset the per-lateral-behavior first-step processed flags so that each lateral behavior runs the if
   // (ego_trajectory_size() == 1) logic at most once in this planning cycle.
@@ -565,6 +568,7 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame, EudmScenario* con
 bool ForwardSimulation::SimulateOneFuture(Frame* const frame, Future* const future) {
   pedestrian_ahead_ = false;
   lat_track_offset_ = 0.0;
+  merge_away_excluded_ = false;
   braking_comfort_ = false;
   cut_in_active_ = false;
   cut_in_duration_ = 0.0;
@@ -640,6 +644,184 @@ bool ForwardSimulation::SimulateOneFuture(Frame* const frame, Future* const futu
   }
 
   return true;
+}
+
+
+bool ForwardSimulation::CanMergeAwayStaticLeading(
+    const CandidateTrajectoryPoint& initial_point, const std::string& gap_front_id,
+    const std::pair<std::string, LonState>& leading, const std::vector<pnc::PathPoint>* path_ptr) const {
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] CanMergeAwayStaticLeading= 1";
+  }
+  if (leading.first.empty() || gap_front_id.empty() || std::fabs(lat_track_offset_) >= 1e-6) return false;
+  const double v0 = initial_point.v();
+  if (v0 >= 10.0 || leading.second(1) > 0.2) return false;  // 仅自车速度 < 10m/s 时启用;动态 leading 不走本判据
+  if (LeadVehicle::Instance()->is_valided() && LeadVehicle::Instance()->obstacle_ptr() != nullptr &&
+      leading.first == LeadVehicle::Instance()->obstacle_ptr()->id()) return false;  // 领航永不忽略
+  const ObstacleInfo* obs = nullptr;
+  for (const auto& kv : obstacle_groups_) {
+    for (const auto& o : kv.second) {
+      if (!o.is_ego && o.obst_id == leading.first) { obs = &o; break; }
+    }
+    if (obs != nullptr) break;
+  }
+  if (obs == nullptr || !obs->is_static) return false;
+  const pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
+                                  ? pnc::TruckHelper::TractorTrailerBox(initial_point.path_point())
+                                  : pnc::TruckHelper::TractorBox(initial_point.path_point());
+  const double ch = std::cos(ego_box.heading());
+  const double sh = std::sin(ego_box.heading());
+  double lmin = std::numeric_limits<double>::max();
+  double lmax = -std::numeric_limits<double>::max();
+  for (const auto& pt : obs->bounding_box.corners()) {
+    const double lat = -(pt.x() - ego_box.center().x()) * sh + (pt.y() - ego_box.center().y()) * ch;
+    lmin = std::min(lmin, lat);
+    lmax = std::max(lmax, lat);
+  }
+  const double half_w = ego_box.width() * 0.5;
+  const double ov = std::max(0.0, std::min(half_w, lmax) - std::max(-half_w, lmin));
+  // 横向需脱离量:当前横向重叠宽度 + 判据裕度(仅用于调试/覆盖里程估计)。
+  const double dy_req = ov + 0.3;
+  const double d_rear = leading.second(0);  // lon 已是自车车头到障碍车尾的净距
+  if (d_rear <= 2.0) return false;
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] CanMergeAwayStaticLeading= 2";
+  }
+  // 期望路径扫掠检验:PP 沿 path_ptr 跟踪,路径上任一自车位姿与障碍 box 的净距
+  // 小于 margin 即判不可绕(静止障碍下碰撞仅取决于路径几何,时间变量消去)。
+  // path_ptr 由 ApplyGapBasedPlanning 生成,已含实际横移形状与曲率限制。
+  if (path_ptr == nullptr || path_ptr->size() < 2) return false;
+  const std::vector<pnc::PathPoint>& path = *path_ptr;
+
+  // 路径弧长表 + 路径曲率(用航向差/弧长差估计,与 PathPoint::theta 一致)。
+  std::vector<double> sacc(path.size(), 0.0);
+  for (size_t i = 1; i < path.size(); ++i) {
+    sacc[i] = sacc[i - 1] + std::hypot(path[i].x() - path[i - 1].x(),
+                                       path[i].y() - path[i - 1].y());
+  }
+  auto path_kappa = [&](const size_t idx) {
+    const size_t i0 = (idx == 0) ? 0 : idx - 1;
+    const size_t i1 = std::min(idx + 1, path.size() - 1);
+    const double ds = sacc[i1] - sacc[i0];
+    if (ds <= pnc::kMathEpsilon) return 0.0;
+    return pnc::NormalizeAngle(path[i1].theta() - path[i0].theta()) / ds;
+  };
+
+  // 探针推演:与真实推演(PropagateOneStep -> PurePursuitController +
+  // VehicleModel)同源的控制律,保证"预迭代轨迹"尽量贴近后续真实轨迹:
+  //   lookahead = ratio*v + min  (取 config_.pp_params(),与真实推演同一份配置;
+  //                              原实现写死 3v/20,与配置 1.5v/10 不一致)
+  //   delta     = atan(wb*k_ref) + atan((2*wb*sin(alpha-alpha_ref)) / d_look)
+  //               k_ref 为路径在投影点的曲率(前馈,去掉纯追踪的稳态内偏),
+  //               d_look 为到前视点的真实距离(原实现用标称 la 作分母)
+  //   theta    += v*tan(delta)/wb*dt   (运动学自行车,原实现直接积分曲率,
+  //                                      隐含无穷大转向速率)
+  // delta 限幅到车轮最大转角(tractor_config.max_steer_angle/steer_ratio)。
+  const PurePursuitConfigs& pp = config_.pp_params();
+  const pnc::TruckConfig& truck_config = pnc::TruckConfigProvider::GetConfig();
+  const double wb = wheel_base_ > pnc::kMathEpsilon
+                        ? wheel_base_
+                        : truck_config.tractor_config().wheel_base();
+  const double steer_ratio = truck_config.tractor_config().steer_ratio();
+  const double kMaxDelta =
+      (steer_ratio > pnc::kMathEpsilon)
+          ? std::min(0.7, truck_config.tractor_config().max_steer_angle() /
+                              steer_ratio * M_PI / 180.0)
+          : 0.63;
+  constexpr double kProbeMargin = 0.2;  // 自车 box 与障碍 box 的最小要求净距 (m)
+  const double v_probe = std::max(v0, 1.0);  // 静止起步工况同样能得出有效扫掠
+  const double dt_p = 0.2;                   // 与真实仿真同粒度(sim_time_step)
+
+  // 覆盖里程:必须越过静止障碍(自车车头已在其前方 d_rear 处,再加自车自身长度
+  // 与横移所需里程),否则探针"看不到"障碍会把冲突漏判成可绕。原实现固定 6s
+  // * 1m/s = 6m,远小于 13.5m 的组合车与约 20m 的变道里程,障碍车尾距参考点
+  // >=15m 时全部漏判。这里按里程收敛并留 45m 上限。
+  const double s_cover = std::min(sacc.back() + 2.0,
+                                  std::max(12.0, d_rear + 2.0 * ego_box.length()));
+  const int max_steps = std::min(400, static_cast<int>(s_cover / (v_probe * dt_p)) + 8);
+
+  auto proj_pts = [](const std::vector<pnc::Vec2d>& pts, double ux, double uy, double* lo, double* hi) {
+    *lo = std::numeric_limits<double>::max();
+    *hi = -std::numeric_limits<double>::max();
+    for (const auto& p : pts) {
+      const double q = p.x() * ux + p.y() * uy;
+      *lo = std::min(*lo, q);
+      *hi = std::max(*hi, q);
+    }
+  };
+  const double hl = ego_box.length() * 0.5, hw = ego_box.width() * 0.5;
+  const double th0 = initial_point.path_point().theta();
+  const pnc::Vec2d ref0(initial_point.path_point().x(), initial_point.path_point().y());
+  const pnc::Vec2d off0 = ego_box.center() - ref0;  // 参考点(后轴心)->组合 box 中心
+  const std::vector<pnc::Vec2d>& oc = obs->bounding_box.corners();
+  const double ob_h = obs->bounding_box.heading();
+  const bool probe_log = FLAGS_enable_eudm_debug_print;
+  double x = ref0.x(), y = ref0.y(), th = th0, s_e = 0.0;
+  size_t j = 0;   // 前视点索引
+  size_t j0 = 0;  // 投影点索引(基线,前馈/alpha_ref 用)
+  bool mergeable = true;
+  double min_gap = std::numeric_limits<double>::max();
+  for (int st = 0; st < max_steps && mergeable; ++st) {
+    const double la = std::max(pp.lookahead_dist_ratio() * v_probe,
+                               pp.min_lookahead_dist());
+    while (j0 + 1 < path.size() && sacc[j0 + 1] < s_e) ++j0;
+    j = std::max(j, j0);
+    while (j + 1 < path.size() && sacc[j + 1] < s_e + la) ++j;
+    const double dxp = path[j].x() - x;
+    const double dyp = path[j].y() - y;
+    const double d_look = std::hypot(dxp, dyp);
+    const double alpha = std::atan2(dyp, dxp) - th;
+    const double alpha_ref =
+        std::atan2(path[j].y() - path[j0].y(), path[j].x() - path[j0].x()) - path[j0].theta();
+    const double k_ref = path_kappa(j0);
+    double delta = std::atan(wb * k_ref);
+    if (d_look > pnc::kMathEpsilon) {
+      delta += std::atan2(2.0 * wb * std::sin(alpha - alpha_ref), d_look);
+    }
+    delta = pnc::Clamp(delta, -kMaxDelta, kMaxDelta);
+    th += v_probe * std::tan(delta) / wb * dt_p;
+    x += v_probe * std::cos(th) * dt_p;
+    y += v_probe * std::sin(th) * dt_p;
+    s_e += v_probe * dt_p;
+    const double ca = std::cos(th - th0), sa = std::sin(th - th0);
+    const double cx = x + off0.x() * ca - off0.y() * sa;
+    const double cy = y + off0.x() * sa + off0.y() * ca;
+    const double cc = std::cos(th), sst = std::sin(th);
+    std::vector<pnc::Vec2d> ec;
+    ec.reserve(4);
+    for (int q = 0; q < 4; ++q) {
+      const double sl = (q < 2) ? hl : -hl, sw = (q % 2 == 0) ? hw : -hw;
+      ec.emplace_back(cx + sl * cc - sw * sst, cy + sl * sst + sw * cc);
+    }
+    // SAT(带裕度):任一分离轴上净距 >= kProbeMargin 即认为安全;四轴都没有该
+    // 净距则判为冲突。注意原实现是"四轴侵入深度都 >0.2 才算碰撞",等价于把
+    // 0.2m 以内的间隙也当成安全,对 13.5m 的组合车过于乐观。
+    bool separated = false;
+    for (int ax = 0; ax < 4 && !separated; ++ax) {
+      const double base = (ax < 2) ? th : ob_h;
+      const double ux = (ax % 2 == 0) ? std::cos(base) : -std::sin(base);
+      const double uy = (ax % 2 == 0) ? std::sin(base) : std::cos(base);
+      double alo, ahi, blo, bhi;
+      proj_pts(ec, ux, uy, &alo, &ahi);
+      proj_pts(oc, ux, uy, &blo, &bhi);
+      const double gap = std::max(alo - bhi, blo - ahi);
+      min_gap = std::min(min_gap, gap);
+      separated = gap >= kProbeMargin;
+    }
+    if (!separated) { mergeable = false; break; }
+    if (probe_log) {
+      AINFO << "[EUDM/ForwardSim] STATIC_MERGE_PROBE " << x << " " << y << " "
+            << th << " " << s_e << " " << delta;
+    }
+    if (s_e > s_cover) break;  // 已覆盖所需里程,检验完成
+  }
+  const bool regret_free = d_rear >= v0 * 0.8 + v0 * v0 / 6.0;
+  if (mergeable && regret_free && FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] STATIC_LEADING_MERGE_AWAY obs=" << leading.first
+          << " d_rear=" << d_rear << " dy_req=" << dy_req << " probe_s=" << s_e
+          << " min_gap=" << min_gap << " v0=" << v0;
+  }
+  return mergeable && regret_free;
 }
 
 void ForwardSimulation::GetSimTimeSteps(const DcpAction& action, std::vector<double>* const dt_steps) {
@@ -1028,7 +1210,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
     }
   } else {
     if (!FindEgosLeadingVehicle(frame, initial_point, target_ref_line, action, &leading_vehicle, scenario,
-                                &second_lead, gap_front_id)) {
+                                &second_lead, gap_front_id, gap_rear_id)) {
       if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle, lc_avoid_target_id, platoon_only,
                                           &second_lead)) {
         leading_vehicle.first.clear();
@@ -1149,6 +1331,24 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
   PurePursuitConfigs local_pp_params = pp_params;
   ApplyGapBasedPlanning(gap_front_id, gap_rear_id, gap_lane_id, target_path, init_state, target_ref_line, action,
                         scenario, frame, &path_ptr, &lat_track_offset_, leading_vehicle, gap_pressure);
+  // 静止 leading 变道脱出复核:意图(gap 有前车且 lat_track_offset==0)+ 空间竞速/无悔中止判据可行时,
+  // 不把该静止障碍物当前车(连同 id 相同的次近/出参),本步按目标道前车(或无障)推演。
+  // merge_away_excluded_ = CanMergeAwayStaticLeading(initial_point, gap_front_id, leading_vehicle, path_ptr);
+  if (merge_away_excluded_) {
+    const std::string ign = leading_vehicle.first;
+    if (!second_lead.first.empty() && second_lead.first != ign) {
+      // 次近候选存在且非同一辆车:升格为前车,继续按其约束推演。
+      leading_vehicle = second_lead;
+      second_lead.first.clear();
+      second_lead.second = LonState(1e6, 0.0, 0.0);
+    } else {
+      leading_vehicle.first.clear();
+      leading_vehicle.second = LonState(1e6, 0.0, 0.0);
+      second_lead.first.clear();
+      second_lead.second = LonState(1e6, 0.0, 0.0);
+    }
+    if (ego_leading_id != nullptr) *ego_leading_id = leading_vehicle.first;
+  }
 
   // gap front 为社会车（非领航车）时：把该车投影到领航车目标车道参考线(lead_vehicle_target_lane_id_)上，
   // 构成“类 second_leading”的前车态(s=该车前缘到自车后缘的纵向距离, v/a=该车当前值)，交给 ego CACC
@@ -1652,6 +1852,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
       double truck_trailer_acc = 0.0;
       std::vector<pnc::PathPoint> truck_trailer_path;
       double truck_trailer_wheel_base = -1.0;  // 配对前车的轴距，<0 表示未取到
+      double truck_trailer_speed = -1.0;  // 配对牵引车头速度，<0 表示未取到
       if (!obst_info.is_truck_trailer_pair && !leading_id.empty()) {
         // Search obstacle_groups_ for the leading vehicle's bounding box to compute pair_gap via FrontDistanceAlongHeading.
         const ObstacleInfo* leading_obst = nullptr;
@@ -1712,6 +1913,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
           truck_trailer_acc = leading_obst->pt.a();
           truck_trailer_path = leading_obst->cached_path;
           truck_trailer_wheel_base = leading_obst->wheel_base;
+          truck_trailer_speed = leading_obst->pt.v();
         }
       }
       // 该障碍物前车是否为自车：供感知失真后方目标筛查使用。
@@ -1786,7 +1988,17 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
         pure_pursuit.Init(pair_wheel_base, pp_params.lookahead_dist_ratio(), pp_params.min_lookahead_dist());
         double steer_angle = obst_info.pt.delta();
         pure_pursuit.ComputeControlCommandWithShift(truck_trailer_path, init_state, 0.0, &steer_angle);
-        Control control(truck_trailer_acc, steer_angle);
+        // 配对本车(挂车侧)车速快于牵引车头时,立即一步减速对齐车头速度,防止对被拉大、配对失真。
+        double pair_acc = truck_trailer_acc;
+        // 若该挂车正是自车前车或第二目标,pair_acc 保持车头前馈值,不做车速同步钳(避免污染 ego 跟车约束)。
+        if (!is_ego_leading && !is_second_leading && truck_trailer_speed >= 0.0 &&
+            obst_info.pt.v() > truck_trailer_speed) {
+          // 一步对齐的等效加速度可能过大,套 -3m/s^2 制动下限分步收敛:下一步车速仍高于车头会继续压,
+          // 追平即停钳,不震荡。min 的另一侧保留车头自身制动(acc 更负时仍按车头)不被动放宽。
+          const double a_sync = std::max((truck_trailer_speed - obst_info.pt.v()) / sim_dt, -5.0);
+          pair_acc = std::min(truck_trailer_acc, a_sync);
+        }
+        Control control(pair_acc, steer_angle);
         VehicleModel vehicle_model;
         vehicle_model.Init(pair_wheel_base);
         State next_state = vehicle_model.UpdateState(init_state, control, sim_dt);
@@ -1799,7 +2011,7 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
         path_pt->set_kappa(std::tan(steer_angle) / pair_wheel_base);
         next_point.set_is_lead(false);
         next_point.set_v(next_state(3));
-        next_point.set_a(truck_trailer_acc);
+        next_point.set_a(pair_acc);
         next_point.set_delta(steer_angle);
         next_point.set_relative_time(obst_info.pt.relative_time() + sim_dt);
         path_pt->set_s(obst_info.pt.path_point().s() + std::hypot(next_state(0) - init_state(0), next_state(1) - init_state(1)));
@@ -2160,48 +2372,59 @@ std::string ForwardSimulation::DetermineBorrowSide(
 pnc::Vec2d ForwardSimulation::PickBorrowEndPoint(const pnc::Box2d& target_box,
                                                  const pnc::Box2d& ego_box,
                                                  BorrowSide side) {
+  // 统一在【自车坐标系】下取目标 box 的"支撑点":
+  //   u = 自车航向单位向量, n = u 的左法向
+  //   lon 支撑 = box 沿自车前进方向的最远突出量(前后各算一个)
+  //   lat 支撑 = box 沿借道方向的最远突出量(按 side 取号)
+  // 支撑函数对目标航向连续:对向、斜置、同向都取到同一侧、同一语义的点,不会
+  // 像"逐角点比横向偏移"那样在航向变化时于两个角之间整段跳变(同向时退化为
+  // 原来的远侧角点,行为不变)。
   const double c = std::cos(target_box.heading());
   const double s = std::sin(target_box.heading());
   const pnc::Vec2d t_center = target_box.center();
   const double half_l = target_box.length() * 0.5;
   const double half_w = target_box.width() * 0.5;
-
-  // 基本正对目标后方：取车尾中点，与原 rear_center 行为一致。
-  if (side == BorrowSide::kDirectlyBehind) {
-    return t_center - pnc::Vec2d(c, s) * half_l;
-  }
-  const bool borrow_left = (side == BorrowSide::kLeft);
-
-  // 向左 borrow：过自车右前角沿自车航向作直线，在目标盒位于直线左侧
-  // 部分找最左点；向右 borrow 镜像（过自车左前角、在右侧部分找最右点）。
   const double ec = std::cos(ego_box.heading());
   const double es = std::sin(ego_box.heading());
-  const double anchor_lat =
-      borrow_left ? -ego_box.width() * 0.5 : ego_box.width() * 0.5;
-  const pnc::Vec2d anchor(ego_box.center().x() +
-                              ec * ego_box.length() * 0.5 - es * anchor_lat,
-                          ego_box.center().y() +
-                              es * ego_box.length() * 0.5 + ec * anchor_lat);
   const pnc::Vec2d ego_dir(ec, es);
+  const pnc::Vec2d ego_lat(-es, ec);
+  const double sg = (side == BorrowSide::kLeft) ? 1.0
+                    : (side == BorrowSide::kRight) ? -1.0
+                                                   : 0.0;
 
-  // 目标盒为凸多边形，横向偏移的极值必在角点上，直接比四个角。
-  pnc::Vec2d best = anchor;
-  double best_lat = 0.0;
+  double lon_fwd = -std::numeric_limits<double>::max();
+  double lon_bwd = -std::numeric_limits<double>::max();
+  double lat_ext = -std::numeric_limits<double>::max();
   for (int i = 0; i < 4; ++i) {
     const double bx = (i % 2 == 0) ? half_l : -half_l;
     const double by = (i < 2) ? half_w : -half_w;
-    const pnc::Vec2d corner(t_center.x() + c * bx - s * by,
-                            t_center.y() + s * bx + c * by);
-    // 相对锚点直线的横向偏移（左正右负）。
-    const double lat = ego_dir.x() * (corner.y() - anchor.y()) -
-                       ego_dir.y() * (corner.x() - anchor.x());
-    const double signed_lat = borrow_left ? lat : -lat;
-    if (signed_lat > best_lat) {
-      best_lat = signed_lat;
-      best = corner;
-    }
+    const pnc::Vec2d d(c * bx - s * by, s * bx + c * by);  // 角点 - 目标中心
+    const double lon = d.InnerProd(ego_dir);
+    lon_fwd = std::max(lon_fwd, lon);
+    lon_bwd = std::max(lon_bwd, -lon);
+    lat_ext = std::max(lat_ext, sg * d.InnerProd(ego_lat));
   }
-  return best;
+
+  pnc::Vec2d end_pt;
+  if (sg == 0.0) {
+    // 基本正对目标后方:取自车前进方向上的最尾端(同向直行时即目标车尾中点)。
+    end_pt = t_center - ego_dir * lon_bwd;
+  } else {
+    // 借道:自车前进方向的最前端 + 借道方向的最外端,保证终点处目标 box 已完全
+    // 让开借道侧。
+    end_pt = t_center + ego_dir * lon_fwd + ego_lat * (sg * lat_ext);
+  }
+
+  // 兜底:终点必须明确位于自车车头之前。斜置/对向目标上得到的支撑点可能落在
+  // 车头侧后方,投影到借道道参考线会得到"在自车之后"的 s,后续生成倒退/打圈
+  // 的借道曲线(曲率爆掉)。此时沿自车前进方向前推一个最小前伸量。
+  constexpr double kMinAheadOfEgoFront = 1.0;  // m
+  const double d_ahead =
+      (end_pt - ego_box.center()).InnerProd(ego_dir) - ego_box.length() * 0.5;
+  if (d_ahead < kMinAheadOfEgoFront) {
+    end_pt += ego_dir * (kMinAheadOfEgoFront - d_ahead);
+  }
+  return end_pt;
 }
 
 bool ForwardSimulation::GenerateBorrowTrajectory(
@@ -2262,101 +2485,151 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
   const pnc::PathPoint end_point = leader_ref_line.GetReferencePoint(end_s);
 
   // 三个锚点与航向：start = 本帧规划起点，end = 投影点，
-  // mid = start/end 连线中点（仅位置锚点，不约束该点航向）。
+  // mid = start/end 连线中点沿借道方向外推（外推量见下，满足 0.7m buffer）。
   const pnc::PathPoint& start_point = plannig_start_point_.path_point();
   const pnc::Vec2d p_start(start_point.x(), start_point.y());
   const pnc::Vec2d p_end(end_point.x(), end_point.y());
-  const pnc::Vec2d p_mid = (p_start + p_end) * 0.5;
   const double theta_start = start_point.theta();
   const double theta_end = end_point.theta();
-
-  // 两段二次 Bezier 的控制点构造：start/end 处切向取各自航向，mid 处切向
-  // 取两端航向的角平分线（见下），控制点 = 相邻锚点切线交点，每段仅 1 个
-  // 控制点（最少点数控点）。
+  const pnc::Vec2d chord = p_end - p_start;
+  const double chord_len = chord.Length();
+  if (chord_len < 0.5) {
+    // 起终点几乎重合（自车已到投影点），没有绕行空间。
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] GenerateBorrowTrajectory: chord too short, "
+            << "chord_len=" << chord_len;
+    }
+    return false;
+  }
+  const pnc::Vec2d dir_chord = chord * (1.0 / chord_len);
   const pnc::Vec2d dir_start(std::cos(theta_start), std::sin(theta_start));
   const pnc::Vec2d dir_end(std::cos(theta_end), std::sin(theta_end));
   // mid 仅保证位置经过，但切向不钉死为 start->end 弦向：弦向与两端航向差
-  // 过大时，钉死弦向会让曲线在 mid 附近强行扭向弦向、出现曲率尖峰。改取
+  // 过大时，钉死弦向会让曲线在 mid 附近强行扭向弦向、出现曲率尖峰。取
   // 两端航向的角平分线（dir_start + dir_end，即航向中值：航向沿曲线近似
-  // 线性过渡时的自然中间方向），两段共用同一方向仍保持 C1。两端航向接近
-  // 反向时角平分线退化（向量和过短、方向不稳定），回退弦向；弦本身退化
-  // （start 与 end 重合）时再回退起点航向。
-  const pnc::Vec2d chord = p_end - p_start;
-  const double chord_len = chord.Length();
-  const pnc::Vec2d dir_chord =
-      chord_len > pnc::kMathEpsilon ? chord * (1.0 / chord_len) : dir_start;
+  // 线性过渡时的自然中间方向），两段共用同一方向。两端航向接近反向时角
+  // 平分线退化（向量和过短、方向不稳定），回退弦向。
   constexpr double kBisectMinLen = 0.2;  // |dir_start+dir_end|=2cos(dTheta/2)
   const pnc::Vec2d dir_sum = dir_start + dir_end;
   const double sum_len = dir_sum.Length();
   const pnc::Vec2d dir_mid =
       sum_len > kBisectMinLen ? dir_sum * (1.0 / sum_len) : dir_chord;
-  // 二次 Bezier 控制点：始终分别沿 start/end 锚点航向射线延伸，
-  //   a = p_start + s*dir_start，b = p_end - w*dir_end。
-  // 非退化时 s/w 取航向射线与 mid 处切线（过 p_mid、方向 dir_mid）的交点，
-  // 联立
-  //   s*dir_start + t*dir_mid = p_mid - p_start （A 段）
-  //   u*dir_mid + w*dir_end   = p_end - p_mid   （B 段）
-  // 用二维叉积求解，使两段在 mid 的切向同沿 dir_mid（G1）。切线近似
-  // 平行（|cross| <= kTangentDenomEps）或交点落在射线负向时，不再沿
-  // 锚点连线回退，而是仍沿航向方向取臂长 0.5×该段锚点直线距离。
-  auto cross2d = [](const pnc::Vec2d& a, const pnc::Vec2d& b) {
-    return a.x() * b.y() - a.y() * b.x();
-  };
-  constexpr double kTangentDenomEps = 1e-3;
-  const double seg_a_len = (p_mid - p_start).Length();
-  const double seg_b_len = (p_end - p_mid).Length();
-  pnc::Vec2d ctrl_a;
-  pnc::Vec2d ctrl_b;
-  {
-    const pnc::Vec2d va = p_mid - p_start;
-    const double denom = cross2d(dir_start, dir_mid);
-    const bool ok = std::fabs(denom) > kTangentDenomEps;
-    const double s = ok ? cross2d(va, dir_mid) / denom : 0.0;
-    const double t = ok ? cross2d(dir_start, va) / denom : 0.0;
-    ctrl_a = (ok && s > 0.0 && t > 0.0)
-        ? p_start + dir_start * s
-        : p_start + dir_start * (0.5 * seg_a_len);
-  }
-  {
-    const pnc::Vec2d vb = p_end - p_mid;
-    const double denom = cross2d(dir_mid, dir_end);
-    const bool ok = std::fabs(denom) > kTangentDenomEps;
-    const double u = ok ? cross2d(vb, dir_end) / denom : 0.0;
-    const double w = ok ? cross2d(dir_mid, vb) / denom : 0.0;
-    ctrl_b = (ok && u > 0.0 && w > 0.0)
-        ? p_end - dir_end * w
-        : p_end - dir_end * (0.5 * seg_b_len);
-  }
 
-  // 二次 Bezier 求值：位置、一阶导（切向）、二阶导（曲率用，常向量）。
-  auto bezier_eval = [](const pnc::Vec2d& p0, const pnc::Vec2d& p1,
-                        const pnc::Vec2d& p2, double t,
-                        pnc::Vec2d* pos, pnc::Vec2d* d1, pnc::Vec2d* d2) {
+  // 借道方向单位法向：弦向左侧为 +nrm，向右 borrow / 方位未定时取反。
+  constexpr double kMathEps = pnc::kMathEpsilon;
+  const pnc::Vec2d nrm(-chord.y() / chord_len, chord.x() / chord_len);
+  const pnc::Vec2d out = (borrow_side_ == BorrowSide::kLeft)
+                             ? nrm
+                             : pnc::Vec2d(-nrm.x(), -nrm.y());
+  const pnc::Vec2d p_center = (p_start + p_end) * 0.5;
+
+  // 端点曲率（1/m，左转为正，与 PathPoint::kappa 同号）：起点取 planning
+  // 起点曲率，使借道轨迹与已经执行的上一帧轨迹曲率连续（转向不打阶跃）；
+  // 终点取借道参考线在投影点处的曲率，使与后面拼接的参考线点曲率连续。
+  // 端点曲率只作边界条件，夹到 ±0.2（约 5m 半径）防定位/拼接野值把曲线
+  // 带飞。mid 曲率取 0：沿弦向外推的 S 弯在拱顶处为拐点（五次多项式换道
+  // l(s) 的 l'' 在弧长中点恰为 0），两段在此共同取 0 即曲率连续。
+  constexpr double kMaxAnchorKappa = 0.2;
+  constexpr double kappa_mid = 0.0;
+  const double kappa_start = pnc::Clamp(
+      start_point.kappa(), -kMaxAnchorKappa, kMaxAnchorKappa);
+  const double kappa_end = pnc::Clamp(
+      end_point.kappa(), -kMaxAnchorKappa, kMaxAnchorKappa);
+
+  // 两段五次 Bezier 拼接（start->mid、mid->end）替代原来的两段二次
+  // Bezier：五次 Bezier 有 6 个控制点，恰好可由两端「位置 + 单位切向 +
+  // 曲率」唯一确定（G2 Hermite 插值）：
+  //   P0 = Q0,  P1 = Q0 + T0/5,  P2 = Q0 + 2·T0/5 + D0/20,
+  //   P5 = Q1,  P4 = Q1 - T1/5,  P3 = Q1 - 2·T1/5 + D1/20,
+  // 其中 T = a·u 为该端一阶导（a 为臂长，u 为单位切向），D = κ·a²·n 为该端
+  // 二阶导（n=(-u.y, u.x) 为 u 的左法向）。由此 B'(0)=a·u、B''(0)=κ·a²·n，
+  // 端点曲率 cross(B',B'')/|B'|³ = κ 精确成立；两段在 mid 共享切向
+  // dir_mid 与曲率 0，故整条借道曲线在 start/mid/end 处曲率均连续（G2），
+  // 而二次 Bezier 的曲率在端点只由控制点三角形面积决定、拼接点两侧独立，
+  // 天然会跳变。
+  // 臂长 a 取弦向在两端切向上的投影：两端切向与弦向一致时 a 即弦长（对应
+  // 五次 smoothstep 形状，实测也是峰值曲率最小的一档）；夹在 [0.7, 1.0]×
+  // 弦长 内，切向与弦向偏差大时避免控制点沿切向伸出过多导致过冲/打圈。
+  struct QuinticSegment {
+    pnc::Vec2d c[6];  // P0..P5
+  };
+  auto make_quintic = [](const pnc::Vec2d& q0, const pnc::Vec2d& u0,
+                         const double k0, const pnc::Vec2d& q1,
+                         const pnc::Vec2d& u1, const double k1,
+                         QuinticSegment* const seg) {
+    const pnc::Vec2d cv = q1 - q0;
+    const double cv_len = cv.Length();
+    const double arm_lo = std::max(0.7 * cv_len, 1e-3);
+    const double arm_hi = std::max(cv_len, arm_lo);
+    const double a0 = pnc::Clamp(cv.InnerProd(u0), arm_lo, arm_hi);
+    const double a1 = pnc::Clamp(cv.InnerProd(u1), arm_lo, arm_hi);
+    const pnc::Vec2d t0 = u0 * a0;
+    const pnc::Vec2d t1 = u1 * a1;
+    const pnc::Vec2d d0 = pnc::Vec2d(-u0.y(), u0.x()) * (k0 * a0 * a0);
+    const pnc::Vec2d d1 = pnc::Vec2d(-u1.y(), u1.x()) * (k1 * a1 * a1);
+    seg->c[0] = q0;
+    seg->c[1] = q0 + t0 * 0.2;
+    seg->c[2] = q0 + t0 * 0.4 + d0 * 0.05;
+    seg->c[3] = q1 - t1 * 0.4 + d1 * 0.05;
+    seg->c[4] = q1 - t1 * 0.2;
+    seg->c[5] = q1;
+  };
+
+  // 五次 Bezier 求值：位置、一阶导（切向）、二阶导（曲率用）。
+  auto quintic_eval = [](const QuinticSegment& seg, const double t,
+                         pnc::Vec2d* const pos, pnc::Vec2d* const d1,
+                         pnc::Vec2d* const d2) {
     const double u = 1.0 - t;
-    *pos = p0 * (u * u) + p1 * (2.0 * u * t) + p2 * (t * t);
-    *d1 = (p1 - p0) * (2.0 * u) + (p2 - p1) * (2.0 * t);
-    *d2 = (p2 - p1 * 2.0 + p0) * 2.0;
+    const double b0 = u * u * u * u * u;
+    const double b1 = 5.0 * u * u * u * u * t;
+    const double b2 = 10.0 * u * u * u * t * t;
+    const double b3 = 10.0 * u * u * t * t * t;
+    const double b4 = 5.0 * u * t * t * t * t;
+    const double b5 = t * t * t * t * t;
+    *pos = seg.c[0] * b0 + seg.c[1] * b1 + seg.c[2] * b2 + seg.c[3] * b3 +
+           seg.c[4] * b4 + seg.c[5] * b5;
+    *d1 = (seg.c[1] - seg.c[0]) * (5.0 * u * u * u * u) +
+          (seg.c[2] - seg.c[1]) * (20.0 * u * u * u * t) +
+          (seg.c[3] - seg.c[2]) * (30.0 * u * u * t * t) +
+          (seg.c[4] - seg.c[3]) * (20.0 * u * t * t * t) +
+          (seg.c[5] - seg.c[4]) * (5.0 * t * t * t * t);
+    *d2 = (seg.c[2] - seg.c[1] * 2.0 + seg.c[0]) * (20.0 * u * u * u) +
+          (seg.c[3] - seg.c[2] * 2.0 + seg.c[1]) * (60.0 * u * u * t) +
+          (seg.c[4] - seg.c[3] * 2.0 + seg.c[2]) * (60.0 * u * t * t) +
+          (seg.c[5] - seg.c[4] * 2.0 + seg.c[3]) * (20.0 * t * t * t);
+  };
+
+  QuinticSegment segs[2];
+  // 全局参数 u∈[0,1]：u<=0.5 为 A 段（局部参数 2u），否则 B 段（局部
+  // 2(u-0.5)）。
+  auto eval_global = [&](const double u, pnc::Vec2d* const pos,
+                         pnc::Vec2d* const d1, pnc::Vec2d* const d2) {
+    if (u <= 0.5) {
+      quintic_eval(segs[0], u * 2.0, pos, d1, d2);
+    } else {
+      quintic_eval(segs[1], (u - 0.5) * 2.0, pos, d1, d2);
+    }
   };
 
   // 按弧长等分自适应取点，每 0.5m 弧长 1 个点、至少 6 个（t 等分会因两段
-  // 曲线速度不均造成点距疏密不一）：先按全局参数 u 对两段曲线稠密采样
-  // （u<=0.5 第一段、局部参数 2u；u>0.5 第二段、局部参数 2(u-0.5)），用
-  // 折线长近似弧长建弧长-参数表，再在 i/(N-1)*L 的等弧长目标处按表内区间
-  // 线性插值出 u 后求值。
-  auto eval_global = [&](double u, pnc::Vec2d* pos, pnc::Vec2d* d1,
-                         pnc::Vec2d* d2) {
-    if (u <= 0.5) {
-      bezier_eval(p_start, ctrl_a, p_mid, u * 2.0, pos, d1, d2);
-    } else {
-      bezier_eval(p_mid, ctrl_b, p_end, (u - 0.5) * 2.0, pos, d1, d2);
-    }
-  };
-  constexpr int kArcStepsPerSeg = 200;
-  std::vector<double> arc_u;
-  std::vector<double> arc_s;
-  arc_u.reserve(2 * kArcStepsPerSeg + 1);
-  arc_s.reserve(2 * kArcStepsPerSeg + 1);
-  {
+  // 曲线速度不均造成点距疏密不一）：先按全局参数 u 对两段曲线稠密采样、
+  // 用折线长近似弧长建弧长-参数表，再在 i/(N-1)*L 的等弧长目标处按表内
+  // 区间线性插值出 u 后求值。mid 外推量作为入参，便于逐点校验 box 间距后
+  // 迭代修正。返回曲线总弧长。
+  pnc::Vec2d p_mid = p_center;
+  auto build_curve = [&](const double mid_push,
+                         std::vector<pnc::PathPoint>* const pts) {
+    p_mid = p_center + out * mid_push;
+    make_quintic(p_start, dir_start, kappa_start, p_mid, dir_mid, kappa_mid,
+                 &segs[0]);
+    make_quintic(p_mid, dir_mid, kappa_mid, p_end, dir_end, kappa_end,
+                 &segs[1]);
+    pts->clear();
+    constexpr int kArcStepsPerSeg = 200;
+    std::vector<double> arc_u;
+    std::vector<double> arc_s;
+    arc_u.reserve(2 * kArcStepsPerSeg + 1);
+    arc_s.reserve(2 * kArcStepsPerSeg + 1);
     pnc::Vec2d pos;
     pnc::Vec2d d1;
     pnc::Vec2d d2;
@@ -2371,57 +2644,163 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
       arc_s.push_back(arc_s.back() + (pos - prev).Length());
       prev = pos;
     }
-  }
-  const double bezier_len = arc_s.back();
-  // 自适应点数：每 0.5m 弧长 1 个点、至少 6 个点（5 段）。段数 =
-  // max(5, ceil(L/0.5m))，等弧长步长 = L/段数，恒 <= 0.5m；曲线短时靠
-  // 最少 6 点保证曲率/航向采样密度。
-  constexpr double kBorrowPointSpacing = 0.5;  // m
-  const int bezier_intervals = std::max(
-      5, static_cast<int>(std::ceil(bezier_len / kBorrowPointSpacing)));
-  const int kBorrowPathPoints = bezier_intervals + 1;
-  const double arc_spacing =
-      bezier_len / static_cast<double>(kBorrowPathPoints - 1);
-  double last_x = p_start.x();
-  double last_y = p_start.y();
-  double cumulative_s = 0.0;
-  size_t seg_idx = 0;
-  for (int i = 0; i < kBorrowPathPoints; ++i) {
-    // 目标弧长；末点直接取全弧长，避免累积舍入使终点偏离 p_end。
-    const double target_s =
-        (i == kBorrowPathPoints - 1) ? bezier_len : arc_spacing * i;
-    while (seg_idx + 2 < arc_s.size() && arc_s[seg_idx + 1] < target_s) {
-      ++seg_idx;
+    const double curve_len = arc_s.back();
+    // 自适应点数：每 0.5m 弧长 1 个点、至少 6 个点（5 段）。段数 =
+    // max(5, ceil(L/0.5m))，等弧长步长 = L/段数，恒 <= 0.5m；曲线短时靠
+    // 最少 6 点保证曲率/航向采样密度。
+    constexpr double kPointSpacing = 0.5;  // m
+    const int intervals =
+        std::max(5, static_cast<int>(std::ceil(curve_len / kPointSpacing)));
+    const int num_pts = intervals + 1;
+    const double arc_spacing = curve_len / static_cast<double>(intervals);
+    size_t seg_idx = 0;
+    for (int i = 0; i < num_pts; ++i) {
+      // 目标弧长；末点直接取全弧长，避免累积舍入使终点偏离 p_end。
+      const double target_s =
+          (i == num_pts - 1) ? curve_len : arc_spacing * i;
+      while (seg_idx + 2 < arc_s.size() && arc_s[seg_idx + 1] < target_s) {
+        ++seg_idx;
+      }
+      const double interval = arc_s[seg_idx + 1] - arc_s[seg_idx];
+      const double frac = interval > kMathEps
+          ? pnc::Clamp((target_s - arc_s[seg_idx]) / interval, 0.0, 1.0)
+          : 0.0;
+      const double u =
+          arc_u[seg_idx] + (arc_u[seg_idx + 1] - arc_u[seg_idx]) * frac;
+      eval_global(u, &pos, &d1, &d2);
+      pnc::PathPoint pt;
+      pt.set_x(pos.x());
+      pt.set_y(pos.y());
+      pt.set_theta(std::atan2(d1.y(), d1.x()));
+      const double speed_sq = d1.x() * d1.x() + d1.y() * d1.y();
+      if (speed_sq > kMathEps * kMathEps) {
+        pt.set_kappa((d1.x() * d2.y() - d1.y() * d2.x()) /
+                     std::pow(speed_sq, 1.5));
+      }
+      // s 即弧长目标（沿整条轨迹从 0 起算）；领航尾部从 curve_len 续接。
+      pt.set_s(target_s);
+      pts->emplace_back(pt);
     }
-    const double interval = arc_s[seg_idx + 1] - arc_s[seg_idx];
-    const double frac = interval > pnc::kMathEpsilon
-        ? pnc::Clamp((target_s - arc_s[seg_idx]) / interval, 0.0, 1.0)
-        : 0.0;
-    const double u =
-        arc_u[seg_idx] + (arc_u[seg_idx + 1] - arc_u[seg_idx]) * frac;
-    pnc::Vec2d pos;
-    pnc::Vec2d d1;
-    pnc::Vec2d d2;
-    eval_global(u, &pos, &d1, &d2);
-    pnc::PathPoint pt;
-    pt.set_x(pos.x());
-    pt.set_y(pos.y());
-    pt.set_theta(std::atan2(d1.y(), d1.x()));
-    const double speed_sq = d1.x() * d1.x() + d1.y() * d1.y();
-    if (speed_sq > pnc::kMathEpsilon * pnc::kMathEpsilon) {
-      pt.set_kappa((d1.x() * d2.y() - d1.y() * d2.x()) / std::pow(speed_sq, 1.5));
+    return curve_len;
+  };
+
+  // 自车 box 到待 borrow 目标 box 的净距：在自车 box 车体系下取纵向/横向
+  // 间隙（pnc::Box2d::ComputeLonLatGap，两车近似同向时 hypot(lon,lat) 即
+  // 两 box 的真实间距），并同时给出横向还需补足的间隙——把 mid 沿 out 外
+  // 推即可加大横向间隙，用于满足下游 MCTO 需要的 0.7m buffer（自车 box 始
+  // 终距目标 box 至少 0.7m）。
+  constexpr double kBorrowBoxBuffer = 0.7;  // m，硬性下限
+  // 求解时按下限 + 余量来反解外推量：模型用刚性组合车 box（挂车未考虑铰接
+  // 摆动），实测余量既保证真车有余量，也不至于把曲率推大。
+  constexpr double kSolveBoxBuffer = kBorrowBoxBuffer + 0.6;  // m
+  auto clearance_at = [&](const pnc::PathPoint& pp, const double buffer,
+                          double* const lat_deficit) {
+    const pnc::Box2d ego_box =
+        pnc::TruckStateProvider::is_trailer_jointed()
+            ? pnc::TruckHelper::TractorTrailerBox(pp)
+            : pnc::TruckHelper::TractorBox(pp);
+    double lon_gap = 0.0;
+    double lat_gap = 0.0;
+    pnc::Box2d::ComputeLonLatGap(ego_box, borrow_target->bounding_box,
+                                 &lon_gap, &lat_gap);
+    // 纵向间隙已足够大时不再要求横向间隙，否则要求横向补足到
+    // hypot(lon_gap, lat_gap) >= kBorrowBoxBuffer。
+    const double need_lat =
+        lon_gap < buffer
+            ? std::sqrt(buffer * buffer - lon_gap * lon_gap)
+            : 0.0;
+    *lat_deficit = std::max(0.0, need_lat - lat_gap);
+    return std::hypot(lon_gap, lat_gap);
+  };
+
+  // mid 横向外推量由“自车 box 到目标 box 至少 kBorrowBoxBuffer”这个硬约束
+  // 反解：外推量越小曲线曲率越小，下游纵向控制里按方向盘转角查表限速
+  // （forward_simulation_control 的 steer->v 表）给出的限速也越高，规划才
+  // 有速度与加速度余地；但外推不足又会让 13.5m 长的组合车在车头越过目标车
+  // 尾时贴得过近，所以取“刚好满足间距”的最小外推量。
+  // 注意自车是长组合车，车头先于轨迹点（拖拉机后轴）到达目标车侧方，必须
+  // 逐点按整条组合车 box 判定才能反映这件事。起始位姿不可改，轨迹首点
+  // （自车当前位姿）不参与判定。求解为“递增试探 + 二分收紧”，纯代数外推，
+  // 不含优化求解。
+  constexpr double kMaxMidPush = 3.0;     // mid 外推上限 (m)，防曲率过大
+  constexpr double kClearanceTol = 0.02;  // 间距收敛容差 (m)
+  constexpr int kMaxPushGrow = 5;         // 递增试探次数上限
+  constexpr int kMaxPushBisect = 3;       // 二分收紧次数上限
+  std::vector<pnc::PathPoint> curve_pts;
+  std::vector<pnc::PathPoint> best_pts;
+  // 返回该外推量下的最大横向不足量（<= kClearanceTol 即处处满足 buffer）。
+  // 间距优先：外推量只由"自车 box 到目标 box 的间距"决定，曲率不作阻断（仅在
+  // 最终轨迹上统计、打印）。原因：借道段很短时（起终点仅十余米），一旦为了压曲率而少外推，
+  // 间距会被压到 0.2~0.3m，下游 MCTO 因贴得太近而"不敢起步"，前 0.3s 加速
+  // 度反而不足；宁可曲率大一些（借道车速本就 <3m/s，横向加速度仍很小），
+  // 也要先把间距留足。
+  auto eval_push = [&](const double push, std::vector<pnc::PathPoint>* const pts) {
+    build_curve(push, pts);
+    double max_deficit = 0.0;
+    for (size_t i = 1; i < pts->size(); ++i) {
+      double lat_deficit = 0.0;
+      clearance_at((*pts)[i], kSolveBoxBuffer, &lat_deficit);
+      max_deficit = std::max(max_deficit, lat_deficit);
     }
-    // s 即弧长目标（沿整条轨迹从 0 起算）；领航尾部从 bezier_len 续接。
-    cumulative_s = target_s;
-    pt.set_s(cumulative_s);
-    last_x = pos.x();
-    last_y = pos.y();
-    borrow_path->emplace_back(pt);
+    return max_deficit;
+  };
+  double mid_push = 0.0;
+  double best_push = 0.0;
+  double best_deficit = std::numeric_limits<double>::max();
+  double push_lo = 0.0;   // 已知不满足的最小外推量
+  double push_hi = -1.0;  // 已知满足的最小外推量（<0 表示尚未找到可行解）
+  double deficit = eval_push(0.0, &curve_pts);
+  best_deficit = deficit;
+  best_pts = curve_pts;
+  if (deficit <= kClearanceTol) {
+    push_hi = 0.0;
+  } else {
+    for (int iter = 0; iter < kMaxPushGrow && push_hi < 0.0; ++iter) {
+      mid_push = std::min(mid_push + deficit + 0.05, kMaxMidPush);
+      deficit = eval_push(mid_push, &curve_pts);
+      if (deficit < best_deficit) {
+        best_deficit = deficit;
+        best_push = mid_push;
+        best_pts = curve_pts;
+      }
+      if (deficit <= kClearanceTol) {
+        push_hi = mid_push;
+      } else {
+        push_lo = mid_push;
+        if (mid_push >= kMaxMidPush - 1e-9) break;
+      }
+    }
+    // 二分收紧到“刚好满足”，减小外推量即减小曲率。
+    for (int iter = 0; iter < kMaxPushBisect && push_hi >= 0.0; ++iter) {
+      const double push_mid = 0.5 * (push_lo + push_hi);
+      if (push_hi - push_lo < 0.02) break;
+      deficit = eval_push(push_mid, &curve_pts);
+      if (deficit <= kClearanceTol) {
+        push_hi = push_mid;
+        best_deficit = deficit;
+        best_push = push_mid;
+        best_pts = curve_pts;
+      } else {
+        push_lo = push_mid;
+      }
+    }
   }
+  mid_push = best_push;
+  // 用选定外推量重建最终曲线，保证打印的 mid/弧长/峰值曲率与输出轨迹一致。
+  const double curve_len = build_curve(mid_push, &curve_pts);
+  double max_abs_kappa = 0.0;
+  for (const auto& pp : curve_pts) {
+    max_abs_kappa = std::max(max_abs_kappa, std::fabs(pp.kappa()));
+  }
+  borrow_path->assign(curve_pts.begin(), curve_pts.end());
+  const int bezier_pts = static_cast<int>(borrow_path->size());
 
   // 拼接 end_point 沿前方的领航车目标车道轨迹点（s > end_s，最多 20 个），
   // 位置/航向/曲率取参考线点，s 沿用整条轨迹的累计值。
   constexpr int kLeaderTailPoints = 20;
+  double last_x = borrow_path->back().x();
+  double last_y = borrow_path->back().y();
+  double cumulative_s = borrow_path->back().s();
   int appended = 0;
   for (const auto& ref_pt : leader_ref_line.reference_points()) {
     if (ref_pt.s() <= end_s) {
@@ -2444,18 +2823,38 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
   }
 
   if (FLAGS_enable_eudm_debug_print) {
+    // 整条借道轨迹（曲线段 + 前方段）上自车 box 到目标 box 的最小间距。
+    double min_clearance = std::numeric_limits<double>::max();
+    for (const auto& bp : *borrow_path) {
+      double lat_deficit = 0.0;
+      min_clearance =
+          std::min(min_clearance, clearance_at(bp, kBorrowBoxBuffer, &lat_deficit));
+    }
     AINFO << "[EUDM/ForwardSim] GenerateBorrowTrajectory: target="
           << borrow_target->obst_id << " end_s=" << end_s
-          << " bezier_pts=" << kBorrowPathPoints
-          << " leader_tail_pts=" << appended;
-    // 输出 Bezier 锚点/控制点（供 scripts/plot_borrow_trajectory.py 绘制）：
-    // 5 点 = start, a, mid, b, end；A 段 start->a->mid，B 段 mid->b->end
-    // （两段均为二次 Bezier）。
+          << " bezier_pts=" << bezier_pts
+          << " leader_tail_pts=" << appended
+          << " mid_push=" << mid_push << " curve_len=" << curve_len
+          << " max_abs_kappa=" << max_abs_kappa
+          << " min_clearance=" << min_clearance;
+    // 输出曲线上的 5 个点（供 scripts/plot_borrow_trajectory.py 绘制）：
+    // start、A 段中点、mid、B 段中点、end，均落在曲线上；两段实际为五次
+    // Bezier（见上），脚本按二次 Bezier 连线即为该曲线的逼近。
+    pnc::Vec2d a_half;
+    pnc::Vec2d b_half;
+    pnc::Vec2d dt1;
+    pnc::Vec2d dt2;
+    eval_global(0.25, &a_half, &dt1, &dt2);
+    eval_global(0.75, &b_half, &dt1, &dt2);
+    // 缓存 5 控制点：PrepareBorrowTargetAndPath 复用 borrow_path_ 的后续帧据此
+    // 重打 BORROW_BEZIER 行（生成只发生一次，打印只出现在首帧，否则后续
+    // 轮转日志里 plot_borrow_trajectory.py 解析不到借道轨迹）。
+    borrow_bezier_pts_ = {p_start, a_half, p_mid, b_half, p_end};
     AINFO << "[EUDM/ForwardSim] BORROW_BEZIER "
           << p_start.x() << " " << p_start.y() << " "
-          << ctrl_a.x() << " " << ctrl_a.y() << " "
+          << a_half.x() << " " << a_half.y() << " "
           << p_mid.x() << " " << p_mid.y() << " "
-          << ctrl_b.x() << " " << ctrl_b.y() << " "
+          << b_half.x() << " " << b_half.y() << " "
           << p_end.x() << " " << p_end.y();
     // 逐点打印借道轨迹（供 scripts/plot_borrow_trajectory.py 绘制）：
     // 上面的 target= 摘要行作为一次生成的分组标记，以下每行一个轨迹点。
@@ -2653,6 +3052,32 @@ bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
     // 来车判定用。
     borrow_lane_id_ = borrow_lane_id;
   }
+
+  // 调试打印与上面的主逻辑解耦：复用 borrow_path_ 的帧再按脚本的分组格式打
+  // 一遍（GenerateBorrowTrajectory 只在首次生成帧打印一次，日志按大小轮转后
+  // 后续日志里没有任何借道轨迹行，scripts/plot_borrow_trajectory.py 默认取
+  // 最新 planning 日志就解析不到）。仅在缓存复用帧生效。
+  if ((borrow_lane_mod_ == 1 || borrow_lane_mod_ == 2) &&
+      !borrow_path_.empty() && FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] GenerateBorrowTrajectory: target="
+          << (borrow_target_ != nullptr ? borrow_target_->obst_id
+                                        : borrow_target_id_)
+          << " reuse cached borrow_path";
+    if (borrow_bezier_pts_.size() == 5) {
+      AINFO << "[EUDM/ForwardSim] BORROW_BEZIER "
+            << borrow_bezier_pts_[0].x() << " " << borrow_bezier_pts_[0].y()
+            << " " << borrow_bezier_pts_[1].x() << " "
+            << borrow_bezier_pts_[1].y() << " " << borrow_bezier_pts_[2].x()
+            << " " << borrow_bezier_pts_[2].y() << " "
+            << borrow_bezier_pts_[3].x() << " " << borrow_bezier_pts_[3].y()
+            << " " << borrow_bezier_pts_[4].x() << " "
+            << borrow_bezier_pts_[4].y();
+    }
+    for (const auto& bp : borrow_path_) {
+      AINFO << "[EUDM/ForwardSim] BORROW_PATH " << bp.x() << " " << bp.y()
+            << " " << bp.theta() << " " << bp.kappa() << " " << bp.s();
+    }
+  }
   // 差异 11：沿自车 box 航向角方向，若本帧规划起点已超过待 borrow 车辆的前轴
   // （前轴点在自车航向投影上位于规划起点处或之后，投影 ≤ 0），说明自车已
   // 越过目标车，借道序列不成立，清空 borrow_path_ 并直接返回 false。
@@ -2670,6 +3095,7 @@ bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
     const double start_to_axle = (front_axle - start_xy).InnerProd(ego_dir);
     if (start_to_axle <= 0.0) {
       borrow_path_.clear();
+      borrow_bezier_pts_.clear();
       borrow_lane_id_.clear();
       borrow_side_ = BorrowSide::kDirectlyBehind;
       if (FLAGS_enable_eudm_debug_print) {

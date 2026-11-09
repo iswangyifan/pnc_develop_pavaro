@@ -553,7 +553,10 @@ void ForwardSimulation::ApplyCutInAdaptation(double sim_dt, const LonState& lead
 void ForwardSimulation::LimitLongitudinalControlEgo(double dt, double velocity, double steer_angle, double wheel_base,
                                                  double last_acc, double* const desired_acc, double min_jerk,
                                                  double min_acc) {
-  const double max_acc = pnc::TruckStateProvider::GetMaxAcceleration();
+  // 静止目标被排除(变道脱出)时禁止加速:max_acc 置 0,速度只降不升。
+  // 静止目标被排除(变道脱出)时:车速 <1m/s 允许起步加速,>=1m/s 后加速上限置 0(滑行,只降不升)。
+  const double max_acc = (merge_away_excluded_ && velocity >= 1.0) ? 0.0
+                                                                   : pnc::TruckStateProvider::GetMaxAcceleration();
   const double max_jerk = FLAGS_longitudinal_jerk_upper_bound;
 
   double desired_jerk = (*desired_acc - last_acc) / dt;
@@ -580,16 +583,31 @@ void ForwardSimulation::LimitLongitudinalControlForBorrow(
     double last_acc, double* const desired_acc, double min_jerk,
     double min_acc, double v_straight_limit) {
   // 1. 与 LimitLongitudinalControl 相同的基础限幅：jerk + 加速度
-  const double max_acc = FLAGS_longitudinal_acceleration_upper_bound;
+  const double max_acc = FLAGS_longitudinal_acceleration_upper_bound - 0.5;
   const double max_jerk = FLAGS_longitudinal_jerk_upper_bound;
   double desired_jerk = (*desired_acc - last_acc) / dt;
   desired_jerk = pnc::Clamp(desired_jerk, min_jerk, max_jerk);
   *desired_acc = last_acc + desired_jerk * dt;
   *desired_acc = pnc::Clamp(*desired_acc, min_acc, max_acc);
 
-  // 2a. 方向盘转角→限速表（车轮转角 rad → m/s），线性插值，表外取端点值
-  constexpr double kCapSteer[] = {0.02, 0.10, 0.20, 0.30, 0.40};
-  constexpr double kCapSpeed[] = {2.00, 1.80, 1.40, 1.00, 0.60};
+  // 2a. 方向盘转角→限速表（车轮转角 rad → m/s），线性插值，表外取端点值。
+  // 本表仅本函数（LimitLongitudinalControlForBorrow，即借道前向仿真）使用，
+  // 不影响其它场景的 LimitLongitudinalControl。
+  // 原表在“低车速 + 大转角”处把限速压得极低（0.40 rad → 0.60 m/s），而借道
+  // 绕行恰恰必然出现大转角：自车车速已被 PrepareBorrowTargetAndPath 的 v_gate
+  // 限在 3 m/s 以内，κ≈0.07 时横向加速度仅 v²κ≈0.1~0.3 m/s²，离 2b 的
+  // 2.0 m/s² 上限还远，原表因此与实际物理约束严重脱节，导致借道时规划速度被
+  // 压到 0.6 m/s、MCTO 只能一路减速。
+  // 现把本表放宽为“只兜底极端转角”（≥0.6 rad 已接近机械极限 0.63 rad）：
+  // 常规借道转角区间（0.3~0.5 rad）不再主导限速，真正的限速交给 2b 的横向
+  // 加速度模型与 v_straight_limit。
+  // 取值原则：借道转角区间（0.2~0.5 rad）给到 1.6~1.9 m/s（约等于 IDM 期望
+  // 车速 2 m/s 的一档折减，横向加速度仍只有 0.2~0.5 m/s²），使借道时规划能
+  // 持续给正加速度；同时不放到 2.5 m/s 以上——实测过度放开会让规划在更早
+  // 的纵向位置贴近目标车（净距掉到 0.4 m）而触发制动，反而在目标车前"停住
+  // 不动"。
+  constexpr double kCapSteer[] = {0.10, 0.20, 0.35, 0.50, 0.70};
+  constexpr double kCapSpeed[] = {2.00, 1.90, 1.75, 1.60, 1.00};
   constexpr int kCapSize = 5;
   const double abs_steer = std::fabs(steer_angle);
   double v_table = kCapSpeed[kCapSize - 1];

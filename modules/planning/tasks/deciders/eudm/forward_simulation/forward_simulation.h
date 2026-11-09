@@ -355,12 +355,22 @@ class ForwardSimulation {
   // second_leading_vehicle->first 为空表示无次近目标。
 
 
+  // 静止 leading 变道脱出可行性(数学判据,命中则调用方不将其作为前车):
+  // 意图门控 gap 有前车且 lat_track_offset==0;自车 v0<3m/s;leading 静止(|v|<=0.15,is_static)且非领航。
+  // 几何:从当前状态以 v0 用 PP 前视律沿期望路径 rollout 探针轨迹,逐位姿组合 box 与障碍 box
+  // 四轴投影重叠检验(深度>0.2m 记为冲突,静止障碍下时间消去);无悔中止:d_rear>=v0*0.8+v0^2/6。
+  bool CanMergeAwayStaticLeading(const CandidateTrajectoryPoint& initial_point,
+                                 const std::string& gap_front_id,
+                                 const std::pair<std::string, LonState>& leading,
+                                 const std::vector<pnc::PathPoint>* path_ptr) const;
+
   bool FindEgosLeadingVehicle(Frame* const frame, const CandidateTrajectoryPoint& initial_point,
                               const std::shared_ptr<ReferenceLineInfo>& target_ref_line, const DcpAction& action,
                               std::pair<std::string, LonState>* const leading_vehicle,
                               EudmScenario* const scenario = nullptr,
                               std::pair<std::string, LonState>* const second_leading_vehicle = nullptr,
-                              const std::string& gap_front_id = "");
+                              const std::string& gap_front_id = "",
+                              const std::string& gap_rear_id = "");
 
   bool FindLeadVehicleOnLeaderRefLine(Frame* const frame, const CandidateTrajectoryPoint& initial_point,
                                       std::pair<std::string, LonState>* const leading_vehicle,
@@ -414,6 +424,8 @@ class ForwardSimulation {
   static bool pedestrian_ahead_;
   // Gap lateral track offset: once computed for an action, all later steps reuse it; reset each planning cycle.
   static double lat_track_offset_;
+  bool merge_away_excluded_ = false;
+  // CanMergeAwayStaticLeading 命中(静止目标被排除)时置 true:LimitLongitudinalControlEgo 在车速>=1m/s 后加速上限置 0(<1m/s 允许起步)。
 
   // Per-lateral-behavior cut-in state/timer for a cut-in seen at the lay1 first step of the previous forward sim
   // (recovery via the shared cut_in_active_/cut_in_duration_ mechanism).
@@ -434,6 +446,10 @@ class ForwardSimulation {
   // 拒绝路径与 SimulationInit 清空/复位） =====
   // GenerateBorrowTrajectory 生成的借道轨迹（Bezier 自适应点 + borrow 道前方段）。
   static std::vector<pnc::PathPoint> borrow_path_;
+  // 借道曲线 5 个控制点（start、A 段中点、mid、B 段中点、end），生成成功且开
+  // 调试打印时缓存；复用帧据此重打 BORROW_BEZIER 行供
+  // scripts/plot_borrow_trajectory.py 绘制，与 borrow_path_ 同生命周期。
+  static std::vector<pnc::Vec2d> borrow_bezier_pts_;
   // 确认的待 borrow 目标车指针（指向 obstacle_groups_ 内部，可能随增删/排序失效，
   // 使用以 id 为准）。
   static const ObstacleInfo* borrow_target_;

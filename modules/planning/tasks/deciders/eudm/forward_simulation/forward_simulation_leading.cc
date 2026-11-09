@@ -38,7 +38,8 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
                                                std::pair<std::string, LonState>* const leading_vehicle,
                                                EudmScenario* const scenario,
                                                std::pair<std::string, LonState>* const second_leading_vehicle,
-                                               const std::string& gap_front_id) {
+                                               const std::string& gap_front_id,
+                                               const std::string& gap_rear_id) {
   // 出参先置空（无次近）：后续各路径按需填充；提前 return 的分支保持为空。
   if (second_leading_vehicle != nullptr) {
     second_leading_vehicle->first.clear();
@@ -82,6 +83,10 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
   LonState ego_lane_second_state(1e6, 0.0, 0.0);
 
   // Helper: find closest vehicle ahead on a given lane (uses cached_ego_boundary).
+  // gap 前车是否为领航车(自车汇入的目标即领航车道走廊时,gap 前车应就是领航车本身)。
+  const bool gap_front_is_lead = LeadVehicle::Instance()->is_valided() &&
+      LeadVehicle::Instance()->obstacle_ptr() != nullptr &&
+      !gap_front_id.empty() && gap_front_id == LeadVehicle::Instance()->obstacle_ptr()->id();
   auto find_leading_on_lane = [&](const std::string& lane_id, std::pair<std::string, LonState>* result) -> bool {
     // Project ego onto this lane's reference line
     auto lane_ref_line = frame->FindReferenceLineInfoById(lane_id);
@@ -128,7 +133,8 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           // 大曲率弯道上，牵引车+挂车组合盒与顺弧行驶的前车做盒体“在前方”判定会误杀前车，跳过该过滤，
           // 前后关系交由后续 SL 纵向判定（behind_front_edge / fully_behind_ego）。急弯锁存位 sharp_turn_active_
           // 覆盖进出弯阶段曲率尚未把自车点 kappa 推到阈值内的窗口。
-          if (ego_on_sharp_curve || sharp_turn_active_) {
+          // 仅有 gap 前车(后车未锁定、且该前车即领航车)时同样进入旁路:汇入走廊就是领航车道,前后关系交由 SL 纵向判定,避免盒体误杀。
+          if (ego_on_sharp_curve || sharp_turn_active_ || (gap_front_is_lead && gap_rear_id.empty())) {
             if (FLAGS_enable_eudm_debug_print) {
               AINFO << "[EUDM/ForwardSim] FindLeadingOnLane bypass lane=" << lane_id << " obs=" << obs.obst_id
                     << " group=" << kv.first << " why=not_in_front_on_curve radius=" << ego_step_turn_radius
