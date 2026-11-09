@@ -41,6 +41,12 @@ struct EgoModel {
   bool HasYawRatePredictedTrajectory() const {
     return yaw_rate_predicted_trajectory.HasTimeTrajectory();
   }
+  // Unadjusted planning.trajectory baked at its own timed poses. Used by the
+  // road-departure cross-check as an independent verdict on the trajectory the
+  // main function is actually about to drive.
+  bool HasPlanningTrajectory() const {
+    return planning_ego_predicted_trajectory.HasTimeTrajectory();
+  }
   bool HasEgoLaneCenterlineTrajectory() const {
     return ego_lane_centerline_trajectory_valid &&
            !ego_lane_centerline_trajectory.empty();
@@ -62,6 +68,9 @@ struct EgoModel {
   }
   const EgoPredictedTrajectory& YawRatePredictedTrajectory() const {
     return yaw_rate_predicted_trajectory;
+  }
+  const EgoPredictedTrajectory& PlanningEgoPredictedTrajectory() const {
+    return planning_ego_predicted_trajectory;
   }
   const std::vector<WorldModelTrajectoryPoint>&
   EgoLaneCenterlineTrajectory() const {

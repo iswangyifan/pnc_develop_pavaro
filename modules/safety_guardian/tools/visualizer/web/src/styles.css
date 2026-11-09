@@ -1147,8 +1147,13 @@ h1 {
 }
 
 .risk-tab-top,
+.risk-tab-road-departure,
 .risk-tab-alarms {
   flex: 0 0 auto;
+}
+
+.risk-tab-road-departure .risk-summary-detail {
+  margin-top: 6px;
 }
 
 .risk-tab-alarms .alarm-chip-row {

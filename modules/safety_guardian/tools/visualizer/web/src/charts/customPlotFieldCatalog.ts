@@ -83,6 +83,21 @@ export const COMMON_CUSTOM_PLOT_FIELDS: CommonFieldMetadata[] = [
   { path: "safety_codriver.control_permission.effective_level_value", label: "状态机有效能力", unit: "level" },
   { path: "safety_codriver.control_permission.released_level_value", label: "实际发布能力", unit: "level" },
   { path: "safety_codriver.control_permission.recovery_progress_sec", label: "能力恢复计时", unit: "s" },
+  // 道路偏离判定（曲线门控 + 主功能轨迹交叉验证）
+  { path: "road_departure.radius_m", label: "弯道半径", unit: "m" },
+  { path: "road_departure.gate_active", label: "弯道门控生效", unit: "bool" },
+  { path: "road_departure.capped", label: "弯道门控压制", unit: "bool" },
+  { path: "road_departure.plan_available", label: "主功能轨迹可用", unit: "bool" },
+  { path: "road_departure.plan_risk", label: "主功能轨迹有风险", unit: "bool" },
+  { path: "road_departure.plan_ttc_sec", label: "主功能越界 TTC", unit: "s" },
+  { path: "road_departure.plan_exceed_m", label: "主功能越界量", unit: "m" },
+  { path: "road_departure.plan_tracking_ok", label: "主功能跟踪可信", unit: "bool" },
+  { path: "road_departure.plan_tracking_error_m", label: "主功能跟踪误差", unit: "m" },
+  { path: "road_departure.escalate_deferred", label: "延缓升级(主功能无风险)", unit: "bool" },
+  { path: "road_departure.predicted_ttc_sec", label: "yawrate 预测 TTC", unit: "s" },
+  { path: "road_departure.predicted_exceed_m", label: "yawrate 预测越界量", unit: "m" },
+  { path: "road_departure.predicted_escalation_ttc_sec", label: "实际用于升级的 TTC", unit: "s" },
+  { path: "road_departure.current_body_hit", label: "当前车身越界", unit: "bool" },
 ];
 
 const FRAME_ROOTS: Array<[string, string]> = [
@@ -116,6 +131,7 @@ const FRAME_ROOTS: Array<[string, string]> = [
   ["topic_states", "topic_states · Topic 状态"],
   ["world_model", "world_model · 世界模型统计"],
   ["lateral_escape", "lateral_escape · 横向避险"],
+  ["road_departure", "road_departure · 道路偏离判定"],
   ["task_trace", "task_trace · 任务追踪"],
   ["capability_limits_decision", "capability_limits_decision · 能力限制"],
   ["safety_envelope_decision", "safety_envelope_decision · 安全包络"],

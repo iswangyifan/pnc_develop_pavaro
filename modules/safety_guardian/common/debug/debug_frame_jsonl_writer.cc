@@ -728,7 +728,34 @@ void WriteRoadDepartureDebug(const RoadDepartureDebug& debug,
   WriteNumber(debug.leader_y_m, output);
   *output << ",\"leader_valid\":" << (debug.leader_valid ? "true" : "false")
           << ",\"geometry_untrusted\":"
-          << (debug.geometry_untrusted ? "true" : "false") << "}";
+          << (debug.geometry_untrusted ? "true" : "false")
+          << ",\"plan_cross_check_enabled\":"
+          << (debug.plan_cross_check_enabled ? "true" : "false")
+          << ",\"plan_available\":"
+          << (debug.plan_available ? "true" : "false")
+          << ",\"plan_risk\":" << (debug.plan_risk ? "true" : "false")
+          << ",\"plan_ttc_sec\":";
+  WriteNumber(debug.plan_ttc_sec, output);
+  *output << ",\"plan_exceed_m\":";
+  WriteNumber(debug.plan_exceed_m, output);
+  *output << ",\"plan_tracking_ok\":"
+          << (debug.plan_tracking_ok ? "true" : "false")
+          << ",\"plan_tracking_error_m\":";
+  WriteNumber(debug.plan_tracking_error_m, output);
+  *output << ",\"escalate_deferred\":"
+          << (debug.escalate_deferred ? "true" : "false")
+          << ",\"severity_capped_at_imminent\":"
+          << (debug.severity_capped_at_imminent ? "true" : "false")
+          << ",\"predicted_hit\":"
+          << (debug.predicted_hit ? "true" : "false")
+          << ",\"predicted_ttc_sec\":";
+  WriteNumber(debug.predicted_ttc_sec, output);
+  *output << ",\"predicted_exceed_m\":";
+  WriteNumber(debug.predicted_exceed_m, output);
+  *output << ",\"predicted_escalation_ttc_sec\":";
+  WriteNumber(debug.predicted_escalation_ttc_sec, output);
+  *output << ",\"current_body_hit\":"
+          << (debug.current_body_hit ? "true" : "false") << "}";
 }
 
 void WritePlannerSwayDebug(const PlannerSwayDebug& debug, std::ostream* output) {

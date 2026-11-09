@@ -521,6 +521,43 @@ struct PlanningMonitorConfig {
   double road_departure_max_freespace_s_m = 2.0;
   // Toll plaza: suppress while ON, and within this buffer on APPROACH/EXIT.
   double road_departure_toll_buffer_m = 50.0;
+  // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
+  // The predicted channel extrapolates the current yaw rate, so on a curve
+  // entry it reports the outer front corner leaving the lane while the main
+  // function is already steering back. Checking the planning trajectory
+  // against the same boundaries gives an independent verdict.
+  //
+  // The verdict never suppresses the alarm, it only delays escalation:
+  //   yaw-rate hit + plan hit inside the IMMINENT window
+  //       -> escalate on the normal thresholds (may reach CRITICAL)
+  //   yaw-rate hit + plan clear (no hit, or only after that window)
+  //       -> hold at WARNING until the TTC reaches
+  //          road_departure_plan_clear_ttc_sec, then escalate
+  //          (1.7 s -> 1.0 s is ~7 frames at 10 Hz). Severity is capped at
+  //          IMMINENT: CRITICAL is reserved for a departure the plan also sees.
+  // When the planning trajectory is unavailable, or the ego is not tracking it,
+  // the check degrades to the old behaviour, so it can never create a blind
+  // spot.
+  // Enabled by default: the yaw-rate channel alone is the pessimistic one, and
+  // the cross-check can only DEFER an escalation, never drop the evidence.
+  bool road_departure_plan_cross_check_enabled = true;
+  // Window (s) in which BOTH channels must see the boundary to count as "the
+  // plan also has risk". Filled by PlanningMonitorTask from
+  // elka.prediction_imminent_ttc_sec -- NOT read from the conf file, so the two
+  // cannot drift apart. A planning hit later than this is treated as no hit.
+  // <=0 means "any hit counts".
+  double road_departure_plan_imminent_ttc_sec = 0.0;
+  // TTC the yaw-rate channel must reach before it may escalate while the plan
+  // is clear (s). Must stay below road_departure_plan_imminent_ttc_sec or the
+  // delay would be a no-op; <=0 disables the delay.
+  double road_departure_plan_clear_ttc_sec = 1.0;
+  // The planning trajectory is drawn from the planned path, not from the ego's
+  // actual pose, so "the plan keeps the lane" is only meaningful while the ego
+  // is actually tracking it. Above this |tracking_lateral_error_m| the plan is
+  // not trusted and the cross-check does not defer escalation -- otherwise the
+  // monitored function would be vetoing the monitor while the vehicle is
+  // already off the planned path.
+  double road_departure_plan_trust_max_tracking_error_m = 0.3;
   // Curve gate for the predicted road-departure channel (ELKA).
   RoadDepartureCurveGateConfig road_departure_curve_gate;
   // LEAD-crossed boundary untrust (map -> no-map transition guard).
