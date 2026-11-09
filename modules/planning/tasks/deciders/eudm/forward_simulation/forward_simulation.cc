@@ -673,17 +673,21 @@ bool ForwardSimulation::CanMergeAwayStaticLeading(
   const double sh = std::sin(ego_box.heading());
   double lmin = std::numeric_limits<double>::max();
   double lmax = -std::numeric_limits<double>::max();
+  // 障碍沿自车前进方向的最远突出量(用于探针覆盖里程估计)。不使用 leading 的
+  // 参考线投影距离差:那是沿参考线的投影,自车与目标车横向错开时可能为负,不能
+  // 作为覆盖里程/判别的依据。
+  double lon_ahead_max = -std::numeric_limits<double>::max();
   for (const auto& pt : obs->bounding_box.corners()) {
     const double lat = -(pt.x() - ego_box.center().x()) * sh + (pt.y() - ego_box.center().y()) * ch;
     lmin = std::min(lmin, lat);
     lmax = std::max(lmax, lat);
+    const double lon = (pt.x() - ego_box.center().x()) * ch + (pt.y() - ego_box.center().y()) * sh;
+    lon_ahead_max = std::max(lon_ahead_max, lon);
   }
   const double half_w = ego_box.width() * 0.5;
   const double ov = std::max(0.0, std::min(half_w, lmax) - std::max(-half_w, lmin));
   // 横向需脱离量:当前横向重叠宽度 + 判据裕度(仅用于调试/覆盖里程估计)。
   const double dy_req = ov + 0.3;
-  const double d_rear = leading.second(0);  // lon 已是自车车头到障碍车尾的净距
-  if (d_rear <= 2.0) return false;
   if (FLAGS_enable_eudm_debug_print) {
     AINFO << "[EUDM/ForwardSim] CanMergeAwayStaticLeading= 2";
   }
@@ -732,12 +736,12 @@ bool ForwardSimulation::CanMergeAwayStaticLeading(
   const double v_probe = std::max(v0, 1.0);  // 静止起步工况同样能得出有效扫掠
   const double dt_p = 0.2;                   // 与真实仿真同粒度(sim_time_step)
 
-  // 覆盖里程:必须越过静止障碍(自车车头已在其前方 d_rear 处,再加自车自身长度
-  // 与横移所需里程),否则探针"看不到"障碍会把冲突漏判成可绕。原实现固定 6s
-  // * 1m/s = 6m,远小于 13.5m 的组合车与约 20m 的变道里程,障碍车尾距参考点
-  // >=15m 时全部漏判。这里按里程收敛并留 45m 上限。
+  // 覆盖里程:必须越过静止障碍(障碍沿自车前进方向的最远突出量 + 自车自身长度),
+  // 否则探针"看不到"障碍会把冲突漏判成可绕。原实现固定 6s * 1m/s = 6m,远小于
+  // 13.5m 的组合车与约 20m 的变道里程,障碍较远时全部漏判。这里按几何里程收敛
+  // 并留 45m 上限。注意不使用参考线上的投影距离差(横向错开时可能为负)。
   const double s_cover = std::min(sacc.back() + 2.0,
-                                  std::max(12.0, d_rear + 2.0 * ego_box.length()));
+                                  std::max(12.0, std::max(0.0, lon_ahead_max) + ego_box.length()));
   const int max_steps = std::min(400, static_cast<int>(s_cover / (v_probe * dt_p)) + 8);
 
   auto proj_pts = [](const std::vector<pnc::Vec2d>& pts, double ux, double uy, double* lo, double* hi) {
@@ -815,13 +819,13 @@ bool ForwardSimulation::CanMergeAwayStaticLeading(
     }
     if (s_e > s_cover) break;  // 已覆盖所需里程,检验完成
   }
-  const bool regret_free = d_rear >= v0 * 0.8 + v0 * v0 / 6.0;
-  if (mergeable && regret_free && FLAGS_enable_eudm_debug_print) {
+
+  if (mergeable && FLAGS_enable_eudm_debug_print) {
     AINFO << "[EUDM/ForwardSim] STATIC_LEADING_MERGE_AWAY obs=" << leading.first
-          << " d_rear=" << d_rear << " dy_req=" << dy_req << " probe_s=" << s_e
+          << " dy_req=" << dy_req << " probe_s=" << s_e
           << " min_gap=" << min_gap << " v0=" << v0;
   }
-  return mergeable && regret_free;
+  return mergeable;
 }
 
 void ForwardSimulation::GetSimTimeSteps(const DcpAction& action, std::vector<double>* const dt_steps) {
@@ -1333,7 +1337,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
                         scenario, frame, &path_ptr, &lat_track_offset_, leading_vehicle, gap_pressure);
   // 静止 leading 变道脱出复核:意图(gap 有前车且 lat_track_offset==0)+ 空间竞速/无悔中止判据可行时,
   // 不把该静止障碍物当前车(连同 id 相同的次近/出参),本步按目标道前车(或无障)推演。
-  // merge_away_excluded_ = CanMergeAwayStaticLeading(initial_point, gap_front_id, leading_vehicle, path_ptr);
+  merge_away_excluded_ = CanMergeAwayStaticLeading(initial_point, gap_front_id, leading_vehicle, path_ptr);
   if (merge_away_excluded_) {
     const std::string ign = leading_vehicle.first;
     if (!second_lead.first.empty() && second_lead.first != ign) {

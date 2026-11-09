@@ -284,6 +284,19 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
     LimitLateralControl(sim_dt, v, (*last_control)(1), &steer_angle);
   } else { LimitLateralControlNoRate(sim_dt, v, (*last_control)(1), &steer_angle); }
   if (is_rear && leading_id == "ego") { min_jerk *= 0.8; min_acc *= 0.8; }
+
+  if (use_cacc) {
+    constexpr double kTargetSpeedMargin = 1e-3;  // m/s，保证严格小于
+    const double target_speed =
+        PlatoonInstruction::Instance()->command().target_speed();
+    if (target_speed > 0.0) {
+      const double acc_cap = (target_speed - kTargetSpeedMargin - v) / sim_dt;
+      if (desired_acc > acc_cap) {
+        desired_acc = std::max(acc_cap, min_acc);
+      }
+    }
+  }
+
   if (use_cacc) {
     LimitLongitudinalControlEgo(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), &desired_acc, min_jerk, min_acc);
   } else {

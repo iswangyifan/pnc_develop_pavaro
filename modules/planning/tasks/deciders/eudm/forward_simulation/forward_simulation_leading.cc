@@ -150,7 +150,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
                 pnc::SLPoint ego_platoon_sl;
                 if (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING &&
                     platoon_ref_line->reference_line().XYToSL(ego_xy, &ego_platoon_sl) &&
-                    std::fabs(ego_platoon_sl.l()) < 0.25) {
+                    std::fabs(ego_platoon_sl.l()) < 0.3) {
                   SLBoundary obs_sl_on_leader;
                   if (platoon_ref_line->reference_line().GetSLBoundaryFast(obs.bounding_box, &obs_sl_on_leader)) {
                     const double lat_lo = obs_sl_on_leader.start_l();
