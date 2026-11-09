@@ -151,9 +151,17 @@ struct EgoRegionMapConfig {
   // When the paved trajectory enters the lead box, cap the front driving
   // corridor at that path-s. Cut-in and the high-risk forward cap use this
   // same far-s. Crossing does not: bumper+horizon / planning stop only.
-  // No intersection means no clamp.
+  // No intersection means no clamp. This switch also controls the explicit
+  // lead-bound gates for front vehicle/VRU collision and required-decel risks.
+  // False leaves those risks unrestricted by lead position; the front blind
+  // strip's independent lead clamp is unchanged.
   bool front_driving_clamp_to_lead = true;
   double front_driving_lead_bound_margin_m = 0.0;
+  // With clamp=false, raise only the required-decel IMMINENT threshold for
+  // non-lead targets whose current near face is beyond a valid lead path-s
+  // bound. Never lower the normal threshold. Warning eligibility, TTC, safety
+  // distance and confirmation are unchanged. Ignored with clamp=true.
+  double front_driving_past_lead_decel_mps2 = 4.0;
 
   // Rear box lane width. The box is straight back from the tail along the
   // body heading for history_retain_length_m; it does not follow history.

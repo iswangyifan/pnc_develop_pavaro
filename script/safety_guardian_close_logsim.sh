@@ -12,6 +12,7 @@ SAFETY_CLOSE_TOPIC_MANIFEST=(
   '/data_interface/chassis/chassis_info|transform|planning,control,guardian|runtime|ego chassis'
   '/data_interface/chassis/vehicle_body|discrete|planning,control,guardian|runtime|ego body state'
   '/perception/em/prediction|transform|planning,guardian|runtime|obstacles'
+  '/pnc/safety/virtual_scene/prediction|transform|guardian|warning|recorded virtual obstacles'
   '/perception/em/lanes|transform|planning,guardian|warning|lane geometry'
   '/perception/em/inner/lidar_trailer_detection|transform|planning,guardian|capability|trailer angle'
   '/perception/em/predictionleadervehicle|transform|planning,guardian|warning|platoon lead vehicle'

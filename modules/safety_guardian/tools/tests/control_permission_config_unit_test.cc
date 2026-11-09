@@ -331,6 +331,38 @@ void TestOccupiedBoundaryBufferConfiguration() {
   }
 }
 
+void TestPastLeadDecelConfiguration() {
+  const auto defaults = LoadConfigText("", "past_lead_default.conf");
+  Expect(defaults.ego_region_map.front_driving_clamp_to_lead &&
+             defaults.ego_region_map.front_driving_past_lead_decel_mps2 == 4.0,
+         "past-lead threshold defaults to four with legacy clamp enabled");
+  const auto config = LoadConfigText(
+      "ego_region_map.front_driving_clamp_to_lead = false\n"
+      "ego_region_map.front_driving_past_lead_decel_mps2 = 4.5\n",
+      "past_lead.conf");
+  Expect(!config.ego_region_map.front_driving_clamp_to_lead &&
+             config.ego_region_map.front_driving_past_lead_decel_mps2 == 4.5,
+         "past-lead required-decel upgrade threshold is configurable");
+  const std::string path = "/tmp/sg_invalid_past_lead.conf";
+  for (const char* value : {"0", "-1", "nan", "inf"}) {
+    {
+      std::ofstream out(path);
+      out << "ego_region_map.front_driving_past_lead_decel_mps2 = " << value
+          << '\n';
+    }
+    SafetyGuardianConfig invalid;
+    std::string error;
+    Expect(!LoadSafetyGuardianConfig(path, &invalid, &error) && !error.empty(),
+           "invalid past-lead threshold is rejected");
+  }
+  std::remove(path.c_str());
+  SafetyGuardianConfig invalid;
+  invalid.ego_region_map.front_driving_past_lead_decel_mps2 = 0.0;
+  std::string error;
+  Expect(!LoadSafetyGuardianConfig("", &invalid, &error) && !error.empty(),
+         "in-memory config validation rejects invalid past-lead threshold");
+}
+
 void TestMildBrakeConfiguration() {
   const auto config = LoadConfigText(
       "lon_brake.mild_brake_speed_advantage_mps = 1.75\n"
@@ -363,6 +395,7 @@ void TestMildBrakeConfiguration() {
 }  // namespace deepway
 
 int main() {
+  deepway::safety_guardian::TestPastLeadDecelConfiguration();
   deepway::safety_guardian::TestLegacyCompatibilityAndNewKeyPrecedence();
   deepway::safety_guardian::TestMildBrakeConfiguration();
   deepway::safety_guardian::TestRiskConfirmationConfiguration();

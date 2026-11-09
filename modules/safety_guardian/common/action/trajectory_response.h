@@ -123,6 +123,8 @@ struct LateralEscapeStitchSample {
 // the existing quintic representation; pursuit paths store sampled states.
 struct LateralEscapeQuinticStitch {
   bool valid = false;
+  // Keep the fallback's acceleration-limited generator during continuation.
+  bool acceleration_limited = false;
   std::array<double, 6> coeffs{};
   double total_s_m = 0.0;
   std::vector<LateralEscapeStitchSample> samples;

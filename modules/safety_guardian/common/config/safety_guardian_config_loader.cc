@@ -630,6 +630,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &ego_region_map.front_driving_lead_bound_margin_m,
                        line_num, error_message);
   }
+  if (key == "ego_region_map.front_driving_past_lead_decel_mps2") {
+    return ApplyDouble(key, value,
+                       &ego_region_map.front_driving_past_lead_decel_mps2,
+                       line_num, error_message);
+  }
   if (key == "ego_region_map.default_lane_width_m") {
     return ApplyDouble(key, value, &ego_region_map.default_lane_width_m,
                        line_num, error_message);
@@ -2900,7 +2905,10 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
             config->classified_risk.front_vru_collision) ||
         !valid_imminent_forward_thresholds(
             config->classified_risk.wrong_way_vehicle) ||
-        !valid_imminent_forward_thresholds(config->platoon_safety)) {
+        !valid_imminent_forward_thresholds(config->platoon_safety) ||
+        !std::isfinite(
+            config->ego_region_map.front_driving_past_lead_decel_mps2) ||
+        config->ego_region_map.front_driving_past_lead_decel_mps2 <= 0.0) {
       SetError(0, "invalid IMMINENT forward thresholds", error_message);
       return false;
     }
@@ -3051,7 +3059,10 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
           config->classified_risk.front_vru_collision) ||
       !valid_imminent_forward_thresholds(
           config->classified_risk.wrong_way_vehicle) ||
-      !valid_imminent_forward_thresholds(config->platoon_safety)) {
+      !valid_imminent_forward_thresholds(config->platoon_safety) ||
+      !std::isfinite(
+          config->ego_region_map.front_driving_past_lead_decel_mps2) ||
+      config->ego_region_map.front_driving_past_lead_decel_mps2 <= 0.0) {
     SetError(0, "invalid IMMINENT forward thresholds", error_message);
     return false;
   }

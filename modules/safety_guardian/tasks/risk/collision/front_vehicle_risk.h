@@ -14,7 +14,8 @@ namespace deepway {
 namespace safety_guardian {
 
 // Both perception vehicles and the designated lead use these entry gates.
-// Lead-bound gates apply to other targets; a lead cannot occlude itself.
+// Lead-bound gates apply to other targets only when configured; a lead cannot
+// occlude itself.
 struct FrontVehicleRiskAssessment {
   bool in_corridor = false;
   bool in_crossing = false;
@@ -90,13 +91,16 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
       return result;
     }
   }
+  const bool enforce_lead_bound =
+      root.ego_region_map.front_driving_clamp_to_lead;
   const double margin = root.ego_region_map.front_driving_lead_bound_margin_m;
-  result.corridor_lead_ok =
-      designated_lead || classified_alarm::CrossingCollisionWithinLeadRear(
-                             obstacle, ego, input, ego_path, margin);
+  result.corridor_lead_ok = !enforce_lead_bound || designated_lead ||
+                            classified_alarm::CrossingCollisionWithinLeadRear(
+                                obstacle, ego, input, ego_path, margin);
   result.crossing_lead_ok =
-      designated_lead || classified_alarm::CrossingCollisionWithinLeadRearAtTtc(
-                             obstacle, ego, input, ego_path, margin);
+      !enforce_lead_bound || designated_lead ||
+      classified_alarm::CrossingCollisionWithinLeadRearAtTtc(
+          obstacle, ego, input, ego_path, margin);
   result.driving_hit =
       result.in_corridor && result.collision_ttc_ok && result.corridor_lead_ok;
   const double min_heading = config.crossing_heading_min_deg;
@@ -111,11 +115,11 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
   result.overlap_hit = !result.in_corridor && !result.in_crossing &&
                        result.collision_ttc_ok && result.corridor_lead_ok;
   result.decel_hit =
-      (result.in_corridor ||
-       (result.in_crossing && result.collision_ttc_ok)) &&
+      (result.in_corridor || (result.in_crossing && result.collision_ttc_ok)) &&
       independent_decel &&
-      (designated_lead || classified_alarm::CurrentForwardTargetWithinLeadRear(
-                              obstacle, ego, input, ego_path, margin));
+      (!enforce_lead_bound || designated_lead ||
+       classified_alarm::CurrentForwardTargetWithinLeadRear(
+           obstacle, ego, input, ego_path, margin));
   result.hit = result.driving_hit || result.crossing_hit ||
                result.overlap_hit || result.inside_ds || result.decel_hit;
   if (result.inside_ds) {
@@ -138,9 +142,12 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
     result.gate = "coll_ttc";
   }
   if (result.hit) {
+    const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
+        grade, obstacle, ego, input, ego_path, root.ego_region_map);
     result.severity = classified_alarm::CapObstacleEvidenceSeverity(
         classified_alarm::GradeTtcAndDecelProximity(
-            obstacle, ego, root.ego_geometry.ego_front_offset_m, grade),
+            obstacle, ego, root.ego_geometry.ego_front_offset_m,
+            severity_grade),
         &obstacle);
   }
   return result;

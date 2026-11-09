@@ -334,17 +334,21 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       }
     }
 
+    const bool enforce_lead_bound =
+        root_config.ego_region_map.front_driving_clamp_to_lead;
     const bool corridor_lead_ok =
+        !enforce_lead_bound ||
         classified_alarm::CrossingCollisionWithinLeadRear(
             obstacle, ego, frame->input_snapshot(), ego_path,
             lead_bound_margin_m);
     const bool crossing_lead_ok =
+        !enforce_lead_bound ||
         classified_alarm::CrossingCollisionWithinLeadRearAtTtc(
             obstacle, ego, frame->input_snapshot(), ego_path,
             lead_bound_margin_m);
-    const bool driving_hit =
-        in_corridor && EvaluateDrivingCorridor(obstacle, config) &&
-        corridor_lead_ok;
+    const bool driving_hit = in_corridor &&
+                             EvaluateDrivingCorridor(obstacle, config) &&
+                             corridor_lead_ok;
     const bool crossing_hit =
         in_crossing && EvaluateCrossing(obstacle, config) && crossing_lead_ok;
     const bool overlap_hit =
@@ -352,9 +356,10 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool decel_hit =
         (in_corridor || (in_crossing && collision_ttc_ok)) &&
         independent_decel &&
-        classified_alarm::CurrentForwardTargetWithinLeadRear(
-            obstacle, ego, frame->input_snapshot(), ego_path,
-            lead_bound_margin_m);
+        (!enforce_lead_bound ||
+         classified_alarm::CurrentForwardTargetWithinLeadRear(
+             obstacle, ego, frame->input_snapshot(), ego_path,
+             lead_bound_margin_m));
     const bool hit =
         driving_hit || crossing_hit || overlap_hit || inside_ds || decel_hit;
 
@@ -421,10 +426,13 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                << " gap_th=" << opening.gap_th_m
                << " open_exempt=" << Yn(opening.exempt);
       }
+      const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
+          grade_params, obstacle, ego, frame->input_snapshot(), ego_path,
+          root_config.ego_region_map);
       const RiskSeverity severity =
           classified_alarm::CapObstacleEvidenceSeverity(
               classified_alarm::GradeTtcAndDecelProximity(
-                  obstacle, ego, ego_front_offset_m, grade_params,
+                  obstacle, ego, ego_front_offset_m, severity_grade,
                   opening.exempt),
               &obstacle);
       const bool confirmed =
