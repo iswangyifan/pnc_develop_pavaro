@@ -166,27 +166,36 @@ PlannerHardSteeringCheck::ResolveMeasures(
   // Chassis proto: steer_angle_speed is rad/s (same unit family as angle).
   m.steer_rate_dps = chassis_state.steer_angle_speed_radps * kRadToDeg;
 
-  const bool kappa_valid = context != nullptr && context->path_kappa_valid &&
-                           std::isfinite(context->path_kappa);
-  m.path_kappa = kappa_valid ? context->path_kappa : 0.0;
-  if (kappa_valid) {
-    m.feedforward_deg = CurvatureFeedforwardSteerDeg(
-        m.path_kappa, context->wheelbase_m, context->steering_ratio);
-  }
-  const double abs_kappa = kappa_valid ? std::fabs(m.path_kappa) : 0.0;
+  // Peak path κ: κ limit scales (and curve suppress upstream). Near ff_kappa:
+  // residual feedforward only, so a distant sharp bend does not inflate ff.
+  const bool peak_kappa_valid = context != nullptr &&
+                                context->path_kappa_valid &&
+                                std::isfinite(context->path_kappa);
+  m.path_kappa = peak_kappa_valid ? context->path_kappa : 0.0;
+  const double abs_peak_kappa =
+      peak_kappa_valid ? std::fabs(m.path_kappa) : 0.0;
   m.rate_scale =
-      kappa_valid ? LookupScale(config.hard_steering_kappa_limit_scale_x,
-                                config.hard_steering_kappa_rate_scale_y,
-                                abs_kappa)
-                  : 1.0;
+      peak_kappa_valid ? LookupScale(config.hard_steering_kappa_limit_scale_x,
+                                     config.hard_steering_kappa_rate_scale_y,
+                                     abs_peak_kappa)
+                       : 1.0;
   m.residual_scale =
-      kappa_valid ? LookupScale(config.hard_steering_kappa_limit_scale_x,
-                                config.hard_steering_kappa_residual_scale_y,
-                                abs_kappa)
-                  : 1.0;
+      peak_kappa_valid
+          ? LookupScale(config.hard_steering_kappa_limit_scale_x,
+                        config.hard_steering_kappa_residual_scale_y,
+                        abs_peak_kappa)
+          : 1.0;
 
-  // Angle gate: residual vs curvature feedforward. No feedforward → angle
-  // gate off; only the rate gate runs.
+  m.ff_kappa_valid = context != nullptr && context->ff_kappa_valid &&
+                     std::isfinite(context->ff_kappa);
+  m.ff_kappa = m.ff_kappa_valid ? context->ff_kappa : 0.0;
+  if (m.ff_kappa_valid) {
+    m.feedforward_deg = CurvatureFeedforwardSteerDeg(
+        m.ff_kappa, context->wheelbase_m, context->steering_ratio);
+  }
+
+  // Angle gate: residual vs near-horizon curvature feedforward. No feedforward
+  // → angle gate off; only the rate gate runs.
   const bool use_residual = std::isfinite(m.feedforward_deg);
   if (use_residual) {
     m.angle_measure_deg = std::fabs(m.steer_angle_deg - m.feedforward_deg);
@@ -246,6 +255,8 @@ void PlannerHardSteeringCheck::FillResult(
   std::ostringstream stream;
   stream << "planning monitor hard steering: spd_kph=" << measures.speed_kph
          << " kappa=" << measures.path_kappa
+         << " ff_kappa=" << measures.ff_kappa
+         << " ff_kappa_valid=" << measures.ff_kappa_valid
          << " steer_deg=" << measures.steer_angle_deg
          << " ff_deg=" << measures.feedforward_deg
          << " angle_residual_deg=" << measures.angle_measure_deg

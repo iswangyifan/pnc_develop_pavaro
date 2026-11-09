@@ -50,6 +50,17 @@ inline CollisionQueryVehicleShape MakeCollisionTractorShape(
   return shape;
 }
 
+// Side-mirror collision shape: body tag MIRROR so contact_body reports mirror
+// hits separately from TRACTOR. Extents stay tractor-sized for region
+// classification (LEFT/RIGHT relative to the tractor frame).
+inline CollisionQueryVehicleShape MakeCollisionMirrorShape(
+    const EgoGeometryConfig& ego_geometry, const std::string& label) {
+  CollisionQueryVehicleShape shape =
+      MakeCollisionTractorShape(ego_geometry, label);
+  shape.body = "MIRROR";
+  return shape;
+}
+
 inline CollisionQueryVehicleShape MakeCollisionTrailerShape(
     const TrailerCollisionConfig& trailer,
     const EgoGeometryConfig& ego_geometry, const std::string& label) {

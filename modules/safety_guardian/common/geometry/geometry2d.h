@@ -429,6 +429,53 @@ inline Polygon2D BuildVehicleBoxFromReference(const Point2D& reference,
   return polygon;
 }
 
+// Cabin side mirrors as separate boxes (left then right). Does not modify the
+// tractor body box. Empty when dims are non-positive.
+// Longitudinal: mirror front at (front_offset - rear_of_front), length backward.
+// Lateral: flush to tractor side (inner = half_width); outer = half_width +
+// protrusion.
+inline std::vector<Polygon2D> BuildMirrorPolygon(
+    const Point2D& rear_axle, double heading, double front_offset_m,
+    double half_width_m, double protrusion_m, double length_m,
+    double rear_of_front_m) {
+  std::vector<Polygon2D> mirrors;
+  if (!(front_offset_m > 0.0) || !(half_width_m > 0.0) ||
+      !(protrusion_m > 0.0) || !(length_m > 0.0)) {
+    return mirrors;
+  }
+  const double mirror_front =
+      front_offset_m - std::max(0.0, rear_of_front_m);
+  const double mirror_rear = mirror_front - length_m;
+  if (!(mirror_front > mirror_rear)) {
+    return mirrors;
+  }
+  const double cos_h = std::cos(heading);
+  const double sin_h = std::sin(heading);
+  const Point2D direction{cos_h, sin_h};
+  const Point2D normal{-sin_h, cos_h};
+
+  auto build_one = [&](bool left) {
+    const double sign = left ? 1.0 : -1.0;
+    const double outer = half_width_m + protrusion_m;
+    const double inner = half_width_m;
+    Polygon2D box;
+    box.reserve(4);
+    const auto corner = [&](double lon, double lat) -> Point2D {
+      return {rear_axle.x + direction.x * lon + normal.x * lat,
+              rear_axle.y + direction.y * lon + normal.y * lat};
+    };
+    box.push_back(corner(mirror_front, sign * outer));
+    box.push_back(corner(mirror_front, sign * inner));
+    box.push_back(corner(mirror_rear, sign * inner));
+    box.push_back(corner(mirror_rear, sign * outer));
+    return box;
+  };
+
+  mirrors.push_back(build_one(true));
+  mirrors.push_back(build_one(false));
+  return mirrors;
+}
+
 // Outward offset of a closed polygon by buffer_m on every side. 0 is a no-op.
 inline Polygon2D InflatePolygon(const Polygon2D& src, double buffer_m) {
   const double buffer = std::max(0.0, buffer_m);

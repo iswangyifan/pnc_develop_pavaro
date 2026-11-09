@@ -570,6 +570,26 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_geometry.collision_buffer_m, line_num,
                        error_message);
   }
+  if (key == "ego_geometry.enable_side_mirrors") {
+    return ApplyBool(key, value, &ego_geometry.enable_side_mirrors, line_num,
+                     error_message);
+  }
+  if (key == "ego_geometry.mirror_protrusion_m") {
+    return ApplyDouble(key, value, &ego_geometry.mirror_protrusion_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_geometry.mirror_length_m") {
+    return ApplyDouble(key, value, &ego_geometry.mirror_length_m, line_num,
+                       error_message);
+  }
+  if (key == "ego_geometry.mirror_rear_of_front_m") {
+    return ApplyDouble(key, value, &ego_geometry.mirror_rear_of_front_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_geometry.mirror_collision_buffer_m") {
+    return ApplyDouble(key, value, &ego_geometry.mirror_collision_buffer_m,
+                       line_num, error_message);
+  }
   auto &trailer = ego_geometry.trailer;
   if (key == "ego_geometry.trailer.enabled") {
     return ApplyBool(key, value, &trailer.enabled, line_num, error_message);
@@ -1439,6 +1459,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &planning_monitor.hard_steering_max_delta_time_sec,
                        line_num, error_message);
   }
+  if (key == "planning_monitor.hard_steering_ff_kappa_look_ahead_sec") {
+    return ApplyDouble(
+        key, value, &planning_monitor.hard_steering_ff_kappa_look_ahead_sec,
+        line_num, error_message);
+  }
   if (key == "planning_monitor.hard_steering_limit_margin") {
     return ApplyDouble(key, value, &planning_monitor.hard_steering_limit_margin,
                        line_num, error_message);
@@ -2019,6 +2044,18 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.side_squeeze.warning_max_lat_departing_mps") {
     return ApplyDouble(key, value, &side_squeeze.warning_max_lat_departing_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.cutout_side_coll_confirm_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.cutout_side_coll_confirm_gap_m,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.cutout_min_rel_lon_speed_mps") {
+    return ApplyDouble(key, value, &side_squeeze.cutout_min_rel_lon_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.cutout_max_obs_lat_speed_mps") {
+    return ApplyDouble(key, value, &side_squeeze.cutout_max_obs_lat_speed_mps,
                        line_num, error_message);
   }
   if (key == "classified_risk.side_squeeze.imminent_gap_m") {
@@ -2815,6 +2852,7 @@ void ApplyTruckConfigGeometry(SafetyGuardianConfig* config) {
         << config->ego_geometry.ego_front_offset_m
         << " rear=" << config->ego_geometry.ego_rear_offset_m
         << " half_w=" << config->ego_geometry.ego_half_width_m
+        << " mirrors=" << (config->ego_geometry.enable_side_mirrors ? "Y" : "N")
         << " trailer hitch=" << trailer.tractor_rear_axle_to_hitch_m
         << " axle=" << trailer.hitch_to_trailer_axle_m
         << " front=" << trailer.trailer_front_offset_m

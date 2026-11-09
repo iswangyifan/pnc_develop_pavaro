@@ -2072,6 +2072,19 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
           config.ego_geometry.ego_front_offset_m,
           config.ego_geometry.ego_rear_offset_m,
           config.ego_geometry.ego_half_width_m));
+  if (config.ego_geometry.enable_side_mirrors) {
+    const auto mirrors = geometry::BuildMirrorPolygon(
+        ego_center, frame.ego.heading,
+        config.ego_geometry.ego_front_offset_m,
+        config.ego_geometry.ego_half_width_m,
+        config.ego_geometry.mirror_protrusion_m,
+        config.ego_geometry.mirror_length_m,
+        config.ego_geometry.mirror_rear_of_front_m);
+    frame.ego.mirror_polygon.reserve(mirrors.size());
+    for (const auto& mirror : mirrors) {
+      frame.ego.mirror_polygon.emplace_back(ToDebugPoints(mirror));
+    }
+  }
 
   const auto& trailer_config =
       EffectiveTrailerConfig(ego_model, config.ego_geometry.trailer);
@@ -2219,6 +2232,10 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
     debug_sample.v = sample.v;
     debug_sample.a = sample.a;
     debug_sample.tractor_polygon = ToDebugPoints(sample.tractor_polygon);
+    debug_sample.mirror_polygon.reserve(sample.mirror_polygon.size());
+    for (const auto& mirror : sample.mirror_polygon) {
+      debug_sample.mirror_polygon.emplace_back(ToDebugPoints(mirror));
+    }
     debug_sample.trailer_valid = sample.trailer_valid;
     debug_sample.trailer_polygon = ToDebugPoints(sample.trailer_polygon);
     debug_sample.coarse_envelope_valid = sample.coarse_envelope_valid;
@@ -2295,6 +2312,15 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
     frame.ego_region_map.polygons.emplace_back(std::move(debug_polygon));
   };
   AppendRegionPolygon("tractor_polygon", ego_region_map.tractor_polygon);
+  // Display-only: not part of region-map classification / collision geometry.
+  for (const auto& mirror : frame.ego.mirror_polygon) {
+    geometry::Polygon2D poly;
+    poly.reserve(mirror.size());
+    for (const auto& point : mirror) {
+      poly.push_back({point.x, point.y});
+    }
+    AppendRegionPolygon("mirror_polygon", poly);
+  }
   AppendRegionPolygon("trailer_polygon", ego_region_map.trailer_polygon);
   AppendRegionPolygon("front_blind_area", ego_region_map.front_blind_area);
   AppendRegionPolygon("front_driving_area", ego_region_map.front_driving_area);

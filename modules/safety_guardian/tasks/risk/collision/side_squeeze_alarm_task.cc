@@ -231,6 +231,68 @@ bool OccupancyGapEligible(double gap_m, double max_gap_m) {
   return std::isfinite(gap_m) && gap_m >= 0.0 && gap_m <= max_gap_m;
 }
 
+// Cut-out ContourGap confirm: ContourGap <= confirm band (default 0.3).
+bool ActualContourCollisionRisk(double occupancy_gap_m, double confirm_gap_m) {
+  return std::isfinite(occupancy_gap_m) && occupancy_gap_m <= confirm_gap_m;
+}
+
+// Path A: when cut-out, buffered CollisionInfo needs ContourGap confirm.
+// Path B uses the same confirm band via occupancy_imminent_gap_m.
+bool BufferedSideCollConfirmed(bool cutout_scenario, double occupancy_gap_m,
+                               double confirm_gap_m) {
+  return !cutout_scenario ||
+         ActualContourCollisionRisk(occupancy_gap_m, confirm_gap_m);
+}
+
+double ObstacleAbsSpeedMps(const WorldModelObstacle& obstacle) {
+  if (obstacle.is_static) {
+    return 0.0;
+  }
+  if (std::isfinite(obstacle.history_speed_mps) &&
+      obstacle.history_speed_mps >= 0.0) {
+    return obstacle.history_speed_mps;
+  }
+  if (std::isfinite(obstacle.vx) && std::isfinite(obstacle.vy)) {
+    return std::hypot(obstacle.vx, obstacle.vy);
+  }
+  return 0.0;
+}
+
+double ObstacleLatSpeedAbsMps(const WorldModelObstacle& obstacle) {
+  const double body = EffectiveVelYRel(obstacle);
+  if (std::isfinite(body)) {
+    return std::fabs(body);
+  }
+  return std::isfinite(obstacle.vy) ? std::fabs(obstacle.vy) : 0.0;
+}
+
+// Cut-out: lon overlap + ego much faster longitudinally + target barely
+// moving laterally. Obstacles fully behind the bumper fail lon overlap.
+bool IsCutoutScenario(bool has_lon_extent, double ego_front_x,
+                      double obstacle_rear_x, double obstacle_front_x,
+                      double ego_speed_mps,
+                      const WorldModelObstacle& obstacle,
+                      const SideSqueezeAlarmConfig& config) {
+  if (!has_lon_extent) {
+    return false;
+  }
+  const bool lon_overlap =
+      ego_front_x > obstacle_rear_x + kEps && obstacle_front_x > ego_front_x;
+  if (!lon_overlap) {
+    return false;
+  }
+  if (!std::isfinite(ego_speed_mps)) {
+    return false;
+  }
+  const double rel_lon_mps = ego_speed_mps - ObstacleAbsSpeedMps(obstacle);
+  if (!(std::isfinite(rel_lon_mps) &&
+        rel_lon_mps >= config.cutout_min_rel_lon_speed_mps)) {
+    return false;
+  }
+  return ObstacleLatSpeedAbsMps(obstacle) <=
+         config.cutout_max_obs_lat_speed_mps;
+}
+
 double FiniteOrInf(double value) {
   return std::isfinite(value) ? value : std::numeric_limits<double>::infinity();
 }
@@ -275,9 +337,14 @@ bool IsCrossingHeading(const WorldModelObstacle& obstacle, const EgoState& ego,
   return hd_deg > min_deg && hd_deg < max_deg;
 }
 
+// Contour lateral clearance vs tractor/trailer body. When
+// high_risk_front_extend_m > 0, also samples the same-width forward corridor
+// [front_x, front_x+extend]. Pass 0 to measure body-only (IMMINENT occupancy).
+// Lateral reference is the body flank (±half_width), not the high-risk outer.
 double CurrentOverlapGap(const WorldModelObstacle& obstacle, const EgoState& ego,
                          const EgoRegionMap& regions, double rear_x,
-                         double front_x, double half_width) {
+                         double front_x, double half_width,
+                         double high_risk_front_extend_m) {
   using geometry::Polygon2D;
   const Polygon2D box = ObstacleCornersEgo(obstacle, ego);
   auto slice = [](const Polygon2D& polygon, double x, double* low, double* high) {
@@ -346,6 +413,15 @@ double CurrentOverlapGap(const WorldModelObstacle& obstacle, const EgoState& ego
     compare(regions.tractor_polygon);
   }
   compare(regions.trailer_polygon);
+  if (std::isfinite(high_risk_front_extend_m) &&
+      high_risk_front_extend_m > 0.0) {
+    const Polygon2D forward = {
+        {front_x, half_width},
+        {front_x + high_risk_front_extend_m, half_width},
+        {front_x + high_risk_front_extend_m, -half_width},
+        {front_x, -half_width}};
+    compare(forward);
+  }
   return gap;
 }
 
@@ -424,32 +500,41 @@ RiskSeverity GradeSideSqueeze(const SideSqueezeMetrics& m,
                               const WorldModelObstacle& obstacle,
                               const SideSqueezeAlarmConfig& config,
                               bool past_ego_front, bool past_ego_rear,
-                              double occupancy_gap_m, double* gap_for_ledger) {
+                              bool cutout_scenario, double body_gap_m,
+                              double corridor_gap_m, double* gap_for_ledger) {
   const double collision_ttc_limit =
       SideCollisionTtcLimit(obstacle, config, past_ego_front);
+  // Path A cut-out confirm and Path B IMMINENT both use body-only ContourGap.
   const bool close_side_collision =
       m.side_coll && past_ego_rear && std::isfinite(m.gap_m) &&
       m.gap_m < config.side_coll_max_gap_m && std::isfinite(m.ttc_coll) &&
-      m.ttc_coll < collision_ttc_limit;
+      m.ttc_coll < collision_ttc_limit &&
+      BufferedSideCollConfirmed(cutout_scenario, body_gap_m,
+                               config.cutout_side_coll_confirm_gap_m);
   if (close_side_collision) {
     if (gap_for_ledger != nullptr) {
       *gap_for_ledger = m.gap_m;
     }
     return RiskSeverity::IMMINENT;
   }
-  if (OccupancyGapEligible(occupancy_gap_m, config.imminent_gap_m)) {
+  // Cut-out: occupancy IMMINENT also uses confirm band (default 0.3).
+  const double occupancy_imminent_gap_m =
+      cutout_scenario ? config.cutout_side_coll_confirm_gap_m
+                      : config.imminent_gap_m;
+  if (OccupancyGapEligible(body_gap_m, occupancy_imminent_gap_m)) {
     if (gap_for_ledger != nullptr) {
-      *gap_for_ledger = occupancy_gap_m;
+      *gap_for_ledger = body_gap_m;
     }
     return RiskSeverity::IMMINENT;
   }
 
+  // WARNING occupancy may use the forward high-risk corridor ContourGap.
   const bool warning_gap =
-      OccupancyGapEligible(occupancy_gap_m, config.warning_gap_m) &&
+      OccupancyGapEligible(corridor_gap_m, config.warning_gap_m) &&
       m.v_depart <= config.warning_max_lat_departing_mps;
   if (m.soft_ttc || warning_gap) {
     if (gap_for_ledger != nullptr) {
-      *gap_for_ledger = m.gap_m;
+      *gap_for_ledger = warning_gap ? corridor_gap_m : m.gap_m;
     }
     return RiskSeverity::WARNING;
   }
@@ -461,9 +546,9 @@ RiskSeverity GradeSideSqueeze(const SideSqueezeMetrics& m,
 
 SideHit EvalSideHit(bool left_side, bool side_area, bool high_risk, bool on_side,
                     bool allow_motion_paths, bool soft_ttc, bool gap_hit,
-                    bool past_ego_rear, bool fit_closing_enabled,
-                    bool presence_intent_or, bool dwell,
-                    lane_intent::LaneChangeSide intent_side,
+                    bool past_ego_rear, bool side_coll_confirmed,
+                    bool fit_closing_enabled, bool presence_intent_or,
+                    bool dwell, lane_intent::LaneChangeSide intent_side,
                     const WorldModelObstacle& obstacle,
                     const SideSqueezeAlarmConfig& config,
                     double gap_m, double vel_y_rel, double ttc_rate,
@@ -477,8 +562,9 @@ SideHit EvalSideHit(bool left_side, bool side_area, bool high_risk, bool on_side
                 config.warning_max_lat_departing_mps;
   const bool body_coll =
       left_side ? HasLeftBodyCollision(obstacle) : HasRightBodyCollision(obstacle);
-  hit.coll = allow_motion_paths && past_ego_rear && std::isfinite(gap_m) &&
-             gap_m < config.side_coll_max_gap_m && body_coll &&
+  hit.coll = allow_motion_paths && past_ego_rear && side_coll_confirmed &&
+             std::isfinite(gap_m) && gap_m < config.side_coll_max_gap_m &&
+             body_coll &&
              PassesSideCollisionTtc(obstacle, collision_ttc_limit);
 
   const bool fit_base = allow_motion_paths && fit_closing_enabled &&
@@ -590,11 +676,13 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   SideSqueezeAlarmConfig config;
   EgoGeometryConfig ego_geometry;
   double ego_half_width_m = 1.3;
+  double high_risk_front_extend_m = 8.0;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_squeeze;
     ego_geometry = root.ego_geometry;
     ego_half_width_m = ego_geometry.ego_half_width_m;
+    high_risk_front_extend_m = root.ego_region_map.high_risk_front_extend_m;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
@@ -724,20 +812,31 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool past_ego_front = has_lon_extent && obstacle_front_x > ego_front_x;
     const bool past_ego_rear =
         has_lon_extent && obstacle_front_x > ego_rear_x + kEps;
-    const double overlap_gap_m = CurrentOverlapGap(
-        obstacle, ego, regions, ego_rear_x, ego_front_x, ego_half_width_m);
+    const bool cutout_scenario = IsCutoutScenario(
+        has_lon_extent, ego_front_x, obstacle_rear_x, obstacle_front_x,
+        ego_speed_mps, obstacle, config);
+    // IMMINENT occupancy / cut-out confirm: body ContourGap only.
+    // WARNING occupancy: may include forward high-risk corridor of same width.
+    const double body_gap_m = CurrentOverlapGap(
+        obstacle, ego, regions, ego_rear_x, ego_front_x, ego_half_width_m,
+        /*high_risk_front_extend_m=*/0.0);
+    const double corridor_gap_m = CurrentOverlapGap(
+        obstacle, ego, regions, ego_rear_x, ego_front_x, ego_half_width_m,
+        high_risk_front_extend_m);
+    const bool side_coll_confirmed = BufferedSideCollConfirmed(
+        cutout_scenario, body_gap_m, config.cutout_side_coll_confirm_gap_m);
 
     const SideSqueezeMetrics metrics = MeasureSideSqueeze(
         obstacle, grade_left, grade_right, config, ego_half_width_m);
     double gap_m = metrics.gap_m;
-    RiskSeverity severity =
-        GradeSideSqueeze(metrics, obstacle, config, past_ego_front,
-                         past_ego_rear, overlap_gap_m, &gap_m);
+    RiskSeverity severity = GradeSideSqueeze(
+        metrics, obstacle, config, past_ego_front, past_ego_rear,
+        cutout_scenario, body_gap_m, corridor_gap_m, &gap_m);
 
     const double vel_y_rel = EffectiveVelYRel(obstacle);
     const double ttc_rate = EffectiveLatTtcRate(obstacle, config);
     const bool gap_ok =
-        OccupancyGapEligible(overlap_gap_m, config.warning_gap_m);
+        OccupancyGapEligible(corridor_gap_m, config.warning_gap_m);
     const bool gap_hit = allow_motion_paths &&
                          severity != RiskSeverity::NONE && gap_ok;
     const bool inward_L =
@@ -749,14 +848,16 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
     const SideHit left = EvalSideHit(
         true, left_area, left_high_risk, on_left, allow_motion_paths,
-        metrics.soft_ttc, gap_hit, past_ego_rear, config.fit_closing_enabled,
-        presence_intent_or, left_dwell, intent_side, obstacle, config, gap_m,
-        vel_y_rel, ttc_rate, collision_ttc_limit, inward_L);
+        metrics.soft_ttc, gap_hit, past_ego_rear, side_coll_confirmed,
+        config.fit_closing_enabled, presence_intent_or, left_dwell, intent_side,
+        obstacle, config, gap_m, vel_y_rel, ttc_rate, collision_ttc_limit,
+        inward_L);
     const SideHit right = EvalSideHit(
         false, right_area, right_high_risk, on_right, allow_motion_paths,
-        metrics.soft_ttc, gap_hit, past_ego_rear, config.fit_closing_enabled,
-        presence_intent_or, right_dwell, intent_side, obstacle, config, gap_m,
-        vel_y_rel, ttc_rate, collision_ttc_limit, inward_R);
+        metrics.soft_ttc, gap_hit, past_ego_rear, side_coll_confirmed,
+        config.fit_closing_enabled, presence_intent_or, right_dwell,
+        intent_side, obstacle, config, gap_m, vel_y_rel, ttc_rate,
+        collision_ttc_limit, inward_R);
 
     // History-fit closing: body yaw often lags slow lateral drift.
     const bool fit_closing =
@@ -770,7 +871,12 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool left_hit = SideFired(left, left_area, fit_closing);
     const bool right_hit = SideFired(right, right_area, fit_closing);
     if (left.gap || right.gap) {
-      gap_m = overlap_gap_m;
+      const double occupancy_imminent_gap_m =
+          cutout_scenario ? config.cutout_side_coll_confirm_gap_m
+                          : config.imminent_gap_m;
+      gap_m = OccupancyGapEligible(body_gap_m, occupancy_imminent_gap_m)
+                  ? body_gap_m
+                  : corridor_gap_m;
     }
     if (!(left_hit || right_hit)) {
       continue;
@@ -780,9 +886,12 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       severity = RiskSeverity::WARNING;
     }
 
+    const double occupancy_imminent_gap_m =
+        cutout_scenario ? config.cutout_side_coll_confirm_gap_m
+                        : config.imminent_gap_m;
     const SideSqueezeGate gate = ResolveGate(
         left, right, fit_closing, metrics.soft_ttc, allow_motion_paths, gap_hit,
-        OccupancyGapEligible(overlap_gap_m, config.imminent_gap_m),
+        OccupancyGapEligible(body_gap_m, occupancy_imminent_gap_m),
         past_ego_front, obstacle, config);
 
     ADEBUG << "side squeeze cand id=" << obstacle.id

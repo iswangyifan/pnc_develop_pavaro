@@ -20,6 +20,24 @@ namespace {
 
 namespace geom = ::deepway::safety_guardian::geometry;
 
+void FillSampleMirrorPolygon(const EgoGeometryConfig& ego_geometry, double x,
+                             double y, double theta,
+                             EgoPredictedTrajectorySample* sample) {
+  if (sample == nullptr || !ego_geometry.enable_side_mirrors) {
+    return;
+  }
+  // Extents grow (not InflatePolygon): outer/front/rear only; inner stays flush
+  // to tractor. Buffer is mirror-only, not tractor's collision_buffer_m.
+  const double buffer =
+      std::max(0.0, ego_geometry.mirror_collision_buffer_m);
+  sample->mirror_polygon = geom::BuildMirrorPolygon(
+      {x, y}, theta, ego_geometry.ego_front_offset_m,
+      ego_geometry.ego_half_width_m,
+      ego_geometry.mirror_protrusion_m + buffer,
+      ego_geometry.mirror_length_m + 2.0 * buffer,
+      ego_geometry.mirror_rear_of_front_m - buffer);
+}
+
 // Assign each sample the ConvexHull coarse envelope of its time window
 // (tractor and trailer separately). Window length = coarse_window_sec.
 // Sample at time t belongs to window
@@ -793,6 +811,10 @@ void BuildEgoPredictedTrajectory(
     sample.tractor_polygon = geom::BuildVehicleBoxFromReference(
         {sample.x, sample.y}, sample.theta, tractor_front, tractor_rear,
         tractor_half);
+    FillSampleMirrorPolygon(ego_geometry, sample.x, sample.y, sample.theta,
+                            &sample);
+    FillSampleMirrorPolygon(ego_geometry, sample.x, sample.y, sample.theta,
+                            &sample);
 
     if (trailer_heading_ready) {
       const geom::Point2D hitch = geom::HitchFromTractorRearAxle(
@@ -922,6 +944,8 @@ void BuildEgoPredictedFromTimedTrajectory(
     sample.tractor_polygon = geom::BuildVehicleBoxFromReference(
         {sample.x, sample.y}, sample.theta, tractor_front, tractor_rear,
         tractor_half);
+    FillSampleMirrorPolygon(ego_geometry, sample.x, sample.y, sample.theta,
+                            &sample);
 
     if (trailer_heading_ready) {
       const geom::Point2D hitch = geom::HitchFromTractorRearAxle(
@@ -1193,6 +1217,8 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
       sample.tractor_polygon = geom::BuildVehicleBoxFromReference(
           {sample.x, sample.y}, sample.theta, tractor_front, tractor_rear,
           tractor_half);
+      FillSampleMirrorPolygon(ego_geometry, sample.x, sample.y, sample.theta,
+                              &sample);
     }
 
     if (trailer_enabled) {
