@@ -851,6 +851,33 @@ inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
   params->obstacle_collision = &config.prediction_obstacle_collision;
 }
 
+// Use only for severity grading, not warning eligibility: targets needing
+// 3..4 m/s^2 must still be observed/confirmed under the original entry rules.
+inline TtcAndDecelProximityParams WithPastLeadDecelThreshold(
+    const TtcAndDecelProximityParams& params,
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    const InputSnapshot& input,
+    const std::vector<WorldModelTrajectoryPoint>& path,
+    const EgoRegionMapConfig& config) {
+  auto adjusted = params;
+  if (config.front_driving_clamp_to_lead || obstacle.is_platoon_lead ||
+      !std::isfinite(config.front_driving_past_lead_decel_mps2) ||
+      config.front_driving_past_lead_decel_mps2 <=
+          params.hard_brake_decel_mps2) {
+    return adjusted;
+  }
+  double lead_rear_s = 0.0;
+  const double near_s = FrontObstacleNearSM(obstacle);
+  if (std::isfinite(near_s) && near_s < 1.0e8 &&
+      LeadRearPathS(input, ego, path, config.front_driving_lead_bound_margin_m,
+                    &lead_rear_s) &&
+      std::isfinite(lead_rear_s) && lead_rear_s < 1.0e8 &&
+      near_s > lead_rear_s + 1.0e-6) {
+    adjusted.hard_brake_decel_mps2 = config.front_driving_past_lead_decel_mps2;
+  }
+  return adjusted;
+}
+
 // Body-collision TTC trusted for severity upgrades: the main (PREDICTED) ego
 // trajectory hit at any TTC, the ego yaw-rate trajectory hit only within
 // collision.yaw_rate_upgrade_horizon_sec. collision_info filled outside the

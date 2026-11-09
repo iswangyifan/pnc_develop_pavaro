@@ -2978,6 +2978,120 @@ void TestWorldModelTaskConsumesPredictionOccFusionStates() {
              "HNP!=CONTROL: lead message_source 1/2 also enter OCC");
 }
 
+void TestWorldModelTaskHoldsOccGuardrailTwoFrames() {
+  WorldModelTask task(MakeInjector());
+  GuardianOutput output;
+  const auto add_guardrail = [](InputSnapshot* input, double x0, double y) {
+    auto* obstacle = input->prediction_snapshot.add_prediction_obstacle()
+                         ->mutable_perception_obstacle();
+    obstacle->set_id(28);
+    obstacle->set_fusion_state(8);
+    obstacle->set_type(pnc::PerceptionObstacle::BARRIER);
+    obstacle->set_sub_type(pnc::PerceptionObstacle::ST_BARRIER);
+    obstacle->set_length(0.0);
+    obstacle->set_width(0.0);
+    const auto add_point = [obstacle](double x, double y_point) {
+      auto* point = obstacle->add_polygon_point();
+      point->set_x(x);
+      point->set_y(y_point);
+    };
+    add_point(x0, y);
+    add_point(x0 + 4.0, y);
+  };
+  const auto prime = [](InputSnapshot* input, double time_sec, double world_x) {
+    input->localization = {true, time_sec};
+    input->localization_snapshot.mutable_header()->set_timestamp_sec(time_sec);
+    input->localization_snapshot.mutable_position()->set_x(world_x);
+    input->prediction.received = true;
+    input->prediction.last_receive_time_sec = time_sec;
+    input->prediction_snapshot.mutable_header()->set_timestamp_sec(time_sec);
+  };
+
+  InputSnapshot first;
+  prime(&first, 10.0, 0.0);
+  add_guardrail(&first, 10.0, -3.0);
+  Frame frame1;
+  frame1.Init(1, 10.0, first);
+  ExpectTrue(task.Execute(&frame1, &output), "guardrail frame Execute");
+  ExpectTrue(frame1.world_model().occ_polygons.size() == 1,
+             "observed guardrail is kept");
+
+  InputSnapshot missing;
+  prime(&missing, 10.1, 2.0);
+  Frame frame2;
+  frame2.Init(2, 10.1, missing);
+  ExpectTrue(task.Execute(&frame2, &output), "missing guardrail frame Execute");
+  ExpectTrue(frame2.world_model().occ_polygons.size() == 1,
+             "one missing frame reuses the previous guardrail");
+  if (!frame2.world_model().occ_polygons.empty()) {
+    const auto& polygon = frame2.world_model().occ_polygons.front();
+    ExpectTrue(polygon.sub_type == 28, "held polygon stays a guardrail");
+    ExpectTrue(polygon.points.size() == 2, "held guardrail keeps both points");
+    if (polygon.points.size() == 2) {
+      ExpectNear(polygon.points[0].x, 8.0, 1.0e-6,
+                 "held guardrail shifts with ego motion");
+      ExpectNear(polygon.points[0].y, -3.0, 1.0e-6,
+                 "held guardrail keeps lateral position");
+      ExpectNear(polygon.points[1].x, 12.0, 1.0e-6,
+                 "held guardrail far point shifts with ego motion");
+    }
+  }
+
+  InputSnapshot still_missing;
+  prime(&still_missing, 10.2, 4.0);
+  Frame frame3;
+  frame3.Init(3, 10.2, still_missing);
+  ExpectTrue(task.Execute(&frame3, &output), "second missing frame Execute");
+  ExpectTrue(frame3.world_model().occ_polygons.size() == 1,
+             "a second missing frame still reuses the observed guardrail");
+  if (!frame3.world_model().occ_polygons.empty() &&
+      frame3.world_model().occ_polygons.front().points.size() == 2) {
+    const auto& points = frame3.world_model().occ_polygons.front().points;
+    ExpectNear(points[0].x, 6.0, 1.0e-6,
+               "second hold transforms from the original observation pose");
+    ExpectNear(points[0].y, -3.0, 1.0e-6,
+               "second hold keeps lateral position");
+    ExpectNear(points[1].x, 10.0, 1.0e-6,
+               "second hold far point follows ego motion");
+  }
+
+  InputSnapshot third_missing;
+  prime(&third_missing, 10.3, 6.0);
+  Frame frame4;
+  frame4.Init(4, 10.3, third_missing);
+  ExpectTrue(task.Execute(&frame4, &output), "third missing frame Execute");
+  ExpectTrue(frame4.world_model().occ_polygons.empty(),
+             "a third missing frame drops the held guardrail");
+
+  InputSnapshot fresh;
+  prime(&fresh, 10.4, 8.0);
+  add_guardrail(&fresh, 5.0, -2.5);
+  Frame frame5;
+  frame5.Init(5, 10.4, fresh);
+  ExpectTrue(task.Execute(&frame5, &output), "new guardrail frame Execute");
+  ExpectTrue(frame5.world_model().occ_polygons.size() == 1,
+             "a new guardrail replaces the hold");
+  if (!frame5.world_model().occ_polygons.empty() &&
+      frame5.world_model().occ_polygons.front().points.size() == 2) {
+    ExpectNear(frame5.world_model().occ_polygons.front().points[0].x, 5.0,
+               1.0e-6, "new guardrail is used as published");
+    ExpectNear(frame5.world_model().occ_polygons.front().points[0].y, -2.5,
+               1.0e-6, "new guardrail lateral position");
+  }
+
+  for (int miss = 1; miss <= 2; ++miss) {
+    InputSnapshot next_missing;
+    const double time_sec = 10.4 + 0.1 * miss;
+    prime(&next_missing, time_sec, 8.0 + 2.0 * miss);
+    Frame held_frame;
+    held_frame.Init(5 + miss, time_sec, next_missing);
+    ExpectTrue(task.Execute(&held_frame, &output),
+               "missing frame after a new observation Execute");
+    ExpectTrue(held_frame.world_model().occ_polygons.size() == 1,
+               "a new observation resets the two-frame hold budget");
+  }
+}
+
 void TestWorldModelTaskPreservesPredictionObstacleTrackingCount() {
   InputSnapshot input;
   input.prediction.received = true;
@@ -5313,6 +5427,10 @@ void TestTrailerAngleRejectsJumpToZeroWithSticky() {
 }  // namespace deepway
 
 int main(int argc, char** argv) {
+  if (argc > 1 && std::string(argv[1]) == "--occ-guardrail-hold-only") {
+    deepway::safety_guardian::TestWorldModelTaskHoldsOccGuardrailTwoFrames();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   if (argc > 1 && std::string(argv[1]) == "--collision-query-only") {
     deepway::safety_guardian::TestGeometryPolygonOverlap();
     deepway::safety_guardian::TestCollisionQueryRefinesFirstFrontContact();
@@ -5378,6 +5496,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestWorldModelTaskRecordsEgoAndLeadHistoryPaths();
   deepway::safety_guardian::TestWorldModelTaskMergesOccObstacleVelocity();
   deepway::safety_guardian::TestWorldModelTaskConsumesPredictionOccFusionStates();
+  deepway::safety_guardian::TestWorldModelTaskHoldsOccGuardrailTwoFrames();
   deepway::safety_guardian::TestWorldModelTaskPreservesPredictionObstacleTrackingCount();
   deepway::safety_guardian::TestWorldModelTaskMixesVirtualIntoProcessTasks();
   deepway::safety_guardian::TestPredictionFutureBodyOverlapIsImminent();

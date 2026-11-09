@@ -67,10 +67,9 @@ WorldModelTrajectoryPoint SamplePath(
   return point;
 }
 
-}  // namespace
-
-BrakingPathCollisionResult EvaluateBrakingPathCollision(
-    const Frame& frame, const SafetyGuardianConfig& config, double decel) {
+BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
+    const Frame& frame, const SafetyGuardianConfig& config, double decel,
+    const std::vector<WorldModelTrajectoryPoint>* escape_path) {
   BrakingPathCollisionResult result;
   result.deceleration_mps2 = decel;
   result.reason = "braking path unavailable";
@@ -131,14 +130,16 @@ BrakingPathCollisionResult EvaluateBrakingPathCollision(
           ? active
           : ego.planning_ego_predicted_trajectory;
   result.reason = "primary path unavailable for braking";
-  if (!baseline.HasPathGeometry() ||
-      baseline.source == EgoPredictedTrajectorySource::SAFETY_GUARDIAN)
+  if (escape_path == nullptr &&
+      (!baseline.HasPathGeometry() ||
+       baseline.source == EgoPredictedTrajectorySource::SAFETY_GUARDIAN))
     return result;
   EgoPredictedTrajectory projected;
   BuildEgoPredictedTrajectory(
-      ego, baseline.PathPointsAsTrajectory(), EgoLongitudinalMotionEstimate{},
-      config.ego_predicted_trajectory, config.ego_geometry,
-      config.ego_geometry.trailer, &projected);
+      ego,
+      escape_path != nullptr ? *escape_path : baseline.PathPointsAsTrajectory(),
+      EgoLongitudinalMotionEstimate{}, config.ego_predicted_trajectory,
+      config.ego_geometry, config.ego_geometry.trailer, &projected);
   const auto& path = projected.path_points;
   const double stop_s = delay_s + brake_speed * brake_speed / (2.0 * decel);
   if (path.size() < 2 || path.back().s + geom::kEpsilon < stop_s) return result;
@@ -180,7 +181,9 @@ BrakingPathCollisionResult EvaluateBrakingPathCollision(
     geom::Polygon2D polygon;
     result.reason = "obstacle geometry unavailable for braking";
     if (!BuildPredictionObstaclePolygon(obstacle, 0.0, &polygon)) return result;
-    if (collision_rear_filter::MaxPolygonX(polygon) < rear_x) continue;
+    if (escape_path == nullptr &&
+        collision_rear_filter::MaxPolygonX(polygon) < rear_x)
+      continue;
     result.reason = "obstacle prediction does not cover braking horizon";
     if (!PredictionCoversHorizon(obstacle, config.prediction_obstacle_collision,
                                  horizon))
@@ -225,18 +228,20 @@ BrakingPathCollisionResult EvaluateBrakingPathCollision(
       !result.trajectory.trajectory_samples.front().trailer_valid)
     return result;
   QueryResponsePathCollision(result.trajectory, frame, config, horizon,
-                             &result.targets);
+                             &result.targets, escape_path == nullptr);
   // A rear-end threat caused by braking is not evidence that front collision
   // avoidance requires a lateral maneuver. Rear risk stays in its own ledger.
-  result.targets.erase(
-      std::remove_if(result.targets.begin(), result.targets.end(),
-                     [](const PathCollisionTarget& target) {
-                       const auto region = target.contact_detail.region;
-                       return region == CollisionContactRegion::REAR ||
-                              region == CollisionContactRegion::REAR_LEFT ||
-                              region == CollisionContactRegion::REAR_RIGHT;
-                     }),
-      result.targets.end());
+  if (escape_path == nullptr) {
+    result.targets.erase(
+        std::remove_if(result.targets.begin(), result.targets.end(),
+                       [](const PathCollisionTarget& target) {
+                         const auto region = target.contact_detail.region;
+                         return region == CollisionContactRegion::REAR ||
+                                region == CollisionContactRegion::REAR_LEFT ||
+                                region == CollisionContactRegion::REAR_RIGHT;
+                       }),
+        result.targets.end());
+  }
   if (std::any_of(result.targets.begin(), result.targets.end(),
                   [](const PathCollisionTarget& target) {
                     return !target.contact_detail.valid;
@@ -250,6 +255,27 @@ BrakingPathCollisionResult EvaluateBrakingPathCollision(
                       ? "braking path still collides"
                       : "braking path front/side collision free";
   return result;
+}
+
+}  // namespace
+
+BrakingPathCollisionResult EvaluateBrakingPathCollision(
+    const Frame& frame, const SafetyGuardianConfig& config, double decel) {
+  return EvaluateBrakingPathCollisionImpl(frame, config, decel, nullptr);
+}
+
+BrakingPathCollisionResult EvaluateBrakingEscapePathCollision(
+    const Frame& frame, const SafetyGuardianConfig& config, double decel,
+    const std::vector<WorldModelTrajectoryPoint>& escape_path) {
+  // The longitudinal risk policy ignores distant rear targets. A checked
+  // lateral/braking escape must also consider those that can catch up before
+  // the complete stopping horizon, without changing the normal risk policy.
+  auto escape_config = config;
+  escape_config.prediction_obstacle_collision.ignore_behind_trailer_rear_m =
+      0.0;
+  escape_config.occ_collision.ignore_behind_trailer_rear_m = 0.0;
+  return EvaluateBrakingPathCollisionImpl(frame, escape_config, decel,
+                                          &escape_path);
 }
 
 }  // namespace safety_guardian

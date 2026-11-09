@@ -740,6 +740,53 @@ void WorldModelTask::Reset() {
   lead_history_tracker_.Clear();
   lane_topology_history_.clear();
   trailer_angle_sticky_ = TrailerAngleStickyState{};
+  occ_guardrail_hold_ = {};
+}
+
+void WorldModelTask::HoldMissingOccGuardrail(const EgoState& ego,
+                                            WorldModel* world_model) {
+  if (world_model == nullptr) {
+    return;
+  }
+  std::vector<WorldModelOccPolygon> observed;
+  for (const auto& polygon : world_model->occ_polygons) {
+    if (IsOccGuardrail(polygon)) {
+      observed.push_back(polygon);
+    }
+  }
+  if (!observed.empty()) {
+    if (ego.valid) {
+      occ_guardrail_hold_.valid = true;
+      occ_guardrail_hold_.missing_frames = 0;
+      occ_guardrail_hold_.pose = ego;
+      occ_guardrail_hold_.polygons = std::move(observed);
+    } else {
+      occ_guardrail_hold_ = {};
+    }
+    return;
+  }
+  constexpr int kMaxMissingFrames = 2;
+  if (!occ_guardrail_hold_.valid ||
+      occ_guardrail_hold_.missing_frames >= kMaxMissingFrames ||
+      !occ_guardrail_hold_.pose.valid || !ego.valid) {
+    occ_guardrail_hold_ = {};
+    return;
+  }
+  const VehicleFrameTransform transform(occ_guardrail_hold_.pose, ego);
+  for (auto polygon : occ_guardrail_hold_.polygons) {
+    for (auto& point : polygon.points) {
+      transform.Transform(&point.x, &point.y);
+    }
+    if (polygon.has_velocity) {
+      transform.Rotate(&polygon.vx, &polygon.vy);
+    }
+    if (polygon.has_acceleration) {
+      transform.Rotate(&polygon.ax, &polygon.ay);
+    }
+    world_model->occ_polygons.push_back(std::move(polygon));
+  }
+  // Always transform the last real observation, never a previously held copy.
+  ++occ_guardrail_hold_.missing_frames;
 }
 
 void WorldModelTask::AlignInputSnapshots(Frame* frame) {
@@ -1196,6 +1243,7 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
       world_model->issues.emplace_back(std::move(issue));
     }
   }
+  HoldMissingOccGuardrail(ego_model->State(), world_model);
   world_model->has_occ_polygons = !world_model->occ_polygons.empty();
 
   const bool em_lanes_fresh = IsFresh(input_snapshot.em_lanes,

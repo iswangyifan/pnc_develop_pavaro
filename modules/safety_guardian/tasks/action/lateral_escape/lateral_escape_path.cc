@@ -650,14 +650,14 @@ LateralEscapePathPlan PlanElkaPursuitPath(
   return plan;
 }
 
-LateralEscapePathPlan PlanLateralEscapePathToTargetL(
-    const WorldModel& world_model,
-    const EgoModel& ego_model,
+namespace {
+
+LateralEscapePathPlan PlanPathToTargetL(
+    const WorldModel& world_model, const EgoModel& ego_model,
     const std::vector<WorldModelTrajectoryPoint>& fallback_trajectory,
-    double target_l,
-    const LateralEscapeConfig& escape_config,
+    double target_l, const LateralEscapeConfig& escape_config,
     const LateralEscapeQuinticStitch& prev_stitch,
-    double max_lateral_acceleration_mps2) {
+    double max_lateral_acceleration_mps2, bool fit_acceleration_limit) {
   LateralEscapePathPlan plan;
   if (!std::isfinite(target_l)) {
     plan.reject_reason = "ltcp avoidance path empty";
@@ -719,32 +719,44 @@ LateralEscapePathPlan PlanLateralEscapePathToTargetL(
     }
   }
 
-  const double ds =
-      ComputeLtcpDs(speed_mps, std::fabs(clamped_target_l - start_l),
-                    escape_config.max_consider_path_s_m, remaining_s);
-  std::array<double, 6> coeffs{};
-  if (!ComputeQuinticCoefficients(start_l, start_l_dot, start_l_ddot,
-                                  clamped_target_l, 0.0, 0.0, ds, &coeffs)) {
-    plan.reject_reason = "ltcp avoidance path empty";
-    return plan;
-  }
-
-  plan.stitch.valid = true;
-  plan.stitch.coeffs = coeffs;
-  plan.stitch.total_s_m = ds;
-  plan.target_l_m = clamped_target_l;
-  double ay_at_s = 0.0;
-  plan.max_frenet_ay_mps2 =
-      QuinticMaxFrenetAy(coeffs, ds, speed_mps, &ay_at_s);
+  double ds = ComputeLtcpDs(speed_mps, std::fabs(clamped_target_l - start_l),
+                            escape_config.max_consider_path_s_m, remaining_s);
   const double ay_limit = max_lateral_acceleration_mps2 > geom::kEpsilon
                               ? max_lateral_acceleration_mps2
                               : 3.0;
-  if (plan.max_frenet_ay_mps2 > ay_limit) {
+  const double path_end =
+      std::min(escape_config.max_consider_path_s_m, remaining_s);
+  // A nonzero initial slope/stitch changes the simple ay ~ 1/ds^2 scaling.
+  // Recompute coefficients and the analytic peak after each bounded adjustment.
+  const double fit_limit = fit_acceleration_limit ? 0.98 * ay_limit : ay_limit;
+  std::array<double, 6> coeffs{};
+  for (int attempt = 0; attempt < 4; ++attempt) {
+    if (!ComputeQuinticCoefficients(start_l, start_l_dot, start_l_ddot,
+                                    clamped_target_l, 0.0, 0.0, ds, &coeffs)) {
+      plan.reject_reason = "ltcp avoidance path empty";
+      return plan;
+    }
+    plan.max_frenet_ay_mps2 =
+        QuinticMaxFrenetAy(coeffs, ds, speed_mps, nullptr);
+    if (!fit_acceleration_limit || plan.max_frenet_ay_mps2 <= fit_limit ||
+        ds >= path_end - geom::kEpsilon || attempt == 3) {
+      break;
+    }
+    ds = std::min(
+        path_end,
+        ds * std::max(1.05, std::sqrt(plan.max_frenet_ay_mps2 / fit_limit)));
+  }
+
+  plan.stitch.valid = true;
+  plan.stitch.acceleration_limited = fit_acceleration_limit;
+  plan.stitch.coeffs = coeffs;
+  plan.stitch.total_s_m = ds;
+  plan.target_l_m = clamped_target_l;
+  if (!std::isfinite(plan.max_frenet_ay_mps2) ||
+      plan.max_frenet_ay_mps2 > ay_limit) {
     plan.reject_reason = "ltcp excessive lateral acceleration";
   }
 
-  const double path_end =
-      std::min(escape_config.max_consider_path_s_m, remaining_s);
   std::vector<double> sample_s;
   sample_s.reserve(static_cast<std::size_t>(path_end / kSampleStepM) + 3);
   for (double s = 0.0; s < path_end - 0.5 * kSampleStepM; s += kSampleStepM) {
@@ -778,6 +790,37 @@ LateralEscapePathPlan PlanLateralEscapePathToTargetL(
     plan.reject_reason = "ltcp avoidance path empty";
   }
   return plan;
+}
+
+}  // namespace
+
+LateralEscapePathPlan PlanLateralEscapePathToTargetL(
+    const WorldModel& world_model, const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& fallback_trajectory,
+    double target_l, const LateralEscapeConfig& escape_config,
+    const LateralEscapeQuinticStitch& prev_stitch,
+    double max_lateral_acceleration_mps2) {
+  return PlanPathToTargetL(world_model, ego_model, fallback_trajectory,
+                           target_l, escape_config, prev_stitch,
+                           max_lateral_acceleration_mps2, false);
+}
+
+LateralEscapePathPlan PlanAccelerationLimitedEscapePathToTargetL(
+    const WorldModel& world_model, const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& fallback_trajectory,
+    double target_l, const LateralEscapeConfig& escape_config,
+    const LateralEscapeQuinticStitch& prev_stitch,
+    double max_lateral_acceleration_mps2) {
+  if (!std::isfinite(max_lateral_acceleration_mps2) ||
+      max_lateral_acceleration_mps2 <= geom::kEpsilon) {
+    LateralEscapePathPlan plan;
+    plan.reject_reason =
+        "acceleration-limited fallback requires valid ay limit";
+    return plan;
+  }
+  return PlanPathToTargetL(world_model, ego_model, fallback_trajectory,
+                           target_l, escape_config, prev_stitch,
+                           max_lateral_acceleration_mps2, true);
 }
 
 LateralEscapePathPlan PlanLateralEscapeAvoidancePath(

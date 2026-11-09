@@ -37,6 +37,14 @@ BrakingPathCollisionResult EvaluateBrakingPathCollision(
     const Frame& frame, const SafetyGuardianConfig& config,
     double deceleration_mps2);
 
+// Same delay, stopping horizon and prediction-coverage checks, applied to an
+// explicit escape geometry. Unlike longitudinal admission, rear contacts also
+// reject the candidate. Never treats missing coverage as a clear escape.
+BrakingPathCollisionResult EvaluateBrakingEscapePathCollision(
+    const Frame &frame, const SafetyGuardianConfig &config,
+    double deceleration_mps2,
+    const std::vector<WorldModelTrajectoryPoint> &escape_path);
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
