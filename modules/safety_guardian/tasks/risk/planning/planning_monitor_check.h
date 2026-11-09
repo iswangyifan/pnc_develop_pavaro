@@ -35,6 +35,37 @@ struct PlanningMonitorCheckResult {
   // still reported, but the ledger severity is capped at WARNING so ELKA
   // cannot arm on an edge that cannot be a real road edge ahead.
   bool boundary_geometry_untrusted = false;
+
+  // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
+  // `plan_trajectory_available`: the planning trajectory was present and could
+  // be projected, so its verdict is meaningful this frame.
+  // `plan_trajectory_risk`: the planning body crosses / enters the margin of a
+  // road boundary. When the trajectory is unavailable this stays true so a
+  // missing plan can never defer escalation (fail-safe).
+  // `plan_ttc_sec` / `plan_exceed_m`: earliest hit of that channel.
+  // `plan_clear_deferred`: this frame had a yaw-rate (or current-body) hit, the
+  // plan was clear, and the escalation was therefore held back to WARNING.
+  bool plan_trajectory_available = false;
+  bool plan_trajectory_risk = true;
+  double plan_ttc_sec = 1.0e9;
+  double plan_exceed_m = 0.0;
+  bool plan_clear_deferred = false;
+  // Raw yaw-rate channel verdict for THIS frame, before any plan-clear delay and
+  // before the report-window filter. Diagnostic only: severity always comes
+  // from predicted_ttc_sec, exactly like the curve gate. `raw_predicted_hit` is
+  // the reported (window-filtered) hit; `raw_predicted_ttc_sec` keeps the
+  // earliest hit even when it fell outside the report window, so a frame that
+  // looks silent in the ledger is still explainable.
+  bool raw_predicted_hit = false;
+  double raw_predicted_ttc_sec = 1.0e9;
+  double raw_predicted_exceed_m = 0.0;
+  // The plan was the safer verdict on this predicted-only hit. Such a hit may
+  // still arm ELKA (IMMINENT) but never escalates to CRITICAL: CRITICAL raises
+  // the ELKA target-l slew to the escape rate, which is only justified when the
+  // plan predicts the departure too. Applies to every plan-clear frame,
+  // including the ones that pass the raised threshold thanks to the release
+  // TTC.
+  bool cap_severity_at_imminent = false;
 };
 
 }  // namespace safety_guardian

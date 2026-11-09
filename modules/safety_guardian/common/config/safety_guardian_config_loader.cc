@@ -1338,6 +1338,23 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &planning_monitor.road_departure_toll_buffer_m,
                        line_num, error_message);
   }
+  if (key == "planning_monitor.road_departure_plan_cross_check_enabled") {
+    return ApplyBool(key, value,
+                     &planning_monitor.road_departure_plan_cross_check_enabled,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_plan_clear_ttc_sec") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.road_departure_plan_clear_ttc_sec,
+                       line_num, error_message);
+  }
+  if (key ==
+      "planning_monitor.road_departure_plan_trust_max_tracking_error_m") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor.road_departure_plan_trust_max_tracking_error_m,
+        line_num, error_message);
+  }
   auto& curve_gate = planning_monitor.road_departure_curve_gate;
   if (key == "planning_monitor.road_departure_curve_gate.enabled") {
     return ApplyBool(key, value, &curve_gate.enabled, line_num, error_message);
@@ -3066,6 +3083,29 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
         !valid_add(escape.planning_truck_obstacle_buffer_add_m) ||
         !valid_add(escape.planning_vru_obstacle_buffer_add_m)) {
       SetError(0, "invalid planning-clear buffer add tables", error_message);
+      return false;
+    }
+  }
+  {
+    // The plan cross-check delays an escalation to
+    // road_departure_plan_clear_ttc_sec. Two misconfigurations turn the feature
+    // into a silent no-op: a non-positive value (delay disabled) and a value at
+    // or above the ELKA IMMINENT threshold (the yaw-rate channel escalates at
+    // the same TTC, so nothing is delayed). road_departure_plan_imminent_ttc_sec
+    // is only filled at runtime, so compare against the ELKA config directly.
+    const auto& planning = config->planning_monitor;
+    const double clear_ttc = planning.road_departure_plan_clear_ttc_sec;
+    if (!std::isfinite(clear_ttc) || clear_ttc < 0.0) {
+      SetError(0, "invalid road_departure_plan_clear_ttc_sec", error_message);
+      return false;
+    }
+    if (planning.road_departure_plan_cross_check_enabled && clear_ttc > 0.0 &&
+        std::isfinite(config->elka.prediction_imminent_ttc_sec) &&
+        clear_ttc >= config->elka.prediction_imminent_ttc_sec) {
+      SetError(0,
+               "road_departure_plan_clear_ttc_sec must stay below "
+               "elka.prediction_imminent_ttc_sec",
+               error_message);
       return false;
     }
   }
