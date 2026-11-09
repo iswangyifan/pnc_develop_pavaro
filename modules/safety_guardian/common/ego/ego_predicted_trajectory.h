@@ -56,6 +56,9 @@ struct EgoPredictedTrajectorySample {
   double v = 0.0;
   double a = 0.0;
   std::vector<geometry::Point2D> tractor_polygon;
+  // Separate cabin mirrors (typically left then right). Never merged into
+  // tractor_polygon. Filled only when ego_geometry.enable_side_mirrors.
+  std::vector<geometry::Polygon2D> mirror_polygon;
   bool trailer_valid = false;
   double trailer_axle_x = 0.0;
   double trailer_axle_y = 0.0;

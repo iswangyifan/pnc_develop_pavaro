@@ -13,10 +13,15 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Path curvature for steer feedforward and κ limit scales.
+// Path curvature: peak κ for curve suppress / limit scales; near κ for residual
+// feedforward (hard_steering_ff_kappa_look_ahead_sec).
 struct HardSteeringContext {
+  // Peak |κ| in sway_curve_kappa_look_ahead_sec: curve suppress + κ scales.
   double path_kappa = 0.0;
   bool path_kappa_valid = false;
+  // Peak |κ| in hard_steering_ff_kappa_look_ahead_sec: residual feedforward only.
+  double ff_kappa = 0.0;
+  bool ff_kappa_valid = false;
   double wheelbase_m = 5.0;
   double steering_ratio = 18.0;
   // Same ResolveLaneChangeIntentActive as sway B/C: LC / turn signal / path
@@ -27,7 +32,8 @@ struct HardSteeringContext {
 // Chassis handwheel hard-steering: angle residual gate OR steer-rate gate.
 // WARNING only (no IMMINENT / brake). Gates accumulate independently.
 // Suppress on sharp curve via sway_type_b_curve_kappa_on / hold
-// (ResolveSwayPeakPathKappa), and on lane-change intent (full early return).
+// (ResolveSwayPeakPathKappa on path_kappa), and on lane-change intent
+// (full early return). Residual ff uses ff_kappa (near look-ahead).
 class PlannerHardSteeringCheck {
  public:
   PlannerHardSteeringCheck() = default;
@@ -45,7 +51,9 @@ class PlannerHardSteeringCheck {
     double speed_kph = 0.0;
     double steer_angle_deg = 0.0;
     double steer_rate_dps = 0.0;
-    double path_kappa = 0.0;
+    double path_kappa = 0.0;  // peak look-ahead (suppress / scales)
+    double ff_kappa = 0.0;    // near look-ahead (residual ff)
+    bool ff_kappa_valid = false;
     double feedforward_deg = 0.0;  // NaN when unused
     double angle_measure_deg = 0.0;  // NaN when angle gate off
     double angle_limit_deg = 0.0;    // NaN when angle gate off

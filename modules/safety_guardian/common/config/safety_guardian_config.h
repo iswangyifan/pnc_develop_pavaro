@@ -313,6 +313,15 @@ struct EgoGeometryConfig {
   // Four-side inflate of predicted occupancy (tractor + trailer) used by
   // collision queries and occupancy visualization. Not region-map geometry.
   double collision_buffer_m = 0.2;
+  // Cabin side mirrors: separate mirror_polygon; never widens tractor_polygon.
+  // When true, samples/debug carry mirror_polygon (SG UI checkbox draws them).
+  bool enable_side_mirrors = false;
+  double mirror_protrusion_m = 0.30;
+  double mirror_length_m = 0.40;
+  double mirror_rear_of_front_m = 0.35;
+  // Collision-only extents grow for mirror boxes (outer/front/rear; inner stays
+  // flush to tractor). Independent of collision_buffer_m. Display unbuffered.
+  double mirror_collision_buffer_m = 0.15;
   TrailerCollisionConfig trailer;
 };
 
@@ -538,6 +547,10 @@ struct PlanningMonitorConfig {
   double hard_steering_timer_sec = 0.2;
   double hard_steering_nominal_period_sec = 0.1;
   double hard_steering_max_delta_time_sec = 1.0;
+  // Residual feedforward uses peak |κ| in [0, this] (s), not the shared sway
+  // 2 s look-ahead. Curve suppress / κ limit scales still use
+  // sway_curve_kappa_look_ahead_sec. ≤0 falls back to that shared horizon.
+  double hard_steering_ff_kappa_look_ahead_sec = 1.0;
   // Multiply speed-scheduled limits so tracking near the control cap does not alarm.
   double hard_steering_limit_margin = 1.15;
   // |path κ| (1/m) breakpoints shared by the rate and residual scales.
@@ -759,8 +772,17 @@ struct SideSqueezeAlarmConfig {
   // WARNING: lateral TTC (needs min_lat_closing) or occupancy in
   // [0, warning_gap] with slow departing. IMMINENT:
   //   side-body CollisionInfo TTC < imminent_ttc_coll_sec, OR
-  //   gap in [0, imminent_gap], independent of closing speed.
-  // Negative SideGapM is not occupancy.
+  //   occupancy gap in [0, imminent_gap], independent of closing speed.
+  // Cut-out (side-coll + occupancy IMMINENT share ContourGap confirm):
+  //   lon overlap (ego_front > obs_rear AND obs_front > ego_front) AND
+  //   ego much faster longitudinally than the target AND
+  //   target lateral speed very low → require ContourGap <=
+  //   cutout_side_coll_confirm_gap_m for both Path A and Path B IMMINENT.
+  //   Global collision buffers stay unchanged.
+  // Occupancy ContourGap (not centerline SideGapM): IMMINENT uses body-only
+  // tractor/trailer clearance; WARNING may also use the same-width forward
+  // high-risk corridor (bumper → +high_risk_front_extend_m). Negative contour
+  // gap is not occupancy.
   // is_static zeros lateral closing so residual vy cannot make TTC.
   // Suppress occupancy when lateral departing speed is too high (not a squeeze).
   double min_lat_closing_mps = 0.35;
@@ -790,6 +812,13 @@ struct SideSqueezeAlarmConfig {
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.50;
+  // Cut-out ContourGap confirm for Path A (side-coll) and Path B
+  // (occupancy) IMMINENT. ContourGap must be <= this when cut-out holds.
+  double cutout_side_coll_confirm_gap_m = 0.30;
+  // Ego speed minus obstacle speed must be at least this (m/s).
+  double cutout_min_rel_lon_speed_mps = 2.0;
+  // |obstacle lateral speed| must be at most this (m/s).
+  double cutout_max_obs_lat_speed_mps = 0.4;
   // Crossing / perpendicular traffic is not a squeeze partner. Skip when
   // min < |heading_diff| < max. Same-direction and oncoming stay eligible.
   double crossing_heading_min_deg = 45.0;

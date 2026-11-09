@@ -278,6 +278,9 @@ function egoPredictedTrajectoryToDisplayWorld(
     ...pointToWorld(sample, pose),
     theta: headingToWorld(sample.theta, pose),
     tractor_polygon: pointsToWorld(sample.tractor_polygon, pose),
+    mirror_polygon: sample.mirror_polygon?.map((poly) =>
+      pointsToWorld(poly, pose),
+    ),
     trailer_polygon: pointsToWorld(sample.trailer_polygon, pose),
     tractor_coarse_envelope: pointsToWorld(sample.tractor_coarse_envelope, pose),
     trailer_coarse_envelope: pointsToWorld(sample.trailer_coarse_envelope, pose),

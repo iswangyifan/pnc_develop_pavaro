@@ -48,7 +48,7 @@ Stage::Status TollGateCreepStage::Process(
     return Stage::Status::ERROR;
   }
 
-  const auto toll_gate_context = toll_gate::BuildTollGateContext(
+  auto toll_gate_context = toll_gate::BuildTollGateContext(
       reference_line_info, frame, *scenario_config_);
 
   reference_line_info->set_cruise_speed(toll_gate::UpdateEtcPassCreepSpeed(
@@ -56,7 +56,7 @@ Stage::Status TollGateCreepStage::Process(
       internal_->mutable_planning_status()->mutable_platoon_toll_gate_status()));
 
   need_stop_at_stop_line_ = toll_gate::UpdateTollGateStopDecision(
-      toll_gate_context, *scenario_config_,
+      &toll_gate_context, *scenario_config_,
       internal_->mutable_planning_status()->mutable_platoon_toll_gate_status());
   if (need_stop_at_stop_line_) {
     const std::string stop_wall_id =

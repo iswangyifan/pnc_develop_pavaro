@@ -78,6 +78,8 @@ export interface EgoDebug {
   /** PredictionLeadVehicle.veh_body_info.leader_veh_safe_stop_req (按键确认). */
   leader_veh_safe_stop_req?: boolean | null;
   polygon: Point2D[];
+  /** Separate cabin mirrors (left then right); present when enable_side_mirrors. */
+  mirror_polygon?: Point2D[][];
   hitch_point?: Point2D | null;
   trailer_valid?: boolean | null;
   trailer_heading?: number | null;
@@ -972,6 +974,7 @@ export interface EgoPredictedTrajectorySampleDebug {
   v?: number | null;
   a?: number | null;
   tractor_polygon?: Point2D[];
+  mirror_polygon?: Point2D[][];
   trailer_valid?: boolean | null;
   trailer_polygon?: Point2D[];
   coarse_envelope_valid?: boolean | null;

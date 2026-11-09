@@ -888,14 +888,27 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     hard_context.lane_change_intent_active = lane_change_intent_active;
     const EgoState* ego_state =
         ego_model.HasState() ? &ego_model.State() : nullptr;
-    // Same peak-|κ| resolver as sway curve suppress (raw path, 2 s look-ahead,
-    // point κ + |Δθ|/Δs, |ω|/v fallback).
+    const auto* planning_path =
+        SelectSwayPlanningPath(frame->primary_driver_model());
+    // Peak-|κ| for curve suppress / κ limit scales: same horizon as sway.
     double path_kappa = 0.0;
-    if (ResolveSwayPeakPathKappa(
-            SelectSwayPlanningPath(frame->primary_driver_model()), ego_state,
-            config.sway_curve_kappa_look_ahead_sec, &path_kappa)) {
+    if (ResolveSwayPeakPathKappa(planning_path, ego_state,
+                                 config.sway_curve_kappa_look_ahead_sec,
+                                 &path_kappa)) {
       hard_context.path_kappa = path_kappa;
       hard_context.path_kappa_valid = true;
+    }
+    // Near-|κ| for residual feedforward only (defaults to 1 s; ≤0 → shared
+    // sway horizon so conf can fall back without a code fork).
+    const double ff_look_ahead_sec =
+        config.hard_steering_ff_kappa_look_ahead_sec > 0.0
+            ? config.hard_steering_ff_kappa_look_ahead_sec
+            : config.sway_curve_kappa_look_ahead_sec;
+    double ff_kappa = 0.0;
+    if (ResolveSwayPeakPathKappa(planning_path, ego_state, ff_look_ahead_sec,
+                                 &ff_kappa)) {
+      hard_context.ff_kappa = ff_kappa;
+      hard_context.ff_kappa_valid = true;
     }
     const double hard_speed_mps =
         ego_model.SpeedMpsOr(ego_state != nullptr ? ego_state->speed_mps : 0.0);

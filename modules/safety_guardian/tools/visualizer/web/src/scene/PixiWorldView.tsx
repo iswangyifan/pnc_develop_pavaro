@@ -4445,13 +4445,14 @@ function drawEgoRegionMap(
     if (!isKnownEgoRegionName(regionName) || visibility.regions[regionName] !== true) {
       continue;
     }
+    const isMirror = regionName === "mirror_polygon";
     drawPolygon(
       graphics,
       polygon.points ?? [],
       transform,
-      EGO_REGION_FILL_COLOR,
-      EGO_REGION_STROKE_COLOR,
-      EGO_REGION_FILL_ALPHA,
+      isMirror ? 0xff3300 : EGO_REGION_FILL_COLOR,
+      isMirror ? 0xaa1100 : EGO_REGION_STROKE_COLOR,
+      isMirror ? 0.45 : EGO_REGION_FILL_ALPHA,
       EGO_REGION_STROKE_WIDTH,
     );
   }

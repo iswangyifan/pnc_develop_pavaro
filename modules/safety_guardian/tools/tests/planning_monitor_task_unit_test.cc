@@ -597,6 +597,36 @@ void SetPlanningKappa(double kappa, Frame* frame) {
   primary->planning.trajectory = {point};
 }
 
+// Near-horizon κ stays small; a sharp bend appears only after ff look-ahead.
+void SetPlanningKappaNearAndFar(double near_kappa, double far_kappa,
+                                double far_time_sec, Frame* frame) {
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  primary->planning.trajectory.clear();
+  WorldModelTrajectoryPoint near;
+  near.x = 0.0;
+  near.y = 0.0;
+  near.theta = 0.0;
+  near.relative_time = 0.0;
+  near.kappa = near_kappa;
+  primary->planning.trajectory.push_back(near);
+  WorldModelTrajectoryPoint mid;
+  mid.x = 5.0;
+  mid.y = 0.0;
+  mid.theta = 0.0;
+  mid.relative_time = 0.5;
+  mid.kappa = near_kappa;
+  primary->planning.trajectory.push_back(mid);
+  WorldModelTrajectoryPoint far;
+  far.x = 20.0;
+  far.y = 0.0;
+  far.theta = 0.0;
+  far.relative_time = far_time_sec;
+  far.kappa = far_kappa;
+  primary->planning.trajectory.push_back(far);
+}
+
 void TestPlannerSwayTypeAStillAlarmsOnTurnSignal() {
   // Intent gates Type B+C only; lat oscillation (Type A) still latches.
   PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
@@ -1107,6 +1137,62 @@ void TestPlannerHardSteeringResidualUsesResidualTable() {
     ExpectTrue(!HardSteeringActive(frame1),
                "large steer without feedforward should not alarm on angle");
   }
+}
+
+void TestPlannerHardSteeringFfUsesNearLookAhead() {
+  // Residual ff uses hard_steering_ff_kappa_look_ahead_sec (1 s); curve
+  // suppress / κ scales still use sway 2 s peak. A distant sharp bend must
+  // not inflate residual against the current handwheel.
+  auto config = MakeHardSteeringConfig();
+  config.planning_monitor.sway_curve_kappa_look_ahead_sec = 2.0;
+  config.planning_monitor.hard_steering_ff_kappa_look_ahead_sec = 1.0;
+  // Keep suppress off so this case only exercises near vs peak ff.
+  config.planning_monitor.sway_type_b_curve_kappa_on = 0.0;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+
+  const double speed_mps = 5.0;  // ~18 km/h, similar to bag frame 473
+  const double near_kappa = 0.002;
+  // Far κ above residual table / near-ff gap; suppress gate is off in this test.
+  const double far_kappa = 0.04;
+  const double near_ff_deg =
+      std::atan(TestTractorWheelBaseM() * near_kappa) *
+      TestTractorSteeringRatio() * (180.0 / 3.14159265358979323846);
+  const double far_ff_deg =
+      std::atan(TestTractorWheelBaseM() * far_kappa) *
+      TestTractorSteeringRatio() * (180.0 / 3.14159265358979323846);
+  // Steer tracks near ff; residual vs far ff would exceed the table.
+  const double steer_deg = near_ff_deg + 30.0;
+  ExpectTrue(std::fabs(steer_deg - far_ff_deg) > 150.0,
+             "fixture: residual vs peak-κ ff should be large");
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillHardSteering(speed_mps, 0.0, steer_deg, 10.0, &frame0);
+  SetPlanningKappaNearAndFar(near_kappa, far_kappa, 1.8, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "near-ff hard steering frame 0");
+  ExpectTrue(!HardSteeringActive(frame0),
+             "first near-ff hard steering frame should not set alarm");
+
+  auto frame1 = MakeFrame(2, 0.1);
+  FillHardSteering(speed_mps, 0.0, steer_deg, 10.0, &frame1);
+  SetPlanningKappaNearAndFar(near_kappa, far_kappa, 1.8, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "near-ff hard steering frame 1");
+  ExpectTrue(!HardSteeringActive(frame1),
+             "distant peak κ must not trip residual against near-horizon ff");
+
+  task.Reset();
+  // Same path, but steer far from near ff → residual gate still fires.
+  const double bad_steer_deg = near_ff_deg + 280.0;
+  auto frame2 = MakeFrame(1, 0.0);
+  FillHardSteering(speed_mps, 0.0, bad_steer_deg, 10.0, &frame2);
+  SetPlanningKappaNearAndFar(near_kappa, far_kappa, 1.8, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "near-ff miss frame 0");
+  auto frame3 = MakeFrame(2, 0.1);
+  FillHardSteering(speed_mps, 0.0, bad_steer_deg, 10.0, &frame3);
+  SetPlanningKappaNearAndFar(near_kappa, far_kappa, 1.8, &frame3);
+  ExpectTrue(task.Execute(&frame3, &output), "near-ff miss frame 1");
+  ExpectTrue(HardSteeringActive(frame3),
+             "large residual vs near-horizon ff should still alarm");
 }
 
 void ExpectSwaySuppressesHardSteering(const Frame& frame) {
@@ -2092,6 +2178,7 @@ int main() {
   deepway::safety_guardian::TestPlannerHardSteeringCurveSuppressBlocksAlarm();
   deepway::safety_guardian::TestPlannerHardSteeringIntentSuppressBlocksAlarm();
   deepway::safety_guardian::TestPlannerHardSteeringResidualUsesResidualTable();
+  deepway::safety_guardian::TestPlannerHardSteeringFfUsesNearLookAhead();
   deepway::safety_guardian::TestSwayAlarmSuppressesHardSteering();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
   deepway::safety_guardian::TestRoadDepartureUpgradeSwitchCapsPredictedTtc();

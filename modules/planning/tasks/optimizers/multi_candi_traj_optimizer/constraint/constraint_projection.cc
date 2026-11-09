@@ -35,6 +35,11 @@ constexpr double kAheadCheckTime = 3.0;  // s
 // 不为退到其后方而制动（L4-38702、L4-39846）。
 constexpr double kFasterPassMinDv = 1.0;  // m/s
 constexpr double kFasterPassTime = 5.0;   // s
+// 正被超的慢车：慢于自车至少此值，且横向净距不小于最低净距（上一帧已判时用
+// 保持门槛，防止在门槛附近来回切）才守位超过去（L4-43359）
+constexpr double kSlowOvertakeMinDv = 1.0;    // m/s
+constexpr double kSlowOvertakeMinGap = 1.0;   // m
+constexpr double kSlowOvertakeKeepGap = 0.9;  // m
 // 种子朝其横移超过此值即视为靠近，照常让行
 constexpr double kSeedTowardTol = 0.2;  // m
 
@@ -861,6 +866,18 @@ bool ConstraintProjection::IsClosingCutIn(const ConstraintObstacle& obs,
   return t_in <= kClosingContactTime && gap >= 0.0;
 }
 
+bool ConstraintProjection::IsSlowOvertake(const ConstraintObstacle& obs,
+                                          const ObsKinematics& kin,
+                                          const int entry_step) const {
+  if (obs.vulnerable() || IsStationary(obs) || kin.dv > -kSlowOvertakeMinDv ||
+      kin.closing_speed > 0.0 || kin.approach_speed > 0.0 || entry_step >= 0) {
+    return false;
+  }
+  const bool held = prev_slow_overtakers_ != nullptr &&
+                    prev_slow_overtakers_->count(obs.obstacle_ptr->id()) > 0;
+  return kin.lat_gap >= (held ? kSlowOvertakeKeepGap : kSlowOvertakeMinGap);
+}
+
 double ConstraintProjection::SideClosingSpeed(const ConstraintObstacle& obs,
                                               const ObsKinematics& kin,
                                               const State& x0,
@@ -1241,6 +1258,19 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
     ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
            << " is faster by " << out.dv << "m/s, gets ahead at step "
            << pass_step << ", let it pass";
+  } else if (!body_conflict && IsSlowOvertake(obs, kin, entry_step)) {
+    // 正被超的慢车：对它的余量压到当前净距，横向守住当前位置，不往路沿靠，也不
+    // 减速退到它后面（L4-43359）。
+    out.action = Action::kPass;
+    out.reason = Reason::kSlowOvertake;
+    out.lat.hold = true;
+    out.lat.pure = true;
+    out.lat.stay = true;
+    out.lat.no_edge_extra = true;
+    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+           << " is slower by " << -kin.dv << "m/s, lat_gap=" << kin.lat_gap
+           << "m, need_l=" << out.need_l << " bounds=[" << out.side_min << ","
+           << out.side_max << "] -- hold and overtake";
   } else {
     // 车身两侧都放不下且种子撞上车头前方目标：无法绕行，停到其后方。EUDM 未考虑
     // 的目标（如 polygon）种子会直接穿过（L4-42326）。
@@ -1290,6 +1320,7 @@ void ConstraintProjection::BuildStepConstraints(
   step_bounds_.assign(horizon_ + 1, LateralBounds());
   step_bounds_ok_.assign(horizon_ + 1, 0);
   stop_ids_.clear();
+  slow_overtakers_.clear();
   step_road_.assign(horizon_ + 1, StepRoadBound());
   hard_sides_.clear();
   step_hard_planes_.assign(horizon_ + 1, {});
@@ -1423,6 +1454,9 @@ void ConstraintProjection::BuildStepConstraints(
            << treat.faster << " close=" << treat.lat.push_speed;
     if (treat.action == ObstacleTreatment::Action::kStop) {
       stop_ids_.push_back(obs.obstacle_ptr->id());
+    }
+    if (treat.reason == ObstacleTreatment::Reason::kSlowOvertake) {
+      slow_overtakers_.push_back(obs.obstacle_ptr->id());
     }
     // 让行时 EUDM 推演中对方让行的假设不成立；挤压车已换为原始预测
     if (treat.action == ObstacleTreatment::Action::kYield && !treat.squeeze) {
@@ -1737,7 +1771,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       }
       step_squeeze_planes_[i].push_back(
           static_cast<int>(step_half_planes_[i].size()) - 1);
-      if (treat.lon_wall_at(i)) {
+      if (treat.lon_wall_at(i) || treat.lat.no_edge_extra) {
         step_squeeze_yield_[i] = 1;
       }
     }
@@ -1889,7 +1923,7 @@ void ConstraintProjection::AppendRoadHalfPlanes(
       }
     }
     // 地图路沿多留层是舒适余量：只收窄走廊，不用于判绕行侧和出口验收，与障碍物冲突
-    // 时随其舒适余量退让。退向挤压车后方的并排步不多留。
+    // 时随其舒适余量退让。退向挤压车后方、守位超慢车的并排步不多留。
     double soft_min = min_l;
     double soft_max = max_l;
     if (!step_squeeze_yield_[i]) {

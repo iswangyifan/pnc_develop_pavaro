@@ -401,6 +401,13 @@ class ForwardSimulation {
 
   bool PrecomputeLeadVehicle(Frame* const frame, EudmScenario* const scenario);
 
+  // Lead vehicle speed at the current sim step; -1 if the lead is invalid or not in the simulation.
+  double LeadSimSpeed() const;
+
+  // A social vehicle followed by ego does not speed up beyond the lead vehicle (ego never passes the lead). One
+  // already faster than the lead keeps its speed; deceleration is not limited.
+  static double CapAccByLeadSpeed(double v, double acc, double lead_v, double dt);
+
   double WheelBaseEstimation(double length);
 
  private:

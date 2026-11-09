@@ -96,6 +96,8 @@ struct DebugEgo {
   bool has_leader_veh_safe_stop_req = false;
   bool leader_veh_safe_stop_req = false;
   std::vector<DebugPoint2D> polygon;
+  // Separate cabin mirrors (left then right); filled when enable_side_mirrors.
+  std::vector<std::vector<DebugPoint2D>> mirror_polygon;
   DebugPoint2D hitch_point;
   bool hitch_point_valid = false;
   bool trailer_valid = false;
@@ -500,6 +502,8 @@ struct DebugEgoPredictedTrajectorySample {
   double v = 0.0;
   double a = 0.0;
   std::vector<DebugPoint2D> tractor_polygon;
+  // Separate left/right cabin mirrors; filled when enable_side_mirrors.
+  std::vector<std::vector<DebugPoint2D>> mirror_polygon;
   bool trailer_valid = false;
   std::vector<DebugPoint2D> trailer_polygon;
   bool coarse_envelope_valid = false;

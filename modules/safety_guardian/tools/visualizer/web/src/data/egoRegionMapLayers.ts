@@ -2,6 +2,7 @@ import type { EgoRegionMapLayerVisibility } from "./debugFrame";
 
 export const EGO_REGION_NAMES = [
   "tractor_polygon",
+  "mirror_polygon",
   "trailer_polygon",
   "front_blind_area",
   "front_driving_area",
@@ -20,6 +21,7 @@ export type EgoRegionName = (typeof EGO_REGION_NAMES)[number];
 
 export const EGO_REGION_LABELS: Record<EgoRegionName, string> = {
   tractor_polygon: "tractor body",
+  mirror_polygon: "side mirrors",
   trailer_polygon: "trailer body",
   front_blind_area: "front blind area",
   front_driving_area: "front driving area",
