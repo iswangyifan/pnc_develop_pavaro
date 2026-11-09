@@ -2099,6 +2099,9 @@ ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
       std::vector<Position> offsets;
       TractorCornerOffsets(X[i](2), &offsets);
       for (const auto& side : hard_sides_) {
+        if (!side.active(i)) {
+          continue;
+        }
         const double margin = hard_buffer_ - HardAllowance(side, i);
         for (const auto& o : offsets) {
           double dist = 0.0;
@@ -2473,10 +2476,48 @@ void ConstraintProjection::PrepareHardBoundary(
             std::max(side.initial_violation, hard_buffer_ - dist);
       }
     }
+    // 种子从豁口出去后 EM 仍给原路，远端最近线段会切到旁边的路沿，算出越界十几米
+    // 把种子往回拉（L4-43993）。从穿出那步起不再用这一侧。
+    side.exit_step = SeedExitStep(side, X_ref);
+    if (side.exit_step > 0) {
+      ADEBUG << "[MultiCandiOpt] seed leaves the "
+             << (left ? "left" : "right")
+             << " road boundary through an opening at step " << side.exit_step;
+    }
     hard_sides_.push_back(std::move(side));
   };
   add_side(geometry->left, geometry->left_types, true);
   add_side(geometry->right, geometry->right_types, false);
+}
+
+int ConstraintProjection::SeedExitStep(const HardBoundarySide& side,
+                                       const std::vector<State>& X_ref) {
+  const auto cross = [](const Position& a, const Position& b) {
+    return a(0) * b(1) - a(1) * b(0);
+  };
+  const auto& pts = side.points;
+  for (size_t i = 1; i < X_ref.size(); ++i) {
+    const Position p = X_ref[i - 1].head<2>();
+    const Position r = X_ref[i].head<2>() - p;
+    for (size_t j = 0; j + 1 < pts.size(); ++j) {
+      const Position s = pts[j + 1] - pts[j];
+      const double den = cross(r, s);
+      if (std::abs(den) < 1e-9) {
+        continue;
+      }
+      const Position q = pts[j] - p;
+      const double t = cross(q, s) / den;
+      const double u = cross(q, r) / den;
+      if (t < 0.0 || t > 1.0 || u < 0.0 || u > 1.0) {
+        continue;
+      }
+      // 起点在路内，首次相交即往外穿；与 BoundaryDistance 一样两端都硬才算路沿
+      const bool hard = IsHardRoadBoundary(side.types[j]) &&
+                        IsHardRoadBoundary(side.types[j + 1]);
+      return hard ? -1 : static_cast<int>(i);
+    }
+  }
+  return -1;
 }
 
 bool ConstraintProjection::HardBoundaryDistance(const HardBoundarySide& side,
@@ -2573,6 +2614,9 @@ void ConstraintProjection::UpdateHardBoundaryPlanes(
     const Position p = X[i].head<2>();
     TractorCornerOffsets(X[i](2), &offsets);
     for (const auto& side : hard_sides_) {
+      if (!side.active(i)) {
+        continue;
+      }
       const double margin = hard_buffer_ - HardAllowance(side, i);
       for (const auto& o : offsets) {
         double dist = 0.0;

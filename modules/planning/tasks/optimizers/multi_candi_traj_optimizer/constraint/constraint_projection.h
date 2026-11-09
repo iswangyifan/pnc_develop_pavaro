@@ -498,7 +498,16 @@ class ConstraintProjection {
     bool road_on_right = true;
     // 起点车身已越过硬间距的量，按道路恢复曲线放开
     double initial_violation = 0.0;
+    // 种子后轴从这一侧非硬段（如掉头豁口）穿出的那一步，此后不再用这一侧；-1 为
+    // 没穿出（L4-43993）。
+    int exit_step = -1;
+    bool active(const int step) const {
+      return exit_step < 0 || step < exit_step;
+    }
   };
+  // 种子后轴首次穿过这一侧边界的那一步：穿的是非硬段才返回，穿路沿或没穿返回 -1
+  static int SeedExitStep(const HardBoundarySide& side,
+                          const std::vector<State>& X_ref);
   // 取本帧边界折线、确定方向、计算起点越界量
   void PrepareHardBoundary(
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
