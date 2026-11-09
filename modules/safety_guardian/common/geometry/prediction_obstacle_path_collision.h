@@ -21,6 +21,23 @@
 
 namespace deepway {
 namespace safety_guardian {
+// Large truck / bus targets that may collide with ego side mirrors.
+inline bool IsLargeTruckObstacle(const WorldModelObstacle& obstacle) {
+  using SubType = WorldModelObstacle::ObstacleSubType;
+  switch (obstacle.sub_type) {
+    case SubType::ST_LIGHT_TRUCK:
+    case SubType::ST_TOW_TRUCK:
+    case SubType::ST_TRAILER:
+    case SubType::ST_FREIGHT_HAULER:
+    case SubType::ST_ENGINEERING_TRUCK:
+    case SubType::ST_FIRE_ENGINE:
+    case SubType::ST_BUS:
+      return true;
+    default:
+      return false;
+  }
+}
+
 inline double PredictionObstacleBufferM(
     const PredictionObstacleCollisionConfig& config,
     const WorldModelObstacle& obstacle) {
@@ -30,6 +47,7 @@ inline double PredictionObstacleBufferM(
       config.vru_obstacle_buffer_m >= 0.0) {
     return config.vru_obstacle_buffer_m;
   }
+  // Keep pre-mirror truck-buffer subtypes (ST_BUS intentionally excluded).
   switch (obstacle.sub_type) {
     case SubType::ST_LIGHT_TRUCK:
     case SubType::ST_TOW_TRUCK:

@@ -216,7 +216,7 @@ struct WorldModelObstacle {
     double collision_x = 1.0e9;
     double collision_y = 1.0e9;
     double path_s = 1.0e9;
-    std::string contact_body = "TRACTOR";  // TRACTOR / TRAILER
+    std::string contact_body = "TRACTOR";  // TRACTOR / TRAILER / MIRROR
     // Lateral body projection overlap at the synchronized future collision
     // poses, without collision buffers. Invalid for current-only collisions.
     bool future_overlap_valid = false;
