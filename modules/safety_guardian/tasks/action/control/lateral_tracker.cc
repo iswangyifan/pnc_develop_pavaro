@@ -32,6 +32,40 @@ double PositiveOr(double value, double fallback) {
   return std::isfinite(value) && value > geom::kEpsilon ? value : fallback;
 }
 
+bool InitLimitTable(const deepway::control::GainScheduler& scheduler,
+                    const char* name,
+                    std::unique_ptr<pnc::Interpolation1DLinear>* table) {
+  pnc::Interpolation1DLinear::DataType data;
+  double previous_speed = -1.0;
+  for (const auto& knot : scheduler.scheduler()) {
+    if (!knot.has_speed() || !knot.has_ratio() ||
+        !std::isfinite(knot.speed()) || knot.speed() < 0.0 ||
+        knot.speed() <= previous_speed || !std::isfinite(knot.ratio()) ||
+        knot.ratio() < 0.0) {
+      AERROR << "Invalid limit scheduler: " << name;
+      return false;
+    }
+    previous_speed = knot.speed();
+    data.emplace_back(knot.speed(), knot.ratio());
+  }
+  if (data.size() < 2) {
+    AERROR << "Limit scheduler needs at least two knots: " << name;
+    return false;
+  }
+  table->reset(new pnc::Interpolation1DLinear);
+  return (*table)->Init(data);
+}
+
+// -1 in debug means this optional per-term limit is disabled (legacy config).
+double SteeringTermLimitDeg(const pnc::Interpolation1DLinear* table,
+                            double speed_kph) {
+  return table == nullptr ? -1.0 : std::max(0.0, table->Interpolate(speed_kph));
+}
+
+double LimitSteeringTermDeg(double raw_deg, double limit_deg) {
+  return limit_deg < 0.0 ? raw_deg : pnc::Clamp(raw_deg, -limit_deg, limit_deg);
+}
+
 double MeasuredSteeringWheelDeg(const Frame& frame) {
   if (!frame.ego_model().HasChassis()) {
     return std::numeric_limits<double>::quiet_NaN();
@@ -233,6 +267,32 @@ void LateralTracker::InitFilters() {
 
 bool LateralTracker::LoadGainSchedulers(
     const deepway::control::StanleyControllerConf& conf) {
+  heading_steer_limit_table_.reset();
+  lateral_error_input_limit_table_.reset();
+  steer_derivative_limit_table_.reset();
+  if (conf.has_heading_steer_limit_scheduler()) {
+    if (!std::isfinite(conf.heading_steer_limit_curvature_scale()) ||
+        conf.heading_steer_limit_curvature_scale() < 0.0 ||
+        !InitLimitTable(conf.heading_steer_limit_scheduler(),
+                        "heading_steer_limit_scheduler",
+                        &heading_steer_limit_table_)) {
+      AERROR << "Invalid heading steering limit configuration";
+      return false;
+    }
+  }
+  if (conf.has_lateral_error_input_limit_scheduler() &&
+      !InitLimitTable(conf.lateral_error_input_limit_scheduler(),
+                      "lateral_error_input_limit_scheduler",
+                      &lateral_error_input_limit_table_)) {
+    return false;
+  }
+  if (conf.has_steer_derivative_limit_scheduler() &&
+      !InitLimitTable(conf.steer_derivative_limit_scheduler(),
+                      "steer_derivative_limit_scheduler",
+                      &steer_derivative_limit_table_)) {
+    return false;
+  }
+
   pnc::Interpolation2D::DataType lat_err_table;
   pnc::Interpolation2D::DataType preview_table;
   pnc::Interpolation1D::DataType heading_gain_table;
@@ -608,8 +668,19 @@ TrajectoryTrackingControl LateralTracker::Evaluate(
       geom::NormalizeAngle(ego.loc_heading - lookahead.theta);
 
   const double current_speed_kph = speed_mps * 3.6;
-  const double error_lookup_k = lat_err_interpolation_->Interpolate(
-      std::make_pair(std::fabs(current_speed_kph), std::fabs(lateral_error)));
+  const double lateral_error_input_limit_m =
+      lateral_error_input_limit_table_ == nullptr
+          ? -1.0
+          : std::max(0.0, lateral_error_input_limit_table_->Interpolate(
+                              current_speed_kph));
+  const double lateral_error_input_m =
+      lateral_error_input_limit_m < 0.0
+          ? lateral_error
+          : pnc::Clamp(lateral_error, -lateral_error_input_limit_m,
+                       lateral_error_input_limit_m);
+  const double error_lookup_k =
+      lat_err_interpolation_->Interpolate(std::make_pair(
+          std::fabs(current_speed_kph), std::fabs(lateral_error_input_m)));
   const double current_v_mps = pnc::Clamp(std::fabs(speed_mps),
                                           minimum_speed_protection_, 100.0);
   double heading_err_gain = heading_err_interpolation_->Interpolate(
@@ -619,20 +690,36 @@ TrajectoryTrackingControl LateralTracker::Evaluate(
     heading_err_gain *= elka_config.heading_err_gain_scale;
   }
 
-  const double percent_scale =
-      steer_ratio / max_steer_deg * 100.0;
+  const double percent_scale = steer_ratio / max_steer_deg * 100.0;
   const double steer_angle_feedback =
-      std::atan2(-error_lookup_k * lateral_error, current_v_mps) * kRadToDeg *
-      percent_scale;
+      std::atan2(-error_lookup_k * lateral_error_input_m, current_v_mps) *
+      kRadToDeg * percent_scale;
 
+  // Keep the measured-error reset and separate integral feedback unchanged.
   if (std::fabs(lateral_error) > kLateralErrorIntegralRange) {
     ResetPid();
   }
   const double lateral_integral_cmd = -PidControl(lateral_error);
 
   const double heading_error_combine = preview_heading_error;
+  const double heading_raw_deg =
+      -heading_err_gain * preview_heading_error * kRadToDeg * steer_ratio;
+  double max_abs_kappa = std::fabs(target.kappa);
+  for (const auto& point : plan.points) {
+    max_abs_kappa = std::max(max_abs_kappa, std::fabs(point.curvature));
+  }
+  double heading_limit_deg =
+      SteeringTermLimitDeg(heading_steer_limit_table_.get(), current_speed_kph);
+  if (heading_steer_limit_table_ != nullptr) {
+    const double reference_curvature_steer_deg =
+        std::atan(wheelbase_m * max_abs_kappa) * kRadToDeg * steer_ratio;
+    heading_limit_deg += conf_.heading_steer_limit_curvature_scale() *
+                         reference_curvature_steer_deg;
+  }
+  const double heading_steering_deg =
+      LimitSteeringTermDeg(heading_raw_deg, heading_limit_deg);
   const double heading_feedback_percent =
-      -heading_err_gain * preview_heading_error * kRadToDeg * percent_scale;
+      heading_steering_deg / max_steer_deg * 100.0;
 
   double curvature_ff_kappa = 0.0;
   double curvature_feedforward_percent = 0.0;
@@ -658,16 +745,16 @@ TrajectoryTrackingControl LateralTracker::Evaluate(
 
   steer_angle = pnc::Clamp(steer_angle, -100.0, 100.0);
   const double stanley_steering_deg = steer_angle / 100.0 * max_steer_deg;
-  double max_abs_kappa = std::fabs(target.kappa);
-  for (const auto& point : plan.points) {
-    max_abs_kappa = std::max(max_abs_kappa, std::fabs(point.curvature));
-  }
   const auto& control_snapshot = frame.input_snapshot().control_snapshot;
   const double yaw_rate_feedback_deg = ComputeYawRateFeedbackDeg(
       speed_mps, current_speed_kph, ego.yaw_rate, target.kappa, max_abs_kappa,
       wheelbase_m, steer_ratio, stanley_steering_deg, vehicle_mass_kg,
       &control);
-  const double steer_d_term_deg = ComputeSteerDerivativeFeedbackDeg(frame);
+  const double steer_d_term_raw_deg = ComputeSteerDerivativeFeedbackDeg(frame);
+  const double steer_d_term_limit_deg = SteeringTermLimitDeg(
+      steer_derivative_limit_table_.get(), current_speed_kph);
+  const double steer_d_term_deg =
+      LimitSteeringTermDeg(steer_d_term_raw_deg, steer_d_term_limit_deg);
   const double requested_steering_deg =
       stanley_steering_deg + yaw_rate_feedback_deg + steer_d_term_deg;
 
@@ -746,14 +833,19 @@ TrajectoryTrackingControl LateralTracker::Evaluate(
   control.curvature_feedforward_wheelbase_m = curvature_ff_wheelbase_m;
   control.lateral_integral_deg =
       lateral_integral_cmd / 100.0 * max_steer_deg;
-  control.feedforward_steering_deg =
-      heading_feedback_percent / 100.0 * max_steer_deg;
+  control.feedforward_steering_deg = heading_steering_deg;
+  control.heading_steering_raw_deg = heading_raw_deg;
+  control.heading_steering_limit_deg = heading_limit_deg;
+  control.lateral_error_input_m = lateral_error_input_m;
+  control.lateral_error_input_limit_m = lateral_error_input_limit_m;
   control.curvature_feedforward_steering_deg =
       curvature_feedforward_percent / 100.0 * max_steer_deg;
   control.feedback_steering_deg =
       steer_angle_feedback / 100.0 * max_steer_deg;
   control.stanley_steering_deg = stanley_steering_deg;
   control.steer_d_term_deg = steer_d_term_deg;
+  control.steer_d_term_raw_deg = steer_d_term_raw_deg;
+  control.steer_d_term_limit_deg = steer_d_term_limit_deg;
   control.steering_offset_deg = steering_offset_deg;
   control.requested_steering_deg = requested_steering_deg;
   control.max_abs_steer_deg = max_abs_steer_deg;
