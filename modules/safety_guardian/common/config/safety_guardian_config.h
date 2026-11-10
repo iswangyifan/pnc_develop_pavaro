@@ -575,6 +575,18 @@ struct PlanningMonitorConfig {
   // monitored function would be vetoing the monitor while the vehicle is
   // already off the planned path.
   double road_departure_plan_trust_max_tracking_error_m = 0.3;
+  // X fallback window (m) for boundary sampling in the plan cross-check. When
+  // a predicted corner's x is not covered by any hard boundary segment, the
+  // check borrows the y of the nearest hard point within this distance. The
+  // shared road_departure_max_abs_sample_x_m (5 m) lets a corner borrow the y
+  // of a curb several metres ahead across a virtual (crossable) stretch: a
+  // plan that turns back inside the line before reaching that curb still
+  // reported plan risk, so the dual-trajectory gate could never defer the
+  // false ELKA escalation. Keep this window small so the fallback only
+  // bridges sparse boundary endpoints. The yaw-rate channel keeps
+  // road_departure_max_abs_sample_x_m. Code default keeps the legacy shared
+  // window; the conf tightens it.
+  double road_departure_plan_max_abs_sample_x_m = 5.0;
   // Curve gate for the predicted road-departure channel (ELKA).
   RoadDepartureCurveGateConfig road_departure_curve_gate;
   // LEAD-crossed boundary untrust (map -> no-map transition guard).

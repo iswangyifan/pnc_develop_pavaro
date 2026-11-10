@@ -617,7 +617,8 @@ PlannerRoadDepartureCheck::CollectBoundaryCandidates(
 bool PlannerRoadDepartureCheck::EvaluateTrajectoryDeparture(
     const EgoPredictedTrajectory& trajectory, const Frame& frame,
     const PlanningMonitorConfig& config, const std::vector<BoundaryHit>& hits,
-    double ego_half_width_m, double deductible_buffer_m, double max_ttc_sec,
+    double ego_half_width_m, double deductible_buffer_m,
+    double max_abs_sample_x_m, double max_ttc_sec,
     std::string* side, double* exceed_m, double* ttc_sec,
     std::string* source) const {
   if (!trajectory.HasTimeTrajectory()) {
@@ -684,12 +685,12 @@ bool PlannerRoadDepartureCheck::EvaluateTrajectoryDeparture(
                                : -std::numeric_limits<double>::infinity();
       if (hit.lane != nullptr) {
         if (!InterpolateYAtX(*hit.lane, corner.x,
-                             config.road_departure_max_abs_sample_x_m,
+                             max_abs_sample_x_m,
                              &boundary_y)) continue;
       } else if (hit.guardrail != nullptr) {
         std::vector<double> ys;
         AppendGuardrailYsAtX(hit.guardrail->points, corner.x,
-                             config.road_departure_max_abs_sample_x_m, &ys);
+                             max_abs_sample_x_m, &ys);
         for (const double y : ys) {
           if (std::fabs(y) > config.road_departure_max_abs_boundary_l_m ||
               (left ? y <= 0.0 : y >= 0.0)) continue;
@@ -799,7 +800,8 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
       : 0.0;
   return EvaluateTrajectoryDeparture(
       ego.YawRatePredictedTrajectory(), frame, config, hits, ego_half_width_m,
-      deductible_m, /*max_ttc_sec=*/1.0e9, side, exceed_m, ttc_sec, source);
+      deductible_m, config.road_departure_max_abs_sample_x_m,
+      /*max_ttc_sec=*/1.0e9, side, exceed_m, ttc_sec, source);
 }
 
 PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
@@ -911,9 +913,14 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
     // the gate from ever deferring an escalation.
     const double plan_window_ttc_sec =
         report_ttc_sec > 0.0 ? report_ttc_sec : 1.0e9;
+    // The plan channel samples boundaries through its own (tighter) x
+    // fallback window: borrowing a hard point's y across a long virtual
+    // stretch reported risk for a plan that turns back inside the line before
+    // reaching that point, defeating the cross-check.
     plan_risk = EvaluateTrajectoryDeparture(
         frame.ego_model().PlanningEgoPredictedTrajectory(), frame, config,
         boundary_hits, ego_half_width_m, plan_deductible_m,
+        config.road_departure_plan_max_abs_sample_x_m,
         plan_window_ttc_sec, &plan_side, &plan_exceed_m, &plan_ttc_sec,
         &plan_source);
   } else if (plan_available && config.road_departure_upgrade_enabled) {

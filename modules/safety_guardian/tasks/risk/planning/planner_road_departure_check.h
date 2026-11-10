@@ -113,12 +113,20 @@ class PlannerRoadDepartureCheck {
   // ego horizon (4 s), and an unhit boundary at 2.5~4 s used to be enough to
   // report plan risk, which systematically weakened the cross-check. <=0 means
   // no window.
+  //
+  // `max_abs_sample_x_m` is the boundary-sampling x fallback window: when a
+  // corner's x is not covered by a hard boundary segment, the y of the nearest
+  // hard point within this distance is borrowed. The yaw-rate channel passes
+  // road_departure_max_abs_sample_x_m (legacy); the plan cross-check passes
+  // road_departure_plan_max_abs_sample_x_m so a corner cannot borrow a curb's
+  // y across a long virtual stretch it will never reach in that posture.
   bool EvaluateTrajectoryDeparture(const EgoPredictedTrajectory& trajectory,
                                    const Frame& frame,
                                    const PlanningMonitorConfig& config,
                                    const std::vector<BoundaryHit>& hits,
                                    double ego_half_width_m,
                                    double deductible_buffer_m,
+                                   double max_abs_sample_x_m,
                                    double max_ttc_sec, std::string* side,
                                    double* exceed_m, double* ttc_sec,
                                    std::string* source) const;
