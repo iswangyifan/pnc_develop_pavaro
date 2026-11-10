@@ -14,6 +14,7 @@
 #include "common/frame/frame.h"
 #include "common/scene/scene_context.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "tasks/risk/planning/planner_road_departure_check.h"
 #include "tasks/risk/planning/planning_monitor_task.h"
 #include "tasks/risk/planning/planning_trajectory_sanity_task.h"
 
@@ -1847,6 +1848,115 @@ void TestRoadDeparturePredictionReportWindow() {
   check(2.0, 0.5, false, RiskSeverity::NONE);
 }
 
+void TestRoadDeparturePlanSampleWindowRejectsDistantCurb() {
+  // The left boundary near the ego is virtual (crossable); the first hard
+  // curb point sits ~5 m ahead of the predicted front corner. With the shared
+  // 5 m x fallback the plan channel borrows that curb's y and reports risk
+  // even though the plan turns right and is well inside the line once it
+  // reaches the curb, so the dual-trajectory gate cannot defer the false
+  // ELKA escalation. The plan channel's own tighter window must reject the
+  // distant curb while a genuine straight-line departure still reports.
+  auto config = MakePlanningMonitorConfig();
+  auto& monitor = config.planning_monitor;
+  monitor.road_departure_consecutive_frames = 1;
+  monitor.road_departure_upgrade_enabled = true;
+  monitor.road_departure_predicted_deduct_body_buffer = true;
+  monitor.road_departure_prediction_report_ttc_sec = 2.5;
+  monitor.road_departure_max_abs_sample_x_m = 5.0;
+  monitor.road_departure_plan_imminent_ttc_sec = 1.7;
+  monitor.road_departure_plan_clear_ttc_sec = 1.0;
+
+  Frame frame = MakeFrame(1, 1.0);
+  auto* world = frame.mutable_world_model();
+  world->has_lane_lines = true;
+  WorldModelLaneLine line;
+  line.id = "left_road_boundary";
+  line.type = "LEFT_ROAD_BOUNDARY";
+  line.source = "unit_test";
+  const auto add_point = [&](double x, int boundary_type) {
+    WorldModelLanePoint point;
+    point.x = x;
+    point.y = 0.65;
+    point.has_boundary_type = true;
+    point.boundary_type = boundary_type;
+    line.points.push_back(point);
+  };
+  add_point(-5.0, 4);  // virtual
+  add_point(12.0, 4);  // virtual
+  add_point(17.0, 1);  // curb: first hard point
+  add_point(25.0, 1);  // curb
+  world->lane_lines.push_back(line);
+
+  // Yaw-rate channel: inflated front corner inside the shared 5 m fallback.
+  auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+  yaw.trajectory_valid = true;
+  EgoPredictedTrajectorySample yaw_sample;
+  yaw_sample.relative_time = 1.4;
+  yaw_sample.tractor_polygon = {{12.1, 1.15}};
+  yaw.trajectory_samples.push_back(yaw_sample);
+
+  // Planning channel: the same corner early on, then steering right so the
+  // true body (corner minus the 0.3 m plan buffer) is inside the curb long
+  // before reaching it.
+  auto& plan = frame.mutable_ego_model()->planning_ego_predicted_trajectory;
+  plan.trajectory_valid = true;
+  const auto fill_plan = [&](double corner_y_at_t0, double slope) {
+    plan.trajectory_samples.clear();
+    for (int i = 1; i <= 20; ++i) {
+      EgoPredictedTrajectorySample sample;
+      sample.relative_time = 0.2 * i;
+      sample.tractor_polygon = {
+          {6.9 + 4.0 * sample.relative_time,
+           corner_y_at_t0 + slope * sample.relative_time}};
+      plan.trajectory_samples.push_back(sample);
+    }
+  };
+  fill_plan(1.6, -0.35);
+
+  // The plan verdict only defers while the ego tracks it.
+  auto* primary = frame.mutable_primary_driver_model();
+  primary->has_control_adjusted_planning_trajectory = true;
+  primary->control_adjusted_planning_trajectory.push_back(
+      WorldModelTrajectoryPoint{});
+  primary->has_tracking_error = true;
+  primary->tracking_lateral_error_m = 0.0;
+
+  const auto run_check = [&](double plan_window_m) {
+    monitor.road_departure_plan_max_abs_sample_x_m = plan_window_m;
+    PlannerRoadDepartureCheck check;
+    return check.Check(frame, monitor, 1.3, 0.2, 0.3);
+  };
+
+  // Legacy shared window: the plan borrows the curb ~5 m ahead and reports
+  // risk, so the gate cannot defer.
+  const auto legacy = run_check(5.0);
+  ExpectTrue(legacy.triggered && !legacy.current_body_hit,
+             "yaw-rate channel reports the distant curb");
+  ExpectTrue(legacy.plan_trajectory_risk,
+             "legacy 5 m plan window borrows the distant curb");
+  ExpectTrue(!legacy.plan_clear_deferred,
+             "plan risk blocks the deferral");
+
+  // Tight plan window: no hard boundary within 1 m of any plan corner while
+  // the body is still outside the line, so the plan is clear and the false
+  // escalation is deferred.
+  const auto tightened = run_check(1.0);
+  ExpectTrue(tightened.triggered && tightened.raw_predicted_hit,
+             "yaw-rate channel keeps the legacy window");
+  ExpectTrue(!tightened.plan_trajectory_risk,
+             "tight plan window rejects the curb across the virtual stretch");
+  ExpectTrue(tightened.plan_clear_deferred &&
+                 tightened.cap_severity_at_imminent,
+             "clear plan defers the false ELKA escalation");
+
+  // A genuine departure (plan drives straight at the curb) must still be
+  // seen once a corner comes within the tight window of the hard boundary.
+  fill_plan(1.15, 0.0);
+  const auto genuine = run_check(1.0);
+  ExpectTrue(genuine.plan_trajectory_risk,
+             "tight plan window still reports a genuine departure");
+}
+
 void TestRoadDepartureWarningAndUpgradeMarginsAreIndependent() {
   for (bool occ_guardrail : {false, true}) {
     for (double side : {-1.0, 1.0}) {
@@ -2332,6 +2442,7 @@ int main() {
   deepway::safety_guardian::
       TestRoadDepartureCurveGateResolvesLaneCenterWithoutEgoLaneId();
   deepway::safety_guardian::TestRoadDeparturePredictedDeductsBodyBuffer();
+  deepway::safety_guardian::TestRoadDeparturePlanSampleWindowRejectsDistantCurb();
   deepway::safety_guardian::TestRoadDeparturePredictionReportWindow();
   deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMarginsAreIndependent();
   deepway::safety_guardian::TestRoadDeparturePredictionIndependentOfCurrentAlarm();

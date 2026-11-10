@@ -1368,6 +1368,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         &planning_monitor.road_departure_plan_trust_max_tracking_error_m,
         line_num, error_message);
   }
+  if (key == "planning_monitor.road_departure_plan_max_abs_sample_x_m") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor.road_departure_plan_max_abs_sample_x_m,
+        line_num, error_message);
+  }
   auto& curve_gate = planning_monitor.road_departure_curve_gate;
   if (key == "planning_monitor.road_departure_curve_gate.enabled") {
     return ApplyBool(key, value, &curve_gate.enabled, line_num, error_message);
@@ -3113,6 +3119,12 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     const double clear_ttc = planning.road_departure_plan_clear_ttc_sec;
     if (!std::isfinite(clear_ttc) || clear_ttc < 0.0) {
       SetError(0, "invalid road_departure_plan_clear_ttc_sec", error_message);
+      return false;
+    }
+    if (!std::isfinite(planning.road_departure_plan_max_abs_sample_x_m) ||
+        planning.road_departure_plan_max_abs_sample_x_m < 0.0) {
+      SetError(0, "invalid road_departure_plan_max_abs_sample_x_m",
+               error_message);
       return false;
     }
     if (planning.road_departure_plan_cross_check_enabled && clear_ttc > 0.0 &&
