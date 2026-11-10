@@ -130,8 +130,6 @@ export function obstacleRegionLabel(
     "ego_right_high_risk_area",
     "left_crossing_area",
     "right_crossing_area",
-    "left_front_cut_in_area",
-    "right_front_cut_in_area",
   ];
   const active = names.filter((name) => region[name] === true);
   return active.length > 0 ? active.join("+") : "-";

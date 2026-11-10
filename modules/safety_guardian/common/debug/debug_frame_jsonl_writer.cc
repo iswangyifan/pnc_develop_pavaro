@@ -264,10 +264,7 @@ void WriteObstacleRegion(const DebugObstacleRegion& region,
           << (region.left_crossing_area ? "true" : "false")
           << ",\"right_crossing_area\":"
           << (region.right_crossing_area ? "true" : "false")
-          << ",\"left_front_cut_in_area\":"
-          << (region.left_front_cut_in_area ? "true" : "false")
-          << ",\"right_front_cut_in_area\":"
-          << (region.right_front_cut_in_area ? "true" : "false") << "}";
+          << "}";
 }
 
 void WriteObstacles(const std::vector<DebugObstacle>& obstacles,

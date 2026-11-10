@@ -657,14 +657,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &ego_region_map.front_driving_lateral_offset_m, line_num,
                        error_message);
   }
-  if (key == "ego_region_map.front_driving_max_s_m") {
-    return ApplyDouble(key, value, &ego_region_map.front_driving_max_s_m,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.front_driving_stop_speed_mps") {
-    return ApplyDouble(key, value, &ego_region_map.front_driving_stop_speed_mps,
-                       line_num, error_message);
-  }
   if (key == "ego_region_map.front_driving_clamp_to_lead") {
     return ApplyBool(key, value, &ego_region_map.front_driving_clamp_to_lead,
                      line_num, error_message);
@@ -711,17 +703,9 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_region_map.high_risk_rear_extend_m,
                        line_num, error_message);
   }
-  if (key == "ego_region_map.crossing_ttc_sec") {
-    return ApplyDouble(key, value, &ego_region_map.crossing_ttc_sec, line_num,
+  if (key == "ego_region_map.crossing_lane_count") {
+    return ApplyDouble(key, value, &ego_region_map.crossing_lane_count, line_num,
                        error_message);
-  }
-  if (key == "ego_region_map.crossing_max_speed_kph") {
-    return ApplyDouble(key, value, &ego_region_map.crossing_max_speed_kph,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.cut_in_adjacent_lane_count") {
-    return ApplyDouble(key, value, &ego_region_map.cut_in_adjacent_lane_count,
-                       line_num, error_message);
   }
 
   auto &prediction_processing = config->prediction_obstacle_processing;

@@ -971,11 +971,20 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     const double hard_speed_mps =
         ego_model.SpeedMpsOr(ego_state != nullptr ? ego_state->speed_mps : 0.0);
+    const bool safety_steering =
+        injector_->internal()->HardSteeringSuppressed(timestamp_sec);
     const auto hard_steering = hard_steering_check_.Check(
         timestamp_sec, hard_speed_mps, chassis, config, &hard_context);
-    const auto held_hard =
-        HoldIssue(&hard_steering_hold_, hard_steering, timestamp_sec);
-    if (sway_alarm_active) {
+    if (safety_steering) {
+      // The wheel rate is the safety command being followed. Drop the
+      // accumulated timer so release does not inherit this interval.
+      hard_steering_check_.Reset();
+      hard_steering_hold_.Reset();
+      if (hard_steering.triggered) {
+        AWARN << "PlanningMonitorHardSteering suppressed by safety steering "
+              << hard_steering.reason;
+      }
+    } else if (sway_alarm_active) {
       if (hard_steering.triggered) {
         AWARN << "PlanningMonitorHardSteering suppressed by sway "
               << hard_steering.reason;
@@ -985,7 +994,8 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
         AWARN << "PlanningMonitorHardSteering " << hard_steering.reason;
       }
       alarms->ego_hard_steering_warn.active = hard_steering.triggered;
-      RecordIssue(held_hard, frame);
+      RecordIssue(HoldIssue(&hard_steering_hold_, hard_steering, timestamp_sec),
+                  frame);
     }
   } else {
     hard_steering_check_.Reset();

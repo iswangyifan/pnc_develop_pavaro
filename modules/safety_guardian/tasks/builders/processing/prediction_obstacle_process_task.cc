@@ -38,7 +38,7 @@ void AddProcessPerfTrace(Frame* frame, const char* name, double duration_ms) {
   frame->mutable_task_trace_debug()->push_back(std::move(trace));
 }
 
-constexpr double kMinimumObstacleDimensionM = 1.0e-3;
+constexpr double kMinimumObstacleDimensionM = 0.1;
 constexpr double kDefaultStaticSpeedThresholdMps = 0.2;
 constexpr double kDefaultStaticDisplacementThresholdM = 0.5;
 // Measurement-to-current time alignment gates, as planning

@@ -674,11 +674,11 @@ bool LateralProximity::AcceptSqueeze(uint32_t id, const TargetRiskAssessment& a)
 | 层 | 条件 |
 |---|---|
 | 帧级 | `lane_intent::ResolveDeviationSide` 没有偏离侧 → 整档 `Reset`。mask=7：灯、领航、轨迹，不含压线 |
-| 适用 | `IsVehicle` ∧ `region.ego_rear_area` |
+| 适用 | 车辆或骑行人（`IsVehicle` ∨ `IsCyclist`，行人不算）∧ `region.ego_rear_area` |
 | 报警门 `gap_ttc` | `EvaluateRear` 原样：同向 ≤ 60°、`vel_x_rel ≥ 0.5`、gap > 0、gap TTC < 3.0，且目标 HMI 侧（\|l\| > 0.2 m）等于偏离侧 |
 | 升级门 | 空。`imminent_ttc_coll_sec=2.0` 留着，以后要开就加在这里 |
 | 降级 | `lateral_cap`。现在没有升级，实际不会发生 |
-| 写出 | `rear_warn` 加目标侧灯。账本不禁刹，只禁偏离侧 |
+| 写出 | 目标侧灯。账本不禁刹，只禁偏离侧 |
 
 车尾用现有 `collision_rear_filter::ActiveRearLongitudinalX`，在这个类里算，不和挤压的车尾口径合并。
 
@@ -708,7 +708,7 @@ stay 没被抑制就用 stay，否则用 vanish。和现 `front_blind_zone_alarm
 | | `platoon` | `PLATOON_LEAD_FCW` | OR 进 `front_veh_collision_warn` | `front_warn` |
 | 横向 | `side_squeeze` | `SIDE_SQUEEZE` | `side_squeeze_warn` | 命中侧 |
 | | `side_vru` | `SIDE_VRU` | `side_vru_warn` | 命中侧 |
-| 变道间隙 | `rear_fast_approaching` | `REAR_FAST_APPROACH` | `rear_fast_approach_veh_warn` | `rear_warn` 加目标侧 |
+| 变道间隙 | `rear_fast_approaching` | `REAR_FAST_APPROACH` | `rear_fast_approach_veh_warn` | 目标侧灯 |
 | 视野存在 | `front_blind_zone` | `FRONT_BLIND_ZONE` | `front_blind_zone_warn` | `front_warn` |
 
 禁轴、`allow_brake`、`target_deceleration_mps2`、`RiskDirection` 按现在各任务写账本的参数传给 `AppendClassifiedEvidenceWithSeverity`，不另做写出器。
@@ -786,13 +786,11 @@ tasks/risk/target/
 
 合入时同步改测试文档和风险设计文档。重构本身不改这些行为。
 
-1. **挤压的 dwell / signal 单独命中可以是 IMMINENT。** 文档写单独命中强制 WARNING，代码只在 severity 为 NONE 时置 WARNING。升级门不看 allow_motion。`presence_intent_or_enabled=false`，当前不会走到。
+1. **挤压的 dwell / signal 单独命中，只在 Grade 为 NONE 时强制 WARNING。** 定级已经是 IMMINENT 时不会被压回。现网 `presence_intent_or_enabled=true`，E/F 会走到，且还要纵向并排。
 2. **挤压升级不分侧。** 左侧报警、右侧占用 ≤ 0.50 m 也会升级。
 3. **前向 `inside_ds` 不保证 IMMINENT。** 条件见 §4.1。
 4. **盲区抑制不到编队。** 编队证据在盲区判断之后才写入。
-5. **逆行升级在 conf 里是开的。** `upgrade_enabled=true`，`upgrade_max_speed_mps=2.0`。两份文档写的是关闭。代码默认 `enabled=false`，conf 为 true。
-6. **侧向 VRU 纵向远离门限是 2.0 m/s。** 文档写 0.5。
-7. **挤压默认值与 conf 不同。** 代码默认 `side_coll_max_gap_m=1.0`、`warning_gap_m=0.90`、`fit_closing_min_lat_mps=0.35`、`fit_closing_consecutive_frames=2`。conf 是 0.7、0.7、0.7、3。线上以 conf 为准。
+5. **挤压代码默认值与 conf 不同。** 代码默认 `side_coll_max_gap_m=1.0`、`warning_gap_m=0.90`、`fit_closing_min_lat_mps=0.35`、`fit_closing_consecutive_frames=2`。conf 是 0.7、0.7、0.7、3。线上以 conf 为准。
 
 ---
 

@@ -62,7 +62,7 @@ struct WorldModelConfig {
   // Keep the last valid lane topology for debug visualization after the
   // current frame temporarily loses all topology matches.
   double lane_topology_hold_sec = 1.0;
-  double history_retain_length_m = 50.0;
+  double history_retain_length_m = 30.0;
   double history_min_point_spacing_m = 0.2;
   // Debug only (ELK tests): shift road-boundary lines (ROAD_BOUNDARY / CURB /
   // GUARDRAIL) along their normal in the SG world model. Positive moves the
@@ -133,28 +133,22 @@ struct EgoRegionMapConfig {
   bool enabled = true;
   double trailer_freshness_sec = 1.0;
 
-  // Front blind strip from the bumper: ego width, along path attitude.
-  // Far-s is min(front_blind_length_m, along-trajectory gap from the bumper
-  // to the first centerline entry into the lead box). Ego-heading min-x is
-  // not used. A braking stop does not shorten it. Body overlap is excluded
-  // later by ClassifyRegions (ego_body exclusive).
+  // Front blind: unbuffered tractor occupancy, ego half-width. Max travel
+  // ahead of the current pose. When moving, also capped by the same
+  // corridor_end_s as front_driving (timed samples + optional lead clamp);
+  // stationary / no path → this full length along heading. Body overlap
+  // excluded later (ego_body exclusive).
   double front_blind_length_m = 7.0;
 
-  // Front driving corridor along planning path, starting at the bumper.
-  // front_driving_max_s_m caps length ahead of the bumper. With timed ego
-  // prediction samples, far length is also capped by horizon travel
-  // (last.path_s - first.path_s); absolute end = bumper_s + that length.
-  // Timed samples are axle-origin — do not treat last.path_s as the end.
-  double front_driving_lateral_offset_m = 0.5;
-  double front_driving_max_s_m = 80.0;
-  double front_driving_stop_speed_mps = 0.2;
+  // Front driving: unbuffered tractor occupancy swept along the full
+  // predicted trajectory, half-width = ego_half + lateral_offset.
+  double front_driving_lateral_offset_m = 0.3;
   // When the paved trajectory enters the lead box, cap the front driving
-  // corridor at that path-s. Cut-in and the high-risk forward cap use this
-  // same far-s. Crossing does not: bumper+horizon / planning stop only.
-  // No intersection means no clamp. This switch also controls the explicit
-  // lead-bound gates for front vehicle/VRU collision and required-decel risks.
-  // False leaves those risks unrestricted by lead position; the front blind
-  // strip's independent lead clamp is unchanged.
+  // sweep at that path-s. High-risk forward hat and crossing ribbons use
+  // this same far-s. No intersection means no clamp. This switch also
+  // controls the explicit lead-bound gates for front vehicle/VRU collision
+  // and required-decel risks. False leaves those risks unrestricted by lead
+  // position; the front blind strip's independent lead clamp is unchanged.
   bool front_driving_clamp_to_lead = true;
   double front_driving_lead_bound_margin_m = 0.0;
   // With clamp=false, raise only the required-decel IMMINENT threshold for
@@ -163,10 +157,11 @@ struct EgoRegionMapConfig {
   // distance and confirmation are unchanged. Ignored with clamp=true.
   double front_driving_past_lead_decel_mps2 = 4.0;
 
-  // Rear box lane width. The box is straight back from the tail along the
-  // body heading for history_retain_length_m; it does not follow history.
-  double default_lane_width_m = 3.75;
+  // Shared lane width for side / rear / crossing bands.
+  double default_lane_width_m = 3.0;
   double max_lane_width_m = 5.0;
+  // Rear box: straight back from the tail along the body heading for
+  // history_retain_length_m. Width is rear_lane_count * default_lane_width_m.
   double rear_lane_count = 3.0;
 
   // Wide side bands: front and rear stay flush with the bumper and the
@@ -174,18 +169,19 @@ struct EgoRegionMapConfig {
   double side_longitudinal_extend_m = 0.0;
   double side_adjacent_lane_count = 1.0;
   double high_risk_lateral_m = 2.0;
-  // High-risk strip: body rear is flush with the tail by default; forward
-  // cap follows planning path up to this length, shortened by driving stop /
-  // along-trajectory lead entry / corridor_end_s.
-  double high_risk_front_extend_m = 8.0;
+  // High-risk: body flanks (tractor+trailer, outer = half_w + lateral) plus a
+  // forward hat whose inner edge rides the driving occupancy outer contour
+  // (bumper-corner at driving_half_width) and outer =
+  // inner + high_risk_lateral_m - front_driving_lateral_offset_m (= body
+  // high_risk_outer). Travel = min(this, driving corridor_end_s).
+  double high_risk_front_extend_m = 7.0;
   double high_risk_rear_extend_m = 0.0;
 
-  // Crossing funnel / cut-in corridor. Cut-in far-s follows front_driving
-  // (including the along-trajectory lead entry). Crossing far-s is max_s /
-  // planning stop only.
-  double crossing_ttc_sec = 2.5;
-  double crossing_max_speed_kph = 25.0;
-  double cut_in_adjacent_lane_count = 1.0;
+  // Crossing: bumper-corner ribbon hugging driving outer contour (same style
+  // as high-risk forward hat). Inner = driving_half_width; outer =
+  // inner + crossing_lane_count * lane_width - front_driving_lateral_offset_m.
+  // Travel = front_driving corridor_end_s.
+  double crossing_lane_count = 5.0;
 };
 
 enum class ObstacleDirectionSource : uint8_t {
@@ -922,6 +918,8 @@ struct SideVruAlarmConfig {
 
 struct RearFastApproachingAlarmConfig {
   bool enabled = true;
+  // Candidates with fusion_state==2 (radar-only) or 0 (unset) are ignored for
+  // both the HMI alarm and the forbid/brake evidence (no is_debug exception).
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // Floor for gap-TTC closing speed. Not a standalone "fast enough" gate.

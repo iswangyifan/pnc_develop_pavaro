@@ -121,6 +121,8 @@ WorldModelObstacle MakeVehicle(uint32_t id) {
   obstacle.heading = 0.0;
   obstacle.ttc_sec = 25.0;
   obstacle.thw_sec = 25.0;
+  // Camera bit so rear-fast fixtures are not treated as radar-only/unset.
+  obstacle.fusion_state = 32;
   return obstacle;
 }
 
@@ -532,7 +534,7 @@ void TestSideOriginFrontContactDoesNotPullIntoCorridor() {
   obstacle.is_static = false;
   obstacle.ttc_sec = 25.0;
   obstacle.region.ego_right_area = true;
-  obstacle.region.right_front_cut_in_area = true;
+  obstacle.region.right_crossing_area = true;
   obstacle.region.front_blind_area = true;
   obstacle.region.front_driving_area = false;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT, 2.2, 30.7);
@@ -543,20 +545,20 @@ void TestSideOriginFrontContactDoesNotPullIntoCorridor() {
              "adjacent-lane graze must not enter FCW via future FRONT_* contact");
 }
 
-void TestCutInOriginFrontContactWithOverlapTtcFires() {
+void TestCrossingOriginFrontContactWithOverlapTtcFires() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(35);
   obstacle.is_static = false;
   obstacle.ttc_sec = 25.0;
-  obstacle.region.right_front_cut_in_area = true;
+  obstacle.region.right_crossing_area = true;
   obstacle.region.front_driving_area = false;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT, 2.2, 30.7);
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "cut-in FRONT_RIGHT execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing FRONT_RIGHT execute");
   ExpectTrue(AlarmActive(frame),
-             "FRONT overlap TTC should latch even from cut-in origin");
+             "FRONT overlap TTC should latch even from crossing origin");
 }
 
 void TestSideOriginStillFiresWhenAlreadyInCorridor() {
@@ -927,23 +929,21 @@ void TestCrossingGapWithoutCollisionDoesNotLatch() {
       "crossing gap without lateral overlap/collision writes no evidence");
 }
 
-void TestBumperGapInsideSafetyDistWithoutCorridorLatches() {
+void TestBumperGapInsideSafetyDistWithoutCorridorDoesNotLatch() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame(5.0);  // 18 kph → d_s = 3.0 m
   auto obstacle = MakeVehicle(53);
   obstacle.is_static = false;
   obstacle.ttc_sec = 25.0;
-  obstacle.sl_coordinate.SL_s = 8.5;  // bumper gap 2.5 m
+  obstacle.sl_coordinate.SL_s = 8.5;  // bumper gap 2.5 m < d_s
   obstacle.sl_coordinate.SL_l = 0.2;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "no-corridor 2.5m execute");
-  ExpectTrue(AlarmActive(frame),
-             "2.5 m bumper gap < d_s should latch without corridor or TTC");
-  const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
-  ExpectTrue(
-      evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-      "2.5 m gap inside d_s with large req grades IMMINENT");
+  ExpectTrue(!AlarmActive(frame),
+             "gap < d_s outside corridor must not latch without TTC");
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) == nullptr,
+             "no-corridor inside_ds must write no evidence");
 }
 
 void TestCurrentLateralOverlapUsesCollisionBuffers() {
@@ -2239,7 +2239,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestFrontCollisionWithoutRegion();
   deepway::safety_guardian::TestRearOriginFrontContactDoesNotPullIntoCorridor();
   deepway::safety_guardian::TestSideOriginFrontContactDoesNotPullIntoCorridor();
-  deepway::safety_guardian::TestCutInOriginFrontContactWithOverlapTtcFires();
+  deepway::safety_guardian::TestCrossingOriginFrontContactWithOverlapTtcFires();
   deepway::safety_guardian::TestSideOriginStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestFrontContactStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
@@ -2265,7 +2265,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestBumperGapAtSafetyDistDoesNotLatch();
   deepway::safety_guardian::TestCrossingGapWithoutCollisionDoesNotLatch();
   deepway::safety_guardian::
-      TestBumperGapInsideSafetyDistWithoutCorridorLatches();
+      TestBumperGapInsideSafetyDistWithoutCorridorDoesNotLatch();
   deepway::safety_guardian::TestCurvePathLeadGateUsesPathSNotHeading();
   deepway::safety_guardian::TestCurrentLateralOverlapUsesCollisionBuffers();
   deepway::safety_guardian::TestSideTargetGapAndDecelUpgradeWaitTtc();

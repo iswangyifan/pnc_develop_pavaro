@@ -73,6 +73,13 @@ class SafetyInternal {
   RiskTriggeredFrenetFit risk_triggered_frenet_fit;
   void Init();
   bool tight_curve_brake_only = false;
+  // Hard steering stays suppressed until this time. A released steering
+  // command sets it to now + 2s; negative means inactive.
+  double safety_steering_suppress_until_sec = -1.0;
+  bool HardSteeringSuppressed(double timestamp_sec) const {
+    return safety_steering_suppress_until_sec >= 0.0 &&
+           timestamp_sec < safety_steering_suppress_until_sec;
+  }
   // Admission gate exemption lasts until the current avoidance episode ends.
   bool lateral_avoidance_started = false;
   // Entry-time IMMINENT+ road departure bypasses the tight-curve steering gate.

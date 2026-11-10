@@ -6,6 +6,7 @@
 #define SAFETY_GUARDIAN_COMMON_WORLD_EGO_REGION_MAP_H_
 
 #include <string>
+#include <vector>
 
 #include "common/geometry/geometry2d.h"
 
@@ -37,14 +38,17 @@ struct EgoRegionMap {
   // Tractor-only: history corridor from the tractor pose. With trailer: near
   // edge is the trailer tail (trailer heading), not the tractor origin.
   geometry::Polygon2D ego_rear_area;
-  geometry::Polygon2D ego_left_area;
-  geometry::Polygon2D ego_right_area;
-  geometry::Polygon2D ego_left_high_risk_area;
-  geometry::Polygon2D ego_right_high_risk_area;
-  geometry::Polygon2D left_crossing_area;
-  geometry::Polygon2D right_crossing_area;
-  geometry::Polygon2D left_front_cut_in_area;
-  geometry::Polygon2D right_front_cut_in_area;
+  // Side / high-risk: one convex strip per rigid body (tractor, optional
+  // trailer). Kept as separate parts so the hitch bay stays open (concave)
+  // without a self-intersecting joined ring. Classification ORs the parts.
+  std::vector<geometry::Polygon2D> ego_left_area;
+  std::vector<geometry::Polygon2D> ego_right_area;
+  std::vector<geometry::Polygon2D> ego_left_high_risk_area;
+  std::vector<geometry::Polygon2D> ego_right_high_risk_area;
+  // Crossing: short path segments as convex hulls (OR'd). Avoids the
+  // constant-width ribbon self-intersecting into a bowtie on tight curves.
+  std::vector<geometry::Polygon2D> left_crossing_area;
+  std::vector<geometry::Polygon2D> right_crossing_area;
 };
 
 }  // namespace safety_guardian

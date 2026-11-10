@@ -171,7 +171,7 @@ void TestFiltersInvalidDimensionsAndPreservesActualSize() {
   auto* world_model = frame.mutable_world_model();
   world_model->has_prediction_obstacles = true;
   world_model->prediction_obstacles.emplace_back(
-      MakeObstacle(1, 0.002, 0.002, true));
+      MakeObstacle(1, 0.11, 0.11, true));
   world_model->prediction_obstacles.emplace_back(
       MakeObstacle(2, 4.0, 2.0, false));
   world_model->prediction_obstacles.emplace_back(
@@ -182,21 +182,23 @@ void TestFiltersInvalidDimensionsAndPreservesActualSize() {
       5, std::numeric_limits<double>::quiet_NaN(), 2.0, true));
   world_model->prediction_obstacles.emplace_back(MakeObstacle(
       6, 4.0, std::numeric_limits<double>::infinity(), true));
+  world_model->prediction_obstacles.emplace_back(
+      MakeObstacle(7, 0.1, 2.0, true));
 
   GuardianOutput output;
   PredictionObstacleProcessTask task(MakeInjector());
   ExpectTrue(task.Execute(&frame, &output),
              "PredictionObstacleProcessTask execute");
 
-  ExpectTrue(world_model->prediction_obstacles.size() == 6,
+  ExpectTrue(world_model->prediction_obstacles.size() == 7,
              "raw prediction obstacles should remain unchanged");
   ExpectTrue(world_model->processed_prediction_obstacles.size() == 2,
              "only valid prediction obstacles should be processed");
   ExpectTrue(world_model->processed_prediction_obstacles[0].id == 1 &&
                  world_model->processed_prediction_obstacles[1].id == 2,
              "processed prediction order should match raw order");
-  ExpectTrue(world_model->processed_prediction_obstacles[0].length == 0.002 &&
-                 world_model->processed_prediction_obstacles[0].width == 0.002,
+  ExpectTrue(world_model->processed_prediction_obstacles[0].length == 0.11 &&
+                 world_model->processed_prediction_obstacles[0].width == 0.11,
              "small valid dimensions should not be enlarged");
   ExpectTrue(world_model->processed_prediction_obstacles[0].is_static,
              "valid static obstacle should keep is_static");
@@ -205,7 +207,7 @@ void TestFiltersInvalidDimensionsAndPreservesActualSize() {
              "static obstacle skips dynamic trajectory generation");
   ExpectTrue(!world_model->processed_prediction_obstacles[1].is_static,
              "valid dynamic obstacle should keep is_static false");
-  ExpectTrue(world_model->issues.size() == 4,
+  ExpectTrue(world_model->issues.size() == 5,
              "each invalid dimension should create a model issue");
 }
 

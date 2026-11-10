@@ -104,6 +104,9 @@ class MinAlarmHold {
 class AlarmOutputHold {
  public:
   void Reset();
+  // Drops a latched ego_hard_steering_warn so a safety steering command cannot
+  // keep the light on through min_alarm_hold after the raw check is masked.
+  void ResetHardSteering();
   void Apply(AlarmOutput* alarms, double timestamp_sec, double hold_sec);
 
  private:

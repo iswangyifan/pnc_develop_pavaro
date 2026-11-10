@@ -240,6 +240,8 @@ WorldModelObstacle MakeVehicle(uint32_t id) {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.heading = 0.0;
   obstacle.vx = 10.0;
+  // Camera bit so rear-fast does not treat the fixture as radar-only/unset.
+  obstacle.fusion_state = 32;
   return obstacle;
 }
 
@@ -559,6 +561,30 @@ void TestOtherIdSqueezeDoesNotSuppressRearFastApproach() {
              "SIDE_SQUEEZE on another id must not suppress rear fast approach");
 }
 
+void TestRearFastApproachingDropsRadarOnlyOrUnsetFusion() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  for (const int32_t fusion_state : {0, 2}) {
+    Frame frame = MakeFrame();
+    SetLaneChange(&frame, TestLaneChangeSide::kLeft);
+    auto obstacle = MakeVehicle(700 + static_cast<uint32_t>(fusion_state));
+    obstacle.fusion_state = fusion_state;
+    obstacle.is_debug_obstacle = 1;
+    obstacle.region.ego_rear_area = true;
+    obstacle.vel_x_rel = 8.0;
+    obstacle.sl_coordinate.SL_s = -10.0;
+    PlaceRearSide(&obstacle, true);
+    AddProcessed(&frame, obstacle);
+
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "rear fast radar/unset fusion execute");
+    ExpectTrue(!frame.safety_codriver_model()
+                    .alarms.rear_fast_approach_veh_warn.active,
+               "fusion_state 0/2 must not trigger rear-fast alarm/control");
+    ExpectTrue(FindClassified(frame, RiskType::REAR_FAST_APPROACH) == nullptr,
+               "fusion_state 0/2 must not write REAR_FAST_APPROACH evidence");
+  }
+}
+
 void TestRearFastApproachingStoppedEgoIgnored() {
   RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -607,10 +633,10 @@ void TestRearFastApproachingByGapTtc() {
   ExpectTrue(frame.safety_codriver_model()
                  .alarms.rear_fast_approach_veh_warn.active,
              "rear closer with gap TTC < 3s should latch");
-  ExpectTrue(frame.safety_codriver_model().alarms.rear_warn.active &&
+  ExpectTrue(!frame.safety_codriver_model().alarms.rear_warn.active &&
                  frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
-             "left lane change should light rear+left");
+             "left lane change should light left only");
   const auto* evidence =
       FindClassified(frame, RiskType::REAR_FAST_APPROACH);
   ExpectTrue(evidence != nullptr,
@@ -683,10 +709,10 @@ void TestRearFastApproachingByTtc() {
   ExpectTrue(frame.safety_codriver_model()
                  .alarms.rear_fast_approach_veh_warn.active,
              "rear ttc under 3s should latch");
-  ExpectTrue(frame.safety_codriver_model().alarms.rear_warn.active &&
+  ExpectTrue(!frame.safety_codriver_model().alarms.rear_warn.active &&
                  frame.safety_codriver_model().alarms.right_warn.active &&
                  !frame.safety_codriver_model().alarms.left_warn.active,
-             "right prepare should light rear+right");
+             "right prepare should light right only");
   const auto* evidence =
       FindClassified(frame, RiskType::REAR_FAST_APPROACH);
   ExpectTrue(evidence != nullptr &&
@@ -742,10 +768,10 @@ void TestRearFastApproachingPathSideWithoutStatusLatches() {
   ExpectTrue(frame.safety_codriver_model()
                  .alarms.rear_fast_approach_veh_warn.active,
              "path left offset should latch without lane_change_status 2/3");
-  ExpectTrue(frame.safety_codriver_model().alarms.rear_warn.active &&
+  ExpectTrue(!frame.safety_codriver_model().alarms.rear_warn.active &&
                  frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
-             "left path should light rear+left");
+             "left path should light left only");
 }
 
 void TestRearFastApproachingWithoutPathSideIgnored() {
@@ -797,10 +823,10 @@ void TestRearFastApproachingCurvePlusLateralLatches() {
   ExpectTrue(frame.safety_codriver_model()
                  .alarms.rear_fast_approach_veh_warn.active,
              "curve plus net left shift should latch path side");
-  ExpectTrue(frame.safety_codriver_model().alarms.rear_warn.active &&
+  ExpectTrue(!frame.safety_codriver_model().alarms.rear_warn.active &&
                  frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
-             "curve+left residual should light rear+left");
+             "curve+left residual should light left only");
 }
 
 void TestRearFastApproachingSilentFollowShiftLatchesWithoutLeadCue() {
@@ -835,10 +861,62 @@ void TestRearFastApproachingByTurnSignal() {
   ExpectTrue(frame.safety_codriver_model()
                  .alarms.rear_fast_approach_veh_warn.active,
              "chassis left turn signal + TTC < 3s should latch");
-  ExpectTrue(frame.safety_codriver_model().alarms.rear_warn.active &&
+  ExpectTrue(!frame.safety_codriver_model().alarms.rear_warn.active &&
                  frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
-             "left turn signal should light rear+left");
+             "left turn signal should light left only");
+}
+
+void TestRearFastApproachingCyclistLatches() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame(MakeChassisTurnInput(true, false));
+  SetLaneChange(&frame, TestLaneChangeSide::kNone);
+  auto obstacle = MakeClosingRearVehicle(79);
+  obstacle.type = WorldModelObstacle::ObstacleType::BICYCLE;
+  obstacle.length = 1.8;
+  obstacle.width = 0.6;
+  PlaceRearSide(&obstacle, true);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear cyclist execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.rear_fast_approach_veh_warn.active,
+             "rear bicycle with TTC < 3s should latch");
+}
+
+void TestRearFastApproachingMotorcycleLatches() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame(MakeChassisTurnInput(true, false));
+  SetLaneChange(&frame, TestLaneChangeSide::kNone);
+  auto obstacle = MakeClosingRearVehicle(80);
+  obstacle.sub_type = WorldModelObstacle::ObstacleSubType::ST_MOTORCYCLE;
+  obstacle.length = 2.0;
+  obstacle.width = 0.8;
+  PlaceRearSide(&obstacle, true);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear motorcycle execute");
+  ExpectTrue(frame.safety_codriver_model()
+                 .alarms.rear_fast_approach_veh_warn.active,
+             "rear motorcycle with TTC < 3s should latch");
+}
+
+void TestRearFastApproachingIgnoresPedestrian() {
+  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame(MakeChassisTurnInput(true, false));
+  SetLaneChange(&frame, TestLaneChangeSide::kNone);
+  auto obstacle = MakeClosingRearVehicle(81);
+  obstacle.type = WorldModelObstacle::ObstacleType::PEDESTRIAN;
+  obstacle.sub_type = WorldModelObstacle::ObstacleSubType::ST_PEDESTRIAN;
+  obstacle.length = 0.6;
+  obstacle.width = 0.6;
+  PlaceRearSide(&obstacle, true);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear pedestrian execute");
+  ExpectTrue(!frame.safety_codriver_model()
+                  .alarms.rear_fast_approach_veh_warn.active,
+             "rear pedestrian should not latch rear fast approach");
 }
 
 void TestRearFastApproachingByPlanningTurnSignal() {
@@ -854,10 +932,10 @@ void TestRearFastApproachingByPlanningTurnSignal() {
   ExpectTrue(frame.safety_codriver_model()
                  .alarms.rear_fast_approach_veh_warn.active,
              "planning right turn_signal + TTC < 3s should latch");
-  ExpectTrue(frame.safety_codriver_model().alarms.rear_warn.active &&
+  ExpectTrue(!frame.safety_codriver_model().alarms.rear_warn.active &&
                  frame.safety_codriver_model().alarms.right_warn.active &&
                  !frame.safety_codriver_model().alarms.left_warn.active,
-             "right planning signal should light rear+right");
+             "right planning signal should light right only");
 }
 
 void TestRearFastApproachingByLeadLaneChange() {
@@ -873,10 +951,10 @@ void TestRearFastApproachingByLeadLaneChange() {
   ExpectTrue(frame.safety_codriver_model()
                  .alarms.rear_fast_approach_veh_warn.active,
              "lead LEFT_CHANGE + TTC < 3s should latch");
-  ExpectTrue(frame.safety_codriver_model().alarms.rear_warn.active &&
+  ExpectTrue(!frame.safety_codriver_model().alarms.rear_warn.active &&
                  frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
-             "lead left LC should light rear+left");
+             "lead left LC should light left only");
 }
 
 void TestRearFastApproachingByLeadTurnSignal() {
@@ -892,10 +970,10 @@ void TestRearFastApproachingByLeadTurnSignal() {
   ExpectTrue(frame.safety_codriver_model()
                  .alarms.rear_fast_approach_veh_warn.active,
              "lead right turn light + TTC < 3s should latch");
-  ExpectTrue(frame.safety_codriver_model().alarms.rear_warn.active &&
+  ExpectTrue(!frame.safety_codriver_model().alarms.rear_warn.active &&
                  frame.safety_codriver_model().alarms.right_warn.active &&
                  !frame.safety_codriver_model().alarms.left_warn.active,
-             "lead right signal should light rear+right");
+             "lead right signal should light right only");
 }
 
 void TestRearFastApproachingByLanePress() {
@@ -912,10 +990,10 @@ void TestRearFastApproachingByLanePress() {
   ExpectTrue(frame.safety_codriver_model()
                  .alarms.rear_fast_approach_veh_warn.active,
              "pressing left lane mark + TTC < 3s should latch");
-  ExpectTrue(frame.safety_codriver_model().alarms.rear_warn.active &&
+  ExpectTrue(!frame.safety_codriver_model().alarms.rear_warn.active &&
                  frame.safety_codriver_model().alarms.left_warn.active &&
                  !frame.safety_codriver_model().alarms.right_warn.active,
-             "left lane press should light rear+left");
+             "left lane press should light left only");
 }
 
 void TestRearFastApproachingDeviationWithoutTtcIgnored() {
@@ -1648,6 +1726,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestSuppressSameIdClassifiedHmiAlarms();
   deepway::safety_guardian::TestSuppressSameIdFrontVehClearsFrontWarn();
   deepway::safety_guardian::TestRearFastApproachingStoppedEgoIgnored();
+  deepway::safety_guardian::TestRearFastApproachingDropsRadarOnlyOrUnsetFusion();
   deepway::safety_guardian::TestRearFastApproachingByGapTtc();
   deepway::safety_guardian::TestRearFastApproachingImminentTtcStaysWarning();
   deepway::safety_guardian::TestRearFastApproachingTightCollisionTtcStaysWarning();
@@ -1659,6 +1738,9 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestRearFastApproachingCurvePlusLateralLatches();
   deepway::safety_guardian::TestRearFastApproachingSilentFollowShiftLatchesWithoutLeadCue();
   deepway::safety_guardian::TestRearFastApproachingByTurnSignal();
+  deepway::safety_guardian::TestRearFastApproachingCyclistLatches();
+  deepway::safety_guardian::TestRearFastApproachingMotorcycleLatches();
+  deepway::safety_guardian::TestRearFastApproachingIgnoresPedestrian();
   deepway::safety_guardian::TestRearFastApproachingByPlanningTurnSignal();
   deepway::safety_guardian::TestRearFastApproachingByLeadLaneChange();
   deepway::safety_guardian::TestRearFastApproachingByLeadTurnSignal();

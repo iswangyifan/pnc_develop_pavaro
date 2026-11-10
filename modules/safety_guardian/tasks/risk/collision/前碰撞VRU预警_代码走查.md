@@ -1,6 +1,6 @@
 # 前向 VRU 碰撞预警：代码走查
 
-与前车同一套入口。差异：对象 `IsVru`；**无**横穿航向门；**无**对向排除；`imminent_ttc=2.0`；`soft_near` 窗 **25 m**；单代表目标。固定 bumper 近距已关，横向对上后走 `inside_ds`。
+与前车同一套入口。差异：对象 `IsVru`；**无**横穿航向门；**无**对向排除；`imminent_ttc=2.0`；`soft_near` 窗 **25 m**；单代表目标。近距制动仅走廊内 `inside_ds`（无固定 bumper 近距门）。
 
 ```mermaid
 flowchart TD
@@ -26,7 +26,7 @@ flowchart TD
 
 1. `IsVru`（行人/骑行等）。
 2. 不做 `IsOncomingVehicle` 跳过（对向 VRU 仍可走前碰）。
-3. 纯后 / 纯侧起源（不在走廊、不在横穿）→ **直接跳过**（即使 `inside_ds` / 车头碰）。其余非走廊非横穿须车头碰+TTC 或 `inside_ds`。
+3. 纯后 / 纯侧起源（不在走廊、不在横穿）→ **直接跳过**。其余非走廊非横穿须车头碰+TTC（`inside_ds` 已要求走廊）。
 
 ---
 
@@ -45,7 +45,7 @@ flowchart TD
 | `corridor_coll_ttc` | 走廊 ∧ TTC \< **3.5** ∧ corridor_lead_ok |
 | `crossing_coll_ttc` | 横穿 ∧ TTC \< 3.5 ∧ crossing_lead_ok（**无**航向门） |
 | `overlap_coll_ttc` | 非走廊非横穿 ∧ 车头碰 TTC \< 3.5 ∧ corridor_lead_ok |
-| `inside_ds` | bumper 间隙 \< d_s（横向重叠或车头语义） |
+| `inside_ds` | **走廊** ∧ bumper 间隙 \< d_s（横向重叠或车头语义） |
 | `required_decel` | 横向重叠 ∧ req ≥ **3** ∧ 当前近端面 lead_ok；走廊不要求 TTC；横穿还要碰撞 TTC \< **3.5** |
 
 `d_s`：0/10/20/40→**3**，60→**4**，80→**4.5** m。  
@@ -108,7 +108,7 @@ LEFT/RIGHT 且无横向重叠时锁 WARNING（升档资格只认 FRONT_*）。
 
 ## 3e. `inside_ds`：制动
 
-不绑走廊/横穿/重叠。不要求 TTC。一命中通常 **IMMINENT**。
+须走廊；不要求 TTC。一命中通常 **IMMINENT**。走廊外即使 gap `< d_s` 也不走本闸。
 
 | 项 | 条件 |
 |---|---|
@@ -153,6 +153,8 @@ LEFT/RIGHT 且无横向重叠时锁 WARNING（升档资格只认 FRONT_*）。
 
 `side_ttc_ok` = 当前横向重叠 ∨ 参数无效/负数 ∨ 碰撞 TTC ∈ **[0, 2.5]**（无 body 碰时用软 TTC）。
 
+拉开豁免（`opening.exempt`）为真时，`gap_hit` / `decel_hit` 不再升 IMM，碰撞 TTC 升档不受影响。见 §7。
+
 | 升档 | 条件 |
 |---|---|
 | `gap_hit` | `side_ttc_ok` ∧ gap `< d_s` |
@@ -162,3 +164,16 @@ LEFT/RIGHT 且无横向重叠时锁 WARNING（升档资格只认 FRONT_*）。
 req 横向重叠跟 `required_decel` 同一开关：默认 `false` = 当前姿态；`true` = 预测 `future_lateral_overlap_m>0`。默认下无当前重叠时 req 仍要 TTC≤2.5；开关 `true` 且预测横向重叠成立时，req 升 IMM **绕过**本门。
 
 `inside_ds` 入口仍要当前重叠或车头碰 FRONT_*。本门只拦升档后的 gap/req。
+
+---
+
+## 7. 拉开豁免（只压 gap / req 升档）
+
+`opening_exempt_min_rel_speed_mps > 0` 才启用（现网 **4.0**）。命中后仍可 WARNING；豁免成立时 `GradeTtcAndDecelProximity` 丢掉间隙和所需减速度升档，**碰撞 TTC 仍可升 IMM**。
+
+须同时：
+
+1. 自车纵向车速 **< 20 km/h**
+2. 目标纵向加速度有效，且减速度 **< 1.0 m/s²**（`a_lon > -1.0`）
+3. 拉开速度 `v_obs − v_ego` **> 4.0 m/s**（已豁免目标退出阈 **3.0 m/s**，取与进入阈的较小值）
+4. bumper gap **>** `max(1.3, 自车停车距离 − 目标刹停距离)`。自车停车距离用 `lon_brake.response_time_sec` 与 `inside_safety_dist_min_decel_mps2`；目标刹停用 `opening_exempt_obs_max_decel_mps2`（**6.0**，≤0 视为瞬停）
