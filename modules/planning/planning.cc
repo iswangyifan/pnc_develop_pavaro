@@ -603,7 +603,7 @@ void Planning::FillPlanningPb(const bool replan,
         internal_->planning_status().parking_space());
   }
 
-  ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+  ptr_trajectory_pb->mutable_debug()->Swap(internal_->mutable_debug_info());
   auto* localize_pose = ptr_trajectory_pb->mutable_localize_pose();
   localize_pose->set_x(last_localize_pose_.x);
   localize_pose->set_y(last_localize_pose_.y);
@@ -1251,7 +1251,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     estop.set_is_estop(true);
     estop.set_reason("Last trajectory is empty");
     ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
-    ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+    ptr_trajectory_pb->mutable_debug()->Swap(internal_->mutable_debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
@@ -1271,7 +1271,7 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     estop.set_is_estop(true);
     estop.set_reason("Localize is unvalid");
     ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
-    ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
+    ptr_trajectory_pb->mutable_debug()->Swap(internal_->mutable_debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     // internal_->Clear();
     FillVehicleSignal(ptr_trajectory_pb);
@@ -1298,7 +1298,6 @@ void Planning::GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb) {
     estop.set_is_estop(true);
     estop.set_reason("emergency_stop");
     ptr_trajectory_pb->mutable_estop()->CopyFrom(estop);
-    ptr_trajectory_pb->mutable_debug()->CopyFrom(internal_->debug_info());
     ptr_trajectory_pb->set_trajectory_type(ADCTrajectory::TRAJECTORY_FALLBACK);
     // internal_->Clear();
 
