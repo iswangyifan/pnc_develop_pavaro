@@ -2457,11 +2457,18 @@ void ConstraintProjection::PrepareHardBoundary(
     // 掉头时车头已转向。
     side.road_on_right = left;
     // 规划起点（后轴）已在该边界外时本帧不用这一侧，不往回拉：掉头出豁口后 EM 仍
-    // 给原路（L4-40979）。不分类型；仅车角压线时照常收回。
+    // 给原路（L4-40979）。不分类型；仅车角压线时照常收回。用整条折线判：裁剪后
+    // 起点最近点可能落在裁剪端点上，按端点距离会把出界判成路内（L4-43891）。
+    HardBoundarySide whole;
+    whole.road_on_right = left;
+    for (size_t j = 0; j < points.size(); ++j) {
+      whole.points.emplace_back(points[j].x(), points[j].y());
+    }
+    whole.types = types;
     double start_dist = 0.0;
     Position start_n = Position::Zero();
     pnc::RoadBoundaryPointType start_type = pnc::ROAD_BOUNDARY_TYPE_NONE;
-    if (BoundaryDistance(side, start, &start_dist, &start_n, &start_type) &&
+    if (BoundaryDistance(whole, start, &start_dist, &start_n, &start_type) &&
         start_dist < 0.0) {
       ADEBUG << "[MultiCandiOpt] start is " << -start_dist << "m outside the "
              << (left ? "left" : "right") << " road boundary (type "
