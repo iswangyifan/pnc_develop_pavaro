@@ -2150,6 +2150,52 @@ void TestLeadLaneChangeWithSameSideHighRiskLatches() {
              "lead left LC maneuver + left high-risk vehicle must latch");
 }
 
+// Frame 522 regression: ahead vehicle only marked by forward high-risk extend
+// + same-side turn intent must NOT fire signal_hr (not longitudinally
+// alongside the ego body).
+WorldModelObstacle MakeAheadHighRiskObstacle(uint32_t id, bool left_high_risk) {
+  WorldModelObstacle obstacle = MakeWideHighRiskObstacle(id, left_high_risk);
+  // Rear bumper ~14m > ego front ~6.5m → fully ahead of tractor body.
+  obstacle.x = 20.0;
+  obstacle.y = left_high_risk ? 4.0 : -4.0;
+  obstacle.length = 12.0;
+  obstacle.width = 2.5;
+  obstacle.heading = 0.0;
+  obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.sl_coordinate.SL_l = left_high_risk ? 0.15 : -0.15;
+  return obstacle;
+}
+
+void TestAheadHighRiskTurnIntentDoesNotLatch() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame;
+  SeedFrameAt(&frame, 1.0, MakeAheadHighRiskObstacle(522, false),
+              MakeChassisTurnInput(false, true));
+  ExpectTrue(RunTimes(&task, &frame, 3),
+             "ahead right HR + right signal execute");
+  ExpectTrue(!AlarmActive(frame),
+             "ahead vehicle in forward HR tip must not signal_hr latch");
+}
+
+void TestAheadHighRiskDwellDoesNotLatch() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
+  config.classified_risk.side_squeeze.consecutive_frames = 1;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame;
+  const auto obstacle = MakeAheadHighRiskObstacle(523, true);
+  SeedFrameAt(&frame, 1.0, obstacle);
+  ExpectTrue(task.Execute(&frame, nullptr), "ahead dwell t0");
+  SeedFrameAt(&frame, 6.5, obstacle);
+  ExpectTrue(task.Execute(&frame, nullptr), "ahead dwell past 5s");
+  ExpectTrue(!AlarmActive(frame),
+             "ahead-only high-risk dwell must not accumulate/latch");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -2250,6 +2296,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestTurnIntentOppositeSideDoesNotLatch();
   deepway::safety_guardian::TestLeadTurnSignalWithSameSideHighRiskLatches();
   deepway::safety_guardian::TestLeadLaneChangeWithSameSideHighRiskLatches();
+  deepway::safety_guardian::TestAheadHighRiskTurnIntentDoesNotLatch();
+  deepway::safety_guardian::TestAheadHighRiskDwellDoesNotLatch();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

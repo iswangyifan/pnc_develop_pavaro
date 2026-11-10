@@ -544,11 +544,23 @@ RiskSeverity GradeSideSqueeze(const SideSqueezeMetrics& m,
   return RiskSeverity::NONE;
 }
 
+// Presence OR arms (dwell / signal_hr) must be longitudinally alongside the
+// ego body. Forward high-risk extend may mark ahead vehicles in the tip; those
+// are not side-squeeze. Require obs rear bumper behind ego front bumper.
+bool LongitudinallyAlongsideBody(bool has_lon_extent, double obstacle_rear_x,
+                                 double ego_front_x) {
+  if (!has_lon_extent) {
+    return true;
+  }
+  return obstacle_rear_x < ego_front_x + kEps;
+}
+
 SideHit EvalSideHit(bool left_side, bool side_area, bool high_risk, bool on_side,
                     bool allow_motion_paths, bool soft_ttc, bool gap_hit,
                     bool past_ego_rear, bool side_coll_confirmed,
                     bool fit_closing_enabled, bool presence_intent_or,
-                    bool dwell, lane_intent::LaneChangeSide intent_side,
+                    bool dwell, bool alongside_body,
+                    lane_intent::LaneChangeSide intent_side,
                     const WorldModelObstacle& obstacle,
                     const SideSqueezeAlarmConfig& config,
                     double gap_m, double vel_y_rel, double ttc_rate,
@@ -575,9 +587,9 @@ SideHit EvalSideHit(bool left_side, bool side_area, bool high_risk, bool on_side
       PassesSideCollisionTtc(obstacle, config.fit_closing_ttc_coll_sec) &&
       FitClosingTowardEgo(obstacle, left_side) >= config.fit_closing_min_lat_mps;
 
-  hit.dwell = dwell;
+  hit.dwell = dwell && alongside_body;
   hit.signal_hr =
-      presence_intent_or && high_risk &&
+      presence_intent_or && high_risk && alongside_body &&
       intent_side == (left_side ? lane_intent::LaneChangeSide::kLeft
                                 : lane_intent::LaneChangeSide::kRight);
   return hit;
@@ -752,23 +764,30 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         classified_alarm::InHighRiskSideArea(obstacle, true);
     const bool right_high_risk =
         classified_alarm::InHighRiskSideArea(obstacle, false);
+    if (!left_area && !right_area && !left_high_risk && !right_high_risk) {
+      continue;
+    }
 
-    // Dwell tracks high-risk presence before crossing / lon filters.
+    double obstacle_rear_x = 0.0;
+    double obstacle_front_x = 0.0;
+    const bool has_lon_extent =
+        ObstacleLonExtent(obstacle, ego, &obstacle_rear_x, &obstacle_front_x);
+    const bool alongside_body = LongitudinallyAlongsideBody(
+        has_lon_extent, obstacle_rear_x, ego_front_x);
+
+    // Dwell only accumulates while longitudinally alongside the ego body.
     const bool left_dwell =
         presence_intent_or &&
-        UpdateHighRiskDwell(obstacle.id, left_high_risk, true, now_sec,
-                            config.high_risk_dwell_sec,
+        UpdateHighRiskDwell(obstacle.id, left_high_risk && alongside_body,
+                            true, now_sec, config.high_risk_dwell_sec,
                             high_risk_dwell_reported_ids_,
                             &high_risk_dwell_first_sec_, &dwell_seen);
     const bool right_dwell =
         presence_intent_or &&
-        UpdateHighRiskDwell(obstacle.id, right_high_risk, false, now_sec,
-                            config.high_risk_dwell_sec,
+        UpdateHighRiskDwell(obstacle.id, right_high_risk && alongside_body,
+                            false, now_sec, config.high_risk_dwell_sec,
                             high_risk_dwell_reported_ids_,
                             &high_risk_dwell_first_sec_, &dwell_seen);
-    if (!left_area && !right_area && !left_high_risk && !right_high_risk) {
-      continue;
-    }
 
     const bool crossing = IsCrossingHeading(obstacle, ego, config);
     double lon_gap_rate = 0.0;
@@ -805,10 +824,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool grade_left = left_area || left_high_risk;
     const bool grade_right = right_area || right_high_risk;
 
-    double obstacle_rear_x = 0.0;
-    double obstacle_front_x = 0.0;
-    const bool has_lon_extent =
-        ObstacleLonExtent(obstacle, ego, &obstacle_rear_x, &obstacle_front_x);
     const bool past_ego_front = has_lon_extent && obstacle_front_x > ego_front_x;
     const bool past_ego_rear =
         has_lon_extent && obstacle_front_x > ego_rear_x + kEps;
@@ -849,15 +864,15 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const SideHit left = EvalSideHit(
         true, left_area, left_high_risk, on_left, allow_motion_paths,
         metrics.soft_ttc, gap_hit, past_ego_rear, side_coll_confirmed,
-        config.fit_closing_enabled, presence_intent_or, left_dwell, intent_side,
-        obstacle, config, gap_m, vel_y_rel, ttc_rate, collision_ttc_limit,
-        inward_L);
+        config.fit_closing_enabled, presence_intent_or, left_dwell,
+        alongside_body, intent_side, obstacle, config, gap_m, vel_y_rel,
+        ttc_rate, collision_ttc_limit, inward_L);
     const SideHit right = EvalSideHit(
         false, right_area, right_high_risk, on_right, allow_motion_paths,
         metrics.soft_ttc, gap_hit, past_ego_rear, side_coll_confirmed,
         config.fit_closing_enabled, presence_intent_or, right_dwell,
-        intent_side, obstacle, config, gap_m, vel_y_rel, ttc_rate,
-        collision_ttc_limit, inward_R);
+        alongside_body, intent_side, obstacle, config, gap_m, vel_y_rel,
+        ttc_rate, collision_ttc_limit, inward_R);
 
     // History-fit closing: body yaw often lags slow lateral drift.
     const bool fit_closing =

@@ -614,6 +614,30 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &trailer.trailer_half_width_m, line_num,
                        error_message);
   }
+  if (key == "ego_geometry.trailer.angle_source") {
+    std::string mode;
+    mode.reserve(value.size());
+    for (char ch : value) {
+      mode.push_back(
+          static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+    if (mode == "auto") {
+      trailer.angle_source = TrailerAngleSourceMode::kAuto;
+      return true;
+    }
+    if (mode == "detection") {
+      trailer.angle_source = TrailerAngleSourceMode::kDetection;
+      return true;
+    }
+    if (mode == "history") {
+      trailer.angle_source = TrailerAngleSourceMode::kHistory;
+      return true;
+    }
+    SetError(line_num,
+             "ego_geometry.trailer.angle_source must be auto|detection|history",
+             error_message);
+    return false;
+  }
 
   auto &ego_region_map = config->ego_region_map;
   if (key == "ego_region_map.enabled") {

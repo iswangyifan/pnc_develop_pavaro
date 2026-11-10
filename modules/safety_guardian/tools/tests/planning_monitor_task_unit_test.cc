@@ -15,6 +15,7 @@
 #include "common/scene/scene_context.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "tasks/risk/planning/planning_monitor_task.h"
+#include "tasks/risk/planning/planning_trajectory_sanity_task.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -790,6 +791,68 @@ void TestPlannerSwayResetsBelowMinSpeed() {
              "below sway min speed should reset and not alert");
 }
 
+void FillSanityPlanningInput(Frame* frame, bool estop) {
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->planning_input_received = true;
+  primary->planning_last_receive_time_sec = frame->timestamp_sec();
+  primary->planning_message_available = true;
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  primary->planning.estop = estop;
+  primary->planning.trajectory.clear();
+  WorldModelTrajectoryPoint p0;
+  p0.x = 0.0;
+  p0.y = 0.0;
+  p0.theta = 0.0;
+  p0.kappa = 0.0;
+  p0.s = 0.0;
+  p0.v = 5.0;
+  p0.a = 0.0;
+  p0.relative_time = 0.0;
+  WorldModelTrajectoryPoint p1 = p0;
+  p1.x = 5.0;
+  p1.s = 5.0;
+  p1.relative_time = 1.0;
+  primary->planning.trajectory.push_back(p0);
+  primary->planning.trajectory.push_back(p1);
+}
+
+void TestTrajectorySanitySkippedWhenHnpNotActive() {
+  PlanningTrajectorySanityTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  InputSnapshot reject;
+  reject.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(1);
+  Frame reject_frame;
+  reject_frame.Init(1, 1.0, reject);
+  FillSanityPlanningInput(&reject_frame, true);
+  ExpectTrue(task.Execute(&reject_frame, &output), "sanity HNP_REJECT");
+  ExpectTrue(reject_frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "HNP_REJECT must not raise EGO_TRAJECTORY_SANITY");
+  ExpectTrue(
+      !reject_frame.primary_driver_model().planning.trajectory_summary.checked,
+      "HNP_REJECT must skip trajectory sanity check");
+
+  InputSnapshot control;
+  control.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
+  Frame control_frame;
+  control_frame.Init(2, 2.0, control);
+  FillSanityPlanningInput(&control_frame, true);
+  ExpectTrue(task.Execute(&control_frame, &output), "sanity HNP_CONTROL");
+  ExpectTrue(control_frame.primary_driver_model().planning.trajectory_summary
+                 .checked,
+             "HNP_CONTROL runs trajectory sanity");
+  bool saw_estop = false;
+  for (const auto& evidence :
+       control_frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.type == RiskType::EGO_TRAJECTORY_SANITY) {
+      saw_estop = true;
+    }
+  }
+  ExpectTrue(saw_estop,
+             "HNP_CONTROL should record planning estop as EGO_TRAJECTORY_SANITY");
+}
+
 double TestTractorSteeringRatio() {
   const double steering_ratio =
       pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
@@ -959,6 +1022,44 @@ void RunHardSteeringPair(PlanningMonitorTask* task, double speed_mps,
   }
   ExpectTrue(task->Execute(&frame1, &output), "hard steering pair frame 1");
   *last_frame = frame1;
+}
+
+void TestPlannerHardSteeringUsesSanitizedYawRate() {
+  // |ω|/v is large enough that an opposite-sign feedforward exceeds the
+  // low-speed residual cap even at steer ratio 18. The sanitizer result has
+  // the same sign as the handwheel, so the residual is the difference.
+  auto config = MakeHardSteeringConfig();
+  config.planning_monitor.sway_type_b_curve_kappa_on = 0.0;
+  constexpr double kSpeedMps = 2.5;
+  constexpr double kRawYawRadps = -0.0475;
+  constexpr double kSanitizedYawRadps = 0.0475;
+  PlanningMonitorTask raw_task(MakeInjector(config));
+  GuardianOutput output;
+  auto raw0 = MakeFrame(1, 0.0);
+  FillHardSteering(kSpeedMps, kRawYawRadps, 50.4, 0.0, &raw0);
+  ExpectTrue(raw_task.Execute(&raw0, &output), "raw yaw hard steering frame 0");
+  auto raw1 = MakeFrame(2, 0.1);
+  FillHardSteering(kSpeedMps, kRawYawRadps, 50.4, 0.0, &raw1);
+  ExpectTrue(raw_task.Execute(&raw1, &output), "raw yaw hard steering frame 1");
+  ExpectTrue(HardSteeringActive(raw1),
+             "raw opposite yaw rate should still trip the residual");
+
+  PlanningMonitorTask task(MakeInjector(config));
+  const auto fill = [=](Frame* frame) {
+    FillHardSteering(kSpeedMps, kRawYawRadps, 50.4, 0.0, frame);
+    auto* ego = frame->mutable_ego_model();
+    ego->yaw_rate_sanitize_valid = true;
+    ego->yaw_rate_sanitize_clamped = true;
+    ego->yaw_rate_sanitize_result_radps = kSanitizedYawRadps;
+  };
+  auto frame0 = MakeFrame(3, 1.0);
+  fill(&frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "sanitized yaw frame 0");
+  auto frame1 = MakeFrame(4, 1.1);
+  fill(&frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "sanitized yaw frame 1");
+  ExpectTrue(!HardSteeringActive(frame1),
+             "sanitized yaw rate should keep feedforward on the steer side");
 }
 
 void TestPlannerHardSteeringGatesAreIndependent() {
@@ -2168,11 +2269,13 @@ int main() {
   deepway::safety_guardian::TestPlannerSwayStillAlarmsInTrajectoryFollow();
   deepway::safety_guardian::TestPlannerSwayMinHalfCycleIgnoresPremature();
   deepway::safety_guardian::TestPlannerSwayResetsBelowMinSpeed();
+  deepway::safety_guardian::TestTrajectorySanitySkippedWhenHnpNotActive();
   deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
   deepway::safety_guardian::TestPlannerCrosslaneSkippedInTrajectoryFollow();
   deepway::safety_guardian::TestPlannerCrosslaneFollowSkipCanBeDisabled();
   deepway::safety_guardian::TestPlanningMonitorCanBeDisabled();
   deepway::safety_guardian::TestPlannerHardSteeringRecordsModelIssue();
+  deepway::safety_guardian::TestPlannerHardSteeringUsesSanitizedYawRate();
   deepway::safety_guardian::TestPlannerHardSteeringGatesAreIndependent();
   deepway::safety_guardian::TestPlannerHardSteeringCurveTrackingDoesNotAlarm();
   deepway::safety_guardian::TestPlannerHardSteeringCurveSuppressBlocksAlarm();

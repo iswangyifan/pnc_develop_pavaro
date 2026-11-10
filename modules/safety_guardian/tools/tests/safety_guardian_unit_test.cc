@@ -19,6 +19,7 @@
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
+#include "common/ego/trailer_signal_resolver.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "common/geometry/collision_buffer.h"
@@ -2128,6 +2129,8 @@ void TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle() {
   input.chassis_snapshot.mutable_vehicle_speed_info()->set_isvalid(true);
   input.chassis_snapshot.mutable_vehicle_body_info()->set_is_trailer_jointed(
       true);
+  input.chassis_snapshot.mutable_steer_info()->set_steer_angle_isvalid(true);
+  input.chassis_snapshot.mutable_steer_info()->set_steer_angle_actual(0.2);
   input.trailer_detection.received = true;
   input.trailer_detection.last_receive_time_sec = 10.0;
   input.trailer_detection_snapshot.set_valid(true);
@@ -2213,6 +2216,17 @@ void TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle() {
     ExpectNear(geom::NormalizeAngle(occ.theta - occ.trailer_heading), -0.3,
                1.0e-9,
                "occupancy articulation from detection, not planning theta_sub");
+  }
+  ExpectTrue(ego_model.HasYawRatePredictedTrajectory(),
+             "yaw-rate trajectory should be built");
+  if (ego_model.HasYawRatePredictedTrajectory() &&
+      !ego_model.YawRatePredictedTrajectory().trajectory_samples.empty()) {
+    const auto& yaw =
+        ego_model.YawRatePredictedTrajectory().trajectory_samples.front();
+    ExpectTrue(yaw.trailer_valid, "yaw-rate trailer sample");
+    ExpectNear(yaw.theta, 0.0, 1.0e-9, "yaw-rate t=0 tractor heading");
+    ExpectNear(yaw.trailer_heading, 0.3, 1.0e-6,
+               "yaw-rate trailer starts from the same articulation");
   }
 }
 
@@ -5422,6 +5436,95 @@ void TestTrailerAngleRejectsJumpToZeroWithSticky() {
              "sticky holds prior articulation");
 }
 
+WorldModelHistoryTrajectory MakeLongEgoHistoryForTrailer() {
+  WorldModelHistoryTrajectory history;
+  history.valid = true;
+  history.id = 0;
+  // Need path_length >= 2 * hitch_to_trailer_axle (default 9 → 18m).
+  const double step = 2.0;
+  const int n = 12;
+  double x = 0.0;
+  for (int i = 0; i < n; ++i) {
+    WorldModelHistoryPoint pt;
+    pt.timestamp = 10.0 + 0.2 * i;
+    pt.x = x;
+    pt.y = 0.0;
+    pt.theta = 0.0;
+    pt.s = x;
+    pt.v = 5.0;
+    history.points.push_back(pt);
+    x += step;
+  }
+  return history;
+}
+
+void TestTrailerAngleSourceDetectionSkipsHistory() {
+  TrailerCollisionConfig trailer;
+  trailer.enabled = true;
+  trailer.angle_source = TrailerAngleSourceMode::kDetection;
+
+  InputSnapshot input;
+  input.trailer_detection.received = true;
+  input.trailer_detection.last_receive_time_sec = 10.0;
+  input.trailer_detection_snapshot.set_valid(true);
+  input.trailer_detection_snapshot.set_theta(0.20);
+
+  EgoModel ego;
+  ego.has_state = true;
+  ego.state.valid = true;
+  ego.state.loc_heading = 0.0;
+  ego.state.world_heading = 0.0;
+
+  TrailerAngleStickyState sticky;
+  const auto history = MakeLongEgoHistoryForTrailer();
+  const TrailerAngleResult angle =
+      ResolveTrailerAngle(input, ego, trailer, true, 10.0, 1.0, history,
+                          &sticky);
+  ExpectTrue(angle.source == "detection",
+             "detection mode uses lidar theta");
+  ExpectNear(angle.articulation_rad, 0.20, 1.0e-6,
+             "detection mode articulation matches theta");
+}
+
+void TestTrailerAngleSourceHistoryIgnoresDetection() {
+  TrailerCollisionConfig trailer;
+  trailer.enabled = true;
+  trailer.angle_source = TrailerAngleSourceMode::kHistory;
+  trailer.hitch_to_trailer_axle_m = 9.0;
+  trailer.tractor_rear_axle_to_hitch_m = 0.3;
+
+  InputSnapshot input;
+  input.trailer_detection.received = true;
+  input.trailer_detection.last_receive_time_sec = 10.0;
+  input.trailer_detection_snapshot.set_valid(true);
+  // Distinct from history result so a wrong mode would latch 0.25.
+  input.trailer_detection_snapshot.set_theta(0.25);
+
+  EgoModel ego;
+  ego.has_state = true;
+  ego.state.valid = true;
+  ego.state.loc_heading = 0.0;
+  ego.state.world_heading = 0.0;
+
+  // Seed sticky so history integrate starts from a non-zero articulation;
+  // straight history then keeps that seed → history source with ~seed angle.
+  TrailerAngleStickyState sticky;
+  sticky.valid = true;
+  sticky.articulation_rad = -0.15;
+  sticky.timestamp_sec = 9.0;  // older than hold window
+
+  const auto history = MakeLongEgoHistoryForTrailer();
+  const TrailerAngleResult angle =
+      ResolveTrailerAngle(input, ego, trailer, true, 10.0, 1.0, history,
+                          &sticky);
+  ExpectTrue(angle.source == "history",
+             "history mode ignores lidar detection");
+  ExpectTrue(std::abs(angle.articulation_rad - 0.25) > 1.0e-3,
+             "history mode must not adopt detection theta");
+  ExpectTrue(angle.detection_valid,
+             "detection still recorded for probe when unused");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -5545,6 +5648,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestDebugFrameSplitsComputedAndPublishedAlarms();
   deepway::safety_guardian::TestTrailerPresentLengthAndAngleFromHmiAndDetection();
   deepway::safety_guardian::TestTrailerAngleRejectsJumpToZeroWithSticky();
+  deepway::safety_guardian::TestTrailerAngleSourceDetectionSkipsHistory();
+  deepway::safety_guardian::TestTrailerAngleSourceHistoryIgnoresDetection();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

@@ -299,6 +299,16 @@ struct FreeSpaceConfig {
   double min_free_interval_width_m = 0.0;
 };
 
+// Trailer articulation angle primary source.
+// auto: detection -> sticky -> history -> go_straight (legacy cascade)
+// detection: detection -> sticky -> go_straight (skip history)
+// history: history -> sticky -> go_straight (skip detection)
+enum class TrailerAngleSourceMode : uint8_t {
+  kAuto = 0,
+  kDetection = 1,
+  kHistory = 2,
+};
+
 struct TrailerCollisionConfig {
   bool enabled = true;
   // Fallback only. LoadSafetyGuardianConfig overwrites from TruckConfigProvider
@@ -308,6 +318,8 @@ struct TrailerCollisionConfig {
   double trailer_front_offset_m = 9.85;
   double trailer_rear_offset_m = 3.07;
   double trailer_half_width_m = 1.3;
+  // Conf: ego_geometry.trailer.angle_source = auto|detection|history
+  TrailerAngleSourceMode angle_source = TrailerAngleSourceMode::kAuto;
 };
 
 // Tractor + trailer body box. Unique geometry source for region map,
@@ -338,6 +350,7 @@ struct EgoGeometryConfig {
 // ---------------------------------------------------------------------------
 
 struct PlanningTrajectorySanityConfig {
+  // When enabled, checks still require IsHnpStatusReady (CONTROL/MRM).
   bool enabled = true;
   double topic_timeout_sec = 1.0;
   std::size_t min_trajectory_point_count = 2;
@@ -881,9 +894,13 @@ struct SideSqueezeAlarmConfig {
   double fit_closing_min_lat_mps = 0.35;
   std::size_t fit_closing_consecutive_frames = 2;
   // Master switch for high-risk dwell OR + turn-intent OR. Default off.
+  // Both arms also require longitudinal alongside (obstacle rear bumper
+  // behind ego front); ahead-only targets in the forward high-risk tip do not
+  // latch.
   bool presence_intent_or_enabled = false;
-  // Same obstacle ID continuous presence in ego_*_high_risk_area for longer
-  // than this wall-time (sec) → WARNING on that side. <= 0 disables dwell arm.
+  // Same obstacle ID continuous alongside presence in ego_*_high_risk_area
+  // for longer than this wall-time (sec) → WARNING on that side. <= 0
+  // disables dwell arm. Ahead-only high-risk does not accumulate.
   double high_risk_dwell_sec = 5.0;
 };
 

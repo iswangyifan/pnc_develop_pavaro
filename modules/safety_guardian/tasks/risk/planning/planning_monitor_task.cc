@@ -40,6 +40,21 @@ bool ShouldSkipCrosslaneInFollow(const EgoModel& ego,
   return chassis.ipts_function_mode_req == kIptsTrajectoryFollowModeReq;
 }
 
+// Motion κ = ω/v. Use the sanitizer result when it ran; raw localization
+// yaw can flip sign on a single bad sample and send curvature feedforward
+// the opposite way from the steering wheel.
+const EgoState* EgoStateForMotionKappa(const EgoModel& ego, EgoState* scratch) {
+  if (scratch == nullptr || !ego.HasState()) {
+    return nullptr;
+  }
+  *scratch = ego.State();
+  if (ego.yaw_rate_sanitize_valid &&
+      std::isfinite(ego.yaw_rate_sanitize_result_radps)) {
+    scratch->yaw_rate = ego.yaw_rate_sanitize_result_radps;
+  }
+  return scratch;
+}
+
 PlannerSwayContext BuildSwayContext(const Frame& frame,
                                     const PlanningMonitorConfig& config,
                                     const EgoGeometryConfig& ego_geometry,
@@ -56,8 +71,9 @@ PlannerSwayContext BuildSwayContext(const Frame& frame,
 
   const auto& primary = frame.primary_driver_model();
   context.planning_path = SelectSwayPlanningPath(primary);
+  EgoState motion_ego;
   const EgoState* ego_state =
-      frame.ego_model().HasState() ? &frame.ego_model().State() : nullptr;
+      EgoStateForMotionKappa(frame.ego_model(), &motion_ego);
   double path_kappa = 0.0;
   if (ResolveSwayPeakPathKappa(context.planning_path, ego_state,
                                config.sway_curve_kappa_look_ahead_sec,
@@ -928,8 +944,9 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
             ? steering_ratio
             : 18.0;
     hard_context.lane_change_intent_active = lane_change_intent_active;
+    EgoState motion_ego;
     const EgoState* ego_state =
-        ego_model.HasState() ? &ego_model.State() : nullptr;
+        EgoStateForMotionKappa(ego_model, &motion_ego);
     const auto* planning_path =
         SelectSwayPlanningPath(frame->primary_driver_model());
     // Peak-|κ| for curve suppress / κ limit scales: same horizon as sway.

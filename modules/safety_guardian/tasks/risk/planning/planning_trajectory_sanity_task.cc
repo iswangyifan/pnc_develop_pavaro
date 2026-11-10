@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include "common/frame/frame.h"
+#include "common/input/hnp_status.h"
 #include "common/risk/risk_evidence_builder.h"
 
 namespace deepway {
@@ -82,6 +83,12 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
   *summary = PlanningTrajectorySummary{};
   alarm->active = false;
   if (!config.enabled) {
+    return true;
+  }
+  // Trajectory quality / estop evidence is only meaningful while HNP is
+  // active (CONTROL / MRM). HNP_REJECT / READY / OFF keep stale or fallback
+  // trajectories that must not raise EGO_TRAJECTORY_SANITY.
+  if (!IsHnpStatusReady(frame->input_snapshot())) {
     return true;
   }
   summary->checked = true;
