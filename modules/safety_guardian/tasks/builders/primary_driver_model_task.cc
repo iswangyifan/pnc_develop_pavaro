@@ -932,6 +932,15 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
       chassis_fresh && diagnostic_ego.chassis.steer_angle_valid &&
       geom::IsFinite(diagnostic_ego.chassis.steer_angle_rad);
   diagnostic_ego.chassis.valid = diagnostic_ego.has_chassis;
+  // Yaw-rate rollout only reads this copy. Trailer heading must start from the
+  // same articulation the planning ego trajectory uses; otherwise the hitch
+  // integrator begins straight behind the tractor.
+  diagnostic_ego.has_trailer_articulation =
+      ego_model->has_trailer_articulation;
+  diagnostic_ego.trailer_articulation_rad =
+      ego_model->trailer_articulation_rad;
+  diagnostic_ego.has_trailer_heading = ego_model->has_trailer_heading;
+  diagnostic_ego.trailer_heading = ego_model->trailer_heading;
   if (geom::IsFinite(filtered_yaw_rate_radps)) {
     ego_model->yaw_rate_prediction_input =
         YawRatePredictionInput::FILTERED_YAW_RATE;

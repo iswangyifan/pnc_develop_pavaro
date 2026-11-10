@@ -198,6 +198,10 @@ TrailerAngleResult ResolveTrailerAngle(
     return result;
   }
 
+  const TrailerAngleSourceMode mode = trailer_geometry.angle_source;
+  const bool allow_detection = mode != TrailerAngleSourceMode::kHistory;
+  const bool allow_history = mode != TrailerAngleSourceMode::kDetection;
+
   const auto& detection = input.trailer_detection_snapshot;
   const bool detection_fresh =
       IsFresh(input.trailer_detection, now_sec, topic_timeout_sec);
@@ -235,28 +239,52 @@ TrailerAngleResult ResolveTrailerAngle(
     }
   };
 
-  if (result.detection_valid) {
+  auto try_detection = [&]() -> bool {
+    if (!allow_detection || !result.detection_valid) {
+      return false;
+    }
     const double raw = geometry::NormalizeAngle(detection.theta());
     const bool jump_to_zero =
         sticky->valid && SuspiciousJumpToZero(sticky->articulation_rad, raw);
-    if (!jump_to_zero) {
-      apply_articulation(raw, "detection", true);
+    if (jump_to_zero) {
+      return false;
+    }
+    apply_articulation(raw, "detection", true);
+    return true;
+  };
+
+  auto try_sticky = [&]() -> bool {
+    if (!(sticky->valid && now_sec - sticky->timestamp_sec <= kHoldSec)) {
+      return false;
+    }
+    apply_articulation(sticky->articulation_rad, "sticky", false);
+    return true;
+  };
+
+  auto try_history = [&]() -> bool {
+    if (!allow_history) {
+      return false;
+    }
+    double hist_art = 0.0;
+    double hist_heading = 0.0;
+    if (!HistoryHitchArticulation(ego_history, ego_model, trailer_geometry,
+                                  sticky->articulation_rad, sticky->valid,
+                                  &hist_art, &hist_heading)) {
+      return false;
+    }
+    apply_articulation(hist_art, "history", true);
+    return true;
+  };
+
+  // history mode prefers path integrate; detection/auto prefer lidar theta.
+  if (mode == TrailerAngleSourceMode::kHistory) {
+    if (try_history() || try_sticky()) {
       return result;
     }
-  }
-
-  if (sticky->valid && now_sec - sticky->timestamp_sec <= kHoldSec) {
-    apply_articulation(sticky->articulation_rad, "sticky", false);
-    return result;
-  }
-
-  double hist_art = 0.0;
-  double hist_heading = 0.0;
-  if (HistoryHitchArticulation(ego_history, ego_model, trailer_geometry,
-                               sticky->articulation_rad, sticky->valid,
-                               &hist_art, &hist_heading)) {
-    apply_articulation(hist_art, "history", true);
-    return result;
+  } else {
+    if (try_detection() || try_sticky() || try_history()) {
+      return result;
+    }
   }
 
   if (ego_model.HasState() &&

@@ -43,7 +43,8 @@ struct TrailerAngleResult {
   double detection_angle_rad =
       std::numeric_limits<double>::quiet_NaN();
   bool detection_valid = false;
-  // "detection" | "sticky" | "history" | "go_straight" | "none"
+  // Resolved path: "detection" | "sticky" | "history" | "go_straight" | "none"
+  // Selected by TrailerCollisionConfig::angle_source (auto|detection|history).
   std::string source = "none";
 };
 
