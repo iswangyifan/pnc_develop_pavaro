@@ -262,6 +262,9 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
       FillSuggestedAction(&evidence);
     }
     auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
+    if (injector_->internal()->HardSteeringSuppressed(frame->timestamp_sec())) {
+      alarm_hold_.ResetHardSteering();
+    }
     alarm_hold_.Apply(alarms, frame->timestamp_sec(),
                       config.risk.min_alarm_hold_sec);
     // Hold can keep a hard-steering light on after the raw frame was already

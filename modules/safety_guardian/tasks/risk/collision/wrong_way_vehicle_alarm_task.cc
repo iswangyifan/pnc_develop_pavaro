@@ -99,10 +99,9 @@ void SetOneDirectionFromRegion(AlarmOutput* alarms,
   }
   const auto& region = obstacle.region;
   const bool left = region.ego_left_high_risk_area || region.ego_left_area ||
-                    region.left_crossing_area || region.left_front_cut_in_area;
+                    region.left_crossing_area;
   const bool right = region.ego_right_high_risk_area || region.ego_right_area ||
-                     region.right_crossing_area ||
-                     region.right_front_cut_in_area;
+                     region.right_crossing_area;
   if (left && !right) {
     alarms->left_warn.active = true;
     return;

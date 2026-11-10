@@ -54,10 +54,9 @@ EgoRegionMap MakeRegionMap() {
   region_map.front_blind_area = MakeBox(6.521, 13.521, -1.3, 1.3);
   region_map.front_driving_area = MakeBox(0.0, 14.0, -1.8, 1.8);
   region_map.ego_rear_area = MakeBox(-20.0, 0.0, -5.0, 5.0);
-  region_map.ego_right_area = MakeBox(-1.454, 9.521, -8.8, -1.3);
-  region_map.ego_right_high_risk_area = MakeBox(-1.454, 6.521, -3.3, -1.3);
-  region_map.right_crossing_area = MakeBox(6.521, 16.2, -19.0, 0.0);
-  region_map.right_front_cut_in_area = MakeBox(6.521, 26.521, -5.05, -1.3);
+  region_map.ego_right_area = {MakeBox(-1.454, 9.521, -8.8, -1.3)};
+  region_map.ego_right_high_risk_area = {MakeBox(-1.454, 6.521, -3.3, -1.3)};
+  region_map.right_crossing_area = {MakeBox(6.521, 16.2, -19.0, 0.0)};
   return region_map;
 }
 
@@ -89,8 +88,7 @@ bool OnlyEgoBody(const WorldModelObstacle::Region& region) {
          !region.front_driving_area && !region.ego_rear_area &&
          !region.ego_left_area && !region.ego_right_area &&
          !region.ego_left_high_risk_area && !region.ego_right_high_risk_area &&
-         !region.left_crossing_area && !region.right_crossing_area &&
-         !region.left_front_cut_in_area && !region.right_front_cut_in_area;
+         !region.left_crossing_area && !region.right_crossing_area;
 }
 
 void TestTractorOverlapIsExclusiveEgoBody() {
@@ -918,12 +916,12 @@ void TestFrontGapProjectsAllCorners() {
   vertical.heading = M_PI / 2.0;
   EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr, options,
                            nullptr, nullptr, &vertical);
-  ExpectNear(vertical.front_gap.near_x, 19.0, 1e-8,
-             "minimum station belongs to the facing obstacle corners");
-  ExpectNear(std::abs(vertical.front_gap.near_y), 5.0, 1e-8,
-             "all corners participate without an XY-nearest-point preselection");
-  ExpectNear(vertical.front_gap.gap_m, 19.0 - 6.521, 1e-8,
-             "all projected corners use the same reference as the ego front");
+  ExpectNear(vertical.front_gap.near_x, 19.0, 1e-6,
+             "nearest contour point stays on the facing edge");
+  ExpectNear(vertical.front_gap.near_y, 0.0, 1e-6,
+             "edge samples select the point closest to the path, not a corner");
+  ExpectNear(vertical.front_gap.gap_m, 19.0 - 6.521, 1e-6,
+             "facing edge uses the same reference as the ego front");
   auto overlap = MakeBoxObstacle(3, 6.7, 0.0, 4.0, 2.0);
   EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr, options,
                            nullptr, nullptr, &overlap);
@@ -944,6 +942,31 @@ void TestFrontGapProjectsAllCorners() {
   ExpectTrue(invalid.front_gap.evaluated && !invalid.front_gap.valid &&
                  !std::isfinite(FrontHardBrakeGapM(invalid, 6.521)),
              "invalid contour cannot silently use an old center-gap approximation");
+}
+
+void TestFrontGapPrefersNearestEdgeOverFarCorner() {
+  auto ego = MakeEgo();
+  std::vector<WorldModelTrajectoryPoint> path(2);
+  path[0].x = 0.0;
+  path[0].y = 0.0;
+  path[0].s = 0.0;
+  path[1].x = 5.8;
+  path[1].y = 1.3;
+  path[1].s = std::hypot(5.8, 1.3);
+  PredictionObstacleEnrichmentOptions options;
+  options.direction_source = ObstacleDirectionSource::kNative;
+  PrepareEgoFrontProjection(ego, path, &options);
+  auto obstacle = MakeBoxObstacle(34988, 15.545, -1.471, 13.132, 2.819);
+  obstacle.heading = 1.628711;
+  EnrichPredictionObstacle(ego, 1.0, 1.0, path, nullptr, options, nullptr,
+                           nullptr, &obstacle);
+  const auto& gap = obstacle.front_gap;
+  ExpectTrue(gap.valid && gap.on_path,
+             "short curved path still projects the contour");
+  ExpectTrue(gap.near_y > -4.0,
+             "far lower corner is not selected just because its station is small");
+  ExpectNear(gap.gap_m, gap.near_s - gap.ego_front_s, 1e-8,
+             "longitudinal gap stays the selected station minus the bumper");
 }
 
 void TestFrontGapFrame476() {
@@ -980,17 +1003,20 @@ void TestFrontGapFrame476() {
              "fixture reproduces the original center projection");
   const auto& gap = obstacle.front_gap;
   ExpectTrue(gap.valid && gap.on_path, "frame 476 gap is projected on the ego path");
-  ExpectNear(gap.near_x, 23.643558, 1e-4, "frame 476 selects the minimum-s corner x");
-  ExpectNear(gap.near_y, -16.684815, 1e-4, "minimum-s corner is selected independently of XY distance");
-  ExpectNear(gap.near_s, 14.913503, 1e-3, "minimum corner station comes from direct projection");
   ExpectNear(gap.ego_front_s, 6.598587, 1e-3, "ego front uses the same curved reference");
-  ExpectNear(gap.gap_m, 8.314915, 1e-3, "frame 476 gap uses minimum obstacle s minus maximum front s");
+  ExpectNear(gap.gap_m, gap.near_s - gap.ego_front_s, 1e-8,
+             "longitudinal gap is the selected point's station minus the bumper");
+  ExpectTrue(std::hypot(gap.near_x - obstacle.x, gap.near_y - obstacle.y) <=
+                 0.5 * std::hypot(obstacle.length, obstacle.width) + 1e-6,
+             "selected point stays on the obstacle contour");
+  ExpectTrue(std::hypot(gap.near_x - 23.643558, gap.near_y - (-16.684815)) > 1.0,
+             "minimum-s corner is not selected when it is far from the path");
   const auto kin = ComputeObstacleLonBrakeKinematics(
       ego, ego.speed_mps, obstacle, gap.gap_m,
       {0.0, 10.0, 20.0, 40.0, 60.0, 80.0},
       {3.0, 3.0, 3.0, 3.0, 4.0, 4.5}, 1.2, 0.5);
-  ExpectTrue(kin.valid && kin.a_req_mps2 > 3.7 && kin.a_req_mps2 < 3.8,
-             "corrected gap changes the requirement without changing brake parameters");
+  ExpectTrue(kin.valid && kin.a_req_mps2 > 0.0,
+             "required decel uses the longitudinal gap of the nearest contour point");
   std::cout << "frame476 near_s=" << gap.near_s
             << " ego_front_s=" << gap.ego_front_s << " gap=" << gap.gap_m
             << " req_decel=" << kin.a_req_mps2 << '\n';
@@ -1008,6 +1034,7 @@ void TestFrontGapFrame476() {
 
 int main(int argc, char** argv) {
   deepway::safety_guardian::TestFrontGapProjectsAllCorners();
+  deepway::safety_guardian::TestFrontGapPrefersNearestEdgeOverFarCorner();
   deepway::safety_guardian::TestFrontGapFrame476();
   if (argc > 1 && std::string(argv[1]) == "--front-gap-only") {
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;

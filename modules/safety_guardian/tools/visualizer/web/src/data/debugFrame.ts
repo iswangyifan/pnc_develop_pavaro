@@ -136,8 +136,6 @@ export interface ObstacleRegionDebug {
   ego_right_high_risk_area?: boolean | null;
   left_crossing_area?: boolean | null;
   right_crossing_area?: boolean | null;
-  left_front_cut_in_area?: boolean | null;
-  right_front_cut_in_area?: boolean | null;
 }
 
 export type HistoryFitDebug = {

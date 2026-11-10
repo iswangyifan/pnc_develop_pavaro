@@ -23,7 +23,7 @@
 `PrimaryDriverModelTask::Execute` 每帧生成单独的运动预测结果：
 
 - 纵向速度和加速度沿用 `EgoLongitudinalMotionEstimator` 的估计；估计无效或尚未初始化时，诊断轨迹使用当前自车状态速度，并将加速度置零。
-- **横摆角速度先可选限幅、再 EMA**。定位 `angular_velocity.z` → `EgoYawRateSanitizer`（查表 Δω 与/或自行车稳态带宽，两开关默认关；都开时取交集，空则回退查表）→ `EgoYawRateEstimator`（`yaw_rate_filter_time_constant_sec`；≤0 直通）。舵角**不写入**预测用横摆。低速或两路都关则原始直通后再滤波。定位横摆缺失时仍可回退：方向盘有效则按 `yaw_rate = v * tan(steer_angle / steering_ratio) / wheel_base`；否则用零。
+- **横摆角速度先可选限幅、再 EMA**。定位 `angular_velocity.z` → `EgoYawRateSanitizer`（查表 Δω 与/或自行车稳态带宽；现网两开关都开，取交集，空则回退查表）→ `EgoYawRateEstimator`（`yaw_rate_filter_time_constant_sec=0.5`；≤0 直通）。舵角**不写入**预测用横摆。低速（< **1.0 m/s**）或两路都关则原始直通后再滤波。急打转向和画龙的运动学 κ 用限幅结果（EMA 之前）；驶出道路的运动半径用 EMA，且清洗无效或被夹紧时不用这条半径。定位横摆缺失时仍可回退：方向盘有效则按 `yaw_rate = v * tan(steer_angle / steering_ratio) / wheel_base`；否则用零。
 - 位置通过运动预测构造器积分得到。每个采样点输出 `x/y/theta/s/v/a/relative_time`，其中坐标系为自车坐标系，与 SafetyGuardian 读取的 Planning `path_point` 坐标一致。
 - 当前安全轨迹已经来自车身运动预测且运动估计有效时，复用该帧结果；其他情况下单独构造运动采样。自动驾驶使用规划轨迹时，轻量构造会跳过碰撞多边形和粗包络计算。
 

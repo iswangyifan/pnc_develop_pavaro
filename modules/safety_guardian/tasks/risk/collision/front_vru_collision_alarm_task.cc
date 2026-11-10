@@ -306,9 +306,13 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         IsFrontContactRegion(obstacle.collision_info.contact_region);
     const bool collision_ttc_ok =
         PassesCollisionTtc(obstacle, config.ttc_sec);
-    const bool inside_ds = classified_alarm::BumperGapInsideSafetyDist(
-        obstacle, ego, ego_front_offset_m, grade_params,
-        root_config.risk.imminent_safety_distance_ratio);
+    // Near-distance brake entry: gap < d_s only counts inside the driving
+    // corridor (same product intent as the removed fixed 2 m corridor near).
+    const bool inside_ds =
+        in_corridor &&
+        classified_alarm::BumperGapInsideSafetyDist(
+            obstacle, ego, ego_front_offset_m, grade_params,
+            root_config.risk.imminent_safety_distance_ratio);
     const bool independent_decel =
         classified_alarm::HasIndependentForwardDecelRisk(
             obstacle, ego, ego_front_offset_m, grade_params);

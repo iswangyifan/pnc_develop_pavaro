@@ -1445,8 +1445,6 @@ DebugObstacleRegion BuildDebugObstacleRegion(
   debug_region.ego_right_high_risk_area = region.ego_right_high_risk_area;
   debug_region.left_crossing_area = region.left_crossing_area;
   debug_region.right_crossing_area = region.right_crossing_area;
-  debug_region.left_front_cut_in_area = region.left_front_cut_in_area;
-  debug_region.right_front_cut_in_area = region.right_front_cut_in_area;
   return debug_region;
 }
 
@@ -1705,9 +1703,9 @@ DebugObstacle BuildDebugPredictionObstacle(
   } else {
     debug_obstacle.is_static = obstacle.is_static;
     const bool valid_length =
-        std::isfinite(obstacle.length) && obstacle.length > 1.0e-3;
+        std::isfinite(obstacle.length) && obstacle.length > 0.1;
     const bool valid_width =
-        std::isfinite(obstacle.width) && obstacle.width > 1.0e-3;
+        std::isfinite(obstacle.width) && obstacle.width > 0.1;
     const bool occ_consumed =
         IsPredictionOccConsumedFusionState(obstacle.fusion_state);
     const bool lead_message_source =
@@ -2325,19 +2323,24 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   AppendRegionPolygon("front_blind_area", ego_region_map.front_blind_area);
   AppendRegionPolygon("front_driving_area", ego_region_map.front_driving_area);
   AppendRegionPolygon("ego_rear_area", ego_region_map.ego_rear_area);
-  AppendRegionPolygon("ego_left_area", ego_region_map.ego_left_area);
-  AppendRegionPolygon("ego_right_area", ego_region_map.ego_right_area);
-  AppendRegionPolygon("ego_left_high_risk_area",
-                      ego_region_map.ego_left_high_risk_area);
-  AppendRegionPolygon("ego_right_high_risk_area",
-                      ego_region_map.ego_right_high_risk_area);
-  AppendRegionPolygon("left_crossing_area", ego_region_map.left_crossing_area);
-  AppendRegionPolygon("right_crossing_area",
-                      ego_region_map.right_crossing_area);
-  AppendRegionPolygon("left_front_cut_in_area",
-                      ego_region_map.left_front_cut_in_area);
-  AppendRegionPolygon("right_front_cut_in_area",
-                      ego_region_map.right_front_cut_in_area);
+  for (const auto& part : ego_region_map.ego_left_area) {
+    AppendRegionPolygon("ego_left_area", part);
+  }
+  for (const auto& part : ego_region_map.ego_right_area) {
+    AppendRegionPolygon("ego_right_area", part);
+  }
+  for (const auto& part : ego_region_map.ego_left_high_risk_area) {
+    AppendRegionPolygon("ego_left_high_risk_area", part);
+  }
+  for (const auto& part : ego_region_map.ego_right_high_risk_area) {
+    AppendRegionPolygon("ego_right_high_risk_area", part);
+  }
+  for (const auto& part : ego_region_map.left_crossing_area) {
+    AppendRegionPolygon("left_crossing_area", part);
+  }
+  for (const auto& part : ego_region_map.right_crossing_area) {
+    AppendRegionPolygon("right_crossing_area", part);
+  }
 
   frame.occ_collision = processing_frame.occ_collision_debug();
   frame.occ_collision.raw_occ_polygon_count =

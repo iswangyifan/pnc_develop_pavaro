@@ -175,7 +175,7 @@ Context 保证「结构在、语义干净」，不保证「有碰撞」。
 - 不决定刹 / 让。
 - 不在 Context 里做控制权限状态机。
 - 不做 `InputHealthTask`（该类存在，但未挂进 `CreateDefaultTasks`）。
-- 默认不把仅雷达 / reserve fusion 目标送给分类预警。
+- 默认不把仅雷达 / reserve fusion 且非主功能目标送给分类预警；`is_debug==1` 可进 processed，但后方快速来车仍丢 `fusion_state` 2/0。
 - 不把动态障碍挖出 freespace。
 - 场景 `ramp` 仍写入 `scene_context`，但当前分类告警不消费；不直接驱动开盒 / 搜轨迹。
 

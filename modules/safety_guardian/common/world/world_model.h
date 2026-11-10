@@ -158,9 +158,10 @@ struct WorldModelObstacle {
     double ego_path_heading = 0.0;
   };
 
-  // Minimum station among all obstacle contour vertices minus the maximum
-  // tractor-front station on the same enrichment Frenet reference. Without a
-  // usable reference, both use the current vehicle longitudinal axis.
+  // Contour sample closest to the path origin, ranked by sqrt(s^2 + l^2)
+  // over corners and edge samples. gap_m is that point's station minus the
+  // tractor-front station on the same reference. Without a usable reference,
+  // both use the current vehicle longitudinal axis.
   struct FrontGapProjection {
     bool evaluated = false;
     bool valid = false;
@@ -200,8 +201,6 @@ struct WorldModelObstacle {
     bool ego_right_high_risk_area = false;
     bool left_crossing_area = false;
     bool right_crossing_area = false;
-    bool left_front_cut_in_area = false;
-    bool right_front_cut_in_area = false;
   };
 
   // Body-overlap collision result for this obstacle (filled by collision tasks).

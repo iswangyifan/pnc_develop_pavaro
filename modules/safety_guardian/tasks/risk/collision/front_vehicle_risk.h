@@ -6,6 +6,7 @@
 #define SAFETY_GUARDIAN_TASKS_RISK_COLLISION_FRONT_VEHICLE_RISK_H_
 
 #include <cmath>
+#include <optional>
 #include <vector>
 
 #include "tasks/risk/collision/classified_alarm_utils.h"
@@ -33,6 +34,8 @@ struct FrontVehicleRiskAssessment {
   bool decel_hit = false;
   bool hit = false;
   RiskSeverity severity = RiskSeverity::NONE;
+  // Unclamped a_req from grading. Evidence copies this instead of recomputing.
+  std::optional<double> req_decel_mps2;
   const char* gate = "fail_gates";
 };
 
@@ -74,9 +77,13 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
   result.collision_ttc_ok = obstacle.collision_info.has_collision &&
                             std::isfinite(ttc) && ttc >= 0.0 && ttc < 1.0e8 &&
                             ttc < config.ttc_sec;
-  result.inside_ds = classified_alarm::BumperGapInsideSafetyDist(
-      obstacle, ego, root.ego_geometry.ego_front_offset_m, grade,
-      root.risk.imminent_safety_distance_ratio);
+  // Near-distance brake entry: gap < d_s only counts inside the driving
+  // corridor (same product intent as the removed fixed 2 m corridor near).
+  result.inside_ds =
+      result.in_corridor &&
+      classified_alarm::BumperGapInsideSafetyDist(
+          obstacle, ego, root.ego_geometry.ego_front_offset_m, grade,
+          root.risk.imminent_safety_distance_ratio);
   const bool independent_decel = classified_alarm::HasIndependentForwardDecelRisk(
       obstacle, ego, root.ego_geometry.ego_front_offset_m, grade);
   if (!result.in_corridor && !result.in_crossing) {
@@ -144,11 +151,13 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
   if (result.hit) {
     const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
         grade, obstacle, ego, input, ego_path, root.ego_region_map);
+    double graded_req = 0.0;
     result.severity = classified_alarm::CapObstacleEvidenceSeverity(
         classified_alarm::GradeTtcAndDecelProximity(
             obstacle, ego, root.ego_geometry.ego_front_offset_m,
-            severity_grade),
+            severity_grade, false, &graded_req),
         &obstacle);
+    if (graded_req > 0.0) result.req_decel_mps2 = graded_req;
   }
   return result;
 }

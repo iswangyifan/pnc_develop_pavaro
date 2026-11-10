@@ -35,6 +35,12 @@ void AlarmOutputHold::Reset() {
   }
 }
 
+void AlarmOutputHold::ResetHardSteering() {
+  // Slot of ego_hard_steering_warn in Apply()'s flag table.
+  constexpr int kHardSteeringChannel = 18;
+  channels_[kHardSteeringChannel].Reset();
+}
+
 void AlarmOutputHold::Apply(AlarmOutput* alarms, double timestamp_sec,
                             double hold_sec) {
   if (alarms == nullptr) {

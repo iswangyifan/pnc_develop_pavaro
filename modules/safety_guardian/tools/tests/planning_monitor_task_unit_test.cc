@@ -1342,6 +1342,47 @@ void RunSwayHardSteeringFrames(PlanningMonitorTask* task, double lat_abs_m,
   }
 }
 
+void TestSafetySteeringSuppressesHardSteering() {
+  auto injector = MakeInjector(MakeHardSteeringConfig());
+  PlanningMonitorTask task(injector);
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillHardSteering(20.0, 0.0, 80.0, 400.0, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "safety steering frame 0");
+  ExpectTrue(!HardSteeringActive(frame0),
+             "first hard steering frame should not set alarm");
+
+  // Command at t=0.1 holds suppression until t=2.1.
+  injector->internal()->safety_steering_suppress_until_sec = 2.1;
+  auto frame1 = MakeFrame(2, 0.1);
+  FillHardSteering(20.0, 0.0, 80.0, 400.0, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "safety steering frame 1");
+  ExpectTrue(!HardSteeringActive(frame1),
+             "safety steering should suppress ego_hard_steering_warn");
+  ExpectTrue(frame1.primary_driver_model().issues.empty(),
+             "safety steering should not record VEHICLE_HARD_STEERING");
+
+  auto frame_hold = MakeFrame(3, 2.0);
+  FillHardSteering(20.0, 0.0, 80.0, 400.0, &frame_hold);
+  ExpectTrue(task.Execute(&frame_hold, &output), "safety steering hold frame");
+  ExpectTrue(!HardSteeringActive(frame_hold),
+             "suppression should still hold inside 2s");
+
+  auto frame2 = MakeFrame(4, 2.1);
+  FillHardSteering(20.0, 0.0, 80.0, 400.0, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "safety steering frame 2");
+  ExpectTrue(!HardSteeringActive(frame2),
+             "suppression expiry should reset the hard-steering timer");
+
+  auto frame3 = MakeFrame(5, 2.2);
+  FillHardSteering(20.0, 0.0, 80.0, 400.0, &frame3);
+  ExpectTrue(task.Execute(&frame3, &output), "safety steering frame 3");
+  ExpectTrue(HardSteeringActive(frame3),
+             "hard steering should return after the 2s suppression");
+  ExpectPlanningMonitorIssue(frame3, "VEHICLE_HARD_STEERING");
+}
+
 void TestSwayAlarmSuppressesHardSteering() {
   // HNP_CONTROL is set explicitly; the Type A HNP gate defaults off.
   // Steer rate 400 deg/s stays above the 18 km/h cap (200*1.15=230).
@@ -2282,6 +2323,7 @@ int main() {
   deepway::safety_guardian::TestPlannerHardSteeringIntentSuppressBlocksAlarm();
   deepway::safety_guardian::TestPlannerHardSteeringResidualUsesResidualTable();
   deepway::safety_guardian::TestPlannerHardSteeringFfUsesNearLookAhead();
+  deepway::safety_guardian::TestSafetySteeringSuppressesHardSteering();
   deepway::safety_guardian::TestSwayAlarmSuppressesHardSteering();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
   deepway::safety_guardian::TestRoadDepartureUpgradeSwitchCapsPredictedTtc();

@@ -571,8 +571,6 @@ DebugObstacleRegion BuildDebugObstacleRegion(
   debug_region.ego_right_high_risk_area = region.ego_right_high_risk_area;
   debug_region.left_crossing_area = region.left_crossing_area;
   debug_region.right_crossing_area = region.right_crossing_area;
-  debug_region.left_front_cut_in_area = region.left_front_cut_in_area;
-  debug_region.right_front_cut_in_area = region.right_front_cut_in_area;
   return debug_region;
 }
 
@@ -678,9 +676,9 @@ DebugObstacle BuildDebugPredictionObstacle(
   } else {
     debug_obstacle.is_static = obstacle.is_static;
     const bool valid_length =
-        std::isfinite(obstacle.length) && obstacle.length > 1.0e-3;
+        std::isfinite(obstacle.length) && obstacle.length > 0.1;
     const bool valid_width =
-        std::isfinite(obstacle.width) && obstacle.width > 1.0e-3;
+        std::isfinite(obstacle.width) && obstacle.width > 0.1;
     const bool occ_consumed =
         IsPredictionOccConsumedFusionState(obstacle.fusion_state);
     const bool lead_message_source =

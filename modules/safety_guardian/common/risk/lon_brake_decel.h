@@ -92,9 +92,10 @@ inline double ObstacleLongitudinalHalfExtentM(double heading_rel_rad,
          std::abs(half_w * std::sin(heading_rel_rad));
 }
 
-// Current gap from enrichment: minimum obstacle-contour station minus maximum
-// tractor-front station on one reference. No future overlap path_s is used.
-// The legacy approximation is only for inputs that have not been enriched.
+// Signed longitudinal gap of the contour point closest to the path origin.
+// Closeness is sqrt(s^2 + l^2); gap_m itself is that point's station minus
+// the front bumper station. No future overlap path_s is used. The legacy
+// approximation is only for inputs that have not been enriched.
 inline double FrontHardBrakeGapM(const WorldModelObstacle& obstacle,
                                  double ego_front_offset_m) {
   if (obstacle.front_gap.evaluated) {

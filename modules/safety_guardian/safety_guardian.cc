@@ -33,6 +33,30 @@ void AddPermissionBlocker(
   blockers->push_back(ControlPermissionBlocker{code, reason});
 }
 
+// After a released steering command, keep hard-steering suppressed this long.
+constexpr double kSafetySteeringHardSteerSuppressSec = 2.0;
+
+void SuppressHardSteeringForSafetySteering(Frame* frame) {
+  if (frame == nullptr) {
+    return;
+  }
+  auto* model = frame->mutable_safety_codriver_model();
+  model->alarms.ego_hard_steering_warn.active = false;
+  auto* evidences = model->risk_ledger.mutable_evidences();
+  evidences->erase(std::remove_if(evidences->begin(), evidences->end(),
+                                  [](const RiskEvidence& evidence) {
+                                    return evidence.type ==
+                                           RiskType::EGO_HARD_STEERING;
+                                  }),
+                   evidences->end());
+  auto* issues = &frame->mutable_primary_driver_model()->issues;
+  issues->erase(std::remove_if(issues->begin(), issues->end(),
+                               [](const ModelIssue& issue) {
+                                 return issue.code == "VEHICLE_HARD_STEERING";
+                               }),
+                issues->end());
+}
+
 void AddPermissionHealthIssue(const ControlPermissionBlocker& blocker,
                               const std::string& target,
                               InputHealth* health) {
@@ -617,6 +641,15 @@ bool SafetyGuardian::RunOnce(const InputSnapshot& input_snapshot,
   }
   UpdateGuardianState(frame, output);
   UpdateSafetyCoDriverFinalOutput(*output, &frame);
+  // Chassis steer rate during an override is the command being followed.
+  // Clear this cycle and hold the suppression for 2s, refreshed while the
+  // steering command stays valid.
+  if (output->steering_isvalid && injector_ != nullptr &&
+      injector_->internal() != nullptr) {
+    SuppressHardSteeringForSafetySteering(&frame);
+    injector_->internal()->safety_steering_suppress_until_sec =
+        frame.timestamp_sec() + kSafetySteeringHardSteerSuppressSec;
+  }
   diagnosis_.Proc(frame, *output);
   const double process_time_ms =
       std::chrono::duration<double, std::milli>(
