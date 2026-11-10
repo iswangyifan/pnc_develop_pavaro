@@ -1462,6 +1462,14 @@ void TestTrackerScalesElkaHeadingGain() {
   half.heading_err_gain_scale = 0.5;
   LateralTracker tracker_full;
   LateralTracker tracker_half;
+  deepway::control::StanleyControllerConf conf;
+  std::string error;
+  ExpectTrue(LoadStanleyControllerConf("", "", &conf, &error),
+             "load tracker conf for heading gain test: " + error);
+  // Test gain scaling independently of the optional post-gain saturation.
+  conf.clear_heading_steer_limit_scheduler();
+  ExpectTrue(tracker_full.Init(conf) && tracker_half.Init(conf),
+             "initialize trackers for heading gain test");
   const auto a = tracker_full.Evaluate(frame, plan, escape_config, full);
   const auto b = tracker_half.Evaluate(frame, plan, escape_config, half);
   ExpectTrue(a.tracking_valid && b.tracking_valid,
@@ -1819,6 +1827,302 @@ void TestTrackerCurvatureFeedforwardUsesPreviewPoint() {
       std::atan(effective_wheelbase_m * kAheadKappa) * steer_ratio * kRadToDeg;
   ExpectNear(control.curvature_feedforward_steering_deg, expected, 1.0e-3,
              "feedforward must use the 0.5s-ahead kappa");
+}
+
+void SetTrackerTermLimit(deepway::control::GainScheduler* table,
+                         double low_value, double high_value) {
+  table->clear_scheduler();
+  auto* low = table->add_scheduler();
+  low->set_speed(0.0);
+  low->set_ratio(low_value);
+  auto* high = table->add_scheduler();
+  high->set_speed(100.0);
+  high->set_ratio(high_value);
+}
+
+void TestTrackerIndependentTermLimits() {
+  deepway::control::StanleyControllerConf conf;
+  std::string error;
+  ExpectTrue(LoadStanleyControllerConf("", "", &conf, &error),
+             "load conf for term limits: " + error);
+  conf.set_heading_steer_limit_curvature_scale(0.0);
+  SetTrackerTermLimit(conf.mutable_heading_steer_limit_scheduler(), 30.0, 10.0);
+  SetTrackerTermLimit(conf.mutable_lateral_error_input_limit_scheduler(), 0.5,
+                      0.2);
+  SetTrackerTermLimit(conf.mutable_steer_derivative_limit_scheduler(), 10.0,
+                      2.0);
+  for (double speed_kph : {0.0, 50.0, 100.0, 110.0}) {
+    const double fraction = std::min(speed_kph, 100.0) / 100.0;
+    for (double sign : {-1.0, 1.0}) {
+      LateralTracker tracker;
+      ExpectTrue(tracker.Init(conf), "init independent term limits");
+      Frame frame = BuildTrackerTestFrame(sign * 10.0);
+      frame.mutable_ego_model()->chassis.speed_mps = speed_kph / 3.6;
+      frame.mutable_ego_model()->state.loc_heading = sign * 0.4;
+      const auto plan = BuildTrackerTestTrajectory();
+      auto control = tracker.Evaluate(frame, plan, LateralEscapeConfig{});
+      ExpectTrue(control.tracking_valid, "limited feedback remains trackable");
+      const double heading_limit = 30.0 - 20.0 * fraction;
+      const double lateral_limit = 0.5 - 0.3 * fraction;
+      const double damping_limit = 10.0 - 8.0 * fraction;
+      ExpectNear(control.heading_steering_limit_deg, heading_limit, 1e-6,
+                 "heading limit interpolates in kph and holds end value");
+      ExpectNear(control.feedforward_steering_deg, -sign * heading_limit, 1e-6,
+                 "post-gain heading saturates symmetrically in wheel deg");
+      ExpectTrue(std::fabs(control.heading_steering_raw_deg) > heading_limit,
+                 "heading input actually exceeds its limit");
+      ExpectNear(control.lateral_error_input_limit_m, lateral_limit, 1e-6,
+                 "cross-track INPUT limit interpolates in meters");
+      ExpectNear(control.cross_track_error_m, sign * 10.0, 1e-6,
+                 "measured error debug retains the unclipped meters");
+      ExpectNear(control.lateral_error_input_m, sign * lateral_limit, 1e-6,
+                 "cross-track input saturates symmetrically before atan2");
+      double wheelbase_m = 5.0;
+      double steer_ratio = 0.0;
+      ResolveTestVehicleParams(LateralEscapeConfig{}, &wheelbase_m,
+                               &steer_ratio);
+      const double protected_speed =
+          std::max(speed_kph / 3.6, conf.minimum_speed_protection());
+      const double expected_feedback_deg =
+          std::atan2(-control.lat_err_k * sign * lateral_limit,
+                     protected_speed) *
+          180.0 / M_PI * steer_ratio;
+      ExpectNear(
+          control.feedback_steering_deg, expected_feedback_deg, 1e-6,
+          "feedback angle is computed from clipped meters, not angle-capped");
+      ExpectNear(control.steer_d_term_deg, 0.0, 1e-6,
+                 "first measured steer sample has no derivative kick");
+      frame.mutable_ego_model()->chassis.steer_angle_rad =
+          sign * 500.0 * M_PI / 180.0;
+      control = tracker.Evaluate(frame, plan, LateralEscapeConfig{});
+      ExpectNear(control.steer_d_term_raw_deg, -sign * 500.0 * conf.kd_steer(),
+                 1e-6, "damping keeps original measured difference without dt");
+      ExpectNear(control.steer_d_term_limit_deg, damping_limit, 1e-6,
+                 "damping limit interpolates independently");
+      ExpectNear(control.steer_d_term_deg, -sign * damping_limit, 1e-6,
+                 "damping saturates symmetrically in wheel deg");
+      ExpectNear(control.requested_steering_deg,
+                 control.feedforward_steering_deg +
+                     control.feedback_steering_deg +
+                     control.lateral_integral_deg +
+                     control.curvature_feedforward_steering_deg +
+                     control.yaw_rate_feedback_deg + control.steer_d_term_deg,
+                 1e-6, "only limited terms participate in steering sum");
+      control = tracker.Evaluate(frame, plan, LateralEscapeConfig{});
+      ExpectNear(control.steer_d_term_deg, 0.0, 1e-6,
+                 "saturation must not freeze measured-steer history");
+      tracker.Reset();
+      control = tracker.Evaluate(frame, plan, LateralEscapeConfig{});
+      ExpectNear(control.steer_d_term_raw_deg, 0.0, 1e-6,
+                 "Reset clears derivative history");
+    }
+  }
+}
+
+void TestTrackerLateralErrorLimitBeforeGainLookup() {
+  deepway::control::StanleyControllerConf conf;
+  std::string error;
+  ExpectTrue(LoadStanleyControllerConf("", "", &conf, &error),
+             "load conf for cross-track input test: " + error);
+  SetTrackerTermLimit(conf.mutable_lateral_error_input_limit_scheduler(), 0.2,
+                      0.2);
+  // Make K(error) nonconstant so the test detects lookup with the raw error.
+  for (auto& knot : *conf.mutable_lat_err_k_scheduler()->mutable_scheduler()) {
+    knot.set_ratio(knot.error());
+  }
+  auto legacy_conf = conf;
+  legacy_conf.clear_lateral_error_input_limit_scheduler();
+  LateralTracker tracker;
+  LateralTracker legacy;
+  ExpectTrue(tracker.Init(conf) && legacy.Init(legacy_conf),
+             "init cross-track input and legacy trackers");
+  Frame frame = BuildTrackerTestFrame(2.0);
+  frame.mutable_ego_model()->chassis.speed_mps = 10.0;
+  const auto plan = BuildTrackerTestTrajectory();
+  for (int i = 0; i < 2; ++i) {
+    const auto control = tracker.Evaluate(frame, plan, LateralEscapeConfig{});
+    const auto without = legacy.Evaluate(frame, plan, LateralEscapeConfig{});
+    ExpectTrue(control.tracking_valid && without.tracking_valid,
+               "cross-track error input remains trackable");
+    ExpectNear(control.lateral_error_input_m, 0.2, 1e-6,
+               "large measured error clamps to configured meters");
+    ExpectNear(control.lat_err_k, 0.2, 1e-6,
+               "gain scheduler uses clipped cross-track error");
+    ExpectNear(without.lat_err_k, 0.5, 1e-6,
+               "legacy gain lookup uses the original error");
+    ExpectNear(control.lateral_integral_deg, without.lateral_integral_deg, 1e-6,
+               "input limit does not change separate integral/reset behavior");
+    ExpectNear(control.cross_track_error_m, 2.0, 1e-6,
+               "debug measured error remains unclipped");
+  }
+}
+
+void TestTrackerHeadingLimitCurvatureAllowance() {
+  deepway::control::StanleyControllerConf conf;
+  std::string error;
+  ExpectTrue(LoadStanleyControllerConf("", "", &conf, &error),
+             "load conf for heading curvature limit: " + error);
+  SetTrackerTermLimit(conf.mutable_heading_steer_limit_scheduler(), 6.0, 6.0);
+  conf.set_heading_steer_limit_curvature_scale(0.3);
+  Frame frame = BuildTrackerTestFrame(0.0);
+  frame.mutable_ego_model()->state.loc_heading = 0.5;
+  auto plan = BuildTrackerTestTrajectory();
+  plan.points.back().curvature = -0.02;
+  LateralTracker tracker;
+  ExpectTrue(tracker.Init(conf), "init heading curvature allowance");
+  const auto control = tracker.Evaluate(frame, plan, LateralEscapeConfig{});
+  double wheelbase_m = 5.0;
+  double steer_ratio = 0.0;
+  ResolveTestVehicleParams(LateralEscapeConfig{}, &wheelbase_m, &steer_ratio);
+  const double expected_limit =
+      6.0 + 0.3 * std::atan(wheelbase_m * 0.02) * 180.0 / M_PI * steer_ratio;
+  ExpectTrue(control.tracking_valid, "curvature limit path trackable");
+  ExpectNear(
+      control.heading_steering_limit_deg, expected_limit, 1e-6,
+      "heading allowance uses max absolute path curvature and geometric L");
+  ExpectNear(control.feedforward_steering_deg, -expected_limit, 1e-6,
+             "heading output uses curvature-relaxed cap");
+  auto legacy_conf = conf;
+  legacy_conf.clear_heading_steer_limit_scheduler();
+  LateralTracker legacy;
+  ExpectTrue(legacy.Init(legacy_conf), "init without heading limit");
+  const auto without = legacy.Evaluate(frame, plan, LateralEscapeConfig{});
+  ExpectNear(control.curvature_feedforward_steering_deg,
+             without.curvature_feedforward_steering_deg, 1e-6,
+             "heading cap does not change curvature feedforward");
+}
+
+void TestTrackerTermLimitsOptionalAndZero() {
+  deepway::control::StanleyControllerConf conf;
+  std::string error;
+  ExpectTrue(LoadStanleyControllerConf("", "", &conf, &error),
+             "load conf for optional term limits: " + error);
+  conf.clear_heading_steer_limit_scheduler();
+  conf.clear_lateral_error_input_limit_scheduler();
+  conf.clear_steer_derivative_limit_scheduler();
+  Frame frame = BuildTrackerTestFrame(0.1);
+  frame.mutable_ego_model()->state.loc_heading = 0.001;
+  LateralTracker tracker;
+  ExpectTrue(tracker.Init(conf), "legacy config without new fields accepted");
+  auto control = tracker.Evaluate(frame, BuildTrackerTestTrajectory(),
+                                  LateralEscapeConfig{});
+  ExpectNear(control.heading_steering_limit_deg, -1.0, 1e-6,
+             "absent heading table disables cap");
+  ExpectNear(control.lateral_error_input_limit_m, -1.0, 1e-6,
+             "absent cross-track table disables input limit");
+  ExpectNear(control.steer_d_term_limit_deg, -1.0, 1e-6,
+             "absent derivative table disables cap");
+  ExpectNear(control.feedforward_steering_deg, control.heading_steering_raw_deg,
+             1e-6, "unsaturated heading remains unchanged");
+  ExpectNear(control.lateral_error_input_m, control.cross_track_error_m, 1e-6,
+             "absent limit preserves the measured cross-track input");
+  double wheelbase_m = 5.0;
+  double steer_ratio = 0.0;
+  ResolveTestVehicleParams(LateralEscapeConfig{}, &wheelbase_m, &steer_ratio);
+  const double expected_feedback_deg =
+      std::atan2(-control.lat_err_k * control.cross_track_error_m,
+                 conf.minimum_speed_protection()) *
+      180.0 / M_PI * steer_ratio;
+  ExpectNear(control.feedback_steering_deg, expected_feedback_deg, 1e-6,
+             "legacy cross-track formula remains unchanged");
+  frame.mutable_ego_model()->chassis.steer_angle_rad = 0.2;
+  control = tracker.Evaluate(frame, BuildTrackerTestTrajectory(),
+                             LateralEscapeConfig{});
+  ExpectNear(control.steer_d_term_deg, -0.2 * 180.0 / M_PI * conf.kd_steer(),
+             1e-6, "legacy damping remains unchanged");
+  // With small errors, enabled limits must preserve each term and final output.
+  auto limited_conf = conf;
+  SetTrackerTermLimit(limited_conf.mutable_heading_steer_limit_scheduler(),
+                      10.0, 10.0);
+  SetTrackerTermLimit(
+      limited_conf.mutable_lateral_error_input_limit_scheduler(), 0.5, 0.5);
+  SetTrackerTermLimit(limited_conf.mutable_steer_derivative_limit_scheduler(),
+                      10.0, 10.0);
+  // Match the initial heading used by the legacy tracker above.
+  Frame matched_frame = BuildTrackerTestFrame(0.1);
+  matched_frame.mutable_ego_model()->state.loc_heading = 0.001;
+  LateralTracker matched;
+  ExpectTrue(matched.Init(limited_conf), "init matching small-error tracker");
+  matched.Evaluate(matched_frame, BuildTrackerTestTrajectory(),
+                   LateralEscapeConfig{});
+  matched_frame.mutable_ego_model()->chassis.steer_angle_rad = 0.2;
+  const auto unchanged = matched.Evaluate(
+      matched_frame, BuildTrackerTestTrajectory(), LateralEscapeConfig{});
+  ExpectTrue(unchanged.tracking_valid,
+             "non-saturating term limits remain valid");
+  ExpectNear(unchanged.requested_steering_deg, control.requested_steering_deg,
+             1e-6, "enabled limits do not change an unsaturated sum");
+  ExpectNear(unchanged.limited_steering_deg, control.limited_steering_deg, 1e-6,
+             "enabled limits preserve final rate-limited output");
+  SetTrackerTermLimit(conf.mutable_heading_steer_limit_scheduler(), 0.0, 0.0);
+  conf.set_heading_steer_limit_curvature_scale(0.0);
+  SetTrackerTermLimit(conf.mutable_lateral_error_input_limit_scheduler(), 0.0,
+                      0.0);
+  SetTrackerTermLimit(conf.mutable_steer_derivative_limit_scheduler(), 0.0,
+                      0.0);
+  LateralTracker suppressed;
+  ExpectTrue(suppressed.Init(conf), "zero term limits accepted");
+  suppressed.Evaluate(frame, BuildTrackerTestTrajectory(),
+                      LateralEscapeConfig{});
+  frame.mutable_ego_model()->chassis.steer_angle_rad = -0.2;
+  control = suppressed.Evaluate(frame, BuildTrackerTestTrajectory(),
+                                LateralEscapeConfig{});
+  ExpectNear(control.feedforward_steering_deg, 0.0, 1e-6, "zero heading cap");
+  ExpectNear(control.feedback_steering_deg, 0.0, 1e-6, "zero cross-track cap");
+  ExpectNear(control.steer_d_term_deg, 0.0, 1e-6, "zero damping cap");
+}
+
+void TestTrackerRejectsInvalidTermLimitConfig() {
+  deepway::control::StanleyControllerConf base;
+  std::string error;
+  ExpectTrue(LoadStanleyControllerConf("", "", &base, &error),
+             "load conf for invalid term limits: " + error);
+  for (int term = 0; term < 3; ++term) {
+    for (int invalid = 0; invalid < 7; ++invalid) {
+      auto conf = base;
+      auto* table = term == 0 ? conf.mutable_heading_steer_limit_scheduler()
+                    : term == 1
+                        ? conf.mutable_lateral_error_input_limit_scheduler()
+                        : conf.mutable_steer_derivative_limit_scheduler();
+      SetTrackerTermLimit(table, 10.0, 5.0);
+      switch (invalid) {
+        case 0:
+          table->clear_scheduler();
+          break;
+        case 1:
+          table->mutable_scheduler()->RemoveLast();
+          break;
+        case 2:
+          table->mutable_scheduler(1)->set_speed(0.0);
+          break;
+        case 3:
+          table->mutable_scheduler(0)->set_speed(-1.0);
+          break;
+        case 4:
+          table->mutable_scheduler(0)->set_ratio(-1.0);
+          break;
+        case 5:
+          table->mutable_scheduler(1)->set_ratio(
+              std::numeric_limits<double>::quiet_NaN());
+          break;
+        case 6:
+          table->mutable_scheduler(1)->set_speed(
+              std::numeric_limits<double>::infinity());
+          break;
+      }
+      LateralTracker tracker;
+      ExpectTrue(!tracker.Init(conf), "invalid term limit table rejected");
+      ExpectTrue(tracker.Init(base),
+                 "valid initialization can retry after failure");
+    }
+  }
+  for (double scale : {-0.1, std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::infinity()}) {
+    auto conf = base;
+    conf.set_heading_steer_limit_curvature_scale(scale);
+    LateralTracker tracker;
+    ExpectTrue(!tracker.Init(conf), "invalid heading curvature scale rejected");
+  }
 }
 
 void AddSeverityFrontEvidence(Frame* frame, RiskSeverity severity) {
@@ -2751,6 +3055,16 @@ int main(int argc, char** argv) {
   FLAGS_truck_config_file =
       source_path.substr(0, source_path.find_last_of('/')) +
       "/../../../configs/common/truck_config.pb.txt";
+  if (argc == 1 || std::string(argv[1]) == "--term-limits-only") {
+    deepway::safety_guardian::TestTrackerIndependentTermLimits();
+    deepway::safety_guardian::TestTrackerLateralErrorLimitBeforeGainLookup();
+    deepway::safety_guardian::TestTrackerHeadingLimitCurvatureAllowance();
+    deepway::safety_guardian::TestTrackerTermLimitsOptionalAndZero();
+    deepway::safety_guardian::TestTrackerRejectsInvalidTermLimitConfig();
+    if (argc > 1) {
+      return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+    }
+  }
   if (argc > 1 && std::string(argv[1]) == "--trigger-buffer-only") {
     deepway::safety_guardian::TestSearchRemovesOnlyTriggerObstacleBuffer();
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;

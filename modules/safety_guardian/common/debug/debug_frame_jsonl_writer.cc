@@ -1978,6 +1978,14 @@ void WriteTrajectoryTrackingControl(
   WriteNumber(control.curvature_feedforward_wheelbase_m, output);
   *output << ",\"lateral_integral_deg\":";
   WriteNumber(control.lateral_integral_deg, output);
+  *output << ",\"heading_steering_raw_deg\":";
+  WriteNumber(control.heading_steering_raw_deg, output);
+  *output << ",\"heading_steering_limit_deg\":";
+  WriteNumber(control.heading_steering_limit_deg, output);
+  *output << ",\"lateral_error_input_m\":";
+  WriteNumber(control.lateral_error_input_m, output);
+  *output << ",\"lateral_error_input_limit_m\":";
+  WriteNumber(control.lateral_error_input_limit_m, output);
   *output << ",\"feedforward_steering_deg\":";
   WriteNumber(control.feedforward_steering_deg, output);
   *output << ",\"curvature_feedforward_steering_deg\":";
@@ -2000,6 +2008,10 @@ void WriteTrajectoryTrackingControl(
   WriteNumber(control.yaw_rate_feedback_deg, output);
   *output << ",\"yaw_rate_blend_weight\":";
   WriteNumber(control.yaw_rate_blend_weight, output);
+  *output << ",\"steer_d_term_raw_deg\":";
+  WriteNumber(control.steer_d_term_raw_deg, output);
+  *output << ",\"steer_d_term_limit_deg\":";
+  WriteNumber(control.steer_d_term_limit_deg, output);
   *output << ",\"steer_d_term_deg\":";
   WriteNumber(control.steer_d_term_deg, output);
   *output << ",\"steering_offset_deg\":";

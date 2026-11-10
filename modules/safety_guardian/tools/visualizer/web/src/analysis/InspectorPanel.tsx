@@ -13,8 +13,6 @@ import {
   SafetyGuardianDebugFrame,
   SuggestedActionDebug,
   activeAlarmChannels,
-  detectedRiskSeverity,
-  detectedRiskSource,
   evidenceTargetId,
   evidenceTtcSec,
   collisionEventTtcSec,
@@ -1101,14 +1099,14 @@ function RoadDepartureDecisionBlock({
   const sideText =
     rd.inside_side === 1 ? "left" : rd.inside_side === -1 ? "right" : "-";
   return (
-    <div className="panel-block risk-tab-road-departure">
-      <div className="panel-title">
+    <details className="panel-block risk-tab-road-departure">
+      <summary className="panel-title">
         道路偏离判定
         <span className="panel-count">
           门控 {rd.gate_active === true ? "on" : "off"} · 交叉验证{" "}
           {rd.plan_cross_check_enabled === true ? "on" : "off"}
         </span>
-      </div>
+      </summary>
       <div className="risk-readable-summary risk-summary-note">
         {roadDepartureDecisionText(frame)}
       </div>
@@ -1161,7 +1159,7 @@ function RoadDepartureDecisionBlock({
           </dd>
         </div>
       </dl>
-    </div>
+    </details>
   );
 }
 
@@ -1174,13 +1172,6 @@ function RiskTab({
   const collisionEvents = frame?.collision_events ?? [];
   const alarms = frame?.safety_codriver?.alarms;
   const publishedAlarms = frame?.safety_codriver?.published_alarms;
-  const detectedSeverity = frame != null ? detectedRiskSeverity(frame) : "NONE";
-  const detectedSource = frame != null ? detectedRiskSource(frame) : "NONE";
-  const outputSeverity = frame?.risk?.severity ?? "NONE";
-  const outputDiffers =
-    frame != null &&
-    detectedSeverity !== "NONE" &&
-    detectedSeverity !== outputSeverity;
   const yawRateSanitizeHint = formatYawRateSanitizeHint(frame?.ego);
 
   const [expandedEvidenceKeys, setExpandedEvidenceKeys] = useState<
@@ -1226,54 +1217,6 @@ function RiskTab({
 
   return (
     <div className="risk-tab-layout">
-      <div className="panel-block risk-tab-top">
-        <div className="panel-title">Risk Summary</div>
-        <details className="evidence-item expandable risk-summary-item">
-          <summary className="evidence-head risk-summary-head">
-            <span
-              className="risk-summary-head-detected"
-              style={{ color: severityColor(detectedSeverity as RiskSeverity) }}
-            >
-              {detectedSeverity} · {String(detectedSource)}
-            </span>
-            {outputDiffers ? (
-              <span className="risk-summary-head-mismatch">mismatch</span>
-            ) : null}
-            <span className="risk-summary-head-meta">
-              out {outputSeverity} · {String(frame?.risk?.source ?? "NONE")}
-            </span>
-          </summary>
-          <dl className="kv compact risk-summary-detail">
-            <div>
-              <dt>detected</dt>
-              <dd style={{ color: severityColor(detectedSeverity as RiskSeverity) }}>
-                {detectedSeverity} · {String(detectedSource)}
-              </dd>
-            </div>
-            <div>
-              <dt>output</dt>
-              <dd>
-                {outputSeverity} · {String(frame?.risk?.source ?? "NONE")}
-              </dd>
-            </div>
-            <div>
-              <dt>evidences</dt>
-              <dd>{evidences.length}</dd>
-            </div>
-            <div>
-              <dt>collision events</dt>
-              <dd>{collisionEvents.length}</dd>
-            </div>
-          </dl>
-          {outputDiffers ? (
-            <div className="risk-readable-summary risk-summary-note">
-              Detected {detectedSeverity} but Guardian output is {outputSeverity}
-              — usually no response trajectory was selected this frame.
-            </div>
-          ) : null}
-        </details>
-      </div>
-
       <RoadDepartureDecisionBlock frame={frame} />
 
       <div className="panel-block risk-tab-alarms">

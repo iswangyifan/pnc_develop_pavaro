@@ -28,7 +28,10 @@ struct TrajectoryTrackingControl {
   double measured_steer_deg = 0.0;
   double vehicle_mass_kg = 0.0;
 
-  double cross_track_error_m = 0.0;
+  double cross_track_error_m = 0.0;  // Measured error, never clipped for debug.
+  // Clipped input to Stanley position term, in meters.
+  double lateral_error_input_m = 0.0;
+  double lateral_error_input_limit_m = -1.0;  // -1: optional limit disabled
   double heading_error_rad = 0.0;
   double heading_error_deg = 0.0;
   double preview_heading_error_rad = 0.0;
@@ -47,7 +50,10 @@ struct TrajectoryTrackingControl {
   double curvature_feedforward_wheelbase_m = 0.0;
 
   double lateral_integral_deg = 0.0;
+  // Legacy field name: this is the limited heading feedback, not curvature FF.
   double feedforward_steering_deg = 0.0;
+  double heading_steering_raw_deg = 0.0;
+  double heading_steering_limit_deg = -1.0;  // -1: optional limit disabled
   double curvature_feedforward_steering_deg = 0.0;
   double feedback_steering_deg = 0.0;
   double stanley_steering_deg = 0.0;
@@ -59,6 +65,8 @@ struct TrajectoryTrackingControl {
   double yaw_rate_feedback_deg = 0.0;
   double yaw_rate_blend_weight = 0.0;
   double steer_d_term_deg = 0.0;
+  double steer_d_term_raw_deg = 0.0;
+  double steer_d_term_limit_deg = -1.0;
   double steering_offset_deg = 0.0;
   double requested_steering_deg = 0.0;
   double max_abs_steer_deg = 0.0;

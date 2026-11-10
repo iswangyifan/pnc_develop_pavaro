@@ -94,4 +94,17 @@ message StanleyControllerConf {
   // Geometric L0 (m) for curvature feedforward only. Independent of
   // truck_config.wheel_base. If unset or <=0, fall back to tractor wheelbase.
   optional double curvature_feedforward_wheel_base = 26 [default = 5.9];
+  // Optional limits: each table has at least two strictly increasing speed
+  // knots (kph) and nonnegative ratios. An absent table disables that limit.
+  // Heading is limited after its gain, before summation; ratio = steering-wheel
+  // deg. A zero base can still receive the curvature allowance below.
+  optional GainScheduler heading_steer_limit_scheduler = 27;
+  // Heading limit = base(speed) + scale * atan(wheelbase * max_abs_path_kappa)
+  // converted to steering-wheel deg. Uses geometric tractor wheelbase, not L_eff.
+  optional double heading_steer_limit_curvature_scale = 28 [default = 0.3];
+  // Cross-track error input limit BEFORE gain lookup and atan2: ratio = meters.
+  // Does not limit the feedback steering angle or change the separate integral.
+  optional GainScheduler lateral_error_input_limit_scheduler = 29;
+  // Measured-steer difference damping output limit: ratio = steering-wheel deg.
+  optional GainScheduler steer_derivative_limit_scheduler = 30;
 }
