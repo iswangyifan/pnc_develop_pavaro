@@ -639,7 +639,7 @@ bool ForwardSimulation::SimulateOneFuture(Frame* const frame, Future* const futu
       std::vector<double> dt_steps;
       GetSimTimeSteps(action, &dt_steps);
       if (!PropagateOneAction(dt_steps, frame, action, scenario, &front_continue_skip_ids, 
-                              record_platoon_collision)) return false;
+                              record_platoon_collision, ai)) return false;
     }
   }
 
@@ -921,7 +921,7 @@ bool ForwardSimulation::RewriteObstacleYieldTrajectory(EudmScenario* const scena
 bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame* const frame, const DcpAction& action,
                                            EudmScenario* const scenario,
                                            std::vector<std::string>* front_continue_skip_ids,
-                                           bool record_platoon_collision) {
+                                           bool record_platoon_collision, int action_layer) {
   const bool is_lane_change = (action.lat_action() == EudmLatAction::LANE_CHANGE_LEFT ||
                                action.lat_action() == EudmLatAction::LANE_CHANGE_RIGHT);
   if (scenario->ego_trajectory_size() < 1) return false;
@@ -933,7 +933,7 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
   std::string gap_rear_id;
   std::string gap_target_lane_id;
   double gap_pressure = 0.0;  // 断头/静止车压力：每动作算一次，本动作内各仿真步复用。
-  FindGapVehicles(frame, scenario, action, &gap_front_id, &gap_rear_id, &gap_target_lane_id, &gap_pressure);
+  FindGapVehicles(frame, scenario, action, &gap_front_id, &gap_rear_id, &gap_target_lane_id, &gap_pressure, action_layer);
 
   IdmConfigs ego_idm_params;
   PurePursuitConfigs ego_pp_params;
