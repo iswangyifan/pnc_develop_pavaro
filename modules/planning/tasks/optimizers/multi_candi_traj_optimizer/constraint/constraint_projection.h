@@ -9,6 +9,7 @@
 #include "tasks/optimizers/multi_candi_traj_optimizer/eudm_adapter.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/constraint/ego_geometry.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/constraint/obstacle_selector.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/step_walls.h"
 #include "planning_task_config.pb.h"
 #include "truck_config.pb.h"
 #include "common/frame/frame.h"
@@ -427,8 +428,8 @@ class ConstraintProjection {
   std::vector<char> step_bounds_ok_;
   std::vector<std::string> stop_ids_;
 
-  // 每步横向边界，供出口验收。lo/hi 为写入 step_half_planes_ 的边界（含车道
-  // 限制），road_lo/road_hi 为硬路沿。
+  // 每步横向边界，供出口验收。lo/hi 为建成路沿墙的边界（含车道限制），
+  // road_lo/road_hi 为硬路沿。
   struct StepRoadBound {
     Position n = Position::Zero();  // 参考线左法向
     Position proj_point = Position::Zero();  // 参考线上的投影点
@@ -529,26 +530,14 @@ class ConstraintProjection {
     return side.initial_violation * RecoveryDecay(step);
   }
   std::vector<HardBoundarySide> hard_sides_;
-  // 每步的硬边界半平面，投影时和 step_half_planes_ 一起解。
-  std::vector<std::vector<HalfPlane>> step_hard_planes_;
-  // 投影时合并两组半平面的缓冲，避免每轮分配
-  std::vector<HalfPlane> plane_buffer_;
 
   std::vector<ConstraintObstacle> obstacles_;
 
   // BuildCollisionPolygons 留下的逐步自车轮廓与外接距离，供补建复用。
   FootprintSet footprints_;
 
-  // 每步的安全半平面 n·x >= b。BuildStepConstraints 建一次，ADMM 内只读。
-  std::vector<std::vector<HalfPlane>> step_half_planes_;
-  // 与 step_half_planes_ 对应的退让下界：障碍物取车身 + 硬间距，路沿等于原值。
-  std::vector<std::vector<double>> step_relaxed_b_;
-  // step_half_planes_[i] 里前多少条是障碍物的墙，其余是路沿。
-  std::vector<int> step_obstacle_planes_;
-  // step_half_planes_[i] 里属于挤压车的墙的下标。
-  std::vector<std::vector<int>> step_squeeze_planes_;
-  // 该步旁边有正在退让的挤压车或守位超过的慢车，路沿不多留
-  std::vector<char> step_squeeze_yield_;
+  // 每步的墙。障碍物墙的退让下界取车身 + 硬间距，路沿和硬边界不退。
+  std::vector<StepWalls> steps_;
   int infeasible_steps_ = 0;
   double worst_infeasibility_ = 0.0;
 };

@@ -296,26 +296,20 @@ bool ConstraintProjection::ProjectState(const std::vector<State>& X_traj,
 void ConstraintProjection::ProjectXyHalfPlanes(AdmmData* const admm_data) {
   infeasible_steps_ = 0;
   worst_infeasibility_ = 0.0;
-  if (static_cast<int>(step_half_planes_.size()) != horizon_ + 1) {
+  if (static_cast<int>(steps_.size()) != horizon_ + 1) {
     return;
   }
   // 半平面通常 2~4 条，角度分散，几轮循环投影即可
   constexpr int kMaxSweeps = 8;
   constexpr double kFeasTol = 1e-3;
   for (int i = 1; i <= horizon_; ++i) {
-    const std::vector<HalfPlane>* planes = &step_half_planes_[i];
-    if (i < static_cast<int>(step_hard_planes_.size()) &&
-        !step_hard_planes_[i].empty()) {
-      plane_buffer_ = step_half_planes_[i];
-      plane_buffer_.insert(plane_buffer_.end(), step_hard_planes_[i].begin(),
-                           step_hard_planes_[i].end());
-      planes = &plane_buffer_;
-    }
-    if (planes->empty()) {
+    const StepWalls& step = steps_[i];
+    if (step.fixed.empty() && step.hard.empty()) {
       continue;
     }
     Position p = admm_data->z_x[i].head<2>();
-    const double residual = ProjectOntoHalfPlanes(*planes, kMaxSweeps, &p);
+    const double residual =
+        StepWalls::Project(step.fixed, step.hard, kMaxSweeps, &p);
     admm_data->z_x[i](0) = p(0);
     admm_data->z_x[i](1) = p(1);
     if (residual > kFeasTol) {
@@ -1377,11 +1371,7 @@ void ConstraintProjection::BuildStepConstraints(
     Frame* const frame,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info,
     const std::vector<State>& X_ref) {
-  step_half_planes_.assign(horizon_ + 1, {});
-  step_relaxed_b_.assign(horizon_ + 1, {});
-  step_obstacle_planes_.assign(horizon_ + 1, 0);
-  step_squeeze_planes_.assign(horizon_ + 1, {});
-  step_squeeze_yield_.assign(horizon_ + 1, 0);
+  steps_.assign(horizon_ + 1, StepWalls());
   infeasible_steps_ = 0;
   worst_infeasibility_ = 0.0;
   initial_road_violation_.setZero();
@@ -1398,7 +1388,6 @@ void ConstraintProjection::BuildStepConstraints(
   slow_overtakers_.clear();
   step_road_.assign(horizon_ + 1, StepRoadBound());
   hard_sides_.clear();
-  step_hard_planes_.assign(horizon_ + 1, {});
   recovery_s_.clear();
   if (static_cast<int>(X_ref.size()) != horizon_ + 1) {
     AERROR << "BuildStepConstraints: X_ref size mismatch, expected "
@@ -1540,10 +1529,7 @@ void ConstraintProjection::BuildStepConstraints(
     AppendObstacleHalfPlanes(obs, X_ref);
   }
 
-  // 路沿两条追加在最后，之前的均为障碍物墙
-  for (int i = 0; i <= horizon_; ++i) {
-    step_obstacle_planes_[i] = static_cast<int>(step_half_planes_[i].size());
-  }
+  // 路沿两条追加在障碍物墙之后
   AppendRoadHalfPlanes(frame, reference_line_info, X_ref);
   RelaxInfeasibleSteps(X_ref);
 }
@@ -1555,15 +1541,15 @@ double ConstraintProjection::MaxWallViolation(
     step_viol->assign(X.size(), 0.0);
   }
   if (static_cast<int>(X.size()) != horizon_ + 1 ||
-      static_cast<int>(step_obstacle_planes_.size()) != horizon_ + 1) {
+      static_cast<int>(steps_.size()) != horizon_ + 1) {
     return max_viol;
   }
   for (int i = 1; i <= horizon_; ++i) {
-    const auto& hs = step_half_planes_[i];
-    const int n =
-        std::min(step_obstacle_planes_[i], static_cast<int>(hs.size()));
-    for (int j = 0; j < n; ++j) {
-      const double v = hs[j].b - hs[j].n.dot(X[i].head<2>());
+    for (const Wall& w : steps_[i].fixed) {
+      if (!w.obstacle) {
+        continue;
+      }
+      const double v = w.b - w.n.dot(X[i].head<2>());
       if (v > 0.0) {
         max_viol = std::max(max_viol, v);
         if (step_viol != nullptr) {
@@ -1578,25 +1564,27 @@ double ConstraintProjection::MaxWallViolation(
 bool ConstraintProjection::ShapeReference(
     std::vector<State>* const X_ref) const {
   if (X_ref == nullptr || static_cast<int>(X_ref->size()) != horizon_ + 1 ||
-      static_cast<int>(step_squeeze_planes_.size()) != horizon_ + 1) {
+      static_cast<int>(steps_.size()) != horizon_ + 1) {
     return false;
   }
   constexpr int kSweeps = 8;
   constexpr double kMinShift = 1e-3;  // m
-  std::vector<HalfPlane> hs;
+  std::vector<Wall> hs;
   int first = -1;
   int worst = -1;
   double max_shift = 0.0;
   for (int i = 1; i <= horizon_; ++i) {
     hs.clear();
-    for (const int j : step_squeeze_planes_[i]) {
-      hs.push_back(step_half_planes_[i][j]);
+    for (const Wall& w : steps_[i].fixed) {
+      if (w.hold) {
+        hs.push_back(w);
+      }
     }
     if (hs.empty()) {
       continue;
     }
     Position p = (*X_ref)[i].head<2>();
-    ProjectOntoHalfPlanes(hs, kSweeps, &p);
+    StepWalls::Project(hs, kSweeps, &p);
     const double shift = (p - (*X_ref)[i].head<2>()).norm();
     if (shift < kMinShift) {
       continue;
@@ -1615,13 +1603,12 @@ bool ConstraintProjection::ShapeReference(
   constexpr int kHardShapeRampSteps = 20;
   std::vector<double> need(horizon_ + 1, 0.0);
   bool any_hard = false;
-  for (int i = 1; i <= horizon_ && i < static_cast<int>(step_hard_planes_.size());
-       ++i) {
-    if (step_hard_planes_[i].empty()) {
+  for (int i = 1; i <= horizon_; ++i) {
+    if (steps_[i].hard.empty()) {
       continue;
     }
     Position p = (*X_ref)[i].head<2>();
-    ProjectOntoHalfPlanes(step_hard_planes_[i], kSweeps, &p);
+    StepWalls::Project(steps_[i].hard, kSweeps, &p);
     const Position n((-std::sin((*X_ref)[i](2))), std::cos((*X_ref)[i](2)));
     need[i] = n.dot(p - (*X_ref)[i].head<2>());
     any_hard = any_hard || std::fabs(need[i]) >= kMinShift;
@@ -1734,8 +1721,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       continue;
     }
 
-    // 半平面与退让下界成对写入。沿法向外扩 r 等价于支撑值加 r，斜墙可达距离按横纵
-    // 分量分配。
+    // 沿法向外扩 r 等价于支撑值加 r，斜墙可达距离按横纵分量分配。
     const double lon_reach = 0.5 * kLonDecelLimit * i * dt_ * i * dt_;
     const auto append = [&](const Position& nrm, double support) {
       const double hard = std::abs(nrm.dot(n_ego)) * kRoadBoundsLimitBuffer +
@@ -1743,12 +1729,16 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       const double reach = std::abs(nrm.dot(n_ego)) * lat_reach[i] +
                            std::abs(nrm.dot(t_ego)) * lon_reach;
       const HalfPlane h = ReachableHalfPlane(nrm, support, p_ref, reach);
-      step_half_planes_[i].push_back(h);
+      Wall wall;
+      wall.n = h.n;
+      wall.b = h.b;
       // 下界不得超过原值：某些方向 geo + 硬间距会大于完整多边形。
-      step_relaxed_b_[i].push_back(std::min(
+      wall.b_floor = std::min(
           h.b,
           ReachableHalfPlane(nrm, SupportValue(geo, nrm) + hard, p_ref, reach)
-              .b));
+              .b);
+      wall.obstacle = true;
+      steps_[i].fixed.push_back(wall);
     };
 
     // 纵向墙：刹得住则停在碰撞多边形近端之前，刹不住则不再前进。只在其横向挡住
@@ -1801,7 +1791,7 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     append(n, support);
     if (treat.lat.hold) {
       // 不比当前更近：可达量从种子算，种子靠近时近端墙会退让，这里按当前净距兜底
-      HalfPlane& h = step_half_planes_[i].back();
+      Wall& h = steps_[i].fixed.back();
       h.b = std::max(h.b,
                      std::min(support, SupportValue(geo, n) + hold_clear));
       // 并排挤压车：墙按其当前横速外推，上限为避让上限和路沿多留层
@@ -1829,12 +1819,11 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
             behind ? stay
                    : std::max(stay, SupportValue(geo, n) + kClosingMinClear);
         h.b = std::min(h.b, cap);
-        step_relaxed_b_[i].back() = std::min(step_relaxed_b_[i].back(), h.b);
+        h.b_floor = std::min(h.b_floor, h.b);
       }
-      step_squeeze_planes_[i].push_back(
-          static_cast<int>(step_half_planes_[i].size()) - 1);
+      h.hold = true;
       if (treat.lon_wall_at(i) || treat.lat.no_edge_extra) {
-        step_squeeze_yield_[i] = 1;
+        steps_[i].no_edge_extra = true;
       }
     }
   }
@@ -1856,9 +1845,12 @@ bool ConstraintProjection::AppendGuardPlane(const int step,
     if (n.dot(p_ref) < b) {
       continue;
     }
-    step_half_planes_[step].push_back({n, b});
-    step_relaxed_b_[step].push_back(
-        std::min(b, SupportValue(geo, n) + kRoadBoundsLimitBuffer));
+    Wall wall;
+    wall.n = n;
+    wall.b = b;
+    wall.b_floor = std::min(b, SupportValue(geo, n) + kRoadBoundsLimitBuffer);
+    wall.obstacle = true;
+    steps_[step].fixed.push_back(wall);
     return true;
   }
   return false;
@@ -1871,13 +1863,13 @@ void ConstraintProjection::RelaxInfeasibleSteps(
   constexpr int kLevels = 4;
   std::vector<double> b_full;
   for (int i = 1; i <= horizon_; ++i) {
-    std::vector<HalfPlane>& hs = step_half_planes_[i];
-    const std::vector<double>& floor_b = step_relaxed_b_[i];
-    if (hs.size() < 2 || floor_b.size() != hs.size()) {
+    // 硬边界不参与
+    std::vector<Wall>& hs = steps_[i].fixed;
+    if (hs.size() < 2) {
       continue;
     }
     Position p = X_ref[i].head<2>();
-    if (ProjectOntoHalfPlanes(hs, kSweeps, &p) <= kFeasTol) {
+    if (StepWalls::Project(hs, kSweeps, &p) <= kFeasTol) {
       continue;
     }
     b_full.clear();
@@ -1888,10 +1880,10 @@ void ConstraintProjection::RelaxInfeasibleSteps(
     for (int k = 1; k <= kLevels; ++k) {
       const double t = static_cast<double>(k) / kLevels;
       for (size_t j = 0; j < hs.size(); ++j) {
-        hs[j].b = (1.0 - t) * b_full[j] + t * floor_b[j];
+        hs[j].b = (1.0 - t) * b_full[j] + t * hs[j].b_floor;
       }
       p = X_ref[i].head<2>();
-      if (ProjectOntoHalfPlanes(hs, kSweeps, &p) <= kFeasTol) {
+      if (StepWalls::Project(hs, kSweeps, &p) <= kFeasTol) {
         break;
       }
     }
@@ -1946,7 +1938,7 @@ void ConstraintProjection::AppendRoadHalfPlanes(
 
     // 车道线是偏好、障碍物间距是安全约束，冲突时车道线退让到墙要求的位置；墙与路沿
     // 法向不重合，换算需用墙自身的法向。
-    for (const auto& h : step_half_planes_[i]) {
+    for (const Wall& h : steps_[i].fixed) {
       const double along = h.n.dot(n);
       if (std::abs(along) < kLaneYieldNormalDot) {
         continue;
@@ -1983,7 +1975,7 @@ void ConstraintProjection::AppendRoadHalfPlanes(
     // 时随其舒适余量退让。退向挤压车后方、守位超慢车的并排步不多留。
     double soft_min = min_l;
     double soft_max = max_l;
-    if (!step_squeeze_yield_[i]) {
+    if (!steps_[i].no_edge_extra) {
       double extra_lo = 0.0;
       double extra_hi = 0.0;
       ExtraEdges(i, bounds, &extra_lo, &extra_hi);
@@ -1991,12 +1983,16 @@ void ConstraintProjection::AppendRoadHalfPlanes(
       soft_max = std::max(soft_min, std::min(max_l, extra_hi));
     }
     // 路沿只放宽起点恢复余量，不按未来种子做可达性裁剪
-    const HalfPlane lower{n, n.dot(o) + soft_min};
-    const HalfPlane upper{-n, -n.dot(o) - soft_max};
-    step_half_planes_[i].push_back(lower);
-    step_half_planes_[i].push_back(upper);
-    step_relaxed_b_[i].push_back(n.dot(o) + min_l);
-    step_relaxed_b_[i].push_back(-n.dot(o) - max_l);
+    Wall lower;
+    lower.n = n;
+    lower.b = n.dot(o) + soft_min;
+    lower.b_floor = n.dot(o) + min_l;
+    Wall upper;
+    upper.n = -n;
+    upper.b = -n.dot(o) - soft_max;
+    upper.b_floor = -n.dot(o) - max_l;
+    steps_[i].fixed.push_back(lower);
+    steps_[i].fixed.push_back(upper);
 
     rb.has_bound = true;
     rb.lo = lower.b;
@@ -2039,8 +2035,8 @@ void ConstraintProjection::HardLateralRange(const int step,
   // 下界（四角按该步航向固定）。
   double d_lo = -std::numeric_limits<double>::infinity();
   double d_hi = std::numeric_limits<double>::infinity();
-  if (step >= 0 && step < static_cast<int>(step_hard_planes_.size())) {
-    for (const auto& h : step_hard_planes_[step]) {
+  if (step >= 0 && step < static_cast<int>(steps_.size())) {
+    for (const Wall& h : steps_[step].hard) {
       const double dot = h.n.dot(b.proj_normal);
       if (std::abs(dot) < kHardLateralDot) {
         continue;
@@ -2111,8 +2107,8 @@ ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
           }
         }
       }
-    } else if (i < static_cast<int>(step_hard_planes_.size())) {
-      for (const auto& h : step_hard_planes_[i]) {
+    } else if (i < static_cast<int>(steps_.size())) {
+      for (const Wall& h : steps_[i].hard) {
         hard_viol = std::max(hard_viol, h.b - h.n.dot(X[i].head<2>()));
       }
     }
@@ -2609,7 +2605,10 @@ bool ConstraintProjection::BoundaryDistance(
 
 void ConstraintProjection::UpdateHardBoundaryPlanes(
     const std::vector<State>& X) {
-  step_hard_planes_.assign(horizon_ + 1, {});
+  steps_.resize(horizon_ + 1);
+  for (StepWalls& step : steps_) {
+    step.hard.clear();
+  }
   if (hard_sides_.empty() || static_cast<int>(X.size()) != horizon_ + 1) {
     return;
   }
@@ -2633,7 +2632,11 @@ void ConstraintProjection::UpdateHardBoundaryPlanes(
           continue;
         }
         // 角点 n·(p+o) 要离边界 margin；o 按这一步航向固定，对后轴是线性的。
-        step_hard_planes_[i].push_back(HalfPlane{n, n.dot(p) + margin - dist});
+        Wall wall;
+        wall.n = n;
+        wall.b = n.dot(p) + margin - dist;
+        wall.b_floor = wall.b;
+        steps_[i].hard.push_back(wall);
       }
     }
   }
