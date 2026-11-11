@@ -726,6 +726,8 @@ void WriteRoadDepartureDebug(const RoadDepartureDebug& debug,
   *output << ",\"leader_valid\":" << (debug.leader_valid ? "true" : "false")
           << ",\"geometry_untrusted\":"
           << (debug.geometry_untrusted ? "true" : "false")
+          << ",\"platoon_plan_hug\":"
+          << (debug.platoon_plan_hug ? "true" : "false")
           << ",\"plan_cross_check_enabled\":"
           << (debug.plan_cross_check_enabled ? "true" : "false")
           << ",\"plan_available\":"

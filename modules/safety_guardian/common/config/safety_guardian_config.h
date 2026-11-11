@@ -607,6 +607,22 @@ struct PlanningMonitorConfig {
   double road_departure_leader_untrust_back_m = 0.0;
   // A LEAD further ahead than this cannot certify the boundary (m).
   double road_departure_leader_untrust_max_lead_range_m = 150.0;
+  // Platoon-follow low-speed "plan hugs the boundary" suppression.
+  // A platoon follower crawling behind a valid LEAD tracks a planning trajectory
+  // that is generated to follow the LEAD along the road edge, so the plan itself
+  // crosses the same-side boundary and the ego body crosses it too -- the
+  // commanded follow behaviour, not an unintended road exit. When enabled, in
+  // platoon follow below this ego speed with a close valid LEAD, if the plan
+  // crosses the same-side boundary AND the ego is faithfully tracking it
+  // (|lateral tracking error| <=
+  // road_departure_plan_trust_max_tracking_error_m), the departure is capped at
+  // WARNING (HMI alarm stays) so ELKA cannot arm. Control not in place, a missing
+  // plan, a non-lane winning channel, or any context gate failing keeps ELK armed.
+  bool road_departure_leader_untrust_platoon_enabled = false;
+  // Ego speed cap (m/s) for the plan-hug suppression.
+  double road_departure_leader_untrust_platoon_max_speed_mps = 5.0;
+  // Front-bumper gap (m) within which the LEAD counts as a close follow.
+  double road_departure_leader_untrust_platoon_max_lead_distance_m = 20.0;
   bool hard_steering_enabled = true;
   // Ego speed must be strictly above this to fire.
   double hard_steering_min_ego_speed_mps = 1.0;

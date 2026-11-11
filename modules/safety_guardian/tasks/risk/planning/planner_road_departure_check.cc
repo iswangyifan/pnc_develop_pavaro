@@ -21,6 +21,9 @@ namespace geom = ::deepway::safety_guardian::geometry;
 
 enum class LateralDir { kNone = 0, kLeft = 1, kRight = 2 };
 
+// PlanningSnapshot.ipts_function_mode: IPTS_PLATOON_FOLLOW_MODE.
+constexpr uint32_t kIptsPlatoonFollowMode = 2;
+
 struct VehiclePoint {
   double x = 0.0;
   double y = 0.0;
@@ -1049,12 +1052,49 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
       plan_enabled && defer_due_to_plan && !release_without_delay;
   const bool cap_severity_at_imminent = plan_enabled && defer_due_to_plan;
 
+  // Platoon-follow low-speed "plan hugs the boundary" suppression.
+  //
+  // In platoon follow below a crawl speed, closely tracking a valid LEAD, the
+  // planning trajectory is generated to follow that LEAD along the road edge. If
+  // the plan itself crosses the SAME-side boundary AND the ego is faithfully
+  // tracking that plan (small lateral error), the ego's departure is the
+  // commanded follow behaviour, not an unintended road exit -- the same shape as
+  // the LEAD-crossed untrust. Cap at WARNING so ELKA cannot arm, but keep the
+  // HMI alarm.
+  //
+  // Everything else keeps ELK armed, so this cannot mask a real departure:
+  //   - control not in place (|tracking error| over the trust limit) => the plan
+  //     is not the path the ego is on, so a crossing is unintended;
+  //   - no planning trajectory (plan_available false) => fail-safe, never relax;
+  //   - the winning channel is not the lane geometry (freespace / OCC guardrail)
+  //     => a hard obstacle, not a platoon follow-edge case;
+  //   - not platoon follow, over the speed cap, or not a close valid LEAD.
+  const auto& planning = frame.input_snapshot().planning_snapshot;
+  const double platoon_ego_speed_mps =
+      std::fabs(frame.ego_model().SpeedMpsOr(0.0));
+  const double platoon_lead_distance_m =
+      planning.front_bumper_distance_m > 0.0 ? planning.front_bumper_distance_m
+                                              : planning.leading_vehicle_x;
+  const bool platoon_follow_plan_hug =
+      config.road_departure_leader_untrust_platoon_enabled &&
+      lane_channel_winning && !side.empty() && plan_available && plan_risk &&
+      plan_side == side && plan_tracking_trusted &&
+      planning.ipts_function_mode == kIptsPlatoonFollowMode &&
+      planning.find_valid_leading_vehicle &&
+      std::isfinite(planning.leading_vehicle_x) &&
+      planning.leading_vehicle_x > 0.0 &&
+      platoon_ego_speed_mps <=
+          config.road_departure_leader_untrust_platoon_max_speed_mps &&
+      platoon_lead_distance_m <=
+          config.road_departure_leader_untrust_platoon_max_lead_distance_m;
+
   result.triggered = true;
   result.code = "PLANNER_ROAD_DEPARTURE";
   result.side = side;
   result.current_body_hit = lane_hit || freespace_hit || guardrail_hit;
   result.exceed_m = exceed_m;
   result.boundary_geometry_untrusted = geometry_untrusted;
+  result.platoon_follow_plan_hug = platoon_follow_plan_hug;
   result.plan_clear_deferred = defer_escalation;
   result.cap_severity_at_imminent = cap_severity_at_imminent;
   if (pred_hit && std::isfinite(pred_ttc_sec) && !defer_escalation) {
@@ -1108,6 +1148,11 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
     stream << " boundary_geometry_untrusted=1 leader_beyond_m="
            << leader_untrust_.leader_beyond_m[index]
            << " leader_x_m=" << leader_untrust_.leader_x_m;
+  }
+  if (platoon_follow_plan_hug) {
+    stream << " platoon_follow_plan_hug=1 plan_exceed_m=" << plan_exceed_m
+           << " plan_ttc_sec=" << plan_ttc_sec
+           << " tracking_error_m=" << primary_driver.tracking_lateral_error_m;
   }
   result.reason = stream.str();
   if (consecutive_hit_frames_ == required) {
