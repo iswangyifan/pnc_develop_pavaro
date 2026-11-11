@@ -1050,6 +1050,28 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &planning.lead_follow_sample_s_max_m,
                        line_num, error_message);
   }
+  if (key == "planning.lead_follow_deviation_suppress_hold_sec") {
+    return ApplyDouble(
+        key, value, &planning.lead_follow_deviation_suppress_hold_sec, line_num,
+        error_message);
+  }
+  if (key == "planning.lead_follow_deviation_source_mask") {
+    std::size_t parsed = 0;
+    if (!ApplySize(key, value, &parsed, line_num, error_message)) {
+      return false;
+    }
+    if (parsed > 0xffffffffu) {
+      SetError(line_num, "lead_follow_deviation_source_mask out of uint32 range",
+               error_message);
+      return false;
+    }
+    planning.lead_follow_deviation_source_mask = static_cast<uint32_t>(parsed);
+    return true;
+  }
+  if (key == "planning.safety_steering_suppress_hold_sec") {
+    return ApplyDouble(key, value, &planning.safety_steering_suppress_hold_sec,
+                       line_num, error_message);
+  }
   if (key == "planning.lead_follow_consecutive_frames") {
     return ApplySize(key, value, &planning.lead_follow_consecutive_frames,
                      line_num, error_message);

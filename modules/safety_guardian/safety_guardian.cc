@@ -33,9 +33,6 @@ void AddPermissionBlocker(
   blockers->push_back(ControlPermissionBlocker{code, reason});
 }
 
-// After a released steering command, keep hard-steering suppressed this long.
-constexpr double kSafetySteeringHardSteerSuppressSec = 2.0;
-
 void SuppressHardSteeringForSafetySteering(Frame* frame) {
   if (frame == nullptr) {
     return;
@@ -642,13 +639,22 @@ bool SafetyGuardian::RunOnce(const InputSnapshot& input_snapshot,
   UpdateGuardianState(frame, output);
   UpdateSafetyCoDriverFinalOutput(*output, &frame);
   // Chassis steer rate during an override is the command being followed.
-  // Clear this cycle and hold the suppression for 2s, refreshed while the
-  // steering command stays valid.
+  // Clear this cycle and latch HardSteeringSuppressed for
+  // planning.safety_steering_suppress_hold_sec, refreshed while steering is
+  // valid (post-release hold). hold_sec<=0 disables the cross-frame latch.
   if (output->steering_isvalid && injector_ != nullptr &&
       injector_->internal() != nullptr) {
     SuppressHardSteeringForSafetySteering(&frame);
-    injector_->internal()->safety_steering_suppress_until_sec =
-        frame.timestamp_sec() + kSafetySteeringHardSteerSuppressSec;
+    const double hold_sec = injector_->internal()
+                                ->config()
+                                .planning_trajectory_sanity
+                                .safety_steering_suppress_hold_sec;
+    if (hold_sec > 0.0) {
+      injector_->internal()->safety_steering_suppress_until_sec =
+          frame.timestamp_sec() + hold_sec;
+    } else {
+      injector_->internal()->safety_steering_suppress_until_sec = -1.0;
+    }
   }
   diagnosis_.Proc(frame, *output);
   const double process_time_ms =

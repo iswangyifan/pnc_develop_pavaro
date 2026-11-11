@@ -121,6 +121,7 @@ void PlanningTrajectorySanityTask::Reset() {
   hnp_control_since_sec_ = -1.0;
   input_miss_streak_ = 0;
   lead_follow_streak_ = 0;
+  deviation_suppress_until_sec_ = -1.0;
 }
 
 void PlanningTrajectorySanityTask::RecordIssue(
@@ -399,14 +400,27 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
       const char* lc_source = "none";
       const double ego_half_width_m =
           root_config.ego_geometry.ego_half_width_m;
+      // D uses its own mask (default signal|lead). Do not reuse rear_fast's
+      // mask=7 which includes path — path residual alone must not suppress D.
       const auto lc_side = lane_intent::ResolveDeviationSide(
           *frame, ego_half_width_m, lane_deviation.path_lateral_eps_m,
           lane_deviation.path_sample_s_min_m,
           lane_deviation.path_sample_s_max_m,
-          root_config.classified_risk.rear_fast_approaching
-              .deviation_source_mask,
-          &lc_source);
-      const bool suppress_deviation = lc_side != lane_intent::LaneChangeSide::kNone;
+          config.lead_follow_deviation_source_mask, &lc_source);
+      const bool raw_deviation =
+          lc_side != lane_intent::LaneChangeSide::kNone;
+      const double deviation_hold_sec =
+          config.lead_follow_deviation_suppress_hold_sec;
+      if (raw_deviation && deviation_hold_sec > 0.0) {
+        // Refresh hold while cue is active; after release keep suppress until
+        // the last refresh + hold_sec.
+        deviation_suppress_until_sec_ = now + deviation_hold_sec;
+      }
+      const bool suppress_deviation_hold =
+          deviation_suppress_until_sec_ >= 0.0 &&
+          now < deviation_suppress_until_sec_;
+      const bool suppress_deviation =
+          raw_deviation || suppress_deviation_hold;
       const bool suppress_steer =
           injector_->internal()->HardSteeringSuppressed(now);
       debug->lead_follow.suppress_deviation_side = suppress_deviation;
@@ -417,9 +431,13 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
       if (suppress_deviation || suppress_steer) {
         lead_follow_streak_ = 0;
         debug->lead_follow.channel.evaluated = true;
-        debug->lead_follow.channel.info =
-            suppress_steer ? "suppress_safety_steering"
-                           : "suppress_deviation_side";
+        if (suppress_steer) {
+          debug->lead_follow.channel.info = "suppress_safety_steering";
+        } else if (raw_deviation) {
+          debug->lead_follow.channel.info = "suppress_deviation_side";
+        } else {
+          debug->lead_follow.channel.info = "suppress_deviation_side_hold";
+        }
       } else {
         debug->lead_follow.channel.evaluated = true;
         const auto lead_path =

@@ -340,11 +340,12 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 - **A 输入层**：仅 `HNP_CONTROL(=3)` 且进控满 **3 s** 后判定；超时 / 无 message / 无 behavior 需连续 **N** 帧（默认 2）才亮灯。非 HNP 或宽限期内不判 A。
 - **B 规划自报**：已删除（不再镜像 `estop` / `collision_risk`）。
 - **C 轨迹质量（最小集）**：空/点数过少；点含非有限值；相邻 `relative_time` / `s` 非单调。已去掉 `|a|`/`|κ|` 超阈、`v` 越界、gap、horizon 亮灯。
-- **D 编队跟随/领航不一致**：仅 `ipts_function_mode==2`（编队跟随，不含 mode 3）且有效 `follow_vehicle_id` 且有 `lead_reference_line`；规划点投影到领航参考线，采样窗内 `max_|l|` 超阈连续帧 → 亮灯。抑制：`ResolveDeviationSide`（后方快速来车同款）或 `HardSteeringSuppressed`（安全横干预 2 s 窗）。
+- **D 编队跟随/领航不一致**：仅 `ipts_function_mode==2`（编队跟随，不含 mode 3）且有效 `follow_vehicle_id` 且有 `lead_reference_line`；规划点投影到领航参考线，采样窗内 `max_|l|` 超阈连续帧 → 亮灯。抑制：① `ResolveDeviationSide`（`lead_follow_deviation_source_mask` 默认 **3**=signal|lead，**不含 path/lane**）及释放后 `lead_follow_deviation_suppress_hold_sec`（默认 **2 s**）；② `HardSteeringSuppressed`（安全横向 `steering_isvalid` 刷新，释放后 `safety_steering_suppress_hold_sec`，默认 **2 s**）。
 
 #### 7.2.2 PlanningMonitorTask
 
-- 规划画龙：三路径 OR — **A** 振荡（航向 / 横向 / 角点，不含横摆）/ **B** corner_mag∧yaw_mag（\|yaw\| mag，同号≤1.5s）/ **C** 单次大摆；单独 mag 不报；急弯/调头（峰\|κ\|>0.02 或保持 2s）禁 B+C；成对窗 **6 s**（半周期≥**0.4 s**）/ 总窗 **14 s**；变道/转向灯只抑 B/C（A 持续；原始 planning 路径）；须 `v_ego > min_ego_speed_mps`（**1 m/s**）；二级升级当前 **开**；不开盒。
+- 规划画龙：三路径 OR — **A** 振荡（航向 / 横向 / 角点，不含横摆）/ **B** corner_mag∧yaw_mag（\|yaw\| mag，同号≤1.5s）/ **C** 单次大摆；单独 mag 不报；急弯/调头（峰\|κ\|>`sway_type_b_curve_kappa_on`**0.03** 或保持 `sway_curve_suppress_hold_sec`**2 s**）禁 B+C；成对窗 **6 s**（半周期≥**0.4 s**）/ 总窗 **14 s**；变道/转向灯/path 残差只抑 B/C（A 持续；原始 planning 路径；**不含领航**）；须 `v_ego > min_ego_speed_mps`（**1 m/s**）；二级升级现网 **`sway_upgrade_enabled=false`**；不开盒。
+- 急打转向：手轮残差/转速 OR；意图全抑制 + 同上 κ 门；另受 `HardSteeringSuppressed`（安全横向 latch）与画龙报警期抑灯。
 - 持续压线：检查规划轨迹与车道边界关系，通过时序累计确认异常。底盘 `ipts_function_mode_req == TRAJ_FOLLOW(2)` 时跳过（`planning_monitor.skip_crosslane_in_follow_mode`，对齐 safety_monitor 跟车模式不判断）。
 
 当前这些检查写入 `PrimaryDriverModel.issues` 与 Risk Ledger，并点对应 HMI 通道（画龙一级 `ego_sway_warn`、二级 `ego_sway_brake`）。不直接开盒控车。
@@ -358,7 +359,7 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 | `SlipperyRoadCheck` | `|slip|`（含驱动空转）；四轮 OR；高速雨刮仅降门限 | 默认 10%/>3 帧；雨刮 30 s 后 7%/>2 帧 | `SLIPPERY_ROAD`；外发 OR→`ego_rollover_warn` |
 | `VehicleRolloverCheck` | LTR=`2·ay·h/(T·g)`；h 随质量 1.878～2.08 插值 | \|LTR\|>0.4 且 v/ω 门，连续 ≥2 帧 | `VEHICLE_ROLLOVER` + `ego_rollover_warn` |
 | `VehicleDriftingCheck` | 自行车 yaw_ref（rad/`steer_ratio`）；排除不足转向 | v>15 kph、\|ay\|>4、舵速≤2 rad/s、\|yaw_err\|>0.6，>1.5 s | `VEHICLE_DRIFTING`；外发 OR→`ego_rollover_warn` |
-| `InsufficientBrakingCheck` | A 跟踪 a_cmd vs ax；C 质量差；D ebs_fault | A∨C∨D（A/C 有持续窗；D 当帧） | `INSUFFICIENT_BRAKING_CAPACITY` + `ego_inssufficient_braking_warn` |
+| `InsufficientBrakingCheck` | A：a_cmd vs **定位纵向 ax**；C：仅 `control−ebs>thr`（默认 **6 t**；任一侧质量≤0 skip；超阈后 `mass_diff_alarm_interval_sec`**30 s** 再报一次）；D：ebs_fault | A∨C∨D（A 持续窗；C 持续+冷却；D 当帧） | `INSUFFICIENT_BRAKING_CAPACITY` + `ego_inssufficient_braking_warn` |
 
 这些算法使用“门限 + 连续计数/持续时间”，避免单点毛刺触发。结果写入 `EgoModel.issues` 与 Risk Ledger，不直接产生控制动作。
 
