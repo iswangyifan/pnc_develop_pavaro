@@ -364,6 +364,17 @@ struct PlanningTrajectorySanityConfig {
   double lead_follow_sample_s_min_m = 5.0;
   double lead_follow_sample_s_max_m = 40.0;
   std::size_t lead_follow_consecutive_frames = 2;
+  // After ResolveDeviationSide clears, keep D suppressed for this long (s).
+  // <=0 disables the post-release hold (raw cue only).
+  double lead_follow_deviation_suppress_hold_sec = 2.0;
+  // D suppress_deviation_side source bits (same layout as rear_fast mask):
+  // bit0 signal, bit1 lead, bit2 path, bit3 lane. Default 3 = signal|lead only
+  // (no path / lane — path residual alone must not suppress D).
+  uint32_t lead_follow_deviation_source_mask = 3;
+  // After safety lateral steering (output.steering_isvalid) clears, keep
+  // HardSteeringSuppressed true for this long (s). Refreshed while active.
+  // <=0 disables the latch (no cross-frame HardSteeringSuppressed).
+  double safety_steering_suppress_hold_sec = 2.0;
 };
 
 // One sway OR-channel: signed scalar half-cycle + peak-to-peak gates.
@@ -692,8 +703,8 @@ struct DynamicsMonitorConfig {
   double control_mass_max_kg = 50000.0;
   double dynamics_nominal_period_sec = 0.1;
   double dynamics_max_delta_time_sec = 1.0;
-  // Ego speed must be strictly above this to fire.
-  double slip_rate_min_speed_mps = 1.0;
+  // Ego speed must be strictly above this to fire. Default 20 kph.
+  double slip_rate_min_speed_mps = 5.555556;
   // Shared |slip| rate threshold for all corners; any corner OR. Default 20%.
   double slip_rate_threshold = 0.20;
   // Shared consecutive-frame count for all corners (and wiper boost).

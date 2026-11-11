@@ -34,6 +34,8 @@ class PlanningTrajectorySanityTask : public Task {
   double hnp_control_since_sec_ = -1.0;
   std::size_t input_miss_streak_ = 0;
   std::size_t lead_follow_streak_ = 0;
+  // D: suppress_deviation_side hold-until time; negative means inactive.
+  double deviation_suppress_until_sec_ = -1.0;
 };
 
 }  // namespace safety_guardian

@@ -1374,6 +1374,53 @@ void TestTrajectorySanityLeadFollowInconsistencyAndSuppress() {
              "suppress_safety_steering flag");
   ExpectTrue(f2.trajectory_sanity_debug().lead_follow.streak == 0,
              "D streak cleared on suppress");
+
+  // Deviation-side cue suppress + post-release hold (~2s, config default).
+  injector->internal()->safety_steering_suppress_until_sec = -1.0;
+
+  input.planning_snapshot.turn_signal = 1;  // LEFT → suppress_deviation_side
+  Frame f3;
+  run(4, 11.0, &f3);
+  ExpectTrue(f3.trajectory_sanity_debug().lead_follow.suppress_deviation_side,
+             "D suppressed while turn_signal on");
+  ExpectTrue(
+      f3.trajectory_sanity_debug().lead_follow.channel.info ==
+          "suppress_deviation_side",
+      "raw deviation cue info");
+  ExpectTrue(f3.trajectory_sanity_debug().lead_follow.streak == 0,
+             "D streak cleared on deviation suppress");
+
+  input.planning_snapshot.turn_signal = 0;  // release cue
+  Frame f4;
+  run(5, 11.1, &f4);
+  ExpectTrue(f4.trajectory_sanity_debug().lead_follow.suppress_deviation_side,
+             "D still suppressed in post-release hold");
+  ExpectTrue(
+      f4.trajectory_sanity_debug().lead_follow.channel.info ==
+          "suppress_deviation_side_hold",
+      "hold info after cue release");
+  ExpectTrue(!f4.trajectory_sanity_debug().lead_follow.channel.triggered,
+             "D not triggered during hold");
+
+  Frame f5;
+  run(6, 12.9, &f5);
+  ExpectTrue(
+      f5.trajectory_sanity_debug().lead_follow.channel.info ==
+          "suppress_deviation_side_hold",
+      "hold still active just before expiry");
+
+  // Hold armed at t=11.0 → until=13.0; at t=13.0 hold ends.
+  Frame f6;
+  run(7, 13.0, &f6);
+  ExpectTrue(!f6.trajectory_sanity_debug().lead_follow.suppress_deviation_side,
+             "hold expired at until boundary");
+  ExpectTrue(f6.trajectory_sanity_debug().lead_follow.streak == 1,
+             "D streak restarts after hold");
+
+  Frame f7;
+  run(8, 13.1, &f7);
+  ExpectTrue(f7.trajectory_sanity_debug().lead_follow.channel.triggered,
+             "D retriggers after hold + consecutive frames");
 }
 
 void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
@@ -5694,6 +5741,11 @@ void TestTrailerAngleSourceHistoryIgnoresDetection() {
 }  // namespace deepway
 
 int main(int argc, char** argv) {
+  if (argc > 1 && std::string(argv[1]) == "--trajectory-sanity-d-only") {
+    deepway::safety_guardian::
+        TestTrajectorySanityLeadFollowInconsistencyAndSuppress();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   if (argc > 1 && std::string(argv[1]) == "--occ-guardrail-hold-only") {
     deepway::safety_guardian::TestWorldModelTaskHoldsOccGuardrailTwoFrames();
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
