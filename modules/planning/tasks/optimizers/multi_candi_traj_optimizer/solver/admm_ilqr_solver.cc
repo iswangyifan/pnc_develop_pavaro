@@ -298,11 +298,10 @@ bool AdmmIlqrSolver::Solve(
 
     total_admm_iter = iter_admm + 1;
     // 均值残差只说明迭代停滞，可行性看越墙量，连续多轮无进展也停止。穿透含完整
-    // 余量且墙会封顶、退让，降不到 0，仅作诊断。
+    // 余量且墙会封顶、退让，降不到 0，只在下面两条日志里现算。
     constexpr double kWallTol = 0.01;  // m
     constexpr double kPenProgressTol = 0.01;
     constexpr int kPenStallIters = 3;
-    const double pen = constraints_.MaxPenetration(X_);
     const double wall = constraints_.MaxWallViolation(X_, &step_wall);
     double wall_progress = std::numeric_limits<double>::infinity();
     if (prev_step_wall.size() == step_wall.size()) {
@@ -347,7 +346,8 @@ bool AdmmIlqrSolver::Solve(
              << ", ADMM converged in " << total_admm_iter
              << " iterations, Primal Residual: " << primal_res
              << ", max xy: " << max_xy_res << "@" << max_xy_k
-             << ", pen: " << pen << ", wall: " << wall << ", road: " << road
+             << ", pen: " << constraints_.MaxPenetration(X_)
+             << ", wall: " << wall << ", road: " << road
              << ", sigma: " << admm_data_.sigma
              << ", Final Cost: " << current_cost_ << ", Solve Time: "
              << (pnc::Time::WallNowInSeconds() - solve_start_time) * 1000
@@ -359,7 +359,8 @@ bool AdmmIlqrSolver::Solve(
             << ", ADMM reached maximum iterations: " << max_admm_iter
             << ", Primal Residual: " << primal_res
             << ", max xy: " << max_xy_res << "@" << max_xy_k
-            << ", pen: " << pen << ", wall: " << wall << ", road: " << road
+            << ", pen: " << constraints_.MaxPenetration(X_)
+            << ", wall: " << wall << ", road: " << road
             << ", sigma: " << admm_data_.sigma
             << ", Final Cost: " << current_cost_ << ", Solve Time: "
             << (pnc::Time::WallNowInSeconds() - solve_start_time) * 1000
