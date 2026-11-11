@@ -728,7 +728,15 @@ void WriteRoadDepartureDebug(const RoadDepartureDebug& debug,
           << (debug.geometry_untrusted ? "true" : "false")
           << ",\"platoon_plan_hug\":"
           << (debug.platoon_plan_hug ? "true" : "false")
-          << ",\"plan_cross_check_enabled\":"
+          << ",\"narrow_corridor\":"
+          << (debug.narrow_corridor ? "true" : "false")
+          << ",\"narrow_clearance_valid\":"
+          << (debug.narrow_clearance_valid ? "true" : "false")
+          << ",\"narrow_left_room_m\":";
+  WriteNumber(debug.narrow_left_room_m, output);
+  *output << ",\"narrow_right_room_m\":";
+  WriteNumber(debug.narrow_right_room_m, output);
+  *output << ",\"plan_cross_check_enabled\":"
           << (debug.plan_cross_check_enabled ? "true" : "false")
           << ",\"plan_available\":"
           << (debug.plan_available ? "true" : "false")

@@ -639,6 +639,29 @@ struct PlanningMonitorConfig {
   double road_departure_leader_untrust_platoon_max_speed_mps = 5.0;
   // Front-bumper gap (m) within which the LEAD counts as a close follow.
   double road_departure_leader_untrust_platoon_max_lead_distance_m = 20.0;
+  // --- Narrow-corridor suppression (no lateral escape room) ---
+  // A corridor whose measured edges sit close on BOTH sides of the body leaves
+  // nothing for ELK to do: steering towards the roomier side still ends inside
+  // the same corridor, and the search space is empty. In that geometry a body
+  // corner entering the alarm band is also within perception noise of the
+  // boundary, so the road departure fires on every pass without anything the
+  // driver or the controller could act on.
+  //
+  // When enabled, no hard-obstacle channel fired this frame (freespace / OCC
+  // guardrail keep alarming and braking), both road boundaries are measured, the
+  // body is still between them, and both side clearances are at or below
+  // road_departure_narrow_corridor_max_side_clearance_m, the road departure is
+  // dropped outright: no alarm, no issue, no ledger evidence. The debug block
+  // still publishes the side clearances, so a silent passage stays explainable.
+  // A real crossing -- body over either edge -- and a one-sided corridor are
+  // never suppressed (fail-safe).
+  bool road_departure_narrow_corridor_enabled = true;
+  // Side clearance (m) at or below which the corridor counts as body-width. Both
+  // sides have to be that tight, so the rule is equivalent to a corridor no
+  // wider than the body plus twice this value: 0.5 m mutes a 2.55 m truck inside
+  // 3.55 m (a toll lane and a 3.5 m old-road lane), while a standard 3.75 m lane
+  // leaves 0.6 m per side and keeps ELK fully armed.
+  double road_departure_narrow_corridor_max_side_clearance_m = 0.5;
   bool hard_steering_enabled = true;
   // Ego speed must be strictly above this to fire.
   double hard_steering_min_ego_speed_mps = 1.0;

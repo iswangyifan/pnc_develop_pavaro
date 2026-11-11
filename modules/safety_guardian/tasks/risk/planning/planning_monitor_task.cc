@@ -709,6 +709,10 @@ void PlanningMonitorTask::FillRoadDepartureDebug(
   debug->leader_y_m = untrust.leader_y_m;
   debug->geometry_untrusted = reported.boundary_geometry_untrusted;
   debug->platoon_plan_hug = reported.platoon_follow_plan_hug;
+  debug->narrow_corridor = reported.narrow_corridor_no_escape;
+  debug->narrow_clearance_valid = reported.narrow_corridor_clearance_valid;
+  debug->narrow_left_room_m = reported.narrow_left_room_m;
+  debug->narrow_right_room_m = reported.narrow_right_room_m;
   // Planning-trajectory cross-check
   debug->plan_cross_check_enabled =
       road_departure_config.road_departure_plan_cross_check_enabled;
@@ -1011,7 +1015,14 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     road_departure_check_.Reset();
     road_departure_hold_.Reset();
   } else if (!ego_speed_ok) {
+    // Below the speed floor nothing is evaluated this frame, so the hold must
+    // not keep the previous verdict alive either: it replays a real predicted
+    // TTC, and that alone is enough to arm ELKA for min_alarm_hold_sec after the
+    // monitor was intentionally switched off (a crawl below the floor then reads
+    // as CRITICAL and requests the lateral-only brake floor). Same treatment as
+    // the toll and disabled-config branches, which reset both.
     road_departure_check_.Reset();
+    road_departure_hold_.Reset();
   } else {
     // The prediction report window must never fall below the ELKA arming
     // threshold, or a future departure could not escalate to IMMINENT and ELKA
@@ -1113,6 +1124,18 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     reported.reason += (" curve_gate=" + cap_reason) + gate_radius_text();
   }
   FillRoadDepartureDebug(frame, curve_gate_active, cap_reason, reported);
+  // A body-width corridor suppresses the road departure outright, not just its
+  // escalation: with a measured edge on both sides of the body the alarm fires on
+  // boundary noise on every pass and the driver has nothing to act on, and ELK
+  // has no direction to steer to anyway. The debug block above stays filled (the
+  // side clearances and the corridor marker are still in the frame) so a silent
+  // passage is explainable, and the hold is cleared so nothing re-escalates when
+  // the corridor opens again. Freespace and OCC-guardrail hits are never part of
+  // this: a hard obstacle next to the body still alarms and still brakes.
+  if (reported.narrow_corridor_no_escape) {
+    road_departure_hold_.Reset();
+    return true;
+  }
   alarm->active = reported.triggered;
   RecordIssue(reported, frame);
   return true;

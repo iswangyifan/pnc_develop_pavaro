@@ -45,6 +45,22 @@ struct PlanningMonitorCheckResult {
   // platoon / over speed / far LEAD all keep ELK armed.
   bool platoon_follow_plan_hug = false;
 
+  // --- Narrow-corridor (no lateral escape room) ---
+  // Both measured road boundaries sit within the narrow-corridor clearance
+  // limit of the body on their own side, the body is still fully between them,
+  // and no harder channel (freespace / OCC guardrail) fired. There is then
+  // nowhere for ELK to steer to and the warning is boundary noise, so
+  // PlanningMonitorTask drops the road departure outright: no alarm, no issue,
+  // no ledger evidence. Published every frame the check runs, including when the
+  // feature is off or the frame is not triggered, so a silent frame is still
+  // explainable.
+  bool narrow_corridor_no_escape = false;
+  // Side clearances (m) behind that verdict; only meaningful when
+  // `narrow_corridor_clearance_valid` (both sides measured this frame).
+  bool narrow_corridor_clearance_valid = false;
+  double narrow_left_room_m = 0.0;
+  double narrow_right_room_m = 0.0;
+
   // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
   // `plan_trajectory_available`: the planning trajectory was present and could
   // be projected, so its verdict is meaningful this frame.

@@ -77,6 +77,19 @@ struct HasCapSeverityAtImminentField<
     T, std::void_t<decltype(std::declval<T&>().cap_severity_at_imminent)>>
     : std::true_type {};
 
+// Road-departure severity cap decided by the platoon-follow plan-hug rule. It
+// is the third cap of the same kind, so it has to survive the hold as well:
+// without it a frame that was held at WARNING because the follower was executing
+// a plan that itself hugs the edge comes back as CRITICAL on the replayed TTC,
+// and ELKA arms on exactly the case the cap exists to exclude.
+template <typename T, typename = void>
+struct HasPlatoonFollowPlanHugField : std::false_type {};
+template <typename T>
+struct HasPlatoonFollowPlanHugField<
+    T,
+    std::void_t<decltype(std::declval<T&>().platoon_follow_plan_hug)>>
+    : std::true_type {};
+
 // A predicted road-departure TTC at or above this value means "no prediction":
 // the field default and the curve-gate cap are both 1e9. Matches the guard used
 // when the severity is derived, so a held frame cannot be promoted from a value
@@ -167,6 +180,9 @@ class TriggeredIssueHold {
       }
       if constexpr (internal::HasCapSeverityAtImminentField<Result>::value) {
         out.cap_severity_at_imminent = last_.cap_severity_at_imminent;
+      }
+      if constexpr (internal::HasPlatoonFollowPlanHugField<Result>::value) {
+        out.platoon_follow_plan_hug = last_.platoon_follow_plan_hug;
       }
     }
     out.triggered = active;

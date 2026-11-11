@@ -2336,6 +2336,169 @@ void TestRoadDepartureStillAlarmsFarFromToll() {
   ExpectPlanningMonitorIssue(exit_frame, "PLANNER_ROAD_DEPARTURE");
 }
 
+// The min-alarm hold replays a real predicted TTC, so every severity cap the
+// check layer decided has to travel with that payload. The platoon-follow
+// plan-hug cap is one of them: without it a frame that was deliberately held at
+// WARNING because the follower is executing a plan that hugs the edge replays as
+// CRITICAL and arms ELKA on the case the cap exists to exclude.
+void TestRoadDeparturePlanHugSurvivesMinAlarmHold() {
+  TriggeredIssueHold<PlanningMonitorCheckResult> hold;
+  PlanningMonitorCheckResult hit;
+  hit.triggered = true;
+  hit.code = "PLANNER_ROAD_DEPARTURE";
+  hit.predicted_ttc_sec = 0.6;
+  hit.boundary_geometry_untrusted = true;
+  hit.cap_severity_at_imminent = true;
+  hit.platoon_follow_plan_hug = true;
+  const auto first = hold.Apply(hit, 1.0, 1.0);
+  ExpectTrue(first.platoon_follow_plan_hug, "a live hit keeps its own cap");
+
+  const auto held = hold.Apply(PlanningMonitorCheckResult{}, 1.1, 1.0);
+  ExpectTrue(held.triggered, "the hold keeps the road-departure alarm alive");
+  ExpectTrue(held.predicted_ttc_sec == 0.6,
+             "the hold replays the predicted TTC");
+  ExpectTrue(held.boundary_geometry_untrusted && held.cap_severity_at_imminent,
+             "the existing caps still survive the hold");
+  ExpectTrue(held.platoon_follow_plan_hug,
+             "the plan-hug cap must survive the hold like the other caps");
+}
+
+// Below planning_monitor.min_ego_speed_mps the road-departure check is not
+// evaluated at all, so the hold must not keep its verdict alive either: the
+// replayed TTC alone is enough to arm ELKA for min_alarm_hold_sec on a monitor
+// that was intentionally switched off, which is how a toll-plaza crawl produced
+// CRITICAL evidence and the lateral-only brake floor.
+void TestRoadDepartureHoldDropsBelowMinSpeed() {
+  auto config = MakePlanningMonitorConfig();
+  config.risk.min_alarm_hold_sec = 1.0;
+  config.planning_monitor.road_departure_consecutive_frames = 1;
+  config.planning_monitor.road_departure_upgrade_enabled = true;
+  config.elka.prediction_imminent_ttc_sec = 1.7;
+  config.elka.prediction_critical_ttc_sec = 0.8;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+
+  auto frame = MakeFrame(1, 1.0);
+  AddRoadBoundary(3.0, &frame);
+  auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+  yaw.trajectory_valid = true;
+  EgoPredictedTrajectorySample sample;
+  sample.relative_time = 0.5;
+  sample.tractor_polygon = {{1.0, 2.9}};
+  yaw.trajectory_samples.push_back(sample);
+  ExpectTrue(task.Execute(&frame, &output), "predicted road departure executes");
+  ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE",
+                             RiskSeverity::CRITICAL);
+
+  auto quiet = MakeFrame(2, 1.1);
+  AddRoadBoundary(3.0, &quiet);
+  quiet.mutable_ego_model()->state.speed_mps = 0.5;
+  ExpectTrue(task.Execute(&quiet, &output), "crawl road departure executes");
+  ExpectTrue(!RoadDepartureActive(quiet),
+             "below the speed floor the road-departure alarm must drop");
+  for (const auto& issue : quiet.primary_driver_model().issues) {
+    ExpectTrue(issue.code != "PLANNER_ROAD_DEPARTURE",
+               "below the speed floor no road-departure issue may be recorded");
+  }
+  for (const auto& evidence :
+       quiet.safety_codriver_model().risk_ledger.evidences()) {
+    ExpectTrue(!(evidence.type == RiskType::EGO_ROAD_DEPARTURE &&
+                 evidence.severity >= RiskSeverity::IMMINENT),
+               "a replayed TTC must not escalate below the speed floor");
+  }
+}
+
+// A body-width corridor gives ELK no direction to steer to and the warning fires
+// on boundary noise on every pass, so the road departure is dropped outright: no
+// alarm, no issue, no evidence. The drop must not reach a wide corridor, a body
+// already across an edge, a corridor measured on one side only, or a switch that
+// is off.
+void TestRoadDepartureNarrowCorridorSuppressesRoadDeparture() {
+  const struct {
+    double left_y;
+    double right_y;  // 0 = not measured this frame
+    double predicted_y;
+    RiskSeverity expected;  // NONE = the road departure is dropped
+    const char* what;
+  } scenarios[] = {
+      // 2.6 m body in a 3.0 m toll corridor: 0.2 m of room on each side.
+      {1.5, -1.5, 1.45, RiskSeverity::NONE, "body-width corridor"},
+      // 3.5 m corridor: 0.45 m per side, still inside the 0.5 m limit.
+      {1.75, -1.75, 1.7, RiskSeverity::NONE, "3.5 m narrow lane"},
+      // A 3.75 m+ corridor (0.6 m per side) keeps the full escalation.
+      {3.0, -3.0, 2.9, RiskSeverity::CRITICAL, "wide corridor"},
+      // Body already past the left edge: a real departure is never dropped.
+      {1.25, -1.55, 1.4, RiskSeverity::CRITICAL, "body across the edge"},
+      // Corridor measured on one side only: fail-safe, no suppression.
+      {1.45, 0.0, 1.4, RiskSeverity::CRITICAL, "one edge missing"},
+  };
+  for (const auto& scenario : scenarios) {
+    auto config = MakePlanningMonitorConfig();
+    config.planning_monitor.road_departure_consecutive_frames = 1;
+    config.planning_monitor.road_departure_upgrade_enabled = true;
+    config.elka.prediction_imminent_ttc_sec = 1.7;
+    config.elka.prediction_critical_ttc_sec = 0.8;
+    PlanningMonitorTask task(MakeInjector(config));
+    GuardianOutput output;
+    auto frame = MakeFrame(1, 1.0);
+    AddRoadBoundary(scenario.left_y, &frame);
+    if (scenario.right_y != 0.0) {
+      AddRoadBoundary(scenario.right_y, &frame);
+    }
+    auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+    yaw.trajectory_valid = true;
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = 0.5;
+    sample.tractor_polygon = {{1.0, scenario.predicted_y}};
+    yaw.trajectory_samples.push_back(sample);
+    const std::string label(scenario.what);
+    ExpectTrue(task.Execute(&frame, &output), label + ": frame executes");
+    if (scenario.expected == RiskSeverity::NONE) {
+      ExpectTrue(!RoadDepartureActive(frame), label + ": alarm suppressed");
+      ExpectTrue(frame.primary_driver_model().issues.empty(),
+                 label + ": issue suppressed");
+      for (const auto& evidence :
+           frame.safety_codriver_model().risk_ledger.evidences()) {
+        ExpectTrue(evidence.type != RiskType::EGO_ROAD_DEPARTURE,
+                   label + ": evidence suppressed");
+      }
+      // A silent passage still has to be explainable from the frame log.
+      const auto& debug = frame.road_departure_debug();
+      ExpectTrue(debug.narrow_corridor, label + ": debug suppression marker");
+      ExpectTrue(debug.narrow_clearance_valid &&
+                 debug.narrow_left_room_m <= 0.5 &&
+                 debug.narrow_right_room_m <= 0.5,
+                 label + ": debug side clearances");
+    } else {
+      ExpectTrue(RoadDepartureActive(frame), label + ": alarm kept");
+      ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE",
+                                 scenario.expected);
+    }
+  }
+
+  // The suppression is a config switch, so prove the narrow corridor still
+  // alarms and escalates with it off.
+  auto config = MakePlanningMonitorConfig();
+  config.planning_monitor.road_departure_consecutive_frames = 1;
+  config.planning_monitor.road_departure_narrow_corridor_enabled = false;
+  config.elka.prediction_imminent_ttc_sec = 1.7;
+  config.elka.prediction_critical_ttc_sec = 0.8;
+  PlanningMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+  auto frame = MakeFrame(1, 1.0);
+  AddRoadBoundary(1.5, &frame);
+  AddRoadBoundary(-1.5, &frame);
+  auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+  yaw.trajectory_valid = true;
+  EgoPredictedTrajectorySample sample;
+  sample.relative_time = 0.5;
+  sample.tractor_polygon = {{1.0, 1.45}};
+  yaw.trajectory_samples.push_back(sample);
+  ExpectTrue(task.Execute(&frame, &output), "narrow corridor off: frame runs");
+  ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE",
+                             RiskSeverity::CRITICAL);
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
@@ -2394,6 +2557,9 @@ int main() {
   deepway::safety_guardian::TestRoadDepartureSuppressedInTollOn();
   deepway::safety_guardian::TestRoadDepartureSuppressedNearTollApproachAndExit();
   deepway::safety_guardian::TestRoadDepartureStillAlarmsFarFromToll();
+  deepway::safety_guardian::TestRoadDeparturePlanHugSurvivesMinAlarmHold();
+  deepway::safety_guardian::TestRoadDepartureHoldDropsBelowMinSpeed();
+  deepway::safety_guardian::TestRoadDepartureNarrowCorridorSuppressesRoadDeparture();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

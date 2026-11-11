@@ -219,6 +219,45 @@ bool FindLaneBoundaryY(const WorldModel& world_model, double target_x,
   return true;
 }
 
+// Clearance between the current body and the measured road boundary on each
+// side, over the same vertices the lane-boundary channel judges. Both sides have
+// to be measured and the whole body still between them, otherwise the corridor
+// argument does not hold and the caller must not relax anything.
+bool MeasureNarrowCorridor(const Frame& frame,
+                           const PlanningMonitorConfig& config,
+                           double ego_half_width_m, double* left_room_m,
+                           double* right_room_m) {
+  if (left_room_m == nullptr || right_room_m == nullptr) {
+    return false;
+  }
+  *left_room_m = 0.0;
+  *right_room_m = 0.0;
+  const auto& world_model = frame.world_model();
+  if (!world_model.HasLaneLines()) {
+    return false;
+  }
+  double min_left = std::numeric_limits<double>::infinity();
+  double min_right = std::numeric_limits<double>::infinity();
+  bool judged = false;
+  for (const auto& vertex : CollectEgoEdges(frame, ego_half_width_m)) {
+    double left_y = 0.0;
+    double right_y = 0.0;
+    if (!FindLaneBoundaryY(world_model, vertex.x, config, 1, &left_y) ||
+        !FindLaneBoundaryY(world_model, vertex.x, config, -1, &right_y)) {
+      continue;
+    }
+    min_left = std::min(min_left, left_y - vertex.y);
+    min_right = std::min(min_right, vertex.y - right_y);
+    judged = true;
+  }
+  if (!judged) {
+    return false;
+  }
+  *left_room_m = min_left;
+  *right_room_m = min_right;
+  return min_left >= 0.0 && min_right >= 0.0;
+}
+
 void AppendGuardrailYsAtX(const std::vector<WorldModelOccPoint>& points,
                           double target_x, double max_abs_x_m,
                           std::vector<double>* ys) {
@@ -840,6 +879,22 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
       frame, config, ego_half_width_m, &guardrail_side, &guardrail_exceed_m,
       nullptr);
 
+  // Narrow-corridor geometry, judged every frame from the measured boundaries
+  // rather than only on a confirming frame: it describes where the vehicle is
+  // right now, and a held replay must be capped by the corridor of the current
+  // frame, not by the one that produced the replayed payload.
+  double corridor_left_room_m = 0.0;
+  double corridor_right_room_m = 0.0;
+  const bool corridor_measured = MeasureNarrowCorridor(
+      frame, config, ego_half_width_m, &corridor_left_room_m,
+      &corridor_right_room_m);
+  const double corridor_room_limit_m = std::max(
+      0.0, config.road_departure_narrow_corridor_max_side_clearance_m);
+  const bool corridor_narrow =
+      config.road_departure_narrow_corridor_enabled && corridor_measured &&
+      corridor_left_room_m <= corridor_room_limit_m &&
+      corridor_right_room_m <= corridor_room_limit_m;
+
   // Future departure can independently produce evidence before the current
   // body reaches the alarm margin. No prediction work when upgrades are off.
   // The planning trajectory participates in the broad phase as well, so both
@@ -940,6 +995,16 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   result.plan_trajectory_risk = plan_enabled ? plan_risk : false;
   result.plan_ttc_sec = plan_ttc_sec;
   result.plan_exceed_m = plan_exceed_m;
+  // A freespace or OCC-guardrail edge is a hard obstacle next to the body, not
+  // a measured lane edge, so the "nowhere to steer" argument does not apply to
+  // it and the narrow-corridor suppression must never reach those channels.
+  const bool hard_source_hit =
+      freespace_hit || guardrail_hit ||
+      (pred_detected && pred_source == "predicted_occ_guardrail");
+  result.narrow_corridor_clearance_valid = corridor_measured;
+  result.narrow_left_room_m = corridor_left_room_m;
+  result.narrow_right_room_m = corridor_right_room_m;
+  result.narrow_corridor_no_escape = corridor_narrow && !hard_source_hit;
 
   const bool raw_hit = lane_hit || freespace_hit || guardrail_hit || pred_hit;
   if (!lane_hit && freespace_hit) {
@@ -1153,6 +1218,12 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
     stream << " platoon_follow_plan_hug=1 plan_exceed_m=" << plan_exceed_m
            << " plan_ttc_sec=" << plan_ttc_sec
            << " tracking_error_m=" << primary_driver.tracking_lateral_error_m;
+  }
+  if (corridor_measured && !side.empty()) {
+    stream << " corridor_left_room_m=" << corridor_left_room_m
+           << " corridor_right_room_m=" << corridor_right_room_m
+           << " corridor_suppress="
+           << (result.narrow_corridor_no_escape ? 1 : 0);
   }
   result.reason = stream.str();
   if (consecutive_hit_frames_ == required) {
