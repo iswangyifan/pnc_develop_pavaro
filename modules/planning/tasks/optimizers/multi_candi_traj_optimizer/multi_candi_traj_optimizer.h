@@ -109,6 +109,12 @@ class MultiCandiTrajOptimizer : public Task {
   void HoldLowestSpeed(std::vector<State>* states,
                        std::vector<Control>* controls) const;
 
+  // 选定候选里因切入、挤压、无空间或近停在路径上而退让/刹停的目标，写给制动
+  // 预充压判断。
+  static void SummarizeBrakeRisk(
+      const std::vector<ConstraintProjection::ObstacleBoundInfo>& bounds,
+      double time_step, BrakeRiskInfo* risk);
+
   // 轨迹整段走过的路程
   static double PathLength(const std::vector<State>& states);
 

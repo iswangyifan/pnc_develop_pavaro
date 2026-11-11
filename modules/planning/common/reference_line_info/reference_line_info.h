@@ -28,6 +28,19 @@
 namespace deepway {
 namespace planning {
 
+// MCTO 选定候选里要退让或刹停的目标，供制动预充压判断用。
+struct BrakeRiskObstacle {
+  enum class Kind { kCutIn, kClosingSqueeze, kNoRoom, kStoppedInPath };
+  std::string id;
+  Kind kind = Kind::kCutIn;
+  double conflict_time = 0.0;  // 首个冲突步的时刻，s
+};
+
+struct BrakeRiskInfo {
+  bool fallback = false;  // MCTO 候选全拒或兜底刹停
+  std::vector<BrakeRiskObstacle> obstacles;
+};
+
 class ReferenceLineInfo {
  public:
   ReferenceLineInfo() = default;
@@ -153,6 +166,9 @@ class ReferenceLineInfo {
     min_stop_distance_ = distance;
   }
 
+  const BrakeRiskInfo& brake_risk_info() const { return brake_risk_info_; }
+  BrakeRiskInfo* mutable_brake_risk_info() { return &brake_risk_info_; }
+
  private:
   pnc::LineSegments SampleLineSegments();
   bool IsTrajectoryOverlap(
@@ -192,6 +208,7 @@ class ReferenceLineInfo {
 
   pnc::LatencyStats latency_stats_;
   double min_stop_distance_ = -1.0;
+  BrakeRiskInfo brake_risk_info_;
 
   std::shared_ptr<PlanningInternal> internal_;
 };

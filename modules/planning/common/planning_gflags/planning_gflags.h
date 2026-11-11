@@ -198,6 +198,23 @@ DECLARE_double(toll_gate_avm_far_right_extra_buffer_scale);
 
 // 是否打开eudm打印
 DECLARE_bool(enable_eudm_debug_print);
+
+// 制动预充压
+DECLARE_bool(enable_brake_prefill);
+DECLARE_double(brake_prefill_min_speed);
+DECLARE_double(brake_prefill_required_decel);
+DECLARE_double(brake_prefill_stop_margin);
+DECLARE_double(brake_prefill_response_delay);
+DECLARE_double(brake_prefill_ttc);
+DECLARE_double(brake_prefill_min_closing_speed);
+DECLARE_double(brake_prefill_conflict_time);
+DECLARE_double(brake_prefill_hard_brake_acc);
+DECLARE_double(brake_prefill_hard_brake_window);
+DECLARE_double(brake_prefill_release_delay);
+DECLARE_double(brake_prefill_close_gap_time);
+DECLARE_double(brake_prefill_worst_lead_decel);
+DECLARE_double(brake_prefill_max_hold);
+DECLARE_double(brake_prefill_pause);
 } // namespace planning
 } // namesapce deepway
 

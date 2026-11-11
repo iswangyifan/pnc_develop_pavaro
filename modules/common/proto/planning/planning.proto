@@ -102,4 +102,9 @@ message ADCTrajectory {
   // EUDM opt_future 的自车推演轨迹，按 cost 升序
   repeated EudmCandidateTrajectory candidate_trajectory = 35;
 
+  // 制动预充压请求：前方有风险，可能马上要紧急制动
+  optional bool brake_prefill_req = 36 [default = false];
+  // 预充压触发原因，按位，见 BrakePrefillReason
+  optional uint32 brake_prefill_reason = 37;
+
 }

@@ -553,6 +553,8 @@ void PlanningConversion(const planning::ADCTrajectory& proto,
 
   msg_ptr->set_min_stop_distance(proto.min_stop_distance());
   msg_ptr->set_vehicle_weight_learn_request(proto.vehicle_weight_learn_request());
+  msg_ptr->set_brake_prefill_req(proto.brake_prefill_req());
+  msg_ptr->set_brake_prefill_reason(proto.brake_prefill_reason());
   if (proto.gear_request() == pnc::GearPosition::GEAR_UNKNOWN) {
     msg_ptr->set_gear_request(planning_msgs::msg::Planning::GEAR_UNKNOWN);
   } else if (proto.gear_request() == pnc::GearPosition::GEAR_P) {
@@ -914,6 +916,8 @@ void PlanningConversion(const std::shared_ptr<planning_msgs::msg::Planning>& msg
   proto->set_follow_vehicle_id(msg_ptr->follow_vehicle_id());
   proto->set_min_stop_distance(msg_ptr->min_stop_distance());
   proto->set_vehicle_weight_learn_request(msg_ptr->vehicle_weight_learn_request());
+  proto->set_brake_prefill_req(msg_ptr->brake_prefill_req());
+  proto->set_brake_prefill_reason(msg_ptr->brake_prefill_reason());
 
   if (msg_ptr->gear_request() == planning_msgs::msg::Planning::GEAR_UNKNOWN) {
     proto->set_gear_request(pnc::GearPosition::GEAR_UNKNOWN);

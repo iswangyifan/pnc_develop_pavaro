@@ -276,5 +276,28 @@ DEFINE_bool(enable_toll_gate_avm_far_right_extra_buffer, true,
 DEFINE_double(toll_gate_avm_far_right_extra_buffer_scale, 1.0,
               "Scale budgeted extra right-side AVM buffer, clamped to [0, 1]");
 
+// 制动预充压
+DEFINE_bool(enable_brake_prefill, true, "Request brake prefill when hard braking may come");
+DEFINE_double(brake_prefill_min_speed, 1.0, "No prefill request below this ego speed, m/s");
+DEFINE_double(brake_prefill_required_decel, 2.5,
+              "Request when decel needed to stop behind the braking lead exceeds this, m/s^2");
+DEFINE_double(brake_prefill_stop_margin, 5.0, "Gap kept behind the lead stop point, m");
+DEFINE_double(brake_prefill_response_delay, 0.3,
+              "Brake response delay counted into the required decel, s");
+DEFINE_double(brake_prefill_ttc, 2.5, "Request when TTC to an in-path obstacle is below this, s");
+DEFINE_double(brake_prefill_min_closing_speed, 1.0, "Closing speed needed for the TTC check, m/s");
+DEFINE_double(brake_prefill_conflict_time, 2.0,
+              "Request when MCTO yields/stops for a cut-in within this time, s");
+DEFINE_double(brake_prefill_hard_brake_acc, -3.0, "Planned acc below this counts as hard braking");
+DEFINE_double(brake_prefill_hard_brake_window, 2.0, "Look for planned hard braking within this time, s");
+DEFINE_double(brake_prefill_release_delay, 1.0, "Keep requesting this long after risk clears, s");
+DEFINE_double(brake_prefill_close_gap_time, 0.5,
+              "Request when an in-path social vehicle is closer than stop_margin + v * this, s");
+DEFINE_double(brake_prefill_worst_lead_decel, 6.0,
+              "Assumed emergency decel of an in-path social vehicle for the worst-case check, m/s^2");
+DEFINE_double(brake_prefill_max_hold, 30.0,
+              "After this long of continuous request, passive reasons pause, s");
+DEFINE_double(brake_prefill_pause, 5.0, "How long passive reasons pause after max hold, s");
+
 }  // namespace planning
 } // namesapce deepway
