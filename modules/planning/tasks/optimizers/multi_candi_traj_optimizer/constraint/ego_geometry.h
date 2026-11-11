@@ -39,15 +39,9 @@ double SpeedDependentLonMargin(const ConstraintConfig& config,
 double EgoCollisionReach(const pnc::TruckConfig& truck, double lon_margin,
                          double lat_margin);
 
-// 逐步的自车反射轮廓。只跟航向和余量有关，与障碍物无关，故按步共用。
-struct EgoFootprints {
-  std::vector<std::vector<PolyPoint>> full;  // 含安全余量
-  std::vector<std::vector<PolyPoint>> geo;   // 纯车身
-};
-
-EgoFootprints MakeEgoFootprints(const pnc::TruckConfig& truck,
-                                const std::vector<State>& X_ref,
-                                double lon_margin, double lat_margin);
+// 逐步的自车反射轮廓（纯车身）。只跟航向和车速有关，所有障碍物共用。
+std::vector<std::vector<PolyPoint>> MakeEgoFootprints(
+    const pnc::TruckConfig& truck, const std::vector<State>& X_ref);
 
 }  // namespace planning
 }  // namespace deepway

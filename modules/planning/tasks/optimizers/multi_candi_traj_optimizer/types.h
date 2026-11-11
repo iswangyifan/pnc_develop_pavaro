@@ -6,6 +6,8 @@
 #define PLANNING_TASKS_OPTIMIZERS_MULTI_CANDI_TRAJ_OPTIMIZER_TYPES_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <string>
 #include <unordered_map>
@@ -215,6 +217,21 @@ using TrackAges = std::unordered_map<std::string, int>;
 // 上一帧判 kSlowOvertake 的障碍物 id，用于净距门槛滞回
 using SlowOvertakers = std::unordered_set<std::string>;
 
+// 自车车身外要留的距离
+struct Clearance {
+  double front = 0.0;  // 车头前，即跟车距离
+  double rear = 0.0;   // 车尾后
+  double lat = 0.0;    // 两侧
+
+  // 沿单位法向 n 要留的距离；t_ego、n_ego 为自车的切向和左法向
+  double Along(const Position& n, const Position& t_ego,
+               const Position& n_ego) const {
+    const double lon = n.dot(t_ego);
+    return (lon > 0.0 ? lon * rear : -lon * front) +
+           std::abs(n.dot(n_ego)) * lat;
+  }
+};
+
 // 约束层的障碍物表示：本体凸轮廓 + 逐步预测 + 逐步碰撞多边形。感知给出的
 // 盒子已在 ObstacleSelector 中转为四个角点。
 struct ConstraintObstacle {
@@ -229,10 +246,13 @@ struct ConstraintObstacle {
   // 每步 EUDM 是否将其作为自车前车
   std::vector<char> is_lead;
   ObstacleTreatment treatment;
-  // 每步的 Minkowski 碰撞多边形（障碍物 (+) 自车轮廓反射），含安全余量。
-  std::vector<ConvexCollisionPoly> collision_polys;
-  // 同上，仅含车身尺寸，用于取绕行法向和计算实际重叠
+  // 每步的 Minkowski 碰撞多边形（障碍物 (+) 自车轮廓反射），仅含车身尺寸
   std::vector<ConvexCollisionPoly> geo_polys;
+  // 建 geo_polys[i] 时的自车切向。静止障碍物会复用前面某步的多边形，不一定是
+  // 第 i 步的航向。
+  std::vector<Position> poly_axis;
+  // 含余量的碰撞多边形 = geo_polys 按它外扩
+  Clearance clearance;
 
   // 行人、骑车人（含摩托、三轮），横向余量比车辆多留
   bool vulnerable() const {
@@ -266,6 +286,44 @@ struct ConstraintObstacle {
         return po.length() >= kLargeVehicleLength;
     }
   }
+};
+
+// 含余量的碰撞多边形：车身多边形按余量外扩。两者边法向相同，每条边只是外移
+// clr.Along(法向)，不用另建顶点。
+struct InflatedPoly {
+  InflatedPoly(const ConvexCollisionPoly& geo_poly, const Clearance& clearance,
+               const Position& axis)
+      : geo(geo_poly),
+        clr(clearance),
+        t_ego(axis),
+        n_ego(-axis(1), axis(0)) {}
+  // 第 i 步的含余量多边形
+  InflatedPoly(const ConstraintObstacle& obs, const int i)
+      : InflatedPoly(obs.geo_polys[i], obs.clearance, obs.poly_axis[i]) {}
+
+  bool valid() const { return geo.valid; }
+  // 沿法向 n 的支撑值，n·x >= 支撑值即留足余量
+  double Support(const Position& n) const {
+    return SupportValue(geo, n) + clr.Along(n, t_ego, n_ego);
+  }
+  // 有符号距离，内部为负的穿透深度
+  double SignedDistance(const Position& p) const {
+    if (!geo.valid) {
+      return std::numeric_limits<double>::infinity();
+    }
+    double d = -std::numeric_limits<double>::infinity();
+    for (size_t j = 0; j < geo.normals.size(); ++j) {
+      d = std::max(d, geo.normals[j].dot(p) - geo.offsets[j] -
+                          clr.Along(geo.normals[j], t_ego, n_ego));
+    }
+    return d;
+  }
+
+  const ConvexCollisionPoly& geo;
+  const Clearance& clr;
+  // 建 geo 时的自车切向和左法向
+  Position t_ego;
+  Position n_ego;
 };
 
 // 一个候选：EUDM 一条 future 重采样后的初始解 + 求解所需的上下文
