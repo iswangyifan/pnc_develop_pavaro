@@ -61,6 +61,18 @@ struct RoadDepartureDebug {
   // same-side boundary while the ego follows that plan (small tracking error).
   bool platoon_plan_hug = false;
 
+  // True when this frame's road departure was dropped outright because both
+  // measured road boundaries sit within the narrow-corridor clearance limit of
+  // the body: a body-width corridor gives ELK no direction to steer to and the
+  // warning is boundary noise, so neither the alarm nor the evidence is raised.
+  // The room fields carry the clearance of THIS frame and stay published even
+  // when nothing was suppressed; `narrow_clearance_valid` is false when one side
+  // has no measured boundary, which is also when nothing is ever suppressed.
+  bool narrow_corridor = false;
+  bool narrow_clearance_valid = false;
+  double narrow_left_room_m = 0.0;
+  double narrow_right_room_m = 0.0;
+
   // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
   // The yaw-rate extrapolation can report the outer front corner leaving the
   // lane on a curve entry while the main function is already steering back.

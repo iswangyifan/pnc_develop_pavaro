@@ -1520,6 +1520,19 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
              .road_departure_leader_untrust_platoon_max_lead_distance_m,
         line_num, error_message);
   }
+  if (key == "planning_monitor.road_departure_narrow_corridor_enabled") {
+    return ApplyBool(key, value,
+                     &planning_monitor.road_departure_narrow_corridor_enabled,
+                     line_num, error_message);
+  }
+  if (key ==
+      "planning_monitor.road_departure_narrow_corridor_max_side_clearance_m") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor
+             .road_departure_narrow_corridor_max_side_clearance_m,
+        line_num, error_message);
+  }
   if (key == "planning_monitor.hard_steering_enabled") {
     return ApplyBool(key, value, &planning_monitor.hard_steering_enabled,
                      line_num, error_message);
