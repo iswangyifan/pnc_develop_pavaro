@@ -76,6 +76,7 @@ class SteerAngleOptimizer : public Task {
   // zjc@20260818: After re-planning, the steering is no longer locked even stopping
   bool is_need_to_release_steering_ = false;
   int release_steering_cnt_ = 0;
+  // 当前控制指令请求的方向盘角度与实际方向盘角度的差值（方向盘deg）
   double real_steering_angle_error_ = 0.0;
 
 };
