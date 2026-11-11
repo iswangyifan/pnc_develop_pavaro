@@ -190,7 +190,8 @@ class ConstraintProjection {
                     std::vector<double>* const acc, std::vector<double>* const s,
                     std::vector<double>* const v = nullptr) const;
 
-  // 每步的 Minkowski 碰撞多边形，自车轮廓按 X_ref 的航向摆放。
+  // 每步的 Minkowski 碰撞多边形（纯车身），自车轮廓按 X_ref 的航向摆放；余量
+  // 记在 obs.clearance。
   void BuildCollisionPolygons(const std::vector<State>& X_ref);
 
   // 按 obs.treatment 在冲突窗口内建安全半平面；纵向墙能退到其后方的步不再建横向
@@ -200,7 +201,7 @@ class ConstraintProjection {
 
   // 侧向护栏：种子完全在其一侧且余量足够的步，加一道净距不小于种子的墙，只限制
   // 被其他障碍物推过来的横移。建了返回 true。
-  bool AppendGuardPlane(int step, const ConvexCollisionPoly& full,
+  bool AppendGuardPlane(int step, const InflatedPoly& full,
                         const ConvexCollisionPoly& geo, const Position& p_ref,
                         const Position& n_ego);
 
@@ -216,11 +217,22 @@ class ConstraintProjection {
   // 把 z_x 的 xy 分量投到每步半平面的交集上
   void ProjectXyHalfPlanes(AdmmData* const admm_data);
 
-  // 沿法向最多只要求离开种子 reach。
-  HalfPlane ReachableHalfPlane(const Position& n, double b_full,
-                               const Position& p_ref, double reach) const {
-    return {n, std::min(b_full, n.dot(p_ref) + reach)};
-  }
+  // 一条障碍物墙。量都沿法向 n（n·x）：full 含余量的位置，hard 车身 + 硬间距的
+  // 位置，seed 种子位置，reach 种子沿法向最多能挪多远。
+  static Wall ObstacleWall(const Position& n, double full, double hard,
+                           double seed, double reach);
+
+  // 并排守位墙的附加限制，均为沿墙法向的位置，不用的保持默认值
+  struct HoldLimits {
+    // 不比当前净距更近
+    double floor = -std::numeric_limits<double>::infinity();
+    // 按其横速外推后的位置
+    double pushed = -std::numeric_limits<double>::infinity();
+    // 至多保持自车当前横向位置
+    double cap = std::numeric_limits<double>::infinity();
+  };
+  // 依次按 floor、pushed 抬高，再按 cap 封顶
+  static void ApplyHoldLimits(const HoldLimits& lim, Wall* const wall);
 
   void ProjectThetaAndVelocity(
       const std::vector<State>& X_ref,
@@ -324,9 +336,9 @@ class ConstraintProjection {
                                  const ObsKinematics& kin, const State& x0,
                                  int side);
 
-  // 参考轨迹侵入 polys 最深的一步，没有则 -1，并回传冲突起始步和累计步数。第 0
-  // 步为固定初始状态，不参与判定。
-  int WorstConflictStep(const std::vector<ConvexCollisionPoly>& polys,
+  // 参考轨迹侵入碰撞多边形最深的一步，没有则 -1，并回传冲突起始步和累计步数。
+  // with_clearance 为 false 只量车身。第 0 步为固定初始状态，不参与判定。
+  int WorstConflictStep(const ConstraintObstacle& obs, bool with_clearance,
                         const std::vector<State>& X_ref,
                         double* const worst_penetration,
                         const std::vector<char>* const skip = nullptr,
@@ -453,30 +465,20 @@ class ConstraintProjection {
   };
   std::vector<StepRoadBound> step_road_;
 
-  // 余量类别，决定自车轮廓按多少外扩。
-  enum MarginClass {
-    kVehicle = 0,
-    kOcc,
-    kSmall,
-    kVulnerable,
-    kLarge,
-    kMarginClasses
-  };
-  // with_small 为 false 时静止小目标按车辆计（出口验收口径）
-  static MarginClass ClassOf(const ConstraintObstacle& obs,
-                             bool with_small = true);
-  // 各类余量的逐步自车轮廓和外接距离，用到哪类才建。
-  struct FootprintSet {
-    EgoFootprints fp[kMarginClasses];
-    double reach[kMarginClasses] = {};
-  };
-  // 按 X 的航向建 c 类轮廓，余量按 X[0] 的车速取；已建过就跳过。
-  void EnsureFootprint(MarginClass c, const std::vector<State>& X,
-                       FootprintSet* const set) const;
+  // 对该障碍物要留的余量，按起点车速 v0 取。with_small 为 false 时静止小目标按
+  // 车辆计（出口验收口径）。
+  Clearance ClearanceOf(const ConstraintObstacle& obs, double v0,
+                        bool with_small = true) const;
+  // 参考点到含余量自车轮廓最远角点的距离，剪枝用
+  double ClearanceReach(const Clearance& clr) const {
+    return EgoCollisionReach(truck_config_, clr.front, clr.lat);
+  }
 
   // 建一步的碰撞多边形。BuildCollisionPolygons 与 MaxPenetration 的补建共用。
   void BuildPolyAt(ConstraintObstacle* const obs, int i,
-                   const EgoFootprints& fp, std::vector<PolyPoint>* const body);
+                   std::vector<PolyPoint>* const body);
+  // 含余量多边形的顶点，可视化用
+  static std::vector<PolyPoint> InflatedVertices(const InflatedPoly& poly);
   // 让行时换回原始预测并重建碰撞多边形：EUDM 推演假设对方让自车，自车让行时
   // 该前提不成立。
   void UseRawPrediction(ConstraintObstacle* const obs);
@@ -533,8 +535,9 @@ class ConstraintProjection {
 
   std::vector<ConstraintObstacle> obstacles_;
 
-  // BuildCollisionPolygons 留下的逐步自车轮廓与外接距离，供补建复用。
-  FootprintSet footprints_;
+  // BuildCollisionPolygons 留下的逐步自车轮廓（纯车身）和切向，供补建复用。
+  std::vector<std::vector<PolyPoint>> ego_geo_;
+  std::vector<Position> ego_axis_;
 
   // 每步的墙。障碍物墙的退让下界取车身 + 硬间距，路沿和硬边界不退。
   std::vector<StepWalls> steps_;

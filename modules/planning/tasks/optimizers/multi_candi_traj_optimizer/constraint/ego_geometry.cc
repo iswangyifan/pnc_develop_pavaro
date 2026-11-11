@@ -78,29 +78,21 @@ double EgoCollisionReach(const pnc::TruckConfig& truck, const double lon_margin,
   return std::hypot(std::max(front, rear), lat);
 }
 
-EgoFootprints MakeEgoFootprints(const pnc::TruckConfig& truck,
-                                const std::vector<State>& X_ref,
-                                const double lon_margin,
-                                const double lat_margin) {
+std::vector<std::vector<PolyPoint>> MakeEgoFootprints(
+    const pnc::TruckConfig& truck, const std::vector<State>& X_ref) {
   const auto& cfg = truck.tractor_config();
   const double half_len = 0.5 * cfg.length();
   const double half_wid = 0.5 * cfg.width();
   const double center_offset = cfg.rear_axle_to_center();
 
-  EgoFootprints out;
-  out.full.reserve(X_ref.size());
-  out.geo.reserve(X_ref.size());
+  std::vector<std::vector<PolyPoint>> out;
+  out.reserve(X_ref.size());
   for (const auto& x : X_ref) {
     const double rear = center_offset + RearReach(truck, x(3));
-    out.full.push_back(BuildReflectedEgoFootprint(
-        x(2), half_len + lon_margin, rear + kRearClearBuffer,
-        half_wid + lat_margin, center_offset));
-    // 几何版：仅车身，用于取绕行法向和计算实际重叠
-    out.geo.push_back(BuildReflectedEgoFootprint(x(2), half_len, rear, half_wid,
-                                                 center_offset));
+    out.push_back(BuildReflectedEgoFootprint(x(2), half_len, rear, half_wid,
+                                             center_offset));
     // 这里规范化一次，Minkowski 热路径就不用对每个障碍物重复做。
-    NormalizeConvex(&out.full.back());
-    NormalizeConvex(&out.geo.back());
+    NormalizeConvex(&out.back());
   }
   return out;
 }

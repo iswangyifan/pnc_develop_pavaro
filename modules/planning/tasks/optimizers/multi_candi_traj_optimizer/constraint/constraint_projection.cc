@@ -53,6 +53,9 @@ constexpr double kUnwindSteerWheelRate = 500.0;  // deg/s
 
 // 车身到边界的最小硬间距
 constexpr double kRoadBoundsLimitBuffer = 0.3;  // m
+// 障碍物墙最多退到车身外这么远
+const Clearance kHardClearance{kRearClearBuffer, kRearClearBuffer,
+                               kRoadBoundsLimitBuffer};
 
 // 硬边界仅在此时间内越界才拒绝候选，更远的步只约束
 constexpr double kHardRejectTime = 3.0;  // s
@@ -782,7 +785,7 @@ bool ConstraintProjection::RawEdgeL(const ReferenceLine& ref_line,
 double ConstraintProjection::LonGapAt(const ConstraintObstacle& obs,
                                       const std::vector<State>& X_ref,
                                       const int step) const {
-  const auto& geo = footprints_.fp[kVehicle].geo;
+  const auto& geo = ego_geo_;
   if (static_cast<int>(geo.size()) <= step || geo[step].empty()) {
     return -std::numeric_limits<double>::infinity();
   }
@@ -967,7 +970,7 @@ double ConstraintProjection::MinGapWhenBraking(const ObsKinematics& kin,
 }
 
 int ConstraintProjection::WorstConflictStep(
-    const std::vector<ConvexCollisionPoly>& polys,
+    const ConstraintObstacle& obs, const bool with_clearance,
     const std::vector<State>& X_ref, double* const worst_penetration,
     const std::vector<char>* const skip, int* const first_step,
     int* const conflict_steps) const {
@@ -976,13 +979,16 @@ int ConstraintProjection::WorstConflictStep(
   int count = 0;
   double worst = kConflictDeadBand;
   const bool has_skip =
-      skip != nullptr && skip->size() == polys.size();
+      skip != nullptr && skip->size() == obs.geo_polys.size();
   // 从 i=1 起，i=0 为固定初始状态
   for (int i = 1; i <= horizon_; ++i) {
     if (has_skip && (*skip)[i] != 0) {
       continue;
     }
-    const double penetration = -SignedDistance(polys[i], X_ref[i].head<2>());
+    const Position p = X_ref[i].head<2>();
+    const double penetration =
+        with_clearance ? -InflatedPoly(obs, i).SignedDistance(p)
+                       : -SignedDistance(obs.geo_polys[i], p);
     if (penetration <= kConflictDeadBand) {
       continue;
     }
@@ -1061,7 +1067,7 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
   // 只量车身多边形的实际重叠，车身冲突不设时长门槛
   double worst_penetration = kConflictDeadBand;
   int worst_idx =
-      WorstConflictStep(obs.geo_polys, X_ref, &worst_penetration, nullptr,
+      WorstConflictStep(obs, false, X_ref, &worst_penetration, nullptr,
                         &out.first_step, &out.conflict_steps);
 
   // 车身不冲突时再看横向余量：足够则不处理，不足则横向避让
@@ -1077,7 +1083,7 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
       }
     }
     worst_idx =
-        WorstConflictStep(obs.collision_polys, X_ref, &crowding, &skip,
+        WorstConflictStep(obs, true, X_ref, &crowding, &skip,
                           &out.first_step, &out.conflict_steps);
     if (worst_idx < 0) {
       return out;
@@ -1499,7 +1505,6 @@ void ConstraintProjection::BuildStepConstraints(
 
   for (auto& obs : obstacles_) {
     if (obs.obstacle_ptr == nullptr ||
-        static_cast<int>(obs.collision_polys.size()) != horizon_ + 1 ||
         static_cast<int>(obs.geo_polys.size()) != horizon_ + 1) {
       continue;
     }
@@ -1702,20 +1707,20 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
 
   int guarded_steps = 0;
   for (int i = 1; i <= horizon_; ++i) {
-    const ConvexCollisionPoly& full = obs.collision_polys[i];
-    if (!full.valid) {
+    const ConvexCollisionPoly& geo = obs.geo_polys[i];
+    if (!geo.valid) {
       continue;
     }
+    // 含余量的碰撞多边形
+    const InflatedPoly full(obs, i);
     const Position p_ref = X_ref[i].head<2>();
-    if (SignedDistance(full, p_ref) > kConflictRange) {
+    if (full.SignedDistance(p_ref) > kConflictRange) {
       continue;
     }
     // 基向量取自车参考航向而非参考线切向；与路沿所用参考线系在变道、弯道中差一个
     // 航向角，AppendRoadHalfPlanes 跨系比较时需留容差。
     const Position t_ego(std::cos(X_ref[i](2)), std::sin(X_ref[i](2)));
     const Position n_ego(-t_ego(1), t_ego(0));
-    const ConvexCollisionPoly& geo =
-        obs.geo_polys[i].valid ? obs.geo_polys[i] : full;
     if (treat.guard()) {
       guarded_steps += AppendGuardPlane(i, full, geo, p_ref, n_ego) ? 1 : 0;
       continue;
@@ -1724,21 +1729,12 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     // 沿法向外扩 r 等价于支撑值加 r，斜墙可达距离按横纵分量分配。
     const double lon_reach = 0.5 * kLonDecelLimit * i * dt_ * i * dt_;
     const auto append = [&](const Position& nrm, double support) {
-      const double hard = std::abs(nrm.dot(n_ego)) * kRoadBoundsLimitBuffer +
-                          std::abs(nrm.dot(t_ego)) * kRearClearBuffer;
       const double reach = std::abs(nrm.dot(n_ego)) * lat_reach[i] +
                            std::abs(nrm.dot(t_ego)) * lon_reach;
-      const HalfPlane h = ReachableHalfPlane(nrm, support, p_ref, reach);
-      Wall wall;
-      wall.n = h.n;
-      wall.b = h.b;
-      // 下界不得超过原值：某些方向 geo + 硬间距会大于完整多边形。
-      wall.b_floor = std::min(
-          h.b,
-          ReachableHalfPlane(nrm, SupportValue(geo, nrm) + hard, p_ref, reach)
-              .b);
-      wall.obstacle = true;
-      steps_[i].fixed.push_back(wall);
+      steps_[i].fixed.push_back(ObstacleWall(
+          nrm, support,
+          SupportValue(geo, nrm) + kHardClearance.Along(nrm, t_ego, n_ego),
+          nrm.dot(p_ref), reach));
     };
 
     // 纵向墙：刹得住则停在碰撞多边形近端之前，刹不住则不再前进。只在其横向挡住
@@ -1746,9 +1742,9 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
     bool behind = false;
     if (treat.lon_wall_at(i)) {
       const double side = n_ego.dot(p_ref);
-      if (treat.lon.any_side || (side <= SupportValue(full, n_ego) &&
-                                 side >= -SupportValue(full, -n_ego))) {
-        const double rear = -SupportValue(full, -t_ego) - treat.lon.extra_gap;
+      if (treat.lon.any_side || (side <= full.Support(n_ego) &&
+                                 side >= -full.Support(-n_ego))) {
+        const double rear = -full.Support(-t_ego) - treat.lon.extra_gap;
         const double seed = t_ego.dot(p_ref);
         behind = rear >= seed - retreat[i];
         // early：退不到的步也先退，避免跟踪不减速的种子把制动拖到远端
@@ -1786,14 +1782,14 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
       }
     }
 
-    const double support = SupportValue(full, n);
+    const double support = full.Support(n);
 
     append(n, support);
     if (treat.lat.hold) {
+      const double body = SupportValue(geo, n);
+      HoldLimits lim;
       // 不比当前更近：可达量从种子算，种子靠近时近端墙会退让，这里按当前净距兜底
-      Wall& h = steps_[i].fixed.back();
-      h.b = std::max(h.b,
-                     std::min(support, SupportValue(geo, n) + hold_clear));
+      lim.floor = std::min(support, body + hold_clear);
       // 并排挤压车：墙按其当前横速外推，上限为避让上限和路沿多留层
       if (treat.lat.push_speed > 0.0 && step_bounds_ok_[i]) {
         const LateralBounds& b = step_bounds_[i];
@@ -1806,22 +1802,17 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
         const double pushed =
             support +
             treat.lat.push_speed * std::min(i * dt_, kSqueezeCloseTime);
-        h.b = std::max(h.b, std::min({pushed, n.dot(p_ref) + lat_reach[i],
-                                      n.dot(b.proj_point +
-                                            b.proj_normal * cap_l)}));
+        lim.pushed = std::min({pushed, n.dot(p_ref) + lat_reach[i],
+                               n.dot(b.proj_point + b.proj_normal * cap_l)});
       }
       // 至多保持自车当前横向位置，不被并道预测和补余量推向另一侧；并排的步净距不足
       // kClosingMinClear 时才让到该净距。
       if (treat.lat.stay && step_bounds_ok_[i]) {
         const LateralBounds& b = step_bounds_[i];
         const double stay = n.dot(b.proj_point + b.proj_normal * ego_l_);
-        const double cap =
-            behind ? stay
-                   : std::max(stay, SupportValue(geo, n) + kClosingMinClear);
-        h.b = std::min(h.b, cap);
-        h.b_floor = std::min(h.b_floor, h.b);
+        lim.cap = behind ? stay : std::max(stay, body + kClosingMinClear);
       }
-      h.hold = true;
+      ApplyHoldLimits(lim, &steps_[i].fixed.back());
       if (treat.lon_wall_at(i) || treat.lat.no_edge_extra) {
         steps_[i].no_edge_extra = true;
       }
@@ -1833,15 +1824,37 @@ void ConstraintProjection::AppendObstacleHalfPlanes(
   }
 }
 
+Wall ConstraintProjection::ObstacleWall(const Position& n, const double full,
+                                        const double hard, const double seed,
+                                        const double reach) {
+  Wall wall;
+  wall.n = n;
+  // 沿法向最多只要求离开种子 reach
+  wall.b = std::min(full, seed + reach);
+  // 下界不得超过原值：某些方向车身 + 硬间距会大于含余量的位置
+  wall.b_floor = std::min(wall.b, std::min(hard, seed + reach));
+  wall.obstacle = true;
+  return wall;
+}
+
+void ConstraintProjection::ApplyHoldLimits(const HoldLimits& lim,
+                                           Wall* const wall) {
+  wall->b = std::max(wall->b, lim.floor);
+  wall->b = std::max(wall->b, lim.pushed);
+  wall->b = std::min(wall->b, lim.cap);
+  wall->b_floor = std::min(wall->b_floor, wall->b);
+  wall->hold = true;
+}
+
 bool ConstraintProjection::AppendGuardPlane(const int step,
-                                            const ConvexCollisionPoly& full,
+                                            const InflatedPoly& full,
                                             const ConvexCollisionPoly& geo,
                                             const Position& p_ref,
                                             const Position& n_ego) {
   // 种子完全在其一侧且余量足够时才建；纵向错开的步不管
   for (const double side : {1.0, -1.0}) {
     const Position n = side * n_ego;
-    const double b = SupportValue(full, n);
+    const double b = full.Support(n);
     if (n.dot(p_ref) < b) {
       continue;
     }
@@ -2163,9 +2176,11 @@ ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
 
 void ConstraintProjection::BuildCollisionPolygons(
     const std::vector<State>& X_ref) {
-  // 车辆类总要建（纵向车距按它量），其余类有对应障碍物才建
-  footprints_ = FootprintSet();
-  EnsureFootprint(kVehicle, X_ref, &footprints_);
+  ego_geo_ = MakeEgoFootprints(truck_config_, X_ref);
+  ego_axis_.resize(X_ref.size());
+  for (size_t i = 0; i < X_ref.size(); ++i) {
+    ego_axis_[i] << std::cos(X_ref[i](2)), std::sin(X_ref[i](2));
+  }
 
   // 复用判据需比较后向伸出，预先计算
   std::vector<double> rear_reach(X_ref.size());
@@ -2175,22 +2190,19 @@ void ConstraintProjection::BuildCollisionPolygons(
 
   std::vector<PolyPoint> body;  // 逐步复用，避免每步一次堆分配
   for (auto& obs : obstacles_) {
-    obs.collision_polys.resize(horizon_ + 1);
     obs.geo_polys.resize(horizon_ + 1);
+    obs.poly_axis.assign(horizon_ + 1, Position::Zero());
     for (int i = 0; i <= horizon_; ++i) {
-      obs.collision_polys[i].Reset();
       obs.geo_polys[i].Reset();
     }
+    obs.clearance = ClearanceOf(obs, X_ref[0](3));
     if (obs.obstacle_ptr == nullptr || obs.body_local.size() < 3) {
       continue;
     }
-    const MarginClass c = ClassOf(obs);
-    EnsureFootprint(c, X_ref, &footprints_);
-    const EgoFootprints& fp = footprints_.fp[c];
 
     // 逐步剪枝半径，与 ObstacleSelector::IsRelevant 同源；超出半径的步建墙和穿透
     // 判定都用不到。
-    const double prune_r = footprints_.reach[c] + obs.circumradius +
+    const double prune_r = ClearanceReach(obs.clearance) + obs.circumradius +
                            M_SQRT2 * kConflictRange + kStepPruneDriftMargin;
     const double prune_r_sq = prune_r * prune_r;
 
@@ -2213,30 +2225,29 @@ void ConstraintProjection::BuildCollisionPolygons(
               kPolyReuseHeadingTol &&
           std::abs(rear_reach[i] - rear_reach[cached]) <
               kPolyReuseRearTol) {
-        obs.collision_polys[i] = obs.collision_polys[cached];
         obs.geo_polys[i] = obs.geo_polys[cached];
+        obs.poly_axis[i] = obs.poly_axis[cached];
         continue;
       }
-      BuildPolyAt(&obs, i, fp, &body);
+      BuildPolyAt(&obs, i, &body);
       cached = i;
     }
   }
 }
 
 void ConstraintProjection::BuildPolyAt(ConstraintObstacle* const obs,
-                                       const int i, const EgoFootprints& fp,
+                                       const int i,
                                        std::vector<PolyPoint>* const body) {
   PlaceOutlineInto(obs->body_local, obs->prediction[i](0),
                    obs->prediction[i](1), obs->prediction[i](2), body);
   // body_local 已规范化，刚体变换只会挪动最低点。
   RotateToBottomStart(body);
-  MinkowskiSumConvexInto(*body, fp.full[i], &obs->collision_polys[i]);
-  MinkowskiSumConvexInto(*body, fp.geo[i], &obs->geo_polys[i]);
+  MinkowskiSumConvexInto(*body, ego_geo_[i], &obs->geo_polys[i]);
+  obs->poly_axis[i] = ego_axis_[i];
 }
 
 void ConstraintProjection::UseRawPrediction(ConstraintObstacle* const obs) {
-  const EgoFootprints& fp = footprints_.fp[ClassOf(*obs)];
-  if (static_cast<int>(fp.full.size()) != horizon_ + 1 ||
+  if (static_cast<int>(ego_geo_.size()) != horizon_ + 1 ||
       obs->body_local.size() < 3) {
     return;
   }
@@ -2255,10 +2266,9 @@ void ConstraintProjection::UseRawPrediction(ConstraintObstacle* const obs) {
   std::vector<PolyPoint> body;
   const int last = std::min(horizon_, obs->last_step);
   for (int i = 0; i <= horizon_; ++i) {
-    obs->collision_polys[i].Reset();
     obs->geo_polys[i].Reset();
     if (i <= last) {
-      BuildPolyAt(obs, i, fp, &body);
+      BuildPolyAt(obs, i, &body);
     }
   }
 }
@@ -2319,50 +2329,26 @@ bool ConstraintProjection::IsStaticSmall(const ConstraintObstacle& obs) {
   }
 }
 
-ConstraintProjection::MarginClass ConstraintProjection::ClassOf(
-    const ConstraintObstacle& obs, const bool with_small) {
-  if (obs.obstacle_ptr != nullptr && obs.obstacle_ptr->is_occ()) {
-    return kOcc;
-  }
-  if (with_small && IsStaticSmall(obs)) {
-    return kSmall;
-  }
-  if (obs.vulnerable()) {
-    return kVulnerable;
-  }
-  return obs.large() ? kLarge : kVehicle;
-}
-
-void ConstraintProjection::EnsureFootprint(const MarginClass c,
-                                           const std::vector<State>& X,
-                                           FootprintSet* const set) const {
-  if (!set->fp[c].full.empty()) {
-    return;
-  }
+Clearance ConstraintProjection::ClearanceOf(const ConstraintObstacle& obs,
+                                            const double v0,
+                                            const bool with_small) const {
   const auto& cc = config_.constraint_config();
-  const double v = X[0](3);
-  double lon = SpeedDependentLonMargin(cc, v);
-  double lat = SpeedDependentLatMargin(cc, v);
-  switch (c) {
-    case kOcc:
-      // OCC 静止且轮廓来自感知多边形，不需要跟车距离
-      lon = kLonSafetyMarginOcc;
-      lat = kLatSafetyMarginOcc;
-      break;
-    case kSmall:
-      lat = std::max(0.0, lat - kSmallLatMarginCut);
-      break;
-    case kVulnerable:
-      lat = SpeedDependentLatMargin(cc, v, true);
-      break;
-    case kLarge:
-      lat = SpeedDependentLatMargin(cc, v, false, true);
-      break;
-    default:
-      break;
+  Clearance clr;
+  clr.front = SpeedDependentLonMargin(cc, v0);
+  clr.rear = kRearClearBuffer;
+  clr.lat = SpeedDependentLatMargin(cc, v0);
+  if (obs.obstacle_ptr != nullptr && obs.obstacle_ptr->is_occ()) {
+    // OCC 静止且轮廓来自感知多边形，不需要跟车距离
+    clr.front = kLonSafetyMarginOcc;
+    clr.lat = kLatSafetyMarginOcc;
+  } else if (with_small && IsStaticSmall(obs)) {
+    clr.lat = std::max(0.0, clr.lat - kSmallLatMarginCut);
+  } else if (obs.vulnerable()) {
+    clr.lat = SpeedDependentLatMargin(cc, v0, true);
+  } else if (obs.large()) {
+    clr.lat = SpeedDependentLatMargin(cc, v0, false, true);
   }
-  set->fp[c] = MakeEgoFootprints(truck_config_, X, lon, lat);
-  set->reach[c] = EgoCollisionReach(truck_config_, lon, lat);
+  return clr;
 }
 
 bool ConstraintProjection::IsHardRoadBoundary(
@@ -2670,33 +2656,30 @@ double ConstraintProjection::MaxPenetration(const std::vector<State>& X) {
   }
   std::vector<PolyPoint> body;
   for (auto& obs : obstacles_) {
-    if (static_cast<int>(obs.collision_polys.size()) != horizon_ + 1 ||
-        static_cast<int>(obs.geo_polys.size()) != horizon_ + 1) {
+    if (static_cast<int>(obs.geo_polys.size()) != horizon_ + 1) {
       continue;
     }
-    const MarginClass c = ClassOf(obs);
-    const EgoFootprints& fp = footprints_.fp[c];
     // 碰撞多边形在以障碍物原点为心、两者外接半径之和为半径的圆内，圆外无穿透；
     // 补建判据比剪枝半径紧（不含 √2 和漂移余量）。
-    const double reach = footprints_.reach[c] + obs.circumradius;
+    const double reach = ClearanceReach(obs.clearance) + obs.circumradius;
     const double reach_sq = reach * reach;
     // 从 i=1 起，i=0 为固定初始状态
     const int last = std::min(horizon_, obs.last_step);
     for (int i = 1; i <= last; ++i) {
-      if (!obs.collision_polys[i].valid) {
+      if (!obs.geo_polys[i].valid) {
         // 该步已被剪枝：剪枝按 X_ref，这里查的是 X_，偏差较大时仍可能触及，需补建
-        if (static_cast<int>(fp.full.size()) != horizon_ + 1 ||
+        if (static_cast<int>(ego_geo_.size()) != horizon_ + 1 ||
             obs.body_local.size() < 3 ||
             (obs.prediction[i].head<2>() - X[i].head<2>()).squaredNorm() >
                 reach_sq) {
           continue;
         }
-        BuildPolyAt(&obs, i, fp, &body);
-        if (!obs.collision_polys[i].valid) {
+        BuildPolyAt(&obs, i, &body);
+        if (!obs.geo_polys[i].valid) {
           continue;
         }
       }
-      const double d = SignedDistance(obs.collision_polys[i], X[i].head<2>());
+      const double d = InflatedPoly(obs, i).SignedDistance(X[i].head<2>());
       if (d < 0.0) {
         max_depth = std::max(max_depth, -d);
       }
@@ -2721,8 +2704,8 @@ ConstraintProjection::CheckOutputPenetration(
     }
   }
   // 自车轮廓按输出航向重建
-  FootprintSet set;
-  EnsureFootprint(kVehicle, X, &set);
+  const std::vector<std::vector<PolyPoint>> ego_geo =
+      MakeEgoFootprints(truck_config_, X);
 
   double full_max = 0.0;
   double body_max = 0.0;
@@ -2735,15 +2718,14 @@ ConstraintProjection::CheckOutputPenetration(
         static_cast<int>(obs.prediction.size()) != horizon_ + 1) {
       continue;
     }
-    const MarginClass c = ClassOf(obs, false);
-    EnsureFootprint(c, X, &set);
-    const EgoFootprints& fp = set.fp[c];
+    // 按当前预测重新取余量：让行换原始预测后，静止小目标的判定可能变
+    const Clearance clr = ClearanceOf(obs, X[0](3), false);
     const bool is_stop =
         obs.obstacle_ptr != nullptr &&
         std::find(stop_ids_.begin(), stop_ids_.end(),
                   obs.obstacle_ptr->id()) != stop_ids_.end();
     // 外接圆外无穿透，与 MaxPenetration 的补建判据同源
-    const double reach = set.reach[c] + obs.circumradius;
+    const double reach = ClearanceReach(clr) + obs.circumradius;
     const double reach_sq = reach * reach;
     const int last = std::min(horizon_, obs.last_step);
     for (int i = 1; i <= last; ++i) {
@@ -2757,12 +2739,14 @@ ConstraintProjection::CheckOutputPenetration(
       PlaceOutlineInto(obs.body_local, obs.prediction[i](0),
                        obs.prediction[i](1), obs.prediction[i](2), &body);
       RotateToBottomStart(&body);
-      MinkowskiSumConvexInto(body, fp.full[i], &poly);
+      MinkowskiSumConvexInto(body, ego_geo[i], &poly);
       if (!poly.valid) {
         continue;
       }
-      const double d_full = SignedDistance(poly, X[i].head<2>());
-      // 含余量的多边形未穿透时车身也不会，省去 geo 归并
+      const Position axis(std::cos(X[i](2)), std::sin(X[i](2)));
+      const double d_full =
+          InflatedPoly(poly, clr, axis).SignedDistance(X[i].head<2>());
+      // 含余量的多边形未穿透时车身也不会
       if (d_full >= 0.0) {
         continue;
       }
@@ -2773,10 +2757,6 @@ ConstraintProjection::CheckOutputPenetration(
       // 不让行的后方超车和远端冲突，种子已重叠的步不计
       if (obs.treatment.seed_overlap_step > 0 &&
           i >= obs.treatment.seed_overlap_step) {
-        continue;
-      }
-      MinkowskiSumConvexInto(body, fp.geo[i], &poly);
-      if (!poly.valid) {
         continue;
       }
       const double d_body = SignedDistance(poly, X[i].head<2>());
@@ -2819,11 +2799,12 @@ ConstraintProjection::GetObstacleBounds() const {
     if (obs.obstacle_ptr == nullptr) continue;
     ObstacleBoundInfo info;
     info.obstacle_id = obs.obstacle_ptr->id();
-    // Use collision_polys (Minkowski sum) for constraint visualization
-    info.polygons_per_step.reserve(obs.collision_polys.size());
-    for (const auto& poly : obs.collision_polys) {
-      if (poly.valid && !poly.vertices.empty()) {
-        info.polygons_per_step.push_back(poly.vertices);
+    // 画含余量的碰撞多边形
+    info.polygons_per_step.reserve(obs.geo_polys.size());
+    for (size_t i = 0; i < obs.geo_polys.size(); ++i) {
+      if (obs.geo_polys[i].valid && i < obs.poly_axis.size()) {
+        info.polygons_per_step.push_back(
+            InflatedVertices(InflatedPoly(obs, static_cast<int>(i))));
       } else {
         info.polygons_per_step.push_back({});
       }
@@ -2831,6 +2812,32 @@ ConstraintProjection::GetObstacleBounds() const {
     result.push_back(info);
   }
   return result;
+}
+
+std::vector<PolyPoint> ConstraintProjection::InflatedVertices(
+    const InflatedPoly& poly) {
+  std::vector<PolyPoint> out;
+  const ConvexCollisionPoly& geo = poly.geo;
+  const size_t n = geo.normals.size();
+  if (!geo.valid || n < 3) {
+    return out;
+  }
+  // 每条边外移后，相邻两边的交点即新顶点；外扩只会让边变长，不会消失
+  out.reserve(n);
+  for (size_t j = 0; j < n; ++j) {
+    const Position& a = geo.normals[(j + n - 1) % n];
+    const Position& b = geo.normals[j];
+    const double det = a(0) * b(1) - a(1) * b(0);
+    if (std::abs(det) < 1e-9) {
+      continue;
+    }
+    const double oa = geo.offsets[(j + n - 1) % n] +
+                      poly.clr.Along(a, poly.t_ego, poly.n_ego);
+    const double ob = geo.offsets[j] + poly.clr.Along(b, poly.t_ego, poly.n_ego);
+    out.emplace_back((oa * b(1) - ob * a(1)) / det,
+                     (a(0) * ob - b(0) * oa) / det);
+  }
+  return out;
 }
 
 }  // namespace planning
