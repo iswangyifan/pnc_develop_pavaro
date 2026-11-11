@@ -145,6 +145,10 @@ class TruckModelOptimizer {
     lane_cruise_to_lead_follow_switch_protection_active_ = active;
   }
 
+  void set_similar_reference_line_switch_active(const bool active) {
+    similar_reference_line_switch_active_ = active;
+  }
+
   void set_internal(const std::shared_ptr<PlanningInternal>& internal) {
     internal_ = internal;
   }
@@ -173,6 +177,8 @@ class TruckModelOptimizer {
   }
 
  private:
+  bool IsSimilarReferenceLineSwitchAllowed() const;
+
   enum class TargetGapLRateMode {
     SMOOTHSTEP,
     LUT,
@@ -451,6 +457,7 @@ class TruckModelOptimizer {
   double lane_follow_l_weight_scale_ = 1.0;
   bool reference_line_switch_protection_active_{false};
   bool lane_cruise_to_lead_follow_switch_protection_active_{false};
+  bool similar_reference_line_switch_active_{false};
   bool status_ = false;
   std::string boundary_label_;
   double cost_ = std::numeric_limits<double>::infinity();
