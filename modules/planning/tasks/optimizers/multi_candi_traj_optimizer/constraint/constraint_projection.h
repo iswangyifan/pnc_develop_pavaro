@@ -146,8 +146,8 @@ class ConstraintProjection {
   // 路宽不足车身、边界退化为一条线的步数
   int road_too_narrow_steps() const { return road_too_narrow_steps_; }
   // 种子出界、边界从第几步起被停用；没停用返回 -1。
-  int lane_dropped_step() const { return lane_dropped_step_; }
-  int road_dropped_step() const { return road_dropped_step_; }
+  int lane_dropped_step() const { return dropped_.lane; }
+  int road_dropped_step() const { return dropped_.road; }
   // 取不到可信边界（如掉头时参考线与车道近乎正交）而没建约束的步数。
   int bound_missing_steps() const { return bound_missing_steps_; }
   double worst_infeasibility() const { return worst_infeasibility_; }
@@ -391,6 +391,23 @@ class ConstraintProjection {
   // 路沿多留那层的左右边，b 须来自 RecoveredBounds。
   void ExtraEdges(int step, const LateralBounds& b, double* const lo,
                   double* const hi) const;
+  // 判绕行侧用：第 step 步参考点可到的横向区间（绝对 l），p_ref 为该步种子位置
+  void SideRange(int step, bool squeeze, const Position& p_ref,
+                 double* const lo, double* const hi) const;
+  // 横速外推的墙在 side 侧最多推到的横向位置（绝对 l）
+  double PushCap(int step, int side) const;
+
+  // 牵引车轮廓相对后轴沿道路法向的最大伸出，psi 为车身与道路的夹角
+  static void TractorLateralReach(const pnc::TruckConfig& truck, double psi,
+                                  double* const left, double* const right);
+  // 角点在 line 上的 (s, l)，以及把该处横向量换成参考点沿 n_ref 平移量的系数。
+  // 投不上或两条线在此处近乎正交返回 false。
+  static bool ProjectCorner(const ReferenceLine& line, const PolyPoint& corner,
+                            const Position& n_ref, pnc::SLPoint* const sl,
+                            double* const scale);
+  // 角点在 corner_l、横向可在 [right_l, left_l] 内时，参考点的平移区间
+  static void ShiftRange(double right_l, double left_l, double corner_l,
+                         double scale, double* const lo, double* const hi);
 
  private:
   MultiCandiTrajOptimizerConfig config_;
@@ -419,42 +436,39 @@ class ConstraintProjection {
   std::vector<std::string> slow_overtakers_;
   // 自车在本候选参考线上的横向位置，BuildStepConstraints 入口处刷新。
   double ego_l_ = 0.0;
-  Position initial_road_violation_ = Position::Zero();
-  // 起点越界中位于硬间距与多留层之间的部分，单独恢复
-  Position initial_extra_violation_ = Position::Zero();
-  // 种子逐步走过的路程和收回起点越界要走的路程；为空时按时间收回。
-  std::vector<double> recovery_s_;
-  double recovery_dist_ = 0.0;
+  // 起点已越界时的恢复量，按种子路程收回
+  struct Recovery {
+    // 起点越出路沿的量，顺序为下界 / 上界
+    Position road = Position::Zero();
+    // 其中位于硬间距与多留层之间的部分，单独恢复
+    Position extra = Position::Zero();
+    // 种子逐步走过的路程；为空时按时间收回
+    std::vector<double> s;
+    // 收回要走的路程
+    double dist = 0.0;
+  };
+  Recovery recovery_;
   // 本帧硬边界间距，按起点车速取。
   double hard_buffer_ = 0.5;
   int road_too_narrow_steps_ = 0;
   int bound_missing_steps_ = 0;
-  int lane_dropped_step_ = -1;
-  int road_dropped_step_ = -1;
-  // 种子越出避让上限的首步（两侧各一），-1 表示未越出
-  int avoid_dropped_min_step_ = -1;
-  int avoid_dropped_max_step_ = -1;
-  // 每步边界（已按上面停用避让上限），判绕行侧与路沿半平面共用；ok 为 0 表示
-  // 该步取不到。
-  std::vector<LateralBounds> step_bounds_;
-  std::vector<char> step_bounds_ok_;
+  // 种子出界后各层边界从第几步起停用，-1 为没停用
+  struct Dropped {
+    int lane = -1;
+    int road = -1;
+    // 避让上限两侧各一
+    int avoid_min = -1;
+    int avoid_max = -1;
+  };
+  Dropped dropped_;
   std::vector<std::string> stop_ids_;
 
-  // 每步横向边界，供出口验收。lo/hi 为建成路沿墙的边界（含车道限制），
-  // road_lo/road_hi 为硬路沿。
-  struct StepRoadBound {
-    Position n = Position::Zero();  // 参考线左法向
-    Position proj_point = Position::Zero();  // 参考线上的投影点
-    double lo = 0.0;                // n·x 的下界
-    double hi = 0.0;                // n·x 的上界
-    double road_lo = 0.0;
-    double road_hi = 0.0;
+  // 建成路沿墙后的每步边界，供出口验收。基类部分同时用于可视化：lo/hi 为建成
+  // 路沿墙的边界（含车道限制），road_lo/road_hi 为硬路沿，种子已出界的步
+  // has_bound 为 false，出口验收只认 road_hard 的路沿。
+  struct StepRoadBound : public StepBoundInfo {
     double avoid_lo = 0.0;
     double avoid_hi = 0.0;
-    // 该步是否建了横向边界，种子已出界的步整体停用
-    bool has_bound = false;
-    // road_lo/road_hi 是否来自地图（硬边界），出口验收只认此类
-    bool road_hard = false;
     // 建约束时种子在该步的法向投影，排查越界时与输出对比
     double seed_proj = 0.0;
     // 建约束时车身相对道路的左右伸出，用于估算输出航向下的额外伸出
@@ -463,7 +477,16 @@ class ConstraintProjection {
     double theta_road = 0.0;
     bool valid = false;
   };
-  std::vector<StepRoadBound> step_road_;
+
+  // 一步的道路数据
+  struct StepRoad {
+    // 取到了可信边界
+    bool ok = false;
+    // 各层横向区间（已按种子停用避让上限），判绕行侧与建路沿墙共用
+    LateralBounds bounds;
+    StepRoadBound built;
+  };
+  std::vector<StepRoad> road_;
 
   // 对该障碍物要留的余量，按起点车速 v0 取。with_small 为 false 时静止小目标按
   // 车辆计（出口验收口径）。
