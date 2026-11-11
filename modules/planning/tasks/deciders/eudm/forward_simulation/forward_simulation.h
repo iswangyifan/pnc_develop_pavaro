@@ -161,9 +161,10 @@ class ForwardSimulation {
   };
 
   // gap 前后车与断头/静止车压力都按动作序列算一次：gap_pressure 供 ApplyGapBasedPlanning 每步复用，保证同一动作内 10 个仿真步的放宽量恒定。
+  // action_layer：动作层号，由 SimulateOneFuture 的循环变量 ai 透传（dcp_actions[0] 为正在执行的动作，从 1 起计），供贴边 offset 层状态复位/偏置用。
   void FindGapVehicles(Frame* const frame, EudmScenario* const scenario, const DcpAction& action,
                        std::string* gap_front_id, std::string* gap_rear_id, std::string* gap_lane_id = nullptr,
-                       double* gap_pressure = nullptr);
+                       double* gap_pressure = nullptr, int action_layer = 1);
 
   // 自车车道上、自车前方、与自车横向走廊重叠的最近车辆（排除自车/行人/锥桶/领航车）。
   // ego_lane_id 由调用方传入（与本帧其余 gap 判定同一口径），不再用盒心另算一次道籍。
@@ -199,7 +200,7 @@ class ForwardSimulation {
 
   bool PropagateOneAction(std::vector<double>& dt_steps, Frame* const frame, const DcpAction& action,
                           EudmScenario* const scenario, std::vector<std::string>* front_continue_skip_ids = nullptr,
-                          bool record_platoon_collision = false);
+                          bool record_platoon_collision = false, int action_layer = 1);
 
   // Whether every layer 1..N-1 of the action sequence is the given lat/lon pair (layer 0, the ongoing action, is
   // ignored).
@@ -390,6 +391,14 @@ class ForwardSimulation {
   double gap_wait_time_ = 0.0;          // 已累计等待时长 (s)
   double gap_wait_last_stamp_ = -1.0;   // 上次处理的规划帧戳 (bag time)
   bool gap_wait_frame_blocked_ = false; // 本帧定稿的 gap 后车是否非空（改判前的领航后车或改判后的新后车都算）：非空即仍在等待，继续计时
+
+  // 贴边 offset 每层算一次 + 层间 λ 偏置（见 ApplyGapBasedPlanning）：
+  // FindGapVehicles 每动作层调一次，层号由 SimulateOneFuture 的循环变量 ai 透传（action_layer，从 1 起计）；action_layer==1 即新 future 首层，复位跨层状态，future 间完全重算。
+  int gap_layer_idx_ = 0;               // 当前 future 内的动作层号（1/2/3）
+  bool gap_step0_cache_valid_ = false;  // 本层 step0 已算出：后续 9 个仿真步无论 0/非0 直接沿用
+  double gap_step0_offset_ = 0.0;       // 本层 step0 的 lat_track_offset 结果
+  bool gap_layer1_valid_ = false;       // 第 1 层 step0 结果已记录（供层 2/3 λ 偏置）
+  double gap_layer1_offset_ = 0.0;      // 第 1 层 step0：非0=贴边等待，0=可切入（紧急豁免用各层自己的 urgent_cut_in，不跨层记录）
 };
 }  // namespace planning
 }  // namespace deepway

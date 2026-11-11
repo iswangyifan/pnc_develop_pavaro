@@ -100,11 +100,19 @@ std::shared_ptr<ReferenceLineInfo> ForwardSimulation::ReachableGapLane(const std
 
 void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const scenario, const DcpAction& action,
                                         std::string* gap_front_id, std::string* gap_rear_id, std::string* gap_lane_id,
-                                        double* gap_pressure) {
+                                        double* gap_pressure, int action_layer) {
   gap_front_id->clear();
   gap_rear_id->clear();
   
   if (gap_pressure != nullptr) *gap_pressure = 0.0;
+
+  // 贴边 offset 层状态入口：本函数每动作层调一次，层号由 SimulateOneFuture 的循环变量透传（action_layer，从 1 起）；
+  // action_layer==1 即新 future 的首个动作层，同时复位层 1 结果，future 间完全重算。
+  gap_layer_idx_ = action_layer;
+  if (action_layer <= 1) {
+    gap_layer1_valid_ = false;
+  }
+  gap_step0_cache_valid_ = false;
 
   // 当前仿真步（= 本动作序列起点）的自车轨迹点与包围盒，阻挡车查找与加塞追及判定共用。
   const auto& ego_step_pt = scenario->ego_trajectory(scenario->ego_trajectory_size() - 1);
@@ -862,18 +870,31 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
   constexpr double kEudmGapPressureUrgent = 0.3;  // 纵向压力达此饱和度才视同紧急并入；低于它只按压力放宽 gap 阈值，不绕过 offset 跨步保持
   const double pressure_lambda = 1.0 - kEudmGapPressureMaxRelax * gap_pressure;
   const double merge_lambda = 1.0 - kEudmGapMergeMaxRelax * merge_progress;
-  const double gap_lambda = pressure_lambda * merge_lambda;
   // 紧急并入（urgent cut-in）：断头路 / 前方静止阻挡车 / 离领航车过远三路压力之一达到 kEudmGapPressureUrgent，或横向进度已达 kEudmGapMergeUrgent
   const bool urgent_cut_in = gap_pressure >= kEudmGapPressureUrgent || merge_progress >= kEudmGapMergeUrgent;
 
-  // If a non-zero offset was computed in a previous step, reuse it directly.
-  // 例外：紧急并入时必须允许放宽后的 gap 判定生效，强制走完整复判 —— 复判结果变小/归零时 offset 随之更新（归零即并入目标道）。
-  if (lat_track_offset_ != 0.0 && !urgent_cut_in) {
-    *path_ptr = &target_lane_ref_line->reference_line().reference_points();
-    if (FLAGS_enable_eudm_debug_print) {
-      AINFO << "[EUDM/ForwardSim] ApplyGap: using persisted lat_track_offset_=" << lat_track_offset_;
+  // 贴边 offset 每层算一次：本动作层 step0 的完整复判结果（无论 0/非0）被后续 9 个仿真步沿用，
+  // 下个动作层的 step0 才重新计算（缓存由 FindGapVehicles 每层复位）。
+  if (gap_step0_cache_valid_) {
+    lat_track_offset_ = gap_step0_offset_;
+    if (lat_track_offset_ != 0.0) {
+      *path_ptr = &target_lane_ref_line->reference_line().reference_points();
     }
     return;
+  }
+
+  // 层间 λ 偏置：第 1 层 step0 判“进不去、贴边等待”（非0）且**本层**不紧急 → 层 2/3 判据更严（所需余量整体 ×1.1，λ 可超 1）；
+  // 第 1 层判“可切入”（0） → 层 2/3 更宽松（所需余量 ×0.9，更容易并入）；层 1 自身及其之前无偏置。
+  // 紧急豁免用各层自己算出的 urgent_cut_in（推演位姿下的本层压力/进度），不沿用层 1 的紧急态。
+  double gap_lambda = pressure_lambda * merge_lambda;
+  if (gap_layer1_valid_ && gap_layer_idx_ > 1) {
+    constexpr double kEudmGapLayerStrict = 1.1;  // 所需 gap 尺寸再 ×1.1（不设封顶）
+    constexpr double kEudmGapLayerLoose  = 0.9;  // 所需 gap 尺寸再 ×0.9
+    if (gap_layer1_offset_ != 0.0 && !urgent_cut_in) {
+      gap_lambda *= kEudmGapLayerStrict;
+    } else if (gap_layer1_offset_ == 0.0) {
+      gap_lambda *= kEudmGapLayerLoose;
+    }
   }
 
   pnc::SLPoint ego_sl_platoon;
@@ -1172,6 +1193,14 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     } else {
       // gap 判为可入（或已驶入目标道、无后车、后车已驶离）：贴边结束，回目标道中心完成并入。
       *lat_track_offset = 0.0;
+    }
+
+    // 本层 step0 结果入缓存供层内后续 9 步沿用；第 1 层结果另存为层 2/3 的 λ 偏置依据。
+    gap_step0_cache_valid_ = true;
+    gap_step0_offset_ = *lat_track_offset;
+    if (gap_layer_idx_ <= 1) {
+      gap_layer1_valid_ = true;
+      gap_layer1_offset_ = *lat_track_offset;
     }
 
     // If lat_track_offset is assigned (non-zero), switch the follow path to the target lane's reference line so that
