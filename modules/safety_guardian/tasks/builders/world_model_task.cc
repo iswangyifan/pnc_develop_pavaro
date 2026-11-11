@@ -1142,6 +1142,13 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
     chassis_state->trailer_jointed = false;
     chassis_state->ebs_vehicle_mass_kg =
         chassis.vehicle_body_info().vehicle_mass_kg();
+    chassis_state->wiper_valid = false;
+    chassis_state->wiper = 0;
+    if (chassis.has_vehicle_body_info()) {
+      const auto& body = chassis.vehicle_body_info();
+      chassis_state->wiper_valid = body.wiper_valid();
+      chassis_state->wiper = body.wiper();
+    }
     chassis_state->has_ipts_function_mode_req = false;
     chassis_state->ipts_function_mode_req = 0;
     if (chassis.has_vehicle_body_info() &&

@@ -6,8 +6,10 @@
 #define SAFETY_GUARDIAN_TASKS_RISK_DYNAMICS_VEHICLE_DRIFTING_CHECK_H_
 
 #include "common/config/safety_guardian_config.h"
+#include "common/debug/dynamics_monitor_debug.h"
 #include "common/types/ego_state.h"
 #include "tasks/risk/dynamics/dynamics_monitor_check.h"
+#include "tasks/risk/dynamics/dynamics_monitor_util.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -17,15 +19,14 @@ class VehicleDriftingCheck {
   VehicleDriftingCheck() = default;
 
   void Reset();
-  DynamicsMonitorCheckResult Check(double timestamp_sec,
-                                   const EgoState& ego_state,
-                                   const ChassisState& chassis_state,
-                                   const DynamicsMonitorConfig& config);
+  DynamicsMonitorCheckResult Check(
+      double timestamp_sec, const EgoState& ego_state,
+      const ChassisState& chassis_state, const DynamicsMonitorConfig& config,
+      DynamicsDriftingExtrasDebug* extras = nullptr);
 
  private:
   double continuous_risk_sec_ = 0.0;
-  double last_timestamp_sec_ = 0.0;
-  bool has_last_timestamp_ = false;
+  DynamicsFrameClock clock_;
 };
 
 }  // namespace safety_guardian

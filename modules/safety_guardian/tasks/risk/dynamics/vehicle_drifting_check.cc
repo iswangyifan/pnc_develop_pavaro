@@ -11,122 +11,122 @@ namespace deepway {
 namespace safety_guardian {
 namespace {
 
-double DeltaTime(double timestamp_sec, double nominal_period_sec,
-                 double max_delta_time_sec, double* last_timestamp_sec,
-                 bool* has_last_timestamp) {
-  double delta_time_sec = nominal_period_sec;
-  if (last_timestamp_sec != nullptr && has_last_timestamp != nullptr &&
-      *has_last_timestamp) {
-    const double measured_delta = timestamp_sec - *last_timestamp_sec;
-    if (std::isfinite(measured_delta) && measured_delta > 0.0 &&
-        measured_delta <= max_delta_time_sec) {
-      delta_time_sec = measured_delta;
-    }
+bool HasValidDriftingInputs(const EgoState& ego, const ChassisState& chassis,
+                            const DynamicsMonitorConfig& config) {
+  return chassis.steer_angle_valid &&
+         std::isfinite(chassis.steer_angle_rad) &&
+         std::isfinite(ego.yaw_rate) &&
+         std::isfinite(ego.lateral_acceleration_mps2) &&
+         std::isfinite(ego.speed_mps) && config.drifting_steer_ratio > 0.0 &&
+         config.drifting_wheel_base_m > 0.0;
+}
+
+double BicycleYawRateReference(double speed_mps, double steer_angle_rad,
+                               const DynamicsMonitorConfig& config) {
+  const double front_delta = steer_angle_rad / config.drifting_steer_ratio;
+  const double understeer =
+      1.0 +
+      config.drifting_understeer_coefficient * speed_mps * speed_mps;
+  return speed_mps * front_delta / (config.drifting_wheel_base_m * understeer);
+}
+
+bool IsUndersteer(double yaw_rate, double yaw_ref) {
+  const bool same_sign = yaw_rate * yaw_ref >= 0.0;
+  return same_sign && std::fabs(yaw_rate) + 1.0e-6 < std::fabs(yaw_ref);
+}
+
+void FillDriftingExtras(DynamicsDriftingExtrasDebug* extras, double yaw_ref,
+                        double yaw_err, bool understeer, bool speed_ok,
+                        bool ay_ok, bool steer_rate_ok, bool yaw_err_ok,
+                        double continuous_sec) {
+  if (extras == nullptr) {
+    return;
   }
-  if (last_timestamp_sec != nullptr) {
-    *last_timestamp_sec = timestamp_sec;
-  }
-  if (has_last_timestamp != nullptr) {
-    *has_last_timestamp = true;
-  }
-  return delta_time_sec;
+  extras->yaw_ref = yaw_ref;
+  extras->yaw_err = yaw_err;
+  extras->understeer = understeer;
+  extras->speed_ok = speed_ok;
+  extras->ay_ok = ay_ok;
+  extras->steer_rate_ok = steer_rate_ok;
+  extras->yaw_err_ok = yaw_err_ok;
+  extras->continuous_sec = continuous_sec;
 }
 
 }  // namespace
 
 void VehicleDriftingCheck::Reset() {
   continuous_risk_sec_ = 0.0;
-  last_timestamp_sec_ = 0.0;
-  has_last_timestamp_ = false;
+  clock_.Reset();
 }
 
 DynamicsMonitorCheckResult VehicleDriftingCheck::Check(
     double timestamp_sec, const EgoState& ego_state,
-    const ChassisState& chassis_state,
-    const DynamicsMonitorConfig& config) {
+    const ChassisState& chassis_state, const DynamicsMonitorConfig& config,
+    DynamicsDriftingExtrasDebug* extras) {
   DynamicsMonitorCheckResult result;
   result.target_id = "vehicle_drifting";
+
   if (!config.vehicle_drifting_enabled || !ego_state.valid ||
       !chassis_state.valid) {
     result.info = config.vehicle_drifting_enabled ? "skip=invalid_input"
                                                   : "skip=disabled";
     continuous_risk_sec_ = 0.0;
+    FillDriftingExtras(extras, 0.0, 0.0, false, false, false, false, false,
+                       0.0);
     return result;
   }
-
-  if (!chassis_state.steer_angle_valid ||
-      !std::isfinite(chassis_state.steer_angle_rad) ||
-      !std::isfinite(ego_state.yaw_rate) ||
-      !std::isfinite(ego_state.lateral_acceleration_mps2) ||
-      !std::isfinite(ego_state.speed_mps)) {
+  if (!HasValidDriftingInputs(ego_state, chassis_state, config)) {
     result.info = "skip=invalid_steer_or_yaw";
     continuous_risk_sec_ = 0.0;
+    FillDriftingExtras(extras, 0.0, 0.0, false, false, false, false, false,
+                       0.0);
     return result;
   }
 
   const double speed_kph = ego_state.speed_mps * 3.6;
   const bool speed_ok = speed_kph > config.drifting_speed_threshold_kph;
-  const double abs_ay = std::fabs(ego_state.lateral_acceleration_mps2);
-  const bool ay_ok = abs_ay > config.drifting_lat_accel_gate_mps2;
+  const bool ay_ok = std::fabs(ego_state.lateral_acceleration_mps2) >
+                     config.drifting_lat_accel_gate_mps2;
 
-  // Chassis steer_angle_speed is treated as deg/s by EAES / old monitor.
-  const double steer_rate_degps =
+  const double steer_rate_radps =
       chassis_state.steer_angle_speed_valid
           ? std::fabs(chassis_state.steer_angle_speed_radps)
           : 0.0;
   const bool steer_rate_ok =
       !chassis_state.steer_angle_speed_valid ||
-      steer_rate_degps <= config.drifting_max_steer_rate_degps;
+      steer_rate_radps <= config.drifting_max_steer_rate_radps;
 
-  const double delta_time_sec =
-      DeltaTime(timestamp_sec, config.dynamics_nominal_period_sec,
-                config.dynamics_max_delta_time_sec, &last_timestamp_sec_,
-                &has_last_timestamp_);
-  const double front_delta =
-      chassis_state.steer_angle_rad / config.drifting_steer_ratio;
-  const double yaw_rate_reference =
-      ego_state.speed_mps * front_delta /
-      (config.drifting_wheel_base_m *
-       (1.0 + config.drifting_understeer_coefficient *
-                  ego_state.speed_mps * ego_state.speed_mps));
-  const double yaw_rate_error = ego_state.yaw_rate - yaw_rate_reference;
-  const double abs_err = std::fabs(yaw_rate_error);
-  const bool abs_err_ok = abs_err > config.drifting_yaw_rate_threshold;
-  const bool same_sign =
-      ego_state.yaw_rate * yaw_rate_reference >= 0.0;
-  const bool understeer =
-      same_sign &&
-      std::fabs(ego_state.yaw_rate) + 1.0e-6 < std::fabs(yaw_rate_reference);
-  const bool yaw_err_ok = abs_err_ok && !understeer;
-  const bool raw_hit =
-      speed_ok && ay_ok && steer_rate_ok && yaw_err_ok;
+  const double yaw_ref = BicycleYawRateReference(
+      ego_state.speed_mps, chassis_state.steer_angle_rad, config);
+  const double yaw_err = ego_state.yaw_rate - yaw_ref;
+  const double abs_err = std::fabs(yaw_err);
+  const bool understeer = IsUndersteer(ego_state.yaw_rate, yaw_ref);
+  const bool yaw_err_ok =
+      abs_err > config.drifting_yaw_rate_threshold && !understeer;
+  const bool raw_hit = speed_ok && ay_ok && steer_rate_ok && yaw_err_ok;
 
-  if (raw_hit) {
-    continuous_risk_sec_ += delta_time_sec;
-  } else {
-    continuous_risk_sec_ = 0.0;
-  }
+  const double dt = clock_.Advance(timestamp_sec, config);
+  continuous_risk_sec_ = raw_hit ? continuous_risk_sec_ + dt : 0.0;
 
   std::ostringstream info;
   info << "speed_ok=" << speed_ok << " ay_ok=" << ay_ok
-       << " steer_rate_ok=" << steer_rate_ok << " abs_err_ok=" << abs_err_ok
+       << " steer_rate_ok=" << steer_rate_ok
+       << " abs_err_ok=" << (abs_err > config.drifting_yaw_rate_threshold)
        << " understeer=" << understeer << " yaw_err_ok=" << yaw_err_ok
-       << " spd_kph=" << speed_kph << " ay=" << ego_state.lateral_acceleration_mps2
-       << " yaw=" << ego_state.yaw_rate << " yaw_ref=" << yaw_rate_reference
-       << " yaw_err=" << yaw_rate_error << " abs_err=" << abs_err
+       << " spd_kph=" << speed_kph
+       << " ay=" << ego_state.lateral_acceleration_mps2
+       << " yaw=" << ego_state.yaw_rate << " yaw_ref=" << yaw_ref
+       << " yaw_err=" << yaw_err << " abs_err=" << abs_err
        << " steer=" << chassis_state.steer_angle_rad
-       << " steer_rate_dps=" << steer_rate_degps
+       << " steer_rate_radps=" << steer_rate_radps
        << " continuous_sec=" << continuous_risk_sec_;
   result.info = info.str();
+  FillDriftingExtras(extras, yaw_ref, yaw_err, understeer, speed_ok, ay_ok,
+                     steer_rate_ok, yaw_err_ok, continuous_risk_sec_);
 
   if (continuous_risk_sec_ > config.drifting_timer_sec) {
-    result.triggered = true;
-    result.code = "VEHICLE_DRIFTING";
-    result.metric_name = "yaw_rate_error";
-    result.metric = yaw_rate_error;
-    result.metric_unit = "rad/s";
-    result.duration_sec = continuous_risk_sec_;
-    result.reason = result.info;
+    FillTriggeredResult(&result, "VEHICLE_DRIFTING", "yaw_rate_error", yaw_err,
+                        "rad/s", continuous_risk_sec_);
   }
   return result;
 }

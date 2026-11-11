@@ -346,19 +346,24 @@ struct EgoGeometryConfig {
 // ---------------------------------------------------------------------------
 
 struct PlanningTrajectorySanityConfig {
-  // When enabled, checks still require IsHnpStatusReady (CONTROL/MRM).
   bool enabled = true;
   double topic_timeout_sec = 1.0;
+  // A: only evaluate input channel in HNP_CONTROL; skip for this long after enter.
+  double input_hnp_control_grace_sec = 3.0;
+  // A: consecutive miss frames before lighting trajectory_sanity_warn.
+  std::size_t input_missing_consecutive_frames = 2;
+  // C: empty / too few points + non-finite + t/s non-monotonic.
   std::size_t min_trajectory_point_count = 2;
-  double min_trajectory_horizon_sec = 0.5;
-  double max_time_gap_sec = 0.5;
-  double max_distance_gap_m = 20.0;
-  double max_speed_mps = 45.0;
-  double min_speed_mps = -0.1;
-  double max_abs_accel_mps2 = 8.0;
-  double max_abs_kappa = 0.25;
   double min_delta_s = -0.2;
   double min_delta_time_sec = -1.0e-3;
+  // Shared by planning_path_collision timed sampling (not a C alarm gate).
+  double max_time_gap_sec = 0.5;
+  // D: ego plan vs lead_reference_line lateral consistency (platoon follow only).
+  bool lead_follow_consistency_enabled = true;
+  double lead_follow_max_lateral_offset_m = 1.75;
+  double lead_follow_sample_s_min_m = 5.0;
+  double lead_follow_sample_s_max_m = 40.0;
+  std::size_t lead_follow_consecutive_frames = 2;
 };
 
 // One sway OR-channel: signed scalar half-cycle + peak-to-peak gates.
@@ -668,26 +673,43 @@ struct DynamicsMonitorConfig {
   bool insufficient_braking_enabled = true;
   // Ego speed must be strictly above this to fire.
   double insufficient_braking_min_speed_mps = 1.0;
-  double vehicle_mass_diff_threshold_kg = 60000.0;
-  double vehicle_mass_estimated_skip_timer_sec = 600.0;
-  double insufficient_braking_skip_timer_sec = 300.0;
+  // A: brake tracking (a_cmd vs localization ax). Intent gate: a_cmd <= this.
+  double braking_tracking_intent_mps2 = -0.8;
+  double braking_tracking_margin_mps2 = 0.5;
+  double braking_tracking_hold_sec = 1.0;
+  // C: alert only if control_mass - ebs_mass > this (ebs much lighter).
+  // Reverse (ebs heavier) does not alert. Default 6t; skip if either mass is 0.
+  double vehicle_mass_diff_threshold_kg = 6000.0;
+  double mass_diff_hold_sec = 10.0;
+  // C: after one mass_diff alert, suppress re-alert until this interval
+  // elapses (even if the mass gap stays above threshold). <=0 disables.
+  double mass_diff_alarm_interval_sec = 30.0;
+  // C warmup before mass compare (mass identification settle).
+  double vehicle_mass_estimated_skip_timer_sec = 60.0;
+  // Legacy alias for mass_diff_hold_sec (loader still accepts this key).
+  double insufficient_braking_skip_timer_sec = 10.0;
   double control_mass_min_kg = 11000.0;
   double control_mass_max_kg = 50000.0;
   double dynamics_nominal_period_sec = 0.1;
   double dynamics_max_delta_time_sec = 1.0;
   // Ego speed must be strictly above this to fire.
   double slip_rate_min_speed_mps = 1.0;
-  double front_left_slip_rate_threshold = 0.15;
-  double front_right_slip_rate_threshold = 0.15;
-  double rear_left_slip_rate_threshold = 0.15;
-  double rear_right_slip_rate_threshold = 0.15;
-  std::size_t front_left_slip_count_threshold = 5;
-  std::size_t front_right_slip_count_threshold = 5;
-  std::size_t rear_left_slip_count_threshold = 5;
-  std::size_t rear_right_slip_count_threshold = 5;
-  double vehicle_ltr_threshold = 0.5;
-  double vehicle_rollover_timer_sec = 0.2;
+  // Shared |slip| rate threshold for all corners; any corner OR. Default 20%.
+  double slip_rate_threshold = 0.20;
+  // Shared consecutive-frame count for all corners (and wiper boost).
+  std::size_t slip_count_threshold = 5;
+  // High-speed wiper sensitivity boost (not a standalone trigger).
+  double slippery_boost_slip_rate_threshold = 0.10;
+  std::size_t slippery_boost_slip_count_threshold = 5;
+  double slippery_wiper_boost_hold_sec = 30.0;
+  uint32_t slippery_wiper_status_code = 6;
+  double vehicle_ltr_threshold = 0.4;
+  // Empty-load CoM height; used as fallback when mass unavailable.
   double rollover_center_of_mass_height_m = 1.878;
+  double rollover_com_height_full_m = 2.08;
+  // Mass anchors for linear CoM interpolation (kg).
+  double rollover_mass_empty_kg = 20000.0;
+  double rollover_mass_full_kg = 48000.0;
   double rollover_track_width_m = 1.97;
   double gravity_mps2 = 9.8;
   // Ego speed must be strictly above this to fire.
@@ -695,13 +717,15 @@ struct DynamicsMonitorConfig {
   double rollover_min_yaw_rate_radps = 0.05;
   std::size_t rollover_consecutive_frames = 2;
   double drifting_speed_threshold_kph = 15.0;
-  double drifting_lat_accel_gate_mps2 = 3.0;
-  double drifting_max_steer_rate_degps = 200.0;
+  double drifting_lat_accel_gate_mps2 = 4.0;
+  // Chassis steer_angle_speed is rad/s (same as hard-steering check).
+  double drifting_max_steer_rate_radps = 2.0;
   double drifting_wheel_base_m = 5.0;
-  double drifting_steer_ratio = 1423.9;
+  // Handwheel rad / front-wheel rad; injected from truck_config when present.
+  double drifting_steer_ratio = 24.85;
   double drifting_understeer_coefficient = 0.04;
-  double drifting_yaw_rate_threshold = 0.4;
-  double drifting_timer_sec = 0.8;
+  double drifting_yaw_rate_threshold = 0.6;
+  double drifting_timer_sec = 1.5;
 };
 
 struct PredictionObstacleCollisionConfig {

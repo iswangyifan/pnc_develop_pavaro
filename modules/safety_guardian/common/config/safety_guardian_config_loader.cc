@@ -1010,37 +1010,17 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &planning.topic_timeout_sec, line_num,
                        error_message);
   }
+  if (key == "planning.input_hnp_control_grace_sec") {
+    return ApplyDouble(key, value, &planning.input_hnp_control_grace_sec,
+                       line_num, error_message);
+  }
+  if (key == "planning.input_missing_consecutive_frames") {
+    return ApplySize(key, value, &planning.input_missing_consecutive_frames,
+                     line_num, error_message);
+  }
   if (key == "planning.min_trajectory_point_count") {
     return ApplySize(key, value, &planning.min_trajectory_point_count, line_num,
                      error_message);
-  }
-  if (key == "planning.min_trajectory_horizon_sec") {
-    return ApplyDouble(key, value, &planning.min_trajectory_horizon_sec,
-                       line_num, error_message);
-  }
-  if (key == "planning.max_time_gap_sec") {
-    return ApplyDouble(key, value, &planning.max_time_gap_sec, line_num,
-                       error_message);
-  }
-  if (key == "planning.max_distance_gap_m") {
-    return ApplyDouble(key, value, &planning.max_distance_gap_m, line_num,
-                       error_message);
-  }
-  if (key == "planning.max_speed_mps") {
-    return ApplyDouble(key, value, &planning.max_speed_mps, line_num,
-                       error_message);
-  }
-  if (key == "planning.min_speed_mps") {
-    return ApplyDouble(key, value, &planning.min_speed_mps, line_num,
-                       error_message);
-  }
-  if (key == "planning.max_abs_accel_mps2") {
-    return ApplyDouble(key, value, &planning.max_abs_accel_mps2, line_num,
-                       error_message);
-  }
-  if (key == "planning.max_abs_kappa") {
-    return ApplyDouble(key, value, &planning.max_abs_kappa, line_num,
-                       error_message);
   }
   if (key == "planning.min_delta_s") {
     return ApplyDouble(key, value, &planning.min_delta_s, line_num,
@@ -1049,6 +1029,30 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "planning.min_delta_time_sec") {
     return ApplyDouble(key, value, &planning.min_delta_time_sec, line_num,
                        error_message);
+  }
+  if (key == "planning.max_time_gap_sec") {
+    return ApplyDouble(key, value, &planning.max_time_gap_sec, line_num,
+                       error_message);
+  }
+  if (key == "planning.lead_follow_consistency_enabled") {
+    return ApplyBool(key, value, &planning.lead_follow_consistency_enabled,
+                     line_num, error_message);
+  }
+  if (key == "planning.lead_follow_max_lateral_offset_m") {
+    return ApplyDouble(key, value, &planning.lead_follow_max_lateral_offset_m,
+                       line_num, error_message);
+  }
+  if (key == "planning.lead_follow_sample_s_min_m") {
+    return ApplyDouble(key, value, &planning.lead_follow_sample_s_min_m,
+                       line_num, error_message);
+  }
+  if (key == "planning.lead_follow_sample_s_max_m") {
+    return ApplyDouble(key, value, &planning.lead_follow_sample_s_max_m,
+                       line_num, error_message);
+  }
+  if (key == "planning.lead_follow_consecutive_frames") {
+    return ApplySize(key, value, &planning.lead_follow_consecutive_frames,
+                     line_num, error_message);
   }
 
   auto &lane_deviation = config->lane_deviation;
@@ -1590,6 +1594,35 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &dynamics_monitor.insufficient_braking_min_speed_mps,
                        line_num, error_message);
   }
+  if (key == "dynamics_monitor.braking_tracking_intent_mps2") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.braking_tracking_intent_mps2,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.braking_tracking_margin_mps2") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.braking_tracking_margin_mps2,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.braking_tracking_hold_sec") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.braking_tracking_hold_sec, line_num,
+                       error_message);
+  }
+  if (key == "dynamics_monitor.mass_diff_hold_sec") {
+    if (!ApplyDouble(key, value, &dynamics_monitor.mass_diff_hold_sec,
+                     line_num, error_message)) {
+      return false;
+    }
+    dynamics_monitor.insufficient_braking_skip_timer_sec =
+        dynamics_monitor.mass_diff_hold_sec;
+    return true;
+  }
+  if (key == "dynamics_monitor.mass_diff_alarm_interval_sec") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.mass_diff_alarm_interval_sec,
+                       line_num, error_message);
+  }
   if (key == "dynamics_monitor.vehicle_mass_diff_threshold_kg") {
     return ApplyDouble(key, value,
                        &dynamics_monitor.vehicle_mass_diff_threshold_kg,
@@ -1601,9 +1634,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         line_num, error_message);
   }
   if (key == "dynamics_monitor.insufficient_braking_skip_timer_sec") {
-    return ApplyDouble(key, value,
-                       &dynamics_monitor.insufficient_braking_skip_timer_sec,
-                       line_num, error_message);
+    if (!ApplyDouble(key, value,
+                     &dynamics_monitor.insufficient_braking_skip_timer_sec,
+                     line_num, error_message)) {
+      return false;
+    }
+    dynamics_monitor.mass_diff_hold_sec =
+        dynamics_monitor.insufficient_braking_skip_timer_sec;
+    return true;
   }
   if (key == "dynamics_monitor.control_mass_min_kg") {
     return ApplyDouble(key, value, &dynamics_monitor.control_mass_min_kg,
@@ -1627,57 +1665,67 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &dynamics_monitor.slip_rate_min_speed_mps,
                        line_num, error_message);
   }
-  if (key == "dynamics_monitor.front_left_slip_rate_threshold") {
-    return ApplyDouble(key, value,
-                       &dynamics_monitor.front_left_slip_rate_threshold,
+  if (key == "dynamics_monitor.slip_rate_threshold" ||
+      key == "dynamics_monitor.front_left_slip_rate_threshold" ||
+      key == "dynamics_monitor.front_right_slip_rate_threshold" ||
+      key == "dynamics_monitor.rear_left_slip_rate_threshold" ||
+      key == "dynamics_monitor.rear_right_slip_rate_threshold") {
+    // Legacy per-corner rate keys map to the shared threshold.
+    return ApplyDouble(key, value, &dynamics_monitor.slip_rate_threshold,
                        line_num, error_message);
   }
-  if (key == "dynamics_monitor.front_right_slip_rate_threshold") {
-    return ApplyDouble(key, value,
-                       &dynamics_monitor.front_right_slip_rate_threshold,
-                       line_num, error_message);
-  }
-  if (key == "dynamics_monitor.rear_left_slip_rate_threshold") {
-    return ApplyDouble(key, value,
-                       &dynamics_monitor.rear_left_slip_rate_threshold,
-                       line_num, error_message);
-  }
-  if (key == "dynamics_monitor.rear_right_slip_rate_threshold") {
-    return ApplyDouble(key, value,
-                       &dynamics_monitor.rear_right_slip_rate_threshold,
-                       line_num, error_message);
-  }
-  if (key == "dynamics_monitor.front_left_slip_count_threshold") {
-    return ApplySize(key, value,
-                     &dynamics_monitor.front_left_slip_count_threshold,
+  if (key == "dynamics_monitor.slip_count_threshold" ||
+      key == "dynamics_monitor.front_left_slip_count_threshold" ||
+      key == "dynamics_monitor.front_right_slip_count_threshold" ||
+      key == "dynamics_monitor.rear_left_slip_count_threshold" ||
+      key == "dynamics_monitor.rear_right_slip_count_threshold") {
+    // Legacy per-corner count keys map to the shared threshold.
+    return ApplySize(key, value, &dynamics_monitor.slip_count_threshold,
                      line_num, error_message);
   }
-  if (key == "dynamics_monitor.front_right_slip_count_threshold") {
+  if (key == "dynamics_monitor.slippery_boost_slip_rate_threshold") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.slippery_boost_slip_rate_threshold,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.slippery_boost_slip_count_threshold") {
     return ApplySize(key, value,
-                     &dynamics_monitor.front_right_slip_count_threshold,
+                     &dynamics_monitor.slippery_boost_slip_count_threshold,
                      line_num, error_message);
   }
-  if (key == "dynamics_monitor.rear_left_slip_count_threshold") {
-    return ApplySize(key, value,
-                     &dynamics_monitor.rear_left_slip_count_threshold, line_num,
-                     error_message);
+  if (key == "dynamics_monitor.slippery_wiper_boost_hold_sec") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.slippery_wiper_boost_hold_sec,
+                       line_num, error_message);
   }
-  if (key == "dynamics_monitor.rear_right_slip_count_threshold") {
-    return ApplySize(key, value,
-                     &dynamics_monitor.rear_right_slip_count_threshold,
-                     line_num, error_message);
+  if (key == "dynamics_monitor.slippery_wiper_status_code") {
+    std::size_t code = 0;
+    if (!ApplySize(key, value, &code, line_num, error_message)) {
+      return false;
+    }
+    dynamics_monitor.slippery_wiper_status_code = static_cast<uint32_t>(code);
+    return true;
   }
   if (key == "dynamics_monitor.vehicle_ltr_threshold") {
     return ApplyDouble(key, value, &dynamics_monitor.vehicle_ltr_threshold,
                        line_num, error_message);
   }
-  if (key == "dynamics_monitor.vehicle_rollover_timer_sec") {
-    return ApplyDouble(key, value, &dynamics_monitor.vehicle_rollover_timer_sec,
-                       line_num, error_message);
-  }
   if (key == "dynamics_monitor.rollover_center_of_mass_height_m") {
     return ApplyDouble(key, value,
                        &dynamics_monitor.rollover_center_of_mass_height_m,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.rollover_com_height_full_m") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.rollover_com_height_full_m, line_num,
+                       error_message);
+  }
+  if (key == "dynamics_monitor.rollover_mass_empty_kg") {
+    return ApplyDouble(key, value, &dynamics_monitor.rollover_mass_empty_kg,
+                       line_num, error_message);
+  }
+  if (key == "dynamics_monitor.rollover_mass_full_kg") {
+    return ApplyDouble(key, value, &dynamics_monitor.rollover_mass_full_kg,
                        line_num, error_message);
   }
   if (key == "dynamics_monitor.rollover_track_width_m") {
@@ -1718,10 +1766,19 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &dynamics_monitor.drifting_lat_accel_gate_mps2, line_num,
                        error_message);
   }
-  if (key == "dynamics_monitor.drifting_max_steer_rate_degps") {
+  if (key == "dynamics_monitor.drifting_max_steer_rate_radps") {
     return ApplyDouble(key, value,
-                       &dynamics_monitor.drifting_max_steer_rate_degps,
+                       &dynamics_monitor.drifting_max_steer_rate_radps,
                        line_num, error_message);
+  }
+  if (key == "dynamics_monitor.drifting_max_steer_rate_degps") {
+    // Legacy key: convert deg/s → rad/s once.
+    double degps = 0.0;
+    if (!ApplyDouble(key, value, &degps, line_num, error_message)) {
+      return false;
+    }
+    dynamics_monitor.drifting_max_steer_rate_radps = degps * M_PI / 180.0;
+    return true;
   }
   if (key == "dynamics_monitor.drifting_wheel_base_m") {
     return ApplyDouble(key, value, &dynamics_monitor.drifting_wheel_base_m,
@@ -2904,6 +2961,11 @@ void ApplyTruckConfigGeometry(SafetyGuardianConfig* config) {
       truck.tractor_config().wheel_base() > 0.0) {
     config->dynamics_monitor.drifting_wheel_base_m =
         truck.tractor_config().wheel_base();
+  }
+  if (truck.tractor_config().has_steer_ratio() &&
+      truck.tractor_config().steer_ratio() > 0.0) {
+    config->dynamics_monitor.drifting_steer_ratio =
+        truck.tractor_config().steer_ratio();
   }
 
   AINFO << "truck_config geometry tractor front="

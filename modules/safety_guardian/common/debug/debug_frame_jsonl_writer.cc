@@ -757,6 +757,196 @@ void WriteRoadDepartureDebug(const RoadDepartureDebug& debug,
           << (debug.current_body_hit ? "true" : "false") << "}";
 }
 
+void WriteDynamicsChannelDebug(const DynamicsChannelDebug& channel,
+                               std::ostream* output) {
+  *output << "{\"enabled\":" << (channel.enabled ? "true" : "false")
+          << ",\"triggered\":" << (channel.triggered ? "true" : "false")
+          << ",\"held\":" << (channel.held ? "true" : "false") << ",\"code\":\""
+          << JsonEscape(channel.code) << "\",\"metric_name\":\""
+          << JsonEscape(channel.metric_name) << "\",\"metric\":";
+  WriteNumber(channel.metric, output);
+  *output << ",\"metric_unit\":\"" << JsonEscape(channel.metric_unit)
+          << "\",\"duration_sec\":";
+  WriteNumber(channel.duration_sec, output);
+  *output << ",\"info\":\"" << JsonEscape(channel.info) << "\"}";
+}
+
+void WriteTrajectorySanityChannelDebug(
+    const TrajectorySanityChannelDebug& channel, std::ostream* output) {
+  *output << "{\"enabled\":" << (channel.enabled ? "true" : "false")
+          << ",\"evaluated\":" << (channel.evaluated ? "true" : "false")
+          << ",\"triggered\":" << (channel.triggered ? "true" : "false")
+          << ",\"code\":\"" << JsonEscape(channel.code) << "\",\"reason\":\""
+          << JsonEscape(channel.reason) << "\",\"info\":\""
+          << JsonEscape(channel.info) << "\"}";
+}
+
+void WriteTrajectorySanityDebug(const TrajectorySanityDebug& debug,
+                                std::ostream* output) {
+  *output << "{\"enabled\":" << (debug.enabled ? "true" : "false")
+          << ",\"warn_active\":" << (debug.warn_active ? "true" : "false")
+          << ",\"input\":{\"channel\":";
+  WriteTrajectorySanityChannelDebug(debug.input.channel, output);
+  *output << ",\"hnp_control\":" << (debug.input.hnp_control ? "true" : "false")
+          << ",\"grace_active\":"
+          << (debug.input.grace_active ? "true" : "false")
+          << ",\"grace_remain_sec\":";
+  WriteNumber(debug.input.grace_remain_sec, output);
+  *output << ",\"planning_fresh\":"
+          << (debug.input.planning_fresh ? "true" : "false")
+          << ",\"has_message\":"
+          << (debug.input.has_message ? "true" : "false")
+          << ",\"has_behavior\":"
+          << (debug.input.has_behavior ? "true" : "false")
+          << ",\"miss_streak\":" << debug.input.miss_streak
+          << ",\"miss_required\":" << debug.input.miss_required << "}"
+          << ",\"geometry\":{\"channel\":";
+  WriteTrajectorySanityChannelDebug(debug.geometry.channel, output);
+  *output << ",\"point_count\":" << debug.geometry.point_count
+          << ",\"non_finite\":"
+          << (debug.geometry.non_finite ? "true" : "false")
+          << ",\"time_not_monotonic\":"
+          << (debug.geometry.time_not_monotonic ? "true" : "false")
+          << ",\"s_not_monotonic\":"
+          << (debug.geometry.s_not_monotonic ? "true" : "false")
+          << ",\"horizon_time_sec\":";
+  WriteNumber(debug.geometry.horizon_time_sec, output);
+  *output << ",\"max_time_gap_sec\":";
+  WriteNumber(debug.geometry.max_time_gap_sec, output);
+  *output << ",\"max_distance_gap_m\":";
+  WriteNumber(debug.geometry.max_distance_gap_m, output);
+  *output << ",\"max_speed_mps\":";
+  WriteNumber(debug.geometry.max_speed_mps, output);
+  *output << ",\"min_speed_mps\":";
+  WriteNumber(debug.geometry.min_speed_mps, output);
+  *output << ",\"max_abs_accel_mps2\":";
+  WriteNumber(debug.geometry.max_abs_accel_mps2, output);
+  *output << ",\"max_abs_kappa\":";
+  WriteNumber(debug.geometry.max_abs_kappa, output);
+  *output << "}"
+          << ",\"lead_follow\":{\"channel\":";
+  WriteTrajectorySanityChannelDebug(debug.lead_follow.channel, output);
+  *output << ",\"platoon_follow_mode\":"
+          << (debug.lead_follow.platoon_follow_mode ? "true" : "false")
+          << ",\"follow_id_ok\":"
+          << (debug.lead_follow.follow_id_ok ? "true" : "false")
+          << ",\"has_lead_ref\":"
+          << (debug.lead_follow.has_lead_ref ? "true" : "false")
+          << ",\"suppress_deviation_side\":"
+          << (debug.lead_follow.suppress_deviation_side ? "true" : "false")
+          << ",\"deviation_source\":\""
+          << JsonEscape(debug.lead_follow.deviation_source)
+          << "\",\"suppress_safety_steering\":"
+          << (debug.lead_follow.suppress_safety_steering ? "true" : "false")
+          << ",\"max_abs_l_m\":";
+  WriteNumber(debug.lead_follow.max_abs_l_m, output);
+  *output << ",\"l_thresh_m\":";
+  WriteNumber(debug.lead_follow.l_thresh_m, output);
+  *output << ",\"streak\":" << debug.lead_follow.streak
+          << ",\"required\":" << debug.lead_follow.required << "}}";
+}
+
+void WriteDynamicsMonitorDebug(const DynamicsMonitorDebug& debug,
+                               std::ostream* output) {
+  *output << "{\"enabled\":" << (debug.enabled ? "true" : "false")
+          << ",\"chassis\":{\"valid\":"
+          << (debug.chassis.valid ? "true" : "false")
+          << ",\"fl_valid\":"
+          << (debug.chassis.front_left_wheel_speed_valid ? "true" : "false")
+          << ",\"fr_valid\":"
+          << (debug.chassis.front_right_wheel_speed_valid ? "true" : "false")
+          << ",\"rl_valid\":"
+          << (debug.chassis.rear_left_wheel_speed_valid ? "true" : "false")
+          << ",\"rr_valid\":"
+          << (debug.chassis.rear_right_wheel_speed_valid ? "true" : "false")
+          << ",\"fl_kph\":";
+  WriteNumber(debug.chassis.front_left_wheel_speed_kph, output);
+  *output << ",\"fr_kph\":";
+  WriteNumber(debug.chassis.front_right_wheel_speed_kph, output);
+  *output << ",\"rl_kph\":";
+  WriteNumber(debug.chassis.rear_left_wheel_speed_kph, output);
+  *output << ",\"rr_kph\":";
+  WriteNumber(debug.chassis.rear_right_wheel_speed_kph, output);
+  *output << ",\"steer_valid\":"
+          << (debug.chassis.steer_angle_valid ? "true" : "false")
+          << ",\"steer_rad\":";
+  WriteNumber(debug.chassis.steer_angle_rad, output);
+  *output << ",\"steer_rate_valid\":"
+          << (debug.chassis.steer_angle_speed_valid ? "true" : "false")
+          << ",\"steer_rate_radps\":";
+  WriteNumber(debug.chassis.steer_angle_speed_radps, output);
+  *output << ",\"wiper_valid\":"
+          << (debug.chassis.wiper_valid ? "true" : "false")
+          << ",\"wiper\":" << debug.chassis.wiper << "}"
+          << ",\"ego\":{\"valid\":" << (debug.ego.valid ? "true" : "false")
+          << ",\"speed_mps\":";
+  WriteNumber(debug.ego.speed_mps, output);
+  *output << ",\"ay_mps2\":";
+  WriteNumber(debug.ego.ay_mps2, output);
+  *output << ",\"yaw_rate_radps\":";
+  WriteNumber(debug.ego.yaw_rate_radps, output);
+  *output << "}"
+          << ",\"slippery\":";
+  WriteDynamicsChannelDebug(debug.slippery, output);
+  *output << ",\"rollover\":";
+  WriteDynamicsChannelDebug(debug.rollover, output);
+  *output << ",\"drifting\":";
+  WriteDynamicsChannelDebug(debug.drifting, output);
+  *output << ",\"braking\":";
+  WriteDynamicsChannelDebug(debug.braking, output);
+  *output << ",\"rollover_extras\":{\"ltr\":";
+  WriteNumber(debug.rollover_extras.ltr, output);
+  *output << ",\"com_height_m\":";
+  WriteNumber(debug.rollover_extras.com_height_m, output);
+  *output << ",\"mass_kg\":";
+  WriteNumber(debug.rollover_extras.mass_kg, output);
+  *output << ",\"mass_src\":\"" << JsonEscape(debug.rollover_extras.mass_src)
+          << "\",\"hit_frames\":" << debug.rollover_extras.hit_frames
+          << ",\"required_frames\":" << debug.rollover_extras.required_frames
+          << ",\"speed_ok\":"
+          << (debug.rollover_extras.speed_ok ? "true" : "false")
+          << ",\"yaw_ok\":"
+          << (debug.rollover_extras.yaw_ok ? "true" : "false") << "}"
+          << ",\"drifting_extras\":{\"yaw_ref\":";
+  WriteNumber(debug.drifting_extras.yaw_ref, output);
+  *output << ",\"yaw_err\":";
+  WriteNumber(debug.drifting_extras.yaw_err, output);
+  *output << ",\"understeer\":"
+          << (debug.drifting_extras.understeer ? "true" : "false")
+          << ",\"speed_ok\":"
+          << (debug.drifting_extras.speed_ok ? "true" : "false")
+          << ",\"ay_ok\":" << (debug.drifting_extras.ay_ok ? "true" : "false")
+          << ",\"steer_rate_ok\":"
+          << (debug.drifting_extras.steer_rate_ok ? "true" : "false")
+          << ",\"yaw_err_ok\":"
+          << (debug.drifting_extras.yaw_err_ok ? "true" : "false")
+          << ",\"continuous_sec\":";
+  WriteNumber(debug.drifting_extras.continuous_sec, output);
+  *output << "}"
+          << ",\"slippery_extras\":{\"vehicle_speed_kph\":";
+  WriteNumber(debug.slippery_extras.vehicle_speed_kph, output);
+  *output << ",\"fl_slip\":";
+  WriteNumber(debug.slippery_extras.fl_slip, output);
+  *output << ",\"fr_slip\":";
+  WriteNumber(debug.slippery_extras.fr_slip, output);
+  *output << ",\"rl_slip\":";
+  WriteNumber(debug.slippery_extras.rl_slip, output);
+  *output << ",\"rr_slip\":";
+  WriteNumber(debug.slippery_extras.rr_slip, output);
+  *output << ",\"fl_cnt\":" << debug.slippery_extras.fl_cnt
+          << ",\"fr_cnt\":" << debug.slippery_extras.fr_cnt
+          << ",\"rl_cnt\":" << debug.slippery_extras.rl_cnt
+          << ",\"rr_cnt\":" << debug.slippery_extras.rr_cnt
+          << ",\"rate_thr\":";
+  WriteNumber(debug.slippery_extras.rate_thr, output);
+  *output << ",\"count_thr\":" << debug.slippery_extras.count_thr
+          << ",\"wiper_boost\":"
+          << (debug.slippery_extras.wiper_boost ? "true" : "false")
+          << ",\"wiper_high_sec\":";
+  WriteNumber(debug.slippery_extras.wiper_high_sec, output);
+  *output << "}}";
+}
+
 void WritePlannerSwayDebug(const PlannerSwayDebug& debug, std::ostream* output) {
   *output << "{\"valid\":" << (debug.valid ? "true" : "false")
           << ",\"tracking_valid\":" << (debug.tracking_valid ? "true" : "false")
@@ -2530,6 +2720,11 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   stream << ",\"road_departure\":";
   WriteRoadDepartureDebug(frame.road_departure, &stream);
 
+  stream << ",\"dynamics_monitor\":";
+  WriteDynamicsMonitorDebug(frame.dynamics_monitor, &stream);
+
+  stream << ",\"trajectory_sanity\":";
+  WriteTrajectorySanityDebug(frame.trajectory_sanity, &stream);
 
   stream << ",\"prediction_obstacle_collision\":";
   WritePredictionObstacleCollisionDebug(frame.prediction_obstacle_collision,

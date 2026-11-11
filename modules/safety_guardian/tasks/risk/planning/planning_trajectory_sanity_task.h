@@ -21,7 +21,7 @@ class PlanningTrajectorySanityTask : public Task {
 
   bool Init() override;
   void Reset() override;
- bool Execute(Frame* frame, GuardianOutput* output) override;
+  bool Execute(Frame* frame, GuardianOutput* output) override;
 
  private:
   void RecordIssue(const std::string& code, const std::string& reason,
@@ -29,6 +29,11 @@ class PlanningTrajectorySanityTask : public Task {
                    const std::string& metric_unit, bool invalid, Frame* frame,
                    PrimaryDriverModel* model,
                    PlanningTrajectorySummary* summary) const;
+
+  // A: HNP_CONTROL enter time; negative means inactive / not in control.
+  double hnp_control_since_sec_ = -1.0;
+  std::size_t input_miss_streak_ = 0;
+  std::size_t lead_follow_streak_ = 0;
 };
 
 }  // namespace safety_guardian

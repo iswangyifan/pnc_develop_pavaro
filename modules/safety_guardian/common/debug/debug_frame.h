@@ -13,6 +13,8 @@
 #include "common/action/trajectory_response.h"
 #include "common/action/trajectory_tracking_control.h"
 #include "common/debug/collision_event_debug.h"
+#include "common/debug/dynamics_monitor_debug.h"
+#include "common/debug/trajectory_sanity_debug.h"
 #include "common/debug/frenet_fit_debug.h"
 #include "common/debug/lateral_escape_debug.h"
 #include "common/debug/occ_collision_debug.h"
@@ -873,6 +875,8 @@ struct SafetyGuardianDebugFrame {
   OccCollisionDebug occ_collision;
   PlannerSwayDebug planner_sway;
   RoadDepartureDebug road_departure;
+  DynamicsMonitorDebug dynamics_monitor;
+  TrajectorySanityDebug trajectory_sanity;
   PredictionObstacleCollisionDebug prediction_obstacle_collision;
   PlanningPathCollisionResult planning_path_collision;
   std::vector<DebugRiskTrigger> risk_triggers;
