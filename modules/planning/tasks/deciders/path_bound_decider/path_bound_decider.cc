@@ -56,6 +56,8 @@ using ObstacleBoundSection = PathBoundDecider::ObstacleBoundSection;
 
 constexpr int kUnknownLanesToRoadEdge = -1;
 constexpr char kDefaultBlockingObstacleId[] = "NONE";
+// Minimum obstacle-bound width after existing buffers; do not subtract again.
+constexpr double kTollGateMinObstacleBoundWidth = 2.70;
 constexpr double kOccPathPlanningLowSpeedThreshold = 10.0 / 3.6;
 constexpr double kOccPathPlanningMidSpeedThreshold = 20.0 / 3.6;
 constexpr bool kEnableNonTollOccVirtualHoldEdges = true;
@@ -5702,6 +5704,15 @@ bool PathBoundDecider::CheckBlocking(
     if (std::get<2>(lane_bound->at(i)) - std::get<1>(lane_bound->at(i)) <
             lane_width_limited_by_kappa) {
       block_type = BlockType::kLaneBound;
+      path_blocked_idx = static_cast<int>(i);
+      break;
+    }
+
+    if (ignore_kappa_expansion_for_block_check &&
+        std::get<2>(obstacles_bound->at(i)) -
+                std::get<1>(obstacles_bound->at(i)) <=
+            kTollGateMinObstacleBoundWidth + pnc::kMathEpsilon) {
+      block_type = BlockType::kObstacleLateral;
       path_blocked_idx = static_cast<int>(i);
       break;
     }
