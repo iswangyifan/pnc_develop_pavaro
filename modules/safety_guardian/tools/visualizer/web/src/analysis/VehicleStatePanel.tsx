@@ -87,6 +87,22 @@ export function VehicleStatePanel({
   const hazard = frame?.ego?.emergency_light_signal;
   const hazardText =
     hazard == null ? "-" : hazard ? "开" : "关";
+  const safeStopReq = frame?.ego?.leader_veh_safe_stop_req;
+  const safeStopReqText =
+    safeStopReq == null ? "-" : safeStopReq ? "开" : "关";
+  const leftTurn = frame?.ego?.left_turn_signal;
+  const rightTurn = frame?.ego?.right_turn_signal;
+  const turnSignalMissing = leftTurn == null && rightTurn == null;
+  const turnSignalText = turnSignalMissing
+    ? "-"
+    : leftTurn === true && rightTurn === true
+      ? "左右"
+      : leftTurn === true
+        ? "左"
+        : rightTurn === true
+          ? "右"
+          : "无";
+  const turnSignalActive = leftTurn === true || rightTurn === true;
   const speedKph =
     speedMps == null || !Number.isFinite(speedMps)
       ? "-"
@@ -102,6 +118,8 @@ export function VehicleStatePanel({
       ? `${formatNumber(accelerationMps2, 2)}m/s²`
       : null,
     hazard === true ? "双闪" : null,
+    safeStopReq === true ? "按键" : null,
+    turnSignalActive ? `转向${turnSignalText}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -169,13 +187,45 @@ export function VehicleStatePanel({
             <span>Ipts</span>
             <strong>{iptsText}</strong>
           </div>
-          <div
-            className={`vehicle-state-row ${
-              hazard == null ? "" : hazard ? "status-warn" : "status-ok"
-            }`}
-          >
-            <span>双闪</span>
-            <strong>{hazardText}</strong>
+          <div className="vehicle-state-row vehicle-state-row-pair">
+            <span className="vehicle-state-pair">
+              <span>双闪</span>
+              <strong
+                className={
+                  hazard == null ? "" : hazard ? "status-warn" : "status-ok"
+                }
+              >
+                {hazardText}
+              </strong>
+            </span>
+            <span className="vehicle-state-pair">
+              <span>按键</span>
+              <strong
+                className={
+                  safeStopReq == null
+                    ? ""
+                    : safeStopReq
+                      ? "status-warn"
+                      : "status-ok"
+                }
+              >
+                {safeStopReqText}
+              </strong>
+            </span>
+            <span className="vehicle-state-pair">
+              <span>转向灯</span>
+              <strong
+                className={
+                  turnSignalMissing
+                    ? ""
+                    : turnSignalActive
+                      ? "status-warn"
+                      : "status-ok"
+                }
+              >
+                {turnSignalText}
+              </strong>
+            </span>
           </div>
         </div>
       )}

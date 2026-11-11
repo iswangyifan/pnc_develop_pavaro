@@ -313,6 +313,14 @@ bool SafetyGuardianNode::Init(const std::string& mode) {
             this->map_mark_info_callback(msg);
           });
 
+  // Probe-only: dump HMI towing / vehicle_length for trailer source audit.
+  sub_hmi_vehicle_config_ =
+      _node->CreateSubscriber<hmi_msgs::msg::HmiVehicleConfig>(
+          SubTopic("/hmi/vehicle_config"),
+          [this](const std::shared_ptr<hmi_msgs::msg::HmiVehicleConfig>& msg) {
+            this->hmi_vehicle_config_callback(msg);
+          });
+
   // Virtual obstacles from another publisher (e.g. a replayed vehicle bag).
   // Same topic as our own output, so set the tag before subscribing.
   virtual_scene_publisher_tag_ =
@@ -554,6 +562,37 @@ void SafetyGuardianNode::map_mark_info_callback(
                input_snapshot_.map_mark_snapshot.timestamp_sec);
 }
 
+void SafetyGuardianNode::hmi_vehicle_config_callback(
+    const std::shared_ptr<hmi_msgs::msg::HmiVehicleConfig>& msg) {
+  if (msg == nullptr) {
+    return;
+  }
+  deepway::safety_guardian::HmiVehicleConfigSnapshot snapshot;
+  snapshot.has_message = true;
+  if (msg->has_common_header()) {
+    snapshot.timestamp_sec = msg->common_header().timestamp_sec();
+  }
+  if (msg->has_towing()) {
+    snapshot.has_towing = true;
+    snapshot.towing = msg->towing();
+  }
+  if (msg->has_vehicle_length()) {
+    snapshot.has_vehicle_length = true;
+    snapshot.vehicle_length_m = msg->vehicle_length();
+  }
+  if (msg->has_weight()) {
+    snapshot.has_weight = true;
+    snapshot.weight_kg = msg->weight();
+  }
+  if (msg->has_vehicle_id()) {
+    snapshot.vehicle_id = msg->vehicle_id();
+  }
+  const double timestamp_sec = snapshot.timestamp_sec;
+  std::lock_guard<std::mutex> lock(input_mutex_);
+  input_snapshot_.hmi_vehicle_config_snapshot = std::move(snapshot);
+  MarkReceived(&input_snapshot_.hmi_vehicle_config, timestamp_sec);
+}
+
 void SafetyGuardianNode::virtual_prediction_callback(
     const std::shared_ptr<perception_em_msgs::msg::PredictionObstacles>& msg) {
   if (msg == nullptr ||
@@ -662,6 +701,8 @@ int SafetyGuardianNode::Run() {
     std::lock_guard<std::mutex> lock(input_mutex_);
     input_snapshot = input_snapshot_;
   }
+  input_snapshot.cycle_timestamp_sec =
+      static_cast<double>(now_sim_time_ns) * 1.0e-9;
 
   const deepway::pnc::LeadVehicle* debug_lead = nullptr;
   if (debug_lead_offset_enabled_ && guardian_.config() != nullptr) {

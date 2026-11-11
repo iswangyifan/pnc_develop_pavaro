@@ -87,10 +87,17 @@ struct DebugEgo {
   // Chassis VehicleBodyInfo.emergency_light_signal (hazard / 双闪).
   bool has_emergency_light_signal = false;
   bool emergency_light_signal = false;
+  // Chassis VehicleBodyInfo left/right turn signals (转向灯).
+  bool has_left_turn_signal = false;
+  bool left_turn_signal = false;
+  bool has_right_turn_signal = false;
+  bool right_turn_signal = false;
   // PredictionLeadVehicle.veh_body_info.leader_veh_safe_stop_req (按键确认).
   bool has_leader_veh_safe_stop_req = false;
   bool leader_veh_safe_stop_req = false;
   std::vector<DebugPoint2D> polygon;
+  // Separate cabin mirrors (left then right); filled when enable_side_mirrors.
+  std::vector<std::vector<DebugPoint2D>> mirror_polygon;
   DebugPoint2D hitch_point;
   bool hitch_point_valid = false;
   bool trailer_valid = false;
@@ -135,6 +142,10 @@ struct DebugCollisionInfo {
   double future_lateral_overlap_m = 0.0;
   std::string decision_stage;
   std::string trajectory_source = "UNKNOWN";
+  bool yaw_rate_relieved = false;
+  double yaw_rate_relieved_ttc_sec = 1.0e9;
+  double predicted_ttc_sec = 1.0e9;
+  double yaw_rate_ttc_sec = 1.0e9;
 };
 
 struct DebugObstacleRegion {
@@ -148,8 +159,6 @@ struct DebugObstacleRegion {
   bool ego_right_high_risk_area = false;
   bool left_crossing_area = false;
   bool right_crossing_area = false;
-  bool left_front_cut_in_area = false;
-  bool right_front_cut_in_area = false;
 };
 
 struct DebugFrontGapProjection {
@@ -191,9 +200,15 @@ struct DebugObstacle {
   double kalman_vy = 0.0;
   double fitted_heading = 0.0;
   double tangential_accel_mps2 = std::numeric_limits<double>::quiet_NaN();
+  // History heading-regression yaw rate (world, left positive); NaN unless
+  // the fit passed its residual / heading-motion gates.
+  double history_yaw_rate_radps = std::numeric_limits<double>::quiet_NaN();
+  double history_yaw_rate_residual_rad =
+      std::numeric_limits<double>::quiet_NaN();
   double req_decel_mps2 = std::numeric_limits<double>::quiet_NaN();
   DebugFrontGapProjection front_gap;
   FrenetFitDebug frenet_fit;
+  FrenetFitDebug yaw_rate_fit;
   bool has_fitted_direction = false;
   std::string direction_source;
   std::vector<DebugPoint2D> history_ego_frame;
@@ -485,6 +500,8 @@ struct DebugEgoPredictedTrajectorySample {
   double v = 0.0;
   double a = 0.0;
   std::vector<DebugPoint2D> tractor_polygon;
+  // Separate left/right cabin mirrors; filled when enable_side_mirrors.
+  std::vector<std::vector<DebugPoint2D>> mirror_polygon;
   bool trailer_valid = false;
   std::vector<DebugPoint2D> trailer_polygon;
   bool coarse_envelope_valid = false;
@@ -676,12 +693,8 @@ struct DebugAlarms {
   bool front_vru_collision_warn = false;
   bool front_blind_zone_warn = false;
   bool side_squeeze_warn = false;
-  bool side_merging_warn = false;
   bool side_vru_warn = false;
   bool rear_fast_approach_veh_warn = false;
-  bool multiple_vru_warn = false;
-  bool vru_abnormal_behavior_warn = false;
-  bool potential_cut_in_warn = false;
   bool wrong_way_veh_warn = false;
   bool road_departure_warn = false;
   bool ego_rollover_warn = false;
@@ -705,10 +718,9 @@ struct DebugAlarms {
 
   bool AnyActive() const {
     return front_veh_collision_warn || front_vru_collision_warn ||
-           front_blind_zone_warn || side_squeeze_warn || side_merging_warn ||
-           side_vru_warn || rear_fast_approach_veh_warn || multiple_vru_warn ||
-           vru_abnormal_behavior_warn || potential_cut_in_warn ||
-           wrong_way_veh_warn || road_departure_warn || ego_rollover_warn ||
+           front_blind_zone_warn || side_squeeze_warn || side_vru_warn ||
+           rear_fast_approach_veh_warn || wrong_way_veh_warn ||
+           road_departure_warn || ego_rollover_warn ||
            front_warn || left_warn || right_warn || rear_warn ||
            ego_inssufficient_braking_warn || ego_drifting_warn ||
            ego_sway_warn || ego_sway_brake || ego_crosslane_warn ||
@@ -802,6 +814,38 @@ struct DebugFreeSpace {
   std::vector<DebugFreeSpaceSample> samples;
 };
 
+// Slim trailer debug: resolved present/length/angle after source selection.
+struct TrailerProbeDebug {
+  bool trailer_enabled_conf = false;
+  bool present = false;
+  std::string present_source = "off";
+  bool has_hmi_towing = false;
+  uint32_t hmi_towing = 0;
+  bool has_hmi_vehicle_length = false;
+  double hmi_vehicle_length_m = 0.0;
+  bool detection_valid = false;
+  double detection_angle_deg = 0.0;
+  double articulation_deg = 0.0;
+  std::string angle_source = "none";
+  double effective_total_length_m = 0.0;
+  double trailer_rear_m = 0.0;
+};
+
+// Shared lane-deviation cues for rear-fast / debug (ResolveDeviationSide).
+struct LaneDeviationDebug {
+  bool valid = false;
+  // "none" / "left" / "right"
+  std::string side = "none";
+  // "none" / "signal" / "lead" / "path" / "lane"
+  std::string source = "none";
+  uint32_t source_mask = 0;
+  bool chassis_left_turn = false;
+  bool chassis_right_turn = false;
+  // Planning turn_signal: 0=NONE, 1=LEFT, 2=RIGHT.
+  uint32_t planning_turn_signal = 0;
+  bool intent_active = false;
+};
+
 struct SafetyGuardianDebugFrame {
   static const char* Schema() { return "safety_guardian.debug_frame.v2"; }
 
@@ -811,6 +855,8 @@ struct SafetyGuardianDebugFrame {
   // topic latency_stats.total_time_ms. Does not include JSONL I/O.
   double process_time_ms = 0.0;
   DebugEgo ego;
+  TrailerProbeDebug trailer_probe;
+  LaneDeviationDebug lane_deviation;
   std::vector<DebugTrajectoryPoint> planning_trajectory;
   std::vector<DebugTrajectoryPoint> control_adjusted_planning_trajectory;
   DebugTrajectorySeries yaw_rate_predicted_trajectory;
@@ -852,6 +898,7 @@ struct SafetyGuardianDebugFrame {
   DebugFreeSpace freespace;
   DebugLateralEscape lateral_escape;
   TrajectorySearchSpace search_space;
+  // In-memory compatibility copy; JSONL serializes search_space only.
   LateralFreeLSpace lateral_free_l;
   TaskTraceDebugList task_trace;
   DebugCapabilityLimitsDecision capability_limits_decision;

@@ -68,7 +68,7 @@ stateDiagram-v2
 | C5 | ○/SEARCH → HOLD | `followed.valid` **且** 逃逸路径不撞 **且** `target_l ∈ lat_search`；**或** 搜索失败但 followed 仍可填。这里的 `target_l` 是搜索 sticky，**不是**限速后的 `current_target_l` |
 | C6 | SEARCH → BRAKE_ONLY | 搜索失败 **且** followed 不可填（lat_search 无效/空、无 ego 时间轨迹、无可行偏移） |
 | C7 | HOLD → SEARCH | followed 仍撞 **或** `target_l ∉ lat_search`（同样看 sticky）。进 SEARCH 后的试探顺序见算法 §3（先评上一拍非 0 sticky，再从其 l 向左右扩），转移条件本身不变 |
-| C8 | 首次横向准入 / BRAKE_ONLY → SEARCH | ¬C4，且有明确 IMMINENT+ 侧碰或 SIDE_SQUEEZE/SIDE_MERGING/SIDE_VRU；或者有前向 IMMINENT+ 风险，使用本帧实际制动值及响应延迟复核后仍碰撞。纯制动可避免、预测/路径不足均保持 BRAKE_ONLY。已实际开始的横向避让和 ELKA 恢复按原连续性逻辑执行。 |
+| C8 | 首次横向准入 / BRAKE_ONLY → SEARCH | ¬C4，且有明确 IMMINENT+ 侧碰或 SIDE_SQUEEZE/SIDE_VRU；或者有前向 IMMINENT+ 风险，使用本帧实际制动值及响应延迟复核后仍碰撞。纯制动可避免、预测/路径不足均保持 BRAKE_ONLY。已实际开始的横向避让和 ELKA 恢复按原连续性逻辑执行。 |
 
 纯制动检查覆盖原风险 TTC 与停车过程，使用主路径，不使用已偏移的 SG 逃逸路径。
 详见算法文档 §2.2；风险升级逻辑与制动请求算法保持不变。
@@ -81,4 +81,4 @@ stateDiagram-v2
 
 保持期间本帧风险重新出现时，仍按原分支选择响应轨迹，但选中动作的减速度幅值不得低于停车保持值；更强的智能刹/紧急刹仍保留。纵向命令和响应轨迹的制动时序一起更新，能力上限与输出门控继续生效。
 
-释放需要 C2 连续确认，并检查原目标是否仍占用当前车头附近的安全距离和车宽范围。纵向释放边界为车头 + 低速安全间距 + `lon_brake.stop_hold_release_margin_m`（默认 1.0 m）；当前源配置对应车头前 3 + 1 = 4 m，目标外扩后最近端超过该边界才算纵向解除阻挡。部分进入车身的目标仍视为阻挡。目标横移/离开后，还要确认规划起步没有其它碰撞。新鲜的空目标输入可以参与释放，输入过期或规划缺失不能确认释放。FSM 退出/重置、时间回退或 HNP 输出受抑制时清除保持记录。
+释放需要 C2 连续确认，并检查原目标是否仍占用**规划路径弯走廊**的车头前方释放段：沿 `planning_ego_predicted` 路径（过短则沿末端姿态延伸，无路径则用车头朝向射线）取 `s ∈ [ego_front, ego_front + 低速安全间距 + stop_hold_release_margin]`（默认车头前约 4 m），半宽为 `ego_half_width + collision_buffer`，与原目标外扩多边形相交则仍阻挡。不再使用车体直线矩形。目标离开该走廊后，还要确认规划起步没有其它碰撞（`planning.IsClear()`）。新鲜的空目标输入可以参与释放，输入过期或规划缺失不能确认释放。FSM 退出/重置、时间回退或 HNP 输出受抑制时清除保持记录。

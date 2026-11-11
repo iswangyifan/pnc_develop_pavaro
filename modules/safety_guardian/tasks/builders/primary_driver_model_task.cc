@@ -14,6 +14,7 @@
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
+#include "common/ego/trailer_signal_resolver.h"
 #include "common/geometry/geometry2d.h"
 #include "common/truck_config/truck_config_provider.h"
 namespace deepway {
@@ -95,55 +96,26 @@ double PredictLongitudinalDistance(double speed_mps, double acceleration_mps2,
                                integration_time);
 }
 
-template <typename LaneInfo>
 std::vector<WorldModelTrajectoryPoint> BuildLaneCenterlineGeometry(
-    const LaneInfo& lane_info, LaneCenterlinePerf* perf) {
+    const WorldModel& world, int32_t lane_id, LaneCenterlinePerf* perf) {
   std::vector<WorldModelTrajectoryPoint> points;
-  points.reserve(static_cast<std::size_t>(lane_info.pts_center_size()));
-  for (const auto& point : lane_info.pts_center()) {
-    if (!geom::IsFinite(point.x()) || !geom::IsFinite(point.y())) {
-      continue;
-    }
-    WorldModelTrajectoryPoint converted;
-    converted.x = point.x();
-    converted.y = point.y();
-    if (points.empty() ||
-        geom::SquaredDistance({points.back().x, points.back().y},
-                              {converted.x, converted.y}) >
-            geom::kEpsilon * geom::kEpsilon) {
-      points.emplace_back(converted);
-      if (perf != nullptr) {
-        ++perf->geometry_point_count;
+  const std::string id = "lane_center_" + std::to_string(lane_id);
+  for (const auto& line : world.QueryLaneLines()) {
+    if (line.type != "LANE_CENTER" || line.id != id) continue;
+    for (const auto& point : line.points) {
+      if (!geom::IsFinite(point.x) || !geom::IsFinite(point.y)) continue;
+      WorldModelTrajectoryPoint converted;
+      converted.x = point.x;
+      converted.y = point.y;
+      if (points.empty() ||
+          geom::SquaredDistance({points.back().x, points.back().y},
+                                {converted.x, converted.y}) >
+              geom::kEpsilon * geom::kEpsilon) {
+        points.push_back(converted);
+        if (perf != nullptr) ++perf->geometry_point_count;
       }
     }
-  }
-
-  if (points.size() < 2U && lane_info.has_curve_center()) {
-    points.clear();
-    const auto& curve = lane_info.curve_center();
-    if (geom::IsFinite(curve.start()) && geom::IsFinite(curve.end()) &&
-        curve.end() > curve.start()) {
-      constexpr double kSampleStepM = 1.0;
-      const std::size_t sample_count = static_cast<std::size_t>(
-          std::ceil((curve.end() - curve.start()) / kSampleStepM)) + 1U;
-      points.reserve(sample_count);
-      for (std::size_t i = 0; i < sample_count; ++i) {
-        const double x = std::min(
-            static_cast<double>(curve.end()),
-            static_cast<double>(curve.start()) + i * kSampleStepM);
-        const double y = curve.c0() + curve.c1() * x + curve.c2() * x * x +
-                         curve.c3() * x * x * x;
-        if (geom::IsFinite(x) && geom::IsFinite(y)) {
-          WorldModelTrajectoryPoint converted;
-          converted.x = x;
-          converted.y = y;
-          points.emplace_back(converted);
-          if (perf != nullptr) {
-            ++perf->geometry_point_count;
-          }
-        }
-      }
-    }
+    break;
   }
   return points;
 }
@@ -263,7 +235,7 @@ bool ProjectLaneCenterlineFromEgo(
 // Keep the selection independent of Planning so it also runs in manual driving.
 template <typename EmLanes>
 bool SelectEgoLaneCenterline(
-    const EmLanes& em_lanes, int32_t* lane_id,
+    const EmLanes& em_lanes, const WorldModel& world, int32_t* lane_id,
     std::vector<WorldModelTrajectoryPoint>* centerline,
     double max_distance_m, LaneCenterlinePerf* perf) {
   if (lane_id == nullptr || centerline == nullptr) {
@@ -282,7 +254,7 @@ bool SelectEgoLaneCenterline(
       ++perf->candidate_lane_count;
     }
     const auto geometry_begin = std::chrono::steady_clock::now();
-    auto geometry = BuildLaneCenterlineGeometry(lane_info, perf);
+    auto geometry = BuildLaneCenterlineGeometry(world, lane_info.lane_id(), perf);
     if (perf != nullptr) {
       perf->geometry_build_ms += ElapsedMs(geometry_begin);
     }
@@ -832,7 +804,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   primary_driver->planning_message_available =
       input.planning_snapshot.has_message;
   if (input.planning_snapshot.has_message) {
-    FillPlanningBehavior(input.planning_snapshot, &primary_driver->planning);
+    FillPlanningBehavior(frame->planning_snapshot(), &primary_driver->planning);
     primary_driver->has_planning_behavior = primary_driver->planning.valid;
   }
 
@@ -859,6 +831,8 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   AddPerfTrace(frame, "InputModelPreparation", ElapsedMs(input_model_begin));
 
   const auto& guardian_config = injector_->internal()->config();
+  const auto& trailer_config = EffectiveTrailerConfig(
+      *ego_model, guardian_config.ego_geometry.trailer);
   // Same source/fallback as planning_monitor_task hard-steering check.
   const double truck_wheel_base =
       pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
@@ -958,6 +932,15 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
       chassis_fresh && diagnostic_ego.chassis.steer_angle_valid &&
       geom::IsFinite(diagnostic_ego.chassis.steer_angle_rad);
   diagnostic_ego.chassis.valid = diagnostic_ego.has_chassis;
+  // Yaw-rate rollout only reads this copy. Trailer heading must start from the
+  // same articulation the planning ego trajectory uses; otherwise the hitch
+  // integrator begins straight behind the tractor.
+  diagnostic_ego.has_trailer_articulation =
+      ego_model->has_trailer_articulation;
+  diagnostic_ego.trailer_articulation_rad =
+      ego_model->trailer_articulation_rad;
+  diagnostic_ego.has_trailer_heading = ego_model->has_trailer_heading;
+  diagnostic_ego.trailer_heading = ego_model->trailer_heading;
   if (geom::IsFinite(filtered_yaw_rate_radps)) {
     ego_model->yaw_rate_prediction_input =
         YawRatePredictionInput::FILTERED_YAW_RATE;
@@ -990,13 +973,13 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   // Bake the planning-clear ego buffer (risk ego buffer + speed-looked-up add)
   // into tractor/trailer polygons so PlanningPathHasImminentCollision uses it.
   EgoGeometryConfig planning_ego_geometry = guardian_config.ego_geometry;
+  planning_ego_geometry.trailer = trailer_config;
   planning_ego_geometry.collision_buffer_m = PlanningEgoCollisionBufferM(
       guardian_config, ego_model->SpeedMpsOr(0.0));
   BuildEgoPredictedFromTimedTrajectory(
       *ego_model, primary_driver->planning.trajectory,
       guardian_config.ego_predicted_trajectory, planning_ego_geometry,
-      planning_ego_geometry.trailer,
-      &ego_model->planning_ego_predicted_trajectory);
+      trailer_config, &ego_model->planning_ego_predicted_trajectory);
 
   std::vector<WorldModelTrajectoryPoint> followed_escape_path;
   const bool has_followed_escape = LoadFollowedEscapePathInCurrentFrame(
@@ -1018,14 +1001,12 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
       BuildEgoPredictedTrajectory(
           *ego_model, adjusted_planning_path, motion,
           guardian_config.ego_predicted_trajectory,
-          guardian_config.ego_geometry,
-          guardian_config.ego_geometry.trailer,
+          guardian_config.ego_geometry, trailer_config,
           &ego_model->ego_predicted_trajectory);
     } else {
       BuildEgoPredictedTrajectoryFromVehicleMotion(
           *ego_model, motion, guardian_config.ego_predicted_trajectory,
-          guardian_config.ego_geometry,
-          guardian_config.ego_geometry.trailer,
+          guardian_config.ego_geometry, trailer_config,
           guardian_config.lateral_escape.tractor_wheel_base_m,
           steering_ratio,
           filtered_yaw_rate_radps,
@@ -1089,8 +1070,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
     BuildEgoPredictedTrajectoryFromVehicleMotion(
         diagnostic_ego, yaw_rate_motion,
         guardian_config.ego_predicted_trajectory,
-        guardian_config.ego_geometry,
-        guardian_config.ego_geometry.trailer,
+        guardian_config.ego_geometry, trailer_config,
         guardian_config.lateral_escape.tractor_wheel_base_m,
         steering_ratio,
         filtered_yaw_rate_radps,
@@ -1133,7 +1113,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   const bool lane_selected = diagnostic_ego.HasState() &&
       IsFresh(input.em_lanes, frame->timestamp_sec(),
               guardian_config.world_model.topic_timeout_sec) &&
-      SelectEgoLaneCenterline(input.em_lane_snapshot,
+      SelectEgoLaneCenterline(input.em_lane_snapshot, frame->world_model(),
                               &ego_model->ego_lane_id,
                               &ego_model->ego_lane_centerline_trajectory,
                               centerline_prediction_distance_m, &lane_perf);

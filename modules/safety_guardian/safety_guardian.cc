@@ -5,6 +5,7 @@
 #include "safety_guardian.h"
 #include "common/ego/planning_path_collision.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <sstream>
@@ -18,8 +19,8 @@ namespace deepway {
 namespace safety_guardian {
 namespace {
 
-// Frame time is usually the planning stamp. Localization / chassis / control
-// are often a few milliseconds newer; treat that as fresh, not missing.
+// Small inter-topic timestamp skew is allowed. The cycle clock must advance
+// independently of planning; geometry has a separate localization time base.
 bool IsFresh(const TopicState& topic, double now_sec,
              double topic_timeout_sec) {
   return topic.received &&
@@ -32,6 +33,30 @@ void AddPermissionBlocker(
   blockers->push_back(ControlPermissionBlocker{code, reason});
 }
 
+// After a released steering command, keep hard-steering suppressed this long.
+constexpr double kSafetySteeringHardSteerSuppressSec = 2.0;
+
+void SuppressHardSteeringForSafetySteering(Frame* frame) {
+  if (frame == nullptr) {
+    return;
+  }
+  auto* model = frame->mutable_safety_codriver_model();
+  model->alarms.ego_hard_steering_warn.active = false;
+  auto* evidences = model->risk_ledger.mutable_evidences();
+  evidences->erase(std::remove_if(evidences->begin(), evidences->end(),
+                                  [](const RiskEvidence& evidence) {
+                                    return evidence.type ==
+                                           RiskType::EGO_HARD_STEERING;
+                                  }),
+                   evidences->end());
+  auto* issues = &frame->mutable_primary_driver_model()->issues;
+  issues->erase(std::remove_if(issues->begin(), issues->end(),
+                               [](const ModelIssue& issue) {
+                                 return issue.code == "VEHICLE_HARD_STEERING";
+                               }),
+                issues->end());
+}
+
 void AddPermissionHealthIssue(const ControlPermissionBlocker& blocker,
                               const std::string& target,
                               InputHealth* health) {
@@ -41,6 +66,10 @@ void AddPermissionHealthIssue(const ControlPermissionBlocker& blocker,
 
 double SelectFrameTimestampSec(const InputSnapshot& input_snapshot,
                                double fallback_timestamp_sec) {
+  if (std::isfinite(input_snapshot.cycle_timestamp_sec) &&
+      input_snapshot.cycle_timestamp_sec > 0.0) {
+    return input_snapshot.cycle_timestamp_sec;
+  }
   const double candidates[] = {
       input_snapshot.planning_snapshot.timestamp_sec,
       input_snapshot.control_snapshot.timestamp_sec,
@@ -52,12 +81,13 @@ double SelectFrameTimestampSec(const InputSnapshot& input_snapshot,
       input_snapshot.occ_obstacle_snapshot.header().timestamp_sec(),
       input_snapshot.map_mark_snapshot.timestamp_sec,
   };
+  double newest = 0.0;
   for (const double timestamp_sec : candidates) {
     if (std::isfinite(timestamp_sec) && timestamp_sec > 0.0) {
-      return timestamp_sec;
+      newest = std::max(newest, timestamp_sec);
     }
   }
-  return fallback_timestamp_sec;
+  return newest > 0.0 ? newest : fallback_timestamp_sec;
 }
 
 std::string TraceRiskName(RiskSeverity severity) {
@@ -304,6 +334,11 @@ bool SafetyGuardian::UpdateControlPermission(Frame* frame) {
   if (!lane_fresh) {
     AddPermissionBlocker("LANE_GEOMETRY_UNAVAILABLE",
                          "lane or reference-line geometry is missing or stale",
+                         &health->lateral_blockers);
+  }
+  if (frame->world_model().HasUnalignedObstacleGeometry()) {
+    AddPermissionBlocker("OBSTACLE_ALIGNMENT_UNAVAILABLE",
+                         "unaligned obstacle geometry prevents lateral release",
                          &health->lateral_blockers);
   }
   health->lateral_ready = health->lateral_blockers.empty();
@@ -606,6 +641,15 @@ bool SafetyGuardian::RunOnce(const InputSnapshot& input_snapshot,
   }
   UpdateGuardianState(frame, output);
   UpdateSafetyCoDriverFinalOutput(*output, &frame);
+  // Chassis steer rate during an override is the command being followed.
+  // Clear this cycle and hold the suppression for 2s, refreshed while the
+  // steering command stays valid.
+  if (output->steering_isvalid && injector_ != nullptr &&
+      injector_->internal() != nullptr) {
+    SuppressHardSteeringForSafetySteering(&frame);
+    injector_->internal()->safety_steering_suppress_until_sec =
+        frame.timestamp_sec() + kSafetySteeringHardSteerSuppressSec;
+  }
   diagnosis_.Proc(frame, *output);
   const double process_time_ms =
       std::chrono::duration<double, std::milli>(

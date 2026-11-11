@@ -151,7 +151,7 @@ message VehicleBodyInfo {
 
   optional double vehicle_mass_kg = 18;
 
-  // false: 科密, true: 博世
+  // false: 科密, true: 博世 (弃用)
   optional bool black_trst_vld = 19;
   //领航车车重学习设置
   optional bool ipts_leadveh_weight_learn_set = 20;
@@ -159,6 +159,8 @@ message VehicleBodyInfo {
   optional GearPosition ipts_flw_vehrnd_set = 21;
   // 领航车安全停车/按键确认请求（来自 PredictionLeadVehicle.veh_body_info）
   optional bool leader_veh_safe_stop_req = 22;
+  // false: 科密, true: 博世
+  optional bool kemi_or_bosch_ebs_config = 23;
 }
 
 message WheelSpeedInfo {

@@ -37,13 +37,20 @@ class TrajectoryEvaluator {
                                             const std::vector<State>& states);
 
  private:
-  // 领航车没在变道、和自车同一条车道。这时车道中心线和领航车线只差领航车偏离
-  // 中心的那一点，选择偏向跟领航车。
+  // 领航车未变道且与自车同车道：此时车道中心线与领航车线差别很小，选择偏向跟随
+  // 领航车。
   static bool FollowingLeaderInLane(Frame* frame);
 
   // 上一帧跟着领航车、本候选换到别的线时多付的门槛，条件见 FollowingLeaderInLane。
   static double LeaveLeaderCost(Frame* frame, const std::string& candi_lane_id,
                                 const std::string& last_best_lane_id);
+
+  // 领航车没在变道、自车起点在领航车路径上：自车正跟着领航车走
+  static bool OnLeaderPath(Frame* frame,
+                           const std::vector<EvaluatorCandidate>& candidates);
+
+  // 候选既不是领航车线，也不在领航车所在车道
+  static bool LeavesLeader(Frame* frame, const std::string& candi_lane_id);
 
   double EvaluateSingleTrajectory(
       Frame* const frame,
@@ -71,8 +78,8 @@ class TrajectoryEvaluator {
                                 const std::string& candi_lane_id,
                                 const std::string& last_best_lane_id);
 
-  // 相对上一帧发布轨迹的最大横向偏离（米），扣掉死区、到上限封顶。只当切换
-  // 门槛压来回切，不拦真正的变道和避让。
+  // 相对上一帧发布轨迹的最大横向偏离（m），扣死区并封顶；作为切换门槛抑制来回
+  // 切换，不阻止真正的变道和避让。
   static double ComputeLateralConsistencyCost(
       const std::vector<State>& states,
       const DiscretizedTrajectory* prev_trajectory);

@@ -30,6 +30,8 @@ class FrontVehicleCollisionAlarmTask : public Task {
  private:
   std::size_t consecutive_hit_frames_ = 0;
   TargetRiskConfirmation confirmation_;
+  // WARNING hits must not contribute to IMMINENT confirmation.
+  TargetRiskConfirmation imminent_confirmation_;
 };
 
 }  // namespace safety_guardian

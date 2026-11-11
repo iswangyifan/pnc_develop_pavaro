@@ -314,7 +314,7 @@ hard_stop_distance = d_min + v × t_reaction + v² / (2 × a_max_brake)
 
 ## 7. RiskAssessment：风险识别
 
-RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Prediction + OCC + ClassifiedRiskTask（11 路 HMI）**。随后可选 **观察员紧急确认**，再 `FillSuggestedAction` 与 `alarm_hold_`。issue 用于诊断；只有进入 `RiskLedger` 且被响应阶段选择的 Evidence 才可能触发控制。
+RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Prediction + OCC + ClassifiedRiskTask（7 路 HMI）**。随后可选 **观察员紧急确认**，再 `FillSuggestedAction` 与 `alarm_hold_`。issue 用于诊断；只有进入 `RiskLedger` 且被响应阶段选择的 Evidence 才可能触发控制。
 
 ![RiskAssessmentTask Pipeline](./images/risk_assessment_pipeline.png)
 
@@ -324,7 +324,7 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 |---|---|---|---|
 | 1 | `PlanningRiskTask` | 轨迹合法性 + 规划监控（画龙/压线/偏离等） | issues + `EGO_*` 账本 / HMI |
 | 2 | `DynamicsMonitorTask` | 湿滑、侧翻、漂移、制动力 | issues + `EGO_*` 账本 |
-| 3 | `CollisionRiskTask` | Prediction/`collision_info` → OCC → **ClassifiedRiskTask（11 路）** → 同 ID HMI 后处理 | `collision_info` + 分类账本/灯；Pred/OCC **不直接**写分类账本 |
+| 3 | `CollisionRiskTask` | Prediction/`collision_info` → OCC → **ClassifiedRiskTask（7 路）** → 同 ID HMI 后处理 | `collision_info` + 分类账本/灯；Pred/OCC **不直接**写分类账本 |
 | 4 | `PlatoonSafetyTask` | lead 路径重叠 FCW | `front_veh_collision_warn` + `PLATOON_LEAD_FCW` |
 | 后 | `ObserverEmergencyConfirm`（可选） | 双闪上升沿 WARNING→IMMINENT | `upgraded_by_observer_emergency` |
 | 后 | `FillSuggestedAction` / `alarm_hold_` | 禁轴 / HMI 最短保持 1.5 s | — |
@@ -345,7 +345,7 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 
 #### 7.2.2 PlanningMonitorTask
 
-- 规划画龙：三路径 OR — **A** 振荡 / **B** corner_mag∧yaw_mag（\|yaw\| mag，同号≤1.5s）/ **C** 单次大摆；单独 mag 不报；急弯/调头（峰\|κ\|>0.02 或保持 2s）禁 B+C；成对窗 **6 s**（半周期≥**0.4 s**）/ 总窗 **14 s**；变道/转向灯只抑 B/C（A 持续；原始 planning 路径）；须 `v_ego>3 m/s`；二级升级当前 **开**；不开盒。
+- 规划画龙：三路径 OR — **A** 振荡（航向 / 横向 / 角点，不含横摆）/ **B** corner_mag∧yaw_mag（\|yaw\| mag，同号≤1.5s）/ **C** 单次大摆；单独 mag 不报；急弯/调头（峰\|κ\|>0.02 或保持 2s）禁 B+C；成对窗 **6 s**（半周期≥**0.4 s**）/ 总窗 **14 s**；变道/转向灯只抑 B/C（A 持续；原始 planning 路径）；须 `v_ego > min_ego_speed_mps`（**1 m/s**）；二级升级当前 **开**；不开盒。
 - 持续压线：检查规划轨迹与车道边界关系，通过时序累计确认异常。底盘 `ipts_function_mode_req == TRAJ_FOLLOW(2)` 时跳过（`planning_monitor.skip_crosslane_in_follow_mode`，对齐 safety_monitor 跟车模式不判断）。
 
 当前这些检查写入 `PrimaryDriverModel.issues` 与 Risk Ledger，并点对应 HMI 通道（画龙一级 `ego_sway_warn`、二级 `ego_sway_brake`）。不直接开盒控车。
@@ -446,7 +446,7 @@ ResponseActionTask 将“风险证据”转换为“能力受限的控制候选�
 - 本车道：标线剩余宽度（不要求虚线/邻道），对标 LOCP
 - 旁车道：虚线、邻道、占用，对标 eAES
 - 仅刹车：纵向权限；后向 WARNING 在前方 IMM+ 时不否决
-- 挤压/汇入/VRU/加塞禁命中侧的本车道和旁车道
+- 挤压/侧向 VRU 禁命中侧的本车道和旁车道
 
 ### 8.3 TrajectorySearchTask
 
@@ -814,11 +814,11 @@ Planning `trajectory_point` 中的速度、加速度和相对时间不参与自�
 `alarms` 不再用单一 `risk_level/risk_type/error_code` 表达全部风险，而是输出面向功能的分类告警。内部 C++ `AlarmOutput` 字段与 proto 同名：
 
 - 前向：`front_veh_collision_warn`、`front_vru_collision_warn`、`front_blind_zone_warn`（盲区只置 HMI，不写 RiskLedger；processed `region.front_blind_area` 后 `debug==1/2` 三帧 / `debug==1` 消失边沿）；
-- 侧向：`side_squeeze_warn`、`side_merging_warn`、`side_vru_warn`；
+- 侧向：`side_squeeze_warn`、`side_vru_warn`；
 - 后向：`rear_fast_approach_veh_warn`；
-- 复杂目标行为：`multiple_vru_warn`、`vru_abnormal_behavior_warn`、`potential_cut_in_warn`、`wrong_way_veh_warn`；
+- 复杂目标行为：`wrong_way_veh_warn`；
 - 车辆/道路：`road_departure_warn`、`ego_rollover_warn`；
-- 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。潜在加塞只点 `front_warn`，不点左右。后向快速接近点 `rear_warn` 和目标左右灯（目标侧必须与偏离侧相同，正后方或对侧不报）。`reserved_1`～`reserved_5` 为预留，算法不写。
+- 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。后向快速接近点目标左右灯（目标侧必须与偏离侧相同，正后方或对侧不报；车辆和骑行人都算）；`fusion_state==2`（仅雷达）或 `0`（未置位）不报、不写禁行/制动证据（无 `is_debug` 豁免）。`reserved_1`～`reserved_5` 为预留，算法不写。
 
 告警映射应由 `RiskType + RiskDirection + target type + severity` 共同决定。未能可靠区分目标类型或风险方向时，不应误置具体业务告警，可仅在 `debug.risk_assessment` 中保留风险证据。
 

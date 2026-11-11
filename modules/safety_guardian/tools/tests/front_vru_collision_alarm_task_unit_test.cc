@@ -51,10 +51,9 @@ SafetyGuardianConfig MakeConfig() {
   auto* alarm = &config.classified_risk.front_vru_collision;
   alarm->enabled = true;
   alarm->ttc_sec = 4.0;
-  alarm->warning_longitudinal_distance_m = 2.0;
   alarm->hard_brake_decel_mps2 = 3.0;
   alarm->hard_brake_distance_m = 25.0;
-  alarm->imminent_ttc_sec = 2.5;
+  alarm->imminent_ttc_sec = 2.0;
   alarm->consecutive_frames = 3;
   config.ego_geometry.ego_front_offset_m = 6.0;
   config.ego_geometry.ego_half_width_m = 1.3;
@@ -479,23 +478,41 @@ void TestStaticCorridorSoftTtcDoesNotLatch() {
              "static corridor VRU must not latch on soft TTC without collision");
 }
 
-void TestVruBumperGapInsideSafetyDistWithoutCorridorLatches() {
+void TestVruBumperGapInsideSafetyDistWithoutCorridorDoesNotLatch() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame(5.0);  // 18 kph → d_s = 3.0 m
   auto obstacle = MakeVru(33, WorldModelObstacle::ObstacleType::PEDESTRIAN);
   obstacle.is_static = false;
   obstacle.ttc_sec = 25.0;
-  obstacle.sl_coordinate.SL_s = 8.5;  // bumper gap 2.5 m
+  obstacle.sl_coordinate.SL_s = 8.5;  // bumper gap 2.5 m < d_s
   obstacle.sl_coordinate.SL_l = 0.2;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "vru no-corridor 2.5m execute");
+  ExpectTrue(!AlarmActive(frame),
+             "VRU gap < d_s outside corridor must not latch without TTC");
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VRU) == nullptr,
+             "VRU no-corridor inside_ds must write no evidence");
+}
+
+void TestVruBumperGapInsideSafetyDistInCorridorLatches() {
+  FrontVruCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame(5.0);  // 18 kph → d_s = 3.0 m
+  auto obstacle = MakeVru(34, WorldModelObstacle::ObstacleType::PEDESTRIAN);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 8.5;  // bumper gap 2.5 m < d_s
+  obstacle.sl_coordinate.SL_l = 0.2;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "vru corridor 2.5m execute");
   ExpectTrue(AlarmActive(frame),
-             "VRU 2.5 m bumper gap < d_s should latch without corridor or TTC");
+             "VRU gap < d_s in corridor should latch without TTC");
   const auto* evidence = FindClassified(frame, RiskType::FRONT_VRU);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
-             "VRU 2.5 m gap inside d_s with large req grades IMMINENT");
+             "VRU corridor inside_ds grades IMMINENT");
 }
 
 // Frame 517 style: slow ego overtaken by a bicycle now 1.81 m ahead.
@@ -682,7 +699,8 @@ int main() {
   deepway::safety_guardian::TestVruFrontCollisionWithoutRegionTtcAboveGate();
   deepway::safety_guardian::TestMovingCorridorWithoutCollisionTtcDoesNotAlarm();
   deepway::safety_guardian::TestStaticCorridorSoftTtcDoesNotLatch();
-  deepway::safety_guardian::TestVruBumperGapInsideSafetyDistWithoutCorridorLatches();
+  deepway::safety_guardian::TestVruBumperGapInsideSafetyDistWithoutCorridorDoesNotLatch();
+  deepway::safety_guardian::TestVruBumperGapInsideSafetyDistInCorridorLatches();
   deepway::safety_guardian::TestOpeningVruExemptKeepsWarning();
   deepway::safety_guardian::TestOpeningVruExemptGates();
   deepway::safety_guardian::TestOpeningVruExemptHysteresis();

@@ -736,7 +736,7 @@ void TestElkaFallbackAndTarget(Check check) {
       injector->internal()->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
     } else {
       RiskEvidence collision;
-      collision.type = RiskType::SIDE_MERGING;
+      collision.type = RiskType::SIDE_SQUEEZE;
       collision.severity = RiskSeverity::IMMINENT;
       frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(collision);
     }

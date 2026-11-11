@@ -32,6 +32,9 @@ constexpr double kStopWallWidth = 12.0;
 // 等待人工缴费的起始判据：已停稳且车头停在目标停车位置附近
 constexpr double kStopSpeedThreshold = 0.3;
 constexpr double kStopPositionTolerance = 2.0;
+// 放行后又看到落杆时就近停车：按 1 m/s² 刹停，至少留 0.5 m
+constexpr double kRestopDecel = 1.0;
+constexpr double kRestopMinDistance = 0.5;
 
 // 车头前端在参考线上的 s
 double GetEgoFrontEdgeS(
@@ -83,6 +86,7 @@ void ResetNonEtcStopStatus(PlatoonTollGateStatus* const status) {
   status->clear_non_etc_barrier_lowered_seen();
   status->clear_non_etc_barrier_raised_start_time();
   status->clear_non_etc_stop_finished();
+  status->clear_non_etc_restop_offset();
 }
 
 // 车头已停稳在目标停车位置附近
@@ -117,10 +121,12 @@ TollGateContext BuildTollGateContext(
   context.ego_speed =
       reference_line_info->truck_state().tractor_state().linear_velocity();
   context.ego_front_edge_s = GetEgoFrontEdgeS(reference_line_info, frame);
+  // 非 ETC 过了停止线、到收费杆前还可能重新停车，停止线要一直找得到
+  const double keep_behind_s =
+      context.is_etc ? context.stop_line_offset : kNonEtcBarrierZone;
   context.has_stop_line = FindNearestStopLine(
       reference_line_info, frame, context.ego_front_edge_s,
-      std::fmax(kBackSearchDistance,
-                context.stop_line_offset + kBackSearchBuffer),
+      std::fmax(kBackSearchDistance, keep_behind_s + kBackSearchBuffer),
       &context.stop_line_s);
 
   ADEBUG << "Toll gate context, is_etc: " << context.is_etc
@@ -154,40 +160,73 @@ int BuildStopDecisionAtStopLine(
     return 0;
   }
 
-  const double stop_distance =
-      -(context.stop_line_offset + kVirtualStopWallBuffer);
+  // 停止墙直接建在目标停车位置（停止线 + 偏移），后续控制链路无需额外补偿
+  const double wall_s = stop_line_s + context.stop_line_offset;
+  const double stop_distance = -kVirtualStopWallBuffer;
   ADEBUG << "Create stop wall for toll gate, id: " << stop_wall_id
          << ", stop_line_s: " << stop_line_s
          << ", stop_line_offset: " << context.stop_line_offset
+         << ", wall_s: " << wall_s
          << ", stop_distance: " << stop_distance;
 
   const auto* obstacle = frame->CreateStopObstacle(
-      reference_line_info, stop_wall_id, stop_line_s, kStopWallLength,
+      reference_line_info, stop_wall_id, wall_s, kStopWallLength,
       kStopWallWidth);
   if (!obstacle) {
     AERROR << "Failed to create obstacle [" << stop_wall_id << "]";
     return -1;
   }
-  return planning::util::BuildStopDecision(obstacle, stop_line_s, stop_distance,
+  return planning::util::BuildStopDecision(obstacle, wall_s, stop_distance,
                                            reference_line_info);
 }
 
-bool UpdateTollGateStopDecision(const TollGateContext& context,
+bool UpdateTollGateStopDecision(TollGateContext* const context,
                                 const pnc::ScenarioConfig& scenario_config,
                                 PlatoonTollGateStatus* const status) {
+  if (!context->is_etc && !context->force_creep) {
+    // 杆被前车挡住看不见时按抬杆放行，放行后还没过收费杆又看到落杆：
+    // 就近重新停车，按见过落杆重新等待。重新停车进行中不再重算停车位，否则停车位跟着车走
+    const bool released =
+        status->non_etc_stop_finished() ||
+        (!status->has_non_etc_restop_offset() &&
+         context->HasPassedStopTarget());
+    if (released && context->barrier_lowered &&
+        context->BeforeBarrierZoneEnd()) {
+      const double brake_distance =
+          std::fmax(kRestopMinDistance, context->ego_speed *
+                                            context->ego_speed /
+                                            (2.0 * kRestopDecel));
+      ResetNonEtcStopStatus(status);
+      status->set_non_etc_restop_offset(context->ego_front_edge_s +
+                                        brake_distance -
+                                        context->stop_line_s);
+      status->set_non_etc_barrier_lowered_seen(true);
+      AINFO << "Toll gate non-ETC: barrier lowered after release, restop at "
+            << status->non_etc_restop_offset()
+            << " m from stop line, ego_front - stop_line: "
+            << context->ego_front_edge_s - context->stop_line_s
+            << ", ego_speed: " << context->ego_speed;
+    }
+    // 重新停车位比默认停车位靠前，沿用到本收费站复位
+    if (status->has_non_etc_restop_offset()) {
+      context->stop_line_offset = std::fmax(context->stop_line_offset,
+                                            status->non_etc_restop_offset());
+    }
+  }
+
   // 头车强制放行，或车头已驶过目标停车位置，均放行并为下一个收费站复位
-  if (context.force_creep || context.HasPassedStopTarget()) {
+  if (context->force_creep || context->HasPassedStopTarget()) {
     ADEBUG << "Toll gate stop decision: pass, force_creep: "
-           << context.force_creep
-           << ", HasPassedStopTarget: " << context.HasPassedStopTarget();
+           << context->force_creep
+           << ", HasPassedStopTarget: " << context->HasPassedStopTarget();
     ResetNonEtcStopStatus(status);
     return false;
   }
 
   // ETC 通道只在收费杆落下时停车
-  if (context.is_etc) {
+  if (context->is_etc) {
     ResetNonEtcStopStatus(status);
-    return context.barrier_lowered;
+    return context->barrier_lowered;
   }
 
   // 非 ETC 通道：本次收费站已驻停完成，放行
@@ -195,26 +234,26 @@ bool UpdateTollGateStopDecision(const TollGateContext& context,
     return false;
   }
   // 找不到停止线时无从确定停车位置
-  if (!context.has_stop_line) {
+  if (!context->has_stop_line) {
     return false;
   }
   // 非 ETC 通道无论收费杆状态都要先停在停止线前，停稳后才开始计时
   if (!status->has_non_etc_stop_start_time()) {
-    if (!HasStoppedAtTarget(context)) {
+    if (!HasStoppedAtTarget(*context)) {
       ADEBUG << "Toll gate non-ETC: approaching stop line, ego_speed: "
-             << context.ego_speed
-             << ", ego_front_edge_s: " << context.ego_front_edge_s
-             << ", target_stop_s: " << context.target_stop_s();
+             << context->ego_speed
+             << ", ego_front_edge_s: " << context->ego_front_edge_s
+             << ", target_stop_s: " << context->target_stop_s();
       return true;
     }
     status->set_non_etc_stop_start_time(pnc::Time::NowInSeconds());
     AINFO << "Toll gate non-ETC: start waiting at s "
-          << context.ego_front_edge_s;
+          << context->ego_front_edge_s;
   }
 
   // 驻停期间出现落杆即视为人工缴费，需等满人工缴费时间；落杆同时中断抬杆持续计时
   const double now = pnc::Time::NowInSeconds();
-  if (context.barrier_lowered) {
+  if (context->barrier_lowered) {
     status->set_non_etc_barrier_lowered_seen(true);
     status->clear_non_etc_barrier_raised_start_time();
   } else if (!status->has_non_etc_barrier_raised_start_time()) {

@@ -46,7 +46,7 @@ Stage::Status TollGateStopStage::Process(
     return Stage::Status::ERROR;
   }
 
-  const auto toll_gate_context = toll_gate::BuildTollGateContext(
+  auto toll_gate_context = toll_gate::BuildTollGateContext(
       reference_line_info, frame, *scenario_config_);
 
   // Set target cruise speed
@@ -66,7 +66,7 @@ Stage::Status TollGateStopStage::Process(
   }
 
   need_stop_at_stop_line_ = toll_gate::UpdateTollGateStopDecision(
-      toll_gate_context, *scenario_config_,
+      &toll_gate_context, *scenario_config_,
       internal_->mutable_planning_status()->mutable_platoon_toll_gate_status());
   ADEBUG << "need_stop_at_stop_line_: " << need_stop_at_stop_line_;
 

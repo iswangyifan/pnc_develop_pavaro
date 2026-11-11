@@ -111,6 +111,42 @@ void AddFrontRisk(Frame *frame,
   frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
 }
 
+// Rebuild planning path as a right-hand curve that leaves a left-side target
+// outside the release corridor while a body-frame straight strip would still
+// contain it (the 204-frame failure mode).
+void ApplyRightCurvePlanningPath(Frame *frame) {
+  if (frame == nullptr) {
+    return;
+  }
+  std::vector<WorldModelTrajectoryPoint> plan;
+  for (int i = 0; i <= 20; ++i) {
+    const double s = i * 0.6;
+    const double y = -0.03 * s * s;
+    const double dy_ds = -0.06 * s;
+    WorldModelTrajectoryPoint q;
+    q.x = s;
+    q.y = y;
+    q.s = s;
+    q.v = 2.0;
+    q.theta = std::atan(dy_ds);
+    q.kappa = -0.06 / std::pow(1.0 + dy_ds * dy_ds, 1.5);
+    q.relative_time = i * 0.2;
+    plan.push_back(q);
+  }
+  auto *ego = frame->mutable_ego_model();
+  SafetyGuardianConfig config;
+  BuildEgoPredictedFromTimedTrajectory(
+      *ego, plan, config.ego_predicted_trajectory, config.ego_geometry,
+      config.ego_geometry.trailer, &ego->planning_ego_predicted_trajectory);
+  EgoLongitudinalMotionEstimate motion;
+  motion.valid = true;
+  motion.speed_mps = ego->SpeedMpsOr(0.0);
+  motion.acceleration_mps2 = 0.5;
+  BuildEgoPredictedTrajectory(
+      *ego, plan, motion, config.ego_predicted_trajectory, config.ego_geometry,
+      config.ego_geometry.trailer, &ego->ego_predicted_trajectory);
+}
+
 struct Runner {
   std::shared_ptr<DependencyInjector> injector =
       std::make_shared<DependencyInjector>();
@@ -372,6 +408,36 @@ void TestReappearingRiskCannotWeakenStopHold() {
   }
 }
 
+void TestCurvedPlanningPathReleasesSideTarget() {
+  Runner runner;
+  runner.Arm();
+  for (uint64_t sequence = 2; sequence <= 4; ++sequence) {
+    auto frame = MakeFrame(sequence, 0.0, false, 5.0);
+    auto& obstacle =
+        frame.mutable_world_model()->processed_prediction_obstacles.front();
+    // Left-side hold target that remains near the old body-frame front strip
+    // longitudinally, while the right-curving planning corridor (and planning
+    // clear check) already leaves it. Mirrors the frame-204 release intent.
+    obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+    obstacle.heading = -0.35;
+    obstacle.length = 7.0;
+    obstacle.width = 2.4;
+    obstacle.x = 10.0;
+    obstacle.y = 5.0;
+    ApplyRightCurvePlanningPath(&frame);
+    Check(!PlanningPathHasImminentCollision(
+              frame, runner.injector->internal()->config()),
+          "right-curving startup path must clear the left-side hold target");
+    const auto output = runner.Run(&frame);
+    Check(output.decelerate_isvalid == (sequence < 4),
+          "planning-path corridor release must not keep braking for a target "
+          "cleared by the curved startup path");
+  }
+  Check(runner.injector->internal()->search_fsm_state() == SearchFsmState::IDLE &&
+            !runner.injector->internal()->forward_stop_hold.armed,
+        "curved planning clear releases stop hold");
+}
+
 void TestLongitudinalReleaseMargin(bool is_platoon_lead = false) {
   Runner runner;
   auto config = runner.injector->internal()->config();
@@ -567,6 +633,7 @@ int main() {
   TestReleaseRequiresTargetAndStartupClear();
   TestMissingTargetFreshInputAndReset();
   TestHoldCapabilityAndInterruptedRelease();
+  TestCurvedPlanningPathReleasesSideTarget();
   TestLongitudinalReleaseMargin();
   TestLongitudinalReleaseMargin(true);
   TestReappearingRiskCannotWeakenStopHold();

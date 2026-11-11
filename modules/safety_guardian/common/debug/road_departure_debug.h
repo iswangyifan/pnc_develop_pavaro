@@ -54,6 +54,49 @@ struct RoadDepartureDebug {
   // True when this frame's reported road departure was capped to WARNING
   // because its side is untrusted.
   bool geometry_untrusted = false;
+
+  // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
+  // The yaw-rate extrapolation can report the outer front corner leaving the
+  // lane on a curve entry while the main function is already steering back.
+  // These fields publish that comparison so a deferred (or not deferred)
+  // escalation can be explained from the JSONL without re-deriving the
+  // geometry:
+  //   plan_cross_check_enabled : the feature switch was on this frame
+  //   plan_available           : the planning trajectory was present/usable
+  //   plan_risk                : the planning body reached a boundary inside
+  //                              road_departure_plan_imminent_ttc_sec (true
+  //                              when unavailable: fail-safe)
+  //   plan_ttc_sec             : earliest planning-channel hit (>=1e9 = none)
+  //   plan_exceed_m            : signed exceed of that hit
+  //   plan_tracking_ok         : |tracking_lateral_error_m| within the trust
+  //                              limit, i.e. the plan is the path the ego is
+  //                              actually following
+  //   tracking_error_m         : the value judged above (m)
+  //   escalate_deferred        : this frame was reported but held at WARNING
+  //                              because the plan was the safer verdict
+  bool plan_cross_check_enabled = false;
+  bool plan_available = false;
+  bool plan_risk = true;
+  double plan_ttc_sec = 1.0e9;
+  double plan_exceed_m = 0.0;
+  bool plan_tracking_ok = false;
+  double plan_tracking_error_m = 0.0;
+  bool escalate_deferred = false;
+  // True when the plan-clear path may escalate but only up to IMMINENT
+  // (CRITICAL is reserved for a departure the plan also sees).
+  bool severity_capped_at_imminent = false;
+
+  // Yaw-rate channel verdict of THIS frame, before the plan-clear delay and
+  // before the severity mapping. Published so the panel can show the TTC the
+  // channel actually computed: `predicted_ttc_sec` is 0 when there was no hit,
+  // otherwise the earliest hit (>=1e9 means "outside the report window", i.e.
+  // found but not reported). `predicted_escalation_ttc_sec` is the TTC that
+  // actually drove the severity, and stays 1e9 when the frame was delayed.
+  bool predicted_hit = false;
+  double predicted_ttc_sec = 1.0e9;
+  double predicted_exceed_m = 0.0;
+  double predicted_escalation_ttc_sec = 1.0e9;
+  bool current_body_hit = false;
 };
 
 }  // namespace safety_guardian

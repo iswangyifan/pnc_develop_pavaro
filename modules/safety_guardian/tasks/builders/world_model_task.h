@@ -7,7 +7,10 @@
 
 #include <map>
 #include <utility>
+#include <vector>
 
+#include "common/ego/trailer_signal_resolver.h"
+#include "common/input/measurement_alignment.h"
 #include "common/world/history_trajectory_tracker.h"
 #include "common/world/lane_topology.h"
 #include "common/world/world_model.h"
@@ -30,6 +33,8 @@ class WorldModelTask : public Task {
   bool Execute(Frame* frame, GuardianOutput* output) override;
 
  private:
+  void AlignInputSnapshots(Frame* frame);
+  MeasurementPoseHistory pose_history_;
   void UpdateEgoHistoryPath(Frame* frame, WorldModel* world_model);
   void UpdateLeadHistoryPath(Frame* frame, WorldModel* world_model);
   void UpdateLaneTopology(Frame* frame, WorldModel* world_model);
@@ -45,6 +50,19 @@ class WorldModelTask : public Task {
   HistoryTrajectoryTracker lead_history_tracker_;
   std::map<LaneTopologyKey, LaneTopologyHistoryEntry>
       lane_topology_history_;
+  TrailerAngleStickyState trailer_angle_sticky_;
+
+  // Last real guardrail OCC, in that observation's ego coordinates.
+  // Up to two consecutive missing frames reuse it after a pose transform.
+  // Reuse is not a new observation; a third missing frame drops it.
+  struct OccGuardrailHold {
+    bool valid = false;
+    int missing_frames = 0;
+    EgoState pose;
+    std::vector<WorldModelOccPolygon> polygons;
+  };
+  OccGuardrailHold occ_guardrail_hold_;
+  void HoldMissingOccGuardrail(const EgoState& ego, WorldModel* world_model);
 };
 
 }  // namespace safety_guardian

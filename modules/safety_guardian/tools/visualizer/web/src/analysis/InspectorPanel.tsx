@@ -13,8 +13,6 @@ import {
   SafetyGuardianDebugFrame,
   SuggestedActionDebug,
   activeAlarmChannels,
-  detectedRiskSeverity,
-  detectedRiskSource,
   evidenceTargetId,
   evidenceTtcSec,
   collisionEventTtcSec,
@@ -888,9 +886,7 @@ function evidencePrimaryMetric(evidence: RiskEvidenceDebug): {
         unit: "m",
       };
     case "SIDE_SQUEEZE":
-    case "SIDE_MERGING":
     case "SIDE_VRU":
-    case "POTENTIAL_CUT_IN":
       return {
         label: "gap",
         value: firstFiniteMetric(evidence.gap_m, evidence.lateral_distance_m),
@@ -1014,6 +1010,159 @@ function formatYawRateSanitizeHint(
   return `剔除 RAW=${toDps(raw)} RMV=${toDps(rmv)} EMA=${toDps(ema)} °/s`;
 }
 
+// Geometry source of the curve gate (mirrors CurveGateState::source).
+const CURVE_GATE_SOURCE_LABELS: Record<number, string> = {
+  1: "lane_center",
+  2: "reference_line",
+  3: "right_boundary",
+  4: "left_boundary",
+  5: "projected",
+  6: "planning_path",
+  7: "motion",
+};
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return value != null && Number.isFinite(value) ? value : null;
+}
+
+/** TTC text: "-" when absent (>=1e8 is the "no hit" sentinel). */
+function ttcText(value: number | null | undefined): string {
+  const ttc = finiteOrNull(value);
+  if (ttc == null || ttc >= 1.0e8) {
+    return "-";
+  }
+  return ttc.toFixed(2);
+}
+
+/**
+ * 道路偏离判定原因（曲线门控 + 主功能轨迹交叉验证）。
+ *
+ * 只描述"本帧为什么报/为什么没升级"，不重复 evidence.reason 的几何细节。
+ */
+function roadDepartureDecisionText(
+  frame: SafetyGuardianDebugFrame | null,
+): string {
+  const rd = frame?.road_departure;
+  if (rd == null) {
+    return "-";
+  }
+  const parts: string[] = [];
+  if (rd.plan_cross_check_enabled !== true) {
+    parts.push("主功能交叉验证未启用");
+  } else if (rd.plan_available !== true) {
+    parts.push("主功能轨迹不可用，按原逻辑处理");
+  } else if (rd.plan_tracking_ok === false) {
+    parts.push("主功能跟踪误差过大，其判定不采信");
+  } else if (rd.escalate_deferred === true) {
+    parts.push("主功能轨迹判为更安全，本帧只报 WARNING（ELKA 不 arm）");
+  } else if (rd.plan_risk === true) {
+    parts.push("主功能轨迹同样越界，按原 TTC 阈值升级");
+  } else if (rd.predicted_hit === true) {
+    // Plan was the safer verdict but the TTC already reached the release point,
+    // so the delay is over and the hit escalates -- capped at IMMINENT.
+    parts.push(
+      `主功能轨迹无风险，预测 TTC=${ttcText(rd.predicted_ttc_sec)}s 已到延缓释放点，` +
+        (rd.severity_capped_at_imminent === true
+          ? "按 IMMINENT 升级（不给 CRITICAL）"
+          : "按正常阈值升级"),
+    );
+  } else {
+    parts.push("主功能轨迹无风险，本帧预测通道无命中");
+  }
+  if (rd.cap_reason != null && rd.cap_reason !== "" && rd.cap_reason !== "off") {
+    parts.push(`弯道门控=${rd.cap_reason}`);
+  }
+  if (rd.geometry_untrusted === true) {
+    parts.push("边界不可信（领航车已越过），封顶 WARNING");
+  }
+  return parts.join("；");
+}
+
+function RoadDepartureDecisionBlock({
+  frame,
+}: {
+  frame: SafetyGuardianDebugFrame | null;
+}): JSX.Element | null {
+  const rd = frame?.road_departure;
+  if (rd == null) {
+    return null;
+  }
+  const radius = finiteOrNull(rd.radius_m);
+  const planTtcText = ttcText(rd.plan_ttc_sec);
+  const trackingError = finiteOrNull(rd.plan_tracking_error_m);
+  const predictedExceed = finiteOrNull(rd.predicted_exceed_m);
+  const escalationTtc = ttcText(rd.predicted_escalation_ttc_sec);
+  const sourceLabel =
+    rd.geometry_source != null
+      ? CURVE_GATE_SOURCE_LABELS[rd.geometry_source] ?? `source ${rd.geometry_source}`
+      : "-";
+  const sideText =
+    rd.inside_side === 1 ? "left" : rd.inside_side === -1 ? "right" : "-";
+  return (
+    <details className="panel-block risk-tab-road-departure">
+      <summary className="panel-title">
+        道路偏离判定
+        <span className="panel-count">
+          门控 {rd.gate_active === true ? "on" : "off"} · 交叉验证{" "}
+          {rd.plan_cross_check_enabled === true ? "on" : "off"}
+        </span>
+      </summary>
+      <div className="risk-readable-summary risk-summary-note">
+        {roadDepartureDecisionText(frame)}
+      </div>
+      <dl className="kv compact risk-summary-detail">
+        <div>
+          <dt>curve gate</dt>
+          <dd>
+            {rd.cap_reason ?? "-"}
+            {radius != null ? ` · R=${radius.toFixed(0)}m` : ""}
+            {` · ${sourceLabel}`}
+            {` · inside=${sideText}`}
+          </dd>
+        </div>
+        <div>
+          <dt>plan trajectory</dt>
+          <dd>
+            {rd.plan_available === true ? "available" : "unavailable"} · risk{" "}
+            {rd.plan_risk === true ? "yes" : "no"} · TTC {planTtcText}
+          </dd>
+        </div>
+        <div>
+          <dt>plan trust</dt>
+          <dd>
+            {rd.plan_tracking_ok === true ? "ok" : "rejected"}
+            {trackingError != null
+              ? ` · tracking_error=${trackingError.toFixed(3)}m`
+              : ""}
+          </dd>
+        </div>
+        <div>
+          <dt>yaw-rate TTC</dt>
+          <dd>
+            {ttcText(rd.predicted_ttc_sec)}s
+            {predictedExceed != null
+              ? ` · exceed=${predictedExceed.toFixed(3)}m`
+              : ""}
+            {rd.current_body_hit === true ? " · 当前车身已越界" : ""}
+          </dd>
+        </div>
+        <div>
+          <dt>escalation</dt>
+          <dd>
+            {rd.escalate_deferred === true
+              ? "deferred → WARNING"
+              : `normal (TTC ${escalationTtc}s)${
+                  rd.severity_capped_at_imminent === true
+                    ? " · 封顶 IMMINENT"
+                    : " · 可到 CRITICAL"
+                }`}
+          </dd>
+        </div>
+      </dl>
+    </details>
+  );
+}
+
 function RiskTab({
   frame,
 }: {
@@ -1023,13 +1172,6 @@ function RiskTab({
   const collisionEvents = frame?.collision_events ?? [];
   const alarms = frame?.safety_codriver?.alarms;
   const publishedAlarms = frame?.safety_codriver?.published_alarms;
-  const detectedSeverity = frame != null ? detectedRiskSeverity(frame) : "NONE";
-  const detectedSource = frame != null ? detectedRiskSource(frame) : "NONE";
-  const outputSeverity = frame?.risk?.severity ?? "NONE";
-  const outputDiffers =
-    frame != null &&
-    detectedSeverity !== "NONE" &&
-    detectedSeverity !== outputSeverity;
   const yawRateSanitizeHint = formatYawRateSanitizeHint(frame?.ego);
 
   const [expandedEvidenceKeys, setExpandedEvidenceKeys] = useState<
@@ -1075,53 +1217,7 @@ function RiskTab({
 
   return (
     <div className="risk-tab-layout">
-      <div className="panel-block risk-tab-top">
-        <div className="panel-title">Risk Summary</div>
-        <details className="evidence-item expandable risk-summary-item">
-          <summary className="evidence-head risk-summary-head">
-            <span
-              className="risk-summary-head-detected"
-              style={{ color: severityColor(detectedSeverity as RiskSeverity) }}
-            >
-              {detectedSeverity} · {String(detectedSource)}
-            </span>
-            {outputDiffers ? (
-              <span className="risk-summary-head-mismatch">mismatch</span>
-            ) : null}
-            <span className="risk-summary-head-meta">
-              out {outputSeverity} · {String(frame?.risk?.source ?? "NONE")}
-            </span>
-          </summary>
-          <dl className="kv compact risk-summary-detail">
-            <div>
-              <dt>detected</dt>
-              <dd style={{ color: severityColor(detectedSeverity as RiskSeverity) }}>
-                {detectedSeverity} · {String(detectedSource)}
-              </dd>
-            </div>
-            <div>
-              <dt>output</dt>
-              <dd>
-                {outputSeverity} · {String(frame?.risk?.source ?? "NONE")}
-              </dd>
-            </div>
-            <div>
-              <dt>evidences</dt>
-              <dd>{evidences.length}</dd>
-            </div>
-            <div>
-              <dt>collision events</dt>
-              <dd>{collisionEvents.length}</dd>
-            </div>
-          </dl>
-          {outputDiffers ? (
-            <div className="risk-readable-summary risk-summary-note">
-              Detected {detectedSeverity} but Guardian output is {outputSeverity}
-              — usually no response trajectory was selected this frame.
-            </div>
-          ) : null}
-        </details>
-      </div>
+      <RoadDepartureDecisionBlock frame={frame} />
 
       <div className="panel-block risk-tab-alarms">
         <div className="panel-title">

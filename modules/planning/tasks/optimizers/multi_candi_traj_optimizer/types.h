@@ -9,6 +9,7 @@
 #include <limits>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <memory>
 #include "common/obstacle/obstacle.h"
@@ -18,8 +19,7 @@
 namespace deepway {
 namespace planning {
 
-// EUDM 前向仿真的一个 realized scenario。候选轨迹只持有指针，需要读内容的
-// 编译单元包含 eudm_adapter.h。
+// EUDM 前向仿真的一个 realized scenario，定义见 eudm_adapter.h。
 class EudmScenario;
 
 // Define dimensions for compile-time optimization
@@ -72,9 +72,8 @@ struct StepAdmmData {
         lambda_u(_lambda_u) {}
 };
 
-// 帧间一致性：某一步在上一帧轨迹上的投影。罚法向距离（不管纵向快慢）和转角差，
-// 控制看的是近处曲率，光贴位置压不住它。ratio 是相对 y 跟踪权重、转角权重的
-// 倍数，0 表示这一步不管。
+// 帧间一致性：某步在上一帧轨迹上的投影。惩罚法向距离和转角差（仅约束位置
+// 无法抑制近处曲率变化）；ratio 为相对跟踪权重的倍数，0 表示该步不约束。
 struct LateralAnchor {
   double x = 0.0;   // 线段上一点
   double y = 0.0;
@@ -84,13 +83,13 @@ struct LateralAnchor {
   double ratio = 0.0;
 };
 
-// 约束层对一个障碍物的处理结论。DecideTreatment 只写它，建墙只读它。
+// 障碍物处理结论：action 决定建哪些墙，lon、lat 决定墙的细节。
 struct ObstacleTreatment {
   enum class Action {
     kGuard,    // 不冲突：只加侧向护栏
     kPass,     // 从 side 一侧绕过
     kYield,    // 守在 side 一侧，纵向退到它后面
-    kStop,     // 横穿：纵向墙，求解器改为刹停
+    kStop,     // 横穿或绕不过去：纵向墙，求解器改为刹停
     kBlocked,  // 取不到几何：只加纵向墙
   };
   // 哪条规则定的，只进日志
@@ -106,31 +105,61 @@ struct ObstacleTreatment {
     kAheadFaster,  // 领先车头超过纵向余量、比自车快，前 3 s 不会被追上
     kNoRoom,  // 避让上限内留不出余量
     kFasterPass,  // 比自车快、余量让不开：让它先走，到前面再跟
+    kSlowOvertake,  // 比自车慢、余量让不开但净距够：守住横向位置超过去
     kCrossing,
     kNoGeometry,
+    kNewTrack,  // 刚出现的目标，远端冲突先观察
+    kStoppedInPath,  // 近停在种子路径上，种子停下前越不过它：停到其后方
   };
+  // 纵向墙：能退到其车尾后则压在车尾，退不到则不再前进
+  struct Lon {
+    // 起始步，此前它尚未进入自车路径
+    int from_step = 1;
+    // 退不到的步也按 kNoRoomRetreatDecel 提前减速，不等远端墙才制动（L4-40387）
+    bool early = false;
+    // 不判断横向是否挡住种子：将切入的挤压车从贴近那步起按已并入处理
+    bool any_side = false;
+    // 车尾后额外保留的跟车距离（L4-39551）
+    double extra_gap = 0.0;
+  };
+  // 横向墙：在 side 一侧保持横向余量
+  struct Lat {
+    // 法向只取纯横向：斜向切入时几何法向后倾，横向避让会退化为纵向制动
+    // （L4-39846）
+    bool pure = false;
+    // 并排贴近：净距不小于当前值，退到其后方仍保留，种子先投影到墙内
+    bool hold = false;
+    // 按其朝自车的横向速度外推墙，弥补预测缺少横向趋势（L4-42350）
+    double push_speed = 0.0;
+    // 至多保持自车当前横向位置，不为补足余量向另一侧避让（L4-39285）
+    bool stay = false;
+    // 墙所在的步路沿不多留：自车已在多留带内时，多留层会把车推向它（L4-43359）
+    bool no_edge_extra = false;
+  };
+
+  // 仅建侧向护栏：种子从侧面经过的步，净距不小于种子
+  bool guard() const { return action == Action::kGuard; }
+  bool lateral_wall() const {
+    return action == Action::kPass || action == Action::kYield;
+  }
+  bool lon_wall_at(const int step) const {
+    return (action == Action::kYield || action == Action::kStop ||
+            action == Action::kBlocked) &&
+           step >= lon.from_step;
+  }
+
   Action action = Action::kGuard;
   Reason reason = Reason::kClear;
   int side = 0;  // 1 左 / -1 右 / 0 不分侧
-  // 有车道线时贴着自车车身、净距已不到横向余量的车：换原始预测、取满时域、
-  // 按当前净距托底、退到它后面也守侧。它离开车身前自车不再往它那边靠。
+  // 挤压车：有车道线时贴近车身、净距小于横向余量，用原始预测、满时域建墙
   bool squeeze = false;
-  // 挤压车要切进来：减速让它进来，横向最多守住自车此刻的位置，不补余量往
-  // 另一侧躲；还并排时净距太近才让。
-  bool closing = false;
-  // 冲突开始时还没到车头前面、比自车快的车：侧墙用纯横向，横向让不开不变成
-  // 往后退刹车（L4-39846）
-  bool faster = false;
-  // 余量让不开、要退到它后面：退不到的步也按 kNoRoomRetreatDecel 先退，不等
-  // 远端墙压上来再刹满（L4-40387）。
-  bool early_retreat = false;
-  // 纵向墙从这一步起建：挤压车是按横速算出的贴上那步，切入车是切进参考线那
-  // 步，让先走的快车是它到车头前面那步，之前不用刹。
-  int lon_wall_step = 1;
-  // 不让的后方超车和远端冲突：种子从这一步起已和它车身重叠（预测里它并进来
-  // 了），出口检查从这步起不再拿它判拒
+  Lon lon;
+  Lat lat;
+  // 不让行的后方超车和远端冲突：种子从该步起已与其车身重叠，出口检查从该步
+  // 起不再据此判拒
   int seed_overlap_step = -1;
   // 以下只进日志
+  bool faster = false;
   int first_step = -1;
   int worst_step = -1;
   int conflict_steps = 0;
@@ -139,14 +168,6 @@ struct ObstacleTreatment {
   double need_l = 0.0;
   double side_min = 0.0;
   double side_max = 0.0;
-
-  bool lateral_wall() const {
-    return action == Action::kPass || action == Action::kYield;
-  }
-  bool lon_wall() const {
-    return action == Action::kYield || action == Action::kStop ||
-           action == Action::kBlocked;
-  }
 
   static const char* Name(const Action a) {
     switch (a) {
@@ -171,39 +192,46 @@ struct ObstacleTreatment {
       case Reason::kAheadFaster: return "ahead_faster";
       case Reason::kNoRoom: return "no_room";
       case Reason::kFasterPass: return "faster_pass";
+      case Reason::kSlowOvertake: return "slow_overtake";
       case Reason::kCrossing: return "crossing";
       case Reason::kNoGeometry: return "no_geometry";
+      case Reason::kNewTrack: return "new_track";
+      case Reason::kStoppedInPath: return "stopped_in_path";
     }
     return "?";
   }
 };
 
-// 持续往自车这边横移的车：id → 朝自车的横向速度（m/s）。MCTO 跨帧去抖后
-// 给约束层。
+// 持续向自车横移的车辆：id → 朝自车的横向速度（m/s），已跨帧去抖
 using ClosingVehicles = std::unordered_map<std::string, double>;
 
-// 持续往某条参考线横移的车："参考线 id|障碍物 id" → 朝它的横向速度（m/s）。
-// 跟领航车换道时参考线自己会扫进别的车道，所以按参考线量，不按自车位置量。
+// 持续向某条参考线横移的车辆："参考线 id|障碍物 id" → 横向速度（m/s）。
+// 按参考线而非自车计算：跟领航车换道时参考线会扫过其他车道。
 using ApproachingVehicles = std::unordered_map<std::string, double>;
 
-// 障碍物在约束层的表示：本体轮廓 + 逐步预测 + 逐步碰撞多边形。
-// 约束层只认凸多边形：感知给多边形的直接用，给盒子的在 ObstacleSelector
-// 里转成四个角，往下不再区分。
+// 障碍物 id → 连续出现的帧数（含本帧）
+using TrackAges = std::unordered_map<std::string, int>;
+
+// 上一帧判 kSlowOvertake 的障碍物 id，用于净距门槛滞回
+using SlowOvertakers = std::unordered_set<std::string>;
+
+// 约束层的障碍物表示：本体凸轮廓 + 逐步预测 + 逐步碰撞多边形。感知给出的
+// 盒子已在 ObstacleSelector 中转为四个角点。
 struct ConstraintObstacle {
   const Obstacle* obstacle_ptr;
-  // 本体轮廓，障碍物自身坐标系，逆时针。按 prediction[i] 摆出去就是该步的世界系轮廓。
+  // 本体轮廓，障碍物自身坐标系，逆时针
   std::vector<PolyPoint> body_local;
   // body_local 的外接半径，预筛用
   double circumradius = 0.0;
   std::vector<State> prediction;  // 逐步预测位姿，size == horizon + 1
   // 预测只用到这一步，之后当它不存在
   int last_step = std::numeric_limits<int>::max();
-  // 该步 EUDM 是否把它当自车前车（纵向已被它接管），size 同 prediction。
+  // 每步 EUDM 是否将其作为自车前车
   std::vector<char> is_lead;
   ObstacleTreatment treatment;
   // 每步的 Minkowski 碰撞多边形（障碍物 (+) 自车轮廓反射），含安全余量。
   std::vector<ConvexCollisionPoly> collision_polys;
-  // 同上，但只含车身尺寸。读绕行法向和量实际重叠只应看物理量。
+  // 同上，仅含车身尺寸，用于取绕行法向和计算实际重叠
   std::vector<ConvexCollisionPoly> geo_polys;
 
   // 行人、骑车人（含摩托、三轮），横向余量比车辆多留
@@ -215,22 +243,43 @@ struct ConstraintObstacle {
     return type == pnc::PerceptionObstacle::PEDESTRIAN ||
            type == pnc::PerceptionObstacle::BICYCLE;
   }
+
+  // 货车、挂车、大巴等大车，横向余量比普通车辆多留；分类错时按车长兜底
+  bool large() const {
+    constexpr double kLargeVehicleLength = 8.0;  // m
+    if (obstacle_ptr == nullptr) {
+      return false;
+    }
+    const auto& po = obstacle_ptr->perception_obstacle();
+    if (po.type() != pnc::PerceptionObstacle::VEHICLE) {
+      return false;
+    }
+    switch (po.sub_type()) {
+      case pnc::PerceptionObstacle::ST_TOW_TRUCK:
+      case pnc::PerceptionObstacle::ST_TRAILER:
+      case pnc::PerceptionObstacle::ST_FREIGHT_HAULER:
+      case pnc::PerceptionObstacle::ST_ENGINEERING_TRUCK:
+      case pnc::PerceptionObstacle::ST_BUS:
+      case pnc::PerceptionObstacle::ST_FIRE_ENGINE:
+        return true;
+      default:
+        return po.length() >= kLargeVehicleLength;
+    }
+  }
 };
 
-// 一个候选 = EUDM 的一条 future 重采样后的初始解 + 求解它所需的全部上下文。
-// 车道只是 future 的一个属性（用来定位参考线），不是任务的划分维度。
+// 一个候选：EUDM 一条 future 重采样后的初始解 + 求解所需的上下文
 struct CandidateTrajectory {
   std::string lane_id;
   std::string label;
   std::vector<Control> controls;
   std::vector<State> reference;
-  // ADMM 的约束全部建在参考线的 Frenet 系上（路沿、障碍物横向投影、权重调度），
-  // EUDM 只给状态和控制，所以参考线仍是必需的。
+  // 约束和权重调度均建在参考线 Frenet 系上
   std::shared_ptr<ReferenceLineInfo> ref_line_info;
   // 该候选对应的 EUDM 推演，指向 frame->eudm_data()，仅本帧有效。
   const EudmScenario* eudm_scenario = nullptr;
-  // 决策层是否允许本候选整车跨出车道（LANE_KEEPING / PLATOON_FOLLOWING 为
-  // false）。不跑 EUDM 的场景保持 true：没有决策信息就不额外限制。
+  // 决策层是否允许整车跨出车道（LANE_KEEPING / PLATOON_FOLLOWING 为 false），
+  // 不跑 EUDM 时为 true
   bool eudm_allow_cross_lane = true;
   double eudm_cost = 0.0;
 };

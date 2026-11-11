@@ -17,12 +17,8 @@ export type RiskType =
   | "FRONT_VRU"
   | "FRONT_BLIND_ZONE"
   | "SIDE_SQUEEZE"
-  | "SIDE_MERGING"
   | "SIDE_VRU"
   | "REAR_FAST_APPROACH"
-  | "MULTIPLE_VRU"
-  | "VRU_ABNORMAL"
-  | "POTENTIAL_CUT_IN"
   | "WRONG_WAY"
   | "PLATOON_LEAD_FCW";
 
@@ -75,7 +71,15 @@ export interface EgoDebug {
   ipts_function_mode_req_name?: string | null;
   /** Chassis VehicleBodyInfo.emergency_light_signal (hazard / 双闪). */
   emergency_light_signal?: boolean | null;
+  /** Chassis VehicleBodyInfo.left_turn_signal (转向灯左). */
+  left_turn_signal?: boolean | null;
+  /** Chassis VehicleBodyInfo.right_turn_signal (转向灯右). */
+  right_turn_signal?: boolean | null;
+  /** PredictionLeadVehicle.veh_body_info.leader_veh_safe_stop_req (按键确认). */
+  leader_veh_safe_stop_req?: boolean | null;
   polygon: Point2D[];
+  /** Separate cabin mirrors (left then right); present when enable_side_mirrors. */
+  mirror_polygon?: Point2D[][];
   hitch_point?: Point2D | null;
   trailer_valid?: boolean | null;
   trailer_heading?: number | null;
@@ -115,6 +119,10 @@ export interface CollisionInfoDebug {
   path_s?: number | null;
   contact_body?: string | null;
   decision_stage?: string | null;
+  yaw_rate_relieved?: boolean | null;
+  yaw_rate_relieved_ttc_sec?: number | null;
+  predicted_ttc_sec?: number | null;
+  yaw_rate_ttc_sec?: number | null;
 }
 
 export interface ObstacleRegionDebug {
@@ -128,12 +136,38 @@ export interface ObstacleRegionDebug {
   ego_right_high_risk_area?: boolean | null;
   left_crossing_area?: boolean | null;
   right_crossing_area?: boolean | null;
-  left_front_cut_in_area?: boolean | null;
-  right_front_cut_in_area?: boolean | null;
 }
+
+export type HistoryFitDebug = {
+  valid: boolean;
+  in_roi: boolean;
+  truncated: boolean;
+  mode: string;
+  reason: string;
+  reference_id: string;
+  reference_type: string;
+  reference_timestamp_sec: number;
+  s_dot: number;
+  l_dot: number;
+  s_residual_m: number;
+  l_residual_m: number;
+  span_sec: number;
+  roi_rear_s: number;
+  roi_front_s: number;
+  roi_half_width_m: number;
+  heading_diff_deg?: number | null;
+  motion_model?: string;
+  yaw_rate_radps?: number | null;
+  relative_heading_deg?: number | null;
+  history: (Point2D & { t: number; s: number; l: number })[];
+  reference: (Point2D & { t: number; s: number; l: number })[];
+  prediction: (Point2D & { t: number; s: number; l: number })[];
+};
 
 export interface ObstacleDebug {
   tangential_accel_mps2?: number | null;
+  history_yaw_rate_radps?: number | null;
+  history_yaw_rate_residual_rad?: number | null;
   req_decel_mps2?: number | null;
   collision_prediction_source?: string;
   collision_prediction_reason?: string;
@@ -162,28 +196,8 @@ export interface ObstacleDebug {
   fitted_heading?: number | null;
   has_measurement_timestamp?: boolean;
   measurement_timestamp_sec?: number | null;
-  frenet_fit?: {
-    valid: boolean;
-    in_roi: boolean;
-    truncated: boolean;
-    mode: string;
-    reason: string;
-    reference_id: string;
-    reference_type: string;
-    reference_timestamp_sec: number;
-    s_dot: number;
-    l_dot: number;
-    s_residual_m: number;
-    l_residual_m: number;
-    span_sec: number;
-    roi_rear_s: number;
-    roi_front_s: number;
-    roi_half_width_m: number;
-    heading_diff_deg?: number | null;
-    history: (Point2D & { t: number; s: number; l: number })[];
-    reference: (Point2D & { t: number; s: number; l: number })[];
-    prediction: (Point2D & { t: number; s: number; l: number })[];
-  };
+  frenet_fit?: HistoryFitDebug;
+  yaw_rate_fit?: HistoryFitDebug;
   has_fitted_direction?: boolean | null;
   direction_source?: string | null;
   history_ego_frame?: Point2D[];
@@ -593,12 +607,8 @@ export interface AlarmsDebug {
   front_vru_collision_warn?: boolean | null;
   front_blind_zone_warn?: boolean | null;
   side_squeeze_warn?: boolean | null;
-  side_merging_warn?: boolean | null;
   side_vru_warn?: boolean | null;
   rear_fast_approach_veh_warn?: boolean | null;
-  multiple_vru_warn?: boolean | null;
-  vru_abnormal_behavior_warn?: boolean | null;
-  potential_cut_in_warn?: boolean | null;
   wrong_way_veh_warn?: boolean | null;
   road_departure_warn?: boolean | null;
   ego_rollover_warn?: boolean | null;
@@ -630,12 +640,8 @@ export const ALARM_CHANNEL_LABELS: ReadonlyArray<{
   { key: "front_vru_collision_warn", label: "前向VRU碰撞" },
   { key: "front_blind_zone_warn", label: "前盲区目标" },
   { key: "side_squeeze_warn", label: "侧向挤压" },
-  { key: "side_merging_warn", label: "侧向汇入" },
   { key: "side_vru_warn", label: "侧向VRU" },
   { key: "rear_fast_approach_veh_warn", label: "后方快速接近" },
-  { key: "multiple_vru_warn", label: "多VRU" },
-  { key: "vru_abnormal_behavior_warn", label: "VRU异常行为" },
-  { key: "potential_cut_in_warn", label: "潜在加塞" },
   { key: "wrong_way_veh_warn", label: "逆行车辆" },
   { key: "road_departure_warn", label: "偏离道路" },
   { key: "ego_rollover_warn", label: "侧翻风险" },
@@ -966,6 +972,7 @@ export interface EgoPredictedTrajectorySampleDebug {
   v?: number | null;
   a?: number | null;
   tractor_polygon?: Point2D[];
+  mirror_polygon?: Point2D[][];
   trailer_valid?: boolean | null;
   trailer_polygon?: Point2D[];
   coarse_envelope_valid?: boolean | null;
@@ -1123,6 +1130,78 @@ export interface SearchSpaceDebug {
   lateral_free_l?: LateralFreeLSpaceDebug | null;
 }
 
+/** Resolved trailer present / length / angle after source selection. */
+export interface TrailerProbeDebug {
+  trailer_enabled_conf?: boolean | null;
+  present?: boolean | null;
+  present_source?: string | null;
+  hmi_towing?: number | null;
+  hmi_vehicle_length_m?: number | null;
+  detection_valid?: boolean | null;
+  detection_angle_deg?: number | null;
+  articulation_deg?: number | null;
+  angle_source?: string | null;
+  effective_total_length_m?: number | null;
+  trailer_rear_m?: number | null;
+}
+
+/**
+ * Curve gate + planning-trajectory cross-check state for the predicted
+ * road-departure channel (mirrors `RoadDepartureDebug` in
+ * common/debug/road_departure_debug.h).
+ *
+ * The predicted channel extrapolates the yaw rate, so a curve entry can look
+ * like a departure while the main function is already steering back. These
+ * fields make the suppression / deferral decision explainable per frame.
+ */
+export interface RoadDepartureDebug {
+  gate_enabled?: boolean | null;
+  gate_active?: boolean | null;
+  radius_valid?: boolean | null;
+  radius_m?: number | null;
+  lane_id?: number | null;
+  has_lane_id?: boolean | null;
+  /** 1 lane center, 2 reference line, 3 right boundary, 4 left boundary,
+   *  5 4 s projected trajectory, 6 planning path curvature, 7 motion radius. */
+  geometry_source?: number | null;
+  /** +1 left turn, -1 right turn, 0 unknown / straight. */
+  inside_side?: number | null;
+  arming_sec?: number | null;
+  capped?: boolean | null;
+  cap_reason?: string | null;
+  leader_untrust_enabled?: boolean | null;
+  leader_untrust_side?: string | null;
+  leader_untrust_begin_m?: number | null;
+  leader_untrust_end_m?: number | null;
+  leader_untrust_beyond_m?: number | null;
+  leader_x_m?: number | null;
+  leader_y_m?: number | null;
+  leader_valid?: boolean | null;
+  geometry_untrusted?: boolean | null;
+  /** Planning-trajectory cross-check (dual-trajectory gate for ELKA). */
+  plan_cross_check_enabled?: boolean | null;
+  plan_available?: boolean | null;
+  /** true when the planning body reaches a boundary inside the IMMINENT window
+   *  (also true if unavailable, i.e. fail-safe). */
+  plan_risk?: boolean | null;
+  plan_ttc_sec?: number | null;
+  plan_exceed_m?: number | null;
+  plan_tracking_ok?: boolean | null;
+  plan_tracking_error_m?: number | null;
+  /** This frame was reported but held at WARNING because the plan looked safer. */
+  escalate_deferred?: boolean | null;
+  /** Escalation allowed but capped at IMMINENT (CRITICAL needs a plan hit). */
+  severity_capped_at_imminent?: boolean | null;
+  /** Yaw-rate channel of this frame, before any delay. */
+  predicted_hit?: boolean | null;
+  /** Earliest yaw-rate hit (>=1e9 = none, or found but outside the report window). */
+  predicted_ttc_sec?: number | null;
+  predicted_exceed_m?: number | null;
+  /** TTC that actually drove the severity (1e9 when the frame was delayed). */
+  predicted_escalation_ttc_sec?: number | null;
+  current_body_hit?: boolean | null;
+}
+
 export interface SafetyGuardianDebugFrame {
   schema: typeof DEBUG_FRAME_SCHEMA;
   frame_index: number;
@@ -1167,12 +1246,15 @@ export interface SafetyGuardianDebugFrame {
   world_model?: WorldModelStatsDebug;
   lateral_escape?: LateralEscapeDebug;
   search_space?: SearchSpaceDebug;
-  /** Top-level free-l copy (also nested under search_space). */
+  /** Legacy JSONL alias; current writers emit search_space.lateral_free_l only. */
   lateral_free_l?: LateralFreeLSpaceDebug | null;
   task_trace?: TaskTraceDebug[];
   capability_limits_decision?: CapabilityLimitsDecisionDebug;
   safety_envelope_decision?: CapabilityLimitsDecisionDebug;
   scene_context?: DebugSceneContext;
+  trailer_probe?: TrailerProbeDebug;
+  /** Curve gate + planning-trajectory cross-check for road departure. */
+  road_departure?: RoadDepartureDebug | null;
 }
 
 export interface LayerVisibility {
@@ -1264,7 +1346,24 @@ function considerRiskCandidate(
   }
 }
 
-/** Ledger / collision detection severity (may exceed Guardian output risk). */
+/** Max severity among valid collision_events (chart-only; not Guardian risk). */
+export function collisionEventsSeverity(
+  frame: SafetyGuardianDebugFrame,
+): RiskSeverity {
+  let best: RiskSeverity = "NONE";
+  for (const event of frame.collision_events ?? []) {
+    if (event.valid === false) {
+      continue;
+    }
+    const severity = normalizeRiskSeverity(event.severity);
+    if (severityLevel(severity) > severityLevel(best)) {
+      best = severity;
+    }
+  }
+  return best;
+}
+
+/** Ledger severity from highest_risk / risk_evidences (not raw collision_events). */
 export function detectedRiskSeverity(
   frame: SafetyGuardianDebugFrame,
 ): RiskSeverity {
@@ -1293,12 +1392,8 @@ export function detectedRiskSummary(frame: SafetyGuardianDebugFrame): {
   for (const evidence of frame.risk_evidences ?? []) {
     considerRiskCandidate(evidence.severity, evidenceType(evidence), best);
   }
-  for (const event of frame.collision_events ?? []) {
-    if (event.valid === false) {
-      continue;
-    }
-    considerRiskCandidate(event.severity, event.source, best);
-  }
+  // collision_events stay in the Collision Events panel only; they must not
+  // lift chart/HUD risk to WARN by themselves.
   return best;
 }
 

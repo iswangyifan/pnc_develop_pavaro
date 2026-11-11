@@ -45,6 +45,16 @@ LateralEscapePathPlan PlanLateralEscapePathToTargetL(
     const LateralEscapeQuinticStitch& prev_stitch = {},
     double max_lateral_acceleration_mps2 = 0.0);
 
+// Fallback-only variant: lengthens the maneuver (within the same reference and
+// max_consider_path_s_m) to satisfy the unchanged lateral acceleration limit.
+// Does not relax the terminal offset, road constraints or collision checks.
+LateralEscapePathPlan PlanAccelerationLimitedEscapePathToTargetL(
+    const WorldModel& world_model, const EgoModel& ego_model,
+    const std::vector<WorldModelTrajectoryPoint>& fallback_trajectory,
+    double target_l, const LateralEscapeConfig& escape_config,
+    const LateralEscapeQuinticStitch& prev_stitch,
+    double max_lateral_acceleration_mps2);
+
 // LTCP-style quintic l(s) on the LEAD reference (fallback: predicted path).
 // s=0 uses ego Frenet (l, l', l''=0) or a stitched previous state;
 // s=ds uses (ego_l+sign*shift, 0, 0). Analytic |ay|=v^2|l''| is checked at

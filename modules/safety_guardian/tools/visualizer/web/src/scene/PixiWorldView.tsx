@@ -1294,8 +1294,6 @@ function laneLineStyle(type: string): {
     case "REFERENCE_LINE_LEAD_VEHICLE":
     case "REFERENCE_LINE_SOCIAL_VEHICLE":
       return { color: 0xa855f7, width: 1.8, alpha: 0.68 };
-    case "REFERENCE_LINE_OVERLAP":
-      return { color: 0xf59e0b, width: 1.8, alpha: 0.7 };
     default:
       if (
         type.includes("ROAD_BOUNDARY") ||
@@ -1320,6 +1318,14 @@ function isPncRefLaneLine(laneLine: LaneLineDebug): boolean {
     return true;
   }
   return String(laneLine.type ?? "").startsWith("REFERENCE_LINE_");
+}
+
+function isReferenceOverlap(laneLine: LaneLineDebug): boolean {
+  return (
+    laneLine.type === "REFERENCE_LINE_OVERLAP" ||
+    laneLine.source === "pnc_ref_lines.overlape_points" ||
+    laneLine.source === "pnc_ref_lines.overlap_points"
+  );
 }
 
 function drawLaneLineGraphic(
@@ -4439,13 +4445,14 @@ function drawEgoRegionMap(
     if (!isKnownEgoRegionName(regionName) || visibility.regions[regionName] !== true) {
       continue;
     }
+    const isMirror = regionName === "mirror_polygon";
     drawPolygon(
       graphics,
       polygon.points ?? [],
       transform,
-      EGO_REGION_FILL_COLOR,
-      EGO_REGION_STROKE_COLOR,
-      EGO_REGION_FILL_ALPHA,
+      isMirror ? 0xff3300 : EGO_REGION_FILL_COLOR,
+      isMirror ? 0xaa1100 : EGO_REGION_STROKE_COLOR,
+      isMirror ? 0.45 : EGO_REGION_FILL_ALPHA,
       EGO_REGION_STROKE_WIDTH,
     );
   }
@@ -4539,6 +4546,9 @@ function drawFrame(
 
   if (visibility.lane || visibility.refLines) {
     (frame.lane_lines ?? []).forEach((laneLine) => {
+      if (isReferenceOverlap(laneLine)) {
+        return;
+      }
       const isRefLine = isPncRefLaneLine(laneLine);
       if (isRefLine && !visibility.refLines) {
         return;
@@ -5053,6 +5063,20 @@ function drawFrame(
           y: finiteOr(a.y, 0) + ratio * (finiteOr(b.y, 0) - finiteOr(a.y, 0)) };
         drawDot(layers.prediction, center, transform, color, 5);
       }
+    });
+    // Yaw-rate relief path: only cancels collisions of the fit above.
+    frame.prediction_obstacles.forEach((obstacle) => {
+      const fit = obstacle.yaw_rate_fit;
+      if (fit == null || !fit.valid || fit.prediction.length < 2) return;
+      const relieved = obstacle.collision_info?.yaw_rate_relieved === true;
+      if (visibility.historyFit !== true && !relieved) return;
+      const color = 0x22c55e;
+      const points = fit.prediction.filter((p) =>
+        isFinitePoint(p) && p.t <= timeDomainHorizonSec + 1e-6);
+      drawTrajectoryDots(layers.prediction, points, transform, color, relieved ? 4 : 2.5, 0.95);
+      addLabel(layers.labels,
+        `${obstacle.id} YawRate ω=${(fit.yaw_rate_radps ?? 0).toFixed(2)}${relieved ? " 排除碰撞" : ""}`,
+        fit.prediction[0], transform, color, 8, 26);
     });
   }
   if (visibility.prediction) {
@@ -5681,6 +5705,9 @@ function inspectFrameAt(
 
   if (visibility.lane || visibility.refLines) {
     (frame.lane_lines ?? []).forEach((laneLine) => {
+      if (isReferenceOverlap(laneLine)) {
+        return;
+      }
       const isRefLine = isPncRefLaneLine(laneLine);
       if (isRefLine && !visibility.refLines) {
         return;

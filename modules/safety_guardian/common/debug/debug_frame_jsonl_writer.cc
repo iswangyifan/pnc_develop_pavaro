@@ -79,6 +79,19 @@ void WritePointList(const std::vector<DebugPoint2D>& points,
   *output << "]";
 }
 
+void WritePolygonList(
+    const std::vector<std::vector<DebugPoint2D>>& polygons,
+    std::ostream* output) {
+  *output << "[";
+  for (std::size_t i = 0; i < polygons.size(); ++i) {
+    if (i > 0) {
+      *output << ",";
+    }
+    WritePointList(polygons[i], output);
+  }
+  *output << "]";
+}
+
 void WriteFrenetFit(const FrenetFitDebug& fit, std::ostream* output) {
   *output << "{\"valid\":" << (fit.valid ? "true" : "false")
           << ",\"in_roi\":" << (fit.in_roi ? "true" : "false")
@@ -86,7 +99,8 @@ void WriteFrenetFit(const FrenetFitDebug& fit, std::ostream* output) {
           << ",\"mode\":\"" << JsonEscape(fit.mode)
           << "\",\"reason\":\"" << JsonEscape(fit.reason)
           << "\",\"reference_id\":\"" << JsonEscape(fit.reference_id)
-          << "\",\"reference_type\":\"" << JsonEscape(fit.reference_type) << "\"";
+          << "\",\"reference_type\":\"" << JsonEscape(fit.reference_type)
+          << "\",\"motion_model\":\"" << JsonEscape(fit.motion_model) << "\"";
   auto number = [&](const char* key, double value) {
     *output << ",\"" << key << "\":";
     WriteNumber(value, output);
@@ -98,6 +112,8 @@ void WriteFrenetFit(const FrenetFitDebug& fit, std::ostream* output) {
   number("roi_rear_s", fit.roi_rear_s); number("roi_front_s", fit.roi_front_s);
   number("roi_half_width_m", fit.roi_half_width_m);
   number("heading_diff_deg", fit.heading_diff_deg);
+  number("yaw_rate_radps", fit.yaw_rate_radps);
+  number("relative_heading_deg", fit.relative_heading_deg);
   auto points =[&](const char* key, const std::vector<FrenetFitPoint>& values) {
     *output << ",\"" << key << "\":[";
     for (std::size_t i = 0; i < values.size(); ++i) {
@@ -217,7 +233,16 @@ void WriteCollisionInfo(const DebugCollisionInfo& collision,
   *output << ",\"contact_body\":\"" << JsonEscape(collision.contact_body)
           << "\",\"decision_stage\":\"" << JsonEscape(collision.decision_stage)
           << "\",\"trajectory_source\":\""
-          << JsonEscape(collision.trajectory_source) << "\"}";
+          << JsonEscape(collision.trajectory_source) << "\""
+          << ",\"yaw_rate_relieved\":"
+          << (collision.yaw_rate_relieved ? "true" : "false")
+          << ",\"yaw_rate_relieved_ttc_sec\":";
+  WriteNumber(collision.yaw_rate_relieved_ttc_sec, output);
+  *output << ",\"predicted_ttc_sec\":";
+  WriteNumber(collision.predicted_ttc_sec, output);
+  *output << ",\"yaw_rate_ttc_sec\":";
+  WriteNumber(collision.yaw_rate_ttc_sec, output);
+  *output << "}";
 }
 
 void WriteObstacleRegion(const DebugObstacleRegion& region,
@@ -239,10 +264,7 @@ void WriteObstacleRegion(const DebugObstacleRegion& region,
           << (region.left_crossing_area ? "true" : "false")
           << ",\"right_crossing_area\":"
           << (region.right_crossing_area ? "true" : "false")
-          << ",\"left_front_cut_in_area\":"
-          << (region.left_front_cut_in_area ? "true" : "false")
-          << ",\"right_front_cut_in_area\":"
-          << (region.right_front_cut_in_area ? "true" : "false") << "}";
+          << "}";
 }
 
 void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
@@ -275,10 +297,16 @@ void WriteObstacles(const std::vector<DebugObstacle>& obstacles,
     WriteNumber(obstacle.fitted_heading, output);
     *output << ",\"tangential_accel_mps2\":";
     WriteNumber(obstacle.tangential_accel_mps2, output);
+    *output << ",\"history_yaw_rate_radps\":";
+    WriteNumber(obstacle.history_yaw_rate_radps, output);
+    *output << ",\"history_yaw_rate_residual_rad\":";
+    WriteNumber(obstacle.history_yaw_rate_residual_rad, output);
     *output << ",\"req_decel_mps2\":";
     WriteNumber(obstacle.req_decel_mps2, output);
     *output << ",\"frenet_fit\":";
     WriteFrenetFit(obstacle.frenet_fit, output);
+    *output << ",\"yaw_rate_fit\":";
+    WriteFrenetFit(obstacle.yaw_rate_fit, output);
     *output << ",\"has_fitted_direction\":"
             << (obstacle.has_fitted_direction ? "true" : "false");
     *output << ",\"direction_source\":\"" << JsonEscape(obstacle.direction_source)
@@ -697,7 +725,34 @@ void WriteRoadDepartureDebug(const RoadDepartureDebug& debug,
   WriteNumber(debug.leader_y_m, output);
   *output << ",\"leader_valid\":" << (debug.leader_valid ? "true" : "false")
           << ",\"geometry_untrusted\":"
-          << (debug.geometry_untrusted ? "true" : "false") << "}";
+          << (debug.geometry_untrusted ? "true" : "false")
+          << ",\"plan_cross_check_enabled\":"
+          << (debug.plan_cross_check_enabled ? "true" : "false")
+          << ",\"plan_available\":"
+          << (debug.plan_available ? "true" : "false")
+          << ",\"plan_risk\":" << (debug.plan_risk ? "true" : "false")
+          << ",\"plan_ttc_sec\":";
+  WriteNumber(debug.plan_ttc_sec, output);
+  *output << ",\"plan_exceed_m\":";
+  WriteNumber(debug.plan_exceed_m, output);
+  *output << ",\"plan_tracking_ok\":"
+          << (debug.plan_tracking_ok ? "true" : "false")
+          << ",\"plan_tracking_error_m\":";
+  WriteNumber(debug.plan_tracking_error_m, output);
+  *output << ",\"escalate_deferred\":"
+          << (debug.escalate_deferred ? "true" : "false")
+          << ",\"severity_capped_at_imminent\":"
+          << (debug.severity_capped_at_imminent ? "true" : "false")
+          << ",\"predicted_hit\":"
+          << (debug.predicted_hit ? "true" : "false")
+          << ",\"predicted_ttc_sec\":";
+  WriteNumber(debug.predicted_ttc_sec, output);
+  *output << ",\"predicted_exceed_m\":";
+  WriteNumber(debug.predicted_exceed_m, output);
+  *output << ",\"predicted_escalation_ttc_sec\":";
+  WriteNumber(debug.predicted_escalation_ttc_sec, output);
+  *output << ",\"current_body_hit\":"
+          << (debug.current_body_hit ? "true" : "false") << "}";
 }
 
 void WritePlannerSwayDebug(const PlannerSwayDebug& debug, std::ostream* output) {
@@ -753,8 +808,6 @@ void WritePlannerSwayDebug(const PlannerSwayDebug& debug, std::ostream* output) 
   WriteSwayChannelDebug(debug.lat, output);
   *output << ",\"corner\":";
   WriteSwayChannelDebug(debug.corner, output);
-  *output << ",\"yaw\":";
-  WriteSwayChannelDebug(debug.yaw, output);
   *output << ",\"or_warn\":" << (debug.or_warn ? "true" : "false")
           << ",\"or_brake\":" << (debug.or_brake ? "true" : "false")
           << ",\"fired_mask\":" << debug.fired_mask << ",\"fired\":\""
@@ -1487,6 +1540,8 @@ void WriteEgoPredictedTrajectorySamples(
     WriteNumber(sample.a, output);
     *output << ",\"tractor_polygon\":";
     WritePointList(sample.tractor_polygon, output);
+    *output << ",\"mirror_polygon\":";
+    WritePolygonList(sample.mirror_polygon, output);
     *output << ",\"trailer_valid\":"
             << (sample.trailer_valid ? "true" : "false")
             << ",\"trailer_polygon\":";
@@ -1718,18 +1773,10 @@ std::string RiskTypeToString(RiskType type) {
       return "FRONT_BLIND_ZONE";
     case RiskType::SIDE_SQUEEZE:
       return "SIDE_SQUEEZE";
-    case RiskType::SIDE_MERGING:
-      return "SIDE_MERGING";
     case RiskType::SIDE_VRU:
       return "SIDE_VRU";
     case RiskType::REAR_FAST_APPROACH:
       return "REAR_FAST_APPROACH";
-    case RiskType::MULTIPLE_VRU:
-      return "MULTIPLE_VRU";
-    case RiskType::VRU_ABNORMAL:
-      return "VRU_ABNORMAL";
-    case RiskType::POTENTIAL_CUT_IN:
-      return "POTENTIAL_CUT_IN";
     case RiskType::WRONG_WAY:
       return "WRONG_WAY";
     case RiskType::PLATOON_LEAD_FCW:
@@ -1931,6 +1978,14 @@ void WriteTrajectoryTrackingControl(
   WriteNumber(control.curvature_feedforward_wheelbase_m, output);
   *output << ",\"lateral_integral_deg\":";
   WriteNumber(control.lateral_integral_deg, output);
+  *output << ",\"heading_steering_raw_deg\":";
+  WriteNumber(control.heading_steering_raw_deg, output);
+  *output << ",\"heading_steering_limit_deg\":";
+  WriteNumber(control.heading_steering_limit_deg, output);
+  *output << ",\"lateral_error_input_m\":";
+  WriteNumber(control.lateral_error_input_m, output);
+  *output << ",\"lateral_error_input_limit_m\":";
+  WriteNumber(control.lateral_error_input_limit_m, output);
   *output << ",\"feedforward_steering_deg\":";
   WriteNumber(control.feedforward_steering_deg, output);
   *output << ",\"curvature_feedforward_steering_deg\":";
@@ -1953,6 +2008,10 @@ void WriteTrajectoryTrackingControl(
   WriteNumber(control.yaw_rate_feedback_deg, output);
   *output << ",\"yaw_rate_blend_weight\":";
   WriteNumber(control.yaw_rate_blend_weight, output);
+  *output << ",\"steer_d_term_raw_deg\":";
+  WriteNumber(control.steer_d_term_raw_deg, output);
+  *output << ",\"steer_d_term_limit_deg\":";
+  WriteNumber(control.steer_d_term_limit_deg, output);
   *output << ",\"steer_d_term_deg\":";
   WriteNumber(control.steer_d_term_deg, output);
   *output << ",\"steering_offset_deg\":";
@@ -2055,17 +2114,9 @@ void WriteAlarmsObject(const DebugAlarms& alarms, std::ostream* output) {
           << (alarms.front_blind_zone_warn ? "true" : "false")
           << ",\"side_squeeze_warn\":"
           << (alarms.side_squeeze_warn ? "true" : "false")
-          << ",\"side_merging_warn\":"
-          << (alarms.side_merging_warn ? "true" : "false")
           << ",\"side_vru_warn\":" << (alarms.side_vru_warn ? "true" : "false")
           << ",\"rear_fast_approach_veh_warn\":"
           << (alarms.rear_fast_approach_veh_warn ? "true" : "false")
-          << ",\"multiple_vru_warn\":"
-          << (alarms.multiple_vru_warn ? "true" : "false")
-          << ",\"vru_abnormal_behavior_warn\":"
-          << (alarms.vru_abnormal_behavior_warn ? "true" : "false")
-          << ",\"potential_cut_in_warn\":"
-          << (alarms.potential_cut_in_warn ? "true" : "false")
           << ",\"wrong_way_veh_warn\":"
           << (alarms.wrong_way_veh_warn ? "true" : "false")
           << ",\"road_departure_warn\":"
@@ -2357,6 +2408,18 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   } else {
     stream << "null";
   }
+  stream << ",\"left_turn_signal\":";
+  if (frame.ego.has_left_turn_signal) {
+    stream << (frame.ego.left_turn_signal ? "true" : "false");
+  } else {
+    stream << "null";
+  }
+  stream << ",\"right_turn_signal\":";
+  if (frame.ego.has_right_turn_signal) {
+    stream << (frame.ego.right_turn_signal ? "true" : "false");
+  } else {
+    stream << "null";
+  }
   stream << ",\"leader_veh_safe_stop_req\":";
   if (frame.ego.has_leader_veh_safe_stop_req) {
     stream << (frame.ego.leader_veh_safe_stop_req ? "true" : "false");
@@ -2365,6 +2428,8 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   }
   stream << ",\"polygon\":";
   WritePointList(frame.ego.polygon, &stream);
+  stream << ",\"mirror_polygon\":";
+  WritePolygonList(frame.ego.mirror_polygon, &stream);
   stream << ",\"hitch_point\":";
   if (frame.ego.hitch_point_valid) {
     WritePoint(frame.ego.hitch_point, &stream);
@@ -2425,9 +2490,6 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   stream << ",\"search_space\":";
   WriteSearchSpace(frame.search_space, &stream);
 
-  stream << ",\"lateral_free_l\":";
-  WriteLateralFreeL(frame.lateral_free_l, &stream);
-
   stream << ",\"platoon_objects\":";
   WritePlatoonObjects(frame.platoon_objects, &stream);
 
@@ -2445,6 +2507,20 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
 
   stream << ",\"occ_collision\":";
   WriteOccCollisionDebug(frame.occ_collision, &stream);
+
+  stream << ",\"lane_deviation\":{\"valid\":"
+         << (frame.lane_deviation.valid ? "true" : "false") << ",\"side\":\""
+         << JsonEscape(frame.lane_deviation.side) << "\",\"source\":\""
+         << JsonEscape(frame.lane_deviation.source)
+         << "\",\"source_mask\":" << frame.lane_deviation.source_mask
+         << ",\"chassis_left_turn\":"
+         << (frame.lane_deviation.chassis_left_turn ? "true" : "false")
+         << ",\"chassis_right_turn\":"
+         << (frame.lane_deviation.chassis_right_turn ? "true" : "false")
+         << ",\"planning_turn_signal\":"
+         << frame.lane_deviation.planning_turn_signal
+         << ",\"intent_active\":"
+         << (frame.lane_deviation.intent_active ? "true" : "false") << "}";
 
   stream << ",\"planner_sway\":";
   WritePlannerSwayDebug(frame.planner_sway, &stream);
@@ -2504,6 +2580,32 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   stream << ",\"safety_codriver\":";
   WriteSafetyCoDriver(frame.safety_codriver, &stream);
 
+  stream << ",\"trailer_probe\":{";
+  const auto& probe = frame.trailer_probe;
+  stream << "\"trailer_enabled_conf\":"
+         << (probe.trailer_enabled_conf ? "true" : "false")
+         << ",\"present\":" << (probe.present ? "true" : "false")
+         << ",\"present_source\":\"" << JsonEscape(probe.present_source)
+         << "\",\"hmi_towing\":";
+  if (probe.has_hmi_towing) {
+    stream << probe.hmi_towing;
+  } else {
+    stream << "null";
+  }
+  stream << ",\"hmi_vehicle_length_m\":";
+  WriteNumber(probe.hmi_vehicle_length_m, &stream);
+  stream << ",\"detection_valid\":"
+         << (probe.detection_valid ? "true" : "false")
+         << ",\"detection_angle_deg\":";
+  WriteNumber(probe.detection_angle_deg, &stream);
+  stream << ",\"articulation_deg\":";
+  WriteNumber(probe.articulation_deg, &stream);
+  stream << ",\"angle_source\":\"" << JsonEscape(probe.angle_source)
+         << "\",\"effective_total_length_m\":";
+  WriteNumber(probe.effective_total_length_m, &stream);
+  stream << ",\"trailer_rear_m\":";
+  WriteNumber(probe.trailer_rear_m, &stream);
+  stream << "}";
 
   stream << ",\"task_trace\":";
   WriteTaskTrace(frame.task_trace, &stream);

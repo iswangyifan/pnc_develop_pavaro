@@ -15,6 +15,7 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/geometry/geometry2d.h"
 #include "common/input/hnp_status.h"
+#include "common/input/measurement_alignment.h"
 #include "common/logger.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "tasks/builders/prediction_obstacle_enrichment.h"
@@ -37,13 +38,32 @@ void AddProcessPerfTrace(Frame* frame, const char* name, double duration_ms) {
   frame->mutable_task_trace_debug()->push_back(std::move(trace));
 }
 
-constexpr double kMinimumObstacleDimensionM = 1.0e-3;
+constexpr double kMinimumObstacleDimensionM = 0.1;
 constexpr double kDefaultStaticSpeedThresholdMps = 0.2;
 constexpr double kDefaultStaticDisplacementThresholdM = 0.5;
 // Measurement-to-current time alignment gates, as planning
 // AlignPredictionTime (latency) and AlignToPlanningTime (speed).
 constexpr double kTimeAlignmentMaxLatencySec = 0.5;
 constexpr double kTimeAlignmentMinSpeedMps = 0.5;
+
+double HistoryObservationMaxAgeSec(const InputSnapshot& input,
+                                  const SafetyGuardianConfig* config,
+                                  double max_sample_gap_sec) {
+  const bool align_time = config == nullptr ||
+      config->prediction_obstacle_processing.time_alignment_enabled;
+  const auto& batch = input.prediction_snapshot;
+  const double published = batch.header().timestamp_sec();
+  const double observed = PredictionObservationTime(batch, align_time);
+  // Preserve the existing publication-age budget when switching history to
+  // the earlier lidar timestamp. Continuous samples still use max_sample_gap.
+  const double sensor_latency = IsMeasurementTimeValid(published) &&
+                                      IsMeasurementTimeValid(observed)
+                                  ? std::max(0.0, published - observed) : 0.0;
+  const double topic_timeout = config != nullptr
+      ? config->world_model.topic_timeout_sec : 1.0;
+  return std::min(topic_timeout,
+                  std::max(0.0, max_sample_gap_sec) + sensor_latency);
+}
 // PerceptionObstacle.fusion_state bitmask: 1=fuod, 2=radar, 4=lod, 8=occ,
 // 16=v2v, 32=camera. Equality to 2 means radar is the only associated sensor.
 // 0 is unset / reserve fusion (no sensor bit).
@@ -278,6 +298,11 @@ PredictionObstacleEnrichmentOptions MakeEnrichmentOptions(
   options.fitted_min_dt_sec = processing.fitted_min_dt_sec;
   options.fitted_min_displacement_m = processing.fitted_min_displacement_m;
   options.fitted_min_speed_mps = processing.fitted_min_speed_mps;
+  options.yaw_rate_fit_enabled = processing.yaw_rate_prediction_enabled;
+  options.yaw_rate_fit_residual_gate_rad =
+      processing.yaw_rate_fit_residual_gate_deg * M_PI / 180.0;
+  options.yaw_rate_max_heading_motion_diff_rad =
+      processing.yaw_rate_max_heading_motion_diff_deg * M_PI / 180.0;
   options.history_static_speed_mps = processing.history_static_speed_mps;
   options.history_moving_speed_mps = processing.history_moving_speed_mps;
   options.history_static_max_displacement_m =
@@ -496,35 +521,80 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     enrichment_options = MakeEnrichmentOptions(*config);
   }
 
+  std::vector<std::size_t> alignment_failed_indices;
   world_model->processed_prediction_obstacles.reserve(
       world_model->prediction_obstacles.size());
   for (auto& obstacle : world_model->prediction_obstacles) {
+    if (!obstacle.has_measurement_timestamp) {
+      const auto& input = frame->input_snapshot();
+      const auto& batch = obstacle.is_virtual
+          ? input.virtual_prediction_snapshot : input.prediction_snapshot;
+      const auto time_it = input.virtual_prediction_measurement_times.find(
+          obstacle.id);
+      const double time = obstacle.is_virtual &&
+              time_it != input.virtual_prediction_measurement_times.end()
+          ? time_it->second
+          : PredictionObservationTime(batch, !obstacle.is_virtual &&
+                (config == nullptr || config->prediction_obstacle_processing
+                                          .time_alignment_enabled));
+      if (IsMeasurementTimeValid(time)) {
+        obstacle.has_measurement_timestamp = true;
+        obstacle.measurement_timestamp_sec = time;
+      }
+    }
     if (frame->ego_model().HasState() &&
         frame->ego_model().State().valid &&
-        !obstacle.geometry_in_current_ego_frame) {
+        !obstacle.geometry_in_current_ego_frame &&
+        (frame->aligned_input_snapshot().built ||
+         obstacle.has_measurement_timestamp ||
+         frame->input_snapshot().prediction.received ||
+         frame->input_snapshot().has_virtual_prediction)) {
       EgoState source;
       const double max_extrapolation = config != nullptr
           ? config->prediction_obstacle_processing
                 .history_pose_max_extrapolation_sec
           : 0.1;
+      const auto& batch = frame->input_snapshot().prediction_snapshot;
+      const auto match_pose = [&](double time, EgoState* pose) {
+        return MatchMeasurementPose(time, max_extrapolation, pose);
+      };
       source.valid = obstacle.has_measurement_timestamp &&
-          MatchMeasurementPose(obstacle.measurement_timestamp_sec,
-                               max_extrapolation, &source);
+          (obstacle.is_virtual
+               ? match_pose(obstacle.measurement_timestamp_sec, &source)
+               : ResolvePredictionPose(batch, frame->ego_model().State(),
+                     obstacle.measurement_timestamp_sec,
+                     config == nullptr || config->prediction_obstacle_processing
+                         .time_alignment_enabled,
+                     match_pose, &source));
       if (source.valid) {
         AlignPredictionObstacleToEgo(source, frame->ego_model().State(),
                                      &obstacle);
         // The pose transform moves only ego; a reused measurement otherwise
         // falls back by v_obstacle * latency (about 1.5 m at 0.1 s).
-        const double dt = ego_pose_history_.empty()
-            ? 0.0
-            : ego_pose_history_.back().timestamp_sec -
-                  obstacle.measurement_timestamp_sec;
+        const double geometry_time =
+            IsMeasurementTimeValid(
+                frame->aligned_input_snapshot().geometry_timestamp_sec)
+                ? frame->aligned_input_snapshot().geometry_timestamp_sec
+                : ego_pose_history_.empty() ? frame->timestamp_sec()
+                                           : ego_pose_history_.back().timestamp_sec;
+        const double dt = geometry_time - obstacle.measurement_timestamp_sec;
         if ((config == nullptr ||
              config->prediction_obstacle_processing.time_alignment_enabled) &&
-            !obstacle.is_static && dt <= kTimeAlignmentMaxLatencySec &&
-            std::hypot(obstacle.vx, obstacle.vy) >= kTimeAlignmentMinSpeedMps) {
-          AdvancePredictionObstacleTime(dt, &obstacle);
+            std::fabs(dt) <= kTimeAlignmentMaxLatencySec) {
+          const bool advance_pose = dt > 0.0 && obstacle.message_source == 0 &&
+              !obstacle.is_static &&
+              std::hypot(obstacle.vx, obstacle.vy) >= kTimeAlignmentMinSpeedMps;
+          AdvancePredictionObstacleTime(dt, &obstacle, advance_pose);
         }
+      } else {
+        ModelIssue issue;
+        issue.code = "PREDICTION_POSE_ALIGNMENT_UNAVAILABLE";
+        issue.target_id = std::to_string(obstacle.id);
+        issue.reason = "Cannot match observation pose; target omitted";
+        world_model->issues.emplace_back(std::move(issue));
+        alignment_failed_indices.push_back(static_cast<std::size_t>(
+            &obstacle - world_model->prediction_obstacles.data()));
+        continue;
       }
     }
     const bool valid_length = IsValidDimension(obstacle.length);
@@ -566,6 +636,17 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     processed.native_vy = obstacle.vy;
   }
 
+  std::size_t source_index = 0;
+  world_model->prediction_obstacles.erase(
+      std::remove_if(world_model->prediction_obstacles.begin(),
+                     world_model->prediction_obstacles.end(),
+                     [&](const WorldModelObstacle&) {
+        return std::binary_search(alignment_failed_indices.begin(),
+                                   alignment_failed_indices.end(),
+                                   source_index++);
+      }), world_model->prediction_obstacles.end());
+  world_model->has_prediction_obstacles =
+      !world_model->prediction_obstacles.empty();
   world_model->has_processed_prediction_obstacles =
       !world_model->processed_prediction_obstacles.empty();
   if (risk_fit != nullptr) {
@@ -583,9 +664,13 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   }
   if (!world_model->has_processed_prediction_obstacles) {
     frenet_fit_shadow_.Reset();
-    accel_filters_.clear();
-    sl_warm_starts_.clear();
-    histories_.clear();
+    // A fresh but unmatchable observation is not a disappearance. Keep the
+    // bounded history for recovery, but never expose its old body as current.
+    if (alignment_failed_indices.empty()) {
+      accel_filters_.clear();
+      sl_warm_starts_.clear();
+      histories_.clear();
+    }
     PruneEgoLaneMembership(frame->sequence_num());
     return true;
   }
@@ -601,7 +686,11 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
         world_model->HasEgoRegionMap() ? &world_model->QueryEgoRegionMap()
                                        : nullptr;
     const double ego_speed_mps = frame->ego_model().SpeedMpsOr(ego.speed_mps);
-    const double timestamp_sec = frame->timestamp_sec();
+    const double timestamp_sec = IsMeasurementTimeValid(
+        frame->aligned_input_snapshot().geometry_timestamp_sec)
+        ? frame->aligned_input_snapshot().geometry_timestamp_sec
+        : ego_pose_history_.empty() ? frame->timestamp_sec()
+                                    : ego_pose_history_.back().timestamp_sec;
     const auto& input = frame->input_snapshot();
     const auto& planning = input.planning_snapshot;
     const double lead_timeout = config != nullptr ? config->world_model.topic_timeout_sec : 0.5;
@@ -639,7 +728,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     const auto reference_begin = std::chrono::steady_clock::now();
     if (shadow_enabled && std::isfinite(ego_speed_mps)) {
       std::vector<FrenetFitReference> references;
-      const auto& snapshot = input.reference_line_snapshot;
+      const auto& snapshot = frame->reference_line_snapshot();
       references.reserve(snapshot.lines.size());
       if (snapshot.has_message) {
         for (const auto& line : snapshot.lines) {
@@ -683,6 +772,10 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       ego_lane_membership_.clear();
     }
     for (auto& obstacle : world_model->processed_prediction_obstacles) {
+      const double history_max_age_sec = obstacle.is_virtual
+          ? enrichment_options.history_max_sample_gap_sec
+          : HistoryObservationMaxAgeSec(input, config,
+                enrichment_options.history_max_sample_gap_sec);
       double measurement_time = obstacle.has_measurement_timestamp
           ? obstacle.measurement_timestamp_sec : batch_measurement_time;
       EgoState measurement_ego;
@@ -694,9 +787,11 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
         measurement_ego = ego;
         pose_valid = std::isfinite(measurement_time);
       }
+      // Do not mistake lidar-to-publication latency for a sampling gap. Keep
+      // the publication-age budget and the WorldModel observation-age cap.
       if (!ego_pose_history_.empty() &&
           std::max(timestamp_sec, ego_pose_history_.back().timestamp_sec) -
-              measurement_time > enrichment_options.history_max_sample_gap_sec) {
+              measurement_time > history_max_age_sec) {
         pose_valid = false;
         measurement_time = std::numeric_limits<double>::quiet_NaN();
       }
@@ -792,7 +887,8 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
               config->prediction_obstacle_processing
                   .frenet_fit_heading_resume_deg * M_PI / 180.0,
               config->prediction_obstacle_processing
-                  .frenet_fit_heading_resume_hold_sec);
+                  .frenet_fit_heading_resume_hold_sec,
+              history_max_age_sec);
         }
         // Both history branches use endpoint displacement over the history
         // span. Keep SL/history diagnostics, but do not amplify
@@ -817,6 +913,19 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
             obstacle.frenet_fit.prediction.push_back(p);
           }
         }
+        // Observed turning toward parallel may only cancel a collision the
+        // straight history prediction finds; it never adds one. Keep it as a
+        // separate path so frenet_fit and every other consumer are unchanged.
+        const auto& processing = config->prediction_obstacle_processing;
+        obstacle.yaw_rate_fit = HistoryFitPrediction{};
+        if (processing.yaw_rate_prediction_enabled) {
+          BuildYawRateHistoryFit(
+              obstacle, frenet_path,
+              config->prediction_obstacle_collision.future_trajectory_horizon_sec,
+              processing.yaw_rate_min_abs_degps * M_PI / 180.0,
+              processing.yaw_rate_min_relative_heading_deg * M_PI / 180.0,
+              &obstacle.yaw_rate_fit);
+        }
       }
       fit_ms += ProcessElapsedMs(fit_begin);
       AINFO << "REF_LINE_FIT frame=" << frame->sequence_num()
@@ -824,6 +933,16 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
             << " reference=" << obstacle.frenet_fit.reference_id
             << " valid=" << obstacle.frenet_fit.valid
             << " reason=" << obstacle.frenet_fit.reason;
+      if (obstacle.has_history_yaw_rate) {
+        AINFO << "YAW_RATE_FIT frame=" << frame->sequence_num()
+              << " obstacle=" << obstacle.id
+              << " valid=" << obstacle.yaw_rate_fit.valid
+              << " reason=" << obstacle.yaw_rate_fit.reason
+              << " reference=" << obstacle.yaw_rate_fit.reference_type
+              << " yaw_rate=" << obstacle.history_yaw_rate_radps
+              << " rel_heading_deg="
+              << obstacle.yaw_rate_fit.relative_heading_deg;
+      }
       const auto log_begin = std::chrono::steady_clock::now();
       LogProcessedObstacle(frame->sequence_num(), ego, enrichment_options,
                            obstacle);
@@ -883,6 +1002,7 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
       hist.lon_ca_exit_streak = 0;
       obstacle.lon_ca_active = false;
       obstacle.collision_prediction_trajectories.clear();
+      obstacle.yaw_rate_relief_trajectories.clear();
       obstacle.collision_prediction_source = "static";
       obstacle.collision_prediction_reason = "static_obstacle";
       continue;
@@ -908,6 +1028,8 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
     obstacle.collision_prediction_trajectories = SelectCollisionTrajectories(
         obstacle, collision, &obstacle.collision_prediction_source,
         &obstacle.collision_prediction_reason);
+    obstacle.yaw_rate_relief_trajectories =
+        SelectYawRateReliefTrajectories(obstacle, collision);
   }
   const double collision_ms = ProcessElapsedMs(collision_begin);
   AddProcessPerfTrace(frame, "ReferencePreparation", reference_ms);

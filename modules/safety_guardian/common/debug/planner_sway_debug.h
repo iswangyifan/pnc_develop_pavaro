@@ -55,18 +55,18 @@ struct PlannerSwayDebug {
   // Type C candidate before intent gate (or_warn uses gated result).
   double yaw_peak_window_dps = 0.0;
   bool single_swing_warn = false;
-  // True when LC / turn-signal intent is active → B/C suppressed; A still runs.
+  // True when ResolveLaneChangeIntentActive (LC / turn signal / path residual)
+  // → B/C suppressed; A still runs.
   bool intent_suppress_bc = false;
   // True when HNP is not CONTROL (status!=3) → Type A osc does not fire.
   bool type_a_suppressed = false;
   PlannerSwayChannelDebug heading;
   PlannerSwayChannelDebug lat;
   PlannerSwayChannelDebug corner;
-  PlannerSwayChannelDebug yaw;
   bool or_warn = false;
   bool or_brake = false;
-  // Bit0 heading, bit1 lat, bit2 corner_osc, bit3 yaw_osc, bit4 corner_mag,
-  // bit5 yaw_mag, bit6 single_swing.
+  // Bit0 heading, bit1 lat, bit2 corner_osc, bit3 unused,
+  // bit4 corner_mag, bit5 yaw_mag, bit6 single_swing.
   int fired_mask = 0;
   std::string fired;
 };

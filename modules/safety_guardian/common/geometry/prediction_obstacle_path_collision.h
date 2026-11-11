@@ -21,6 +21,23 @@
 
 namespace deepway {
 namespace safety_guardian {
+// Large truck / bus targets that may collide with ego side mirrors.
+inline bool IsLargeTruckObstacle(const WorldModelObstacle& obstacle) {
+  using SubType = WorldModelObstacle::ObstacleSubType;
+  switch (obstacle.sub_type) {
+    case SubType::ST_LIGHT_TRUCK:
+    case SubType::ST_TOW_TRUCK:
+    case SubType::ST_TRAILER:
+    case SubType::ST_FREIGHT_HAULER:
+    case SubType::ST_ENGINEERING_TRUCK:
+    case SubType::ST_FIRE_ENGINE:
+    case SubType::ST_BUS:
+      return true;
+    default:
+      return false;
+  }
+}
+
 inline double PredictionObstacleBufferM(
     const PredictionObstacleCollisionConfig& config,
     const WorldModelObstacle& obstacle) {
@@ -30,6 +47,7 @@ inline double PredictionObstacleBufferM(
       config.vru_obstacle_buffer_m >= 0.0) {
     return config.vru_obstacle_buffer_m;
   }
+  // Keep pre-mirror truck-buffer subtypes (ST_BUS intentionally excluded).
   switch (obstacle.sub_type) {
     case SubType::ST_LIGHT_TRUCK:
     case SubType::ST_TOW_TRUCK:
@@ -75,6 +93,11 @@ struct PredictionObstacleFutureCollision {
   double obstacle_heading = 0.0;
   CollisionContactDetail contact_detail;
   std::string decision_stage;
+  // The primary trajectories had a body overlap at yaw_rate_relieved_time_sec
+  // that the yaw-rate relief trajectory does not have; this result is the
+  // relief evaluation.
+  bool yaw_rate_relieved = false;
+  double yaw_rate_relieved_time_sec = std::numeric_limits<double>::infinity();
 };
 
 bool BuildPredictionObstaclePolygon(const WorldModelObstacle& obstacle,
@@ -88,6 +111,9 @@ PredictionObstaclePathClearance QueryPredictionObstaclePathCollision(
 
 // Same geometry as PredictionObstacleCollisionTask dynamic branch. `debug`
 // may be null when callers only need a yes/no body-overlap result.
+// A body overlap on collision_prediction_trajectories is cancelled when the
+// obstacle's yaw_rate_relief_trajectories are clear; relief never adds a
+// collision or moves its time earlier.
 PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
     const WorldModelObstacle& obstacle,
     const EgoPredictedTrajectory& predicted_path,

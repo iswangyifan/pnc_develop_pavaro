@@ -229,6 +229,7 @@ InputSnapshot BuildInputSnapshot(const CsvTable& table,
 
   const double ego_speed_mps =
       GetDouble(table, row, "ego_speed_mps", 0.0);
+  input.cycle_timestamp_sec = now_sec;
   input.localization_snapshot.mutable_header()->set_timestamp_sec(now_sec);
   input.localization_snapshot.mutable_linear_velocity()->set_x(ego_speed_mps);
   input.chassis_snapshot.mutable_vehicle_speed_info()
@@ -570,8 +571,6 @@ DebugObstacleRegion BuildDebugObstacleRegion(
   debug_region.ego_right_high_risk_area = region.ego_right_high_risk_area;
   debug_region.left_crossing_area = region.left_crossing_area;
   debug_region.right_crossing_area = region.right_crossing_area;
-  debug_region.left_front_cut_in_area = region.left_front_cut_in_area;
-  debug_region.right_front_cut_in_area = region.right_front_cut_in_area;
   return debug_region;
 }
 
@@ -677,9 +676,9 @@ DebugObstacle BuildDebugPredictionObstacle(
   } else {
     debug_obstacle.is_static = obstacle.is_static;
     const bool valid_length =
-        std::isfinite(obstacle.length) && obstacle.length > 1.0e-3;
+        std::isfinite(obstacle.length) && obstacle.length > 0.1;
     const bool valid_width =
-        std::isfinite(obstacle.width) && obstacle.width > 1.0e-3;
+        std::isfinite(obstacle.width) && obstacle.width > 0.1;
     const bool occ_consumed =
         IsPredictionOccConsumedFusionState(obstacle.fusion_state);
     const bool lead_message_source =
@@ -1201,18 +1200,10 @@ std::string RiskTypeName(RiskType type) {
       return "FRONT_BLIND_ZONE";
     case RiskType::SIDE_SQUEEZE:
       return "SIDE_SQUEEZE";
-    case RiskType::SIDE_MERGING:
-      return "SIDE_MERGING";
     case RiskType::SIDE_VRU:
       return "SIDE_VRU";
     case RiskType::REAR_FAST_APPROACH:
       return "REAR_FAST_APPROACH";
-    case RiskType::MULTIPLE_VRU:
-      return "MULTIPLE_VRU";
-    case RiskType::VRU_ABNORMAL:
-      return "VRU_ABNORMAL";
-    case RiskType::POTENTIAL_CUT_IN:
-      return "POTENTIAL_CUT_IN";
     case RiskType::WRONG_WAY:
       return "WRONG_WAY";
     case RiskType::PLATOON_LEAD_FCW:

@@ -278,6 +278,9 @@ function egoPredictedTrajectoryToDisplayWorld(
     ...pointToWorld(sample, pose),
     theta: headingToWorld(sample.theta, pose),
     tractor_polygon: pointsToWorld(sample.tractor_polygon, pose),
+    mirror_polygon: sample.mirror_polygon?.map((poly) =>
+      pointsToWorld(poly, pose),
+    ),
     trailer_polygon: pointsToWorld(sample.trailer_polygon, pose),
     tractor_coarse_envelope: pointsToWorld(sample.tractor_coarse_envelope, pose),
     trailer_coarse_envelope: pointsToWorld(sample.trailer_coarse_envelope, pose),
@@ -322,6 +325,12 @@ function obstacleToWorld(obstacle: ObstacleDebug, pose: EgoPose): ObstacleDebug 
       history: obstacle.frenet_fit.history.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
       reference: obstacle.frenet_fit.reference.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
       prediction: obstacle.frenet_fit.prediction.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
+    },
+    yaw_rate_fit: obstacle.yaw_rate_fit == null ? undefined : {
+      ...obstacle.yaw_rate_fit,
+      history: obstacle.yaw_rate_fit.history.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
+      reference: obstacle.yaw_rate_fit.reference.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
+      prediction: obstacle.yaw_rate_fit.prediction.map((p) => ({ ...p, ...pointToWorld(p, pose) })),
     },
     prediction_trajectories: obstacle.prediction_trajectories?.map((trajectory) =>
       trajectoryToWorld(trajectory, pose),

@@ -65,6 +65,18 @@ struct HasBoundaryGeometryUntrustedField<
     std::void_t<decltype(std::declval<T&>().boundary_geometry_untrusted)>>
     : std::true_type {};
 
+// Road-departure severity cap decided by the plan cross-check (the planning
+// trajectory was the safer verdict). A held frame replays predicted_ttc_sec, so
+// the cap has to survive the hold as well: otherwise the very frames that were
+// deliberately held at IMMINENT come back as CRITICAL and ELKA switches to the
+// escape target-l slew the cap exists to prevent.
+template <typename T, typename = void>
+struct HasCapSeverityAtImminentField : std::false_type {};
+template <typename T>
+struct HasCapSeverityAtImminentField<
+    T, std::void_t<decltype(std::declval<T&>().cap_severity_at_imminent)>>
+    : std::true_type {};
+
 // A predicted road-departure TTC at or above this value means "no prediction":
 // the field default and the curve-gate cap are both 1e9. Matches the guard used
 // when the severity is derived, so a held frame cannot be promoted from a value
@@ -92,10 +104,13 @@ class MinAlarmHold {
 class AlarmOutputHold {
  public:
   void Reset();
+  // Drops a latched ego_hard_steering_warn so a safety steering command cannot
+  // keep the light on through min_alarm_hold after the raw check is masked.
+  void ResetHardSteering();
   void Apply(AlarmOutput* alarms, double timestamp_sec, double hold_sec);
 
  private:
-  static constexpr int kChannelCount = 30;
+  static constexpr int kChannelCount = 26;
   MinAlarmHold channels_[kChannelCount];
 };
 
@@ -149,6 +164,9 @@ class TriggeredIssueHold {
       }
       if constexpr (internal::HasBoundaryGeometryUntrustedField<Result>::value) {
         out.boundary_geometry_untrusted = last_.boundary_geometry_untrusted;
+      }
+      if constexpr (internal::HasCapSeverityAtImminentField<Result>::value) {
+        out.cap_severity_at_imminent = last_.cap_severity_at_imminent;
       }
     }
     out.triggered = active;

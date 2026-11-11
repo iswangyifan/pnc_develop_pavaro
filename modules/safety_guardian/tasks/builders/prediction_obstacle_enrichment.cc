@@ -10,6 +10,7 @@
 #include <limits>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "common/geometry/geometry2d.h"
 #include "common/logger.h"
@@ -22,6 +23,8 @@ namespace {
 namespace geom = geometry;
 
 constexpr double kEps = 1.0e-6;
+// Interior samples along each contour edge. Corners are always included.
+constexpr double kFrontGapEdgeSampleStepM = 0.5;
 
 struct EgoFrameAxes {
   double cos_h = 1.0;
@@ -223,6 +226,46 @@ EgoFrontProjection ComputeEgoFrontProjection(
   return front;
 }
 
+struct ContourStation {
+  double x = 0.0;
+  double y = 0.0;
+  double s = 0.0;
+  double lateral_m = 0.0;
+};
+
+bool StationOfContourPoint(double px, double py, const EgoState& ego,
+                           const std::vector<WorldModelTrajectoryPoint>& path,
+                           const EgoFrontProjection& front,
+                           ContourStation* station) {
+  if (station == nullptr || !std::isfinite(px) || !std::isfinite(py)) {
+    return false;
+  }
+  station->x = px;
+  station->y = py;
+  if (front.on_path) {
+    PathProjection projected;
+    if (!ProjectPointToPath(px, py, path, &projected) || !projected.valid) {
+      return false;
+    }
+    station->s = projected.s;
+    station->lateral_m = projected.l;
+    return std::isfinite(station->s) && std::isfinite(station->lateral_m);
+  }
+  const double c = std::cos(ego.loc_heading);
+  const double s = std::sin(ego.loc_heading);
+  const double dx = px - ego.loc_x;
+  const double dy = py - ego.loc_y;
+  station->s = dx * c + dy * s;
+  station->lateral_m = -dx * s + dy * c;
+  return std::isfinite(station->s) && std::isfinite(station->lateral_m);
+}
+
+// Rank contour points by distance to the path origin. The longitudinal gap
+// stays the selected point's station minus the front bumper station.
+double FrontContourDistanceM(const ContourStation& station) {
+  return std::hypot(station.s, station.lateral_m);
+}
+
 WorldModelObstacle::FrontGapProjection ComputeFrontGap(
     const EgoState& ego, const geom::Polygon2D& polygon,
     const std::vector<WorldModelTrajectoryPoint>& path,
@@ -236,28 +279,81 @@ WorldModelObstacle::FrontGapProjection ComputeFrontGap(
   }
   gap.ego_front_s = front.s;
   gap.on_path = front.on_path;
-  double min_s = std::numeric_limits<double>::infinity();
-  const double c = std::cos(ego.loc_heading);
-  const double s = std::sin(ego.loc_heading);
-  // Choose the near face in the reference's longitudinal coordinate, never by
-  // XY distance. Every contour vertex uses exactly the same ego reference.
-  for (const auto& point : polygon) {
-    if (!geom::IsFinitePoint(point)) return gap;
-    double point_s = (point.x - ego.loc_x) * c + (point.y - ego.loc_y) * s;
-    if (front.on_path) {
-      PathProjection projected;
-      if (!ProjectPointToPath(point.x, point.y, path, &projected)) return gap;
-      point_s = projected.s;
+  const std::size_t count = polygon.size();
+  ContourStation best;
+  double best_distance = std::numeric_limits<double>::infinity();
+  bool have_best = false;
+  auto consider = [&](double px, double py) {
+    ContourStation station;
+    if (!StationOfContourPoint(px, py, ego, path, front, &station)) {
+      have_best = false;
+      best_distance = std::numeric_limits<double>::quiet_NaN();
+      return;
     }
-    if (!std::isfinite(point_s)) return gap;
-    if (point_s < min_s) {
-      min_s = point_s;
-      gap.near_x = point.x;
-      gap.near_y = point.y;
+    const double distance = FrontContourDistanceM(station);
+    if (!have_best || distance < best_distance) {
+      best = station;
+      best_distance = distance;
+      have_best = true;
     }
+  };
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto& start = polygon[i];
+    if (!geom::IsFinitePoint(start)) return gap;
+    consider(start.x, start.y);
+    if (!std::isfinite(best_distance)) return gap;
+    if (count < 2U) continue;
+    const auto& end = polygon[(i + 1U) % count];
+    if (!geom::IsFinitePoint(end)) return gap;
+    const double edge_x = end.x - start.x;
+    const double edge_y = end.y - start.y;
+    const double edge_length = std::hypot(edge_x, edge_y);
+    if (!(edge_length > kFrontGapEdgeSampleStepM)) continue;
+    const int steps =
+        static_cast<int>(std::floor(edge_length / kFrontGapEdgeSampleStepM));
+    ContourStation previous;
+    if (!StationOfContourPoint(start.x, start.y, ego, path, front, &previous)) {
+      return gap;
+    }
+    auto consider_crossing = [&](const ContourStation& next) {
+      const double previous_gap = previous.s - gap.ego_front_s;
+      const double next_gap = next.s - gap.ego_front_s;
+      if (!(previous_gap * next_gap < 0.0)) return;
+      const double span = previous_gap - next_gap;
+      const double mix = previous_gap / span;
+      consider(previous.x + mix * (next.x - previous.x),
+               previous.y + mix * (next.y - previous.y));
+    };
+    for (int step = 1; step <= steps; ++step) {
+      const double travel = step * kFrontGapEdgeSampleStepM;
+      if (travel >= edge_length - kEps) break;
+      const double ratio = travel / edge_length;
+      consider(start.x + ratio * edge_x, start.y + ratio * edge_y);
+      if (!std::isfinite(best_distance)) return gap;
+      ContourStation current;
+      if (!StationOfContourPoint(start.x + ratio * edge_x,
+                                 start.y + ratio * edge_y, ego, path, front,
+                                 &current)) {
+        return gap;
+      }
+      // A long edge can cross the bumper station between samples. Keep that
+      // crossing so an overlapping body is not reported as a positive gap.
+      consider_crossing(current);
+      if (!std::isfinite(best_distance)) return gap;
+      previous = current;
+    }
+    ContourStation endpoint;
+    if (!StationOfContourPoint(end.x, end.y, ego, path, front, &endpoint)) {
+      return gap;
+    }
+    consider_crossing(endpoint);
+    if (!std::isfinite(best_distance)) return gap;
   }
-  gap.near_s = min_s;
-  gap.gap_m = min_s - gap.ego_front_s;
+  if (!have_best || !std::isfinite(best_distance)) return gap;
+  gap.near_x = best.x;
+  gap.near_y = best.y;
+  gap.near_s = best.s;
+  gap.gap_m = best.s - gap.ego_front_s;
   gap.valid = std::isfinite(gap.gap_m);
   return gap;
 }
@@ -412,18 +508,6 @@ bool PassesCrossingVelocityGate(bool left_side, double vel_y_rel,
   return lat_closing >= options.crossing_min_lat_closing_mps;
 }
 
-bool PassesCutInVelocityGate(bool left_side, double vel_y_rel,
-                             double obstacle_forward_speed_mps,
-                             const PredictionObstacleEnrichmentOptions&
-                                 options) {
-  const double lat_closing = LateralClosingTowardEgo(left_side, vel_y_rel);
-  if (lat_closing < options.cut_in_min_lat_closing_mps) {
-    return false;
-  }
-  // Same-direction traffic: absolute forward speed in ego frame.
-  return obstacle_forward_speed_mps >= options.cut_in_min_forward_speed_mps;
-}
-
 void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
                      const EgoRegionMap& region_map, double vel_y_rel,
                      double obstacle_forward_speed_mps,
@@ -436,6 +520,7 @@ void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
   if (obstacle_polygon.empty() || !region_map.valid) {
     return;
   }
+  (void)obstacle_forward_speed_mps;
 
   // Obstacle AABB computed once; each region rejects via AABB before precise
   // DistancePolygonToPolygon (up to ~12 region checks per obstacle).
@@ -446,12 +531,21 @@ void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
   const auto overlaps = [&](const geom::Polygon2D& region_polygon) {
     return PolygonsOverlap(obstacle_polygon, obstacle_aabb, region_polygon);
   };
+  const auto overlaps_any =
+      [&](const std::vector<geom::Polygon2D>& region_polygons) {
+        for (const auto& part : region_polygons) {
+          if (overlaps(part)) {
+            return true;
+          }
+        }
+        return false;
+      };
 
   region->ego_body_area =
       overlaps(region_map.tractor_polygon) ||
       overlaps(region_map.trailer_polygon);
   // Body overlap is a perception ghost on the tractor/trailer. Do not also
-  // tag it as blind / side / high-risk / driving / crossing / cut-in.
+  // tag it as blind / side / high-risk / driving / crossing.
   if (region->ego_body_area) {
     return;
   }
@@ -459,18 +553,16 @@ void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
   region->front_blind_area = overlaps(region_map.front_blind_area);
   region->front_driving_area = overlaps(region_map.front_driving_area);
   region->ego_rear_area = overlaps(region_map.ego_rear_area);
-  region->ego_left_area = overlaps(region_map.ego_left_area);
-  region->ego_right_area = overlaps(region_map.ego_right_area);
+  region->ego_left_area = overlaps_any(region_map.ego_left_area);
+  region->ego_right_area = overlaps_any(region_map.ego_right_area);
   region->ego_left_high_risk_area =
-      overlaps(region_map.ego_left_high_risk_area);
+      overlaps_any(region_map.ego_left_high_risk_area);
   region->ego_right_high_risk_area =
-      overlaps(region_map.ego_right_high_risk_area);
+      overlaps_any(region_map.ego_right_high_risk_area);
 
-  // Crossing / cut-in: geometry first, then relative-velocity second gate.
-  const bool left_crossing_geom = overlaps(region_map.left_crossing_area);
-  const bool right_crossing_geom = overlaps(region_map.right_crossing_area);
-  const bool left_cut_in_geom = overlaps(region_map.left_front_cut_in_area);
-  const bool right_cut_in_geom = overlaps(region_map.right_front_cut_in_area);
+  // Crossing: geometry first, then relative-velocity second gate.
+  const bool left_crossing_geom = overlaps_any(region_map.left_crossing_area);
+  const bool right_crossing_geom = overlaps_any(region_map.right_crossing_area);
 
   region->left_crossing_area =
       left_crossing_geom &&
@@ -478,14 +570,6 @@ void ClassifyRegions(const geom::Polygon2D& obstacle_polygon,
   region->right_crossing_area =
       right_crossing_geom &&
       PassesCrossingVelocityGate(false, vel_y_rel, options);
-  region->left_front_cut_in_area =
-      left_cut_in_geom &&
-      PassesCutInVelocityGate(true, vel_y_rel, obstacle_forward_speed_mps,
-                              options);
-  region->right_front_cut_in_area =
-      right_cut_in_geom &&
-      PassesCutInVelocityGate(false, vel_y_rel, obstacle_forward_speed_mps,
-                              options);
 }
 
 struct AxisKalmanOptions {
@@ -893,6 +977,7 @@ bool AppendObstacleHistorySample(
   sample.raw_obstacle_y = sample.obstacle_y;
   sample.length = obstacle.length;
   sample.width = obstacle.width;
+  sample.obstacle_heading = obstacle.heading;
   // Detect backward jumps in world coordinates, never in ego-relative x.
   // Keep temporal displacement by aligning the old predicted position to the
   // new measurement, rather than aligning the last point to the measurement.
@@ -1089,6 +1174,91 @@ void FitObstacleDirectionFromHistory(
   obstacle->has_fitted_direction = true;
 }
 
+// Regresses the unwrapped world body heading over the same history window as
+// the direction fit. Requires a fitted direction (moving target) and a body
+// heading that agrees with it, which also rejects a box flipped by pi. The
+// reference tangent comes from the ego path projection when available.
+void FitObstacleYawRateFromHistory(
+    const EgoState& ego, const ObstacleHistoryBuffer& history,
+    const PredictionObstacleEnrichmentOptions& options,
+    const PathProjection* projection, WorldModelObstacle* obstacle) {
+  obstacle->has_history_yaw_rate = false;
+  obstacle->history_yaw_rate_radps = 0.0;
+  obstacle->history_yaw_rate_residual_rad = 0.0;
+  obstacle->history_heading = obstacle->heading;
+  obstacle->history_reference_heading =
+      projection != nullptr && projection->valid
+          ? std::atan2(projection->tangent_y, projection->tangent_x)
+          : 0.0;
+  if (!options.yaw_rate_fit_enabled || !obstacle->has_fitted_direction ||
+      !IsFiniteWorldPose(ego)) {
+    return;
+  }
+  // Consecutive body headings jumping more than this are noise or a flip.
+  constexpr double kMaxHeadingStepRad = 10.0 * M_PI / 180.0;
+  const auto& samples = history.samples;
+  const std::size_t min_points =
+      std::max<std::size_t>(2, options.fitted_min_points);
+  if (samples.size() < min_points) return;
+  std::vector<double> times, headings;
+  times.reserve(samples.size());
+  headings.reserve(samples.size());
+  for (const auto& sample : samples) {
+    const double world_heading =
+        sample.obstacle_heading + sample.ego_world_heading;
+    if (!std::isfinite(world_heading) || !std::isfinite(sample.t)) return;
+    double unwrapped = world_heading;
+    if (!headings.empty()) {
+      const double step = std::remainder(world_heading - headings.back(),
+                                         2.0 * M_PI);
+      if (std::abs(step) > kMaxHeadingStepRad) return;
+      unwrapped = headings.back() + step;
+    }
+    times.push_back(sample.t - samples.front().t);
+    headings.push_back(unwrapped);
+  }
+  const double span = times.back();
+  if (!std::isfinite(span) || span <= kEps ||
+      span + kEps < std::max(0.0, options.fitted_min_dt_sec)) {
+    return;
+  }
+  const double n = static_cast<double>(times.size());
+  double mean_t = 0.0, mean_h = 0.0;
+  for (std::size_t i = 0; i < times.size(); ++i) {
+    mean_t += times[i];
+    mean_h += headings[i];
+  }
+  mean_t /= n;
+  mean_h /= n;
+  double variance_t = 0.0, covariance = 0.0;
+  for (std::size_t i = 0; i < times.size(); ++i) {
+    variance_t += (times[i] - mean_t) * (times[i] - mean_t);
+    covariance += (times[i] - mean_t) * (headings[i] - mean_h);
+  }
+  if (!(variance_t > kEps)) return;
+  const double yaw_rate = covariance / variance_t;
+  double residual_sq = 0.0;
+  for (std::size_t i = 0; i < times.size(); ++i) {
+    const double r = headings[i] - mean_h - yaw_rate * (times[i] - mean_t);
+    residual_sq += r * r;
+  }
+  const double residual = std::sqrt(residual_sq / n);
+  // Smoothed body heading at the latest sample, in the current ego frame.
+  const double heading_now = std::remainder(
+      mean_h + yaw_rate * (span - mean_t) - ego.world_heading, 2.0 * M_PI);
+  obstacle->history_yaw_rate_residual_rad = residual;
+  if (!std::isfinite(yaw_rate) || !std::isfinite(residual) ||
+      residual > options.yaw_rate_fit_residual_gate_rad ||
+      std::abs(std::remainder(heading_now - obstacle->fitted_heading,
+                              2.0 * M_PI)) >
+          options.yaw_rate_max_heading_motion_diff_rad) {
+    return;
+  }
+  obstacle->has_history_yaw_rate = true;
+  obstacle->history_yaw_rate_radps = yaw_rate;
+  obstacle->history_heading = heading_now;
+}
+
 void UpdateHistoryMotionState(
     bool new_sample, const PredictionObstacleEnrichmentOptions& options,
     ObstacleHistoryBuffer* history, WorldModelObstacle* obstacle) {
@@ -1257,6 +1427,11 @@ void EnrichPredictionObstacle(
   obstacle->fitted_heading = 0.0;
   obstacle->history_ego_frame.clear();
   obstacle->direction_source.clear();
+  obstacle->has_history_yaw_rate = false;
+  obstacle->history_yaw_rate_radps = 0.0;
+  obstacle->history_yaw_rate_residual_rad = 0.0;
+  obstacle->history_heading = obstacle->heading;
+  obstacle->history_reference_heading = 0.0;
 
   // ----- 1) Geometry: oriented box + named corners -----
   const geom::Polygon2D obstacle_polygon = BuildObstaclePolygon(*obstacle);
@@ -1285,6 +1460,8 @@ void EnrichPredictionObstacle(
   if (!options.use_provided_kinematics && history != nullptr &&
       !obstacle->history_fit_skipped) {
     FitObstacleDirectionFromHistory(ego, *history, options, obstacle);
+    FitObstacleYawRateFromHistory(ego, *history, options,
+                                  has_frenet ? &projection : nullptr, obstacle);
     if (obstacle->has_fitted_direction) {
       history->has_trend_velocity = true;
       const double native_speed =
@@ -1357,7 +1534,7 @@ void EnrichPredictionObstacle(
         obstacle->vx * projection.tangent_x +
         obstacle->vy * projection.tangent_y;
     // Left-positive dl/dt: obstacle velocity along the path normal.
-    // Squeeze / cut-in lat TTC may use this instead of body-frame vel_y_rel.
+    // Squeeze lat TTC may use this instead of body-frame vel_y_rel.
     obstacle->sl_coordinate.SL_l_dot =
         obstacle->vx * (-projection.tangent_y) +
         obstacle->vy * projection.tangent_x;

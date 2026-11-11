@@ -66,6 +66,9 @@ class LateralTracker {
   std::unique_ptr<pnc::Interpolation1D> heading_err_interpolation_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_angle_limit_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> steer_rate_limit_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> heading_steer_limit_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> lateral_error_input_limit_table_;
+  std::unique_ptr<pnc::Interpolation1DLinear> steer_derivative_limit_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> yaw_rate_err_gain_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> yaw_rate_steer_limit_table_;
   std::unique_ptr<pnc::Interpolation1DLinear> k_delta_table_;

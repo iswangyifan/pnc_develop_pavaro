@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <memory>
@@ -16,7 +17,6 @@
 #include "tasks/risk/collision/classified_alarm_utils.h"
 #include "tasks/risk/collision/front_vehicle_collision_alarm_task.h"
 #include "tasks/risk/collision/front_vru_collision_alarm_task.h"
-#include "tasks/risk/collision/potential_cut_in_alarm_task.h"
 #include "tasks/risk/collision/rear_fast_approaching_alarm_task.h"
 #include "tasks/risk/collision/side_squeeze_alarm_task.h"
 #include "tasks/risk/collision/wrong_way_vehicle_alarm_task.h"
@@ -57,7 +57,6 @@ SafetyGuardianConfig MakeConfig() {
   auto* alarm = &config.classified_risk.front_vehicle_collision;
   alarm->enabled = true;
   alarm->ttc_sec = 3.0;
-  alarm->warning_longitudinal_distance_m = 2.0;
   alarm->hard_brake_decel_mps2 = 3.0;
   alarm->hard_brake_distance_m = 40.0;
   alarm->imminent_ttc_sec = 2.5;
@@ -122,6 +121,8 @@ WorldModelObstacle MakeVehicle(uint32_t id) {
   obstacle.heading = 0.0;
   obstacle.ttc_sec = 25.0;
   obstacle.thw_sec = 25.0;
+  // Camera bit so rear-fast fixtures are not treated as radar-only/unset.
+  obstacle.fusion_state = 32;
   return obstacle;
 }
 
@@ -533,7 +534,7 @@ void TestSideOriginFrontContactDoesNotPullIntoCorridor() {
   obstacle.is_static = false;
   obstacle.ttc_sec = 25.0;
   obstacle.region.ego_right_area = true;
-  obstacle.region.right_front_cut_in_area = true;
+  obstacle.region.right_crossing_area = true;
   obstacle.region.front_blind_area = true;
   obstacle.region.front_driving_area = false;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT, 2.2, 30.7);
@@ -544,20 +545,20 @@ void TestSideOriginFrontContactDoesNotPullIntoCorridor() {
              "adjacent-lane graze must not enter FCW via future FRONT_* contact");
 }
 
-void TestCutInOriginFrontContactWithOverlapTtcFires() {
+void TestCrossingOriginFrontContactWithOverlapTtcFires() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(35);
   obstacle.is_static = false;
   obstacle.ttc_sec = 25.0;
-  obstacle.region.right_front_cut_in_area = true;
+  obstacle.region.right_crossing_area = true;
   obstacle.region.front_driving_area = false;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT, 2.2, 30.7);
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "cut-in FRONT_RIGHT execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "crossing FRONT_RIGHT execute");
   ExpectTrue(AlarmActive(frame),
-             "FRONT overlap TTC should latch even from cut-in origin");
+             "FRONT overlap TTC should latch even from crossing origin");
 }
 
 void TestSideOriginStillFiresWhenAlreadyInCorridor() {
@@ -852,6 +853,26 @@ void TestMovingHardBrakeWithoutInterceptDoesNotAlarm() {
              "moving corridor cannot use hard-brake without intercept");
 }
 
+void TestCorridorFixedNearGapWithoutOverlapDoesNotLatch() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(49);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.length = 4.0;
+  obstacle.width = 2.0;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 7.5;  // bumper gap 1.5 m
+  obstacle.sl_coordinate.SL_l = 8.0;
+  obstacle.x = obstacle.sl_coordinate.SL_s;
+  obstacle.y = 8.0;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "corridor fixed near gap execute");
+  ExpectTrue(!AlarmActive(frame),
+             "corridor bumper gap < 2 m without overlap must not latch");
+}
+
 void TestCorridorCloseLongitudinalLatchesImminent() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -908,23 +929,21 @@ void TestCrossingGapWithoutCollisionDoesNotLatch() {
       "crossing gap without lateral overlap/collision writes no evidence");
 }
 
-void TestBumperGapInsideSafetyDistWithoutCorridorLatches() {
+void TestBumperGapInsideSafetyDistWithoutCorridorDoesNotLatch() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame(5.0);  // 18 kph → d_s = 3.0 m
   auto obstacle = MakeVehicle(53);
   obstacle.is_static = false;
   obstacle.ttc_sec = 25.0;
-  obstacle.sl_coordinate.SL_s = 8.5;  // bumper gap 2.5 m
+  obstacle.sl_coordinate.SL_s = 8.5;  // bumper gap 2.5 m < d_s
   obstacle.sl_coordinate.SL_l = 0.2;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "no-corridor 2.5m execute");
-  ExpectTrue(AlarmActive(frame),
-             "2.5 m bumper gap < d_s should latch without corridor or TTC");
-  const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
-  ExpectTrue(
-      evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-      "2.5 m gap inside d_s with large req grades IMMINENT");
+  ExpectTrue(!AlarmActive(frame),
+             "gap < d_s outside corridor must not latch without TTC");
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) == nullptr,
+             "no-corridor inside_ds must write no evidence");
 }
 
 void TestCurrentLateralOverlapUsesCollisionBuffers() {
@@ -995,6 +1014,60 @@ void TestSideTargetGapAndDecelUpgradeWaitTtc() {
   params.side_upgrade_max_ttc_sec = -1.0;
   ExpectTrue(grade(make(-4.0, 3.0)) == RiskSeverity::IMMINENT,
              "negative side TTC gate keeps the gap upgrade");
+}
+
+// Frame 578 (target 1712): a side target hit only by the ego yaw-rate
+// trajectory at TTC 2.35 s warned but upgraded via side_ttc_ok + gap/decel.
+// Yaw-rate hits upgrade only within collision.yaw_rate_upgrade_horizon_sec;
+// main (PREDICTED) trajectory hits keep the old upgrade rule.
+void TestYawRateTrajectoryCollisionUpgradesOnlyWithinHorizon() {
+  auto config = MakeConfig();
+  auto& alarm = config.classified_risk.front_vehicle_collision;
+  alarm.ttc_sec = 3.5;
+  alarm.side_upgrade_max_ttc_sec = 2.5;
+  config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 2.0;
+  auto params = classified_alarm::MakeTtcAndDecelProximityParams(
+      alarm, alarm.ttc_sec, &config.lon_brake.safety_dist_speed_kph,
+      &config.lon_brake.safety_dist_m);
+  classified_alarm::ConfigureForwardGrade(config, &params);
+  params.side_upgrade_max_ttc_sec = alarm.side_upgrade_max_ttc_sec;
+  params.imminent_ttc_sec = 2.0;
+  EgoState ego;
+  ego.valid = true;
+  ego.speed_mps = 5.0;  // d_s = 3.0 m
+  const auto make = [](double predicted_ttc, double yaw_rate_ttc) {
+    auto obstacle = MakeVehicle(1712);
+    obstacle.length = 4.0;
+    obstacle.width = 2.0;
+    obstacle.sl_coordinate.SL_s = 6.0 + 2.0 + 1.0;  // bumper gap 1.0 m
+    obstacle.sl_coordinate.SL_l = -4.0;             // no lateral overlap
+    obstacle.x = obstacle.sl_coordinate.SL_s;
+    obstacle.y = -4.0;
+    obstacle.vx = 5.0;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_RIGHT,
+                     std::min(predicted_ttc, yaw_rate_ttc), 20.0);
+    obstacle.collision_info.predicted_ttc_sec = predicted_ttc;
+    obstacle.collision_info.yaw_rate_ttc_sec = yaw_rate_ttc;
+    return obstacle;
+  };
+  const auto grade = [&](const WorldModelObstacle& obstacle) {
+    return classified_alarm::GradeTtcAndDecelProximity(obstacle, ego, 6.0,
+                                                       params);
+  };
+  constexpr double kNone = 1.0e9;
+  ExpectTrue(grade(make(kNone, 2.35)) == RiskSeverity::WARNING,
+             "yaw-rate-only hit beyond 2 s stays WARNING");
+  ExpectTrue(grade(make(kNone, 1.9)) == RiskSeverity::IMMINENT,
+             "yaw-rate-only hit within 2 s still upgrades");
+  ExpectTrue(grade(make(2.35, kNone)) == RiskSeverity::IMMINENT,
+             "main trajectory hit keeps the 2.5 s side upgrade");
+  ExpectTrue(grade(make(2.45, 2.35)) == RiskSeverity::IMMINENT,
+             "a later main trajectory hit still allows the upgrade");
+  ExpectTrue(grade(make(3.0, 2.35)) == RiskSeverity::WARNING,
+             "main hit beyond the side gate plus far yaw hit stays WARNING");
+  config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 2.5;
+  ExpectTrue(grade(make(kNone, 2.35)) == RiskSeverity::IMMINENT,
+             "horizon equal to the yaw search keeps the old behaviour");
 }
 
 WorldModelObstacle MakeRegressionVehicle(uint32_t id, double gap, double speed,
@@ -1097,6 +1170,147 @@ void TestFrame479RequiredDecelWithoutCollision() {
   }
 }
 
+WorldModelObstacle MakeCrossingReqObstacle(bool vru, double collision_ttc) {
+  auto obstacle = MakeRegressionVehicle(817794, 29.82, 14.748999, 1.0e9);
+  obstacle.region.front_driving_area = false;
+  obstacle.region.left_crossing_area = true;
+  obstacle.region.ego_left_area = true;
+  obstacle.x = 38.712558;
+  obstacle.y = -0.990278;
+  obstacle.heading = 0.0;
+  obstacle.vy = -0.246431;
+  obstacle.length = vru ? 0.5 : 4.731997;
+  obstacle.width = vru ? 0.5 : 1.911465;
+  obstacle.type = vru ? WorldModelObstacle::ObstacleType::PEDESTRIAN
+                      : WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.is_virtual = true;
+  obstacle.sl_coordinate.valid = true;
+  obstacle.sl_coordinate.SL_s = 38.712363;
+  obstacle.sl_coordinate.SL_l = -0.959255;
+  obstacle.sl_coordinate.SL_s_dot = 14.748944;
+  obstacle.sl_coordinate.path_heading = 0.000220;
+  obstacle.speed_accel_filter.valid = true;
+  obstacle.speed_accel_filter.accel_mps2 = -3.5;
+  obstacle.has_acceleration = true;
+  if (std::isfinite(collision_ttc) && collision_ttc < 1.0e8) {
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, collision_ttc);
+    obstacle.collision_info.future_overlap_valid = true;
+    obstacle.collision_info.future_lateral_overlap_m = 1.0;
+  } else {
+    obstacle.collision_info = {};
+    obstacle.collision_info.evaluated = true;
+    obstacle.ttc_sec = 25;
+  }
+  return obstacle;
+}
+
+void RunCrossingRequiredDecelCase(bool vru, double collision_ttc,
+                                  bool expect_imminent, const char* message) {
+  auto config = MakeConfig();
+  config.ego_geometry.ego_front_offset_m = 6.521;
+  config.lon_brake.decel_gain = 1.2;
+  config.lon_brake.response_time_sec = 0.5;
+  config.classified_risk.front_vehicle_collision.consecutive_frames = 2;
+  config.classified_risk.front_vru_collision.consecutive_frames = 2;
+  config.classified_risk.front_vehicle_collision.ttc_sec = 3.0;
+  config.classified_risk.front_vru_collision.ttc_sec = 3.0;
+  config.classified_risk.front_vehicle_collision.hard_brake_distance_m = 1;
+  config.classified_risk.front_vru_collision.hard_brake_distance_m = 1;
+  auto injector = MakeInjector(config);
+  FrontVehicleCollisionAlarmTask vehicle_task(injector);
+  FrontVruCollisionAlarmTask vru_task(injector);
+  auto frame = MakeFrameWithLead(42.892277, 7.775, 17.394259);
+  frame.mutable_ego_model()->state.speed_mps = 17.482639;
+  AddProcessed(&frame, MakeCrossingReqObstacle(vru, collision_ttc));
+  GuardianOutput output;
+  const auto type = vru ? RiskType::FRONT_VRU : RiskType::FRONT_VEHICLE;
+  for (int hit = 1; hit <= 2; ++hit) {
+    frame.set_sequence_num(hit);
+    frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+    ExpectTrue(vru ? vru_task.Execute(&frame, &output)
+                   : vehicle_task.Execute(&frame, &output),
+               std::string(message) + " executes");
+    const auto* evidence = FindClassified(frame, type);
+    if (!expect_imminent) {
+      ExpectTrue(evidence == nullptr, std::string(message) + " must not latch");
+      continue;
+    }
+    ExpectTrue(hit == 1 ? evidence == nullptr
+                       : evidence != nullptr &&
+                             evidence->severity == RiskSeverity::IMMINENT,
+               std::string(message) + " confirms IMMINENT");
+  }
+}
+
+void TestCrossingRequiredDecelWithoutCollision() {
+  for (const bool vru : {false, true}) {
+    RunCrossingRequiredDecelCase(
+        vru, 1.0e9, false, "crossing req without body TTC");
+  }
+}
+
+void TestCrossingRequiredDecelNeedsWarningTtc() {
+  for (const bool vru : {false, true}) {
+    RunCrossingRequiredDecelCase(vru, 2.8, true,
+                                 "crossing req with TTC below warning");
+    RunCrossingRequiredDecelCase(vru, 3.2, false,
+                                 "crossing req with TTC above warning");
+  }
+}
+
+void TestCrossingRequiredDecelPredictedLateralOverlap() {
+  for (const bool vru : {false, true}) {
+    for (const bool use_predicted : {false, true}) {
+      auto config = MakeConfig();
+      config.ego_geometry.ego_front_offset_m = 6.521;
+      config.lon_brake.decel_gain = 1.2;
+      config.lon_brake.response_time_sec = 0.5;
+      config.classified_risk.front_vehicle_collision.consecutive_frames = 2;
+      config.classified_risk.front_vru_collision.consecutive_frames = 2;
+      config.classified_risk.front_vehicle_collision.ttc_sec = 3.0;
+      config.classified_risk.front_vru_collision.ttc_sec = 3.0;
+      config.classified_risk.front_vehicle_collision
+          .required_decel_use_current_lateral_overlap = use_predicted;
+      config.classified_risk.front_vru_collision
+          .required_decel_use_current_lateral_overlap = use_predicted;
+      auto injector = MakeInjector(config);
+      FrontVehicleCollisionAlarmTask vehicle_task(injector);
+      FrontVruCollisionAlarmTask vru_task(injector);
+      auto frame = MakeFrameWithLead(42.892277, 7.775, 17.394259);
+      frame.mutable_ego_model()->state.speed_mps = 17.482639;
+      auto obstacle = MakeCrossingReqObstacle(vru, 2.8);
+      obstacle.sl_coordinate.SL_l = 8.0;
+      obstacle.y = 8.0;
+      obstacle.collision_info.future_overlap_valid = true;
+      obstacle.collision_info.future_lateral_overlap_m = 1.0;
+      AddProcessed(&frame, obstacle);
+      GuardianOutput output;
+      const auto type = vru ? RiskType::FRONT_VRU : RiskType::FRONT_VEHICLE;
+      const char* message = use_predicted
+                                ? "predicted overlap latches required_decel"
+                                : "predicted overlap ignored when current-lat";
+      for (int hit = 1; hit <= 2; ++hit) {
+        frame.set_sequence_num(hit);
+        frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+        ExpectTrue(vru ? vru_task.Execute(&frame, &output)
+                       : vehicle_task.Execute(&frame, &output),
+                   std::string(message) + " executes");
+        const auto* evidence = FindClassified(frame, type);
+        if (!use_predicted) {
+          ExpectTrue(evidence == nullptr ||
+                         evidence->severity != RiskSeverity::IMMINENT,
+                     std::string(message) + " must not latch");
+          continue;
+        }
+        ExpectTrue(hit == 1 ? evidence == nullptr
+                            : evidence != nullptr &&
+                                  evidence->severity == RiskSeverity::IMMINENT,
+                   std::string(message) + " confirms IMMINENT");
+      }
+    }
+  }
+}
+
 void TestFrame481RequiredDecelWithLead() {
   for (const bool vru : {false, true}) {
     auto config = MakeConfig();
@@ -1130,6 +1344,8 @@ void TestFrame481RequiredDecelWithLead() {
     obstacle.speed_accel_filter.accel_mps2 = -3.234828;
     obstacle.has_acceleration = true;
     obstacle.collision_info.path_s = 57.174716;
+    obstacle.collision_info.future_overlap_valid = true;
+    obstacle.collision_info.future_lateral_overlap_m = 1.0;
     ExpectTrue(!classified_alarm::CrossingCollisionWithinLeadRear(
                    obstacle, frame.ego_model().State(), frame.input_snapshot(),
                    {}, 0.0),
@@ -1242,8 +1458,86 @@ void TestEscalationPerTargetConfirmation() {
   frame.mutable_world_model()->processed_prediction_obstacles[0] =
       MakeRegressionVehicle(211, 12.0, 0.0, 0.3);
   ExpectTrue(RunTimes(&task, &frame, 1), "escalated IMMINENT after warning");
-  ExpectTrue(AlarmActive(frame),
-             "ordinary confirmation carries across severity escalation");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING,
+             "confirmed WARNING cannot confirm the first IMMINENT hit");
+  frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+  ExpectTrue(RunTimes(&task, &frame, 1), "second IMMINENT hit execute");
+  evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::WARNING,
+             "IMMINENT confirmation respects three-frame configuration");
+  frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+  ExpectTrue(RunTimes(&task, &frame, 1), "third IMMINENT hit execute");
+  evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "three consecutive IMMINENT hits confirm the upgrade");
+}
+
+// Frame 592: yaw-only TTC 1.55 -> WARNING; frame 593: TTC 1.5 ->
+// raw IMMINENT; frame 594: no risk. The isolated upgrade must not activate.
+void TestYawRateImminentNeedsTwoConsecutiveFrames() {
+  auto config = MakeConfig();
+  auto& alarm = config.classified_risk.front_vehicle_collision;
+  alarm.consecutive_frames = 2;
+  alarm.ttc_sec = 3.5;
+  alarm.imminent_ttc_sec = 2.0;
+  config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 1.5;
+  FrontVehicleCollisionAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame(4.656033);
+  auto obstacle = MakeRegressionVehicle(1751, 7.658347, 0.191193, 1.55);
+  obstacle.region = {};
+  obstacle.sl_coordinate.SL_l = -5.12545;
+  obstacle.y = -5.537048;
+  obstacle.collision_info.predicted_ttc_sec = 1.0e9;
+  obstacle.collision_info.yaw_rate_ttc_sec = 1.55;
+  AddProcessed(&frame, obstacle);
+
+  const auto step = [&](RiskSeverity expected, const std::string& label) {
+    frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+    ExpectTrue(RunTimes(&task, &frame, 1), label + " execute");
+    const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+    const auto actual = evidence == nullptr ? RiskSeverity::NONE
+                                            : evidence->severity;
+    ExpectTrue(actual == expected, label);
+  };
+  const auto set_ttc = [&](double ttc) {
+    auto& collision = frame.mutable_world_model()
+                          ->processed_prediction_obstacles[0].collision_info;
+    collision.ttc_sec = ttc;
+    collision.yaw_rate_ttc_sec = ttc;
+  };
+
+  step(RiskSeverity::NONE, "first WARNING hit waits for confirmation");
+  step(RiskSeverity::WARNING, "frame 592 confirms WARNING");
+  set_ttc(1.5);
+  step(RiskSeverity::WARNING, "frame 593 first IMMINENT stays WARNING");
+  frame.mutable_world_model()->processed_prediction_obstacles.clear();
+  step(RiskSeverity::NONE, "frame 594 missing risk clears confirmation");
+
+  obstacle.collision_info.ttc_sec = 1.5;
+  obstacle.collision_info.yaw_rate_ttc_sec = 1.5;
+  AddProcessed(&frame, obstacle);
+  step(RiskSeverity::NONE, "reappearing target starts from first hit");
+  step(RiskSeverity::IMMINENT, "two consecutive IMMINENT hits upgrade");
+
+  set_ttc(1.55);
+  step(RiskSeverity::WARNING, "WARNING immediately clears IMMINENT streak");
+  set_ttc(1.5);
+  step(RiskSeverity::WARNING, "interrupted IMMINENT streak restarts at one");
+  set_ttc(1.55);
+  step(RiskSeverity::WARNING, "second WARNING interruption");
+  set_ttc(1.5);
+  step(RiskSeverity::WARNING, "nonconsecutive IMMINENT hits cannot accumulate");
+  step(RiskSeverity::IMMINENT, "second consecutive hit confirms again");
+
+  frame.mutable_world_model()->processed_prediction_obstacles[0].id = 1752;
+  step(RiskSeverity::NONE, "different ID cannot inherit IMMINENT confirmation");
+  step(RiskSeverity::IMMINENT, "new ID confirms on its second IMMINENT hit");
+  task.Reset();
+  step(RiskSeverity::NONE, "task reset clears both confirmation counters");
 }
 
 void TestConfirmationTimeDiscontinuityAndMissingTarget() {
@@ -1326,10 +1620,12 @@ void CheckImminentForwardLevelPredicates(const ConfigT& config) {
     return classified_alarm::GradeTtcAndDecelProximity(
         obstacle, frame.ego_model().State(), 6.0, params);
   };
+  const double imminent_ttc = config.imminent_ttc_sec;
   for (const auto& test : {
-           std::make_pair(1.5, RiskSeverity::IMMINENT),
-           std::make_pair(2.5, RiskSeverity::IMMINENT),
-           std::make_pair(2.5001, RiskSeverity::WARNING)}) {
+           std::make_pair(imminent_ttc > 1.0 ? imminent_ttc - 1.0 : 0.0,
+                          RiskSeverity::IMMINENT),
+           std::make_pair(imminent_ttc, RiskSeverity::IMMINENT),
+           std::make_pair(imminent_ttc + 0.0001, RiskSeverity::WARNING)}) {
     ExpectTrue(grade(MakeRegressionVehicle(232, 10.0, 10.0, test.first)) ==
                    test.second,
                "imminent-only TTC thresholds");
@@ -1511,40 +1807,6 @@ void TestStoppedOppositeHeadingVehicleRemainsFrontRisk() {
              "a stationary vehicle facing ego still retains front collision risk");
 }
 
-void TestCutInCannotSuppressCriticalSqueezeEvidence() {
-  auto config = MakeConfig();
-  auto injector = MakeInjector(config);
-  PotentialCutInAlarmTask cutin(injector);
-  SideSqueezeAlarmTask squeeze(injector);
-  Frame frame = MakeFrame(10.0);
-  auto obstacle = MakeRegressionVehicle(250, 2.0, 5.0, 25.0);
-  obstacle.x = obstacle.sl_coordinate.SL_s = 7.5;
-  obstacle.y = obstacle.sl_coordinate.SL_l = 2.5;
-  obstacle.vy = obstacle.vel_y_rel = obstacle.sl_coordinate.SL_l_dot = -0.15;
-  obstacle.vel_x_rel = -5.0;
-  obstacle.region = {};
-  obstacle.region.ego_left_area = true;
-  obstacle.region.ego_left_high_risk_area = true;
-  obstacle.region.left_front_cut_in_area = true;
-  obstacle.collision_info = {};
-  AddProcessed(&frame, obstacle);
-  GuardianOutput output;
-  for (int n = 0; n < 3; ++n) {
-    frame.mutable_safety_codriver_model()->risk_ledger.Clear();
-    ExpectTrue(
-        cutin.Execute(&frame, &output) && squeeze.Execute(&frame, &output),
-        "cutin/squeeze pipeline execute");
-  }
-  const auto* cutin_evidence =
-      FindClassified(frame, RiskType::POTENTIAL_CUT_IN);
-  const auto* squeeze_evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-  ExpectTrue(cutin_evidence != nullptr &&
-                 cutin_evidence->severity == RiskSeverity::WARNING &&
-                 squeeze_evidence != nullptr &&
-                 squeeze_evidence->severity == RiskSeverity::IMMINENT,
-             "cutin WARNING cannot suppress stronger squeeze evidence");
-}
-
 void TestRearChoosesWorstCollisionTarget() {
   for (bool reverse : {false, true}) {
     RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
@@ -1595,6 +1857,305 @@ void FillLShapedPath(Frame* frame) {
   Add(10.0, 20.0, M_PI_2, 30.0);
 }
 
+void TestLeadBoundSwitchControlsAllForwardEntries() {
+  struct EntryCase {
+    const char* name;
+    bool corridor;
+    bool crossing;
+    bool collision;
+    bool required_decel;
+  };
+  const EntryCase entries[] = {
+      {"corridor", true, false, true, false},
+      {"crossing", false, true, true, false},
+      {"front overlap", false, false, true, false},
+      {"required deceleration", true, false, false, true},
+      {"no risk", true, false, false, false},
+  };
+  for (const auto type : {WorldModelObstacle::ObstacleType::VEHICLE,
+                          WorldModelObstacle::ObstacleType::PEDESTRIAN,
+                          WorldModelObstacle::ObstacleType::BICYCLE}) {
+    for (const bool clamp_to_lead : {true, false}) {
+      for (const bool with_lead : {true, false}) {
+        for (const auto& entry : entries) {
+          auto config = MakeConfig();
+          config.ego_region_map.front_driving_clamp_to_lead = clamp_to_lead;
+          config.classified_risk.front_vru_collision.consecutive_frames = 3;
+          auto injector = MakeInjector(config);
+          FrontVehicleCollisionAlarmTask vehicle_task(injector);
+          FrontVruCollisionAlarmTask vru_task(injector);
+          // Current lead rear is s=10; at collision TTC=1 it is s=15.
+          // Both the target near face (s=20) and collision (s=25) are past it.
+          auto frame =
+              with_lead ? MakeFrameWithLead(12.0, 4.0, 5.0) : MakeFrame();
+          auto obstacle = MakeVehicle(61);
+          obstacle.type = type;
+          obstacle.x = 20.0;
+          obstacle.sl_coordinate.SL_s = 20.0;
+          obstacle.region.front_driving_area = entry.corridor;
+          obstacle.region.right_crossing_area = entry.crossing;
+          obstacle.heading = entry.crossing ? M_PI_2 : 0.0;
+          obstacle.vx = entry.required_decel ? 5.0 : 20.0;
+          obstacle.vel_x_rel = entry.required_decel ? -15.0 : 0.0;
+          if (entry.collision) {
+            SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.0,
+                             25.0);
+          }
+          AddProcessed(&frame, obstacle);
+          const bool is_vehicle =
+              type == WorldModelObstacle::ObstacleType::VEHICLE;
+          const auto risk_type =
+              is_vehicle ? RiskType::FRONT_VEHICLE : RiskType::FRONT_VRU;
+          const std::string label = std::string(entry.name) + " type=" +
+                                    std::to_string(static_cast<int>(type)) +
+                                    " clamp=" + std::to_string(clamp_to_lead) +
+                                    " lead=" + std::to_string(with_lead);
+          GuardianOutput output;
+          for (int hit = 1; hit <= 3; ++hit) {
+            frame.set_sequence_num(hit);
+            frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+            ExpectTrue(is_vehicle ? vehicle_task.Execute(&frame, &output)
+                                  : vru_task.Execute(&frame, &output),
+                       label + " executes");
+            const bool expected = hit == 3 &&
+                                  (entry.collision || entry.required_decel) &&
+                                  (!clamp_to_lead || !with_lead);
+            const bool active =
+                is_vehicle ? AlarmActive(frame)
+                           : frame.safety_codriver_model()
+                                 .alarms.front_vru_collision_warn.active;
+            ExpectTrue(active == expected, label + " respects gate and latch");
+            ExpectTrue(
+                (FindClassified(frame, risk_type) != nullptr) == expected,
+                label + " writes only confirmed risk");
+          }
+        }
+      }
+    }
+  }
+}
+
+void TestPastLeadDecelThresholdSelection() {
+  auto frame = MakeFrameWithLead(12.0, 4.0);
+  auto obstacle = MakeVehicle(63);
+  obstacle.front_gap.evaluated = true;
+  obstacle.front_gap.valid = true;
+  obstacle.front_gap.near_s = 25.0;
+  auto config = MakeConfig().ego_region_map;
+  config.front_driving_clamp_to_lead = false;
+  classified_alarm::TtcAndDecelProximityParams params;
+  const auto threshold = [&]() {
+    return classified_alarm::WithPastLeadDecelThreshold(
+               params, obstacle, frame.ego_model().State(),
+               frame.input_snapshot(), {}, config)
+        .hard_brake_decel_mps2;
+  };
+  ExpectTrue(threshold() == 4.0, "evaluated near face beyond lead uses four");
+  config.front_driving_past_lead_decel_mps2 = 4.5;
+  ExpectTrue(threshold() == 4.5, "configured threshold is used per target");
+  params.hard_brake_decel_mps2 = 5.0;
+  ExpectTrue(threshold() == 5.0,
+             "past-lead threshold cannot lower normal threshold");
+  params.hard_brake_decel_mps2 = 3.0;
+  obstacle.front_gap.valid = false;
+  ExpectTrue(threshold() == 3.0,
+             "invalid near face is not proof of past-lead position");
+  obstacle.front_gap.valid = true;
+  obstacle.front_gap.near_s = 1.0e9;
+  ExpectTrue(threshold() == 3.0, "unset near face does not raise threshold");
+  obstacle.front_gap.near_s = std::nan("");
+  ExpectTrue(threshold() == 3.0,
+             "non-finite near face does not raise threshold");
+  obstacle.front_gap.near_s = 10.0;
+  ExpectTrue(threshold() == 3.0,
+             "near face at lead rear keeps normal threshold");
+  obstacle.front_gap.near_s = 9.0;
+  config.front_driving_lead_bound_margin_m = 2.0;
+  ExpectTrue(threshold() == 4.5,
+             "comparison honors existing lead bound margin");
+  config.front_driving_clamp_to_lead = true;
+  ExpectTrue(threshold() == 3.0, "true bypasses past-lead threshold entirely");
+
+  // On an L-shaped path, lead rear path-s is 18, not heading projection x=10.
+  // The current near face must be compared in path-s, like the old lead gates.
+  InputSnapshot input;
+  AddLead(&input, 99990, 10.0, 12.0, 8.0);
+  input.lead_vehicles_snapshot.mutable_lead_vehicles(0)
+      ->mutable_position()
+      ->set_theta(M_PI_2);
+  const auto ego_state = frame.ego_model().State();
+  frame.Init(1, 1.0, input);
+  frame.mutable_ego_model()->has_state = true;
+  frame.mutable_ego_model()->state = ego_state;
+  FillLShapedPath(&frame);
+  config.front_driving_clamp_to_lead = false;
+  config.front_driving_lead_bound_margin_m = 0.0;
+  const auto path =
+      frame.ego_model().PredictedTrajectory().PathPointsAsTrajectory();
+  for (const double near_s : {17.0, 19.0}) {
+    obstacle.front_gap.near_s = near_s;
+    const auto selected = classified_alarm::WithPastLeadDecelThreshold(
+        params, obstacle, frame.ego_model().State(), input, path, config);
+    ExpectTrue(
+        selected.hard_brake_decel_mps2 == (near_s < 18.0 ? 3.0 : 4.5),
+        "curved path threshold uses path-s rather than heading projection");
+  }
+}
+
+void TestPastLeadDecelUpgradePreservesOtherBranches() {
+  enum class LeadCase {
+    BEFORE,
+    AT_NEAR_FACE,
+    AFTER,
+    MISSING,
+    OFF_PATH,
+    INVALID
+  };
+  struct Case {
+    const char* name;
+    bool clamp;
+    LeadCase lead;
+    double req_decel;
+    double collision_ttc;
+    bool inside_ds;
+    bool designated_lead;
+    bool yaw_only;
+    RiskSeverity expected;
+  };
+  const Case cases[] = {
+      {"past lead retains warning", false, LeadCase::BEFORE, 3.5, -1.0, false,
+       false, false, RiskSeverity::WARNING},
+      {"past lead collision retains warning", false, LeadCase::BEFORE, 3.5, 2.8,
+       false, false, false, RiskSeverity::WARNING},
+      {"just below four", false, LeadCase::BEFORE, 3.9999, -1.0, false, false,
+       false, RiskSeverity::WARNING},
+      {"exactly four", false, LeadCase::BEFORE, 4.0, -1.0, false, false, false,
+       RiskSeverity::IMMINENT},
+      {"above four", false, LeadCase::BEFORE, 4.2, -1.0, false, false, false,
+       RiskSeverity::IMMINENT},
+      {"TTC independently upgrades below three", false, LeadCase::BEFORE, 2.5,
+       2.5, false, false, false, RiskSeverity::IMMINENT},
+      {"TTC just above original threshold", false, LeadCase::BEFORE, 2.5,
+       2.5001, false, false, false, RiskSeverity::WARNING},
+      {"untrusted yaw TTC stays warning", false, LeadCase::BEFORE, 2.5, 2.5,
+       false, false, true, RiskSeverity::WARNING},
+      {"safety distance independently upgrades", false, LeadCase::BEFORE, 1.0,
+       -1.0, true, false, false, RiskSeverity::IMMINENT},
+      {"true preserves old decel grading", true, LeadCase::BEFORE, 3.5, 2.8,
+       false, false, false, RiskSeverity::IMMINENT},
+      {"true preserves old lead gate", true, LeadCase::BEFORE, 3.5, -1.0, false,
+       false, false, RiskSeverity::NONE},
+      {"target at boundary keeps old threshold", false, LeadCase::AT_NEAR_FACE,
+       3.5, -1.0, false, false, false, RiskSeverity::IMMINENT},
+      {"target before lead keeps old threshold", false, LeadCase::AFTER, 3.5,
+       -1.0, false, false, false, RiskSeverity::IMMINENT},
+      {"no lead keeps old threshold", false, LeadCase::MISSING, 3.5, -1.0,
+       false, false, false, RiskSeverity::IMMINENT},
+      {"off path lead keeps old threshold", false, LeadCase::OFF_PATH, 3.5,
+       -1.0, false, false, false, RiskSeverity::IMMINENT},
+      {"invalid lead keeps old threshold", false, LeadCase::INVALID, 3.5, -1.0,
+       false, false, false, RiskSeverity::IMMINENT},
+      {"lead itself keeps old threshold", false, LeadCase::BEFORE, 3.5, -1.0,
+       false, true, false, RiskSeverity::IMMINENT},
+  };
+  for (const auto type : {WorldModelObstacle::ObstacleType::VEHICLE,
+                          WorldModelObstacle::ObstacleType::PEDESTRIAN,
+                          WorldModelObstacle::ObstacleType::BICYCLE}) {
+    for (const auto& test : cases) {
+      if (test.designated_lead &&
+          type != WorldModelObstacle::ObstacleType::VEHICLE) {
+        continue;
+      }
+      auto config = MakeConfig();
+      config.ego_region_map.front_driving_clamp_to_lead = test.clamp;
+      // With v_close=10, response=0 and d_s=3, req=50/(gap-3).
+      // All targets are beyond the default lead rear s=10.
+      config.lon_brake.response_time_sec = 0.0;
+      config.lon_brake.safety_dist_m.assign(
+          config.lon_brake.safety_dist_speed_kph.size(), 3.0);
+      config.risk.imminent_safety_distance_ratio = test.inside_ds ? 100.0 : 1.0;
+      config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 1.0;
+      auto& vehicle = config.classified_risk.front_vehicle_collision;
+      vehicle.ttc_sec = 3.5;
+      vehicle.imminent_ttc_sec = 2.5;
+      auto& vru = config.classified_risk.front_vru_collision;
+      vru.hard_brake_decel_mps2 = 3.0;
+      vru.ttc_sec = 3.5;
+      vru.imminent_ttc_sec = 2.5;
+      vru.consecutive_frames = 3;
+      auto injector = MakeInjector(config);
+      FrontVehicleCollisionAlarmTask vehicle_task(injector);
+      FrontVruCollisionAlarmTask vru_task(injector);
+      auto obstacle = MakeVehicle(62);
+      obstacle.type = type;
+      obstacle.is_platoon_lead = test.designated_lead;
+      // The lead has the existing d_s reduction; compensate only in this
+      // fixture.
+      const double d_s = test.designated_lead ? 2.5 : 3.0;
+      const double near_s = 6.0 + d_s + 50.0 / test.req_decel;
+      obstacle.x = near_s;
+      obstacle.sl_coordinate.SL_s = near_s;
+      obstacle.region.front_driving_area = true;
+      obstacle.vx = 10.0;
+      obstacle.vel_x_rel = -10.0;
+      if (test.collision_ttc >= 0.0) {
+        // Keep the collision inside the lead bound to isolate legacy grading
+        // when clamp=true. The current target remains beyond the lead.
+        SetBodyCollision(&obstacle, CollisionContactRegion::FRONT,
+                         test.collision_ttc, 8.0);
+        if (test.yaw_only) {
+          obstacle.collision_info.yaw_rate_ttc_sec = test.collision_ttc;
+        }
+      }
+      InputSnapshot input;
+      if (test.lead != LeadCase::MISSING) {
+        double lead_x = 12.0;
+        if (test.lead == LeadCase::AT_NEAR_FACE) lead_x = near_s + 2.0;
+        if (test.lead == LeadCase::AFTER) lead_x = near_s + 12.0;
+        AddLead(&input, 99990, lead_x,
+                test.lead == LeadCase::OFF_PATH ? 20.0 : 0.0,
+                test.lead == LeadCase::INVALID ? 0.0 : 4.0, 0.0);
+      }
+      Frame frame;
+      frame.Init(1, 1.0, input);
+      frame.mutable_ego_model()->has_state = true;
+      auto& ego = frame.mutable_ego_model()->state;
+      ego.valid = true;
+      ego.speed_mps = 20.0;
+      ego.loc_x = ego.loc_y = ego.loc_heading = 0.0;
+      double actual_req = 0.0;
+      ExpectTrue(classified_alarm::ComputeGradeReqDecel(
+                     obstacle, ego, 6.0, &actual_req,
+                     &config.lon_brake.safety_dist_speed_kph,
+                     &config.lon_brake.safety_dist_m, 1.0, 0.0) &&
+                     std::abs(actual_req - test.req_decel) < 1.0e-9,
+                 std::string(test.name) + " fixture required deceleration");
+      AddProcessed(&frame, obstacle);
+      const bool is_vehicle = type == WorldModelObstacle::ObstacleType::VEHICLE;
+      const auto risk_type =
+          is_vehicle ? RiskType::FRONT_VEHICLE : RiskType::FRONT_VRU;
+      const std::string label = std::string(test.name) + " type=" +
+                                std::to_string(static_cast<int>(type));
+      GuardianOutput output;
+      for (int hit = 1; hit <= 3; ++hit) {
+        frame.set_sequence_num(hit);
+        frame.mutable_safety_codriver_model()->risk_ledger.Clear();
+        ExpectTrue(is_vehicle ? vehicle_task.Execute(&frame, &output)
+                              : vru_task.Execute(&frame, &output),
+                   label + " executes");
+        const auto* evidence = FindClassified(frame, risk_type);
+        if (hit < 3 || test.expected == RiskSeverity::NONE) {
+          ExpectTrue(evidence == nullptr,
+                     label + " keeps original confirmation/gate");
+        } else {
+          ExpectTrue(evidence != nullptr && evidence->severity == test.expected,
+                     label + " grades after original confirmation");
+        }
+      }
+    }
+  }
+}
+
 void TestCurvePathLeadGateUsesPathSNotHeading() {
   // L-shaped path: +x then +y. Lead sits on the vertical leg. Collision is
   // before the lead along path_s, but its XY projects past the lead rear on
@@ -1633,14 +2194,24 @@ void TestCurvePathLeadGateUsesPathSNotHeading() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+int main(int argc, char** argv) {
+  deepway::safety_guardian::TestLeadBoundSwitchControlsAllForwardEntries();
+  deepway::safety_guardian::TestPastLeadDecelThresholdSelection();
+  deepway::safety_guardian::TestPastLeadDecelUpgradePreservesOtherBranches();
+  if (argc > 1 && std::string(argv[1]) == "--lead-bound-only") {
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   deepway::safety_guardian::TestFrame479RequiredDecelWithoutCollision();
+  deepway::safety_guardian::TestCrossingRequiredDecelWithoutCollision();
+  deepway::safety_guardian::TestCrossingRequiredDecelNeedsWarningTtc();
+  deepway::safety_guardian::TestCrossingRequiredDecelPredictedLateralOverlap();
   deepway::safety_guardian::TestFrame481RequiredDecelWithLead();
   deepway::safety_guardian::TestTwoHitEvidenceActsImmediately();
   deepway::safety_guardian::TestForwardLevelsSharePredicates();
   deepway::safety_guardian::TestNonUrgentGapUsesOrdinaryConfirmation();
   deepway::safety_guardian::TestEscalationChoosesQualifiedWorstTarget();
   deepway::safety_guardian::TestEscalationPerTargetConfirmation();
+  deepway::safety_guardian::TestYawRateImminentNeedsTwoConsecutiveFrames();
   deepway::safety_guardian::TestConfirmationTimeDiscontinuityAndMissingTarget();
   deepway::safety_guardian::TestNearGapRequiresLateralRisk();
   deepway::safety_guardian::
@@ -1648,7 +2219,6 @@ int main() {
   deepway::safety_guardian::TestVruCollisionBeyondDistanceAndOncomingTtc();
   deepway::safety_guardian::TestOncomingMotionRoutesToWarningOnlyWrongWay();
   deepway::safety_guardian::TestStoppedOppositeHeadingVehicleRemainsFrontRisk();
-  deepway::safety_guardian::TestCutInCannotSuppressCriticalSqueezeEvidence();
   deepway::safety_guardian::TestRearChoosesWorstCollisionTarget();
   deepway::safety_guardian::TestDrivingTtcLatchesAfterThreeFrames();
   deepway::safety_guardian::TestSkipsWhenEgoSpeedNotAboveMin();
@@ -1669,7 +2239,7 @@ int main() {
   deepway::safety_guardian::TestFrontCollisionWithoutRegion();
   deepway::safety_guardian::TestRearOriginFrontContactDoesNotPullIntoCorridor();
   deepway::safety_guardian::TestSideOriginFrontContactDoesNotPullIntoCorridor();
-  deepway::safety_guardian::TestCutInOriginFrontContactWithOverlapTtcFires();
+  deepway::safety_guardian::TestCrossingOriginFrontContactWithOverlapTtcFires();
   deepway::safety_guardian::TestSideOriginStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestFrontContactStillFiresWhenAlreadyInCorridor();
   deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
@@ -1689,14 +2259,18 @@ int main() {
   deepway::safety_guardian::TestMovingCorridorWithoutCollisionTtcDoesNotAlarm();
   deepway::safety_guardian::TestStaticCorridorSoftTtcDoesNotLatch();
   deepway::safety_guardian::TestMovingHardBrakeWithoutInterceptDoesNotAlarm();
+  deepway::safety_guardian::
+      TestCorridorFixedNearGapWithoutOverlapDoesNotLatch();
   deepway::safety_guardian::TestCorridorCloseLongitudinalLatchesImminent();
   deepway::safety_guardian::TestBumperGapAtSafetyDistDoesNotLatch();
   deepway::safety_guardian::TestCrossingGapWithoutCollisionDoesNotLatch();
   deepway::safety_guardian::
-      TestBumperGapInsideSafetyDistWithoutCorridorLatches();
+      TestBumperGapInsideSafetyDistWithoutCorridorDoesNotLatch();
   deepway::safety_guardian::TestCurvePathLeadGateUsesPathSNotHeading();
   deepway::safety_guardian::TestCurrentLateralOverlapUsesCollisionBuffers();
   deepway::safety_guardian::TestSideTargetGapAndDecelUpgradeWaitTtc();
+  deepway::safety_guardian::
+      TestYawRateTrajectoryCollisionUpgradesOnlyWithinHorizon();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

@@ -165,6 +165,12 @@ void PlanningConversion(
   *snapshot = PlanningSnapshot{};
   snapshot->has_message = true;
   snapshot->timestamp_sec = msg->common_header().timestamp_sec();
+  if (msg->has_localize_state()) {
+    const auto& pose = msg->localize_state();
+    if (pose.has_x()) snapshot->source_pose.set_x(pose.x());
+    if (pose.has_y()) snapshot->source_pose.set_y(pose.y());
+    if (pose.has_theta()) snapshot->source_pose.set_theta(pose.theta());
+  }
   snapshot->total_path_length = msg->total_path_length();
   snapshot->total_path_time = msg->total_path_time();
   snapshot->trajectory_type = msg->trajectory_type();
@@ -463,17 +469,9 @@ bool SafetyGuardianConversion(
       emit_alarms && alarms.front_blind_zone_warn.active);
   alarm_msg->set_side_squeeze_warn(
       emit_alarms && alarms.side_squeeze_warn.active);
-  alarm_msg->set_side_merging_warn(
-      emit_alarms && alarms.side_merging_warn.active);
   alarm_msg->set_side_vru_warn(emit_alarms && alarms.side_vru_warn.active);
   alarm_msg->set_rear_fast_approach_veh_warn(
       emit_alarms && alarms.rear_fast_approach_veh_warn.active);
-  alarm_msg->set_multiple_vru_warn(emit_alarms &&
-                                  alarms.multiple_vru_warn.active);
-  alarm_msg->set_vru_abnormal_behavior_warn(
-      emit_alarms && alarms.vru_abnormal_behavior_warn.active);
-  alarm_msg->set_potential_cut_in_warn(
-      emit_alarms && alarms.potential_cut_in_warn.active);
   alarm_msg->set_wrong_way_veh_warn(emit_alarms &&
                                    alarms.wrong_way_veh_warn.active);
   alarm_msg->set_road_departure_warn(emit_alarms &&

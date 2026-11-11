@@ -185,6 +185,10 @@ void HistoryTrajectoryTracker::Update(
   }
 
   WorldModelHistoryPoint current;
+  if (!points_.empty() && timestamp_sec <= points_.back().timestamp) {
+    TrimByRetainLength(ref_x, ref_y, retain_length_m);
+    return;
+  }
   current.timestamp = timestamp_sec;
   current.x = x;
   current.y = y;

@@ -15,6 +15,8 @@ namespace planning {
 
 constexpr double kTrailerFadeInSpeed = 25.0 / 3.6;  // m/s
 constexpr double kTrailerFullSpeed = 55.0 / 3.6;    // m/s
+// 大车并排压迫感强，且感知框常比轮廓远，横向多留（L4-42721）
+constexpr double kLargeVehicleLatExtra = 0.2;  // m
 
 double MaxRearReach(const pnc::TruckConfig& truck) {
   const auto& cfg = truck.tractor_config();
@@ -39,22 +41,24 @@ double RearReach(const pnc::TruckConfig& truck, const double ego_speed) {
 }
 
 double SpeedDependentLatMargin(const ConstraintConfig& config,
-                               const double ego_speed, const bool vulnerable) {
+                               const double ego_speed, const bool vulnerable,
+                               const bool large) {
   const double base = config.lat_safety_margin();
-  // 车辆低速窄车道里旁车贴线就让不开、刹车，低速少留（L4-40030）；行人、
-  // 骑车人照旧
+  // 低速窄车道中旁车贴线时余量过大会引起制动，车辆低速少留（L4-40030）
   const double v_low = vulnerable ? 30.0 / 3.6 : 10.0 / 3.6;
   const double v_high = vulnerable ? 60.0 / 3.6 : 70.0 / 3.6;
   const double low = vulnerable ? base + 0.3 : base;
   const double high = base + 0.7;
   const double r = pnc::Clamp((ego_speed - v_low) / (v_high - v_low), 0.0, 1.0);
-  return low + r * (high - low);
+  const double margin = low + r * (high - low);
+  // 大车多留的部分不超过高速余量：高速再加，超宽车旁会让不开而刹车（L4-43359）
+  return large ? std::min(margin + kLargeVehicleLatExtra, high) : margin;
 }
 
 double SpeedDependentLonMargin(const ConstraintConfig& config,
                                const double ego_speed) {
   const double base = config.lon_safety_margin();
-  // 停车间距。多边形已经含了两车车身，这是车头到车尾的净距。
+  // 停车间距：自车车头到前车车尾的净距
   constexpr double kStandstillGap = 1.0;
   constexpr double kFullMarginSpeed = 30.0 / 3.6;
   if (base <= kStandstillGap) {
@@ -91,7 +95,7 @@ EgoFootprints MakeEgoFootprints(const pnc::TruckConfig& truck,
     out.full.push_back(BuildReflectedEgoFootprint(
         x(2), half_len + lon_margin, rear + kRearClearBuffer,
         half_wid + lat_margin, center_offset));
-    // 几何版：纯车身。读绕行法向和量实际重叠只应看物理量。
+    // 几何版：仅车身，用于取绕行法向和计算实际重叠
     out.geo.push_back(BuildReflectedEgoFootprint(x(2), half_len, rear, half_wid,
                                                  center_offset));
     // 这里规范化一次，Minkowski 热路径就不用对每个障碍物重复做。

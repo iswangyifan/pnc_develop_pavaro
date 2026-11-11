@@ -32,8 +32,7 @@ bool ObstacleSelector::IsPlatoonLeader(const Obstacle* const obs_ptr) {
          obs_ptr->id() == lead->obstacle_ptr()->id();
 }
 
-// occ 的本体轮廓：Obstacle 里的多边形已是凸包。原点取轮廓重心，pose 的航向
-// 取 0，与"轮廓已在世界系"自洽。
+// occ 本体轮廓：Obstacle 中的多边形已是凸包，原点取重心、航向取 0
 bool ObstacleSelector::OccBodyOutline(const Obstacle& obs,
                                       std::vector<PolyPoint>* const local,
                                       State* const pose) {
@@ -79,9 +78,8 @@ State ObstacleSelector::RawPredictionAt(const Obstacle& obs, const double t,
                                         const State* const prev) {
   State state;
   if (t > pred_end && prev != nullptr) {
-    // 预测比 horizon 短：末点之后按末点速度匀速外推。直接用 GetPointAtTime
-    // 会把车钉在末点，自车得去追一辆早就开走的车，尾段凭空多一堵墙。
-    // 静态障碍物 v=0，外推即原地不动，行为不变。
+    // 预测比 horizon 短时末点后按末点速度匀速外推，只供纵向间距估计，不建约束
+    // （见 RawPredictionLastStep）。
     state = *prev;
     state(0) += state(3) * std::cos(state(2)) * dt;
     state(1) += state(3) * std::sin(state(2)) * dt;
@@ -91,6 +89,21 @@ State ObstacleSelector::RawPredictionAt(const Obstacle& obs, const double t,
   state << point.path_point().x(), point.path_point().y(),
       point.path_point().theta(), point.v();
   return state;
+}
+
+int ObstacleSelector::RawPredictionLastStep(const Obstacle& obs,
+                                            const double t0, const double dt,
+                                            const int horizon) {
+  // 末点车速低于此值时外推就是停在原地，可以照常建约束
+  constexpr double kStoppedSpeed = 0.5;  // m/s
+  // 预测没给满说明远端不可信，直线外推在弯道里会偏进自车道（L4-42649）
+  const pnc::TrajectoryPoint end = obs.GetPointAtTime(t0 + horizon * dt);
+  if (std::abs(end.v()) < kStoppedSpeed) {
+    return horizon;
+  }
+  const int last =
+      static_cast<int>(std::floor((end.relative_time() - t0) / dt + 1e-6));
+  return std::max(0, std::min(horizon, last));
 }
 
 bool ObstacleSelector::UseShortPrediction(
@@ -109,9 +122,7 @@ bool ObstacleSelector::UseShortPrediction(
          std::abs(obs_l - ego_sl.l()) > kFarLateralDist;
 }
 
-void ObstacleSelector::Init(const std::shared_ptr<PlanningInternal>& internal,
-                            const MultiCandiTrajOptimizerConfig& config) {
-  internal_ = internal;
+void ObstacleSelector::Init(const MultiCandiTrajOptimizerConfig& config) {
   config_ = config;
   truck_config_ = pnc::TruckConfigProvider::GetConfig();
   horizon_ = config_.horizon();
@@ -139,7 +150,7 @@ bool ObstacleSelector::Select(
   pred_t0_ = FLAGS_enable_obstacle_time_alignment
                  ? frame->planning_start_point().relative_time()
                  : 0.0;
-  // 关掉就用感知的原始预测。推演照查不误：后方目标放行和车道线约束还得靠它。
+  // 关闭时用感知原始预测；推演仍要查询，后方目标放行和车道线约束依赖它
   const bool use_eudm_pred = config_.constraint_config().use_eudm_prediction();
   const auto& obstacles =
       reference_line_info->path_decision()->obstacles().Items();
@@ -165,11 +176,6 @@ bool ObstacleSelector::Select(
           std::fabs(obs_ptr->speed()) >= kOccStaticSpeed) {
         continue;
       }
-
-      // if (internal_->planning_status().scenario_status().scenario_type() !=
-      //     pnc::ScenarioType::PLATOON_TOLL_GATE) {
-      //   continue;
-      // }
 
       if (frame->planning_start_point().v() > 20.0) {
         continue;
@@ -199,7 +205,7 @@ bool ObstacleSelector::Select(
              << "] is far behind ego, skip";
       continue;
     }
-    // 横向压着自车车身的后车只能是跟车：车距归它自己管，它也挤不到自车
+    // 横向与自车车身重叠的后车只能是跟车，车距由其自行保持
     const SLBoundary& ego_sl = reference_line_info->tractor_sl_boundary();
     if (is_behind_ego && sl_boundary.start_l() < ego_sl.end_l() &&
         sl_boundary.end_l() > ego_sl.start_l()) {
@@ -212,10 +218,6 @@ bool ObstacleSelector::Select(
       ADEBUG << "obstacle[" << obs_ptr->id() << "] is platoon leader, skip";
       continue;
     }
-    // ADEBUG << "obstacle[" << obs_ptr->id()
-    //        << "], has_follow: " << obs_ptr->longitudinal_decision().has_follow()
-    //        << ", has_stop: " << obs_ptr->longitudinal_decision().has_stop()
-    //        << ", has_ignore: " << obs_ptr->longitudinal_decision().has_ignore();
     if (obs_ptr->longitudinal_decision().has_stop() ||
         obs_ptr->longitudinal_decision().has_ignore()) {
       ADEBUG << "obstacle[" << obs_ptr->id() << "] is stopped/ignored, skip";
@@ -262,7 +264,7 @@ bool ObstacleSelector::Select(
     obs.obstacle_ptr = obs_ptr;
     FillLeadFlags(frame, obs_ptr->id(), &obs.is_lead);
 
-    // FLAG 打开的有长宽目标：多边形挂在自身位姿上，随预测位姿摆放
+    // 开关打开且有长宽的目标：多边形定义在自身位姿下，随预测位姿摆放
     if (use_occ_polygon) {
       obs.body_local = std::move(occ_local);
     } else if (!obs_ptr->use_polygon_geometry() ||
@@ -274,12 +276,11 @@ bool ObstacleSelector::Select(
         obst_length = std::max(obst_length, kMinVehicleLength);
         obst_width = std::max(obst_width, kMinVehicleWidth);
       }
-      // 感知给的是盒子，在这里就转成多边形，往下不再有盒子这个概念
+      // 感知给的是盒子，在此转为多边形
       obs.body_local =
           BuildBoxCorners(0.0, 0.0, 0.0, 0.5 * obst_length, 0.5 * obst_width);
     }
-    // 规范化一次，之后每步摆放只需补一次 RotateToBottomStart，Minkowski 热路径
-    // 不再重复去重和定绕向。
+    // 此处规范化一次，之后每步摆放只需 RotateToBottomStart
     NormalizeConvex(&obs.body_local);
     if (obs.body_local.size() < 3) {
       ADEBUG << "obstacle[" << obs_ptr->id() << "] has no usable outline, skip";
@@ -309,10 +310,11 @@ bool ObstacleSelector::Select(
              << "] is behind or far aside, prediction cut at step "
              << obs.last_step;
     }
-    // 预测末点时刻：GetPointAtTime 超出末点会返回末点本身，读它的
-    // relative_time 就拿到有效长度，预测长过 horizon 时正好等于 horizon
+    // 预测末点时刻：GetPointAtTime 超出末点时返回末点，其 relative_time 即有效长度
     const double pred_end =
         obs_ptr->GetPointAtTime(pred_t0_ + horizon_ * dt_).relative_time();
+    const int raw_last =
+        RawPredictionLastStep(*obs_ptr, pred_t0_, dt_, horizon_);
     for (int i = 0; i <= horizon_; ++i) {
       const double t = i * dt_;
       State pred_state;
@@ -320,6 +322,10 @@ bool ObstacleSelector::Select(
           InterpolateEudmState(*eudm_traj, eudm_t0_ + t, &pred_state)) {
         obs.prediction.emplace_back(pred_state);
         continue;
+      }
+      // 退回原始预测且已过末点的步不建约束
+      if (i > raw_last) {
+        obs.last_step = std::min(obs.last_step, i - 1);
       }
       obs.prediction.emplace_back(RawPredictionAt(
           *obs_ptr, pred_t0_ + t, dt_, pred_end,
@@ -359,8 +365,8 @@ void ObstacleSelector::FillLeadFlags(Frame* const frame,
   if (eudm_data == nullptr) {
     return;
   }
-  // 取并集而不只看本候选：是不是前车由路况决定，不该随候选的纵向激进度翻转
-  // （实测同一帧三个候选给出 60/0/48）。备份轨迹不算，急刹时横向约束要留着。
+  // 取所有候选的并集：是否前车由路况决定，不应随候选纵向激进程度变化。备份轨迹
+  // 不计入，急刹时仍需保留横向约束。
   for (int f = 0; f < eudm_data->opt_future_size(); ++f) {
     for (const auto& scenario : eudm_data->opt_future(f).realized_scenarios()) {
       double t0 = 0.0;
@@ -393,15 +399,15 @@ const EudmTrajectory* ObstacleSelector::FindEudmPrediction(
 bool ObstacleSelector::IsRelevant(const ConstraintObstacle& obs,
                                   const std::vector<State>& X_ref,
                                   const double conflict_range) const {
-  // 碰撞多边形含在以障碍物位姿原点为心、两者外接半径之和为半径的圆内。√2 是
-  // SignedDistance 作为真实距离下界的最坏比值（最近特征为顶点）。
-  // occ 用的余量（1.0/0.3）恒小于这里的速度相关余量，所以对 occ 也是保守的。
+  // 碰撞多边形在以障碍物原点为心、两者外接半径之和为半径的圆内；√2 是
+  // SignedDistance 作为距离下界的最坏比值。occ 余量更小，对其同样保守。
   const double v = X_ref[0](3);
   const double reach =
       EgoCollisionReach(truck_config_,
                         SpeedDependentLonMargin(config_.constraint_config(), v),
                         SpeedDependentLatMargin(config_.constraint_config(), v,
-                                                obs.vulnerable())) +
+                                                obs.vulnerable(),
+                                                obs.large())) +
       obs.circumradius + M_SQRT2 * conflict_range;
   const double reach_sq = reach * reach;
   const int last = std::min(horizon_, obs.last_step);

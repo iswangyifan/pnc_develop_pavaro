@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -72,6 +73,7 @@ bool FrontVehicleCollisionAlarmTask::Init() { return true; }
 void FrontVehicleCollisionAlarmTask::Reset() {
   consecutive_hit_frames_ = 0;
   confirmation_.Reset();
+  imminent_confirmation_.Reset();
 }
 
 bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
@@ -137,13 +139,23 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       response_time_sec);
   classified_alarm::ConfigureForwardGrade(root_config, &grade_params);
   grade_params.side_upgrade_max_ttc_sec = config.side_upgrade_max_ttc_sec;
+  grade_params.required_decel_use_current_lateral_overlap =
+      config.required_decel_use_current_lateral_overlap;
   const std::size_t required_frames =
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
                            root_config.risk.confirmation_max_gap_sec);
+  imminent_confirmation_.BeginFrame(
+      frame->timestamp_sec(), root_config.risk.confirmation_max_gap_sec);
+  struct ConfirmedFrontTarget {
+    const WorldModelObstacle* obstacle = nullptr;
+    RiskSeverity severity = RiskSeverity::NONE;
+    std::optional<double> req_decel_mps2;
+  };
   RiskSeverity best_severity = RiskSeverity::NONE;
   const WorldModelObstacle* best_obstacle = nullptr;
-  std::vector<std::pair<const WorldModelObstacle*, RiskSeverity>> confirmed_targets;
+  std::optional<double> best_req;
+  std::vector<ConfirmedFrontTarget> confirmed_targets;
   bool raw_hit = false;
   uint32_t hit_id = 0;
   std::size_t vehicle_n = 0;
@@ -199,8 +211,6 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
            << config.ttc_sec
            << " coll_ttc_ok=" << Yn(assessment.collision_ttc_ok) << " gap="
            << FrontHardBrakeGapM(obstacle, ego_front_offset_m)
-           << "/" << config.warning_longitudinal_distance_m
-           << " close_ok=" << Yn(assessment.close_ok)
            << " path_s=" << obstacle.collision_info.path_s
            << " vx_rel=" << obstacle.vel_x_rel
            << " driving_hit=" << Yn(assessment.driving_hit)
@@ -212,42 +222,50 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
            << " gate=" << assessment.gate << " hit=" << Yn(assessment.hit);
     if (assessment.hit) {
       raw_hit = true;
-      const RiskSeverity severity = assessment.severity;
+      RiskSeverity severity = assessment.severity;
       const bool confirmed =
           confirmation_.Observe(obstacle.id, required_frames);
+      if (severity >= RiskSeverity::IMMINENT &&
+          !imminent_confirmation_.Observe(obstacle.id, required_frames)) {
+        AINFO << "front vehicle imminent pending id=" << obstacle.id
+              << " consecutive=" << imminent_confirmation_.Count(obstacle.id)
+              << "/" << required_frames;
+        severity = RiskSeverity::WARNING;
+      }
       if (confirmed) {
-        confirmed_targets.emplace_back(&obstacle, severity);
+        confirmed_targets.push_back(
+            {&obstacle, severity, assessment.req_decel_mps2});
       }
       if (confirmed && classified_alarm::BetterCollisionCandidate(
                            severity, obstacle, best_severity, best_obstacle)) {
         best_obstacle = &obstacle;
         best_severity = severity;
+        best_req = assessment.req_decel_mps2;
         hit_id = obstacle.id;
       }
     }
   }
 
   confirmation_.EndFrame();
+  imminent_confirmation_.EndFrame();
   consecutive_hit_frames_ = confirmation_.Count(hit_id);
   alarm->active = best_obstacle != nullptr;
   if (alarm->active) {
     alarms->front_warn.active = true;
     const auto append_evidence = [&](const WorldModelObstacle* obstacle,
-                                     RiskSeverity severity) {
+                                     RiskSeverity severity,
+                                     const std::optional<double>& req_decel) {
       classified_alarm::AppendClassifiedEvidenceWithSeverity(
           &frame->mutable_safety_codriver_model()->risk_ledger,
           RiskType::FRONT_VEHICLE, severity, "front_vehicle_collision",
-          RiskDirection::FRONT, false, false, true, obstacle, &ego,
-          classified_alarm::OptionalRequiredEgoDecel(
-              *obstacle, ego, ego_front_offset_m, &grade_params),
-          ego_front_offset_m, &grade_params);
+          RiskDirection::FRONT, false, false, true, obstacle, &ego, req_decel);
     };
     // Preserve the representative alarm first, but retain every confirmed
     // target so response aggregation cannot lose a stronger brake request.
-    append_evidence(best_obstacle, best_severity);
+    append_evidence(best_obstacle, best_severity, best_req);
     for (const auto& target : confirmed_targets) {
-      if (target.first != best_obstacle) {
-        append_evidence(target.first, target.second);
+      if (target.obstacle != best_obstacle) {
+        append_evidence(target.obstacle, target.severity, target.req_decel_mps2);
       }
     }
   }

@@ -48,7 +48,7 @@ SafetyGuardianConfig MakeConfig() {
   config.platoon_safety.enabled = true;
   config.platoon_safety.require_follow_ipts_mode = true;
   config.platoon_safety.warning_ttc_sec = 3.0;
-  config.platoon_safety.warning_longitudinal_distance_m = 2.0;
+  config.platoon_safety.imminent_ttc_sec = 2.0;
   config.platoon_safety.hard_brake_decel_mps2 = 3.0;
   config.platoon_safety.hard_brake_distance_m = 40.0;
   config.platoon_safety.same_direction_heading_deg = 60.0;
@@ -349,23 +349,23 @@ void TestOverlapAtT0Imminent() {
 
 void TestDivertedPathDoesNotHitWhenGapBeyondNearOr() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
-  // gap = 21 - 6 - 5 = 10 m > warning_longitudinal_distance 2 m.
+  // gap = 21 - 6 - 5 = 10 m > d_s; path misses → no corridor TTC / inside_ds.
   Frame frame =
       MakeFollowFrame(20.0, 42, 21.0, 10.0, 0.0, 0.0, 2, "", 0.0, true, 4.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "diverted-path execute");
   ExpectTrue(!AlarmActive(frame),
-             "laterally cleared path with gap>2m must not alarm");
+             "laterally cleared path with gap above d_s must not alarm");
   ExpectTrue(FirstPlatoonLeadEvidence(frame) == nullptr,
-             "no evidence when path misses and gap beyond near OR");
+             "no evidence when path misses and gap is outside d_s");
 }
 
 void TestCloseGapWithoutCollisionTrajectory() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
-  // gap = 8.5 - 6 - 2 = 0.5m: independent entry without a collision trajectory.
+  // gap = 8.5 - 6 - 2 = 0.5 m < d_s: inside_ds without a collision trajectory.
   Frame frame = MakeFollowFrame(5.0, 42, 8.5, 4.0, 0.0, 0.0, 2, "", 0.0, false);
   ExpectTrue(RunTimes(&task, &frame, 3), "close-gap OR execute");
   ExpectTrue(AlarmActive(frame) && FrontWarnActive(frame),
-             "bumper gap <2m must latch even when path misses");
+             "bumper gap inside d_s must latch even when path misses");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
                  evidence->reason.find("inside_ds") != std::string::npos,
@@ -375,7 +375,7 @@ void TestCloseGapWithoutCollisionTrajectory() {
 void TestPlanningStopDoesNotHideMeasuredMotionRisk() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
   // Frame-198 style: ego ~4.6 m/s, planning stops at ~4 m; stopped lead rear
-  // is still ~16 m ahead (gap >> 2 m). Measured-motion prediction must
+  // is still ~16 m ahead (gap >> d_s). Measured-motion prediction must
   // detect overlap inside 3 s even though the planning trajectory stops.
   Frame frame =
       MakeFollowFrame(4.63, 42, 22.74, 13.0, 0.0, 0.0, 2, "", 0.0, false);
@@ -414,17 +414,16 @@ void TestLowDecelTtcRaisesImminent() {
       "TTC near 2s raises IMMINENT even with small required deceleration");
 }
 
-void TestLaterTtcLowDecelRaisesImminent() {
+void TestLaterTtcLowDecelStaysWarning() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
-  // path_ttc≈2.4s, closing 10 m/s. Avoidance a_req with speed-based d_s stays
-  // below 3.
+  // path_ttc≈2.4s: above imminent 2.0, below warning 3.0; a_req stays below 3.
   Frame frame = MakeFollowFrame(20.0, 42, 35.0, 10.0, 10.0, 0.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "late-ttc execute");
-  ExpectTrue(AlarmActive(frame), "path hit within horizon still latches");
+  ExpectTrue(AlarmActive(frame), "path hit within warning TTC still latches");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(
-      evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-      "TTC below imminent threshold raises IMMINENT with modest deceleration");
+      evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+      "TTC between imminent and warning stays WARNING when req is modest");
 }
 
 void TestImminentWhenTtcAndDecel() {
@@ -703,7 +702,7 @@ int main() {
   deepway::safety_guardian::TestPlanningStopDoesNotHideMeasuredMotionRisk();
   deepway::safety_guardian::TestCloseGapOrWithPlanningStopShort();
   deepway::safety_guardian::TestLowDecelTtcRaisesImminent();
-  deepway::safety_guardian::TestLaterTtcLowDecelRaisesImminent();
+  deepway::safety_guardian::TestLaterTtcLowDecelStaysWarning();
   deepway::safety_guardian::TestImminentWhenTtcAndDecel();
   deepway::safety_guardian::TestUrgentCollisionBypassesDistanceGate();
   deepway::safety_guardian::TestMismatchedFollowIdDoesNotFallbackWhenStrict();

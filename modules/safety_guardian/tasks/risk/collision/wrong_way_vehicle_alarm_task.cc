@@ -99,10 +99,9 @@ void SetOneDirectionFromRegion(AlarmOutput* alarms,
   }
   const auto& region = obstacle.region;
   const bool left = region.ego_left_high_risk_area || region.ego_left_area ||
-                    region.left_crossing_area || region.left_front_cut_in_area;
+                    region.left_crossing_area;
   const bool right = region.ego_right_high_risk_area || region.ego_right_area ||
-                     region.right_crossing_area ||
-                     region.right_front_cut_in_area;
+                     region.right_crossing_area;
   if (left && !right) {
     alarms->left_warn.active = true;
     return;
@@ -287,7 +286,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     if (hit) {
       raw_hit = true;
       const RiskSeverity severity =
-          config.upgrade_enabled
+          classified_alarm::AllowsWrongWayUpgrade(&obstacle, config)
               ? classified_alarm::CapObstacleEvidenceSeverity(
                     classified_alarm::GradeTtcAndDecelProximity(
                         obstacle, ego, ego_front_offset_m, grade_params),
@@ -310,11 +309,19 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   if (alarm->active && hit_obstacle != nullptr) {
     SetOneDirectionFromRegion(alarms, *hit_obstacle);
     const RiskSeverity severity = best_severity;
+    const auto contact = hit_obstacle->collision_info.contact_region;
+    // Front-corner collisions use the existing forward braking response.
+    // The target's current side still determines the directional HMI alarm.
+    const RiskDirection direction =
+        contact == CollisionContactRegion::FRONT ||
+                contact == CollisionContactRegion::FRONT_LEFT ||
+                contact == CollisionContactRegion::FRONT_RIGHT
+            ? RiskDirection::FRONT
+            : classified_alarm::DirectionFromRegion(*hit_obstacle);
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::WRONG_WAY, severity, "wrong_way",
-        classified_alarm::DirectionFromRegion(*hit_obstacle), false, false,
-        true, hit_obstacle, &ego,
+        direction, false, false, true, hit_obstacle, &ego,
         classified_alarm::OptionalRequiredEgoDecel(
             *hit_obstacle, ego, ego_front_offset_m, &grade_params),
         ego_front_offset_m, &grade_params);

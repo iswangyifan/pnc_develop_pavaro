@@ -171,7 +171,7 @@ void TestFiltersInvalidDimensionsAndPreservesActualSize() {
   auto* world_model = frame.mutable_world_model();
   world_model->has_prediction_obstacles = true;
   world_model->prediction_obstacles.emplace_back(
-      MakeObstacle(1, 0.002, 0.002, true));
+      MakeObstacle(1, 0.11, 0.11, true));
   world_model->prediction_obstacles.emplace_back(
       MakeObstacle(2, 4.0, 2.0, false));
   world_model->prediction_obstacles.emplace_back(
@@ -182,21 +182,23 @@ void TestFiltersInvalidDimensionsAndPreservesActualSize() {
       5, std::numeric_limits<double>::quiet_NaN(), 2.0, true));
   world_model->prediction_obstacles.emplace_back(MakeObstacle(
       6, 4.0, std::numeric_limits<double>::infinity(), true));
+  world_model->prediction_obstacles.emplace_back(
+      MakeObstacle(7, 0.1, 2.0, true));
 
   GuardianOutput output;
   PredictionObstacleProcessTask task(MakeInjector());
   ExpectTrue(task.Execute(&frame, &output),
              "PredictionObstacleProcessTask execute");
 
-  ExpectTrue(world_model->prediction_obstacles.size() == 6,
+  ExpectTrue(world_model->prediction_obstacles.size() == 7,
              "raw prediction obstacles should remain unchanged");
   ExpectTrue(world_model->processed_prediction_obstacles.size() == 2,
              "only valid prediction obstacles should be processed");
   ExpectTrue(world_model->processed_prediction_obstacles[0].id == 1 &&
                  world_model->processed_prediction_obstacles[1].id == 2,
              "processed prediction order should match raw order");
-  ExpectTrue(world_model->processed_prediction_obstacles[0].length == 0.002 &&
-                 world_model->processed_prediction_obstacles[0].width == 0.002,
+  ExpectTrue(world_model->processed_prediction_obstacles[0].length == 0.11 &&
+                 world_model->processed_prediction_obstacles[0].width == 0.11,
              "small valid dimensions should not be enlarged");
   ExpectTrue(world_model->processed_prediction_obstacles[0].is_static,
              "valid static obstacle should keep is_static");
@@ -205,7 +207,7 @@ void TestFiltersInvalidDimensionsAndPreservesActualSize() {
              "static obstacle skips dynamic trajectory generation");
   ExpectTrue(!world_model->processed_prediction_obstacles[1].is_static,
              "valid dynamic obstacle should keep is_static false");
-  ExpectTrue(world_model->issues.size() == 4,
+  ExpectTrue(world_model->issues.size() == 5,
              "each invalid dimension should create a model issue");
 }
 
@@ -805,11 +807,12 @@ class MotionHistoryHarness {
     }
     GuardianOutput output;
     ExpectTrue(task_.Execute(&frame, &output), "motion-history task execute");
-    if (include_target && include_moving_target_) {
+    if (include_target && include_moving_target_ &&
+        !world->processed_prediction_obstacles.empty()) {
       moving_target_ = world->processed_prediction_obstacles.back();
     }
-    return include_target ? world->processed_prediction_obstacles.front()
-                          : WorldModelObstacle{};
+    return include_target && !world->processed_prediction_obstacles.empty()
+        ? world->processed_prediction_obstacles.front() : WorldModelObstacle{};
   }
 
   PredictionObstacleProcessTask& task() { return task_; }
@@ -1003,16 +1006,16 @@ void TestGradualDimensionChangesBlockMotionConfirmation() {
              "motion confirmation recovers when dimensions stabilize");
 }
 
-void TestFreshPoseMismatchRetainsStateButDoesNotAdvanceMotion() {
+void TestFreshPoseMismatchOmitsBodyAndDoesNotAdvanceMotion() {
   MotionHistoryHarness harness;
   WorldModelObstacle last;
   for (int i = 0; i <= 6; ++i) last = harness.Sample(0.1 * i, 0.1 * i + 0.08);
   for (int i = 7; i <= 16; ++i) {
     const double t = 0.1 * i;
     last = harness.Sample(t, t + 0.08, 20.0, false, 0.0, true, 4.0, 2.0, false);
-    ExpectTrue(last.is_static && last.history_is_static &&
+    ExpectTrue(last.id == 0 &&
                    !last.history_motion_valid && last.history_ego_frame.empty(),
-               "fresh observations without a matched pose retain static state");
+               "unmatched observations do not expose stale body geometry");
   }
   last = harness.Sample(2.5, 2.58);
   ExpectTrue(!last.history_is_static && last.history_motion_state == "unknown",
@@ -1171,7 +1174,7 @@ int main() {
   deepway::safety_guardian::TestLegacyStaticSurvivesUncertainSpeedAndReleasesOnRealMotion();
   deepway::safety_guardian::TestHighResidualHistoryCanConfirmMotion();
   deepway::safety_guardian::TestGradualDimensionChangesBlockMotionConfirmation();
-  deepway::safety_guardian::TestFreshPoseMismatchRetainsStateButDoesNotAdvanceMotion();
+  deepway::safety_guardian::TestFreshPoseMismatchOmitsBodyAndDoesNotAdvanceMotion();
   deepway::safety_guardian::Test4537ObservedHistoryRetainsLegacyStatic();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;

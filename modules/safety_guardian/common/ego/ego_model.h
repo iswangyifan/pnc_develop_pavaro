@@ -7,8 +7,10 @@
 
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <vector>
 
+#include "common/config/safety_guardian_config.h"
 #include "common/ego/ego_capability_limits.h"
 #include "common/ego/ego_predicted_trajectory.h"
 #include "common/model/model_issue.h"
@@ -39,12 +41,22 @@ struct EgoModel {
   bool HasYawRatePredictedTrajectory() const {
     return yaw_rate_predicted_trajectory.HasTimeTrajectory();
   }
+  // Unadjusted planning.trajectory baked at its own timed poses. Used by the
+  // road-departure cross-check as an independent verdict on the trajectory the
+  // main function is actually about to drive.
+  bool HasPlanningTrajectory() const {
+    return planning_ego_predicted_trajectory.HasTimeTrajectory();
+  }
   bool HasEgoLaneCenterlineTrajectory() const {
     return ego_lane_centerline_trajectory_valid &&
            !ego_lane_centerline_trajectory.empty();
   }
   bool HasTrailerHeading() const { return has_trailer_heading; }
   bool HasTrailerArticulation() const { return has_trailer_articulation; }
+  bool HasTrailerGeometry() const { return has_trailer_geometry; }
+  const TrailerCollisionConfig& TrailerGeometry() const {
+    return trailer_geometry;
+  }
 
   const EgoState& State() const { return state; }
   const ChassisState& Chassis() const { return chassis; }
@@ -56,6 +68,9 @@ struct EgoModel {
   }
   const EgoPredictedTrajectory& YawRatePredictedTrajectory() const {
     return yaw_rate_predicted_trajectory;
+  }
+  const EgoPredictedTrajectory& PlanningEgoPredictedTrajectory() const {
+    return planning_ego_predicted_trajectory;
   }
   const std::vector<WorldModelTrajectoryPoint>&
   EgoLaneCenterlineTrajectory() const {
@@ -86,6 +101,7 @@ struct EgoModel {
   // loc-frame (loc_heading + articulation).
   bool has_trailer_heading = false;
   bool has_trailer_articulation = false;
+  bool has_trailer_geometry = false;
   std::vector<ModelIssue> issues;
 
   EgoState state;
@@ -93,6 +109,17 @@ struct EgoModel {
   EgoCapabilityLimits capability_limits;
   double trailer_heading = 0.0;
   double trailer_articulation_rad = 0.0;
+  // Frame-local trailer box (HMI length mapping). Downstream should prefer
+  // EffectiveTrailerConfig(ego_model, conf.trailer).
+  TrailerCollisionConfig trailer_geometry;
+  double trailer_effective_total_length_m = 0.0;
+  // Debug: "hmi" | "detection_fallback" | "off"
+  std::string trailer_present_source = "off";
+  // Debug: "detection" | "sticky" | "history" | "go_straight" | "none"
+  std::string trailer_angle_source = "none";
+  double trailer_detection_angle_rad =
+      std::numeric_limits<double>::quiet_NaN();
+  bool trailer_detection_valid = false;
   // Planning supplies geometry only; time samples use ego localization motion.
   EgoPredictedTrajectory ego_predicted_trajectory;
   // Always built from the unadjusted planning path. Collision along this

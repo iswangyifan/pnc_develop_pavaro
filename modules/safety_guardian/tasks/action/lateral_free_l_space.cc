@@ -52,9 +52,12 @@ struct SamplePose {
   double heading = 0.0;
 };
 
+enum class BoundarySide { UNKNOWN, LEFT, RIGHT };
+
 struct BoundarySample {
   geom::Point2D point;
   geom::Point2D tangent;
+  BoundarySide side = BoundarySide::UNKNOWN;
 };
 
 bool IsRoadBoundaryLine(const WorldModelLaneLine& line) {
@@ -366,6 +369,10 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
   std::vector<geom::Point2D> hard_points;
   hard_points.reserve(line.points.size());
   const bool line_is_boundary = IsRoadBoundaryLine(line);
+  const BoundarySide side =
+      line.type == "LEFT_ROAD_BOUNDARY" ? BoundarySide::LEFT :
+      line.type == "RIGHT_ROAD_BOUNDARY" ? BoundarySide::RIGHT :
+                                           BoundarySide::UNKNOWN;
   for (const auto& point : line.points) {
     if (!KeepBoundaryPoint(point, line_is_boundary)) {
       continue;
@@ -391,10 +398,11 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
       return;
     }
     if (!samples->empty() &&
+        samples->back().side == side &&
         geom::Distance(samples->back().point, point) < kMinIntervalM) {
       return;
     }
-    samples->push_back({point, tangent});
+    samples->push_back({point, tangent, side});
     last_emitted = point;
     has_emitted = true;
   };
@@ -678,8 +686,11 @@ void OccupyBoundaries(const WorldModel& world_model,
     if (s < s_min || s > s_max) {
       continue;
     }
-    // Keep the original side even if the inward displacement crosses LEAD.
-    const bool left = l >= 0.0;
+    // Explicit road-edge semantics survive projection across LEAD and any
+    // inward margin. Untyped boundaries/OCC guardrails keep the geometric
+    // fallback because they do not carry a left/right road-edge identity.
+    const bool left = sample.side == BoundarySide::LEFT ||
+                      (sample.side == BoundarySide::UNKNOWN && l >= 0.0);
     if (dynamic_margin_enabled) {
       geom::Point2D outward{-sample.tangent.y, sample.tangent.x};
       const double alignment =

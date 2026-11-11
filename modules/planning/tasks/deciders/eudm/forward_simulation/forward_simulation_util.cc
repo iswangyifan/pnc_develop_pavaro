@@ -219,6 +219,82 @@ bool ForwardSimulation::PredictionXYAt(const std::vector<CandidateTrajectoryPoin
   *y = p0.path_point().y() + r * (p1.path_point().y() - p0.path_point().y());
   return true;
 }
+// 将点投影到路径折线（PathPoint 序列，s 沿折线累计）上，输出投影点的
+// 弧长 s、带符号横向距离 l（左正右负）与该段航向。点落在端点外时钳到
+// 最近端点；路径少于 2 个点返回 false。
+bool ProjectPointOnPath(const std::vector<pnc::PathPoint>& path,
+                        const pnc::Vec2d& xy, double* s, double* l,
+                        double* heading) {
+  if (path.size() < 2) {
+    return false;
+  }
+  double best_dist = std::numeric_limits<double>::max();
+  for (size_t i = 0; i + 1 < path.size(); ++i) {
+    const pnc::Vec2d a(path[i].x(), path[i].y());
+    const pnc::Vec2d b(path[i + 1].x(), path[i + 1].y());
+    const pnc::Vec2d ab = b - a;
+    const double len_sq = ab.x() * ab.x() + ab.y() * ab.y();
+    const double seg_len = std::sqrt(len_sq);
+    double t = 0.0;
+    if (len_sq > pnc::kMathEpsilon) {
+      t = ((xy.x() - a.x()) * ab.x() + (xy.y() - a.y()) * ab.y()) / len_sq;
+      t = pnc::Clamp(t, 0.0, 1.0);
+    }
+    const pnc::Vec2d proj = a + ab * t;
+    const double dist = std::hypot(xy.x() - proj.x(), xy.y() - proj.y());
+    if (dist < best_dist) {
+      best_dist = dist;
+      *s = path[i].s() + t * seg_len;
+      const double dir_x = seg_len > pnc::kMathEpsilon
+                               ? ab.x() / seg_len
+                               : std::cos(path[i].theta());
+      const double dir_y = seg_len > pnc::kMathEpsilon
+                               ? ab.y() / seg_len
+                               : std::sin(path[i].theta());
+      *l = -(xy.x() - proj.x()) * dir_y + (xy.y() - proj.y()) * dir_x;
+      *heading = std::atan2(dir_y, dir_x);
+    }
+  }
+  return true;
+}
+
+// box 沿路径折线的 SL 边界：四角分别投影后取 s、l 的 min/max。
+bool BoxSLBoundaryOnPath(const std::vector<pnc::PathPoint>& path,
+                         const pnc::Box2d& box, SLBoundary* sl_boundary) {
+  double min_s = std::numeric_limits<double>::max();
+  double max_s = -std::numeric_limits<double>::max();
+  double min_l = std::numeric_limits<double>::max();
+  double max_l = -std::numeric_limits<double>::max();
+  for (const auto& corner : box.corners()) {
+    double s = 0.0;
+    double l = 0.0;
+    double heading = 0.0;
+    if (!ProjectPointOnPath(path, corner, &s, &l, &heading)) {
+      return false;
+    }
+    min_s = std::min(min_s, s);
+    max_s = std::max(max_s, s);
+    min_l = std::min(min_l, l);
+    max_l = std::max(max_l, l);
+  }
+  sl_boundary->set_start_s(min_s);
+  sl_boundary->set_end_s(max_s);
+  sl_boundary->set_start_l(min_l);
+  sl_boundary->set_end_l(max_l);
+  return true;
+}
+
+// 路径折线上 s 所在段的航向（速度投影到路径切向用）。
+double PathHeadingAtS(const std::vector<pnc::PathPoint>& path, double s) {
+  for (size_t i = 0; i + 1 < path.size(); ++i) {
+    if (path[i + 1].s() >= s) {
+      return std::atan2(path[i + 1].y() - path[i].y(),
+                        path[i + 1].x() - path[i].x());
+    }
+  }
+  return path.back().theta();
+}
+
 
 std::string ForwardSimulation::FindEgoLaneId(Frame* const frame, const pnc::Vec2d& ego_xy) {
   std::string platoon_lane_id;
@@ -248,6 +324,19 @@ bool ForwardSimulation::IsLatLonSequence(const ActionSequence& action_sequence, 
     if (action.lat_action() != lat_action || action.lon_action() != lon_action) return false;
   }
   return true;
+}
+
+bool ForwardSimulation::HasBorrowAction(
+    const ActionSequence& action_sequence) {
+  const int num_actions = action_sequence.dcp_actions_size();
+  // Layer 0 is the ongoing action; layers 1..N-1 define the sequence.
+  for (int i = 1; i < num_actions; ++i) {
+    if (action_sequence.dcp_actions(i).lon_action() ==
+        EudmLonAction::BORROW) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetTargetRefLine(const DcpAction& action, Frame* const frame) {

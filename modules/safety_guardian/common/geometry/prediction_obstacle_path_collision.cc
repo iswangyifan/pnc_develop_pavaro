@@ -339,12 +339,58 @@ PredictionObstaclePathClearance QueryPredictionObstaclePathCollision(
   clearance.closest_point = sample_clearance.closest_point;
   clearance.contact_detail = sample_clearance.contact_detail;
   clearance.decision_stage = sample_clearance.decision_stage;
+
+  // Large-truck-only: OR mirror_polygon clearance with body result. OCC / VRU /
+  // cars never enter this branch (IsLargeTruckObstacle gate).
+  if (ego_geometry.enable_side_mirrors && IsLargeTruckObstacle(obstacle) &&
+      predicted_path.HasTimeTrajectory()) {
+    const double horizon = config.future_trajectory_horizon_sec;
+    for (const auto& sample : predicted_path.trajectory_samples) {
+      if (sample.relative_time > horizon + geom::kEpsilon) {
+        break;
+      }
+      for (const auto& mirror : sample.mirror_polygon) {
+        if (mirror.size() < 3U) {
+          continue;
+        }
+        const double mirror_clearance =
+            geom::DistancePolygonToPolygonWithBroadPhase(mirror,
+                                                         obstacle_polygon, 0.0);
+        if (!clearance.valid ||
+            mirror_clearance < clearance.body_clearance_m) {
+          clearance.valid = true;
+          clearance.body_clearance_m = mirror_clearance;
+          clearance.buffered_clearance_m = mirror_clearance;
+          clearance.closest_point.x = sample.x;
+          clearance.closest_point.y = sample.y;
+          clearance.closest_point.theta = sample.theta;
+          clearance.closest_point.s = sample.path_s;
+          clearance.closest_point.relative_time = sample.relative_time;
+          clearance.decision_stage = collision_decision_stage::kPrecise;
+        }
+        if (mirror_clearance <= geom::kEpsilon) {
+          const CollisionQueryVehicleShape mirror_shape =
+              MakeCollisionMirrorShape(ego_geometry, "mirror");
+          clearance.contact_detail = DescribeCollisionContact(
+              mirror, obstacle_polygon, Point2D{sample.x, sample.y},
+              sample.theta, mirror_shape, sample.relative_time, sample.path_s);
+          // Ensure body tag survives even if Describe leaves the default;
+          // mirror-path hits must report MIRROR not TRACTOR.
+          clearance.contact_detail.body = "MIRROR";
+          return clearance;
+        }
+      }
+    }
+  }
   return clearance;
 }
 
 
-PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
+namespace {
+
+PredictionObstacleFutureCollision EvaluateFutureCollisionOnTrajectories(
     const WorldModelObstacle& obstacle,
+    const std::vector<WorldModelObstacle::PredictionTrajectory>& trajectories,
     const EgoPredictedTrajectory& predicted_path,
     const EgoGeometryConfig& ego_geometry,
     const PredictionObstacleCollisionConfig& config,
@@ -355,8 +401,6 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
   if (!predicted_path.HasTimeTrajectory()) {
     return best;
   }
-  if (!obstacle.collision_prediction_cached) return best;
-  const auto& trajectories = obstacle.collision_prediction_trajectories;
 
   std::vector<const EgoPredictedTrajectorySample*> horizon_samples;
   horizon_samples.reserve(predicted_path.trajectory_samples.size());
@@ -372,7 +416,12 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
   const auto coarse_windows = BuildFutureCoarseWindows(horizon_samples);
   // Body-overlap only: AABB / coarse cull with zero expansion (no warning
   // distance padding). Buffer / near-miss samples are not ranked as evidence.
-  constexpr double broad_expand = 0.0;
+  // When cabin mirrors are enabled for large trucks, expand cull slightly so
+  // pure mirror grazes are not rejected before precise refine.
+  const bool check_mirrors = ego_geometry.enable_side_mirrors &&
+                             IsLargeTruckObstacle(obstacle);
+  const double broad_expand =
+      check_mirrors ? std::max(0.0, ego_geometry.mirror_protrusion_m) : 0.0;
 
   for (const auto& trajectory : trajectories) {
     if (trajectory.probability < config.min_future_trajectory_probability) {
@@ -485,6 +534,30 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
           buffered_clearance = body_clearance;
         }
 
+        if (check_mirrors) {
+          for (const auto& mirror : occ.mirror_polygon) {
+            if (mirror.size() < 3U) {
+              continue;
+            }
+            const double mirror_clearance = QueryPolygonClearanceInline(
+                mirror, obstacle_polygon, broad_expand);
+            if (debug != nullptr) {
+              ++debug->dynamic_precise_distance_count;
+            }
+            if (mirror_clearance < body_clearance) {
+              body_clearance = mirror_clearance;
+              collision_body_point.x = occ.x;
+              collision_body_point.y = occ.y;
+              collision_body_point.theta = occ.theta;
+              collision_body_point.articulation_angle_valid = false;
+              collision_body_polygon = mirror;
+              collision_body_shape =
+                  MakeCollisionMirrorShape(ego_geometry, "mirror");
+            }
+          }
+          buffered_clearance = body_clearance;
+        }
+
         const bool body_overlap = body_clearance <= geom::kEpsilon;
         const bool buffered_overlap = buffered_clearance <= geom::kEpsilon;
         const RiskSeverity severity =
@@ -542,6 +615,9 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
             RefineFutureContactRegion(
                 previous_clear_sample, previous_clear_obstacle_polygon,
                 obstacle_polygon, collision_body_shape, &best.contact_detail);
+            if (collision_body_shape.body == "MIRROR") {
+              best.contact_detail.body = "MIRROR";
+            }
             if (best.contact_detail.valid &&
                 geom::IsFinite(best.contact_detail.time_sec)) {
               best.time_sec = best.contact_detail.time_sec;
@@ -574,6 +650,42 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
     }
   }
   return best;
+}
+
+bool HasFutureBodyOverlap(const PredictionObstacleFutureCollision& result) {
+  return result.valid && result.body_clearance_m <= geom::kEpsilon;
+}
+
+}  // namespace
+
+PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
+    const WorldModelObstacle& obstacle,
+    const EgoPredictedTrajectory& predicted_path,
+    const EgoGeometryConfig& ego_geometry,
+    const PredictionObstacleCollisionConfig& config,
+    const TrailerCollisionConfig& trailer_config,
+    bool trailer_jointed,
+    PredictionObstacleCollisionDebug* debug) {
+  if (!obstacle.collision_prediction_cached) {
+    return PredictionObstacleFutureCollision{};
+  }
+  const auto primary = EvaluateFutureCollisionOnTrajectories(
+      obstacle, obstacle.collision_prediction_trajectories, predicted_path,
+      ego_geometry, config, trailer_config, trailer_jointed, debug);
+  if (!HasFutureBodyOverlap(primary) ||
+      obstacle.yaw_rate_relief_trajectories.empty()) {
+    return primary;
+  }
+  auto relief = EvaluateFutureCollisionOnTrajectories(
+      obstacle, obstacle.yaw_rate_relief_trajectories, predicted_path,
+      ego_geometry, config, trailer_config, trailer_jointed,
+      /*debug=*/nullptr);
+  if (HasFutureBodyOverlap(relief)) {
+    return primary;
+  }
+  relief.yaw_rate_relieved = true;
+  relief.yaw_rate_relieved_time_sec = primary.time_sec;
+  return relief;
 }
 
 

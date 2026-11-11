@@ -121,7 +121,7 @@ class WheelTorqueOptimizer : public Task {
   uint16_t theshold_switching_stop_point_ = 5;
 
   // 停车点距离
-  double stop_point_distance = 0.0;
+  double stop_point_distance_remaining_ = 0.0;
   double min_stop_distance_ = 0.0;
 };
 

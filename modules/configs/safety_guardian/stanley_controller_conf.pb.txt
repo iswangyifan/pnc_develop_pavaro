@@ -15,233 +15,108 @@ minimum_speed_protection: 3.0
     kd: 0.0
   }
   lat_err_k_scheduler {
-    scheduler {
-      speed: 0
-      error: 0.1
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 0
-      error: 0.2
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 0
-      error: 0.5
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 5
-      error: 0.1
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 5
-      error: 0.2
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 5
-      error: 0.5
-      ratio: 0.45
-    }
+    scheduler { speed: 0  error: 0.1 ratio: 0.5 }
+    scheduler { speed: 0  error: 0.2 ratio: 0.5 }
+    scheduler { speed: 0  error: 0.5 ratio: 0.5 }
+    scheduler { speed: 5  error: 0.1 ratio: 0.5 }
+    scheduler { speed: 5  error: 0.2 ratio: 0.5 }
+    scheduler { speed: 5  error: 0.5 ratio: 0.5 }
 
-    scheduler {
-      speed: 20
-      error: 0.1
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 20
-      error: 0.2
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 20
-      error: 0.5
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 40
-      error: 0.1
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 40
-      error: 0.2
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 40
-      error: 0.5
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 60
-      error: 0.1
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 60
-      error: 0.2
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 60
-      error: 0.5
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 80
-      error: 0.1
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 80
-      error: 0.2
-      ratio: 0.45
-    }
-    scheduler {
-      speed: 80
-      error: 0.5
-      ratio: 0.45
-    }
+    scheduler { speed: 20 error: 0.1 ratio: 0.5 }
+    scheduler { speed: 20 error: 0.2 ratio: 0.5 }
+    scheduler { speed: 20 error: 0.5 ratio: 0.5 }
+    scheduler { speed: 40 error: 0.1 ratio: 0.5 }
+    scheduler { speed: 40 error: 0.2 ratio: 0.5 }
+    scheduler { speed: 40 error: 0.5 ratio: 0.5 }
+    scheduler { speed: 60 error: 0.1 ratio: 0.5 }
+    scheduler { speed: 60 error: 0.2 ratio: 0.5 }
+    scheduler { speed: 60 error: 0.5 ratio: 0.5 }
+    scheduler { speed: 80 error: 0.1 ratio: 0.5 }
+    scheduler { speed: 80 error: 0.2 ratio: 0.5 }
+    scheduler { speed: 80 error: 0.5 ratio: 0.5 }
   }
   heading_err_gain_scheduler {
-    scheduler {
-      speed: 0.0
-      ratio: 1.0
-    }
-    scheduler {
-      speed: 20.0
-      ratio: 1.0
-    }
-    scheduler {
-      speed: 40.0
-      ratio: 1.0
-    }
-    scheduler {
-      speed: 60.0
-      ratio: 1.0
-    }
-    scheduler {
-      speed: 80.0
-      ratio: 1.0
-    }
+    scheduler { speed: 0.0  ratio: 1.0 }
+    scheduler { speed: 20.0 ratio: 1.0 }
+    scheduler { speed: 40.0 ratio: 1.0 }
+    scheduler { speed: 60.0 ratio: 1.0 }
+    scheduler { speed: 80.0 ratio: 1.0 }
   }
   preview_time_scheduler {
     # Heading preview time is constant 0.3s for all speed/kappa.
-    scheduler {
-      speed: 0
-      curve: 0.0001
-      time: 0.2
-    }
-    scheduler {
-      speed: 0
-      curve: 0.017
-      time: 0.3
-    }
-    scheduler {
-      speed: 80
-      curve: 0.0001
-      time: 0.3
-    }
-    scheduler {
-      speed: 80
-      curve: 0.017
-      time: 0.3
-    }
+    scheduler { speed: 0  curve: 0.0001 time: 0.2 }
+    scheduler { speed: 0  curve: 0.017  time: 0.3 }
+    scheduler { speed: 80 curve: 0.0001 time: 0.3 }
+    scheduler { speed: 80 curve: 0.017  time: 0.3 }
   }
 
   # Command limits from control lane_follow STEER_ANGLE_OPTIMIZER.
   # speed: kph; ratio: steering-wheel deg / deg/s.
   steer_gain_scheduler {
-    scheduler {
-      speed: 10.0
-      ratio: 900.0
-    }
-    scheduler {
-      speed: 20.0
-      ratio: 900.0
-    }
-    scheduler {
-      speed: 30.0
-      ratio: 270
-    }
-    scheduler {
-      speed: 40.0
-      ratio: 160
-    }
-    scheduler {
-      speed: 50.0
-      ratio: 110
-    }
-    scheduler {
-      speed: 60.0
-      ratio: 60
-    }
-    scheduler {
-      speed: 72.0
-      ratio: 40
-    }
-    scheduler {
-      speed: 90.0
-      ratio: 30
-    }
+    scheduler { speed: 10.0 ratio: 900.0 }
+    scheduler { speed: 20.0 ratio: 900.0 }
+    scheduler { speed: 30.0 ratio: 270 }
+    scheduler { speed: 40.0 ratio: 160 }
+    scheduler { speed: 50.0 ratio: 120 }
+    scheduler { speed: 60.0 ratio: 80 }
+    scheduler { speed: 72.0 ratio: 60 }
+    scheduler { speed: 90.0 ratio: 45 }
   }
   steer_rate_gain_scheduler {
-    scheduler {
-      speed: 0.0
-      ratio: 30
-    }
-    scheduler {
-      speed: 1.8
-      ratio: 50
-    }
-    scheduler {
-      speed: 3.6
-      ratio: 350
-    }
-    scheduler {
-      speed: 9.0
-      ratio: 550
-    }
-    scheduler {
-      speed: 16.0
-      ratio: 550
-    }
-    scheduler {
-      speed: 20.0
-      ratio: 400
-    }
-    scheduler {
-      speed: 30.0
-      ratio: 200
-    }
-    scheduler {
-      speed: 40.0
-      ratio: 120
-    }
-    scheduler {
-      speed: 50.0
-      ratio: 80
-    }
-    scheduler {
-      speed: 60.0
-      ratio: 60
-    }
-    scheduler {
-      speed: 70.0
-      ratio: 60
-    }
-    scheduler {
-      speed: 80.0
-      ratio: 60
-    }
-    scheduler {
-      speed: 90.0
-      ratio: 60
-    }
+    scheduler { speed: 0.0  ratio: 30 }
+    scheduler { speed: 1.8  ratio: 50 }
+    scheduler { speed: 3.6  ratio: 350 }
+    scheduler { speed: 9.0  ratio: 550 }
+    scheduler { speed: 16.0 ratio: 550 }
+    scheduler { speed: 20.0 ratio: 400 }
+    scheduler { speed: 30.0 ratio: 200 }
+    scheduler { speed: 40.0 ratio: 120 }
+    scheduler { speed: 50.0 ratio: 100 }
+    scheduler { speed: 60.0 ratio: 80 }
+    scheduler { speed: 70.0 ratio: 80 }
+    scheduler { speed: 80.0 ratio: 60 }
+    scheduler { speed: 90.0 ratio: 60 }
+  }
+
+  # Independent limits; speed kph. Heading/damping ratios are wheel deg;
+  # lateral-error input ratios are meters.
+  # Initial replay calibration, not vehicle-validated. Missing tables preserve
+  # legacy behavior. Zero ratio suppresses the term (heading can still receive
+  # the curvature allowance below).
+  # Heading curvature allowance uses geometric wheelbase and the maximum
+  # absolute curvature of the selected reference path.
+  heading_steer_limit_curvature_scale: 0.3
+  heading_steer_limit_scheduler {
+    scheduler { speed: 0.0  ratio: 50.0 }
+    scheduler { speed: 20.0 ratio: 45.0 }
+    scheduler { speed: 40.0 ratio: 35.0 }
+    scheduler { speed: 60.0 ratio: 30.0 }
+    scheduler { speed: 70.0 ratio: 30.0 }
+    scheduler { speed: 80.0 ratio: 25.0 }
+    scheduler { speed: 90.0 ratio: 15.0 }
+  }
+  # Cross-track INPUT limit: speed kph, ratio m (NOT steering-wheel deg).
+  # Clamp the error before gain lookup and atan2. The measured error and the
+  # separate integral feedback retain their original semantics.
+  # Start with 0.5 m for replay calibration; tune after closed-loop validation.
+  lateral_error_input_limit_scheduler {
+    scheduler { speed: 0.0  ratio: 0.6 }
+    scheduler { speed: 20.0 ratio: 0.6 }
+    scheduler { speed: 40.0 ratio: 0.6 }
+    scheduler { speed: 60.0 ratio: 0.6 }
+    scheduler { speed: 80.0 ratio: 0.6 }
+    scheduler { speed: 90.0 ratio: 0.6 }
+  }
+  # Small auxiliary damping cap; these initial magnitudes match the yaw-rate
+  # angle envelope, but do not enable or modify yaw-rate feedback.
+  steer_derivative_limit_scheduler {
+    scheduler { speed: 0.0  ratio: 10.0 }
+    scheduler { speed: 20.0 ratio: 10.0 }
+    scheduler { speed: 40.0 ratio: 10.0 }
+    scheduler { speed: 60.0 ratio: 8.0 }
+    scheduler { speed: 70.0 ratio: 6.0 }
+    scheduler { speed: 80.0 ratio: 5.0 }
+    scheduler { speed: 90.0 ratio: 5.0 }
   }
 
   # Yaw-rate feedback, same usage as lat_controller. Default off.
@@ -256,48 +131,18 @@ minimum_speed_protection: 3.0
   }
   # Extra speed-dependent scale on the PID output. 1.0 = lat_controller.
   yaw_rate_err_gain_scheduler {
-    scheduler {
-      speed: 0.0
-      ratio: 1.0
-    }
-    scheduler {
-      speed: 40.0
-      ratio: 1.0
-    }
-    scheduler {
-      speed: 80.0
-      ratio: 1.0
-    }
+    scheduler { speed: 0.0  ratio: 1.0 }
+    scheduler { speed: 40.0 ratio: 1.0 }
+    scheduler { speed: 80.0 ratio: 1.0 }
   }
   yaw_rate_steer_limit_scheduler {
-    scheduler {
-      speed: 0.0
-      ratio: 10.0
-    }
-    scheduler {
-      speed: 20.0
-      ratio: 10.0
-    }
-    scheduler {
-      speed: 40.0
-      ratio: 10.0
-    }
-    scheduler {
-      speed: 60.0
-      ratio: 8.0
-    }
-    scheduler {
-      speed: 70.0
-      ratio: 6.0
-    }
-    scheduler {
-      speed: 80.0
-      ratio: 5.0
-    }
-    scheduler {
-      speed: 90.0
-      ratio: 5.0
-    }
+    scheduler { speed: 0.0  ratio: 10.0 }
+    scheduler { speed: 20.0 ratio: 10.0 }
+    scheduler { speed: 40.0 ratio: 10.0 }
+    scheduler { speed: 60.0 ratio: 8.0 }
+    scheduler { speed: 70.0 ratio: 6.0 }
+    scheduler { speed: 80.0 ratio: 5.0 }
+    scheduler { speed: 90.0 ratio: 5.0 }
   }
   # Steer derivative damping, kd_steer * (delta_meas[k-1] - delta_meas[k]).
   kd_steer: 0.2
@@ -311,12 +156,6 @@ minimum_speed_protection: 3.0
   curvature_feedforward_wheel_base: 5.0
   # Same as lat_controller: L = L0 * (1 + k_delta(mass) * clamp(v,1,20)^2).
   k_delta_gain_scheduler {
-    scheduler {
-      mass_kg: 17000
-      ratio: 0.001
-    }
-    scheduler {
-      mass_kg: 49000
-      ratio: 0.003
-    }
+    scheduler { mass_kg: 17000 ratio: 0.001 }
+    scheduler { mass_kg: 49000 ratio: 0.003 }
   }

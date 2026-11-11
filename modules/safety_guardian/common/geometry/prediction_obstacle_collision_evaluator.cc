@@ -182,6 +182,12 @@ PredictionObstacleCollisionEvaluation EvaluateObstacleAgainstEgoTrajectory(
     debug->dynamic_future_ms += ElapsedMs(future_start);
   }
   eval.info.decision_stage = eval.future_result.decision_stage;
+  if (eval.future_result.yaw_rate_relieved &&
+      eval.future_result.yaw_rate_relieved_time_sec <= evidence_horizon_sec) {
+    eval.info.yaw_rate_relieved = true;
+    eval.info.yaw_rate_relieved_ttc_sec =
+        eval.future_result.yaw_rate_relieved_time_sec;
+  }
   const bool future_body_overlap =
       eval.future_result.valid &&
       eval.future_result.body_clearance_m <= geom::kEpsilon &&
@@ -212,6 +218,12 @@ void MergeEarlierBodyEval(
     } else if (best->info.decision_stage.empty() &&
                !candidate.info.decision_stage.empty()) {
       best->info.decision_stage = candidate.info.decision_stage;
+    }
+    if (candidate.info.yaw_rate_relieved && !best->info.has_collision) {
+      best->info.yaw_rate_relieved = true;
+      best->info.yaw_rate_relieved_ttc_sec =
+          std::min(best->info.yaw_rate_relieved_ttc_sec,
+                   candidate.info.yaw_rate_relieved_ttc_sec);
     }
     return;
   }
@@ -266,6 +278,10 @@ PredictionObstacleCollisionEvaluation EvaluatePredictionObstacleCollision(
       ego_geometry.trailer, trailer_jointed, debug);
   MergeEarlierBodyEval(predicted_eval, EgoCollisionTrajectorySource::PREDICTED,
                        &best);
+  const double predicted_ttc = predicted_eval.info.has_collision
+                                   ? predicted_eval.info.ttc_sec
+                                   : 1.0e9;
+  double yaw_rate_ttc = 1.0e9;
   const double yaw_horizon =
       config.yaw_rate_collision_horizon_sec > 0.0
           ? std::min(config.future_trajectory_horizon_sec,
@@ -279,7 +295,10 @@ PredictionObstacleCollisionEvaluation EvaluatePredictionObstacleCollision(
         trailer_jointed, nullptr);
     MergeEarlierBodyEval(yaw_eval, EgoCollisionTrajectorySource::YAW_RATE,
                          &best);
+    if (yaw_eval.info.has_collision) yaw_rate_ttc = yaw_eval.info.ttc_sec;
   }
+  best.info.predicted_ttc_sec = predicted_ttc;
+  best.info.yaw_rate_ttc_sec = yaw_rate_ttc;
   return best;
 }
 

@@ -28,6 +28,8 @@ namespace planning {
 
 namespace {
   constexpr double kRetainLength = 50.0;
+  // 历史/补充路径在自车身后最多留多远（纵向），正常裁剪后只有约 50 m
+  constexpr double kMaxBehindEgoLength = 80.0;
   constexpr double kReferenceLineMaxLength = 200.0;
   constexpr double kLeaderNearStationarySpeed = 10.0/3.6;
   constexpr double kMinFoldBackSegmentLength = 0.1;
@@ -45,9 +47,19 @@ namespace {
   constexpr double kPoseJumpLonRate = 2.0;          // m/s
   constexpr double kPoseJumpHeading = M_PI / 9.0;   // 20°
   constexpr double kPoseJumpHeadingRate = M_PI / 9.0;  // 20°/s
+  // 突跳持续这么久且数据自身连续，认作真实变化，换成新基准
+  constexpr double kPoseJumpRebaseTime = 0.5;       // s
   // 感知带的自车位姿与自车定位的偏差上限：基础值 + 车速 × 系数，单位 m / s。
   constexpr double kLocalizePoseBaseDiff = 2.0;
   constexpr double kLocalizePoseDiffPerSpeed = 0.4;
+  // V2V 断开时 EM 给的加速度
+  constexpr double kNoV2vAcceleration = -99.0;
+  // 感知位置估加速度：1.5 s 窗口、至少 1 s 跨度和 8 个样本；
+  // 相邻两帧位移超过 车速×dt + 2 m 算跳变，样本重来。
+  constexpr double kPerceptionAccWindow = 1.5;          // s
+  constexpr double kPerceptionAccMinSpan = 1.0;         // s
+  constexpr std::size_t kPerceptionAccMinSamples = 8;
+  constexpr double kPerceptionAccJumpDist = 2.0;        // m
   constexpr bool kEnableLowSpeedFitParamsPostProcess = true;
   constexpr double kFitParamsTransitionStartSpeedKph = 15.0;
   constexpr double kFitParamsTransitionEndSpeedKph = 20.0;
@@ -236,7 +248,10 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
   if (!id_.empty() && id_ != selected_leader_id) {
     reference_fit_state_machine_.Reset();
     v2v_speed_history_.clear();
+    perception_pose_samples_.clear();
     has_last_legal_pose_ = false;
+    has_last_raw_pose_ = false;
+    pose_jump_start_time_ = -1.0;
   }
   id_ = selected_leader_id;
   lane_id_ = "";
@@ -260,11 +275,26 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
 
   double current_acc = 0.0;
   if (FLAGS_enable_direct_use_v2v_acceleration && is_v2v_localization_valid &&
-      info_.accelerate() != -99.0) {
+      info_.accelerate() != kNoV2vAcceleration) {
     current_acc = FilterV2vAcceleration(v2v_localization);
   } else {
     current_acc = info_.accelerate();
   }
+  // V2V 断开时 CACC 没了加速度前馈，改用感知位置估计，只取减速
+  is_v2v_lost_ = info_.accelerate() == kNoV2vAcceleration;
+  const double measure_time =
+      lead_vehicles.header().lidar_timestamp() > 0
+          ? lead_vehicles.header().lidar_timestamp() * 1e-9
+          : lead_vehicle_timestamp_;
+  double perception_acc = 0.0;
+  const bool has_perception_acc =
+      EstimatePerceptionAcceleration(measure_time, &perception_acc);
+  if (is_v2v_lost_ && has_perception_acc) {
+    current_acc = std::min(perception_acc, 0.0);
+  }
+  ADEBUG << "v2v lost: " << is_v2v_lost_
+         << ", perception acc: " << perception_acc
+         << ", ready: " << has_perception_acc;
 
   const double kMaxAccChange = 4.0;
   double acc_diff = std::fabs(prev_accelerate_ - current_acc);
@@ -322,6 +352,8 @@ void LeadVehicle::UpdateInfo(const double planning_start_time,
 void LeadVehicle::reset() {
   reference_fit_state_machine_.Reset();
   v2v_speed_history_.clear();
+  perception_pose_samples_.clear();
+  is_v2v_lost_ = false;
   id_ = "";
   lane_id_ = "";
   last_lane_id_ = "";
@@ -338,6 +370,8 @@ void LeadVehicle::reset() {
   has_last_legal_pose_ = false;
   is_pose_jump_ = false;
   pose_jump_check_time_ = -1.0;
+  has_last_raw_pose_ = false;
+  pose_jump_start_time_ = -1.0;
   // 补充路径的拟合状态也清掉，接管后重新激活和刚启动一致
   last_supplement_coeffs_.resize(0);
   last_supplement_method_ = Method::NO_METHOD;
@@ -709,8 +743,7 @@ bool LeadVehicle::IsPoseJump() {
     return is_pose_jump_;
   }
   pose_jump_check_time_ = lead_vehicle_timestamp_;
-  // 感知航向正好是 0 表示没给航向，这帧不查航向
-  const bool heading_valid = info_.position().theta() != 0.0;
+  // EM 必须给航向，给 0 就按真实航向 0 查，不替上游兜底（L4-43612）
   // 切源换了参考点（后轴 <-> 几何中心）会凭空跳几米，这帧不判，直接换基准
   const bool at_center = is_position_at_center();
   const bool reference_switched =
@@ -725,21 +758,12 @@ bool LeadVehicle::IsPoseJump() {
     // 上一帧可信位姿按车速沿航向外推到当前时刻再比，门限随间隔放宽
     const double dt =
         std::fmax(lead_vehicle_timestamp_ - last_legal_time_, 0.0);
-    const double theta = last_legal_pose_.theta();
-    const double dx = current_localize_.x() - last_legal_pose_.x() -
-                      last_legal_speed_ * dt * std::cos(theta);
-    const double dy = current_localize_.y() - last_legal_pose_.y() -
-                      last_legal_speed_ * dt * std::sin(theta);
-    const double lon = dx * std::cos(theta) + dy * std::sin(theta);
-    const double lat = -dx * std::sin(theta) + dy * std::cos(theta);
-    const double dtheta = std::fabs(
-        pnc::NormalizeAngle(current_localize_.theta() - theta));
-    const bool check_heading = heading_valid && last_legal_heading_valid_;
+    double lat = 0.0;
+    double lon = 0.0;
+    double dtheta = 0.0;
     is_pose_jump_ =
-        std::fabs(lat) > kPoseJumpLat + kPoseJumpLatRate * dt ||
-        std::fabs(lon) > kPoseJumpLon + kPoseJumpLonRate * dt ||
-        (check_heading &&
-         dtheta > kPoseJumpHeading + kPoseJumpHeadingRate * dt);
+        ExceedsPoseJumpLimit(last_legal_pose_, last_legal_speed_, dt,
+                             current_localize_, &lat, &lon, &dtheta);
     if (is_pose_jump_) {
       AERROR << "Lead vehicle pose jump, lat: " << lat << ", lon: " << lon
              << ", dtheta: " << dtheta * 180.0 / M_PI << ", dt: " << dt
@@ -748,15 +772,61 @@ bool LeadVehicle::IsPoseJump() {
     }
   }
 
+  // 突跳持续 0.5 s、期间数据帧间连续，认作真实变化，换成新基准，不一直报
+  if (is_pose_jump_) {
+    double lat = 0.0;
+    double lon = 0.0;
+    double dtheta = 0.0;
+    const bool raw_continuous =
+        has_last_raw_pose_ &&
+        !ExceedsPoseJumpLimit(
+            last_raw_pose_, last_raw_speed_,
+            std::fmax(lead_vehicle_timestamp_ - last_raw_time_, 0.0),
+            current_localize_, &lat, &lon, &dtheta);
+    if (pose_jump_start_time_ < 0.0 || !raw_continuous) {
+      pose_jump_start_time_ = lead_vehicle_timestamp_;
+    }
+    if (lead_vehicle_timestamp_ - pose_jump_start_time_ >=
+        kPoseJumpRebaseTime) {
+      AERROR << "Lead vehicle pose jump lasts "
+             << lead_vehicle_timestamp_ - pose_jump_start_time_
+             << " s, accept current pose as new baseline.";
+      is_pose_jump_ = false;
+    }
+  }
+  if (!is_pose_jump_) {
+    pose_jump_start_time_ = -1.0;
+  }
+  last_raw_pose_ = current_localize_;
+  last_raw_speed_ = speed_;
+  last_raw_time_ = lead_vehicle_timestamp_;
+  has_last_raw_pose_ = true;
+
   if (!is_pose_jump_) {
     last_legal_pose_ = current_localize_;
     last_legal_speed_ = speed_;
     last_legal_time_ = lead_vehicle_timestamp_;
-    last_legal_heading_valid_ = heading_valid;
     last_legal_at_center_ = at_center;
     has_last_legal_pose_ = true;
   }
   return is_pose_jump_;
+}
+
+bool LeadVehicle::ExceedsPoseJumpLimit(const LocalizationPose& ref,
+                                       const double ref_speed,
+                                       const double dt,
+                                       const LocalizationPose& cur,
+                                       double* const lat, double* const lon,
+                                       double* const dtheta) {
+  const double theta = ref.theta();
+  const double dx = cur.x() - ref.x() - ref_speed * dt * std::cos(theta);
+  const double dy = cur.y() - ref.y() - ref_speed * dt * std::sin(theta);
+  *lon = dx * std::cos(theta) + dy * std::sin(theta);
+  *lat = -dx * std::sin(theta) + dy * std::cos(theta);
+  *dtheta = std::fabs(pnc::NormalizeAngle(cur.theta() - theta));
+  return std::fabs(*lat) > kPoseJumpLat + kPoseJumpLatRate * dt ||
+         std::fabs(*lon) > kPoseJumpLon + kPoseJumpLonRate * dt ||
+         *dtheta > kPoseJumpHeading + kPoseJumpHeadingRate * dt;
 }
 
 void LeadVehicle::set_prediction_trajectory() {
@@ -1054,6 +1124,8 @@ bool LeadVehicle::GenerateReferenceLine(
     // return false;
   }
 
+  DropPointsFarBehindEgo();
+
   bool is_in_his = EgoInHistoryPath();
   bool is_in_sup = EgoInSupplementPath();
   if (!is_in_his && !is_in_sup) {
@@ -1104,6 +1176,10 @@ bool LeadVehicle::GenerateReferenceLine(
       RebuildSupplementPath(reference_lines);
       if (!GenerateReferencePoints(&path_points)) {
         AERROR << "Failed to generate path point of lead vehicle!";
+        // 坏的补充路径不留到下一帧，下一帧按刚启动重拟
+        supplement_points_.clear();
+        last_supplement_coeffs_.resize(0);
+        last_supplement_method_ = Method::NO_METHOD;
         return false;
       }
     }
@@ -1197,6 +1273,64 @@ void LeadVehicle::KeepLatestHistoryOnly() {
   history_datas_.front().s = 0.0;
   last_history_s_ = 0.0;
   forward_s_ = 0.0;
+}
+
+void LeadVehicle::DropPointsFarBehindEgo() {
+  // 正常按离自车最近点留 50 m，不会触发；那套裁剪失效时（L4-43777 历史攒到 400 m
+  // 超 500 m 门限）按自车纵向兜底，只删开头一段
+  const double cos_h = std::cos(ego_heading_);
+  const double sin_h = std::sin(ego_heading_);
+  auto far_behind = [&](const double x, const double y) {
+    return (x - origin_.x()) * cos_h + (y - origin_.y()) * sin_h <
+           -kMaxBehindEgoLength;
+  };
+
+  std::size_t his_drop = 0;
+  if (histroy_trajectory_.size() == history_datas_.size()) {
+    // 至少留一个点
+    while (his_drop + 1 < histroy_trajectory_.size() &&
+           far_behind(histroy_trajectory_[his_drop].x(),
+                      histroy_trajectory_[his_drop].y())) {
+      ++his_drop;
+    }
+  }
+  if (his_drop > 0) {
+    histroy_trajectory_.erase(histroy_trajectory_.begin(),
+                              histroy_trajectory_.begin() + his_drop);
+    history_datas_.erase(history_datas_.begin(),
+                         history_datas_.begin() + his_drop);
+    const double start_s = history_datas_.front().s;
+    for (auto& data : history_datas_) {
+      data.s -= start_s;
+    }
+    last_history_s_ = std::fmax(last_history_s_ - start_s, 0.0);
+    // 补充路径接在原历史起点前面，起点删了它也作废
+    supplement_points_.clear();
+  }
+
+  std::size_t sup_drop = 0;
+  while (sup_drop < supplement_points_.size() &&
+         far_behind(supplement_points_[sup_drop].x,
+                    supplement_points_[sup_drop].y)) {
+    ++sup_drop;
+  }
+  if (sup_drop > 0) {
+    supplement_points_.erase(supplement_points_.begin(),
+                             supplement_points_.begin() + sup_drop);
+    if (!supplement_points_.empty()) {
+      const double start_s = supplement_points_.front().s;
+      for (auto& pt : supplement_points_) {
+        pt.s -= start_s;
+      }
+    }
+  }
+
+  if (his_drop > 0 || sup_drop > 0) {
+    AERROR << "Drop lead path points far behind ego, his: " << his_drop
+           << ", sup: " << sup_drop
+           << ", his_left: " << histroy_trajectory_.size()
+           << ", sup_left: " << supplement_points_.size();
+  }
 }
 
 bool LeadVehicle::ConditionSatisfiedForPolyPathOnFrenet(
@@ -3395,6 +3529,87 @@ double LeadVehicle::FilterV2vAcceleration(
   ADEBUG << "v2v acc raw: " << raw << ", fitted: " << fitted
          << ", used: " << acc;
   return acc;
+}
+
+bool LeadVehicle::EstimatePerceptionAcceleration(const double measure_time,
+                                                 double* const acc) {
+  // 感知速度有滞后和台阶（L4-43351 一帧掉 1.6 m/s），用位置拟合更稳
+  double x = info_.position().x();
+  double y = info_.position().y();
+  double heading = info_.position().theta();
+  pnc::TransformVehicleToLocalCoord(prediction_localize_.x(),
+                                    prediction_localize_.y(),
+                                    prediction_localize_.theta(), &x, &y,
+                                    &heading);
+  auto& samples = perception_pose_samples_;
+  if (!samples.empty()) {
+    const double dt = measure_time - samples.back()[0];
+    const double move = std::hypot(x - samples.back()[1], y - samples.back()[2]);
+    // 时间倒退、断档、换目标、换源（参考点变）、位置跳都重来
+    if (dt < 0.0 || dt > kPerceptionAccWindow ||
+        info_.perception_id() != perception_sample_id_ ||
+        message_source_ != perception_sample_source_ ||
+        move > kPerceptionAccJumpDist + std::fabs(speed_) * dt) {
+      samples.clear();
+    }
+  }
+  perception_sample_id_ = info_.perception_id();
+  perception_sample_source_ = message_source_;
+  // 同一条感知消息不重复加
+  if (samples.empty() || measure_time > samples.back()[0]) {
+    samples.push_back({measure_time, x, y});
+  }
+  while (measure_time - samples.front()[0] > kPerceptionAccWindow) {
+    samples.pop_front();
+  }
+  const double span = samples.back()[0] - samples.front()[0];
+  if (samples.size() < kPerceptionAccMinSamples ||
+      span < kPerceptionAccMinSpan) {
+    return false;
+  }
+  *acc = pnc::Clamp(FitAlongHeadingAcc(samples, heading),
+                    FLAGS_longitudinal_acceleration_lower_bound,
+                    FLAGS_longitudinal_acceleration_upper_bound);
+  return true;
+}
+
+double LeadVehicle::FitAlongHeadingAcc(
+    const std::deque<std::array<double, 3>>& samples, const double heading) {
+  // 时间去均值后，二次基 q = t² - m2 - (m3/m2)·t 与 1、t 正交，
+  // 二次项系数 = Σq·p / Σq²，加速度是它的 2 倍
+  const double n = static_cast<double>(samples.size());
+  double mean_t = 0.0;
+  for (const auto& s : samples) {
+    mean_t += s[0] / n;
+  }
+  double m2 = 0.0;
+  double m3 = 0.0;
+  for (const auto& s : samples) {
+    const double dt = s[0] - mean_t;
+    m2 += dt * dt / n;
+    m3 += dt * dt * dt / n;
+  }
+  if (m2 < 1e-6) {
+    return 0.0;
+  }
+  const double x0 = samples.back()[1];
+  const double y0 = samples.back()[2];
+  double qq = 0.0;
+  double qx = 0.0;
+  double qy = 0.0;
+  for (const auto& s : samples) {
+    const double dt = s[0] - mean_t;
+    const double q = dt * dt - m2 - m3 / m2 * dt;
+    qq += q * q;
+    qx += q * (s[1] - x0);
+    qy += q * (s[2] - y0);
+  }
+  if (qq < 1e-9) {
+    return 0.0;
+  }
+  const double ax = 2.0 * qx / qq;
+  const double ay = 2.0 * qy / qq;
+  return ax * std::cos(heading) + ay * std::sin(heading);
 }
 
 void LeadVehicle::CheckIsOnHighway() {

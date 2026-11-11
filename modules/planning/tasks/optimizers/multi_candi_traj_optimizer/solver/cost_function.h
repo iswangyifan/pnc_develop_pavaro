@@ -18,8 +18,7 @@ class CostFunction {
 
   void Init(const TrajectoryWeights& weights);
 
-  // 第 k 步的阶段权重换成 step_weights[k]，终端权重仍用 Init 的。为空时各步都用
-  // Init 的。
+  // 按步设置阶段权重，终端权重沿用 Init；为空时各步均用 Init 的权重
   void SetStepWeights(const std::vector<TrajectoryWeights>& step_weights);
 
   // anchors 为空表示不做帧间一致性，否则 size == horizon + 1。
@@ -52,7 +51,7 @@ class CostFunction {
                           const StepAdmmData& step_admm_data,
                           const LateralAnchor& anchor);
 
-  // 到上一帧轨迹的法向距离及其权重、转角差的权重，权重为 0 时这一项不存在。
+  // 帧间一致性：到上一帧轨迹的法向距离，及位置项、转角项的权重
   double AnchorDistance(const State& x, const LateralAnchor& anchor) const;
   double AnchorWeight(int k, const LateralAnchor& anchor) const;
   double AnchorSteerWeight(int k, const LateralAnchor& anchor) const;

@@ -63,12 +63,14 @@ bool PredictedTrajectoryHasImminentCollision(
     const SafetyGuardianConfig& config);
 
 // Caller-specified horizon for action admission. Uses risk-task buffers,
-// current_escape_occ_enabled and excludes targets currently behind the ego.
+// current_escape_occ_enabled. By default excludes targets currently behind the
+// ego; escape validation must pass false to retain rear collision checks.
 bool QueryResponsePathCollision(const EgoPredictedTrajectory& predicted,
                                 const Frame& frame,
                                 const SafetyGuardianConfig& config,
                                 double horizon_sec,
-                                std::vector<PathCollisionTarget>* targets);
+                                std::vector<PathCollisionTarget>* targets,
+                                bool exclude_currently_behind_ego = true);
 
 // Followed/regenerated escape path still has geometric imminent collision.
 bool EscapePathHasImminentCollision(const Frame& frame,

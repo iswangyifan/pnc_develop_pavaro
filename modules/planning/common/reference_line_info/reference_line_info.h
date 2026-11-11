@@ -130,6 +130,14 @@ class ReferenceLineInfo {
   bool CombinePathAndSpeedProfile(
       DiscretizedTrajectory* ptr_discretized_trajectory);
 
+  // 路径点和速度点逐个对应（每个时间步一个点，如 MCTO）
+  static bool IsPathAlignedWithSpeed(const std::vector<pnc::PathPoint>& path,
+                                     const SpeedData& speed);
+  // 停车原地打方向时路径点 s 不变，按 s 取会塌成一个曲率，改按时间插值
+  static void KeepStationarySteer(const std::vector<pnc::PathPoint>& path,
+                                  const SpeedData& speed, const double t,
+                                  pnc::PathPoint* const path_point);
+
   Obstacle* AddObstacle(
       const Obstacle* obstacle,
       const pnc::LineSegments* const ref_line_segments = nullptr);

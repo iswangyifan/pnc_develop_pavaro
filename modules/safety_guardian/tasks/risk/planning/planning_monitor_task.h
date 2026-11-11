@@ -40,11 +40,13 @@ class PlanningMonitorTask : public Task {
   // hand-over hold).
   bool UpdateCurveGate(const Frame& frame,
                        const RoadDepartureCurveGateConfig& config);
-  // Publishes the curve gate state and this frame's cap decision so a missed
-  // suppression can be diagnosed from the debug JSONL instead of the reason.
+  // Publishes the curve gate state, this frame's cap decision and the
+  // planning-trajectory cross-check verdict so a missed suppression or a
+  // deferred escalation can be diagnosed from the debug JSONL instead of the
+  // reason string.
   void FillRoadDepartureDebug(Frame* frame, bool gate_active,
                               const std::string& cap_reason,
-                              bool geometry_untrusted) const;
+                              const PlanningMonitorCheckResult& reported) const;
 
   struct CurveGateState {
     bool active = false;

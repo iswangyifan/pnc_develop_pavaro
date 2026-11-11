@@ -35,6 +35,12 @@ void AlarmOutputHold::Reset() {
   }
 }
 
+void AlarmOutputHold::ResetHardSteering() {
+  // Slot of ego_hard_steering_warn in Apply()'s flag table.
+  constexpr int kHardSteeringChannel = 18;
+  channels_[kHardSteeringChannel].Reset();
+}
+
 void AlarmOutputHold::Apply(AlarmOutput* alarms, double timestamp_sec,
                             double hold_sec) {
   if (alarms == nullptr) {
@@ -45,12 +51,8 @@ void AlarmOutputHold::Apply(AlarmOutput* alarms, double timestamp_sec,
       &alarms->front_vru_collision_warn.active,
       &alarms->front_blind_zone_warn.active,
       &alarms->side_squeeze_warn.active,
-      &alarms->side_merging_warn.active,
       &alarms->side_vru_warn.active,
       &alarms->rear_fast_approach_veh_warn.active,
-      &alarms->multiple_vru_warn.active,
-      &alarms->vru_abnormal_behavior_warn.active,
-      &alarms->potential_cut_in_warn.active,
       &alarms->wrong_way_veh_warn.active,
       &alarms->road_departure_warn.active,
       &alarms->ego_rollover_warn.active,

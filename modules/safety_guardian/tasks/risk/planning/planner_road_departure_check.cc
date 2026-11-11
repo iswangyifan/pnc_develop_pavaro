@@ -511,41 +511,64 @@ bool PlannerRoadDepartureCheck::EvaluateOccGuardrail(
 }
 
 std::vector<PlannerRoadDepartureCheck::BoundaryHit>
-PlannerRoadDepartureCheck::CollectPredictedBoundaryCandidates(
+PlannerRoadDepartureCheck::CollectBoundaryCandidates(
     const Frame& frame, const PlanningMonitorConfig& config,
-    double ego_half_width_m) const {
+    double ego_half_width_m,
+    const EgoPredictedTrajectory* extra_trajectory) const {
   std::vector<BoundaryHit> candidates;
-  if (!frame.ego_model().HasYawRatePredictedTrajectory()) return candidates;
-  const auto& predicted = frame.ego_model().YawRatePredictedTrajectory();
+  const auto& ego = frame.ego_model();
+  const EgoPredictedTrajectory* yaw_rate =
+      ego.HasYawRatePredictedTrajectory() ? &ego.YawRatePredictedTrajectory()
+                                          : nullptr;
+  const bool has_extra =
+      extra_trajectory != nullptr && extra_trajectory->HasTimeTrajectory();
+  if (yaw_rate == nullptr && !has_extra) return candidates;
   geom::Aabb2D body_bounds;
   const auto include_horizon = [&](const EgoPredictedHorizonBounds& bounds) {
     if (!bounds.valid) return;
     geom::ExpandAabb(geom::Point2D{bounds.min_x, bounds.min_y}, &body_bounds);
     geom::ExpandAabb(geom::Point2D{bounds.max_x, bounds.max_y}, &body_bounds);
   };
-  include_horizon(predicted.horizon_tractor_bounds);
-  include_horizon(predicted.horizon_trailer_bounds);
+  // Union the swept envelope of one trajectory into the body AABB. Only the
+  // broad phase uses this, so a superset is harmless: the exact per-corner
+  // check below still decides.
+  const auto include_trajectory = [&](const EgoPredictedTrajectory& predicted) {
+    include_horizon(predicted.horizon_tractor_bounds);
+    include_horizon(predicted.horizon_trailer_bounds);
+    for (const auto& sample : predicted.trajectory_samples) {
+      if (!std::isfinite(sample.relative_time) || sample.relative_time <= 0.0) {
+        continue;
+      }
+      if (!predicted.horizon_tractor_bounds.valid) {
+        if (!sample.tractor_polygon.empty()) {
+          geom::ExpandAabb(sample.tractor_polygon, &body_bounds);
+        } else if (std::isfinite(sample.x) && std::isfinite(sample.y) &&
+                   std::isfinite(sample.theta)) {
+          const double nx =
+              -std::sin(sample.theta) * std::max(0.0, ego_half_width_m);
+          const double ny =
+              std::cos(sample.theta) * std::max(0.0, ego_half_width_m);
+          geom::ExpandAabb(geom::Point2D{sample.x + nx, sample.y + ny},
+                           &body_bounds);
+          geom::ExpandAabb(geom::Point2D{sample.x - nx, sample.y - ny},
+                           &body_bounds);
+        }
+      }
+      if (!predicted.horizon_trailer_bounds.valid && sample.trailer_valid) {
+        geom::ExpandAabb(sample.trailer_polygon, &body_bounds);
+      }
+    }
+  };
+  if (yaw_rate != nullptr) {
+    include_trajectory(*yaw_rate);
+  }
+  if (has_extra) {
+    include_trajectory(*extra_trajectory);
+  }
   // Include the current body so a sample already beyond the edge is not
   // culled merely because its own AABB no longer touches that edge.
   for (const auto& vertex : CollectEgoEdges(frame, ego_half_width_m)) {
     geom::ExpandAabb(geom::Point2D{vertex.x, vertex.y}, &body_bounds);
-  }
-  for (const auto& sample : predicted.trajectory_samples) {
-    if (!std::isfinite(sample.relative_time) || sample.relative_time <= 0.0) continue;
-    if (!predicted.horizon_tractor_bounds.valid) {
-      if (!sample.tractor_polygon.empty()) {
-        geom::ExpandAabb(sample.tractor_polygon, &body_bounds);
-      } else if (std::isfinite(sample.x) && std::isfinite(sample.y) &&
-                 std::isfinite(sample.theta)) {
-        const double nx = -std::sin(sample.theta) * std::max(0.0, ego_half_width_m);
-        const double ny = std::cos(sample.theta) * std::max(0.0, ego_half_width_m);
-        geom::ExpandAabb(geom::Point2D{sample.x + nx, sample.y + ny}, &body_bounds);
-        geom::ExpandAabb(geom::Point2D{sample.x - nx, sample.y - ny}, &body_bounds);
-      }
-    }
-    if (!predicted.horizon_trailer_bounds.valid && sample.trailer_valid) {
-      geom::ExpandAabb(sample.trailer_polygon, &body_bounds);
-    }
   }
   if (!body_bounds.valid) return candidates;
   // Preserve the precise check's endpoint interpolation allowance in x;
@@ -591,30 +614,34 @@ PlannerRoadDepartureCheck::CollectPredictedBoundaryCandidates(
   return candidates;
 }
 
-bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
-    const Frame& frame, const PlanningMonitorConfig& config,
-    const std::vector<BoundaryHit>& hits, double ego_half_width_m,
-    double predicted_body_buffer_m, std::string* side, double* exceed_m,
-    double* ttc_sec, std::string* source) const {
-  const auto& ego = frame.ego_model();
-  if (!ego.HasYawRatePredictedTrajectory()) {
+bool PlannerRoadDepartureCheck::EvaluateTrajectoryDeparture(
+    const EgoPredictedTrajectory& trajectory, const Frame& frame,
+    const PlanningMonitorConfig& config, const std::vector<BoundaryHit>& hits,
+    double ego_half_width_m, double deductible_buffer_m,
+    double max_abs_sample_x_m, double max_ttc_sec,
+    std::string* side, double* exceed_m, double* ttc_sec,
+    std::string* source) const {
+  if (!trajectory.HasTimeTrajectory()) {
     return false;
   }
-  const auto& yaw_rate = ego.YawRatePredictedTrajectory();
-  if (!yaw_rate.HasTimeTrajectory()) {
-    return false;
-  }
-  // The yaw-rate predicted corners are already inflated by
-  // ego_geometry.collision_buffer_m, so comparing them against the configured
-  // margin made the effective margin config + buffer (0.15 + 0.2 = 0.35 m): a
-  // body still a few centimetres inside the line reported a departure. Remove
-  // that double count so the margin means what it says and the reported exceed
-  // is a true-body exceed.
-  const double body_buffer_m = std::isfinite(predicted_body_buffer_m)
-      ? std::max(0.0, predicted_body_buffer_m)
-      : 0.0;
-  const double deductible_m = config.road_departure_predicted_deduct_body_buffer
-      ? body_buffer_m
+  // Only samples up to max_ttc_sec may produce a hit. The yaw-rate channel
+  // reports through road_departure_prediction_report_ttc_sec (it passes 1e9 and
+  // keeps its existing out-of-window filtering in Check()), while the planning
+  // channel must be judged over the same window: its trajectory spans the full
+  // ego horizon, and a boundary that is only reached at 2.5~4 s used to be
+  // enough to report plan risk, which systematically weakened the cross-check.
+  const double horizon_limit =
+      (max_ttc_sec > 0.0 && std::isfinite(max_ttc_sec))
+          ? max_ttc_sec
+          : std::numeric_limits<double>::infinity();
+  // The predicted/planned corners are already inflated by the collision buffer,
+  // so comparing them against the configured margin made the effective margin
+  // config + buffer (0.15 + 0.2 = 0.35 m): a body still a few centimetres
+  // inside the line reported a departure. Remove that double count so the
+  // margin means what it says and the reported exceed is a true-body exceed.
+  // The caller passes 0 to keep the legacy inflated-corner semantics.
+  const double deductible_m = std::isfinite(deductible_buffer_m)
+      ? std::max(0.0, deductible_buffer_m)
       : 0.0;
   const LateralDir lateral_dir = DetermineLateralDir(frame);
 
@@ -658,12 +685,12 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
                                : -std::numeric_limits<double>::infinity();
       if (hit.lane != nullptr) {
         if (!InterpolateYAtX(*hit.lane, corner.x,
-                             config.road_departure_max_abs_sample_x_m,
+                             max_abs_sample_x_m,
                              &boundary_y)) continue;
       } else if (hit.guardrail != nullptr) {
         std::vector<double> ys;
         AppendGuardrailYsAtX(hit.guardrail->points, corner.x,
-                             config.road_departure_max_abs_sample_x_m, &ys);
+                             max_abs_sample_x_m, &ys);
         for (const double y : ys) {
           if (std::fabs(y) > config.road_departure_max_abs_boundary_l_m ||
               (left ? y <= 0.0 : y >= 0.0)) continue;
@@ -692,9 +719,13 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
     }
   };
 
-  for (const auto& sample : yaw_rate.trajectory_samples) {
+  for (const auto& sample : trajectory.trajectory_samples) {
     if (!std::isfinite(sample.relative_time) || sample.relative_time <= 0.0) {
       continue;
+    }
+    // Outside the evaluation window: samples are time-ordered, so stop here.
+    if (sample.relative_time > horizon_limit) {
+      break;
     }
     // Samples are time-ordered; once an earlier hit exists, later samples
     // cannot improve the earliest TTC.
@@ -752,9 +783,31 @@ bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
   return true;
 }
 
+bool PlannerRoadDepartureCheck::EvaluatePredictedDeparture(
+    const Frame& frame, const PlanningMonitorConfig& config,
+    const std::vector<BoundaryHit>& hits, double ego_half_width_m,
+    double predicted_body_buffer_m, std::string* side, double* exceed_m,
+    double* ttc_sec, std::string* source) const {
+  const auto& ego = frame.ego_model();
+  if (!ego.HasYawRatePredictedTrajectory()) {
+    return false;
+  }
+  const double body_buffer_m = std::isfinite(predicted_body_buffer_m)
+      ? std::max(0.0, predicted_body_buffer_m)
+      : 0.0;
+  const double deductible_m = config.road_departure_predicted_deduct_body_buffer
+      ? body_buffer_m
+      : 0.0;
+  return EvaluateTrajectoryDeparture(
+      ego.YawRatePredictedTrajectory(), frame, config, hits, ego_half_width_m,
+      deductible_m, config.road_departure_max_abs_sample_x_m,
+      /*max_ttc_sec=*/1.0e9, side, exceed_m, ttc_sec, source);
+}
+
 PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
     const Frame& frame, const PlanningMonitorConfig& config,
-    double ego_half_width_m, double predicted_body_buffer_m) {
+    double ego_half_width_m, double predicted_body_buffer_m,
+    double planning_body_buffer_m) {
   PlanningMonitorCheckResult result;
   result.target_id = "planner_road_departure";
   if (!config.road_departure_enabled) {
@@ -786,8 +839,22 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
 
   // Future departure can independently produce evidence before the current
   // body reaches the alarm margin. No prediction work when upgrades are off.
+  // The planning trajectory participates in the broad phase as well, so both
+  // trajectories are judged against the same candidate boundary set.
+  //
+  // plan_enabled is the single switch for the whole cross-check. With it off the
+  // check must reproduce the legacy verdict exactly: yaw-rate channel only, no
+  // delay and no severity cap. Every decision below is ANDed with it rather
+  // than deriving it indirectly, so the disabled path cannot drift.
+  const bool plan_enabled = config.road_departure_plan_cross_check_enabled;
+  const bool plan_available =
+      plan_enabled && frame.ego_model().HasPlanningTrajectory();
   const auto boundary_hits = config.road_departure_upgrade_enabled
-      ? CollectPredictedBoundaryCandidates(frame, config, ego_half_width_m)
+      ? CollectBoundaryCandidates(
+            frame, config, ego_half_width_m,
+            plan_available
+                ? &frame.ego_model().PlanningEgoPredictedTrajectory()
+                : nullptr)
       : std::vector<BoundaryHit>{};
   std::string pred_side;
   double pred_exceed_m = 0.0;
@@ -805,6 +872,71 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
   const double report_ttc_sec = config.road_departure_prediction_report_ttc_sec;
   const bool pred_hit = pred_detected &&
       (!(report_ttc_sec > 0.0) || pred_ttc_sec <= report_ttc_sec);
+  // Publish the raw channel verdict before any delay decision: the debug block
+  // has to show the TTC this frame actually computed, not only the delayed
+  // outcome, otherwise a frame reported as "plan clear" looks like it had no
+  // TTC at all.
+  result.raw_predicted_hit = pred_hit;
+  result.raw_predicted_ttc_sec = pred_detected ? pred_ttc_sec : 1.0e9;
+  result.raw_predicted_exceed_m = pred_detected ? pred_exceed_m : 0.0;
+
+  // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
+  // The yaw-rate channel extrapolates the current rate, so on a curve entry it
+  // reports the outer front corner leaving the lane while the main function is
+  // already steering back. The planning trajectory is the trajectory the
+  // vehicle is actually about to drive, so its own boundary verdict is the
+  // stronger statement. It is used only to DEFER escalation, never to drop the
+  // evidence: when the plan is missing the check degrades to plan_risk = true,
+  // i.e. the old behaviour, so an absent plan can never create a blind spot.
+  std::string plan_side;
+  double plan_exceed_m = 0.0;
+  double plan_ttc_sec = 1.0e9;
+  std::string plan_source;
+  bool plan_risk = true;
+  if (plan_available && !boundary_hits.empty()) {
+    const double plan_buffer_m =
+        (std::isfinite(planning_body_buffer_m) && planning_body_buffer_m >= 0.0)
+            ? planning_body_buffer_m
+            : predicted_body_buffer_m;
+    // The planning trajectory was baked with its own (larger) collision buffer
+    // = collision_buffer_m + planning_ego_buffer_add_m(speed). Deducting only
+    // collision_buffer_m would leave this channel 0.1 m more sensitive than
+    // the yaw-rate channel and make the two verdicts incomparable.
+    const double plan_deductible_m =
+        config.road_departure_predicted_deduct_body_buffer
+            ? (std::isfinite(plan_buffer_m) ? std::max(0.0, plan_buffer_m)
+                                            : 0.0)
+            : 0.0;
+    // Judge the plan over the same window the yaw-rate channel reports in.
+    // Without this the planning trajectory (full 4 s horizon) reported a
+    // boundary reached at 2.5~4 s as plan risk, so a perfectly safe plan kept
+    // the gate from ever deferring an escalation.
+    const double plan_window_ttc_sec =
+        report_ttc_sec > 0.0 ? report_ttc_sec : 1.0e9;
+    // The plan channel samples boundaries through its own (tighter) x
+    // fallback window: borrowing a hard point's y across a long virtual
+    // stretch reported risk for a plan that turns back inside the line before
+    // reaching that point, defeating the cross-check.
+    plan_risk = EvaluateTrajectoryDeparture(
+        frame.ego_model().PlanningEgoPredictedTrajectory(), frame, config,
+        boundary_hits, ego_half_width_m, plan_deductible_m,
+        config.road_departure_plan_max_abs_sample_x_m,
+        plan_window_ttc_sec, &plan_side, &plan_exceed_m, &plan_ttc_sec,
+        &plan_source);
+  } else if (plan_available && config.road_departure_upgrade_enabled) {
+    // Plan present and no candidate boundary survived the broad phase: the
+    // planning body cannot reach any physical edge, so it is clear.
+    plan_risk = false;
+  }
+  // Publish the plan verdict before the consecutive-frame gate: the debug
+  // block must explain the first frames of an episode too, not just the frames
+  // that already passed confirmation. With the feature disabled nothing was
+  // evaluated, so report "no plan risk" instead of the fail-safe default --
+  // otherwise a disabled gate reads as if the plan had declared risk.
+  result.plan_trajectory_available = plan_available;
+  result.plan_trajectory_risk = plan_enabled ? plan_risk : false;
+  result.plan_ttc_sec = plan_ttc_sec;
+  result.plan_exceed_m = plan_exceed_m;
 
   const bool raw_hit = lane_hit || freespace_hit || guardrail_hit || pred_hit;
   if (!lane_hit && freespace_hit) {
@@ -854,16 +986,87 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
     return result;
   }
 
+  // Planning-trajectory cross-check ("delayed escalation").
+  //
+  //   yaw-rate hit + plan hit inside the IMMINENT window
+  //       -> escalate on the normal thresholds, CRITICAL still possible
+  //   yaw-rate hit + plan clear (no hit, or only after that window)
+  //       -> hold at WARNING until the TTC reaches
+  //          road_departure_plan_clear_ttc_sec (1.0 s), then escalate.
+  //          1.7 s -> 1.0 s is about 7 frames at 10 Hz, so the TTC itself is
+  //          the delay and no frame counter is needed. Severity is capped at
+  //          IMMINENT because CRITICAL is reserved for a departure the plan
+  //          also sees.
+  //
+  // A deferred frame still reports triggered = true: the HMI alarm and the
+  // ledger evidence are unchanged, only predicted_ttc_sec stays unset so
+  // RecordIssue() cannot promote it.
+  const bool current_body_hit_now =
+      lane_hit || freespace_hit || guardrail_hit;
+  // The planning trajectory is drawn from the planned path, not from the ego's
+  // actual pose. "The plan keeps the lane" is only a valid statement while the
+  // ego is actually tracking it: with a large tracking error the planned body
+  // starts somewhere the vehicle is not, and deferring on it would be the
+  // monitored function vetoing the monitor.
+  const auto& primary_driver = frame.primary_driver_model();
+  const bool plan_tracking_trusted =
+      primary_driver.HasControlAdjustedPlanningTrajectory() &&
+      primary_driver.HasTrackingError() &&
+      std::isfinite(primary_driver.tracking_lateral_error_m) &&
+      std::fabs(primary_driver.tracking_lateral_error_m) <=
+          std::max(0.0,
+                   config.road_departure_plan_trust_max_tracking_error_m);
+  // A plan verdict is only usable when the trajectory exists AND the ego is
+  // actually following it. Either condition failing falls back to the old
+  // behaviour (no delay), so a missing or ignored plan can never create a blind
+  // spot.
+  const bool plan_verdict_usable = plan_available && plan_tracking_trusted;
+  // Both channels are judged inside the SAME IMMINENT window: a planning hit
+  // later than that window is as good as no hit, because the yaw-rate channel
+  // could not have escalated on it either.
+  const double plan_window_ttc_sec =
+      std::max(0.0, config.road_departure_plan_imminent_ttc_sec);
+  const bool plan_risk_inside_window =
+      plan_verdict_usable && plan_risk && std::isfinite(plan_ttc_sec) &&
+      (!(plan_window_ttc_sec > 0.0) || plan_ttc_sec <= plan_window_ttc_sec);
+  // The plan is the safer verdict when it has no hit at all, or reaches a
+  // boundary only after the window the yaw-rate channel escalates in.
+  const bool plan_is_safer =
+      plan_enabled && plan_verdict_usable && !plan_risk_inside_window;
+  const bool defer_due_to_plan =
+      plan_is_safer && pred_hit && !current_body_hit_now &&
+      !geometry_untrusted;
+  const double plan_clear_ttc_sec =
+      std::max(0.0, config.road_departure_plan_clear_ttc_sec);
+  // A clear plan only buys the frames between the normal IMMINENT threshold and
+  // plan_clear_ttc_sec: the TTC itself is the delay (1.7 s -> 1.0 s is about 7
+  // frames at 10 Hz), so no separate frame counter is needed. Once the TTC
+  // reaches plan_clear_ttc_sec the hit escapes the delay and escalates.
+  const bool release_without_delay =
+      !(plan_clear_ttc_sec > 0.0) || pred_ttc_sec <= plan_clear_ttc_sec;
+  // Both outcomes are hard-gated on plan_enabled: disabled == legacy behaviour.
+  const bool defer_escalation =
+      plan_enabled && defer_due_to_plan && !release_without_delay;
+  const bool cap_severity_at_imminent = plan_enabled && defer_due_to_plan;
+
   result.triggered = true;
   result.code = "PLANNER_ROAD_DEPARTURE";
   result.side = side;
   result.current_body_hit = lane_hit || freespace_hit || guardrail_hit;
   result.exceed_m = exceed_m;
   result.boundary_geometry_untrusted = geometry_untrusted;
-  if (pred_hit && std::isfinite(pred_ttc_sec)) {
+  result.plan_clear_deferred = defer_escalation;
+  result.cap_severity_at_imminent = cap_severity_at_imminent;
+  if (pred_hit && std::isfinite(pred_ttc_sec) && !defer_escalation) {
     result.metric_name = "predicted_road_boundary_exceed_ttc_sec";
     result.metric = pred_ttc_sec;
     result.predicted_ttc_sec = pred_ttc_sec;
+  } else if (defer_escalation) {
+    // Plan cleared the hit: keep the lateral exceed as the metric so the frame
+    // is still explainable, and leave predicted_ttc_sec unset (1e9) so
+    // RecordIssue() cannot promote it to IMMINENT/CRITICAL.
+    result.metric_name = "plan_clear_deferred_exceed";
+    result.metric = exceed_m;
   } else {
     result.metric_name = "road_boundary_exceed";
     result.metric = exceed_m;
@@ -875,8 +1078,30 @@ PlanningMonitorCheckResult PlannerRoadDepartureCheck::Check(
          << " source=" << source
          << " exceed_m=" << exceed_m
          << " consecutive_frames=" << consecutive_hit_frames_;
-  if (pred_hit && std::isfinite(pred_ttc_sec)) {
+  // Only print the TTC that actually drove the severity. A deferred frame keeps
+  // predicted_ttc_sec unset, so echoing the raw value here would make the
+  // reason contradict the field and a missed ELKA arming unexplainable.
+  if (pred_hit && std::isfinite(pred_ttc_sec) && !defer_escalation) {
     stream << " predicted_ttc_sec=" << pred_ttc_sec;
+  }
+  if (plan_enabled) {
+    stream << " plan_available=" << (plan_available ? 1 : 0)
+           << " plan_risk=" << (plan_risk ? 1 : 0)
+           << " plan_tracking_ok=" << (plan_tracking_trusted ? 1 : 0)
+           << " tracking_error_m=" << primary_driver.tracking_lateral_error_m;
+    if (plan_available && plan_risk && std::isfinite(plan_ttc_sec)) {
+      stream << " plan_ttc_sec=" << plan_ttc_sec
+             << " plan_exceed_m=" << plan_exceed_m;
+    }
+    if (defer_escalation) {
+      stream << " escalate_deferred=plan_safer";
+    }
+    if (defer_due_to_plan) {
+      stream << " severity_capped=imminent";
+    }
+    if (release_without_delay && defer_due_to_plan) {
+      stream << " plan_clear_release_ttc=" << plan_clear_ttc_sec;
+    }
   }
   if (geometry_untrusted) {
     const int index = side == "left" ? kBoundarySideLeft : kBoundarySideRight;
