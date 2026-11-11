@@ -47,6 +47,8 @@ class PathOptimizer : public Task {
       const bool is_allowed_platoon_follow_stage,
       const bool is_lane_change_prepare_or_change,
       const double ego_speed);
+  bool AreSwitchReferenceLinesGeometricallySimilar(
+      const ReferenceLine& previous, const ReferenceLine& current) const;
   PathOptimizerWeights InterpolateWeights(
       const PathOptimizerWeightsScheduler& ws_0,
       const PathOptimizerWeightsScheduler& ws_1, 
@@ -76,6 +78,8 @@ class PathOptimizer : public Task {
   bool lane_cruise_to_lead_follow_switch_protection_active_{false};
   double lane_cruise_to_lead_follow_switch_protection_end_time_{0.0};
   bool stitching_frenet_l_hit_{false};
+  bool similar_reference_line_switch_active_{false};
+  double similar_reference_line_switch_end_time_{0.0};
   TargetLaneConvergenceDecider target_lane_convergence_decider_;
   TargetLaneConvergenceDecider::Result target_lane_convergence_result_;
   std::string last_reference_line_id_;

@@ -9,6 +9,7 @@
 #include <ctime>
 #include <fstream>
 #include <future>
+#include <limits>
 
 #include "common/logger.h"
 #include "common/time/time.h"
@@ -24,6 +25,11 @@ using deepway::pnc::PathPoint;
 using deepway::pnc::TrajectoryPoint;
 
 constexpr char kVirtualReferenceLineId[] = "9999";
+constexpr bool kEnableSimilarReferenceLineSwitch = true;
+constexpr double kSimilarReferenceLineSwitchHoldTime = 3.0;
+constexpr double kSimilarityDistance = 0.8;
+constexpr double kSimilaritySampleTime = 1.0;
+constexpr double kMinimumSimilaritySampleSpacing = 2.5;
 constexpr double kSwitchLJumpThreshold = 0.3;
 constexpr double kSwitchThetaJumpThreshold = 3.0 / 180.0 * M_PI;
 constexpr double kSwitchKappaJumpThreshold = 0.01;
@@ -59,6 +65,8 @@ void PathOptimizer::Init(const pnc::TaskConfig& config) {
 void PathOptimizer::Reset() {
   lane_cruise_to_lead_follow_switch_protection_active_ = false;
   lane_cruise_to_lead_follow_switch_protection_end_time_ = 0.0;
+  similar_reference_line_switch_active_ = false;
+  similar_reference_line_switch_end_time_ = 0.0;
 }
 
 bool PathOptimizer::Process(
@@ -168,6 +176,8 @@ bool PathOptimizer::OptimizeMultiThread() {
         switch_protection_active_);
     optimizer.set_lane_cruise_to_lead_follow_switch_protection_active(
         lane_cruise_to_lead_follow_switch_protection_active_);
+    optimizer.set_similar_reference_line_switch_active(
+        similar_reference_line_switch_active_);
     optimizer.set_internal(internal_);
     optimizer.set_target_lane_convergence_result(
         target_lane_convergence_result_);
@@ -277,6 +287,8 @@ bool PathOptimizer::OptimizeSequence() {
       switch_protection_active_);
   truck_model_optimizer_.set_lane_cruise_to_lead_follow_switch_protection_active(
       lane_cruise_to_lead_follow_switch_protection_active_);
+  truck_model_optimizer_.set_similar_reference_line_switch_active(
+      similar_reference_line_switch_active_);
   truck_model_optimizer_.set_internal(internal_);
   truck_model_optimizer_.set_target_lane_convergence_result(
       target_lane_convergence_result_);
@@ -408,6 +420,27 @@ void PathOptimizer::UpdateReferenceLineSwitchProtection(
   const bool is_lane_follow =
       planning_status.lane_change_status().status() ==
           LaneChangeStatus::LANE_FOLLOW;
+  const double now = pnc::Time::NowInSeconds();
+  if (similar_reference_line_switch_active_) {
+    const char* exit_reason = nullptr;
+    if (current_reference_line_id != last_reference_line_id_) {
+      exit_reason = "reference line changed";
+    } else if (!is_platoon_autonomous_follow || !is_lane_follow) {
+      exit_reason = "stage or lane status changed";
+    } else if (!std::isfinite(now) ||
+               now < similar_reference_line_switch_end_time_ -
+                         kSimilarReferenceLineSwitchHoldTime) {
+      exit_reason = "invalid time or time rollback";
+    } else if (now >= similar_reference_line_switch_end_time_) {
+      exit_reason = "hold expired";
+    }
+    if (exit_reason != nullptr) {
+      similar_reference_line_switch_active_ = false;
+      similar_reference_line_switch_end_time_ = 0.0;
+      ADEBUG << "Similar reference line switch hold ended: current="
+             << current_reference_line_id << ", reason=" << exit_reason;
+    }
+  }
   const bool is_lane_change_prepare_or_change =
       planning_status.lane_change_status().status() ==
           LaneChangeStatus::LANE_CHANGE_PREPARE ||
@@ -450,6 +483,19 @@ void PathOptimizer::UpdateReferenceLineSwitchProtection(
       switch_protection_active_ = true;
       debug_switch_line_cross_time_ = line_cross_time;
       switch_protection_end_time_ = now + protection_duration;
+      const auto previous =
+          frame_->FindReferenceLineInfoById(last_reference_line_id_);
+      similar_reference_line_switch_active_ =
+          kEnableSimilarReferenceLineSwitch && previous != nullptr &&
+          AreSwitchReferenceLinesGeometricallySimilar(
+              previous->reference_line(), reference_line);
+      if (similar_reference_line_switch_active_) {
+        similar_reference_line_switch_end_time_ =
+            now + kSimilarReferenceLineSwitchHoldTime;
+        ADEBUG << "Similar reference line switch hold started: current="
+               << current_reference_line_id
+               << ", duration=" << kSimilarReferenceLineSwitchHoldTime;
+      }
     }
   }
 
@@ -521,6 +567,77 @@ void PathOptimizer::UpdateLaneCruiseToLeadFollowSwitchProtection(
           lane_cruise_to_lead_follow_switch_protection_end_time_) {
     lane_cruise_to_lead_follow_switch_protection_active_ = false;
   }
+}
+
+bool PathOptimizer::AreSwitchReferenceLinesGeometricallySimilar(
+    const ReferenceLine& previous, const ReferenceLine& current) const {
+  const double ego_x = pnc::TruckStateProvider::tractor_x();
+  const double ego_y = pnc::TruckStateProvider::tractor_y();
+  const double speed = pnc::TruckStateProvider::speed();
+  const auto& previous_points = previous.reference_points();
+  const auto& current_points = current.reference_points();
+  double max_distance = -1.0;
+  const bool similar = [&]() {
+    if (!std::isfinite(ego_x) || !std::isfinite(ego_y) ||
+        !std::isfinite(speed) || previous_points.size() < 2 ||
+        current_points.size() < 2) {
+      return false;
+    }
+    pnc::SLPoint ego_sl;
+    if (!current.XYToSL(pnc::Vec2d(ego_x, ego_y), &ego_sl) ||
+        !std::isfinite(ego_sl.s()) || !std::isfinite(ego_sl.l())) {
+      return false;
+    }
+    max_distance = std::fabs(ego_sl.l());
+    if (max_distance > kSimilarityDistance) {
+      return false;
+    }
+    const double spacing = std::max(
+        std::fabs(speed) * kSimilaritySampleTime,
+        kMinimumSimilaritySampleSpacing);
+    if (!std::isfinite(current_points.front().s()) ||
+        !std::isfinite(current_points.back().s()) ||
+        !std::isfinite(previous_points.front().s()) ||
+        !std::isfinite(previous_points.back().s()) ||
+        ego_sl.s() < current_points.front().s() ||
+        ego_sl.s() + 3.0 * spacing > current_points.back().s()) {
+      return false;
+    }
+    double previous_s = -std::numeric_limits<double>::infinity();
+    for (int i = 0; i < 4; ++i) {
+      // The first point is ego XY, not the projected reference point:
+      // similar lines alone must not enable strong tracking far from ego.
+      pnc::Vec2d point(ego_x, ego_y);
+      if (i > 0) {
+        const auto ref_point =
+            current.GetReferencePoint(ego_sl.s() + i * spacing);
+        if (!std::isfinite(ref_point.x()) || !std::isfinite(ref_point.y())) {
+          return false;
+        }
+        point = pnc::Vec2d(ref_point.x(), ref_point.y());
+      }
+      pnc::SLPoint previous_sl;
+      if (!previous.XYToSL(point, &previous_sl) ||
+          !std::isfinite(previous_sl.s()) ||
+          !std::isfinite(previous_sl.l()) ||
+          previous_sl.s() < previous_points.front().s() ||
+          previous_sl.s() > previous_points.back().s() ||
+          previous_sl.s() <= previous_s) {
+        return false;
+      }
+      previous_s = previous_sl.s();
+      max_distance = std::max(max_distance, std::fabs(previous_sl.l()));
+      if (max_distance > kSimilarityDistance) {
+        return false;
+      }
+    }
+    return true;
+  }();
+  ADEBUG << "Similar reference line switch: previous=" << previous.id()
+         << ", current=" << current.id()
+         << ", max_lateral_distance=" << max_distance
+         << ", similar=" << similar;
+  return similar;
 }
 
 bool PathOptimizer::LookupOptimizerWights(

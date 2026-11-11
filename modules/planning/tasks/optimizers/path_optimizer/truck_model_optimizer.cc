@@ -1204,6 +1204,14 @@ bool TruckModelOptimizer::Optimize() {
   }
 }
 
+bool TruckModelOptimizer::IsSimilarReferenceLineSwitchAllowed() const {
+  constexpr double kMaxSimilarSwitchAbsTargetLateralShift = 0.1;
+  return similar_reference_line_switch_active_ &&
+      path_boundary_ != nullptr && !has_pass_through_target_ &&
+      std::fabs(target_lateral_shift_) <
+          kMaxSimilarSwitchAbsTargetLateralShift;
+}
+
 bool TruckModelOptimizer::OptimizeWithTrailer() {
   // init size of OcpQp problem
   truck_ocp_qps_.clear();
@@ -1485,6 +1493,11 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
            << original_l_convergence_rate
            << ", compensated=" << l_convergence_rate;
   }
+  const bool similar_switch_allowed =
+      IsSimilarReferenceLineSwitchAllowed() && !is_turn_around;
+  if (similar_switch_allowed) {
+    l_convergence_rate = 1000.0;
+  }
 //   constexpr double kEmergencyStopRecenterLRateCap = 1.0;
 //   if (UpdateEmergencyStopRecenterLRateHoldState(l_convergence_rate)) {
 // #if ENABLE_TRUCK_MODEL_OPTIMIZER_VERBOSE_DEBUG
@@ -1524,7 +1537,8 @@ bool TruckModelOptimizer::OptimizeOnlyTractor() {
   }
   if (reference_line_switch_protection_active_) {
     tractor_Q_(2, 2) = weights_.kappa();
-    tractor_R_(0, 0) = weights_.dkappa() * 100.0;
+    tractor_R_(0, 0) =
+        weights_.dkappa() * (similar_switch_allowed ? 1.0 : 100.0);
   }
   if (lane_cruise_to_lead_follow_switch_protection_active_) {
     tractor_Q_(2, 2) = weights_.kappa();
