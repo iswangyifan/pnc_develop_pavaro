@@ -55,6 +55,12 @@ struct RoadDepartureDebug {
   // because its side is untrusted.
   bool geometry_untrusted = false;
 
+  // True when the departure was capped to WARNING by the platoon-follow
+  // low-speed plan-hug guard: the ego closely tracks a valid LEAD in platoon
+  // follow below a crawl speed and the planning trajectory itself crosses this
+  // same-side boundary while the ego follows that plan (small tracking error).
+  bool platoon_plan_hug = false;
+
   // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
   // The yaw-rate extrapolation can report the outer front corner leaving the
   // lane on a curve entry while the main function is already steering back.

@@ -708,6 +708,7 @@ void PlanningMonitorTask::FillRoadDepartureDebug(
   debug->leader_x_m = untrust.leader_x_m;
   debug->leader_y_m = untrust.leader_y_m;
   debug->geometry_untrusted = reported.boundary_geometry_untrusted;
+  debug->platoon_plan_hug = reported.platoon_follow_plan_hug;
   // Planning-trajectory cross-check
   debug->plan_cross_check_enabled =
       road_departure_config.road_departure_plan_cross_check_enabled;
@@ -804,7 +805,10 @@ void PlanningMonitorTask::RecordIssue(
     // transition: planner follows the LEAD reference while perception still
     // carries the previous map branch). Keep the HMI alarm, never escalate:
     // ELKA requires IMMINENT and therefore cannot arm on an impossible edge.
-    if (result.boundary_geometry_untrusted &&
+    // The platoon-follow plan-hug caps the same way: a low-speed follower that
+    // is faithfully executing a plan which itself crosses the edge is doing the
+    // commanded follow behaviour, not an unintended road exit.
+    if ((result.boundary_geometry_untrusted || result.platoon_follow_plan_hug) &&
         static_cast<int>(severity) > static_cast<int>(RiskSeverity::WARNING)) {
       severity = RiskSeverity::WARNING;
     }

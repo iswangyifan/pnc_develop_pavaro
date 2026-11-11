@@ -1472,6 +1472,28 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         &planning_monitor.road_departure_leader_untrust_max_lead_range_m,
         line_num, error_message);
   }
+  if (key ==
+      "planning_monitor.road_departure_leader_untrust_platoon_enabled") {
+    return ApplyBool(
+        key, value,
+        &planning_monitor.road_departure_leader_untrust_platoon_enabled,
+        line_num, error_message);
+  }
+  if (key ==
+      "planning_monitor.road_departure_leader_untrust_platoon_max_speed_mps") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor.road_departure_leader_untrust_platoon_max_speed_mps,
+        line_num, error_message);
+  }
+  if (key ==
+      "planning_monitor.road_departure_leader_untrust_platoon_max_lead_distance_m") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor
+             .road_departure_leader_untrust_platoon_max_lead_distance_m,
+        line_num, error_message);
+  }
   if (key == "planning_monitor.hard_steering_enabled") {
     return ApplyBool(key, value, &planning_monitor.hard_steering_enabled,
                      line_num, error_message);

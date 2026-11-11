@@ -36,6 +36,15 @@ struct PlanningMonitorCheckResult {
   // cannot arm on an edge that cannot be a real road edge ahead.
   bool boundary_geometry_untrusted = false;
 
+  // Platoon-follow low-speed plan-hug: the ego closely tracks a valid LEAD in
+  // platoon follow below a crawl speed, and the planning trajectory itself
+  // crosses the same-side boundary while the ego faithfully follows that plan
+  // (small lateral error). The departure is then the commanded follow behaviour,
+  // not an unintended road exit, so the ledger severity is capped at WARNING and
+  // ELKA cannot arm. Control not in place / no plan / non-lane channel / not
+  // platoon / over speed / far LEAD all keep ELK armed.
+  bool platoon_follow_plan_hug = false;
+
   // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
   // `plan_trajectory_available`: the planning trajectory was present and could
   // be projected, so its verdict is meaningful this frame.
