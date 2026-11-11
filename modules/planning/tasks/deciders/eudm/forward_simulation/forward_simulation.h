@@ -12,6 +12,7 @@
 #include <Eigen/Dense>
 
 #include "common/frame/frame.h"
+#include "common/data_manager/data_manager.h"
 #include "common/planning_internal/planning_internal.h"
 #include "eudm.pb.h"
 #include "planning_task_config.pb.h"
@@ -171,6 +172,10 @@ class ForwardSimulation {
   // 借道前置门控 + 目标/轨迹准备（车速、车道模式、目标确认、侧方车、轨迹生成与越过前轴
   // 检查），SimulateOneFuture 在序列含 BORROW 时每 scenario 调一次；通过后写入 borrow_* 成员。
   bool PrepareBorrowTargetAndPath(Frame* const frame);
+  // 把缓存的借道轨迹由"生成/上次变换时的坐标系"刚体变换到当帧坐标系（坐标系原点每
+  // planning 周期重建，见 --use_utm_coordinate=false）。返回 false 表示缓存已失效
+  // （位姿无效、单帧位移/航向跳变过大、或目标车已明显移动），调用方应清空后重新生成。
+  static bool PropagateBorrowPathToCurrentFrame();
   // 借道动作序列专用的单步推进：CACC 纵向跟车 + PurePursuit 横向跟随借道轨迹折线
   // （target_path 传 borrow_path 派生路径），不做 gap 横向偏移与 platoon_only 变道避让。
   bool PropagateOneStepForBorrow(double sim_dt, IdmConfigs& idm_params,
@@ -263,7 +268,6 @@ class ForwardSimulation {
                              const State& init_state, const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
                              const DcpAction& action, EudmScenario* const scenario, Frame* const frame,
                              const std::vector<pnc::PathPoint>** path_ptr, double* lat_track_offset = nullptr,
-                             const std::pair<std::string, LonState>& ego_leading_vehicle = std::pair<std::string, LonState>("", LonState(0, 0, 0)),
                              double gap_pressure = 0.0);
 
   bool PropagateOneAction(std::vector<double>& dt_steps, Frame* const frame, const DcpAction& action,
@@ -361,8 +365,7 @@ class ForwardSimulation {
   // 几何:从当前状态以 v0 用 PP 前视律沿期望路径 rollout 探针轨迹,逐位姿组合 box 与障碍 box
   // 四轴投影重叠检验(深度>0.2m 记为冲突,静止障碍下时间消去);无悔中止:d_rear>=v0*0.8+v0^2/6。
   bool CanMergeAwayStaticLeading(const CandidateTrajectoryPoint& initial_point,
-                                 const std::string& gap_front_id,
-                                 const std::pair<std::string, LonState>& leading,
+                                 const ObstacleInfo* obs,
                                  const std::vector<pnc::PathPoint>* path_ptr) const;
 
   bool FindEgosLeadingVehicle(Frame* const frame, const CandidateTrajectoryPoint& initial_point,
@@ -371,13 +374,15 @@ class ForwardSimulation {
                               EudmScenario* const scenario = nullptr,
                               std::pair<std::string, LonState>* const second_leading_vehicle = nullptr,
                               const std::string& gap_front_id = "",
-                              const std::string& gap_rear_id = "");
+                              const std::string& gap_rear_id = "",
+                              const std::vector<pnc::PathPoint>* path_ptr = nullptr);
 
   bool FindLeadVehicleOnLeaderRefLine(Frame* const frame, const CandidateTrajectoryPoint& initial_point,
                                       std::pair<std::string, LonState>* const leading_vehicle,
                                       const std::string& lc_avoid_target_id = std::string(),
                                       bool platoon_only = false,
-                                      std::pair<std::string, LonState>* const second_leading_vehicle = nullptr);
+                                      std::pair<std::string, LonState>* const second_leading_vehicle = nullptr,
+                                      const std::vector<pnc::PathPoint>* path_ptr = nullptr);
 
   void FindObstsLeadingVehicle(size_t index, const std::vector<ObstacleInfo>& obst_vec,
                                const std::shared_ptr<ReferenceLineInfo>& current_ref_line,
@@ -454,6 +459,13 @@ class ForwardSimulation {
   // 拒绝路径与 SimulationInit 清空/复位） =====
   // GenerateBorrowTrajectory 生成的借道轨迹（Bezier 自适应点 + borrow 道前方段）。
   static std::vector<pnc::PathPoint> borrow_path_;
+  // borrow_path_（及 borrow_bezier_pts_）当前内容所属的坐标系原点，即生成时或上次
+  // 帧间变换后的定位位姿。坐标系原点每 planning 周期重建（--use_utm_coordinate=
+  // false），缓存轨迹在复用前必须据此刚体变换到当帧；is_valid==false 表示不可用。
+  static pnc::LocalizePose borrow_path_localize_pose_;
+  // 生成 borrow_path_ 时的目标车 box 数值副本（borrow_target_ 指针跨帧会悬垂，
+  // 只能存副本）：随轨迹一起做帧间变换，用于判断目标车是否已明显移动而需重生成。
+  static pnc::Box2d borrow_path_target_box_;
   // 借道曲线 5 个控制点（start、A 段中点、mid、B 段中点、end），生成成功且开
   // 调试打印时缓存；复用帧据此重打 BORROW_BEZIER 行供
   // scripts/plot_borrow_trajectory.py 绘制，与 borrow_path_ 同生命周期。

@@ -802,6 +802,11 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenarios(
     key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
     return GetPlatoonFollowScenariosByLeaderRefLine(frame, 2);
 
+  } else if (lane_change_dir == pnc::TurnSignal::TURN_NONE && !frame->ego_lane_id().empty()) {
+    bool success = GetLaneKeepScenarios(frame);
+    key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
+    return GetPlatoonFollowScenariosByLeaderRefLine(frame, 2);
+
   }
     // 补充：基于领航车参考线筛选障碍物
   
@@ -1593,9 +1598,11 @@ void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {
       << " (by_radius=" << max_centric_acceleration_limit_by_steer_angle << ")"
       << " platoon_target=" << PlatoonInstruction::Instance()->command().target_speed();
     }
-    desired_speed_[reference_line_info->reference_line().id()] = std::min(
-        std::min(target_speed, speed_limit_by_kappa),
-        PlatoonInstruction::Instance()->command().target_speed());
+    // desired_speed_[reference_line_info->reference_line().id()] = std::min(
+    //     std::min(target_speed, speed_limit_by_kappa),
+    //     PlatoonInstruction::Instance()->command().target_speed());
+    desired_speed_[reference_line_info->reference_line().id()] = 
+        std::min(target_speed, speed_limit_by_kappa);
   }
 
 }

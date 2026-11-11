@@ -807,7 +807,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
                                               const State& init_state, const std::shared_ptr<ReferenceLineInfo>& target_ref_line,
                                               const DcpAction& action, EudmScenario* const scenario, Frame* const frame,
                                               const std::vector<pnc::PathPoint>** path_ptr, double* lat_track_offset,
-                                              const std::pair<std::string, LonState>& ego_leading_vehicle, double gap_pressure) {
+                                              double gap_pressure) {
   *path_ptr = &target_path;
 
   // 不做横向贴边时的统一出口：跨步保持的 offset 与出参一起清零。
@@ -940,24 +940,6 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     if (target_lane_ref_line->reference_line().GetSLBoundaryFast(rear_obst->bounding_box, &rear_obst_sl_on_target) &&
         target_lane_ref_line->reference_line().GetSLBoundaryFast(rear_obst->init_box, &rear_obst_init_sl_on_target)) {
       rear_obst_on_different_lane = true;
-    }
-  }
-
-  // Look up the ego's leading vehicle across ALL obstacle groups (may be on a different lane from the gap
-  // vehicles).
-  const ObstacleInfo* ego_lead_obst = nullptr;
-  if (!ego_leading_vehicle.first.empty()) {
-    for (const auto& kv : obstacle_groups_) {
-      for (const auto& obs : kv.second) {
-        if (obs.obst_id == ego_leading_vehicle.first) {
-          ego_lead_obst = &obs;
-          if (FLAGS_enable_eudm_debug_print) {
-            AINFO << "[EUDM/ForwardSim] ApplyGap: ego_lead_obst found in lane=" << kv.first << " id=" << obs.obst_id;
-          }
-          break;
-        }
-      }
-      if (ego_lead_obst != nullptr) break;
     }
   }
 

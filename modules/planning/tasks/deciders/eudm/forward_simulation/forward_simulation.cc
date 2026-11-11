@@ -110,6 +110,8 @@ int ForwardSimulation::lead_precomputed_step_index_ = 0;
 //Borrow
 std::vector<pnc::PathPoint> ForwardSimulation::borrow_path_;
 std::vector<pnc::Vec2d> ForwardSimulation::borrow_bezier_pts_;
+pnc::LocalizePose ForwardSimulation::borrow_path_localize_pose_;
+pnc::Box2d ForwardSimulation::borrow_path_target_box_;
 const ForwardSimulation::ObstacleInfo*
     ForwardSimulation::borrow_target_ = nullptr;
 std::string ForwardSimulation::borrow_target_id_;
@@ -125,6 +127,8 @@ ForwardSimulation::ForwardSimulation(const ForwardSimulationConfig& config, cons
   first_step_cut_in_duration_.clear();
   borrow_path_.clear();
   borrow_bezier_pts_.clear();
+  borrow_path_localize_pose_ = pnc::LocalizePose();
+  borrow_path_target_box_ = pnc::Box2d();
   borrow_target_id_.clear();
   borrow_lane_id_.clear();
   borrow_side_ = BorrowSide::kDirectlyBehind;
@@ -648,24 +652,17 @@ bool ForwardSimulation::SimulateOneFuture(Frame* const frame, Future* const futu
 
 
 bool ForwardSimulation::CanMergeAwayStaticLeading(
-    const CandidateTrajectoryPoint& initial_point, const std::string& gap_front_id,
-    const std::pair<std::string, LonState>& leading, const std::vector<pnc::PathPoint>* path_ptr) const {
+    const CandidateTrajectoryPoint& initial_point, const ObstacleInfo* obs,
+    const std::vector<pnc::PathPoint>* path_ptr) const {
   if (FLAGS_enable_eudm_debug_print) {
     AINFO << "[EUDM/ForwardSim] CanMergeAwayStaticLeading= 1";
   }
-  if (leading.first.empty() || gap_front_id.empty() || std::fabs(lat_track_offset_) >= 1e-6) return false;
+  if (obs == nullptr) return false;
+  if (obs->sub_type == pnc::PerceptionObstacle::ST_PEDESTRIAN) return false;
   const double v0 = initial_point.v();
-  if (v0 >= 10.0 || leading.second(1) > 0.2) return false;  // 仅自车速度 < 10m/s 时启用;动态 leading 不走本判据
+  if (v0 >= 10.0) return false;  // 仅自车速度 < 10m/s 时启用
   if (LeadVehicle::Instance()->is_valided() && LeadVehicle::Instance()->obstacle_ptr() != nullptr &&
-      leading.first == LeadVehicle::Instance()->obstacle_ptr()->id()) return false;  // 领航永不忽略
-  const ObstacleInfo* obs = nullptr;
-  for (const auto& kv : obstacle_groups_) {
-    for (const auto& o : kv.second) {
-      if (!o.is_ego && o.obst_id == leading.first) { obs = &o; break; }
-    }
-    if (obs != nullptr) break;
-  }
-  if (obs == nullptr || !obs->is_static) return false;
+      obs->obst_id == LeadVehicle::Instance()->obstacle_ptr()->id()) return false;  // 领航永不忽略
   const pnc::Box2d ego_box = pnc::TruckStateProvider::is_trailer_jointed()
                                   ? pnc::TruckHelper::TractorTrailerBox(initial_point.path_point())
                                   : pnc::TruckHelper::TractorBox(initial_point.path_point());
@@ -673,8 +670,8 @@ bool ForwardSimulation::CanMergeAwayStaticLeading(
   const double sh = std::sin(ego_box.heading());
   double lmin = std::numeric_limits<double>::max();
   double lmax = -std::numeric_limits<double>::max();
-  // 障碍沿自车前进方向的最远突出量(用于探针覆盖里程估计)。不使用 leading 的
-  // 参考线投影距离差:那是沿参考线的投影,自车与目标车横向错开时可能为负,不能
+  // 障碍沿自车前进方向的最远突出量(用于探针覆盖里程估计)。不使用参考线上的
+  // 投影距离差:那是沿参考线的投影,自车与目标车横向错开时可能为负,不能
   // 作为覆盖里程/判别的依据。
   double lon_ahead_max = -std::numeric_limits<double>::max();
   for (const auto& pt : obs->bounding_box.corners()) {
@@ -821,7 +818,7 @@ bool ForwardSimulation::CanMergeAwayStaticLeading(
   }
 
   if (mergeable && FLAGS_enable_eudm_debug_print) {
-    AINFO << "[EUDM/ForwardSim] STATIC_LEADING_MERGE_AWAY obs=" << leading.first
+    AINFO << "[EUDM/ForwardSim] STATIC_LEADING_MERGE_AWAY obs=" << obs->obst_id
           << " dy_req=" << dy_req << " probe_s=" << s_e
           << " min_gap=" << min_gap << " v0=" << v0;
   }
@@ -1206,17 +1203,27 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
   second_lead.first.clear();
   second_lead.second = LonState(1e6, 0.0, 0.0);
 
+  // 先算 gap 横向贴边路径：ApplyGapBasedPlanning 只依赖 target_ref_line/scenario/自车初始状态，
+  // 与找前车无相互依赖，前移不改变任何决策结果（找前车函数不读 path_ptr/lat_track_offset_）。
+  // 前移的意义：后续（及将来扩展的前车判定）可以直接使用自车实际要走的路径。
+  const std::vector<pnc::PathPoint>& target_path = target_ref_line->reference_line().reference_points();
+  State init_state(initial_point.path_point().x(), initial_point.path_point().y(),
+                   initial_point.path_point().theta(), initial_point.v());
+  const std::vector<pnc::PathPoint>* path_ptr = nullptr;
+  ApplyGapBasedPlanning(gap_front_id, gap_rear_id, gap_lane_id, target_path, init_state, target_ref_line, action,
+                        scenario, frame, &path_ptr, &lat_track_offset_, gap_pressure);
+
   if (turn_radius < 50.0 && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
     if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle, lc_avoid_target_id, platoon_only,
-                                        &second_lead)) {
+                                        &second_lead, path_ptr)) {
       leading_vehicle.first.clear();
       leading_vehicle.second = LonState(1e6, 0.0, 0.0);
     }
   } else {
     if (!FindEgosLeadingVehicle(frame, initial_point, target_ref_line, action, &leading_vehicle, scenario,
-                                &second_lead, gap_front_id, gap_rear_id)) {
+                                &second_lead, gap_front_id, gap_rear_id, path_ptr)) {
       if (!FindLeadVehicleOnLeaderRefLine(frame, initial_point, &leading_vehicle, lc_avoid_target_id, platoon_only,
-                                          &second_lead)) {
+                                          &second_lead, path_ptr)) {
         leading_vehicle.first.clear();
         leading_vehicle.second = LonState(1e6, 0.0, 0.0);
       }
@@ -1340,35 +1347,11 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
   // Check if ego is following the lead vehicle → use CACC instead of IDM
   bool use_cacc = true;
 
-  const std::vector<pnc::PathPoint>& target_path = target_ref_line->reference_line().reference_points();
-
-  State init_state(initial_point.path_point().x(), initial_point.path_point().y(), initial_point.path_point().theta(), initial_point.v());
   Control last_control(initial_point.a(), initial_point.delta());
   State next_state;
 
-  const std::vector<pnc::PathPoint>* path_ptr = nullptr;
   IdmConfigs local_idm_params = idm_params;
   PurePursuitConfigs local_pp_params = pp_params;
-  ApplyGapBasedPlanning(gap_front_id, gap_rear_id, gap_lane_id, target_path, init_state, target_ref_line, action,
-                        scenario, frame, &path_ptr, &lat_track_offset_, leading_vehicle, gap_pressure);
-  // 静止 leading 变道脱出复核:意图(gap 有前车且 lat_track_offset==0)+ 空间竞速/无悔中止判据可行时,
-  // 不把该静止障碍物当前车(连同 id 相同的次近/出参),本步按目标道前车(或无障)推演。
-  merge_away_excluded_ = CanMergeAwayStaticLeading(initial_point, gap_front_id, leading_vehicle, path_ptr);
-  if (merge_away_excluded_) {
-    const std::string ign = leading_vehicle.first;
-    if (!second_lead.first.empty() && second_lead.first != ign) {
-      // 次近候选存在且非同一辆车:升格为前车,继续按其约束推演。
-      leading_vehicle = second_lead;
-      second_lead.first.clear();
-      second_lead.second = LonState(1e6, 0.0, 0.0);
-    } else {
-      leading_vehicle.first.clear();
-      leading_vehicle.second = LonState(1e6, 0.0, 0.0);
-      second_lead.first.clear();
-      second_lead.second = LonState(1e6, 0.0, 0.0);
-    }
-    if (ego_leading_id != nullptr) *ego_leading_id = leading_vehicle.first;
-  }
 
   // gap front 为社会车（非领航车）时：把该车投影到领航车目标车道参考线(lead_vehicle_target_lane_id_)上，
   // 构成“类 second_leading”的前车态(s=该车前缘到自车后缘的纵向距离, v/a=该车当前值)，交给 ego CACC
@@ -2314,30 +2297,9 @@ bool ForwardSimulation::ConfirmBorrowTargetVehicle(
   return found;
 }
 
-// 生成 BORROW（借道）轨迹，供 EgoAgentForwardSimForBorrow 在
-// FindLeadVehicleOnBorrowPath 之前调用，流程：
-//   1. 待 borrow 目标车由调用方传入（ConfirmBorrowTargetVehicle 的输出，
-//      不再重复搜索），取其后边缘中心点投影到领航车目标车道
-//      （lead_vehicle_target_lane_id_）参考线上，以投影点的位置/航向
-//      作为 end_point；
-//   2. mid_point = plannig_start_point_ 与 end_point 连线的中点，只要求轨迹
-//      经过该位置，不约束 mid 处航向；
-//   3. 以 start/mid/end 三点拼两段二次（二阶）Bezier 插值，控制点数量
-//      最少：每段仅 1 个控制点（a、b，共 5 点）。mid 处切向取两端航向
-//      的角平分线（航向中值，两段共用保证 C1；接近反向时退化回退弦向）；
-//      两控制点始终分别沿 start/end 锚点航向射线延伸（a = p_start +
-//      s*dir_start，b = p_end - w*dir_end），二次曲线端点导数指向控制点，
-//      故各段两端切向与锚点航向精确一致；非退化时 s/w 取航向射线与 mid
-//      处切线（过 p_mid、方向 dir_mid）的交点，使两段在 mid 也 G1；切线
-//      近似平行或交点落在射线负向时，臂长回退为 0.5×该段锚点直线距离，
-//      仍沿航向方向（不沿锚点连线方向）；
-//   4. 沿整条 Bezier 按弧长等分自适应取点（每 0.5m 弧长 1 个点、至少 6 个，
-//      含 start 与 end_point）：先按全局参数稠密采样、用折线长近似弧长建
-//      弧长-参数表，再在等弧长目标处插值取参数求值（t 等分会因曲线速度不均
-//      造成点距疏密不一）；
-//   5. 再拼接领航车目标车道参考线上 s > end_s 的轨迹点（前方段，
-//      最多 20 个），整条轨迹以 std::vector<pnc::PathPoint> 输出，
-//      s 沿路径累计。
+// 借道（BORROW）相关：DetermineBorrowSide 选借道车道；PickBorrowEndPoint 选轨迹
+// 终点；GenerateBorrowTrajectory 生成借道轨迹（两段五次 Bezier，曲率连续）后由
+// EgoAgentForwardSimForBorrow 在 FindLeadVehicleOnBorrowPath 之前调用。
 std::string ForwardSimulation::DetermineBorrowSide(
     const pnc::Box2d& target_box, Frame* const frame) {
   // borrow_lane_mod_ == 1（领航车车道与自车道不同）：要 borrow 的道即
@@ -2396,13 +2358,9 @@ std::string ForwardSimulation::DetermineBorrowSide(
 pnc::Vec2d ForwardSimulation::PickBorrowEndPoint(const pnc::Box2d& target_box,
                                                  const pnc::Box2d& ego_box,
                                                  BorrowSide side) {
-  // 统一在【自车坐标系】下取目标 box 的"支撑点":
-  //   u = 自车航向单位向量, n = u 的左法向
-  //   lon 支撑 = box 沿自车前进方向的最远突出量(前后各算一个)
-  //   lat 支撑 = box 沿借道方向的最远突出量(按 side 取号)
-  // 支撑函数对目标航向连续:对向、斜置、同向都取到同一侧、同一语义的点,不会
-  // 像"逐角点比横向偏移"那样在航向变化时于两个角之间整段跳变(同向时退化为
-  // 原来的远侧角点,行为不变)。
+  // 在自车坐标系(u=航向, n=左法向)下取目标 box 的支撑点：沿 u 取最前端、
+  // 沿借道方向取最外端。支撑函数对目标航向连续，斜置/对向不会像逐角点比较
+  // 那样跳变；同向直行时退化为此前的远侧角点。
   const double c = std::cos(target_box.heading());
   const double s = std::sin(target_box.heading());
   const pnc::Vec2d t_center = target_box.center();
@@ -2431,11 +2389,10 @@ pnc::Vec2d ForwardSimulation::PickBorrowEndPoint(const pnc::Box2d& target_box,
 
   pnc::Vec2d end_pt;
   if (sg == 0.0) {
-    // 基本正对目标后方:取自车前进方向上的最尾端(同向直行时即目标车尾中点)。
+    // 正对目标后方：取自车前进方向的尾端(同向时即车尾中点)。
     end_pt = t_center - ego_dir * lon_bwd;
   } else {
-    // 借道:自车前进方向的最前端 + 借道方向的最外端,保证终点处目标 box 已完全
-    // 让开借道侧。
+    // 借道：最前端 + 借道方向最外端，使终点处目标 box 已让开借道侧。
     end_pt = t_center + ego_dir * lon_fwd + ego_lat * (sg * lat_ext);
   }
 
@@ -2456,14 +2413,12 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
     const std::string& borrow_lane_id,
     std::vector<pnc::PathPoint>* const borrow_path) const {
   borrow_path->clear();
-  // 待 borrow 目标车直接取 ConfirmBorrowTargetVehicle 传入的结果，不再搜索。
+  // 目标车由 ConfirmBorrowTargetVehicle 传入，不再搜索。
   if (borrow_target == nullptr) {
     return false;
   }
 
-  // 借道轨迹终点所在参考线：要 borrow 的道，由调用方在函数执行前经
-  // DetermineBorrowSide 选定后传入——mod==1 为领航车所在车道，mod==2 为
-  // 选出的邻道。
+  // 借道车道参考线由调用方经 DetermineBorrowSide 选定后传入。
   if (borrow_lane_id.empty()) {
     return false;
   }
@@ -2473,17 +2428,13 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
   }
   const auto& leader_ref_line = borrow_lane_ref_line->reference_line();
 
-  // end_point：PickBorrowEndPoint 选出的目标车投影源点（正后方时为后边缘
-  // 中心点，偏侧时为该侧遮挡直线外的最外角点）-> 投影到领航车目标车道
-  // 参考线，取投影点位置/航向。
+  // end_point：PickBorrowEndPoint 的选点投影到借道车道参考线，取该点位置/航向。
   const pnc::Box2d borrow_ego_box =
       pnc::TruckStateProvider::is_trailer_jointed()
           ? pnc::TruckHelper::TractorTrailerBox(plannig_start_point_.path_point())
           : pnc::TruckHelper::TractorBox(plannig_start_point_.path_point());
-  // 借道方向由自车在要 borrow 道路上的偏移决定：自车在该道参考线右侧
-  // （l<0）→ 向左 borrow，否则向右；投影失败时按正后方处理（车尾中点）。
-  // 结果存 borrow_side_，EgoAgentForwardSimForBorrow 各步侧向来车搜索
-  // 方位同用。
+  // 借道方向：自车在借道道上 l<0 则向左 borrow，否则向右；投影失败按正后方。
+  // 结果存 borrow_side_，侧向来车搜索同用。
   borrow_side_ = BorrowSide::kDirectlyBehind;
   pnc::SLPoint ego_on_borrow_sl;
   if (leader_ref_line.XYToSL(
@@ -2506,10 +2457,35 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
           << borrow_target->bounding_box.center().y() << ")";
   }
   const double end_s = pnc::Clamp(end_sl.s(), 0.0, leader_ref_line.length());
-  const pnc::PathPoint end_point = leader_ref_line.GetReferencePoint(end_s);
+  // 第二段（mid->end）终点锚沿借道道参考线前移量 (m)。
+  // mid 为让障被外推后，该段"起终点连线方向"与两端航向的夹角（弦角）远大于两端航向
+  // 差，航向必须先冲高再回落，曲率因此做成完整 S 形双峰（实测 +0.096 / -0.098，
+  // |dκ/ds| 0.121）。终点锚沿参考线前移可压低弦角并拉长该段，峰值曲率与曲率变化率
+  // 同时下降（实测 1m: max|κ| -10%、|dκ/ds| -16%；2m: -19%/-28%；3m: -27%/-38%）。
+  // 航向/曲率仍取参考线，故与拼接的尾部点保持 G2 连续。前移后过障碍并回中心线更晚
+  // 更缓，该段中后段（横向余量最大处）与目标的间距略降，最近点（mid 锚）不受影响。
+  // 调大该值收益更大但并线更晚；置 0 即恢复原行为。
+  constexpr double kBorrowSeg2EndExt = 3.0;
+  // 前移量受参考线余量限制：尾部至少留 2m 供拼接，且前移后必须仍有参考线点。
+  double seg2_end_ext = std::min(
+      kBorrowSeg2EndExt,
+      std::max(0.0, leader_ref_line.length() - end_s - 2.0));
+  if (seg2_end_ext > 1e-6) {
+    bool has_tail_after_ext = false;
+    for (const auto& ref_pt : leader_ref_line.reference_points()) {
+      if (ref_pt.s() > end_s + seg2_end_ext + 1e-9) {
+        has_tail_after_ext = true;
+        break;
+      }
+    }
+    if (!has_tail_after_ext) {
+      seg2_end_ext = 0.0;
+    }
+  }
+  const double end_s_b = end_s + seg2_end_ext;
+  const pnc::PathPoint end_point = leader_ref_line.GetReferencePoint(end_s_b);
 
-  // 三个锚点与航向：start = 本帧规划起点，end = 投影点，
-  // mid = start/end 连线中点沿借道方向外推（外推量见下，满足 0.7m buffer）。
+  // 三锚点：start = 规划起点，end = 投影点，mid = 弦中点沿借道方向外推（量见下）。
   const pnc::PathPoint& start_point = plannig_start_point_.path_point();
   const pnc::Vec2d p_start(start_point.x(), start_point.y());
   const pnc::Vec2d p_end(end_point.x(), end_point.y());
@@ -2528,11 +2504,8 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
   const pnc::Vec2d dir_chord = chord * (1.0 / chord_len);
   const pnc::Vec2d dir_start(std::cos(theta_start), std::sin(theta_start));
   const pnc::Vec2d dir_end(std::cos(theta_end), std::sin(theta_end));
-  // mid 仅保证位置经过，但切向不钉死为 start->end 弦向：弦向与两端航向差
-  // 过大时，钉死弦向会让曲线在 mid 附近强行扭向弦向、出现曲率尖峰。取
-  // 两端航向的角平分线（dir_start + dir_end，即航向中值：航向沿曲线近似
-  // 线性过渡时的自然中间方向），两段共用同一方向。两端航向接近反向时角
-  // 平分线退化（向量和过短、方向不稳定），回退弦向。
+  // mid 切向取两端航向的角平分线（两段共用，避免钉死弦向造成曲率尖峰）；
+  // 两端接近反向时角平分线退化，回退弦向。
   constexpr double kBisectMinLen = 0.2;  // |dir_start+dir_end|=2cos(dTheta/2)
   const pnc::Vec2d dir_sum = dir_start + dir_end;
   const double sum_len = dir_sum.Length();
@@ -2547,12 +2520,9 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
                              : pnc::Vec2d(-nrm.x(), -nrm.y());
   const pnc::Vec2d p_center = (p_start + p_end) * 0.5;
 
-  // 端点曲率（1/m，左转为正，与 PathPoint::kappa 同号）：起点取 planning
-  // 起点曲率，使借道轨迹与已经执行的上一帧轨迹曲率连续（转向不打阶跃）；
-  // 终点取借道参考线在投影点处的曲率，使与后面拼接的参考线点曲率连续。
-  // 端点曲率只作边界条件，夹到 ±0.2（约 5m 半径）防定位/拼接野值把曲线
-  // 带飞。mid 曲率取 0：沿弦向外推的 S 弯在拱顶处为拐点（五次多项式换道
-  // l(s) 的 l'' 在弧长中点恰为 0），两段在此共同取 0 即曲率连续。
+  // 端点曲率边界条件：起点取规划起点曲率（与上一帧轨迹连续）、终点取参考线
+  // 曲率（与拼接的参考线点连续）、mid 取 0（S 弯拱顶为拐点，两段共用即连续）。
+  // 起点/终点曲率夹到 ±0.2 防野值。
   constexpr double kMaxAnchorKappa = 0.2;
   constexpr double kappa_mid = 0.0;
   const double kappa_start = pnc::Clamp(
@@ -2560,20 +2530,12 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
   const double kappa_end = pnc::Clamp(
       end_point.kappa(), -kMaxAnchorKappa, kMaxAnchorKappa);
 
-  // 两段五次 Bezier 拼接（start->mid、mid->end）替代原来的两段二次
-  // Bezier：五次 Bezier 有 6 个控制点，恰好可由两端「位置 + 单位切向 +
-  // 曲率」唯一确定（G2 Hermite 插值）：
-  //   P0 = Q0,  P1 = Q0 + T0/5,  P2 = Q0 + 2·T0/5 + D0/20,
-  //   P5 = Q1,  P4 = Q1 - T1/5,  P3 = Q1 - 2·T1/5 + D1/20,
-  // 其中 T = a·u 为该端一阶导（a 为臂长，u 为单位切向），D = κ·a²·n 为该端
-  // 二阶导（n=(-u.y, u.x) 为 u 的左法向）。由此 B'(0)=a·u、B''(0)=κ·a²·n，
-  // 端点曲率 cross(B',B'')/|B'|³ = κ 精确成立；两段在 mid 共享切向
-  // dir_mid 与曲率 0，故整条借道曲线在 start/mid/end 处曲率均连续（G2），
-  // 而二次 Bezier 的曲率在端点只由控制点三角形面积决定、拼接点两侧独立，
-  // 天然会跳变。
-  // 臂长 a 取弦向在两端切向上的投影：两端切向与弦向一致时 a 即弦长（对应
-  // 五次 smoothstep 形状，实测也是峰值曲率最小的一档）；夹在 [0.7, 1.0]×
-  // 弦长 内，切向与弦向偏差大时避免控制点沿切向伸出过多导致过冲/打圈。
+  // 两段五次 Bezier（start->mid、mid->end）：6 个控制点由两端「位置+切向+
+  // 曲率」唯一确定（G2 Hermite）：
+  //   P0=Q0, P1=Q0+T0/5, P2=Q0+2·T0/5+D0/20,
+  //   P5=Q1, P4=Q1-T1/5, P3=Q1-2·T1/5+D1/20,
+  // T=a·u、D=κ·a²·n。端点曲率精确成立，两段在 mid 共享切向与曲率 0，故整条
+  // 曲线曲率连续（G2）。臂长 a 取弦向在切向上的投影并夹在 [0.7,1.0]×弦长。
   struct QuinticSegment {
     pnc::Vec2d c[6];  // P0..P5
   };
@@ -2635,11 +2597,8 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
     }
   };
 
-  // 按弧长等分自适应取点，每 0.5m 弧长 1 个点、至少 6 个（t 等分会因两段
-  // 曲线速度不均造成点距疏密不一）：先按全局参数 u 对两段曲线稠密采样、
-  // 用折线长近似弧长建弧长-参数表，再在 i/(N-1)*L 的等弧长目标处按表内
-  // 区间线性插值出 u 后求值。mid 外推量作为入参，便于逐点校验 box 间距后
-  // 迭代修正。返回曲线总弧长。
+  // 按弧长等分取点（0.5m/点、至少 6 点）：稠密采样建弧长-参数表后插值求值。
+  // mid 外推量作入参便于按间距迭代修正。返回曲线总弧长。
   pnc::Vec2d p_mid = p_center;
   auto build_curve = [&](const double mid_push,
                          std::vector<pnc::PathPoint>* const pts) {
@@ -2669,9 +2628,7 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
       prev = pos;
     }
     const double curve_len = arc_s.back();
-    // 自适应点数：每 0.5m 弧长 1 个点、至少 6 个点（5 段）。段数 =
-    // max(5, ceil(L/0.5m))，等弧长步长 = L/段数，恒 <= 0.5m；曲线短时靠
-    // 最少 6 点保证曲率/航向采样密度。
+    // 段数 = max(5, ceil(L/0.5m))，曲线短时靠最少 6 点保采样密度。
     constexpr double kPointSpacing = 0.5;  // m
     const int intervals =
         std::max(5, static_cast<int>(std::ceil(curve_len / kPointSpacing)));
@@ -2708,14 +2665,10 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
     return curve_len;
   };
 
-  // 自车 box 到待 borrow 目标 box 的净距：在自车 box 车体系下取纵向/横向
-  // 间隙（pnc::Box2d::ComputeLonLatGap，两车近似同向时 hypot(lon,lat) 即
-  // 两 box 的真实间距），并同时给出横向还需补足的间隙——把 mid 沿 out 外
-  // 推即可加大横向间隙，用于满足下游 MCTO 需要的 0.7m buffer（自车 box 始
-  // 终距目标 box 至少 0.7m）。
+  // 自车 box 到目标 box 的净距（车体系 lon/lat 合成），并给出横向需补足量，
+  // 用于满足下游 MCTO 需要的 0.7m buffer。
   constexpr double kBorrowBoxBuffer = 0.7;  // m，硬性下限
-  // 求解时按下限 + 余量来反解外推量：模型用刚性组合车 box（挂车未考虑铰接
-  // 摆动），实测余量既保证真车有余量，也不至于把曲率推大。
+  // 求解按“下限 + 余量”：模型为刚性组合车 box（未含挂车铰接摆动）。
   constexpr double kSolveBoxBuffer = kBorrowBoxBuffer + 0.6;  // m
   auto clearance_at = [&](const pnc::PathPoint& pp, const double buffer,
                           double* const lat_deficit) {
@@ -2737,27 +2690,19 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
     return std::hypot(lon_gap, lat_gap);
   };
 
-  // mid 横向外推量由“自车 box 到目标 box 至少 kBorrowBoxBuffer”这个硬约束
-  // 反解：外推量越小曲线曲率越小，下游纵向控制里按方向盘转角查表限速
-  // （forward_simulation_control 的 steer->v 表）给出的限速也越高，规划才
-  // 有速度与加速度余地；但外推不足又会让 13.5m 长的组合车在车头越过目标车
-  // 尾时贴得过近，所以取“刚好满足间距”的最小外推量。
-  // 注意自车是长组合车，车头先于轨迹点（拖拉机后轴）到达目标车侧方，必须
-  // 逐点按整条组合车 box 判定才能反映这件事。起始位姿不可改，轨迹首点
-  // （自车当前位姿）不参与判定。求解为“递增试探 + 二分收紧”，纯代数外推，
-  // 不含优化求解。
+  // mid 外推量由“自车 box 距目标 box ≥ kBorrowBoxBuffer”反解：外推越小曲率
+  // 越小（下游转角→限速表给的限速越高），但外推不足会让长组合车贴得过近，
+  // 故取刚好满足间距的最小值。逐点按整条组合车 box 判定（车头先于后轴参考点
+  // 到达目标侧方），首点不参与。递增试探 + 二分收紧，非优化求解。
   constexpr double kMaxMidPush = 3.0;     // mid 外推上限 (m)，防曲率过大
   constexpr double kClearanceTol = 0.02;  // 间距收敛容差 (m)
   constexpr int kMaxPushGrow = 5;         // 递增试探次数上限
   constexpr int kMaxPushBisect = 3;       // 二分收紧次数上限
   std::vector<pnc::PathPoint> curve_pts;
   std::vector<pnc::PathPoint> best_pts;
-  // 返回该外推量下的最大横向不足量（<= kClearanceTol 即处处满足 buffer）。
-  // 间距优先：外推量只由"自车 box 到目标 box 的间距"决定，曲率不作阻断（仅在
-  // 最终轨迹上统计、打印）。原因：借道段很短时（起终点仅十余米），一旦为了压曲率而少外推，
-  // 间距会被压到 0.2~0.3m，下游 MCTO 因贴得太近而"不敢起步"，前 0.3s 加速
-  // 度反而不足；宁可曲率大一些（借道车速本就 <3m/s，横向加速度仍很小），
-  // 也要先把间距留足。
+  // 返回该外推量下的最大横向不足量（<= kClearanceTol 即处处满足）。
+  // 间距优先：曲率不作阻断——借道段很短时压曲率会把间距压到 0.2~0.3m，导致
+  // 下游 MCTO 贴太近不敢起步。
   auto eval_push = [&](const double push, std::vector<pnc::PathPoint>* const pts) {
     build_curve(push, pts);
     double max_deficit = 0.0;
@@ -2819,15 +2764,15 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
   borrow_path->assign(curve_pts.begin(), curve_pts.end());
   const int bezier_pts = static_cast<int>(borrow_path->size());
 
-  // 拼接 end_point 沿前方的领航车目标车道轨迹点（s > end_s，最多 20 个），
-  // 位置/航向/曲率取参考线点，s 沿用整条轨迹的累计值。
+  // 拼接 end_point 沿前方的领航车目标车道轨迹点（s > end_s_b，最多 20 个），
+  // 位置/航向/曲率取参考线点，s 沿用整条轨迹的累计值。终点锚前移时从新锚点续接。
   constexpr int kLeaderTailPoints = 20;
   double last_x = borrow_path->back().x();
   double last_y = borrow_path->back().y();
   double cumulative_s = borrow_path->back().s();
   int appended = 0;
   for (const auto& ref_pt : leader_ref_line.reference_points()) {
-    if (ref_pt.s() <= end_s) {
+    if (ref_pt.s() <= end_s_b) {
       continue;
     }
     if (appended >= kLeaderTailPoints) {
@@ -2847,7 +2792,7 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
   }
 
   if (FLAGS_enable_eudm_debug_print) {
-    // 整条借道轨迹（曲线段 + 前方段）上自车 box 到目标 box 的最小间距。
+    // 整条轨迹上自车 box 到目标 box 的最小间距。
     double min_clearance = std::numeric_limits<double>::max();
     for (const auto& bp : *borrow_path) {
       double lat_deficit = 0.0;
@@ -2860,19 +2805,16 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
           << " leader_tail_pts=" << appended
           << " mid_push=" << mid_push << " curve_len=" << curve_len
           << " max_abs_kappa=" << max_abs_kappa
-          << " min_clearance=" << min_clearance;
-    // 输出曲线上的 5 个点（供 scripts/plot_borrow_trajectory.py 绘制）：
-    // start、A 段中点、mid、B 段中点、end，均落在曲线上；两段实际为五次
-    // Bezier（见上），脚本按二次 Bezier 连线即为该曲线的逼近。
+          << " min_clearance=" << min_clearance
+          << " seg2_end_ext=" << seg2_end_ext;
+    // 曲线上 5 个点（start/A 中点/mid/B 中点/end），供 plot 脚本逼近绘制。
     pnc::Vec2d a_half;
     pnc::Vec2d b_half;
     pnc::Vec2d dt1;
     pnc::Vec2d dt2;
     eval_global(0.25, &a_half, &dt1, &dt2);
     eval_global(0.75, &b_half, &dt1, &dt2);
-    // 缓存 5 控制点：PrepareBorrowTargetAndPath 复用 borrow_path_ 的后续帧据此
-    // 重打 BORROW_BEZIER 行（生成只发生一次，打印只出现在首帧，否则后续
-    // 轮转日志里 plot_borrow_trajectory.py 解析不到借道轨迹）。
+    // 缓存 5 点供复用帧重打 BORROW_BEZIER（日志轮转后脚本仍能解析）。
     borrow_bezier_pts_ = {p_start, a_half, p_mid, b_half, p_end};
     AINFO << "[EUDM/ForwardSim] BORROW_BEZIER "
           << p_start.x() << " " << p_start.y() << " "
@@ -2880,12 +2822,95 @@ bool ForwardSimulation::GenerateBorrowTrajectory(
           << p_mid.x() << " " << p_mid.y() << " "
           << b_half.x() << " " << b_half.y() << " "
           << p_end.x() << " " << p_end.y();
-    // 逐点打印借道轨迹（供 scripts/plot_borrow_trajectory.py 绘制）：
-    // 上面的 target= 摘要行作为一次生成的分组标记，以下每行一个轨迹点。
+    // 逐点打印（上方 target= 摘要行为分组标记）。
     for (const auto& bp : *borrow_path) {
       AINFO << "[EUDM/ForwardSim] BORROW_PATH " << bp.x() << " " << bp.y()
             << " " << bp.theta() << " " << bp.kappa() << " " << bp.s();
     }
+  }
+  return true;
+}
+
+// 把缓存的借道轨迹由"生成/上次变换时的坐标系"刚体变换到当帧坐标系。
+// 背景：planning 在 --use_utm_coordinate=false 下，每周期把所有输入按当帧定位位姿
+// 重新表达（坐标系原点 = 当帧定位位姿，见 PathPointPropagate），而 borrow_path_ 是
+// 跨 planning 周期复用的静态缓存，若不处理就会相对真实空间整体漂移（平移 v·Δt
+// 累积 + 航向旋转）。这里按"生成时位姿 → 当帧位姿"做一次刚体变换：x/y 平移 + 航向
+// 旋转，kappa 与 s 在刚体变换下不变，故轨迹形状完全保持。轨迹首点位于车身后方是
+// 正常的（与参考线向后延伸同理）：前向仿真起点取自车当前推演状态、PurePursuit 以
+// 自车位置找最近点预瞄、前车搜索用同一折线上的相对 s 差，都不依赖首点位置。
+// 返回 false 表示缓存不可用（位姿无效 / 单帧位移或航向跳变过大 / 目标车已明显移动），
+// 调用方应清空缓存重新生成。
+bool ForwardSimulation::PropagateBorrowPathToCurrentFrame() {
+  if (borrow_path_.empty()) {
+    return false;
+  }
+  // UTM 坐标下坐标全局一致，跨帧无需变换。
+  if (FLAGS_use_utm_coordinate) {
+    return true;
+  }
+  const pnc::LocalizePose cur_pose = pnc::TruckStateProvider::localize_pose();
+  if (!borrow_path_localize_pose_.is_valid || !cur_pose.is_valid) {
+    return false;
+  }
+  const double dx = cur_pose.x - borrow_path_localize_pose_.x;
+  const double dy = cur_pose.y - borrow_path_localize_pose_.y;
+  const double dxy = std::hypot(dx, dy);
+  const double dtheta = pnc::NormalizeAngle(cur_pose.heading -
+                                            borrow_path_localize_pose_.heading);
+  // 定位重置 / 回放跳帧：位移或航向跳变过大时纯刚体变换会失真，交给重生成。
+  constexpr double kMaxPropagateShift = 3.0;  // m，单帧允许的最大位移
+  constexpr double kMaxPropagateYaw = 0.35;   // rad，单帧允许的最大航向变化
+  if (dxy > kMaxPropagateShift || std::fabs(dtheta) > kMaxPropagateYaw) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] PropagateBorrowPath: drop cache, pose jump "
+            << "dxy=" << dxy << " dtheta=" << dtheta;
+    }
+    return false;
+  }
+  // 目标车 box 与轨迹同步变换到当帧坐标系后再比较位移，避免跨坐标系直接比较。
+  pnc::Box2d target_box_in_cur = borrow_path_target_box_;
+  if (borrow_path_target_box_.length() > 1e-6) {
+    pnc::PathPoint box_pt;
+    box_pt.set_x(borrow_path_target_box_.center().x());
+    box_pt.set_y(borrow_path_target_box_.center().y());
+    box_pt.set_theta(borrow_path_target_box_.heading());
+    pnc::PathPointPropagate(borrow_path_localize_pose_, cur_pose, &box_pt);
+    target_box_in_cur =
+        pnc::Box2d(box_pt.x(), box_pt.y(), box_pt.theta(),
+                   borrow_path_target_box_.length(),
+                   borrow_path_target_box_.width());
+    // 目标车已明显移动时，绕行几何不再成立（轨迹只保证绕开生成时的目标车位置）。
+    constexpr double kMaxTargetShift = 1.0;  // m
+    if (borrow_target_ != nullptr) {
+      const double target_shift =
+          (borrow_target_->bounding_box.center() - target_box_in_cur.center())
+              .Length();
+      if (target_shift > kMaxTargetShift) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] PropagateBorrowPath: drop cache, target "
+                << "moved " << target_shift << " target="
+                << borrow_target_->obst_id;
+        }
+        return false;
+      }
+    }
+  }
+  for (auto& pt : borrow_path_) {
+    pnc::PathPointPropagate(borrow_path_localize_pose_, cur_pose, &pt);
+  }
+  for (auto& v : borrow_bezier_pts_) {
+    double x = v.x();
+    double y = v.y();
+    pnc::PathPointPropagate(borrow_path_localize_pose_, cur_pose, &x, &y);
+    v = pnc::Vec2d(x, y);
+  }
+  // 基准位姿同步为当帧，避免下一帧重复叠加本次变换。
+  borrow_path_localize_pose_ = cur_pose;
+  borrow_path_target_box_ = target_box_in_cur;
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] PropagateBorrowPath: dxy=" << dxy
+          << " dtheta=" << dtheta << " pts=" << borrow_path_.size();
   }
   return true;
 }
@@ -2945,6 +2970,9 @@ bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
       }
       borrow_target_ = nullptr;
       borrow_target_id_.clear();
+      borrow_path_.clear();
+      borrow_bezier_pts_.clear();
+      borrow_lane_id_.clear();
       return false;
     }
     borrow_target_id_ = borrow_target_->obst_id;
@@ -3015,6 +3043,12 @@ bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
     // 并回领航车后方的车位空间；不满足（含领航失效/投影失败）则不触发
     // borrow，直接判该序列无效。
     if (borrow_lane_mod_ == 2) {
+      // 自车道场景（mod==2）只针对"静止"的待 borrow 车：目标车若还有速度
+      // （> 0.01 m/s），说明它在动、或会自行驶离，按静止车绕行会生成过时的
+      // 借道轨迹，直接判该序列无效。
+      borrow_target_ = nullptr;
+      borrow_target_id_.clear();
+      return false;
       const auto* lead = LeadVehicle::Instance();
       auto ego_lane_ref_line = frame->FindReferenceLineInfoById(ego_lane_id);
       pnc::SLPoint lead_sl;
@@ -3057,6 +3091,21 @@ bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
   // 清空），保证同一前向仿真序列各步的借道轨迹一致；生成失败则该序列无效，
   // 直接返回 false。要 borrow 的道由 DetermineBorrowSide 在本函数之前选出：
   // mod==1 为领航车所在车道，mod==2 为选出的邻道；选不出道同样视为失败。
+  //
+  // 复用前先做帧间坐标变换：坐标系原点每 planning 周期重建（--use_utm_coordinate
+  // =false），缓存的轨迹必须由"生成时/上次变换的位姿"刚体变换到当帧位姿，否则会
+  // 相对真实空间整体漂移。变换失败（位姿无效、跳变过大、目标车明显移动）则清空
+  // 缓存，走下面的重新生成。
+  if (!borrow_path_.empty() && !PropagateBorrowPathToCurrentFrame()) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] PrepareBorrowTargetAndPath: drop cached "
+            << "borrow_path (propagate failed)";
+    }
+    borrow_path_.clear();
+    borrow_bezier_pts_.clear();
+    borrow_path_localize_pose_ = pnc::LocalizePose();
+    borrow_path_target_box_ = pnc::Box2d();
+  }
   if ((borrow_lane_mod_ == 1 || borrow_lane_mod_ == 2) &&
       borrow_path_.empty()) {
     const std::string borrow_lane_id = DetermineBorrowSide(
@@ -3070,11 +3119,16 @@ bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
       }
       borrow_target_ = nullptr;
       borrow_target_id_.clear();
+      borrow_path_.clear();
+      borrow_bezier_pts_.clear();
       return false;
     }
     // 生成成功：记录 borrow 道 id，EgoAgentForwardSimForBorrow 各步侧向
     // 来车判定用。
     borrow_lane_id_ = borrow_lane_id;
+    // 记录轨迹所属坐标系与目标车 box 副本，供后续帧做帧间变换与失效判断。
+    borrow_path_localize_pose_ = pnc::TruckStateProvider::localize_pose();
+    borrow_path_target_box_ = borrow_target_->bounding_box;
   }
 
   // 调试打印与上面的主逻辑解耦：复用 borrow_path_ 的帧再按脚本的分组格式打
@@ -3120,6 +3174,8 @@ bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
     if (start_to_axle <= 0.0) {
       borrow_path_.clear();
       borrow_bezier_pts_.clear();
+      borrow_path_localize_pose_ = pnc::LocalizePose();
+      borrow_path_target_box_ = pnc::Box2d();
       borrow_lane_id_.clear();
       borrow_side_ = BorrowSide::kDirectlyBehind;
       if (FLAGS_enable_eudm_debug_print) {
@@ -3131,6 +3187,46 @@ bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
       borrow_target_ = nullptr;
       borrow_target_id_.clear();
       return false;
+    }
+  }
+  // 借道完成判定：自车已实际回到借道目标车道内（到该车道参考线的横向距离 < 0.3m 且
+  // 与参考线航向差 < 3°）时，借道目的已达成，清空借道状态并返回 false（本帧 BORROW
+  // 序列不再需要）。与差异 11 同一套清理字段，避免残留跨帧状态。
+  if (!borrow_lane_id_.empty()) {
+    auto borrow_finish_ref_line = frame->FindReferenceLineInfoById(borrow_lane_id_);
+    if (borrow_finish_ref_line != nullptr) {
+      const auto& borrow_finish_pts = borrow_finish_ref_line->reference_line().reference_points();
+      double finish_s = 0.0;
+      double finish_l = 0.0;
+      double finish_heading = 0.0;
+      const pnc::Vec2d finish_xy(plannig_start_point_.path_point().x(),
+                                 plannig_start_point_.path_point().y());
+      constexpr double kFinishLatThresh = 0.3;                // m
+      constexpr double kFinishHeadingThresh = 3.0 * M_PI / 180.0;  // rad
+      if (borrow_finish_pts.size() >= 2 &&
+          ProjectPointOnPath(borrow_finish_pts, finish_xy, &finish_s, &finish_l, &finish_heading)) {
+        const double finish_lat_err = std::fabs(finish_l);
+        const double finish_head_err = std::fabs(
+            pnc::NormalizeAngle(plannig_start_point_.path_point().theta() - finish_heading));
+        if (finish_lat_err < kFinishLatThresh && finish_head_err < kFinishHeadingThresh) {
+          const std::string finished_lane_id = borrow_lane_id_;
+          borrow_path_.clear();
+          borrow_bezier_pts_.clear();
+          borrow_path_localize_pose_ = pnc::LocalizePose();
+          borrow_path_target_box_ = pnc::Box2d();
+          borrow_lane_id_.clear();
+          borrow_side_ = BorrowSide::kDirectlyBehind;
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] PrepareBorrowTargetAndPath: borrow finished, "
+                  << "lane=" << finished_lane_id << " lat_err=" << finish_lat_err
+                  << " head_err=" << finish_head_err << " s=" << finish_s
+                  << " target=" << (borrow_target_ != nullptr ? borrow_target_->obst_id : std::string(""));
+          }
+          borrow_target_ = nullptr;
+          borrow_target_id_.clear();
+          return false;
+        }
+      }
     }
   }
   return true;

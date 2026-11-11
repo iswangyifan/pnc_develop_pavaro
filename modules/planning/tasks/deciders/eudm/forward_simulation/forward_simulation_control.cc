@@ -287,12 +287,19 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
 
   if (use_cacc) {
     constexpr double kTargetSpeedMargin = 1e-3;  // m/s，保证严格小于
+    // 编队限速引起的减速幅值上限 (m/s²)：acc_cap 是"一步降到 target_speed"所需的加
+    // 速度，自车明显快于 target_speed 时它是很强的减速，需先削顶再与 desired_acc 比较；
+    // 若先覆盖 desired_acc 再削顶，会把 CACC/IDM 自己算出的更强刹车需求抬回 -1。
+    constexpr double kTargetSpeedMaxDecel = -1.0;
     const double target_speed =
         PlatoonInstruction::Instance()->command().target_speed();
     if (target_speed > 0.0) {
-      const double acc_cap = (target_speed - kTargetSpeedMargin - v) / sim_dt;
+      double acc_cap = (target_speed - kTargetSpeedMargin - v) / sim_dt;
+      if (v > target_speed) {
+        acc_cap = std::max(acc_cap, kTargetSpeedMaxDecel);
+      }
       if (desired_acc > acc_cap) {
-        desired_acc = std::max(acc_cap, min_acc);
+        desired_acc = acc_cap;
       }
     }
   }
@@ -568,7 +575,7 @@ void ForwardSimulation::LimitLongitudinalControlEgo(double dt, double velocity, 
                                                  double min_acc) {
   // 静止目标被排除(变道脱出)时禁止加速:max_acc 置 0,速度只降不升。
   // 静止目标被排除(变道脱出)时:车速 <1m/s 允许起步加速,>=1m/s 后加速上限置 0(滑行,只降不升)。
-  const double max_acc = (merge_away_excluded_ && velocity >= 1.0) ? 0.0
+  const double max_acc = (merge_away_excluded_ && velocity >= 1.0) ? 0.02
                                                                    : pnc::TruckStateProvider::GetMaxAcceleration();
   const double max_jerk = FLAGS_longitudinal_jerk_upper_bound;
 
