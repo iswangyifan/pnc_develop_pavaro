@@ -60,11 +60,6 @@ struct PredictionObstacleEnrichmentOptions {
   // Crossing second gate: lateral closing toward ego.
   double crossing_min_lat_closing_mps = 0.3;
 
-  // Cut-in second gate: lateral closing toward ego, same-direction traffic.
-  double cut_in_min_lat_closing_mps = 0.01;
-  // Obstacle velocity along ego +x (absolute, not relative) must exceed this.
-  double cut_in_min_forward_speed_mps = 1.0;
-
   // Ego-frame constant-acceleration Kalman (p, v, a) per axis.
   // Position is the trusted measurement; radar velocity is gated + down-weighted.
   double kinematic_min_dt_sec = 1.0e-3;

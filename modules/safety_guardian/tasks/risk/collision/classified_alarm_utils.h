@@ -118,6 +118,19 @@ inline bool IsVru(const WorldModelObstacle& obstacle) {
   return IsVruType(obstacle.type);
 }
 
+// Bicycle / motorcycle / tricycle. Pedestrians and carts stay out.
+inline bool IsCyclist(const WorldModelObstacle& obstacle) {
+  using SubType = WorldModelObstacle::ObstacleSubType;
+  if (IsVehicleSubType(obstacle.sub_type) || !FitsVruSize(obstacle)) {
+    return false;
+  }
+  if (obstacle.sub_type == SubType::ST_MOTORCYCLE ||
+      obstacle.sub_type == SubType::ST_TRICYCLE) {
+    return true;
+  }
+  return obstacle.type == WorldModelObstacle::ObstacleType::BICYCLE;
+}
+
 inline double ObstacleSpeedMps(const WorldModelObstacle& obstacle) {
   return std::hypot(obstacle.vx, obstacle.vy);
 }
@@ -851,6 +864,33 @@ inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
   params->obstacle_collision = &config.prediction_obstacle_collision;
 }
 
+// Use only for severity grading, not warning eligibility: targets needing
+// 3..4 m/s^2 must still be observed/confirmed under the original entry rules.
+inline TtcAndDecelProximityParams WithPastLeadDecelThreshold(
+    const TtcAndDecelProximityParams& params,
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    const InputSnapshot& input,
+    const std::vector<WorldModelTrajectoryPoint>& path,
+    const EgoRegionMapConfig& config) {
+  auto adjusted = params;
+  if (config.front_driving_clamp_to_lead || obstacle.is_platoon_lead ||
+      !std::isfinite(config.front_driving_past_lead_decel_mps2) ||
+      config.front_driving_past_lead_decel_mps2 <=
+          params.hard_brake_decel_mps2) {
+    return adjusted;
+  }
+  double lead_rear_s = 0.0;
+  const double near_s = FrontObstacleNearSM(obstacle);
+  if (std::isfinite(near_s) && near_s < 1.0e8 &&
+      LeadRearPathS(input, ego, path, config.front_driving_lead_bound_margin_m,
+                    &lead_rear_s) &&
+      std::isfinite(lead_rear_s) && lead_rear_s < 1.0e8 &&
+      near_s > lead_rear_s + 1.0e-6) {
+    adjusted.hard_brake_decel_mps2 = config.front_driving_past_lead_decel_mps2;
+  }
+  return adjusted;
+}
+
 // Body-collision TTC trusted for severity upgrades: the main (PREDICTED) ego
 // trajectory hit at any TTC, the ego yaw-rate trajectory hit only within
 // collision.yaw_rate_upgrade_horizon_sec. collision_info filled outside the
@@ -954,7 +994,7 @@ inline bool HasIndependentForwardDecelRisk(
 inline RiskSeverity GradeTtcAndDecelProximity(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     double ego_front_offset_m, const TtcAndDecelProximityParams& params,
-    bool proximity_upgrade_exempt = false) {
+    bool proximity_upgrade_exempt = false, double* req_decel_mps2 = nullptr) {
   const bool inside_ds = BumperGapInsideSafetyDist(
       obstacle, ego, ego_front_offset_m, params,
       params.imminent_safety_distance_ratio);
@@ -978,6 +1018,7 @@ inline RiskSeverity GradeTtcAndDecelProximity(
   const bool has_req = ComputeGradeReqDecel(
       obstacle, ego, ego_front_offset_m, &req, params.safety_dist_speed_kph,
       params.safety_dist_m, params.decel_gain, params.response_time_sec);
+  if (req_decel_mps2 != nullptr && has_req) *req_decel_mps2 = req;
   const bool independent_decel =
       has_req && req_lateral_overlap && req >= params.hard_brake_decel_mps2;
   if (!inside_ds && !collision && !soft_near && !independent_decel) {
@@ -1287,10 +1328,9 @@ inline RiskDirection DirectionFromSides(bool left, bool right) {
 inline RiskDirection DirectionFromRegion(const WorldModelObstacle& obstacle) {
   const auto& region = obstacle.region;
   const bool left = region.ego_left_high_risk_area || region.ego_left_area ||
-                    region.left_crossing_area || region.left_front_cut_in_area;
+                    region.left_crossing_area;
   const bool right = region.ego_right_high_risk_area ||
-                     region.ego_right_area || region.right_crossing_area ||
-                     region.right_front_cut_in_area;
+                     region.ego_right_area || region.right_crossing_area;
   if (left || right) {
     return DirectionFromSides(left, right);
   }
@@ -1688,11 +1728,13 @@ inline void AppendClassifiedEvidenceWithSeverity(
   }
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
       type, stored, reason, direction, action, obstacle, ego);
-  if (grade_params != nullptr && obstacle != nullptr && ego != nullptr) {
-    if (auto* collision =
-            std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
+  if (auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
+    if (grade_params != nullptr && obstacle != nullptr && ego != nullptr) {
       StampForwardCollisionGrade(collision, *obstacle, *ego,
                                  ego_front_offset_m, *grade_params);
+    } else if (target_deceleration_mps2.has_value()) {
+      collision->req_decel_mps2 = *target_deceleration_mps2;
     }
   }
   ApplyRearFastAxisForbid(&evidence, forbid_left, forbid_right, allow_brake);

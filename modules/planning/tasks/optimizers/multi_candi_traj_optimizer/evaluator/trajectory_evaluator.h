@@ -45,6 +45,13 @@ class TrajectoryEvaluator {
   static double LeaveLeaderCost(Frame* frame, const std::string& candi_lane_id,
                                 const std::string& last_best_lane_id);
 
+  // 领航车没在变道、自车起点在领航车路径上：自车正跟着领航车走
+  static bool OnLeaderPath(Frame* frame,
+                           const std::vector<EvaluatorCandidate>& candidates);
+
+  // 候选既不是领航车线，也不在领航车所在车道
+  static bool LeavesLeader(Frame* frame, const std::string& candi_lane_id);
+
   double EvaluateSingleTrajectory(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,

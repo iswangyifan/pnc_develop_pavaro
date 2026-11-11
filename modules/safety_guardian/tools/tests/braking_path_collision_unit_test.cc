@@ -2,6 +2,7 @@
  * Copyright 2023 The DeepWay Authors. All Rights Reserved.
  *****************************************************************************/
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -43,8 +44,8 @@ SafetyGuardianConfig TestConfig() {
 }
 
 void InitFrame(Frame* frame, const SafetyGuardianConfig& config,
-               double speed = 10.0) {
-  frame->Init(381, 10.0, InputSnapshot{});
+               double speed = 10.0, double timestamp_sec = 10.0) {
+  frame->Init(381, timestamp_sec, InputSnapshot{});
   auto* ego = frame->mutable_ego_model();
   ego->has_state = true;
   ego->state.valid = true;
@@ -668,16 +669,370 @@ void TestBrakeReleaseSlew() {
   }
 }
 
+void InitAccelerationLimitedScene(Frame* frame,
+                                  const SafetyGuardianConfig& config,
+                                  double obstacle_x = 36.3,
+                                  double obstacle_y = -1.4,
+                                  double ay_limit = 1.5,
+                                  double timestamp_sec = 10.0) {
+  InitFrame(frame, config, 15.37, timestamp_sec);
+  auto* ego = frame->mutable_ego_model();
+  ego->has_chassis = true;
+  ego->chassis.valid = true;
+  ego->chassis.speed_mps = 15.37;
+  ego->capability_limits.max_lateral_acceleration_mps2 = ay_limit;
+  auto obstacle = Box(obstacle_x, obstacle_y);
+  obstacle.length = 0.8;
+  obstacle.width = 0.8;
+  frame->mutable_world_model()->processed_prediction_obstacles = {obstacle};
+  auto* free_l = &frame->mutable_safety_codriver_model()
+                      ->action_workspace.mutable_search_space()
+                      ->lateral_free_l;
+  free_l->lat_search_space = {{1.2, 1.4}};
+  AddFrontEvidence(frame, 1.9);
+}
+
+bool HasAccelerationLimitedCandidate(const Frame& frame) {
+  for (const auto& candidate :
+       frame.safety_codriver_model().lateral_escape_debug.candidates) {
+    if (candidate.candidate_id.find("AY_LIMITED:") == 0) return true;
+  }
+  return false;
+}
+
+void TestAccelerationLimitedGenerator() {
+  const auto config = TestConfig();
+  Frame frame;
+  InitAccelerationLimitedScene(&frame, config);
+  const auto& ego = frame.ego_model();
+  const auto geometry = ego.PredictedTrajectory().PathPointsAsTrajectory();
+  const auto original = PlanLateralEscapePathToTargetL(
+      frame.world_model(), ego, geometry, 1.2, config.lateral_escape, {}, 1.5);
+  const auto limited = PlanAccelerationLimitedEscapePathToTargetL(
+      frame.world_model(), ego, geometry, 1.2, config.lateral_escape, {}, 1.5);
+  Check(!original.reject_reason.empty() && original.max_frenet_ay_mps2 > 1.5,
+        "original fixed-duration path still rejects excessive ay");
+  Check(limited.reject_reason.empty() && limited.points.size() >= 2 &&
+            limited.stitch.acceleration_limited &&
+            limited.stitch.total_s_m > original.stitch.total_s_m &&
+            limited.max_frenet_ay_mps2 <= 1.5,
+        "fallback lengthens the maneuver without increasing the ay cap");
+  Check(std::abs(limited.target_l_m - 1.2) < 1e-9 &&
+            std::abs(limited.points.front().theta) < 1e-6,
+        "fallback preserves the terminal offset and initial heading");
+  auto short_config = config.lateral_escape;
+  short_config.max_consider_path_s_m = 25.0;
+  const auto impossible = PlanAccelerationLimitedEscapePathToTargetL(
+      frame.world_model(), ego, geometry, 1.2, short_config, {}, 1.5);
+  Check(!impossible.reject_reason.empty(),
+        "insufficient forward geometry cannot relax the acceleration cap");
+  for (double invalid : {0.0, -1.0, std::numeric_limits<double>::quiet_NaN()}) {
+    Check(!PlanAccelerationLimitedEscapePathToTargetL(
+               frame.world_model(), ego, geometry, 1.2, config.lateral_escape,
+               {}, invalid)
+               .reject_reason.empty(),
+          "fallback requires a finite positive cap");
+  }
+}
+
+void TestAccelerationLimitedFallbackAndContinuation() {
+  const auto config = TestConfig();
+  Frame frame;
+  InitAccelerationLimitedScene(&frame, config);
+  auto injector = Injector(config);
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  Check(task.Execute(&frame, &output), "acceleration-limited search executes");
+  const auto& debug = frame.safety_codriver_model().lateral_escape_debug;
+  const auto& selected =
+      frame.safety_codriver_model().action_workspace.selected_trajectory();
+  Check(
+      debug.admission.brake_check_valid && debug.admission.brake_has_collision,
+      "fallback requires proof that pure braking still collides");
+  Check(debug.candidates.size() >= 2 &&
+            debug.candidates.front().blocked_reason.find(
+                "lateral acceleration") != std::string::npos &&
+            HasAccelerationLimitedCandidate(frame),
+        "fallback is evaluated only after the original ay rejection");
+  if (!IsLateralEscapeType(selected.type)) {
+    std::cerr << "Fallback selection: " << selected.reason << '\n';
+    for (const auto& candidate : debug.candidates) {
+      std::cerr << candidate.candidate_id << ": " << candidate.blocked_reason
+                << " ay=" << candidate.max_lateral_acceleration_mps2 << '\n';
+    }
+  }
+  Check(selected.valid && IsLateralEscapeType(selected.type) &&
+            selected.stitch.acceleration_limited &&
+            selected.check.collision_free && selected.check.dynamics_valid &&
+            std::abs(selected.deceleration_mps2 - 5.0) < 1e-9,
+        "fallback selects a checked combined lateral/braking response");
+  bool has_stop = false;
+  for (const auto& point : selected.points) {
+    Check(point.v * point.v * std::abs(point.curvature) <= 1.5 + 1e-9,
+          "every published point stays below the unchanged ay cap");
+    has_stop = has_stop || point.v == 0.0;
+    if (point.relative_time < 0.5) {
+      Check(std::abs(point.v - 15.37) < 1e-9,
+            "published fallback preserves the brake response delay");
+    }
+  }
+  Check(has_stop && selected.horizon_sec >= 4.0,
+        "published fallback covers stopping and the full risk horizon");
+  CaptureFollowedEscapePath(injector->internal().get(), frame, selected);
+  Frame next;
+  InitAccelerationLimitedScene(&next, config, 36.3, -1.4, 1.5, 10.1);
+  next.set_sequence_num(382);
+  Check(task.Execute(&next, &output), "limited fallback continuation executes");
+  const auto& continued =
+      next.safety_codriver_model().action_workspace.selected_trajectory();
+  Check(IsLateralEscapeType(continued.type) &&
+            continued.stitch.acceleration_limited &&
+            continued.deceleration_mps2 >= 5.0 &&
+            HasAccelerationLimitedCandidate(next),
+        "continuation regenerates and revalidates the limited braking path");
+}
+
+void TestAccelerationLimitedResearchAfterSpaceChange() {
+  const auto config = TestConfig();
+  for (int scenario = 0; scenario < 6; ++scenario) {
+    auto injector = Injector(config);
+    TrajectorySearchTask task(injector);
+    GuardianOutput output;
+    Frame first;
+    InitAccelerationLimitedScene(&first, config);
+    Check(task.Execute(&first, &output), "initial limited escape executes");
+    const auto& initial =
+        first.safety_codriver_model().action_workspace.selected_trajectory();
+    Check(initial.stitch.acceleration_limited,
+          "space-change test starts from an admitted limited escape");
+    CaptureFollowedEscapePath(injector->internal().get(), first, initial);
+
+    Frame next;
+    InitAccelerationLimitedScene(&next, config, 36.3, -1.4, 1.5, 10.1);
+    next.set_sequence_num(382);
+    auto* model = next.mutable_safety_codriver_model();
+    auto* free_l =
+        &model->action_workspace.mutable_search_space()->lateral_free_l;
+    free_l->lat_search_space = {{1.4, 1.6}};
+    // Like replay frame 326: continuation is admitted even after the original
+    // front evidence drops to WARNING; the old l=1.2 target is out of space.
+    model->risk_ledger.mutable_evidences()->front().severity =
+        RiskSeverity::WARNING;
+    auto& obstacle =
+        next.mutable_world_model()->processed_prediction_obstacles.front();
+    if (scenario == 1) obstacle.x = 60.0;
+    if (scenario == 2) {
+      obstacle.is_static = false;
+      obstacle.collision_prediction_cached = false;
+    }
+    if (scenario == 3) {
+      next.mutable_ego_model()
+          ->capability_limits.max_lateral_acceleration_mps2 = 3.0;
+    }
+    if (scenario == 4) {
+      WorldModelLaneLine edge;
+      edge.type = "ROAD_BOUNDARY";
+      edge.points = {{10.0, 0.7}, {40.0, 0.7}};
+      next.mutable_world_model()->lane_lines = {edge};
+      next.mutable_world_model()->has_lane_lines = true;
+    }
+    if (scenario == 5) {
+      obstacle.x = 18.0;
+      obstacle.y = 0.0;
+      free_l->lat_search_space = {{0.1, 0.3}};
+    }
+    Check(task.Execute(&next, &output), "space-change continuation executes");
+    const auto& debug = next.safety_codriver_model().lateral_escape_debug;
+    const auto& selected =
+        next.safety_codriver_model().action_workspace.selected_trajectory();
+    if (scenario != 3 && scenario != 5) {
+      Check(debug.admission.reason.find(
+                "continuation fallback brake recheck: ") == 0,
+            "continuation obtains fresh braking evidence only after ay "
+            "rejection");
+    }
+    if (scenario == 0) {
+      Check(debug.admission.brake_check_valid &&
+                debug.admission.brake_has_collision,
+            "ay-rejected continuation rechecks pure braking in the current "
+            "frame");
+      Check(HasAccelerationLimitedCandidate(next) && selected.valid &&
+                selected.stitch.acceleration_limited &&
+                selected.type == ResponseTrajectoryType::LATERAL_LEFT &&
+                selected.current_target_l_m >= 1.4 &&
+                selected.current_target_l_m <= 1.6 &&
+                selected.deceleration_mps2 > 0.0,
+            "continuation re-searches a checked limited escape inside the new "
+            "space");
+      Check(std::abs(debug.admission.brake_deceleration_mps2 -
+                     selected.deceleration_mps2) < 1e-9,
+            "rechecked braking uses the same deceleration as the published "
+            "escape");
+      for (const auto& point : selected.points) {
+        Check(point.v * point.v * std::abs(point.curvature) <= 1.5 + 1e-9,
+              "space-change re-search keeps the unchanged published ay cap");
+      }
+    } else if (scenario == 1) {
+      Check(debug.admission.brake_check_valid &&
+                !debug.admission.brake_has_collision &&
+                !HasAccelerationLimitedCandidate(next) &&
+                selected.type == ResponseTrajectoryType::BRAKE,
+            "safe pure braking does not authorize a continuation fallback");
+    } else if (scenario == 2) {
+      Check(!debug.admission.brake_check_valid &&
+                !HasAccelerationLimitedCandidate(next) &&
+                selected.type == ResponseTrajectoryType::BRAKE,
+            "unknown pure braking does not authorize a continuation fallback");
+    } else if (scenario == 3) {
+      Check(!HasAccelerationLimitedCandidate(next) &&
+                !debug.admission.brake_check_valid,
+            "ordinary continuation success does not add a braking recheck");
+    } else if (scenario == 4) {
+      Check(debug.admission.brake_check_valid &&
+                debug.admission.brake_has_collision &&
+                HasAccelerationLimitedCandidate(next) &&
+                selected.type == ResponseTrajectoryType::BRAKE,
+            "continuation re-search cannot bypass the hard road boundary");
+    } else {
+      Check(!debug.admission.brake_check_valid &&
+                !HasAccelerationLimitedCandidate(next) &&
+                selected.type == ResponseTrajectoryType::BRAKE,
+            "non-ay continuation rejection does not add a braking recheck");
+    }
+  }
+}
+
+void TestAccelerationLimitedRearCollisionAndRightEscape() {
+  const auto config = TestConfig();
+  Frame frame;
+  InitAccelerationLimitedScene(&frame, config);
+  const auto& ego = frame.ego_model();
+  const auto plan = PlanAccelerationLimitedEscapePathToTargetL(
+      frame.world_model(), ego,
+      ego.PredictedTrajectory().PathPointsAsTrajectory(), 1.2,
+      config.lateral_escape, {}, 1.5);
+  auto rear = Box(-15.0, 1.2, false);
+  rear.collision_prediction_cached = true;
+  WorldModelObstacle::PredictionTrajectory prediction;
+  prediction.probability = 1.0;
+  for (int i = 0; i <= 50; ++i) {
+    WorldModelObstacle::TrajectoryPoint point;
+    point.relative_time = i * 0.1;
+    point.x = rear.x + 15.0 * point.relative_time;
+    point.y = rear.y;
+    prediction.points.push_back(point);
+  }
+  rear.collision_prediction_trajectories = {prediction};
+  frame.mutable_world_model()->processed_prediction_obstacles = {rear};
+  const auto brake = EvaluateBrakingPathCollision(frame, config, 5.0);
+  const auto escape = EvaluateBrakingEscapePathCollision(
+      frame, config, 5.0, EscapePointsToPath(plan.points));
+  Check(brake.valid && !brake.has_collision && escape.valid &&
+            escape.has_collision,
+        "rear targets excluded from front admission still reject escape paths");
+  frame.mutable_world_model()
+      ->processed_prediction_obstacles.front()
+      .collision_prediction_cached = false;
+  Check(!EvaluateBrakingEscapePathCollision(frame, config, 5.0,
+                                            EscapePointsToPath(plan.points))
+             .valid,
+        "unknown rear prediction cannot certify an escape path");
+
+  Frame right;
+  InitAccelerationLimitedScene(&right, config, 36.3, 1.4);
+  right.mutable_safety_codriver_model()
+      ->action_workspace.mutable_search_space()
+      ->lateral_free_l.lat_search_space = {{-1.4, -1.2}};
+  auto injector = Injector(config);
+  TrajectorySearchTask task(injector);
+  GuardianOutput output;
+  Check(task.Execute(&right, &output), "right-side fallback executes");
+  const auto& selected =
+      right.safety_codriver_model().action_workspace.selected_trajectory();
+  Check(selected.type == ResponseTrajectoryType::LATERAL_RIGHT &&
+            selected.stitch.acceleration_limited &&
+            HasAccelerationLimitedCandidate(right),
+        "the same acceleration-limited fallback supports the right side");
+}
+
+void TestAccelerationLimitedFallbackGatesAndRejections() {
+  const auto config = TestConfig();
+  for (int scenario = 0; scenario < 7; ++scenario) {
+    Frame frame;
+    InitAccelerationLimitedScene(&frame, config);
+    auto* world = frame.mutable_world_model();
+    auto* ego = frame.mutable_ego_model();
+    auto* free_l = &frame.mutable_safety_codriver_model()
+                        ->action_workspace.mutable_search_space()
+                        ->lateral_free_l;
+    if (scenario == 0) world->processed_prediction_obstacles.front().x = 60.0;
+    if (scenario == 1)
+      ego->capability_limits.max_lateral_acceleration_mps2 = 3.0;
+    if (scenario == 2) {
+      world->processed_prediction_obstacles.front().x = 18.0;
+      world->processed_prediction_obstacles.front().y = 0.0;
+      free_l->lat_search_space = {{0.1, 0.3}};
+    }
+    if (scenario == 3) {
+      world->processed_prediction_obstacles.front().x = 18.0;
+      world->processed_prediction_obstacles.front().y = 0.0;
+    }
+    if (scenario == 4) {
+      auto& obstacle = world->processed_prediction_obstacles.front();
+      obstacle.is_static = false;
+      obstacle.collision_prediction_cached = false;
+    }
+    if (scenario == 5) {
+      WorldModelLaneLine edge;
+      edge.type = "ROAD_BOUNDARY";
+      edge.points = {{10.0, 0.7}, {40.0, 0.7}};
+      world->lane_lines = {edge};
+      world->has_lane_lines = true;
+    }
+    if (scenario == 6) {
+      free_l->valid = false;
+      free_l->invalid_reason = "missing road geometry";
+    }
+    auto injector = Injector(config);
+    TrajectorySearchTask task(injector);
+    GuardianOutput output;
+    Check(task.Execute(&frame, &output), "fallback gate scenario executes");
+    const auto& selected =
+        frame.safety_codriver_model().action_workspace.selected_trajectory();
+    if (scenario == 0 || scenario == 1 || scenario == 2 || scenario == 4 ||
+        scenario == 6) {
+      Check(!HasAccelerationLimitedCandidate(frame),
+            "safe braking/original success/non-ay/unknown/invalid space skips "
+            "fallback");
+    } else {
+      Check(HasAccelerationLimitedCandidate(frame) &&
+                selected.type == ResponseTrajectoryType::BRAKE,
+            "a slower lateral path that still collides/crosses an edge stays "
+            "brake-only");
+    }
+  }
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+int main(int argc, char** argv) {
   using namespace deepway::safety_guardian;
   const std::string source_path = __FILE__;
   FLAGS_truck_config_file =
       source_path.substr(0, source_path.find_last_of('/')) +
       "/../../../configs/common/truck_config.pb.txt";
+  TestAccelerationLimitedGenerator();
+  TestAccelerationLimitedFallbackAndContinuation();
+  TestAccelerationLimitedResearchAfterSpaceChange();
+  TestAccelerationLimitedRearCollisionAndRightEscape();
+  TestAccelerationLimitedFallbackGatesAndRejections();
+  if (argc > 1 && std::string(argv[1]) == "--acceleration-limited-only") {
+    if (failures != 0) return 1;
+    std::cout << "acceleration-limited fallback tests passed\n";
+    return 0;
+  }
   TestDelayAndCommandMagnitude();
   TestBrakeCollisionAndLateCollision();
   TestPrimaryPathAndMissingCoverage();

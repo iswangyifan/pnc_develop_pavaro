@@ -136,8 +136,6 @@ export interface ObstacleRegionDebug {
   ego_right_high_risk_area?: boolean | null;
   left_crossing_area?: boolean | null;
   right_crossing_area?: boolean | null;
-  left_front_cut_in_area?: boolean | null;
-  right_front_cut_in_area?: boolean | null;
 }
 
 export type HistoryFitDebug = {
@@ -1147,6 +1145,63 @@ export interface TrailerProbeDebug {
   trailer_rear_m?: number | null;
 }
 
+/**
+ * Curve gate + planning-trajectory cross-check state for the predicted
+ * road-departure channel (mirrors `RoadDepartureDebug` in
+ * common/debug/road_departure_debug.h).
+ *
+ * The predicted channel extrapolates the yaw rate, so a curve entry can look
+ * like a departure while the main function is already steering back. These
+ * fields make the suppression / deferral decision explainable per frame.
+ */
+export interface RoadDepartureDebug {
+  gate_enabled?: boolean | null;
+  gate_active?: boolean | null;
+  radius_valid?: boolean | null;
+  radius_m?: number | null;
+  lane_id?: number | null;
+  has_lane_id?: boolean | null;
+  /** 1 lane center, 2 reference line, 3 right boundary, 4 left boundary,
+   *  5 4 s projected trajectory, 6 planning path curvature, 7 motion radius. */
+  geometry_source?: number | null;
+  /** +1 left turn, -1 right turn, 0 unknown / straight. */
+  inside_side?: number | null;
+  arming_sec?: number | null;
+  capped?: boolean | null;
+  cap_reason?: string | null;
+  leader_untrust_enabled?: boolean | null;
+  leader_untrust_side?: string | null;
+  leader_untrust_begin_m?: number | null;
+  leader_untrust_end_m?: number | null;
+  leader_untrust_beyond_m?: number | null;
+  leader_x_m?: number | null;
+  leader_y_m?: number | null;
+  leader_valid?: boolean | null;
+  geometry_untrusted?: boolean | null;
+  /** Planning-trajectory cross-check (dual-trajectory gate for ELKA). */
+  plan_cross_check_enabled?: boolean | null;
+  plan_available?: boolean | null;
+  /** true when the planning body reaches a boundary inside the IMMINENT window
+   *  (also true if unavailable, i.e. fail-safe). */
+  plan_risk?: boolean | null;
+  plan_ttc_sec?: number | null;
+  plan_exceed_m?: number | null;
+  plan_tracking_ok?: boolean | null;
+  plan_tracking_error_m?: number | null;
+  /** This frame was reported but held at WARNING because the plan looked safer. */
+  escalate_deferred?: boolean | null;
+  /** Escalation allowed but capped at IMMINENT (CRITICAL needs a plan hit). */
+  severity_capped_at_imminent?: boolean | null;
+  /** Yaw-rate channel of this frame, before any delay. */
+  predicted_hit?: boolean | null;
+  /** Earliest yaw-rate hit (>=1e9 = none, or found but outside the report window). */
+  predicted_ttc_sec?: number | null;
+  predicted_exceed_m?: number | null;
+  /** TTC that actually drove the severity (1e9 when the frame was delayed). */
+  predicted_escalation_ttc_sec?: number | null;
+  current_body_hit?: boolean | null;
+}
+
 export interface SafetyGuardianDebugFrame {
   schema: typeof DEBUG_FRAME_SCHEMA;
   frame_index: number;
@@ -1198,6 +1253,8 @@ export interface SafetyGuardianDebugFrame {
   safety_envelope_decision?: CapabilityLimitsDecisionDebug;
   scene_context?: DebugSceneContext;
   trailer_probe?: TrailerProbeDebug;
+  /** Curve gate + planning-trajectory cross-check for road departure. */
+  road_departure?: RoadDepartureDebug | null;
 }
 
 export interface LayerVisibility {

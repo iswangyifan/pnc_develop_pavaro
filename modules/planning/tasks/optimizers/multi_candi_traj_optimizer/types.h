@@ -109,6 +109,7 @@ struct ObstacleTreatment {
     kCrossing,
     kNoGeometry,
     kNewTrack,  // 刚出现的目标，远端冲突先观察
+    kStoppedInPath,  // 近停在种子路径上，种子停下前越不过它：停到其后方
   };
   // 纵向墙：能退到其车尾后则压在车尾，退不到则不再前进
   struct Lon {
@@ -195,6 +196,7 @@ struct ObstacleTreatment {
       case Reason::kCrossing: return "crossing";
       case Reason::kNoGeometry: return "no_geometry";
       case Reason::kNewTrack: return "new_track";
+      case Reason::kStoppedInPath: return "stopped_in_path";
     }
     return "?";
   }

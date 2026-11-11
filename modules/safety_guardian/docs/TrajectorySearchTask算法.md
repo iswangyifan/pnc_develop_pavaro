@@ -370,7 +370,7 @@ if b_l > 0 and v_lead > 0 and (T <= t_r or v_rel' <= 0 or (room > 0.1 and 2*room
   a_req  = v_ego_s² / (2 * s_stop)
 a_req *= decel_gain                               # lon_brake.decel_gain，默认 1.2；≤0 当 1.0；两分支都乘
 # 分支切换点两式相等，a_req 对 b_l 连续。s_brake_at_min 仍按当前状态 gap - d_s - t_r·v_rel ≤ 0.1 判定（与分支无关）
-gap    = FrontHardBrakeGapM               # 所有障碍轮廓顶点投影到自车轨迹，取最小 s − 自车前沿最大 s，不按 XY 距离预筛选；无可用轨迹用车身纵轴。预处理缓存，风险/制动/软 TTC 共用，不用未来重叠 path_s
+gap    = FrontHardBrakeGapM               # 轮廓角点加边上 0.5 m 采样，取 sqrt(s^2+l^2) 最小的点，间隙为该点 s − 自车前沿 s；无可用轨迹用车身纵轴。预处理缓存，风险/制动/软 TTC 共用，不用未来重叠 path_s
 
 # 仅智能刹命令
 a_max = 车辆制动能力幅值（无效时回退 5）

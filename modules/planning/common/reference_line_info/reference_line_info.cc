@@ -4,6 +4,7 @@
 
 #include "common/reference_line_info/reference_line_info.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "common/logger.h"
@@ -367,6 +368,8 @@ bool ReferenceLineInfo::CombinePathAndSpeedProfile(
     return false;
   }
 
+  const bool path_by_step =
+      IsPathAlignedWithSpeed(path_data_.planned_path(), speed_data_);
   for (double cur_rel_time = 0.0;
        cur_rel_time < speed_data_.TotalTime() + pnc::kMathEpsilon;) {
     pnc::SpeedPoint speed_point;
@@ -382,6 +385,10 @@ bool ReferenceLineInfo::CombinePathAndSpeedProfile(
     if (!path_data_.GetPathPointByS(speed_point.s(), &path_point)) {
       return false;
     }
+    if (path_by_step) {
+      KeepStationarySteer(path_data_.planned_path(), speed_data_, cur_rel_time,
+                          &path_point);
+    }
     path_point.set_s(speed_point.s() + start_s);
     pnc::TrajectoryPoint trajectory_point;
     trajectory_point.mutable_path_point()->CopyFrom(path_point);
@@ -394,6 +401,44 @@ bool ReferenceLineInfo::CombinePathAndSpeedProfile(
                                                   : kSparseTimeResolution);
   }
   return true;
+}
+
+bool ReferenceLineInfo::IsPathAlignedWithSpeed(
+    const std::vector<pnc::PathPoint>& path, const SpeedData& speed) {
+  constexpr double kSEpsilon = 1e-6;
+  if (path.size() < 2 || path.size() != speed.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < path.size(); ++i) {
+    if (std::fabs(path[i].s() - speed[i].s()) > kSEpsilon) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void ReferenceLineInfo::KeepStationarySteer(
+    const std::vector<pnc::PathPoint>& path, const SpeedData& speed,
+    const double t, pnc::PathPoint* const path_point) {
+  constexpr double kStationaryDs = 1e-3;  // m
+  const auto it = std::upper_bound(
+      speed.begin(), speed.end(), t,
+      [](const double t, const pnc::SpeedPoint& p) { return t < p.t(); });
+  if (it == speed.begin() || it == speed.end()) {
+    return;
+  }
+  const size_t i = static_cast<size_t>(std::distance(speed.begin(), it)) - 1;
+  // 本段或上一段车没动，s 查不准，按时间取
+  const bool stationary =
+      path[i + 1].s() - path[i].s() < kStationaryDs ||
+      (i > 0 && path[i].s() - path[i - 1].s() < kStationaryDs);
+  if (!stationary) {
+    return;
+  }
+  const double dt = speed[i + 1].t() - speed[i].t();
+  const double r = dt > pnc::kMathEpsilon ? (t - speed[i].t()) / dt : 0.0;
+  path_point->set_kappa(path[i].kappa() +
+                        r * (path[i + 1].kappa() - path[i].kappa()));
 }
 
 void ReferenceLineInfo::set_trajectory(

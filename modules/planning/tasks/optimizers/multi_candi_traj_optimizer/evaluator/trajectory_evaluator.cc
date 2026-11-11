@@ -46,6 +46,12 @@ int TrajectoryEvaluator::Evaluate(
     std::vector<EvaluatorCandidate>* const candidates) {
   int best_index = -1;
   double min_cost = std::numeric_limits<double>::max();
+  // 跟着领航车走时，领航车线候选可用就不去别的车道：被加塞车挡住时别的车道
+  // Progress 大得多，会回原车道（L4-43068）
+  const bool on_leader_path = OnLeaderPath(frame, *candidates);
+  bool leader_line_valid = false;
+  int kept_index = -1;
+  double kept_cost = std::numeric_limits<double>::max();
 
   double evaluate_start_time = pnc::Time::WallNowInSeconds();
 
@@ -92,6 +98,23 @@ int TrajectoryEvaluator::Evaluate(
       min_cost = cost;
       best_index = static_cast<int>(i);
     }
+    if (on_leader_path && !LeavesLeader(frame, candidates->at(i).lane_id)) {
+      leader_line_valid =
+          leader_line_valid ||
+          candidates->at(i).lane_id ==
+              frame->GetPlatoonLeaderReferenceLineInfo()->path_id();
+      if (cost < kept_cost) {
+        kept_cost = cost;
+        kept_index = static_cast<int>(i);
+      }
+    }
+  }
+  if (leader_line_valid && kept_index != best_index) {
+    ADEBUG << "Lane " << candidates->at(best_index).lane_id
+           << " leaves the leader path, keep lane "
+           << candidates->at(kept_index).lane_id;
+    best_index = kept_index;
+    min_cost = kept_cost;
   }
   if (best_index != -1) {
     ADEBUG << "Best lane_id: " << candidates->at(best_index).lane_id
@@ -853,6 +876,33 @@ double TrajectoryEvaluator::LeaveLeaderCost(
   return last_best_lane_id == leader_id && candi_lane_id != leader_id
              ? kMargin
              : 0.0;
+}
+
+bool TrajectoryEvaluator::OnLeaderPath(
+    Frame* const frame, const std::vector<EvaluatorCandidate>& candidates) {
+  const auto* lead = LeadVehicle::Instance();
+  const auto leader_info =
+      frame == nullptr ? nullptr : frame->GetPlatoonLeaderReferenceLineInfo();
+  if (leader_info == nullptr || lead == nullptr || !lead->is_valided() ||
+      lead->is_lane_change() || candidates.empty() ||
+      candidates.front().states.empty()) {
+    return false;
+  }
+  // 起点离领航车线不超过此值即在领航车路径上，与编队跟随代价同一门槛
+  constexpr double kOnPathL = 1.5;  // m
+  // 各候选起点相同
+  const State& start = candidates.front().states.front();
+  pnc::SLPoint sl;
+  return leader_info->reference_line().XYToSL(pnc::Vec2d(start(0), start(1)),
+                                              &sl) &&
+         std::abs(sl.l()) <= kOnPathL;
+}
+
+bool TrajectoryEvaluator::LeavesLeader(Frame* const frame,
+                                       const std::string& candi_lane_id) {
+  return candi_lane_id !=
+             frame->GetPlatoonLeaderReferenceLineInfo()->path_id() &&
+         candi_lane_id != LeadVehicle::Instance()->lane_id();
 }
 
 double TrajectoryEvaluator::ComputePlatoonFollowCost(

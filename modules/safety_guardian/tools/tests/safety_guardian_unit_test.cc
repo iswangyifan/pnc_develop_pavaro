@@ -19,6 +19,7 @@
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
+#include "common/ego/trailer_signal_resolver.h"
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "common/geometry/collision_buffer.h"
@@ -2128,6 +2129,8 @@ void TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle() {
   input.chassis_snapshot.mutable_vehicle_speed_info()->set_isvalid(true);
   input.chassis_snapshot.mutable_vehicle_body_info()->set_is_trailer_jointed(
       true);
+  input.chassis_snapshot.mutable_steer_info()->set_steer_angle_isvalid(true);
+  input.chassis_snapshot.mutable_steer_info()->set_steer_angle_actual(0.2);
   input.trailer_detection.received = true;
   input.trailer_detection.last_receive_time_sec = 10.0;
   input.trailer_detection_snapshot.set_valid(true);
@@ -2213,6 +2216,17 @@ void TestWorldModelAndPrimaryDriverCarryTrailerStateAndAngle() {
     ExpectNear(geom::NormalizeAngle(occ.theta - occ.trailer_heading), -0.3,
                1.0e-9,
                "occupancy articulation from detection, not planning theta_sub");
+  }
+  ExpectTrue(ego_model.HasYawRatePredictedTrajectory(),
+             "yaw-rate trajectory should be built");
+  if (ego_model.HasYawRatePredictedTrajectory() &&
+      !ego_model.YawRatePredictedTrajectory().trajectory_samples.empty()) {
+    const auto& yaw =
+        ego_model.YawRatePredictedTrajectory().trajectory_samples.front();
+    ExpectTrue(yaw.trailer_valid, "yaw-rate trailer sample");
+    ExpectNear(yaw.theta, 0.0, 1.0e-9, "yaw-rate t=0 tractor heading");
+    ExpectNear(yaw.trailer_heading, 0.3, 1.0e-6,
+               "yaw-rate trailer starts from the same articulation");
   }
 }
 
@@ -2976,6 +2990,120 @@ void TestWorldModelTaskConsumesPredictionOccFusionStates() {
              "WorldModelTask OCC under HNP_REJECT");
   ExpectTrue(reject_frame.world_model().occ_polygons.size() == 4,
              "HNP!=CONTROL: lead message_source 1/2 also enter OCC");
+}
+
+void TestWorldModelTaskHoldsOccGuardrailTwoFrames() {
+  WorldModelTask task(MakeInjector());
+  GuardianOutput output;
+  const auto add_guardrail = [](InputSnapshot* input, double x0, double y) {
+    auto* obstacle = input->prediction_snapshot.add_prediction_obstacle()
+                         ->mutable_perception_obstacle();
+    obstacle->set_id(28);
+    obstacle->set_fusion_state(8);
+    obstacle->set_type(pnc::PerceptionObstacle::BARRIER);
+    obstacle->set_sub_type(pnc::PerceptionObstacle::ST_BARRIER);
+    obstacle->set_length(0.0);
+    obstacle->set_width(0.0);
+    const auto add_point = [obstacle](double x, double y_point) {
+      auto* point = obstacle->add_polygon_point();
+      point->set_x(x);
+      point->set_y(y_point);
+    };
+    add_point(x0, y);
+    add_point(x0 + 4.0, y);
+  };
+  const auto prime = [](InputSnapshot* input, double time_sec, double world_x) {
+    input->localization = {true, time_sec};
+    input->localization_snapshot.mutable_header()->set_timestamp_sec(time_sec);
+    input->localization_snapshot.mutable_position()->set_x(world_x);
+    input->prediction.received = true;
+    input->prediction.last_receive_time_sec = time_sec;
+    input->prediction_snapshot.mutable_header()->set_timestamp_sec(time_sec);
+  };
+
+  InputSnapshot first;
+  prime(&first, 10.0, 0.0);
+  add_guardrail(&first, 10.0, -3.0);
+  Frame frame1;
+  frame1.Init(1, 10.0, first);
+  ExpectTrue(task.Execute(&frame1, &output), "guardrail frame Execute");
+  ExpectTrue(frame1.world_model().occ_polygons.size() == 1,
+             "observed guardrail is kept");
+
+  InputSnapshot missing;
+  prime(&missing, 10.1, 2.0);
+  Frame frame2;
+  frame2.Init(2, 10.1, missing);
+  ExpectTrue(task.Execute(&frame2, &output), "missing guardrail frame Execute");
+  ExpectTrue(frame2.world_model().occ_polygons.size() == 1,
+             "one missing frame reuses the previous guardrail");
+  if (!frame2.world_model().occ_polygons.empty()) {
+    const auto& polygon = frame2.world_model().occ_polygons.front();
+    ExpectTrue(polygon.sub_type == 28, "held polygon stays a guardrail");
+    ExpectTrue(polygon.points.size() == 2, "held guardrail keeps both points");
+    if (polygon.points.size() == 2) {
+      ExpectNear(polygon.points[0].x, 8.0, 1.0e-6,
+                 "held guardrail shifts with ego motion");
+      ExpectNear(polygon.points[0].y, -3.0, 1.0e-6,
+                 "held guardrail keeps lateral position");
+      ExpectNear(polygon.points[1].x, 12.0, 1.0e-6,
+                 "held guardrail far point shifts with ego motion");
+    }
+  }
+
+  InputSnapshot still_missing;
+  prime(&still_missing, 10.2, 4.0);
+  Frame frame3;
+  frame3.Init(3, 10.2, still_missing);
+  ExpectTrue(task.Execute(&frame3, &output), "second missing frame Execute");
+  ExpectTrue(frame3.world_model().occ_polygons.size() == 1,
+             "a second missing frame still reuses the observed guardrail");
+  if (!frame3.world_model().occ_polygons.empty() &&
+      frame3.world_model().occ_polygons.front().points.size() == 2) {
+    const auto& points = frame3.world_model().occ_polygons.front().points;
+    ExpectNear(points[0].x, 6.0, 1.0e-6,
+               "second hold transforms from the original observation pose");
+    ExpectNear(points[0].y, -3.0, 1.0e-6,
+               "second hold keeps lateral position");
+    ExpectNear(points[1].x, 10.0, 1.0e-6,
+               "second hold far point follows ego motion");
+  }
+
+  InputSnapshot third_missing;
+  prime(&third_missing, 10.3, 6.0);
+  Frame frame4;
+  frame4.Init(4, 10.3, third_missing);
+  ExpectTrue(task.Execute(&frame4, &output), "third missing frame Execute");
+  ExpectTrue(frame4.world_model().occ_polygons.empty(),
+             "a third missing frame drops the held guardrail");
+
+  InputSnapshot fresh;
+  prime(&fresh, 10.4, 8.0);
+  add_guardrail(&fresh, 5.0, -2.5);
+  Frame frame5;
+  frame5.Init(5, 10.4, fresh);
+  ExpectTrue(task.Execute(&frame5, &output), "new guardrail frame Execute");
+  ExpectTrue(frame5.world_model().occ_polygons.size() == 1,
+             "a new guardrail replaces the hold");
+  if (!frame5.world_model().occ_polygons.empty() &&
+      frame5.world_model().occ_polygons.front().points.size() == 2) {
+    ExpectNear(frame5.world_model().occ_polygons.front().points[0].x, 5.0,
+               1.0e-6, "new guardrail is used as published");
+    ExpectNear(frame5.world_model().occ_polygons.front().points[0].y, -2.5,
+               1.0e-6, "new guardrail lateral position");
+  }
+
+  for (int miss = 1; miss <= 2; ++miss) {
+    InputSnapshot next_missing;
+    const double time_sec = 10.4 + 0.1 * miss;
+    prime(&next_missing, time_sec, 8.0 + 2.0 * miss);
+    Frame held_frame;
+    held_frame.Init(5 + miss, time_sec, next_missing);
+    ExpectTrue(task.Execute(&held_frame, &output),
+               "missing frame after a new observation Execute");
+    ExpectTrue(held_frame.world_model().occ_polygons.size() == 1,
+               "a new observation resets the two-frame hold budget");
+  }
 }
 
 void TestWorldModelTaskPreservesPredictionObstacleTrackingCount() {
@@ -5308,11 +5436,104 @@ void TestTrailerAngleRejectsJumpToZeroWithSticky() {
              "sticky holds prior articulation");
 }
 
+WorldModelHistoryTrajectory MakeLongEgoHistoryForTrailer() {
+  WorldModelHistoryTrajectory history;
+  history.valid = true;
+  history.id = 0;
+  // Need path_length >= 2 * hitch_to_trailer_axle (default 9 → 18m).
+  const double step = 2.0;
+  const int n = 12;
+  double x = 0.0;
+  for (int i = 0; i < n; ++i) {
+    WorldModelHistoryPoint pt;
+    pt.timestamp = 10.0 + 0.2 * i;
+    pt.x = x;
+    pt.y = 0.0;
+    pt.theta = 0.0;
+    pt.s = x;
+    pt.v = 5.0;
+    history.points.push_back(pt);
+    x += step;
+  }
+  return history;
+}
+
+void TestTrailerAngleSourceDetectionSkipsHistory() {
+  TrailerCollisionConfig trailer;
+  trailer.enabled = true;
+  trailer.angle_source = TrailerAngleSourceMode::kDetection;
+
+  InputSnapshot input;
+  input.trailer_detection.received = true;
+  input.trailer_detection.last_receive_time_sec = 10.0;
+  input.trailer_detection_snapshot.set_valid(true);
+  input.trailer_detection_snapshot.set_theta(0.20);
+
+  EgoModel ego;
+  ego.has_state = true;
+  ego.state.valid = true;
+  ego.state.loc_heading = 0.0;
+  ego.state.world_heading = 0.0;
+
+  TrailerAngleStickyState sticky;
+  const auto history = MakeLongEgoHistoryForTrailer();
+  const TrailerAngleResult angle =
+      ResolveTrailerAngle(input, ego, trailer, true, 10.0, 1.0, history,
+                          &sticky);
+  ExpectTrue(angle.source == "detection",
+             "detection mode uses lidar theta");
+  ExpectNear(angle.articulation_rad, 0.20, 1.0e-6,
+             "detection mode articulation matches theta");
+}
+
+void TestTrailerAngleSourceHistoryIgnoresDetection() {
+  TrailerCollisionConfig trailer;
+  trailer.enabled = true;
+  trailer.angle_source = TrailerAngleSourceMode::kHistory;
+  trailer.hitch_to_trailer_axle_m = 9.0;
+  trailer.tractor_rear_axle_to_hitch_m = 0.3;
+
+  InputSnapshot input;
+  input.trailer_detection.received = true;
+  input.trailer_detection.last_receive_time_sec = 10.0;
+  input.trailer_detection_snapshot.set_valid(true);
+  // Distinct from history result so a wrong mode would latch 0.25.
+  input.trailer_detection_snapshot.set_theta(0.25);
+
+  EgoModel ego;
+  ego.has_state = true;
+  ego.state.valid = true;
+  ego.state.loc_heading = 0.0;
+  ego.state.world_heading = 0.0;
+
+  // Seed sticky so history integrate starts from a non-zero articulation;
+  // straight history then keeps that seed → history source with ~seed angle.
+  TrailerAngleStickyState sticky;
+  sticky.valid = true;
+  sticky.articulation_rad = -0.15;
+  sticky.timestamp_sec = 9.0;  // older than hold window
+
+  const auto history = MakeLongEgoHistoryForTrailer();
+  const TrailerAngleResult angle =
+      ResolveTrailerAngle(input, ego, trailer, true, 10.0, 1.0, history,
+                          &sticky);
+  ExpectTrue(angle.source == "history",
+             "history mode ignores lidar detection");
+  ExpectTrue(std::abs(angle.articulation_rad - 0.25) > 1.0e-3,
+             "history mode must not adopt detection theta");
+  ExpectTrue(angle.detection_valid,
+             "detection still recorded for probe when unused");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main(int argc, char** argv) {
+  if (argc > 1 && std::string(argv[1]) == "--occ-guardrail-hold-only") {
+    deepway::safety_guardian::TestWorldModelTaskHoldsOccGuardrailTwoFrames();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   if (argc > 1 && std::string(argv[1]) == "--collision-query-only") {
     deepway::safety_guardian::TestGeometryPolygonOverlap();
     deepway::safety_guardian::TestCollisionQueryRefinesFirstFrontContact();
@@ -5378,6 +5599,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestWorldModelTaskRecordsEgoAndLeadHistoryPaths();
   deepway::safety_guardian::TestWorldModelTaskMergesOccObstacleVelocity();
   deepway::safety_guardian::TestWorldModelTaskConsumesPredictionOccFusionStates();
+  deepway::safety_guardian::TestWorldModelTaskHoldsOccGuardrailTwoFrames();
   deepway::safety_guardian::TestWorldModelTaskPreservesPredictionObstacleTrackingCount();
   deepway::safety_guardian::TestWorldModelTaskMixesVirtualIntoProcessTasks();
   deepway::safety_guardian::TestPredictionFutureBodyOverlapIsImminent();
@@ -5426,6 +5648,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestDebugFrameSplitsComputedAndPublishedAlarms();
   deepway::safety_guardian::TestTrailerPresentLengthAndAngleFromHmiAndDetection();
   deepway::safety_guardian::TestTrailerAngleRejectsJumpToZeroWithSticky();
+  deepway::safety_guardian::TestTrailerAngleSourceDetectionSkipsHistory();
+  deepway::safety_guardian::TestTrailerAngleSourceHistoryIgnoresDetection();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures

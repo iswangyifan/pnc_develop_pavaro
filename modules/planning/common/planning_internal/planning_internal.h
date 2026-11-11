@@ -43,7 +43,7 @@ class PlanningInternal {
     return publishable_trajectory_;
   }
 
-  const pnc::Debug debug_info() const {
+  const pnc::Debug& debug_info() const {
     return debug_info_;
   }
 

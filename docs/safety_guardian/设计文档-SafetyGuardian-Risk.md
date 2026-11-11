@@ -146,7 +146,7 @@ SearchSpace **不直接用** `HighestSeverityEvidence`：它另有 primary 门�
 | 目标 | lead topic 指定前车（或软门控下唯一一台） |
 | 同向 | `platoon.same_direction_heading_deg`（默认 **60°**）；过门后再评估 |
 | 报警 | 走廊 **TTC 只报警**（TTC\<**3.0**）。重叠 TTC\<3.0 可 WARN。同向 ≤60° 后通常在走廊；`Assess` 仍可能 `crossing_hit`，产品不测横穿 |
-| 制动 | `inside_ds`（gap `< d_s`，表 − **0.5 m**）或 `required_decel`（走廊：横向重叠+req≥3，不要求 TTC）。重叠 IMM 加码：TTC≤**2.0** / gap / req。无固定 bumper 近距 |
+| 制动 | `inside_ds`（走廊 ∧ 横向对上 ∧ gap `< d_s`，表 − **0.5 m**）或 `required_decel`（走廊：横向重叠+req≥3，不要求 TTC）。重叠 IMM 加码：TTC≤**2.0** / gap / req。无固定 bumper 近距门 |
 | 自车车速 | 须 **> 0.2 m/s**；停车 / 蠕行清零连续帧且不报 |
 | 闩锁 | `platoon.consecutive_frames`（**2**） |
 | HMI | `front_veh_collision_warn` + `front_warn`（只置位，不清 OD-FCW） |
@@ -162,13 +162,13 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 
 | 类型 | 账本 severity | 说明 |
 |---|---|---|
-| 后向快速接近 | WARNING 前提（偏离+同侧+间隙 TTC）；证据当前固定 WARNING（`imminent_ttc_coll=2.0` 保留） | 当前不当 primary；不禁刹；只禁变道侧；仍可投约束票 |
+| 后向快速接近 | 车辆或骑行人；偏离+同侧+间隙 TTC；证据固定 WARNING | 当前不当 primary；不禁刹；只禁变道侧；HMI 点左右灯 |
 | 前盲区 | **WARNING + 默认禁轴** | 写账本但不当 primary；Action 开盒看不到它 |
-| 侧向挤压 | Task 内自分级（横穿/纵向远离仅抑制 soft/gap/coll/fit；WARNING：软横 TTC≤3s，或走廊 ContourGap∈[0,**0.7**] 且慢离（车身±同宽前向高危延伸）；可选 OR〔`presence_intent_or_enabled`，**默认关**〕：同 ID 高危停留＞**5s**，或 自车/领航灯/领航机动 + 同侧高危；IMMINENT：侧碰 TTC 达门限且 `SideGapM`<**0.7**，或 **车身** ContourGap∈[0,**0.50**]（不延伸前向走廊），或 `fit_closing`〔侧碰 TTC<2s、`SideGapM`<1.5、有效 Frenet `l_dot` 朝自车≥**0.7m/s** 连续**3**帧〕；默认 Frenet `SL_l_dot`） | 写入 `SIDE_SQUEEZE`；禁命中侧；WARNING 仅告警，IMMINENT+ 才可准入横向搜索；NOT_LEFT / NOT_RIGHT 是禁行侧，不是转向命令 |
-| 侧向 VRU | Task 内自分级（高风险带=WARNING；IMM 走间隙或碰 TTC）。当前 conf **`upgrade_enabled=true`**；越过车头/车尾且纵向间隙张开 &gt;`min_lon_departing_mps`（默认 0.5 m/s）时最高 WARNING | 同上 |
-| 前车 / 前 VRU | `GradeTtcAndDecelProximity` | 灯连续 **2** 帧。走廊/横穿 **TTC 只报警**。制动：独立 `inside_ds`（gap`<d_s`）或 `required_decel`（走廊不要求 TTC；横穿还要碰撞 TTC\<报警门限）。重叠：非走廊非横穿 + 车头碰 TTC&lt;报警门限 可 WARN，IMM 加码才制动。前车/前 VRU 均无固定 bumper 近距。前车 `dist=60`/`imminent_ttc=2.0`；前 VRU 横穿无航向门、不排除对向，`dist=25`/`imminent_ttc=2.0`；`hard_brake=3` |
-| **编队 lead FCW** | `GradeTtcAndDecelProximity` | 先同向再 `AssessFrontVehicleRisk`。走廊 TTC 只报警（`warning_ttc=3.0`）。产品不测横穿（`crossing_hit` 代码仍会算）。制动：`inside_ds` / 走廊 `required_decel` / 重叠 IMM 加码。无固定 bumper 近距，`d_s−0.5`，`dist=40`，`imminent_ttc=2.0`，融合帽豁免 |
-| **逆行** | `GradeTtcAndDecelProximity` | HMI 靠拦截闩锁；`ttc_sec=3.0`；真实对向用 `risk.oncoming_imminent_ttc_sec`（2.5），不套跟车减速度；`hard_brake=3`/`dist=40`/`imminent_ttc=2.5`。当前 conf **`upgrade_enabled=false`**（只 WARNING） |
+| 侧向挤压 | Task 内自分级（横穿/纵向远离仅抑制 soft/gap/coll/fit；WARNING：软横 TTC≤3s，或走廊 ContourGap∈[0,**0.7**] 且慢离；现网 `presence_intent_or_enabled=true`：同 ID 高危停留＞**5s**，或转向意图 + 同侧高危，两者都还要纵向并排；IMMINENT：侧碰 TTC 达门限且 `SideGapM`<**0.7**，或车身 ContourGap∈[0,**0.50**]，或 `fit_closing`〔侧碰 TTC<2s、`SideGapM`<1.5、`l_dot`≥**0.7m/s** 连续**3**帧〕） | 写入 `SIDE_SQUEEZE`；禁命中侧；WARNING 仅告警，IMMINENT+ 才可准入横向搜索 |
+| 侧向 VRU | Task 内自分级（高风险带=WARNING；IMM 走间隙或碰 TTC）。当前 conf **`upgrade_enabled=true`**；越过车头/车尾且纵向间隙张开 > `min_lon_departing_mps`（现网 **2.0 m/s**）时最高 WARNING | 同上 |
+| 前车 / 前 VRU | `GradeTtcAndDecelProximity` | 灯连续 **2** 帧。走廊/横穿 **TTC 只报警**。制动：`inside_ds`（走廊 ∧ 横向对上 ∧ gap`<d_s`）或 `required_decel`（走廊不要求 TTC；横穿还要碰撞 TTC\<报警门限）。重叠：非走廊非横穿 + 车头碰 TTC&lt;报警门限 可 WARN，IMM 加码才制动。无固定 bumper 近距门。前车 `dist=60`/`imminent_ttc=2.0`；前 VRU 横穿无航向门、不排除对向，`dist=25`/`imminent_ttc=2.0`；`hard_brake=3` |
+| **编队 lead FCW** | `GradeTtcAndDecelProximity` | 先同向再 `AssessFrontVehicleRisk`。走廊 TTC 只报警（`warning_ttc=3.0`）。产品不测横穿（`crossing_hit` 代码仍会算）。制动：`inside_ds` / 走廊 `required_decel` / 重叠 IMM 加码。无固定 bumper 近距门；`d_s−0.5`，`dist=40`，`imminent_ttc=2.0`，融合帽豁免 |
+| **逆行** | `GradeTtcAndDecelProximity` | HMI 靠拦截闩锁；`ttc_sec=3.0`；对向用 `risk.oncoming_imminent_ttc_sec`（2.5）；`hard_brake=3`/`dist=40`/`imminent_ttc=2.5`。现网 **`upgrade_enabled=true`**，目标速度须 **< 2.0 m/s** 才升 IMM |
 | 其余（侧向 VRU 等） | `ClassifiedActionSeverity` | TTC ≤ 1.5 → IMMINENT；否则 WARNING。有碰撞不自动升 IMM |
 
 ---
@@ -193,7 +193,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 - **HMI**：与前车碰撞相同 → `front_veh_collision_warn` + `front_warn`（OR，不清本帧已亮的前车灯）。
 - **账本**：`type=PLATOON_LEAD_FCW`，默认禁轴 `NONE`。走廊 TTC 只报警。产品不测横穿（`Assess` 的 `crossing_hit` 仍会算）。制动走 `inside_ds` / 走廊 `required_decel` / 重叠 IMM 加码。`GradeTtcAndDecelProximity` 定级。已算出所需减速度时填 `target_deceleration_mps2`。
 - **同向**：`platoon.same_direction_heading_deg`（**60°**）对 WARNING/IMMINENT 都生效，排在评估之前；对向不报。
-- **命中**：proxy + `EvaluatePredictionObstacleCollision` + `AssessFrontVehicleRisk`。lead 恒过 lead_ok。无固定 bumper 近距，近距走 `inside_ds`。
+- **命中**：proxy + `EvaluatePredictionObstacleCollision` + `AssessFrontVehicleRisk`。lead 恒过 lead_ok。近距制动仅走廊内 `inside_ds`（无固定 bumper 近距门）。
 - **车速**：须 **> 0.2 m/s**，否则清零连续帧且不报。
 - **配置**：`platoon.enabled`、`min_ego_speed_mps=0.2`、`require_follow_ipts_mode=false`、`same_direction_heading_deg=60`、`warning_ttc_sec=3.0`、`hard_brake_decel_mps2=3.0`、`imminent_ttc_sec=2.0`、`hard_brake_distance_m=40`、`consecutive_frames=2`。
 - **日志**：`LogClassifiedStatus` → 激活时 `AINFO "platoon lead FCW: ..."`，空闲 `ADEBUG`。
@@ -205,8 +205,8 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 - OCC 内部账本闩锁：`occ.consecutive_frames` 默认 **2**。
 - 编队 lead FCW 在 `RiskAssessmentTask` 流水线中位于 `CollisionRiskTask` **之后**（`PlatoonSafetyTask`），与 OD 前车告警共用 HMI 位（OR 置位）。
 - 前车 / 前 VRU / 侧向挤压 / 侧向 VRU / 后向快速接近 / 逆行 / 编队 lead：自车车速须严格大于 `min_ego_speed_mps`（默认 0.2 m/s），否则清零连续帧且不报。
-- 前车：走廊区 = `front_driving_area` 且非侧/后接触；走廊/横穿 **TTC 只报警**（走廊 TTC `<3.5s`；横穿再加航向 `(15°,165°)` + `crossing_lead_ok`）→ WARNING，只亮灯、**不进搜索**。**制动**：`inside_ds`（gap`<d_s`）或 `required_decel`（走廊：横向重叠+req≥3，不要求 TTC；横穿：还要碰撞 TTC\<报警门限）→ IMM 后 C1/C4。`required_decel` 横向默认当前姿态（`required_decel_use_current_lateral_overlap=false`）；`true` 用预测碰点 `future_lateral_overlap_m`。重叠**报警** = 非走廊非横穿 + 车头碰 TTC `<3.5s` + `corridor_lead_ok`；重叠**制动**仍可 IMM 加码。对向（\|Δh\|≥**150°** → 逆行）不走前车。**不用软 TTC 命中**。
-- 前 VRU：走廊/横穿 **TTC 只报警**（横穿**无**航向门）。**制动**：`inside_ds` 或 `required_decel`（走廊不要求 TTC；横穿还要碰撞 TTC\<3.5）。`required_decel` 横向开关同前车、独立 conf。重叠：TTC&lt;3.5 可 WARN，IMM 加码才制动（imm TTC **2.0**）。无固定 bumper 近距。不排除对向。`hard_brake=3`、`hard_brake_distance_m=25`。
+- 前车：走廊区 = `front_driving_area` 且非侧/后接触；走廊/横穿 **TTC 只报警**（走廊 TTC `<3.5s`；横穿再加航向 `(15°,165°)` + `crossing_lead_ok`）→ WARNING，只亮灯、**不进搜索**。**制动**：`inside_ds`（走廊 ∧ 横向对上 ∧ gap`<d_s`）或 `required_decel`（走廊：横向重叠+req≥3，不要求 TTC；横穿：还要碰撞 TTC\<报警门限）→ IMM 后 C1/C4。无固定 bumper 近距门。`required_decel` 横向默认当前姿态（`required_decel_use_current_lateral_overlap=false`）；`true` 用预测碰点 `future_lateral_overlap_m`。重叠**报警** = 非走廊非横穿 + 车头碰 TTC `<3.5s` + `corridor_lead_ok`；重叠**制动**仍可 IMM 加码。对向（\|Δh\|≥**150°** → 逆行）不走前车。**不用软 TTC 命中**。
+- 前 VRU：走廊/横穿 **TTC 只报警**（横穿**无**航向门）。**制动**：`inside_ds`（走廊 ∧ 横向对上 ∧ gap`<d_s`）或 `required_decel`（走廊不要求 TTC；横穿还要碰撞 TTC\<3.5）。`required_decel` 横向开关同前车、独立 conf。重叠：TTC&lt;3.5 可 WARN，IMM 加码才制动（imm TTC **2.0**）。无固定 bumper 近距门。不排除对向。`hard_brake=3`、`hard_brake_distance_m=25`。
 - 逆行：走廊或前碰 + 对向 + `speed≥1.0` + 碰撞 TTC `<3.0s`。过速度门后不因 `is_static` 跳过。**不用软 TTC**。
 - 分类 `consecutive_frames` 默认 **2**。
 
@@ -217,7 +217,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 | 前盲区 | `front_blind_zone_warn` + `front_warn` | FRONT_BLIND_ZONE | WARNING + 默认禁轴；不当 primary |
 | 侧向挤压 | `side_squeeze_warn` + 左/右 | SIDE_SQUEEZE | 禁命中侧：`NOT_LEFT` / `NOT_RIGHT`；两侧都命中 → `NOT_BOTH`。这些字段表示禁止侧，不是转向命令 |
 | 侧向 VRU | `side_vru_warn` + 左/右 | SIDE_VRU | **高危侧区**（非广域带）；禁侧 `NOT_LEFT` / `NOT_RIGHT`；两侧 → `NOT_BOTH` |
-| 后向快速接近 | `rear_fast_approach_veh_warn` + `rear_warn` + **目标左右灯**（须与偏离侧同侧） | REAR_FAST_APPROACH | **不禁刹**；只禁变道侧；HMI 靠间隙 TTC `<3.0s`；账本当前固定 WARNING（`imminent_ttc_coll=2.0` 保留）；连续 **2** 帧；须 `ego_rear_area`，目标侧=偏离侧，且 `v_ego > 0.2 m/s`。偏离来源 `deviation_source_mask=7`：bit0 转向灯 / bit1 领航 / bit2 轨迹（**不含** bit3 压线） |
+| 后向快速接近 | `rear_fast_approach_veh_warn` + **目标左右灯**（须与偏离侧同侧） | REAR_FAST_APPROACH | **不禁刹**；只禁变道侧；车辆或骑行人；HMI 靠间隙 TTC `<3.0s`；账本固定 WARNING；连续 **2** 帧；须 `ego_rear_area`，且 `v_ego > 0.2 m/s`。偏离来源 `deviation_source_mask=7`。另丢 `fusion_state==2/0`（报警+控制同源，**无** `is_debug` 豁免） |
 | 逆行 | `wrong_way_veh_warn` | WRONG_WAY | 须 `v_ego > 0.2 m/s`；默认 `NONE`；可填目标减速度 |
 
 ### 5.5 规划诊断 `PlanningRiskTask`（进 Ledger，默认 WARNING，不开盒）

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "common/ego/ego_model.h"
+#include "common/ego/planning_path_collision.h"
 #include "common/input/hnp_status.h"
 #include "common/logger.h"
 #include "common/primary_driver/primary_driver_model.h"
@@ -39,6 +40,21 @@ bool ShouldSkipCrosslaneInFollow(const EgoModel& ego,
   return chassis.ipts_function_mode_req == kIptsTrajectoryFollowModeReq;
 }
 
+// Motion κ = ω/v. Use the sanitizer result when it ran; raw localization
+// yaw can flip sign on a single bad sample and send curvature feedforward
+// the opposite way from the steering wheel.
+const EgoState* EgoStateForMotionKappa(const EgoModel& ego, EgoState* scratch) {
+  if (scratch == nullptr || !ego.HasState()) {
+    return nullptr;
+  }
+  *scratch = ego.State();
+  if (ego.yaw_rate_sanitize_valid &&
+      std::isfinite(ego.yaw_rate_sanitize_result_radps)) {
+    scratch->yaw_rate = ego.yaw_rate_sanitize_result_radps;
+  }
+  return scratch;
+}
+
 PlannerSwayContext BuildSwayContext(const Frame& frame,
                                     const PlanningMonitorConfig& config,
                                     const EgoGeometryConfig& ego_geometry,
@@ -55,8 +71,9 @@ PlannerSwayContext BuildSwayContext(const Frame& frame,
 
   const auto& primary = frame.primary_driver_model();
   context.planning_path = SelectSwayPlanningPath(primary);
+  EgoState motion_ego;
   const EgoState* ego_state =
-      frame.ego_model().HasState() ? &frame.ego_model().State() : nullptr;
+      EgoStateForMotionKappa(frame.ego_model(), &motion_ego);
   double path_kappa = 0.0;
   if (ResolveSwayPeakPathKappa(context.planning_path, ego_state,
                                config.sway_curve_kappa_look_ahead_sec,
@@ -664,13 +681,14 @@ bool PlanningMonitorTask::UpdateCurveGate(
 
 void PlanningMonitorTask::FillRoadDepartureDebug(
     Frame* frame, bool gate_active, const std::string& cap_reason,
-    bool geometry_untrusted) const {
+    const PlanningMonitorCheckResult& reported) const {
   if (frame == nullptr) {
     return;
   }
   auto* debug = frame->mutable_road_departure_debug();
-  debug->gate_enabled = injector_->internal()->config().planning_monitor
-                            .road_departure_curve_gate.enabled;
+  const auto& road_departure_config =
+      injector_->internal()->config().planning_monitor;
+  debug->gate_enabled = road_departure_config.road_departure_curve_gate.enabled;
   debug->gate_active = gate_active;
   debug->radius_valid = curve_gate_.radius_valid;
   debug->radius_m = curve_gate_.radius_m;
@@ -689,7 +707,39 @@ void PlanningMonitorTask::FillRoadDepartureDebug(
   debug->leader_valid = untrust.leader_valid;
   debug->leader_x_m = untrust.leader_x_m;
   debug->leader_y_m = untrust.leader_y_m;
-  debug->geometry_untrusted = geometry_untrusted;
+  debug->geometry_untrusted = reported.boundary_geometry_untrusted;
+  // Planning-trajectory cross-check
+  debug->plan_cross_check_enabled =
+      road_departure_config.road_departure_plan_cross_check_enabled;
+  debug->plan_available = reported.plan_trajectory_available;
+  debug->plan_risk = reported.plan_trajectory_risk;
+  debug->plan_ttc_sec = reported.plan_ttc_sec;
+  debug->plan_exceed_m = reported.plan_exceed_m;
+  debug->escalate_deferred = reported.plan_clear_deferred;
+  debug->severity_capped_at_imminent = reported.cap_severity_at_imminent;
+  // Yaw-rate channel of this frame. The reported predicted_ttc_sec is cleared
+  // on a delayed frame, so the raw values are published separately: without
+  // them a "plan clear" frame looks like it had no TTC at all.
+  debug->predicted_hit = reported.raw_predicted_hit;
+  debug->predicted_ttc_sec = reported.raw_predicted_ttc_sec;
+  debug->predicted_exceed_m = reported.raw_predicted_exceed_m;
+  debug->predicted_escalation_ttc_sec =
+      std::isfinite(reported.predicted_ttc_sec) ? reported.predicted_ttc_sec
+                                                : 1.0e9;
+  debug->current_body_hit = reported.current_body_hit;
+  // Publish the tracking error that gated the trust decision, so a frame where
+  // the plan was clear but ignored can be explained from the log.
+  const auto& primary_driver = frame->primary_driver_model();
+  debug->plan_tracking_ok = primary_driver.HasControlAdjustedPlanningTrajectory() &&
+      primary_driver.HasTrackingError() &&
+      std::isfinite(primary_driver.tracking_lateral_error_m) &&
+      std::fabs(primary_driver.tracking_lateral_error_m) <=
+          std::max(0.0, road_departure_config
+                            .road_departure_plan_trust_max_tracking_error_m);
+  if (primary_driver.HasTrackingError() &&
+      std::isfinite(primary_driver.tracking_lateral_error_m)) {
+    debug->plan_tracking_error_m = primary_driver.tracking_lateral_error_m;
+  }
   // Report the left side when both are untrusted: it is the rarer case and the
   // window fields then still identify which side produced the decision.
   const int reported_side = untrust.valid[kBoundarySideLeft]
@@ -757,6 +807,14 @@ void PlanningMonitorTask::RecordIssue(
     if (result.boundary_geometry_untrusted &&
         static_cast<int>(severity) > static_cast<int>(RiskSeverity::WARNING)) {
       severity = RiskSeverity::WARNING;
+    }
+    // The planning trajectory was the safer verdict on this predicted-only hit,
+    // so the departure may still arm ELKA but must not reach CRITICAL: CRITICAL
+    // raises the ELKA target-l slew to the escape rate, which is only justified
+    // when the plan also predicts the departure.
+    if (result.cap_severity_at_imminent &&
+        static_cast<int>(severity) > static_cast<int>(RiskSeverity::IMMINENT)) {
+      severity = RiskSeverity::IMMINENT;
     }
   }
   if (type != RiskType::UNKNOWN) {
@@ -886,8 +944,9 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
             ? steering_ratio
             : 18.0;
     hard_context.lane_change_intent_active = lane_change_intent_active;
+    EgoState motion_ego;
     const EgoState* ego_state =
-        ego_model.HasState() ? &ego_model.State() : nullptr;
+        EgoStateForMotionKappa(ego_model, &motion_ego);
     const auto* planning_path =
         SelectSwayPlanningPath(frame->primary_driver_model());
     // Peak-|κ| for curve suppress / κ limit scales: same horizon as sway.
@@ -912,11 +971,20 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     const double hard_speed_mps =
         ego_model.SpeedMpsOr(ego_state != nullptr ? ego_state->speed_mps : 0.0);
+    const bool safety_steering =
+        injector_->internal()->HardSteeringSuppressed(timestamp_sec);
     const auto hard_steering = hard_steering_check_.Check(
         timestamp_sec, hard_speed_mps, chassis, config, &hard_context);
-    const auto held_hard =
-        HoldIssue(&hard_steering_hold_, hard_steering, timestamp_sec);
-    if (sway_alarm_active) {
+    if (safety_steering) {
+      // The wheel rate is the safety command being followed. Drop the
+      // accumulated timer so release does not inherit this interval.
+      hard_steering_check_.Reset();
+      hard_steering_hold_.Reset();
+      if (hard_steering.triggered) {
+        AWARN << "PlanningMonitorHardSteering suppressed by safety steering "
+              << hard_steering.reason;
+      }
+    } else if (sway_alarm_active) {
       if (hard_steering.triggered) {
         AWARN << "PlanningMonitorHardSteering suppressed by sway "
               << hard_steering.reason;
@@ -926,7 +994,8 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
         AWARN << "PlanningMonitorHardSteering " << hard_steering.reason;
       }
       alarms->ego_hard_steering_warn.active = hard_steering.triggered;
-      RecordIssue(held_hard, frame);
+      RecordIssue(HoldIssue(&hard_steering_hold_, hard_steering, timestamp_sec),
+                  frame);
     }
   } else {
     hard_steering_check_.Reset();
@@ -950,10 +1019,20 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
           check_config.road_departure_prediction_report_ttc_sec,
           guardian_config.elka.prediction_imminent_ttc_sec);
     }
-    road_departure =
-        road_departure_check_.Check(*frame, check_config, ego_half_width_m,
-                                    guardian_config.ego_geometry
-                                        .collision_buffer_m);
+    // Both channels are judged inside the same IMMINENT window: a planning hit
+    // later than the TTC at which the yaw-rate channel escalates is as good as
+    // no hit. Taken from the ELKA config so the two cannot drift apart.
+    check_config.road_departure_plan_imminent_ttc_sec =
+        guardian_config.elka.prediction_imminent_ttc_sec;
+    // The planning trajectory is baked with collision_buffer_m +
+    // planning_ego_buffer_add_m(speed), which is larger than the yaw-rate
+    // prediction's buffer. Pass the real value so the cross-check and the
+    // yaw-rate channel judge the true body outline on the same terms.
+    road_departure = road_departure_check_.Check(
+        *frame, check_config, ego_half_width_m,
+        guardian_config.ego_geometry.collision_buffer_m,
+        PlanningEgoCollisionBufferM(
+            guardian_config, frame->ego_model().SpeedMpsOr(0.0)));
   }
   // Curve gate: a yaw-rate extrapolation in a curve predicts the inner body
   // corner crossing the inner boundary; for a long-wheelbase truck that is
@@ -1029,8 +1108,7 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     reported.reason += (" curve_gate=" + cap_reason) + gate_radius_text();
   }
-  FillRoadDepartureDebug(frame, curve_gate_active, cap_reason,
-                         reported.boundary_geometry_untrusted);
+  FillRoadDepartureDebug(frame, curve_gate_active, cap_reason, reported);
   alarm->active = reported.triggered;
   RecordIssue(reported, frame);
   return true;

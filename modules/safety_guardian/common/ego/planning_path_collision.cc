@@ -547,10 +547,12 @@ bool QueryResponsePathCollision(const EgoPredictedTrajectory& predicted,
                                 const Frame& frame,
                                 const SafetyGuardianConfig& config,
                                 double horizon_sec,
-                                std::vector<PathCollisionTarget>* targets) {
+                                std::vector<PathCollisionTarget>* targets,
+                                bool exclude_currently_behind_ego) {
   return PredictedHasImminentCollision(
       predicted, frame, config, horizon_sec,
-      config.lateral_escape.current_escape_occ_enabled, true, targets);
+      config.lateral_escape.current_escape_occ_enabled,
+      exclude_currently_behind_ego, targets);
 }
 
 const PlanningPathCollisionResult& EvaluatePlanningPathCollision(

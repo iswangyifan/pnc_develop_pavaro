@@ -159,8 +159,6 @@ struct DebugObstacleRegion {
   bool ego_right_high_risk_area = false;
   bool left_crossing_area = false;
   bool right_crossing_area = false;
-  bool left_front_cut_in_area = false;
-  bool right_front_cut_in_area = false;
 };
 
 struct DebugFrontGapProjection {

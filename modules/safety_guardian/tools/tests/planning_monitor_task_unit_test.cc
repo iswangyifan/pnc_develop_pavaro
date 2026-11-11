@@ -14,7 +14,9 @@
 #include "common/frame/frame.h"
 #include "common/scene/scene_context.h"
 #include "common/truck_config/truck_config_provider.h"
+#include "tasks/risk/planning/planner_road_departure_check.h"
 #include "tasks/risk/planning/planning_monitor_task.h"
+#include "tasks/risk/planning/planning_trajectory_sanity_task.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -790,6 +792,68 @@ void TestPlannerSwayResetsBelowMinSpeed() {
              "below sway min speed should reset and not alert");
 }
 
+void FillSanityPlanningInput(Frame* frame, bool estop) {
+  auto* primary = frame->mutable_primary_driver_model();
+  primary->planning_input_received = true;
+  primary->planning_last_receive_time_sec = frame->timestamp_sec();
+  primary->planning_message_available = true;
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  primary->planning.estop = estop;
+  primary->planning.trajectory.clear();
+  WorldModelTrajectoryPoint p0;
+  p0.x = 0.0;
+  p0.y = 0.0;
+  p0.theta = 0.0;
+  p0.kappa = 0.0;
+  p0.s = 0.0;
+  p0.v = 5.0;
+  p0.a = 0.0;
+  p0.relative_time = 0.0;
+  WorldModelTrajectoryPoint p1 = p0;
+  p1.x = 5.0;
+  p1.s = 5.0;
+  p1.relative_time = 1.0;
+  primary->planning.trajectory.push_back(p0);
+  primary->planning.trajectory.push_back(p1);
+}
+
+void TestTrajectorySanitySkippedWhenHnpNotActive() {
+  PlanningTrajectorySanityTask task(MakeInjector(MakePlanningMonitorConfig()));
+  GuardianOutput output;
+
+  InputSnapshot reject;
+  reject.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(1);
+  Frame reject_frame;
+  reject_frame.Init(1, 1.0, reject);
+  FillSanityPlanningInput(&reject_frame, true);
+  ExpectTrue(task.Execute(&reject_frame, &output), "sanity HNP_REJECT");
+  ExpectTrue(reject_frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "HNP_REJECT must not raise EGO_TRAJECTORY_SANITY");
+  ExpectTrue(
+      !reject_frame.primary_driver_model().planning.trajectory_summary.checked,
+      "HNP_REJECT must skip trajectory sanity check");
+
+  InputSnapshot control;
+  control.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
+  Frame control_frame;
+  control_frame.Init(2, 2.0, control);
+  FillSanityPlanningInput(&control_frame, true);
+  ExpectTrue(task.Execute(&control_frame, &output), "sanity HNP_CONTROL");
+  ExpectTrue(control_frame.primary_driver_model().planning.trajectory_summary
+                 .checked,
+             "HNP_CONTROL runs trajectory sanity");
+  bool saw_estop = false;
+  for (const auto& evidence :
+       control_frame.safety_codriver_model().risk_ledger.evidences()) {
+    if (evidence.type == RiskType::EGO_TRAJECTORY_SANITY) {
+      saw_estop = true;
+    }
+  }
+  ExpectTrue(saw_estop,
+             "HNP_CONTROL should record planning estop as EGO_TRAJECTORY_SANITY");
+}
+
 double TestTractorSteeringRatio() {
   const double steering_ratio =
       pnc::TruckConfigProvider::GetConfig().tractor_config().steer_ratio();
@@ -959,6 +1023,44 @@ void RunHardSteeringPair(PlanningMonitorTask* task, double speed_mps,
   }
   ExpectTrue(task->Execute(&frame1, &output), "hard steering pair frame 1");
   *last_frame = frame1;
+}
+
+void TestPlannerHardSteeringUsesSanitizedYawRate() {
+  // |ω|/v is large enough that an opposite-sign feedforward exceeds the
+  // low-speed residual cap even at steer ratio 18. The sanitizer result has
+  // the same sign as the handwheel, so the residual is the difference.
+  auto config = MakeHardSteeringConfig();
+  config.planning_monitor.sway_type_b_curve_kappa_on = 0.0;
+  constexpr double kSpeedMps = 2.5;
+  constexpr double kRawYawRadps = -0.0475;
+  constexpr double kSanitizedYawRadps = 0.0475;
+  PlanningMonitorTask raw_task(MakeInjector(config));
+  GuardianOutput output;
+  auto raw0 = MakeFrame(1, 0.0);
+  FillHardSteering(kSpeedMps, kRawYawRadps, 50.4, 0.0, &raw0);
+  ExpectTrue(raw_task.Execute(&raw0, &output), "raw yaw hard steering frame 0");
+  auto raw1 = MakeFrame(2, 0.1);
+  FillHardSteering(kSpeedMps, kRawYawRadps, 50.4, 0.0, &raw1);
+  ExpectTrue(raw_task.Execute(&raw1, &output), "raw yaw hard steering frame 1");
+  ExpectTrue(HardSteeringActive(raw1),
+             "raw opposite yaw rate should still trip the residual");
+
+  PlanningMonitorTask task(MakeInjector(config));
+  const auto fill = [=](Frame* frame) {
+    FillHardSteering(kSpeedMps, kRawYawRadps, 50.4, 0.0, frame);
+    auto* ego = frame->mutable_ego_model();
+    ego->yaw_rate_sanitize_valid = true;
+    ego->yaw_rate_sanitize_clamped = true;
+    ego->yaw_rate_sanitize_result_radps = kSanitizedYawRadps;
+  };
+  auto frame0 = MakeFrame(3, 1.0);
+  fill(&frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "sanitized yaw frame 0");
+  auto frame1 = MakeFrame(4, 1.1);
+  fill(&frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "sanitized yaw frame 1");
+  ExpectTrue(!HardSteeringActive(frame1),
+             "sanitized yaw rate should keep feedforward on the steer side");
 }
 
 void TestPlannerHardSteeringGatesAreIndependent() {
@@ -1239,6 +1341,47 @@ void RunSwayHardSteeringFrames(PlanningMonitorTask* task, double lat_abs_m,
       *saw_hard_before_sway = true;
     }
   }
+}
+
+void TestSafetySteeringSuppressesHardSteering() {
+  auto injector = MakeInjector(MakeHardSteeringConfig());
+  PlanningMonitorTask task(injector);
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillHardSteering(20.0, 0.0, 80.0, 400.0, &frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "safety steering frame 0");
+  ExpectTrue(!HardSteeringActive(frame0),
+             "first hard steering frame should not set alarm");
+
+  // Command at t=0.1 holds suppression until t=2.1.
+  injector->internal()->safety_steering_suppress_until_sec = 2.1;
+  auto frame1 = MakeFrame(2, 0.1);
+  FillHardSteering(20.0, 0.0, 80.0, 400.0, &frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "safety steering frame 1");
+  ExpectTrue(!HardSteeringActive(frame1),
+             "safety steering should suppress ego_hard_steering_warn");
+  ExpectTrue(frame1.primary_driver_model().issues.empty(),
+             "safety steering should not record VEHICLE_HARD_STEERING");
+
+  auto frame_hold = MakeFrame(3, 2.0);
+  FillHardSteering(20.0, 0.0, 80.0, 400.0, &frame_hold);
+  ExpectTrue(task.Execute(&frame_hold, &output), "safety steering hold frame");
+  ExpectTrue(!HardSteeringActive(frame_hold),
+             "suppression should still hold inside 2s");
+
+  auto frame2 = MakeFrame(4, 2.1);
+  FillHardSteering(20.0, 0.0, 80.0, 400.0, &frame2);
+  ExpectTrue(task.Execute(&frame2, &output), "safety steering frame 2");
+  ExpectTrue(!HardSteeringActive(frame2),
+             "suppression expiry should reset the hard-steering timer");
+
+  auto frame3 = MakeFrame(5, 2.2);
+  FillHardSteering(20.0, 0.0, 80.0, 400.0, &frame3);
+  ExpectTrue(task.Execute(&frame3, &output), "safety steering frame 3");
+  ExpectTrue(HardSteeringActive(frame3),
+             "hard steering should return after the 2s suppression");
+  ExpectPlanningMonitorIssue(frame3, "VEHICLE_HARD_STEERING");
 }
 
 void TestSwayAlarmSuppressesHardSteering() {
@@ -1705,6 +1848,115 @@ void TestRoadDeparturePredictionReportWindow() {
   check(2.0, 0.5, false, RiskSeverity::NONE);
 }
 
+void TestRoadDeparturePlanSampleWindowRejectsDistantCurb() {
+  // The left boundary near the ego is virtual (crossable); the first hard
+  // curb point sits ~5 m ahead of the predicted front corner. With the shared
+  // 5 m x fallback the plan channel borrows that curb's y and reports risk
+  // even though the plan turns right and is well inside the line once it
+  // reaches the curb, so the dual-trajectory gate cannot defer the false
+  // ELKA escalation. The plan channel's own tighter window must reject the
+  // distant curb while a genuine straight-line departure still reports.
+  auto config = MakePlanningMonitorConfig();
+  auto& monitor = config.planning_monitor;
+  monitor.road_departure_consecutive_frames = 1;
+  monitor.road_departure_upgrade_enabled = true;
+  monitor.road_departure_predicted_deduct_body_buffer = true;
+  monitor.road_departure_prediction_report_ttc_sec = 2.5;
+  monitor.road_departure_max_abs_sample_x_m = 5.0;
+  monitor.road_departure_plan_imminent_ttc_sec = 1.7;
+  monitor.road_departure_plan_clear_ttc_sec = 1.0;
+
+  Frame frame = MakeFrame(1, 1.0);
+  auto* world = frame.mutable_world_model();
+  world->has_lane_lines = true;
+  WorldModelLaneLine line;
+  line.id = "left_road_boundary";
+  line.type = "LEFT_ROAD_BOUNDARY";
+  line.source = "unit_test";
+  const auto add_point = [&](double x, int boundary_type) {
+    WorldModelLanePoint point;
+    point.x = x;
+    point.y = 0.65;
+    point.has_boundary_type = true;
+    point.boundary_type = boundary_type;
+    line.points.push_back(point);
+  };
+  add_point(-5.0, 4);  // virtual
+  add_point(12.0, 4);  // virtual
+  add_point(17.0, 1);  // curb: first hard point
+  add_point(25.0, 1);  // curb
+  world->lane_lines.push_back(line);
+
+  // Yaw-rate channel: inflated front corner inside the shared 5 m fallback.
+  auto& yaw = frame.mutable_ego_model()->yaw_rate_predicted_trajectory;
+  yaw.trajectory_valid = true;
+  EgoPredictedTrajectorySample yaw_sample;
+  yaw_sample.relative_time = 1.4;
+  yaw_sample.tractor_polygon = {{12.1, 1.15}};
+  yaw.trajectory_samples.push_back(yaw_sample);
+
+  // Planning channel: the same corner early on, then steering right so the
+  // true body (corner minus the 0.3 m plan buffer) is inside the curb long
+  // before reaching it.
+  auto& plan = frame.mutable_ego_model()->planning_ego_predicted_trajectory;
+  plan.trajectory_valid = true;
+  const auto fill_plan = [&](double corner_y_at_t0, double slope) {
+    plan.trajectory_samples.clear();
+    for (int i = 1; i <= 20; ++i) {
+      EgoPredictedTrajectorySample sample;
+      sample.relative_time = 0.2 * i;
+      sample.tractor_polygon = {
+          {6.9 + 4.0 * sample.relative_time,
+           corner_y_at_t0 + slope * sample.relative_time}};
+      plan.trajectory_samples.push_back(sample);
+    }
+  };
+  fill_plan(1.6, -0.35);
+
+  // The plan verdict only defers while the ego tracks it.
+  auto* primary = frame.mutable_primary_driver_model();
+  primary->has_control_adjusted_planning_trajectory = true;
+  primary->control_adjusted_planning_trajectory.push_back(
+      WorldModelTrajectoryPoint{});
+  primary->has_tracking_error = true;
+  primary->tracking_lateral_error_m = 0.0;
+
+  const auto run_check = [&](double plan_window_m) {
+    monitor.road_departure_plan_max_abs_sample_x_m = plan_window_m;
+    PlannerRoadDepartureCheck check;
+    return check.Check(frame, monitor, 1.3, 0.2, 0.3);
+  };
+
+  // Legacy shared window: the plan borrows the curb ~5 m ahead and reports
+  // risk, so the gate cannot defer.
+  const auto legacy = run_check(5.0);
+  ExpectTrue(legacy.triggered && !legacy.current_body_hit,
+             "yaw-rate channel reports the distant curb");
+  ExpectTrue(legacy.plan_trajectory_risk,
+             "legacy 5 m plan window borrows the distant curb");
+  ExpectTrue(!legacy.plan_clear_deferred,
+             "plan risk blocks the deferral");
+
+  // Tight plan window: no hard boundary within 1 m of any plan corner while
+  // the body is still outside the line, so the plan is clear and the false
+  // escalation is deferred.
+  const auto tightened = run_check(1.0);
+  ExpectTrue(tightened.triggered && tightened.raw_predicted_hit,
+             "yaw-rate channel keeps the legacy window");
+  ExpectTrue(!tightened.plan_trajectory_risk,
+             "tight plan window rejects the curb across the virtual stretch");
+  ExpectTrue(tightened.plan_clear_deferred &&
+                 tightened.cap_severity_at_imminent,
+             "clear plan defers the false ELKA escalation");
+
+  // A genuine departure (plan drives straight at the curb) must still be
+  // seen once a corner comes within the tight window of the hard boundary.
+  fill_plan(1.15, 0.0);
+  const auto genuine = run_check(1.0);
+  ExpectTrue(genuine.plan_trajectory_risk,
+             "tight plan window still reports a genuine departure");
+}
+
 void TestRoadDepartureWarningAndUpgradeMarginsAreIndependent() {
   for (bool occ_guardrail : {false, true}) {
     for (double side : {-1.0, 1.0}) {
@@ -2168,17 +2420,20 @@ int main() {
   deepway::safety_guardian::TestPlannerSwayStillAlarmsInTrajectoryFollow();
   deepway::safety_guardian::TestPlannerSwayMinHalfCycleIgnoresPremature();
   deepway::safety_guardian::TestPlannerSwayResetsBelowMinSpeed();
+  deepway::safety_guardian::TestTrajectorySanitySkippedWhenHnpNotActive();
   deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
   deepway::safety_guardian::TestPlannerCrosslaneSkippedInTrajectoryFollow();
   deepway::safety_guardian::TestPlannerCrosslaneFollowSkipCanBeDisabled();
   deepway::safety_guardian::TestPlanningMonitorCanBeDisabled();
   deepway::safety_guardian::TestPlannerHardSteeringRecordsModelIssue();
+  deepway::safety_guardian::TestPlannerHardSteeringUsesSanitizedYawRate();
   deepway::safety_guardian::TestPlannerHardSteeringGatesAreIndependent();
   deepway::safety_guardian::TestPlannerHardSteeringCurveTrackingDoesNotAlarm();
   deepway::safety_guardian::TestPlannerHardSteeringCurveSuppressBlocksAlarm();
   deepway::safety_guardian::TestPlannerHardSteeringIntentSuppressBlocksAlarm();
   deepway::safety_guardian::TestPlannerHardSteeringResidualUsesResidualTable();
   deepway::safety_guardian::TestPlannerHardSteeringFfUsesNearLookAhead();
+  deepway::safety_guardian::TestSafetySteeringSuppressesHardSteering();
   deepway::safety_guardian::TestSwayAlarmSuppressesHardSteering();
   deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
   deepway::safety_guardian::TestRoadDepartureUpgradeSwitchCapsPredictedTtc();
@@ -2187,6 +2442,7 @@ int main() {
   deepway::safety_guardian::
       TestRoadDepartureCurveGateResolvesLaneCenterWithoutEgoLaneId();
   deepway::safety_guardian::TestRoadDeparturePredictedDeductsBodyBuffer();
+  deepway::safety_guardian::TestRoadDeparturePlanSampleWindowRejectsDistantCurb();
   deepway::safety_guardian::TestRoadDeparturePredictionReportWindow();
   deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMarginsAreIndependent();
   deepway::safety_guardian::TestRoadDeparturePredictionIndependentOfCurrentAlarm();

@@ -42,6 +42,8 @@ constexpr double kSlowOvertakeMinGap = 1.0;   // m
 constexpr double kSlowOvertakeKeepGap = 0.9;  // m
 // 种子朝其横移超过此值即视为靠近，照常让行
 constexpr double kSeedTowardTol = 0.2;  // m
+// 压在种子路径上、慢于此值、种子停下前越不过的目标：停到其后方，不绕（L4-43068）
+constexpr double kStoppedInPathSpeed = 1.0;  // m/s
 
 // 转角速率上限由它换算：横向 jerk ≈ v²·δ̇/L。
 constexpr double kLatJerkLimit = 1.0;  // m/s^3
@@ -329,7 +331,8 @@ void ConstraintProjection::ProjectXyHalfPlanes(AdmmData* const admm_data) {
 
 std::shared_ptr<ReferenceLineInfo>
 ConstraintProjection::FindLaneCenterReferenceLine(
-    Frame* const frame, const pnc::Vec2d& xy_point) const {
+    Frame* const frame, const pnc::Vec2d& xy_point,
+    const double margin) const {
   auto cur_info = frame->GetCurrentReferenceLineInfo();
   std::shared_ptr<ReferenceLineInfo> nearest = nullptr;
   double min_abs_l = std::numeric_limits<double>::infinity();
@@ -347,8 +350,7 @@ ConstraintProjection::FindLaneCenterReferenceLine(
         !line.GetLaneWidth(sl.s(), &lane_left, &lane_right)) {
       continue;
     }
-    if (sl.l() > lane_left + kLaneRefLateralMargin ||
-        sl.l() < -lane_right - kLaneRefLateralMargin) {
+    if (sl.l() > lane_left + margin || sl.l() < -lane_right - margin) {
       continue;
     }
     if (line.length() - sl.s() < kLaneRefMinRemainLength) {
@@ -381,7 +383,8 @@ bool ConstraintProjection::ComputeLateralBounds(
   const pnc::PathPoint proj =
       reference_line.GetReferencePoint(xy_point.x(), xy_point.y());
   const pnc::Vec2d proj_xy(proj.x(), proj.y());
-  const auto lane_info = FindLaneCenterReferenceLine(frame, proj_xy);
+  const auto lane_info =
+      FindLaneCenterReferenceLine(frame, proj_xy, kLaneRefLateralMargin);
   pnc::SLPoint proj_sl;
   const bool has_lane =
       lane_info != nullptr &&
@@ -392,6 +395,21 @@ bool ConstraintProjection::ComputeLateralBounds(
   const bool road_from_map =
       road_line.platoon_property().type ==
       PlatooningRefLineProperty::Type::LANE_CENTER_LINE;
+  // 避让上限按查询点真正所在的车道算。带余量查找时自车车道优先，已进相邻车道
+  // 0.5 m 内的点仍算自车车道，上限会多出一整条车道（L4-43068）
+  std::shared_ptr<ReferenceLineInfo> cap_info = lane_info;
+  pnc::SLPoint cap_sl = proj_sl;
+  if (has_lane) {
+    const auto inside = FindLaneCenterReferenceLine(frame, proj_xy, 0.0);
+    pnc::SLPoint inside_sl;
+    if (inside != nullptr && inside != lane_info &&
+        inside->reference_line().XYToSL(proj_xy, &inside_sl)) {
+      cap_info = inside;
+      cap_sl = inside_sl;
+    }
+  }
+  const ReferenceLine& cap_line =
+      has_lane ? cap_info->reference_line() : reference_line;
 
   // 固定航向，后轴点沿参考线法向平移 delta；各采样点给出的 delta 区间求交即可行
   // 区间。
@@ -428,9 +446,6 @@ bool ConstraintProjection::ComputeLateralBounds(
   double turn_min = delta_min;
   double turn_max = delta_max;
   bool tightened = false;
-  // 车身外缘出车道线 kAvoidOverLine 为止，只有地图车道才收。
-  double lane_cap_min = delta_min;
-  double lane_cap_max = delta_max;
   for (const auto& corner : samples) {
     pnc::SLPoint corner_sl;
     if (!road_line.XYToSL(pnc::Vec2d(corner.x(), corner.y()), &corner_sl)) {
@@ -481,10 +496,32 @@ bool ConstraintProjection::ComputeLateralBounds(
     }
     turn_min = std::max(turn_min, lo);
     turn_max = std::min(turn_max, hi);
-
-    if (has_lane_width) {
-      shift_range(lane_left + kAvoidOverLine, lane_right + kAvoidOverLine, &lo,
-                  &hi);
+  }
+  // 车身外缘出车道线 kAvoidOverLine 为止，只有地图车道才收。
+  double lane_cap_min = -std::numeric_limits<double>::infinity();
+  double lane_cap_max = std::numeric_limits<double>::infinity();
+  if (road_from_map) {
+    for (const auto& corner : samples) {
+      pnc::SLPoint corner_sl;
+      double lane_left = 0.0;
+      double lane_right = 0.0;
+      if (!cap_line.XYToSL(pnc::Vec2d(corner.x(), corner.y()), &corner_sl) ||
+          !cap_line.GetLaneWidth(corner_sl.s(), &lane_left, &lane_right)) {
+        continue;
+      }
+      const pnc::PathPoint corner_proj =
+          cap_line.GetReferencePoint(corner_sl.s());
+      const double scale = Position(-std::sin(corner_proj.theta()),
+                                    std::cos(corner_proj.theta()))
+                               .dot(n_ref);
+      if (std::abs(scale) < kLaneYieldNormalDot) {
+        continue;
+      }
+      double lo = (-lane_right - kAvoidOverLine - corner_sl.l()) / scale;
+      double hi = (lane_left + kAvoidOverLine - corner_sl.l()) / scale;
+      if (lo > hi) {
+        std::swap(lo, hi);
+      }
       lane_cap_min = std::max(lane_cap_min, lo);
       lane_cap_max = std::min(lane_cap_max, hi);
     }
@@ -557,13 +594,13 @@ bool ConstraintProjection::ComputeLateralBounds(
     double lane_right = 0.0;
     double lead_left = 0.0;
     double lead_right = 0.0;
-    road_line.GetLaneWidth(proj_sl.s(), &lane_left, &lane_right);
+    cap_line.GetLaneWidth(cap_sl.s(), &lane_left, &lane_right);
     TractorLateralReach(
         truck_config_,
-        proj.theta() - road_line.GetReferencePoint(proj_sl.s()).theta(),
+        proj.theta() - cap_line.GetReferencePoint(cap_sl.s()).theta(),
         &lead_left, &lead_right);
-    leader_inside_lane = proj_sl.l() + lead_left <= lane_left &&
-                         proj_sl.l() - lead_right >= -lane_right;
+    leader_inside_lane = cap_sl.l() + lead_left <= lane_left &&
+                         cap_sl.l() - lead_right >= -lane_right;
   }
   double avoid_min = lane_cap_min;
   double avoid_max = lane_cap_max;
@@ -864,6 +901,35 @@ bool ConstraintProjection::IsClosingCutIn(const ConstraintObstacle& obs,
          << "m/s, gap in " << t_in << "s=" << gap << "m, wall from step "
          << *contact_step;
   return t_in <= kClosingContactTime && gap >= 0.0;
+}
+
+bool ConstraintProjection::IsStoppedInPath(
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info,
+    const ConstraintObstacle& obs, const std::vector<State>& X_ref,
+    const ObsKinematics& kin, const SLBoundary& obs_sl, const int step) const {
+  if (std::abs(obs.prediction[0](3)) >= kStoppedInPathSpeed ||
+      X_ref.back()(3) >= kStationarySpeed || !(kin.lon_gap[0] > 0.0)) {
+    return false;
+  }
+  // 种子停住时车头还没过它的中部
+  const State& o = obs.prediction[horizon_];
+  const Position t(std::cos(X_ref[horizon_](2)), std::sin(X_ref[horizon_](2)));
+  double obs_min = std::numeric_limits<double>::infinity();
+  for (const auto& q : PlaceOutline(obs.body_local, o(0), o(1), o(2))) {
+    obs_min = std::min(obs_min, t.dot(q));
+  }
+  const double gap_to_center =
+      kin.lon_gap[horizon_] + t.dot(o.head<2>()) - obs_min;
+  if (!std::isfinite(gap_to_center) || gap_to_center < 0.0) {
+    return false;
+  }
+  // 车身横跨种子在冲突步的位置
+  pnc::SLPoint seed_sl;
+  if (!reference_line_info->reference_line().XYToSL(
+          pnc::Vec2d(X_ref[step](0), X_ref[step](1)), &seed_sl)) {
+    return false;
+  }
+  return obs_sl.start_l() < seed_sl.l() && seed_sl.l() < obs_sl.end_l();
 }
 
 bool ConstraintProjection::IsSlowOvertake(const ConstraintObstacle& obs,
@@ -1235,6 +1301,19 @@ ObstacleTreatment ConstraintProjection::DecideTreatment(
     }
   }
   out.need_l = out.side > 0 ? need_l_left : need_l_right;
+
+  // 领航车停住时加塞车停在路径上：绕过去也只是停在它旁边，刹得住就停到其后方
+  // （L4-43068）
+  if (body_conflict && !out.squeeze && !out.faster &&
+      IsStoppedInPath(reference_line_info, obs, X_ref, kin, sl_boundary,
+                      worst_idx) &&
+      MinGapWhenBraking(kin, out.first_step, true) >= 0.0) {
+    out.action = Action::kStop;
+    out.reason = Reason::kStoppedInPath;
+    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+           << " stops in the seed path, seed stops behind it -- stop";
+    return out;
+  }
 
   // 上限内留不出余量时守在这一侧，减速退到其后方；侧方静止目标车身不冲突时只
   // 横向避让，不制动。
@@ -2042,6 +2121,9 @@ ConstraintProjection::RoadCheck ConstraintProjection::CheckRoadViolation(
       std::vector<Position> offsets;
       TractorCornerOffsets(X[i](2), &offsets);
       for (const auto& side : hard_sides_) {
+        if (!side.active(i)) {
+          continue;
+        }
         const double margin = hard_buffer_ - HardAllowance(side, i);
         for (const auto& o : offsets) {
           double dist = 0.0;
@@ -2397,11 +2479,18 @@ void ConstraintProjection::PrepareHardBoundary(
     // 掉头时车头已转向。
     side.road_on_right = left;
     // 规划起点（后轴）已在该边界外时本帧不用这一侧，不往回拉：掉头出豁口后 EM 仍
-    // 给原路（L4-40979）。不分类型；仅车角压线时照常收回。
+    // 给原路（L4-40979）。不分类型；仅车角压线时照常收回。用整条折线判：裁剪后
+    // 起点最近点可能落在裁剪端点上，按端点距离会把出界判成路内（L4-43891）。
+    HardBoundarySide whole;
+    whole.road_on_right = left;
+    for (size_t j = 0; j < points.size(); ++j) {
+      whole.points.emplace_back(points[j].x(), points[j].y());
+    }
+    whole.types = types;
     double start_dist = 0.0;
     Position start_n = Position::Zero();
     pnc::RoadBoundaryPointType start_type = pnc::ROAD_BOUNDARY_TYPE_NONE;
-    if (BoundaryDistance(side, start, &start_dist, &start_n, &start_type) &&
+    if (BoundaryDistance(whole, start, &start_dist, &start_n, &start_type) &&
         start_dist < 0.0) {
       ADEBUG << "[MultiCandiOpt] start is " << -start_dist << "m outside the "
              << (left ? "left" : "right") << " road boundary (type "
@@ -2416,10 +2505,48 @@ void ConstraintProjection::PrepareHardBoundary(
             std::max(side.initial_violation, hard_buffer_ - dist);
       }
     }
+    // 种子从豁口出去后 EM 仍给原路，远端最近线段会切到旁边的路沿，算出越界十几米
+    // 把种子往回拉（L4-43993）。从穿出那步起不再用这一侧。
+    side.exit_step = SeedExitStep(side, X_ref);
+    if (side.exit_step > 0) {
+      ADEBUG << "[MultiCandiOpt] seed leaves the "
+             << (left ? "left" : "right")
+             << " road boundary through an opening at step " << side.exit_step;
+    }
     hard_sides_.push_back(std::move(side));
   };
   add_side(geometry->left, geometry->left_types, true);
   add_side(geometry->right, geometry->right_types, false);
+}
+
+int ConstraintProjection::SeedExitStep(const HardBoundarySide& side,
+                                       const std::vector<State>& X_ref) {
+  const auto cross = [](const Position& a, const Position& b) {
+    return a(0) * b(1) - a(1) * b(0);
+  };
+  const auto& pts = side.points;
+  for (size_t i = 1; i < X_ref.size(); ++i) {
+    const Position p = X_ref[i - 1].head<2>();
+    const Position r = X_ref[i].head<2>() - p;
+    for (size_t j = 0; j + 1 < pts.size(); ++j) {
+      const Position s = pts[j + 1] - pts[j];
+      const double den = cross(r, s);
+      if (std::abs(den) < 1e-9) {
+        continue;
+      }
+      const Position q = pts[j] - p;
+      const double t = cross(q, s) / den;
+      const double u = cross(q, r) / den;
+      if (t < 0.0 || t > 1.0 || u < 0.0 || u > 1.0) {
+        continue;
+      }
+      // 起点在路内，首次相交即往外穿；与 BoundaryDistance 一样两端都硬才算路沿
+      const bool hard = IsHardRoadBoundary(side.types[j]) &&
+                        IsHardRoadBoundary(side.types[j + 1]);
+      return hard ? -1 : static_cast<int>(i);
+    }
+  }
+  return -1;
 }
 
 bool ConstraintProjection::HardBoundaryDistance(const HardBoundarySide& side,
@@ -2516,6 +2643,9 @@ void ConstraintProjection::UpdateHardBoundaryPlanes(
     const Position p = X[i].head<2>();
     TractorCornerOffsets(X[i](2), &offsets);
     for (const auto& side : hard_sides_) {
+      if (!side.active(i)) {
+        continue;
+      }
       const double margin = hard_buffer_ - HardAllowance(side, i);
       for (const auto& o : offsets) {
         double dist = 0.0;

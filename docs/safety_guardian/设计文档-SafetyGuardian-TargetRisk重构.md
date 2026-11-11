@@ -6,8 +6,9 @@
 | 范围 | `ClassifiedRiskTask` 下 7 路分类预警 + `PlatoonSafetyTask` 的编队 lead FCW |
 | 代码 | `modules/safety_guardian/tasks/risk/collision/`、`tasks/risk/platoon/` |
 | 上游文档 | [设计文档-SafetyGuardian-Risk.md](./设计文档-SafetyGuardian-Risk.md)、[分类预警_测试文档.md](./分类预警_测试文档.md) |
-| 状态 | 评审稿，尚未改代码 |
-| 事实基线 | 2026-11-05，`develop_pavaro` @ `7bdb8ea7`；conf 取 `modules/configs/safety_guardian/safety_guardian.conf` |
+| 状态 | 重构方案待实施；当前仍是 `ClassifiedRiskTask` + 7 个子任务，本文已同步当前分支行为 |
+| 事实基线 | 2026-11-10，`safety_1109_2311` @ `d1029477`；风险门控包含 `e4341b67` 的更新 |
+| 配置基线 | `modules/configs/safety_guardian/safety_guardian.conf` |
 
 ---
 
@@ -15,10 +16,23 @@
 
 | 读者 | 先读 | 再读 |
 |---|---|---|
-| 评审人 | §1 结论、§3.0 结构图、§4 门目录、§9 不一致清单 | §6 归属、§12 分阶段 |
+| 评审人 | §1 结论、§3.3 结构图、§4 门目录、§9 不一致清单 | §6 归属、§12 分阶段 |
 | 执行重构的模型 / 工程师 | **§14 实施手册** | §3 伪代码、§4 门目录（逐条对照实现） |
 
-文中"现在 / 现行为"一律指事实基线提交上的代码行为。门目录表格是实现合同，代码必须与表格逐行一致。
+文中"现在 / 现行为"一律指上述事实基线的风险识别代码行为；后文 `TargetRiskTask`、四个机制类和 `TargetRiskAssessment` 仍是**拟实施结构**，不是已经落地的类。门目录表格是实现合同，代码必须与表格逐行一致。
+
+### 0.1 本次同步：相对 2026-11-05 旧基线的变化
+
+| 变化 | 当前行为 | 本文落点 |
+|---|---|---|
+| 领航边界开关 | 前车 / 前 VRU 的碰撞点、TTC 时刻碰撞点、当前近端面门都受 `front_driving_clamp_to_lead` 控制；当前 conf 为 false | §3.5、§4.1 |
+| 超过领航边界的 req 升级 | 仅定级时调 `WithPastLeadDecelThreshold`；当前门槛 4.0 m/s²，报警入口仍用 3.0 m/s² | §4.1、§14.3 |
+| 挤压占用间隙 | WARNING 可看车身 + 同宽前向延伸区；IMMINENT 只看牵引车 / 挂车真车身轮廓 | §4.2 |
+| 挤压 cut-out / 弱内收 | cut-out 的缓冲侧碰和紧占用共用真轮廓 0.30 m 确认；已过车头但车身航向内收弱时收紧基础侧碰 TTC | §4.2 |
+| 挤压内收门 / dwell | 近占用可豁免航向门；远处区分同向 / 对向的车身与速度航向。当前 conf 打开 presence / intent，同 ID dwell 确认后只脉冲一次 | §4.2、§9 |
+| 侧 VRU 几何 | 保留专用 `VruSideGapM`（原始 width/2），不与挤压的投影半宽或轮廓净空合并 | §3.1、§4.2 |
+
+本次同步只针对上述风险识别行为，更新四种机制的门目录、状态归属、迁移步骤和等价性验证要求。已经发生的判据变更作为新基线保留，不重新列为 TargetRisk 的待实现功能。
 
 两件事不要混：
 
@@ -33,7 +47,7 @@
 - **7 个子任务不再保留。** `ClassifiedRiskTask` 换成 `TargetRiskTask`。前车、前 VRU、逆行、挤压、侧 VRU、后向、盲区的判断分别收进 4 个机制类。`PlatoonSafetyTask` 仍留在流水线原位，只负责选 lead、建代理，判断改调纵向机制。
 - **报警类型从分岔点变成标签。** 每个目标按"它是谁"路由到某机制下的一个档位，判断完再贴上 `RiskType`。档位不是新结构，就是现有的那份 AlarmConfig。
 - **每个档位统一四层**：适用 → 报警门 → 升级门（只在报警门通过后求值）→ 降级，之后再做连续帧确认。升级门沿用已经验证过的 `GradeTtcAndDecelProximity`、`GradeSideSqueeze`、`GradeSideVru`，条件一句不改。报警门必须比升级门松：升级门为真时，至少有一个报警门为真。任一报警门通过后，整组升级门都要算，不能按同名门嵌套。详见 §3.5。
-- **只改结构，不改行为。** 现在只为制动存在的入口（前向 `inside_ds` / `required_decel`、挤压的侧碰 / `fit_closing`）登记为报警门。HMI 与账本逐帧不变，以回放 diff 验收。
+- **只改结构，不改当前行为。** 现在只为制动存在的入口（前向 `inside_ds` / `required_decel`、挤压的侧碰 / `fit_closing`）登记为报警门。领航边界开关、req 的入口 / 升级双门槛、cut-out 真轮廓确认和 dwell 一次性状态都原样保留。HMI 与账本逐帧不变，以同一代码 / 配置基线的回放 diff 验收。
 
 ---
 
@@ -56,13 +70,13 @@
 |---|---|---|
 | 对向车不报前车，交给逆行 | 前车循环 `IsOncomingVehicle` 后 `continue`，`AssessFrontVehicleRisk` 里又判一次 | 路由一次。逆行档关闭时也不回落到前车档 |
 | 后起源 / 侧起源不报前车 | `rear_origin` / `side_origin` | 留在纵向机制的适用层 |
-| 侧向 VRU 越过车头、往外走时压回 WARNING | `SideVruAlarmTask` 340–349 行 | 留在横向机制的降级层 |
+| 侧向 VRU 越过车头、往外走时压回 WARNING | `SideVruAlarmTask::Execute` 的 `lon_departing` 分支 | 留在横向机制的降级层 |
 | 盲区遇同 ID 前碰证据则不出 | `HasFrontCollisionForTarget` | 归属，写出前查账本 |
 | 同 ID 报警灯：后向 > 挤压 > 前车 / 前 VRU | `SuppressSameIdClassifiedHmiAlarms` | 账本写完后调这同一个函数 |
 
 ### 2.3 前 VRU 现在就是一份拷贝
 
-前车、前 VRU、逆行、编队 lead 的判断结构一致，差别是门限和开关（§4.1）。前 VRU 把 `AssessFrontVehicleRisk` 内联抄在 `front_vru_collision_alarm_task.cc` 约 63–128、302–380 行。按子任务各写一份，这份拷贝还会再出现。
+前车、前 VRU、逆行、编队 lead 的判断结构一致，差别是门限和开关（§4.1）。前 VRU 仍把 `AssessFrontVehicleRisk` 的适用与报警门逻辑内联在 `front_vru_collision_alarm_task.cc` 的 `Execute` 里，定级前也单独调用 `WithPastLeadDecelThreshold`。按子任务各写一份，这份拷贝还会再出现。
 
 ---
 
@@ -75,7 +89,8 @@
 | 一帧的自车、障碍物、区域图、规划、领航、时间戳、报警、账本 | `Frame` | 不包一层上下文。车头车尾、偏离侧、意图侧各机制用现有函数自己算，口径本来就不同，不算进 `Frame` |
 | 一个目标 | `WorldModelObstacle`（已有 `region`、`collision_info`、`sl_coordinate`、`front_gap`、`frenet_fit`、`is_platoon_lead`） | 不做度量缓存。gap、`d_s`、req、SideGap、横向 TTC 继续调 `classified_alarm_utils.h` 里的函数，在 `Evaluate` 里现算 |
 | 目标是车还是 VRU、是不是对向 | `IsVehicle` / `IsVru` / `IsOncomingVehicle` | 不定义类别枚举 |
-| 档位参数 | 现有 AlarmConfig + `TtcAndDecelProximityParams`。编队沿用 `LeadRiskConfig`，前 VRU 同样拷进一份 `FrontVehicleCollisionAlarmConfig` 局部变量 | 不定义 Profile 结构体 |
+| 横向度量 | 挤压继续用 `SideGapM`、body / corridor 两次 `CurrentOverlapGap`；侧 VRU 保留其 cc 内的 `VruSideGapM` | 不为统一机制强行合并间隙口径，也不新增公共 Metrics 类型 |
+| 档位参数 | 现有 AlarmConfig + `TtcAndDecelProximityParams`。编队沿用 `LeadRiskConfig`，前 VRU 同样拷进一份 `FrontVehicleCollisionAlarmConfig` 局部变量；前向升级前再调现有 `WithPastLeadDecelThreshold` 得到局部 `severity_grade` | 不定义 Profile 结构体；不修改共享 / 原始 `grade` |
 | 跨帧确认、停留、滞回 | 机制类的成员，类型仍是 `TargetRiskConfirmation`、`unordered_set`、`unordered_map`，从现在的任务成员搬过去 | 不包一层状态结构 |
 | 单目标结果 | **改造** `FrontVehicleRiskAssessment`，见 §3.2。这是唯一的结构改动 | 不另做一张结果单 |
 | 写账本、同 ID 去重 | `AppendClassifiedEvidenceWithSeverity`、`SuppressSameIdClassifiedHmiAlarms`、`HasFrontCollisionForTarget` | 不建写出器类、归属类 |
@@ -291,18 +306,42 @@ bool TargetRiskTask::Execute(Frame* frame, GuardianOutput*) {
       ? frame->ego_model().PredictedTrajectory().PathPointsAsTrajectory()
       : std::vector<WorldModelTrajectoryPoint>{};
 
-  // 帧级开关不过：该档 Reset，本帧不 BeginFrame。局部布尔，不定义 ActiveProfiles
-  const bool vehicle_on = Enabled(root.classified_risk.front_vehicle_collision, speed);
-  const bool vru_on = Enabled(root.classified_risk.front_vru_collision, speed);
-  const bool oncoming_on = Enabled(root.classified_risk.wrong_way_vehicle, speed);
-  const bool squeeze_on = Enabled(root.classified_risk.side_squeeze, speed);
-  const bool side_vru_on = Enabled(root.classified_risk.side_vru, speed);
-  const bool rear_on = RearEnabled(root, *frame);          // 无偏离侧则 Reset，现后向任务同款
-  const bool blind_on = BlindSpeedOk(speed);               // [0, 15) km/h
+  // 帧级启用门：只决定本帧是否检查这一类预警，不表示某个目标已经有风险。
+  // 通过后仍须逐目标判断适用条件、报警门、升级 / 降级门和连续帧确认。
+  // Enabled / RearEnabled / BlindSpeedOk 是本文的伪代码辅助函数，非现有接口。
+  // Enabled 表示 config.enabled && 车速有效 && speed > config.min_ego_speed_mps；
+  // speed 单位为 m/s，门限相等时不启用，沿用各旧任务的提前返回条件。
+  // 只用局部布尔表达启用状态，不为这些开关新增 ActiveProfiles 结构体。
 
+  // 前车碰撞预警：功能开启且自车速度满足前车配置。
+  const bool vehicle_on = Enabled(root.classified_risk.front_vehicle_collision, speed);
+  // 前方 VRU 碰撞预警：与侧向 VRU 分开启用、分开维护确认状态。
+  const bool vru_on = Enabled(root.classified_risk.front_vru_collision, speed);
+  // 逆行车辆预警；关闭时，对向车也不回落到前车预警通道。
+  const bool oncoming_on = Enabled(root.classified_risk.wrong_way_vehicle, speed);
+  // 侧向挤压预警：功能开启且自车速度满足挤压配置。
+  const bool squeeze_on = Enabled(root.classified_risk.side_squeeze, speed);
+  // 侧向 VRU 预警：功能开启且自车速度满足侧向 VRU 配置。
+  const bool side_vru_on = Enabled(root.classified_risk.side_vru, speed);
+  // 后方快速来车预警：除启用 / 车速门外，还须有 ResolveDeviationSide 偏离侧。
+  // 无偏离侧时重置该路确认状态；不能把后方来车一概当成需要报警。
+  const bool rear_on = RearEnabled(root, *frame);
+  // 前方盲区预警：检查功能开关与配置速度上限；当前配置对应 [0, 15) km/h。
+  // BlindSpeedOk 内把 m/s 换算为 km/h，沿用旧任务的有效性与严格上限判断。
+  const auto& blind_config = root.classified_risk.front_blind_zone;
+  const bool blind_on = blind_config.enabled &&
+                        BlindSpeedOk(speed, blind_config.max_ego_speed_kph);
+
+  // 以下机制级 BeginFrame 负责逐路分派：on=true 才调用该路确认器的 BeginFrame；
+  // on=false 则 Reset 该路状态，本帧不对该路执行 BeginFrame / Observe / EndFrame。
+  // Reset 防止功能关闭或车速不满足后，恢复时继续累计中断前的命中次数。
+  // 例如：命中 1 帧 → 车速不满足 → 恢复后再命中，应从 1 重新确认。
+  // 只重置对应预警，不重置整个机制，避免清掉同机制内其他仍启用预警的状态。
   lon_.BeginFrame(now, root.risk.confirmation_max_gap_sec, vehicle_on, vru_on, oncoming_on);
   lat_.BeginFrame(now, root.risk.confirmation_max_gap_sec, squeeze_on, side_vru_on);
   rear_.BeginFrame(now, root.risk.confirmation_max_gap_sec, rear_on);
+  // 盲区不使用 TargetRiskConfirmation；关闭或速度不满足时清连续计数和上帧 ID。
+  if (!blind_on) blind_.Reset();
 
   // 局部 vector，元素是 障碍物指针 + TargetRiskAssessment。不定义 CandidateSet
   std::vector<Hit> lon_vehicle, lon_vru, lon_oncoming, lat_squeeze, lat_vru, rear_hits;
@@ -384,10 +423,10 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 | 升级门（条件保持现实现） | 报警门比它松在哪 | 不能加到报警门上的限制 |
 |---|---|---|
 | 纵向 `gap_hit` | 与 `inside_ds` 用同一次 `BumperGapInsideSafetyDist`、同一个 `imminent_safety_distance_ratio`。`gap_hit` 另外要求 `side_ttc_ok`，且不是 opening exempt | 不要把 `side_ttc_ok` 写进 `inside_ds`。现在「车头碰、无横向重叠、升级 TTC > 2.5 s」只报警、不升级 |
-| 纵向 `decel_hit` | 不要求走廊，也不要求当前近端面 `lead_ok`。`required_decel` 报警门这两条都要，比它严 | 升级门在任一报警门通过后求值。`inside_ds` 或碰撞 TTC 报警时，`decel_hit` 仍要算 |
+| 纵向 `decel_hit` | 不要求走廊，也不要求当前近端面 `lead_ok`。`required_decel` 报警门要求区域资格，且仅在开启领航截断时检查当前近端边界。超过领航边界的升级可用更高 req 门槛 | 升级门在任一报警门通过后求值。`inside_ds` 或碰撞 TTC 报警时，`decel_hit` 仍要算；不得把 `severity_grade` 的 4.0 门槛回灌到报警入口 |
 | 纵向 `ttc_hit` | 报警碰撞门用报警 TTC（3.5 / 3.0），升级用更短的升级 TTC。`soft_near` 不要求 `lead_ok` | opening exempt 只去掉 `gap_hit` 和 `decel_hit`，不能放到报警门上，否则 `ttc_hit` 一起被挡 |
-| 挤压 `imminent_coll` / `intruding_coll` | 不看 `allow_motion`，侧别是宽侧带或高危带。`side_coll` 报警门要求 `allow_motion` 且在宽侧带 | `allow_motion` 只留在运动类报警门。dwell / signal 报警时，升级门照算（§9 第 1 条） |
-| 挤压 `imminent_gap` | 只看 overlap ≤ 0.50。`warning_gap` 还要 `allow_motion`、远离速度、`on_side` | 不要挂在 `warning_gap` 下面。`ttc_lat` 报警、远离速度 > 1.0 时，占用仍可升级 |
+| 挤压 `imminent_coll` / `intruding_coll` | 不看 `allow_motion`，侧别是宽侧带或高危带；仍保留 cut-out 真轮廓确认。`side_coll` 报警门要求 `allow_motion`，写出侧别还要求宽侧带 | `allow_motion` 只留在运动类报警门。dwell / signal 报警时，升级门照算（§9 第 1 条）；不要漏搬共享的 cut-out 确认 |
+| 挤压 `imminent_gap` | 只看 body-only 轮廓净空在 [0, 0.50]，cut-out 收紧为 [0, 0.30]。`warning_gap` 还要 `allow_motion`、远离速度、`on_side`，并用可前伸的 corridor 净空 | 不要挂在 `warning_gap` 下面。`ttc_lat` 报警、远离速度 > 1.0 时，真车身占用仍可升级；只有前伸区贴近不能凭占用升级 |
 | 挤压 `fit_closing` | 与 `fit_closing` 报警门同条件。这是边界，报警门不能再加条件 | 漏掉这个报警门，这条升级就没有入口 |
 | 侧 VRU `coll` / `imminent_gap` | 报警门是高危带。没进高危带现在就 `continue`，升级不会单独输出 | 不要把报警门收成「侧碰或 gap ≤ 0.50」，否则高危带里只该 WARNING 的目标会被漏掉 |
 
@@ -415,18 +454,37 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 |---|---|---|---|---|
 | 报警 TTC | 3.5 | 3.5 | 3.0 | 3.0 |
 | 升级 TTC | 2.0 | 2.0 | 2.5（对向目标改用 `risk.oncoming_imminent_ttc_sec`，当前也是 2.5） | 2.0 |
-| `hard_brake_decel` | 3.0 | 3.0 | 3.0 | 3.0 |
+| `hard_brake_decel` | 报警入口 3.0；升级通常 3.0，满足 past-lead 条件时 4.0 | 报警入口 3.0；升级通常 3.0，满足 past-lead 条件时 4.0 | 3.0 | 3.0，领航自身豁免 past-lead 调整 |
 | 软近窗 | 60 | 25 | 40 | 40 |
 | `side_upgrade_max_ttc` | 2.5 | 2.5 | 关 | 关 |
 | 横穿航向门 | (15°, 165°) | 无 | — | 继承前车，产品不测 |
 | `required_decel` 横向重叠 | conf，当前姿态 | conf，当前姿态 | 默认 | 固定当前姿态 |
-| `lead_ok` 恒真 | 否 | 否 | — | 是，看 `obstacle.is_platoon_lead` |
+| `lead_ok` | 仅 `front_driving_clamp_to_lead=true` 时检查；当前 conf 为 false，旁路 | 同前车 | 不使用 | 恒真，看 `obstacle.is_platoon_lead` |
 | opening exempt | 否 | 进 4.0 / 出 3.0 m/s | 否 | 否 |
 | `d_s` | 表 | 表 | 表 | 表 − 0.5 m，`LonBrakeSafetyDistM` 现有逻辑 |
 | 升级开关 | 恒开 | 恒开 | `upgrade_enabled` 且目标速度 < 2.0 | 恒开 |
 | 融合帽 | 是 | 是 | 是 | 豁免，`AllowsImminentObstacleEvidence` 现有逻辑 |
 | 升级独立确认 | 是 | 否 | 否 | 否 |
 | 入账 | 全部已确认 | 代表 | 代表 | proxy |
+
+**领航边界：先分入口门控，再分升级参数**
+
+`enforce_lead_bound = root.ego_region_map.front_driving_clamp_to_lead`，当前 conf 为 **false**（结构体默认值仍为 true）。前车 / 前 VRU 三处门控必须一起搬：
+
+| 门 | clamp=true，且不是领航自身 | clamp=false |
+|---|---|---|
+| `corridor_lead_ok`（走廊与非走廊 / 非横穿重叠入口） | `CrossingCollisionWithinLeadRear`：碰撞点与当前 lead 后界比较 | 直接 true |
+| `crossing_lead_ok` | `CrossingCollisionWithinLeadRearAtTtc`：碰撞 TTC 时刻的 lead 后界 | 直接 true |
+| `required_decel` 的近端面门 | `CurrentForwardTargetWithinLeadRear`：当前目标近端面与 lead 后界比较 | 不因超过 lead 而否决 |
+
+`inside_ds` **原本就不受上述三道领航边界门限制**；关闭 clamp 也不等于无条件报警，仍须满足各入口自己的风险条件。`front_blind_area` 的独立领航截断不受该开关影响。编队代理不遮挡自身。
+
+报警门使用原始 `grade`；只有命中报警门后，前车 / 前 VRU 的定级才调 `WithPastLeadDecelThreshold` 得到局部 `severity_grade`：
+
+- 仅 clamp=false、非领航自身，且有效 `FrontObstacleNearSM` > 有效 `LeadRearPathS + 1e-6` 时才调整；边界包含 `front_driving_lead_bound_margin_m`。比较沿路径的 s，**不是**车体系 x 或世界系 x。
+- 升级 req 门槛取不低于原门槛的 `front_driving_past_lead_decel_mps2`，当前 conf 为 **4.0 m/s²**；无有效边界、边界内 / 恰好边界、开启 clamp、领航自身都沿用原门槛。
+- 报警入口仍用 **3.0 m/s²**。req 落在 [3.0, 4.0) 的目标仍会报警、累加确认；若 TTC / 安全距离另一路命中，仍可独立升级。不要把这个调整实现成最终 severity 的统一封顶或新增降级原因。
+- `GradeTtcAndDecelProximity` 内的 `independent_decel` 资格也使用传入的 `severity_grade`，但不改变 TTC、`inside_ds`、opening exempt、融合帽、连续帧确认或下游制动退出规则。逆行档当前不调用此参数调整，不因共用 `GradeForward` 而顺带加上。
 
 **适用**
 
@@ -445,7 +503,7 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 | `crossing_coll_ttc` | 横穿 ∧ TTC 达标 ∧ 航向门 ∧ `crossing_lead_ok` | ✓ | ✓（无航向门） | | ✓ |
 | `overlap_coll_ttc` | 非走廊非横穿 ∧ TTC 达标 ∧ `corridor_lead_ok` | ✓ | ✓ | | ✓ |
 | `inside_ds` | 与 `gap_hit` 同一次 `BumperGapInsideSafetyDist`、同一个 `imminent_safety_distance_ratio`。不要求 `side_ttc_ok` | ✓ | ✓ | | ✓ |
-| `required_decel` | （走廊，或横穿且 TTC 达标）∧ req 横向重叠 ∧ req ≥ `hard_brake` ∧ 当前近端面 `lead_ok` | ✓ | ✓ | | ✓ |
+| `required_decel` | （走廊，或横穿且 TTC 达标）∧ req 横向重叠 ∧ req ≥ **原始** `hard_brake` ∧（clamp 关闭，或领航自身，或当前近端面 `lead_ok`） | ✓ | ✓ | | ✓ |
 | `wrong_way_coll` | 目标速度 ≥ 1.0 ∧ 对向 ∧ 碰撞 TTC < 3.0 | | | ✓ | |
 
 `inside_ds` 和 `required_decel` 原来是制动入口。登记成报警门后，亮灯行为不变。`required_decel` 比 `decel_hit` 严，不能当成 `decel_hit` 的外壳，见 §3.5。
@@ -458,7 +516,7 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 |---|---|
 | `ttc_hit` | （车头碰或 `soft_near`）∧ 升级 TTC ≤ 升级门限。对向用 `oncoming_imminent_ttc` |
 | `gap_hit` | 非 opening exempt ∧ `side_ttc_ok` ∧ gap < `d_s × imminent_safety_distance_ratio` |
-| `decel_hit` | 非 opening exempt ∧（`side_ttc_ok` 或 req 横向重叠）∧ req ≥ `hard_brake` |
+| `decel_hit` | 非 opening exempt ∧（`side_ttc_ok` 或 req 横向重叠）∧ req ≥ 本次定级参数的 `hard_brake`（前车 / 前 VRU 满足 past-lead 时用调整后门槛） |
 
 `side_ttc_ok` = 当前横向重叠，或 `side_upgrade_max_ttc < 0`，或升级 TTC 落在 `[0, side_upgrade_max_ttc]`。升级 TTC 用 `CollisionUpgradeTtcSec`，yaw-rate 命中只在 `yaw_rate_upgrade_horizon_sec` 内可信。
 
@@ -501,7 +559,7 @@ flowchart TD
   CP -->|no| IM[IMMINENT]
 ```
 
-**伪代码**。函数体是现在 `AssessFrontVehicleRisk` 的 52–139 行，去掉入口的 `IsVehicle`，去掉末尾 140–145 行的定级。定级单独一步，因为前 VRU 要在两步之间求 opening exempt。
+**伪代码**。报警门搬自当前 `AssessFrontVehicleRisk`（入口过滤之后至 `result.hit` / `gate`）；定级块是 `if (result.hit)` 内的参数调整 + `GradeTtcAndDecelProximity` + 融合帽。不要再按旧版本的 52–139 / 140–145 行边界机械剪切。定级单独一步，因为前 VRU 要在两步之间求 opening exempt。
 
 ```cpp
 TargetRiskAssessment LongitudinalCollision::EvaluateForward(
@@ -515,9 +573,12 @@ TargetRiskAssessment LongitudinalCollision::EvaluateForward(
           obstacle, ego, Config().classified_risk.wrong_way_vehicle)) {
     return a;                                            // 对 VRU 恒为 false
   }
-  // front_vehicle_risk.h 52–139 行原样：适用、五个报警门，结果写入 warning、gate
+  // 当前 AssessFrontVehicleRisk 的适用与五个报警门原样搬入。
+  // lead_ok 受 clamp 开关控制，入口始终使用原始 grade。
   if (!a.warning) return a;
-  GradeForward(obstacle, ego, frame, grade, /*opening_exempt=*/false, &a);
+  const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
+      grade, obstacle, ego, frame.input_snapshot(), ego_path, Config().ego_region_map);
+  GradeForward(obstacle, ego, frame, severity_grade, /*opening_exempt=*/false, &a);
   return a;
 }
 
@@ -526,8 +587,10 @@ TargetRiskAssessment LongitudinalCollision::EvaluateVru(...) {
   // 航向门设成无效区间。与 LeadRiskConfig 同一做法
   TargetRiskAssessment a = WarningGates(...);            // 与 EvaluateForward 同一段，不含定级
   if (!a.warning) return a;
-  const bool exempt = EvaluateOpeningExempt(obstacle);   // 现 FrontVru 148–201 行，写 next 集合
-  GradeForward(obstacle, ego, frame, grade, exempt, &a);
+  const bool exempt = EvaluateOpeningExempt(obstacle);   // 沿用原函数，写 next 集合
+  const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
+      grade, obstacle, ego, frame.input_snapshot(), ego_path, Config().ego_region_map);
+  GradeForward(obstacle, ego, frame, severity_grade, exempt, &a);
   return a;
 }
 
@@ -560,52 +623,78 @@ opening exempt 的两个集合留在 `LongitudinalCollision` 上。只对报警�
 
 ### 4.2 横向贴近 `LateralProximity`
 
-两档共用 `SideGapM`、`CurrentOverlapGap`、横向 TTC、`IsLongitudinallyDeparting`。报警门各写一套。合成一个函数会堆满 `if (is_vru)`。
+两档共用机制类和现有过滤 / 封顶函数，但**不共用一套间隙公式**。报警门各写一套。合成一个函数会堆满 `if (is_vru)`。
 
-停留计时和 fit 确认是这个类的成员，类型与现在 `SideSqueezeAlarmTask` 的成员相同。
+停留计时、已报告 ID 集合和 fit 确认都是这个类的成员，类型与现在 `SideSqueezeAlarmTask` 的成员相同；不新增跨机制状态结构。当前 cc 内已有的局部 Metrics / Pick / SideHit 可以随实现搬迁，不扩展成公共协议。
 
 | 参数 | 挤压 `side_squeeze` | 侧 VRU `side_vru` |
 |---|---|---|
 | 区域 | 宽侧带并上 2 m 高危带 | 2 m 高危带 |
-| 横向接近速度 | Frenet `SL_l_dot`，静止目标置 0 | `vel_y_rel` |
+| 横向接近速度 | 当前 conf 用 Frenet `SL_l_dot`，静止目标置 0；fit 路用有效 `FRENET` 历史拟合 `l_dot` | `vel_y_rel` |
+| 间隙 | `SideGapM` + body / corridor 两次轮廓净空，见下表 | `VruSideGapM`：`abs(SL_l) − ego_half_width − max(0, width/2)`；`ego_body_area` 内置 0 |
 | 纵向远离 | **适用否决**，只关运动类报警门，门限 0.5 m/s | **降级**，门限 **2.0 m/s**（conf） |
+| presence / intent | conf **true**；结构体默认 false | 不适用 |
 | 升级开关 | 恒开 | `upgrade_enabled`（true） |
 
-纵向远离一个是否决、一个是降级。本次保持，以后再考虑统一。
+纵向远离一个是否决、一个是降级。本次保持，以后再考虑统一。侧 VRU 的 `VruSideGapM` 不投影目标朝向，也不调用 `CurrentOverlapGap`；这是保留现行为，不是待补的几何优化。
+
+**挤压的三种 gap 与 cut-out**
+
+| 局部量 | 定义 / 用途 |
+|---|---|
+| `metrics.gap_m` | `SideGapM`：横向中心距离减自车半宽和目标朝向投影半宽；用于 soft TTC 与 `GradeSideSqueeze` 的近侧碰 |
+| `body_gap_m` | `CurrentOverlapGap(..., high_risk_front_extend_m=0)`：按自车系 x 切片比较目标与牵引车 / 挂车真轮廓，无纵向重叠时为 inf；用于紧占用升级和 cut-out 确认 |
+| `corridor_gap_m` | 同函数另算一次，增加车头到 `front + high_risk_front_extend_m` 的同宽区域（当前 conf 8 m）；用于 WARNING 占用，不可代替 body-only 升级依据 |
+
+`OccupancyGapEligible(gap, limit)` 要求 finite 且 **0 ≤ gap ≤ limit**；负净空不走占用支路。cut-out 的侧碰确认 `ActualContourCollisionRisk` 则只要求 finite 且 **body_gap ≤ 0.30**，**允许负值**。不要把两者合成同一个布尔条件。
+
+`IsCutoutScenario` 同时要求：
+
+1. 有目标纵向范围，且 `ego_front > obstacle_rear + 1e-3`、`obstacle_front > ego_front`（目标跨过自车前杠，不是泛指所有并排目标）。
+2. `ego_speed − ObstacleAbsSpeedMps >= 2.0 m/s`。目标静止时速度取 0，否则优先有效 `history_speed_mps`，再用 `hypot(vx, vy)`；不是直接比较 `vel_x_rel`。
+3. `ObstacleLatSpeedAbsMps <= 0.4 m/s`，优先有效的 `EffectiveVelYRel`，否则回退 `vy`。
+
+cut-out 时，缓冲侧碰必须额外通过 `body_gap_m ≤ cutout_side_coll_confirm_gap_m`（当前 **0.30 m**）；紧占用升级也从 [0, 0.50] 收紧到 [0, 0.30]。只前伸区贴近、body 无重叠时，不能凭占用升级。**不改全局 collision buffer；不把这个确认加到 soft / fit / dwell / signal 全部入口上。**
 
 **适用**
 
 | 条件 | 谁 |
 |---|---|
 | 任一侧在宽侧带或高危带 | 挤压 |
-| `allow_motion = ¬(横穿航向 (45°,135°) ∨ 纵向远离 > 0.5)`。不允许运动，且没有 dwell，且意图侧为空 → 跳过。意图侧不看左右 | 挤压 |
+| `allow_motion = ¬(横穿航向 (45°,135°) ∨ 纵向远离 > 0.5)`。不允许运动，且没有未消费的 dwell，且意图侧为空 → 跳过。这个提前过滤中的意图侧不看左右 | 挤压 |
 | 任一侧在高危带 | 侧 VRU |
 
 **报警门**（按侧，下表以左为例）
 
 | gate | 条件 | 挤压 | 侧 VRU |
 |---|---|---|---|
-| `ttc_lat` | allow_motion ∧ 宽侧带 ∧ soft_ttc ≤ 3.0 ∧ 内收 ≥ 4° ∧ 左向逼近 ≥ 0.35 | ✓ | |
-| `side_coll` | allow_motion ∧ 宽侧带 ∧ 过车尾 ∧ SideGapM < 0.7 ∧ 左侧碰 ∧ 碰撞 TTC < 限值 | ✓ | |
-| `warning_gap` | allow_motion ∧ `GradeSideSqueeze` 不是 NONE ∧ overlap 在 [0, 0.7] ∧ 高危带 ∧ on_left ∧ 左向远离 ≤ 1.0 | ✓ | |
-| `fit_closing` | 已确认 ∧ 该侧 fit 原始命中。`confirm_bypass = true` | ✓ | |
-| `hr_dwell` | `presence_intent_or` ∧ 同 ID 左高危超过 5 s | ✓ | |
-| `signal_hr` | `presence_intent_or` ∧ 左高危 ∧ 意图侧是左 | ✓ | |
+| `ttc_lat` | allow_motion ∧ 宽侧带 ∧ soft_ttc（逼近 ≥ 0.35 且 ttc_lat ≤ 3.0）∧ 左向逼近 ≥ 0.35 ∧ `PassesSideInwardHeading` | ✓ | |
+| `side_coll` | allow_motion ∧ 宽侧带 ∧ 过车尾 ∧ 已定级局部 `gap_m < 0.7` ∧ 左侧碰 ∧ 碰撞 TTC < 限值 ∧ cut-out 侧碰确认（非 cut-out 恒真） | ✓ | |
+| `warning_gap` | allow_motion ∧ `GradeSideSqueeze` 不是 NONE ∧ **corridor_gap** 在 [0, 0.7] ∧ 高危带 ∧ on_left ∧ 左向远离 ≤ 1.0 | ✓ | |
+| `fit_closing` | 已确认 ∧ 该侧 fit 原始命中：allow_motion、fit 开启、过车尾、局部 gap < 1.5、宽侧或高危带、同侧碰撞 TTC < 2.0、有效非静态 `FRENET` 拟合向内速度 ≥ 0.7，专用连续 3 帧。`confirm_bypass = true` | ✓ | |
+| `hr_dwell` | `presence_intent_or` ∧ 同 ID 左高危连续 wall-time **> 5 s** ∧ 该 ID 尚未消费 dwell；仍须普通确认或 fit 旁路 | ✓ | |
+| `signal_hr` | `presence_intent_or` ∧ 左高危 ∧ `ResolveSignalOrLeadSide` 的意图侧是左 | ✓ | |
 | `high_risk` | 左高危带 | | ✓ |
 
-`warning_gap` 依赖 `GradeSideSqueeze != NONE`，必须保留。overlap 在 (0.50, 0.70] 时，还要求所有命中侧里最大的远离速度 ≤ 1.0，soft_ttc 成立时这条豁免。只有目标同时在左右带时才看得出差别。`GradeSideSqueeze` 留作内部函数。
+`warning_gap` 对 `GradeSideSqueeze != NONE` 的依赖必须保留：Grade 的 WARNING 占用用 corridor 净空且要求活跃侧最大的 `v_depart ≤ 1.0`；soft TTC 或其他升级命中也可使 Grade 非 NONE。之后该侧仍独立检查远离速度，不能把两层合并成一次侧别判断。`GradeSideSqueeze` 留作内部函数。
 
-侧碰 TTC 限值：默认 0.8；没过车头则 min(0.6, 0.8)；已经在前方行驶走廊则 max(限值, 2.0)。
+`EvalSideHit` 的 coll / fit 输入 `gap_m` 是 **Grade 已写过的局部 gap**，未必一直等于 `metrics.gap_m`；不要在搬迁时一律替换成 SideGapM。`SideFired` 对 soft / coll 另要求宽侧带，fit 则允许高危带。
 
-**升级门**。条件保持 `GradeSideSqueeze` / `GradeSideVru` 原文。任一报警门通过后整组求值，不按同名报警门嵌套（§3.5）。挤压升级不看 `allow_motion`（§9 第 1 条）。
+**内收航向与侧碰 TTC**
+
+- `PassesSideInwardHeading`：corridor 净空落在 warning 占用带时直接通过；否则同向要求车身与速度方向都满足 `PassesInwardHeadingBoth`（当前 4°），对向改走 `PassesOncomingHeadingBoth`。当前左侧对向区间按 184°～225°、右侧按 45°～176°口径判断，不是统一的「内收 ≥ 4°」。
+- 基础 TTC：目标前端未越过自车前杠时 `min(0.6, 0.8)`；已越过时通常 0.8。已越过且按**车身航向**计算的内收速度 `hypot(vx,vy) × sin(PathRelativeHeading)` 在碰撞侧 ≤ **0.15 m/s** 时，收紧为 `min(0.5, 0.8)`。这个弱内收判断不是历史拟合 `l_dot`。
+- 已侵入 `front_driving_area` 且配置有效时，再 `max(基础限值, 2.0)`；放宽优先级保留。碰撞 TTC 都是严格 `<`，侧 VRU 的 `≤` 不跟着改。
+
+**升级门**。条件保持当前 `GradeSideSqueeze` / `GradeSideVru` 原文。任一报警门通过后整组求值，不按同名报警门嵌套（§3.5）。挤压升级不看 `allow_motion`（§9 第 1 条）。
 
 | upgrade_gate | 条件 | 挤压 | 侧 VRU |
 |---|---|---|---|
-| `imminent_coll` 或 `intruding_coll` | 取宽侧带或高危带那一侧，过车尾 ∧ SideGapM < 0.7 ∧ TTC < 限值 | ✓ | |
-| `imminent_gap` | overlap 在 [0, 0.50] | ✓ | |
-| `fit_closing` | fit 已确认 | ✓ | |
-| `coll` | 侧碰 ∧ TTC ≤ 2.0 | | ✓ |
-| `imminent_gap` | SideGapM ≤ 0.50 | | ✓ |
+| `imminent_coll` 或 `intruding_coll` | 宽侧带或高危带对应侧碰 ∧ 过车尾 ∧ **metrics SideGapM < 0.7** ∧ TTC < 本次限值 ∧ cut-out 真轮廓确认 | ✓ | |
+| `imminent_gap` | **body_gap_m** 在 [0, 0.50]；cut-out 时改为 [0, 0.30] | ✓ | |
+| `fit_closing` | fit 已确认，不附加 cut-out 确认 | ✓ | |
+| `coll` | 任一侧 / 侧角碰撞 ∧ TTC ≤ 2.0（不要求碰撞侧与高危带侧相同） | | ✓ |
+| `imminent_gap` | **VruSideGapM ≤ 0.50**（不是投影 SideGapM；这里不加非负下界） | | ✓ |
 
 **降级**
 
@@ -615,9 +704,20 @@ opening exempt 的两个集合留在 `LongitudinalCollision` 上。只对报警�
 | `lon_depart`：越过车头或落后车尾，且纵向间隙张开 > 2.0 m/s | 侧 VRU |
 | `lateral_cap`：`CapLateralObstacleEvidenceSeverity` | 两档 |
 
-挤压的 `gap_m` 现在赋三次：先 SideGapM，升级占用时改成 overlap，`warning_gap` 命中再改成 overlap。写到 `a.gap_m` 时保持这个顺序，账本 `ObstacleNearDetails` 才不变。
+**账本 gap 与代表目标**
 
-现在 703–722 行的 `gate` 把升级门和报警门串在一条链上，而且只打日志（801 行），不进账本。拆开之后 `gate` 只记报警门，优先级为 `side_coll` > `fit_closing` > `ttc_lat` > `warning_gap` > `hr_dwell` > `signal_hr`；升级门名进 `upgrade_gate`。日志多两个字段，账本字段不因此改变。
+挤压的局部 `gap_m` 顺序必须保持：先 `metrics.gap_m`；Grade 近侧碰返回 SideGapM，紧占用返回 body gap，WARNING 占用返回 corridor gap，只有 soft 时返回 SideGapM；随后若任一侧 `left.gap / right.gap` 命中，body gap 满足本次紧占用带则再改为 body gap，否则改为 corridor gap。最终写 `a.gap_m`，不能统一改成最小 gap。
+
+挤压代表目标按 severity → 更小 `ttc_lat` → 更小最终 `gap_m`；侧 VRU 按 severity → 更小 `ttc_coll` → 更小 `ttc_lat` → 更小 gap。两档的方位灯与禁轴取全部已确认目标的侧别 OR，不只取代表目标侧。
+
+现有挤压 `ResolveGate` 把升级与报警门串成一条诊断链，只打日志，不进账本。拆开之后 `gate` 只记报警门，优先级为 `side_coll` > `fit_closing` > `ttc_lat` > `warning_gap` > `hr_dwell` > `signal_hr`；升级门名进 `upgrade_gate`。保留账本 `reason="side_squeeze"` / `"side_vru"`，不要把新诊断串写入 reason。
+
+**dwell 一次性状态与更新时机**
+
+- `high_risk_dwell_first_sec_` 按 `(id << 1) | side` 计时，在横穿 / 纵向远离与区域提前过滤之前更新；帧末只清除本帧没看到的计时 key。
+- `high_risk_dwell_reported_ids_` 按 **ID** 而非按侧记录已消费。普通确认通过或 fit 旁路接受该目标后，只要当帧 `left_dwell || right_dwell` 为真就插入，**在代表目标择优前**消费；不是只有最终 best 或只有纯 dwell 输出才消费。
+- 消费后，同 ID 即使离开再回高危带，也不重新报 dwell；不影响 gap / soft / coll / fit / signal。单纯消失不清 reported IDs。`Reset`（含 disabled / 低速重置）或关闭 presence / intent 才同时清该集合和计时表。
+- HMI 最小保持仍在外层；这里说的「一次脉冲」是分类任务原始报警，不保证最终发布灯只亮一帧。
 
 **图 7：挤压**
 
@@ -643,42 +743,48 @@ flowchart TD
   CF -->|yes| OUT[candidate]
 ```
 
+图中的 Grade 保留三种 gap、cut-out 和弱内收逻辑；`confirm or fit bypass` 通过后先消费 dwell，再进入 candidate 择优。下面是求值与接受的逻辑拆分示意；落地时可在机制内部同一逐目标处理函数中完成两步（或用局部 lambda），保留 `left_dwell / right_dwell` 局部量，不能在确认之后重新计算 dwell 或靠新公共结果结构传递状态。
+
 ```cpp
 TargetRiskAssessment LateralProximity::EvaluateSqueeze(const WorldModelObstacle& obstacle,
                                                       const Frame& frame) {
   TargetRiskAssessment a;
-  // 停留计时在区域过滤之前更新：现 side_squeeze_alarm_task.cc 521–531 行
-  // 适用：532–562 行。度量与 GradeSideSqueeze：564–599 行
-  // fit 原始命中才 Observe：659–677 行。报警门：600–690 行
+  // 当前 SideSqueezeAlarmTask::Execute 中：先 UpdateHighRiskDwell，再做适用过滤。
+  // 计算 cutout_scenario、body_gap_m、corridor_gap_m，调用原 GradeSideSqueeze。
+  // 原 EvalSideHit / SideFired 保持顺序；fit 原始命中才 Observe。
   if (!a.warning) return a;
-  // 升级：grade 为 IMMINENT，或 fit_closing。不看 allow_motion，不分侧
-  // 降级：CapLateralObstacleEvidenceSeverity 会压回时写 lateral_cap
-  // gap_m：GradeSideSqueeze 内部一次，692–694 行再覆盖
+  // 升级：grade 为 IMMINENT，或 fit_closing。不看 allow_motion，不分侧。
+  // 降级：CapLateralObstacleEvidenceSeverity 会压回时写 lateral_cap。
+  // gap_m：保留 Grade 写出以及 left.gap / right.gap 命中后的覆盖。
   a.confirm_bypass = fit_closing;
   FinalizeSeverity(&a);
   return a;
 }
 
-// 调用方：先 Observe 普通确认，再看旁路。旁路成立时普通计数已经加上
-bool LateralProximity::AcceptSqueeze(uint32_t id, const TargetRiskAssessment& a) {
+// dwell_hit 是本目标求值时的 left_dwell || right_dwell 局部量，
+// 在机制内部紧接 Evaluate 调用；不为它再新增公共状态 / 结果类型。
+bool LateralProximity::AcceptSqueeze(uint32_t id, const TargetRiskAssessment& a,
+                                     bool dwell_hit) {
   if (!a.warning) return false;
   const bool observed = squeeze_confirmation_.Observe(id, squeeze_frames_);
-  return observed || a.confirm_bypass;
+  if (!observed && !a.confirm_bypass) return false;
+  if (dwell_hit) high_risk_dwell_reported_ids_.insert(id);
+  return true;  // 之后才更新该档代表目标
 }
 ```
 
-侧 VRU：高危带即 `warning`，`gate = "high_risk"`。`GradeSideVru` 的两个 IMMINENT 条件写成 `coll` 和 `imminent_gap`。然后按 `upgrade_disabled`、`lon_depart`、`lateral_cap` 的现有顺序降级（`side_vru_alarm_task.cc` 332–394 行）。
+侧 VRU：高危带即 `warning`，`gate = "high_risk"`。当前 `MeasureSideVru`、`VruSideGapM` 和 `GradeSideVru` 整段搬；两个 IMMINENT 条件写成 `coll` 和 `imminent_gap`，然后按 `upgrade_disabled`、`lon_depart`、`lateral_cap` 的现有顺序降级。
 
 ### 4.3 变道间隙 `LaneChangeGap`
 
 | 层 | 条件 |
 |---|---|
 | 帧级 | `lane_intent::ResolveDeviationSide` 没有偏离侧 → 整档 `Reset`。mask=7：灯、领航、轨迹，不含压线 |
-| 适用 | `IsVehicle` ∧ `region.ego_rear_area` |
+| 适用 | 车辆或骑行人（`IsVehicle` ∨ `IsCyclist`，行人不算）∧ `region.ego_rear_area` |
 | 报警门 `gap_ttc` | `EvaluateRear` 原样：同向 ≤ 60°、`vel_x_rel ≥ 0.5`、gap > 0、gap TTC < 3.0，且目标 HMI 侧（\|l\| > 0.2 m）等于偏离侧 |
 | 升级门 | 空。`imminent_ttc_coll_sec=2.0` 留着，以后要开就加在这里 |
 | 降级 | `lateral_cap`。现在没有升级，实际不会发生 |
-| 写出 | `rear_warn` 加目标侧灯。账本不禁刹，只禁偏离侧 |
+| 写出 | 目标侧灯。账本不禁刹，只禁偏离侧 |
 
 车尾用现有 `collision_rear_filter::ActiveRearLongitudinalX`，在这个类里算，不和挤压的车尾口径合并。
 
@@ -708,7 +814,7 @@ stay 没被抑制就用 stay，否则用 vanish。和现 `front_blind_zone_alarm
 | | `platoon` | `PLATOON_LEAD_FCW` | OR 进 `front_veh_collision_warn` | `front_warn` |
 | 横向 | `side_squeeze` | `SIDE_SQUEEZE` | `side_squeeze_warn` | 命中侧 |
 | | `side_vru` | `SIDE_VRU` | `side_vru_warn` | 命中侧 |
-| 变道间隙 | `rear_fast_approaching` | `REAR_FAST_APPROACH` | `rear_fast_approach_veh_warn` | `rear_warn` 加目标侧 |
+| 变道间隙 | `rear_fast_approaching` | `REAR_FAST_APPROACH` | `rear_fast_approach_veh_warn` | 目标侧灯 |
 | 视野存在 | `front_blind_zone` | `FRONT_BLIND_ZONE` | `front_blind_zone_warn` | `front_warn` |
 
 禁轴、`allow_brake`、`target_deceleration_mps2`、`RiskDirection` 按现在各任务写账本的参数传给 `AppendClassifiedEvidenceWithSeverity`，不另做写出器。
@@ -776,7 +882,7 @@ tasks/risk/target/
 
 `classified_alarm_utils.h` 继续放度量、过滤、封顶、写账本、去重。迁移期如果只是把函数搬到别的头文件，可以；不要为此新造类型。外部引用在 P3 再切，在此之前旧头可以变成转发头。
 
-配置 key、`safety_guardian.conf`、`SafetyGuardianConfig` 本次都不改。
+配置 key、`safety_guardian.conf`、`SafetyGuardianConfig` 在**后续 TargetRisk 结构迁移中**都不改。这不否认当前分支已经新增 `front_driving_past_lead_decel_mps2`、cut-out 参数并修改部分 conf；迁移必须从本文新基线出发，不回退到 11 月 5 日配置。
 
 7 份 `*_代码走查.md` 在 P3 按机制归到 `tasks/risk/target/` 旁。
 
@@ -786,13 +892,18 @@ tasks/risk/target/
 
 合入时同步改测试文档和风险设计文档。重构本身不改这些行为。
 
-1. **挤压的 dwell / signal 单独命中可以是 IMMINENT。** 文档写单独命中强制 WARNING，代码只在 severity 为 NONE 时置 WARNING。升级门不看 allow_motion。`presence_intent_or_enabled=false`，当前不会走到。
-2. **挤压升级不分侧。** 左侧报警、右侧占用 ≤ 0.50 m 也会升级。
+1. **挤压的 dwell / signal 单独命中，只在 Grade 为 NONE 时强制 WARNING。** 定级已经是 IMMINENT 时不会被压回；升级门不看 allow_motion。现网 `presence_intent_or_enabled=true`，E/F 会走到，且还要纵向并排，迁移必须保留。
+2. **挤压升级不分侧。** Grade 对目标整体求值，任一侧报警后不会只保留同侧升级依据；左侧报警、右侧占用 ≤ 0.50 m 也会升级。
 3. **前向 `inside_ds` 不保证 IMMINENT。** 条件见 §4.1。
 4. **盲区抑制不到编队。** 编队证据在盲区判断之后才写入。
-5. **逆行升级在 conf 里是开的。** `upgrade_enabled=true`，`upgrade_max_speed_mps=2.0`。两份文档写的是关闭。代码默认 `enabled=false`，conf 为 true。
-6. **侧向 VRU 纵向远离门限是 2.0 m/s。** 文档写 0.5。
-7. **挤压默认值与 conf 不同。** 代码默认 `side_coll_max_gap_m=1.0`、`warning_gap_m=0.90`、`fit_closing_min_lat_mps=0.35`、`fit_closing_consecutive_frames=2`。conf 是 0.7、0.7、0.7、3。线上以 conf 为准。
+5. **逆行升级在 conf 里是开的。** `upgrade_enabled=true`，`upgrade_max_speed_mps=2.0`。旧测试 / 风险文档写的是关闭。代码默认 `enabled=false`，conf 为 true。
+6. **侧向 VRU 纵向远离门限是 2.0 m/s。** 旧文档写 0.5；侧 VRU gap 还是原始 width/2，不是挤压的投影半宽或轮廓 gap。
+7. **挤压默认值与 conf 不同。** 代码默认 `side_coll_max_gap_m=1.0`、`warning_gap_m=0.90`、`fit_closing_min_lat_mps=0.35`、`fit_closing_consecutive_frames=2`、`presence_intent_or_enabled=false`。conf 是 0.7、0.7、0.7、3、true。线上以实际加载 conf 为准。
+8. **领航截断不是当前必过门。** `front_driving_clamp_to_lead` 结构体默认 true，当前 conf 为 false；三处前向门一起旁路，`inside_ds` 本来就不受这些门限制。past-lead req 只调升级门，不取消报警确认。
+9. **挤压占用升级不看前伸区。** 当前 WARNING 用 body + 前向延伸 corridor，IMMINENT 用 body-only；cut-out 的侧碰 / 占用升级共用 0.30 m 确认，但两者对负 gap 的处理不同。
+10. **dwell 是任务内同 ID 一次性脉冲。** reported ID 不随离开 / 重新进入高危带清除；原始脉冲与外层 HMI hold 分开验收。
+
+本节用于标记旧文档描述和容易误读的现行为，不是本次允许顺手修复的缺陷清单。部分走查文档已经更新，仍需在 P3 与机制门目录逐项统一。
 
 ---
 
@@ -800,9 +911,10 @@ tasks/risk/target/
 
 1. `upgrade == true` 时 `warning == true`。由 `FinalizeSeverity` 保证。反过来，现有升级门为真时报警门必须已经为真（§3.5），不能靠收紧报警门去滤升级。
 2. HMI 与账本逐帧一致：`type / severity / evidence_key / suggested_action / target_deceleration_mps2 / details / reason`。证据顺序见 §6，比较时排序。
-3. 配置 key 不改，conf 不动。
+3. 相对本文事实基线，配置 key 不改，conf 不动；入口 `grade` 与局部 `severity_grade` 不混用。
 4. `PlatoonSafetyTask` 仍在本任务之后，代理插回时机不变。
 5. `tracking_times`、观察员升级、`alarm_hold_` 仍在 `RiskAssessmentTask`。
+6. 挤压的 body / corridor gap、cut-out 确认、dwell reported ID 生命周期，以及侧 VRU 专用 gap 口径不变。
 
 ---
 
@@ -812,8 +924,19 @@ tasks/risk/target/
 |---|---|---|
 | 现有单测 | 7 路 + `platoon_safety_task_unit_test.cc` + `rear_collision_gate_unit_test.cc` | 全绿，不改断言 |
 | 机制单测 | 门目录每一行一个正例一个反例。另加 §3.5 的跨门组合：升级门为真、同名报警门为假、另一条报警门为真，结果仍是 IMMINENT | 全绿 |
-| 回放 diff | 同一批用例，比 debug JSONL 的分类报警和账本（§14.5） | 逐帧一致 |
-| 覆盖 | 近距切入、前 VRU 横穿、慢速对向、挤压并线、侧向 VRU、后方来车加打灯、低速盲区、编队跟车 | 各档都有触发帧 |
+| 回放 diff | 同一批输入、同一风险识别配置和车型参数，比 debug JSONL 的分类报警、发布报警和目标风险账本（§14.5） | 逐帧一致 |
+| 覆盖 | 近距切入、前 VRU 横穿、慢速对向、挤压并线、侧向 VRU、后方来车加打灯、低速盲区、编队跟车；增加 lead clamp 开关、past-lead 3/4 双门槛、body / corridor、cut-out、dwell 一次性用例 | 各档都有触发帧及边界反例 |
+
+当前分支已有、重构时必须原样保留的回归锚点：
+
+| 文件 | 用例 / 覆盖 |
+|---|---|
+| `front_vehicle_collision_alarm_task_unit_test.cc` | `TestLeadBoundSwitchControlsAllForwardEntries`、`TestPastLeadDecelThresholdSelection`、`TestPastLeadDecelUpgradePreservesOtherBranches`：车辆 / 行人 / 两轮，clamp 开关、有无有效 lead、路径 s、req 边界、独立 TTC / 安全距离升级 |
+| `side_squeeze_alarm_task_unit_test.cc` | `TestHighRiskForwardBandOccupancy`、两个 `TestCutoutBufferedColl*`、`TestFrame563WeakHeadingStaysWarning`：前伸 WARNING 与 body-only IMMINENT、0.30 m 真轮廓确认、弱内收侧碰 |
+| `side_squeeze_alarm_task_unit_test.cc` | `TestHighRiskDwellLatchesAfterFiveSeconds`、`TestHighRiskDwellResetsWhenLeavingHighRisk`、`TestHighRiskDwellPulseDoesNotBlockWarningGap`、`TestHighRiskDwellDoesNotInheritAcrossIds`：确认后消费、同 ID 重入不复报、其他路径不受影响 |
+| `side_squeeze_alarm_task_unit_test.cc` | `TestOncomingTtc*`、`TestOncomingOccupancyIgnoresHeading`、`TestOccupancyIgnoresShallowHeading`、`TestStaticNegativeGapDoesNotOccupancy`：同向 / 对向双航向、近占用豁免、静态与负净空 |
+
+以上是源码中已有用例清单，不代表本次文档更新已经执行了编译、单测或回放。
 
 ---
 
@@ -822,8 +945,8 @@ tasks/risk/target/
 | 阶段 | 内容 | 验证 |
 |---|---|---|
 | P0 | `TargetRiskAssessment`；`TargetRiskTask` 先按原顺序调用 7 个旧任务。判断还不动 | 编译、单测、回放 diff 为零 |
-| P1 | 纵向机制替换前车、前 VRU、逆行。编队改为调用它。删掉前 VRU 的内联拷贝 | 单测 + 回放 |
-| P2 | 横向：先侧 VRU，再挤压 | 单测 + 回放 |
+| P1 | 纵向机制替换前车、前 VRU、逆行。编队改为调用它。删掉前 VRU 的内联拷贝；保留 lead clamp 与仅定级时的 past-lead req 调整 | 单测 + 回放 |
+| P2 | 横向：先侧 VRU，再挤压；保留 VRU 专用 gap、挤压双轮廓净空、cut-out、双航向与一次性 dwell | 单测 + 回放 |
 | P3 | 变道间隙、盲区；删 7 个旧任务和 `front_vehicle_risk.h`；走查文档按机制归组 | 全量单测 + 回放 |
 | P4（可选，改行为） | 把 `inside_ds` 等从报警门移出去并补父门、统一纵向远离、修 §9 第 1 和第 2 条 | 每条单独 MR |
 
@@ -835,7 +958,7 @@ P1 到 P3 每个阶段一个 MR，可以单独回滚。
 
 | 风险 | 对策 |
 |---|---|
-| 搬迁时漏掉 `warning_gap` 对 `GradeSideSqueeze` 的依赖、`gap_m` 三次赋值、意图侧不看左右 | 以 §4 门目录为合同；回放 diff 兜底 |
+| 搬迁时漏掉入口 / 升级 req 分离、cut-out body-only 确认、dwell reported ID、gap 多次赋值或意图侧不看左右的提前过滤 | 以 §4 门目录为合同；保留 §11 当前回归锚点，回放 diff 兜底 |
 | 前 VRU 并进前车函数时口径有漏 | 合并前用同一批输入跑旧内联和新函数，逐字段相同再删旧代码 |
 | 为了统一，把逆行的走廊口径或后向的车尾口径并进前车 | 这两处保持各自的现有函数 |
 | 证据顺序变化 | §6：先排序比较；确有依赖就改回旧顺序 |
@@ -855,13 +978,13 @@ P1 到 P3 每个阶段一个 MR，可以单独回滚。
 2. 判断从旧代码搬，不重写。公式、比较符（`<` / `≤`）、短路顺序保持。升级门整段搬 `GradeTtcAndDecelProximity`、`GradeSideSqueeze`、`GradeSideVru`，不加报警门里才有的限制。必须重写时，MR 里列出旧行号到新行号。
 3. 报警门比升级门松（§3.5）。任一报警门通过后计算全部升级门。禁止按同名门嵌套，禁止把 `side_ttc_ok`、`allow_motion`、opening exempt、`lead_ok` 补进报警门来「对齐」升级门。
 4. 公共数据只用 §3.1 那一列。唯一允许的结构改动是 §3.2。
-5. 跨帧状态的更新时机不变：报警门命中才 `Observe`；fit 只在原始命中时 `Observe`；停留计时在区域过滤前；opening exempt 只对报警门命中的目标求值。
+5. 跨帧状态的更新时机不变：报警门命中才 `Observe`；fit 只在原始命中时 `Observe`；停留计时在区域过滤前，dwell 在接受目标后、代表择优前消费，reported IDs 不随离开区域清空；opening exempt 只对报警门命中的目标求值。
 6. 仓库风格：Google C++ Style、`deepway::safety_guardian`、文件头版权、`#ifndef` guard、成员后缀 `_`。
 7. 新的判断函数要有单测，放 `tools/tests/*_unit_test.cc`。
 
 禁止：
 
-1. 改配置 key、改 conf、改 `SafetyGuardianConfig`。
+1. 相对本文新基线改配置 key、改 conf、改 `SafetyGuardianConfig`，或回退当前分支已有的风险识别参数。
 2. 顺手修 §9，或任何看起来像 bug 的行为。新发现的不一致记进 §9 和 MR，不改代码。
 3. 在账本上去重或删证据。
 4. 新增与 `Frame`、`WorldModelObstacle`、现有 Config、`TargetRiskConfirmation`、`TargetRiskAssessment` 并列的上下文、度量、档位、状态、写出器、归属类型。
@@ -878,14 +1001,14 @@ P1 到 P3 每个阶段一个 MR，可以单独回滚。
 |---|---|---|
 | `classified_risk_task.{h,cc}` | `target/target_risk_task.{h,cc}` | P0 壳，P3 删旧文件 |
 | `front_vehicle_risk.h` 的结构体 | `target/target_risk_assessment.h` | P1 |
-| `AssessFrontVehicleRisk` 52–139 行 | `LongitudinalCollision` 的报警门 | P1 |
-| `AssessFrontVehicleRisk` 140–145 行 | `GradeForward`，给 `GradeTtcAndDecelProximity` 加出参重载 | P1 |
+| `AssessFrontVehicleRisk` 中适用、五个报警门与 gate 优先级 | `LongitudinalCollision` 的报警门；含 clamp 开关，仍用原始 grade | P1 |
+| `AssessFrontVehicleRisk` 命中后的定级块 | `EvaluateForward` 中 `WithPastLeadDecelThreshold` + `GradeForward`；给 `GradeTtcAndDecelProximity` 加出参重载 | P1 |
 | `front_vehicle_collision_alarm_task.cc` | 前车档 + 全部已确认目标入账 + 升级确认成员 | P1 |
 | `front_vru_collision_alarm_task.cc` 内联判断和 opening exempt | `EvaluateVru` + 类成员里的两个 id 集合 | P1 |
 | `wrong_way_vehicle_alarm_task.cc` | `EvaluateOncoming` + `SetOneDirectionFromRegion` | P1 |
-| `platoon_safety_task.cc` 376–379 行 | `EvaluateForward(LeadRiskConfig)`，并补 `IsVehicle` | P1 |
-| `side_vru_alarm_task.cc` | `EvaluateVru` | P2 |
-| `side_squeeze_alarm_task.cc` 的 `GradeSideSqueeze` 和 521–754 行 | `EvaluateSqueeze` + 类上的确认和停留成员 | P2 |
+| `platoon_safety_task.cc` 的 `AssessFrontVehicleRisk` 调用 | `EvaluateForward(LeadRiskConfig)`，并补 `IsVehicle`；领航自身不调高 req | P1 |
+| `side_vru_alarm_task.cc` 的 `VruSideGapM` / `MeasureSideVru` / `GradeSideVru` 与执行流程 | `EvaluateVru`，保留 width/2 和原择优规则 | P2 |
+| `side_squeeze_alarm_task.cc` 的度量、`GradeSideSqueeze` / `EvalSideHit` / `SideFired` 和执行流程 | `EvaluateSqueeze` + 类上的确认、计时和 `high_risk_dwell_reported_ids_`；双 gap / cut-out / 弱内收均随原函数搬 | P2 |
 | `rear_fast_approaching_alarm_task.cc` | `LaneChangeGap::Evaluate` | P3 |
 | `front_blind_zone_alarm_task.cc` | `BlindZonePresence`，含 `HasFrontCollisionForTarget` | P3 |
 
@@ -903,7 +1026,9 @@ P1 到 P3 每个阶段一个 MR，可以单独回滚。
 **P1**
 
 - [ ] 结果单改名并加字段。`GradeTtcAndDecelProximity` 加出参重载，原签名转调。
-- [ ] `EvaluateForward` / `EvaluateVru` / `EvaluateOncoming`。
+- [ ] `EvaluateForward` / `EvaluateVru` / `EvaluateOncoming`；前两者原始 grade 过报警门后才派生 `severity_grade`，逆行不新增 past-lead 调整。
+- [ ] 领航门控三处一起验证：clamp=false 旁路，true 保持既有边界，领航代理不遮挡自身；`inside_ds` 不新增边界门。
+- [ ] req 测试：3.0 ≤ req < 4.0 仍累计报警确认，4.0 等值可走减速度升级；TTC / 安全距离仍独立升级；无有效 lead / 边界内 / 领航自身门槛不变；弯路用 path-s。保留 §11 三个现有前向回归用例。
 - [ ] 前 VRU 先做对比单测（旧内联对新函数，逐字段相同），再删内联。
 - [ ] 编队改调用，并补 `IsVehicle`。
 - [ ] 单测：§4.1 每个门一对正反例；`upgrade` 推出 `warning`；§3.5 的跨门组合（`inside_ds` 报警且 `required_decel` 为假时 `decel_hit` 仍升级；opening exempt 只挡 `gap_hit` / `decel_hit`，`ttc_hit` 仍升级）；前车升级确认不足时压回 WARNING。
@@ -912,8 +1037,10 @@ P1 到 P3 每个阶段一个 MR，可以单独回滚。
 **P2**
 
 - [ ] 先 `EvaluateVru`，再 `EvaluateSqueeze`。
-- [ ] 挤压核对：`warning_gap` 依赖 `GradeSideSqueeze`、`gap_m` 三次赋值、意图侧不看左右、升级门不看 allow_motion、停留计时的更新和帧末清理、`confirm_bypass`。
-- [ ] 单测：挤压 6 个报警门、3 个升级门各一对正反例。跨门组合：`ttc_lat` 报警且 `warning_gap` 为假时 `imminent_gap` 仍升级；`side_coll` 为假、dwell 为真时侧碰升级仍成立。§9 第 1、2 条各锁一条现行为，注释写 `// locks current behavior, see design doc §9`。
+- [ ] 挤压核对：`warning_gap` 依赖 `GradeSideSqueeze`、局部 `gap_m` 多次赋值、body / corridor 区分、cut-out 侧碰与紧占用确认、弱内收 TTC、同向 / 对向双航向与占用豁免、意图侧提前过滤不看左右、升级不看 allow_motion、`confirm_bypass`。
+- [ ] dwell 状态核对：按侧计时、按 ID 消费；接受后且择优前标记；未确认不消费；离开 / 重入不清 reported ID；Reset / 关闭 presence 清空；不影响其他报警支路与外层 hold。
+- [ ] 侧 VRU 核对：`VruSideGapM` 不换成挤压几何，`ttc_coll` 优先于 `ttc_lat` 择优，命中侧 OR 与代表目标分开。
+- [ ] 单测：挤压 6 个报警门、3 个升级门各一对正反例。跨门组合：`ttc_lat` 报警且 `warning_gap` 为假时 `imminent_gap` 仍升级；`side_coll` 为假、dwell 为真时侧碰升级仍成立。补 body-only / forward-only、cut-out 0.30 等值 / 上下界 / 负净空、dwell 消费与同 ID 重入；保留 §11 已有回归。§9 第 1、2 条各锁一条现行为，注释写 `// locks current behavior, see design doc §9`。
 - [ ] 旧挤压和侧 VRU 单测原样通过。回放 diff 为零。
 
 **P3**
@@ -943,14 +1070,25 @@ cmake --build . --target safety_guardian_offline_replay -- -j5
 ### 14.5 回放 diff
 
 ```bash
-bash modules/safety_guardian/tools/tests/safety_guardian_replay.sh \
-  --input <case.csv> --debug-jsonl /tmp/before/<case>.jsonl
+# 在容器 /workspace 内执行；先按 §14.4 构建 CMake replay 目标
+replay_bin=/workspace/build/pavaro_alog/build/modules/safety_guardian/safety_guardian_offline_replay
+mkdir -p /tmp/before /tmp/after
+"$replay_bin" \
+  --input <case.csv> \
+  --config /workspace/modules/configs/safety_guardian/safety_guardian.conf \
+  --debug_jsonl /tmp/before/<case>.jsonl
+# after 用同一命令，把 debug_jsonl 改到 /tmp/after/<case>.jsonl
+# 二进制参数是 --debug_jsonl；脚本包装参数才是 --debug-jsonl
 # ebag：./logsim.sh -b <ebag> -guardian
 # -safe 是 safety / safety_monitor，不是本模块
 # logsim 启动会清空 log 目录，结束后把 jsonl 拷走
 ```
 
-重构前、重构后各跑一遍，输出放 `/tmp/before/` 和 `/tmp/after/`。
+重构前、重构后各跑一遍，输出放 `/tmp/before/` 和 `/tmp/after/`。优先使用 CMake 构建的 replay 目标；仓库旧 `safety_guardian_replay.sh` 的手工 g++ 源文件 / 依赖列表不能作为当前构建合同，不在本次文档同步中修改该脚本。
+
+**固定基线再比**：保存同一份 `safety_guardian.conf`、车型参数和输入；before / after 仅替换目标风险识别的结构实现，不混用旧 output 配置或旧 .so。比较对象是分类报警、发布报警和目标风险账本，按下文规则归一化证据顺序。
+
+JSONL 仅用于 x86 诊断 / 离线验证，遵守 `modules/safety_guardian/PRINCIPLES.md` 的 `SAFETY_GUARDIAN_ENABLE_DEBUG_JSONL` 编译保护；不为本次 diff 增加 ARM / J6M 文件写盘。
 
 比较脚本放 `modules/safety_guardian/tools/tests/compare_target_risk_jsonl.py`：
 

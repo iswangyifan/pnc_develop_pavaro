@@ -614,6 +614,30 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &trailer.trailer_half_width_m, line_num,
                        error_message);
   }
+  if (key == "ego_geometry.trailer.angle_source") {
+    std::string mode;
+    mode.reserve(value.size());
+    for (char ch : value) {
+      mode.push_back(
+          static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+    if (mode == "auto") {
+      trailer.angle_source = TrailerAngleSourceMode::kAuto;
+      return true;
+    }
+    if (mode == "detection") {
+      trailer.angle_source = TrailerAngleSourceMode::kDetection;
+      return true;
+    }
+    if (mode == "history") {
+      trailer.angle_source = TrailerAngleSourceMode::kHistory;
+      return true;
+    }
+    SetError(line_num,
+             "ego_geometry.trailer.angle_source must be auto|detection|history",
+             error_message);
+    return false;
+  }
 
   auto &ego_region_map = config->ego_region_map;
   if (key == "ego_region_map.enabled") {
@@ -633,14 +657,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &ego_region_map.front_driving_lateral_offset_m, line_num,
                        error_message);
   }
-  if (key == "ego_region_map.front_driving_max_s_m") {
-    return ApplyDouble(key, value, &ego_region_map.front_driving_max_s_m,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.front_driving_stop_speed_mps") {
-    return ApplyDouble(key, value, &ego_region_map.front_driving_stop_speed_mps,
-                       line_num, error_message);
-  }
   if (key == "ego_region_map.front_driving_clamp_to_lead") {
     return ApplyBool(key, value, &ego_region_map.front_driving_clamp_to_lead,
                      line_num, error_message);
@@ -648,6 +664,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "ego_region_map.front_driving_lead_bound_margin_m") {
     return ApplyDouble(key, value,
                        &ego_region_map.front_driving_lead_bound_margin_m,
+                       line_num, error_message);
+  }
+  if (key == "ego_region_map.front_driving_past_lead_decel_mps2") {
+    return ApplyDouble(key, value,
+                       &ego_region_map.front_driving_past_lead_decel_mps2,
                        line_num, error_message);
   }
   if (key == "ego_region_map.default_lane_width_m") {
@@ -682,17 +703,9 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &ego_region_map.high_risk_rear_extend_m,
                        line_num, error_message);
   }
-  if (key == "ego_region_map.crossing_ttc_sec") {
-    return ApplyDouble(key, value, &ego_region_map.crossing_ttc_sec, line_num,
+  if (key == "ego_region_map.crossing_lane_count") {
+    return ApplyDouble(key, value, &ego_region_map.crossing_lane_count, line_num,
                        error_message);
-  }
-  if (key == "ego_region_map.crossing_max_speed_kph") {
-    return ApplyDouble(key, value, &ego_region_map.crossing_max_speed_kph,
-                       line_num, error_message);
-  }
-  if (key == "ego_region_map.cut_in_adjacent_lane_count") {
-    return ApplyDouble(key, value, &ego_region_map.cut_in_adjacent_lane_count,
-                       line_num, error_message);
   }
 
   auto &prediction_processing = config->prediction_obstacle_processing;
@@ -1337,6 +1350,29 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value,
                        &planning_monitor.road_departure_toll_buffer_m,
                        line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_plan_cross_check_enabled") {
+    return ApplyBool(key, value,
+                     &planning_monitor.road_departure_plan_cross_check_enabled,
+                     line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_plan_clear_ttc_sec") {
+    return ApplyDouble(key, value,
+                       &planning_monitor.road_departure_plan_clear_ttc_sec,
+                       line_num, error_message);
+  }
+  if (key ==
+      "planning_monitor.road_departure_plan_trust_max_tracking_error_m") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor.road_departure_plan_trust_max_tracking_error_m,
+        line_num, error_message);
+  }
+  if (key == "planning_monitor.road_departure_plan_max_abs_sample_x_m") {
+    return ApplyDouble(
+        key, value,
+        &planning_monitor.road_departure_plan_max_abs_sample_x_m,
+        line_num, error_message);
   }
   auto& curve_gate = planning_monitor.road_departure_curve_gate;
   if (key == "planning_monitor.road_departure_curve_gate.enabled") {
@@ -2938,7 +2974,10 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
             config->classified_risk.front_vru_collision) ||
         !valid_imminent_forward_thresholds(
             config->classified_risk.wrong_way_vehicle) ||
-        !valid_imminent_forward_thresholds(config->platoon_safety)) {
+        !valid_imminent_forward_thresholds(config->platoon_safety) ||
+        !std::isfinite(
+            config->ego_region_map.front_driving_past_lead_decel_mps2) ||
+        config->ego_region_map.front_driving_past_lead_decel_mps2 <= 0.0) {
       SetError(0, "invalid IMMINENT forward thresholds", error_message);
       return false;
     }
@@ -3069,6 +3108,35 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
       return false;
     }
   }
+  {
+    // The plan cross-check delays an escalation to
+    // road_departure_plan_clear_ttc_sec. Two misconfigurations turn the feature
+    // into a silent no-op: a non-positive value (delay disabled) and a value at
+    // or above the ELKA IMMINENT threshold (the yaw-rate channel escalates at
+    // the same TTC, so nothing is delayed). road_departure_plan_imminent_ttc_sec
+    // is only filled at runtime, so compare against the ELKA config directly.
+    const auto& planning = config->planning_monitor;
+    const double clear_ttc = planning.road_departure_plan_clear_ttc_sec;
+    if (!std::isfinite(clear_ttc) || clear_ttc < 0.0) {
+      SetError(0, "invalid road_departure_plan_clear_ttc_sec", error_message);
+      return false;
+    }
+    if (!std::isfinite(planning.road_departure_plan_max_abs_sample_x_m) ||
+        planning.road_departure_plan_max_abs_sample_x_m < 0.0) {
+      SetError(0, "invalid road_departure_plan_max_abs_sample_x_m",
+               error_message);
+      return false;
+    }
+    if (planning.road_departure_plan_cross_check_enabled && clear_ttc > 0.0 &&
+        std::isfinite(config->elka.prediction_imminent_ttc_sec) &&
+        clear_ttc >= config->elka.prediction_imminent_ttc_sec) {
+      SetError(0,
+               "road_departure_plan_clear_ttc_sec must stay below "
+               "elka.prediction_imminent_ttc_sec",
+               error_message);
+      return false;
+    }
+  }
   if (!std::isfinite(risk.confirmation_max_gap_sec) ||
       risk.confirmation_max_gap_sec <= 0.0 ||
       !std::isfinite(risk.imminent_safety_distance_ratio) ||
@@ -3089,7 +3157,10 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
           config->classified_risk.front_vru_collision) ||
       !valid_imminent_forward_thresholds(
           config->classified_risk.wrong_way_vehicle) ||
-      !valid_imminent_forward_thresholds(config->platoon_safety)) {
+      !valid_imminent_forward_thresholds(config->platoon_safety) ||
+      !std::isfinite(
+          config->ego_region_map.front_driving_past_lead_decel_mps2) ||
+      config->ego_region_map.front_driving_past_lead_decel_mps2 <= 0.0) {
     SetError(0, "invalid IMMINENT forward thresholds", error_message);
     return false;
   }

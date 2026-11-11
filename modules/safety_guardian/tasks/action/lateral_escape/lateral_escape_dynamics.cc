@@ -32,7 +32,8 @@ double PositiveOr(double value, double fallback) {
 
 double PointSpeed(const LateralEscapePathPoint& point,
                   double fallback_speed_mps) {
-  if (std::isfinite(point.v) && point.v > geom::kEpsilon) {
+  // Zero is a valid speed for the delayed-braking fallback after stopping.
+  if (std::isfinite(point.v) && point.v >= 0.0) {
     return point.v;
   }
   return std::max(0.0, fallback_speed_mps);
@@ -123,9 +124,10 @@ LateralEscapeDynamicsResult ValidateLateralEscapeDynamics(
         std::hypot(next.x - previous.x, next.y - previous.y);
     const double curvature =
         segment_length > geom::kEpsilon
-            ? geom::NormalizeAngle(next.theta - previous.theta) /
-                  segment_length
-            : 0.0;
+            ? geom::NormalizeAngle(next.theta - previous.theta) / segment_length
+            // A stopped vehicle keeps its steering; duplicate spatial samples
+            // must not introduce an instantaneous return to zero curvature.
+            : previous.curvature;
     const double speed_mps = PointSpeed(point, fallback_speed_mps);
     const double lateral_acceleration_mps2 =
         speed_mps * speed_mps * std::fabs(curvature);

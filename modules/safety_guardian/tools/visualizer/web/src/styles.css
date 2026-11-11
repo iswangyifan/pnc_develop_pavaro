@@ -1146,9 +1146,21 @@ h1 {
   min-height: 0;
 }
 
-.risk-tab-top,
+.risk-tab-road-departure,
 .risk-tab-alarms {
   flex: 0 0 auto;
+}
+
+.risk-tab-road-departure > summary.panel-title {
+  cursor: pointer;
+}
+
+.risk-tab-road-departure:not([open]) > summary.panel-title {
+  margin-bottom: 0;
+}
+
+.risk-tab-road-departure .risk-summary-detail {
+  margin-top: 6px;
 }
 
 .risk-tab-alarms .alarm-chip-row {
@@ -1599,63 +1611,6 @@ input[type="range"] {
   font-weight: 700;
   line-height: 1.4;
   padding: 10px;
-}
-
-.risk-summary-item {
-  margin-top: 8px;
-}
-
-.evidence-item.expandable > summary.evidence-head.risk-summary-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  align-items: center;
-  column-gap: 8px;
-  min-height: 36px;
-  box-sizing: border-box;
-}
-
-.risk-summary-head-detected,
-.risk-summary-head-meta {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.risk-summary-head-mismatch {
-  flex-shrink: 0;
-  white-space: nowrap;
-  color: #b54708;
-  background: #fffaeb;
-  border: 1px solid #fec84b;
-  border-radius: 4px;
-  padding: 1px 6px;
-  font-size: 11px;
-  font-weight: 750;
-  line-height: 1.35;
-}
-
-.risk-summary-head-meta {
-  color: #475467;
-  font-weight: 650;
-  font-size: 11px;
-  text-align: right;
-  max-width: 9.5rem;
-}
-
-.evidence-item.expandable.risk-summary-item .risk-summary-detail,
-.evidence-item.expandable.risk-summary-item .risk-summary-note {
-  margin-left: 9px;
-  margin-right: 9px;
-}
-
-.evidence-item.expandable.risk-summary-item .risk-summary-detail {
-  margin-top: 0;
-}
-
-.evidence-item.expandable.risk-summary-item .risk-summary-note {
-  margin-top: 8px;
-  margin-bottom: 9px;
 }
 
 .alarm-panel {

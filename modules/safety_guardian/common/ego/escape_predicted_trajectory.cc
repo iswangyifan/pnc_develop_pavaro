@@ -175,10 +175,18 @@ bool TryRegenerateFollowedEscapePath(
       frame.ego_model().HasCapabilityLimits()
           ? frame.ego_model().CapabilityLimits().max_lateral_acceleration_mps2
           : 0.0;
-  const auto plan = PlanLateralEscapePathToTargetL(
-      frame.world_model(), frame.ego_model(), FollowRegenFallbackPath(frame),
-      target_l, internal.config().lateral_escape, stored.stitch, ay_limit);
-  if (plan.points.size() < 2U) {
+  const auto plan =
+      stored.stitch.acceleration_limited
+          ? PlanAccelerationLimitedEscapePathToTargetL(
+                frame.world_model(), frame.ego_model(),
+                FollowRegenFallbackPath(frame), target_l,
+                internal.config().lateral_escape, stored.stitch, ay_limit)
+          : PlanLateralEscapePathToTargetL(
+                frame.world_model(), frame.ego_model(),
+                FollowRegenFallbackPath(frame), target_l,
+                internal.config().lateral_escape, stored.stitch, ay_limit);
+  if (plan.points.size() < 2U ||
+      (stored.stitch.acceleration_limited && !plan.reject_reason.empty())) {
     return false;
   }
   *path = EscapePointsToPath(plan.points);

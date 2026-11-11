@@ -25,6 +25,10 @@ constexpr double kNearbyRearAbsLM = 6.0;
 
 // Vehicle-frame lateral gate for obstacle HMI side (Planning: +y = left).
 constexpr double kLaneChangeLateralEpsM = 0.2;
+// PerceptionObstacle.fusion_state: 2=radar-only, 0=unset. Rear-fast alarm and
+// control ignore these even when process kept them (is_debug_obstacle==1).
+constexpr int32_t kRadarOnlyFusionState = 2;
+constexpr int32_t kUnsetFusionState = 0;
 
 using LaneChangeSide = lane_intent::LaneChangeSide;
 
@@ -39,6 +43,16 @@ const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
     default:
       return "OTHER";
   }
+}
+
+bool IsRearFastTarget(const WorldModelObstacle& obstacle) {
+  return classified_alarm::IsVehicle(obstacle) ||
+         classified_alarm::IsCyclist(obstacle);
+}
+
+bool IsRadarOnlyOrUnsetFusion(const WorldModelObstacle& obstacle) {
+  return obstacle.fusion_state == kRadarOnlyFusionState ||
+         obstacle.fusion_state == kUnsetFusionState;
 }
 
 bool NearbyRear(const WorldModelObstacle& obstacle) {
@@ -88,7 +102,7 @@ const char* MissReason(bool enabled, LaneChangeSide side,
     return "no_processed_obs";
   }
   if (rear_n == 0) {
-    return "no_rear_vehicle";
+    return "no_rear_target";
   }
   if (!raw_hit) {
     return "fail_gates";
@@ -117,7 +131,11 @@ void RearFastApproachingAlarmTask::Reset() {
 bool RearFastApproachingAlarmTask::EvaluateRear(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const RearFastApproachingAlarmConfig& config, double ego_rear_x) const {
-  if (!classified_alarm::IsVehicle(obstacle)) {
+  if (!IsRearFastTarget(obstacle)) {
+    return false;
+  }
+  // Drop radar-only / unset fusion for rear-fast warn + control evidence.
+  if (IsRadarOnlyOrUnsetFusion(obstacle)) {
     return false;
   }
   if (!obstacle.region.ego_rear_area) {
@@ -221,18 +239,18 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   std::size_t rear_n = 0;
   std::size_t nearby_n = 0;
   for (const auto& obstacle : processed) {
-    const bool is_vehicle = classified_alarm::IsVehicle(obstacle);
+    const bool is_target = IsRearFastTarget(obstacle);
     const bool in_rear = obstacle.region.ego_rear_area;
     const bool nearby = NearbyRear(obstacle);
-    if (is_vehicle && in_rear) {
+    if (is_target && in_rear) {
       ++rear_n;
     }
-    if (is_vehicle && nearby) {
+    if (is_target && nearby) {
       ++nearby_n;
     }
     // NearbyRear widens debug candidates; EvaluateRear still requires
     // ego_rear_area.
-    if (!(is_vehicle && (in_rear || nearby))) {
+    if (!(is_target && (in_rear || nearby))) {
       continue;
     }
     const LaneChangeSide obs_side = InferObstacleHmiSide(obstacle);
@@ -248,6 +266,8 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     const char* gate = "none";
     if (hit) {
       gate = "gap_ttc";
+    } else if (IsRadarOnlyOrUnsetFusion(obstacle)) {
+      gate = "radar_only_or_unset_fusion";
     } else if (!in_rear) {
       gate = "not_rear";
     } else if (!rear_ok) {
@@ -307,9 +327,9 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   const RiskSeverity severity =
       alarm->active ? best_severity : RiskSeverity::NONE;
   if (alarm->active) {
+    // Direction lamps only: left or right. The rear lamp stays off.
     // Same-ID class-lamp priority vs side_squeeze is applied once in
     // ClassifiedRiskTask (SuppressSameIdClassifiedHmiAlarms); keep lamp+ledger.
-    alarms->rear_warn.active = true;
     if (light_left) {
       alarms->left_warn.active = true;
     } else {

@@ -8,6 +8,7 @@
 #include <cmath>
 
 #include "perception_em_msgs/proto/PredictionLeadVehicles.pb.h"
+#include "perception_em_msgs/proto/PredictionObstacles.pb.h"
 #include "perception_nn_msgs/proto/Objects.pb.h"
 
 namespace deepway {
@@ -136,9 +137,9 @@ Pose2d ReplaySourceWorldPose(const MessageT&, const Pose2d& latest_pose) {
   return latest_pose;
 }
 
-inline Pose2d ReplaySourceWorldPose(
-    const perception_em_msgs::msg::PredictionLeadVehicles& message,
-    const Pose2d& latest_pose) {
+template <typename MessageT>
+Pose2d ReplayCaptureWorldPose(const MessageT& message,
+                             const Pose2d& latest_pose) {
   if (!message.has_local_localize_state()) return latest_pose;
   const auto& state = message.local_localize_state();
   if (!state.has_x() || !state.has_y() || !state.has_theta() ||
@@ -147,6 +148,20 @@ inline Pose2d ReplaySourceWorldPose(
     return latest_pose;
   }
   return {state.x(), state.y(), state.theta(), true};
+}
+
+inline Pose2d ReplaySourceWorldPose(
+    const perception_em_msgs::msg::PredictionLeadVehicles& message,
+    const Pose2d& latest_pose) {
+  return ReplayCaptureWorldPose(message, latest_pose);
+}
+
+// Ordinary predictions also carry lidar-time geometry, not publication-time
+// ego coordinates. Resolve their capture origin before the relay rewrites it.
+inline Pose2d ReplaySourceWorldPose(
+    const perception_em_msgs::msg::PredictionObstacles& message,
+    const Pose2d& latest_pose) {
+  return ReplayCaptureWorldPose(message, latest_pose);
 }
 
 }  // namespace simulator

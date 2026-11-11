@@ -20,7 +20,8 @@ const std::vector<WorldModelTrajectoryPoint>* SelectSwayPlanningPath(
     const PrimaryDriverModel& primary);
 
 // Peak |κ| over look-ahead on the selected path: point.kappa and |Δθ|/Δs
-// (covers zero-filled κ on U-turns); falls back to |ω|/v when v > 1 m/s.
+// (covers zero-filled κ on U-turns); also |ω|/v when v > 1 m/s.
+// Callers should put the sanitized yaw rate on ego_state->yaw_rate.
 bool ResolveSwayPeakPathKappa(
     const std::vector<WorldModelTrajectoryPoint>* path,
     const EgoState* ego_state, double look_ahead_sec, double* kappa);
