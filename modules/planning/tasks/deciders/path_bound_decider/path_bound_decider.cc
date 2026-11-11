@@ -58,6 +58,8 @@ constexpr int kUnknownLanesToRoadEdge = -1;
 constexpr char kDefaultBlockingObstacleId[] = "NONE";
 // Minimum obstacle-bound width after existing buffers; do not subtract again.
 constexpr double kTollGateMinObstacleBoundWidth = 2.70;
+// ceil((5.9m wheelbase + 1.296m front overhang) / 0.5m) + 1.
+constexpr int kTollGateMinRetainedBoundPoints = 16;
 constexpr double kOccPathPlanningLowSpeedThreshold = 10.0 / 3.6;
 constexpr double kOccPathPlanningMidSpeedThreshold = 20.0 / 3.6;
 constexpr bool kEnableNonTollOccVirtualHoldEdges = true;
@@ -5691,6 +5693,7 @@ bool PathBoundDecider::CheckBlocking(
   const bool ignore_kappa_expansion_for_block_check =
       internal_->planning_status().scenario_status().scenario_type() ==
       pnc::ScenarioType::PLATOON_TOLL_GATE;
+  bool blocked_by_toll_gate_min_width = false;
   for (size_t i = 0; i < lane_bound->size(); ++i) {
     double lane_width_limited_by_kappa = adc_width_;
     double obtacle_width_limited_by_kappa = adc_width_;
@@ -5712,6 +5715,7 @@ bool PathBoundDecider::CheckBlocking(
         std::get<2>(obstacles_bound->at(i)) -
                 std::get<1>(obstacles_bound->at(i)) <=
             kTollGateMinObstacleBoundWidth + pnc::kMathEpsilon) {
+      blocked_by_toll_gate_min_width = true;
       block_type = BlockType::kObstacleLateral;
       path_blocked_idx = static_cast<int>(i);
       break;
@@ -5969,6 +5973,15 @@ bool PathBoundDecider::CheckBlocking(
   } else if (right_blocked_idx < static_cast<int>(std::numeric_limits<int>::max() / 2)) {
     *blocking_obstacle_id = right_blocking_obstacle_id;
     path_blocked_idx = right_blocked_idx;
+  }
+
+  if (blocked_by_toll_gate_min_width) {
+    const int available_point_count = static_cast<int>(
+        std::min(lane_bound->size(), obstacles_bound->size()));
+    const int minimum_point_count =
+        std::min(kTollGateMinRetainedBoundPoints, available_point_count);
+    path_blocked_idx = std::min(
+        available_point_count, std::max(path_blocked_idx, minimum_point_count));
   }
 
 #if ENABLE_PATH_BOUND_DECIDER_VERBOSE_DEBUG
