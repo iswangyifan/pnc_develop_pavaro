@@ -33,12 +33,12 @@ namespace planning {
 // PF 候选的仿真轨迹就是“直接并入跟领航”，与 LK 候选（留在原车道）的“并入 vs 等待”完全交给代价打分决定。
 DEFINE_bool(enable_eudm_gap_lateral, true, "apply gap-based lateral creep offset; false lets PF/LK cost comparison decide merge vs wait");
 
-// Gap 加塞优化 1（FindGapVehicles）：领航车后方紧贴加塞社会车辆、且自车追不上该加塞车时，把 gap front 从领航车改判为加塞车，再找加塞车后方车辆作为新的gap rear；
-// 无 gap rear 则不做贴边博弈。
+// Gap 加塞优化 1（FindGapVehicles）：自车整体位于加塞社会车辆后方，且满足 A（加赛车紧贴领航后方）/ B（自车落后加赛车很多）/ C（自车道前方有阻挡慢车）之一时，
+// 把 gap front 从领航车改判为加塞车，再找加塞车后方车辆作为新的gap rear；无 gap rear 则不做贴边博弈。
 DEFINE_bool(enable_eudm_gap_cutin_front_reassign, true, "reassign gap front to the cut-in vehicle behind the lead");
 
-// Gap 加塞优化 2（FindGapVehicles）：改判触发条件中的“追不上加塞车”用运动学追及判定（GapCutInCatchUpInfeasible）给出：
-// 在剩余仿真时间内自车（考虑自车车道前方慢车压速）能否追到与加塞车并排。 关闭时退回启发式（自车道前方不远处有比加塞车更慢的慢车阻挡 || 自车落后加塞车很多）。
+// Gap 加塞优化 2（FindGapVehicles）：A/B/C 改判命中后再用运动学追及判定（GapCutInCatchUpInfeasible）复核：
+// 在剩余仿真时间内自车（考虑自车车道前方慢车压速）能追到与加塞车并排则不改判。 关闭时只按 A/B/C 几何判据改判。
 DEFINE_bool(enable_eudm_gap_catchup_gate, false, "use kinematic catch-up check to trigger the gap front reassignment");
 
 // 断头路放宽：自车道剩余长度低于阈值时按压力线性放宽 gap 所需尺寸（压力在 FindGapVehicles 每动作算一次），并在 ApplyGapBasedPlanning 里绕过 offset 跨步保持强制复判。
@@ -545,8 +545,8 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
   if (lead_rear_id != cut_in_reassess_id_) cut_in_reassess_hold_ = false;  // 换加塞车（含消失）不继承旧车保持态
   const double reassign_lambda = (cut_in_reassess_hold_ ? kEudmGapCutInHoldBase : 1.0) + kEudmGapPressureMaxCutIn * pressure;
 
-  // 加塞车改判 gap front：领航车后方紧贴着一辆社会车辆，且自车追不上该加塞车时，贴边博弈拿不到加塞车前方的缺口，把加塞车作为前车跟在其后方更合理。
-  // 满足时把 gap front 从领航车改为加塞车，再找加塞车正后方的车辆作为新的gap rear。
+  // 加塞车改判 gap front：自车已经追不到加塞车前方的缺口（加赛车紧贴领航 / 自车落后很多 / 自车道前方有慢车压速，且自车整体在加赛车后方）时，
+  // 把加塞车作为前车跟在其后方更合理。满足时把 gap front 从领航车改为加塞车，再找加塞车正后方的车辆作为新的gap rear。
   bool cut_in_front_reassigned = false;
   if (FLAGS_enable_eudm_gap_cutin_front_reassign && !lead_id.empty() &&
       lead_s >= 0.0 && !lead_rear_id.empty() && ego_target_ref_line != nullptr) {
@@ -606,24 +606,30 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
         ego_lane_slow_longi = local_blocker.longi;
       }
 
-      // 追及判定 flag 默认为启发式（B：自车落后加塞车很多且追不动 || C：自车车道前方不远处有比加塞车更慢的阻挡慢车，且加塞车已整体超越自车）
-      bool cannot_catch_cut_in = far_behind_cut_in || (!slow_id.empty() && 
-                                 ego_to_cut_in > ego_step_box.length() + cut_in_obst->length);
+      // 位置前提：自车整体位于加赛车后方（加赛车 start_s 越过自车 end_s，两盒纵向不重叠）。
+      // ego_to_cut_in 量的是“自车后缘 → 加赛车前缘”，故等价阈值 = 自车全长 + 加赛车全长。
+      const double ego_behind_needed = ego_step_box.length() + cut_in_obst->length;
+      const bool ego_behind_cut_in = ego_to_cut_in > ego_behind_needed;
 
-      // 追不上与否由运动学追及判定（GapCutInCatchUpInfeasible）给出：剩余仿真时间内自车（考虑自车车道前方慢车压速）能否追到与加塞车并排
-      if (cut_in_behind_lead && FLAGS_enable_eudm_gap_catchup_gate) {
+      // 改判触发：A / B / C 满足其一即可（不再有“必须紧贴领航”的总前提）。
+      const bool reassign_a = cut_in_behind_lead && ego_behind_cut_in;       // 加赛车紧贴领航后方且自车在其后方
+      const bool reassign_b = far_behind_cut_in;                             // 自车落后加赛车很多（本身已蕴含在其后方）
+      const bool reassign_c = !slow_id.empty() && ego_behind_cut_in;         // 自车道前方有阻挡慢车压速且自车在其后方
+      bool cut_in_reassign_hit = reassign_a || reassign_b || reassign_c;
+
+      // 追及判定 flag 开启时再复核一道：剩余仿真时间内自车（考虑自车车道前方慢车压速）能追到与加塞车并排，就不放弃加塞车前方的缺口。
+      if (cut_in_reassign_hit && FLAGS_enable_eudm_gap_catchup_gate) {
         // 剩余仿真时间 = 整个动作序列结束时刻 − 当前仿真时刻。
         const double catchup_remaining = std::max(0.0, sim_horizon_end_time_ - ego_step_pt.relative_time());
         const double catchup_block_v = !slow_id.empty() ? ego_lane_slow_v : -1.0;
         const double catchup_block_dist = !slow_id.empty() ? ego_lane_slow_longi : 0.0;
         const double catchup_gap_now = ego_on_target_ok ? std::max(0.0, ego_to_cut_in) : 0.0;
-        cannot_catch_cut_in = GapCutInCatchUpInfeasible(*cut_in_obst, catchup_gap_now, far_behind_needed, 
+        cut_in_reassign_hit = GapCutInCatchUpInfeasible(*cut_in_obst, catchup_gap_now, far_behind_needed, 
                                                         ego_step_pt.v(), catchup_remaining, catchup_block_v, 
                                                         catchup_block_dist, scenario);
       }
 
-      // 最终判断：加塞车紧贴领航车后方 && 追不上加塞车
-      if (cut_in_behind_lead && cannot_catch_cut_in) {
+      if (cut_in_reassign_hit) {
         // 在目标车道组里找加塞车后方（end_s 最大且 < 加塞车 start_s）的车辆作为新的 gap rear。
         std::string new_rear_id;
         double new_rear_s = -std::numeric_limits<double>::max();
@@ -644,11 +650,12 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
         gap_rear_id->clear();
         if (!new_rear_id.empty()) *gap_rear_id = new_rear_id;
         cut_in_front_reassigned = true;
-        // 改判结论 + 判据实测/阈值成对：A 紧贴（<tight），B 落后很多（>far），C 已整体超越（eci 超过自车长+车长，需 slow 非空）。
+        // 改判结论 + 判据实测/阈值成对：A 紧贴（l2ci<tight）、B 落后很多（e2ci>far）、C 前方慢车（slow 非空）、三支共用的位置前提 behind（e2ci>自车长+车长）。
         AINFO << "[EUDM/ForwardSim] FindGap: CUTIN_FRONT_REASSIGN front " << lead_id << " -> " << cut_in_id
               << " new_rear=" << (new_rear_id.empty() ? "none" : new_rear_id)
               << " | A l2ci=" << lead_to_cut_in << "<" << tight_gap_needed
               << " | B e2ci=" << ego_to_cut_in << ">" << far_behind_needed
+              << " | behind e2ci=" << ego_to_cut_in << ">" << ego_behind_needed
               << " | slow=" << (slow_id.empty() ? "none" : slow_id)
               << " | ci_v=" << cut_in_obst->pt.v() << " lead_v=" << lead_v
               << " p=" << pressure << " lean=" << reassign_lambda;
