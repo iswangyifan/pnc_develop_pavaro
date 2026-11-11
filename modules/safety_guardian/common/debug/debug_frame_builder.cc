@@ -1021,6 +1021,14 @@ DebugSafetyCoDriver BuildDebugSafetyCoDriver(
       !SuppressPublishedAlarms(model.control_permission.configured_level,
                                model.control_permission.released_level,
                                model.hnp_output_suppressed));
+  // Match SafetyGuardianConversion: drift / slippery publish on
+  // ego_rollover_warn; their own wire bits stay unset.
+  if (debug_model.published_alarms.ego_drifting_warn ||
+      debug_model.published_alarms.road_slippery_warn) {
+    debug_model.published_alarms.ego_rollover_warn = true;
+    debug_model.published_alarms.ego_drifting_warn = false;
+    debug_model.published_alarms.road_slippery_warn = false;
+  }
   debug_model.reason = model.reason;
   return debug_model;
 }
@@ -2347,6 +2355,8 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       processing_frame.world_model().occ_polygons.size();
   frame.planner_sway = processing_frame.planner_sway_debug();
   frame.road_departure = processing_frame.road_departure_debug();
+  frame.dynamics_monitor = processing_frame.dynamics_monitor_debug();
+  frame.trajectory_sanity = processing_frame.trajectory_sanity_debug();
   {
     const auto& lane_cfg = config.lane_deviation;
     const auto& rear_cfg = config.classified_risk.rear_fast_approaching;

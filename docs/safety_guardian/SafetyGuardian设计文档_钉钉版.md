@@ -335,13 +335,12 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 
 #### 7.2.1 PlanningTrajectorySanityTask
 
-逐项检查：
+出口：`alarms.trajectory_sanity_warn`（**A ∨ C ∨ D**）；账本 `EGO_TRAJECTORY_SANITY`。对外仍受整机 `require_hnp_ready_to_run`。专属走查见 `modules/safety_guardian/tasks/risk/planning/规划轨迹合理性预警_代码走查.md`。jsonl 顶层键 `trajectory_sanity`（channel：`input` / `geometry` / `lead_follow`）。
 
-- Planning 消息是否存在、新鲜，轨迹行为字段是否可用；
-- 轨迹点数和总时域是否达到最低要求；
-- `x/y/s/t/v/a/kappa` 是否为有限值，速度、加速度和曲率是否越界；
-- 时间和 `s` 是否单调，连续点的时间间隔和空间间隔是否异常；
-- estop、规划碰撞标记等显式异常状态。
+- **A 输入层**：仅 `HNP_CONTROL(=3)` 且进控满 **3 s** 后判定；超时 / 无 message / 无 behavior 需连续 **N** 帧（默认 2）才亮灯。非 HNP 或宽限期内不判 A。
+- **B 规划自报**：已删除（不再镜像 `estop` / `collision_risk`）。
+- **C 轨迹质量（最小集）**：空/点数过少；点含非有限值；相邻 `relative_time` / `s` 非单调。已去掉 `|a|`/`|κ|` 超阈、`v` 越界、gap、horizon 亮灯。
+- **D 编队跟随/领航不一致**：仅 `ipts_function_mode==2`（编队跟随，不含 mode 3）且有效 `follow_vehicle_id` 且有 `lead_reference_line`；规划点投影到领航参考线，采样窗内 `max_|l|` 超阈连续帧 → 亮灯。抑制：`ResolveDeviationSide`（后方快速来车同款）或 `HardSteeringSuppressed`（安全横干预 2 s 窗）。
 
 #### 7.2.2 PlanningMonitorTask
 
@@ -352,13 +351,16 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 
 ### 7.3 DynamicsMonitorTask：自车动力学诊断
 
+四路仅 WARNING、不禁轴。详细走查见 `modules/safety_guardian/tasks/risk/dynamics/*_代码走查.md`。
+
 | 子算法 | 输入与计算 | 时序判定 | 输出 |
 |---|---|---|---|
-| `SlipperyRoadCheck` | 车速与四轮轮速计算滑移率 | 连续计数达到阈值后触发，恢复也要求稳定计数 | 湿滑/打滑 issue |
-| `RolloverCheck` | 由横向加速度和车辆参数估算 LTR | 超阈值并持续一定时间 | 侧翻风险 issue |
-| `DriftingCheck` | 联合车速、横向加速度、转角速度和横摆角速度 | 多门限满足并持续一定时间 | 漂移 issue |
+| `SlipperyRoadCheck` | `|slip|`（含驱动空转）；四轮 OR；高速雨刮仅降门限 | 默认 10%/>3 帧；雨刮 30 s 后 7%/>2 帧 | `SLIPPERY_ROAD`；外发 OR→`ego_rollover_warn` |
+| `VehicleRolloverCheck` | LTR=`2·ay·h/(T·g)`；h 随质量 1.878～2.08 插值 | \|LTR\|>0.4 且 v/ω 门，连续 ≥2 帧 | `VEHICLE_ROLLOVER` + `ego_rollover_warn` |
+| `VehicleDriftingCheck` | 自行车 yaw_ref（rad/`steer_ratio`）；排除不足转向 | v>15 kph、\|ay\|>4、舵速≤2 rad/s、\|yaw_err\|>0.6，>1.5 s | `VEHICLE_DRIFTING`；外发 OR→`ego_rollover_warn` |
+| `InsufficientBrakingCheck` | A 跟踪 a_cmd vs ax；C 质量差；D ebs_fault | A∨C∨D（A/C 有持续窗；D 当帧） | `INSUFFICIENT_BRAKING_CAPACITY` + `ego_inssufficient_braking_warn` |
 
-这些算法使用“门限 + 连续计数/持续时间”，避免单点毛刺触发。当前结果写入 `EgoModel.issues`，不直接产生控制动作。
+这些算法使用“门限 + 连续计数/持续时间”，避免单点毛刺触发。结果写入 `EgoModel.issues` 与 Risk Ledger，不直接产生控制动作。
 
 ### 7.4 CollisionRiskTask：Prediction 与 OCC 碰撞风险
 
@@ -817,7 +819,7 @@ Planning `trajectory_point` 中的速度、加速度和相对时间不参与自�
 - 侧向：`side_squeeze_warn`、`side_vru_warn`；
 - 后向：`rear_fast_approach_veh_warn`；
 - 复杂目标行为：`wrong_way_veh_warn`；
-- 车辆/道路：`road_departure_warn`、`ego_rollover_warn`；
+- 车辆/道路：`road_departure_warn`、`ego_rollover_warn`（侧翻 / 漂移 / 湿滑共用外发位；内部 `ego_drifting_warn`、`road_slippery_warn` 仍写，conversion 不 set）；
 - 方向灯：`front_warn` / `left_warn` / `right_warn` / `rear_warn`，由分类告警同时点亮，供 HMI 做方位提示。后向快速接近点目标左右灯（目标侧必须与偏离侧相同，正后方或对侧不报；车辆和骑行人都算）；`fusion_state==2`（仅雷达）或 `0`（未置位）不报、不写禁行/制动证据（无 `is_debug` 豁免）。`reserved_1`～`reserved_5` 为预留，算法不写。
 
 告警映射应由 `RiskType + RiskDirection + target type + severity` 共同决定。未能可靠区分目标类型或风险方向时，不应误置具体业务告警，可仅在 `debug.risk_assessment` 中保留风险证据。

@@ -8,6 +8,8 @@
 #include <cstdint>
 
 #include "common/debug/collision_event_debug.h"
+#include "common/debug/dynamics_monitor_debug.h"
+#include "common/debug/trajectory_sanity_debug.h"
 #include "common/debug/occ_collision_debug.h"
 #include "common/debug/planner_sway_debug.h"
 #include "common/debug/prediction_obstacle_collision_debug.h"
@@ -117,6 +119,20 @@ class Frame {
     return road_departure_debug_;
   }
 
+  DynamicsMonitorDebug* mutable_dynamics_monitor_debug() {
+    return &dynamics_monitor_debug_;
+  }
+  const DynamicsMonitorDebug& dynamics_monitor_debug() const {
+    return dynamics_monitor_debug_;
+  }
+
+  TrajectorySanityDebug* mutable_trajectory_sanity_debug() {
+    return &trajectory_sanity_debug_;
+  }
+  const TrajectorySanityDebug& trajectory_sanity_debug() const {
+    return trajectory_sanity_debug_;
+  }
+
   // Wall-clock of SafetyGuardian::RunOnce from BuildFrame through diagnosis.
   // This is the outer compute duration published as latency_stats.total_time_ms.
   void set_process_time_ms(double process_time_ms) {
@@ -140,6 +156,8 @@ class Frame {
   TaskTraceDebugList task_trace_debug_;
   PlannerSwayDebug planner_sway_debug_;
   RoadDepartureDebug road_departure_debug_;
+  DynamicsMonitorDebug dynamics_monitor_debug_;
+  TrajectorySanityDebug trajectory_sanity_debug_;
   double process_time_ms_ = 0.0;
 };
 

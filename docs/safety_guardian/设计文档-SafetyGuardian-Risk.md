@@ -234,12 +234,14 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 
 ### 5.6 动力学诊断 `DynamicsMonitorTask`（进 Ledger，WARNING，不开盒）
 
-| 子功能 | 写到哪 |
-|---|---|
-| 湿滑 | `EgoModel.issues` `SLIPPERY_ROAD` + `EGO_SLIPPERY_ROAD`。须 `v_ego > 1 m/s` |
-| 侧翻 | issues `VEHICLE_ROLLOVER` + `EGO_ROLLOVER` + **`ego_rollover_warn`**。须 `v_ego > 1 m/s` |
-| 漂移 | issues `VEHICLE_DRIFTING` + `EGO_DRIFTING` |
-| 制动能力不足 | issues `INSUFFICIENT_BRAKING_CAPACITY` + `EGO_INSUFFICIENT_BRAKING`。须 `v_ego > 1 m/s` |
+四路均仅 **WARNING**、不禁轴、不开盒。走查：[`tasks/risk/dynamics/`](../../modules/safety_guardian/tasks/risk/dynamics/)。
+
+| 子功能 | 判据摘要 | 写到哪 |
+|---|---|---|
+| 湿滑 | `|slip|=|(v−v_wheel)/v|`；**四轮 OR**；默认 **10% / >3 帧**；高速雨刮 `wiper==6` 持续 **30 s** 后降门 **7% / >2 帧**（雨刮不单独亮灯）。须 `v > 1 m/s` | issues `SLIPPERY_ROAD` + `EGO_SLIPPERY_ROAD`；内部 `road_slippery_warn`，外发 OR 进 **`ego_rollover_warn`** |
+| 侧翻 | LTR=`2·ay·h/(T·g)`；\|LTR\| > **0.4**；h 按 control→EBS 质量在 **1.878～2.08** 插值（20～48 t）；`v>1`、\|ω\|≥0.05；连续 **≥2** 帧 | issues `VEHICLE_ROLLOVER` + `EGO_ROLLOVER` + **`ego_rollover_warn`** |
+| 漂移 | 自行车 `yaw_ref`（`steer_rad/steer_ratio`，ratio≈**24.85** 自 truck_config）；排除不足转向；`v>15 kph`、\|ay\|>**4**、舵速≤**2 rad/s**、\|yaw_err\|>**0.6**，持续 **>1.5 s** | issues `VEHICLE_DRIFTING` + `EGO_DRIFTING`；内部 `ego_drifting_warn`，外发 OR 进 **`ego_rollover_warn`** |
+| 制动能力不足 | **A∨C∨D**：A 制动跟踪（`a_cmd`=control 与上帧 SG 更严 vs 底盘 ax）；C `control_mass−ebs_mass` 超偏差阈值；D `ebs_fault`。须 `v>1`（A/C） | issues `INSUFFICIENT_BRAKING_CAPACITY` + `EGO_INSUFFICIENT_BRAKING` + `ego_inssufficient_braking_warn` |
 
 帧末 `alarm_hold_` 对 **全部** `alarms.*` 做最短保持（`risk.min_alarm_hold_sec` 默认 **1.5 s**），与各检测器内部连续帧闩锁是两层。分类 `consecutive_frames` 默认 **2**。`lon_brake.response_time_sec=0.5`、`decel_gain=1.2`、`safety_dist_m=3/3/3/3/4/4.5`。
 

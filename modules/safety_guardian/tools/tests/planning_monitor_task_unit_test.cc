@@ -16,7 +16,6 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "tasks/risk/planning/planner_road_departure_check.h"
 #include "tasks/risk/planning/planning_monitor_task.h"
-#include "tasks/risk/planning/planning_trajectory_sanity_task.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -790,68 +789,6 @@ void TestPlannerSwayResetsBelowMinSpeed() {
   ExpectTrue(task.Execute(&slow, &output), "sway below min speed");
   ExpectTrue(slow.safety_codriver_model().risk_ledger.evidences().empty(),
              "below sway min speed should reset and not alert");
-}
-
-void FillSanityPlanningInput(Frame* frame, bool estop) {
-  auto* primary = frame->mutable_primary_driver_model();
-  primary->planning_input_received = true;
-  primary->planning_last_receive_time_sec = frame->timestamp_sec();
-  primary->planning_message_available = true;
-  primary->has_planning_behavior = true;
-  primary->planning.valid = true;
-  primary->planning.estop = estop;
-  primary->planning.trajectory.clear();
-  WorldModelTrajectoryPoint p0;
-  p0.x = 0.0;
-  p0.y = 0.0;
-  p0.theta = 0.0;
-  p0.kappa = 0.0;
-  p0.s = 0.0;
-  p0.v = 5.0;
-  p0.a = 0.0;
-  p0.relative_time = 0.0;
-  WorldModelTrajectoryPoint p1 = p0;
-  p1.x = 5.0;
-  p1.s = 5.0;
-  p1.relative_time = 1.0;
-  primary->planning.trajectory.push_back(p0);
-  primary->planning.trajectory.push_back(p1);
-}
-
-void TestTrajectorySanitySkippedWhenHnpNotActive() {
-  PlanningTrajectorySanityTask task(MakeInjector(MakePlanningMonitorConfig()));
-  GuardianOutput output;
-
-  InputSnapshot reject;
-  reject.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(1);
-  Frame reject_frame;
-  reject_frame.Init(1, 1.0, reject);
-  FillSanityPlanningInput(&reject_frame, true);
-  ExpectTrue(task.Execute(&reject_frame, &output), "sanity HNP_REJECT");
-  ExpectTrue(reject_frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "HNP_REJECT must not raise EGO_TRAJECTORY_SANITY");
-  ExpectTrue(
-      !reject_frame.primary_driver_model().planning.trajectory_summary.checked,
-      "HNP_REJECT must skip trajectory sanity check");
-
-  InputSnapshot control;
-  control.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
-  Frame control_frame;
-  control_frame.Init(2, 2.0, control);
-  FillSanityPlanningInput(&control_frame, true);
-  ExpectTrue(task.Execute(&control_frame, &output), "sanity HNP_CONTROL");
-  ExpectTrue(control_frame.primary_driver_model().planning.trajectory_summary
-                 .checked,
-             "HNP_CONTROL runs trajectory sanity");
-  bool saw_estop = false;
-  for (const auto& evidence :
-       control_frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (evidence.type == RiskType::EGO_TRAJECTORY_SANITY) {
-      saw_estop = true;
-    }
-  }
-  ExpectTrue(saw_estop,
-             "HNP_CONTROL should record planning estop as EGO_TRAJECTORY_SANITY");
 }
 
 double TestTractorSteeringRatio() {
@@ -2420,7 +2357,6 @@ int main() {
   deepway::safety_guardian::TestPlannerSwayStillAlarmsInTrajectoryFollow();
   deepway::safety_guardian::TestPlannerSwayMinHalfCycleIgnoresPremature();
   deepway::safety_guardian::TestPlannerSwayResetsBelowMinSpeed();
-  deepway::safety_guardian::TestTrajectorySanitySkippedWhenHnpNotActive();
   deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
   deepway::safety_guardian::TestPlannerCrosslaneSkippedInTrajectoryFollow();
   deepway::safety_guardian::TestPlannerCrosslaneFollowSkipCanBeDisabled();

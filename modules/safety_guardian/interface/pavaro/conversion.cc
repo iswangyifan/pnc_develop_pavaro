@@ -476,16 +476,18 @@ bool SafetyGuardianConversion(
                                    alarms.wrong_way_veh_warn.active);
   alarm_msg->set_road_departure_warn(emit_alarms &&
                                     alarms.road_departure_warn.active);
-  alarm_msg->set_ego_rollover_warn(emit_alarms &&
-                                  alarms.ego_rollover_warn.active);
+  // Drift / slippery HMI share the wire bit with rollover; ego_drifting_warn
+  // and road_slippery_warn stay in the proto for compatibility but are not set.
+  alarm_msg->set_ego_rollover_warn(
+      emit_alarms && (alarms.ego_rollover_warn.active ||
+                      alarms.ego_drifting_warn.active ||
+                      alarms.road_slippery_warn.active));
   alarm_msg->set_front_warn(emit_alarms && alarms.front_warn.active);
   alarm_msg->set_left_warn(emit_alarms && alarms.left_warn.active);
   alarm_msg->set_right_warn(emit_alarms && alarms.right_warn.active);
   alarm_msg->set_rear_warn(emit_alarms && alarms.rear_warn.active);
   alarm_msg->set_ego_inssufficient_braking_warn(
       emit_alarms && alarms.ego_inssufficient_braking_warn.active);
-  alarm_msg->set_ego_drifting_warn(emit_alarms &&
-                                  alarms.ego_drifting_warn.active);
   // Wire ego_sway_warn is uint32: 0=off, 1=level-1 warn, 2=level-2 brake.
   // Corner lamps (front/rear_left/right_warn) are reserved for a later change.
   uint32_t ego_sway_level = 0;
@@ -501,8 +503,6 @@ bool SafetyGuardianConversion(
                                    alarms.ego_crosslane_warn.active);
   alarm_msg->set_ego_hard_steering_warn(
       emit_alarms && alarms.ego_hard_steering_warn.active);
-  alarm_msg->set_road_slippery_warn(emit_alarms &&
-                                   alarms.road_slippery_warn.active);
   alarm_msg->set_trajectory_sanity_warn(
       emit_alarms && alarms.trajectory_sanity_warn.active);
   alarm_msg->set_reserved_1(emit_alarms && alarms.reserved_1.active);

@@ -1191,34 +1191,37 @@ void TestPrimaryDriverModelTaskRecordsMainFunctionBehavior() {
   }
 }
 
+void FillStraightPlanningTrajectory(InputSnapshot* input, double lateral_y) {
+  input->planning.received = true;
+  input->planning.last_receive_time_sec = 10.0;
+  input->planning_snapshot.has_message = true;
+  input->planning_snapshot.timestamp_sec = 10.0;
+  input->planning_snapshot.trajectory_points.clear();
+  for (int i = 0; i < 6; ++i) {
+    PlanningTrajectoryPointSnapshot point;
+    point.x = static_cast<double>(i) * 5.0;
+    point.y = lateral_y;
+    point.theta = 0.0;
+    point.kappa = 0.0;
+    point.s = point.x;
+    point.v = 10.0;
+    point.a = 0.0;
+    point.relative_time = static_cast<double>(i) * 0.1;
+    input->planning_snapshot.trajectory_points.emplace_back(point);
+  }
+}
+
 void TestPlanningRiskTaskUsesPrimaryDriverModel() {
   SafetyGuardianConfig config;
   config.planning_trajectory_sanity.min_trajectory_point_count = 2;
-  config.planning_trajectory_sanity.min_trajectory_horizon_sec = 0.0;
 
   InputSnapshot input;
-  input.planning.received = true;
-  input.planning.last_receive_time_sec = 5.0;
-  input.planning_snapshot.has_message = true;
-  input.planning_snapshot.timestamp_sec = 5.0;
-
-  PlanningTrajectoryPointSnapshot first_point;
-  first_point.x = 0.0;
-  first_point.y = 0.0;
-  first_point.s = 0.0;
-  first_point.v = 1.0;
-  first_point.relative_time = 0.0;
-  input.planning_snapshot.trajectory_points.emplace_back(first_point);
-
-  PlanningTrajectoryPointSnapshot second_point = first_point;
-  second_point.x = 1.0;
-  second_point.s = 1.0;
-  second_point.v = -0.2;
-  second_point.relative_time = 0.1;
-  input.planning_snapshot.trajectory_points.emplace_back(second_point);
+  FillStraightPlanningTrajectory(&input, 0.0);
+  // Non-monotonic relative_time → C geometry channel.
+  input.planning_snapshot.trajectory_points[1].relative_time = -0.05;
 
   Frame frame;
-  frame.Init(1, 5.0, input);
+  frame.Init(1, 10.0, input);
   GuardianOutput output;
   auto injector = MakeInjector(config);
   PrimaryDriverModelTask primary_driver_task(injector);
@@ -1229,21 +1232,148 @@ void TestPlanningRiskTaskUsesPrimaryDriverModel() {
   ExpectTrue(planning_risk_task.Execute(&frame, &output),
              "PlanningRiskTask Execute");
 
-  const auto &summary =
+  const auto& summary =
       frame.primary_driver_model().planning.trajectory_summary;
   ExpectTrue(summary.checked, "planning trajectory summary should be checked");
   ExpectTrue(!summary.valid, "planning trajectory summary should be invalid");
-  ExpectTrue(summary.reason == "planning trajectory contains negative speed",
-             "planning trajectory sanity reason");
+  ExpectTrue(frame.safety_codriver_model().alarms.trajectory_sanity_warn.active,
+             "geometry failure should light trajectory_sanity_warn");
+  ExpectTrue(frame.trajectory_sanity_debug().geometry.time_not_monotonic,
+             "geometry debug should mark time_not_monotonic");
+  ExpectTrue(frame.trajectory_sanity_debug().geometry.channel.triggered,
+             "geometry channel should trigger");
 
-  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
-             "planning trajectory issue must not enter risk ledger");
-  const auto &issues = frame.primary_driver_model().issues;
-  ExpectTrue(!issues.empty(), "planning trajectory sanity issue should exist");
-  if (!issues.empty()) {
-    ExpectTrue(issues.front().code == "PLANNING_TRAJECTORY_NEGATIVE_SPEED",
-               "planning trajectory issue code");
+  bool found = false;
+  for (const auto& issue : frame.primary_driver_model().issues) {
+    if (issue.code == "PLANNING_TRAJECTORY_TIME_NOT_MONOTONIC") {
+      found = true;
+      break;
+    }
   }
+  ExpectTrue(found, "planning trajectory time monotonicity issue");
+}
+
+void TestTrajectorySanityInputSkipsOutsideHnpControl() {
+  SafetyGuardianConfig config;
+  config.planning_trajectory_sanity.input_missing_consecutive_frames = 1;
+  config.planning_trajectory_sanity.input_hnp_control_grace_sec = 0.0;
+
+  InputSnapshot input;
+  // No planning → would fail A if evaluated.
+  input.chassis.received = true;
+  input.chassis.last_receive_time_sec = 10.0;
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(2);
+
+  Frame frame;
+  frame.Init(1, 10.0, input);
+  GuardianOutput output;
+  auto injector = MakeInjector(config);
+  PlanningRiskTask task(injector);
+  ExpectTrue(task.Execute(&frame, &output), "sanity outside HNP Execute");
+  ExpectTrue(!frame.safety_codriver_model().alarms.trajectory_sanity_warn.active,
+             "A must not light outside HNP_CONTROL");
+  ExpectTrue(!frame.trajectory_sanity_debug().input.channel.evaluated,
+             "A should not evaluate outside HNP_CONTROL");
+}
+
+void TestTrajectorySanityInputConsecutiveFramesAndGrace() {
+  SafetyGuardianConfig config;
+  config.planning_trajectory_sanity.input_missing_consecutive_frames = 2;
+  config.planning_trajectory_sanity.input_hnp_control_grace_sec = 3.0;
+
+  InputSnapshot input;
+  input.chassis.received = true;
+  input.chassis.last_receive_time_sec = 1.0;
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
+
+  auto injector = MakeInjector(config);
+  PlanningRiskTask task(injector);
+  GuardianOutput output;
+
+  Frame grace;
+  grace.Init(1, 1.0, input);
+  ExpectTrue(task.Execute(&grace, &output), "grace frame Execute");
+  ExpectTrue(!grace.safety_codriver_model().alarms.trajectory_sanity_warn.active,
+             "A silent during HNP grace");
+  ExpectTrue(grace.trajectory_sanity_debug().input.grace_active,
+             "grace_active during first 3s");
+
+  Frame wait;
+  wait.Init(2, 5.0, input);
+  ExpectTrue(task.Execute(&wait, &output), "miss streak 1 Execute");
+  ExpectTrue(!wait.safety_codriver_model().alarms.trajectory_sanity_warn.active,
+             "A needs consecutive frames");
+  ExpectTrue(wait.trajectory_sanity_debug().input.miss_streak == 1,
+             "miss_streak should be 1");
+
+  Frame fire;
+  fire.Init(3, 5.1, input);
+  ExpectTrue(task.Execute(&fire, &output), "miss streak 2 Execute");
+  ExpectTrue(fire.safety_codriver_model().alarms.trajectory_sanity_warn.active,
+             "A lights after consecutive misses");
+  ExpectTrue(fire.trajectory_sanity_debug().input.channel.triggered,
+             "input channel triggered");
+}
+
+void TestTrajectorySanityLeadFollowInconsistencyAndSuppress() {
+  SafetyGuardianConfig config;
+  config.planning_trajectory_sanity.lead_follow_consecutive_frames = 2;
+  config.planning_trajectory_sanity.lead_follow_max_lateral_offset_m = 1.0;
+  config.planning_trajectory_sanity.lead_follow_sample_s_min_m = 0.0;
+  config.planning_trajectory_sanity.lead_follow_sample_s_max_m = 40.0;
+
+  InputSnapshot input;
+  FillStraightPlanningTrajectory(&input, 2.5);  // > 1.0 m lateral
+  input.planning_snapshot.ipts_function_mode = 2;
+  input.planning_snapshot.follow_vehicle_id = "42";
+  input.chassis.received = true;
+  input.chassis.last_receive_time_sec = 10.0;
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
+
+  auto injector = MakeInjector(config);
+  PrimaryDriverModelTask primary_task(injector);
+  PlanningRiskTask risk_task(injector);
+  GuardianOutput output;
+
+  auto run = [&](uint64_t seq, double t, Frame* frame) {
+    frame->Init(seq, t, input);
+    ExpectTrue(primary_task.Execute(frame, &output), "primary for D");
+    auto* world = frame->mutable_world_model();
+    world->has_lead_reference_line = true;
+    world->lead_reference_line.type = "REFERENCE_LINE_LEAD_VEHICLE";
+    world->lead_reference_line.points.clear();
+    for (int i = 0; i < 10; ++i) {
+      world->lead_reference_line.points.push_back(
+          WorldModelLanePoint{static_cast<double>(i) * 5.0, 0.0});
+    }
+    ExpectTrue(risk_task.Execute(frame, &output), "risk for D");
+  };
+
+  Frame f0;
+  run(1, 10.0, &f0);
+  ExpectTrue(!f0.safety_codriver_model().alarms.trajectory_sanity_warn.active,
+             "D waits for consecutive frames");
+  ExpectTrue(f0.trajectory_sanity_debug().lead_follow.streak == 1,
+             "D streak 1");
+
+  Frame f1;
+  run(2, 10.1, &f1);
+  ExpectTrue(f1.safety_codriver_model().alarms.trajectory_sanity_warn.active,
+             "D lights after consecutive offset");
+  ExpectTrue(f1.trajectory_sanity_debug().lead_follow.channel.triggered,
+             "lead_follow channel triggered");
+
+  // Safety steering suppress clears D.
+  injector->internal()->safety_steering_suppress_until_sec = 20.0;
+  Frame f2;
+  run(3, 10.2, &f2);
+  ExpectTrue(
+      !f2.trajectory_sanity_debug().lead_follow.channel.triggered,
+      "D suppressed by HardSteeringSuppressed");
+  ExpectTrue(f2.trajectory_sanity_debug().lead_follow.suppress_safety_steering,
+             "suppress_safety_steering flag");
+  ExpectTrue(f2.trajectory_sanity_debug().lead_follow.streak == 0,
+             "D streak cleared on suppress");
 }
 
 void TestEgoPredictedTrajectoryAppliesPathTrackingOffset() {
@@ -5206,6 +5336,40 @@ void TestConversionCopiesPerTaskDirectionBits() {
              "conversion copies direction bits without synthesizing them");
 }
 
+void TestConversionMapsDriftingToRolloverWire() {
+  Frame frame;
+  frame.Init(1, 100.0, InputSnapshot{});
+  auto* model = frame.mutable_safety_codriver_model();
+  model->alarms.ego_drifting_warn.active = true;
+  model->control_permission.released_level =
+      ControlPermissionLevel::ALERT_ONLY;
+  safety_guardian_msgs::msg::SafetyGuardian msg;
+  ExpectTrue(SafetyGuardianConversion(frame, GuardianOutput{}, &msg),
+             "conversion succeeds for drifting remap");
+  ExpectTrue(msg.alarms().ego_rollover_warn() &&
+                 !msg.alarms().has_ego_drifting_warn() &&
+                 !msg.alarms().has_road_slippery_warn(),
+             "drifting publishes on ego_rollover_warn; drifting wire unset");
+
+  model->alarms.Clear();
+  model->alarms.road_slippery_warn.active = true;
+  ExpectTrue(SafetyGuardianConversion(frame, GuardianOutput{}, &msg),
+             "conversion succeeds for slippery remap");
+  ExpectTrue(msg.alarms().ego_rollover_warn() &&
+                 !msg.alarms().has_road_slippery_warn() &&
+                 !msg.alarms().has_ego_drifting_warn(),
+             "slippery publishes on ego_rollover_warn; slippery wire unset");
+
+  model->alarms.Clear();
+  model->alarms.ego_rollover_warn.active = true;
+  ExpectTrue(SafetyGuardianConversion(frame, GuardianOutput{}, &msg),
+             "conversion succeeds for native rollover");
+  ExpectTrue(msg.alarms().ego_rollover_warn() &&
+                 !msg.alarms().has_ego_drifting_warn() &&
+                 !msg.alarms().has_road_slippery_warn(),
+             "native rollover still publishes ego_rollover_warn");
+}
+
 void TestConversionUsesOuterProcessTimeForTotalLatency() {
   Frame frame;
   frame.Init(1, 100.0, InputSnapshot{});
@@ -5565,6 +5729,9 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestEgoCapabilityLimitsTask();
   deepway::safety_guardian::TestPrimaryDriverModelTaskRecordsMainFunctionBehavior();
   deepway::safety_guardian::TestPlanningRiskTaskUsesPrimaryDriverModel();
+  deepway::safety_guardian::TestTrajectorySanityInputSkipsOutsideHnpControl();
+  deepway::safety_guardian::TestTrajectorySanityInputConsecutiveFramesAndGrace();
+  deepway::safety_guardian::TestTrajectorySanityLeadFollowInconsistencyAndSuppress();
   deepway::safety_guardian::TestEgoPredictedTrajectoryAppliesPathTrackingOffset();
   deepway::safety_guardian::TestEgoPredictedTrajectoryUsesFollowedEscapePath();
   deepway::safety_guardian::
@@ -5642,6 +5809,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestLeadVehicleArticulatedDebugGeometry();
   deepway::safety_guardian::TestRequireHnpReadyGateSkipsWhenNotReady();
   deepway::safety_guardian::TestConversionCopiesPerTaskDirectionBits();
+  deepway::safety_guardian::TestConversionMapsDriftingToRolloverWire();
   deepway::safety_guardian::TestConversionUsesOuterProcessTimeForTotalLatency();
   deepway::safety_guardian::TestMonitorOnlySuppressesPublishedAlarmsAndControl();
   deepway::safety_guardian::TestHnpSuppressesPublishedAlarmsAndControl();
