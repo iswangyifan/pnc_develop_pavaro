@@ -24,7 +24,8 @@ namespace control {
 
 namespace {
 constexpr double kRadToDeg = 180.0 / M_PI;
-constexpr double kRadToSteerDeg = kRadToDeg * 24.8;
+// zjc@20261110 Keep steer_ratio consistent with the configuration file
+constexpr double kRadToSteerDeg = kRadToDeg * 24.85;
 constexpr double kCartesianMpcSteerWheelBoundDeg = 1000.0;
 
 std::string SerializeDoubleVector(const std::vector<double>& values,
@@ -1090,7 +1091,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
     AERROR << "nv_ptr_ is nullptr!";
   } else {
     // update build time (for test) or commit time (for push) as controller version
-    (*nv_ptr_)["lat_controller_version"] = 20261102.090555;
+    (*nv_ptr_)["lat_controller_version"] = 20261109.175555;
     (*nv_ptr_)["lat_control_task_start_time"] = task_start_time;
     (*nv_ptr_)["vehicle_speed"] = pnc::TruckStateProvider::speed();
     (*nv_ptr_)["vehicle_x"] = vehicle_x;
