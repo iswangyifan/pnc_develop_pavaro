@@ -2256,7 +2256,7 @@ bool ForwardSimulation::ConfirmBorrowTargetVehicle(
                                std::max(-ego_half_w, obs_l_min);
         const double min_width =
             std::min(ego_box.width(), obs.bounding_box.width());
-        constexpr double kMinLateralOverlapRatio = 0.4;
+        constexpr double kMinLateralOverlapRatio = 0.1;
         if (min_width > pnc::kMathEpsilon &&
             overlap < kMinLateralOverlapRatio * min_width) {
           if (FLAGS_enable_eudm_debug_print) {
