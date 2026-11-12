@@ -802,6 +802,11 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenarios(
     key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
     return GetPlatoonFollowScenariosByLeaderRefLine(frame, 2);
 
+  } else if (lane_change_dir == pnc::TurnSignal::TURN_NONE && !frame->ego_lane_id().empty()) {
+    bool success = GetLaneKeepScenarios(frame);
+    key_scenarios_.back().set_ego_policy_label(EudmLatAction::PLATOON_FOLLOWING);
+    return GetPlatoonFollowScenariosByLeaderRefLine(frame, 2);
+
   }
     // 补充：基于领航车参考线筛选障碍物
   
@@ -1531,9 +1536,10 @@ void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {
     leader_line_id = frame->GetPlatoonLeaderReferenceLineInfo()->reference_line().id();
   }
   for (const auto& reference_line_info : frame->GetReferenceLineInfos()) {
-    // 0. target speed
-    const double target_speed = reference_line_info->cruise_speed();
-
+    // 0. target speed：自车低于巡航限速时取巡航限速（向上提速），已高于时取自车当前车速
+    //（不再额外压速度）。
+    const double ego_speed = pnc::TruckStateProvider::speed();
+    const double target_speed = std::max(reference_line_info->cruise_speed(), ego_speed);
     // 1. speed limit by kappa
     const std::vector<pnc::PathPoint>& ref_points =
         reference_line_info->reference_line().reference_points();
@@ -1587,15 +1593,18 @@ void LaneFollowKeyScenarios::CalculateDesiredSpeed(Frame* const frame) {
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/KeyScenarios] CalculateDesiredSpeed lane="
       << reference_line_info->reference_line().id()
+      << " ego_speed=" << ego_speed
       << " target_speed=" << target_speed
       << " speed_limit_by_kappa=" << speed_limit_by_kappa
       << " max_centric_a=" << max_centric_acceleration_limit
       << " (by_radius=" << max_centric_acceleration_limit_by_steer_angle << ")"
       << " platoon_target=" << PlatoonInstruction::Instance()->command().target_speed();
     }
-    desired_speed_[reference_line_info->reference_line().id()] = std::min(
-        std::min(target_speed, speed_limit_by_kappa),
-        PlatoonInstruction::Instance()->command().target_speed());
+    // desired_speed_[reference_line_info->reference_line().id()] = std::min(
+    //     std::min(target_speed, speed_limit_by_kappa),
+    //     PlatoonInstruction::Instance()->command().target_speed());
+    desired_speed_[reference_line_info->reference_line().id()] = 
+        std::min(target_speed, speed_limit_by_kappa);
   }
 
 }
