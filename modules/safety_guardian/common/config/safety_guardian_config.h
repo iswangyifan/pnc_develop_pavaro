@@ -658,9 +658,13 @@ struct PlanningMonitorConfig {
   bool road_departure_narrow_corridor_enabled = true;
   // Side clearance (m) at or below which the corridor counts as body-width. Both
   // sides have to be that tight, so the rule is equivalent to a corridor no
-  // wider than the body plus twice this value: 0.5 m mutes a 2.55 m truck inside
-  // 3.55 m (a toll lane and a 3.5 m old-road lane), while a standard 3.75 m lane
-  // leaves 0.6 m per side and keeps ELK fully armed.
+  // wider than the body (2 x ego_geometry.ego_half_width_m = 2.6 m) plus twice
+  // this value: 0.5 m mutes a 2.6 m truck inside 3.6 m. A wider lane cannot
+  // satisfy both sides once the body closes on one of them -- in a 3.75 m lane the
+  // clearances sum to 1.15 m, so the suppression lifts as soon as one side drops
+  // below twice this value minus that sum. The shipped conf uses 0.7 m, which also
+  // mutes a centered truck inside a standard lane and leaves the reaction to the
+  // frame where the body actually approaches the edge.
   double road_departure_narrow_corridor_max_side_clearance_m = 0.5;
   bool hard_steering_enabled = true;
   // Ego speed must be strictly above this to fire.

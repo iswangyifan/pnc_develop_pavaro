@@ -2073,6 +2073,10 @@ void TestRoadDeparturePredictsAllAlarmedSides() {
     config.planning_monitor.road_departure_consecutive_frames = 1;
     config.planning_monitor.road_departure_margin_m = 0.6;
     config.planning_monitor.road_departure_predicted_occ_guardrail_enabled = true;
+    // The 3.6 m corridor below leaves 0.5 m on each side of the 2.6 m body, so
+    // the narrow-corridor rule would drop the road departure outright. This test
+    // is about which side the prediction reports, so relax that rule here.
+    config.planning_monitor.road_departure_narrow_corridor_enabled = false;
     Frame frame = MakeFrame(1, 1.0);
     if (occ_guardrail) {
       AddOccGuardrail(1.8, &frame);
