@@ -13,7 +13,7 @@ namespace planning {
 Evaluation::Evaluation(
     const EvaluationConfig& config,
     const std::shared_ptr<PlanningInternal>& internal)
-    : config_(config), internal_(internal) {}
+    : internal_(internal), config_(config) {}
 
 void Evaluation::SortSimulatedFutures(Frame* const frame) {
   auto* eudm_data = frame->mutable_eudm_data();
