@@ -32,8 +32,9 @@ bool PathDecider::Process(
   }
 
   std::string blocking_obstacle_id;
-  if (reference_line_info->GetBlockingObstacle() != nullptr) {
-    blocking_obstacle_id = reference_line_info->GetBlockingObstacle()->id();
+  const auto* blocking_obstacle = reference_line_info->GetBlockingObstacle();
+  if (blocking_obstacle != nullptr) {
+    blocking_obstacle_id = blocking_obstacle->id();
   }
   ADEBUG << "blocking obstacle id is: " << blocking_obstacle_id;
   if (!MakeObjectDecision(reference_line_info->path_data(),
@@ -56,7 +57,11 @@ bool PathDecider::Process(
   }
 
   // path_end_stop wall
-  if (blocking_obstacle_id.empty()) {
+  const bool is_toll_gate_occ_block =
+      internal_->planning_status().scenario_status().scenario_type() ==
+          pnc::ScenarioType::PLATOON_TOLL_GATE &&
+      blocking_obstacle != nullptr && blocking_obstacle->is_occ();
+  if (blocking_obstacle_id.empty() || is_toll_gate_occ_block) {
     if (AddPathEndStop(frame, reference_line_info) == -1) {
       AERROR << "Creation of path_end_stop wall is failed ";
       return false;
