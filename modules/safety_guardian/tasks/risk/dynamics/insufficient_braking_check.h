@@ -16,9 +16,10 @@ namespace safety_guardian {
 
 // A∨C∨D insufficient braking (WARNING only):
 //   A: brake tracking (a_cmd vs localization longitudinal ax)
-//   C: only when control_mass - ebs_mass > threshold (ebs much lighter);
-//      reverse gap does not alert; skip if either mass is 0; re-alert
-//      once per mass_diff_alarm_interval_sec while gap stays high
+//   C: only when (control_clamped - ebs) / control_clamped > ratio
+//      (ebs much lighter); reverse gap does not alert; skip if either
+//      mass is 0; re-alert once per mass_diff_alarm_interval_sec while
+//      the ratio stays high
 //   D: chassis ebs_fault
 class InsufficientBrakingCheck {
  public:

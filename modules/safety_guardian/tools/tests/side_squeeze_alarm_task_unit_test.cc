@@ -1921,31 +1921,8 @@ InputSnapshot MakeLeadInput(int32_t lead_id, uint32_t maneuver, bool left_signal
   return input;
 }
 
-void TestPresenceIntentOrDisabledByDefault() {
-  auto config = MakeConfig();
-  // Default presence_intent_or_enabled=false: dwell + turn-intent must stay off.
-  ExpectTrue(!config.classified_risk.side_squeeze.presence_intent_or_enabled,
-             "presence_intent_or_enabled defaults false");
-  SideSqueezeAlarmTask task(MakeInjector(config));
-  Frame frame;
-  GuardianOutput output;
-  const auto obstacle = MakeWideHighRiskObstacle(500, true);
-
-  SeedFrameAt(&frame, 0.0, obstacle, MakeChassisTurnInput(true, false));
-  ExpectTrue(task.Execute(&frame, &output), "presence-or-off seed");
-  SeedFrameAt(&frame, 5.01, obstacle, MakeChassisTurnInput(true, false));
-  ExpectTrue(task.Execute(&frame, &output), "presence-or-off dwell+signal");
-  SeedFrameAt(&frame, 5.11, obstacle, MakeChassisTurnInput(true, false));
-  ExpectTrue(task.Execute(&frame, &output), "presence-or-off hold1");
-  SeedFrameAt(&frame, 5.21, obstacle, MakeChassisTurnInput(true, false));
-  ExpectTrue(task.Execute(&frame, &output), "presence-or-off hold2");
-  ExpectTrue(!AlarmActive(frame),
-             "dwell/turn-intent must stay off when presence_intent_or disabled");
-}
-
 void TestHighRiskDwellLatchesAfterFiveSeconds() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   const auto obstacle = MakeWideHighRiskObstacle(501, true);
@@ -1976,7 +1953,6 @@ void TestHighRiskDwellLatchesAfterFiveSeconds() {
 
 void TestHighRiskDwellResetsWhenLeavingHighRisk() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   auto obstacle = MakeWideHighRiskObstacle(502, true);
@@ -2037,7 +2013,6 @@ void TestHighRiskDwellResetsWhenLeavingHighRisk() {
 
 void TestHighRiskDwellPulseDoesNotBlockWarningGap() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
   config.classified_risk.side_squeeze.warning_gap_m = 0.7;
   SideSqueezeAlarmTask task(MakeInjector(config));
@@ -2075,7 +2050,6 @@ void TestHighRiskDwellPulseDoesNotBlockWarningGap() {
 
 void TestHighRiskDwellDoesNotInheritAcrossIds() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2097,7 +2071,6 @@ void TestHighRiskDwellDoesNotInheritAcrossIds() {
 
 void TestTurnIntentWithSameSideHighRiskLatches() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;  // disable
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2112,7 +2085,6 @@ void TestTurnIntentWithSameSideHighRiskLatches() {
 
 void TestTurnIntentOppositeSideDoesNotLatch() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2125,7 +2097,6 @@ void TestTurnIntentOppositeSideDoesNotLatch() {
 
 void TestLeadTurnSignalWithSameSideHighRiskLatches() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2138,7 +2109,6 @@ void TestLeadTurnSignalWithSameSideHighRiskLatches() {
 
 void TestLeadLaneChangeWithSameSideHighRiskLatches() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2168,7 +2138,6 @@ WorldModelObstacle MakeAheadHighRiskObstacle(uint32_t id, bool left_high_risk) {
 
 void TestAheadHighRiskTurnIntentDoesNotLatch() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2182,7 +2151,6 @@ void TestAheadHighRiskTurnIntentDoesNotLatch() {
 
 void TestAheadHighRiskDwellDoesNotLatch() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
   config.classified_risk.side_squeeze.consecutive_frames = 1;
   SideSqueezeAlarmTask task(MakeInjector(config));
@@ -2287,7 +2255,6 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestFitClosingRaisesImminent();
   deepway::safety_guardian::TestFitClosingGates();
   deepway::safety_guardian::TestFitClosingResetsOnMiss();
-  deepway::safety_guardian::TestPresenceIntentOrDisabledByDefault();
   deepway::safety_guardian::TestHighRiskDwellLatchesAfterFiveSeconds();
   deepway::safety_guardian::TestHighRiskDwellResetsWhenLeavingHighRisk();
   deepway::safety_guardian::TestHighRiskDwellPulseDoesNotBlockWarningGap();

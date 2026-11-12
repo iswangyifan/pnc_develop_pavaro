@@ -359,7 +359,7 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 | `SlipperyRoadCheck` | `|slip|`（含驱动空转）；四轮 OR；高速雨刮仅降门限 | 默认 10%/>3 帧；雨刮 30 s 后 7%/>2 帧 | `SLIPPERY_ROAD`；外发 OR→`ego_rollover_warn` |
 | `VehicleRolloverCheck` | LTR=`2·ay·h/(T·g)`；h 随质量 1.878～2.08 插值 | \|LTR\|>0.4 且 v/ω 门，连续 ≥2 帧 | `VEHICLE_ROLLOVER` + `ego_rollover_warn` |
 | `VehicleDriftingCheck` | 自行车 yaw_ref（rad/`steer_ratio`）；排除不足转向 | v>15 kph、\|ay\|>4、舵速≤2 rad/s、\|yaw_err\|>0.6，>1.5 s | `VEHICLE_DRIFTING`；外发 OR→`ego_rollover_warn` |
-| `InsufficientBrakingCheck` | A：a_cmd vs **定位纵向 ax**；C：仅 `control−ebs>thr`（默认 **6 t**；任一侧质量≤0 skip；超阈后 `mass_diff_alarm_interval_sec`**30 s** 再报一次）；D：ebs_fault | A∨C∨D（A 持续窗；C 持续+冷却；D 当帧） | `INSUFFICIENT_BRAKING_CAPACITY` + `ego_inssufficient_braking_warn` |
+| `InsufficientBrakingCheck` | A：a_cmd vs **定位纵向 ax**；C：仅 `(control_clamped−ebs)/control_clamped>ratio`（默认 **0.30**；任一侧质量≤0 skip；超阈后 `mass_diff_alarm_interval_sec`**30 s** 再报一次）；D：ebs_fault | A∨C∨D（A 持续窗；C 持续+冷却；D 当帧） | `INSUFFICIENT_BRAKING_CAPACITY` + `ego_inssufficient_braking_warn` |
 
 这些算法使用“门限 + 连续计数/持续时间”，避免单点毛刺触发。结果写入 `EgoModel.issues` 与 Risk Ledger，不直接产生控制动作。
 

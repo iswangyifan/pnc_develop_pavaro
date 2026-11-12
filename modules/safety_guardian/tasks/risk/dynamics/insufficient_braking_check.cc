@@ -97,6 +97,7 @@ struct MassVerdict {
   double control_mass = 0.0;
   double ebs_mass = 0.0;
   double mass_diff = 0.0;
+  double mass_diff_ratio = 0.0;
   double hold_sec = 0.0;
   double cooldown_sec = 0.0;
 };
@@ -164,7 +165,8 @@ MassVerdict EvalMassDiff(bool* warmup_done, std::size_t* warmup_count,
 
   out.control_mass = ClampControlMass(control_mass_kg, config);
   out.mass_diff = out.control_mass - out.ebs_mass;
-  if (out.mass_diff > config.vehicle_mass_diff_threshold_kg) {
+  out.mass_diff_ratio = out.mass_diff / out.control_mass;
+  if (out.mass_diff_ratio > config.vehicle_mass_diff_ratio) {
     ++(*risk_count);
   } else {
     *risk_count = 0;
@@ -222,9 +224,9 @@ void FillBrakingTrigger(DynamicsMonitorCheckResult* result,
     result->metric = tracking.a_meas - tracking.a_cmd;
     result->metric_unit = "m/s2";
   } else if (mass.active) {
-    result->metric_name = "control_minus_ebs_mass";
-    result->metric = mass.mass_diff;
-    result->metric_unit = "kg";
+    result->metric_name = "control_minus_ebs_mass_ratio";
+    result->metric = mass.mass_diff_ratio;
+    result->metric_unit = "";
   } else {
     result->metric_name = "ebs_fault";
     result->metric = 1.0;
@@ -281,7 +283,8 @@ DynamicsMonitorCheckResult InsufficientBrakingCheck::Check(
        << " control_mass_kg=" << mass.control_mass
        << " ebs_mass_kg=" << mass.ebs_mass
        << " mass_diff_kg=" << mass.mass_diff
-       << " mass_diff_threshold_kg=" << config.vehicle_mass_diff_threshold_kg
+       << " mass_diff_ratio=" << mass.mass_diff_ratio
+       << " mass_diff_threshold_ratio=" << config.vehicle_mass_diff_ratio
        << " mass_sec=" << mass.hold_sec
        << " mass_cooldown_sec=" << mass.cooldown_sec
        << " ebs_fault=" << Yn(ebs_fault);
