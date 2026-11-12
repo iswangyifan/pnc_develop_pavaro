@@ -35,10 +35,13 @@ class ObstacleWalls {
     bool rejected = false;
   };
 
-  // 障碍物边界数据，用于可视化
+  // 障碍物边界数据，用于可视化；处理结论供制动预充压判断用
   struct ObstacleBoundInfo {
     std::string obstacle_id;                 // 障碍物 ID
     std::vector<std::vector<Position>> polygons_per_step;  // 每步的碰撞多边形顶点
+    ObstacleTreatment::Action action = ObstacleTreatment::Action::kGuard;
+    ObstacleTreatment::Reason reason = ObstacleTreatment::Reason::kClear;
+    int first_step = -1;  // 首个冲突步，-1 为没有
   };
 
   // kappa_max 为打满方向时的曲率

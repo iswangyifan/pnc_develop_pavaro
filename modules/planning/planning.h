@@ -17,6 +17,7 @@
 #include "planning_config.pb.h"
 #include "common/data_manager/data_manager.h"
 #include "patterns/pattern_manager.h"
+#include "common/brake_prefill/brake_prefill_decider.h"
 
 namespace deepway {
 namespace planning {
@@ -58,6 +59,9 @@ class Planning {
   void FillCandidateTrajectory(const double start_timestamp,
                                ADCTrajectory* const ptr_trajectory_pb);
 
+  // 制动预充压请求，每个出口都调
+  void FillBrakePrefill(ADCTrajectory* const ptr_trajectory_pb);
+
   void GenerateFallbackTrajectory(ADCTrajectory* ptr_trajectory_pb);
 
   void TransformLastPublishedTrajectory(
@@ -97,6 +101,8 @@ class Planning {
   // EPB 保持锁：一旦规划请求 APPLY，锁住直到底盘反馈 D 档才允许释放，
   // 防止非 D 档下松手刹导致溜车
   bool epb_holding_ = false;
+
+  BrakePrefillDecider brake_prefill_decider_;
 };
 
 } // namespace planning

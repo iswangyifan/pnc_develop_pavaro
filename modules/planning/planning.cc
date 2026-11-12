@@ -79,6 +79,7 @@ bool Planning::Process(const LocalView& local_view,
   if (frame_ == nullptr) {
     AERROR << "Frame ptr is nullptr.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
+    FillBrakePrefill(ptr_trajectory_pb);
     return false;
   }
   auto t1 = apollo::os::computing::time::NowRealMs();
@@ -88,6 +89,7 @@ bool Planning::Process(const LocalView& local_view,
   if (!CheckInput()) {
     AERROR << "LocalView Input Check Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
+    FillBrakePrefill(ptr_trajectory_pb);
     AlarmReporter::Instance()->ReportResolved(
         Alarm::Instance()->error_codes());
     return false;
@@ -104,6 +106,7 @@ bool Planning::Process(const LocalView& local_view,
   if (!status) {
     AERROR << "Truck State Provider Update Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
+    FillBrakePrefill(ptr_trajectory_pb);
     AlarmReporter::Instance()->ReportResolved(Alarm::Instance()->error_codes());
     return false;
   }
@@ -173,6 +176,7 @@ bool Planning::Process(const LocalView& local_view,
   if (!status) {
     AERROR << "Create Reference Lines Failed.";
     GenerateFallbackTrajectory(ptr_trajectory_pb);
+    FillBrakePrefill(ptr_trajectory_pb);
     AlarmReporter::Instance()->ReportResolved(Alarm::Instance()->error_codes());
     return false;
   }
@@ -204,6 +208,7 @@ bool Planning::Process(const LocalView& local_view,
   } else {
     GenerateFallbackTrajectory(ptr_trajectory_pb);
   }
+  FillBrakePrefill(ptr_trajectory_pb);
   // 本帧错误码收齐后再判断恢复，每个出口都要调
   AlarmReporter::Instance()->ReportResolved(Alarm::Instance()->error_codes());
   auto t7 = apollo::os::computing::time::NowRealMs();
@@ -639,6 +644,22 @@ void Planning::FillHeader(ADCTrajectory* const ptr_trajectory_pb) {
   }
   header->set_sequence_num(++sequence_num_);
   header->set_frame_id("vehicle");
+}
+
+void Planning::FillBrakePrefill(ADCTrajectory* const ptr_trajectory_pb) {
+  // 每个出口（含兜底）都按最终下发的轨迹判；控制直接透传，只在自动驾驶控车时请求
+  bool hnp_controlling = false;
+  if (local_view_.HNP_status != nullptr) {
+    const auto hnp = local_view_.HNP_status->status();
+    hnp_controlling = hnp == pnc::HNPStatus::HNP_CONTROL ||
+                      hnp == pnc::HNPStatus::HNP_MRM_1 ||
+                      hnp == pnc::HNPStatus::HNP_MRM_2 ||
+                      hnp == pnc::HNPStatus::HNP_MRM_3;
+  }
+  const auto drive_info =
+      frame_ == nullptr ? nullptr : frame_->FindDriveReferenceLineInfo();
+  brake_prefill_decider_.Process(frame_.get(), drive_info.get(),
+                                 hnp_controlling, ptr_trajectory_pb);
 }
 
 void Planning::FillCandidateTrajectory(const double start_timestamp,
