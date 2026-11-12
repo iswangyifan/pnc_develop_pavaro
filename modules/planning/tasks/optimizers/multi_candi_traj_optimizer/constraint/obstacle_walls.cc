@@ -593,6 +593,11 @@ ObstacleWalls::GetObstacleBounds() const {
     if (obs.obstacle_ptr == nullptr) continue;
     ObstacleBoundInfo info;
     info.obstacle_id = obs.obstacle_ptr->id();
+    info.action = obs.treatment.action;
+    info.reason = obs.treatment.reason;
+    info.first_step = obs.treatment.first_step >= 0
+                          ? obs.treatment.first_step
+                          : obs.treatment.lon.from_step;
     // 画含余量的碰撞多边形
     info.polygons_per_step.reserve(obs.geo_polys.size());
     for (size_t i = 0; i < obs.geo_polys.size(); ++i) {

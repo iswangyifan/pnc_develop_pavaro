@@ -52,6 +52,9 @@ message ControlCommand {
 
   // EBS temporary stop request, true: request EBS to apply temporary stop brake
   optional bool ebs_tmp_stop_req = 21;
+
+  // 制动预充压请求，true: 请求 EBS 预充压（不支持的 EBS 不响应）
+  optional bool brake_prefill_req = 22;
 }
 
 message Debug {

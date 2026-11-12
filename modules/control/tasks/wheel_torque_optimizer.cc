@@ -989,6 +989,12 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   } else {
     cmd->set_ebs_tmp_stop_req(false);
   }
+  // control预建压请求，透传planning请求，识别急停请求预建压信号
+  if (local_view.trajectory->brake_prefill_req() || is_emergency_brake) {
+    cmd->set_brake_prefill_req(true);
+  } else {
+    cmd->set_brake_prefill_req(false);
+  }
   previous_acceleration_cmd2_ = acceleration_cmd;
 
   ADEBUG << "wheel_torque_cmd after "

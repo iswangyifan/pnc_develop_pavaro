@@ -105,6 +105,7 @@ bool MultiCandiTrajOptimizer::Process(
                        &all_optimized_controls, &all_step_bounds, &all_obstacle_bounds)) {
     // 候选全被拒时输出制动最强的被拒候选，上一帧轨迹未按当前障碍物检查
     // （L4-41839）；无完整解时才复用上一帧。
+    reference_line_info->mutable_brake_risk_info()->fallback = true;
     if (OutputHardestBraking(reference_line_info)) {
       return true;
     }
@@ -651,6 +652,8 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
     // Save step bounds for visualization
     last_step_bounds_ = all_step_bounds[target_index];
     last_obstacle_bounds_ = all_obstacle_bounds[target_index];
+    SummarizeBrakeRisk(last_obstacle_bounds_, task_config_.time_step(),
+                       reference_line_info->mutable_brake_risk_info());
 
     // Draw MCTO debug chart with constraints
     DrawMctoDebugInfo(internal_,
@@ -749,6 +752,37 @@ double MultiCandiTrajOptimizer::PathLength(const std::vector<State>& states) {
     length += (states[k].head<2>() - states[k - 1].head<2>()).norm();
   }
   return length;
+}
+
+void MultiCandiTrajOptimizer::SummarizeBrakeRisk(
+    const std::vector<ConstraintProjection::ObstacleBoundInfo>& bounds,
+    const double time_step, BrakeRiskInfo* const risk) {
+  using Action = ObstacleTreatment::Action;
+  using Reason = ObstacleTreatment::Reason;
+  using Kind = BrakeRiskObstacle::Kind;
+  risk->obstacles.clear();
+  for (const auto& b : bounds) {
+    if (b.action != Action::kYield && b.action != Action::kStop) {
+      continue;
+    }
+    Kind kind;
+    if (b.reason == Reason::kCutIn) {
+      kind = Kind::kCutIn;
+    } else if (b.reason == Reason::kClosingSqueeze) {
+      kind = Kind::kClosingSqueeze;
+    } else if (b.reason == Reason::kNoRoom) {
+      kind = Kind::kNoRoom;
+    } else if (b.reason == Reason::kStoppedInPath) {
+      kind = Kind::kStoppedInPath;
+    } else {
+      continue;
+    }
+    BrakeRiskObstacle obs;
+    obs.id = b.obstacle_id;
+    obs.kind = kind;
+    obs.conflict_time = std::max(b.first_step, 0) * time_step;
+    risk->obstacles.push_back(obs);
+  }
 }
 
 double MultiCandiTrajOptimizer::EmergencyStopDecel() {
@@ -1153,6 +1187,7 @@ bool MultiCandiTrajOptimizer::GenerateEmergencyStopTrajectory(
     AERROR << "reference_line_info is nullptr";
     return false;
   }
+  reference_line_info->mutable_brake_risk_info()->fallback = true;
 
   constexpr double kEmergencyStopDuration = 8.0;  // 8 seconds
   const double dt = task_config_.time_step();
