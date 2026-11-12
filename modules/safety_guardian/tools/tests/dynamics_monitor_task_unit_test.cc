@@ -598,13 +598,13 @@ void TestInsufficientBrakingMassDiffExceeds() {
   config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 0.0;
   config.dynamics_monitor.mass_diff_hold_sec = 0.1;
   config.dynamics_monitor.insufficient_braking_skip_timer_sec = 0.1;
-  config.dynamics_monitor.vehicle_mass_diff_threshold_kg = 8000.0;
+  config.dynamics_monitor.vehicle_mass_diff_ratio = 0.30;
   // Keep first-fire assertion free of interval side effects.
   config.dynamics_monitor.mass_diff_alarm_interval_sec = 0.0;
 
   DynamicsMonitorTask task(MakeInjector(config));
   GuardianOutput output;
-  // control 30t − ebs 20t = 10t > 8t threshold.
+  // control 30t − ebs 20t → ratio ≈ 0.333 > 0.30.
   const auto input = MakeControlInput(30000.0);
 
   auto frame0 = MakeFrame(1, 0.0, input);
@@ -626,7 +626,7 @@ void TestInsufficientBrakingMassDiffAlarmInterval() {
   config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 0.0;
   config.dynamics_monitor.mass_diff_hold_sec = 0.0;
   config.dynamics_monitor.insufficient_braking_skip_timer_sec = 0.0;
-  config.dynamics_monitor.vehicle_mass_diff_threshold_kg = 8000.0;
+  config.dynamics_monitor.vehicle_mass_diff_ratio = 0.30;
   config.dynamics_monitor.mass_diff_alarm_interval_sec = 0.3;
   config.dynamics_monitor.dynamics_nominal_period_sec = 0.1;
 
@@ -667,18 +667,18 @@ void TestInsufficientBrakingMassDiffBelowThreshold() {
   config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 0.0;
   config.dynamics_monitor.mass_diff_hold_sec = 0.0;
   config.dynamics_monitor.insufficient_braking_skip_timer_sec = 0.0;
-  config.dynamics_monitor.vehicle_mass_diff_threshold_kg = 6000.0;
+  config.dynamics_monitor.vehicle_mass_diff_ratio = 0.30;
 
   DynamicsMonitorTask task(MakeInjector(config));
   GuardianOutput output;
-  // 5t gap stays under 6t threshold.
+  // 5t / 25t = 0.20 stays under 0.30 ratio.
   const auto input = MakeControlInput(25000.0);
 
   auto frame = MakeFrame(1, 0.0, input);
   FillChassisForInsufficientBraking(&frame, 20000.0);
   ExpectTrue(task.Execute(&frame, &output), "mass diff below");
   ExpectTrue(frame.ego_model().issues.empty(),
-             "mass diff below threshold must not alert");
+             "mass diff below ratio must not alert");
 }
 
 void TestInsufficientBrakingMassDiffReverseDoesNotAlert() {
@@ -687,7 +687,7 @@ void TestInsufficientBrakingMassDiffReverseDoesNotAlert() {
   config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 0.0;
   config.dynamics_monitor.mass_diff_hold_sec = 0.0;
   config.dynamics_monitor.insufficient_braking_skip_timer_sec = 0.0;
-  config.dynamics_monitor.vehicle_mass_diff_threshold_kg = 6000.0;
+  config.dynamics_monitor.vehicle_mass_diff_ratio = 0.30;
   config.dynamics_monitor.mass_diff_alarm_interval_sec = 0.0;
 
   DynamicsMonitorTask task(MakeInjector(config));
@@ -707,7 +707,7 @@ void TestInsufficientBrakingMassDiffSkipsZeroMass() {
   config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 0.0;
   config.dynamics_monitor.mass_diff_hold_sec = 0.0;
   config.dynamics_monitor.insufficient_braking_skip_timer_sec = 0.0;
-  config.dynamics_monitor.vehicle_mass_diff_threshold_kg = 6000.0;
+  config.dynamics_monitor.vehicle_mass_diff_ratio = 0.30;
   config.dynamics_monitor.mass_diff_alarm_interval_sec = 0.0;
 
   DynamicsMonitorTask task(MakeInjector(config));

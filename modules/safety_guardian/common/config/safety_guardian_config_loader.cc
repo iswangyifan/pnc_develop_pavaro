@@ -1658,10 +1658,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &dynamics_monitor.mass_diff_alarm_interval_sec,
                        line_num, error_message);
   }
-  if (key == "dynamics_monitor.vehicle_mass_diff_threshold_kg") {
-    return ApplyDouble(key, value,
-                       &dynamics_monitor.vehicle_mass_diff_threshold_kg,
+  if (key == "dynamics_monitor.vehicle_mass_diff_ratio") {
+    return ApplyDouble(key, value, &dynamics_monitor.vehicle_mass_diff_ratio,
                        line_num, error_message);
+  }
+  // Compat: fixed-kg mass gap removed; accept and ignore.
+  if (key == "dynamics_monitor.vehicle_mass_diff_threshold_kg") {
+    double ignored = 0.0;
+    return ApplyDouble(key, value, &ignored, line_num, error_message);
   }
   if (key == "dynamics_monitor.vehicle_mass_estimated_skip_timer_sec") {
     return ApplyDouble(
@@ -2250,16 +2254,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                      &side_squeeze.fit_closing_consecutive_frames, line_num,
                      error_message);
   }
-  if (key == "classified_risk.side_squeeze.presence_intent_or_enabled") {
-    return ApplyBool(key, value, &side_squeeze.presence_intent_or_enabled,
-                     line_num, error_message);
-  }
   if (key == "classified_risk.side_squeeze.high_risk_dwell_sec") {
     return ApplyDouble(key, value, &side_squeeze.high_risk_dwell_sec, line_num,
                        error_message);
   }
-  // Compat: old per-arm switch removed; accept and ignore.
-  if (key == "classified_risk.side_squeeze.turn_intent_alarm_enabled") {
+  // Compat: removed switches; accept and ignore.
+  if (key == "classified_risk.side_squeeze.presence_intent_or_enabled" ||
+      key == "classified_risk.side_squeeze.turn_intent_alarm_enabled") {
     bool ignored = false;
     return ApplyBool(key, value, &ignored, line_num, error_message);
   }

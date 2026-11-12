@@ -715,9 +715,10 @@ struct DynamicsMonitorConfig {
   double braking_tracking_intent_mps2 = -0.8;
   double braking_tracking_margin_mps2 = 0.5;
   double braking_tracking_hold_sec = 1.0;
-  // C: alert only if control_mass - ebs_mass > this (ebs much lighter).
-  // Reverse (ebs heavier) does not alert. Default 6t; skip if either mass is 0.
-  double vehicle_mass_diff_threshold_kg = 6000.0;
+  // C: alert only if (control_clamped - ebs) / control_clamped > this
+  // (ebs much lighter). Reverse (ebs heavier) does not alert. Default 0.30;
+  // skip if either mass is 0.
+  double vehicle_mass_diff_ratio = 0.30;
   double mass_diff_hold_sec = 10.0;
   // C: after one mass_diff alert, suppress re-alert until this interval
   // elapses (even if the mass gap stays above threshold). <=0 disables.
@@ -979,15 +980,10 @@ struct SideSqueezeAlarmConfig {
   double fit_closing_max_gap_m = 1.5;
   double fit_closing_min_lat_mps = 0.35;
   std::size_t fit_closing_consecutive_frames = 2;
-  // Master switch for high-risk dwell OR + turn-intent OR. Default off.
-  // Both arms also require longitudinal alongside (obstacle rear bumper
-  // behind ego front); ahead-only targets in the forward high-risk tip do not
-  // latch.
-  bool presence_intent_or_enabled = false;
   // Same obstacle ID continuous alongside presence in ego_*_high_risk_area
   // for longer than this wall-time (sec) → WARNING on that side. <= 0
   // disables dwell arm. Ahead-only high-risk does not accumulate.
-  double high_risk_dwell_sec = 5.0;
+  double high_risk_dwell_sec = 10.0;
 };
 
 struct SideVruAlarmConfig {
