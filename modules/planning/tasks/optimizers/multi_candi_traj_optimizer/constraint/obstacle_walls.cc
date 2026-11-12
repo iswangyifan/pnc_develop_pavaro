@@ -36,6 +36,10 @@ constexpr double kStandstillSpeed = 0.1;  // m/s
 // 参考点距碰撞多边形此范围内才建墙，预筛半径由其反推
 constexpr double kConflictRange = 3.0;  // m
 
+// 起点车速低于此值时，种子在目标正前/正后方的步不建横向墙。车速高时输出跟着种子
+// 的节奏走，这些墙等于提前让，去掉会在贴边处多被拒（L4-38798）。
+constexpr double kLonClearMaxSpeed = 15.0 / 3.6;  // m/s
+
 // OCC 的安全余量：静止且轮廓来自感知多边形，无需跟车距离
 constexpr double kLonSafetyMarginOcc = 1.0;  // m
 constexpr double kLatSafetyMarginOcc = 0.3;  // m
@@ -112,6 +116,7 @@ void ObstacleWalls::AppendObstacleHalfPlanes(
           : 0.0;
 
   int guarded_steps = 0;
+  int lon_clear_steps = 0;
   for (int i = 1; i <= horizon_; ++i) {
     const ConvexCollisionPoly& geo = obs.geo_polys[i];
     if (!geo.valid) {
@@ -120,7 +125,8 @@ void ObstacleWalls::AppendObstacleHalfPlanes(
     // 含余量的碰撞多边形
     const InflatedPoly full(obs, i);
     const Position p_ref = X_ref[i].head<2>();
-    if (full.SignedDistance(p_ref) > kConflictRange) {
+    const double sd_ref = full.SignedDistance(p_ref);
+    if (sd_ref > kConflictRange) {
       continue;
     }
     // 基向量取自车参考航向而非参考线切向；与路沿所用参考线系在变道、弯道中差一个
@@ -143,13 +149,16 @@ void ObstacleWalls::AppendObstacleHalfPlanes(
           nrm.dot(p_ref), reach));
     };
 
+    // 种子横向落在碰撞多边形范围内，即其横向挡住种子
+    const double side = n_ego.dot(p_ref);
+    const bool lat_overlap =
+        side <= full.Support(n_ego) && side >= -full.Support(-n_ego);
+
     // 纵向墙：刹得住则停在碰撞多边形近端之前，刹不住则不再前进。只在其横向挡住
     // 种子的步建（any_side 除外）。退不到其后方的步照加横向墙，hold 的退得到也加。
     bool behind = false;
     if (treat.lon_wall_at(i)) {
-      const double side = n_ego.dot(p_ref);
-      if (treat.lon.any_side || (side <= full.Support(n_ego) &&
-                                 side >= -full.Support(-n_ego))) {
+      if (treat.lon.any_side || lat_overlap) {
         const double rear = -full.Support(-t_ego) - treat.lon.extra_gap;
         const double seed = t_ego.dot(p_ref);
         behind = rear >= seed - retreat[i];
@@ -165,6 +174,14 @@ void ObstacleWalls::AppendObstacleHalfPlanes(
       if (!treat.lateral_wall()) {
         continue;
       }
+    }
+
+    // 低速时种子在其正前/正后方且未进碰撞多边形的步，横向不冲突，不建横向墙。否则要求
+    // 车还在其后方就整段横移到侧面外，够不着时会停车打方向再加速追。挤压车照旧守侧。
+    if (v0 < kLonClearMaxSpeed && lat_overlap && sd_ref > 0.0 &&
+        !treat.lat.hold) {
+      ++lon_clear_steps;
+      continue;
     }
 
     // 法向默认取碰撞多边形最近点指向种子的方向，pure 只用纯横向
@@ -222,6 +239,11 @@ void ObstacleWalls::AppendObstacleHalfPlanes(
   if (guarded_steps > 0) {
     ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
            << " side guard on " << guarded_steps << " steps";
+  }
+  if (lon_clear_steps > 0) {
+    ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
+           << " no lateral wall on " << lon_clear_steps
+           << " steps ahead/behind";
   }
 }
 

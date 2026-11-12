@@ -51,6 +51,10 @@ void ForwardSimulation::SetEgoSimulationParams(EudmScenario* const scenario, con
   } else if (action.lon_action() == EudmLonAction::CONSERVATIVE) {
     *idm_params = config_.conservative_idm_params();
     idm_params->set_desired_velocity(scenario->desired_speed() * 0.9);
+  } else if (action.lon_action() == EudmLonAction::BORROW) {
+    // BORROW（借道）队列期望速度固定 2 m/s。
+    *idm_params = config_.conservative_idm_params();
+    idm_params->set_desired_velocity(2.0);
   }
   *pp_params = config_.pp_params();
 }
@@ -64,7 +68,8 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
                                          bool is_rear, bool is_cacc_forward,
                                          bool use_path_theta, bool platoon_only,
                                          const std::string& lc_avoid_target_id,
-                                         const std::pair<std::string, LonState>* const second_leading) {
+                                         const std::pair<std::string, LonState>* const second_leading,
+                                         const std::pair<std::string, LonState>* const gap_front_on_lead_line) {
   double desired_acc = 0.0;
   // Cache ego speed to avoid repeated Eigen element access.
   const double v = init_state(3);
@@ -180,6 +185,26 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
         desired_acc = std::min(desired_acc, second_acc);
       }
     }
+    // gap front 为社会车时（上游按领航目标车道线算好其“前车态”）：用编队 thw/安全距离口径再解一条 CACC
+    // 减速度，与当前结果取 min —— 编队在领航车道走廊内纵向不越过该社会车。
+    if (gap_front_on_lead_line != nullptr && !gap_front_on_lead_line->first.empty()) {
+      const LonState& gf_state = gap_front_on_lead_line->second;
+      CACCParameters gf_cacc_params = cacc_params;
+      gf_cacc_params.desired_velocity = std::min(idm_params.desired_velocity(), gf_state(1));
+      CACCController cacc_gf;
+      cacc_gf.Init(gf_cacc_params);
+      const double gf_thw = PlatoonInstruction::Instance()->command().time_headway();
+      const double gf_safe = PlatoonInstruction::Instance()->command().min_safe_following_distance();
+      const double gf_s_desired = gf_safe + std::fmax(0.0, v * gf_thw);
+      const double gf_acc = cacc_gf.ComputeAcceleration(v, gf_state(1), 0.0, gf_state(0), gf_s_desired,
+                                                        gf_state(2), gf_cacc_params.desired_velocity);
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] EGO_CACC_GAP_FRONT id=" << gap_front_on_lead_line->first
+              << " leadline(s,v,a)=" << gf_state(0) << "," << gf_state(1) << "," << gf_state(2)
+              << " s_desired=" << gf_s_desired << " gf_acc=" << gf_acc << " primary_acc=" << desired_acc;
+      }
+      desired_acc = std::min(desired_acc, gf_acc);
+    }
     // Anti-second-start
     if (leading_state(1) < 0.1 && leading_state(2) < 0.0001 && leading_state(0) <= safe_distance) {
       desired_acc = std::min(desired_acc, 0.0);
@@ -259,6 +284,26 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
     LimitLateralControl(sim_dt, v, (*last_control)(1), &steer_angle);
   } else { LimitLateralControlNoRate(sim_dt, v, (*last_control)(1), &steer_angle); }
   if (is_rear && leading_id == "ego") { min_jerk *= 0.8; min_acc *= 0.8; }
+
+  if (use_cacc) {
+    constexpr double kTargetSpeedMargin = 1e-3;  // m/s，保证严格小于
+    // 编队限速引起的减速幅值上限 (m/s²)：acc_cap 是"一步降到 target_speed"所需的加
+    // 速度，自车明显快于 target_speed 时它是很强的减速，需先削顶再与 desired_acc 比较；
+    // 若先覆盖 desired_acc 再削顶，会把 CACC/IDM 自己算出的更强刹车需求抬回 -1。
+    constexpr double kTargetSpeedMaxDecel = -1.0;
+    const double target_speed =
+        PlatoonInstruction::Instance()->command().target_speed();
+    if (target_speed > 0.0) {
+      double acc_cap = (target_speed - kTargetSpeedMargin - v) / sim_dt;
+      if (v > target_speed) {
+        acc_cap = std::max(acc_cap, kTargetSpeedMaxDecel);
+      }
+      if (desired_acc > acc_cap) {
+        desired_acc = acc_cap;
+      }
+    }
+  }
+
   if (use_cacc) {
     LimitLongitudinalControlEgo(sim_dt, v, steer_angle, wheel_base, (*last_control)(0), &desired_acc, min_jerk, min_acc);
   } else {
@@ -273,6 +318,122 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
   *last_control= control_vector;
   return true;
 }
+
+// 借道专用的一步前向传播，基于 PropagateOneStep 的自车（use_cacc）分支：
+// CACC 纵向跟车（行人限速，不做 cut-in 自适应），PurePursuit 横向跟随借道
+// 路径（use_path_theta），无 gap 横向偏移、无 platoon_only 变道避让、
+// 无虚拟前车。仅在 EgoAgentForwardSimForBorrow 中调用。
+bool ForwardSimulation::PropagateOneStepForBorrow(double sim_dt, IdmConfigs& idm_params,
+                                                  const PurePursuitConfigs& pp_params, double wheel_base,
+                                                  const State& init_state, const std::vector<pnc::PathPoint>& target_path,
+                                                  const LonState& leading_state, Control* const last_control,
+                                                  State* const next_state, const std::string& leading_id,
+                                                  bool yield_to_side_obs) {
+  double desired_acc = 0.0;
+  const double v = init_state(3);
+  const double min_jerk = FLAGS_comfortable_longitudinal_jerk_lower_bound;
+  const double min_acc = FLAGS_comfortable_longitudinal_acceleration_lower_bound;
+
+  CACCController cacc;
+  CACCParameters cacc_params;
+  cacc_params.desired_velocity =
+      std::min(idm_params.desired_velocity(), leading_state(1));
+  cacc_params.desired_time_gap = 1.0;
+  cacc_params.min_safe_distance = idm_params.min_safe_distance();
+  cacc.Init(cacc_params);
+  double thw = 0;
+  double safe_distance = 0;
+  if (!leading_id.empty() &&
+      leading_id != LeadVehicle::Instance()->obstacle_ptr()->id()) {
+    thw = cacc_params.desired_time_gap;
+  } else {
+    thw = PlatoonInstruction::Instance()->command().time_headway();
+  }
+  safe_distance =
+      PlatoonInstruction::Instance()->command().min_safe_following_distance();
+  double s_desired = safe_distance + std::fmax(0.0, v * thw);
+  if (pedestrian_ahead_) {
+    s_desired += 1.5;
+    if (leading_state(0) < s_desired) {
+      cacc_params.kP = 0.25;
+    }
+  }
+  desired_acc = cacc.ComputeAcceleration(
+      v, leading_state(1), 0.0, leading_state(0), s_desired, leading_state(2),
+      cacc_params.desired_velocity);
+  // Anti-second-start
+  if (leading_state(1) < 0.1 && leading_state(2) < 0.0001 &&
+      leading_state(0) <= safe_distance) {
+    desired_acc = std::min(desired_acc, 0.0);
+  }
+  // follow-to-stop braking comfort
+  if (v < 1 && leading_state(1) <= 0.01 && leading_state(2) <= 0.001 &&
+      desired_acc < 0.0 && !pedestrian_ahead_) {
+    if (leading_state(0) > 4.0 || braking_comfort_) {
+      braking_comfort_ = true;
+      if (-v * v * 0.5 > desired_acc) {
+        desired_acc = std::min((desired_acc - v * v * 0.5) * 0.5,
+                               -v * v * 0.5);
+      }
+      desired_acc = std::min(desired_acc, -0.15);
+    }
+    if (v <= 0.0) {
+      braking_comfort_ = false;
+    }
+  } else {
+    braking_comfort_ = false;
+  }
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] BorrowCACC: thw=" << thw
+          << " safe_distance=" << safe_distance
+          << " leading_s=" << leading_state(0)
+          << " leading_v=" << leading_state(1)
+          << " leading_a=" << leading_state(2)
+          << " desired_vel=" << cacc_params.desired_velocity
+          << " desired_acc=" << desired_acc;
+  }
+  if (pedestrian_ahead_ && desired_acc > 0.0) {
+    desired_acc = 0.0;
+  }
+
+  PurePursuitController pure_pursuit;
+  pure_pursuit.Init(wheel_base, pp_params.lookahead_dist_ratio(),
+                    pp_params.min_lookahead_dist(), /*use_path_theta=*/true);
+  double steer_angle = 0.0;
+  pure_pursuit.ComputeControlCommandWithShift(
+      target_path, init_state, /*lat_track_offset=*/0.0, &steer_angle);
+  LimitLateralControl(sim_dt, v, (*last_control)(1), &steer_angle);
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] PropagateOneStepForBorrow: limited_steer_angle="
+          << steer_angle;
+  }
+  // 借道专用限幅：jerk/加速度基础限幅之外，再按方向盘转角→曲率限速的
+  // 保守上限（表定 + 横向加速度模型，取更保守者）压 desired_acc，并受
+  // 直线限速 idm_params.desired_velocity() 约束；超曲率限速时强制以
+  // 舒适减速度收敛（见 LimitLongitudinalControlForBorrow）。
+  // borrow 道侧向有来车：忽略 CACC 输出，直接取加速度下限尽可能减速
+  // （随后仍经 LimitLongitudinalControlForBorrow 的 jerk 限制，减速连续）。
+  if (yield_to_side_obs) {
+    desired_acc = min_acc;
+  }
+  const double v_limit = idm_params.desired_velocity();
+  LimitLongitudinalControlForBorrow(sim_dt, v, steer_angle, wheel_base,
+                                    (*last_control)(0), &desired_acc,
+                                    min_jerk, min_acc, v_limit);
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] PropagateOneStepForBorrow: final desired_acc="
+          << desired_acc << " v_limit=" << v_limit;
+  }
+
+  Control control_vector(desired_acc, steer_angle);
+  VehicleModel vehicle_model;
+  vehicle_model.Init(wheel_base);
+  *next_state = vehicle_model.UpdateState(init_state, control_vector, sim_dt);
+
+  *last_control = control_vector;
+  return true;
+}
+
 
 void ForwardSimulation::ApplyCutInAdaptation(double sim_dt, const LonState& leading_state, const State& init_state,
                                              double *thw_factor, double *safe_dist_factor, double* min_jerk,
@@ -412,7 +573,10 @@ void ForwardSimulation::ApplyCutInAdaptation(double sim_dt, const LonState& lead
 void ForwardSimulation::LimitLongitudinalControlEgo(double dt, double velocity, double steer_angle, double wheel_base,
                                                  double last_acc, double* const desired_acc, double min_jerk,
                                                  double min_acc) {
-  const double max_acc = pnc::TruckStateProvider::GetMaxAcceleration();
+  // 静止目标被排除(变道脱出)时禁止加速:max_acc 置 0,速度只降不升。
+  // 静止目标被排除(变道脱出)时:车速 <1m/s 允许起步加速,>=1m/s 后加速上限置 0(滑行,只降不升)。
+  const double max_acc = (merge_away_excluded_ && velocity >= 1.0) ? 0.02
+                                                                   : pnc::TruckStateProvider::GetMaxAcceleration();
   const double max_jerk = FLAGS_longitudinal_jerk_upper_bound;
 
   double desired_jerk = (*desired_acc - last_acc) / dt;
@@ -433,6 +597,89 @@ void ForwardSimulation::LimitLongitudinalControlSocial(double dt, double velocit
   *desired_acc = last_acc + desired_jerk * dt;
   *desired_acc = pnc::Clamp(*desired_acc, min_acc, max_acc);
 }
+
+void ForwardSimulation::LimitLongitudinalControlForBorrow(
+    double dt, double velocity, double steer_angle, double wheel_base,
+    double last_acc, double* const desired_acc, double min_jerk,
+    double min_acc, double v_straight_limit) {
+  // 1. 与 LimitLongitudinalControl 相同的基础限幅：jerk + 加速度
+  const double max_acc = FLAGS_longitudinal_acceleration_upper_bound - 0.5;
+  const double max_jerk = FLAGS_longitudinal_jerk_upper_bound;
+  double desired_jerk = (*desired_acc - last_acc) / dt;
+  desired_jerk = pnc::Clamp(desired_jerk, min_jerk, max_jerk);
+  *desired_acc = last_acc + desired_jerk * dt;
+  *desired_acc = pnc::Clamp(*desired_acc, min_acc, max_acc);
+
+  // 2a. 方向盘转角→限速表（车轮转角 rad → m/s），线性插值，表外取端点值。
+  // 本表仅本函数（LimitLongitudinalControlForBorrow，即借道前向仿真）使用，
+  // 不影响其它场景的 LimitLongitudinalControl。
+  // 原表在“低车速 + 大转角”处把限速压得极低（0.40 rad → 0.60 m/s），而借道
+  // 绕行恰恰必然出现大转角：自车车速已被 PrepareBorrowTargetAndPath 的 v_gate
+  // 限在 3 m/s 以内，κ≈0.07 时横向加速度仅 v²κ≈0.1~0.3 m/s²，离 2b 的
+  // 2.0 m/s² 上限还远，原表因此与实际物理约束严重脱节，导致借道时规划速度被
+  // 压到 0.6 m/s、MCTO 只能一路减速。
+  // 现把本表放宽为“只兜底极端转角”（≥0.6 rad 已接近机械极限 0.63 rad）：
+  // 常规借道转角区间（0.3~0.5 rad）不再主导限速，真正的限速交给 2b 的横向
+  // 加速度模型与 v_straight_limit。
+  // 取值原则：借道转角区间（0.2~0.5 rad）给到 1.6~1.9 m/s（约等于 IDM 期望
+  // 车速 2 m/s 的一档折减，横向加速度仍只有 0.2~0.5 m/s²），使借道时规划能
+  // 持续给正加速度；同时不放到 2.5 m/s 以上——实测过度放开会让规划在更早
+  // 的纵向位置贴近目标车（净距掉到 0.4 m）而触发制动，反而在目标车前"停住
+  // 不动"。
+  constexpr double kCapSteer[] = {0.10, 0.20, 0.35, 0.50, 0.70};
+  constexpr double kCapSpeed[] = {2.00, 1.90, 1.75, 1.60, 1.00};
+  constexpr int kCapSize = 5;
+  const double abs_steer = std::fabs(steer_angle);
+  double v_table = kCapSpeed[kCapSize - 1];
+  if (abs_steer <= kCapSteer[0]) {
+    v_table = kCapSpeed[0];
+  } else {
+    for (int i = 1; i < kCapSize; ++i) {
+      if (abs_steer <= kCapSteer[i]) {
+        const double ratio = (abs_steer - kCapSteer[i - 1]) /
+                             (kCapSteer[i] - kCapSteer[i - 1]);
+        v_table = kCapSpeed[i - 1] +
+                  ratio * (kCapSpeed[i] - kCapSpeed[i - 1]);
+        break;
+      }
+    }
+  }
+  // 2b. 横向加速度模型限速，与表定限速取更保守者
+  constexpr double kBorrowLatAccLimit = 2.0;    // m/s²
+  constexpr double kBorrowLatSpeedFactor = 0.8;  // 附加折减
+  constexpr double kBorrowMinKappa = 1e-3;       // 小于该曲率按直线处理
+  double v_safe = std::min(v_straight_limit, v_table);
+  if (wheel_base > pnc::kMathEpsilon) {
+    const double kappa = std::tan(steer_angle) / wheel_base;
+    if (std::fabs(kappa) > kBorrowMinKappa) {
+      v_safe = std::min(v_safe,
+                        kBorrowLatSpeedFactor *
+                            std::sqrt(kBorrowLatAccLimit / std::fabs(kappa)));
+    }
+  }
+  constexpr double kBorrowMinSafeSpeed = 0.3;  // m/s，限速下限
+  v_safe = std::max(v_safe, kBorrowMinSafeSpeed);
+
+  // 3. 把 v_safe 折算成 desired_acc 上限
+  constexpr double kBorrowConvergeDecel = -0.5;  // m/s²
+  const double v_err = v_safe - velocity;
+  if (v_err < 0.0) {
+    // 已超曲率限速：至少以舒适减速度收敛，不允许维持/加大加速
+    *desired_acc =
+        std::min(*desired_acc, std::max(v_err / dt, kBorrowConvergeDecel));
+  } else {
+    // 未达限速：禁止单步加速越过 v_safe
+    *desired_acc = std::min(*desired_acc, v_err / dt);
+  }
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] LimitLongitudinalControlForBorrow: steer="
+          << steer_angle << " v_table=" << v_table
+          << " v_straight_limit=" << v_straight_limit
+          << " v_safe=" << v_safe << " v=" << velocity
+          << " desired_acc_out=" << *desired_acc;
+  }
+}
+
 
 double ForwardSimulation::SteerAngleRateLimit(double velocity, double steer_ratio) const {
   const double v = std::fabs(velocity);
