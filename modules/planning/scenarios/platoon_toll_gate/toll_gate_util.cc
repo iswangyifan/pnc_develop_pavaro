@@ -35,6 +35,8 @@ constexpr double kStopPositionTolerance = 2.0;
 // 放行后又看到落杆时就近停车：按 1 m/s² 刹停，至少留 0.5 m
 constexpr double kRestopDecel = 1.0;
 constexpr double kRestopMinDistance = 0.5;
+// 放行后落杆要连续这么久才重新停车。过杆时杆出视野会落/抬来回闪，单段 0.3–0.7 s（L4-44711）
+constexpr double kRestopLoweredConfirmTime = 1.0;
 
 // 车头前端在参考线上的 s
 double GetEgoFrontEdgeS(
@@ -184,28 +186,42 @@ bool UpdateTollGateStopDecision(TollGateContext* const context,
                                 const pnc::ScenarioConfig& scenario_config,
                                 PlatoonTollGateStatus* const status) {
   if (!context->is_etc && !context->force_creep) {
-    // 杆被前车挡住看不见时按抬杆放行，放行后还没过收费杆又看到落杆：
-    // 就近重新停车，按见过落杆重新等待。重新停车进行中不再重算停车位，否则停车位跟着车走
+    // 杆被前车挡住看不见时按抬杆放行，放行后还没过收费杆又持续看到落杆：
+    // 就近重新停车，等杆重新抬起。重新停车进行中不再重算停车位，否则停车位跟着车走
     const bool released =
         status->non_etc_stop_finished() ||
         (!status->has_non_etc_restop_offset() &&
          context->HasPassedStopTarget());
-    if (released && context->barrier_lowered &&
-        context->BeforeBarrierZoneEnd()) {
-      const double brake_distance =
-          std::fmax(kRestopMinDistance, context->ego_speed *
-                                            context->ego_speed /
-                                            (2.0 * kRestopDecel));
-      ResetNonEtcStopStatus(status);
-      status->set_non_etc_restop_offset(context->ego_front_edge_s +
-                                        brake_distance -
-                                        context->stop_line_s);
-      status->set_non_etc_barrier_lowered_seen(true);
-      AINFO << "Toll gate non-ETC: barrier lowered after release, restop at "
-            << status->non_etc_restop_offset()
-            << " m from stop line, ego_front - stop_line: "
-            << context->ego_front_edge_s - context->stop_line_s
-            << ", ego_speed: " << context->ego_speed;
+    const bool lowered_after_release = released && context->barrier_lowered &&
+                                       context->BeforeBarrierZoneEnd();
+    if (!lowered_after_release) {
+      status->clear_non_etc_release_lowered_start_time();
+    } else {
+      const double now = pnc::Time::NowInSeconds();
+      if (!status->has_non_etc_release_lowered_start_time()) {
+        status->set_non_etc_release_lowered_start_time(now);
+      }
+      const double lowered_time =
+          now - status->non_etc_release_lowered_start_time();
+      ADEBUG << "Toll gate non-ETC: barrier lowered after release for "
+             << lowered_time << " s";
+      if (lowered_time >= kRestopLoweredConfirmTime) {
+        const double brake_distance =
+            std::fmax(kRestopMinDistance, context->ego_speed *
+                                              context->ego_speed /
+                                              (2.0 * kRestopDecel));
+        ResetNonEtcStopStatus(status);
+        status->clear_non_etc_release_lowered_start_time();
+        status->set_non_etc_restop_offset(context->ego_front_edge_s +
+                                          brake_distance -
+                                          context->stop_line_s);
+        AINFO << "Toll gate non-ETC: barrier lowered after release, restop at "
+              << status->non_etc_restop_offset()
+              << " m from stop line, ego_front - stop_line: "
+              << context->ego_front_edge_s - context->stop_line_s
+              << ", ego_speed: " << context->ego_speed
+              << ", lowered_time: " << lowered_time;
+      }
     }
     // 重新停车位比默认停车位靠前，沿用到本收费站复位
     if (status->has_non_etc_restop_offset()) {
@@ -260,11 +276,14 @@ bool UpdateTollGateStopDecision(TollGateContext* const context,
     status->set_non_etc_barrier_raised_start_time(now);
   }
 
-  // 放行需同时满足：驻停时长够 + 收费杆持续抬起时长够
+  // 放行需同时满足：驻停时长够 + 收费杆持续抬起时长够。重新停车已在停止线停过，
+  // 只等杆重新抬起，不再等满人工缴费时间
   const auto& config = scenario_config.platoon_toll_gate_scenario_config();
   const double required_stop_duration =
-      status->non_etc_barrier_lowered_seen() ? config.non_etc_min_stop_duration()
-                                             : 0.0;
+      status->non_etc_barrier_lowered_seen() &&
+              !status->has_non_etc_restop_offset()
+          ? config.non_etc_min_stop_duration()
+          : 0.0;
   const double stopped_time = now - status->non_etc_stop_start_time();
   const double barrier_raised_time =
       status->has_non_etc_barrier_raised_start_time()
