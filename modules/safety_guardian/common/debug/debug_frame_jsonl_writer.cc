@@ -990,7 +990,13 @@ void WriteLateralFreeL(const LateralFreeLSpace& space, std::ostream* output) {
           << ",\"crossing_trajectory_count\":"
           << space.crossing_trajectory_count
           << ",\"boundary_sample_count\":" << space.boundary_sample_count
-          << ",\"ego_half_width_m\":";
+          << ",\"has_left_boundary\":"
+          << (space.has_left_boundary ? "true" : "false")
+          << ",\"has_right_boundary\":"
+          << (space.has_right_boundary ? "true" : "false")
+          << ",\"ignored_virtual_boundary_ids\":";
+  WriteStringList(space.ignored_virtual_boundary_ids, output);
+  *output << ",\"ego_half_width_m\":";
   WriteNumber(space.ego_half_width_m, output);
   *output << ",\"lat_search_buffer_m\":";
   WriteNumber(space.lat_search_buffer_m, output);

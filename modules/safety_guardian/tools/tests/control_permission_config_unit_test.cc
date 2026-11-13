@@ -331,6 +331,59 @@ void TestOccupiedBoundaryBufferConfiguration() {
   }
 }
 
+void TestNoBoundarySideDomainConfiguration() {
+  const auto defaults = LoadConfigText("", "no_boundary_side_default.conf");
+  Expect(defaults.lateral_escape.no_boundary_side_domain_m == 4.0,
+         "no-boundary side domain keeps the current four-metre default");
+  for (const char* value : {"0.5", "2.0", "4.0", "8.0"}) {
+    const auto config = LoadConfigText(
+        std::string("lateral_escape.no_boundary_side_domain_m = ") + value +
+            "\n",
+        "no_boundary_side_domain.conf");
+    Expect(config.lateral_escape.no_boundary_side_domain_m == std::stod(value),
+           "no-boundary side domain is configurable");
+  }
+  const std::string path = "/tmp/sg_no_boundary_side_domain_invalid.conf";
+  for (const char* value : {"0", "-0.1", "nan", "inf", "bad"}) {
+    {
+      std::ofstream out(path);
+      out << "lateral_escape.no_boundary_side_domain_m = " << value << "\n";
+    }
+    SafetyGuardianConfig invalid;
+    std::string error;
+    Expect(!LoadSafetyGuardianConfig(path, &invalid, &error) && !error.empty(),
+           "no-boundary side domain must be finite and positive");
+  }
+  std::remove(path.c_str());
+}
+
+void TestVirtualBoundaryExtensionConfiguration() {
+  Expect(SafetyGuardianConfig{}.lateral_escape.virtual_boundary_extension_m ==
+             1.0,
+         "virtual boundary extension defaults to one metre");
+  for (const char* value : {"0", "0.4", "1.0", "2.5"}) {
+    const auto config = LoadConfigText(
+        std::string("lateral_escape.virtual_boundary_extension_m = ") + value +
+            "\n",
+        "virtual_boundary_extension.conf");
+    Expect(config.lateral_escape.virtual_boundary_extension_m ==
+               std::stod(value),
+           "virtual boundary extension is configurable, including zero");
+  }
+  const std::string path = "/tmp/sg_virtual_boundary_extension_invalid.conf";
+  for (const char* value : {"-0.1", "nan", "inf", "bad"}) {
+    {
+      std::ofstream out(path);
+      out << "lateral_escape.virtual_boundary_extension_m = " << value << "\n";
+    }
+    SafetyGuardianConfig invalid;
+    std::string error;
+    Expect(!LoadSafetyGuardianConfig(path, &invalid, &error) && !error.empty(),
+           "invalid virtual boundary extension is rejected");
+  }
+  std::remove(path.c_str());
+}
+
 void TestPastLeadDecelConfiguration() {
   const auto defaults = LoadConfigText("", "past_lead_default.conf");
   Expect(defaults.ego_region_map.front_driving_clamp_to_lead &&
@@ -404,6 +457,8 @@ int main() {
   deepway::safety_guardian::TestObstacleDirectionConfiguration();
   deepway::safety_guardian::TestNativeSpeedAccelerationConfiguration();
   deepway::safety_guardian::TestOccupiedBoundaryBufferConfiguration();
+  deepway::safety_guardian::TestNoBoundarySideDomainConfiguration();
+  deepway::safety_guardian::TestVirtualBoundaryExtensionConfiguration();
   deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMargins();
   if (deepway::safety_guardian::failures != 0) {
     return 1;

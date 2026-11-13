@@ -1117,6 +1117,9 @@ export interface LateralFreeLSpaceDebug {
   ref_point_count?: number | null;
   moving_obstacle_count?: number | null;
   boundary_sample_count?: number | null;
+  has_left_boundary?: boolean | null;
+  has_right_boundary?: boolean | null;
+  ignored_virtual_boundary_ids?: string[];
   ego_half_width_m?: number | null;
   lat_search_buffer_m?: number | null;
   lat_search_min_width_m?: number | null;

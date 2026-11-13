@@ -2459,6 +2459,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.lateral_domain_m, line_num,
                        error_message);
   }
+  if (key == "lateral_escape.no_boundary_side_domain_m") {
+    double meters = 0.0;
+    if (!ApplyDouble(key, value, &meters, line_num, error_message)) {
+      return false;
+    }
+    if (!std::isfinite(meters) || meters <= 0.0) {
+      if (error_message != nullptr) {
+        *error_message = key + " must be finite and positive";
+      }
+      return false;
+    }
+    lateral_escape.no_boundary_side_domain_m = meters;
+    return true;
+  }
   if (key == "lateral_escape.occupied_obstacle_buffer_m") {
     return ApplyDouble(key, value, &lateral_escape.occupied_obstacle_buffer_m,
                        line_num, error_message);
@@ -2509,6 +2523,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
       return false;
     }
     lateral_escape.occupied_boundary_closing_time_sec = seconds;
+    return true;
+  }
+  if (key == "lateral_escape.virtual_boundary_extension_m") {
+    double meters = 0.0;
+    if (!ApplyDouble(key, value, &meters, line_num, error_message)) {
+      return false;
+    }
+    if (!std::isfinite(meters) || meters < 0.0) {
+      if (error_message != nullptr) {
+        *error_message = key + " must be finite and nonnegative";
+      }
+      return false;
+    }
+    lateral_escape.virtual_boundary_extension_m = meters;
     return true;
   }
   if (key == "lateral_escape.front_window_min_m") {

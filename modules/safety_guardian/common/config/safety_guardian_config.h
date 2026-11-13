@@ -1081,7 +1081,7 @@ struct LonBrakeConfig {
 struct LateralEscapeConfig {
   bool enabled = true;
   bool tight_curve_brake_only_enabled = true;
-  double tight_curve_enter_radius_m = 100.0;
+  double tight_curve_enter_radius_m = 70.0;
   double tight_curve_exit_radius_m = 120.0;
   double tight_curve_lookahead_sec = 2.0;
   double tight_curve_min_duration_sec = 0.3;
@@ -1118,6 +1118,10 @@ struct LateralEscapeConfig {
   // SearchSpaceTask free-l domain half-width (m): occupied/passable are
   // clipped to [-lateral_domain_m, +lateral_domain_m]. <=0 falls back to 12.
   double lateral_domain_m = 12.0;
+  // Passable domain half-width on a side without usable road boundaries (m),
+  // including ignored virtual edges. Capped by lateral_domain_m, before inset.
+  // Must be finite and positive.
+  double no_boundary_side_domain_m = 4.0;
   // Four-side inflate of moving-obstacle boxes when building occupied l.
   // Independent of collision.obstacle_buffer_m (prediction body-overlap).
   double occupied_obstacle_buffer_m = 0.6;
@@ -1142,6 +1146,10 @@ struct LateralEscapeConfig {
   // Extra inward displacement: same-side front corner's closing speed
   // along the boundary normal times this horizon (s). Zero disables it.
   double occupied_boundary_closing_time_sec = 0.5;
+  // Passable may extend this far outside a typed VIRTUAL road boundary (m).
+  // No hard-boundary buffer/closing margin is applied to virtual boundaries.
+  // Zero bounds passable at the virtual line; it does not disable the bound.
+  double virtual_boundary_extension_m = 1.0;
   // Minimum forward s window (m) beyond the ego front bumper for occupied l:
   // movers use max(this, v * 0.5s), static/boundaries max(this, v * 3s).
   double front_window_min_m = 5.0;

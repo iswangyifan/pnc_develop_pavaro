@@ -84,10 +84,16 @@ struct LateralFreeLSpace {
   int lateral_frozen_trajectory_count = 0;
   int crossing_trajectory_count = 0;
   int boundary_sample_count = 0;
+  // True only for retained boundary samples that project inside the s window.
+  bool has_left_boundary = false;
+  bool has_right_boundary = false;
+  // Whole virtual boundaries omitted after a confirmed leader crossing.
+  std::vector<std::string> ignored_virtual_boundary_ids;
   double ego_half_width_m = 0.0;
   double lat_search_buffer_m = 0.2;
   double lat_search_min_width_m = 0.2;
-  // Half-width of the free-l domain: occupied/passable in [-domain, +domain].
+  // Base domain half-width. passable is additionally capped by the configured
+  // no-boundary-side domain where no road edge is usable; occupied is unchanged.
   double lateral_domain_m = 12.0;
   double obstacle_buffer_m = 0.0;
   // PEDESTRIAN / BICYCLE inflate; < 0 means they use obstacle_buffer_m.
