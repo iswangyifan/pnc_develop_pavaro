@@ -9,10 +9,12 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
 #include "common/config/safety_guardian_config_loader.h"
+#include "common/debug/debug_frame_jsonl_writer.h"
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/ego/planning_path_collision.h"
@@ -151,6 +153,9 @@ void TestRearVehiclePreservesCurrentEgoLOnFutureEntry() {
     for (int frame : {61, 62}) {
       WorldModel world;
       AddStraightLeadReferenceLine(&world);
+      // Isolate rear-vehicle protection from the missing-road-boundary cap.
+      AddRoadBoundary(&world, "left_boundary", 6.0);
+      AddRoadBoundary(&world, "right_boundary", -6.0);
       for (auto& point : world.lead_reference_line.points) {
         point.y = reference_y;
       }
@@ -417,6 +422,8 @@ void TestLatSearchDropsNarrowIntervals() {
 void TestFreeLRespectsConfiguredLateralDomain() {
   WorldModel world_model;
   AddStraightLeadReferenceLine(&world_model);
+  AddRoadBoundary(&world_model, "left_boundary", 12.0);
+  AddRoadBoundary(&world_model, "right_boundary", -12.0);
 
   const LateralFreeLSpace space = BuildLateralFreeLSpace(
       world_model, MakeEgo(10.0), 6.521, -1.454, 1.3, 0.2, 0.2, 0.0,
@@ -445,10 +452,10 @@ void TestFreeLExpandsWhenObstacleEntersLater() {
   ExpectTrue(space.valid, "future-entry scene should be valid");
   ExpectTrue(space.passable.size() == 2,
              "an obstacle that enters later should split passable l");
-  ExpectTrue(HasInterval(space.passable, -12.0, -1.0, 0.05),
-             "left of the entering obstacle should stay open");
-  ExpectTrue(HasInterval(space.passable, 1.0, 12.0, 0.05),
-             "right of the entering obstacle should stay open");
+  ExpectTrue(HasInterval(space.passable, -4.0, -1.0, 0.05),
+             "entering obstacle leaves a right gap within the no-boundary cap");
+  ExpectTrue(HasInterval(space.passable, 1.0, 4.0, 0.05),
+             "entering obstacle leaves a left gap within the no-boundary cap");
 }
 
 void TestFreeLStopsHalfSecondAfterObstacleCollision() {
@@ -774,8 +781,9 @@ void TestFreeLOccupiesStaticAtT0Only() {
   ExpectTrue(space.moving_obstacle_count == 0, "static is not counted as moving");
   ExpectTrue(HasInterval(space.occupied, 2.0, 4.0, 0.05),
              "static at t=0 occupies the current box width about y=3");
-  ExpectTrue(space.passable.size() == 2,
-             "one static box should leave two passable gaps");
+  ExpectTrue(space.passable.size() == 1 &&
+                 HasInterval(space.passable, -4.0, 2.0, 1e-9),
+             "static box at the cap leaves only the no-boundary domain open");
 }
 
 void TestFreeLOccupiesStaticInside3sWindow() {
@@ -871,8 +879,8 @@ void TestFreeLStaticOutsideWindowDoesNotOccupy() {
   ExpectTrue(space.valid, "static-out-of-window scene should be valid");
   ExpectTrue(space.occupied.empty(),
              "static outside 3s bumper window at t=0 must not occupy");
-  ExpectTrue(HasInterval(space.passable, -12.0, 12.0, 0.05),
-             "no static occupancy should leave the full domain passable");
+  ExpectTrue(HasInterval(space.passable, -4.0, 4.0, 0.05),
+             "no static occupancy leaves the no-boundary domain passable");
 }
 
 void TestFreeLIgnoresRawPredictionObstacles() {
@@ -889,8 +897,8 @@ void TestFreeLIgnoresRawPredictionObstacles() {
              "raw prediction must not count as moving for free-l");
   ExpectTrue(space.occupied.empty(),
              "raw prediction must not occupy free-l");
-  ExpectTrue(HasInterval(space.passable, -12.0, 12.0, 0.05),
-             "without processed obstacles passable spans the domain");
+  ExpectTrue(HasInterval(space.passable, -4.0, 4.0, 0.05),
+             "without processed obstacles passable spans the no-boundary domain");
 }
 
 void TestFreeLIgnoresNonPrimaryDebugObstacles() {
@@ -933,8 +941,8 @@ void TestFreeLOccupiesOccGuardrailLikeBoundary() {
   ExpectTrue(space.valid, "occ guardrail scene should be valid");
   ExpectTrue(HasInterval(space.occupied, 3.0, 12.0, 0.05),
              "occ guardrail should occupy from nearest l to +domain");
-  ExpectTrue(HasInterval(space.passable, -12.0, 3.0, 0.05),
-             "inside of the occ guardrail should stay passable");
+  ExpectTrue(HasInterval(space.passable, -4.0, 3.0, 0.05),
+             "OCC guardrail preserves its side; missing opposite side caps at 4m");
 }
 
 void TestFreeLIgnoresNonGuardrailOcc() {
@@ -1011,12 +1019,11 @@ void TestFreeLOccupiesApproachingObstacleInFuture() {
   const LateralFreeLSpace space =
       BuildLateralFreeLSpace(world_model, MakeEgo(10.0), 6.521, -1.454);
   ExpectTrue(space.valid, "approaching-obstacle scene should be valid");
-  ExpectTrue(space.passable.size() == 2,
-             "future relative pose should enter the bumper window");
-  ExpectTrue(HasInterval(space.passable, -12.0, 2.0, 0.05),
-             "right of the approaching obstacle should stay open");
-  ExpectTrue(HasInterval(space.passable, 4.0, 12.0, 0.05),
-             "left of the approaching obstacle should stay open");
+  ExpectTrue(space.passable.size() == 1 &&
+                 HasInterval(space.passable, -4.0, 2.0, 0.05),
+             "approaching obstacle at the cap cannot create a domain-external gap");
+  ExpectTrue(HasInterval(space.occupied, 2.0, 4.0, 0.05),
+             "future relative pose still enters the bumper window");
 }
 
 void TestSearchSpaceTaskStoresFreeL() {
@@ -1044,8 +1051,9 @@ void TestSearchSpaceTaskStoresFreeL() {
       frame.safety_codriver_model().action_workspace.search_space();
   ExpectTrue(space.lateral_free_l.valid,
              "free-l should still be filled without a primary risk");
-  ExpectTrue(space.lateral_free_l.passable.size() == 2,
-             "one in-window obstacle should leave two passable intervals");
+  ExpectTrue(space.lateral_free_l.passable.size() == 1 &&
+                 HasInterval(space.lateral_free_l.passable, -4.0, 0.9, 0.05),
+             "task subtracts the obstacle within the no-boundary domain");
   ExpectNear(space.lateral_free_l.obstacle_buffer_m, 0.6, 1.0e-9,
              "search space should store occupied obstacle buffer");
   ExpectNear(space.lateral_free_l.lateral_domain_m, 10.0, 1.0e-9,
@@ -1216,11 +1224,8 @@ void TestExplicitBoundarySideSurvivesZeroCrossing() {
                        HasInterval(space.occupied, left ? edge : -6.0,
                                    left ? 6.0 : edge, 1e-6),
                    "explicit boundary occupies only its semantic side");
-        ExpectTrue(space.lat_search_space.size() == 1 &&
-                       HasInterval(space.lat_search_space,
-                                   left ? -4.525 : 2.376,
-                                   left ? -2.376 : 4.525, 1e-6),
-                   "offside/crossing boundary retains the opposite gap");
+        ExpectTrue(space.lat_search_space.empty(),
+                   "offside boundary plus missing-side cap cannot fit the vehicle");
       }
     }
   }
@@ -1264,24 +1269,637 @@ void TestExplicitBoundarySideControlsClosingMargin() {
   }
 }
 
-void TestExplicitVirtualBoundaryRemainsCrossable() {
-  for (int type : {0, 4}) {
+void AddTypedRoadBoundary(WorldModel* world, bool left, double y, int type) {
+  AddRoadBoundary(world, left ? "left" : "right", y);
+  auto& line = world->lane_lines.back();
+  line.type = left ? "LEFT_ROAD_BOUNDARY" : "RIGHT_ROAD_BOUNDARY";
+  for (auto& point : line.points) {
+    point.has_boundary_type = true;
+    point.boundary_type = type;
+  }
+}
+
+// Keep an explicit non-default 2m cap in the legacy geometry fixtures.
+LateralFreeLSpace BuildVirtualBoundaryTestSpace(
+    const WorldModel& world, double extension,
+    const EgoModel& ego = MakeEgo(10.0),
+    const PlanningSnapshot& planning = PlanningSnapshot{},
+    double no_boundary_side_domain_m = 2.0) {
+  InputSnapshot input;
+  input.planning_snapshot = planning;
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  *frame.mutable_world_model() = world;
+  *frame.mutable_ego_model() = ego;
+  SafetyGuardianConfig config;
+  config.ego_geometry.ego_half_width_m = 1.3;
+  config.lateral_escape.lateral_domain_m = 6.0;
+  config.lateral_escape.occupied_boundary_buffer_m = 0.8;
+  config.lateral_escape.occupied_boundary_closing_time_sec = 0.5;
+  config.lateral_escape.occupied_obstacle_buffer_m = 0.2;
+  config.lateral_escape.virtual_boundary_extension_m = extension;
+  config.lateral_escape.no_boundary_side_domain_m = no_boundary_side_domain_m;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  SearchSpaceTask task(injector);
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "virtual boundary task executes");
+  return frame.safety_codriver_model().action_workspace.search_space()
+      .lateral_free_l;
+}
+
+PlanningSnapshot MakeBoundaryLeader(double x, double y) {
+  PlanningSnapshot planning;
+  planning.has_message = true;
+  planning.timestamp_sec = 1.0;
+  planning.find_valid_leading_vehicle = true;
+  planning.leading_vehicle_x = x;
+  planning.leading_vehicle_y = y;
+  planning.source_pose.set_x(0.0);
+  planning.source_pose.set_y(0.0);
+  planning.source_pose.set_theta(0.0);
+  return planning;
+}
+
+LateralFreeLSpace BuildWithNoBoundarySideDomain(
+    const WorldModel& world, double side_domain_m,
+    double lateral_domain_m = 12.0) {
+  return BuildLateralFreeLSpace(
+      world, MakeEgo(10.0), 6.521, -1.454, 1.3, 0.2, 0.2, 0.0,
+      lateral_domain_m, 0.0, 0.0, 5.0, -1.0, 2.5, 2.5, -1.0, -1.0,
+      45.0, 1.0, nullptr, side_domain_m);
+}
+
+void TestNoBoundarySideDomainDefaultsAndFallback() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  const auto defaults = BuildLateralFreeLSpace(world, MakeEgo(10.0));
+  ExpectTrue(HasInterval(defaults.passable, -4.0, 4.0, 1e-9),
+             "direct-call default retains the current 4m missing-side domain");
+  for (double value : {2.0, 4.0, 8.0, 0.0, -1.0,
+                       std::numeric_limits<double>::infinity(),
+                       std::numeric_limits<double>::quiet_NaN()}) {
+    const auto space = BuildWithNoBoundarySideDomain(world, value, 6.0);
+    const double limit = std::isfinite(value) && value > 0.0
+                             ? std::min(6.0, value) : 4.0;
+    ExpectTrue(space.valid && HasInterval(space.passable, -limit, limit, 1e-9),
+               "direct-call cap follows positive values or falls back to 4m");
+  }
+}
+
+void TestNoBoundarySideDomainConfigurationReachesTask() {
+  for (double value : {2.0, 4.0, 8.0}) {
     WorldModel world;
     AddStraightLeadReferenceLine(&world);
-    WorldModelLaneLine line;
-    line.type = "RIGHT_ROAD_BOUNDARY";
-    line.points = {{0.0, -0.101}, {10.0, 0.101}};
-    for (auto& point : line.points) {
-      point.has_boundary_type = true;
-      point.boundary_type = type;
-    }
-    world.has_lane_lines = true;
-    world.lane_lines.push_back(line);
-    const auto space = BuildLateralFreeLSpace(world, MakeEgo(10.0));
-    ExpectTrue(space.valid && space.occupied.empty() &&
-                   space.boundary_sample_count == 0,
-               "explicit side does not make NONE/VIRTUAL boundary hard");
+    AddTypedRoadBoundary(&world, false, -8.0, 1);
+    const double limit = std::min(6.0, value);
+    auto space = BuildVirtualBoundaryTestSpace(
+        world, 1.0, MakeEgo(10.0), PlanningSnapshot{}, value);
+    ExpectTrue(!space.has_left_boundary && space.has_right_boundary &&
+                   HasInterval(space.passable, -6.0, limit, 1e-9),
+               "SearchSpaceTask forwards the configured missing-side domain");
+    AddTypedRoadBoundary(&world, true, 3.0, 4);
+    space = BuildVirtualBoundaryTestSpace(
+        world, 1.0, MakeEgo(10.0), MakeBoundaryLeader(20.0, 4.0), value);
+    ExpectTrue(!space.has_left_boundary && space.has_right_boundary &&
+                   space.ignored_virtual_boundary_ids.size() == 1 &&
+                   HasInterval(space.passable, -6.0, limit, 1e-9),
+               "configured cap also applies after ignoring the virtual edge");
+    space = BuildVirtualBoundaryTestSpace(
+        world, 1.0, MakeEgo(10.0), PlanningSnapshot{}, value);
+    ExpectTrue(space.has_left_boundary && space.has_right_boundary &&
+                   HasInterval(space.passable, -6.0, 4.0, 1e-9),
+               "configured cap does not change a side with a usable edge");
   }
+}
+
+void TestMissingBoundaryCapsEachSide() {
+  for (int kind : {1, 4, 28}) {  // Hard edge, virtual edge, OCC guardrail.
+    for (bool has_left : {false, true}) {
+      for (bool has_right : {false, true}) {
+        WorldModel world;
+        AddStraightLeadReferenceLine(&world);
+        for (bool left : {false, true}) {
+          if (!(left ? has_left : has_right)) continue;
+          const double y = left ? 8.0 : -8.0;
+          if (kind == 28) {
+            WorldModelOccPolygon rail;
+            rail.type = kOccGuardrailType;
+            rail.sub_type = kOccGuardrailSubType;
+            rail.points = {{-20.0, y}, {40.0, y}};
+            world.has_processed_occ_polygons = true;
+            world.processed_occ_polygons.push_back(rail);
+          } else {
+            AddTypedRoadBoundary(&world, left, y, kind);
+          }
+        }
+        const auto space = BuildVirtualBoundaryTestSpace(world, 1.0);
+        const double lower = has_right ? -6.0 : -2.0;
+        const double upper = has_left ? 6.0 : 2.0;
+        ExpectTrue(space.valid && space.has_left_boundary == has_left &&
+                       space.has_right_boundary == has_right,
+                   "availability is independent per side for hard/virtual/OCC edges");
+        ExpectTrue(space.passable.size() == 1 &&
+                       HasInterval(space.passable, lower, upper, 1e-9),
+                   "only missing-boundary sides shrink from 6m to 2m");
+        ExpectTrue(HasInterval(space.lat_search_space, lower + 1.5, 0.0, 1e-9) &&
+                       HasInterval(space.lat_search_space, 0.0, upper - 1.5, 1e-9),
+                   "apply vehicle half-width and buffer after the per-side cap");
+        ExpectTrue(space.occupied.empty(),
+                   "unknown road extent does not invent physical occupancy");
+        SafetyGuardianDebugFrame debug;
+        debug.search_space.lateral_free_l = space;
+        std::ostringstream jsonl;
+        WriteDebugFrameJsonl(debug, &jsonl);
+        ExpectTrue(jsonl.str().find(std::string("\"has_left_boundary\":") +
+                                       (has_left ? "true" : "false")) !=
+                           std::string::npos &&
+                       jsonl.str().find(std::string("\"has_right_boundary\":") +
+                                       (has_right ? "true" : "false")) !=
+                           std::string::npos,
+                   "JSONL records both per-side availability flags");
+      }
+    }
+  }
+}
+
+void TestUnusableBoundaryDoesNotDisableSideCap() {
+  for (bool left : {false, true}) {
+    const double side = left ? 1.0 : -1.0;
+    for (const std::string kind : {"empty", "none", "unknown", "nonfinite",
+                                   "outside_x", "outside_s", "lane", "occ"}) {
+      WorldModel world;
+      AddStraightLeadReferenceLine(&world);
+      AddTypedRoadBoundary(&world, !left, -side * 4.0, 4);
+      AddTypedRoadBoundary(&world, left, side * 3.0, 4);
+      auto& line = world.lane_lines.back();
+      if (kind == "empty") {
+        line.points.clear();
+      } else if (kind == "none" || kind == "unknown") {
+        for (auto& point : line.points) {
+          point.boundary_type = kind == "none" ? 0 : 99;
+        }
+      } else if (kind == "nonfinite") {
+        for (auto& point : line.points) {
+          point.y = std::numeric_limits<double>::quiet_NaN();
+        }
+      } else if (kind == "outside_x" || kind == "outside_s") {
+        const double x = kind == "outside_x" ? 80.0 : 38.0;
+        line.points = {{x, side * 3.0, true, 4},
+                       {x + 2.0, side * 3.0, true, 4}};
+      } else {
+        line.type = "LANE_LINE";
+        line.source = "perception_em_lanes.lane";
+        if (kind == "occ") {
+          WorldModelOccPolygon blob;
+          blob.points = {{0.0, side * 3.0}, {10.0, side * 3.0}};
+          world.has_processed_occ_polygons = true;
+          world.processed_occ_polygons.push_back(blob);
+        }
+      }
+      const auto space = BuildVirtualBoundaryTestSpace(world, 1.0);
+      ExpectTrue(space.valid && space.has_left_boundary == !left &&
+                     space.has_right_boundary == left,
+                 kind + " cannot qualify as a usable boundary");
+      ExpectTrue(HasInterval(space.passable, left ? -5.0 : -2.0,
+                             left ? 2.0 : 5.0, 1e-9),
+                 kind + " caps only the unavailable side");
+    }
+  }
+}
+
+void TestIgnoredVirtualBoundaryUsesMissingSideCap() {
+  for (bool left : {false, true}) {
+    const double side = left ? 1.0 : -1.0;
+    WorldModel world;
+    AddStraightLeadReferenceLine(&world);
+    AddTypedRoadBoundary(&world, left, side * 3.0, 4);
+    world.lane_lines.back().id = "crossed_virtual";
+    AddTypedRoadBoundary(&world, !left, -side * 4.0, 4);
+    const auto leader = MakeBoundaryLeader(20.0, side * 4.0);
+    auto space = BuildVirtualBoundaryTestSpace(world, 1.0, MakeEgo(10.0), leader);
+    ExpectTrue(space.ignored_virtual_boundary_ids ==
+                       std::vector<std::string>{"crossed_virtual"} &&
+                   space.has_left_boundary == !left &&
+                   space.has_right_boundary == left &&
+                   HasInterval(space.passable, left ? -5.0 : -2.0,
+                               left ? 2.0 : 5.0, 1e-9),
+               "ignoring the sole virtual edge caps that side, not its opposite");
+    AddTypedRoadBoundary(&world, left, side * 8.0, 1);
+    space = BuildVirtualBoundaryTestSpace(world, 1.0, MakeEgo(10.0), leader);
+    ExpectTrue(space.has_left_boundary && space.has_right_boundary &&
+                   HasInterval(space.passable, left ? -5.0 : -6.0,
+                               left ? 6.0 : 5.0, 1e-9),
+               "another usable physical edge prevents the missing-side cap");
+  }
+}
+
+void TestMissingBoundaryDomainNeverExpandsConfiguredDomain() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  for (auto& point : world.lead_reference_line.points) point.y = 0.2;
+  for (double domain : {1.0, 1.8, 2.0, 6.0, 0.0, -1.0,
+                        std::numeric_limits<double>::infinity(),
+                        std::numeric_limits<double>::quiet_NaN()}) {
+    const auto space = BuildWithNoBoundarySideDomain(world, 2.0, domain);
+    const double limit = std::isfinite(domain) && domain > 0.0
+                             ? std::min(domain, 2.0) : 2.0;
+    ExpectTrue(space.valid && HasInterval(space.passable, -limit, limit, 1e-9),
+               "missing-side limit stays within even a smaller configured domain");
+    ExpectNear(space.ego_l_m, -0.2, 1e-9,
+               "2m is a LEAD-domain edge, not an extra offset from ego l");
+  }
+}
+
+void TestMissingBoundaryComplementClipsOutsideOccupancy() {
+  struct Case {
+    std::vector<LateralLInterval> occupied;
+    std::vector<LateralLInterval> passable;
+  };
+  const std::vector<Case> cases = {
+      {{{-5.0, -3.0}}, {{-2.0, 2.0}}},
+      {{{3.0, 5.0}}, {{-2.0, 2.0}}},
+      {{{-3.0, -2.0}, {2.0, 3.0}}, {{-2.0, 2.0}}},
+      {{{-3.0, -1.0}}, {{-1.0, 2.0}}},
+      {{{1.0, 3.0}}, {{-2.0, 1.0}}},
+      {{{-3.0, 3.0}}, {}},
+      {{{-0.4, 0.4}}, {{-2.0, -0.4}, {0.4, 2.0}}},
+      {{{-5.0, -3.0}, {-0.4, 0.4}, {3.0, 5.0}},
+       {{-2.0, -0.4}, {0.4, 2.0}}}};
+  for (const auto& sample : cases) {
+    WorldModel world;
+    AddStraightLeadReferenceLine(&world);
+    uint32_t id = 1;
+    for (const auto& interval : sample.occupied) {
+      auto obstacle = MakeMovingBox(
+          id++, 0.0, 0.5 * (interval.l_min + interval.l_max), 0.0);
+      obstacle.is_static = true;
+      obstacle.width = interval.l_max - interval.l_min;
+      AddProcessedObstacle(&world, obstacle);
+    }
+    const auto space = BuildWithNoBoundarySideDomain(world, 2.0);
+    ExpectTrue(space.valid && !space.has_left_boundary &&
+                   !space.has_right_boundary,
+               "obstacles do not establish a usable road edge");
+    ExpectTrue(space.passable.size() == sample.passable.size(),
+               "outside occupancy cannot create phantom gaps beyond the 2m cap");
+    for (const auto& expected : sample.passable) {
+      ExpectTrue(HasInterval(space.passable, expected.l_min, expected.l_max, 1e-9),
+                 "complement clips partial, touching and disjoint outside occupancy");
+    }
+    for (const auto& expected : sample.occupied) {
+      ExpectTrue(HasInterval(space.occupied, expected.l_min, expected.l_max, 1e-9),
+                 "domain shrink does not erase actual obstacle occupancy");
+    }
+    for (const auto& interval : space.lat_search_space) {
+      ExpectTrue(interval.l_min >= -0.5 - 1e-9 &&
+                     interval.l_max <= 0.5 + 1e-9,
+                 "search targets respect the cap after the 1.5m inset");
+    }
+  }
+}
+
+void TestLeaderCrossedVirtualBoundaryIsIgnoredEntirely() {
+  for (bool left : {false, true}) {
+    for (bool reverse : {false, true}) {
+      for (double heading : {-0.2, 0.0, 0.2}) {
+        const double side = left ? 1.0 : -1.0;
+        WorldModel world;
+        AddAngledLeadReferenceLine(&world, heading);
+        AddTypedRoadBoundary(&world, left, side * 3.0, 4);
+        auto& line = world.lane_lines.back();
+        line.id = "crossed_virtual";
+        // The actual crossing is beyond the free-l window. Even the straight
+        // section near ego must disappear, not just samples around the leader.
+        line.points = {{-20.0, side * 3.0, true, 4},
+                       {20.0, side * 3.0, true, 4},
+                       {40.0, -side * 8.0, true, 4}};
+        const double c = std::cos(heading);
+        const double s = std::sin(heading);
+        for (auto& p : line.points) {
+          const double x = p.x;
+          p.x = c * x - s * p.y;
+          p.y = s * x + c * p.y;
+        }
+        if (reverse) std::reverse(line.points.begin(), line.points.end());
+        const auto baseline = BuildVirtualBoundaryTestSpace(world, 1.0);
+        ExpectTrue(!baseline.occupied.empty(),
+                   "uncrossed virtual line still constrains the local window");
+        const auto space = BuildVirtualBoundaryTestSpace(
+            world, 1.0, MakeEgo(10.0), MakeBoundaryLeader(50.0 * c, 50.0 * s));
+        ExpectTrue(space.valid && space.boundary_sample_count == 0 &&
+                       !space.has_left_boundary && !space.has_right_boundary &&
+                       space.occupied.empty() &&
+                       HasInterval(space.passable, -2.0, 2.0, 1e-6),
+                   "ignore the whole virtual line and cap unknown road sides at 2m");
+        ExpectTrue(space.ignored_virtual_boundary_ids ==
+                       std::vector<std::string>{"crossed_virtual"},
+                   "report the exact whole virtual boundary that was ignored");
+        ExpectTrue(world.lane_lines.front().points.size() == 3,
+                   "free-l filtering must not remove input world-model geometry");
+      }
+    }
+  }
+  WorldModel disconnected;
+  AddStraightLeadReferenceLine(&disconnected);
+  AddTypedRoadBoundary(&disconnected, true, 3.0, 4);
+  disconnected.lane_lines.back().id = "all_virtual_runs";
+  disconnected.lane_lines.back().points = {
+      {-20.0, 3.0, true, 4}, {20.0, 3.0, true, 4},
+      {25.0, 3.0, true, 0}, {30.0, 0.5, true, 4},
+      {40.0, 0.5, true, 4}};
+  const auto space = BuildVirtualBoundaryTestSpace(
+      disconnected, 1.0, MakeEgo(10.0), MakeBoundaryLeader(20.0, 4.0));
+  ExpectTrue(space.boundary_sample_count == 0 && space.occupied.empty(),
+             "crossing one virtual run ignores every virtual run of that line");
+  SafetyGuardianDebugFrame debug;
+  debug.search_space.lateral_free_l = space;
+  std::ostringstream jsonl;
+  WriteDebugFrameJsonl(debug, &jsonl);
+  ExpectTrue(jsonl.str().find(
+                 "\"ignored_virtual_boundary_ids\":[\"all_virtual_runs\"]") !=
+                 std::string::npos,
+             "JSONL reports the exact ignored virtual boundary ID");
+}
+
+void TestLeaderIgnorePreservesOtherBoundariesAndObstacles() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  AddTypedRoadBoundary(&world, true, 3.0, 4);
+  world.lane_lines.back().id = "crossed_left";
+  AddTypedRoadBoundary(&world, true, 4.5, 4);
+  world.lane_lines.back().id = "uncrossed_left";
+  AddTypedRoadBoundary(&world, false, -3.0, 4);
+  const auto leader = MakeBoundaryLeader(20.0, 4.0);
+  auto space = BuildVirtualBoundaryTestSpace(world, 1.0, MakeEgo(10.0), leader);
+  ExpectTrue(HasInterval(space.passable, -4.0, 5.5, 1e-9) &&
+                 space.ignored_virtual_boundary_ids ==
+                     std::vector<std::string>{"crossed_left"},
+             "do not suppress the other side or another boundary on the same side");
+  auto obstacle = MakeMovingBox(1, 0.0, 2.0, 0.0);
+  obstacle.is_static = true;
+  obstacle.width = 1.0;
+  AddProcessedObstacle(&world, obstacle);
+  space = BuildVirtualBoundaryTestSpace(world, 1.0, MakeEgo(10.0), leader);
+  ExpectTrue(HasInterval(space.occupied, 1.3, 2.7, 1e-9),
+             "whole-line ignore must not erase obstacle occupancy");
+  for (int type : {1, 2, 3, 5}) {
+    auto hard_world = world;
+    AddTypedRoadBoundary(&hard_world, true, 3.0, type);
+    space = BuildVirtualBoundaryTestSpace(hard_world, 1.0, MakeEgo(10.0), leader);
+    ExpectTrue(HasInterval(space.passable, -4.0, 1.3, 1e-9),
+               "a leader beyond a physical edge must never remove that edge");
+  }
+  WorldModel mixed;
+  AddStraightLeadReferenceLine(&mixed);
+  AddTypedRoadBoundary(&mixed, true, 3.0, 4);
+  mixed.lane_lines.back().points = {
+      {-20.0, 3.0, true, 4}, {20.0, 3.0, true, 4},
+      {30.0, 2.0, true, 1}, {40.0, 2.0, true, 1}};
+  space = BuildVirtualBoundaryTestSpace(mixed, 1.0, MakeEgo(10.0), leader);
+  ExpectTrue(space.ignored_virtual_boundary_ids.size() == 1 &&
+                 HasInterval(space.passable, -2.0, 1.2, 1e-9),
+             "all virtual runs are ignored but mixed-in physical samples remain");
+}
+
+void TestVirtualBoundaryIgnoreRequiresConfirmedCrossing() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  AddTypedRoadBoundary(&world, true, 3.0, 4);
+  const auto baseline = BuildVirtualBoundaryTestSpace(world, 1.0);
+  std::vector<PlanningSnapshot> invalid;
+  invalid.push_back(MakeBoundaryLeader(20.0, 4.0));
+  invalid.back().has_message = false;
+  invalid.push_back(MakeBoundaryLeader(20.0, 4.0));
+  invalid.back().find_valid_leading_vehicle = false;
+  invalid.push_back(MakeBoundaryLeader(20.0, 4.0));
+  invalid.back().timestamp_sec = 0.4;
+  invalid.push_back(MakeBoundaryLeader(20.0, 4.0));
+  invalid.back().timestamp_sec = 1.6;
+  invalid.push_back(MakeBoundaryLeader(20.0, 4.0));
+  invalid.back().timestamp_sec = std::numeric_limits<double>::quiet_NaN();
+  invalid.push_back(MakeBoundaryLeader(20.0, 4.0));
+  invalid.back().source_pose.Clear();
+  for (const auto& p : std::vector<geometry::Point2D>{
+           {-1.0, 4.0}, {151.0, 4.0}, {20.0, 0.0}, {20.0, 3.0},
+           {20.0, 3.5}, {20.0, std::numeric_limits<double>::quiet_NaN()}}) {
+    invalid.push_back(MakeBoundaryLeader(p.x, p.y));
+  }
+  for (const auto& planning : invalid) {
+    const auto space = BuildVirtualBoundaryTestSpace(
+        world, 1.0, MakeEgo(10.0), planning);
+    ExpectTrue(space.ignored_virtual_boundary_ids.empty() &&
+                   HasInterval(space.passable, -2.0, 4.0, 1e-9) &&
+                   space.boundary_sample_count == baseline.boundary_sample_count,
+               "missing, stale, touching or inside leader cannot remove a boundary");
+  }
+  // A real finite segment must be crossed; do not fabricate a boundary from
+  // nearest-endpoint extrapolation or bridge a NONE gap.
+  for (bool none_gap : {false, true}) {
+    auto no_crossing = world;
+    no_crossing.lane_lines.back().points = none_gap
+        ? std::vector<WorldModelLanePoint>{{-20.0, 3.0, true, 4},
+              {20.0, 3.0, true, 0}, {40.0, 3.0, true, 4}}
+        : std::vector<WorldModelLanePoint>{{-20.0, 3.0, true, 4},
+              {-10.0, 3.0, true, 4}};
+    const auto space = BuildVirtualBoundaryTestSpace(
+        no_crossing, 1.0, MakeEgo(10.0), MakeBoundaryLeader(20.0, 4.0));
+    ExpectTrue(space.ignored_virtual_boundary_ids.empty(),
+               "no endpoint fallback and no invented segment across NONE");
+  }
+  WorldModel future;
+  AddStraightLeadReferenceLine(&future);
+  AddTypedRoadBoundary(&future, true, 3.0, 4);
+  future.lane_lines.back().points = {
+      {-20.0, 3.0, true, 4}, {30.0, 3.0, true, 4},
+      {50.0, -3.0, true, 4}};
+  const auto space = BuildVirtualBoundaryTestSpace(
+      future, 1.0, MakeEgo(10.0), MakeBoundaryLeader(20.0, 0.0));
+  ExpectTrue(space.ignored_virtual_boundary_ids.empty(),
+             "a future LEAD-reference crossing is not a passed leader crossing");
+}
+
+void TestVirtualBoundaryLeaderPoseAlignmentAndPerFrameReset() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  AddTypedRoadBoundary(&world, true, 3.0, 4);
+  auto leader = MakeBoundaryLeader(20.0, 2.8);
+  leader.source_pose.set_y(1.5);
+  auto space = BuildVirtualBoundaryTestSpace(world, 1.0, MakeEgo(10.0), leader);
+  ExpectTrue(space.ignored_virtual_boundary_ids.size() == 1,
+             "align planning leader to current ego before checking crossing");
+  leader = MakeBoundaryLeader(20.0, 4.0);
+  leader.source_pose.set_y(-1.5);
+  space = BuildVirtualBoundaryTestSpace(world, 1.0, MakeEgo(10.0), leader);
+  ExpectTrue(space.ignored_virtual_boundary_ids.empty(),
+             "an observation-frame crossing cannot override a current inside pose");
+  leader = MakeBoundaryLeader(4.0, -20.0);
+  leader.source_pose.set_theta(M_PI / 2.0);
+  space = BuildVirtualBoundaryTestSpace(world, 1.0, MakeEgo(10.0), leader);
+  ExpectTrue(space.ignored_virtual_boundary_ids.size() == 1,
+             "leader alignment includes planning-origin heading");
+
+  SafetyGuardianConfig config;
+  config.lateral_escape.lateral_domain_m = 6.0;
+  config.lateral_escape.no_boundary_side_domain_m = 2.0;
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  injector->internal()->set_config(config);
+  SearchSpaceTask task(injector);
+  Frame frame;
+  GuardianOutput output;
+  for (bool crossed : {true, false, true}) {
+    InputSnapshot input;
+    input.planning_snapshot = MakeBoundaryLeader(20.0, crossed ? 4.0 : 0.0);
+    frame.Init(1, 1.0, input);
+    *frame.mutable_world_model() = world;
+    *frame.mutable_ego_model() = MakeEgo(10.0);
+    ExpectTrue(task.Execute(&frame, &output), "reused search-space task executes");
+    const auto& current = frame.safety_codriver_model().action_workspace
+                              .search_space().lateral_free_l;
+    ExpectTrue(current.ignored_virtual_boundary_ids.size() ==
+                   (crossed ? 1U : 0U),
+               "whole-boundary ignore is recalculated, never permanently latched");
+    ExpectTrue(current.has_left_boundary == !crossed &&
+                   !current.has_right_boundary &&
+                   HasInterval(current.passable, -2.0, crossed ? 2.0 : 4.0, 1e-9),
+               "missing-side cap is recomputed when the virtual boundary returns");
+  }
+}
+
+void TestVirtualBoundaryExtension() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  AddTypedRoadBoundary(&world, true, 3.0, 4);
+  AddTypedRoadBoundary(&world, false, -3.0, 4);
+  auto ego = MakeEgo(10.0);
+  ego.state.lateral_speed_mps = 0.6;
+  ego.state.yaw_rate = 0.2;
+  // Nonzero hard-boundary buffers and closing speed must not eat this margin.
+  for (double extension : {0.0, 0.4, 1.0, 2.0, 10.0}) {
+    const auto space = BuildVirtualBoundaryTestSpace(world, extension, ego);
+    const double edge = std::min(6.0, 3.0 + extension);
+    ExpectTrue(space.valid && space.boundary_sample_count > 0,
+               "virtual boundaries participate in passable construction");
+    ExpectTrue(HasInterval(space.passable, -edge, edge, 1e-9),
+               "passable extends outward by configuration, within lateral domain");
+    const double center_limit = edge - 1.3 - 0.2;
+    ExpectTrue(HasInterval(space.lat_search_space, -center_limit, 0.0, 1e-9) &&
+                   HasInterval(space.lat_search_space, 0.0, center_limit, 1e-9),
+               "virtual extension still applies vehicle half-width and margin");
+  }
+  const auto defaults = BuildLateralFreeLSpace(world, ego);
+  ExpectTrue(HasInterval(defaults.passable, -4.0, 4.0, 1e-9),
+             "direct-call virtual boundary extension defaults to one metre");
+  for (double invalid : {-1.0, std::numeric_limits<double>::infinity(),
+                         std::numeric_limits<double>::quiet_NaN()}) {
+    const auto space = BuildVirtualBoundaryTestSpace(world, invalid);
+    ExpectTrue(HasInterval(space.passable, -4.0, 4.0, 1e-9),
+               "invalid direct configuration falls back to one metre");
+  }
+}
+
+void TestVirtualBoundaryPreservesHardEdgesAndObstacles() {
+  for (int type : {1, 2, 3, 5}) {
+    WorldModel world;
+    AddStraightLeadReferenceLine(&world);
+    AddTypedRoadBoundary(&world, true, 3.0, 4);
+    AddTypedRoadBoundary(&world, false, -3.0, 4);
+    AddTypedRoadBoundary(&world, true, 3.5, type);
+    AddTypedRoadBoundary(&world, false, -3.5, type);
+    const auto space = BuildVirtualBoundaryTestSpace(world, 2.0);
+    ExpectTrue(HasInterval(space.passable, -2.7, 2.7, 1e-9),
+               "virtual extension never overrides physical boundary buffers");
+  }
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  AddTypedRoadBoundary(&world, true, 3.0, 4);
+  AddTypedRoadBoundary(&world, false, -3.0, 4);
+  auto obstacle = MakeMovingBox(1, 0.0, 3.5, 0.0);
+  obstacle.is_static = true;
+  obstacle.width = 0.4;
+  AddProcessedObstacle(&world, obstacle);
+  const auto space = BuildVirtualBoundaryTestSpace(world, 1.0);
+  ExpectTrue(HasInterval(space.passable, -4.0, 3.1, 1e-9) &&
+                 HasInterval(space.passable, 3.9, 4.0, 1e-9),
+             "obstacle occupancy is still subtracted from the expanded strip");
+}
+
+void TestVirtualBoundarySideAndReferenceHeading() {
+  for (bool left : {false, true}) {
+    WorldModel world;
+    AddStraightLeadReferenceLine(&world);
+    AddTypedRoadBoundary(&world, left, left ? -0.2 : 0.2, 4);
+    const auto space = BuildVirtualBoundaryTestSpace(world, 1.0);
+    ExpectTrue(HasInterval(space.passable, left ? -2.0 : -0.8,
+                           left ? 0.8 : 2.0, 1e-9),
+               "explicit virtual side survives crossing the lead reference");
+  }
+  for (double heading : {-0.2, 0.2}) {
+    for (bool reverse : {false, true}) {
+      WorldModel world;
+      AddAngledLeadReferenceLine(&world, heading);
+      for (bool left : {false, true}) {
+        AddTypedRoadBoundary(&world, left, left ? 3.0 : -3.0, 4);
+        auto& points = world.lane_lines.back().points;
+        for (auto& p : points) {
+          const double x = p.x;
+          p.x = x * std::cos(heading) - p.y * std::sin(heading);
+          p.y = x * std::sin(heading) + p.y * std::cos(heading);
+        }
+        if (reverse) std::reverse(points.begin(), points.end());
+      }
+      const auto space = BuildVirtualBoundaryTestSpace(world, 1.0);
+      ExpectTrue(HasInterval(space.passable, -4.0, 4.0, 1e-9),
+                 "virtual extension uses Frenet l independent of point order");
+    }
+  }
+}
+
+void TestVirtualBoundaryDoesNotBridgeUntypedGaps() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  WorldModelLaneLine line;
+  line.type = "LEFT_ROAD_BOUNDARY";
+  // Both virtual points are outside the s window. Joining across NONE would
+  // invent a boundary throughout the window instead of leaving it unconstrained.
+  line.points = {{-20.0, 3.0, true, 4}, {0.0, 3.0, true, 0},
+                 {60.0, 3.0, true, 4}};
+  world.has_lane_lines = true;
+  world.lane_lines.push_back(line);
+  const auto space = BuildVirtualBoundaryTestSpace(world, 1.0);
+  ExpectTrue(space.valid && space.occupied.empty(),
+             "virtual runs never bridge across NONE boundary sections");
+}
+
+void TestVirtualSamplesDoNotExhaustHardBoundaryBudget() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  AddTypedRoadBoundary(&world, true, 3.0, 4);
+  auto& points = world.lane_lines.back().points;
+  points.clear();
+  for (int i = 0; i < 500; ++i) {
+    points.push_back({i % 2 == 0 ? 0.0 : 10.0, 3.0, true, 4});
+  }
+  AddTypedRoadBoundary(&world, false, -3.0, 1);
+  const auto space = BuildVirtualBoundaryTestSpace(world, 1.0);
+  ExpectTrue(HasInterval(space.passable, -2.2, 4.0, 1e-9),
+             "many virtual samples cannot suppress a later physical boundary");
+}
+
+void TestExplicitNoneBoundaryRemainsUnconstrained() {
+  WorldModel world;
+  AddStraightLeadReferenceLine(&world);
+  WorldModelLaneLine line;
+  line.type = "RIGHT_ROAD_BOUNDARY";
+  line.points = {{0.0, -0.101, true, 0}, {10.0, 0.101, true, 0}};
+  world.has_lane_lines = true;
+  world.lane_lines.push_back(line);
+  const auto space = BuildLateralFreeLSpace(world, MakeEgo(10.0));
+  ExpectTrue(space.valid && space.occupied.empty() &&
+                 space.boundary_sample_count == 0,
+             "explicit side does not make NONE boundary constrained");
 }
 
 void TestBoundaryClosingSpeedMargin() {
@@ -2787,7 +3405,23 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestSearchSpaceUsesBoundaryBuffer();
   deepway::safety_guardian::TestExplicitBoundarySideSurvivesZeroCrossing();
   deepway::safety_guardian::TestExplicitBoundarySideControlsClosingMargin();
-  deepway::safety_guardian::TestExplicitVirtualBoundaryRemainsCrossable();
+  deepway::safety_guardian::TestExplicitNoneBoundaryRemainsUnconstrained();
+  deepway::safety_guardian::TestNoBoundarySideDomainDefaultsAndFallback();
+  deepway::safety_guardian::TestNoBoundarySideDomainConfigurationReachesTask();
+  deepway::safety_guardian::TestMissingBoundaryCapsEachSide();
+  deepway::safety_guardian::TestUnusableBoundaryDoesNotDisableSideCap();
+  deepway::safety_guardian::TestIgnoredVirtualBoundaryUsesMissingSideCap();
+  deepway::safety_guardian::TestMissingBoundaryDomainNeverExpandsConfiguredDomain();
+  deepway::safety_guardian::TestMissingBoundaryComplementClipsOutsideOccupancy();
+  deepway::safety_guardian::TestLeaderCrossedVirtualBoundaryIsIgnoredEntirely();
+  deepway::safety_guardian::TestLeaderIgnorePreservesOtherBoundariesAndObstacles();
+  deepway::safety_guardian::TestVirtualBoundaryIgnoreRequiresConfirmedCrossing();
+  deepway::safety_guardian::TestVirtualBoundaryLeaderPoseAlignmentAndPerFrameReset();
+  deepway::safety_guardian::TestVirtualBoundaryExtension();
+  deepway::safety_guardian::TestVirtualBoundaryPreservesHardEdgesAndObstacles();
+  deepway::safety_guardian::TestVirtualBoundarySideAndReferenceHeading();
+  deepway::safety_guardian::TestVirtualBoundaryDoesNotBridgeUntypedGaps();
+  deepway::safety_guardian::TestVirtualSamplesDoNotExhaustHardBoundaryBudget();
   deepway::safety_guardian::TestBoundaryClosingSpeedMargin();
   deepway::safety_guardian::TestBoundaryClosingNormalProjection();
   deepway::safety_guardian::TestOccGuardrailClosingUsesRailAxis();

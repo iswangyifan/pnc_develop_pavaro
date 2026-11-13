@@ -675,6 +675,10 @@ void TestElkaPendingConfirmDoesNotBrake(Check check) {
         "an imminent front risk is not suppressed by the ELKA pending guard");
 }
 
+Frame MakeRoadExitFrame(const SafetyGuardianConfig& config,
+                       double boundary_y, bool occ = false,
+                       uint64_t sequence = 562, double timestamp = 10.0);
+
 // A road-departure-only ledger has no obstacle to measure a gap/TTC against,
 // so ForwardLonBrakeDecelMps2 always receives invalid kinematics for it. That
 // used to fall back to the full command limit: a 5 cm predicted exceed with a
@@ -817,8 +821,8 @@ void TestElkaCollisionFallback(Check check) {
 }
 
 Frame MakeRoadExitFrame(const SafetyGuardianConfig& config,
-                       double boundary_y, bool occ = false,
-                       uint64_t sequence = 562, double timestamp = 10.0) {
+                       double boundary_y, bool occ,
+                       uint64_t sequence, double timestamp) {
   auto frame = MakeFutureOverlapFrame(config, InputSnapshot{}, sequence, timestamp);
   auto* ego = frame.mutable_ego_model();
   std::vector<WorldModelTrajectoryPoint> path;
@@ -1667,7 +1671,9 @@ int main() {
     current.Init(sequence++, now, input);
     return UpdateTightCurveBrakeOnly(current, &curve_internal);
   };
-  check(!curve(1.0, 0.01), "radius exactly 100m does not enter");
+  check(!curve(0.8, 1.0 / 100.0), "radius 100m no longer inhibits lateral entry");
+  check(!curve(0.9, 1.0 / 80.0), "radius between 70m and 100m allows lateral entry");
+  check(!curve(1.0, 1.0 / 70.0), "radius exactly 70m does not enter");
   check(!curve(1.1, 0.02, true), "single curvature spike does not enter");
   check(!curve(1.2, 0.02, false, true), "far future curve does not enter");
   check(curve(1.3, -0.02), "sustained negative curvature enters brake-only");
