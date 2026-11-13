@@ -2584,6 +2584,10 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   WriteNumber(frame.ego.yaw_rate_sanitize_ema_radps, &stream);
   stream << ",\"yaw_rate_sanitize_result_radps\":";
   WriteNumber(frame.ego.yaw_rate_sanitize_result_radps, &stream);
+  stream << ",\"yaw_rate_rollout_mode_effective\":"
+         << frame.ego.yaw_rate_rollout_mode_effective;
+  stream << ",\"yaw_rate_kappa_blend_source\":\""
+         << JsonEscape(frame.ego.yaw_rate_kappa_blend_source) << "\"";
   stream << ",\"global_state\":";
   if (frame.ego.has_global_state) {
     stream << frame.ego.global_state;

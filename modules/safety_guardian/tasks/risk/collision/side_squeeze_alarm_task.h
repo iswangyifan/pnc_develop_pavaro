@@ -19,9 +19,9 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Side squeeze (vehicles): six-way OR of soft TTC / occupancy gap / side
-// collision / fit_closing / high-risk dwell / turn-signal high-risk. Crossing
-// or longitudinally departing targets suppress motion paths only.
+// Side squeeze (vehicles): six-way OR — A high-risk dwell / B turn-signal
+// high-risk / C soft TTC / D occupancy gap / E side collision / F fit_closing.
+// Crossing or longitudinally departing targets suppress motion paths C–F only.
 class SideSqueezeAlarmTask : public Task {
  public:
   explicit SideSqueezeAlarmTask(
@@ -38,8 +38,8 @@ class SideSqueezeAlarmTask : public Task {
   TargetRiskConfirmation fit_closing_confirmation_;
   // key = (obstacle.id << 1) | side (0=left, 1=right) → first HR enter time.
   std::unordered_map<uint64_t, double> high_risk_dwell_first_sec_;
-  // Same-ID high-risk dwell pulses once after confirmation; gap/soft/coll/fit
-  // /signal paths are unaffected.
+  // Same-ID A (high-risk dwell) pulses once after confirmation; B/C/D/E/F
+  // paths are unaffected.
   std::unordered_set<uint32_t> high_risk_dwell_reported_ids_;
 };
 

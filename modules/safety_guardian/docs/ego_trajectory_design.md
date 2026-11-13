@@ -321,21 +321,28 @@ ego_predicted_trajectory（安全轨迹，选择规则不变）
 
 yaw_rate_predicted_trajectory（诊断轨迹，永远来自车辆运动）
   ├─ can_reuse_motion_prediction → 直接拷贝 ego_predicted_trajectory
-  └─ else                        → FromVehicleMotion(diagnostic_ego, ..., false)
+  └─ else                        → FromVehicleMotion(diagnostic_ego, ..., false, yaw_options)
 ```
 
-复用条件（等价于"安全轨迹本来就是车辆运动轨迹，且输入完全一致"）：
+`yaw_rate_kappa_blend_enable` 关闭时恒定 ω₀；开启时
+`yaw_rate_rollout_mode_effective`：1 = 先 hold 恒 ω₀，再 smoothstep 到
+`w_max·(v·κ)`（κ 来自编队 `lead_history` 或 EM 自车中心线）；否则 0。无 δ̇
+自行车回退。`yaw_rate_kappa_blend_source` 标明本帧 κ 源。Caller 先选道投影中心线，
+再构 yaw，再给中心线标注 v/a/t。
+
+复用条件（等价于"安全轨迹本来就是恒定-ω 车辆运动轨迹，且输入完全一致"）：
 
 ```cpp
 const bool can_reuse_motion_prediction =
+    !yaw_options.kappa_blend_enable &&
     IsFinite(filtered_yaw_rate_radps) && motion.valid &&
     IsFinite(motion.speed_mps) && IsFinite(motion.acceleration_mps2) &&
     ego_model->ego_predicted_trajectory.source ==
         EgoPredictedTrajectorySource::SAFETY_GUARDIAN;
 ```
 
-只有当横摆滤波值可用、纵向估计完整、且安全轨迹源就是 `SAFETY_GUARDIAN`
-（即走的是 `else` 分支的车辆运动预测）时才复用。**注意**：复用时的
+只有当 κ 外形使能关闭、横摆滤波值可用、纵向估计完整、且安全轨迹源就是
+`SAFETY_GUARDIAN`（即走的是 `else` 分支的车辆运动预测）时才复用。**注意**：复用时的
 `build_collision_geometry` 是 `true`，因此复用的副本会带着多边形与包络——这对诊断是
 冗余但无害，换来的是零重复计算，是刻意的取舍（见 §6.2）。
 

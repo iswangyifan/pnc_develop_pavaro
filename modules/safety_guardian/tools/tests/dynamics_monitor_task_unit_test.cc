@@ -741,6 +741,8 @@ void TestInsufficientBrakingTracking() {
   config.dynamics_monitor.braking_tracking_intent_mps2 = -0.8;
   config.dynamics_monitor.braking_tracking_margin_mps2 = 0.5;
   config.dynamics_monitor.braking_tracking_hold_sec = 0.1;
+  // Keep legacy timing: no onset grace in this case.
+  config.dynamics_monitor.braking_tracking_grace_sec = 0.0;
 
   DynamicsMonitorTask task(MakeInjector(config));
   GuardianOutput output;
@@ -758,6 +760,78 @@ void TestInsufficientBrakingTracking() {
   ExpectTrue(task.Execute(&frame1, &output), "tracking frame 1");
   ExpectDynamicsIssue(frame1, "INSUFFICIENT_BRAKING_CAPACITY");
   ExpectInsufficientReasonContains(frame1, "tracking");
+}
+
+void TestInsufficientBrakingTrackingGraceSuppresses() {
+  // grace=0.3 / period=0.1 → frames 0..2 stay in grace; error present but
+  // tracking_risk_count forced to 0.
+  auto config = MakeDynamicsConfig();
+  config.dynamics_monitor.insufficient_braking_enabled = true;
+  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 600.0;
+  config.dynamics_monitor.braking_tracking_intent_mps2 = -0.8;
+  config.dynamics_monitor.braking_tracking_margin_mps2 = 0.5;
+  config.dynamics_monitor.braking_tracking_hold_sec = 0.1;
+  config.dynamics_monitor.braking_tracking_grace_sec = 0.3;
+  config.dynamics_monitor.dynamics_nominal_period_sec = 0.1;
+
+  DynamicsMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+  const auto input = MakeControlInput(20000.0, true, -2.0);
+
+  for (int i = 0; i < 3; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), i * 0.1, input);
+    FillChassisForInsufficientBraking(&frame, 20000.0, -1.0);
+    ExpectTrue(task.Execute(&frame, &output),
+               "tracking grace suppress frame " + std::to_string(i));
+    ExpectTrue(frame.ego_model().issues.empty(),
+               "within tracking grace must not alert");
+    ExpectTrue(frame.dynamics_monitor_debug().braking.info.find("in_grace=Y") !=
+                   std::string::npos,
+               "info should mark in_grace=Y during grace");
+  }
+}
+
+void TestInsufficientBrakingTrackingGraceThenAlerts() {
+  // After grace elapses, same a_cmd vs a_meas error must accumulate hold.
+  auto config = MakeDynamicsConfig();
+  config.dynamics_monitor.insufficient_braking_enabled = true;
+  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 600.0;
+  config.dynamics_monitor.braking_tracking_intent_mps2 = -0.8;
+  config.dynamics_monitor.braking_tracking_margin_mps2 = 0.5;
+  config.dynamics_monitor.braking_tracking_hold_sec = 0.1;
+  config.dynamics_monitor.braking_tracking_grace_sec = 0.3;
+  config.dynamics_monitor.dynamics_nominal_period_sec = 0.1;
+
+  DynamicsMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+  const auto input = MakeControlInput(20000.0, true, -2.0);
+
+  // Frames 0..2: grace (elapsed 0 / 0.1 / 0.2).
+  for (int i = 0; i < 3; ++i) {
+    auto frame = MakeFrame(static_cast<uint64_t>(i + 1), i * 0.1, input);
+    FillChassisForInsufficientBraking(&frame, 20000.0, -1.0);
+    ExpectTrue(task.Execute(&frame, &output),
+               "tracking grace wait frame " + std::to_string(i));
+    ExpectTrue(frame.ego_model().issues.empty(),
+               "grace frames must not alert");
+  }
+
+  // Frame 3: elapsed=0.3 → out of grace, risk_count=1, hold=0.1 not yet > 0.1.
+  auto frame3 = MakeFrame(4, 0.3, input);
+  FillChassisForInsufficientBraking(&frame3, 20000.0, -1.0);
+  ExpectTrue(task.Execute(&frame3, &output), "tracking post-grace frame 3");
+  ExpectTrue(frame3.ego_model().issues.empty(),
+             "first post-grace risk frame should not alert yet");
+  ExpectTrue(frame3.dynamics_monitor_debug().braking.info.find("in_grace=N") !=
+                 std::string::npos,
+             "info should mark in_grace=N after grace");
+
+  // Frame 4: risk_count=2, hold=0.2 > 0.1 → alert.
+  auto frame4 = MakeFrame(5, 0.4, input);
+  FillChassisForInsufficientBraking(&frame4, 20000.0, -1.0);
+  ExpectTrue(task.Execute(&frame4, &output), "tracking post-grace frame 4");
+  ExpectDynamicsIssue(frame4, "INSUFFICIENT_BRAKING_CAPACITY");
+  ExpectInsufficientReasonContains(frame4, "tracking");
 }
 
 void TestInsufficientBrakingEbsFault() {
@@ -916,6 +990,8 @@ int main() {
   deepway::safety_guardian::TestInsufficientBrakingMassDiffSkipsZeroMass();
   deepway::safety_guardian::TestInsufficientBrakingMassDiffAlarmInterval();
   deepway::safety_guardian::TestInsufficientBrakingTracking();
+  deepway::safety_guardian::TestInsufficientBrakingTrackingGraceSuppresses();
+  deepway::safety_guardian::TestInsufficientBrakingTrackingGraceThenAlerts();
   deepway::safety_guardian::TestInsufficientBrakingEbsFault();
   deepway::safety_guardian::TestDynamicsIssueHoldKeepsIssueForTwoSeconds();
   deepway::safety_guardian::TestMinAlarmHoldAndAlarmOutputHold();

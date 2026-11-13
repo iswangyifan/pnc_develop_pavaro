@@ -60,6 +60,10 @@ export interface EgoDebug {
   yaw_rate_sanitize_raw_radps?: number | null;
   yaw_rate_sanitize_ema_radps?: number | null;
   yaw_rate_sanitize_result_radps?: number | null;
+  /** 0=const ω0, 1=ω0→v·κ smoothstep. */
+  yaw_rate_rollout_mode_effective?: number | null;
+  /** none | lead_history | ego_lane_centerline */
+  yaw_rate_kappa_blend_source?: string | null;
   /** Localization GlobalLocalizeState, e.g. 10 = AHRS_FUSE_ALL_GOOD. */
   global_state?: number | null;
   global_state_name?: string | null;

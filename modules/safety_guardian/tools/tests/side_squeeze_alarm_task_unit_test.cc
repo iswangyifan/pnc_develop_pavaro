@@ -680,7 +680,6 @@ void TestFrame563WeakHeadingStaysWarning() {
   config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_geometry.ego_front_offset_m = 6.521;
   config.ego_geometry.ego_rear_offset_m = 1.454;
-  config.classified_risk.side_squeeze.side_coll_max_gap_m = 0.7;
   config.classified_risk.side_squeeze.warning_gap_m = 0.7;
   config.classified_risk.side_squeeze.fit_closing_min_lat_mps = 0.7;
   SideSqueezeAlarmTask task(MakeInjector(config));
@@ -945,7 +944,7 @@ WorldModelObstacle MakeCutoutSideCollObstacle(uint32_t id, double contour_gap) {
 }
 
 // Cut-out (lon overlap + ego much faster + low target lat speed): ContourGap
-// above confirm band → Path A and Path B IMMINENT demoted to WARNING.
+// above confirm band → Path E and Path D IMMINENT demoted to WARNING.
 // Includes 0.44 (in (0.3, 0.50], formerly occupancy-only IMMINENT).
 void TestCutoutBufferedCollDemotesWithoutActualContourRisk() {
   auto config = MakeConfig();
@@ -964,7 +963,7 @@ void TestCutoutBufferedCollDemotesWithoutActualContourRisk() {
     ExpectTrue(RunTimes(&task, &frame, 3), "cut-out buffered coll demote execute");
     const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
     ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-               "cut-out ContourGap>0.3 demotes Path A/B to WARNING");
+               "cut-out ContourGap>0.3 demotes Path E/D to WARNING");
   }
 }
 
@@ -1095,7 +1094,7 @@ void TestSideCollisionRequiresGapBelowConfiguredLimit() {
       for (bool left : {true, false}) {
         auto config = MakeConfig();
         config.ego_geometry.ego_half_width_m = 1.0;
-        config.classified_risk.side_squeeze.side_coll_max_gap_m = limit;
+        config.classified_risk.side_squeeze.warning_gap_m = limit;
         SideSqueezeAlarmTask task(MakeInjector(config));
         Frame frame = MakeFrame();
         WorldModelObstacle obstacle;
