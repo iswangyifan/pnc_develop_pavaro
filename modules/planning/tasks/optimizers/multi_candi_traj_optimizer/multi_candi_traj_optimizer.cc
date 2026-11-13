@@ -18,6 +18,7 @@
 #include "common/truck_state/truck_state_provider.h"
 #include "common/util/coordinate.h"
 #include "platoon/lead_vehicle.h"
+#include "tasks/optimizers/multi_candi_traj_optimizer/constraint/road_corridor.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/controller/pure_pursuit.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/path_speed_post_optimizer.h"
 #include "tasks/optimizers/multi_candi_traj_optimizer/visualization/debug_visualization.h"
@@ -51,6 +52,8 @@ void MultiCandiTrajOptimizer::Reset() {
   last_controls_.clear();
   last_pose_ = pnc::LocalizePose();
   consecutive_fallback_count_ = 0;
+  leader_cross_stop_ = false;
+  leader_cross_clear_time_ = -1.0;
   last_best_lane_id_.clear();
   closing_frames_.clear();
   closing_speed_.clear();
@@ -93,6 +96,7 @@ bool MultiCandiTrajOptimizer::Process(
   UpdateClosingVehicles(frame);
   UpdateApproachingVehicles(frame);
   UpdateTrackAges(frame);
+  UpdateLeaderCrossStop(frame, reference_line_info);
   candidates_ = BuildCandidates(frame, reference_line_info);
   const double t_build_ms = (pnc::Time::WallNowInSeconds() - step_start) * 1000.0;
   step_start = pnc::Time::WallNowInSeconds();
@@ -790,6 +794,128 @@ double MultiCandiTrajOptimizer::EmergencyStopDecel() {
   return std::abs(FLAGS_comfortable_longitudinal_acceleration_lower_bound / 2);
 }
 
+void MultiCandiTrajOptimizer::UpdateLeaderCrossStop(
+    Frame* const frame,
+    std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+  // 后轴在外 1 m 即半个车身以上压在路沿外，实际不可能，按 EM 边界给错处理
+  constexpr double kCrossMargin = 1.0;   // m
+  constexpr double kStopSpeed = 0.2;     // m/s
+  constexpr double kReleaseTime = 2.0;   // s
+  const auto* lead = LeadVehicle::Instance();
+  const auto& geometry =
+      reference_line_info->reference_line().road_boundary_geometry();
+  const auto leader_info = frame->GetPlatoonLeaderReferenceLineInfo();
+  bool crossed = false;
+  if (leader_info != nullptr && lead != nullptr && lead->is_valided() &&
+      geometry != nullptr) {
+    // current_localize 已是牵引车后轴，换到当帧车体系
+    const auto leader_pose = lead->current_localize();
+    double x = leader_pose.x();
+    double y = leader_pose.y();
+    if (!FLAGS_use_utm_coordinate) {
+      const auto pose = pnc::TruckStateProvider::localize_pose();
+      pnc::TransformLocalToVehicleCoord(pose.x, pose.y, pose.heading, &x, &y);
+    }
+    // 领航车走过的路：自车起点沿 9999 到领航车
+    const auto& line = leader_info->reference_line();
+    pnc::SLPoint ego_sl;
+    pnc::SLPoint lead_sl;
+    std::vector<Position> leader_path{init_state_.head<2>()};
+    if (line.XYToSL(pnc::Vec2d(init_state_(0), init_state_(1)), &ego_sl) &&
+        line.XYToSL(pnc::Vec2d(x, y), &lead_sl)) {
+      for (const auto& p : line.reference_points()) {
+        if (p.s() > ego_sl.s() && p.s() < lead_sl.s()) {
+          leader_path.emplace_back(p.x(), p.y());
+        }
+      }
+    }
+    leader_path.emplace_back(x, y);
+    double outside = 0.0;
+    bool left = false;
+    crossed = RoadCorridor::LeaderOutsideHardBoundary(
+        *geometry, leader_path, kCrossMargin, &outside, &left);
+    if (crossed) {
+      AERROR << "[MultiCandiOpt] leader crossed hard boundary: side="
+             << (left ? "left" : "right") << ", outside=" << outside
+             << "m, leader=(" << x << ", " << y << "), stop";
+    }
+  }
+  if (crossed) {
+    leader_cross_stop_ = true;
+    leader_cross_clear_time_ = -1.0;
+    return;
+  }
+  if (!leader_cross_stop_) {
+    return;
+  }
+  // 没停稳不计时，刹停过程中不放开
+  if (pnc::TruckStateProvider::speed() > kStopSpeed) {
+    leader_cross_clear_time_ = -1.0;
+    return;
+  }
+  const double now = pnc::Time::NowInSeconds();
+  if (leader_cross_clear_time_ < 0.0) {
+    leader_cross_clear_time_ = now;
+  }
+  if (now - leader_cross_clear_time_ >= kReleaseTime) {
+    leader_cross_stop_ = false;
+    leader_cross_clear_time_ = -1.0;
+    AINFO << "[MultiCandiOpt] leader back inside hard boundary, release stop";
+  }
+}
+
+void MultiCandiTrajOptimizer::BrakeAlongPath(
+    std::vector<State>* const states, std::vector<Control>* const controls) {
+  auto& x = *states;
+  auto& u = *controls;
+  if (x.size() < 2 || x.size() != u.size() + 1) {
+    return;
+  }
+  const std::vector<State> path = x;
+  const std::vector<Control> path_u = u;
+  std::vector<double> path_s(path.size(), 0.0);
+  for (size_t k = 1; k < path.size(); ++k) {
+    path_s[k] =
+        path_s[k - 1] + (path[k].head<2>() - path[k - 1].head<2>()).norm();
+  }
+  const double dt = task_config_.time_step();
+  const double decel = EmergencyStopDecel();
+  double v = std::max(0.0, path[0](3));
+  double a = planning_start_point_.a();
+  double s = 0.0;
+  size_t j = 0;
+  for (size_t k = 0; k + 1 < path.size(); ++k) {
+    double acc = -decel;
+    if (v < 0.1) {
+      acc = 0.0;
+      v = 0.0;
+    } else {
+      LimitLongitudinalControl(dt, a, &acc);
+    }
+    double v_next = std::max(0.0, v + acc * dt);
+    double s_next = s + 0.5 * (v + v_next) * dt;
+    // 原轨迹同一时刻走得更少就照原轨迹
+    if (s_next > path_s[k + 1]) {
+      s_next = path_s[k + 1];
+      v_next = std::max(0.0, path[k + 1](3));
+      acc = (v_next - v) / dt;
+    }
+    while (j + 2 < path.size() && path_s[j + 1] < s_next) {
+      ++j;
+    }
+    const double seg = path_s[j + 1] - path_s[j];
+    const double r =
+        seg > 1e-6 ? pnc::Clamp((s_next - path_s[j]) / seg, 0.0, 1.0) : 0.0;
+    x[k + 1] = path[j] + r * (path[j + 1] - path[j]);
+    x[k + 1](2) = path[j](2) + r * pnc::AngleDiff(path[j](2), path[j + 1](2));
+    x[k + 1](3) = v_next;
+    u[k] << acc, path_u[j](1);
+    v = v_next;
+    a = acc;
+    s = s_next;
+  }
+}
+
 bool MultiCandiTrajOptimizer::FallbackToLastTrajectory(
     std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
   // 连续断供时外推越久越不可信，超过上限转紧急停车
@@ -1044,9 +1170,20 @@ void MultiCandiTrajOptimizer::LimitLateralControl(double dt, double velocity,
 }
 
 bool MultiCandiTrajOptimizer::GetOptimizedTrajectory(
-    const std::vector<State>& optimized_state,
-    const std::vector<Control>& optimized_control,
+    const std::vector<State>& in_state,
+    const std::vector<Control>& in_control,
     std::shared_ptr<ReferenceLineInfo> const reference_line_info) {
+  // 领航车越过硬边界：所有输出都沿原路径刹停
+  std::vector<State> braked_state;
+  std::vector<Control> braked_control;
+  if (leader_cross_stop_) {
+    braked_state = in_state;
+    braked_control = in_control;
+    BrakeAlongPath(&braked_state, &braked_control);
+  }
+  const auto& optimized_state = leader_cross_stop_ ? braked_state : in_state;
+  const auto& optimized_control =
+      leader_cross_stop_ ? braked_control : in_control;
 
   if (optimized_state.size() != optimized_control.size() + 1) {
     AERROR << "Optimized state size is not equal to control size + 1.";

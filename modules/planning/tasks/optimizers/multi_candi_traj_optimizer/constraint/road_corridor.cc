@@ -913,15 +913,73 @@ void RoadCorridor::PrepareHardBoundary(
   add_side(geometry->right, geometry->right_types, false);
 }
 
+bool RoadCorridor::LeaderOutsideHardBoundary(
+    const RoadBoundaryGeometry& geometry,
+    const std::vector<Position>& leader_path, const double margin,
+    double* const outside, bool* const left) {
+  if (leader_path.size() < 2) {
+    return false;
+  }
+  const Position& leader = leader_path.back();
+  const auto check = [&](const std::vector<pnc::Vec2d>& points,
+                         const std::vector<pnc::RoadBoundaryPointType>& types,
+                         const bool is_left) {
+    if (points.size() < 2 || types.size() != points.size()) {
+      return false;
+    }
+    HardBoundarySide side;
+    side.road_on_right = is_left;
+    for (const auto& p : points) {
+      side.points.emplace_back(p.x(), p.y());
+    }
+    side.types = types;
+    double dist = 0.0;
+    Position n = Position::Zero();
+    pnc::RoadBoundaryPointType type = pnc::ROAD_BOUNDARY_TYPE_NONE;
+    if (!BoundaryDistance(side, leader, &dist, &n, &type) ||
+        !IsHardRoadBoundary(type) || dist > -margin) {
+      return false;
+    }
+    const double to_end = std::min((leader - side.points.front()).norm(),
+                                   (leader - side.points.back()).norm());
+    if (to_end <= -dist + 1e-3) {
+      return false;
+    }
+    // 领航车走过的路要从路沿段穿出去；从豁口等非硬段出去是正常掉头（L4-40979）
+    bool hard = false;
+    if (FirstCrossing(side, leader_path, &hard) < 0 || !hard) {
+      return false;
+    }
+    *outside = -dist;
+    *left = is_left;
+    return true;
+  };
+  return check(geometry.left, geometry.left_types, true) ||
+         check(geometry.right, geometry.right_types, false);
+}
+
 int RoadCorridor::SeedExitStep(const HardBoundarySide& side,
                                        const std::vector<State>& X_ref) {
+  std::vector<Position> path;
+  path.reserve(X_ref.size());
+  for (const auto& x : X_ref) {
+    path.push_back(x.head<2>());
+  }
+  bool hard = false;
+  const int i = FirstCrossing(side, path, &hard);
+  return i > 0 && !hard ? i : -1;
+}
+
+int RoadCorridor::FirstCrossing(const HardBoundarySide& side,
+                                const std::vector<Position>& path,
+                                bool* const hard) {
   const auto cross = [](const Position& a, const Position& b) {
     return a(0) * b(1) - a(1) * b(0);
   };
   const auto& pts = side.points;
-  for (size_t i = 1; i < X_ref.size(); ++i) {
-    const Position p = X_ref[i - 1].head<2>();
-    const Position r = X_ref[i].head<2>() - p;
+  for (size_t i = 1; i < path.size(); ++i) {
+    const Position p = path[i - 1];
+    const Position r = path[i] - p;
     for (size_t j = 0; j + 1 < pts.size(); ++j) {
       const Position s = pts[j + 1] - pts[j];
       const double den = cross(r, s);
@@ -935,9 +993,9 @@ int RoadCorridor::SeedExitStep(const HardBoundarySide& side,
         continue;
       }
       // 起点在路内，首次相交即往外穿；与 BoundaryDistance 一样两端都硬才算路沿
-      const bool hard = IsHardRoadBoundary(side.types[j]) &&
-                        IsHardRoadBoundary(side.types[j + 1]);
-      return hard ? -1 : static_cast<int>(i);
+      *hard = IsHardRoadBoundary(side.types[j]) &&
+              IsHardRoadBoundary(side.types[j + 1]);
+      return static_cast<int>(i);
     }
   }
   return -1;
