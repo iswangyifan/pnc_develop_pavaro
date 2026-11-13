@@ -43,6 +43,7 @@ int TrajectoryEvaluator::Evaluate(
     const std::vector<const Obstacle*>& obstacles,
     const std::string& last_best_lane_id, double target_speed,
     const DiscretizedTrajectory* prev_trajectory,
+    bool is_lane_cruise,
     std::vector<EvaluatorCandidate>* const candidates) {
   int best_index = -1;
   double min_cost = std::numeric_limits<double>::max();
@@ -92,7 +93,7 @@ int TrajectoryEvaluator::Evaluate(
     double cost = EvaluateSingleTrajectory(
         frame, reference_line_info, filtered_obstacles, scenario,
         last_best_lane_id, best_eudm_cost, target_speed, prev_trajectory,
-        &candidates->at(i));
+        is_lane_cruise, &candidates->at(i));
 
     if (cost < min_cost) {
       min_cost = cost;
@@ -136,6 +137,7 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
     const EudmScenario* const scenario, const std::string& last_best_lane_id,
     double best_eudm_cost, double target_speed,
     const DiscretizedTrajectory* prev_trajectory,
+    bool is_lane_cruise,
     EvaluatorCandidate* const candidate) {
   const auto& candi_ref_line_info =
       frame->FindReferenceLineInfoById(candidate->lane_id);
@@ -172,7 +174,7 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
   //     weights_.traj_deviation();
 
   double platoon_follow_cost =
-      ComputePlatoonFollowCost(frame, candidate->states) *
+      ComputePlatoonFollowCost(frame, candidate->states, is_lane_cruise) *
       weights_.platoon_follow();
 
   // double illegal_lane_change_cost =
@@ -182,7 +184,8 @@ double TrajectoryEvaluator::EvaluateSingleTrajectory(
 
   // 同车道两类候选种子速度略有差异时 Progress 即可互相反超，导致在两条线间切换
   double leave_leader_cost =
-      LeaveLeaderCost(frame, candidate->lane_id, last_best_lane_id);
+      LeaveLeaderCost(frame, candidate->lane_id, last_best_lane_id,
+                      is_lane_cruise);
 
   double total_cost = safety_cost + progress_cost + comfort_cost + eudm_cost +
                       platoon_follow_cost + lat_consistency_cost +
@@ -865,9 +868,15 @@ bool TrajectoryEvaluator::FollowingLeaderInLane(Frame* const frame) {
 
 double TrajectoryEvaluator::LeaveLeaderCost(
     Frame* const frame, const std::string& candi_lane_id,
-    const std::string& last_best_lane_id) {
+    const std::string& last_best_lane_id, bool is_lane_cruise) {
   // 约为同车道两类候选 Progress 的典型差值
   constexpr double kMargin = 60.0;
+  // Lane cruise: the platoon-follow stickiness is decided by EUDM (LK-priority cost
+  // shaping) and passed down via ComputeEudmPreferenceCost; this hard margin would
+  // also block switching back to the lane-center candidate after a follow lane change.
+  if (is_lane_cruise) {
+    return 0.0;
+  }
   if (!FollowingLeaderInLane(frame)) {
     return 0.0;
   }
@@ -906,7 +915,12 @@ bool TrajectoryEvaluator::LeavesLeader(Frame* const frame,
 }
 
 double TrajectoryEvaluator::ComputePlatoonFollowCost(
-    Frame* const frame, const std::vector<State>& states) {
+    Frame* const frame, const std::vector<State>& states, bool is_lane_cruise) {
+  // Lane cruise: the platoon obligation to hug the leader's history path is dropped; the
+  // default behavior is lane center keeping and the leader is only a dynamic front vehicle.
+  if (is_lane_cruise) {
+    return 0.0;
+  }
   const auto& leader_ref_line_info = frame->GetPlatoonLeaderReferenceLineInfo();
   if (leader_ref_line_info == nullptr || states.empty()) {
     return 0.0;

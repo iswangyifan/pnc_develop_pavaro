@@ -612,10 +612,16 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
   }
   ADEBUG << "[MultiCandiOpt] target_speed=" << target_speed
          << " cruise=" << reference_line_info->cruise_speed();
+  // Lane cruise (PLATOON_AUTONOMOUS_FOLLOW_STAGE): MCTO drops the platoon-stickiness terms
+  // (LeaveLeader margin, platoon-follow cost); the PF/LK preference comes from EUDM via
+  // ComputeEudmPreferenceCost instead.
+  const bool is_lane_cruise = internal_ != nullptr &&
+                                           internal_->planning_status().scenario_status().stage_type() ==
+                                           pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
   int best_idx = evaluator_.Evaluate(
       frame, reference_line_info, obstacles, last_best_lane_id_, target_speed,
       internal_ ? &internal_->publishable_trajectory() : nullptr,
-      &eval_candidates);
+      is_lane_cruise, &eval_candidates);
 
   if (best_idx < 0 || best_idx >= static_cast<int>(candidates_.size())) {
     AERROR << "Evaluator failed to select a valid trajectory. Generating "
