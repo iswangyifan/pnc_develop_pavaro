@@ -92,6 +92,16 @@ struct EgoPredictedTrajectoryConfig {
   double acceleration_filter_time_constant_sec = 1.0;
   // Yaw-rate EMA after optional sanitize (0 = pass-through).
   double yaw_rate_filter_time_constant_sec = 0.3;
+  // κ-shape enable for yaw_rate_predicted_trajectory:
+  // false → const ω0; true → ω0 smoothstep to v·κ (platoon: lead_history;
+  // else: EM ego-lane centerline); no κ path → ω0. No steer-rate bicycle.
+  bool yaw_rate_kappa_blend_enable = false;
+  // Hold const ω0 for this many seconds before κ blend ramps.
+  double yaw_rate_kappa_blend_hold_sec = 0.4;
+  // Smoothstep ramp duration (s) from 0 to max_weight after hold.
+  double yaw_rate_blend_time_sec = 0.8;
+  // Cap on κ blend weight in [0,1]; 1 = old full follow after ramp.
+  double yaw_rate_kappa_blend_max_weight = 0.60;
   double acceleration_deadband_mps2 = 0.12;
   double max_filter_gap_sec = 1.0;
   // Sanitize before EMA. Independent switches; both default off.
@@ -345,31 +355,32 @@ struct EgoGeometryConfig {
 // Risk assessment
 // ---------------------------------------------------------------------------
 
+// Trajectory sanity channels: A input | B geometry | C lead-follow.
 struct PlanningTrajectorySanityConfig {
   bool enabled = true;
   double topic_timeout_sec = 1.0;
-  // A: only evaluate input channel in HNP_CONTROL; skip for this long after enter.
+  // A: only evaluate input in HNP_CONTROL; skip for this long after enter.
   double input_hnp_control_grace_sec = 3.0;
   // A: consecutive miss frames before lighting trajectory_sanity_warn.
   std::size_t input_missing_consecutive_frames = 2;
-  // C: empty / too few points + non-finite + t/s non-monotonic.
+  // B: empty / too few points + non-finite + t/s non-monotonic.
   std::size_t min_trajectory_point_count = 2;
   double min_delta_s = -0.2;
   double min_delta_time_sec = -1.0e-3;
-  // Shared by planning_path_collision timed sampling (not a C alarm gate).
+  // Shared by planning_path_collision timed sampling (not a B alarm gate).
   double max_time_gap_sec = 0.5;
-  // D: ego plan vs lead_reference_line lateral consistency (platoon follow only).
+  // C: ego plan vs lead_reference_line lateral consistency (platoon follow only).
   bool lead_follow_consistency_enabled = true;
   double lead_follow_max_lateral_offset_m = 1.75;
   double lead_follow_sample_s_min_m = 5.0;
   double lead_follow_sample_s_max_m = 40.0;
   std::size_t lead_follow_consecutive_frames = 2;
-  // After ResolveDeviationSide clears, keep D suppressed for this long (s).
+  // After ResolveDeviationSide clears, keep C suppressed for this long (s).
   // <=0 disables the post-release hold (raw cue only).
   double lead_follow_deviation_suppress_hold_sec = 2.0;
-  // D suppress_deviation_side source bits (same layout as rear_fast mask):
+  // C suppress_deviation_side source bits (same layout as rear_fast mask):
   // bit0 signal, bit1 lead, bit2 path, bit3 lane. Default 3 = signal|lead only
-  // (no path / lane — path residual alone must not suppress D).
+  // (no path / lane — path residual alone must not suppress C).
   uint32_t lead_follow_deviation_source_mask = 3;
   // After safety lateral steering (output.steering_isvalid) clears, keep
   // HardSteeringSuppressed true for this long (s). Refreshed while active.
@@ -715,6 +726,10 @@ struct DynamicsMonitorConfig {
   double braking_tracking_intent_mps2 = -0.8;
   double braking_tracking_margin_mps2 = 0.5;
   double braking_tracking_hold_sec = 1.0;
+  // A: after braking intent rising edge, skip a_cmd vs a_meas for this many
+  // seconds (do not accumulate tracking_risk_count). <=0 disables grace.
+  double braking_tracking_grace_sec = 0.3;
+  // B: chassis ebs_fault (失效门, same-frame; no dedicated conf key).
   // C: alert only if (control_clamped - ebs) / control_clamped > this
   // (ebs much lighter). Reverse (ebs heavier) does not alert. Default 0.30;
   // skip if either mass is 0.
@@ -902,8 +917,6 @@ struct FrontBlindZoneAlarmConfig {
   std::size_t consecutive_frames = 2;
   // Presence alert only in [0, max) kph; above this, FCW covers front risk.
   double max_ego_speed_kph = 15.0;
-  // Only VRU are considered. true also accepts UNKNOWN types.
-  bool allow_unknown = false;
   // Same-target FRONT_VEHICLE / FRONT_VRU this frame → no HMI / no ledger.
   bool suppress_when_front_collision = true;
 };
@@ -914,15 +927,18 @@ struct SideSqueezeAlarmConfig {
   // Ego speed must be strictly above this to fire. Parked / creeping ego
   // is not a squeeze scenario.
   double min_ego_speed_mps = 0.2;
-  // WARNING: lateral TTC (needs min_lat_closing) or occupancy in
+  // Six paths: A dwell / B signal / C soft TTC / D occupancy / E side-coll /
+  // F fit_closing. Crossing / lon-depart suppress C–F only; A/B stay on.
+  // WARNING: C lateral TTC (needs min_lat_closing) or D occupancy in
   // [0, warning_gap] with slow departing. IMMINENT:
-  //   side-body CollisionInfo TTC < imminent_ttc_coll_sec, OR
-  //   occupancy gap in [0, imminent_gap], independent of closing speed.
-  // Cut-out (side-coll + occupancy IMMINENT share ContourGap confirm):
+  //   E side-body CollisionInfo TTC < imminent_ttc_coll_sec, OR
+  //   D occupancy gap in [0, imminent_gap], independent of closing speed, OR
+  //   F fit_closing.
+  // Cut-out (E side-coll + D occupancy IMMINENT share ContourGap confirm):
   //   lon overlap (ego_front > obs_rear AND obs_front > ego_front) AND
   //   ego much faster longitudinally than the target AND
   //   target lateral speed very low → require ContourGap <=
-  //   cutout_side_coll_confirm_gap_m for both Path A and Path B IMMINENT.
+  //   cutout_side_coll_confirm_gap_m for both Path E and Path D IMMINENT.
   //   Global collision buffers stay unchanged.
   // Occupancy ContourGap (not centerline SideGapM): IMMINENT uses body-only
   // tractor/trailer clearance; WARNING may also use the same-width forward
@@ -944,8 +960,6 @@ struct SideSqueezeAlarmConfig {
   double warning_ttc_lat_sec = 3.0;
   // Kept for conf compatibility; squeeze IMMINENT no longer uses lat TTC.
   double imminent_ttc_lat_sec = 1.5;
-  // Side-body collision requires gap strictly below this limit (meters).
-  double side_coll_max_gap_m = 1.0;
   // TTC must also be strictly below the applicable ceiling.
   double imminent_ttc_coll_sec = 0.8;
   // Additional strict TTC ceiling when the obstacle front has not passed
@@ -954,10 +968,12 @@ struct SideSqueezeAlarmConfig {
   // Wider strict TTC ceiling when the obstacle body is already inside the ego
   // front driving area. Never tightens the ceilings above; <= 0 disables.
   double intruding_ttc_coll_sec = 2.0;
+  // Path D ContourGap WARNING band upper bound, and Path E SideGapM gate
+  // (collision SideGapM must be strictly below this).
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.50;
-  // Cut-out ContourGap confirm for Path A (side-coll) and Path B
+  // Cut-out ContourGap confirm for Path E (side-coll) and Path D
   // (occupancy) IMMINENT. ContourGap must be <= this when cut-out holds.
   double cutout_side_coll_confirm_gap_m = 0.30;
   // Ego speed minus obstacle speed must be at least this (m/s).

@@ -76,6 +76,10 @@ struct DebugEgo {
       std::numeric_limits<double>::quiet_NaN();
   double yaw_rate_sanitize_result_radps =
       std::numeric_limits<double>::quiet_NaN();
+  // 0=const ω0, 1=ω0→v·κ smoothstep (lead_history or ego_lane_centerline).
+  int yaw_rate_rollout_mode_effective = 0;
+  // "none" | "lead_history" | "ego_lane_centerline"
+  std::string yaw_rate_kappa_blend_source = "none";
   // Chassis overlay: localization global_state / HNP / IptsFuncModeReq.
   bool has_global_state = false;
   int32_t global_state = -1;

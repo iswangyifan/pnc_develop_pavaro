@@ -892,13 +892,13 @@ tasks/risk/target/
 
 合入时同步改测试文档和风险设计文档。重构本身不改这些行为。
 
-1. **挤压的 dwell / signal 单独命中，只在 Grade 为 NONE 时强制 WARNING。** 定级已经是 IMMINENT 时不会被压回；升级门不看 allow_motion。E/F 常开，还要纵向并排，迁移必须保留。
+1. **挤压的 dwell / signal 单独命中，只在 Grade 为 NONE 时强制 WARNING。** 定级已经是 IMMINENT 时不会被压回；升级门不看 allow_motion。A/B（dwell/signal）常开，还要纵向并排，迁移必须保留。
 2. **挤压升级不分侧。** Grade 对目标整体求值，任一侧报警后不会只保留同侧升级依据；左侧报警、右侧占用 ≤ 0.50 m 也会升级。
 3. **前向 `inside_ds` 不保证 IMMINENT。** 条件见 §4.1。
 4. **盲区抑制不到编队。** 编队证据在盲区判断之后才写入。
 5. **逆行升级在 conf 里是开的。** `upgrade_enabled=true`，`upgrade_max_speed_mps=2.0`。旧测试 / 风险文档写的是关闭。代码默认 `enabled=false`，conf 为 true。
 6. **侧向 VRU 纵向远离门限是 2.0 m/s。** 旧文档写 0.5；侧 VRU gap 还是原始 width/2，不是挤压的投影半宽或轮廓 gap。
-7. **挤压默认值与 conf 不同。** 代码默认 `side_coll_max_gap_m=1.0`、`warning_gap_m=0.90`、`fit_closing_min_lat_mps=0.35`、`fit_closing_consecutive_frames=2`。conf 是 0.7、0.7、0.7、3。线上以实际加载 conf 为准。
+7. **挤压默认值与 conf 不同。** 代码默认 `warning_gap_m=0.90`（兼 Path D ContourGap 与 Path E SideGapM）、`fit_closing_min_lat_mps=0.35`、`fit_closing_consecutive_frames=2`。conf 是 0.7、0.7、3。`side_coll_max_gap_m` 已删除，旧键解析后忽略。线上以实际加载 conf 为准。
 8. **领航截断不是当前必过门。** `front_driving_clamp_to_lead` 结构体默认 true，当前 conf 为 false；三处前向门一起旁路，`inside_ds` 本来就不受这些门限制。past-lead req 只调升级门，不取消报警确认。
 9. **挤压占用升级不看前伸区。** 当前 WARNING 用 body + 前向延伸 corridor，IMMINENT 用 body-only；cut-out 的侧碰 / 占用升级共用 0.30 m 确认，但两者对负 gap 的处理不同。
 10. **dwell 是任务内同 ID 一次性脉冲。** reported ID 不随离开 / 重新进入高危带清除；原始脉冲与外层 HMI hold 分开验收。

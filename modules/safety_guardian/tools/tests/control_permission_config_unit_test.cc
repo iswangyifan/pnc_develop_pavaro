@@ -138,18 +138,24 @@ void TestRiskConfirmationConfiguration() {
 
 void TestSideCollisionGapConfiguration() {
   const auto defaults = LoadConfigText("", "side_collision_default.conf");
-  Expect(defaults.classified_risk.side_squeeze.side_coll_max_gap_m == 1.0,
-         "side collision gap defaults to one meter when omitted");
+  Expect(defaults.classified_risk.side_squeeze.warning_gap_m == 0.90,
+         "warning_gap (Path D ContourGap + Path E SideGapM) defaults to 0.90");
   Expect(defaults.classified_risk.side_squeeze.not_past_front_ttc_coll_sec == 0.6,
          "not-past-front collision TTC defaults to 0.6 seconds when omitted");
   const auto config = LoadConfigText(
-      "classified_risk.side_squeeze.side_coll_max_gap_m = 1.5\n"
+      "classified_risk.side_squeeze.warning_gap_m = 1.5\n"
       "classified_risk.side_squeeze.not_past_front_ttc_coll_sec = 0.25\n",
       "side_collision_gap.conf");
-  Expect(config.classified_risk.side_squeeze.side_coll_max_gap_m == 1.5,
-         "side collision gap configuration is loaded");
+  Expect(config.classified_risk.side_squeeze.warning_gap_m == 1.5,
+         "warning_gap configuration is loaded");
   Expect(config.classified_risk.side_squeeze.not_past_front_ttc_coll_sec == 0.25,
          "not-past-front collision TTC configuration is loaded");
+  // Deprecated key must still parse (ignored) so older conf files load.
+  const auto legacy = LoadConfigText(
+      "classified_risk.side_squeeze.side_coll_max_gap_m = 1.5\n",
+      "side_collision_gap_legacy.conf");
+  Expect(legacy.classified_risk.side_squeeze.warning_gap_m == 0.90,
+         "legacy side_coll_max_gap_m is ignored; warning_gap stays default");
 }
 
 void TestObstacleHistoryConfiguration() {

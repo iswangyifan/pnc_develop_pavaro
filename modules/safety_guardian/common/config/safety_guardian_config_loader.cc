@@ -445,6 +445,49 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         &ego_predicted_trajectory.yaw_rate_filter_time_constant_sec,
         line_num, error_message);
   }
+  if (key == "ego_predicted_trajectory.yaw_rate_kappa_blend_enable") {
+    return ApplyBool(key, value,
+                     &ego_predicted_trajectory.yaw_rate_kappa_blend_enable,
+                     line_num, error_message);
+  }
+  // Deprecated aliases → kappa_blend_enable.
+  if (key == "ego_predicted_trajectory.yaw_rate_lead_history_blend_enable" ||
+      key == "ego_predicted_trajectory.yaw_rate_plan_blend_enable") {
+    return ApplyBool(key, value,
+                     &ego_predicted_trajectory.yaw_rate_kappa_blend_enable,
+                     line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_profile_mode") {
+    std::size_t mode = 0;
+    if (!ApplySize(key, value, &mode, line_num, error_message)) {
+      return false;
+    }
+    ego_predicted_trajectory.yaw_rate_kappa_blend_enable = (mode != 0);
+    return true;
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec,
+                       line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_blend_time_sec") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.yaw_rate_blend_time_sec,
+                       line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight, line_num,
+        error_message);
+  }
+  // Deprecated bicycle δ̇ params: ignored.
+  if (key == "ego_predicted_trajectory.yaw_rate_steer_angle_abs_max_rad" ||
+      key == "ego_predicted_trajectory.yaw_rate_steer_rate_horizon_sec" ||
+      key == "ego_predicted_trajectory.yaw_rate_max_abs_yaw_accel_radps2") {
+    double ignored = 0.0;
+    return ApplyDouble(key, value, &ignored, line_num, error_message);
+  }
   if (key == "ego_predicted_trajectory.acceleration_deadband_mps2") {
     return ApplyDouble(key, value,
                        &ego_predicted_trajectory.acceleration_deadband_mps2,
@@ -1644,6 +1687,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &dynamics_monitor.braking_tracking_hold_sec, line_num,
                        error_message);
   }
+  if (key == "dynamics_monitor.braking_tracking_grace_sec") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.braking_tracking_grace_sec, line_num,
+                       error_message);
+  }
   if (key == "dynamics_monitor.mass_diff_hold_sec") {
     if (!ApplyDouble(key, value, &dynamics_monitor.mass_diff_hold_sec,
                      line_num, error_message)) {
@@ -2125,10 +2173,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &front_blind.max_ego_speed_kph, line_num,
                        error_message);
   }
-  if (key == "classified_risk.front_blind_zone.allow_unknown") {
-    return ApplyBool(key, value, &front_blind.allow_unknown, line_num,
-                     error_message);
-  }
   if (key == "classified_risk.front_blind_zone.suppress_when_front_collision") {
     return ApplyBool(key, value, &front_blind.suppress_when_front_collision,
                      line_num, error_message);
@@ -2176,8 +2220,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        error_message);
   }
   if (key == "classified_risk.side_squeeze.side_coll_max_gap_m") {
-    return ApplyDouble(key, value, &side_squeeze.side_coll_max_gap_m, line_num,
-                       error_message);
+    // Removed: Path E SideGapM gate now uses warning_gap_m. Keep parsing so
+    // older conf files still load.
+    double ignored = 0.0;
+    return ApplyDouble(key, value, &ignored, line_num, error_message);
   }
   if (key == "classified_risk.side_squeeze.imminent_ttc_coll_sec" ||
       key == "classified_risk.side_squeeze.side_coll_ttc_sec") {

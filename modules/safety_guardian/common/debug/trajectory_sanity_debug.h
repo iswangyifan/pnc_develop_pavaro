@@ -11,7 +11,8 @@
 namespace deepway {
 namespace safety_guardian {
 
-// Per-channel snapshot for trajectory_sanity jsonl (A / C / D).
+// Per-channel snapshot for trajectory_sanity jsonl (A input / B geometry / C
+// lead-follow).
 struct TrajectorySanityChannelDebug {
   bool enabled = false;
   bool evaluated = false;

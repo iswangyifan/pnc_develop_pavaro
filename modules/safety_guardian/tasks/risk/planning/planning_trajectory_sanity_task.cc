@@ -193,7 +193,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
           config.topic_timeout_sec;
   debug->input.planning_fresh = planning_fresh;
 
-  // --- A: input channel ---
+  // --- A: input ---
   if (!hnp_control) {
     hnp_control_since_sec_ = -1.0;
     input_miss_streak_ = 0;
@@ -257,7 +257,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
   }
   debug->input.miss_streak = input_miss_streak_;
 
-  // --- C: geometry (only when planning behavior exists) ---
+  // --- B: geometry (only when planning behavior exists) ---
   debug->geometry.channel.enabled = true;
   if (!primary_driver->HasPlanningBehavior()) {
     debug->geometry.channel.evaluated = false;
@@ -360,7 +360,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
     }
   }
 
-  // --- D: lead/follow consistency (platoon follow only) ---
+  // --- C: lead/follow consistency (platoon follow only) ---
   debug->lead_follow.channel.enabled = config.lead_follow_consistency_enabled;
   debug->lead_follow.l_thresh_m = config.lead_follow_max_lateral_offset_m;
   debug->lead_follow.required = config.lead_follow_consecutive_frames;
@@ -400,8 +400,8 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
       const char* lc_source = "none";
       const double ego_half_width_m =
           root_config.ego_geometry.ego_half_width_m;
-      // D uses its own mask (default signal|lead). Do not reuse rear_fast's
-      // mask=7 which includes path — path residual alone must not suppress D.
+      // C uses its own mask (default signal|lead). Do not reuse rear_fast's
+      // mask=7 which includes path — path residual alone must not suppress C.
       const auto lc_side = lane_intent::ResolveDeviationSide(
           *frame, ego_half_width_m, lane_deviation.path_lateral_eps_m,
           lane_deviation.path_sample_s_min_m,
