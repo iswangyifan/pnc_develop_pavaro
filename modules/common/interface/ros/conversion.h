@@ -86,8 +86,20 @@
 #include "perception_em_msgs/proto/OccPolygons.pb.h"
 #include "perception_em_msgs/proto/OccObstacles.pb.h"
 
+#include "common/logger/logger.h"
+
 namespace deepway {
 namespace pnc {
+
+// 上游值不在 proto 枚举里就取 fallback，直接 set 会触发 protobuf 断言崩溃
+template <typename E>
+E ToProtoEnum(int value, bool (*is_valid)(int), E fallback, const char* name) {
+  if (is_valid(value)) {
+    return static_cast<E>(value);
+  }
+  AERROR << "Invalid enum " << name << ": " << value;
+  return fallback;
+}
 
 // common meesage converison
 void HeaderConversion(const common_msgs::msg::Header& msg, Header* const proto);
