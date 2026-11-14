@@ -49,4 +49,8 @@ message AlarmReportConfig {
   // max(ehps_steering_response_error_threshold_deg,
   //     ratio * abs(delayed_request_steering_deg)).
   optional double ehps_steering_response_error_ratio = 15 [default = 0.3];
+  optional double lateral_error_report_turn_threshold_m = 16 [default = 1.5];
+  optional double lateral_error_report_turn_kappa_threshold = 17 [default = 0.05];
+  optional double lateral_error_report_error_hold_ms = 18 [default = 400.0];
+  optional double ehps_steering_response_error_min_speed_kph = 19 [default = 5.0];
 }
