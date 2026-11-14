@@ -140,6 +140,14 @@ class RoadCorridor {
 
   std::vector<StepBoundInfo> GetStepBounds() const;
 
+  // 领航车后轴（leader_path 末点）在某侧硬边界外超过 margin，且 leader_path（自车
+  // 到领航车走过的路）是从路沿段穿出去的，返回 true，outside 为在外多少米。最近点
+  // 落在折线两端不算，那是边界没铺到领航车处。
+  static bool LeaderOutsideHardBoundary(
+      const RoadBoundaryGeometry& geometry,
+      const std::vector<Position>& leader_path, double margin,
+      double* const outside, bool* const left);
+
  private:
   // 起点左右越界量的剩余恢复余量，顺序为下界 / 上界。
   Position RoadRecovery(int step) const;
@@ -203,6 +211,9 @@ class RoadCorridor {
   // 种子后轴首次穿过这一侧边界的那一步：穿的是非硬段才返回，穿路沿或没穿返回 -1
   static int SeedExitStep(const HardBoundarySide& side,
                           const std::vector<State>& X_ref);
+  // path 首次穿过这一侧边界的那段终点下标，hard 为穿的是不是路沿段；没穿返回 -1
+  static int FirstCrossing(const HardBoundarySide& side,
+                           const std::vector<Position>& path, bool* const hard);
   // 取本帧边界折线、确定方向、计算起点越界量
   void PrepareHardBoundary(
       std::shared_ptr<ReferenceLineInfo> const reference_line_info,
