@@ -10,7 +10,7 @@
         "do_artifacts":[
           {
             "base":"guard",
-            "version":"0.1.16.*",
+            "version":"0.1.18.*",
             "dest":"guard",
             "maturity":"{{artMat}}"
           },
@@ -58,7 +58,7 @@
         "do_artifacts":[
           {
             "base":"guard",
-            "version":"0.1.16.*",
+            "version":"0.1.18.*",
             "dest":"guard",
             "maturity":"{{artMat}}"
           },
