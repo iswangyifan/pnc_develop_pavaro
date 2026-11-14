@@ -204,6 +204,13 @@ bool ControlDiagnosis::Init(const AlarmReportConfig& control_conf) {
   control_conf_ = control_conf;
   lateral_error_report_threshold_m_ =
       control_conf_.lateral_error_report_threshold_m();
+  // zjc@20261112 Optimize the judgment logic for lateral_error_report
+  lateral_error_report_turn_threshold_m_ = 
+      control_conf_.lateral_error_report_turn_threshold_m();  
+  lateral_error_report_turn_kappa_threshold_ = 
+      control_conf_.lateral_error_report_turn_kappa_threshold();
+  lateral_error_report_error_hold_ms_ = 
+      control_conf_.lateral_error_report_error_hold_ms();
   longitudinal_error_report_threshold_m_ =
       control_conf_.longitudinal_error_report_threshold_m();
   heading_error_report_threshold_deg_ =
@@ -226,6 +233,9 @@ bool ControlDiagnosis::Init(const AlarmReportConfig& control_conf) {
       control_conf_.ehps_steering_response_error_hold_ms();
   ehps_steering_response_delay_ms_ =
       control_conf_.ehps_steering_response_delay_ms();
+  // zjc@20261113 Optimize the judgment logic for ehps_steering_response_error
+  ehps_steering_response_error_min_speed_mps_ = 
+      control_conf_.ehps_steering_response_error_min_speed_kph() / 3.6;
   ehps_steering_response_error_ratio_ =
       control_conf_.ehps_steering_response_error_ratio();
   vdcu_torque_response_error_threshold_nm_ =
@@ -235,6 +245,12 @@ bool ControlDiagnosis::Init(const AlarmReportConfig& control_conf) {
 
   AINFO << "Control diagnosis thresholds, lateral_error_report_threshold_m: "
         << lateral_error_report_threshold_m_
+        << ", lateral_error_report_turn_threshold_m: "
+        << lateral_error_report_turn_threshold_m_
+        << ", lateral_error_report_turn_kappa_threshold: "
+        << lateral_error_report_turn_kappa_threshold_
+        << ", lateral_error_report_error_hold_ms: "
+        << lateral_error_report_error_hold_ms_
         << ", longitudinal_error_report_threshold_m: "
         << longitudinal_error_report_threshold_m_
         << ", heading_error_report_threshold_deg: "
@@ -259,6 +275,8 @@ bool ControlDiagnosis::Init(const AlarmReportConfig& control_conf) {
         << ehps_steering_response_delay_ms_
         << ", ehps_steering_response_error_ratio: "
         << ehps_steering_response_error_ratio_
+        << ", ehps_steering_response_error_min_speed_kph: "
+        << ehps_steering_response_error_min_speed_mps_ * 3.6
         << ", vdcu_torque_response_error_threshold_nm: "
         << vdcu_torque_response_error_threshold_nm_
         << ", vdcu_torque_response_error_hold_ms: "
@@ -274,8 +292,9 @@ bool ControlDiagnosis::Init(
   return Init(control_conf);
 }
 
+// zjc@20261114 Add log for control diagnosis
 bool ControlDiagnosis::Proc(const LocalView& local_view,
-                            const ControlCommand& control_command) {
+                            ControlCommand& control_command) {
   // Report non-planning-trajectory estop to fault diagnosis module.
   {
     const bool is_non_planning_estop =
@@ -316,6 +335,9 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
     ehps_steering_output_insufficient_risk_alarm_active_ = false;
     vdcu_drive_output_excessive_risk_alarm_active_ = false;
     vdcu_drive_output_insufficient_risk_alarm_active_ = false;
+    // zjc@20261112 Optimize the judgment logic for lateral_error_report
+    straight_road_lateral_error_risk_start_ms_ = 0.0;
+    turn_road_lateral_error_risk_start_ms_ = 0.0;
     brake_output_excessive_risk_start_ms_ = 0.0;
     brake_output_insufficient_risk_start_ms_ = 0.0;
     ehps_steering_output_excessive_risk_start_ms_ = 0.0;
@@ -326,20 +348,97 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
     return true;
   }
 
-  if (control_command.has_debug() &&
-      control_command.debug().has_mpc_sl_debug()) {
+  // zjc@20261114 Add log for control diagnosis
+  auto* vis_debug = control_command.mutable_visualization_debug();
+  nv_ptr_ = vis_debug->mutable_name_value1();
+
+  // zjc@20261112 Optimize the judgment logic for lateral_error_report
+  const double now_ms = pnc::Time::NowInMilliSeconds();
+  if (!control_command.has_debug() ||
+      !control_command.debug().has_mpc_sl_debug()) {
+    straight_road_lateral_error_risk_start_ms_ = 0.0;
+    turn_road_lateral_error_risk_start_ms_ = 0.0;
+    lateral_error_alarm_active_ = false;
+  } else {
     const auto& debug = control_command.debug().mpc_sl_debug();
-    if (lateral_error_report_threshold_m_ > 0.0 && debug.has_mpc_l_error()) {
+    if (!debug.has_mpc_l_error()) {
+      straight_road_lateral_error_risk_start_ms_ = 0.0;
+      turn_road_lateral_error_risk_start_ms_ = 0.0;
+      lateral_error_alarm_active_ = false;
+    } else {
       const double lateral_error = std::fabs(debug.mpc_l_error());
-      const bool has_lateral_error =
-          lateral_error > lateral_error_report_threshold_m_;
-      ReportAlarmOnStateChange(
-          has_lateral_error, kLateralErrorAlarmName,
-          BuildTrackingErrorMessage("Lateral", lateral_error,
+      if (debug.has_matched_position_point() && 
+          std::fabs(debug.matched_position_point().path_point().kappa()) > lateral_error_report_turn_kappa_threshold_) {
+        // 大曲率弯道
+        straight_road_lateral_error_risk_start_ms_ = 0.0;
+        if (lateral_error_report_turn_threshold_m_ > 0.0 &&
+            lateral_error_report_error_hold_ms_ > 0.0) {
+          const bool has_lateral_error = 
+                lateral_error > lateral_error_report_turn_threshold_m_;
+          if (has_lateral_error) {
+            if (turn_road_lateral_error_risk_start_ms_ <= 0.0) {
+              turn_road_lateral_error_risk_start_ms_ = now_ms;
+            }
+          } else {
+            turn_road_lateral_error_risk_start_ms_ = 0.0;
+          }
+          const bool turn_road_has_lateral_error =
+            has_lateral_error &&
+            (now_ms - turn_road_lateral_error_risk_start_ms_) >=
+              lateral_error_report_error_hold_ms_;
+          ReportAlarmOnStateChange(
+            turn_road_has_lateral_error, kLateralErrorAlarmName,
+            BuildTrackingErrorMessage("Turn Road Lateral", lateral_error,
+                                    lateral_error_report_turn_threshold_m_),
+            BuildTrackingRestoreMessage("Turn Road Lateral", lateral_error,
+                                      lateral_error_report_turn_threshold_m_),
+            &lateral_error_alarm_active_);
+          // zjc@20261114 Add log for control diagnosis
+          if(nv_ptr_ != nullptr) {
+            (*nv_ptr_)["diag_laterr_threshold"] = lateral_error_report_turn_threshold_m_;
+            (*nv_ptr_)["diag_laterr_hold_time"] = (now_ms - turn_road_lateral_error_risk_start_ms_) / 1000.0;
+            (*nv_ptr_)["diag_laterr_alarm_status"] = turn_road_has_lateral_error;
+          }
+          ADEBUG << "diag_laterr_threshold: " << lateral_error_report_turn_threshold_m_;
+          ADEBUG << "diag_laterr_hold_time: " << (now_ms - turn_road_lateral_error_risk_start_ms_) / 1000.0;
+          ADEBUG << "diag_laterr_alarm_status: " << turn_road_has_lateral_error;
+        }
+      } else {
+        // 无曲率参考时也按直道处理
+        turn_road_lateral_error_risk_start_ms_ = 0.0;
+        if (lateral_error_report_threshold_m_ > 0.0 &&
+            lateral_error_report_error_hold_ms_ > 0.0) {
+          const bool has_lateral_error =
+                lateral_error > lateral_error_report_threshold_m_;
+          if (has_lateral_error) {
+            if (straight_road_lateral_error_risk_start_ms_ <= 0.0) {
+              straight_road_lateral_error_risk_start_ms_ = now_ms;
+            }
+          } else {
+            straight_road_lateral_error_risk_start_ms_ = 0.0;
+          }
+          const bool straight_road_has_lateral_error =
+            has_lateral_error &&
+            (now_ms - straight_road_lateral_error_risk_start_ms_) >=
+              lateral_error_report_error_hold_ms_;
+          ReportAlarmOnStateChange(
+            straight_road_has_lateral_error, kLateralErrorAlarmName,
+            BuildTrackingErrorMessage("Straight Road Lateral", lateral_error,
                                     lateral_error_report_threshold_m_),
-          BuildTrackingRestoreMessage("Lateral", lateral_error,
+            BuildTrackingRestoreMessage("Straight Road Lateral", lateral_error,
                                       lateral_error_report_threshold_m_),
-          &lateral_error_alarm_active_);
+            &lateral_error_alarm_active_);
+          // zjc@20261114 Add log for control diagnosis
+          if(nv_ptr_ != nullptr) {
+            (*nv_ptr_)["diag_laterr_threshold"] = lateral_error_report_threshold_m_;
+            (*nv_ptr_)["diag_laterr_hold_time"] = (now_ms - straight_road_lateral_error_risk_start_ms_) / 1000.0;
+            (*nv_ptr_)["diag_laterr_alarm_status"] = straight_road_has_lateral_error;
+          }
+          ADEBUG << "diag_laterr_threshold: " << lateral_error_report_threshold_m_;
+          ADEBUG << "diag_laterr_hold_time: " << (now_ms - straight_road_lateral_error_risk_start_ms_) / 1000.0;
+          ADEBUG << "diag_laterr_alarm_status: " << straight_road_has_lateral_error;
+        }
+      }
     }
 
     if (longitudinal_error_report_threshold_m_ > 0.0 &&
@@ -388,8 +487,6 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
           &speed_error_alarm_active_);
     }
   }
-
-  const double now_ms = pnc::Time::NowInMilliSeconds();
 
   if (local_view.localization == nullptr ||
       !local_view.localization->has_linear_acceleration() ||
@@ -494,20 +591,34 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
       const double actual_steering_deg =
           local_view.chassis_info->steer_info().steer_angle_actual() * 57.3;
       // Compare delayed filtered request with current actual to tolerate EHPS lag.
+      // zjc@20261113 Optimize the judgment logic for ehps_steering_response_error
       const double ehps_steering_response_error_deg =
-          std::fabs(delayed_request_steering_deg) -
-          std::fabs(actual_steering_deg);
+            delayed_request_steering_deg - actual_steering_deg;
       const double ehps_steering_response_error_threshold_eff_deg = std::max(
-          {ehps_steering_response_error_threshold_deg_,
-           ehps_steering_response_error_ratio_ *
+          {ehps_steering_response_error_threshold_deg_,     // 30° 改为 50°
+           ehps_steering_response_error_ratio_ *            // 请求的20%
                std::fabs(delayed_request_steering_deg),
-           std::fabs(ehps_steering_request_rate_degps_)});
-      const bool has_ehps_steering_output_excessive_risk =
-          ehps_steering_response_error_deg >
-          ehps_steering_response_error_threshold_eff_deg;
-      const bool has_ehps_steering_output_insufficient_risk =
-          ehps_steering_response_error_deg <
-          -ehps_steering_response_error_threshold_eff_deg;
+           std::min(std::fabs(ehps_steering_request_rate_degps_), 100.0)     // 请求的角速度deg/s(转向延迟超过1s)，添加限制最大100
+          });
+      const bool enable_ehps_steering_response_error_check = 
+                pnc::TruckStateProvider::speed() > ehps_steering_response_error_min_speed_mps_;
+      bool has_ehps_steering_output_excessive_risk = false;
+      bool has_ehps_steering_output_insufficient_risk = false;
+      if (enable_ehps_steering_response_error_check && 
+          (std::fabs(ehps_steering_response_error_deg) > 
+            ehps_steering_response_error_threshold_eff_deg)) {
+        if ((delayed_request_steering_deg * actual_steering_deg > 0.0)  &&
+            (std::fabs(actual_steering_deg) > 
+             std::fabs(delayed_request_steering_deg))) {
+          has_ehps_steering_output_excessive_risk = true;
+        } else {
+          if (std::fabs(delayed_request_steering_deg) < 5.0) {
+            has_ehps_steering_output_excessive_risk = true;
+          } else {
+            has_ehps_steering_output_insufficient_risk = true;
+          }
+        }
+      }
 
       if (has_ehps_steering_output_excessive_risk) {
         if (ehps_steering_output_excessive_risk_start_ms_ <= 0.0) {
@@ -566,6 +677,26 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
               filtered_request_steering_deg,
               ehps_steering_request_rate_degps_),
           &ehps_steering_output_insufficient_risk_alarm_active_);
+      // zjc@20261114 Add log for control diagnosis
+      if(nv_ptr_ != nullptr) {
+        (*nv_ptr_)["diag_delayed_request_steering_deg"] = delayed_request_steering_deg;
+        (*nv_ptr_)["diag_ehps_steering_response_error_deg"] = ehps_steering_response_error_deg;
+        (*nv_ptr_)["diag_ehps_steering_response_error_threshold"] = 
+            ehps_steering_response_error_threshold_eff_deg;
+        (*nv_ptr_)["diag_ehps_excessive_hold_time"] = 
+            (now_ms - ehps_steering_output_excessive_risk_start_ms_) / 1000.0;
+        (*nv_ptr_)["diag_ehps_insufficient_hold_time"] = 
+            (now_ms - ehps_steering_output_insufficient_risk_start_ms_) / 1000.0;
+        (*nv_ptr_)["diag_ehps_excessive_alarm_active"] = report_ehps_steering_output_excessive_risk;
+        (*nv_ptr_)["diag_ehps_insufficient_alarm_active"] = report_ehps_steering_output_insufficient_risk;
+      }
+      ADEBUG << "diag_delayed_request_steering_deg: " << delayed_request_steering_deg;
+      ADEBUG << "diag_ehps_steering_response_error_deg: " << ehps_steering_response_error_deg;
+      ADEBUG << "diag_ehps_steering_response_error_threshold: " << ehps_steering_response_error_threshold_eff_deg;
+      ADEBUG << "diag_ehps_excessive_hold_time: " << (now_ms - ehps_steering_output_excessive_risk_start_ms_) / 1000.0;
+      ADEBUG << "diag_ehps_insufficient_hold_time: " << (now_ms - ehps_steering_output_insufficient_risk_start_ms_) / 1000.0;
+      ADEBUG << "diag_ehps_excessive_alarm_active: " << report_ehps_steering_output_excessive_risk;
+      ADEBUG << "diag_ehps_insufficient_alarm_active: " << report_ehps_steering_output_insufficient_risk;
     }
   }
 
