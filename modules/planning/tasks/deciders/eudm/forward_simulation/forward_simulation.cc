@@ -32,8 +32,6 @@ namespace planning{
 // platoon-moderate forward sim becomes an ego-only virtual obstacle for the conservative sim.
 DEFINE_bool(enable_platoon_collision_virtual_obstacle, true, "enable platoon moderate collision virtual obstacle");
 
-DEFINE_bool(enable_eudm_lc_steer_avoidance, true, "enable eudm lane-change side obstacle avoidance");
-
 namespace {
 // 卡车-挂车全局绑定表：trailer obst_id -> (leading_id, 成功帧计数)。 计数满 2 即永久绑定（同帧只计一次）； trailer 不在 frame->obstacles() 或 leading 不在 key_scenarios 关键障碍物中即删除。
 struct TruckTrailerPairBinding {
@@ -163,6 +161,19 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
   if (!ConstructFutures(frame)) {
     AERROR << "Construct Futures Failed.";
     return false;
+  }
+
+  all_sequences_platoon_ = true;
+  for (const auto& seq : frame->eudm_data()->action_sequences()) {
+    if (seq.dcp_actions_size() < 2 ||
+        seq.dcp_actions(1).lat_action() != EudmLatAction::PLATOON_FOLLOWING) {
+      all_sequences_platoon_ = false;
+      break;
+    }
+  }
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] all_sequences_platoon=" << all_sequences_platoon_
+          << " action_sequences=" << frame->eudm_data()->action_sequences_size();
   }
 
   // Compute ego's lateral position on the platoon leader reference line.
@@ -985,9 +996,10 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
     SortObstaclesOnEachLane();
   }
   int end_index = scenario->ego_trajectory_size() - 1;
-  // DCP 树只有 2 个动作序列且当前横向行为是 PLATOON_FOLLOWING 时，标记标志位，让 StrictSafetyCheck 内部忽略最后 0.5s 的碰撞。
-  bool skip_last_half_second = (frame->eudm_data()->action_sequences_size() <= 2 &&
-                                action.lat_action() == EudmLatAction::PLATOON_FOLLOWING);
+  // DCP 树中所有动作序列都是 platoon 行为且当前横向行为是 PLATOON_FOLLOWING 时，
+  // 置位让 StrictSafetyCheck 内部忽略最后 0.5s 的碰撞。
+  bool skip_last_half_second = all_sequences_platoon_ &&
+                               action.lat_action() == EudmLatAction::PLATOON_FOLLOWING;
   std::vector<SafetyCollisionHit> collision_hits;
   // Overlaps beyond a social vehicle's predicted path (extrapolated part) are not hard collisions.
   // The lead vehicle and obstacles without prediction are checked as before.
@@ -1205,8 +1217,7 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
   const double turn_radius = std::abs(kappa) > pnc::kMathEpsilon ? 1.0 / std::abs(kappa) : std::numeric_limits<double>::max();
   // Compute platoon_only flag and the side obstacle (target_obs) early, before the leading vehicle search.
   // Used by FindLeadVehicleOnLeaderRefLine to skip obstacles that are not actually in front of the ego.
-  bool platoon_only = FLAGS_enable_eudm_lc_steer_avoidance &&
-                      (frame->eudm_data()->action_sequences_size() <= 2) &&
+  bool platoon_only = all_sequences_platoon_ &&
                       (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING);
   std::string lc_avoid_target_id;
   if (platoon_only && !sharp_turn_active_ && turn_radius >= 100.0) {
@@ -2972,16 +2983,21 @@ bool ForwardSimulation::PropagateBorrowPathToCurrentFrame() {
 // borrow_path_）。
 bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
   // 差异 7：仅当 borrow_target_id_ 为空（无缓存目标）才做前提门控，已有缓存
-  // 目标车时跳过。以下任一不满足即判该序列无效：
-  //   1) platoon-moderate 队列本帧推演成功（有跟车结论，借道才有依据）；
-  //   2) 本帧规划起点 plannig_start_point_ 速度 <= 1 m/s（否则来不及完成借道）。
+  // 目标车时跳过。
   if (borrow_target_id_.empty()) {
-    // 前提门控合并：moderate 未推演成功 或 自车起点速度过高，均判该序列无效。
-    if (!platoon_moderate_ok_ || plannig_start_point_.v() > 1.0) {
+    // 前提门控合并，任一不满足即判该序列无效：
+    //   1) platoon-moderate 队列本帧推演成功（有跟车结论，借道才有依据）；
+    //   2) 自车规划起点速度 <= 1 m/s（否则来不及完成借道）；
+    //   3) DCP 树中存在非 platoon 的横向备选（即允许横向决策）。DCP 树全是
+    //      platoon 序列时说明是纯编队跟车场景，静止障碍应由领航车绕行、自车
+    //      跟随，禁止借道。
+    if (!platoon_moderate_ok_ || plannig_start_point_.v() > 1.0 ||
+        all_sequences_platoon_) {
       if (FLAGS_enable_eudm_debug_print) {
         AINFO << "[EUDM/ForwardSim] PrepareBorrowTargetAndPath: reject borrow, "
               << "reason=premise_gate platoon_moderate_ok=" << platoon_moderate_ok_
-              << " v=" << plannig_start_point_.v();
+              << " v=" << plannig_start_point_.v()
+              << " all_sequences_platoon=" << all_sequences_platoon_;
       }
       borrow_target_ = nullptr;
       borrow_target_id_.clear();
