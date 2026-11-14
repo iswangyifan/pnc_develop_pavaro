@@ -155,6 +155,11 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
     obs_is_static_[frame_obst->id()] = frame_obst->is_static();
   }
 
+  // 队列一致性状态每帧清零：moderate 未在本帧推演成功前，borrow 的目标一致性
+  // 校验不生效（否则会用到上一帧的残留值）。
+  platoon_moderate_leading_id_.clear();
+  platoon_moderate_ok_ = false;
+
   if (!ConstructFutures(frame)) {
     AERROR << "Construct Futures Failed.";
     return false;
@@ -193,15 +198,15 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
 
   // 队列推演成功标志（均默认 false，仅对应队列 SimulateOneFuture 成功后置
   // true；任一成功即说明已有可用方案，lanekeeping 的 conservative/aggressive
-  // 队列不再推演，见 Phase 2）。
-  bool platoon_moderate_ok = false;
+  // 队列不再推演，见 Phase 2）。platoon-moderate 的成功标志用成员
+  // platoon_moderate_ok_（每帧在本函数开头清零），供 borrow 门控跨函数读取。
   bool lanekeeping_moderate_ok = false;
   bool platoon_borrow_ok = false;
   auto simulate_future = [&](Future* const future) {
     const double t_future_start = pnc::Time::WallNowInSeconds();
     if (SimulateOneFuture(frame, future)) {
       if (IsLatLonSequence(future->action_sequence(), EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::MODERATE)) {
-        platoon_moderate_ok = true;
+        platoon_moderate_ok_ = true;
       } else if (IsLatLonSequence(future->action_sequence(), EudmLatAction::LANE_KEEPING, EudmLonAction::MODERATE)) {
         lanekeeping_moderate_ok = true;
       } else if (IsLatLonSequence(future->action_sequence(), EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::BORROW)) {
@@ -215,7 +220,7 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
 
   if (FLAGS_enable_platoon_collision_virtual_obstacle) {
     // Phase 1: simulate the platoon-moderate action sequence first so a collision it hits can be recorded. 是否推演成功由
-    // simulate_future 里的 platoon_moderate_ok / lanekeeping_moderate_ok / platoon_borrow_ok 统一记录。
+    // simulate_future 里的 platoon_moderate_ok_ / lanekeeping_moderate_ok / platoon_borrow_ok 统一记录。
     for (auto& future : futures_) {
       if (IsLatLonSequence(future.action_sequence(), EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::MODERATE)) {
         simulate_future(&future);
@@ -239,7 +244,7 @@ bool ForwardSimulation::ClosedLoopSimulate(Frame* const frame) {
       // platoon-moderate / lanekeeping-moderate / platoon-borrow 任一队列推演成功时，
       // 跟车/保持车道/借道方案已可用，lanekeeping 的 conservative/aggressive 队列不再
       // 推演；置成 inf 让下面按 cost 收集 simulated_futures 的循环直接把它剔除。
-      if ((platoon_moderate_ok || lanekeeping_moderate_ok || platoon_borrow_ok) &&
+      if ((platoon_moderate_ok_ || lanekeeping_moderate_ok || platoon_borrow_ok) &&
           (IsLatLonSequence(future.action_sequence(), EudmLatAction::LANE_KEEPING, EudmLonAction::CONSERVATIVE) ||
            IsLatLonSequence(future.action_sequence(), EudmLatAction::LANE_KEEPING, EudmLonAction::AGGRESSIVE))) {
         future.set_cost(std::numeric_limits<double>::infinity());
@@ -479,10 +484,13 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame, EudmScenario* con
     pp->set_x(init_x);
     pp->set_y(init_y);
     // 感知 heading 存在 180° 歧义（小目标朝向翻转/倒行等）：用 pred_traj 前两个点的位置差分推初始航向
-    // （同 PurePursuit 由点序取横向基准的做法），与感知 heading 相差 >60° 时改用预测推得航向。
+    // （同 PurePursuit 由点序取横向基准的做法），与感知 heading 相差 >50° 时改用预测推得航向。
     // 前两点间距 <0.5m 视为方向不可信（静止退化预测的重复点），维持感知 heading。
+    // 静止目标不进此逻辑：其预测轨迹多为退化重复点，由位置差分推航向不可信。
     double init_theta = perception_obst.heading();
-    if (pred_traj.size() >= 2) {
+    const auto static_it = obs_is_static_.find(obst->id());
+    const bool obst_is_static = (static_it != obs_is_static_.end() && static_it->second);
+    if (!obst_is_static && pred_traj.size() >= 2) {
       const auto& pred_p0 = pred_traj[0].path_point();
       const auto& pred_p1 = pred_traj[1].path_point();
       const double pred_dx = pred_p1.x() - pred_p0.x();
@@ -959,6 +967,14 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
                                      gap_rear_id, gap_target_lane_id, gap_pressure, &ego_leading_id,
                                      &ego_second_leading_id);
       if (!ego_step_ok) return false;
+      // 记录本 future 第一步（动作层 1 的第 0 步）算出的前车目标。
+      // 只记录 platoon-moderate 队列：该队列的动作层 1..N-1 均为
+      // PLATOON_FOLLOWING/MODERATE，层 0（正在执行的动作）不在本循环内。
+      if (action_layer == 1 && i == 0 &&
+          action.lat_action() == EudmLatAction::PLATOON_FOLLOWING &&
+          action.lon_action() == EudmLonAction::MODERATE) {
+        platoon_moderate_leading_id_ = ego_leading_id;
+      }
       if (!OtherAgentsForwardSimOneStep(dt_steps[i], frame, scenario, ego_leading_id, gap_rear_id,
                                         ego_second_leading_id)) {
           if (FLAGS_enable_eudm_debug_print) { ADEBUG << "other agents forward simulation one step failed"; }
@@ -980,6 +996,23 @@ bool ForwardSimulation::PropagateOneAction(std::vector<double>& dt_steps, Frame*
     for (const auto& obs : group.second) {
       if (!obs.is_ego && !obs.is_lead_vehicle && obs.pred_path_length > 0.0) {
         pred_path_lengths[obs.obst_id] = obs.pred_path_length;
+      }
+    }
+  }
+  // 挂车与车头刚性连接、速度一致：挂车自身预测常缺尾或偏短，配对(车头-挂车)时改用配对车头的预测长度。
+  for (const auto& group : obstacle_groups_) {
+    for (const auto& obs : group.second) {
+      if (!obs.is_truck_trailer_pair || obs.truck_trailer_leading_id.empty()) continue;
+      for (const auto& lead_group : obstacle_groups_) {
+        bool replaced = false;
+        for (const auto& lead : lead_group.second) {
+          if (lead.obst_id == obs.truck_trailer_leading_id && lead.pred_path_length > 0.0) {
+            pred_path_lengths[obs.obst_id] = lead.pred_path_length;
+            replaced = true;
+            break;
+          }
+        }
+        if (replaced) break;
       }
     }
   }
@@ -2291,6 +2324,20 @@ bool ForwardSimulation::ConfirmBorrowTargetVehicle(
           << " nearest_id=" << (nearest != nullptr ? nearest->obst_id : "none")
           << " front_dist=" << min_front_dist;
   }
+  // 与 platoon-moderate 队列第一步选出的前车目标不一致时拒掉 borrow：
+  // moderate 已推演成功说明"该跟谁"已有结论，borrow 不应绕另一辆车。
+  // moderate 未在本帧成功推演（platoon_moderate_ok_ 为 false，含未启用
+  // 虚拟障碍 Phase 1、borrow 先于 moderate 推演的情形）时不生效。
+  if (found && nearest != nullptr && platoon_moderate_ok_ &&
+      !platoon_moderate_leading_id_.empty() &&
+      nearest->obst_id != platoon_moderate_leading_id_) {
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/ForwardSim] ConfirmBorrowTargetVehicle: reject, "
+            << "reason=borrow_target_mismatch borrow_target=" << nearest->obst_id
+            << " platoon_moderate_leading=" << platoon_moderate_leading_id_;
+    }
+    return false;
+  }
   if (borrow_target != nullptr) {
     *borrow_target = nearest;
   }
@@ -2924,18 +2971,41 @@ bool ForwardSimulation::PropagateBorrowPathToCurrentFrame() {
 // false 并清零 borrow_target_/borrow_target_id_（差异 11 拒绝时同时清空
 // borrow_path_）。
 bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
-  // 差异 7：仅当 borrow_target_id_ 为空（无缓存目标）才做速度门控判断，
-  // 已有缓存目标车时跳过。本帧规划起点 plannig_start_point_ 的速度高于
-  // 3 m/s 时，自车速度不足以完成借道，该序列无效，直接返回 false。
+  // 差异 7：仅当 borrow_target_id_ 为空（无缓存目标）才做前提门控，已有缓存
+  // 目标车时跳过。以下任一不满足即判该序列无效：
+  //   1) platoon-moderate 队列本帧推演成功（有跟车结论，借道才有依据）；
+  //   2) 本帧规划起点 plannig_start_point_ 速度 <= 1 m/s（否则来不及完成借道）。
   if (borrow_target_id_.empty()) {
-    if (plannig_start_point_.v() > 3.0) {
+    // 前提门控合并：moderate 未推演成功 或 自车起点速度过高，均判该序列无效。
+    if (!platoon_moderate_ok_ || plannig_start_point_.v() > 1.0) {
       if (FLAGS_enable_eudm_debug_print) {
         AINFO << "[EUDM/ForwardSim] PrepareBorrowTargetAndPath: reject borrow, "
-              << "reason=v_gate, v=" << plannig_start_point_.v();
+              << "reason=premise_gate platoon_moderate_ok=" << platoon_moderate_ok_
+              << " v=" << plannig_start_point_.v();
       }
       borrow_target_ = nullptr;
       borrow_target_id_.clear();
       return false;
+    }
+    // 自车起始点与领航车航向差 >45°：二者不在同一行驶方向（对向、掉头或定位
+    // 异常），此时按静止车绕行没有意义，直接判该序列无效。
+    if (LeadVehicle::Instance()->is_valided()) {
+      const double ego_heading = plannig_start_point_.path_point().theta();
+      const double lead_heading =
+          LeadVehicle::Instance()->current_path_point().theta();
+      const double heading_diff =
+          std::fabs(pnc::NormalizeAngle(ego_heading - lead_heading));
+      if (heading_diff > 45.0 * M_PI / 180.0) {
+        if (FLAGS_enable_eudm_debug_print) {
+          AINFO << "[EUDM/ForwardSim] PrepareBorrowTargetAndPath: reject borrow, "
+                << "reason=lead_heading_diff ego_heading=" << ego_heading
+                << " lead_heading=" << lead_heading
+                << " diff_deg=" << heading_diff * 180.0 / M_PI;
+        }
+        borrow_target_ = nullptr;
+        borrow_target_id_.clear();
+        return false;
+      }
     }
   }
   // 缓存刷新：本函数每 scenario 在 PrepareSimScenario 重建 obstacle_groups_

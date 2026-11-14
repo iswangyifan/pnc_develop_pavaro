@@ -906,9 +906,15 @@ bool LaneFollowKeyScenarios::GetPlatoonFollowScenariosByLeaderRefLine(
       continue;
     }
 
+    // van(ST_TRAILER 挂车头)车宽更大，横向筛选边界放宽到 ±4.5m
+    const bool is_van =
+        obstacle->perception_obstacle().sub_type() == pnc::PerceptionObstacle::ST_TRAILER;
+    const double obs_l_min = is_van ? -4.5 : l_min;
+    const double obs_l_max = is_van ? 4.5 : l_max;
+
     // Check if current position is within s/l range
     bool in_range = (obs_sl.s() >= s_min && obs_sl.s() <= s_max &&
-                     obs_sl.l() >= l_min && obs_sl.l() <= l_max);
+                     obs_sl.l() >= obs_l_min && obs_sl.l() <= obs_l_max);
 
     // Check if prediction trajectory intersects with leader's ref line ahead of ego
     bool pred_intersects = false;
