@@ -79,6 +79,10 @@ class SteerAngleOptimizer : public Task {
   // 当前控制指令请求的方向盘角度与实际方向盘角度的差值（方向盘deg）
   double real_steering_angle_error_ = 0.0;
 
+  // zjc@20261105 Steering rate limit during emergency braking
+  int cmd_emergency_braking_cnt_ = 0;
+  int aeb_emergency_braking_cnt_ = 0;
+
 };
 
 }  // namespace control
