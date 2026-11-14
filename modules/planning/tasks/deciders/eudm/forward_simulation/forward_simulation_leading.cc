@@ -1065,8 +1065,8 @@ bool ForwardSimulation::FindLeadVehicleOnBorrowPath(
 
   double min_longi_dist = std::numeric_limits<double>::max();
   bool found = false;
-  // 领航车必为前车：单独记录，最终优先于其它一切车辆（[FindLeadVehicleOnBorrowPath]
-  // 的其余筛选只保证领航车不被排除，距离竞争仍可能被更近社会车盖过）。
+  // 领航车单独记录，仅在没有任何其它前车时兜底（[FindLeadVehicleOnBorrowPath]
+  // 的其余筛选只保证领航车不被排除）。
   bool found_lead = false;
   double lead_min_longi_dist = std::numeric_limits<double>::max();
   std::string lead_id;
@@ -1132,8 +1132,10 @@ bool ForwardSimulation::FindLeadVehicleOnBorrowPath(
     }
   }
 
-  // 存在领航车时前车直接取领航车，覆盖更近的社会车辆候选。
-  if (found_lead) {
+  // 领航车只作兜底：未找到其它前车时才用它。领航车沿借道路径的投影距离可能远在
+  // 数十米外（自车借道期间本就偏离领航车道），若无条件覆盖，会忽略物理压在借道
+  // 路径上的更近障碍（如静止车），导致对该障碍完全不减速。
+  if (found_lead && !found) {
     leading_vehicle->first = lead_id;
     leading_vehicle->second = lead_lon_state;
     found = true;
@@ -1143,7 +1145,7 @@ bool ForwardSimulation::FindLeadVehicleOnBorrowPath(
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] FindLeadVehicleOnBorrowPath: found obst="
       << leading_vehicle->first << " dist=" << leading_vehicle->second(0)
-      << (found_lead ? " reason=lead_vehicle_forced" : "");
+      << (leading_vehicle->first == lead_id ? " reason=lead_vehicle_fallback" : "");
     }
   } else {
     if (FLAGS_enable_eudm_debug_print) {
