@@ -713,6 +713,14 @@ void PlanningMonitorTask::FillRoadDepartureDebug(
   debug->narrow_clearance_valid = reported.narrow_corridor_clearance_valid;
   debug->narrow_left_room_m = reported.narrow_left_room_m;
   debug->narrow_right_room_m = reported.narrow_right_room_m;
+  const auto& lane_quality_world = frame->world_model();
+  debug->lane_quality_gate_enabled =
+      road_departure_config.road_departure_lane_quality_untrust_enabled;
+  debug->lane_quality_untrusted =
+      debug->lane_quality_gate_enabled &&
+      lane_quality_world.lane_marking_quality_invalid;
+  debug->lane_mark_count = lane_quality_world.lane_mark_count;
+  debug->lane_mark_invalid_count = lane_quality_world.lane_mark_invalid_count;
   // Planning-trajectory cross-check
   debug->plan_cross_check_enabled =
       road_departure_config.road_departure_plan_cross_check_enabled;
@@ -1133,6 +1141,22 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   // the corridor opens again. Freespace and OCC-guardrail hits are never part of
   // this: a hard obstacle next to the body still alarms and still brakes.
   if (reported.narrow_corridor_no_escape) {
+    road_departure_hold_.Reset();
+    return true;
+  }
+  // Planning already refuses to build an EM road boundary when the ego lane
+  // marking quality is invalid, because the boundary polyline and the lane
+  // marks come from the same perception. safety_guardian used to ingest that
+  // boundary unconditionally, so ELK armed on an edge planning had discarded.
+  // Any lane_mark reporting MARKING_INVALID makes the whole boundary unusable
+  // this frame: drop the departure outright (no alarm, no evidence, no ELKA, no
+  // observer upgrade), including the freespace and OCC-guardrail channels,
+  // which the narrow-corridor gate deliberately exempts. Both the consecutive
+  // counter and the min-alarm hold are cleared so a stale hit cannot re-arm
+  // once the quality recovers; the debug block above keeps the counts.
+  if (config.road_departure_lane_quality_untrust_enabled &&
+      world_model.lane_marking_quality_invalid) {
+    road_departure_check_.Reset();
     road_departure_hold_.Reset();
     return true;
   }

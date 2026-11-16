@@ -2503,6 +2503,161 @@ void TestRoadDepartureNarrowCorridorSuppressesRoadDeparture() {
                              RiskSeverity::CRITICAL);
 }
 
+void TestRoadDepartureLaneQualitySuppressesRoadDeparture() {
+  auto make_config = []() {
+    auto config = MakePlanningMonitorConfig();
+    config.planning_monitor.road_departure_consecutive_frames = 1;
+    config.planning_monitor.road_departure_upgrade_enabled = true;
+    config.elka.prediction_imminent_ttc_sec = 1.7;
+    config.elka.prediction_critical_ttc_sec = 0.8;
+    return config;
+  };
+  // A 3.0/-3.0 corridor leaves 1.7 m per side, so the narrow-corridor rule
+  // cannot explain a suppression here. The predicted corner at 2.9 sits 0.1 m
+  // inside the left edge, within the 0.15 m upgrade band, at a TTC of 0.5 s.
+  auto fill_predicted_hit = [](Frame* frame) {
+    AddRoadBoundary(3.0, frame);
+    AddRoadBoundary(-3.0, frame);
+    auto& yaw = frame->mutable_ego_model()->yaw_rate_predicted_trajectory;
+    yaw.trajectory_valid = true;
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = 0.5;
+    sample.tractor_polygon = {{1.0, 2.9}};
+    yaw.trajectory_samples.push_back(sample);
+  };
+  auto fill_quality = [](bool invalid, Frame* frame) {
+    auto* world_model = frame->mutable_world_model();
+    world_model->lane_marking_quality_invalid = invalid;
+    world_model->lane_mark_count = 8;
+    world_model->lane_mark_invalid_count = invalid ? 8 : 0;
+  };
+  auto expect_suppressed = [](const Frame& frame, const std::string& label) {
+    ExpectTrue(!RoadDepartureActive(frame), label + ": alarm suppressed");
+    ExpectTrue(frame.primary_driver_model().issues.empty(),
+               label + ": issue suppressed");
+    for (const auto& evidence :
+         frame.safety_codriver_model().risk_ledger.evidences()) {
+      ExpectTrue(evidence.type != RiskType::EGO_ROAD_DEPARTURE,
+                 label + ": evidence suppressed");
+    }
+  };
+
+  // Every channel is dropped, including the hard-obstacle ones: the boundary
+  // geometry as a whole is unusable when a lane mark reports quality 0.
+  const struct {
+    int channel;  // 0 predicted lane, 1 current body, 2 freespace, 3 occ
+    const char* what;
+  } channels[] = {
+      {0, "predicted lane boundary"},
+      {1, "current body over the edge"},
+      {2, "freespace"},
+      {3, "occ guardrail"},
+  };
+  for (const auto& channel : channels) {
+    for (bool invalid : {false, true}) {
+      PlanningMonitorTask task(MakeInjector(make_config()));
+      GuardianOutput output;
+      auto frame = MakeFrame(1, 1.0);
+      if (channel.channel == 0) {
+        fill_predicted_hit(&frame);
+      } else if (channel.channel == 1) {
+        AddRoadBoundary(1.2, &frame);
+      } else if (channel.channel == 2) {
+        AddFreespaceRoad(1.0, -4.0, &frame);
+      } else {
+        AddOccGuardrail(1.2, &frame);
+      }
+      fill_quality(invalid, &frame);
+      const std::string label =
+          std::string(channel.what) + (invalid ? " invalid" : " valid");
+      ExpectTrue(task.Execute(&frame, &output), label + ": frame executes");
+      if (invalid) {
+        expect_suppressed(frame, label);
+        const auto& debug = frame.road_departure_debug();
+        ExpectTrue(debug.lane_quality_gate_enabled &&
+                       debug.lane_quality_untrusted,
+                   label + ": debug suppression markers");
+        ExpectTrue(debug.lane_mark_count == 8 &&
+                       debug.lane_mark_invalid_count == 8,
+                   label + ": debug quality counts");
+      } else {
+        ExpectTrue(RoadDepartureActive(frame), label + ": alarm kept");
+        ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE",
+                                   channel.channel == 0
+                                       ? RiskSeverity::CRITICAL
+                                       : RiskSeverity::WARNING);
+        ExpectTrue(!frame.road_departure_debug().lane_quality_untrusted,
+                   label + ": valid quality is not marked untrusted");
+      }
+    }
+  }
+
+  // The gate is a config switch: off must reproduce the legacy escalation.
+  {
+    auto config = make_config();
+    config.planning_monitor.road_departure_lane_quality_untrust_enabled = false;
+    PlanningMonitorTask task(MakeInjector(config));
+    GuardianOutput output;
+    auto frame = MakeFrame(1, 1.0);
+    fill_predicted_hit(&frame);
+    fill_quality(true, &frame);
+    ExpectTrue(task.Execute(&frame, &output), "gate off: frame executes");
+    ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE",
+                               RiskSeverity::CRITICAL);
+    const auto& debug = frame.road_departure_debug();
+    ExpectTrue(!debug.lane_quality_gate_enabled &&
+                   !debug.lane_quality_untrusted,
+               "gate off: debug stays legacy");
+  }
+
+  // A suppressed frame must not leave a held payload behind, or the next quiet
+  // frame would replay a real predicted TTC and re-arm ELKA.
+  {
+    auto config = make_config();
+    config.risk.min_alarm_hold_sec = 1.0;
+    PlanningMonitorTask task(MakeInjector(config));
+    GuardianOutput output;
+    auto hit = MakeFrame(1, 1.0);
+    fill_predicted_hit(&hit);
+    fill_quality(false, &hit);
+    ExpectTrue(task.Execute(&hit, &output), "hold: hit frame executes");
+    ExpectTrue(RoadDepartureActive(hit), "hold: hit frame alarms");
+
+    auto suppressed = MakeFrame(2, 1.1);
+    fill_predicted_hit(&suppressed);
+    fill_quality(true, &suppressed);
+    ExpectTrue(task.Execute(&suppressed, &output),
+               "hold: suppressed frame executes");
+    expect_suppressed(suppressed, "hold");
+
+    auto quiet = MakeFrame(3, 1.2);
+    fill_quality(false, &quiet);
+    ExpectTrue(task.Execute(&quiet, &output), "hold: quiet frame executes");
+    ExpectTrue(!RoadDepartureActive(quiet),
+               "hold: a cleared hold cannot resurrect the alarm");
+  }
+
+  // Suppressed frames do not count towards the consecutive-frame gate: once
+  // quality recovers, the departure has to confirm from scratch.
+  {
+    auto config = make_config();
+    config.planning_monitor.road_departure_consecutive_frames = 3;
+    PlanningMonitorTask task(MakeInjector(config));
+    GuardianOutput output;
+    const bool invalid[] = {true, true, false, false, false};
+    const bool expected_alarm[] = {false, false, false, false, true};
+    for (int i = 0; i < 5; ++i) {
+      auto frame = MakeFrame(i + 1, 1.0 + 0.1 * i);
+      fill_predicted_hit(&frame);
+      fill_quality(invalid[i], &frame);
+      ExpectTrue(task.Execute(&frame, &output), "recovery: frame executes");
+      ExpectTrue(RoadDepartureActive(frame) == expected_alarm[i],
+                 "recovery frame " + std::to_string(i + 1) +
+                     ": consecutive gate restarts after suppression");
+    }
+  }
+}
+
 }  // namespace safety_guardian
 }  // namespace deepway
 
@@ -2564,6 +2719,7 @@ int main() {
   deepway::safety_guardian::TestRoadDeparturePlanHugSurvivesMinAlarmHold();
   deepway::safety_guardian::TestRoadDepartureHoldDropsBelowMinSpeed();
   deepway::safety_guardian::TestRoadDepartureNarrowCorridorSuppressesRoadDeparture();
+  deepway::safety_guardian::TestRoadDepartureLaneQualitySuppressesRoadDeparture();
 
   if (deepway::safety_guardian::g_failures != 0) {
     std::cerr << deepway::safety_guardian::g_failures
