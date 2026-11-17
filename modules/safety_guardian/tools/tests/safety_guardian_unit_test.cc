@@ -1217,7 +1217,10 @@ void TestPlanningRiskTaskUsesPrimaryDriverModel() {
 
   InputSnapshot input;
   FillStraightPlanningTrajectory(&input, 0.0);
-  // Non-monotonic relative_time → C geometry channel.
+  input.chassis.received = true;
+  input.chassis.last_receive_time_sec = 10.0;
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
+  // Non-monotonic relative_time → B geometry channel.
   input.planning_snapshot.trajectory_points[1].relative_time = -0.05;
 
   Frame frame;
@@ -1274,6 +1277,36 @@ void TestTrajectorySanityInputSkipsOutsideHnpControl() {
              "A must not light outside HNP_CONTROL");
   ExpectTrue(!frame.trajectory_sanity_debug().input.channel.evaluated,
              "A should not evaluate outside HNP_CONTROL");
+  ExpectTrue(frame.trajectory_sanity_debug().input.channel.info ==
+                 "skip_non_hnp_control",
+             "A should skip outside HNP_CONTROL");
+  ExpectTrue(!frame.trajectory_sanity_debug().geometry.channel.evaluated,
+             "B should not evaluate outside HNP_CONTROL");
+  ExpectTrue(frame.trajectory_sanity_debug().geometry.channel.info ==
+                 "skip_non_hnp_control",
+             "B should skip outside HNP_CONTROL");
+
+  // Bad geometry still must not light B outside HNP_CONTROL.
+  FillStraightPlanningTrajectory(&input, 0.0);
+  input.chassis.received = true;
+  input.chassis.last_receive_time_sec = 10.0;
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(1);
+  input.planning_snapshot.trajectory_points.clear();
+  Frame geom_frame;
+  geom_frame.Init(2, 10.0, input);
+  GuardianOutput geom_output;
+  PrimaryDriverModelTask primary_driver_task(injector);
+  ExpectTrue(primary_driver_task.Execute(&geom_frame, &geom_output),
+             "PrimaryDriverModelTask outside HNP for empty geometry");
+  ExpectTrue(task.Execute(&geom_frame, &geom_output),
+             "sanity empty geometry outside HNP Execute");
+  ExpectTrue(
+      !geom_frame.safety_codriver_model().alarms.trajectory_sanity_warn.active,
+      "B must not light outside HNP_CONTROL");
+  ExpectTrue(!geom_frame.trajectory_sanity_debug().geometry.channel.evaluated,
+             "B stays unevaluated for empty trajectory outside HNP_CONTROL");
+  ExpectTrue(!geom_frame.trajectory_sanity_debug().geometry.channel.triggered,
+             "B must not trigger outside HNP_CONTROL");
 }
 
 void TestTrajectorySanityInputConsecutiveFramesAndGrace() {
