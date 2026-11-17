@@ -257,9 +257,12 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
   }
   debug->input.miss_streak = input_miss_streak_;
 
-  // --- B: geometry (only when planning behavior exists) ---
+  // --- B: geometry (HNP_CONTROL only, and only when planning behavior exists) ---
   debug->geometry.channel.enabled = true;
-  if (!primary_driver->HasPlanningBehavior()) {
+  if (!hnp_control) {
+    debug->geometry.channel.evaluated = false;
+    debug->geometry.channel.info = "skip_non_hnp_control";
+  } else if (!primary_driver->HasPlanningBehavior()) {
     debug->geometry.channel.evaluated = false;
     debug->geometry.channel.info = "no_planning_behavior";
   } else {

@@ -359,7 +359,8 @@ struct EgoGeometryConfig {
 struct PlanningTrajectorySanityConfig {
   bool enabled = true;
   double topic_timeout_sec = 1.0;
-  // A: only evaluate input in HNP_CONTROL; skip for this long after enter.
+  // A and B evaluate only in HNP_CONTROL (hnp_work_status == 3).
+  // A: skip for this long after enter.
   double input_hnp_control_grace_sec = 3.0;
   // A: consecutive miss frames before lighting trajectory_sanity_warn.
   std::size_t input_missing_consecutive_frames = 2;
