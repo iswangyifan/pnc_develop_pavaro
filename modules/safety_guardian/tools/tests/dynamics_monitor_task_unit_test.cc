@@ -573,12 +573,16 @@ void FillChassisForInsufficientBraking(Frame* frame, double ebs_mass_kg,
 
 InputSnapshot MakeControlInput(double control_mass_kg,
                                bool decelerate_valid = false,
-                               double decelerate_mps2 = 0.0) {
+                               double decelerate_mps2 = 0.0,
+                               int hnp_work_status = 3) {
   InputSnapshot input;
   input.control_snapshot.has_message = true;
   input.control_snapshot.vehicle_mass_kg = control_mass_kg;
   input.control_snapshot.decelerate_isvalid = decelerate_valid;
   input.control_snapshot.decelerate = decelerate_mps2;
+  // Insufficient braking evaluates only in HNP_CONTROL.
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(
+      hnp_work_status);
   return input;
 }
 
@@ -851,6 +855,26 @@ void TestInsufficientBrakingEbsFault() {
   ExpectInsufficientReasonContains(frame, "ebs_fault");
 }
 
+void TestInsufficientBrakingRequiresHnpControl() {
+  auto config = MakeDynamicsConfig();
+  config.dynamics_monitor.insufficient_braking_enabled = true;
+  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 600.0;
+
+  DynamicsMonitorTask task(MakeInjector(config));
+  GuardianOutput output;
+  // Same ebs_fault stimulus, but HNP_READY (2) — must not evaluate.
+  const auto input = MakeControlInput(20000.0, false, 0.0, 2);
+
+  auto frame = MakeFrame(1, 0.0, input);
+  FillChassisForInsufficientBraking(&frame, 20000.0, 0.0, true);
+  ExpectTrue(task.Execute(&frame, &output), "non-hnp ebs fault");
+  ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
+             "insufficient braking must require IsHnpControl");
+  ExpectTrue(frame.dynamics_monitor_debug().braking.info.find(
+                 "skip=non_hnp_control") != std::string::npos,
+             "info should mark skip=non_hnp_control");
+}
+
 void TestInsufficientBrakingRecordsModelIssue() {
   TestInsufficientBrakingMassDiffExceeds();
 }
@@ -1037,6 +1061,7 @@ int main() {
   deepway::safety_guardian::TestInsufficientBrakingTrackingGraceSuppresses();
   deepway::safety_guardian::TestInsufficientBrakingTrackingGraceThenAlerts();
   deepway::safety_guardian::TestInsufficientBrakingEbsFault();
+  deepway::safety_guardian::TestInsufficientBrakingRequiresHnpControl();
   deepway::safety_guardian::TestDynamicsIssueHoldKeepsIssueForTwoSeconds();
   deepway::safety_guardian::TestMinAlarmHoldAndAlarmOutputHold();
   deepway::safety_guardian::TestBrakePrefillFollowsHeldAlarms();

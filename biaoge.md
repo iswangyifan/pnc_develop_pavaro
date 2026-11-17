@@ -5,7 +5,7 @@
 | severity | WARNING | WARNING | WARNING | WARNING | IMMINENT | IMMINENT | IMMINENT |
 | 横穿/纵拉否决 | | | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s |
 | 区域 | 高危带 | 高危带 | 宽侧带 | 高危带 | 高危带 | 宽侧带 | 宽侧 或 高危 |
-| 纵向 | 目标后杠 < 自车前杠；<br>尖端不累计 | 目标后杠 < 自车前杠；<br>尖端不累计 | | | | 目标前端 > 自车最后端 | 目标前端 > 自车最后端 |
+| 纵向 | 目标后杠 < 自车前杠；<br>尖端不累计 | 目标后杠 < 自车前杠；<br>尖端不累计 | | | 默认：目标前端 > 牵引车后杠；<br>`InferPathLaneChangeSide≠none` 时：> 自车最后端（含挂） | 同 D-IMM | 同 D-IMM |
 | 净空口径 | CurrentOverlapGap<br>（切片 ContourGap） | CurrentOverlapGap<br>（切片 ContourGap） | | CurrentOverlapGap<br>（切片 ContourGap） | CurrentOverlapGap<br>（切片 ContourGap） | SideGapM | SideGapM |
 | 间隙 | ContourGap ∈ [0, presence_max_gap_m=1.5] | ContourGap ∈ [0, presence_max_gap_m=1.5] | | ContourGap ∈ [0, warning_gap_m=0.7]；<br>可含同宽前向走廊 high_risk_front_extend_m（现网 7 m） | 只比车身 ContourGap ∈ [0, 0.50]；不含前向走廊 | SideGapM < warning_gap_m=0.7 | SideGapM < 1.5 |
 | TTC | | | ttc_lat ≤ 3.0<br>（(gap−0.1)/v_close；Frenet SL_l_dot）；<br>静止目标横向速度按 0 | | | 侧碰 L/FL/RL 或 R/FR/RR；<br>碰撞 TTC < 上限：基线 0.8；未过前杠 min(0.6,0.8)；已过前杠且航向弱内收 min(0.5,0.8)；侵入 front_driving 可放到 2.0（只放宽） | 侧碰；碰撞 TTC < 2.0 |
@@ -39,6 +39,8 @@
 | 位置 | 判据 | 成立 | 不成立 | 现网 |
 |---|---|---|---|---|
 | 运行门禁 `require_hnp_ready_to_run` | `IsHnpStatusReady` | 报警和控制都发 | 流水线照跑；压报警和控制，原因 `hnp_not_ready` | true |
+| 制动力不足 | `IsHnpControl` | 可评 tracking / ebs_fault / mass_diff | 不评，`skip=non_hnp_control`；清累计与 hold | 开 |
+| 画龙 Type A | `HnpControlGraceGate`：`IsHnpControl` + `input_hnp_control_grace_sec`（3 s） | 可报 Type A | Clear heading/lat/corner 振荡器，Type A 不报（非 3 或宽限内）；Type B 幅值仍可报；Type C 随 corner Clear | 开 |
 | 轨迹合理性 A 输入 | 平台 `HnpControlGraceGate`：`IsHnpControl` + `input_hnp_control_grace_sec`（3 s） | 宽限后连续缺帧才报 | 不评，`skip_non_hnp_control` / `skip_hnp_control_grace`，缺帧计数清零 | 开 |
 | 轨迹合理性 B 几何 | `HnpControlGraceGate`：`IsHnpControl` + `input_hnp_control_grace_sec`（3 s） | 有规划行为才查空轨迹 / 点数 / 非有限 / 时间与 s 单调 | 不评，`skip_non_hnp_control` / `skip_hnp_control_grace` | 开 |
 | 轨迹合理性 C 跟车一致性 | 不看 HNP。`ipts_function_mode == 2`（编队跟随），且 follow id 有效、有领航参考线、规划点数 ≥ 2 | 比规划轨迹相对领航参考线的横向偏差 | `gate_skip` | 开；跟 HNP 无关 |
@@ -47,7 +49,6 @@
 | 预测处理 | `IsHnpControl` 且 `message_source` 为 1 或 2 | 领航目标不进 processed，留给编队通道 | 1 / 2 当社会障碍物进碰撞 | 开 |
 | 预测转 OCC | `IsHnpControl` 且 `message_source` 为 1 或 2，且 `fusion_state` 为 8 或 10 | 领航目标不进 OCC 多边形 | 1 / 2 仍可进 OCC | 开 |
 | 短跟踪升级封顶 | `IsHnpControl` 时 `message_source != 0` 也豁免；`is_platoon_lead` 始终豁免 | 短跟踪不把证据压回 WARNING | 社会目标跟踪次数不够则压回 WARNING | 开 |
-| 画龙 Type A | `HnpControlGraceGate`：`IsHnpControl` + `input_hnp_control_grace_sec`（3 s） | 可报 Type A | Clear heading/lat/corner 振荡器，Type A 不报（非 3 或宽限内）；Type B 幅值仍可报；Type C 随 corner Clear | 开 |
 | 压线 | 不看 HNP。底盘 `ipts_function_mode_req == 2`（TRAJ_FOLLOW） | `skip_crosslane_in_follow_mode` 为真则跳过压线 | 照常查压线 | 跳过开关 true |
 | 出路沿·编队贴边 | 不看 HNP。`ipts_function_mode == 2`，车道几何通道胜出，规划有风险且同侧，跟踪误差可信，领航有效且在前，车速 ≤ 5 m/s，车头距 ≤ 20 m | 严重度封在 WARNING，ELKA 不能升级；HMI 仍报 | 不封顶 | `road_departure_leader_untrust_platoon_enabled = true` |
 | 编队安全 | 不看 HNP。`require_follow_ipts_mode` 为真时还要 follow id，且 `ipts` 为 2（编队跟随）或 3（车辆跟随） | 才建领航目标并做编队安全 | 直接返回 | 该开关 false，现网不拿 IPTS 当入口 |
