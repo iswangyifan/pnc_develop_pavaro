@@ -630,6 +630,21 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
       }
 
       if (cut_in_reassign_hit) {
+        // A split semi-trailer: the bound trailer is the real rear of the cut-in, so it
+        // becomes the gap front (L4-45399)
+        std::string front_id = cut_in_id;
+        double front_start_s = cut_in_sl_on_target.start_s();
+        for (const auto& kv : obstacle_groups_) {
+          for (const auto& obs : kv.second) {
+            if (obs.is_ego || !obs.is_truck_trailer_pair || obs.truck_trailer_leading_id != cut_in_id) continue;
+            SLBoundary trailer_sl;
+            if (!ego_target_ref_line->reference_line().GetSLBoundaryFast(obs.bounding_box, &trailer_sl)) continue;
+            front_id = obs.obst_id;
+            front_start_s = trailer_sl.start_s();
+            break;
+          }
+          if (front_id != cut_in_id) break;
+        }
         // 在目标车道组里找加塞车后方（end_s 最大且 < 加塞车 start_s）的车辆作为新的 gap rear。
         std::string new_rear_id;
         double new_rear_s = -std::numeric_limits<double>::max();
@@ -637,22 +652,22 @@ void ForwardSimulation::FindGapVehicles(Frame* const frame, EudmScenario* const 
         if (tg_it != obstacle_groups_.end()) {
           for (const auto& obs : tg_it->second) {
             if (obs.is_ego) continue;
-            if (obs.obst_id == cut_in_id || obs.obst_id == lead_id) continue;
+            if (obs.obst_id == cut_in_id || obs.obst_id == front_id || obs.obst_id == lead_id) continue;
             if (skip_gap_ids.count(obs.obst_id)) continue;
             const double s = obs.sl_boundary.end_s();
-            if (s < cut_in_sl_on_target.start_s() && s > new_rear_s) {
+            if (s < front_start_s && s > new_rear_s) {
               new_rear_s = s;
               new_rear_id = obs.obst_id;
             }
           }
         }
-        *gap_front_id = cut_in_id;
+        *gap_front_id = front_id;
         gap_rear_id->clear();
         if (!new_rear_id.empty()) *gap_rear_id = new_rear_id;
         cut_in_front_reassigned = true;
         // 改判结论 + 判据实测/阈值成对：A 紧贴（l2ci<tight）、B 落后很多（e2ci>far）、C 前方慢车（slow 非空）、三支共用的位置前提 behind（e2ci>自车长+车长）。
         AINFO << "[EUDM/ForwardSim] FindGap: CUTIN_FRONT_REASSIGN front " << lead_id << " -> " << cut_in_id
-              << " new_rear=" << (new_rear_id.empty() ? "none" : new_rear_id)
+              << " gap_front=" << front_id << " new_rear=" << (new_rear_id.empty() ? "none" : new_rear_id)
               << " | A l2ci=" << lead_to_cut_in << "<" << tight_gap_needed
               << " | B e2ci=" << ego_to_cut_in << ">" << far_behind_needed
               << " | behind e2ci=" << ego_to_cut_in << ">" << ego_behind_needed
@@ -1150,7 +1165,17 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
     //  rear_blocking：后车动态间距不足（s_tr 超过自车后缘），或初始快照贴近且更快 / 初始间距不够；
     //  gap_blocking：前后车之间的洞放不下自车（gap_too_small），两边都要有。
     const bool front_blocking = front_obst != nullptr && ego_end_s > s_tf;
-    const bool rear_guard = rear_obst != nullptr && !rear_obst_drifting_away();
+    // A faster rear vehicle still inside the target lane and already too close will
+    // pass alongside during the merge; a far predicted point drifting away must not
+    // exempt it (L4-45399)
+    bool rear_close_in_target = false;
+    if (rear_obst != nullptr && init_pos_error < s_safe_init && init_speed_error > 0.0) {
+      pnc::SLPoint rear_init_sl;
+      rear_close_in_target =
+          target_lane_ref_line->reference_line().XYToSL(rear_obst->init_box.center(), &rear_init_sl) &&
+          std::fabs(rear_init_sl.l()) < lane_half_width;
+    }
+    const bool rear_guard = rear_obst != nullptr && (rear_close_in_target || !rear_obst_drifting_away());
     const bool rear_blocking = rear_guard && (s_tr > ego_start_s || rear_too_close_and_faster || init_pos_error < s_safe_init);
     const bool gap_blocking = rear_guard && front_obst != nullptr && gap_too_small;
 
@@ -1172,6 +1197,7 @@ void ForwardSimulation::ApplyGapBasedPlanning(const std::string& gap_front_id, c
             << " v=" << ego_v << " lam=" << gap_lambda << " rbc=" << rear_behind_clearance
             << " | front=" << (front_obst != nullptr) << " too_close=" << (ego_end_s > s_tf)
             << " rear=" << (rear_obst != nullptr) << " drifting=" << rear_obst_drifting_away()
+            << " close_in_target=" << rear_close_in_target
             << " too_near=" << (s_tr > ego_start_s)
             << " close_faster=" << rear_too_close_and_faster << " init_close=" << (init_pos_error < s_safe_init)
             << " narrow=" << gap_too_small;
