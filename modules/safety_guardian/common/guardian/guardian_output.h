@@ -24,6 +24,7 @@ struct GuardianOutput {
   GuardianState state = GuardianState::OBSERVE;
   bool emergency_brake_required = false;
   bool emergency_steering_required = false;
+  bool brake_prefill_required = false;
   bool decelerate_isvalid = false;
   bool steering_isvalid = false;
   double decelerate = 0.0;

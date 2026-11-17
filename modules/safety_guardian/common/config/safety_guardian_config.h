@@ -359,8 +359,8 @@ struct EgoGeometryConfig {
 struct PlanningTrajectorySanityConfig {
   bool enabled = true;
   double topic_timeout_sec = 1.0;
-  // A and B evaluate only in HNP_CONTROL (hnp_work_status == 3).
-  // A: skip for this long after enter.
+  // A/B and sway Type A evaluate only in HNP_CONTROL (hnp_work_status == 3),
+  // and skip for this long after enter (shared HnpControlGraceGate).
   double input_hnp_control_grace_sec = 3.0;
   // A: consecutive miss frames before lighting trajectory_sanity_warn.
   std::size_t input_missing_consecutive_frames = 2;
@@ -480,10 +480,6 @@ struct PlanningMonitorConfig {
   double sway_pair_window_sec = 6.0;
   double sway_total_window_sec = 14.0;
   double sway_min_half_cycle_sec = 0.4;
-  // When true, Type A osc alarms only in HNP_CONTROL (hnp_work_status==3).
-  // Oscillators still update when the gate is on. Default off: Type A alarms
-  // in every HNP state. Type B/C are not affected.
-  bool sway_type_a_hnp_control_only = false;
   // Ch1: path heading error ψ (deg). Level 2 is warn_count + 2 events.
   SwayChannelConfig sway_heading = MakeSwayChannel(2.0, 5.0);
   // Ch2: path lateral error l (m).
@@ -933,64 +929,12 @@ struct FrontBlindZoneAlarmConfig {
 };
 
 struct SideSqueezeAlarmConfig {
+  // Common. Six paths A→F; crossing / lon-depart suppress C–F only.
   bool enabled = true;
   std::size_t consecutive_frames = 2;
   // Ego speed must be strictly above this to fire. Parked / creeping ego
   // is not a squeeze scenario.
   double min_ego_speed_mps = 0.2;
-  // Six paths: A dwell / B signal / C soft TTC / D occupancy / E side-coll /
-  // F fit_closing. Crossing / lon-depart suppress C–F only; A/B stay on.
-  // WARNING: C lateral TTC (needs min_lat_closing) or D occupancy in
-  // [0, warning_gap] with slow departing. IMMINENT:
-  //   E side-body CollisionInfo TTC < imminent_ttc_coll_sec, OR
-  //   D occupancy gap in [0, imminent_gap], independent of closing speed, OR
-  //   F fit_closing.
-  // Cut-out (E side-coll + D occupancy IMMINENT share ContourGap confirm):
-  //   lon overlap (ego_front > obs_rear AND obs_front > ego_front) AND
-  //   ego much faster longitudinally than the target AND
-  //   target lateral speed very low → require ContourGap <=
-  //   cutout_side_coll_confirm_gap_m for both Path E and Path D IMMINENT.
-  //   Global collision buffers stay unchanged.
-  // Occupancy ContourGap (not centerline SideGapM): IMMINENT uses body-only
-  // tractor/trailer clearance; WARNING may also use the same-width forward
-  // high-risk corridor (bumper → +high_risk_front_extend_m). Negative contour
-  // gap is not occupancy.
-  // is_static zeros lateral closing so residual vy cannot make TTC.
-  // Suppress occupancy when lateral departing speed is too high (not a squeeze).
-  double min_lat_closing_mps = 0.35;
-  // Subtracted from SideGapM before ttc_lat = remaining / v_close.
-  double lat_ttc_safety_margin_m = 0.1;
-  // true: v_close from Frenet SL_l_dot (dl/dt). false: body-frame vel_y_rel.
-  // Occupancy gap / departing still use vel_y_rel.
-  bool use_frenet_lat_ttc = true;
-  // TTC path (gap > warning_gap): same-direction body AND velocity inward
-  // by at least this (deg). Oncoming: left  (180+this)~(180+crossing_min)
-  // default 184°~225°; right crossing_min~(180-this) default 45°~176°.
-  // Occupancy skips heading. 0 disables.
-  double min_inward_heading_deg = 4.0;
-  double warning_ttc_lat_sec = 3.0;
-  // Kept for conf compatibility; squeeze IMMINENT no longer uses lat TTC.
-  double imminent_ttc_lat_sec = 1.5;
-  // TTC must also be strictly below the applicable ceiling.
-  double imminent_ttc_coll_sec = 0.8;
-  // Additional strict TTC ceiling when the obstacle front has not passed
-  // the ego front bumper (including equality). Capped by imminent TTC.
-  double not_past_front_ttc_coll_sec = 0.6;
-  // Wider strict TTC ceiling when the obstacle body is already inside the ego
-  // front driving area. Never tightens the ceilings above; <= 0 disables.
-  double intruding_ttc_coll_sec = 2.0;
-  // Path D ContourGap WARNING band upper bound, and Path E SideGapM gate
-  // (collision SideGapM must be strictly below this).
-  double warning_gap_m = 0.90;
-  double warning_max_lat_departing_mps = 1.0;
-  double imminent_gap_m = 0.50;
-  // Cut-out ContourGap confirm for Path E (side-coll) and Path D
-  // (occupancy) IMMINENT. ContourGap must be <= this when cut-out holds.
-  double cutout_side_coll_confirm_gap_m = 0.30;
-  // Ego speed minus obstacle speed must be at least this (m/s).
-  double cutout_min_rel_lon_speed_mps = 2.0;
-  // |obstacle lateral speed| must be at most this (m/s).
-  double cutout_max_obs_lat_speed_mps = 0.4;
   // Crossing / perpendicular traffic is not a squeeze partner. Skip when
   // min < |heading_diff| < max. Same-direction and oncoming stay eligible.
   double crossing_heading_min_deg = 45.0;
@@ -998,19 +942,55 @@ struct SideSqueezeAlarmConfig {
   // Bumper-to-bumper gap opening along ego-x. Skip when the gap is increasing
   // faster than this. Alongside overlap is never treated as departing.
   double min_lon_departing_mps = 0.5;
-  // History-fit closing upgrade: side body-collision TTC below
-  // fit_closing_ttc_coll_sec, gap below fit_closing_max_gap_m, valid Frenet
-  // fit and fitted |l_dot| toward ego at least fit_closing_min_lat_mps for
-  // fit_closing_consecutive_frames → IMMINENT. Ignores heading gates.
+
+  // Path A/B presence: high-risk band ∧ lon alongside (obs rear < ego front) ∧
+  // ContourGap in [0, presence_max_gap_m] (same CurrentOverlapGap as D-WARN,
+  // body + high_risk_front_extend corridor). Ahead tip does not accumulate.
+  // A: same-ID dwell wall-time (sec) → WARNING pulse; <= 0 disables dwell.
+  // B: same-side turn intent (ResolveSignalOrLeadSide); no extra conf key.
+  double high_risk_dwell_sec = 10.0;
+  // A/B lateral ContourGap upper bound (m). <= 0 disables this gap gate.
+  double presence_max_gap_m = 1.5;
+
+  // Path C soft lateral TTC.
+  double min_lat_closing_mps = 0.35;
+  // Subtracted from SideGapM before ttc_lat = remaining / v_close.
+  double lat_ttc_safety_margin_m = 0.1;
+  // true: v_close from Frenet SL_l_dot (dl/dt). false: body-frame vel_y_rel.
+  bool use_frenet_lat_ttc = true;
+  // Same-direction body AND velocity inward by at least this (deg). Oncoming:
+  // left (180+this)~(180+crossing_min); right crossing_min~(180-this).
+  // Occupancy skips heading. 0 disables.
+  double min_inward_heading_deg = 4.0;
+  double warning_ttc_lat_sec = 3.0;
+  // Kept for conf compatibility; squeeze IMMINENT no longer uses lat TTC.
+  double imminent_ttc_lat_sec = 1.5;
+
+  // Path D occupancy ContourGap (not centerline SideGapM). WARNING may use
+  // forward high-risk corridor; IMMINENT is body-only. Negative gap is not
+  // occupancy. warning_gap_m also gates Path E SideGapM (strictly below).
+  double warning_gap_m = 0.90;
+  double warning_max_lat_departing_mps = 1.0;
+  double imminent_gap_m = 0.50;
+  // Cut-out ContourGap confirm for Path D IMMINENT and Path E side-coll.
+  double cutout_side_coll_confirm_gap_m = 0.30;
+  double cutout_min_rel_lon_speed_mps = 2.0;
+  double cutout_max_obs_lat_speed_mps = 0.4;
+
+  // Path E side-body collision TTC (strictly below ceilings).
+  double imminent_ttc_coll_sec = 0.8;
+  // When obstacle front has not passed ego front bumper (incl. equality).
+  double not_past_front_ttc_coll_sec = 0.6;
+  // When obstacle body is already in front_driving_area; never tightens;
+  // <= 0 disables.
+  double intruding_ttc_coll_sec = 2.0;
+
+  // Path F history-fit closing → IMMINENT. Ignores heading gates.
   bool fit_closing_enabled = true;
   double fit_closing_ttc_coll_sec = 2.0;
   double fit_closing_max_gap_m = 1.5;
   double fit_closing_min_lat_mps = 0.35;
   std::size_t fit_closing_consecutive_frames = 2;
-  // Same obstacle ID continuous alongside presence in ego_*_high_risk_area
-  // for longer than this wall-time (sec) → WARNING on that side. <= 0
-  // disables dwell arm. Ahead-only high-risk does not accumulate.
-  double high_risk_dwell_sec = 10.0;
 };
 
 struct SideVruAlarmConfig {
@@ -1451,11 +1431,8 @@ struct VirtualSceneRuntimeConfig {
 struct SafetyGuardianConfig {
   // Pipeline always runs.
   // true: suppress alarms+control until IsHnpStatusReady (CONTROL/MRM).
-  // false: always allow alarms; control gated by hnp_not_ready_control_permission.
+  // false: always allow alarms and control (still subject to control_permission).
   bool require_hnp_ready_to_run = false;
-  // Only when require_hnp_ready_to_run=false.
-  // true: allow control publish; false: alarms only (no control).
-  bool hnp_not_ready_control_permission = false;
 
   // Runtime / gate
   StagePipelineConfig stage;

@@ -11,7 +11,7 @@
 
 #include "common/ego/ego_model.h"
 #include "common/ego/planning_path_collision.h"
-#include "common/input/hnp_status.h"
+#include "common/input/hnp_control_grace_gate.h"
 #include "common/logger.h"
 #include "common/primary_driver/primary_driver_model.h"
 #include "common/risk/risk_evidence_builder.h"
@@ -58,16 +58,15 @@ const EgoState* EgoStateForMotionKappa(const EgoModel& ego, EgoState* scratch) {
 PlannerSwayContext BuildSwayContext(const Frame& frame,
                                     const PlanningMonitorConfig& config,
                                     const EgoGeometryConfig& ego_geometry,
-                                    bool lane_change_intent_active) {
+                                    bool lane_change_intent_active,
+                                    bool suppress_type_a) {
   PlannerSwayContext context;
   context.ego_front_offset_m = ego_geometry.ego_front_offset_m;
   context.ego_rear_offset_m = ego_geometry.ego_rear_offset_m;
   context.ego_half_width_m = ego_geometry.ego_half_width_m;
 
   context.lane_change_intent_active = lane_change_intent_active;
-  context.suppress_type_a =
-      config.sway_type_a_hnp_control_only &&
-      !IsHnpControl(frame.input_snapshot());
+  context.suppress_type_a = suppress_type_a;
 
   const auto& primary = frame.primary_driver_model();
   context.planning_path = SelectSwayPlanningPath(primary);
@@ -897,9 +896,19 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
           lane_deviation.path_sample_s_max_m);
   bool sway_alarm_active = false;
   if (ego_speed_ok) {
+    // Type A shares the platform HNP_CONTROL enter-grace with trajectory sanity.
+    bool suppress_type_a = true;
+    if (injector_ != nullptr && injector_->internal() != nullptr) {
+      const HnpControlGraceStatus hnp_gate =
+          injector_->internal()->hnp_control_grace_gate.Update(
+              frame->input_snapshot(), timestamp_sec,
+              guardian_config.planning_trajectory_sanity
+                  .input_hnp_control_grace_sec);
+      suppress_type_a = !hnp_gate.allow_evaluate;
+    }
     const PlannerSwayContext sway_context = BuildSwayContext(
         *frame, config, guardian_config.ego_geometry,
-        lane_change_intent_active);
+        lane_change_intent_active, suppress_type_a);
     const auto sway = sway_check_.Check(
         timestamp_sec, ego_model, config, sway_context,
         frame->mutable_planner_sway_debug());

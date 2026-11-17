@@ -310,7 +310,15 @@ PlannerSwayCheck::SwayGeometry PlannerSwayCheck::FillGeometry(
 
 void PlannerSwayCheck::UpdateTypeAOscillators(
     double timestamp_sec, const PlanningMonitorConfig& config,
-    const SwayGeometry& geom, PlannerSwayDebug* dbg) {
+    const SwayGeometry& geom, bool suppress_type_a, PlannerSwayDebug* dbg) {
+  // Gate not released: do not accumulate while Type A is masked.
+  if (suppress_type_a) {
+    heading_.Clear();
+    lat_.Clear();
+    corner_.Clear();
+    return;
+  }
+
   if (geom.tracking_valid) {
     heading_.Update(timestamp_sec, dbg->psi_deg, config.sway_heading,
                     config.sway_pair_window_sec, config.sway_total_window_sec,
@@ -558,7 +566,8 @@ PlanningMonitorCheckResult PlannerSwayCheck::Check(
   }
 
   const SwayGeometry geom = FillGeometry(ego_model, context, dbg);
-  UpdateTypeAOscillators(timestamp_sec, config, geom, dbg);
+  UpdateTypeAOscillators(timestamp_sec, config, geom, context.suppress_type_a,
+                         dbg);
   UpdateMagHolds(timestamp_sec, ego_model, config, geom, dbg);
   UpdateSameSignBlock(timestamp_sec, config, geom, dbg);
   UpdateCurveSuppress(timestamp_sec, config, context, dbg);

@@ -13,6 +13,7 @@
 #include "common/frame/frame.h"
 #include "common/safety_codriver/min_alarm_hold.h"
 #include "tasks/risk/dynamics/dynamics_monitor_task.h"
+#include "tasks/stages/risk_assessment_task.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -923,6 +924,49 @@ void TestMinAlarmHoldAndAlarmOutputHold() {
   ExpectTrue(!alarms.ego_rollover_warn.active, "rollover expires at hold_sec");
 }
 
+void TestBrakePrefillFollowsHeldAlarms() {
+  auto config = MakeDynamicsConfig();
+  config.dynamics_monitor.slippery_road_enabled = true;
+  config.dynamics_monitor.slip_rate_min_speed_mps = 1.0;
+  config.dynamics_monitor.slip_rate_threshold = 0.15;
+  config.dynamics_monitor.slip_count_threshold = 1;
+  config.risk.min_alarm_hold_sec = 1.0;
+
+  RiskAssessmentTask task(MakeInjector(config));
+  ExpectTrue(task.Init(), "brake prefill risk stage init");
+  GuardianOutput output;
+
+  auto frame0 = MakeFrame(1, 0.0);
+  FillChassisForSlip(&frame0);
+  ExpectTrue(task.Execute(&frame0, &output), "prefill warmup");
+  ExpectTrue(!output.brake_prefill_required,
+             "warmup slippery should not request prefill");
+
+  auto frame1 = MakeFrame(2, 0.1);
+  FillChassisForSlip(&frame1);
+  ExpectTrue(task.Execute(&frame1, &output), "prefill trigger");
+  ExpectTrue(frame1.safety_codriver_model().alarms.road_slippery_warn.active,
+             "trigger lights slippery alarm");
+  ExpectTrue(output.brake_prefill_required,
+             "active alarm requests brake prefill");
+
+  auto held = MakeFrame(3, 1.0);
+  FillChassisClearSlip(&held);
+  ExpectTrue(task.Execute(&held, &output), "prefill hold");
+  ExpectTrue(held.safety_codriver_model().alarms.road_slippery_warn.active,
+             "min_alarm_hold keeps slippery light");
+  ExpectTrue(output.brake_prefill_required,
+             "held alarm keeps brake_prefill_required");
+
+  auto expired = MakeFrame(4, 1.2);
+  FillChassisClearSlip(&expired);
+  ExpectTrue(task.Execute(&expired, &output), "prefill expired");
+  ExpectTrue(!expired.safety_codriver_model().alarms.road_slippery_warn.active,
+             "slippery light drops after hold");
+  ExpectTrue(!output.brake_prefill_required,
+             "brake_prefill_required clears with held alarms");
+}
+
 void TestDynamicsMonitorDebugPopulatesWhenNotTriggered() {
   auto config = MakeDynamicsConfig();
   config.dynamics_monitor.slippery_road_enabled = true;
@@ -995,6 +1039,7 @@ int main() {
   deepway::safety_guardian::TestInsufficientBrakingEbsFault();
   deepway::safety_guardian::TestDynamicsIssueHoldKeepsIssueForTwoSeconds();
   deepway::safety_guardian::TestMinAlarmHoldAndAlarmOutputHold();
+  deepway::safety_guardian::TestBrakePrefillFollowsHeldAlarms();
   deepway::safety_guardian::TestDynamicsMonitorDebugPopulatesWhenNotTriggered();
 
   if (deepway::safety_guardian::g_failures != 0) {

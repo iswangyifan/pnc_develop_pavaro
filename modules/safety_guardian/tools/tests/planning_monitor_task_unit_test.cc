@@ -44,6 +44,8 @@ std::shared_ptr<DependencyInjector> MakeInjector(
 SafetyGuardianConfig MakePlanningMonitorConfig() {
   SafetyGuardianConfig config;
   config.risk.min_alarm_hold_sec = 0.0;
+  // Type A shares HNP enter-grace with trajectory sanity; disable in unit tests.
+  config.planning_trajectory_sanity.input_hnp_control_grace_sec = 0.0;
   config.planning_monitor.enabled = true;
   config.planning_monitor.planner_sway_enabled = true;
   config.planning_monitor.planner_crosslane_enabled = true;
@@ -245,7 +247,14 @@ void ExpectPlanningMonitorIssue(const Frame& frame,
 }  // namespace
 
 void FillSwayLatFrame(uint64_t seq, double t_sec, double loc_y_m, Frame* frame) {
-  *frame = MakeFrame(seq, t_sec);
+  // Type A requires HNP_CONTROL; seed input so IsHnpControl is true.
+  InputSnapshot input;
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
+  frame->Init(seq, t_sec, input);
+  auto* ego = frame->mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 5.0;
   FillStraightPlanningPath(frame);
   FillEgoPose(0.0, loc_y_m, 0.0, 0.0, frame);
   FillChassis(0.0, frame);
@@ -255,7 +264,13 @@ void FillSwayLatFrame(uint64_t seq, double t_sec, double loc_y_m, Frame* frame) 
 // is shifted so only the corner excess changes sign.
 void FillCornerOnlySwayFrame(uint64_t seq, double t_sec, double front_shift_m,
                              Frame* frame) {
-  *frame = MakeFrame(seq, t_sec);
+  InputSnapshot input;
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
+  frame->Init(seq, t_sec, input);
+  auto* ego = frame->mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 5.0;
   auto* primary = frame->mutable_primary_driver_model();
   primary->has_planning_behavior = true;
   primary->planning.valid = true;
@@ -1322,7 +1337,6 @@ void TestSafetySteeringSuppressesHardSteering() {
 }
 
 void TestSwayAlarmSuppressesHardSteering() {
-  // HNP_CONTROL is set explicitly; the Type A HNP gate defaults off.
   // Steer rate 400 deg/s stays above the 18 km/h cap (200*1.15=230).
   // ±0.2 m crosses the lat threshold and stays under the level-2 corner gate.
   auto level1_config = MakeHardSteeringConfig();
