@@ -943,9 +943,8 @@ struct SideSqueezeAlarmConfig {
   // faster than this. Alongside overlap is never treated as departing.
   double min_lon_departing_mps = 0.5;
 
-  // Path A/B presence: high-risk band ∧ lon alongside (obs rear < ego front) ∧
-  // ContourGap in [0, presence_max_gap_m] (same CurrentOverlapGap as D-WARN,
-  // body + high_risk_front_extend corridor). Ahead tip does not accumulate.
+  // Path A/B presence: wide side band ∧ ContourGap in [0, presence_max_gap_m]
+  // (same CurrentOverlapGap as D-WARN, body + high_risk_front_extend corridor).
   // A: same-ID dwell wall-time (sec) → WARNING pulse; <= 0 disables dwell.
   // B: same-side turn intent (ResolveSignalOrLeadSide); no extra conf key.
   double high_risk_dwell_sec = 10.0;
@@ -977,20 +976,19 @@ struct SideSqueezeAlarmConfig {
   double cutout_min_rel_lon_speed_mps = 2.0;
   double cutout_max_obs_lat_speed_mps = 0.4;
 
-  // Path E side-body collision TTC (strictly below ceilings).
+  // Path E side-body collision: dyn TTC arm (strictly below ceilings).
   double imminent_ttc_coll_sec = 0.8;
   // When obstacle front has not passed ego front bumper (incl. equality).
   double not_past_front_ttc_coll_sec = 0.6;
   // When obstacle body is already in front_driving_area; never tightens;
-  // <= 0 disables.
+  // <= 0 disables. Labels gate driving_coll when this widen is what fires.
   double intruding_ttc_coll_sec = 2.0;
 
-  // Path F history-fit closing → IMMINENT. Ignores heading gates.
-  bool fit_closing_enabled = true;
+  // Path E fit arm (always on): FRENET l_dot toward ego + looser TTC; also
+  // SideGapM ceiling for both E arms (replaces warning_gap_m for side-coll).
   double fit_closing_ttc_coll_sec = 2.0;
   double fit_closing_max_gap_m = 1.5;
   double fit_closing_min_lat_mps = 0.35;
-  std::size_t fit_closing_consecutive_frames = 2;
 };
 
 struct SideVruAlarmConfig {

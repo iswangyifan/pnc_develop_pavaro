@@ -49,8 +49,8 @@ SafetyGuardianConfig MakeConfig() {
   SafetyGuardianConfig config;
   config.classified_risk.side_squeeze.enabled = true;
   config.classified_risk.side_squeeze.consecutive_frames = 3;
-  // Match shipped conf / fit-closing unit expectations (header default is 2).
-  config.classified_risk.side_squeeze.fit_closing_consecutive_frames = 3;
+  // Match shipped conf fit-arm l_dot (header default is 0.35).
+  config.classified_risk.side_squeeze.fit_closing_min_lat_mps = 0.7;
   config.ego_geometry.ego_half_width_m = 1.3;
   return config;
 }
@@ -533,6 +533,7 @@ void TestSideCollisionRaisesCritical() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
@@ -546,21 +547,28 @@ void TestSideCollisionRaisesCritical() {
 }
 
 void TestSideCollisionWithoutSideAreaIgnored() {
-  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  auto config = MakeConfig();
+  // Isolate Path E: ContourGap≈1.2 above warning_gap; dwell off so A cannot
+  // pulse on wide side alone. High-risk band is required for Path E.
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
   obstacle.id = 440;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.x = config.ego_geometry.ego_front_offset_m + 1.0;
+  obstacle.sl_coordinate.SL_l = 3.5;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
   obstacle.collision_info.ttc_sec = 0.4;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "coll no-area execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "coll wide-only execute");
   ExpectTrue(!AlarmActive(frame),
-             "CollisionInfo without ego_left/right_area must not latch");
+             "CollisionInfo with wide side but no high-risk must not latch");
 }
 
 void TestSideCollisionFrontBumperGate() {
@@ -586,6 +594,8 @@ void TestSideCollisionFrontBumperGate() {
           obstacle.y = obstacle.sl_coordinate.SL_l;
           obstacle.region.ego_left_area = left;
           obstacle.region.ego_right_area = !left;
+          obstacle.region.ego_left_high_risk_area = left;
+          obstacle.region.ego_right_high_risk_area = !left;
           obstacle.collision_info.evaluated = true;
           obstacle.collision_info.has_collision = true;
           obstacle.collision_info.contact_region = left
@@ -649,6 +659,8 @@ void TestHeadingClosingSideCollisionTtcGate() {
                 (config.ego_geometry.ego_half_width_m + path_half_y + 0.65);
             obstacle.region.ego_left_area = left;
             obstacle.region.ego_right_area = !left;
+            obstacle.region.ego_left_high_risk_area = left;
+            obstacle.region.ego_right_high_risk_area = !left;
             obstacle.collision_info.has_collision = true;
             obstacle.collision_info.contact_region =
                 left ? CollisionContactRegion::LEFT
@@ -730,6 +742,7 @@ void TestIntrudingSideCollisionTtcGate() {
       obstacle.sl_coordinate.SL_l = c.front_delta > 0.0 ? -2.3 : -3.0;
       obstacle.y = obstacle.sl_coordinate.SL_l;
       obstacle.region.ego_right_area = true;
+      obstacle.region.ego_right_high_risk_area = true;
       obstacle.region.front_driving_area = c.intruding;
       obstacle.collision_info.evaluated = true;
       obstacle.collision_info.has_collision = true;
@@ -1144,6 +1157,7 @@ void TestSideCollisionCriticalBandRaisesCritical() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_right_area = true;
+  obstacle.region.ego_right_high_risk_area = true;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::RIGHT;
@@ -1167,6 +1181,7 @@ void TestSideCollisionImminentBandRaisesImminent() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
@@ -1221,6 +1236,8 @@ void TestSideCollisionRequiresGapBelowConfiguredLimit() {
         obstacle.sl_coordinate.SL_l = (left ? 1.0 : -1.0) * (2.0 + gap);
         obstacle.region.ego_left_area = left;
         obstacle.region.ego_right_area = !left;
+        obstacle.region.ego_left_high_risk_area = left;
+        obstacle.region.ego_right_high_risk_area = !left;
         obstacle.collision_info.evaluated = true;
         obstacle.collision_info.has_collision = true;
         obstacle.collision_info.contact_region = left
@@ -1279,6 +1296,7 @@ void TestFrontLeftCollisionRaisesCritical() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
@@ -1301,6 +1319,7 @@ void TestRearLeftCollisionStaysWarning() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::REAR_LEFT;
@@ -1310,7 +1329,7 @@ void TestRearLeftCollisionStaysWarning() {
   ExpectTrue(RunTimes(&task, &frame, 3), "rear-left squeeze execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "REAR_LEFT collision stays WARNING even when TTC <0.8s");
+             "REAR_LEFT Cap demotes Path E IMMINENT to WARNING");
 }
 
 void TestWarningGapWithoutHighRiskDoesNotLatch() {
@@ -1415,6 +1434,8 @@ WorldModelObstacle MakeFitClosingVehicle(bool left, double gap_m,
   obstacle.vel_y_rel = -sign * l_dot_toward_ego;
   obstacle.region.ego_left_area = left;
   obstacle.region.ego_right_area = !left;
+  obstacle.region.ego_left_high_risk_area = left;
+  obstacle.region.ego_right_high_risk_area = !left;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region =
@@ -1480,10 +1501,6 @@ void TestFitClosingGates() {
   front_left.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
   ExpectTrue(FitClosingImminent(config, front_left, 3),
              "front-left contact is a left side collision");
-  auto disabled = MakeConfig();
-  disabled.classified_risk.side_squeeze.fit_closing_enabled = false;
-  ExpectTrue(!FitClosingImminent(disabled, MakeFitClosingVehicle(true, 1.2, 0.9, 1.8), 3),
-             "fit closing switch disables the upgrade");
 }
 
 void TestFitClosingResetsOnMiss() {

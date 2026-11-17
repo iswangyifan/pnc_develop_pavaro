@@ -1,22 +1,20 @@
 # 侧向挤压
 
-| 项 | A dwell | B signal | C soft TTC | D-WARN gap | D-IMM gap | E 侧碰 | F fit |
-|---|---|---|---|---|---|---|---|
-| severity | WARNING | WARNING | WARNING | WARNING | IMMINENT | IMMINENT | IMMINENT |
-| 横穿/纵拉否决 | | | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s |
-| 区域 | 高危带 | 高危带 | 宽侧带 | 高危带 | 高危带 | 宽侧带 | 宽侧 或 高危 |
-| 纵向 | 目标后杠 < 自车前杠；<br>尖端不累计 | 目标后杠 < 自车前杠；<br>尖端不累计 | | | 默认：目标前端 > 牵引车后杠；<br>`InferPathLaneChangeSide≠none` 时：> 自车最后端（含挂） | 同 D-IMM | 同 D-IMM |
-| 净空口径 | CurrentOverlapGap<br>（切片 ContourGap） | CurrentOverlapGap<br>（切片 ContourGap） | | CurrentOverlapGap<br>（切片 ContourGap） | CurrentOverlapGap<br>（切片 ContourGap） | SideGapM | SideGapM |
-| 间隙 | ContourGap ∈ [0, presence_max_gap_m=1.5] | ContourGap ∈ [0, presence_max_gap_m=1.5] | | ContourGap ∈ [0, warning_gap_m=0.7]；<br>可含同宽前向走廊 high_risk_front_extend_m（现网 7 m） | 只比车身 ContourGap ∈ [0, 0.50]；不含前向走廊 | SideGapM < warning_gap_m=0.7 | SideGapM < 1.5 |
-| TTC | | | ttc_lat ≤ 3.0<br>（(gap−0.1)/v_close；Frenet SL_l_dot）；<br>静止目标横向速度按 0 | | | 侧碰 L/FL/RL 或 R/FR/RR；<br>碰撞 TTC < 上限：基线 0.8；未过前杠 min(0.6,0.8)；已过前杠且航向弱内收 min(0.5,0.8)；侵入 front_driving 可放到 2.0（只放宽） | 侧碰；碰撞 TTC < 2.0 |
-| 横向运动 | | | 逼近 ≥ 0.35 | 远离 ≤ 1.0 | 不要求（Grade）；HitGap 要求远离 ≤ 1.0 | | 拟合 l_dot 朝自车 ≥ 0.7（须 FRENET 拟合有效） |
-| 内收角 | | | ≥ 4°（车体+速度）；对向另有左右窗；已在 WARN 占用带则免 | | | | |
-| Cut-out | | | | | 纵重叠 + 自车更快 ≥2.0 + 目标横移 ≤0.4 → IMM 占用上限改 0.30 | ContourGap 确认收到 0.30 | 不直接改 fit |
-| Cut-out 判定 | | | | | 三条件同时：① 纵重叠 ego_front > obs_rear 且 obs_front > ego_front；② v_ego − v_obs ≥ 2.0 m/s；③ \|v_lat_obs\| ≤ 0.4 m/s | | |
-| Cut-out 效果 | | | | | IMM 占用上限 0.50→0.30（只比车身 ContourGap） | 侧碰 IMM 额外要求车身 ContourGap ∈[0, 0.30]；SideGapM / 碰撞 TTC 不变 | 不改 fit 门槛 |
-| 连续帧 | 2 | 2 | 2 | 2 | 2 | 2 | fit 专用 3<br>可旁路普通 2 |
-| 其它 | | | | | | | fit_closing_enabled（现网 true） |
-| gate | hr_dwell | signal_hr | ttc_lat | warning_gap | imminent_gap | imminent_coll / intruding_coll | fit_closing |
+| 项 | A dwell | B signal | C soft TTC | D-WARN gap | D-IMM gap | E 侧碰 |
+|---|---|---|---|---|---|---|
+| severity | WARNING | WARNING | WARNING | WARNING | IMMINENT | IMMINENT |
+| 横穿/纵拉否决 | | | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s |
+| 区域 | 宽侧带 | 宽侧带 | 宽侧带 | 高危带 | 高危带 | 高危带 |
+| 纵向 | | | | | 默认：目标前端 > 牵引车后杠；<br>横向运动时：> 自车最后端（含挂） | 默认：目标前端 > 牵引车后杠；<br>横向运动时：> 自车最后端（含挂） |
+| 间隙 | ContourGap ∈ [0, presence_max_gap_m=1.5] | ContourGap ∈ [0, presence_max_gap_m=1.5] | | ContourGap ∈ [0, warning_gap_m=0.7]；<br>可含同宽前向走廊 high_risk_front_extend_m（现网 7 m） | 只比车身 ContourGap ∈ [0, 0.50]；不含前向走廊 | SideGapM < fit_closing_max_gap_m=1.5 |
+| TTC | | | ttc_lat ≤ 3.0<br>（(gap−0.1)/v_close；Frenet SL_l_dot）；<br>静止目标横向速度按 0 | | | **OR**：① 动态 `SideCollisionTtcLimit`（基线 0.8；未过前杠 0.6；弱内收 0.5；front_driving 可放到 2.0）<br>② FRENET `l_dot` 朝自车 ≥ 0.7 且碰撞 TTC < 2.0 |
+| 横向运动 | | | 逼近 ≥ 0.35 | 远离 ≤ 1.0 | | ① 动态臂不要求；<br>② 拟合臂要 `l_dot`≥0.7 |
+| 内收角 | | | ≥ 4°（车体+速度）；对向另有左右窗；已在 WARN 占用带则免 | | | |
+| Cut-out | | | | | 纵重叠 + 自车更快 ≥2.0 + 目标横移 ≤0.4 → IMM 占用上限改 0.30 | ContourGap 确认收到 0.30 |
+| Cut-out 效果 | | | | | IMM 占用上限 0.50→0.30（只比车身 ContourGap） | 侧碰 IMM 额外要求车身 ContourGap ∈[0, 0.30]；SideGapM / 碰撞 TTC 不变 |
+| gate | hr_dwell | signal_hr | ttc_lat | warning_gap | imminent_gap | `imminent_coll` / `fit_coll` / `driving_coll` |
+
+Cut-out 判定：三条件同时：① 纵重叠 `ego_front > obs_rear` 且 `obs_front > ego_front`；② `v_ego − v_obs ≥ 2.0` m/s；③ `|v_lat_obs| ≤ 0.4` m/s。
 
 # 侧向 VRU
 

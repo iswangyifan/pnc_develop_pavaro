@@ -36,9 +36,9 @@ using classified_alarm::SideLabel;
 enum class SideSqueezeGate : std::uint8_t {
   kNone = 0,
   kImminentColl,
-  kIntrudingColl,
+  kDrivingColl,
+  kFitColl,
   kImminentGap,
-  kFitClosing,
   kTtcLat,
   kWarningGap,
   kHrDwell,
@@ -59,7 +59,6 @@ struct SideHit {
   bool soft = false;
   bool gap = false;
   bool coll = false;
-  bool fit_raw = false;
   bool dwell = false;
   bool signal_hr = false;
 };
@@ -77,12 +76,12 @@ const char* GateName(SideSqueezeGate gate) {
   switch (gate) {
     case SideSqueezeGate::kImminentColl:
       return "imminent_coll";
-    case SideSqueezeGate::kIntrudingColl:
-      return "intruding_coll";
+    case SideSqueezeGate::kDrivingColl:
+      return "driving_coll";
+    case SideSqueezeGate::kFitColl:
+      return "fit_coll";
     case SideSqueezeGate::kImminentGap:
       return "imminent_gap";
-    case SideSqueezeGate::kFitClosing:
-      return "fit_closing";
     case SideSqueezeGate::kTtcLat:
       return "ttc_lat";
     case SideSqueezeGate::kWarningGap:
@@ -496,23 +495,58 @@ SideSqueezeMetrics MeasureSideSqueeze(const WorldModelObstacle& obstacle,
   return m;
 }
 
+bool FitArmClosingOk(bool left_side, const WorldModelObstacle& obstacle,
+                     const SideSqueezeAlarmConfig& config) {
+  return FitClosingTowardEgo(obstacle, left_side) >=
+             config.fit_closing_min_lat_mps &&
+         PassesSideCollisionTtc(obstacle, config.fit_closing_ttc_coll_sec);
+}
+
+bool SideCollBandOk(bool left_side, const WorldModelObstacle& obstacle) {
+  return left_side ? obstacle.region.ego_left_high_risk_area
+                   : obstacle.region.ego_right_high_risk_area;
+}
+
+// Shared Path E IMM predicate (Grade + HitColl): side-band body contact, gap,
+// cut-out confirm, then dyn TTC OR Frenet-fit arm (TTC < 2.0).
+bool SideCollImminentOk(bool left_side, bool allow_motion_paths,
+                        bool past_imm_rear, bool side_coll_confirmed,
+                        double gap_m, bool past_ego_front,
+                        const WorldModelObstacle& obstacle,
+                        const SideSqueezeAlarmConfig& config) {
+  const bool body_coll = left_side ? HasLeftBodyCollision(obstacle)
+                                   : HasRightBodyCollision(obstacle);
+  if (!(allow_motion_paths && past_imm_rear && side_coll_confirmed &&
+        body_coll && SideCollBandOk(left_side, obstacle) &&
+        std::isfinite(gap_m) && gap_m < config.fit_closing_max_gap_m)) {
+    return false;
+  }
+  if (FitArmClosingOk(left_side, obstacle, config)) {
+    return true;
+  }
+  return PassesSideCollisionTtc(
+      obstacle, SideCollisionTtcLimit(obstacle, config, past_ego_front));
+}
+
 RiskSeverity GradeSideSqueeze(const SideSqueezeMetrics& m,
                               const WorldModelObstacle& obstacle,
                               const SideSqueezeAlarmConfig& config,
                               bool past_ego_front, bool past_imm_rear,
-                              bool cutout_scenario, double body_gap_m,
-                              double corridor_gap_m, double* gap_for_ledger) {
-  const double collision_ttc_limit =
-      SideCollisionTtcLimit(obstacle, config, past_ego_front);
+                              bool allow_motion_paths, bool cutout_scenario,
+                              double body_gap_m, double corridor_gap_m,
+                              double* gap_for_ledger) {
   // Path E / D IMM: past_imm_rear is tractor rear by default, or full ego rear
   // (incl. trailer) when InferPathLaneChangeSide reports path lateral shift.
   // Path E cut-out confirm and Path D IMMINENT both use body-only ContourGap.
+  const bool side_coll_confirmed = BufferedSideCollConfirmed(
+      cutout_scenario, body_gap_m, config.cutout_side_coll_confirm_gap_m);
   const bool close_side_collision =
-      m.side_coll && past_imm_rear && std::isfinite(m.gap_m) &&
-      m.gap_m < config.warning_gap_m && std::isfinite(m.ttc_coll) &&
-      m.ttc_coll < collision_ttc_limit &&
-      BufferedSideCollConfirmed(cutout_scenario, body_gap_m,
-                               config.cutout_side_coll_confirm_gap_m);
+      SideCollImminentOk(true, allow_motion_paths, past_imm_rear,
+                         side_coll_confirmed, m.gap_m, past_ego_front, obstacle,
+                         config) ||
+      SideCollImminentOk(false, allow_motion_paths, past_imm_rear,
+                         side_coll_confirmed, m.gap_m, past_ego_front, obstacle,
+                         config);
   if (close_side_collision) {
     if (gap_for_ledger != nullptr) {
       *gap_for_ledger = m.gap_m;
@@ -545,17 +579,6 @@ RiskSeverity GradeSideSqueeze(const SideSqueezeMetrics& m,
     *gap_for_ledger = m.gap_m;
   }
   return RiskSeverity::NONE;
-}
-
-// Presence OR arms A/B (dwell / signal_hr) must be longitudinally alongside the
-// ego body. Forward high-risk extend may mark ahead vehicles in the tip; those
-// are not side-squeeze. Require obs rear bumper behind ego front bumper.
-bool LongitudinallyAlongsideBody(bool has_lon_extent, double obstacle_rear_x,
-                                 double ego_front_x) {
-  if (!has_lon_extent) {
-    return true;
-  }
-  return obstacle_rear_x < ego_front_x + kEps;
 }
 
 // Shared flags. Inward heading and which side the target sits on are computed
@@ -593,49 +616,28 @@ bool HitGap(bool left_side, const SidePathInput& side, bool gap_hit,
              config.warning_max_lat_departing_mps;
 }
 
-// E. One side's body-collision predicate. Confirm gap and the TTC ceiling are
-// computed once in Execute and passed to both sides. Longitudinal gate is
-// past_imm_rear (tractor rear, or full ego rear under path lateral shift).
+// E. Body-collision IMM: shared gap/band/cut-out, then dyn TTC OR fit arm.
 bool HitColl(bool left_side, bool allow_motion_paths, bool past_imm_rear,
-             bool side_coll_confirmed, double gap_m, double collision_ttc_limit,
+             bool side_coll_confirmed, double gap_m, bool past_ego_front,
              const WorldModelObstacle& obstacle,
              const SideSqueezeAlarmConfig& config) {
-  const bool body_coll = left_side ? HasLeftBodyCollision(obstacle)
-                                   : HasRightBodyCollision(obstacle);
-  return allow_motion_paths && past_imm_rear && side_coll_confirmed &&
-         std::isfinite(gap_m) && gap_m < config.warning_gap_m &&
-         body_coll && PassesSideCollisionTtc(obstacle, collision_ttc_limit);
+  return SideCollImminentOk(left_side, allow_motion_paths, past_imm_rear,
+                            side_coll_confirmed, gap_m, past_ego_front, obstacle,
+                            config);
 }
 
-// F. History-fit closing. Confirmation and the IMM upgrade stay in Execute.
-bool HitFitRaw(bool left_side, const SidePathInput& side,
-               bool allow_motion_paths, bool past_imm_rear, double gap_m,
-               const WorldModelObstacle& obstacle,
-               const SideSqueezeAlarmConfig& config) {
-  const bool body_coll = left_side ? HasLeftBodyCollision(obstacle)
-                                   : HasRightBodyCollision(obstacle);
-  const bool fit_base = allow_motion_paths && config.fit_closing_enabled &&
-                        past_imm_rear && std::isfinite(gap_m) &&
-                        gap_m < config.fit_closing_max_gap_m;
-  return fit_base && (side.side_area || side.high_risk) && body_coll &&
-         PassesSideCollisionTtc(obstacle, config.fit_closing_ttc_coll_sec) &&
-         FitClosingTowardEgo(obstacle, left_side) >=
-             config.fit_closing_min_lat_mps;
+// A. Wide-side dwell pulse. Timer update sits in Execute before the motion
+// veto. ContourGap presence_max gates both A and B.
+bool HitDwell(const SidePathInput& side, bool presence_gap_ok) {
+  return side.dwell && presence_gap_ok;
 }
 
-// A. High-risk dwell pulse. The enable switch and the timer update sit in
-// Execute, before the motion veto. This predicate does not read turn intent.
-bool HitDwell(const SidePathInput& side, bool alongside_body,
-              bool presence_gap_ok) {
-  return side.dwell && alongside_body && presence_gap_ok;
-}
-
-// B. Which side the turn intent matches. intent_side is resolved once per
-// frame. The motion-veto skip also keeps a target when that side is set, so
-// this path can still run while C–F are off.
-bool HitSignal(bool left_side, const SidePathInput& side, bool alongside_body,
-               bool presence_gap_ok, lane_intent::LaneChangeSide intent_side) {
-  return side.high_risk && alongside_body && presence_gap_ok &&
+// B. Wide-side turn intent. intent_side is resolved once per frame. The
+// motion-veto skip also keeps a target when that side is set, so this path
+// can still run while C–E are off.
+bool HitSignal(bool left_side, const SidePathInput& side, bool presence_gap_ok,
+               lane_intent::LaneChangeSide intent_side) {
+  return side.side_area && presence_gap_ok &&
          intent_side == (left_side ? lane_intent::LaneChangeSide::kLeft
                                    : lane_intent::LaneChangeSide::kRight);
 }
@@ -648,29 +650,33 @@ bool PresenceGapOk(double corridor_gap_m, double presence_max_gap_m) {
   return OccupancyGapEligible(corridor_gap_m, presence_max_gap_m);
 }
 
-bool SideFired(const SideHit& hit, bool side_area, bool fit_closing) {
-  return (side_area && (hit.soft || hit.coll)) || hit.gap ||
-         (fit_closing && hit.fit_raw) || hit.dwell || hit.signal_hr;
+bool SideFired(const SideHit& hit, bool side_area) {
+  // coll already requires high_risk inside HitColl / SideCollBandOk.
+  return (side_area && hit.soft) || hit.coll || hit.gap || hit.dwell ||
+         hit.signal_hr;
 }
 
 SideSqueezeGate ResolveGate(const SideHit& left, const SideHit& right,
-                            bool fit_closing, bool soft_ttc,
-                            bool allow_motion_paths, bool gap_hit,
-                            bool imminent_gap, bool past_ego_front,
+                            bool soft_ttc, bool allow_motion_paths,
+                            bool gap_hit, bool imminent_gap, bool past_ego_front,
                             const WorldModelObstacle& obstacle,
                             const SideSqueezeAlarmConfig& config) {
   if (left.coll || right.coll) {
-    return PassesSideCollisionTtc(
-               obstacle,
-               BaseSideCollisionTtcLimit(obstacle, config, past_ego_front))
-               ? SideSqueezeGate::kImminentColl
-               : SideSqueezeGate::kIntrudingColl;
+    if (PassesSideCollisionTtc(
+            obstacle,
+            BaseSideCollisionTtcLimit(obstacle, config, past_ego_front))) {
+      return SideSqueezeGate::kImminentColl;
+    }
+    const bool fit_arm =
+        (left.coll && FitArmClosingOk(true, obstacle, config)) ||
+        (right.coll && FitArmClosingOk(false, obstacle, config));
+    if (fit_arm) {
+      return SideSqueezeGate::kFitColl;
+    }
+    return SideSqueezeGate::kDrivingColl;
   }
   if (imminent_gap) {
     return SideSqueezeGate::kImminentGap;
-  }
-  if (fit_closing) {
-    return SideSqueezeGate::kFitClosing;
   }
   if (soft_ttc && allow_motion_paths) {
     return SideSqueezeGate::kTtcLat;
@@ -727,7 +733,6 @@ bool SideSqueezeAlarmTask::Init() { return true; }
 void SideSqueezeAlarmTask::Reset() {
   consecutive_hit_frames_ = 0;
   confirmation_.Reset();
-  fit_closing_confirmation_.Reset();
   high_risk_dwell_first_sec_.clear();
   high_risk_dwell_reported_ids_.clear();
 }
@@ -800,10 +805,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
                            risk_config.confirmation_max_gap_sec);
-  fit_closing_confirmation_.BeginFrame(frame->timestamp_sec(),
-                                       risk_config.confirmation_max_gap_sec);
-  const std::size_t fit_closing_frames =
-      classified_alarm::RequiredFrames(config.fit_closing_consecutive_frames);
   const double now_sec = frame->timestamp_sec();
   // B: one turn side for the frame. HitSignal owns the left/right compare.
   const lane_intent::LaneChangeSide intent_side =
@@ -833,8 +834,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     double obstacle_front_x = 0.0;
     const bool has_lon_extent =
         ObstacleLonExtent(obstacle, ego, &obstacle_rear_x, &obstacle_front_x);
-    const bool alongside_body = LongitudinallyAlongsideBody(
-        has_lon_extent, obstacle_rear_x, ego_front_x);
 
     // IMMINENT occupancy / cut-out confirm: body ContourGap only.
     // WARNING occupancy + A/B presence: may include forward high-risk corridor.
@@ -847,16 +846,15 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool presence_gap_ok =
         PresenceGapOk(corridor_gap_m, config.presence_max_gap_m);
 
-    // A: count dwell only while alongside and ContourGap within presence max.
+    // A: count dwell while in wide side band and ContourGap within presence max.
     const bool left_dwell = UpdateHighRiskDwell(
-        obstacle.id, left_high_risk && alongside_body && presence_gap_ok, true,
-        now_sec, config.high_risk_dwell_sec, high_risk_dwell_reported_ids_,
+        obstacle.id, left_area && presence_gap_ok, true, now_sec,
+        config.high_risk_dwell_sec, high_risk_dwell_reported_ids_,
         &high_risk_dwell_first_sec_, &dwell_seen);
     const bool right_dwell = UpdateHighRiskDwell(
-        obstacle.id, right_high_risk && alongside_body && presence_gap_ok,
-        false, now_sec, config.high_risk_dwell_sec,
-        high_risk_dwell_reported_ids_, &high_risk_dwell_first_sec_,
-        &dwell_seen);
+        obstacle.id, right_area && presence_gap_ok, false, now_sec,
+        config.high_risk_dwell_sec, high_risk_dwell_reported_ids_,
+        &high_risk_dwell_first_sec_, &dwell_seen);
 
     const bool crossing = IsCrossingHeading(obstacle, ego, config);
     double lon_gap_rate = 0.0;
@@ -906,7 +904,8 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     double gap_m = metrics.gap_m;
     RiskSeverity severity = GradeSideSqueeze(
         metrics, obstacle, config, past_ego_front, past_imm_rear,
-        cutout_scenario, body_gap_m, corridor_gap_m, &gap_m);
+        allow_motion_paths, cutout_scenario, body_gap_m, corridor_gap_m,
+        &gap_m);
 
     const bool gap_ok =
         OccupancyGapEligible(corridor_gap_m, config.warning_gap_m);
@@ -914,8 +913,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                          severity != RiskSeverity::NONE && gap_ok;
     const bool side_coll_confirmed = BufferedSideCollConfirmed(
         cutout_scenario, body_gap_m, config.cutout_side_coll_confirm_gap_m);
-    const double collision_ttc_limit =
-        SideCollisionTtcLimit(obstacle, config, past_ego_front);
 
     SidePathInput left_in;
     left_in.side_area = left_area;
@@ -931,40 +928,23 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                         gap_ok, obstacle, config);
     left.gap = HitGap(true, left_in, gap_hit, obstacle, config);
     left.coll = HitColl(true, allow_motion_paths, past_imm_rear,
-                        side_coll_confirmed, gap_m, collision_ttc_limit,
-                        obstacle, config);
-    left.fit_raw =
-        HitFitRaw(true, left_in, allow_motion_paths, past_imm_rear, gap_m,
-                  obstacle, config);
-    left.dwell = HitDwell(left_in, alongside_body, presence_gap_ok);
-    left.signal_hr =
-        HitSignal(true, left_in, alongside_body, presence_gap_ok, intent_side);
+                        side_coll_confirmed, gap_m, past_ego_front, obstacle,
+                        config);
+    left.dwell = HitDwell(left_in, presence_gap_ok);
+    left.signal_hr = HitSignal(true, left_in, presence_gap_ok, intent_side);
 
     SideHit right;
     right.soft = HitSoft(false, right_in, allow_motion_paths, metrics.soft_ttc,
                          gap_ok, obstacle, config);
     right.gap = HitGap(false, right_in, gap_hit, obstacle, config);
     right.coll = HitColl(false, allow_motion_paths, past_imm_rear,
-                         side_coll_confirmed, gap_m, collision_ttc_limit,
-                         obstacle, config);
-    right.fit_raw =
-        HitFitRaw(false, right_in, allow_motion_paths, past_imm_rear, gap_m,
-                  obstacle, config);
-    right.dwell = HitDwell(right_in, alongside_body, presence_gap_ok);
-    right.signal_hr =
-        HitSignal(false, right_in, alongside_body, presence_gap_ok, intent_side);
+                         side_coll_confirmed, gap_m, past_ego_front, obstacle,
+                         config);
+    right.dwell = HitDwell(right_in, presence_gap_ok);
+    right.signal_hr = HitSignal(false, right_in, presence_gap_ok, intent_side);
 
-    // History-fit closing: body yaw often lags slow lateral drift.
-    const bool fit_closing =
-        (left.fit_raw || right.fit_raw) &&
-        fit_closing_confirmation_.Observe(obstacle.id, fit_closing_frames);
-    if (fit_closing && RiskSeverityPriority(severity) <
-                           RiskSeverityPriority(RiskSeverity::IMMINENT)) {
-      severity = RiskSeverity::IMMINENT;
-    }
-
-    const bool left_hit = SideFired(left, left_area, fit_closing);
-    const bool right_hit = SideFired(right, right_area, fit_closing);
+    const bool left_hit = SideFired(left, left_area);
+    const bool right_hit = SideFired(right, right_area);
     if (left.gap || right.gap) {
       const double occupancy_imminent_gap_m =
           cutout_scenario ? config.cutout_side_coll_confirm_gap_m
@@ -986,7 +966,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         cutout_scenario ? config.cutout_side_coll_confirm_gap_m
                         : config.imminent_gap_m;
     const SideSqueezeGate gate = ResolveGate(
-        left, right, fit_closing, metrics.soft_ttc, allow_motion_paths, gap_hit,
+        left, right, metrics.soft_ttc, allow_motion_paths, gap_hit,
         past_imm_rear &&
             OccupancyGapEligible(body_gap_m, occupancy_imminent_gap_m),
         past_ego_front, obstacle, config);
@@ -1005,8 +985,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         frame->ego_model().HasChassis() &&
             frame->ego_model().Chassis().trailer_jointed);
     raw_hit = true;
-    // fit_closing already carries its own consecutive-frame confirmation.
-    if (!confirmation_.Observe(obstacle.id, required_frames) && !fit_closing) {
+    if (!confirmation_.Observe(obstacle.id, required_frames)) {
       continue;
     }
 
@@ -1031,7 +1010,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   confirmation_.EndFrame();
-  fit_closing_confirmation_.EndFrame();
   for (auto it = high_risk_dwell_first_sec_.begin();
        it != high_risk_dwell_first_sec_.end();) {
     if (dwell_seen.find(it->first) == dwell_seen.end()) {
