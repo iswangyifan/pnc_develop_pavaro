@@ -2301,9 +2301,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.intruding_ttc_coll_sec,
                        line_num, error_message);
   }
-  if (key == "classified_risk.side_squeeze.fit_closing_enabled") {
-    return ApplyBool(key, value, &side_squeeze.fit_closing_enabled, line_num,
-                     error_message);
+  // Legacy keys ignored: fit_closing_enabled (always on),
+  // fit_closing_consecutive_frames (uses global consecutive_frames).
+  if (key == "classified_risk.side_squeeze.fit_closing_enabled" ||
+      key == "classified_risk.side_squeeze.fit_closing_consecutive_frames") {
+    return true;
   }
   if (key == "classified_risk.side_squeeze.fit_closing_ttc_coll_sec") {
     return ApplyDouble(key, value, &side_squeeze.fit_closing_ttc_coll_sec,
@@ -2316,11 +2318,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.side_squeeze.fit_closing_min_lat_mps") {
     return ApplyDouble(key, value, &side_squeeze.fit_closing_min_lat_mps,
                        line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.fit_closing_consecutive_frames") {
-    return ApplySize(key, value,
-                     &side_squeeze.fit_closing_consecutive_frames, line_num,
-                     error_message);
   }
 
   auto &side_vru = config->classified_risk.side_vru;
