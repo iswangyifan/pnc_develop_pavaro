@@ -127,15 +127,23 @@ bool PostProcessor::Proc(const LocalView &local_view,
       if (is_emergency_brake_active_) {
         if (control_command->decelerate() > exit_threshold) {
           is_emergency_brake_active_ = false;
+          emergency_brake_suppressed_by_stop_ = false;
           control_command->set_emergency_brake_flag(false);
           ADEBUG << "emergency brake flag: false (exit hysteresis)";
+        } else if (local_view.chassis_info->vehicle_speed_info().speed() < 0.05) {
+          control_command->set_emergency_brake_flag(false);
+          emergency_brake_suppressed_by_stop_ = true;
+          ADEBUG << "emergency brake flag: false (vehicle stopped, keep deceleration)";
         } else {
           control_command->set_emergency_brake_flag(true);
         }
       } else {
         if (control_command->decelerate() < enter_threshold &&
-            control_command->decelerate() > -8.000000) {
+            control_command->decelerate() > -8.000000 &&
+            (!emergency_brake_suppressed_by_stop_ ||
+             local_view.chassis_info->vehicle_speed_info().speed() > 0.8)) {
           is_emergency_brake_active_ = true;
+          emergency_brake_suppressed_by_stop_ = false;
           control_command->set_emergency_brake_flag(true);
           ADEBUG << "emergency brake flag: true (enter hysteresis)";
         } else {
