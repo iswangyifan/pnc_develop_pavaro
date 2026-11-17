@@ -1881,9 +1881,10 @@ WorldModelObstacle MakeWideHighRiskObstacle(uint32_t id, bool left_high_risk) {
   obstacle.width = 2.0;
   obstacle.region.ego_left_high_risk_area = left_high_risk;
   obstacle.region.ego_right_high_risk_area = !left_high_risk;
-  // gap ≈ 4.0-1.3-1.0 = 1.7 > default warning_gap(0.90) → gap path off.
+  // ContourGap ≈ 3.5-1.3-1.0 = 1.2 → within presence_max_gap(1.5), above
+  // default warning_gap(0.90) so D occupancy stays off on short frames.
   obstacle.sl_coordinate.SL_s = 5.0;
-  obstacle.sl_coordinate.SL_l = left_high_risk ? 4.0 : -4.0;
+  obstacle.sl_coordinate.SL_l = left_high_risk ? 3.5 : -3.5;
   obstacle.vel_y_rel = 0.0;
   return obstacle;
 }
@@ -2163,6 +2164,28 @@ void TestAheadHighRiskDwellDoesNotLatch() {
              "ahead-only high-risk dwell must not accumulate/latch");
 }
 
+// ContourGap ≈ 4.0-1.3-1.0 = 1.7 > presence_max_gap(1.5): A/B must not fire.
+void TestPresenceGapAboveMaxBlocksAb() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
+  config.classified_risk.side_squeeze.consecutive_frames = 1;
+  config.classified_risk.side_squeeze.presence_max_gap_m = 1.5;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame;
+  WorldModelObstacle obstacle = MakeWideHighRiskObstacle(530, true);
+  obstacle.sl_coordinate.SL_l = 4.0;
+
+  SeedFrameAt(&frame, 0.0, obstacle, MakeChassisTurnInput(true, false));
+  ExpectTrue(task.Execute(&frame, nullptr), "presence-gap signal t0");
+  ExpectTrue(!AlarmActive(frame),
+             "signal_hr must not latch when ContourGap > presence_max_gap");
+
+  SeedFrameAt(&frame, 5.1, obstacle);
+  ExpectTrue(task.Execute(&frame, nullptr), "presence-gap dwell past 5s");
+  ExpectTrue(!AlarmActive(frame),
+             "dwell must not accumulate when ContourGap > presence_max_gap");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -2264,6 +2287,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestLeadLaneChangeWithSameSideHighRiskLatches();
   deepway::safety_guardian::TestAheadHighRiskTurnIntentDoesNotLatch();
   deepway::safety_guardian::TestAheadHighRiskDwellDoesNotLatch();
+  deepway::safety_guardian::TestPresenceGapAboveMaxBlocksAb();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

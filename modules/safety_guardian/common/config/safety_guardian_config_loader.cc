@@ -288,9 +288,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &config->require_hnp_ready_to_run, line_num,
                      error_message);
   }
+  // Compat: removed alert-only control gate; accept and ignore.
   if (key == "hnp_not_ready_control_permission") {
-    return ApplyBool(key, value, &config->hnp_not_ready_control_permission,
-                     line_num, error_message);
+    bool ignored = false;
+    return ApplyBool(key, value, &ignored, line_num, error_message);
   }
   if (key == "stage.context_build.enabled") {
     return ApplyBool(key, value, &config->stage.context_build_enabled,
@@ -1177,9 +1178,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &planning_monitor.sway_min_half_cycle_sec,
                        line_num, error_message);
   }
+  // Compat: Type A HNP gate removed; accept and ignore.
   if (key == "planning_monitor.sway_type_a_hnp_control_only") {
-    return ApplyBool(key, value, &planning_monitor.sway_type_a_hnp_control_only,
-                     line_num, error_message);
+    bool ignored = false;
+    return ApplyBool(key, value, &ignored, line_num, error_message);
   }
   if (key == "planning_monitor.sway_heading_thresh_deg") {
     return ApplyDouble(key, value, &planning_monitor.sway_heading.thresh,
@@ -2198,6 +2200,31 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.min_ego_speed_mps, line_num,
                        error_message);
   }
+  if (key == "classified_risk.side_squeeze.crossing_heading_min_deg") {
+    return ApplyDouble(key, value, &side_squeeze.crossing_heading_min_deg,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.crossing_heading_max_deg") {
+    return ApplyDouble(key, value, &side_squeeze.crossing_heading_max_deg,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.min_lon_departing_mps") {
+    return ApplyDouble(key, value, &side_squeeze.min_lon_departing_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.high_risk_dwell_sec") {
+    return ApplyDouble(key, value, &side_squeeze.high_risk_dwell_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.presence_max_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.presence_max_gap_m, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.presence_intent_or_enabled" ||
+      key == "classified_risk.side_squeeze.turn_intent_alarm_enabled") {
+    bool ignored = false;
+    return ApplyBool(key, value, &ignored, line_num, error_message);
+  }
   if (key == "classified_risk.side_squeeze.min_lat_closing_mps") {
     return ApplyDouble(key, value, &side_squeeze.min_lat_closing_mps, line_num,
                        error_message);
@@ -2226,6 +2253,35 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.imminent_ttc_lat_sec, line_num,
                        error_message);
   }
+  if (key == "classified_risk.side_squeeze.warning_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.warning_gap_m, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.warning_max_lat_departing_mps") {
+    return ApplyDouble(key, value, &side_squeeze.warning_max_lat_departing_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.imminent_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.imminent_gap_m, line_num,
+                       error_message);
+  }
+  if (key ==
+      "classified_risk.side_squeeze.occupancy_require_high_risk_area") {
+    bool ignored = false;
+    return ApplyBool(key, value, &ignored, line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.cutout_side_coll_confirm_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.cutout_side_coll_confirm_gap_m,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.cutout_min_rel_lon_speed_mps") {
+    return ApplyDouble(key, value, &side_squeeze.cutout_min_rel_lon_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.cutout_max_obs_lat_speed_mps") {
+    return ApplyDouble(key, value, &side_squeeze.cutout_max_obs_lat_speed_mps,
+                       line_num, error_message);
+  }
   if (key == "classified_risk.side_squeeze.side_coll_max_gap_m") {
     // Removed: Path E SideGapM gate now uses warning_gap_m. Keep parsing so
     // older conf files still load.
@@ -2243,47 +2299,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.side_squeeze.intruding_ttc_coll_sec") {
     return ApplyDouble(key, value, &side_squeeze.intruding_ttc_coll_sec,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.warning_gap_m") {
-    return ApplyDouble(key, value, &side_squeeze.warning_gap_m, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.side_squeeze.warning_max_lat_departing_mps") {
-    return ApplyDouble(key, value, &side_squeeze.warning_max_lat_departing_mps,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.cutout_side_coll_confirm_gap_m") {
-    return ApplyDouble(key, value, &side_squeeze.cutout_side_coll_confirm_gap_m,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.cutout_min_rel_lon_speed_mps") {
-    return ApplyDouble(key, value, &side_squeeze.cutout_min_rel_lon_speed_mps,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.cutout_max_obs_lat_speed_mps") {
-    return ApplyDouble(key, value, &side_squeeze.cutout_max_obs_lat_speed_mps,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.imminent_gap_m") {
-    return ApplyDouble(key, value, &side_squeeze.imminent_gap_m, line_num,
-                       error_message);
-  }
-  if (key ==
-      "classified_risk.side_squeeze.occupancy_require_high_risk_area") {
-    bool ignored = false;
-    return ApplyBool(key, value, &ignored, line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.crossing_heading_min_deg") {
-    return ApplyDouble(key, value, &side_squeeze.crossing_heading_min_deg,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.crossing_heading_max_deg") {
-    return ApplyDouble(key, value, &side_squeeze.crossing_heading_max_deg,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.min_lon_departing_mps") {
-    return ApplyDouble(key, value, &side_squeeze.min_lon_departing_mps,
                        line_num, error_message);
   }
   if (key == "classified_risk.side_squeeze.fit_closing_enabled") {
@@ -2306,16 +2321,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value,
                      &side_squeeze.fit_closing_consecutive_frames, line_num,
                      error_message);
-  }
-  if (key == "classified_risk.side_squeeze.high_risk_dwell_sec") {
-    return ApplyDouble(key, value, &side_squeeze.high_risk_dwell_sec, line_num,
-                       error_message);
-  }
-  // Compat: removed switches; accept and ignore.
-  if (key == "classified_risk.side_squeeze.presence_intent_or_enabled" ||
-      key == "classified_risk.side_squeeze.turn_intent_alarm_enabled") {
-    bool ignored = false;
-    return ApplyBool(key, value, &ignored, line_num, error_message);
   }
 
   auto &side_vru = config->classified_risk.side_vru;

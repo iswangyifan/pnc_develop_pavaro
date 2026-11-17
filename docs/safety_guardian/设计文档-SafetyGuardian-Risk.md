@@ -164,7 +164,7 @@ HMI 仍用各检测器自己的连续帧闩锁。账本 severity 另算：
 |---|---|---|
 | 后向快速接近 | 车辆或骑行人；偏离+同侧+间隙 TTC；证据固定 WARNING | 当前不当 primary；不禁刹；只禁变道侧；HMI 点左右灯 |
 | 前盲区 | **WARNING + 默认禁轴** | 写账本但不当 primary；Action 开盒看不到它 |
-| 侧向挤压 | Task 内自分级（横穿/纵向远离仅抑制 C–F soft/gap/coll/fit；A/B dwell/signal 常开且须纵向并排；WARNING：C 软横 TTC≤3s，或 D 走廊 ContourGap∈[0,**0.7**] 且慢离，或 A 高危停留＞**10s**，或 B 转向意图+同侧高危；IMMINENT：E 侧碰 TTC 达门限且 `SideGapM`<**0.7**，或 D 车身 ContourGap∈[0,**0.50**]，或 F `fit_closing`〔侧碰 TTC<2s、`SideGapM`<1.5、`l_dot`≥**0.7m/s** 连续**3**帧〕） | 写入 `SIDE_SQUEEZE`；禁命中侧；WARNING 仅告警，IMMINENT+ 才可准入横向搜索 |
+| 侧向挤压 | Task 内自分级（横穿/纵向远离仅抑制 C–F soft/gap/coll/fit；A/B dwell/signal 常开，须 **区域**（高危带）∧ **纵向**（后杠<前杠）∧ **横向**（走廊 ContourGap∈[0,**`presence_max_gap_m`=1.5**]）；WARNING：C 软横 TTC≤3s，或 D 走廊 ContourGap∈[0,**0.7**] 且慢离，或 A 高危停留＞**10s**，或 B 转向意图+同侧高危；IMMINENT：E 侧碰 TTC 达门限且 `SideGapM`<**0.7**，或 D 车身 ContourGap∈[0,**0.50**]，或 F `fit_closing`〔侧碰 TTC<2s、`SideGapM`<1.5、`l_dot`≥**0.7m/s** 连续**3**帧〕） | 写入 `SIDE_SQUEEZE`；禁命中侧；WARNING 仅告警，IMMINENT+ 才可准入横向搜索 |
 | 侧向 VRU | Task 内自分级（高风险带=WARNING；IMM 走间隙或碰 TTC）。当前 conf **`upgrade_enabled=true`**；越过车头/车尾且纵向间隙张开 > `min_lon_departing_mps`（现网 **2.0 m/s**）时最高 WARNING | 同上 |
 | 前车 / 前 VRU | `GradeTtcAndDecelProximity` | 灯连续 **2** 帧。走廊/横穿 **TTC 只报警**。制动：`inside_ds`（走廊 ∧ 横向对上 ∧ gap`<d_s`）或 `required_decel`（走廊不要求 TTC；横穿还要碰撞 TTC\<报警门限）。重叠：非走廊非横穿 + 车头碰 TTC&lt;报警门限 可 WARN，IMM 加码才制动。无固定 bumper 近距门。前车 `dist=60`/`imminent_ttc=2.0`；前 VRU 横穿无航向门、不排除对向，`dist=25`/`imminent_ttc=2.0`；`hard_brake=3` |
 | **编队 lead FCW** | `GradeTtcAndDecelProximity` | 先同向再 `AssessFrontVehicleRisk`。走廊 TTC 只报警（`warning_ttc=3.0`）。产品不测横穿（`crossing_hit` 代码仍会算）。制动：`inside_ds` / 走廊 `required_decel` / 重叠 IMM 加码。无固定 bumper 近距门；`d_s−0.5`，`dist=40`，`imminent_ttc=2.0`，融合帽豁免 |

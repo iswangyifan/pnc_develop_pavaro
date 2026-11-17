@@ -621,18 +621,27 @@ bool HitFitRaw(bool left_side, const SidePathInput& side,
 
 // A. High-risk dwell pulse. The enable switch and the timer update sit in
 // Execute, before the motion veto. This predicate does not read turn intent.
-bool HitDwell(const SidePathInput& side, bool alongside_body) {
-  return side.dwell && alongside_body;
+bool HitDwell(const SidePathInput& side, bool alongside_body,
+              bool presence_gap_ok) {
+  return side.dwell && alongside_body && presence_gap_ok;
 }
 
 // B. Which side the turn intent matches. intent_side is resolved once per
 // frame. The motion-veto skip also keeps a target when that side is set, so
 // this path can still run while C–F are off.
 bool HitSignal(bool left_side, const SidePathInput& side, bool alongside_body,
-               lane_intent::LaneChangeSide intent_side) {
-  return side.high_risk && alongside_body &&
+               bool presence_gap_ok, lane_intent::LaneChangeSide intent_side) {
+  return side.high_risk && alongside_body && presence_gap_ok &&
          intent_side == (left_side ? lane_intent::LaneChangeSide::kLeft
                                    : lane_intent::LaneChangeSide::kRight);
+}
+
+// A/B ContourGap gate: same CurrentOverlapGap as D-WARN. <=0 disables.
+bool PresenceGapOk(double corridor_gap_m, double presence_max_gap_m) {
+  if (!(presence_max_gap_m > 0.0)) {
+    return true;
+  }
+  return OccupancyGapEligible(corridor_gap_m, presence_max_gap_m);
 }
 
 bool SideFired(const SideHit& hit, bool side_area, bool fit_closing) {
@@ -810,17 +819,27 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool alongside_body = LongitudinallyAlongsideBody(
         has_lon_extent, obstacle_rear_x, ego_front_x);
 
-    // A: count dwell only while the body is alongside.
-    const bool left_dwell =
-        UpdateHighRiskDwell(obstacle.id, left_high_risk && alongside_body,
-                            true, now_sec, config.high_risk_dwell_sec,
-                            high_risk_dwell_reported_ids_,
-                            &high_risk_dwell_first_sec_, &dwell_seen);
-    const bool right_dwell =
-        UpdateHighRiskDwell(obstacle.id, right_high_risk && alongside_body,
-                            false, now_sec, config.high_risk_dwell_sec,
-                            high_risk_dwell_reported_ids_,
-                            &high_risk_dwell_first_sec_, &dwell_seen);
+    // IMMINENT occupancy / cut-out confirm: body ContourGap only.
+    // WARNING occupancy + A/B presence: may include forward high-risk corridor.
+    const double body_gap_m = CurrentOverlapGap(
+        obstacle, ego, regions, ego_rear_x, ego_front_x, ego_half_width_m,
+        /*high_risk_front_extend_m=*/0.0);
+    const double corridor_gap_m = CurrentOverlapGap(
+        obstacle, ego, regions, ego_rear_x, ego_front_x, ego_half_width_m,
+        high_risk_front_extend_m);
+    const bool presence_gap_ok =
+        PresenceGapOk(corridor_gap_m, config.presence_max_gap_m);
+
+    // A: count dwell only while alongside and ContourGap within presence max.
+    const bool left_dwell = UpdateHighRiskDwell(
+        obstacle.id, left_high_risk && alongside_body && presence_gap_ok, true,
+        now_sec, config.high_risk_dwell_sec, high_risk_dwell_reported_ids_,
+        &high_risk_dwell_first_sec_, &dwell_seen);
+    const bool right_dwell = UpdateHighRiskDwell(
+        obstacle.id, right_high_risk && alongside_body && presence_gap_ok,
+        false, now_sec, config.high_risk_dwell_sec,
+        high_risk_dwell_reported_ids_, &high_risk_dwell_first_sec_,
+        &dwell_seen);
 
     const bool crossing = IsCrossingHeading(obstacle, ego, config);
     double lon_gap_rate = 0.0;
@@ -832,7 +851,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool allow_motion_paths = !(crossing || lon_departing);
     const bool dwell_elapsed = left_dwell || right_dwell;
     const bool signal_possible =
-        intent_side != lane_intent::LaneChangeSide::kNone;
+        intent_side != lane_intent::LaneChangeSide::kNone && presence_gap_ok;
     if (!allow_motion_paths && !dwell_elapsed && !signal_possible) {
       ADEBUG << "side squeeze skip id=" << obstacle.id
              << (crossing ? " crossing" : "")
@@ -861,14 +880,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool cutout_scenario = IsCutoutScenario(
         has_lon_extent, ego_front_x, obstacle_rear_x, obstacle_front_x,
         ego_speed_mps, obstacle, config);
-    // IMMINENT occupancy / cut-out confirm: body ContourGap only.
-    // WARNING occupancy: may include forward high-risk corridor of same width.
-    const double body_gap_m = CurrentOverlapGap(
-        obstacle, ego, regions, ego_rear_x, ego_front_x, ego_half_width_m,
-        /*high_risk_front_extend_m=*/0.0);
-    const double corridor_gap_m = CurrentOverlapGap(
-        obstacle, ego, regions, ego_rear_x, ego_front_x, ego_half_width_m,
-        high_risk_front_extend_m);
     // Grade owns its own side-collision confirm. The C path repeats it once
     // below, after gap_m has been chosen.
 
@@ -906,8 +917,9 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                         obstacle, config);
     left.fit_raw = HitFitRaw(true, left_in, allow_motion_paths, past_ego_rear,
                              gap_m, obstacle, config);
-    left.dwell = HitDwell(left_in, alongside_body);
-    left.signal_hr = HitSignal(true, left_in, alongside_body, intent_side);
+    left.dwell = HitDwell(left_in, alongside_body, presence_gap_ok);
+    left.signal_hr =
+        HitSignal(true, left_in, alongside_body, presence_gap_ok, intent_side);
 
     SideHit right;
     right.soft = HitSoft(false, right_in, allow_motion_paths, metrics.soft_ttc,
@@ -918,8 +930,9 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                          obstacle, config);
     right.fit_raw = HitFitRaw(false, right_in, allow_motion_paths, past_ego_rear,
                               gap_m, obstacle, config);
-    right.dwell = HitDwell(right_in, alongside_body);
-    right.signal_hr = HitSignal(false, right_in, alongside_body, intent_side);
+    right.dwell = HitDwell(right_in, alongside_body, presence_gap_ok);
+    right.signal_hr =
+        HitSignal(false, right_in, alongside_body, presence_gap_ok, intent_side);
 
     // History-fit closing: body yaw often lags slow lateral drift.
     const bool fit_closing =

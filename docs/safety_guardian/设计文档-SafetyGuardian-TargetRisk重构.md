@@ -672,8 +672,8 @@ cut-out 时，缓冲侧碰必须额外通过 `body_gap_m ≤ cutout_side_coll_co
 | `side_coll` | allow_motion ∧ 宽侧带 ∧ 过车尾 ∧ 已定级局部 `gap_m < 0.7` ∧ 左侧碰 ∧ 碰撞 TTC < 限值 ∧ cut-out 侧碰确认（非 cut-out 恒真） | ✓ | |
 | `warning_gap` | allow_motion ∧ `GradeSideSqueeze` 不是 NONE ∧ **corridor_gap** 在 [0, 0.7] ∧ 高危带 ∧ on_left ∧ 左向远离 ≤ 1.0 | ✓ | |
 | `fit_closing` | 已确认 ∧ 该侧 fit 原始命中：allow_motion、fit 开启、过车尾、局部 gap < 1.5、宽侧或高危带、同侧碰撞 TTC < 2.0、有效非静态 `FRENET` 拟合向内速度 ≥ 0.7，专用连续 3 帧。`confirm_bypass = true` | ✓ | |
-| `hr_dwell` | 同 ID 左高危连续 wall-time **> 5 s** ∧ 该 ID 尚未消费 dwell；仍须普通确认或 fit 旁路 | ✓ | |
-| `signal_hr` | 左高危 ∧ `ResolveSignalOrLeadSide` 的意图侧是左 | ✓ | |
+| `hr_dwell` | 左高危 ∧ 纵向并排（后杠 < 前杠）∧ 走廊 ContourGap ∈ [0, **`presence_max_gap_m`=1.5**] ∧ 同 ID wall-time **> 10 s** ∧ 该 ID 尚未消费 dwell；仍须普通确认或 fit 旁路 | ✓ | |
+| `signal_hr` | 左高危 ∧ 纵向并排 ∧ 走廊 ContourGap ∈ [0, **`presence_max_gap_m`=1.5**] ∧ `ResolveSignalOrLeadSide` 意图侧是左 | ✓ | |
 | `high_risk` | 左高危带 | | ✓ |
 
 `warning_gap` 对 `GradeSideSqueeze != NONE` 的依赖必须保留：Grade 的 WARNING 占用用 corridor 净空且要求活跃侧最大的 `v_depart ≤ 1.0`；soft TTC 或其他升级命中也可使 Grade 非 NONE。之后该侧仍独立检查远离速度，不能把两层合并成一次侧别判断。`GradeSideSqueeze` 留作内部函数。
@@ -892,7 +892,7 @@ tasks/risk/target/
 
 合入时同步改测试文档和风险设计文档。重构本身不改这些行为。
 
-1. **挤压的 dwell / signal 单独命中，只在 Grade 为 NONE 时强制 WARNING。** 定级已经是 IMMINENT 时不会被压回；升级门不看 allow_motion。A/B（dwell/signal）常开，还要纵向并排，迁移必须保留。
+1. **挤压的 dwell / signal 单独命中，只在 Grade 为 NONE 时强制 WARNING。** 定级已经是 IMMINENT 时不会被压回；升级门不看 allow_motion。A/B（dwell/signal）常开，须 **区域∧纵向∧横向**（高危带 + 后杠<前杠 + 走廊 ContourGap≤`presence_max_gap_m`），迁移必须保留。
 2. **挤压升级不分侧。** Grade 对目标整体求值，任一侧报警后不会只保留同侧升级依据；左侧报警、右侧占用 ≤ 0.50 m 也会升级。
 3. **前向 `inside_ds` 不保证 IMMINENT。** 条件见 §4.1。
 4. **盲区抑制不到编队。** 编队证据在盲区判断之后才写入。
