@@ -736,6 +736,12 @@ void WriteRoadDepartureDebug(const RoadDepartureDebug& debug,
   WriteNumber(debug.narrow_left_room_m, output);
   *output << ",\"narrow_right_room_m\":";
   WriteNumber(debug.narrow_right_room_m, output);
+  *output << ",\"lane_quality_gate_enabled\":"
+          << (debug.lane_quality_gate_enabled ? "true" : "false")
+          << ",\"lane_quality_untrusted\":"
+          << (debug.lane_quality_untrusted ? "true" : "false")
+          << ",\"lane_mark_count\":" << debug.lane_mark_count
+          << ",\"lane_mark_invalid_count\":" << debug.lane_mark_invalid_count;
   *output << ",\"plan_cross_check_enabled\":"
           << (debug.plan_cross_check_enabled ? "true" : "false")
           << ",\"plan_available\":"
@@ -1190,7 +1196,13 @@ void WriteLateralFreeL(const LateralFreeLSpace& space, std::ostream* output) {
           << ",\"crossing_trajectory_count\":"
           << space.crossing_trajectory_count
           << ",\"boundary_sample_count\":" << space.boundary_sample_count
-          << ",\"ego_half_width_m\":";
+          << ",\"has_left_boundary\":"
+          << (space.has_left_boundary ? "true" : "false")
+          << ",\"has_right_boundary\":"
+          << (space.has_right_boundary ? "true" : "false")
+          << ",\"ignored_virtual_boundary_ids\":";
+  WriteStringList(space.ignored_virtual_boundary_ids, output);
+  *output << ",\"ego_half_width_m\":";
   WriteNumber(space.ego_half_width_m, output);
   *output << ",\"lat_search_buffer_m\":";
   WriteNumber(space.lat_search_buffer_m, output);
@@ -2578,6 +2590,10 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   WriteNumber(frame.ego.yaw_rate_sanitize_ema_radps, &stream);
   stream << ",\"yaw_rate_sanitize_result_radps\":";
   WriteNumber(frame.ego.yaw_rate_sanitize_result_radps, &stream);
+  stream << ",\"yaw_rate_rollout_mode_effective\":"
+         << frame.ego.yaw_rate_rollout_mode_effective;
+  stream << ",\"yaw_rate_kappa_blend_source\":\""
+         << JsonEscape(frame.ego.yaw_rate_kappa_blend_source) << "\"";
   stream << ",\"global_state\":";
   if (frame.ego.has_global_state) {
     stream << frame.ego.global_state;

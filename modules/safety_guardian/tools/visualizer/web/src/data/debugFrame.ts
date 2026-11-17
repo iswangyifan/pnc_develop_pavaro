@@ -60,6 +60,10 @@ export interface EgoDebug {
   yaw_rate_sanitize_raw_radps?: number | null;
   yaw_rate_sanitize_ema_radps?: number | null;
   yaw_rate_sanitize_result_radps?: number | null;
+  /** 0=const ω0, 1=ω0→v·κ smoothstep. */
+  yaw_rate_rollout_mode_effective?: number | null;
+  /** none | lead_history | ego_lane_centerline */
+  yaw_rate_kappa_blend_source?: string | null;
   /** Localization GlobalLocalizeState, e.g. 10 = AHRS_FUSE_ALL_GOOD. */
   global_state?: number | null;
   global_state_name?: string | null;
@@ -1117,6 +1121,9 @@ export interface LateralFreeLSpaceDebug {
   ref_point_count?: number | null;
   moving_obstacle_count?: number | null;
   boundary_sample_count?: number | null;
+  has_left_boundary?: boolean | null;
+  has_right_boundary?: boolean | null;
+  ignored_virtual_boundary_ids?: string[];
   ego_half_width_m?: number | null;
   lat_search_buffer_m?: number | null;
   lat_search_min_width_m?: number | null;
@@ -1200,6 +1207,13 @@ export interface RoadDepartureDebug {
   /** TTC that actually drove the severity (1e9 when the frame was delayed). */
   predicted_escalation_ttc_sec?: number | null;
   current_body_hit?: boolean | null;
+  /** Lane-marking quality gate: any lane_mark with quality == MARKING_INVALID
+   *  makes the whole EM boundary unusable and drops this frame's road
+   *  departure outright (all channels, no alarm, no escalation). */
+  lane_quality_gate_enabled?: boolean | null;
+  lane_quality_untrusted?: boolean | null;
+  lane_mark_count?: number | null;
+  lane_mark_invalid_count?: number | null;
 }
 
 export interface SafetyGuardianDebugFrame {

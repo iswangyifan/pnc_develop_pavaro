@@ -129,9 +129,17 @@ class MultiCandiTrajOptimizer : public Task {
                            double* const steer_angle);
 
   bool GetOptimizedTrajectory(
-      const std::vector<State>& optimized_state,
-      const std::vector<Control>& optimized_control,
+      const std::vector<State>& in_state,
+      const std::vector<Control>& in_control,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+
+  // 领航车后轴越过硬边界时锁住刹停，停稳且不再越过满 2 s 才松开（L4-44968）
+  void UpdateLeaderCrossStop(
+      Frame* const frame,
+      std::shared_ptr<ReferenceLineInfo> const reference_line_info);
+  // 路径不变，速度按紧急停车减速度刹到 0；原轨迹刹得更狠时照原轨迹
+  void BrakeAlongPath(std::vector<State>* const states,
+                      std::vector<Control>* const controls);
 
   bool GenerateEmergencyStopTrajectory(
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
@@ -175,6 +183,9 @@ class MultiCandiTrajOptimizer : public Task {
   // last_states_ 所在帧的定位，复用前据此换到当帧车体系
   pnc::LocalizePose last_pose_;
   int consecutive_fallback_count_ = 0;
+  // 领航车越过硬边界的刹停锁，及锁住后停稳且不再越过的起始时刻（未开始为 -1）
+  bool leader_cross_stop_ = false;
+  double leader_cross_clear_time_ = -1.0;
 
   // 本帧被拒候选中路程最短（制动最强）的一个，由 SolveCandidates 写入
   std::vector<State> hardest_states_;

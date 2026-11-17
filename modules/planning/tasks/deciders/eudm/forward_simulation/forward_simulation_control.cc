@@ -576,7 +576,7 @@ void ForwardSimulation::LimitLongitudinalControlEgo(double dt, double velocity, 
   // 静止目标被排除(变道脱出)时禁止加速:max_acc 置 0,速度只降不升。
   // 静止目标被排除(变道脱出)时:车速 <1m/s 允许起步加速,>=1m/s 后加速上限置 0(滑行,只降不升)。
   const double max_acc = (merge_away_excluded_ && velocity >= 1.0) ? 0.02
-                                                                   : pnc::TruckStateProvider::GetMaxAcceleration();
+                                                                   : pnc::TruckStateProvider::GetMaxAccelerationCapacity();
   const double max_jerk = FLAGS_longitudinal_jerk_upper_bound;
 
   double desired_jerk = (*desired_acc - last_acc) / dt;

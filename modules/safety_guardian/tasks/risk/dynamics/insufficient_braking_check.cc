@@ -55,6 +55,8 @@ struct TrackingVerdict {
   double a_meas = 0.0;
   double hold_sec = 0.0;
   bool have_a_cmd = false;
+  double grace_sec = 0.0;
+  bool in_grace = false;
 };
 
 TrackingVerdict EvalTracking(bool speed_ok, bool ego_ax_valid,
@@ -63,25 +65,52 @@ TrackingVerdict EvalTracking(bool speed_ok, bool ego_ax_valid,
                              double control_decelerate_mps2,
                              bool sg_decelerate_valid,
                              double sg_decelerate_mps2, double period_sec,
-                             std::size_t* risk_count,
+                             std::size_t* risk_count, bool* had_intent,
+                             double* grace_elapsed_sec,
                              const DynamicsMonitorConfig& config) {
   TrackingVerdict out;
+  out.grace_sec = config.braking_tracking_grace_sec;
   out.have_a_cmd =
       ResolveACmd(control_decelerate_valid, control_decelerate_mps2,
                   sg_decelerate_valid, sg_decelerate_mps2, &out.a_cmd);
 
-  if (!speed_ok || !out.have_a_cmd ||
-      out.a_cmd > config.braking_tracking_intent_mps2 || !ego_ax_valid ||
+  const bool intent_ok =
+      out.have_a_cmd && out.a_cmd <= config.braking_tracking_intent_mps2;
+  if (!speed_ok || !intent_ok || !ego_ax_valid ||
       !std::isfinite(ego_acceleration_mps2)) {
     *risk_count = 0;
-  } else {
-    out.a_meas = ego_acceleration_mps2;
-    // Insufficient: measured decel weaker than command by > margin.
-    if (out.a_meas > out.a_cmd + config.braking_tracking_margin_mps2) {
-      ++(*risk_count);
-    } else {
-      *risk_count = 0;
+    *had_intent = false;
+    *grace_elapsed_sec = 0.0;
+    out.hold_sec = 0.0;
+    out.active = false;
+    out.in_grace = false;
+    return out;
+  }
+
+  out.a_meas = ego_acceleration_mps2;
+  const bool rising_edge = !(*had_intent);
+  *had_intent = true;
+
+  const double grace_cfg = config.braking_tracking_grace_sec;
+  if (grace_cfg > 0.0) {
+    if (rising_edge) {
+      *grace_elapsed_sec = 0.0;
     }
+    if (*grace_elapsed_sec < grace_cfg) {
+      out.in_grace = true;
+      *risk_count = 0;
+      *grace_elapsed_sec += period_sec;
+      out.hold_sec = 0.0;
+      out.active = false;
+      return out;
+    }
+  }
+
+  // Insufficient: measured decel weaker than command by > margin.
+  if (out.a_meas > out.a_cmd + config.braking_tracking_margin_mps2) {
+    ++(*risk_count);
+  } else {
+    *risk_count = 0;
   }
   out.hold_sec = (*risk_count) * period_sec;
   out.active = out.hold_sec > config.braking_tracking_hold_sec &&
@@ -97,6 +126,7 @@ struct MassVerdict {
   double control_mass = 0.0;
   double ebs_mass = 0.0;
   double mass_diff = 0.0;
+  double mass_diff_ratio = 0.0;
   double hold_sec = 0.0;
   double cooldown_sec = 0.0;
 };
@@ -164,7 +194,8 @@ MassVerdict EvalMassDiff(bool* warmup_done, std::size_t* warmup_count,
 
   out.control_mass = ClampControlMass(control_mass_kg, config);
   out.mass_diff = out.control_mass - out.ebs_mass;
-  if (out.mass_diff > config.vehicle_mass_diff_threshold_kg) {
+  out.mass_diff_ratio = out.mass_diff / out.control_mass;
+  if (out.mass_diff_ratio > config.vehicle_mass_diff_ratio) {
     ++(*risk_count);
   } else {
     *risk_count = 0;
@@ -222,9 +253,9 @@ void FillBrakingTrigger(DynamicsMonitorCheckResult* result,
     result->metric = tracking.a_meas - tracking.a_cmd;
     result->metric_unit = "m/s2";
   } else if (mass.active) {
-    result->metric_name = "control_minus_ebs_mass";
-    result->metric = mass.mass_diff;
-    result->metric_unit = "kg";
+    result->metric_name = "control_minus_ebs_mass_ratio";
+    result->metric = mass.mass_diff_ratio;
+    result->metric_unit = "";
   } else {
     result->metric_name = "ebs_fault";
     result->metric = 1.0;
@@ -238,6 +269,8 @@ void InsufficientBrakingCheck::Reset() {
   mass_warmup_done_ = false;
   mass_warmup_count_ = 0;
   tracking_risk_count_ = 0;
+  tracking_had_intent_ = false;
+  tracking_grace_elapsed_sec_ = 0.0;
   mass_risk_count_ = 0;
   mass_alarm_cooldown_sec_ = 0.0;
 }
@@ -264,11 +297,13 @@ DynamicsMonitorCheckResult InsufficientBrakingCheck::Check(
       chassis_state.speed_mps > config.insufficient_braking_min_speed_mps;
   const bool ax_ok = ego_ax_valid && std::isfinite(ego_acceleration_mps2);
 
+  // B: ebs_fault 失效门（当帧；无车速/持续窗）。
   const bool ebs_fault = chassis_state.valid && chassis_state.ebs_fault;
   const TrackingVerdict tracking = EvalTracking(
       speed_ok, ax_ok, ego_acceleration_mps2, control_decelerate_valid,
       control_decelerate_mps2, sg_decelerate_valid, sg_decelerate_mps2,
-      period_sec, &tracking_risk_count_, config);
+      period_sec, &tracking_risk_count_, &tracking_had_intent_,
+      &tracking_grace_elapsed_sec_, config);
   const MassVerdict mass = EvalMassDiff(
       &mass_warmup_done_, &mass_warmup_count_, &mass_risk_count_,
       &mass_alarm_cooldown_sec_, speed_ok, control_valid, control_mass_kg,
@@ -278,10 +313,13 @@ DynamicsMonitorCheckResult InsufficientBrakingCheck::Check(
   info << "a_cmd=" << (tracking.have_a_cmd ? tracking.a_cmd : 0.0)
        << " a_meas=" << (ax_ok ? ego_acceleration_mps2 : 0.0)
        << " tracking_sec=" << tracking.hold_sec
+       << " tracking_grace_sec=" << tracking.grace_sec
+       << " in_grace=" << Yn(tracking.in_grace)
        << " control_mass_kg=" << mass.control_mass
        << " ebs_mass_kg=" << mass.ebs_mass
        << " mass_diff_kg=" << mass.mass_diff
-       << " mass_diff_threshold_kg=" << config.vehicle_mass_diff_threshold_kg
+       << " mass_diff_ratio=" << mass.mass_diff_ratio
+       << " mass_diff_threshold_ratio=" << config.vehicle_mass_diff_ratio
        << " mass_sec=" << mass.hold_sec
        << " mass_cooldown_sec=" << mass.cooldown_sec
        << " ebs_fault=" << Yn(ebs_fault);

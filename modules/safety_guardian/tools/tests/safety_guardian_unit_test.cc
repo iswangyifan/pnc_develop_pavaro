@@ -1214,10 +1214,15 @@ void FillStraightPlanningTrajectory(InputSnapshot* input, double lateral_y) {
 void TestPlanningRiskTaskUsesPrimaryDriverModel() {
   SafetyGuardianConfig config;
   config.planning_trajectory_sanity.min_trajectory_point_count = 2;
+  // Skip enter grace so B evaluates on the first HNP_CONTROL frame.
+  config.planning_trajectory_sanity.input_hnp_control_grace_sec = 0.0;
 
   InputSnapshot input;
   FillStraightPlanningTrajectory(&input, 0.0);
-  // Non-monotonic relative_time → C geometry channel.
+  input.chassis.received = true;
+  input.chassis.last_receive_time_sec = 10.0;
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(3);
+  // Non-monotonic relative_time → B geometry channel.
   input.planning_snapshot.trajectory_points[1].relative_time = -0.05;
 
   Frame frame;
@@ -1274,6 +1279,36 @@ void TestTrajectorySanityInputSkipsOutsideHnpControl() {
              "A must not light outside HNP_CONTROL");
   ExpectTrue(!frame.trajectory_sanity_debug().input.channel.evaluated,
              "A should not evaluate outside HNP_CONTROL");
+  ExpectTrue(frame.trajectory_sanity_debug().input.channel.info ==
+                 "skip_non_hnp_control",
+             "A should skip outside HNP_CONTROL");
+  ExpectTrue(!frame.trajectory_sanity_debug().geometry.channel.evaluated,
+             "B should not evaluate outside HNP_CONTROL");
+  ExpectTrue(frame.trajectory_sanity_debug().geometry.channel.info ==
+                 "skip_non_hnp_control",
+             "B should skip outside HNP_CONTROL");
+
+  // Bad geometry still must not light B outside HNP_CONTROL.
+  FillStraightPlanningTrajectory(&input, 0.0);
+  input.chassis.received = true;
+  input.chassis.last_receive_time_sec = 10.0;
+  input.chassis_snapshot.mutable_vehicle_body_info()->set_hnp_work_status(1);
+  input.planning_snapshot.trajectory_points.clear();
+  Frame geom_frame;
+  geom_frame.Init(2, 10.0, input);
+  GuardianOutput geom_output;
+  PrimaryDriverModelTask primary_driver_task(injector);
+  ExpectTrue(primary_driver_task.Execute(&geom_frame, &geom_output),
+             "PrimaryDriverModelTask outside HNP for empty geometry");
+  ExpectTrue(task.Execute(&geom_frame, &geom_output),
+             "sanity empty geometry outside HNP Execute");
+  ExpectTrue(
+      !geom_frame.safety_codriver_model().alarms.trajectory_sanity_warn.active,
+      "B must not light outside HNP_CONTROL");
+  ExpectTrue(!geom_frame.trajectory_sanity_debug().geometry.channel.evaluated,
+             "B stays unevaluated for empty trajectory outside HNP_CONTROL");
+  ExpectTrue(!geom_frame.trajectory_sanity_debug().geometry.channel.triggered,
+             "B must not trigger outside HNP_CONTROL");
 }
 
 void TestTrajectorySanityInputConsecutiveFramesAndGrace() {
@@ -1297,6 +1332,11 @@ void TestTrajectorySanityInputConsecutiveFramesAndGrace() {
              "A silent during HNP grace");
   ExpectTrue(grace.trajectory_sanity_debug().input.grace_active,
              "grace_active during first 3s");
+  ExpectTrue(!grace.trajectory_sanity_debug().geometry.channel.evaluated,
+             "B also silent during HNP grace");
+  ExpectTrue(grace.trajectory_sanity_debug().geometry.channel.info ==
+                 "skip_hnp_control_grace",
+             "B skip_hnp_control_grace during enter grace");
 
   Frame wait;
   wait.Init(2, 5.0, input);
@@ -5315,7 +5355,7 @@ void TestRequireHnpReadyGateSkipsWhenNotReady() {
              "HNP_CONTROL does not suppress by HNP");
   ExpectTrue(gated.has_last_frame(), "HNP_CONTROL builds a frame");
 
-  // require=false default → permission=false: alarms ok, control suppressed.
+  // require=false default: alarms and control both allowed (no HNP suppress).
   SafetyGuardian ungated;
   ExpectTrue(ungated.Init(""), "Init with default gate off");
   InputSnapshot ungated_off;
@@ -5327,43 +5367,11 @@ void TestRequireHnpReadyGateSkipsWhenNotReady() {
   ExpectTrue(ungated_output.reason.find("hnp_not_ready") == std::string::npos,
              "gate off does not use hnp_not_ready");
   ExpectTrue(ungated.has_last_frame() &&
-                 ungated.last_frame()
-                     .safety_codriver_model()
-                     .force_suppress_control &&
                  !ungated.last_frame()
                       .safety_codriver_model()
                       .hnp_output_suppressed,
-             "require=false + permission=false suppresses control only");
-
-  // require=false + permission=true → neither suppress flag.
-  const std::string allow_conf_path =
-      conf_dir + "/_tmp_hnp_gate_allow_control_unit_test.conf";
-  {
-    std::ofstream conf(allow_conf_path);
-    ExpectTrue(static_cast<bool>(conf), "write allow-control temp conf");
-    conf << "require_hnp_ready_to_run = false\n"
-         << "hnp_not_ready_control_permission = true\n";
-  }
-  SafetyGuardianConfig allow_parsed;
-  ExpectTrue(LoadSafetyGuardianConfig(allow_conf_path, &allow_parsed, &error),
-             "load hnp_not_ready_control_permission conf");
-  ExpectTrue(allow_parsed.hnp_not_ready_control_permission,
-             "conf enables control permission");
-  SafetyGuardian allow_ctrl;
-  ExpectTrue(allow_ctrl.Init(allow_conf_path), "Init with permission=true");
-  GuardianOutput allow_output;
-  ExpectTrue(allow_ctrl.Process(ungated_off, &allow_output),
-             "permission=true Process returns true");
-  ExpectTrue(allow_ctrl.has_last_frame() &&
-                 !allow_ctrl.last_frame()
-                      .safety_codriver_model()
-                      .hnp_output_suppressed &&
-                 !allow_ctrl.last_frame()
-                      .safety_codriver_model()
-                      .force_suppress_control,
-             "permission=true leaves both suppress flags clear");
+             "require=false leaves HNP suppress clear");
   std::remove(conf_path.c_str());
-  std::remove(allow_conf_path.c_str());
 }
 
 void TestConversionCopiesPerTaskDirectionBits() {
@@ -5438,6 +5446,42 @@ void TestConversionUsesOuterProcessTimeForTotalLatency() {
              "stage duration still maps to build_context_time_ms");
   ExpectTrue(latency.total_time_ms() == 5.5,
              "total_time_ms uses outer RunOnce time, not stage+child sum");
+}
+
+void TestConversionPublishesBrakePrefillWithAlarms() {
+  Frame frame;
+  frame.Init(1, 100.0, InputSnapshot{});
+  auto* model = frame.mutable_safety_codriver_model();
+  model->alarms.front_veh_collision_warn.active = true;
+  model->control_permission.released_level =
+      ControlPermissionLevel::ALERT_ONLY;
+
+  GuardianOutput output;
+  output.brake_prefill_required = true;
+  safety_guardian_msgs::msg::SafetyGuardian msg;
+  ExpectTrue(SafetyGuardianConversion(frame, output, &msg),
+             "conversion succeeds for brake prefill");
+  ExpectTrue(msg.control().brake_prefill_required(),
+             "held alarm publishes brake_prefill_required");
+
+  model->control_permission.configured_level =
+      ControlPermissionLevel::MONITOR_ONLY;
+  model->control_permission.released_level =
+      ControlPermissionLevel::MONITOR_ONLY;
+  ExpectTrue(SafetyGuardianConversion(frame, output, &msg),
+             "MONITOR_ONLY conversion succeeds for brake prefill");
+  ExpectTrue(!msg.control().brake_prefill_required(),
+             "MONITOR_ONLY suppresses brake_prefill_required with alarms");
+
+  model->control_permission.configured_level =
+      ControlPermissionLevel::LONGITUDINAL_BRAKE;
+  model->control_permission.released_level =
+      ControlPermissionLevel::LONGITUDINAL_BRAKE;
+  model->hnp_output_suppressed = true;
+  ExpectTrue(SafetyGuardianConversion(frame, output, &msg),
+             "HNP suppressed conversion succeeds for brake prefill");
+  ExpectTrue(!msg.control().brake_prefill_required(),
+             "HNP suppress clears brake_prefill_required with alarms");
 }
 
 void TestMonitorOnlySuppressesPublishedAlarmsAndControl() {
@@ -5863,6 +5907,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestConversionCopiesPerTaskDirectionBits();
   deepway::safety_guardian::TestConversionMapsDriftingToRolloverWire();
   deepway::safety_guardian::TestConversionUsesOuterProcessTimeForTotalLatency();
+  deepway::safety_guardian::TestConversionPublishesBrakePrefillWithAlarms();
   deepway::safety_guardian::TestMonitorOnlySuppressesPublishedAlarmsAndControl();
   deepway::safety_guardian::TestHnpSuppressesPublishedAlarmsAndControl();
   deepway::safety_guardian::TestDebugFrameSplitsComputedAndPublishedAlarms();

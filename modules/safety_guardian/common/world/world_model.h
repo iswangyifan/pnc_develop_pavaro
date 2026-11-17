@@ -609,6 +609,13 @@ struct WorldModel {
   std::vector<WorldModelOccPolygon> occ_polygons;
   std::vector<WorldModelOccPolygon> processed_occ_polygons;
   std::vector<WorldModelLaneLine> lane_lines;
+  // Any lane_mark reporting quality == MARKING_INVALID drops the whole EM
+  // boundary geometry this frame: the road boundary comes from the same lane
+  // perception, so one invalid mark makes every edge unusable. The counts stay
+  // published so a suppressed frame is explainable from the log.
+  bool lane_marking_quality_invalid = false;
+  int lane_mark_count = 0;
+  int lane_mark_invalid_count = 0;
   WorldModelLaneTopologySet lane_topology;
   WorldModelHistoryTrajectory ego_history_path;
   WorldModelHistoryTrajectory lead_history_path;

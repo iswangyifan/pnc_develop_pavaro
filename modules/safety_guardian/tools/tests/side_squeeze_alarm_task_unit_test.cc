@@ -680,7 +680,6 @@ void TestFrame563WeakHeadingStaysWarning() {
   config.ego_geometry.ego_half_width_m = 1.275;
   config.ego_geometry.ego_front_offset_m = 6.521;
   config.ego_geometry.ego_rear_offset_m = 1.454;
-  config.classified_risk.side_squeeze.side_coll_max_gap_m = 0.7;
   config.classified_risk.side_squeeze.warning_gap_m = 0.7;
   config.classified_risk.side_squeeze.fit_closing_min_lat_mps = 0.7;
   SideSqueezeAlarmTask task(MakeInjector(config));
@@ -754,7 +753,8 @@ void TestSideCollisionRearBumperGate() {
       auto config = MakeConfig();
       SideSqueezeAlarmTask task(MakeInjector(config));
       Frame frame = MakeFrame();
-      const double rear_x = trailer ? -5.0 : -config.ego_geometry.ego_rear_offset_m;
+      // No path lateral shift: IMM Path E/F/D gate stays tractor rear.
+      const double tractor_rear_x = -config.ego_geometry.ego_rear_offset_m;
       if (trailer) {
         auto& regions = frame.mutable_world_model()->ego_region_map;
         regions.tractor_polygon = {{-1.0, 1.3}, {6.0, 1.3},
@@ -765,7 +765,7 @@ void TestSideCollisionRearBumperGate() {
       auto obstacle = MakeObstacle(593, true, false);
       obstacle.region.ego_left_area = true;
       obstacle.length = 4.0;
-      obstacle.x = rear_x + delta - 2.0;
+      obstacle.x = tractor_rear_x + delta - 2.0;
       obstacle.collision_info.evaluated = true;
       obstacle.collision_info.has_collision = true;
       obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
@@ -777,9 +777,124 @@ void TestSideCollisionRearBumperGate() {
           RiskSeverityPriority(evidence->severity) >=
               RiskSeverityPriority(RiskSeverity::IMMINENT);
       ExpectTrue(upgraded == (delta > 0.0),
-                 "side collision TTC requires front past last ego body rear");
+                 "side collision IMM requires front past tractor rear");
     }
   }
+}
+
+// Trailer-only flank (past trailer rear, not tractor rear): ContourGap may WARN
+// but must not escalate to IMM via Path E or Path D IMM (frames 556 / 540).
+void TestTrailerFlankContourGapStaysWarning() {
+  struct Case {
+    const char* name;
+    double contour_gap_m;
+    bool with_collision;
+  };
+  for (const Case& c :
+       {Case{"556_warn_band", 0.51, false}, Case{"540_imm_band", 0.30, true}}) {
+    auto config = MakeConfig();
+    config.ego_geometry.ego_half_width_m = 1.3;
+    config.ego_geometry.ego_rear_offset_m = 1.454;
+    config.classified_risk.side_squeeze.warning_gap_m = 0.7;
+    config.classified_risk.side_squeeze.imminent_gap_m = 0.5;
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    auto& regions = frame.mutable_world_model()->ego_region_map;
+    regions.tractor_polygon = {{-1.454, 1.3}, {6.5, 1.3},
+                               {6.5, -1.3}, {-1.454, -1.3}};
+    regions.trailer_polygon = {{-9.5, 1.3}, {0.5, 1.3},
+                               {0.5, -1.3}, {-9.5, -1.3}};
+
+    const double obs_w = 2.0;
+    const double obs_l = 4.0;
+    // Front between trailer rear (~-9.5) and tractor rear (~-1.454).
+    const double obstacle_front_x = -8.87;
+    auto obstacle = MakeObstacle(17788, true, false);
+    obstacle.length = obs_l;
+    obstacle.width = obs_w;
+    obstacle.x = obstacle_front_x - 0.5 * obs_l;
+    obstacle.y = config.ego_geometry.ego_half_width_m + 0.5 * obs_w +
+                 c.contour_gap_m;
+    obstacle.sl_coordinate.SL_l = obstacle.y;
+    obstacle.region.ego_left_area = true;
+    obstacle.region.ego_rear_area = true;
+    if (c.with_collision) {
+      obstacle.collision_info.evaluated = true;
+      obstacle.collision_info.has_collision = true;
+      obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+      obstacle.collision_info.contact_body = "TRAILER";
+      obstacle.collision_info.ttc_sec = 0.0;
+    }
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               std::string(c.name) + " trailer flank execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::WARNING,
+               std::string(c.name) +
+                   " ContourGap alongside trailer must stay WARNING");
+  }
+}
+
+// Same trailer-flank geometry as 540, but planning path has lateral shift in the
+// lane_deviation sample window → IMM rear gate falls back to ego rearmost.
+void TestTrailerFlankPathLateralShiftAllowsImminent() {
+  auto config = MakeConfig();
+  config.ego_geometry.ego_half_width_m = 1.3;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.classified_risk.side_squeeze.warning_gap_m = 0.7;
+  config.classified_risk.side_squeeze.imminent_gap_m = 0.5;
+  config.lane_deviation.path_lateral_eps_m = 0.6;
+  config.lane_deviation.path_sample_s_min_m = 5.0;
+  config.lane_deviation.path_sample_s_max_m = 40.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  auto& regions = frame.mutable_world_model()->ego_region_map;
+  regions.tractor_polygon = {{-1.454, 1.3}, {6.5, 1.3},
+                             {6.5, -1.3}, {-1.454, -1.3}};
+  regions.trailer_polygon = {{-9.5, 1.3}, {0.5, 1.3},
+                             {0.5, -1.3}, {-9.5, -1.3}};
+
+  // Straight path with left lateral offset > path_lateral_eps in sample window.
+  auto* primary = frame.mutable_primary_driver_model();
+  primary->has_planning_behavior = true;
+  primary->planning.valid = true;
+  primary->planning.trajectory.clear();
+  for (double s : {0.0, 10.0, 20.0, 30.0}) {
+    WorldModelTrajectoryPoint p;
+    p.x = s;
+    p.y = (s >= 5.0) ? 1.0 : 0.0;
+    p.theta = 0.0;
+    p.kappa = 0.0;
+    p.s = s;
+    primary->planning.trajectory.push_back(p);
+  }
+
+  const double obs_w = 2.0;
+  const double obs_l = 4.0;
+  const double obstacle_front_x = -8.87;
+  const double contour_gap_m = 0.30;
+  auto obstacle = MakeObstacle(17789, true, false);
+  obstacle.length = obs_l;
+  obstacle.width = obs_w;
+  obstacle.x = obstacle_front_x - 0.5 * obs_l;
+  obstacle.y = config.ego_geometry.ego_half_width_m + 0.5 * obs_w +
+               contour_gap_m;
+  obstacle.sl_coordinate.SL_l = obstacle.y;
+  obstacle.region.ego_left_area = true;
+  obstacle.region.ego_rear_area = true;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.contact_body = "TRAILER";
+  obstacle.collision_info.ttc_sec = 0.0;
+  AddProcessed(&frame, obstacle);
+  ExpectTrue(RunTimes(&task, &frame, 3),
+             "path-lat trailer flank execute");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "path lateral shift reopens IMM at ego rearmost");
 }
 
 void TestGapUpgradeWithoutClosingSpeed() {
@@ -945,7 +1060,7 @@ WorldModelObstacle MakeCutoutSideCollObstacle(uint32_t id, double contour_gap) {
 }
 
 // Cut-out (lon overlap + ego much faster + low target lat speed): ContourGap
-// above confirm band → Path A and Path B IMMINENT demoted to WARNING.
+// above confirm band → Path E and Path D IMMINENT demoted to WARNING.
 // Includes 0.44 (in (0.3, 0.50], formerly occupancy-only IMMINENT).
 void TestCutoutBufferedCollDemotesWithoutActualContourRisk() {
   auto config = MakeConfig();
@@ -964,7 +1079,7 @@ void TestCutoutBufferedCollDemotesWithoutActualContourRisk() {
     ExpectTrue(RunTimes(&task, &frame, 3), "cut-out buffered coll demote execute");
     const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
     ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-               "cut-out ContourGap>0.3 demotes Path A/B to WARNING");
+               "cut-out ContourGap>0.3 demotes Path E/D to WARNING");
   }
 }
 
@@ -1095,7 +1210,7 @@ void TestSideCollisionRequiresGapBelowConfiguredLimit() {
       for (bool left : {true, false}) {
         auto config = MakeConfig();
         config.ego_geometry.ego_half_width_m = 1.0;
-        config.classified_risk.side_squeeze.side_coll_max_gap_m = limit;
+        config.classified_risk.side_squeeze.warning_gap_m = limit;
         SideSqueezeAlarmTask task(MakeInjector(config));
         Frame frame = MakeFrame();
         WorldModelObstacle obstacle;
@@ -1882,9 +1997,10 @@ WorldModelObstacle MakeWideHighRiskObstacle(uint32_t id, bool left_high_risk) {
   obstacle.width = 2.0;
   obstacle.region.ego_left_high_risk_area = left_high_risk;
   obstacle.region.ego_right_high_risk_area = !left_high_risk;
-  // gap ≈ 4.0-1.3-1.0 = 1.7 > default warning_gap(0.90) → gap path off.
+  // ContourGap ≈ 3.5-1.3-1.0 = 1.2 → within presence_max_gap(1.5), above
+  // default warning_gap(0.90) so D occupancy stays off on short frames.
   obstacle.sl_coordinate.SL_s = 5.0;
-  obstacle.sl_coordinate.SL_l = left_high_risk ? 4.0 : -4.0;
+  obstacle.sl_coordinate.SL_l = left_high_risk ? 3.5 : -3.5;
   obstacle.vel_y_rel = 0.0;
   return obstacle;
 }
@@ -1921,31 +2037,8 @@ InputSnapshot MakeLeadInput(int32_t lead_id, uint32_t maneuver, bool left_signal
   return input;
 }
 
-void TestPresenceIntentOrDisabledByDefault() {
-  auto config = MakeConfig();
-  // Default presence_intent_or_enabled=false: dwell + turn-intent must stay off.
-  ExpectTrue(!config.classified_risk.side_squeeze.presence_intent_or_enabled,
-             "presence_intent_or_enabled defaults false");
-  SideSqueezeAlarmTask task(MakeInjector(config));
-  Frame frame;
-  GuardianOutput output;
-  const auto obstacle = MakeWideHighRiskObstacle(500, true);
-
-  SeedFrameAt(&frame, 0.0, obstacle, MakeChassisTurnInput(true, false));
-  ExpectTrue(task.Execute(&frame, &output), "presence-or-off seed");
-  SeedFrameAt(&frame, 5.01, obstacle, MakeChassisTurnInput(true, false));
-  ExpectTrue(task.Execute(&frame, &output), "presence-or-off dwell+signal");
-  SeedFrameAt(&frame, 5.11, obstacle, MakeChassisTurnInput(true, false));
-  ExpectTrue(task.Execute(&frame, &output), "presence-or-off hold1");
-  SeedFrameAt(&frame, 5.21, obstacle, MakeChassisTurnInput(true, false));
-  ExpectTrue(task.Execute(&frame, &output), "presence-or-off hold2");
-  ExpectTrue(!AlarmActive(frame),
-             "dwell/turn-intent must stay off when presence_intent_or disabled");
-}
-
 void TestHighRiskDwellLatchesAfterFiveSeconds() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   const auto obstacle = MakeWideHighRiskObstacle(501, true);
@@ -1976,7 +2069,6 @@ void TestHighRiskDwellLatchesAfterFiveSeconds() {
 
 void TestHighRiskDwellResetsWhenLeavingHighRisk() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   auto obstacle = MakeWideHighRiskObstacle(502, true);
@@ -2037,7 +2129,6 @@ void TestHighRiskDwellResetsWhenLeavingHighRisk() {
 
 void TestHighRiskDwellPulseDoesNotBlockWarningGap() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
   config.classified_risk.side_squeeze.warning_gap_m = 0.7;
   SideSqueezeAlarmTask task(MakeInjector(config));
@@ -2075,7 +2166,6 @@ void TestHighRiskDwellPulseDoesNotBlockWarningGap() {
 
 void TestHighRiskDwellDoesNotInheritAcrossIds() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2097,7 +2187,6 @@ void TestHighRiskDwellDoesNotInheritAcrossIds() {
 
 void TestTurnIntentWithSameSideHighRiskLatches() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;  // disable
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2112,7 +2201,6 @@ void TestTurnIntentWithSameSideHighRiskLatches() {
 
 void TestTurnIntentOppositeSideDoesNotLatch() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2125,7 +2213,6 @@ void TestTurnIntentOppositeSideDoesNotLatch() {
 
 void TestLeadTurnSignalWithSameSideHighRiskLatches() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2138,7 +2225,6 @@ void TestLeadTurnSignalWithSameSideHighRiskLatches() {
 
 void TestLeadLaneChangeWithSameSideHighRiskLatches() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2168,7 +2254,6 @@ WorldModelObstacle MakeAheadHighRiskObstacle(uint32_t id, bool left_high_risk) {
 
 void TestAheadHighRiskTurnIntentDoesNotLatch() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame;
@@ -2182,7 +2267,6 @@ void TestAheadHighRiskTurnIntentDoesNotLatch() {
 
 void TestAheadHighRiskDwellDoesNotLatch() {
   auto config = MakeConfig();
-  config.classified_risk.side_squeeze.presence_intent_or_enabled = true;
   config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
   config.classified_risk.side_squeeze.consecutive_frames = 1;
   SideSqueezeAlarmTask task(MakeInjector(config));
@@ -2196,12 +2280,36 @@ void TestAheadHighRiskDwellDoesNotLatch() {
              "ahead-only high-risk dwell must not accumulate/latch");
 }
 
+// ContourGap ≈ 4.0-1.3-1.0 = 1.7 > presence_max_gap(1.5): A/B must not fire.
+void TestPresenceGapAboveMaxBlocksAb() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 5.0;
+  config.classified_risk.side_squeeze.consecutive_frames = 1;
+  config.classified_risk.side_squeeze.presence_max_gap_m = 1.5;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame;
+  WorldModelObstacle obstacle = MakeWideHighRiskObstacle(530, true);
+  obstacle.sl_coordinate.SL_l = 4.0;
+
+  SeedFrameAt(&frame, 0.0, obstacle, MakeChassisTurnInput(true, false));
+  ExpectTrue(task.Execute(&frame, nullptr), "presence-gap signal t0");
+  ExpectTrue(!AlarmActive(frame),
+             "signal_hr must not latch when ContourGap > presence_max_gap");
+
+  SeedFrameAt(&frame, 5.1, obstacle);
+  ExpectTrue(task.Execute(&frame, nullptr), "presence-gap dwell past 5s");
+  ExpectTrue(!AlarmActive(frame),
+             "dwell must not accumulate when ContourGap > presence_max_gap");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
 int main(int argc, char** argv) {
   deepway::safety_guardian::TestSideCollisionRearBumperGate();
+  deepway::safety_guardian::TestTrailerFlankContourGapStaysWarning();
+  deepway::safety_guardian::TestTrailerFlankPathLateralShiftAllowsImminent();
   if (argc > 1 && std::string(argv[1]) == "--overlap-only") {
     deepway::safety_guardian::TestOccupancyNeedsLongitudinalOverlap();
     deepway::safety_guardian::TestSideCollisionFrontBumperGate();
@@ -2287,7 +2395,6 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestFitClosingRaisesImminent();
   deepway::safety_guardian::TestFitClosingGates();
   deepway::safety_guardian::TestFitClosingResetsOnMiss();
-  deepway::safety_guardian::TestPresenceIntentOrDisabledByDefault();
   deepway::safety_guardian::TestHighRiskDwellLatchesAfterFiveSeconds();
   deepway::safety_guardian::TestHighRiskDwellResetsWhenLeavingHighRisk();
   deepway::safety_guardian::TestHighRiskDwellPulseDoesNotBlockWarningGap();
@@ -2298,6 +2405,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestLeadLaneChangeWithSameSideHighRiskLatches();
   deepway::safety_guardian::TestAheadHighRiskTurnIntentDoesNotLatch();
   deepway::safety_guardian::TestAheadHighRiskDwellDoesNotLatch();
+  deepway::safety_guardian::TestPresenceGapAboveMaxBlocksAb();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

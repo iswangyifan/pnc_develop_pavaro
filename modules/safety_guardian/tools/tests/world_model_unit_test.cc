@@ -145,6 +145,75 @@ void TestEmLanePoseAlignment() {
   }
 }
 
+void TestEmLaneMarkingQualityGate() {
+  auto injector = std::make_shared<DependencyInjector>();
+  injector->internal()->Init();
+  WorldModelTask task(injector);
+
+  const struct {
+    int quality0;  // -1 = leave the field unset
+    int quality1;
+    bool error_status;
+    bool clear_marks;
+    bool stale;
+    int expected_count;
+    int expected_invalid_count;
+    bool expected_invalid;
+    const char* what;
+  } scenarios[] = {
+      // MakeEmLaneInput builds two marks and never sets quality, so the proto
+      // default MARKING_VALID applies: nothing is suppressed.
+      {-1, -1, false, false, false, 2, 0, false, "unset quality stays valid"},
+      // One invalid mark is enough to drop the whole boundary geometry.
+      {0, 1, false, false, false, 2, 1, true, "first mark invalid"},
+      {1, 0, false, false, false, 2, 1, true, "second mark invalid"},
+      {1, 1, false, false, false, 2, 0, false, "both marks valid"},
+      {0, 0, false, false, false, 2, 2, true, "both marks invalid"},
+      // quality_status is a different enum (0 = NORMAL); it must not be read
+      // as quality.
+      {1, 1, true, false, false, 2, 0, false, "error status with valid quality"},
+      {0, 1, true, false, false, 2, 1, true, "error status with invalid quality"},
+      // No marks at all: nothing to judge, boundary stays usable.
+      {-1, -1, false, true, false, 0, 0, false, "no lane marks"},
+      // Stale em_lanes: no EM geometry is ingested, fields stay default.
+      {0, 0, false, false, true, 0, 0, false, "stale em_lanes"},
+  };
+  for (const auto& scenario : scenarios) {
+    auto input = MakeEmLaneInput();
+    auto* lanes = &input.em_lane_snapshot;
+    if (scenario.clear_marks) {
+      lanes->clear_lane_mark();
+    } else {
+      if (scenario.quality0 >= 0) {
+        lanes->mutable_lane_mark(0)->set_quality(
+            scenario.quality0 == 0 ? pnc::MARKING_INVALID : pnc::MARKING_VALID);
+      }
+      if (scenario.quality1 >= 0) {
+        lanes->mutable_lane_mark(1)->set_quality(
+            scenario.quality1 == 0 ? pnc::MARKING_INVALID : pnc::MARKING_VALID);
+      }
+      if (scenario.error_status) {
+        lanes->mutable_lane_mark(0)->set_quality_status(pnc::ERROR_CONFIDENCE);
+        lanes->mutable_lane_mark(1)->set_quality_status(pnc::ERROR_CONFIDENCE);
+      }
+    }
+    if (scenario.stale) {
+      input.em_lanes.received = false;
+    }
+    Frame frame;
+    frame.Init(1, 10.0, input);
+    const std::string label(scenario.what);
+    ExpectTrue(task.Execute(&frame, nullptr), label + ": world task executes");
+    const auto& world = frame.world_model();
+    ExpectTrue(world.lane_mark_count == scenario.expected_count,
+               label + ": lane mark count");
+    ExpectTrue(world.lane_mark_invalid_count == scenario.expected_invalid_count,
+               label + ": invalid lane mark count");
+    ExpectTrue(world.lane_marking_quality_invalid == scenario.expected_invalid,
+               label + ": boundary usability flag");
+  }
+}
+
 void TestEmLanePoseAlignmentFallback() {
   auto injector = std::make_shared<DependencyInjector>();
   injector->internal()->Init();
@@ -778,6 +847,7 @@ int main() {
       TestPredictionAndLaneQueriesExposeFactsWithoutSeverity();
   deepway::safety_guardian::TestDebugRoadBoundaryOffsetMovesTowardEgo();
   deepway::safety_guardian::TestEmLanePoseAlignment();
+  deepway::safety_guardian::TestEmLaneMarkingQualityGate();
   deepway::safety_guardian::TestEmLanePoseAlignmentFallback();
   deepway::safety_guardian::TestDebugLaneLinesUseAlignedWorldGeometry();
   deepway::safety_guardian::TestDebugReferenceLinesFollowWorldFreshness();

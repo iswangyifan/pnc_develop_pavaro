@@ -140,6 +140,10 @@ struct EgoModel {
       std::numeric_limits<double>::quiet_NaN();
   double yaw_rate_sanitize_ema_radps =
       std::numeric_limits<double>::quiet_NaN();
+  // Effective yaw-rate rollout: 0=const ω0, 1=ω0→v·κ smoothstep.
+  int yaw_rate_rollout_mode_effective = 0;
+  // When mode==1: "lead_history" | "ego_lane_centerline"; else "none".
+  std::string yaw_rate_kappa_blend_source = "none";
   // Current ego-lane centerline in the EM vehicle frame. Longitudinal motion
   // fields are associated with yaw_rate_predicted_trajectory by path distance.
   bool ego_lane_centerline_trajectory_valid = false;

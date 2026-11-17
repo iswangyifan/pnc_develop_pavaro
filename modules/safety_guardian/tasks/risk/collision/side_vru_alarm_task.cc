@@ -102,10 +102,6 @@ bool HasRightBodyCollision(const WorldModelObstacle& obstacle) {
          IsRightSideContact(obstacle.collision_info.contact_region);
 }
 
-double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
-  return left_side ? -vel_y_rel : vel_y_rel;
-}
-
 // VRU side gap uses raw width/2 (no heading-projected half-extent). Keep this
 // distinct from classified_alarm::SideGapM used by squeeze.
 double VruSideGapM(const WorldModelObstacle& obstacle, double ego_half_width_m) {
@@ -147,12 +143,14 @@ SideVruMetrics MeasureSideVru(const WorldModelObstacle& obstacle, bool left,
 
   double v_close = 0.0;
   if (left) {
-    v_close = std::max(v_close,
-                       LateralClosingTowardEgo(true, obstacle.vel_y_rel));
+    v_close = std::max(
+        v_close, classified_alarm::LateralClosingTowardEgo(
+                     true, obstacle.vel_y_rel));
   }
   if (right) {
-    v_close = std::max(v_close,
-                       LateralClosingTowardEgo(false, obstacle.vel_y_rel));
+    v_close = std::max(
+        v_close, classified_alarm::LateralClosingTowardEgo(
+                     false, obstacle.vel_y_rel));
   }
   m.v_close = std::isfinite(v_close) ? v_close : 0.0;
 
@@ -253,11 +251,13 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   SideVruAlarmConfig config;
   double ego_half_width_m = 1.3;
   EgoGeometryConfig ego_geometry;
+  RiskConfig risk_config;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_vru;
     ego_half_width_m = root.ego_geometry.ego_half_width_m;
     ego_geometry = root.ego_geometry;
+    risk_config = root.risk;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
@@ -291,10 +291,6 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const std::size_t raw_pred_n =
       frame->world_model().QueryPredictionObstacles().size();
 
-  const RiskConfig risk_config =
-      injector_ != nullptr && injector_->internal() != nullptr
-          ? injector_->internal()->config().risk
-          : RiskConfig{};
   const std::size_t required_frames =
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
@@ -331,9 +327,9 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         obstacle, left_hr || left_coll, right_hr || right_coll,
         ego_half_width_m);
 
-    RiskSeverity severity = GradeSideVru(metrics, config);
+    RiskSeverity graded = GradeSideVru(metrics, config);
     if (!config.upgrade_enabled) {
-      severity = RiskSeverity::WARNING;
+      graded = RiskSeverity::WARNING;
     }
 
     // Clear of the ego body and pulling away: keep the side HMI, no brake.
@@ -343,12 +339,12 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         classified_alarm::IsLongitudinallyDeparting(
             obstacle, ego, ego_rear_x, ego_front_x,
             config.min_lon_departing_mps, &lon_gap_rate);
-    if (lon_departing && RiskSeverityPriority(severity) >
+    if (lon_departing && RiskSeverityPriority(graded) >
                              RiskSeverityPriority(RiskSeverity::WARNING)) {
-      severity = RiskSeverity::WARNING;
+      graded = RiskSeverity::WARNING;
     }
 
-    const bool coll_action = RiskSeverityPriority(severity) >=
+    const bool coll_action = RiskSeverityPriority(graded) >=
                              RiskSeverityPriority(RiskSeverity::IMMINENT);
     const SideVruGate gate =
         ResolveGate(lon_departing, left_coll || right_coll, coll_action,
@@ -365,17 +361,18 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " L_coll=" << classified_alarm::Yn(left_coll)
            << " R_coll=" << classified_alarm::Yn(right_coll)
            << " contact=" << contact << " gate=" << GateName(gate)
-           << " sev=" << SeverityName(severity)
+           << " sev=" << SeverityName(graded)
            << " gap=" << MetricStr(metrics.gap_m)
            << " v_close=" << MetricStr(metrics.v_close)
            << " ttc_lat=" << MetricStr(metrics.ttc_lat)
            << " ttc_coll=" << MetricStr(metrics.ttc_coll)
            << " lon_gap_rate=" << MetricStr(lon_gap_rate);
 
-    severity = classified_alarm::CapLateralObstacleEvidenceSeverity(
-        severity, obstacle, ego_geometry,
-        frame->ego_model().HasChassis() &&
-            frame->ego_model().Chassis().trailer_jointed);
+    const RiskSeverity capped =
+        classified_alarm::CapLateralObstacleEvidenceSeverity(
+            graded, obstacle, ego_geometry,
+            frame->ego_model().HasChassis() &&
+                frame->ego_model().Chassis().trailer_jointed);
     raw_hit = true;
     if (!confirmation_.Observe(obstacle.id, required_frames)) {
       continue;
@@ -385,7 +382,7 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     hit_right = hit_right || right_hr;
 
     SideVruPick cand;
-    cand.severity = severity;
+    cand.severity = capped;
     cand.metrics = metrics;
     cand.id = obstacle.id;
     cand.gate = gate;

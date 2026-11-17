@@ -48,6 +48,22 @@ namespace safety_guardian {
 // Additionally shift each boundary sample inward along its local normal by
 // boundary_closing_time_sec times the same-side tractor front corner's
 // positive closing speed, including yaw rotation. Zero disables this term.
+// Typed VIRTUAL road boundaries bound passable at l_left + extension / l_right
+// - extension, without hard-boundary inflation or closing-speed margins. NONE
+// remains unconstrained. The usual half-width/buffer inset still applies when
+// producing lat_search_space. virtual_boundary_extension_m must be finite and
+// nonnegative (invalid direct-call values fall back to 1m; zero uses the line).
+// A caller-validated leader_position is in the current vehicle frame. If the
+// already-passed LEAD reference crosses a virtual boundary from inside to
+// outside and the leader is still >0.5m beyond it, ignore that entire virtual
+// boundary, not just the crossing segment or a longitudinal subwindow. Physical
+// edges and other boundaries remain active. nullptr disables this exception.
+// Each side without a retained boundary sample in the static s window (including
+// an ignored virtual edge without another usable edge) caps passable at
+// no_boundary_side_domain_m from LEAD l=0, or the smaller lateral_domain_m.
+// The half-width/buffer inset follows; this is not an extra vehicle-center
+// offset. OCC guardrails count as edges. The cap defaults to 4m; invalid
+// (non-finite or non-positive) direct-call values fall back to 4m.
 LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          const EgoModel& ego_model,
                                          double ego_front_x_m = 6.521,
@@ -65,7 +81,10 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double vru_dynamic_horizon_sec = 2.5,
                                          double lateral_horizon_sec = -1.0,
                                          double vru_lateral_horizon_sec = -1.0,
-                                         double crossing_heading_deg = 45.0);
+                                         double crossing_heading_deg = 45.0,
+                                         double virtual_boundary_extension_m = 1.0,
+                                         const geometry::Point2D* leader_position = nullptr,
+                                         double no_boundary_side_domain_m = 4.0);
 
 }  // namespace safety_guardian
 }  // namespace deepway

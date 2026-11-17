@@ -2020,6 +2020,9 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       ego_model.yaw_rate_sanitize_ema_radps;
   frame.ego.yaw_rate_sanitize_result_radps =
       ego_model.yaw_rate_sanitize_result_radps;
+  frame.ego.yaw_rate_rollout_mode_effective =
+      ego_model.yaw_rate_rollout_mode_effective;
+  frame.ego.yaw_rate_kappa_blend_source = ego_model.yaw_rate_kappa_blend_source;
   const auto& input = processing_frame.input_snapshot();
   const auto& localization = input.localization_snapshot;
   if (localization.has_global_state()) {

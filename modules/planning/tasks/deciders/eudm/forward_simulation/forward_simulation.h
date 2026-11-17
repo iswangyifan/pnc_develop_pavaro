@@ -440,6 +440,16 @@ class ForwardSimulation {
   bool merge_away_excluded_ = false;
   // CanMergeAwayStaticLeading 命中(静止目标被排除)时置 true:LimitLongitudinalControlEgo 在车速>=1m/s 后加速上限置 0(<1m/s 允许起步)。
 
+  // platoon-moderate 队列本帧第一步推演出的前车目标 id 及该队列是否推演成功；
+  // 用于 borrow 目标一致性校验：moderate 成功时 borrow 目标必须与之一致。
+  std::string platoon_moderate_leading_id_;
+  bool platoon_moderate_ok_ = false;
+  // DCP 树中所有动作序列的第二层（index 1）横向行为是否都是 PLATOON_FOLLOWING
+  // （即本帧没有变道备选）。platoon_only（变道侧方避让）与
+  // skip_last_half_second（忽略末段 0.5s 碰撞）共用此判据；原实现用
+  // "序列数 <= 2" 作代理判据，加入 borrow 队列后序列数变为 3+，代理判据失效。
+  bool all_sequences_platoon_ = false;
+
   // Per-lateral-behavior cut-in state/timer for a cut-in seen at the lay1 first step of the previous forward sim
   // (recovery via the shared cut_in_active_/cut_in_duration_ mechanism).
   static std::unordered_map<int, bool> first_step_cut_in_active_;

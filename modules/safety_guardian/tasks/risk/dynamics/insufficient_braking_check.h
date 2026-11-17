@@ -14,12 +14,13 @@
 namespace deepway {
 namespace safety_guardian {
 
-// A∨C∨D insufficient braking (WARNING only):
+// A∨B∨C insufficient braking (WARNING only):
 //   A: brake tracking (a_cmd vs localization longitudinal ax)
-//   C: only when control_mass - ebs_mass > threshold (ebs much lighter);
-//      reverse gap does not alert; skip if either mass is 0; re-alert
-//      once per mass_diff_alarm_interval_sec while gap stays high
-//   D: chassis ebs_fault
+//   B: chassis ebs_fault (失效门，当帧)
+//   C: only when (control_clamped - ebs) / control_clamped > ratio
+//      (ebs much lighter); reverse gap does not alert; skip if either
+//      mass is 0; re-alert once per mass_diff_alarm_interval_sec while
+//      the ratio stays high
 class InsufficientBrakingCheck {
  public:
   InsufficientBrakingCheck() = default;
@@ -36,6 +37,11 @@ class InsufficientBrakingCheck {
   bool mass_warmup_done_ = false;
   std::size_t mass_warmup_count_ = 0;
   std::size_t tracking_risk_count_ = 0;
+  // Previous frame had braking intent (a_cmd <= intent gate); rising edge
+  // starts the tracking grace window.
+  bool tracking_had_intent_ = false;
+  // Elapsed time in the current intent-onset grace window (seconds).
+  double tracking_grace_elapsed_sec_ = 0.0;
   std::size_t mass_risk_count_ = 0;
   // Remaining suppress window after a C mass_diff alert (seconds).
   double mass_alarm_cooldown_sec_ = 0.0;

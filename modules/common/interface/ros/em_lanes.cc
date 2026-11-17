@@ -19,9 +19,15 @@ void EmLanesConversion(
   for (auto const& msg_lane_mark : msg_ptr->lane_mark()) {
     auto* proto_lane_mark = proto_ptr->add_lane_mark();
     proto_lane_mark->set_id(msg_lane_mark.id());
-    proto_lane_mark->set_type(static_cast<LaneMarkingType>(msg_lane_mark.type()));
-    proto_lane_mark->set_color(static_cast<LaneMarkingColor>(msg_lane_mark.color()));
-    proto_lane_mark->set_quality(static_cast<LaneMarkingQuality>(msg_lane_mark.quality()));
+    proto_lane_mark->set_type(ToProtoEnum(
+        msg_lane_mark.type(), LaneMarkingType_IsValid,
+        LBR_MARKING_NONE, "type"));
+    proto_lane_mark->set_color(ToProtoEnum(
+        msg_lane_mark.color(), LaneMarkingColor_IsValid,
+        COLOR_NONE, "color"));
+    proto_lane_mark->set_quality(ToProtoEnum(
+        msg_lane_mark.quality(), LaneMarkingQuality_IsValid,
+        MARKING_INVALID, "quality"));
     proto_lane_mark->mutable_curve_vehicle_coord()->set_c0(
         static_cast<float>(msg_lane_mark.curve_vehicle_coord().c0()));
     proto_lane_mark->mutable_curve_vehicle_coord()->set_c1(
@@ -40,13 +46,17 @@ void EmLanesConversion(
       Point3DConversion(p, pp);
     }
     proto_lane_mark->set_quality_status(
-        static_cast<LaneMarkingQualityStatus>(msg_lane_mark.quality_status()));
+        ToProtoEnum(
+            msg_lane_mark.quality_status(), LaneMarkingQualityStatus_IsValid,
+            NORMAL, "quality_status"));
     proto_lane_mark->set_source_type(
-        static_cast<LaneMarkingSourceType>(msg_lane_mark.source_type()));
+        ToProtoEnum(
+            msg_lane_mark.source_type(), LaneMarkingSourceType_IsValid,
+            PERCEPTION, "source_type"));
     proto_lane_mark->clear_linetype_sections();
     for (auto const& s : msg_lane_mark.linetype_sections()) {
       auto* ss = proto_lane_mark->add_linetype_sections();
-      ss->set_type(static_cast<LaneMarkingType>(s.type()));
+      ss->set_type(ToProtoEnum(s.type(), LaneMarkingType_IsValid, LBR_MARKING_NONE, "type"));
       ss->set_start_point(static_cast<float>(s.start_point()));
       ss->set_end_point(static_cast<float>(s.end_point()));
     }
@@ -78,7 +88,9 @@ void EmLanesConversion(
       Point3DConversion(p, pp);
     }
 
-    proto_lane_info->set_lane_type(static_cast<LaneType>(msg_lane_info.lane_type()));
+    proto_lane_info->set_lane_type(ToProtoEnum(
+        msg_lane_info.lane_type(), LaneType_IsValid,
+        LAT_NORMA, "lane_type"));
     proto_lane_info->set_max_speed_limit(static_cast<float>(msg_lane_info.max_speed_limit()));
     proto_lane_info->set_min_speed_limit(static_cast<float>(msg_lane_info.min_speed_limit()));
     proto_lane_info->set_width(static_cast<float>(msg_lane_info.width()));
@@ -94,7 +106,9 @@ void EmLanesConversion(
         auto *pp = lphd->add_pts_vehicle_coord();
         Point3DConversion(p, pp);
       }
-      lphd->set_line_type(static_cast<LaneMarkingType>(hd.left_linemarking().line_type()));
+      lphd->set_line_type(ToProtoEnum(
+          hd.left_linemarking().line_type(), LaneMarkingType_IsValid,
+          LBR_MARKING_NONE, "line_type"));
       auto *rphd = phd->mutable_right_linemarking();
       rphd->set_lane_marking_id(hd.right_linemarking().lane_marking_id());
       rphd->clear_pts_vehicle_coord();
@@ -102,7 +116,9 @@ void EmLanesConversion(
         auto *pp = rphd->add_pts_vehicle_coord();
         Point3DConversion(p, pp);
       }
-      rphd->set_line_type(static_cast<LaneMarkingType>(hd.right_linemarking().line_type()));
+      rphd->set_line_type(ToProtoEnum(
+          hd.right_linemarking().line_type(), LaneMarkingType_IsValid,
+          LBR_MARKING_NONE, "line_type"));
       phd->set_max_speed_limit(
           static_cast<float>(hd.max_speed_limit()));
       phd->set_min_speed_limit(
@@ -111,8 +127,10 @@ void EmLanesConversion(
       for (auto const& cs : hd.curvature_set()) {
         phd->add_curvature_set(cs);
       }
-      phd->set_lane_type(static_cast<LaneType>(hd.lane_type()));
-      phd->set_restricted_lane_type(static_cast<RestrictedLaneType>(hd.restricted_lane_type()));
+      phd->set_lane_type(ToProtoEnum(hd.lane_type(), LaneType_IsValid, LAT_NORMA, "lane_type"));
+      phd->set_restricted_lane_type(ToProtoEnum(
+          hd.restricted_lane_type(), RestrictedLaneType_IsValid,
+          RESTRICTED_LANE_TYPE_NONE, "restricted_lane_type"));
       phd->clear_curvature_set_offset();
       for (auto const& cso : hd.curvature_set_offset()) {
         phd->add_curvature_set_offset(static_cast<float>(cso));
@@ -123,7 +141,9 @@ void EmLanesConversion(
       proto_lane_info->add_incoming_lane_ids(incoming_lane_id);
     }
     proto_lane_info->set_restricted_lane_type(
-        static_cast<RestrictedLaneType>(msg_lane_info.restricted_lane_type()));
+        ToProtoEnum(
+            msg_lane_info.restricted_lane_type(), RestrictedLaneType_IsValid,
+            RESTRICTED_LANE_TYPE_NONE, "restricted_lane_type"));
     // proto_lane_info->set_leftline_quality(
     //     static_cast<LaneMarkingQuality>(msg_lane_info.leftline_quality));
     // proto_lane_info->set_rightline_quality(
@@ -144,7 +164,9 @@ void EmLanesConversion(
   }
 
   // error_code
-  proto_ptr->set_error_code(static_cast<ErrorCode>(msg_ptr->error_code()));
+  proto_ptr->set_error_code(ToProtoEnum(
+      msg_ptr->error_code(), ErrorCode_IsValid,
+      EM_ERROR_UNKNOWN, "error_code"));
 
   // localize_pose
   proto_ptr->mutable_em_pose()->set_x(msg_ptr->localize_state().x());
@@ -158,7 +180,9 @@ void EmLanesConversion(
     pp->set_x(pt.x());
     pp->set_y(pt.y());
     proto_ptr->add_left_road_boundary_types(
-        static_cast<RoadBoundaryPointType>(pt.road_boundary_type()));
+        ToProtoEnum(
+            pt.road_boundary_type(), RoadBoundaryPointType_IsValid,
+            ROAD_BOUNDARY_TYPE_NONE, "road_boundary_type"));
   }
 
   proto_ptr->clear_right_road_boudary();
@@ -168,7 +192,9 @@ void EmLanesConversion(
     pp->set_x(pt.x());
     pp->set_y(pt.y());
     proto_ptr->add_right_road_boundary_types(
-        static_cast<RoadBoundaryPointType>(pt.road_boundary_type()));
+        ToProtoEnum(
+            pt.road_boundary_type(), RoadBoundaryPointType_IsValid,
+            ROAD_BOUNDARY_TYPE_NONE, "road_boundary_type"));
   }
 }
 
