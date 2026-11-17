@@ -677,6 +677,16 @@ struct PlanningMonitorConfig {
   // mutes a centered truck inside a standard lane and leaves the reaction to the
   // frame where the body actually approaches the edge.
   double road_departure_narrow_corridor_max_side_clearance_m = 0.5;
+  // --- Lane-marking quality suppression (boundary geometry unusable) ---
+  // Perception publishes a quality per lane_mark; MARKING_INVALID (0) means the
+  // line cannot be trusted. The EM road boundary is derived from that same lane
+  // perception, so a single invalid mark makes every edge unusable this frame.
+  // When enabled, the road departure is dropped outright -- no alarm, no issue,
+  // no ledger evidence -- including the freespace and OCC-guardrail channels,
+  // and both the consecutive-frame counter and the min-alarm hold are cleared so
+  // nothing re-escalates once quality recovers. The debug block still publishes
+  // the mark counts, so a silent passage stays explainable.
+  bool road_departure_lane_quality_untrust_enabled = true;
   bool hard_steering_enabled = true;
   // Ego speed must be strictly above this to fire.
   double hard_steering_min_ego_speed_mps = 1.0;

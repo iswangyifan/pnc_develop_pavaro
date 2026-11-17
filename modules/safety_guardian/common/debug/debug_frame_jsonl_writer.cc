@@ -736,6 +736,12 @@ void WriteRoadDepartureDebug(const RoadDepartureDebug& debug,
   WriteNumber(debug.narrow_left_room_m, output);
   *output << ",\"narrow_right_room_m\":";
   WriteNumber(debug.narrow_right_room_m, output);
+  *output << ",\"lane_quality_gate_enabled\":"
+          << (debug.lane_quality_gate_enabled ? "true" : "false")
+          << ",\"lane_quality_untrusted\":"
+          << (debug.lane_quality_untrusted ? "true" : "false")
+          << ",\"lane_mark_count\":" << debug.lane_mark_count
+          << ",\"lane_mark_invalid_count\":" << debug.lane_mark_invalid_count;
   *output << ",\"plan_cross_check_enabled\":"
           << (debug.plan_cross_check_enabled ? "true" : "false")
           << ",\"plan_available\":"

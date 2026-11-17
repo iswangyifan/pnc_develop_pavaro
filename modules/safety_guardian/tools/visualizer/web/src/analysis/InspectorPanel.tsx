@@ -1047,6 +1047,12 @@ function roadDepartureDecisionText(
     return "-";
   }
   const parts: string[] = [];
+  if (rd.lane_quality_untrusted === true) {
+    return (
+      `车道线质量无效（${rd.lane_mark_invalid_count ?? 0}/${rd.lane_mark_count ?? 0} 条 quality=0），` +
+      "本帧道路边界整体不可用，道路偏离完全抑制（不报警、不升级、ELKA 不 arm）"
+    );
+  }
   if (rd.plan_cross_check_enabled !== true) {
     parts.push("主功能交叉验证未启用");
   } else if (rd.plan_available !== true) {
@@ -1111,6 +1117,14 @@ function RoadDepartureDecisionBlock({
         {roadDepartureDecisionText(frame)}
       </div>
       <dl className="kv compact risk-summary-detail">
+        <div>
+          <dt>lane quality</dt>
+          <dd>
+            {rd.lane_quality_gate_enabled === true ? "gate on" : "gate off"} ·
+            invalid {rd.lane_mark_invalid_count ?? 0}/{rd.lane_mark_count ?? 0}
+            {rd.lane_quality_untrusted === true ? " · 本帧完全抑制" : ""}
+          </dd>
+        </div>
         <div>
           <dt>curve gate</dt>
           <dd>

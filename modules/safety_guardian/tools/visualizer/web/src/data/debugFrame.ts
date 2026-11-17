@@ -1207,6 +1207,13 @@ export interface RoadDepartureDebug {
   /** TTC that actually drove the severity (1e9 when the frame was delayed). */
   predicted_escalation_ttc_sec?: number | null;
   current_body_hit?: boolean | null;
+  /** Lane-marking quality gate: any lane_mark with quality == MARKING_INVALID
+   *  makes the whole EM boundary unusable and drops this frame's road
+   *  departure outright (all channels, no alarm, no escalation). */
+  lane_quality_gate_enabled?: boolean | null;
+  lane_quality_untrusted?: boolean | null;
+  lane_mark_count?: number | null;
+  lane_mark_invalid_count?: number | null;
 }
 
 export interface SafetyGuardianDebugFrame {

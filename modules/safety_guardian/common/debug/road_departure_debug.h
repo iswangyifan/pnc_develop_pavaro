@@ -73,6 +73,18 @@ struct RoadDepartureDebug {
   double narrow_left_room_m = 0.0;
   double narrow_right_room_m = 0.0;
 
+  // --- Lane-marking quality gate (whole boundary geometry unusable) ---
+  // `lane_quality_untrusted` marks a frame whose road departure was dropped
+  // outright because at least one perception lane_mark reported quality ==
+  // MARKING_INVALID: the EM road boundary comes from that same lane perception,
+  // so every edge is unusable. Unlike the narrow corridor this covers every
+  // channel, freespace and OCC guardrail included. The counts describe this
+  // frame's em_lanes and stay published even when nothing was suppressed.
+  bool lane_quality_gate_enabled = false;
+  bool lane_quality_untrusted = false;
+  int lane_mark_count = 0;
+  int lane_mark_invalid_count = 0;
+
   // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
   // The yaw-rate extrapolation can report the outer front corner leaving the
   // lane on a curve entry while the main function is already steering back.
