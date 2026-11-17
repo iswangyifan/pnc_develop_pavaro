@@ -6,6 +6,7 @@
 
 #include <cmath>
 
+#include "common/input/hnp_status.h"
 #include "common/logger.h"
 #include "common/risk/risk_evidence_builder.h"
 #include "tasks/risk/dynamics/dynamics_monitor_util.h"
@@ -273,10 +274,18 @@ bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
       std::isfinite(ego_model.State().acceleration_mps2);
   const double ego_ax_mps2 =
       ego_ax_valid ? ego_model.State().acceleration_mps2 : 0.0;
-  const auto braking = insufficient_braking_check_.Check(
-      chassis_state, ego_ax_valid, ego_ax_mps2, control.vehicle_mass_kg,
-      control.has_message, control.decelerate_isvalid, control.decelerate,
-      sg_decel.valid, sg_decel.mps2, config);
+  DynamicsMonitorCheckResult braking;
+  if (!IsHnpControl(frame->input_snapshot())) {
+    // Premises: evaluate only in HNP_CONTROL.
+    insufficient_braking_check_.Reset();
+    insufficient_braking_hold_.Reset();
+    braking.info = "skip=non_hnp_control";
+  } else {
+    braking = insufficient_braking_check_.Check(
+        chassis_state, ego_ax_valid, ego_ax_mps2, control.vehicle_mass_kg,
+        control.has_message, control.decelerate_isvalid, control.decelerate,
+        sg_decel.valid, sg_decel.mps2, config);
+  }
   const auto held_braking =
       HoldIssue(&insufficient_braking_hold_, braking, timestamp_sec);
   alarms->ego_inssufficient_braking_warn.active = braking.triggered;
