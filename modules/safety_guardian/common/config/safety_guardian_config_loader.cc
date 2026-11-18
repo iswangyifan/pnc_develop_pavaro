@@ -2282,9 +2282,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.cutout_max_obs_lat_speed_mps,
                        line_num, error_message);
   }
+  if (key == "classified_risk.side_squeeze.cutout_exit_hold_sec") {
+    return ApplyDouble(key, value, &side_squeeze.cutout_exit_hold_sec, line_num,
+                       error_message);
+  }
   if (key == "classified_risk.side_squeeze.side_coll_max_gap_m") {
-    // Removed: Path E SideGapM gate now uses warning_gap_m. Keep parsing so
-    // older conf files still load.
+    // Removed: Path E SideGapM gate uses fit_closing_max_gap_m. Keep parsing
+    // so older conf files still load.
     double ignored = 0.0;
     return ApplyDouble(key, value, &ignored, line_num, error_message);
   }

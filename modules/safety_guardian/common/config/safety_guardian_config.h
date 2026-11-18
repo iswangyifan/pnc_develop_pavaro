@@ -929,7 +929,7 @@ struct FrontBlindZoneAlarmConfig {
 };
 
 struct SideSqueezeAlarmConfig {
-  // Common. Six paths A→F; crossing / lon-depart suppress C–F only.
+  // Common. Paths A–E; crossing / lon-depart suppress C–E only (A/B stay).
   bool enabled = true;
   std::size_t consecutive_frames = 2;
   // Ego speed must be strictly above this to fire. Parked / creeping ego
@@ -967,14 +967,18 @@ struct SideSqueezeAlarmConfig {
 
   // Path D occupancy ContourGap (not centerline SideGapM). WARNING may use
   // forward high-risk corridor; IMMINENT is body-only. Negative gap is not
-  // occupancy. warning_gap_m also gates Path E SideGapM (strictly below).
+  // occupancy. Path E SideGapM uses fit_closing_max_gap_m, not warning_gap_m.
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.50;
-  // Cut-out ContourGap confirm for Path D IMMINENT and Path E side-coll.
+  // Cut-out ContourGap confirm for Path D IMMINENT and Path E (dyn ∨ fit).
   double cutout_side_coll_confirm_gap_m = 0.30;
   double cutout_min_rel_lon_speed_mps = 2.0;
   double cutout_max_obs_lat_speed_mps = 0.4;
+  // After raw cut-out drops, keep treating the ID as cut-out until this
+  // wall-time elapses (sec). Stops D-IMM from bouncing when ContourGap is
+  // still in (confirm, imminent_gap]. <= 0 disables exit hold.
+  double cutout_exit_hold_sec = 0.4;
 
   // Path E side-body collision: dyn TTC arm (strictly below ceilings).
   double imminent_ttc_coll_sec = 0.8;
@@ -985,7 +989,7 @@ struct SideSqueezeAlarmConfig {
   double intruding_ttc_coll_sec = 2.0;
 
   // Path E fit arm (always on): FRENET l_dot toward ego + looser TTC; also
-  // SideGapM ceiling for both E arms (replaces warning_gap_m for side-coll).
+  // SideGapM ceiling for both E arms.
   double fit_closing_ttc_coll_sec = 2.0;
   double fit_closing_max_gap_m = 1.5;
   double fit_closing_min_lat_mps = 0.35;

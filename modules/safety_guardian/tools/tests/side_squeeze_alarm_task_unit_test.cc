@@ -1147,6 +1147,113 @@ void TestLonOverlapHighLatSpeedKeepsSideCollImminent() {
              "high target lat speed is not cut-out; side-coll stays IMMINENT");
 }
 
+// Path D-IMM only (no CollisionInfo): cut-out tightens 0.50→0.30.
+void TestCutoutDimmsOnlyDemotesAndKeeps() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.consecutive_frames = 1;
+
+  {
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    WorldModelObstacle obstacle = MakeCutoutSideCollObstacle(5650, 0.44);
+    obstacle.collision_info = WorldModelObstacle::CollisionInfo{};
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 1), "cutout D-IMM demote execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "cutout ContourGap 0.44 demotes D-IMM-only to WARNING");
+  }
+  {
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    WorldModelObstacle obstacle = MakeCutoutSideCollObstacle(5651, 0.3);
+    obstacle.collision_info = WorldModelObstacle::CollisionInfo{};
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 1), "cutout D-IMM keep execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+               "cutout ContourGap 0.3 keeps D-IMM-only IMMINENT");
+  }
+}
+
+// Path E fit arm under cut-out: ContourGap confirm applies (dyn TTC too loose).
+void TestCutoutFitArmDemotesAndKeeps() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.consecutive_frames = 1;
+  config.classified_risk.side_squeeze.fit_closing_min_lat_mps = 0.7;
+
+  auto make_fit_cutout = [](uint32_t id, double contour_gap) {
+    WorldModelObstacle obstacle = MakeCutoutSideCollObstacle(id, contour_gap);
+    obstacle.is_static = false;
+    obstacle.history_speed_mps = 0.0;
+    obstacle.vx = 0.0;
+    obstacle.vy = 0.0;
+    // Dyn arm fails (TTC above 0.8); fit arm needs FRENET l_dot + TTC < 2.0.
+    obstacle.collision_info.ttc_sec = 1.8;
+    obstacle.frenet_fit.valid = true;
+    obstacle.frenet_fit.mode = "FRENET";
+    obstacle.frenet_fit.reason = "ok";
+    obstacle.frenet_fit.l_dot = -0.9;  // left side closing
+    return obstacle;
+  };
+
+  {
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    AddProcessed(&frame, make_fit_cutout(5660, 0.44));
+    ExpectTrue(RunTimes(&task, &frame, 1), "cutout E-fit demote execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "cutout ContourGap>0.3 demotes E-fit to WARNING");
+  }
+  {
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    AddProcessed(&frame, make_fit_cutout(5661, 0.3));
+    ExpectTrue(RunTimes(&task, &frame, 1), "cutout E-fit keep execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+               "cutout ContourGap<=0.3 keeps E-fit IMMINENT");
+  }
+}
+
+// After cut-out arms, breaking lon-overlap still demotes D-IMM during hold;
+// past hold_sec, ContourGap 0.44 may raise D-IMM again.
+void TestCutoutExitHoldKeepsTightenThenExpires() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.consecutive_frames = 1;
+  config.classified_risk.side_squeeze.cutout_exit_hold_sec = 0.4;
+
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  WorldModelObstacle armed = MakeCutoutSideCollObstacle(5670, 0.44);
+  armed.collision_info = WorldModelObstacle::CollisionInfo{};
+
+  Frame frame;
+  SeedFrameAt(&frame, 1.0, armed);
+  ExpectTrue(task.Execute(&frame, nullptr), "cutout hold arm execute");
+  const auto* armed_ev = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(armed_ev != nullptr && armed_ev->severity == RiskSeverity::WARNING,
+             "armed cutout D-IMM demotes ContourGap 0.44");
+
+  // Break cut-out lon overlap (obs fully behind bumper) but keep body overlap
+  // so ContourGap stays finite in (0.3, 0.5].
+  WorldModelObstacle exited = armed;
+  const double ego_front = config.ego_geometry.ego_front_offset_m;
+  exited.x = ego_front - 0.01 - 0.5 * exited.length;
+  SeedFrameAt(&frame, 1.2, exited);
+  ExpectTrue(task.Execute(&frame, nullptr), "cutout hold active execute");
+  const auto* held_ev = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(held_ev != nullptr && held_ev->severity == RiskSeverity::WARNING,
+             "exit hold keeps cutout tighten; D-IMM stays WARNING");
+
+  SeedFrameAt(&frame, 1.5, exited);  // 1.0+0.4=1.4 expired
+  ExpectTrue(task.Execute(&frame, nullptr), "cutout hold expired execute");
+  const auto* expired_ev = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(
+      expired_ev != nullptr && expired_ev->severity == RiskSeverity::IMMINENT,
+      "after hold expires ContourGap 0.44 raises D-IMM");
+}
+
 void TestSideCollisionCriticalBandRaisesCritical() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -2338,6 +2445,9 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestCutoutBufferedCollKeepsImminentWithActualContourRisk();
   deepway::safety_guardian::TestLonOverlapSameSpeedKeepsSideCollImminent();
   deepway::safety_guardian::TestLonOverlapHighLatSpeedKeepsSideCollImminent();
+  deepway::safety_guardian::TestCutoutDimmsOnlyDemotesAndKeeps();
+  deepway::safety_guardian::TestCutoutFitArmDemotesAndKeeps();
+  deepway::safety_guardian::TestCutoutExitHoldKeepsTightenThenExpires();
   if (argc > 1 && std::string(argv[1]) == "--gap-only") {
     deepway::safety_guardian::TestGapUpgradeWithoutClosingSpeed();
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;

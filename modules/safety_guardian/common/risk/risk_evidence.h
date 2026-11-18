@@ -46,16 +46,52 @@ struct ObstacleCollisionDetails {
 
 struct ObstacleNearDetails {
   uint32_t obstacle_id = 0;
+  // Reserved for side risks: leave empty; EvidenceTargetId falls back to id.
   std::string target_id;
   uint32_t obstacle_type = 0;
   bool hit_left = false;
   bool hit_right = false;
   double gap_m = 1.0e9;
+  // Lateral approach TTC from gap / v_close. Do not store body-contact TTC here.
   double ttc_lat_sec = 1.0e9;
+  // Body contact TTC; 1e9 = unset (non-collision gates).
+  double ttc_coll_sec = 1.0e9;
   double v_close_mps = 0.0;
+  // Reserved / unused for side risks (stop filling SL center distances).
   double longitudinal_distance_m = 1.0e9;
   double lateral_distance_m = 1.0e9;
   double confidence = 0.0;
+  // Trigger gate name, e.g. hr_dwell / imminent_coll / coll.
+  std::string gate;
+  // CollisionContactRegion string; set only for collision gates.
+  std::string contact;
+  // Body ContourGap; 1e9 = unset.
+  double body_gap_m = 1.0e9;
+  // Side-squeeze cut-out; has_cutout=false means unset (e.g. side VRU).
+  bool has_cutout = false;
+  bool cutout = false;
+  // "tractor" | "ego"; empty = unset (side VRU).
+  std::string imm_rear_mode;
+  bool lon_departing = false;
+  bool has_lon_gap_rate = false;
+  double lon_gap_rate_mps = 0.0;
+  // CapLateral reduced severity vs pre-cap grade.
+  bool capped = false;
+};
+
+// Optional debug fields for BuildObstacleNearEvidence / side Append.
+struct ObstacleNearDebugFields {
+  const char* gate = nullptr;
+  const char* contact = nullptr;
+  double ttc_coll_sec = 1.0e9;
+  double body_gap_m = 1.0e9;
+  bool has_cutout = false;
+  bool cutout = false;
+  const char* imm_rear_mode = nullptr;
+  bool lon_departing = false;
+  bool has_lon_gap_rate = false;
+  double lon_gap_rate_mps = 0.0;
+  bool capped = false;
 };
 
 struct EgoPlanningDetails {

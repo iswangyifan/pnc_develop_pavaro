@@ -341,10 +341,18 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
     debug_evidence.details.hit_right = near->hit_right;
     debug_evidence.details.gap_m = near->gap_m;
     debug_evidence.details.ttc_lat_sec = near->ttc_lat_sec;
+    debug_evidence.details.ttc_coll_sec = near->ttc_coll_sec;
     debug_evidence.details.v_close_mps = near->v_close_mps;
-    debug_evidence.details.longitudinal_distance_m =
-        near->longitudinal_distance_m;
-    debug_evidence.details.lateral_distance_m = near->lateral_distance_m;
+    debug_evidence.details.gate = near->gate;
+    debug_evidence.details.contact = near->contact;
+    debug_evidence.details.body_gap_m = near->body_gap_m;
+    debug_evidence.details.has_cutout = near->has_cutout;
+    debug_evidence.details.cutout = near->cutout;
+    debug_evidence.details.imm_rear_mode = near->imm_rear_mode;
+    debug_evidence.details.lon_departing = near->lon_departing;
+    debug_evidence.details.has_lon_gap_rate = near->has_lon_gap_rate;
+    debug_evidence.details.lon_gap_rate_mps = near->lon_gap_rate_mps;
+    debug_evidence.details.capped = near->capped;
     debug_evidence.details.confidence = near->confidence;
     debug_evidence.details.direction =
         DirectionFromSides(near->hit_left, near->hit_right);

@@ -431,7 +431,16 @@ export interface RiskDetailsDebug {
   hit_right?: boolean | null;
   gap_m?: number | null;
   ttc_lat_sec?: number | null;
+  ttc_coll_sec?: number | null;
   v_close_mps?: number | null;
+  gate?: string | null;
+  contact?: string | null;
+  body_gap_m?: number | null;
+  cutout?: boolean | null;
+  imm_rear_mode?: string | null;
+  lon_departing?: boolean | null;
+  lon_gap_rate_mps?: number | null;
+  capped?: boolean | null;
   side?: string | null;
   metric_name?: string | null;
   metric_value?: number | null;

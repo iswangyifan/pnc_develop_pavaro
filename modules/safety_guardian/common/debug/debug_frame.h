@@ -389,7 +389,18 @@ struct DebugRiskDetails {
   bool hit_right = false;
   double gap_m = 1.0e9;
   double ttc_lat_sec = 1.0e9;
+  double ttc_coll_sec = 1.0e9;
   double v_close_mps = 0.0;
+  std::string gate;
+  std::string contact;
+  double body_gap_m = 1.0e9;
+  bool has_cutout = false;
+  bool cutout = false;
+  std::string imm_rear_mode;
+  bool lon_departing = false;
+  bool has_lon_gap_rate = false;
+  double lon_gap_rate_mps = 0.0;
+  bool capped = false;
   std::string side;
   std::string metric_name;
   double metric_value = 1.0e9;
