@@ -796,7 +796,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       acceleration_cmd_for_front_bumper = 6.0 * speed_err + acc_exp;
       acceleration_cmd_for_front_bumper = pnc::Clamp(acceleration_cmd_for_front_bumper, -5.0, 0.0);
     } else {
-      acceleration_cmd_for_front_bumper = -2.0 + stop_distance_safety_remain;
+      acceleration_cmd_for_front_bumper = -1.5 + stop_distance_safety_remain * 0.5;
     }
     acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_for_front_bumper);
     cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(is_planning_stop_intent);
