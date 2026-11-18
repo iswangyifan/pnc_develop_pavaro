@@ -286,6 +286,10 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
                                    }),
                     issues->end());
     }
+    // Prefill follows held alarms (same duration as the HMI lights).
+    if (output != nullptr) {
+      output->brake_prefill_required = alarms->AnyActive();
+    }
     stage_info::LogRiskAssessmentSummary(frame->safety_codriver_model());
   }
   return true;

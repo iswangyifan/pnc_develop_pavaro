@@ -176,7 +176,10 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
         }
         return false;
       }();
-      if (second_is_cone && primary_is_lead) {
+      // Waiting for a gap tracks the ego lane (offset != 0), so its cones lie on
+      // the ego path and must still brake the ego (L4-45109)
+      const bool on_lead_line = std::fabs(lat_track_offset) < 1e-6;
+      if (second_is_cone && primary_is_lead && on_lead_line) {
         if (FLAGS_enable_eudm_debug_print) {
           AINFO << "[EUDM/ForwardSim] EGO_CACC_SECOND skip cone_vs_lead second=" << second_leading->first
                 << " primary=" << leading_id << " second_acc=" << second_acc << " primary_acc=" << desired_acc;

@@ -198,6 +198,41 @@ inline double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
   return left_side ? -vel_y_rel : vel_y_rel;
 }
 
+inline double LateralDepartingFromEgo(bool left_side, double vel_y_rel) {
+  return -LateralClosingTowardEgo(left_side, vel_y_rel);
+}
+
+inline double FiniteOrInf(double value) {
+  return std::isfinite(value) ? value : std::numeric_limits<double>::infinity();
+}
+
+// Side-body contact regions shared by side squeeze and side VRU.
+inline bool IsLeftSideContact(CollisionContactRegion region) {
+  return region == CollisionContactRegion::LEFT ||
+         region == CollisionContactRegion::FRONT_LEFT ||
+         region == CollisionContactRegion::REAR_LEFT;
+}
+
+inline bool IsRightSideContact(CollisionContactRegion region) {
+  return region == CollisionContactRegion::RIGHT ||
+         region == CollisionContactRegion::FRONT_RIGHT ||
+         region == CollisionContactRegion::REAR_RIGHT;
+}
+
+inline bool HasLeftBodyCollision(const WorldModelObstacle& obstacle) {
+  return obstacle.collision_info.has_collision &&
+         IsLeftSideContact(obstacle.collision_info.contact_region);
+}
+
+inline bool HasRightBodyCollision(const WorldModelObstacle& obstacle) {
+  return obstacle.collision_info.has_collision &&
+         IsRightSideContact(obstacle.collision_info.contact_region);
+}
+
+inline bool HasSideBodyCollision(const WorldModelObstacle& obstacle) {
+  return HasLeftBodyCollision(obstacle) || HasRightBodyCollision(obstacle);
+}
+
 // Squeeze lateral TTC rate. Both frames are left-positive, so
 // LateralClosingTowardEgo applies unchanged. Frenet uses planning-path
 // SL_l_dot (v · n); body frame uses vel_y_rel.
@@ -1666,7 +1701,8 @@ inline void AppendClassifiedEvidenceWithSeverity(
     bool forbid_right, bool allow_brake, const WorldModelObstacle* obstacle,
     std::optional<double> target_deceleration_mps2 = std::nullopt,
     double gap_m = 1.0e9, double ttc_lat_sec = 1.0e9,
-    double v_close_mps = 0.0, const EgoState* ego = nullptr) {
+    double v_close_mps = 0.0, const EgoState* ego = nullptr,
+    const ObstacleNearDebugFields& near_dbg = ObstacleNearDebugFields{}) {
   if (ledger == nullptr) {
     return;
   }
@@ -1678,7 +1714,7 @@ inline void AppendClassifiedEvidenceWithSeverity(
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
         type, stored, reason, forbid_left, forbid_right, action, obstacle,
-        gap_m, ttc_lat_sec, v_close_mps));
+        gap_m, ttc_lat_sec, v_close_mps, near_dbg));
     return;
   }
   RiskEvidence evidence = BuildObstacleCollisionEvidence(

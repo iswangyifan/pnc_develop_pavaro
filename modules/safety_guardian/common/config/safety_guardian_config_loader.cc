@@ -288,9 +288,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &config->require_hnp_ready_to_run, line_num,
                      error_message);
   }
+  // Compat: removed alert-only control gate; accept and ignore.
   if (key == "hnp_not_ready_control_permission") {
-    return ApplyBool(key, value, &config->hnp_not_ready_control_permission,
-                     line_num, error_message);
+    bool ignored = false;
+    return ApplyBool(key, value, &ignored, line_num, error_message);
   }
   if (key == "stage.context_build.enabled") {
     return ApplyBool(key, value, &config->stage.context_build_enabled,
@@ -444,6 +445,49 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         key, value,
         &ego_predicted_trajectory.yaw_rate_filter_time_constant_sec,
         line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_kappa_blend_enable") {
+    return ApplyBool(key, value,
+                     &ego_predicted_trajectory.yaw_rate_kappa_blend_enable,
+                     line_num, error_message);
+  }
+  // Deprecated aliases → kappa_blend_enable.
+  if (key == "ego_predicted_trajectory.yaw_rate_lead_history_blend_enable" ||
+      key == "ego_predicted_trajectory.yaw_rate_plan_blend_enable") {
+    return ApplyBool(key, value,
+                     &ego_predicted_trajectory.yaw_rate_kappa_blend_enable,
+                     line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_profile_mode") {
+    std::size_t mode = 0;
+    if (!ApplySize(key, value, &mode, line_num, error_message)) {
+      return false;
+    }
+    ego_predicted_trajectory.yaw_rate_kappa_blend_enable = (mode != 0);
+    return true;
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec,
+                       line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_blend_time_sec") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.yaw_rate_blend_time_sec,
+                       line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight, line_num,
+        error_message);
+  }
+  // Deprecated bicycle δ̇ params: ignored.
+  if (key == "ego_predicted_trajectory.yaw_rate_steer_angle_abs_max_rad" ||
+      key == "ego_predicted_trajectory.yaw_rate_steer_rate_horizon_sec" ||
+      key == "ego_predicted_trajectory.yaw_rate_max_abs_yaw_accel_radps2") {
+    double ignored = 0.0;
+    return ApplyDouble(key, value, &ignored, line_num, error_message);
   }
   if (key == "ego_predicted_trajectory.acceleration_deadband_mps2") {
     return ApplyDouble(key, value,
@@ -1134,9 +1178,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &planning_monitor.sway_min_half_cycle_sec,
                        line_num, error_message);
   }
+  // Compat: Type A HNP gate removed; accept and ignore.
   if (key == "planning_monitor.sway_type_a_hnp_control_only") {
-    return ApplyBool(key, value, &planning_monitor.sway_type_a_hnp_control_only,
-                     line_num, error_message);
+    bool ignored = false;
+    return ApplyBool(key, value, &ignored, line_num, error_message);
   }
   if (key == "planning_monitor.sway_heading_thresh_deg") {
     return ApplyDouble(key, value, &planning_monitor.sway_heading.thresh,
@@ -1533,6 +1578,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
              .road_departure_narrow_corridor_max_side_clearance_m,
         line_num, error_message);
   }
+  if (key ==
+      "planning_monitor.road_departure_lane_quality_untrust_enabled") {
+    return ApplyBool(
+        key, value,
+        &planning_monitor.road_departure_lane_quality_untrust_enabled,
+        line_num, error_message);
+  }
   if (key == "planning_monitor.hard_steering_enabled") {
     return ApplyBool(key, value, &planning_monitor.hard_steering_enabled,
                      line_num, error_message);
@@ -1644,6 +1696,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &dynamics_monitor.braking_tracking_hold_sec, line_num,
                        error_message);
   }
+  if (key == "dynamics_monitor.braking_tracking_grace_sec") {
+    return ApplyDouble(key, value,
+                       &dynamics_monitor.braking_tracking_grace_sec, line_num,
+                       error_message);
+  }
   if (key == "dynamics_monitor.mass_diff_hold_sec") {
     if (!ApplyDouble(key, value, &dynamics_monitor.mass_diff_hold_sec,
                      line_num, error_message)) {
@@ -1658,10 +1715,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &dynamics_monitor.mass_diff_alarm_interval_sec,
                        line_num, error_message);
   }
-  if (key == "dynamics_monitor.vehicle_mass_diff_threshold_kg") {
-    return ApplyDouble(key, value,
-                       &dynamics_monitor.vehicle_mass_diff_threshold_kg,
+  if (key == "dynamics_monitor.vehicle_mass_diff_ratio") {
+    return ApplyDouble(key, value, &dynamics_monitor.vehicle_mass_diff_ratio,
                        line_num, error_message);
+  }
+  // Compat: fixed-kg mass gap removed; accept and ignore.
+  if (key == "dynamics_monitor.vehicle_mass_diff_threshold_kg") {
+    double ignored = 0.0;
+    return ApplyDouble(key, value, &ignored, line_num, error_message);
   }
   if (key == "dynamics_monitor.vehicle_mass_estimated_skip_timer_sec") {
     return ApplyDouble(
@@ -2121,10 +2182,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &front_blind.max_ego_speed_kph, line_num,
                        error_message);
   }
-  if (key == "classified_risk.front_blind_zone.allow_unknown") {
-    return ApplyBool(key, value, &front_blind.allow_unknown, line_num,
-                     error_message);
-  }
   if (key == "classified_risk.front_blind_zone.suppress_when_front_collision") {
     return ApplyBool(key, value, &front_blind.suppress_when_front_collision,
                      line_num, error_message);
@@ -2142,6 +2199,31 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.side_squeeze.min_ego_speed_mps") {
     return ApplyDouble(key, value, &side_squeeze.min_ego_speed_mps, line_num,
                        error_message);
+  }
+  if (key == "classified_risk.side_squeeze.crossing_heading_min_deg") {
+    return ApplyDouble(key, value, &side_squeeze.crossing_heading_min_deg,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.crossing_heading_max_deg") {
+    return ApplyDouble(key, value, &side_squeeze.crossing_heading_max_deg,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.min_lon_departing_mps") {
+    return ApplyDouble(key, value, &side_squeeze.min_lon_departing_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.high_risk_dwell_sec") {
+    return ApplyDouble(key, value, &side_squeeze.high_risk_dwell_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.presence_max_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.presence_max_gap_m, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.presence_intent_or_enabled" ||
+      key == "classified_risk.side_squeeze.turn_intent_alarm_enabled") {
+    bool ignored = false;
+    return ApplyBool(key, value, &ignored, line_num, error_message);
   }
   if (key == "classified_risk.side_squeeze.min_lat_closing_mps") {
     return ApplyDouble(key, value, &side_squeeze.min_lat_closing_mps, line_num,
@@ -2171,9 +2253,44 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.imminent_ttc_lat_sec, line_num,
                        error_message);
   }
-  if (key == "classified_risk.side_squeeze.side_coll_max_gap_m") {
-    return ApplyDouble(key, value, &side_squeeze.side_coll_max_gap_m, line_num,
+  if (key == "classified_risk.side_squeeze.warning_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.warning_gap_m, line_num,
                        error_message);
+  }
+  if (key == "classified_risk.side_squeeze.warning_max_lat_departing_mps") {
+    return ApplyDouble(key, value, &side_squeeze.warning_max_lat_departing_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.imminent_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.imminent_gap_m, line_num,
+                       error_message);
+  }
+  if (key ==
+      "classified_risk.side_squeeze.occupancy_require_high_risk_area") {
+    bool ignored = false;
+    return ApplyBool(key, value, &ignored, line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.cutout_side_coll_confirm_gap_m") {
+    return ApplyDouble(key, value, &side_squeeze.cutout_side_coll_confirm_gap_m,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.cutout_min_rel_lon_speed_mps") {
+    return ApplyDouble(key, value, &side_squeeze.cutout_min_rel_lon_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.cutout_max_obs_lat_speed_mps") {
+    return ApplyDouble(key, value, &side_squeeze.cutout_max_obs_lat_speed_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.cutout_exit_hold_sec") {
+    return ApplyDouble(key, value, &side_squeeze.cutout_exit_hold_sec, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_squeeze.side_coll_max_gap_m") {
+    // Removed: Path E SideGapM gate uses fit_closing_max_gap_m. Keep parsing
+    // so older conf files still load.
+    double ignored = 0.0;
+    return ApplyDouble(key, value, &ignored, line_num, error_message);
   }
   if (key == "classified_risk.side_squeeze.imminent_ttc_coll_sec" ||
       key == "classified_risk.side_squeeze.side_coll_ttc_sec") {
@@ -2188,50 +2305,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.intruding_ttc_coll_sec,
                        line_num, error_message);
   }
-  if (key == "classified_risk.side_squeeze.warning_gap_m") {
-    return ApplyDouble(key, value, &side_squeeze.warning_gap_m, line_num,
-                       error_message);
-  }
-  if (key == "classified_risk.side_squeeze.warning_max_lat_departing_mps") {
-    return ApplyDouble(key, value, &side_squeeze.warning_max_lat_departing_mps,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.cutout_side_coll_confirm_gap_m") {
-    return ApplyDouble(key, value, &side_squeeze.cutout_side_coll_confirm_gap_m,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.cutout_min_rel_lon_speed_mps") {
-    return ApplyDouble(key, value, &side_squeeze.cutout_min_rel_lon_speed_mps,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.cutout_max_obs_lat_speed_mps") {
-    return ApplyDouble(key, value, &side_squeeze.cutout_max_obs_lat_speed_mps,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.imminent_gap_m") {
-    return ApplyDouble(key, value, &side_squeeze.imminent_gap_m, line_num,
-                       error_message);
-  }
-  if (key ==
-      "classified_risk.side_squeeze.occupancy_require_high_risk_area") {
-    bool ignored = false;
-    return ApplyBool(key, value, &ignored, line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.crossing_heading_min_deg") {
-    return ApplyDouble(key, value, &side_squeeze.crossing_heading_min_deg,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.crossing_heading_max_deg") {
-    return ApplyDouble(key, value, &side_squeeze.crossing_heading_max_deg,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.min_lon_departing_mps") {
-    return ApplyDouble(key, value, &side_squeeze.min_lon_departing_mps,
-                       line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.fit_closing_enabled") {
-    return ApplyBool(key, value, &side_squeeze.fit_closing_enabled, line_num,
-                     error_message);
+  // Legacy keys ignored: fit_closing_enabled (always on),
+  // fit_closing_consecutive_frames (uses global consecutive_frames).
+  if (key == "classified_risk.side_squeeze.fit_closing_enabled" ||
+      key == "classified_risk.side_squeeze.fit_closing_consecutive_frames") {
+    return true;
   }
   if (key == "classified_risk.side_squeeze.fit_closing_ttc_coll_sec") {
     return ApplyDouble(key, value, &side_squeeze.fit_closing_ttc_coll_sec,
@@ -2244,24 +2322,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.side_squeeze.fit_closing_min_lat_mps") {
     return ApplyDouble(key, value, &side_squeeze.fit_closing_min_lat_mps,
                        line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.fit_closing_consecutive_frames") {
-    return ApplySize(key, value,
-                     &side_squeeze.fit_closing_consecutive_frames, line_num,
-                     error_message);
-  }
-  if (key == "classified_risk.side_squeeze.presence_intent_or_enabled") {
-    return ApplyBool(key, value, &side_squeeze.presence_intent_or_enabled,
-                     line_num, error_message);
-  }
-  if (key == "classified_risk.side_squeeze.high_risk_dwell_sec") {
-    return ApplyDouble(key, value, &side_squeeze.high_risk_dwell_sec, line_num,
-                       error_message);
-  }
-  // Compat: old per-arm switch removed; accept and ignore.
-  if (key == "classified_risk.side_squeeze.turn_intent_alarm_enabled") {
-    bool ignored = false;
-    return ApplyBool(key, value, &ignored, line_num, error_message);
   }
 
   auto &side_vru = config->classified_risk.side_vru;
@@ -2573,6 +2633,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &lateral_escape.lateral_domain_m, line_num,
                        error_message);
   }
+  if (key == "lateral_escape.no_boundary_side_domain_m") {
+    double meters = 0.0;
+    if (!ApplyDouble(key, value, &meters, line_num, error_message)) {
+      return false;
+    }
+    if (!std::isfinite(meters) || meters <= 0.0) {
+      if (error_message != nullptr) {
+        *error_message = key + " must be finite and positive";
+      }
+      return false;
+    }
+    lateral_escape.no_boundary_side_domain_m = meters;
+    return true;
+  }
   if (key == "lateral_escape.occupied_obstacle_buffer_m") {
     return ApplyDouble(key, value, &lateral_escape.occupied_obstacle_buffer_m,
                        line_num, error_message);
@@ -2623,6 +2697,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
       return false;
     }
     lateral_escape.occupied_boundary_closing_time_sec = seconds;
+    return true;
+  }
+  if (key == "lateral_escape.virtual_boundary_extension_m") {
+    double meters = 0.0;
+    if (!ApplyDouble(key, value, &meters, line_num, error_message)) {
+      return false;
+    }
+    if (!std::isfinite(meters) || meters < 0.0) {
+      if (error_message != nullptr) {
+        *error_message = key + " must be finite and nonnegative";
+      }
+      return false;
+    }
+    lateral_escape.virtual_boundary_extension_m = meters;
     return true;
   }
   if (key == "lateral_escape.front_window_min_m") {

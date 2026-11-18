@@ -5,6 +5,8 @@
 #ifndef SAFETY_GUARDIAN_COMMON_EGO_EGO_PREDICTED_TRAJECTORY_BUILDER_H_
 #define SAFETY_GUARDIAN_COMMON_EGO_EGO_PREDICTED_TRAJECTORY_BUILDER_H_
 
+#include <vector>
+
 #include "common/config/safety_guardian_config.h"
 #include "common/ego/ego_model.h"
 #include "common/ego/ego_predicted_trajectory.h"
@@ -142,6 +144,33 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     bool build_collision_geometry,
     bool build_coarse_envelopes,
     EgoPredictedTrajectory* predicted_path);
+
+// When kappa_blend_enable: caller supplies blend_kappa_path (lead history or
+// EM ego-lane centerline). Effective: 0 = const ω0, 1 = ω0→v·κ (hold then
+// smoothstep to w_max).
+struct VehicleMotionYawRateOptions {
+  bool kappa_blend_enable = false;
+  const std::vector<WorldModelTrajectoryPoint>* blend_kappa_path = nullptr;
+  int* effective_rollout_mode = nullptr;
+};
+
+void BuildEgoPredictedTrajectoryFromVehicleMotion(
+    const EgoModel& ego_model,
+    const EgoLongitudinalMotionEstimate& motion,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const EgoGeometryConfig& ego_geometry,
+    const TrailerCollisionConfig& trailer_config,
+    double wheel_base_m,
+    double steering_ratio,
+    double filtered_yaw_rate_radps,
+    bool build_collision_geometry,
+    bool build_coarse_envelopes,
+    const VehicleMotionYawRateOptions& yaw_rate_options,
+    EgoPredictedTrajectory* predicted_path);
+
+// Cumulative-s + finite-diff kappa from x/y/(optional theta). Empty if <2 pts.
+std::vector<WorldModelTrajectoryPoint> BuildKappaPathFromXyPoints(
+    const std::vector<WorldModelTrajectoryPoint>& points);
 
 }  // namespace safety_guardian
 }  // namespace deepway

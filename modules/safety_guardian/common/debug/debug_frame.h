@@ -76,6 +76,10 @@ struct DebugEgo {
       std::numeric_limits<double>::quiet_NaN();
   double yaw_rate_sanitize_result_radps =
       std::numeric_limits<double>::quiet_NaN();
+  // 0=const ω0, 1=ω0→v·κ smoothstep (lead_history or ego_lane_centerline).
+  int yaw_rate_rollout_mode_effective = 0;
+  // "none" | "lead_history" | "ego_lane_centerline"
+  std::string yaw_rate_kappa_blend_source = "none";
   // Chassis overlay: localization global_state / HNP / IptsFuncModeReq.
   bool has_global_state = false;
   int32_t global_state = -1;
@@ -385,7 +389,18 @@ struct DebugRiskDetails {
   bool hit_right = false;
   double gap_m = 1.0e9;
   double ttc_lat_sec = 1.0e9;
+  double ttc_coll_sec = 1.0e9;
   double v_close_mps = 0.0;
+  std::string gate;
+  std::string contact;
+  double body_gap_m = 1.0e9;
+  bool has_cutout = false;
+  bool cutout = false;
+  std::string imm_rear_mode;
+  bool lon_departing = false;
+  bool has_lon_gap_rate = false;
+  double lon_gap_rate_mps = 0.0;
+  bool capped = false;
   std::string side;
   std::string metric_name;
   double metric_value = 1.0e9;

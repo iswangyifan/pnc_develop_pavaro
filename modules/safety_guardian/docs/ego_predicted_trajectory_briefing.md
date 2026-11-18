@@ -208,7 +208,7 @@ flowchart TD
 | 自行计算跟踪误差、仅横向平移 | [primary_driver_model_task.cc](../tasks/builders/primary_driver_model_task.cc#L541) |
 | 滤波及主预测采样 | [ego_predicted_trajectory_builder.cc](../common/ego/ego_predicted_trajectory_builder.cc#L393) |
 | 保留规划时序的构造器 | [ego_predicted_trajectory_builder.cc](../common/ego/ego_predicted_trajectory_builder.cc#L627) |
-| 车辆运动积分、横摆 / 转角回退 | [ego_predicted_trajectory_builder.cc](../common/ego/ego_predicted_trajectory_builder.cc#L815) |
+| 车辆运动积分、横摆 / κ 外形（lead 或 EM 中心线） | [ego_predicted_trajectory_builder.cc](../common/ego/ego_predicted_trajectory_builder.cc)（`yaw_rate_kappa_blend_enable`：hold 后 ω₀→w_max·v·κ） |
 | 避让路径转换、重生成及制动修正 | [escape_predicted_trajectory.cc](../common/ego/escape_predicted_trajectory.cc#L302) |
 | 预测障碍物双轨迹碰撞检查 | [prediction_obstacle_collision_task.cc](../tasks/risk/collision/prediction_obstacle_collision_task.cc#L471) |
 | OCC 双轨迹碰撞检查 | [occ_collision_task.cc](../tasks/risk/collision/occ_collision_task.cc#L1074) |

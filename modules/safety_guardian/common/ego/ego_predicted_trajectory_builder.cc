@@ -1073,6 +1073,125 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
       predicted_trajectory);
 }
 
+namespace {
+
+constexpr double kKappaPathMinIntervalM = 0.05;
+
+double Smoothstep01(double u) {
+  const double x = geom::Clamp(u, 0.0, 1.0);
+  return x * x * (3.0 - 2.0 * x);
+}
+
+bool LookupKappaByS(const std::vector<WorldModelTrajectoryPoint>& kappa_path,
+                    double path_s, double* kappa) {
+  if (kappa == nullptr || kappa_path.size() < 2U) {
+    return false;
+  }
+  const WorldModelTrajectoryPoint* previous = nullptr;
+  for (const auto& point : kappa_path) {
+    if (!geom::IsFinite(point.s) || !geom::IsFinite(point.kappa)) {
+      continue;
+    }
+    if (previous == nullptr) {
+      previous = &point;
+      continue;
+    }
+    const double s0 = previous->s;
+    const double s1 = point.s;
+    if (s1 + geom::kEpsilon < s0) {
+      previous = &point;
+      continue;
+    }
+    if (path_s <= s0 + geom::kEpsilon) {
+      *kappa = previous->kappa;
+      return true;
+    }
+    if (path_s <= s1 + geom::kEpsilon) {
+      const double span = s1 - s0;
+      const double ratio =
+          span > geom::kEpsilon ? (path_s - s0) / span : 0.0;
+      *kappa = previous->kappa + ratio * (point.kappa - previous->kappa);
+      return true;
+    }
+    previous = &point;
+  }
+  if (previous != nullptr && geom::IsFinite(previous->kappa)) {
+    *kappa = previous->kappa;
+    return true;
+  }
+  return false;
+}
+
+int CountUsableKappaPoints(
+    const std::vector<WorldModelTrajectoryPoint>* kappa_path) {
+  if (kappa_path == nullptr) {
+    return 0;
+  }
+  int count = 0;
+  for (const auto& point : *kappa_path) {
+    if (geom::IsFinite(point.s) && geom::IsFinite(point.kappa)) {
+      ++count;
+    }
+  }
+  return count;
+}
+
+// 0 = constant ω0, 1 = ω0 → v·κ(blend_kappa_path) smoothstep.
+int ResolveYawRateRolloutMode(const VehicleMotionYawRateOptions& options) {
+  if (!options.kappa_blend_enable) {
+    return 0;
+  }
+  if (CountUsableKappaPoints(options.blend_kappa_path) >= 2) {
+    return 1;
+  }
+  return 0;
+}
+
+
+}  // namespace
+
+std::vector<WorldModelTrajectoryPoint> BuildKappaPathFromXyPoints(
+    const std::vector<WorldModelTrajectoryPoint>& points) {
+  std::vector<WorldModelTrajectoryPoint> path;
+  path.reserve(points.size());
+  for (const auto& point : points) {
+    if (!geom::IsFinite(point.x) || !geom::IsFinite(point.y)) {
+      continue;
+    }
+    if (path.empty()) {
+      WorldModelTrajectoryPoint sample = point;
+      sample.s = 0.0;
+      sample.kappa = 0.0;
+      if (!geom::IsFinite(sample.theta)) {
+        sample.theta = 0.0;
+      }
+      path.push_back(sample);
+      continue;
+    }
+    WorldModelTrajectoryPoint& previous = path.back();
+    const double dx = point.x - previous.x;
+    const double dy = point.y - previous.y;
+    const double ds = std::hypot(dx, dy);
+    if (ds < kKappaPathMinIntervalM) {
+      continue;
+    }
+    WorldModelTrajectoryPoint sample = point;
+    sample.s = previous.s + ds;
+    sample.theta = geom::IsFinite(point.theta) ? point.theta
+                                               : std::atan2(dy, dx);
+    if (path.size() == 1U && std::fabs(previous.theta) <= geom::kEpsilon &&
+        !geom::IsFinite(points.front().theta)) {
+      previous.theta = sample.theta;
+    }
+    sample.kappa = geom::NormalizeAngle(sample.theta - previous.theta) / ds;
+    path.push_back(sample);
+  }
+  if (path.size() < 2U) {
+    path.clear();
+  }
+  return path;
+}
+
 void BuildEgoPredictedTrajectoryFromVehicleMotion(
     const EgoModel& ego_model,
     const EgoLongitudinalMotionEstimate& motion,
@@ -1085,6 +1204,30 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     bool build_collision_geometry,
     bool build_coarse_envelopes,
     EgoPredictedTrajectory* predicted_trajectory) {
+  VehicleMotionYawRateOptions options;
+  BuildEgoPredictedTrajectoryFromVehicleMotion(
+      ego_model, motion, trajectory_config, ego_geometry, trailer_config,
+      wheel_base_m, steering_ratio, filtered_yaw_rate_radps,
+      build_collision_geometry, build_coarse_envelopes, options,
+      predicted_trajectory);
+}
+
+void BuildEgoPredictedTrajectoryFromVehicleMotion(
+    const EgoModel& ego_model,
+    const EgoLongitudinalMotionEstimate& motion,
+    const EgoPredictedTrajectoryConfig& trajectory_config,
+    const EgoGeometryConfig& ego_geometry,
+    const TrailerCollisionConfig& trailer_config,
+    double wheel_base_m,
+    double steering_ratio,
+    double filtered_yaw_rate_radps,
+    bool build_collision_geometry,
+    bool build_coarse_envelopes,
+    const VehicleMotionYawRateOptions& yaw_rate_options,
+    EgoPredictedTrajectory* predicted_trajectory) {
+  if (yaw_rate_options.effective_rollout_mode != nullptr) {
+    *yaw_rate_options.effective_rollout_mode = 0;
+  }
   if (predicted_trajectory == nullptr) {
     return;
   }
@@ -1112,20 +1255,50 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
               : 0.0,
           trajectory_config.acceleration_deadband_mps2);
 
-  double yaw_rate = std::numeric_limits<double>::quiet_NaN();
+  double omega0 = std::numeric_limits<double>::quiet_NaN();
   if (geom::IsFinite(filtered_yaw_rate_radps)) {
-    yaw_rate = filtered_yaw_rate_radps;
+    omega0 = filtered_yaw_rate_radps;
   } else if (ego_model.HasChassis() &&
              ego_model.Chassis().steer_angle_valid &&
              geom::IsFinite(ego_model.Chassis().steer_angle_rad) &&
              wheel_base_m > geom::kEpsilon && steering_ratio > geom::kEpsilon) {
     const double front_wheel_angle =
         ego_model.Chassis().steer_angle_rad / steering_ratio;
-    yaw_rate = speed_mps * std::tan(front_wheel_angle) / wheel_base_m;
+    omega0 = speed_mps * std::tan(front_wheel_angle) / wheel_base_m;
   }
-  if (!geom::IsFinite(yaw_rate)) {
-    yaw_rate = 0.0;
+  if (!geom::IsFinite(omega0)) {
+    omega0 = 0.0;
   }
+
+  const int rollout_mode = ResolveYawRateRolloutMode(yaw_rate_options);
+  if (yaw_rate_options.effective_rollout_mode != nullptr) {
+    *yaw_rate_options.effective_rollout_mode = rollout_mode;
+  }
+
+  const double hold_sec =
+      std::max(0.0, trajectory_config.yaw_rate_kappa_blend_hold_sec);
+  const double blend_time_sec =
+      std::max(geom::kEpsilon, trajectory_config.yaw_rate_blend_time_sec);
+  const double max_weight = std::min(
+      1.0, std::max(0.0, trajectory_config.yaw_rate_kappa_blend_max_weight));
+
+  auto yaw_rate_at_time = [&](double time_sec, double path_s_hint,
+                              double speed_at_time) -> double {
+    if (rollout_mode != 1) {
+      return omega0;
+    }
+    double kappa = 0.0;
+    if (yaw_rate_options.blend_kappa_path == nullptr ||
+        !LookupKappaByS(*yaw_rate_options.blend_kappa_path, path_s_hint,
+                        &kappa)) {
+      return omega0;
+    }
+    const double omega_target = speed_at_time * kappa;
+    const double u =
+        std::max(0.0, (std::max(0.0, time_sec) - hold_sec) / blend_time_sec);
+    const double weight = max_weight * Smoothstep01(u);
+    return (1.0 - weight) * omega0 + weight * omega_target;
+  };
 
   predicted_trajectory->sample_dt_sec = sample_dt;
   predicted_trajectory->horizon_sec = horizon;
@@ -1171,19 +1344,24 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
   double heading = ego.loc_heading;
   double path_s = 0.0;
   double last_time_sec = 0.0;
+  double last_yaw_rate = omega0;
   geom::Point2D previous_hitch;
   bool has_previous_hitch = false;
 
   auto append_sample = [&](double time_sec) {
     const double bounded_time = std::max(0.0, time_sec);
-    const double speed_at_time = SpeedAtTime(
-        speed_mps, acceleration_mps2, bounded_time);
+    const double speed_at_time =
+        SpeedAtTime(speed_mps, acceleration_mps2, bounded_time);
     const double integration_dt = std::max(0.0, bounded_time - last_time_sec);
     if (integration_dt > 0.0) {
-      const double speed_at_last_time = SpeedAtTime(
-          speed_mps, acceleration_mps2, last_time_sec);
+      const double speed_at_last_time =
+          SpeedAtTime(speed_mps, acceleration_mps2, last_time_sec);
       const double distance = std::max(
           0.0, 0.5 * (speed_at_last_time + speed_at_time) * integration_dt);
+      const double mid_speed = 0.5 * (speed_at_last_time + speed_at_time);
+      const double yaw_rate =
+          yaw_rate_at_time(bounded_time, path_s + distance, mid_speed);
+      last_yaw_rate = yaw_rate;
       const double heading_delta =
           distance > geom::kEpsilon ? yaw_rate * integration_dt : 0.0;
       if (std::fabs(heading_delta) > geom::kEpsilon) {
@@ -1199,6 +1377,9 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
         position.y += distance * std::sin(heading);
       }
       path_s += distance;
+    } else {
+      last_yaw_rate =
+          yaw_rate_at_time(bounded_time, path_s, speed_at_time);
     }
     last_time_sec = bounded_time;
 
@@ -1209,7 +1390,7 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     sample.y = position.y;
     sample.theta = heading;
     sample.kappa = speed_at_time > geom::kEpsilon
-                       ? yaw_rate / speed_at_time
+                       ? last_yaw_rate / speed_at_time
                        : 0.0;
     sample.v = speed_at_time;
     sample.a = speed_at_time > geom::kEpsilon ? acceleration_mps2 : 0.0;
@@ -1243,8 +1424,6 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     predicted_trajectory->trajectory_samples.emplace_back(std::move(sample));
   };
 
-  // The first sample is the current state. Subsequent samples use the
-  // measured yaw rate (or steering-derived fallback) for path integration.
   append_sample(0.0);
   for (double time_sec = sample_dt;
        time_sec < horizon - geom::kEpsilon; time_sec += sample_dt) {

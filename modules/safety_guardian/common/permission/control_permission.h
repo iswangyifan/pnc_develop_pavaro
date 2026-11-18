@@ -54,12 +54,10 @@ inline bool AllowsLateralControl(ControlPermissionLevel level) {
          static_cast<int>(ControlPermissionLevel::LONGITUDINAL_LATERAL);
 }
 
-// force_suppress_control: alarms still publish; control cleared.
 inline bool SuppressPublishedControl(ControlPermissionLevel configured_level,
-                                     bool hnp_output_suppressed,
-                                     bool force_suppress_control = false) {
+                                     bool hnp_output_suppressed) {
   return configured_level == ControlPermissionLevel::MONITOR_ONLY ||
-         hnp_output_suppressed || force_suppress_control;
+         hnp_output_suppressed;
 }
 
 inline bool SuppressPublishedAlarms(ControlPermissionLevel configured_level,

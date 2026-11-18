@@ -94,6 +94,8 @@ class WheelTorqueOptimizer : public Task {
   bool is_acc_observer_initialized_ = false;
 
   bool flag_use_ebs_brake_ = false;
+  bool ebs_brake_was_active_ = false;
+  double ebs_active_time_ = 0.0;
   bool is_in_lane_break_hold_mode_ = false;
   bool speed_exit_hold_condition_ = false;
   double slope_stop_enter_time_ = 0.0;
@@ -102,6 +104,8 @@ class WheelTorqueOptimizer : public Task {
   double slope_stop_epb_feedback_time_ = 0.0;
   bool slope_stop_epb_hold_active_ = false;
   double planning_epb_apply_time_ = 0.0;
+  bool emergency_brake_active_ = false;
+  double emergency_brake_start_time_ = 0.0;
 
   pnc::EpbRequest epb_request_ = pnc::EpbRequest::INVALID;
   pnc::BrakeInfo::EpbStatus last_epb_feedback_ =
@@ -123,6 +127,9 @@ class WheelTorqueOptimizer : public Task {
   // 停车点距离
   double stop_point_distance_remaining_ = 0.0;
   double min_stop_distance_ = 0.0;
+
+  // 可视化调试数据
+  google::protobuf::Map<std::string, double>* nv_ptr_ = nullptr;
 };
 
 }  // namespace control

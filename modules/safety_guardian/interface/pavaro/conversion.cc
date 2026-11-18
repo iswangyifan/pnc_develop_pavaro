@@ -415,8 +415,7 @@ bool SafetyGuardianConversion(
   const auto& permission = frame.safety_codriver_model().control_permission;
   const bool suppress_control = SuppressPublishedControl(
       permission.configured_level,
-      frame.safety_codriver_model().hnp_output_suppressed,
-      frame.safety_codriver_model().force_suppress_control);
+      frame.safety_codriver_model().hnp_output_suppressed);
   const bool suppress_alarms = SuppressPublishedAlarms(
       permission.configured_level, permission.released_level,
       frame.safety_codriver_model().hnp_output_suppressed);
@@ -457,6 +456,8 @@ bool SafetyGuardianConversion(
     control->set_steering_rate(guardian_output.steering_rate);
     control->set_steering_isvalid(guardian_output.steering_isvalid);
   }
+  control->set_brake_prefill_required(
+      !suppress_alarms && guardian_output.brake_prefill_required);
 
   const auto& alarms = frame.safety_codriver_model().alarms;
   auto* alarm_msg = msg->mutable_alarms();

@@ -39,6 +39,7 @@ class PostProcessor {
 
   // 滞回：防止 emergency_brake_flag 在阈值附近频繁切换
   bool is_emergency_brake_active_ = false;
+  bool emergency_brake_suppressed_by_stop_ = false;
 };
 
 }  // namespace control

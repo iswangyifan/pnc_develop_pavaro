@@ -146,6 +146,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   auto debug = cmd->mutable_debug()->mutable_longitudinal_debug();
   debug->Clear();
 
+  // Initialize visualization debug
+  auto* vis_debug = cmd->mutable_visualization_debug();
+  nv_ptr_ = vis_debug->mutable_name_value1();
+  if(nv_ptr_ == nullptr) {
+    AERROR << "nv_ptr_ is nullptr!";
+  }
+
   // calculate preview point
   double current_control_time = pnc::Time::NowInSeconds();
   // ADEBUG << " matched point time11: = " << std::fixed
@@ -322,8 +329,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     // 同时参考 acc_kalman 做自适应上限：底盘已经滞后严重时允许更大 boost
     double preview_decel =
         std::min(preview_acceleration_0_5s, preview_acceleration_1s);
-    double base_boost = preview_decel * 0.4;  // 如 preview=-3.0 → base=-1.2
-    double max_allowed = pnc::Clamp(acc_kalman * 1.2, -2.5, -0.5);
+    double base_boost = preview_decel * 0.6;  // 如 preview=-3.0 → base=-1.2
+    double max_allowed = pnc::Clamp(acc_kalman * 1.2, -3.5, -0.5);
     urgent_boost = pnc::Clamp(base_boost, max_allowed, -0.3);
     acceleration_cmd = acceleration_cmd + urgent_boost;
     is_emergency_brake = true;
@@ -488,6 +495,16 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     is_emergency_brake = true;
   }
 
+  if (is_emergency_brake) {
+    if (!emergency_brake_active_) {
+      emergency_brake_active_ = true;
+      emergency_brake_start_time_ = current_control_time;
+    }
+  } else {
+    emergency_brake_active_ = false;
+    emergency_brake_start_time_ = 0.0;
+  }
+
   // 5. acceleration rate limit
   if (!is_emergency_brake) {
     if (previous_acceleration_cmd_ > 0.0) {
@@ -517,13 +534,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   previous_acceleration_cmd_ = acceleration_cmd;
   debug->set_acc_after_limited_rate(acceleration_cmd);
 
-  if (config_.enable_acceleration_filter()) {
+  if (config_.enable_acceleration_filter() && !is_emergency_brake) {
     acceleration_cmd = acceleration_filter_.Filter(acceleration_cmd);
     debug->set_acc_after_low_pass_filter(acceleration_cmd);
     ADEBUG << "cmd after second low pass filter: " << acceleration_cmd;
   }
 
-  if (config_.enable_acceleration_mean_filter()) {
+  if (config_.enable_acceleration_mean_filter() && !is_emergency_brake) {
     acceleration_cmd = acceleration_mean_filter_.Update(acceleration_cmd);
     debug->set_acc_after_mean_filter(acceleration_cmd);
     ADEBUG << "cmd after mean filter: " << acceleration_cmd;
@@ -1003,14 +1020,6 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
          << local_view.chassis_info->throttle_info().motor_torque_actual();
 
   // 7. acceleration and deceleration exchange strategy
-  // if (acceleration_cmd >= -0.2) {
-  //     ++vehicle_acceleration_count_;
-  //     vehicle_deceleration_count_ = 0;
-  // } else {
-  //     vehicle_acceleration_count_ = 0;
-  //     ++vehicle_deceleration_count_;
-  // }
-
   if (config_.enable_slope_compensation()) {
     double vehicle_pitch_angle = 0.0;
     vehicle_pitch_angle =
@@ -1038,16 +1047,21 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   }
   ADEBUG << "critical_acc_using_negative_torque: "
          << critical_acc_using_negative_torque;
+  
+  if(nv_ptr_ == nullptr) {
+    AERROR << "nv_ptr_ is nullptr!";
+  } else {
+    (*nv_ptr_)["emergency_brake_state"] = is_emergency_brake;
+  }
 
+  // 8. negative torque and EBS brake exchange strategy
   double brake_acceleration_cmd = 0.0;
+  bool emergency_negative_torque_hold = false;
   if (config_.enable_negative_torque_dec()) {
-    if (is_bosch_ebs) {
+    if (is_bosch_ebs && !is_emergency_brake) {
       // 简化版：使用简单阈值切换EBS制动和扭矩驱动
       // acceleration_cmd < -0.1: 使用EBS制动，扭矩归零
       // acceleration_cmd > 0:    使用扭矩驱动，制动归零
-      ADEBUG << "[SimpleEBS] acceleration_cmd: " << acceleration_cmd
-             << ", wheel_torque_cmd: " << wheel_torque_cmd;
-
       bool use_ebs_brake = false;
       if (acceleration_cmd < -0.1) {
         // EBS制动模式：输出制动减速度，扭矩归零
@@ -1056,20 +1070,14 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         if (!is_in_lane_break_hold_mode_) {
           wheel_torque_cmd = 0.0;
         }
-        ADEBUG << "[SimpleEBS] EBS brake mode, brake_acceleration_cmd: " << brake_acceleration_cmd;
       } else {
         // 扭矩驱动模式：输出扭矩，制动归零
         use_ebs_brake = false;
         brake_acceleration_cmd = 0.0;
-        ADEBUG << "[SimpleEBS] Torque drive mode, wheel_torque_cmd: " << wheel_torque_cmd;
       }
 
       flag_use_negative_torque_ = false;
       flag_use_ebs_brake_ = use_ebs_brake;
-
-      ADEBUG << "[SimpleEBS] brake_acceleration_cmd: " << brake_acceleration_cmd
-             << ", wheel_torque_cmd: " << wheel_torque_cmd
-             << ", use_ebs_brake: " << use_ebs_brake;
     } else {
       // 负扭矩 + 计数器切换 + EBS延迟
       double veh_max_rng_tq = std::max(
@@ -1154,32 +1162,34 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       ADEBUG << "flag_use_negative_torque: " << flag_use_negative_torque_;
 
       // 使用EBS制动
-      static bool ebs_brake_was_active = false;
-      static double ebs_active_time = 0.0;
       double current_time = pnc::Time::NowInSeconds();
-      double ebs_time_diff = current_time - ebs_active_time;
+      double ebs_time_diff = current_time - ebs_active_time_;
+      emergency_negative_torque_hold =
+          is_emergency_brake && emergency_brake_active_ &&
+          current_time - emergency_brake_start_time_ < 0.6;
       ADEBUG << "use_ebs_brake: " << use_ebs_brake;
       ADEBUG << "ebs_time_diff: " << ebs_time_diff;
+      ADEBUG << "emergency_negative_torque_hold: "
+             << emergency_negative_torque_hold;
       if (use_ebs_brake) {
         ADEBUG << "dec as using ebs: " << brake_acceleration_cmd;
         brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
 
-        // 切换ebs气制动延迟扭矩300ms
-        const double kTorqueKeepTime = 0.3;
-        if (!ebs_brake_was_active) {
-          ebs_brake_was_active = true;
-          ebs_active_time = current_time;
+        if (!ebs_brake_was_active_) {
+          ebs_brake_was_active_ = true;
+          ebs_active_time_ = current_time;
         }
-        if (ebs_time_diff >= kTorqueKeepTime && !is_in_lane_break_hold_mode_) {
+        if (!emergency_negative_torque_hold && ebs_time_diff >= 0.3 &&
+            !is_in_lane_break_hold_mode_) {
           wheel_torque_cmd = 0.0;
         }
       } else {
         brake_acceleration_cmd = 0.0;
-        ebs_brake_was_active = false;
+        ebs_brake_was_active_ = false;
       }
 
       // 低于10km/h，不能使用负扭矩（10以下负扭矩有问题）
-      if (!flag_use_negative_torque_) {
+      if (!flag_use_negative_torque_ && !emergency_negative_torque_hold) {
         brake_acceleration_cmd = std::min(acceleration_cmd, 0.0);
         // if (brake_acceleration_cmd < 0 && !is_in_lane_break_hold_mode_) {
         if (brake_acceleration_cmd < 0 && !is_in_lane_break_hold_mode_ && !FLAGS_ctrl_enable_dec_closed_loop) {
@@ -1275,13 +1285,19 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         pnc::Clamp(wheel_torque_cmd, config_.wheel_torque_max_limit(),
                    config_.wheel_torque_min_limit());
     ADEBUG << "torque_cmd after physics limit: " << wheel_torque_cmd;
+  } else if (is_emergency_brake) {
+    ADEBUG << "emergency brake torque request bypasses rate limit: "
+           << wheel_torque_cmd;
+    wheel_torque_cmd =
+        pnc::Clamp(wheel_torque_cmd, config_.wheel_torque_max_limit(),
+                   config_.wheel_torque_min_limit());
   } else if (wheel_torque_cmd > 0.0) {
     wheel_torque_cmd = pnc::Clamp(
       wheel_torque_cmd,
       previous_wheel_torque_cmd_ -
           config_.wheel_torque_rate_limit() * 4 * FLAGS_control_period,
       previous_wheel_torque_cmd_ +
-          config_.wheel_torque_rate_limit() * FLAGS_control_period);
+          config_.wheel_torque_rate_limit() * 4 * FLAGS_control_period);
     ADEBUG << "torque_cmd after rate limit else: " << wheel_torque_cmd;
     wheel_torque_cmd =
         std::min(wheel_torque_cmd, config_.wheel_torque_max_limit());
@@ -1297,7 +1313,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         std::max(wheel_torque_cmd, config_.wheel_torque_min_limit());
   }
 
-  if (!flag_use_negative_torque_) {
+  if (!flag_use_negative_torque_ && !emergency_negative_torque_hold) {
     wheel_torque_cmd = std::max(wheel_torque_cmd, 0.0);
   }
 
@@ -1514,7 +1530,7 @@ double WheelTorqueOptimizer::InverseLongitudinalModel(
   if (pnc::TruckStateProvider::speed() <= 0.3) {
     T_m = std::max(T_m, 0.0);
   }
-  bool is_stop = previous_brake_acceleration_cmd_ == -2 && pre_acceleration_cmd_ == -2;
+  bool is_stop = previous_brake_acceleration_cmd_ == -2 && pre_acceleration_cmd_ == -2;  // ????
 
   bool is_use_slop_and_brake = false;
   if (pnc::TruckStateProvider::speed() <= 3.0 / 3.6 && acceleration_cmd >= 0 &&
@@ -1614,6 +1630,11 @@ void WheelTorqueOptimizer::Reset() {
   ADEBUG << "previous_acceleration_cmd_: " << previous_acceleration_cmd_;
   previous_acceleration_cmd_ = 0.0;
   previous_brake_acceleration_cmd_ = 0.0;
+  previous_wheel_torque_cmd_ = 0.0;
+  ebs_brake_was_active_ = false;
+  ebs_active_time_ = 0.0;
+  emergency_brake_active_ = false;
+  emergency_brake_start_time_ = 0.0;
   epb_request_ = pnc::EpbRequest::INVALID;
   decel_error_integral_ = 0.0;
   filtered_acc_initialized_ = false;

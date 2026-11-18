@@ -202,10 +202,14 @@ WorldModelObstacle::PredictionTrajectory BuildKinematicTrajectory(
 
   const double horizon = std::max(0.0, horizon_sec);
   const double dt = sample_dt_sec > kEps ? sample_dt_sec : horizon;
-  const double vx =
-      std::isfinite(obstacle.native_vx) ? obstacle.native_vx : 0.0;
-  const double vy =
-      std::isfinite(obstacle.native_vy) ? obstacle.native_vy : 0.0;
+  // Prefer direction-selected vx/vy (native magnitude + chosen heading /
+  // velocity / fitted / kalman). Fall back to raw native only if unset.
+  const double vx = std::isfinite(obstacle.vx) ? obstacle.vx
+                    : std::isfinite(obstacle.native_vx) ? obstacle.native_vx
+                                                        : 0.0;
+  const double vy = std::isfinite(obstacle.vy) ? obstacle.vy
+                    : std::isfinite(obstacle.native_vy) ? obstacle.native_vy
+                                                        : 0.0;
   const double speed0 = std::hypot(vx, vy);
   // Like history XY, translate the center without rotating the body.
   const double theta0 = obstacle.heading;

@@ -13,6 +13,7 @@
 #include "common/config/safety_guardian_config.h"
 #include "common/ego/escape_predicted_trajectory.h"
 #include "common/guardian/guardian_state.h"
+#include "common/input/hnp_control_grace_gate.h"
 #include "common/risk/risk_evidence.h"
 #include "common/world/risk_triggered_frenet_fit.h"
 #include "stanley_controller_conf.pb.h"
@@ -73,6 +74,8 @@ class SafetyInternal {
   RiskTriggeredFrenetFit risk_triggered_frenet_fit;
   void Init();
   bool tight_curve_brake_only = false;
+  // Shared HNP_CONTROL enter-grace for trajectory sanity A/B and sway Type A.
+  HnpControlGraceGate hnp_control_grace_gate;
   // Hard steering stays suppressed until this time. A released steering
   // command sets it to now + 2s; negative means inactive.
   double safety_steering_suppress_until_sec = -1.0;

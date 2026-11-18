@@ -62,13 +62,37 @@ inline void FillObstacleNearDetails(const WorldModelObstacle& obstacle,
     return;
   }
   details->obstacle_id = obstacle.id;
-  details->target_id = std::to_string(obstacle.id);
+  // Leave target_id empty for side risks; EvidenceTargetId uses obstacle_id.
   details->obstacle_type = static_cast<uint32_t>(obstacle.type);
   details->hit_left = hit_left;
   details->hit_right = hit_right;
-  details->longitudinal_distance_m = obstacle.sl_coordinate.SL_s;
-  details->lateral_distance_m = std::fabs(obstacle.sl_coordinate.SL_l);
+  // Do not fill SL longitudinal/lateral distances: they collide semantically
+  // with decision gap_m in the sim Inspector.
   details->confidence = ObstacleConfidence(obstacle);
+}
+
+inline void ApplyObstacleNearDebugFields(const ObstacleNearDebugFields& dbg,
+                                         ObstacleNearDetails* details) {
+  if (details == nullptr) {
+    return;
+  }
+  if (dbg.gate != nullptr) {
+    details->gate = dbg.gate;
+  }
+  if (dbg.contact != nullptr && dbg.contact[0] != '\0') {
+    details->contact = dbg.contact;
+  }
+  details->ttc_coll_sec = dbg.ttc_coll_sec;
+  details->body_gap_m = dbg.body_gap_m;
+  details->has_cutout = dbg.has_cutout;
+  details->cutout = dbg.cutout;
+  if (dbg.imm_rear_mode != nullptr && dbg.imm_rear_mode[0] != '\0') {
+    details->imm_rear_mode = dbg.imm_rear_mode;
+  }
+  details->lon_departing = dbg.lon_departing;
+  details->has_lon_gap_rate = dbg.has_lon_gap_rate;
+  details->lon_gap_rate_mps = dbg.lon_gap_rate_mps;
+  details->capped = dbg.capped;
 }
 
 inline RiskEvidence BuildObstacleCollisionEvidence(
@@ -94,7 +118,8 @@ inline RiskEvidence BuildObstacleNearEvidence(
     RiskType type, RiskSeverity severity, const char* reason, bool hit_left,
     bool hit_right, const SuggestedAction& suggested_action,
     const WorldModelObstacle* obstacle, double gap_m, double ttc_lat_sec,
-    double v_close_mps) {
+    double v_close_mps,
+    const ObstacleNearDebugFields& dbg = ObstacleNearDebugFields{}) {
   RiskEvidence evidence;
   evidence.type = type;
   evidence.severity = severity;
@@ -106,11 +131,13 @@ inline RiskEvidence BuildObstacleNearEvidence(
   details.gap_m = gap_m;
   details.ttc_lat_sec = ttc_lat_sec;
   details.v_close_mps = v_close_mps;
+  ApplyObstacleNearDebugFields(dbg, &details);
   if (obstacle != nullptr) {
     FillObstacleNearDetails(*obstacle, hit_left, hit_right, &details);
     details.gap_m = gap_m;
     details.ttc_lat_sec = ttc_lat_sec;
     details.v_close_mps = v_close_mps;
+    ApplyObstacleNearDebugFields(dbg, &details);
   }
   evidence.details = details;
   FillSuggestedAction(&evidence);

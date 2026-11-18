@@ -33,12 +33,18 @@ constexpr double kBoundarySampleStepM = 2.0;
 constexpr double kOccGuardrailMinAxisRatio = 3.0;
 constexpr double kRefSampleStepM = 2.0;
 constexpr double kDefaultLateralDomainM = 12.0;
+// Unknown road extent must not inherit the full configured lateral domain.
+constexpr double kDefaultNoBoundarySideDomainM = 4.0;
 constexpr double kMinIntervalM = 1.0e-3;
 constexpr int kMaxBoundarySamplesPerLine = 400;
 // Local segment window for projection (ref is ~2 m spaced).
 constexpr std::size_t kProjectNeighborSegments = 3;
 constexpr double kBoundaryXPadM = 4.0;
 constexpr uint32_t kPrimaryDebugObstacle = 1;
+// Match the existing leader-boundary untrust clearance, without borrowing its
+// nearest-endpoint fallback or its per-side longitudinal suppression window.
+constexpr double kLeaderBoundaryMinBeyondM = 0.5;
+constexpr double kMaxBoundaryLeaderRangeM = 150.0;
 
 struct RefVertex {
   double x = 0.0;
@@ -58,6 +64,7 @@ struct BoundarySample {
   geom::Point2D point;
   geom::Point2D tangent;
   BoundarySide side = BoundarySide::UNKNOWN;
+  bool is_virtual = false;
 };
 
 bool IsRoadBoundaryLine(const WorldModelLaneLine& line) {
@@ -69,9 +76,18 @@ bool IsRoadBoundaryLine(const WorldModelLaneLine& line) {
          line.type.find("GUARDRAIL") != std::string::npos;
 }
 
-bool KeepBoundaryPoint(const WorldModelLanePoint& point, bool line_is_boundary) {
+bool IsVirtualBoundaryPoint(const WorldModelLanePoint& point) {
+  // Matches pnc::ROAD_BOUNDARY_TYPE_VIRTUAL.
+  return point.has_boundary_type && point.boundary_type == 4;
+}
+
+bool KeepBoundaryPoint(const WorldModelLanePoint& point, bool line_is_boundary,
+                       bool virtual_boundary) {
   if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
     return false;
+  }
+  if (virtual_boundary) {
+    return IsVirtualBoundaryPoint(point);
   }
   if (point.has_boundary_type) {
     return IsHardRoadBoundaryPoint(point);
@@ -185,6 +201,109 @@ bool ProjectToReference(const std::vector<RefVertex>& reference, double x,
   return found;
 }
 
+std::vector<geom::Point2D> BuildPassedLeadPath(
+    const std::vector<RefVertex>& reference,
+    const geom::Point2D* leader_position) {
+  std::vector<geom::Point2D> path;
+  if (leader_position == nullptr || !geom::IsFinitePoint(*leader_position) ||
+      leader_position->x <= 0.0 ||
+      geom::Distance({}, *leader_position) > kMaxBoundaryLeaderRangeM) {
+    return path;
+  }
+  double leader_s = 0.0;
+  double leader_l = 0.0;
+  if (!ProjectToReference(reference, leader_position->x, leader_position->y,
+                          &leader_s, &leader_l)) {
+    return path;
+  }
+  path.reserve(reference.size() + 1);
+  for (const auto& vertex : reference) {
+    if (vertex.s >= leader_s) {
+      break;
+    }
+    path.push_back({vertex.x, vertex.y});
+  }
+  // End at the measured leader, not at future LEAD-reference points.
+  path.push_back(*leader_position);
+  return path;
+}
+
+bool LeaderCrossedVirtualBoundary(
+    const WorldModelLaneLine& line,
+    const std::vector<geom::Point2D>& passed_lead_path) {
+  const double side = line.type == "LEFT_ROAD_BOUNDARY" ? 1.0 :
+                      line.type == "RIGHT_ROAD_BOUNDARY" ? -1.0 : 0.0;
+  if (side == 0.0 || passed_lead_path.size() < 2) {
+    return false;
+  }
+  const auto& leader = passed_lead_path.back();
+  // Use the actual finite virtual segments, never a line across hard/NONE gaps.
+  double nearest_distance = std::numeric_limits<double>::infinity();
+  double nearest_signed_distance = 0.0;
+  for (std::size_t i = 1; i < line.points.size(); ++i) {
+    const auto& a = line.points[i - 1];
+    const auto& b = line.points[i];
+    if (!IsVirtualBoundaryPoint(a) || !IsVirtualBoundaryPoint(b) ||
+        !std::isfinite(a.x) || !std::isfinite(a.y) ||
+        !std::isfinite(b.x) || !std::isfinite(b.y)) {
+      continue;
+    }
+    const geom::Point2D start{a.x, a.y};
+    const geom::Point2D end{b.x, b.y};
+    const double length = geom::Distance(start, end);
+    if (length < kMinIntervalM) {
+      continue;
+    }
+    const double distance = geom::DistancePointToSegment(leader, start, end);
+    if (distance < nearest_distance) {
+      nearest_distance = distance;
+      nearest_signed_distance = geom::Cross(start, end, leader) / length;
+    }
+  }
+  if (!std::isfinite(nearest_distance)) {
+    return false;
+  }
+  for (std::size_t i = 1; i < line.points.size(); ++i) {
+    const auto& a = line.points[i - 1];
+    const auto& b = line.points[i];
+    if (!IsVirtualBoundaryPoint(a) || !IsVirtualBoundaryPoint(b) ||
+        !std::isfinite(a.x) || !std::isfinite(a.y) ||
+        !std::isfinite(b.x) || !std::isfinite(b.y)) {
+      continue;
+    }
+    const geom::Point2D start{a.x, a.y};
+    const geom::Point2D end{b.x, b.y};
+    const double dx = end.x - start.x;
+    const double dy = end.y - start.y;
+    if (geom::Distance(start, end) < kMinIntervalM) {
+      continue;
+    }
+    for (std::size_t j = 1; j < passed_lead_path.size(); ++j) {
+      const auto& before = passed_lead_path[j - 1];
+      const auto& after = passed_lead_path[j];
+      if (!geom::SegmentsIntersect(start, end, before, after)) {
+        continue;
+      }
+      // Orient the boundary along LEAD travel; reversing input point order
+      // must not exchange the road's inside and outside.
+      const double alignment =
+          dx * (after.x - before.x) + dy * (after.y - before.y);
+      if (std::fabs(alignment) <= geom::kEpsilon) {
+        continue;
+      }
+      const double orientation = alignment > 0.0 ? 1.0 : -1.0;
+      const double outward_motion = side * orientation *
+          (dx * (after.y - before.y) - dy * (after.x - before.x));
+      if (outward_motion > geom::kEpsilon &&
+          side * orientation * nearest_signed_distance >
+              kLeaderBoundaryMinBeyondM) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 void AddOccupied(double l_min, double l_max, double lateral_domain_m,
                  std::vector<LateralLInterval>* occupied) {
   if (occupied == nullptr || !std::isfinite(l_min) || !std::isfinite(l_max)) {
@@ -256,17 +375,27 @@ std::vector<LateralLInterval> MergeOccupied(
 }
 
 std::vector<LateralLInterval> ComplementPassable(
-    const std::vector<LateralLInterval>& occupied, double lateral_domain_m) {
+    const std::vector<LateralLInterval>& occupied, double domain_min,
+    double domain_max) {
   std::vector<LateralLInterval> passable;
-  double cursor = -lateral_domain_m;
+  double cursor = domain_min;
   for (const auto& interval : occupied) {
+    if (interval.l_max <= cursor) {
+      continue;
+    }
+    if (interval.l_min >= domain_max) {
+      break;
+    }
     if (interval.l_min > cursor + kMinIntervalM) {
       passable.push_back(LateralLInterval{cursor, interval.l_min});
     }
     cursor = std::max(cursor, interval.l_max);
+    if (cursor >= domain_max) {
+      break;
+    }
   }
-  if (cursor < lateral_domain_m - kMinIntervalM) {
-    passable.push_back(LateralLInterval{cursor, lateral_domain_m});
+  if (cursor < domain_max - kMinIntervalM) {
+    passable.push_back(LateralLInterval{cursor, domain_max});
   }
   return passable;
 }
@@ -358,31 +487,32 @@ std::vector<LateralLInterval> BuildLatSearchSpace(
                                 half_width_m, buffer_m, min_width_m);
 }
 
-// Downsample hard road-boundary points, keeping only samples inside the
-// longitudinal free-l window [x_min, x_max].
+// Downsample one boundary kind inside the longitudinal free-l window.
+// Virtual runs are passed separately so gaps are never joined across hard/NONE.
 void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
-                               double x_max,
+                               double x_max, bool virtual_boundary,
                                std::vector<BoundarySample>* samples) {
   if (samples == nullptr || x_max < x_min) {
     return;
   }
-  std::vector<geom::Point2D> hard_points;
-  hard_points.reserve(line.points.size());
+  std::vector<geom::Point2D> boundary_points;
+  boundary_points.reserve(line.points.size());
   const bool line_is_boundary = IsRoadBoundaryLine(line);
   const BoundarySide side =
       line.type == "LEFT_ROAD_BOUNDARY" ? BoundarySide::LEFT :
       line.type == "RIGHT_ROAD_BOUNDARY" ? BoundarySide::RIGHT :
                                            BoundarySide::UNKNOWN;
   for (const auto& point : line.points) {
-    if (!KeepBoundaryPoint(point, line_is_boundary)) {
+    if (!KeepBoundaryPoint(point, line_is_boundary, virtual_boundary)) {
       continue;
     }
-    hard_points.push_back(geom::Point2D{point.x, point.y});
+    boundary_points.push_back(geom::Point2D{point.x, point.y});
   }
-  if (hard_points.empty()) {
+  if (boundary_points.empty()) {
     return;
   }
 
+  const std::size_t first_sample = samples->size();
   geom::Point2D last_emitted{};
   bool has_emitted = false;
   auto emit = [&](const geom::Point2D& point,
@@ -394,22 +524,25 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
         geom::Distance(last_emitted, point) + 1.0e-9 < kBoundarySampleStepM) {
       return;
     }
-    if (static_cast<int>(samples->size()) >= kMaxBoundarySamplesPerLine) {
+    // Limit this input run, not all previously sampled boundaries: virtual
+    // samples must never consume the budget of a later physical road edge.
+    if (samples->size() - first_sample >= kMaxBoundarySamplesPerLine) {
       return;
     }
     if (!samples->empty() &&
         samples->back().side == side &&
+        samples->back().is_virtual == virtual_boundary &&
         geom::Distance(samples->back().point, point) < kMinIntervalM) {
       return;
     }
-    samples->push_back({point, tangent, side});
+    samples->push_back({point, tangent, side, virtual_boundary});
     last_emitted = point;
     has_emitted = true;
   };
 
-  for (std::size_t i = 1; i < hard_points.size(); ++i) {
-    const geom::Point2D& start = hard_points[i - 1];
-    const geom::Point2D& end = hard_points[i];
+  for (std::size_t i = 1; i < boundary_points.size(); ++i) {
+    const geom::Point2D& start = boundary_points[i - 1];
+    const geom::Point2D& end = boundary_points[i];
     const double seg_x_min = std::min(start.x, end.x);
     const double seg_x_max = std::max(start.x, end.x);
     if (seg_x_max < x_min || seg_x_min > x_max) {
@@ -436,15 +569,15 @@ void AppendDownsampledBoundary(const WorldModelLaneLine& line, double x_min,
     }
   }
   geom::Point2D last_tangent{};
-  if (hard_points.size() >= 2) {
-    const auto& a = hard_points[hard_points.size() - 2];
-    const auto& b = hard_points.back();
+  if (boundary_points.size() >= 2) {
+    const auto& a = boundary_points[boundary_points.size() - 2];
+    const auto& b = boundary_points.back();
     const double length = geom::Distance(a, b);
     if (length >= kMinIntervalM) {
       last_tangent = {(b.x - a.x) / length, (b.y - a.y) / length};
     }
   }
-  emit(hard_points.back(), last_tangent);
+  emit(boundary_points.back(), last_tangent);
 }
 
 // Principal axis of an OCC guardrail outline. The outline itself is not a
@@ -510,7 +643,7 @@ void AppendDownsampledOccGuardrail(const WorldModelOccPolygon& polygon,
     return;
   }
   const std::size_t first = samples->size();
-  AppendDownsampledBoundary(line, x_min, x_max, samples);
+  AppendDownsampledBoundary(line, x_min, x_max, false, samples);
   // Outline samples share the rail direction for the dynamic closing margin;
   // a blob keeps only the base boundary margin.
   geom::Point2D axis{};
@@ -647,15 +780,42 @@ void OccupyBoundaries(const WorldModel& world_model,
                       double lateral_domain_m, double boundary_buffer_m,
                       const EgoModel& ego_model, double ego_front_x_m,
                       double ego_half_width_m, double closing_time_sec,
+                      double virtual_boundary_extension_m,
+                      const geom::Point2D* leader_position,
                       LateralFreeLSpace* result,
                       std::vector<LateralLInterval>* occupied) {
+  const auto passed_lead_path = BuildPassedLeadPath(reference, leader_position);
   std::vector<BoundarySample> samples;
   samples.reserve(32);
   for (const auto& line : world_model.QueryLaneLines()) {
     if (!IsRoadBoundaryLine(line)) {
       continue;
     }
-    AppendDownsampledBoundary(line, x_min, x_max, &samples);
+    AppendDownsampledBoundary(line, x_min, x_max, false, &samples);
+    if (LeaderCrossedVirtualBoundary(line, passed_lead_path)) {
+      // Ignore ALL virtual samples of this line, before windowing and across
+      // every virtual run. Hard samples (if mixed) remain independent limits.
+      if (result != nullptr) {
+        result->ignored_virtual_boundary_ids.push_back(line.id);
+      }
+      continue;
+    }
+    WorldModelLaneLine virtual_run;
+    virtual_run.type = line.type;
+    virtual_run.source = line.source;
+    const auto flush_virtual_run = [&]() {
+      AppendDownsampledBoundary(virtual_run, x_min, x_max, true, &samples);
+      virtual_run.points.clear();
+    };
+    for (const auto& point : line.points) {
+      if (IsVirtualBoundaryPoint(point) && std::isfinite(point.x) &&
+          std::isfinite(point.y)) {
+        virtual_run.points.push_back(point);
+      } else if (!virtual_run.points.empty()) {
+        flush_virtual_run();
+      }
+    }
+    flush_virtual_run();
   }
   if (world_model.HasProcessedOccPolygons()) {
     for (const auto& polygon : world_model.QueryProcessedOccPolygons()) {
@@ -691,7 +851,7 @@ void OccupyBoundaries(const WorldModel& world_model,
     // fallback because they do not carry a left/right road-edge identity.
     const bool left = sample.side == BoundarySide::LEFT ||
                       (sample.side == BoundarySide::UNKNOWN && l >= 0.0);
-    if (dynamic_margin_enabled) {
+    if (dynamic_margin_enabled && !sample.is_virtual) {
       geom::Point2D outward{-sample.tangent.y, sample.tangent.x};
       const double alignment =
           outward.x * ref_normal.x + outward.y * ref_normal.y;
@@ -720,6 +880,12 @@ void OccupyBoundaries(const WorldModel& world_model,
         }
       }
     }
+    // Physical edges shrink passable inward; virtual edges allow a bounded
+    // outward extension. Apply per sample so hard limits always take precedence.
+    const double outward_offset = sample.is_virtual
+                                      ? virtual_boundary_extension_m
+                                      : -boundary_buffer_m;
+    l += (left ? 1.0 : -1.0) * outward_offset;
     if (left) {
       has_left = true;
       left_l = std::min(left_l, l);
@@ -728,13 +894,15 @@ void OccupyBoundaries(const WorldModel& world_model,
       right_l = std::max(right_l, l);
     }
   }
+  if (result != nullptr) {
+    result->has_left_boundary = has_left;
+    result->has_right_boundary = has_right;
+  }
   if (has_left) {
-    AddOccupied(left_l - boundary_buffer_m, lateral_domain_m,
-                 lateral_domain_m, occupied);
+    AddOccupied(left_l, lateral_domain_m, lateral_domain_m, occupied);
   }
   if (has_right) {
-    AddOccupied(-lateral_domain_m, right_l + boundary_buffer_m,
-                 lateral_domain_m, occupied);
+    AddOccupied(-lateral_domain_m, right_l, lateral_domain_m, occupied);
   }
 }
 
@@ -770,7 +938,10 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                                          double vru_dynamic_horizon_sec,
                                          double lateral_horizon_sec,
                                          double vru_lateral_horizon_sec,
-                                         double crossing_heading_deg) {
+                                         double crossing_heading_deg,
+                                         double virtual_boundary_extension_m,
+                                         const geom::Point2D* leader_position,
+                                         double no_boundary_side_domain_m) {
   LateralFreeLSpace result;
   const auto positive_or = [](double value, double fallback) {
     return std::isfinite(value) && value > 0.0 ? value : fallback;
@@ -887,7 +1058,11 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
                    CollisionBufferOrZero(boundary_buffer_m),
                    ego_model, ego_front_x_m, result.ego_half_width_m,
                    boundary_closing_time_sec,
-                   &result, &occupied);
+                   std::isfinite(virtual_boundary_extension_m) &&
+                           virtual_boundary_extension_m >= 0.0
+                       ? virtual_boundary_extension_m
+                       : 1.0,
+                   leader_position, &result, &occupied);
   // Static obstacles: current pose only (t = 0), 3s spatial window.
   for (const auto* obstacle : static_obstacles) {
     const auto* protection =
@@ -950,10 +1125,20 @@ LateralFreeLSpace BuildLateralFreeLSpace(const WorldModel& world_model,
     }
   }
   result.occupied = MergeOccupied(std::move(occupied));
-  // Full complement stays in passable for debug. lat_search (dark green) is
-  // at most one gap left of l = 0 and one gap right of l = 0.
-  result.passable =
-      ComplementPassable(result.occupied, result.lateral_domain_m);
+  // Do not invent physical occupancy for unknown road extent. Instead cap the
+  // complement domain independently on each side before the vehicle inset.
+  const double no_boundary_domain_m =
+      std::min(result.lateral_domain_m,
+               positive_or(no_boundary_side_domain_m,
+                           kDefaultNoBoundarySideDomainM));
+  const double domain_min = result.has_right_boundary
+                                ? -result.lateral_domain_m
+                                : -no_boundary_domain_m;
+  const double domain_max = result.has_left_boundary
+                                ? result.lateral_domain_m
+                                : no_boundary_domain_m;
+  // Keep every in-domain gap for debug; lat_search uses at most one per side.
+  result.passable = ComplementPassable(result.occupied, domain_min, domain_max);
   result.lat_search_space = BuildLatSearchSpace(
       result.passable, result.ego_half_width_m, result.lat_search_buffer_m,
       result.lat_search_min_width_m);

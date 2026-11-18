@@ -17,11 +17,92 @@
 #include "common/ego/trailer_signal_resolver.h"
 #include "common/geometry/geometry2d.h"
 #include "common/truck_config/truck_config_provider.h"
+
 namespace deepway {
 namespace safety_guardian {
 namespace {
 
 namespace geom = ::deepway::safety_guardian::geometry;
+
+// IPTS_PLATOON_FOLLOW_MODE — gate for lead-history yaw-rate blend.
+constexpr uint32_t kIptsPlatoonFollowMode = 2U;
+
+geom::Point2D WorldPointToEgoLocal(double ego_world_x, double ego_world_y,
+                                   double ego_world_heading, double world_x,
+                                   double world_y) {
+  const double dx = world_x - ego_world_x;
+  const double dy = world_y - ego_world_y;
+  const double cosine = std::cos(ego_world_heading);
+  const double sine = std::sin(ego_world_heading);
+  return geom::Point2D{dx * cosine + dy * sine, -dx * sine + dy * cosine};
+}
+
+double ProjectPathSAtOrigin(
+    const std::vector<WorldModelTrajectoryPoint>& path) {
+  if (path.size() < 2U) {
+    return 0.0;
+  }
+  double best_dist2 = std::numeric_limits<double>::infinity();
+  double best_s = path.front().s;
+  for (std::size_t i = 1; i < path.size(); ++i) {
+    const auto& a = path[i - 1U];
+    const auto& b = path[i];
+    const double dx = b.x - a.x;
+    const double dy = b.y - a.y;
+    const double len2 = dx * dx + dy * dy;
+    if (len2 <= geom::kEpsilon) {
+      continue;
+    }
+    const double t = geom::Clamp((-a.x * dx - a.y * dy) / len2, 0.0, 1.0);
+    const double px = a.x + t * dx;
+    const double py = a.y + t * dy;
+    const double dist2 = px * px + py * py;
+    if (dist2 < best_dist2) {
+      best_dist2 = dist2;
+      best_s = a.s + t * (b.s - a.s);
+    }
+  }
+  return best_s;
+}
+
+std::vector<WorldModelTrajectoryPoint> BuildLeadHistoryKappaPath(
+    const Frame& frame) {
+  if (!frame.world_model().HasLeadHistoryPath() ||
+      !frame.ego_model().HasState()) {
+    return {};
+  }
+  const auto& ego = frame.ego_model().State();
+  if (!geom::IsFinite(ego.world_x) || !geom::IsFinite(ego.world_y) ||
+      !geom::IsFinite(ego.world_heading)) {
+    return {};
+  }
+  const auto& history = frame.world_model().QueryLeadHistoryPath();
+  std::vector<WorldModelTrajectoryPoint> raw;
+  raw.reserve(history.points.size());
+  for (const auto& point : history.points) {
+    if (!geom::IsFinite(point.x) || !geom::IsFinite(point.y)) {
+      continue;
+    }
+    const geom::Point2D local = WorldPointToEgoLocal(
+        ego.world_x, ego.world_y, ego.world_heading, point.x, point.y);
+    WorldModelTrajectoryPoint sample;
+    sample.x = local.x;
+    sample.y = local.y;
+    if (geom::IsFinite(point.theta)) {
+      sample.theta = geom::NormalizeAngle(point.theta - ego.world_heading);
+    }
+    raw.push_back(sample);
+  }
+  auto path = BuildKappaPathFromXyPoints(raw);
+  if (path.size() < 2U) {
+    return {};
+  }
+  const double s0 = ProjectPathSAtOrigin(path);
+  for (auto& point : path) {
+    point.s -= s0;
+  }
+  return path;
+}
 
 constexpr double kMaxAbsLateralErrorM = 20.0;
 constexpr double kMaxAbsHeadingErrorRad = 1.5;  // ~86 deg
@@ -995,6 +1076,85 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
           &ego_model->ego_predicted_trajectory,
           injector_->internal()->followed_escape_path().deceleration_mps2);
 
+  // Ego-lane centerline geometry first (κ source for yaw blend); motion
+  // annotation comes after yaw_rate_predicted_trajectory is ready.
+  ego_model->ego_lane_centerline_trajectory.clear();
+  ego_model->ego_lane_centerline_trajectory_valid = false;
+  ego_model->has_ego_lane_id = false;
+  ego_model->ego_lane_id = 0;
+  const double centerline_speed_mps =
+      motion.valid && geom::IsFinite(motion.speed_mps)
+          ? motion.speed_mps
+          : (diagnostic_ego.HasState() ? diagnostic_ego.State().speed_mps
+                                       : 0.0);
+  const double centerline_acceleration_mps2 =
+      motion.valid && geom::IsFinite(motion.acceleration_mps2)
+          ? motion.acceleration_mps2
+          : (diagnostic_ego.HasState() &&
+                     geom::IsFinite(diagnostic_ego.State().acceleration_mps2)
+                 ? diagnostic_ego.State().acceleration_mps2
+                 : 0.0);
+  const double centerline_prediction_distance_m = PredictLongitudinalDistance(
+      centerline_speed_mps, centerline_acceleration_mps2,
+      kLaneCenterlinePredictionHorizonSec,
+      guardian_config.ego_predicted_trajectory.acceleration_deadband_mps2);
+  LaneCenterlinePerf lane_perf;
+  const auto lane_select_begin = std::chrono::steady_clock::now();
+  const bool lane_selected =
+      diagnostic_ego.HasState() &&
+      IsFresh(input.em_lanes, frame->timestamp_sec(),
+              guardian_config.world_model.topic_timeout_sec) &&
+      SelectEgoLaneCenterline(input.em_lane_snapshot, frame->world_model(),
+                              &ego_model->ego_lane_id,
+                              &ego_model->ego_lane_centerline_trajectory,
+                              centerline_prediction_distance_m, &lane_perf);
+  AddPerfTrace(frame, "LaneCenterlineSelectAndProject",
+               ElapsedMs(lane_select_begin),
+               "candidate_lanes=" +
+                   std::to_string(lane_perf.candidate_lane_count) +
+                   ";geometry_points=" +
+                   std::to_string(lane_perf.geometry_point_count) +
+                   ";projection_segments=" +
+                   std::to_string(lane_perf.projection_segment_count) +
+                   ";geometry_build_ms=" +
+                   std::to_string(lane_perf.geometry_build_ms) +
+                   ";projection_ms=" +
+                   std::to_string(lane_perf.projection_ms) +
+                   ";selected_points=" +
+                   std::to_string(lane_perf.selected_point_count) +
+                   ";em_lanes=" +
+                   std::to_string(input.em_lane_snapshot.lane_info_size()));
+  if (lane_selected) {
+    ego_model->has_ego_lane_id = true;
+  }
+
+  // κ blend: platoon lead_history preferred; else EM ego-lane centerline.
+  const bool is_platoon =
+      input.planning_snapshot.has_message &&
+      input.planning_snapshot.ipts_function_mode == kIptsPlatoonFollowMode;
+  const std::vector<WorldModelTrajectoryPoint> lead_history_kappa_path =
+      BuildLeadHistoryKappaPath(*frame);
+  std::vector<WorldModelTrajectoryPoint> lane_centerline_kappa_path;
+  std::string kappa_blend_source = "none";
+  const std::vector<WorldModelTrajectoryPoint>* blend_kappa_path = nullptr;
+  if (is_platoon && lead_history_kappa_path.size() >= 2U) {
+    blend_kappa_path = &lead_history_kappa_path;
+    kappa_blend_source = "lead_history";
+  } else if (lane_selected &&
+             ego_model->ego_lane_centerline_trajectory.size() >= 2U) {
+    lane_centerline_kappa_path =
+        BuildKappaPathFromXyPoints(ego_model->ego_lane_centerline_trajectory);
+    if (lane_centerline_kappa_path.size() >= 2U) {
+      blend_kappa_path = &lane_centerline_kappa_path;
+      kappa_blend_source = "ego_lane_centerline";
+    }
+  }
+
+  VehicleMotionYawRateOptions yaw_options;
+  yaw_options.kappa_blend_enable =
+      guardian_config.ego_predicted_trajectory.yaw_rate_kappa_blend_enable;
+  yaw_options.blend_kappa_path = blend_kappa_path;
+
   if (!active_from_followed_escape) {
     const auto ego_trajectory_begin = std::chrono::steady_clock::now();
     if (is_autonomous && has_planning_path) {
@@ -1007,9 +1167,8 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
       BuildEgoPredictedTrajectoryFromVehicleMotion(
           *ego_model, motion, guardian_config.ego_predicted_trajectory,
           guardian_config.ego_geometry, trailer_config,
-          guardian_config.lateral_escape.tractor_wheel_base_m,
-          steering_ratio,
-          filtered_yaw_rate_radps,
+          guardian_config.lateral_escape.tractor_wheel_base_m, steering_ratio,
+          filtered_yaw_rate_radps, true, true, yaw_options,
           &ego_model->ego_predicted_trajectory);
     }
     AddPerfTrace(frame, "ActiveEgoTrajectoryBuild",
@@ -1038,8 +1197,7 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   // the active safety trajectory uses planning geometry. If the motion
   // estimator is not initialized, use the ego state's current speed.
   EgoLongitudinalMotionEstimate yaw_rate_motion = motion;
-  if (!yaw_rate_motion.valid ||
-      !geom::IsFinite(yaw_rate_motion.speed_mps)) {
+  if (!yaw_rate_motion.valid || !geom::IsFinite(yaw_rate_motion.speed_mps)) {
     yaw_rate_motion.speed_mps = diagnostic_ego.HasState()
                                     ? diagnostic_ego.State().speed_mps
                                     : 0.0;
@@ -1057,95 +1215,57 @@ bool PrimaryDriverModelTask::Execute(Frame* frame, GuardianOutput* output) {
   // planned escape path, NOT an un-intervened vehicle-motion extrapolation.
   // Reusing it as the yaw-rate trajectory would poison the road-departure
   // predictor, so force a fresh vehicle-motion build in that case.
+  ego_model->yaw_rate_rollout_mode_effective = 0;
+  ego_model->yaw_rate_kappa_blend_source = "none";
+  // Only reuse constant-ω active builds when κ-shape blend is off.
   const bool can_reuse_motion_prediction =
-      !active_from_followed_escape && geom::IsFinite(filtered_yaw_rate_radps) &&
-      motion.valid && geom::IsFinite(motion.speed_mps) &&
+      !active_from_followed_escape && !yaw_options.kappa_blend_enable &&
+      geom::IsFinite(filtered_yaw_rate_radps) && motion.valid &&
+      geom::IsFinite(motion.speed_mps) &&
       geom::IsFinite(motion.acceleration_mps2) &&
       ego_model->ego_predicted_trajectory.source ==
           EgoPredictedTrajectorySource::SAFETY_GUARDIAN;
   if (can_reuse_motion_prediction) {
     ego_model->yaw_rate_predicted_trajectory =
         ego_model->ego_predicted_trajectory;
+    ego_model->yaw_rate_rollout_mode_effective = 0;
+    ego_model->yaw_rate_kappa_blend_source = "none";
   } else {
+    int effective_mode = 0;
+    yaw_options.effective_rollout_mode = &effective_mode;
     BuildEgoPredictedTrajectoryFromVehicleMotion(
         diagnostic_ego, yaw_rate_motion,
-        guardian_config.ego_predicted_trajectory,
-        guardian_config.ego_geometry, trailer_config,
-        guardian_config.lateral_escape.tractor_wheel_base_m,
-        steering_ratio,
-        filtered_yaw_rate_radps,
-        true,
-        false,
+        guardian_config.ego_predicted_trajectory, guardian_config.ego_geometry,
+        trailer_config, guardian_config.lateral_escape.tractor_wheel_base_m,
+        steering_ratio, filtered_yaw_rate_radps, true, false, yaw_options,
         &ego_model->yaw_rate_predicted_trajectory);
+    ego_model->yaw_rate_rollout_mode_effective = effective_mode;
+    ego_model->yaw_rate_kappa_blend_source =
+        effective_mode == 1 ? kappa_blend_source : "none";
   }
   AddPerfTrace(frame, "YawRateTrajectoryBuild",
                ElapsedMs(yaw_trajectory_begin),
                "reused_active_trajectory=" +
                    std::string(can_reuse_motion_prediction ? "true" : "false") +
-                   ";sample_count=" + std::to_string(
-                       ego_model->yaw_rate_predicted_trajectory
-                           .trajectory_samples.size()));
+                   ";rollout_mode=" +
+                   std::to_string(ego_model->yaw_rate_rollout_mode_effective) +
+                   ";kappa_source=" + ego_model->yaw_rate_kappa_blend_source +
+                   ";sample_count=" +
+                   std::to_string(ego_model->yaw_rate_predicted_trajectory
+                                      .trajectory_samples.size()));
 
-  ego_model->ego_lane_centerline_trajectory.clear();
-  ego_model->ego_lane_centerline_trajectory_valid = false;
-  ego_model->has_ego_lane_id = false;
-  ego_model->ego_lane_id = 0;
-  const double centerline_speed_mps =
-      motion.valid && geom::IsFinite(motion.speed_mps)
-          ? motion.speed_mps
-          : (diagnostic_ego.HasState() ? diagnostic_ego.State().speed_mps
-                                       : 0.0);
-  const double centerline_acceleration_mps2 =
-      motion.valid && geom::IsFinite(motion.acceleration_mps2)
-          ? motion.acceleration_mps2
-          : (diagnostic_ego.HasState() &&
-                     geom::IsFinite(diagnostic_ego.State().acceleration_mps2)
-                 ? diagnostic_ego.State().acceleration_mps2
-                 : 0.0);
-  const double centerline_prediction_distance_m =
-      PredictLongitudinalDistance(
-          centerline_speed_mps, centerline_acceleration_mps2,
-          kLaneCenterlinePredictionHorizonSec,
-          guardian_config.ego_predicted_trajectory
-              .acceleration_deadband_mps2);
-  LaneCenterlinePerf lane_perf;
-  const auto lane_select_begin = std::chrono::steady_clock::now();
-  const bool lane_selected = diagnostic_ego.HasState() &&
-      IsFresh(input.em_lanes, frame->timestamp_sec(),
-              guardian_config.world_model.topic_timeout_sec) &&
-      SelectEgoLaneCenterline(input.em_lane_snapshot, frame->world_model(),
-                              &ego_model->ego_lane_id,
-                              &ego_model->ego_lane_centerline_trajectory,
-                              centerline_prediction_distance_m, &lane_perf);
-  AddPerfTrace(frame, "LaneCenterlineSelectAndProject",
-               ElapsedMs(lane_select_begin),
-               "candidate_lanes=" +
-                   std::to_string(lane_perf.candidate_lane_count) +
-                   ";geometry_points=" +
-                   std::to_string(lane_perf.geometry_point_count) +
-                   ";projection_segments=" +
-                   std::to_string(lane_perf.projection_segment_count) +
-                   ";geometry_build_ms=" +
-                   std::to_string(lane_perf.geometry_build_ms) +
-                   ";projection_ms=" +
-                   std::to_string(lane_perf.projection_ms) +
-                   ";selected_points=" +
-                   std::to_string(lane_perf.selected_point_count) +
-                   ";em_lanes=" +
-                   std::to_string(input.em_lane_snapshot.lane_info_size()));
   if (lane_selected) {
-    ego_model->has_ego_lane_id = true;
     const auto lane_annotation_begin = std::chrono::steady_clock::now();
-    AddMotionToLaneCenterline(
-        ego_model->yaw_rate_predicted_trajectory,
-        &ego_model->ego_lane_centerline_trajectory);
+    AddMotionToLaneCenterline(ego_model->yaw_rate_predicted_trajectory,
+                              &ego_model->ego_lane_centerline_trajectory);
     AddPerfTrace(frame, "LaneCenterlineMotionAnnotation",
                  ElapsedMs(lane_annotation_begin),
-                 "centerline_points=" + std::to_string(
-                     ego_model->ego_lane_centerline_trajectory.size()) +
-                     ";motion_samples=" + std::to_string(
-                         ego_model->yaw_rate_predicted_trajectory
-                             .trajectory_samples.size()));
+                 "centerline_points=" +
+                     std::to_string(
+                         ego_model->ego_lane_centerline_trajectory.size()) +
+                     ";motion_samples=" +
+                     std::to_string(ego_model->yaw_rate_predicted_trajectory
+                                        .trajectory_samples.size()));
     ego_model->ego_lane_centerline_trajectory_valid = true;
   }
 

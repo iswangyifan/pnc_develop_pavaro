@@ -1257,6 +1257,16 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
                                       frame->timestamp_sec(),
                                       config.topic_timeout_sec);
   if (em_lanes_fresh) {
+    const auto& em_lane_msg = input_snapshot.em_lane_snapshot;
+    world_model->lane_mark_count = em_lane_msg.lane_mark_size();
+    world_model->lane_mark_invalid_count = 0;
+    for (const auto& lane_mark : em_lane_msg.lane_mark()) {
+      if (lane_mark.quality() == pnc::LaneMarkingQuality::MARKING_INVALID) {
+        ++world_model->lane_mark_invalid_count;
+      }
+    }
+    world_model->lane_marking_quality_invalid =
+        world_model->lane_mark_invalid_count > 0;
     AppendEmLanesToWorldModel(input_snapshot.em_lane_snapshot, *ego_model,
                              world_model);
     if (config.debug_road_boundary_offset_enabled) {

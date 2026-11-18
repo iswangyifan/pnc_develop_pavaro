@@ -248,7 +248,7 @@ std::list<std::unique_ptr<Obstacle>> Obstacle::CreateObstacles(
       continue;
     }
     const auto perception_id =
-        std::to_string(temp_prediction_obstacle.perception_obstacle().id());
+        ObstacleId(temp_prediction_obstacle.perception_obstacle().id());
 
     pnc::PathPoint point;
     point.set_x(temp_prediction_obstacle.perception_obstacle().position().x());
@@ -506,6 +506,18 @@ bool Obstacle::IsPolygonOnlyObstacle(
     const pnc::PerceptionObstacle& obstacle) {
   return obstacle.length() <= 0.0 && obstacle.width() <= 0.0 &&
          obstacle.polygon_point_size() >= 3;
+}
+
+std::string Obstacle::ObstacleId(const int32_t perception_id) {
+  constexpr int32_t kPlatoonIdBegin = 99990;
+  constexpr int32_t kPlatoonIdEnd = 99999;
+  constexpr int32_t kRenameOffset = 1000000;
+  if (perception_id < kPlatoonIdBegin || perception_id > kPlatoonIdEnd) {
+    return std::to_string(perception_id);
+  }
+  AWARN << "perception id " << perception_id
+        << " collides with platoon vehicle id, renamed";
+  return std::to_string(perception_id + kRenameOffset);
 }
 
 std::unique_ptr<Obstacle> Obstacle::CreateStaticVirtualObstacles(

@@ -435,6 +435,81 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
   if(nv_ptr_ != nullptr) {
     (*nv_ptr_)["steer_rate_limited_by_speed_raw"] = steer_rate_limited_by_speed * kRadToSteerDeg;
   }
+
+  // zjc@20261105 Steering rate limit during emergency braking
+  bool is_emergency_braking = false;
+  bool is_steer_rate_limit_by_braking = false;
+  // double veh_decelerate = pnc::TruckStateProvider::acceleration(); // 定位
+  double veh_decelerate = local_view.chassis_info->vehicle_speed_info().acceleration();
+  double cmd_decelerate = cmd->decelerate();
+  bool is_safety_control_aeb = false;
+  double aeb_decelerate = 0.0;
+  if (local_view.safety_guardian.get() != nullptr && local_view.safety_guardian->has_control()) {
+    is_safety_control_aeb = local_view.safety_guardian->control().emergency_brake_required();
+    if (is_safety_control_aeb && local_view.safety_guardian->control().decelerate_isvalid()) {
+      aeb_decelerate = local_view.safety_guardian->control().decelerate();
+    }
+  }
+
+  if (cmd_decelerate < -5.0) {
+    cmd_emergency_braking_cnt_ += 5;
+  } else if (cmd_decelerate < -4.0) {
+    cmd_emergency_braking_cnt_ += 3;
+  } else if (cmd_decelerate < -3.0) {
+    cmd_emergency_braking_cnt_ += 1;
+  } else {
+    cmd_emergency_braking_cnt_ --;
+  }
+  cmd_emergency_braking_cnt_ = pnc::Clamp(cmd_emergency_braking_cnt_, 0, 50);
+  if (aeb_decelerate < -5.0) {
+    aeb_emergency_braking_cnt_ += 5;
+  } else if (aeb_decelerate < -4.0) {
+    aeb_emergency_braking_cnt_ += 3;
+  } else if (aeb_decelerate < -3.0) {
+    aeb_emergency_braking_cnt_ += 2;
+  } else if (aeb_decelerate < -2.0) {
+    aeb_emergency_braking_cnt_ += 1;
+  } else {
+    aeb_emergency_braking_cnt_ --;
+  }
+  aeb_emergency_braking_cnt_ = pnc::Clamp(aeb_emergency_braking_cnt_, 0, 50);
+
+  if (veh_decelerate < -3.5 ||
+      (veh_decelerate < -2.5 &&
+        (aeb_emergency_braking_cnt_ > 5 ||    // 制动响应延迟
+         cmd_emergency_braking_cnt_ > 5 ))) {
+    is_emergency_braking = true;
+  }
+  if (is_emergency_braking && 
+      // 只在直道且请求大转角时限制
+      steer_angle * kRadToSteerDeg > 50.0 &&
+      std::fabs(cmd->debug().mpc_sl_debug().matched_position_point().path_point().kappa()) < 0.003) {
+    is_steer_rate_limit_by_braking = true;
+    if (std::fabs(steering_desired_diff) < 10.0) {
+      steer_rate_limited_by_speed = 10.0 / kRadToSteerDeg;
+    } else if (std::fabs(steering_desired_diff) < 30.0) {
+      steer_rate_limited_by_speed = 30.0 / kRadToSteerDeg;
+    } else {
+      steer_rate_limited_by_speed = 50.0 / kRadToSteerDeg;
+    }
+  }
+  ADEBUG << "veh_decelerate: " << veh_decelerate;
+  ADEBUG << "cmd_decelerate: " << cmd_decelerate;
+  ADEBUG << "is_safety_control_aeb: " << is_safety_control_aeb;
+  ADEBUG << "aeb_decelerate: " << aeb_decelerate;
+  ADEBUG << "cmd_emergency_braking_cnt: " << cmd_emergency_braking_cnt_;
+  ADEBUG << "aeb_emergency_braking_cnt: " << aeb_emergency_braking_cnt_;
+  ADEBUG << "is_emergency_braking: " << is_emergency_braking;
+  ADEBUG << "is_steer_rate_limit_by_braking: " << is_steer_rate_limit_by_braking;
+  ADEBUG << "steer_rate_limited_by_braking: " << steer_rate_limited_by_speed * kRadToSteerDeg;
+  if(nv_ptr_ != nullptr) {
+    (*nv_ptr_)["is_emergency_braking"] = is_emergency_braking;
+    (*nv_ptr_)["is_steer_rate_limit_by_braking"] = is_steer_rate_limit_by_braking;
+    (*nv_ptr_)["cmd_emergency_braking_cnt"] = cmd_emergency_braking_cnt_;
+    (*nv_ptr_)["aeb_emergency_braking_cnt"] = aeb_emergency_braking_cnt_;
+    (*nv_ptr_)["steer_rate_limited_by_braking"] = steer_rate_limited_by_speed * kRadToSteerDeg;
+  }
+
   if ((std::fabs(steering_desired_diff) > 25.0) &&
       std::fabs(cmd->debug()
                     .mpc_sl_debug()

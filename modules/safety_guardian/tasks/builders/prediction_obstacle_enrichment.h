@@ -203,7 +203,8 @@ void PrepareEgoFrontProjection(
 // persistent unknown/static/moving state, including virtual targets. The caller
 // also refreshes this state from legacy static evidence after classification.
 // obstacle.vx/vy use native speed and options.direction_source for direction.
-// An unavailable fitted direction falls back to the raw native vector.
+// Native / fitted-fallback: history XY (fitted or soft endpoint) referees
+// body heading vs (native_vx, native_vy); the closer one is used.
 // The independent [speed, acceleration] filter observes native speed magnitude
 // at measurement time. Its signed tangential acceleration replaces the legacy
 // vector's tangential part; has_acceleration tracks this estimate's validity.

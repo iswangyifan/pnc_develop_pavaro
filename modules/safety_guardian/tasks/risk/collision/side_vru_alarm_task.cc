@@ -23,6 +23,11 @@ constexpr double kNearbySideAbsLM = 6.0;
 constexpr double kNearbySideSMinM = -15.0;
 constexpr double kNearbySideSMaxM = 20.0;
 
+using classified_alarm::FiniteOrInf;
+using classified_alarm::HasLeftBodyCollision;
+using classified_alarm::HasRightBodyCollision;
+using classified_alarm::HasSideBodyCollision;
+using classified_alarm::LateralClosingTowardEgo;
 using classified_alarm::MetricStr;
 using classified_alarm::SeverityName;
 using classified_alarm::SideLabel;
@@ -49,6 +54,9 @@ struct SideVruPick {
   uint32_t id = 0;
   SideVruGate gate = SideVruGate::kNone;
   const char* contact = "-";
+  bool lon_departing = false;
+  double lon_gap_rate = 0.0;
+  bool capped = false;
 };
 
 const char* GateName(SideVruGate gate) {
@@ -80,32 +88,6 @@ const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
   }
 }
 
-bool IsLeftSideContact(CollisionContactRegion region) {
-  return region == CollisionContactRegion::LEFT ||
-         region == CollisionContactRegion::FRONT_LEFT ||
-         region == CollisionContactRegion::REAR_LEFT;
-}
-
-bool IsRightSideContact(CollisionContactRegion region) {
-  return region == CollisionContactRegion::RIGHT ||
-         region == CollisionContactRegion::FRONT_RIGHT ||
-         region == CollisionContactRegion::REAR_RIGHT;
-}
-
-bool HasLeftBodyCollision(const WorldModelObstacle& obstacle) {
-  return obstacle.collision_info.has_collision &&
-         IsLeftSideContact(obstacle.collision_info.contact_region);
-}
-
-bool HasRightBodyCollision(const WorldModelObstacle& obstacle) {
-  return obstacle.collision_info.has_collision &&
-         IsRightSideContact(obstacle.collision_info.contact_region);
-}
-
-double LateralClosingTowardEgo(bool left_side, double vel_y_rel) {
-  return left_side ? -vel_y_rel : vel_y_rel;
-}
-
 // VRU side gap uses raw width/2 (no heading-projected half-extent). Keep this
 // distinct from classified_alarm::SideGapM used by squeeze.
 double VruSideGapM(const WorldModelObstacle& obstacle, double ego_half_width_m) {
@@ -129,15 +111,10 @@ bool NearbySide(const WorldModelObstacle& obstacle) {
          s < kNearbySideSMaxM && std::fabs(l) < kNearbySideAbsLM;
 }
 
-double FiniteOrInf(double value) {
-  return std::isfinite(value) ? value : std::numeric_limits<double>::infinity();
-}
-
 SideVruMetrics MeasureSideVru(const WorldModelObstacle& obstacle, bool left,
                               bool right, double ego_half_width_m) {
   SideVruMetrics m;
-  m.side_coll =
-      HasLeftBodyCollision(obstacle) || HasRightBodyCollision(obstacle);
+  m.side_coll = HasSideBodyCollision(obstacle);
   if (m.side_coll &&
       classified_alarm::HasMeaningfulTtc(obstacle.collision_info.ttc_sec)) {
     m.ttc_coll = obstacle.collision_info.ttc_sec;
@@ -229,6 +206,58 @@ const char* MissReason(std::size_t processed_n, std::size_t vru_n, bool raw_hit,
   return "ok";
 }
 
+std::string BuildSideVruStatus(bool active, const SideVruPick& best,
+                               bool hit_left, bool hit_right,
+                               std::size_t raw_pred_n, std::size_t processed_n,
+                               std::size_t vru_n, std::size_t nearby_n,
+                               std::size_t consecutive_hit_frames,
+                               std::size_t required_frames, bool raw_hit) {
+  std::string info;
+  info.reserve(192);
+  info += "side vru: active=";
+  info += classified_alarm::Yn(active);
+  info += " sev=";
+  info += SeverityName(best.severity);
+  info += " side=";
+  info += SideLabel(hit_left, hit_right);
+  info += " id=";
+  info += std::to_string(best.id);
+  info += " gate=";
+  info += GateName(best.gate);
+  if (best.gate == SideVruGate::kColl) {
+    info += " contact=";
+    info += best.contact;
+    info += " ttc_coll=";
+    info += MetricStr(best.metrics.ttc_coll);
+  } else {
+    info += " gap=";
+    info += MetricStr(best.metrics.gap_m);
+    info += " v_close=";
+    info += MetricStr(best.metrics.v_close);
+    if (std::isfinite(best.metrics.ttc_lat)) {
+      info += " ttc_lat=";
+      info += MetricStr(best.metrics.ttc_lat);
+    }
+  }
+  info += " raw_pred=";
+  info += std::to_string(raw_pred_n);
+  info += " processed=";
+  info += std::to_string(processed_n);
+  info += " vru=";
+  info += std::to_string(vru_n);
+  info += " nearby=";
+  info += std::to_string(nearby_n);
+  info += " consec=";
+  info += std::to_string(consecutive_hit_frames);
+  info += "/";
+  info += std::to_string(required_frames);
+  if (!active) {
+    info += " miss=";
+    info += MissReason(processed_n, vru_n, raw_hit, active);
+  }
+  return info;
+}
+
 }  // namespace
 
 SideVruAlarmTask::SideVruAlarmTask(
@@ -253,11 +282,13 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   SideVruAlarmConfig config;
   double ego_half_width_m = 1.3;
   EgoGeometryConfig ego_geometry;
+  RiskConfig risk_config;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_vru;
     ego_half_width_m = root.ego_geometry.ego_half_width_m;
     ego_geometry = root.ego_geometry;
+    risk_config = root.risk;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
@@ -291,10 +322,6 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   const std::size_t raw_pred_n =
       frame->world_model().QueryPredictionObstacles().size();
 
-  const RiskConfig risk_config =
-      injector_ != nullptr && injector_->internal() != nullptr
-          ? injector_->internal()->config().risk
-          : RiskConfig{};
   const std::size_t required_frames =
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
@@ -331,9 +358,9 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         obstacle, left_hr || left_coll, right_hr || right_coll,
         ego_half_width_m);
 
-    RiskSeverity severity = GradeSideVru(metrics, config);
+    RiskSeverity graded = GradeSideVru(metrics, config);
     if (!config.upgrade_enabled) {
-      severity = RiskSeverity::WARNING;
+      graded = RiskSeverity::WARNING;
     }
 
     // Clear of the ego body and pulling away: keep the side HMI, no brake.
@@ -343,16 +370,17 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         classified_alarm::IsLongitudinallyDeparting(
             obstacle, ego, ego_rear_x, ego_front_x,
             config.min_lon_departing_mps, &lon_gap_rate);
-    if (lon_departing && RiskSeverityPriority(severity) >
+    if (lon_departing && RiskSeverityPriority(graded) >
                              RiskSeverityPriority(RiskSeverity::WARNING)) {
-      severity = RiskSeverity::WARNING;
+      graded = RiskSeverity::WARNING;
     }
 
-    const bool coll_action = RiskSeverityPriority(severity) >=
+    const bool coll_action = RiskSeverityPriority(graded) >=
                              RiskSeverityPriority(RiskSeverity::IMMINENT);
-    const SideVruGate gate =
-        ResolveGate(lon_departing, left_coll || right_coll, coll_action,
-                    metrics.gap_m, config.imminent_gap_m);
+    const bool any_coll = left_coll || right_coll;
+    const SideVruGate gate = ResolveGate(
+        lon_departing, any_coll, coll_action, metrics.gap_m,
+        config.imminent_gap_m);
     const char* contact = classified_alarm::ContactRegionName(
         obstacle.collision_info.contact_region);
 
@@ -365,17 +393,18 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " L_coll=" << classified_alarm::Yn(left_coll)
            << " R_coll=" << classified_alarm::Yn(right_coll)
            << " contact=" << contact << " gate=" << GateName(gate)
-           << " sev=" << SeverityName(severity)
+           << " sev=" << SeverityName(graded)
            << " gap=" << MetricStr(metrics.gap_m)
            << " v_close=" << MetricStr(metrics.v_close)
            << " ttc_lat=" << MetricStr(metrics.ttc_lat)
            << " ttc_coll=" << MetricStr(metrics.ttc_coll)
            << " lon_gap_rate=" << MetricStr(lon_gap_rate);
 
-    severity = classified_alarm::CapLateralObstacleEvidenceSeverity(
-        severity, obstacle, ego_geometry,
-        frame->ego_model().HasChassis() &&
-            frame->ego_model().Chassis().trailer_jointed);
+    const RiskSeverity post_cap =
+        classified_alarm::CapLateralObstacleEvidenceSeverity(
+            graded, obstacle, ego_geometry,
+            frame->ego_model().HasChassis() &&
+                frame->ego_model().Chassis().trailer_jointed);
     raw_hit = true;
     if (!confirmation_.Observe(obstacle.id, required_frames)) {
       continue;
@@ -385,11 +414,15 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     hit_right = hit_right || right_hr;
 
     SideVruPick cand;
-    cand.severity = severity;
+    cand.severity = post_cap;
     cand.metrics = metrics;
     cand.id = obstacle.id;
     cand.gate = gate;
     cand.contact = (gate == SideVruGate::kColl) ? contact : "-";
+    cand.lon_departing = lon_departing;
+    cand.lon_gap_rate = lon_gap_rate;
+    cand.capped =
+        RiskSeverityPriority(post_cap) < RiskSeverityPriority(graded);
     if (BetterCandidate(cand, best)) {
       best = cand;
     }
@@ -405,6 +438,26 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     if (hit_right) {
       alarms->right_warn.active = true;
     }
+    ObstacleNearDebugFields near_dbg;
+    near_dbg.gate = GateName(best.gate);
+    if (best.gate == SideVruGate::kColl) {
+      if (best.contact != nullptr && best.contact[0] != '\0' &&
+          best.contact[0] != '-') {
+        near_dbg.contact = best.contact;
+      }
+      if (std::isfinite(best.metrics.ttc_coll)) {
+        near_dbg.ttc_coll_sec = best.metrics.ttc_coll;
+      }
+    }
+    if (std::isfinite(best.metrics.gap_m)) {
+      near_dbg.body_gap_m = best.metrics.gap_m;
+    }
+    near_dbg.lon_departing = best.lon_departing;
+    if (best.lon_departing) {
+      near_dbg.has_lon_gap_rate = true;
+      near_dbg.lon_gap_rate_mps = best.lon_gap_rate;
+    }
+    near_dbg.capped = best.capped;
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::SIDE_VRU, best.severity, "side_vru",
@@ -412,53 +465,14 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         hit_right, true,
         classified_alarm::FindProcessedObstacle(processed, best.id),
         std::nullopt, best.metrics.gap_m, best.metrics.ttc_lat,
-        best.metrics.v_close);
+        best.metrics.v_close, nullptr, near_dbg);
   }
 
-  std::string info;
-  info.reserve(192);
-  info += "side vru: active=";
-  info += classified_alarm::Yn(alarm->active);
-  info += " sev=";
-  info += SeverityName(best.severity);
-  info += " side=";
-  info += SideLabel(hit_left, hit_right);
-  info += " id=";
-  info += std::to_string(best.id);
-  info += " gate=";
-  info += GateName(best.gate);
-  if (best.gate == SideVruGate::kColl) {
-    info += " contact=";
-    info += best.contact;
-    info += " ttc_coll=";
-    info += MetricStr(best.metrics.ttc_coll);
-  } else {
-    info += " gap=";
-    info += MetricStr(best.metrics.gap_m);
-    info += " v_close=";
-    info += MetricStr(best.metrics.v_close);
-    if (std::isfinite(best.metrics.ttc_lat)) {
-      info += " ttc_lat=";
-      info += MetricStr(best.metrics.ttc_lat);
-    }
-  }
-  info += " raw_pred=";
-  info += std::to_string(raw_pred_n);
-  info += " processed=";
-  info += std::to_string(processed_n);
-  info += " vru=";
-  info += std::to_string(vru_n);
-  info += " nearby=";
-  info += std::to_string(nearby_n);
-  info += " consec=";
-  info += std::to_string(consecutive_hit_frames_);
-  info += "/";
-  info += std::to_string(required_frames);
-  if (!alarm->active) {
-    info += " miss=";
-    info += MissReason(processed_n, vru_n, raw_hit, alarm->active);
-  }
-  classified_alarm::LogClassifiedStatus(alarm->active, info);
+  classified_alarm::LogClassifiedStatus(
+      alarm->active,
+      BuildSideVruStatus(alarm->active, best, hit_left, hit_right, raw_pred_n,
+                         processed_n, vru_n, nearby_n, consecutive_hit_frames_,
+                         required_frames, raw_hit));
   return true;
 }
 

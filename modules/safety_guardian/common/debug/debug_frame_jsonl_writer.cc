@@ -7,6 +7,7 @@
 #include <cmath>
 #include <iomanip>
 #include <sstream>
+#include <string>
 
 namespace deepway {
 namespace safety_guardian {
@@ -736,6 +737,12 @@ void WriteRoadDepartureDebug(const RoadDepartureDebug& debug,
   WriteNumber(debug.narrow_left_room_m, output);
   *output << ",\"narrow_right_room_m\":";
   WriteNumber(debug.narrow_right_room_m, output);
+  *output << ",\"lane_quality_gate_enabled\":"
+          << (debug.lane_quality_gate_enabled ? "true" : "false")
+          << ",\"lane_quality_untrusted\":"
+          << (debug.lane_quality_untrusted ? "true" : "false")
+          << ",\"lane_mark_count\":" << debug.lane_mark_count
+          << ",\"lane_mark_invalid_count\":" << debug.lane_mark_invalid_count;
   *output << ",\"plan_cross_check_enabled\":"
           << (debug.plan_cross_check_enabled ? "true" : "false")
           << ",\"plan_available\":"
@@ -1190,7 +1197,13 @@ void WriteLateralFreeL(const LateralFreeLSpace& space, std::ostream* output) {
           << ",\"crossing_trajectory_count\":"
           << space.crossing_trajectory_count
           << ",\"boundary_sample_count\":" << space.boundary_sample_count
-          << ",\"ego_half_width_m\":";
+          << ",\"has_left_boundary\":"
+          << (space.has_left_boundary ? "true" : "false")
+          << ",\"has_right_boundary\":"
+          << (space.has_right_boundary ? "true" : "false")
+          << ",\"ignored_virtual_boundary_ids\":";
+  WriteStringList(space.ignored_virtual_boundary_ids, output);
+  *output << ",\"ego_half_width_m\":";
   WriteNumber(space.ego_half_width_m, output);
   *output << ",\"lat_search_buffer_m\":";
   WriteNumber(space.lat_search_buffer_m, output);
@@ -1462,18 +1475,14 @@ void WriteSuggestedAction(const DebugSuggestedAction& action,
   *output << "{\"lateral_not_action\":\""
           << LateralNotActionToString(action.lateral_not_action)
           << "\",\"lon_not_action\":\""
-          << LonNotActionToString(action.lon_not_action)
-          << "\",\"min_lateral_offset_m\":";
+          << LonNotActionToString(action.lon_not_action) << "\"";
   if (action.has_min_lateral_offset_m) {
+    *output << ",\"min_lateral_offset_m\":";
     WriteNumber(action.min_lateral_offset_m, output);
-  } else {
-    *output << "null";
   }
-  *output << ",\"target_deceleration_mps2\":";
   if (action.has_target_deceleration_mps2) {
+    *output << ",\"target_deceleration_mps2\":";
     WriteNumber(action.target_deceleration_mps2, output);
-  } else {
-    *output << "null";
   }
   *output << "}";
 }
@@ -1503,22 +1512,48 @@ void WriteRiskDetails(const DebugRiskDetails& details, std::ostream* output) {
     WriteNumber(details.confidence, output);
   } else if (details.kind == "ObstacleNearDetails") {
     *output << ",\"obstacle_id\":" << details.obstacle_id
-            << ",\"target_id\":\"" << JsonEscape(details.target_id)
-            << "\",\"obstacle_type\":" << details.obstacle_type
+            << ",\"obstacle_type\":" << details.obstacle_type
             << ",\"hit_left\":" << (details.hit_left ? "true" : "false")
             << ",\"hit_right\":" << (details.hit_right ? "true" : "false")
             << ",\"gap_m\":";
     WriteNumber(details.gap_m, output);
     *output << ",\"ttc_lat_sec\":";
     WriteNumber(details.ttc_lat_sec, output);
+    if (std::isfinite(details.ttc_coll_sec) &&
+        details.ttc_coll_sec < 1.0e8) {
+      *output << ",\"ttc_coll_sec\":";
+      WriteNumber(details.ttc_coll_sec, output);
+    }
     *output << ",\"v_close_mps\":";
     WriteNumber(details.v_close_mps, output);
-    *output << ",\"longitudinal_distance_m\":";
-    WriteNumber(details.longitudinal_distance_m, output);
-    *output << ",\"lateral_distance_m\":";
-    WriteNumber(details.lateral_distance_m, output);
-    *output << ",\"confidence\":";
-    WriteNumber(details.confidence, output);
+    if (!details.gate.empty()) {
+      *output << ",\"gate\":\"" << JsonEscape(details.gate) << "\"";
+    }
+    if (!details.contact.empty()) {
+      *output << ",\"contact\":\"" << JsonEscape(details.contact) << "\"";
+    }
+    if (std::isfinite(details.body_gap_m) && details.body_gap_m < 1.0e8) {
+      *output << ",\"body_gap_m\":";
+      WriteNumber(details.body_gap_m, output);
+    }
+    if (details.has_cutout) {
+      *output << ",\"cutout\":" << (details.cutout ? "true" : "false");
+    }
+    if (!details.imm_rear_mode.empty()) {
+      *output << ",\"imm_rear_mode\":\"" << JsonEscape(details.imm_rear_mode)
+              << "\"";
+    }
+    *output << ",\"lon_departing\":"
+            << (details.lon_departing ? "true" : "false");
+    if (details.has_lon_gap_rate) {
+      *output << ",\"lon_gap_rate_mps\":";
+      WriteNumber(details.lon_gap_rate_mps, output);
+    }
+    *output << ",\"capped\":" << (details.capped ? "true" : "false");
+    if (details.confidence > 0.0) {
+      *output << ",\"confidence\":";
+      WriteNumber(details.confidence, output);
+    }
   } else if (details.kind == "EgoPlanningDetails") {
     *output << ",\"side\":\"" << JsonEscape(details.side)
             << "\",\"metric_name\":\"" << JsonEscape(details.metric_name)
@@ -2578,6 +2613,10 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   WriteNumber(frame.ego.yaw_rate_sanitize_ema_radps, &stream);
   stream << ",\"yaw_rate_sanitize_result_radps\":";
   WriteNumber(frame.ego.yaw_rate_sanitize_result_radps, &stream);
+  stream << ",\"yaw_rate_rollout_mode_effective\":"
+         << frame.ego.yaw_rate_rollout_mode_effective;
+  stream << ",\"yaw_rate_kappa_blend_source\":\""
+         << JsonEscape(frame.ego.yaw_rate_kappa_blend_source) << "\"";
   stream << ",\"global_state\":";
   if (frame.ego.has_global_state) {
     stream << frame.ego.global_state;

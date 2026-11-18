@@ -865,16 +865,25 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
                  std::get_if<ObstacleNearDetails>(&evidence.details)) {
     debug_evidence.details.kind = "ObstacleNearDetails";
     debug_evidence.details.obstacle_id = near->obstacle_id;
+    // Side risks leave target_id empty; Inspector uses obstacle_id.
     debug_evidence.details.target_id = near->target_id;
     debug_evidence.details.obstacle_type = near->obstacle_type;
     debug_evidence.details.hit_left = near->hit_left;
     debug_evidence.details.hit_right = near->hit_right;
     debug_evidence.details.gap_m = near->gap_m;
     debug_evidence.details.ttc_lat_sec = near->ttc_lat_sec;
+    debug_evidence.details.ttc_coll_sec = near->ttc_coll_sec;
     debug_evidence.details.v_close_mps = near->v_close_mps;
-    debug_evidence.details.longitudinal_distance_m =
-        near->longitudinal_distance_m;
-    debug_evidence.details.lateral_distance_m = near->lateral_distance_m;
+    debug_evidence.details.gate = near->gate;
+    debug_evidence.details.contact = near->contact;
+    debug_evidence.details.body_gap_m = near->body_gap_m;
+    debug_evidence.details.has_cutout = near->has_cutout;
+    debug_evidence.details.cutout = near->cutout;
+    debug_evidence.details.imm_rear_mode = near->imm_rear_mode;
+    debug_evidence.details.lon_departing = near->lon_departing;
+    debug_evidence.details.has_lon_gap_rate = near->has_lon_gap_rate;
+    debug_evidence.details.lon_gap_rate_mps = near->lon_gap_rate_mps;
+    debug_evidence.details.capped = near->capped;
     debug_evidence.details.confidence = near->confidence;
     debug_evidence.details.direction =
         DirectionFromSides(near->hit_left, near->hit_right);
@@ -2020,6 +2029,9 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
       ego_model.yaw_rate_sanitize_ema_radps;
   frame.ego.yaw_rate_sanitize_result_radps =
       ego_model.yaw_rate_sanitize_result_radps;
+  frame.ego.yaw_rate_rollout_mode_effective =
+      ego_model.yaw_rate_rollout_mode_effective;
+  frame.ego.yaw_rate_kappa_blend_source = ego_model.yaw_rate_kappa_blend_source;
   const auto& input = processing_frame.input_snapshot();
   const auto& localization = input.localization_snapshot;
   if (localization.has_global_state()) {

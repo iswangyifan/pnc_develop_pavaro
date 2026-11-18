@@ -3360,17 +3360,24 @@ function drawObstacleMotionOverlay(
 }
 
 const NATIVE_VELOCITY_COLOR = 0x38bdf8;
+const HEADING_DIRECTION_COLOR = 0x34d399;
 const KALMAN_VELOCITY_COLOR = 0xeab308;
 const FITTED_HISTORY_COLOR = 0xa855f7;
 
-/** Cyan arrow for perception native (vx, vy). */
+function isRawDirectionSource(
+  source: string | null | undefined,
+): boolean {
+  return source === "native" || source === "heading";
+}
+
+/** Cyan arrow for perception native (vx, vy) — diagnostic, not the selected direction. */
 function drawObstacleNativeVelocityOverlay(
   graphics: Graphics,
   obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
   origin: Point2D,
   transform: ViewTransform,
   tHorizonSec: number,
-  selectedKinematic = false,
+  width = 2.0,
 ): void {
   drawVelocityArrow(
     graphics,
@@ -3380,7 +3387,41 @@ function drawObstacleNativeVelocityOverlay(
     transform,
     tHorizonSec,
     NATIVE_VELOCITY_COLOR,
-    selectedKinematic && obstacle.direction_source === "native" ? 3.4 : 2.0,
+    width,
+  );
+}
+
+/**
+ * Native / fitted-fallback selected direction after history referee:
+ * obstacle.vx/vy (native speed × chosen heading or native unit). Draws the CV
+ * trajectory used by kinematic collision plus a thickened direction arrow.
+ */
+function drawObstacleSelectedRawDirectionOverlay(
+  graphics: Graphics,
+  obstacle: SafetyGuardianDebugFrame["prediction_obstacles"][number],
+  origin: Point2D,
+  transform: ViewTransform,
+  tHorizonSec: number,
+): void {
+  const vx = finiteOr(obstacle.vx, 0);
+  const vy = finiteOr(obstacle.vy, 0);
+  const color =
+    obstacle.direction_source === "heading"
+      ? HEADING_DIRECTION_COLOR
+      : NATIVE_VELOCITY_COLOR;
+  const segment = constantVelocitySegment(origin, vx, vy, tHorizonSec);
+  if (segment.length >= 2) {
+    drawTrajectoryDots(graphics, segment, transform, color, 3.2, 0.85);
+  }
+  drawVelocityArrow(
+    graphics,
+    origin,
+    vx,
+    vy,
+    transform,
+    tHorizonSec,
+    color,
+    3.4,
   );
 }
 
@@ -3409,15 +3450,21 @@ function drawObstacleFittedHistoryOverlay(
     finiteOr(obstacle.native_vy, finiteOr(obstacle.vy, 0)),
   );
   const heading = finiteOr(obstacle.fitted_heading, 0);
+  const vx = speed * Math.cos(heading);
+  const vy = speed * Math.sin(heading);
+  const segment = constantVelocitySegment(origin, vx, vy, tHorizonSec);
+  if (segment.length >= 2) {
+    drawTrajectoryDots(graphics, segment, transform, FITTED_HISTORY_COLOR, 3.2, 0.85);
+  }
   drawVelocityArrow(
     graphics,
     origin,
-    speed * Math.cos(heading),
-    speed * Math.sin(heading),
+    vx,
+    vy,
     transform,
     tHorizonSec,
     FITTED_HISTORY_COLOR,
-    2.0,
+    3.4,
   );
 }
 
@@ -5135,9 +5182,11 @@ function drawFrame(
       const selectedPrediction = isSelectedPredictionSource(frame, obstacle);
       const selectedFittedDirection =
         selectedKinematic && obstacle.direction_source === "fitted";
-      const showNative =
-        visibility.obstacleNativeVelocity === true ||
-        (selectedKinematic && obstacle.direction_source === "native");
+      // Native option or fitted gates failed → history referee → native|heading.
+      const selectedRawDirection =
+        selectedKinematic && isRawDirectionSource(obstacle.direction_source);
+      const showNativeDiagnostic =
+        visibility.obstacleNativeVelocity === true;
       const showKalman =
         visibility.obstacleKalmanVelocity === true ||
         (selectedKinematic && obstacle.direction_source === "kalman");
@@ -5145,14 +5194,29 @@ function drawFrame(
         visibility.obstaclePrediction === true || selectedPrediction;
       const showHistory =
         visibility.obstacleHistory === true;
-      if (showNative) {
+      // Selected raw direction first (the trajectory/arrow actually used).
+      if (selectedRawDirection) {
+        drawObstacleSelectedRawDirectionOverlay(
+          layers.prediction,
+          obstacle,
+          currentCenter,
+          transform,
+          timeDomainHorizonSec,
+        );
+      }
+      // Raw native diagnostic: always available via toggle; when heading won,
+      // keep a thin cyan arrow so it can be compared with the emerald selected.
+      if (
+        showNativeDiagnostic &&
+        !(selectedRawDirection && obstacle.direction_source === "native")
+      ) {
         drawObstacleNativeVelocityOverlay(
           layers.prediction,
           obstacle,
           currentCenter,
           transform,
           timeDomainHorizonSec,
-          selectedKinematic,
+          2.0,
         );
       }
       drawObstacleFittedHistoryOverlay(

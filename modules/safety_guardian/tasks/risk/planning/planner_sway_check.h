@@ -26,8 +26,9 @@ struct PlannerSwayContext {
   // stage, ego turn signal, or path kappa residual. No lead. Suppresses Type
   // B/C only; Type A oscillators keep updating.
   bool lane_change_intent_active = false;
-  // When sway_type_a_hnp_control_only is on and HNP is not CONTROL: mask Type A
-  // warn/brake. Oscillators still update; B/C are unaffected.
+  // When HnpControlGraceGate has not released (non-CONTROL or enter grace):
+  // reset Type A oscillators and mask Type A warn/brake. Type B mag still
+  // evaluates; Type C corner.events are cleared with the shared corner osc.
   bool suppress_type_a = false;
   // Prefer raw planning.trajectory (not control_adjusted).
   const std::vector<WorldModelTrajectoryPoint>* planning_path = nullptr;
@@ -120,7 +121,8 @@ class PlannerSwayCheck {
 
   void UpdateTypeAOscillators(double timestamp_sec,
                               const PlanningMonitorConfig& config,
-                              const SwayGeometry& geom, PlannerSwayDebug* dbg);
+                              const SwayGeometry& geom, bool suppress_type_a,
+                              PlannerSwayDebug* dbg);
 
   void UpdateMagHolds(double timestamp_sec, const EgoModel& ego_model,
                       const PlanningMonitorConfig& config,

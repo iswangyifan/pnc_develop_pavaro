@@ -122,6 +122,10 @@ class Obstacle {
   static bool IsPolygonOnlyObstacle(
       const pnc::PerceptionObstacle& perception_obstacle);
 
+  // 感知目标在 planning 里的 id。99990–99999 留给编队车辆（99990 + 编队位 - 1），
+  // 感知 id 撞上会和领航车混成一个，改成加 1000000（L4-44958）
+  static std::string ObstacleId(int32_t perception_id);
+
 
   static bool IsValidTrajectoryPoint(const pnc::TrajectoryPoint& point);
 

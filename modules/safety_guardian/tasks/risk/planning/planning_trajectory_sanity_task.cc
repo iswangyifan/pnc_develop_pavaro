@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "common/frame/frame.h"
-#include "common/input/hnp_status.h"
+#include "common/input/hnp_control_grace_gate.h"
 #include "common/risk/risk_evidence_builder.h"
 #include "common/types/trajectory_point.h"
 #include "tasks/risk/lane_deviation_side.h"
@@ -118,7 +118,9 @@ PlanningTrajectorySanityTask::PlanningTrajectorySanityTask(
 bool PlanningTrajectorySanityTask::Init() { return true; }
 
 void PlanningTrajectorySanityTask::Reset() {
-  hnp_control_since_sec_ = -1.0;
+  if (injector_ != nullptr && injector_->internal() != nullptr) {
+    injector_->internal()->hnp_control_grace_gate.Reset();
+  }
   input_miss_streak_ = 0;
   lead_follow_streak_ = 0;
   deviation_suppress_until_sec_ = -1.0;
@@ -183,7 +185,17 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
   const double now = frame->timestamp_sec();
   const bool hnp_control = IsHnpControl(frame->input_snapshot());
   debug->input.channel.enabled = true;
-  debug->input.hnp_control = hnp_control;
+  HnpControlGraceStatus hnp_gate;
+  if (injector_->internal() != nullptr) {
+    hnp_gate = injector_->internal()->hnp_control_grace_gate.Update(
+        frame->input_snapshot(), now, config.input_hnp_control_grace_sec);
+  } else {
+    hnp_gate.skip_info = "skip_non_hnp_control";
+  }
+  debug->input.channel.enabled = true;
+  debug->input.hnp_control = hnp_gate.hnp_control;
+  debug->input.grace_active = hnp_gate.grace_active;
+  debug->input.grace_remain_sec = hnp_gate.grace_remain_sec;
   debug->input.miss_required = config.input_missing_consecutive_frames;
   debug->input.has_message = primary_driver->planning_message_available;
   debug->input.has_behavior = primary_driver->HasPlanningBehavior();
@@ -193,74 +205,56 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
           config.topic_timeout_sec;
   debug->input.planning_fresh = planning_fresh;
 
-  // --- A: input channel ---
-  if (!hnp_control) {
-    hnp_control_since_sec_ = -1.0;
+  // --- A: input (HNP_CONTROL + enter grace, shared gate) ---
+  if (!hnp_gate.allow_evaluate) {
     input_miss_streak_ = 0;
-    debug->input.grace_active = false;
-    debug->input.grace_remain_sec = 0.0;
     debug->input.channel.evaluated = false;
-    debug->input.channel.info = "skip_non_hnp_control";
+    debug->input.channel.info = hnp_gate.skip_info;
   } else {
-    if (hnp_control_since_sec_ < 0.0) {
-      hnp_control_since_sec_ = now;
-    }
-    const double grace_sec = std::max(0.0, config.input_hnp_control_grace_sec);
-    const double elapsed = now - hnp_control_since_sec_;
-    const bool in_grace = elapsed < grace_sec;
-    debug->input.grace_active = in_grace;
-    debug->input.grace_remain_sec =
-        in_grace ? std::max(0.0, grace_sec - elapsed) : 0.0;
-    if (in_grace) {
+    debug->input.channel.evaluated = true;
+    const bool input_miss =
+        !planning_fresh || !primary_driver->planning_message_available ||
+        !primary_driver->HasPlanningBehavior();
+    if (!input_miss) {
       input_miss_streak_ = 0;
-      debug->input.channel.evaluated = false;
-      debug->input.channel.info = "skip_hnp_control_grace";
     } else {
-      debug->input.channel.evaluated = true;
-      const bool input_miss =
-          !planning_fresh || !primary_driver->planning_message_available ||
-          !primary_driver->HasPlanningBehavior();
-      if (!input_miss) {
-        input_miss_streak_ = 0;
+      ++input_miss_streak_;
+      std::string code;
+      std::string reason;
+      std::string metric_name;
+      double metric_value = 0.0;
+      std::string metric_unit;
+      if (!planning_fresh) {
+        code = "PLANNING_INPUT_MISSING_OR_STALE";
+        reason = "planning input is missing or stale";
+        metric_name = "topic_age";
+        metric_value = now - primary_driver->planning_last_receive_time_sec;
+        metric_unit = "s";
+      } else if (!primary_driver->planning_message_available) {
+        code = "PLANNING_MESSAGE_UNAVAILABLE";
+        reason = "planning message is not available";
       } else {
-        ++input_miss_streak_;
-        std::string code;
-        std::string reason;
-        std::string metric_name;
-        double metric_value = 0.0;
-        std::string metric_unit;
-        if (!planning_fresh) {
-          code = "PLANNING_INPUT_MISSING_OR_STALE";
-          reason = "planning input is missing or stale";
-          metric_name = "topic_age";
-          metric_value =
-              now - primary_driver->planning_last_receive_time_sec;
-          metric_unit = "s";
-        } else if (!primary_driver->planning_message_available) {
-          code = "PLANNING_MESSAGE_UNAVAILABLE";
-          reason = "planning message is not available";
-        } else {
-          code = "PLANNING_BEHAVIOR_UNAVAILABLE";
-          reason = "planning behavior is not available";
-        }
-        debug->input.channel.code = code;
-        debug->input.channel.reason = reason;
-        if (input_miss_streak_ >= config.input_missing_consecutive_frames) {
-          RecordIssue(code, reason, metric_name, metric_value, metric_unit,
-                      true, frame, primary_driver, summary);
-          debug->input.channel.triggered = true;
-        } else {
-          debug->input.channel.info = "miss_waiting_consecutive_frames";
-        }
+        code = "PLANNING_BEHAVIOR_UNAVAILABLE";
+        reason = "planning behavior is not available";
+      }
+      debug->input.channel.code = code;
+      debug->input.channel.reason = reason;
+      if (input_miss_streak_ >= config.input_missing_consecutive_frames) {
+        RecordIssue(code, reason, metric_name, metric_value, metric_unit, true,
+                    frame, primary_driver, summary);
+        debug->input.channel.triggered = true;
+      } else {
+        debug->input.channel.info = "miss_waiting_consecutive_frames";
       }
     }
   }
   debug->input.miss_streak = input_miss_streak_;
 
-  // --- C: geometry (only when planning behavior exists) ---
+  // --- B: geometry (same HNP_CONTROL + grace as A; needs planning behavior) ---
   debug->geometry.channel.enabled = true;
-  if (!primary_driver->HasPlanningBehavior()) {
+  if (!hnp_gate.allow_evaluate) {
     debug->geometry.channel.evaluated = false;
+    debug->geometry.channel.info = hnp_gate.skip_info;
     debug->geometry.channel.info = "no_planning_behavior";
   } else {
     debug->geometry.channel.evaluated = true;
@@ -360,7 +354,7 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
     }
   }
 
-  // --- D: lead/follow consistency (platoon follow only) ---
+  // --- C: lead/follow consistency (platoon follow only) ---
   debug->lead_follow.channel.enabled = config.lead_follow_consistency_enabled;
   debug->lead_follow.l_thresh_m = config.lead_follow_max_lateral_offset_m;
   debug->lead_follow.required = config.lead_follow_consecutive_frames;
@@ -400,8 +394,8 @@ bool PlanningTrajectorySanityTask::Execute(Frame* frame,
       const char* lc_source = "none";
       const double ego_half_width_m =
           root_config.ego_geometry.ego_half_width_m;
-      // D uses its own mask (default signal|lead). Do not reuse rear_fast's
-      // mask=7 which includes path — path residual alone must not suppress D.
+      // C uses its own mask (default signal|lead). Do not reuse rear_fast's
+      // mask=7 which includes path — path residual alone must not suppress C.
       const auto lc_side = lane_intent::ResolveDeviationSide(
           *frame, ego_half_width_m, lane_deviation.path_lateral_eps_m,
           lane_deviation.path_sample_s_min_m,

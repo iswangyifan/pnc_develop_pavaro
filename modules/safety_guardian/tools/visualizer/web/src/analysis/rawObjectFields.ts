@@ -503,7 +503,12 @@ export function obstacleInfoFields(
     },
     {
       label: "Direction Source",
-      value: formatValue(obstacle.direction_source),
+      value:
+        obstacle.direction_source === "heading"
+          ? "heading（历史裁判选中车体朝向）"
+          : obstacle.direction_source === "native"
+            ? "native（历史裁判选中原始速度）"
+            : formatValue(obstacle.direction_source),
     },
     { label: "Tangential Acceleration", value: formatMetric(obstacle.tangential_accel_mps2, 2, "m/s2") },
     { label: "Measurement Time", value: obstacle.has_measurement_timestamp
