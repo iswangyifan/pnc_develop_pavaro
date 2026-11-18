@@ -41,14 +41,71 @@ namespace safety_guardian {
 namespace classified_alarm {
 
 constexpr double kDegToRad = M_PI / 180.0;
-// EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
-constexpr uint32_t kPrimaryDebugObstacle = 1;
-// PerceptionObstacle.fusion_state bitmask: 8=occ. Equality means OCC-only.
-constexpr int32_t kOccOnlyFusionState = 8;
 // Pedestrian / bicycle / cart / motorcycle typical extent. Car and truck
 // boxes mislabeled as PEDESTRIAN in this bag were 4.0x1.6 m and 6–12 m.
 constexpr double kMaxVruLengthM = 4.0;
 constexpr double kMaxVruWidthM = 2.0;
+// Observer emergency upgrade: targets farther than this behind the active
+// rear bumper stay WARNING-only (same band as the former CapLateral).
+constexpr double kObserverUpgradeMaxBehindRearM = 10.0;
+
+// True when rear contact or center is >10 m behind the active rear bumper.
+inline bool BlocksObserverEmergencyUpgrade(
+    const WorldModelObstacle& obstacle, const EgoGeometryConfig& geometry,
+    bool trailer_jointed) {
+  if (rear_collision::IsRearCollision(obstacle)) {
+    return true;
+  }
+  const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
+      trailer_jointed, geometry.trailer, geometry.ego_rear_offset_m);
+  return !std::isfinite(obstacle.x) ||
+         obstacle.x < rear_x - kObserverUpgradeMaxBehindRearM;
+}
+
+// Resolve prediction / lead target for observer upgrade gates. Processed
+// obstacles take precedence. Returns nullptr when not resolvable (do not block).
+inline const WorldModelObstacle* FindObstacleForObserverEvidence(
+    const WorldModel& world, const RiskEvidence& evidence) {
+  if (!IsObstacleRiskType(evidence.type) ||
+      evidence.type == RiskType::OCC_BODY_COLLISION) {
+    return nullptr;
+  }
+  uint32_t id = 0;
+  std::string target_id;
+  if (const auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
+    id = collision->obstacle_id;
+    target_id = collision->target_id;
+  } else if (const auto* near =
+                 std::get_if<ObstacleNearDetails>(&evidence.details)) {
+    id = near->obstacle_id;
+    target_id = near->target_id;
+  } else {
+    return nullptr;
+  }
+  for (const auto* obstacles : {&world.QueryProcessedPredictionObstacles(),
+                                &world.QueryPredictionObstacles()}) {
+    for (const auto& obstacle : *obstacles) {
+      if (obstacle.id == id ||
+          (obstacle.is_platoon_lead && !target_id.empty() &&
+           obstacle.platoon_target_id == target_id)) {
+        return &obstacle;
+      }
+    }
+  }
+  return nullptr;
+}
+
+inline bool EvidenceBlocksObserverEmergencyUpgrade(
+    const WorldModel& world, const RiskEvidence& evidence,
+    const EgoGeometryConfig& geometry, bool trailer_jointed) {
+  const WorldModelObstacle* obstacle =
+      FindObstacleForObserverEvidence(world, evidence);
+  if (obstacle == nullptr) {
+    return false;
+  }
+  return BlocksObserverEmergencyUpgrade(*obstacle, geometry, trailer_jointed);
+}
 
 inline bool IsVehicleSubType(
     WorldModelObstacle::ObstacleSubType sub_type) {
@@ -207,16 +264,15 @@ inline double FiniteOrInf(double value) {
 }
 
 // Side-body contact regions shared by side squeeze and side VRU.
+// Side-body IMM / side-collision faces: L/R/FL/FR only (no REAR_LEFT/RIGHT).
 inline bool IsLeftSideContact(CollisionContactRegion region) {
   return region == CollisionContactRegion::LEFT ||
-         region == CollisionContactRegion::FRONT_LEFT ||
-         region == CollisionContactRegion::REAR_LEFT;
+         region == CollisionContactRegion::FRONT_LEFT;
 }
 
 inline bool IsRightSideContact(CollisionContactRegion region) {
   return region == CollisionContactRegion::RIGHT ||
-         region == CollisionContactRegion::FRONT_RIGHT ||
-         region == CollisionContactRegion::REAR_RIGHT;
+         region == CollisionContactRegion::FRONT_RIGHT;
 }
 
 inline bool HasLeftBodyCollision(const WorldModelObstacle& obstacle) {
@@ -1507,41 +1563,6 @@ inline bool IsNearRiskType(RiskType type) {
   return type == RiskType::SIDE_SQUEEZE || type == RiskType::SIDE_VRU;
 }
 
-inline bool AllowsImminentObstacleEvidence(
-    const WorldModelObstacle* obstacle) {
-  return obstacle != nullptr &&
-         (obstacle->is_platoon_lead ||
-          (obstacle->is_debug_obstacle == kPrimaryDebugObstacle &&
-           obstacle->fusion_state != kOccOnlyFusionState));
-}
-
-inline RiskSeverity CapObstacleEvidenceSeverity(
-    RiskSeverity severity, const WorldModelObstacle* obstacle) {
-  if (AllowsImminentObstacleEvidence(obstacle) &&
-      !rear_collision::IsRearCollision(*obstacle)) {
-    return severity;
-  }
-  if (static_cast<int>(severity) >= static_cast<int>(RiskSeverity::IMMINENT)) {
-    return RiskSeverity::WARNING;
-  }
-  return severity;
-}
-
-// Only targets centered within 10m behind the active rear bumper or ahead
-// may raise lateral-avoidance evidence above WARNING.
-inline RiskSeverity CapLateralObstacleEvidenceSeverity(
-    RiskSeverity severity, const WorldModelObstacle& obstacle,
-    const EgoGeometryConfig& geometry, bool trailer_jointed) {
-  severity = CapObstacleEvidenceSeverity(severity, &obstacle);
-  const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
-      trailer_jointed, geometry.trailer, geometry.ego_rear_offset_m);
-  if (static_cast<int>(severity) >= static_cast<int>(RiskSeverity::IMMINENT) &&
-      (!std::isfinite(obstacle.x) || obstacle.x < rear_x - 10.0)) {
-    return RiskSeverity::WARNING;
-  }
-  return severity;
-}
-
 inline bool BetterCollisionCandidate(RiskSeverity severity,
                                      const WorldModelObstacle& obstacle,
                                      RiskSeverity best_severity,
@@ -1681,8 +1702,7 @@ inline void AppendClassifiedEvidence(
   }
   const SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
-  const RiskSeverity severity = CapObstacleEvidenceSeverity(
-      ClassifiedActionSeverity(type, obstacle), obstacle);
+  const RiskSeverity severity = ClassifiedActionSeverity(type, obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
         type, severity, reason, forbid_left, forbid_right, action, obstacle,
@@ -1709,16 +1729,14 @@ inline void AppendClassifiedEvidenceWithSeverity(
   SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
   action.target_deceleration_mps2 = target_deceleration_mps2;
-  const RiskSeverity stored =
-      CapObstacleEvidenceSeverity(severity, obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
-        type, stored, reason, forbid_left, forbid_right, action, obstacle,
+        type, severity, reason, forbid_left, forbid_right, action, obstacle,
         gap_m, ttc_lat_sec, v_close_mps, near_dbg));
     return;
   }
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
-      type, stored, reason, direction, action, obstacle, ego);
+      type, severity, reason, direction, action, obstacle, ego);
   ApplyRearFastAxisForbid(&evidence, forbid_left, forbid_right, allow_brake);
   ledger->AddEvidence(std::move(evidence));
 }
@@ -1754,16 +1772,14 @@ inline void AppendClassifiedEvidenceWithSeverity(
   SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
   action.target_deceleration_mps2 = target_deceleration_mps2;
-  const RiskSeverity stored =
-      CapObstacleEvidenceSeverity(severity, obstacle);
   if (IsNearRiskType(type)) {
     ledger->AddEvidence(BuildObstacleNearEvidence(
-        type, stored, reason, forbid_left, forbid_right, action, obstacle,
+        type, severity, reason, forbid_left, forbid_right, action, obstacle,
         1.0e9, 1.0e9, 0.0));
     return;
   }
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
-      type, stored, reason, direction, action, obstacle, ego);
+      type, severity, reason, direction, action, obstacle, ego);
   if (auto* collision =
           std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
     if (grade_params != nullptr && obstacle != nullptr && ego != nullptr) {

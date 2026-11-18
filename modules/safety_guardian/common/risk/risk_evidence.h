@@ -75,8 +75,6 @@ struct ObstacleNearDetails {
   bool lon_departing = false;
   bool has_lon_gap_rate = false;
   double lon_gap_rate_mps = 0.0;
-  // CapLateral reduced severity vs pre-cap grade.
-  bool capped = false;
 };
 
 // Optional debug fields for BuildObstacleNearEvidence / side Append.
@@ -91,7 +89,6 @@ struct ObstacleNearDebugFields {
   bool lon_departing = false;
   bool has_lon_gap_rate = false;
   double lon_gap_rate_mps = 0.0;
-  bool capped = false;
 };
 
 struct EgoPlanningDetails {

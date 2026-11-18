@@ -1024,8 +1024,10 @@ struct RearFastApproachingAlarmConfig {
   // (trailer rear when jointed) to the obstacle forward face. WARNING
   // latch requires gap TTC < ttc_sec (plus deviation + same side).
   double ttc_sec = 3.0;
-  // Collision-TTC IMMINENT threshold under the WARNING premise. Evidence is
-  // currently forced to WARNING regardless of collision TTC; keep for upgrade.
+  // False keeps rear-fast evidence at WARNING, including observer confirmation.
+  // When true, collision TTC <= imminent_ttc_coll_sec also upgrades WARNING → IMM.
+  bool upgrade_enabled = false;
+  // Collision-TTC IMMINENT threshold under the WARNING premise (upgrade path).
   double imminent_ttc_coll_sec = 2.0;
   double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 2;

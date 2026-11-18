@@ -352,7 +352,6 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
     debug_evidence.details.lon_departing = near->lon_departing;
     debug_evidence.details.has_lon_gap_rate = near->has_lon_gap_rate;
     debug_evidence.details.lon_gap_rate_mps = near->lon_gap_rate_mps;
-    debug_evidence.details.capped = near->capped;
     debug_evidence.details.confidence = near->confidence;
     debug_evidence.details.direction =
         DirectionFromSides(near->hit_left, near->hit_right);

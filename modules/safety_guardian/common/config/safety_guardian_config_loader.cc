@@ -2376,6 +2376,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.rear_fast_approaching.ttc_sec") {
     return ApplyDouble(key, value, &rear_fast.ttc_sec, line_num, error_message);
   }
+  if (key == "classified_risk.rear_fast_approaching.upgrade_enabled") {
+    return ApplyBool(key, value, &rear_fast.upgrade_enabled, line_num,
+                     error_message);
+  }
   if (key == "classified_risk.rear_fast_approaching.imminent_ttc_coll_sec") {
     return ApplyDouble(key, value, &rear_fast.imminent_ttc_coll_sec, line_num,
                        error_message);

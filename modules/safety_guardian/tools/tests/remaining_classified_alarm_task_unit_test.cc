@@ -651,8 +651,11 @@ void TestRearFastApproachingByGapTtc() {
              "gap TTC without collision TTC stays WARNING");
 }
 
-void TestRearFastApproachingImminentTtcStaysWarning() {
-  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+void TestRearFastApproachingImminentTtcStaysWarningWhenUpgradeOff() {
+  auto config = MakeConfig();
+  config.classified_risk.rear_fast_approaching.upgrade_enabled = false;
+  config.classified_risk.rear_fast_approaching.imminent_ttc_coll_sec = 2.0;
+  RearFastApproachingAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kLeft);
   auto obstacle = MakeVehicle(711);
@@ -669,11 +672,14 @@ void TestRearFastApproachingImminentTtcStaysWarning() {
   ExpectTrue(RunTimes(&task, &frame, 3), "rear coll imm execute");
   const auto* evidence = FindClassified(frame, RiskType::REAR_FAST_APPROACH);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "rear approach stays WARNING with imminent collision TTC");
+             "upgrade off keeps WARNING with imminent collision TTC");
 }
 
-void TestRearFastApproachingTightCollisionTtcStaysWarning() {
-  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+void TestRearFastApproachingUpgradeRaisesImminent() {
+  auto config = MakeConfig();
+  config.classified_risk.rear_fast_approaching.upgrade_enabled = true;
+  config.classified_risk.rear_fast_approaching.imminent_ttc_coll_sec = 2.0;
+  RearFastApproachingAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kLeft);
   auto obstacle = MakeVehicle(712);
@@ -684,14 +690,13 @@ void TestRearFastApproachingTightCollisionTtcStaysWarning() {
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::REAR_LEFT;
-  // Below imminent_ttc_coll_sec (2.0); evidence still forced WARNING.
   obstacle.collision_info.ttc_sec = 1.2;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "rear coll tight execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear coll upgrade execute");
   const auto* evidence = FindClassified(frame, RiskType::REAR_FAST_APPROACH);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "rear approach stays WARNING with tight collision TTC");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "upgrade on raises IMMINENT when collision TTC is tight");
 }
 
 void TestRearFastApproachingByTtc() {
@@ -1283,6 +1288,8 @@ void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
     SafetyGuardianConfig config;
     config.classified_risk.wrong_way_vehicle.upgrade_enabled = upgrade_enabled;
     config.classified_risk.side_vru.upgrade_enabled = upgrade_enabled;
+    config.classified_risk.rear_fast_approaching.upgrade_enabled =
+        upgrade_enabled;
     config.planning_monitor.road_departure_upgrade_enabled = upgrade_enabled;
     config.planning_monitor.sway_upgrade_enabled = upgrade_enabled;
     config.platoon_safety.observer_emergency_confirm_enabled = true;
@@ -1292,13 +1299,14 @@ void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
         ->set_emergency_light_signal(true);
     Frame frame = MakeFrame(input);
     auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
-    for (RiskType type : {RiskType::WRONG_WAY, RiskType::EGO_ROAD_DEPARTURE,
-                          RiskType::EGO_SWAY, RiskType::FRONT_VEHICLE,
-                          RiskType::SIDE_VRU}) {
+    for (RiskType type :
+         {RiskType::WRONG_WAY, RiskType::EGO_ROAD_DEPARTURE, RiskType::EGO_SWAY,
+          RiskType::FRONT_VEHICLE, RiskType::SIDE_VRU,
+          RiskType::REAR_FAST_APPROACH}) {
       RiskEvidence evidence;
       evidence.type = type;
       evidence.severity = RiskSeverity::WARNING;
-      if (type == RiskType::SIDE_VRU) {
+      if (type == RiskType::SIDE_VRU || type == RiskType::REAR_FAST_APPROACH) {
         evidence.suggested_action.lateral_not_action =
             LateralNotAction::NOT_LEFT;
       }
@@ -1326,6 +1334,13 @@ void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
                    side_vru->suggested_action.lateral_not_action ==
                        LateralNotAction::NOT_LEFT,
                "observer confirmation respects the side vru upgrade switch");
+    const auto* rear_fast = FindClassified(frame, RiskType::REAR_FAST_APPROACH);
+    ExpectTrue(rear_fast != nullptr && rear_fast->severity == expected &&
+                   rear_fast->upgraded_by_observer_emergency ==
+                       upgrade_enabled &&
+                   rear_fast->suggested_action.lateral_not_action ==
+                       LateralNotAction::NOT_LEFT,
+               "observer confirmation respects the rear-fast upgrade switch");
     const auto* front = FindClassified(frame, RiskType::FRONT_VEHICLE);
     ExpectTrue(front != nullptr && front->severity == RiskSeverity::IMMINENT,
                "wrong-way upgrade switch leaves other risk upgrades available");
@@ -1374,6 +1389,39 @@ void TestObserverConfirmViaLeadSafeStopReqOrHazard() {
                    front->upgraded_by_observer_emergency,
                "emergency_light alone still upgrades WARNING");
   }
+}
+
+void TestObserverRearContactBlocksUpgrade() {
+  SafetyGuardianConfig config;
+  config.platoon_safety.observer_emergency_confirm_enabled = true;
+  RiskAssessmentTask task(MakeInjector(config));
+  InputSnapshot input;
+  input.chassis_snapshot.mutable_vehicle_body_info()
+      ->set_emergency_light_signal(true);
+  Frame frame = MakeFrame(input);
+  WorldModelObstacle obstacle;
+  obstacle.id = 1;
+  obstacle.x = 5.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::REAR, /*ttc_sec=*/1.0);
+  AddProcessedRaw(&frame, obstacle);
+
+  auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
+  RiskEvidence evidence;
+  evidence.type = RiskType::FRONT_VEHICLE;
+  evidence.severity = RiskSeverity::WARNING;
+  ObstacleCollisionDetails details;
+  details.obstacle_id = 1;
+  details.target_id = "1";
+  details.direction = RiskDirection::FRONT;
+  evidence.details = details;
+  ledger->AddEvidence(evidence);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "rear-contact observer execute");
+  const auto* front = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(front != nullptr && front->severity == RiskSeverity::WARNING &&
+                 !front->upgraded_by_observer_emergency,
+             "rear-contact FRONT WARNING does not upgrade via observer");
 }
 
 void TestWrongWaySameDirectionIgnored() {
@@ -1464,19 +1512,19 @@ void TestSideVruRearLeftCollisionWithHighRisk() {
   SetEgoSpeed(&frame, 5.0);
   auto obstacle = MakeVru(122);
   PlaceLeftHighRisk(&obstacle);
-  // Below imminent_ttc_coll (2.0).
+  // Below imminent_ttc_coll (2.0), but REAR_LEFT is not a side contact.
   SetBodyCollision(&obstacle, CollisionContactRegion::REAR_LEFT, 1.8);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru rear-left execute");
   ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
-             "REAR_LEFT body collision with high-risk should latch");
+             "high-risk should latch even without side-contact IMM");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING,
-             "ttc_coll=1.8 rear-left contact stays WARNING");
+             "REAR_LEFT is not a side contact; tight TTC must not raise IMM");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
-             "REAR_LEFT with left high-risk lights left_warn");
+             "left high-risk lights left_warn");
 }
 
 void TestSideVruIgnoresWideAreaOnly() {
@@ -1728,8 +1776,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestRearFastApproachingStoppedEgoIgnored();
   deepway::safety_guardian::TestRearFastApproachingDropsRadarOnlyOrUnsetFusion();
   deepway::safety_guardian::TestRearFastApproachingByGapTtc();
-  deepway::safety_guardian::TestRearFastApproachingImminentTtcStaysWarning();
-  deepway::safety_guardian::TestRearFastApproachingTightCollisionTtcStaysWarning();
+  deepway::safety_guardian::TestRearFastApproachingImminentTtcStaysWarningWhenUpgradeOff();
+  deepway::safety_guardian::TestRearFastApproachingUpgradeRaisesImminent();
   deepway::safety_guardian::TestRearFastApproachingByTtc();
   deepway::safety_guardian::TestRearApproachGapUsesRearBumperToFront();
   deepway::safety_guardian::TestRearFastApproachingPathSideWithoutStatusLatches();
@@ -1759,6 +1807,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestWrongWayUpgradeSpeedBoundary();
   deepway::safety_guardian::TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation();
   deepway::safety_guardian::TestObserverConfirmViaLeadSafeStopReqOrHazard();
+  deepway::safety_guardian::TestObserverRearContactBlocksUpgrade();
   deepway::safety_guardian::TestWrongWaySameDirectionIgnored();
   deepway::safety_guardian::TestWrongWaySlowIgnored();
   deepway::safety_guardian::TestRearCollisionTtcWithoutRearArea();

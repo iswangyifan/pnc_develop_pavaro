@@ -287,10 +287,8 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       raw_hit = true;
       const RiskSeverity severity =
           classified_alarm::AllowsWrongWayUpgrade(&obstacle, config)
-              ? classified_alarm::CapObstacleEvidenceSeverity(
-                    classified_alarm::GradeTtcAndDecelProximity(
-                        obstacle, ego, ego_front_offset_m, grade_params),
-                    &obstacle)
+              ? classified_alarm::GradeTtcAndDecelProximity(
+                    obstacle, ego, ego_front_offset_m, grade_params)
               : RiskSeverity::WARNING;
       const bool confirmed =
           confirmation_.Observe(obstacle.id, required_frames);

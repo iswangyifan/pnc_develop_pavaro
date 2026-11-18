@@ -51,7 +51,7 @@
 4. 与普通障碍车共用自车实测运动预测和碰撞检测入口；安全间距/所需减速度按编队参数独立。
 5. 连续约 2 帧。
 6. `require_follow_ipts_mode` 当前默认 false（不强制 IPTS+follow_id 精确匹配）。
-7. 观察员紧急确认（双闪上升沿 / 领航安全停车键）当前默认关。
+7. 观察员紧急确认（双闪上升沿 / 领航安全停车键）当前默认关。开启时见文末「观察员紧急确认」。
 
 ---
 
@@ -73,7 +73,7 @@
 10. 宽侧带久留（A）：同 ID 在**宽侧带**且 ContourGap ∈ [0, presence_max_gap_m=1.5]（与 D-WARN 同 `CurrentOverlapGap`，可含前向走廊），墙钟**严格大于** 10 s（`now−first > high_risk_dwell_sec`）→ WARNING。
 11. 转向灯/意图（B）：**宽侧带** + ContourGap 同上 + 对应侧转向意图 → WARNING。
 12. IMM 后杠：默认比「目标前端 > 牵引车后杠」；规划路径有横向偏移时扩到「> 自车最后端（含挂）」。
-13. CapLateral：目标中心 x 在主动后杠后方超过约 10 m 时，侧向证据最高压回 WARNING（`capped`）。
+13. 侧碰接触面仅 L/R/FL/FR（不含 RL/RR）；分级结果直接入账，不再二次压 IMM。
 14. 连续确认约 2 帧。
 
 ### 各等级触发条件
@@ -100,15 +100,14 @@ Cut-out 退出滞回：原始条件刚断后，按障碍 ID 仍按 cut-out 加�
 
 1. 自车速 > 0.2 m/s；只认 VRU。入口：左/右**高风险带**（不在带内不报；软净空/侧碰本身不单独开侧）。
 2. 在带内即 WARNING。
-3. IMMINENT（现网 `upgrade_enabled=true`）：净空约 ≤ 0.50 m（`imminent_gap`，不要求横向逼近），或侧碰 CollisionInfo TTC 约 ≤ 1.0 s 且接触区为 L/R/FL/FR/RL/RR（`coll`）。关掉 upgrade 则只留 WARNING。
+3. IMMINENT（现网 `upgrade_enabled=true`）：净空约 ≤ 0.50 m（`imminent_gap`，不要求横向逼近），或侧碰 CollisionInfo TTC 约 ≤ 1.0 s 且接触区为 L/R/FL/FR（`coll`，不含 RL/RR）。关掉 upgrade 则只留 WARNING。
 4. 目标整体越过车头（或落后车尾）且纵向间隙张开 > 约 2.0 m/s → 最高 WARNING；并排不限级。
-5. 同样过 CapLateral（后杠后方过远压 WARNING）。
-6. 连续约 2 帧。不与前向 VRU 互灭灯。
+5. 连续约 2 帧。不与前向 VRU 互灭灯。
 
 | 项 | IMM-A 侧碰 | IMM-B 间隙 | WARN |
 |---|---|---|---|
 | 区域 | 高危带 | 高危带 | 高危带 |
-| 接触 | 要：该目标有侧碰，接触区为 L/R/FL/FR/RL/RR | 不要求 | 不要求 |
+| 接触 | 要：该目标有侧碰，接触区为 L/R/FL/FR | 不要求 | 不要求 |
 | 间隙 | 不要求 | VruSideGapM ≤ 0.50 m<br>\|SL_l\| − 半车宽 − 目标宽/2；<br>在 ego_body_area 记 0； | 不要求 |
 | TTC | 碰撞 TTC ≤ 1.0 s | 不要求 | 不要求 |
 | 纵向远离 | 整体越过车头或落后车尾，<br>且间隙张开 > 2.0 m/s → 压回 WARN | 同左 | 不要求 |
@@ -125,18 +124,50 @@ Cut-out 退出滞回：原始条件刚断后，按障碍 ID 仍按 cut-out 加�
 2. 目标：车辆或骑行者（行人/手推车不报）。丢弃仅雷达/未置位 fusion（`fusion_state==2` 或 0）。
 3. 须在后方区；同向航向差约 ≤ 60°。
 4. 偏离意图（按位，当前 mask=7：转向灯 \| 领航变道 \| 路径横偏；压线 bit 默认未开）AND 间隙 TTC 约 < 3.0 s（恒速 `gap/vel_x_rel`，不用相对加速度；接近速度须 ≥ 约 0.5 m/s）→ WARNING 前提。目标侧须等于本帧偏离侧。
-5. CollisionInfo TTC ≤ 约 2.0 s 的升急门限保留；当前证据仍以 WARNING 为主。
+5. 升急（`upgrade_enabled`，现网默认 false）：开启且 CollisionInfo 有碰撞且 TTC ≤ 约 2.0 s（`imminent_ttc_coll_sec`）→ IMMINENT；关闭则固定 WARNING。关闭时观察员按键抬高也会被压回 WARNING（侧向禁轴保留）。
 6. 连续约 2 帧。
 7. 同 id 有本通道时，可关掉侧向挤压灯（账本保留）。
 
-## 8. 逆行车辆
+| 项 | WARN | IMM |
+|---|---|---|
+| 区域 | `ego_rear_area` | 同左 |
+| 同向 | 航向差 ≤ 60° | 同左 |
+| 偏离意图 | 须先有侧（mask=7：signal \| lead \| path）；目标侧 = 偏离侧 | 同左 |
+| 接近 | `vel_x_rel` ≥ 0.5 m/s | 同左 |
+| 间隙 TTC | `gap / vel_x_rel` < 3.0 s（恒速；`gap`=主动后杠→目标前端） | 同左 |
+| 碰撞 TTC | 不要求 | 有碰撞且 TTC ≤ 2.0 s（`imminent_ttc_coll_sec`） |
+| 升档开关 | | 须 `upgrade_enabled=true` |
+| gate 标签 | gap_ttc | coll_ttc |
+
+## 8. 逆行车辆（对向来车）
 
 1. 自车速 > 0.2 m/s；只认车辆。
 2. 目标航向差约 ≥ 150°，目标车速约 ≥ 1.0 m/s。
-3. 碰撞 TTC（车身重叠）约 < 3.0 s 可告警；过速度门后一律要拦，不因 `is_static` 跳过。
-4. 升急（`upgrade_enabled=true`）：所需减速度 ≥ 约 3.0 m/s²，或重叠 TTC ≤ 约 2.5 s，或近距兜底约 40 m 相关条件；升级还要求目标车速严格 < 约 2.0 m/s（太快的对向不升急）。
-5. 真实对向前碰另有全局 `oncoming_imminent_ttc_sec≈2.5 s` 升档口径。前向车辆会主动跳过已构成逆行的目标。
-6. 连续约 2 帧。
+3. 前方门：行驶区 **或** 车头碰 FRONT / FL / FR。
+4. 碰撞 TTC（车身重叠）约 < 3.0 s 可告警；过速度门后一律要拦，不因 `is_static` 跳过。
+5. 升急（现网 `upgrade_enabled=true`）：所需减速度 ≥ 约 3.0 m/s²，或重叠 TTC ≤ 约 2.5 s（对向用 `risk.oncoming_imminent_ttc_sec`），或近距兜底约 40 m 相关条件；升级还要求目标车速严格 < 约 2.0 m/s（太快的对向不升急）。分级结果直接入账，不再二次 Cap。
+6. 前向车辆会主动跳过已构成逆行的目标。
+7. 连续约 2 帧。
+
+| 项 | WARNING | IMMINENT |
+|---|---|---|
+| 四门 | 前方（行驶区或 FRONT/FL/FR）∧ 目标速度 ≥ 1.0 m/s ∧ 对向航向差 ≥ 150° ∧ 碰撞 TTC < 3.0 s | 同左 |
+| 升档开关 | | 须 `upgrade_enabled=true` 且目标速度 < 2.0 m/s |
+| 定级 | | `GradeTtcAndDecelProximity`：req ≥ 3.0 m/s² **或** 重叠 TTC ≤ 2.5 s **或** 近距（约 40 m 相关） |
+| gate 标签 | wrong_way_coll | wrong_way_coll |
+
+---
+
+## 观察员紧急确认（Risk 阶段，可选）
+
+1. 开关：`platoon_safety.observer_emergency_confirm_enabled`（编队段现网默认关；独立打开时生效）。
+2. 确认源（OR）：自车双闪上升沿，或领航 `leader_veh_safe_stop_req` 上升沿。
+3. 行为：白名单 WARNING 先进 Hold（约 1.5 s TTL）；上升沿且 Hold 非空 → 写 Hold↑IMMINENT 约 3 帧。
+4. **障碍物目标否决**（对齐旧 Cap 的后碰/远后距，仅挡按键升急，不改分类 Grade）：
+   - 接触区为 `REAR` / `REAR_LEFT` / `REAR_RIGHT` → 不进 Hold、不写 IMM；
+   - 或目标中心 `x` 在主动后杠后方超过约 10 m → 同上；
+   - `EGO_*`、OCC、解析不到障碍物的证据不受本闸影响。
+5. 另有各风险自己的 `upgrade_enabled`：关闭时 Observer 抬高的 IMM 仍会被压回 WARNING（如现网 `rear_fast`、可选 `side_vru` / 逆行等）。
 
 ---
 

@@ -152,11 +152,9 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
     const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
         grade, obstacle, ego, input, ego_path, root.ego_region_map);
     double graded_req = 0.0;
-    result.severity = classified_alarm::CapObstacleEvidenceSeverity(
-        classified_alarm::GradeTtcAndDecelProximity(
-            obstacle, ego, root.ego_geometry.ego_front_offset_m,
-            severity_grade, false, &graded_req),
-        &obstacle);
+    result.severity = classified_alarm::GradeTtcAndDecelProximity(
+        obstacle, ego, root.ego_geometry.ego_front_offset_m, severity_grade,
+        false, &graded_req);
     if (graded_req > 0.0) result.req_decel_mps2 = graded_req;
   }
   return result;

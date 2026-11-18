@@ -92,7 +92,6 @@ inline void ApplyObstacleNearDebugFields(const ObstacleNearDebugFields& dbg,
   details->lon_departing = dbg.lon_departing;
   details->has_lon_gap_rate = dbg.has_lon_gap_rate;
   details->lon_gap_rate_mps = dbg.lon_gap_rate_mps;
-  details->capped = dbg.capped;
 }
 
 inline RiskEvidence BuildObstacleCollisionEvidence(

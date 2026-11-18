@@ -109,7 +109,7 @@ struct TargetRiskAssessment {
   const char* gate = "fail_gates";          // 原字段：命中的报警门；未命中时为诊断值
   bool upgrade = false;                     // 报警门未过时恒为 false
   const char* upgrade_gate = "-";
-  const char* downgrade_reason = "-";       // fusion_cap / upgrade_disabled / imminent_pending / ...
+  const char* downgrade_reason = "-";       // upgrade_disabled / imminent_pending / lon_depart / ...
   bool left = false;
   bool right = false;
   bool confirm_bypass = false;              // 挤压 fit_closing：普通确认失败也仍输出
@@ -463,7 +463,7 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 | opening exempt | 否 | 进 4.0 / 出 3.0 m/s | 否 | 否 |
 | `d_s` | 表 | 表 | 表 | 表 − 0.5 m，`LonBrakeSafetyDistM` 现有逻辑 |
 | 升级开关 | 恒开 | 恒开 | `upgrade_enabled` 且目标速度 < 2.0 | 恒开 |
-| 融合帽 | 是 | 是 | 是 | 豁免，`AllowsImminentObstacleEvidence` 现有逻辑 |
+| 融合帽 / Cap | **已删除**；Grade 直入账；后碰/远后距仅 Observer 升急否决 | 同左 | 同左 | 领航仍按现有路径豁免短跟踪等 |
 | 升级独立确认 | 是 | 否 | 否 | 否 |
 | 入账 | 全部已确认 | 代表 | 代表 | proxy |
 
@@ -527,7 +527,7 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 | downgrade_reason | 条件 | 谁 |
 |---|---|---|
 | `upgrade_disabled` | `AllowsWrongWayUpgrade` 为假 | 逆行 |
-| `fusion_cap` | `CapObstacleEvidenceSeverity` 把 IMMINENT 压回 | 前车、前 VRU、逆行 |
+| `fusion_cap` | **已删除**（原 `CapObstacleEvidenceSeverity`）；勿再写 | — |
 | `imminent_pending` | 升级连续不足，确认阶段写 | 前车 |
 
 `tracking_times` 仍由 `RiskAssessmentTask` 做，不在这里。
@@ -559,7 +559,7 @@ flowchart TD
   CP -->|no| IM[IMMINENT]
 ```
 
-**伪代码**。报警门搬自当前 `AssessFrontVehicleRisk`（入口过滤之后至 `result.hit` / `gate`）；定级块是 `if (result.hit)` 内的参数调整 + `GradeTtcAndDecelProximity` + 融合帽。不要再按旧版本的 52–139 / 140–145 行边界机械剪切。定级单独一步，因为前 VRU 要在两步之间求 opening exempt。
+**伪代码**。报警门搬自当前 `AssessFrontVehicleRisk`（入口过滤之后至 `result.hit` / `gate`）；定级块是 `if (result.hit)` 内的参数调整 + `GradeTtcAndDecelProximity`（**无融合帽/Cap**）。不要再按旧版本的 52–139 / 140–145 行边界机械剪切。定级单独一步，因为前 VRU 要在两步之间求 opening exempt。
 
 ```cpp
 TargetRiskAssessment LongitudinalCollision::EvaluateForward(
@@ -596,11 +596,7 @@ TargetRiskAssessment LongitudinalCollision::EvaluateVru(...) {
 
 void LongitudinalCollision::GradeForward(..., bool opening_exempt, TargetRiskAssessment* a) {
   classified_alarm::GradeTtcAndDecelProximity(..., opening_exempt, a);  // 填 upgrade / upgrade_gate
-  if (a->upgrade &&
-      classified_alarm::CapObstacleEvidenceSeverity(RiskSeverity::IMMINENT, &obstacle) !=
-          RiskSeverity::IMMINENT) {
-    a->downgrade_reason = "fusion_cap";
-  }
+  // CapObstacle / fusion_cap 已删除；Grade 结果直写。
   FinalizeSeverity(a);
 }
 
@@ -693,7 +689,7 @@ cut-out 时，缓冲侧碰必须额外通过 `body_gap_m ≤ cutout_side_coll_co
 | `imminent_coll` 或 `intruding_coll` | 宽侧带或高危带对应侧碰 ∧ 过车尾 ∧ **metrics SideGapM < 0.7** ∧ TTC < 本次限值 ∧ cut-out 真轮廓确认 | ✓ | |
 | `imminent_gap` | **body_gap_m** 在 [0, 0.50]；cut-out 时改为 [0, 0.30] | ✓ | |
 | `fit_closing` | fit 已确认，不附加 cut-out 确认 | ✓ | |
-| `coll` | 任一侧 / 侧角碰撞 ∧ TTC ≤ 2.0（不要求碰撞侧与高危带侧相同） | | ✓ |
+| `coll` | 侧碰接触区 L/R/FL/FR ∧ TTC ≤ 1.0（不含 RL/RR；不要求碰撞侧与高危带侧相同） | | ✓ |
 | `imminent_gap` | **VruSideGapM ≤ 0.50**（不是投影 SideGapM；这里不加非负下界） | | ✓ |
 
 **降级**
@@ -702,7 +698,7 @@ cut-out 时，缓冲侧碰必须额外通过 `body_gap_m ≤ cutout_side_coll_co
 |---|---|
 | `upgrade_disabled` | 侧 VRU，`upgrade_enabled=false` |
 | `lon_depart`：越过车头或落后车尾，且纵向间隙张开 > 2.0 m/s | 侧 VRU |
-| `lateral_cap`：`CapLateralObstacleEvidenceSeverity` | 两档 |
+| `lateral_cap` | **已删除**（原 `CapLateralObstacleEvidenceSeverity`）；侧碰接触仅 L/R/FL/FR；后碰/远后距改由 Observer 升急否决 |
 
 **账本 gap 与代表目标**
 
@@ -736,9 +732,8 @@ flowchart TD
   WG -->|yes| UG{upgrade gates no side split}
   UG -->|no| WR[WARNING]
   UG -->|yes| IM[IMMINENT]
-  WR --> CP[lateral_cap]
-  IM --> CP
-  CP --> CF{confirm or fit bypass}
+  WR --> CF{confirm or fit bypass}
+  IM --> CF
   CF -->|no| SK
   CF -->|yes| OUT[candidate]
 ```
@@ -754,7 +749,7 @@ TargetRiskAssessment LateralProximity::EvaluateSqueeze(const WorldModelObstacle&
   // 原 EvalSideHit / SideFired 保持顺序；fit 原始命中才 Observe。
   if (!a.warning) return a;
   // 升级：grade 为 IMMINENT，或 fit_closing。不看 allow_motion，不分侧。
-  // 降级：CapLateralObstacleEvidenceSeverity 会压回时写 lateral_cap。
+  // 降级：不再写 lateral_cap（Cap 已删）。
   // gap_m：保留 Grade 写出以及 left.gap / right.gap 命中后的覆盖。
   a.confirm_bypass = fit_closing;
   FinalizeSeverity(&a);
@@ -773,7 +768,7 @@ bool LateralProximity::AcceptSqueeze(uint32_t id, const TargetRiskAssessment& a,
 }
 ```
 
-侧 VRU：高危带即 `warning`，`gate = "high_risk"`。当前 `MeasureSideVru`、`VruSideGapM` 和 `GradeSideVru` 整段搬；两个 IMMINENT 条件写成 `coll` 和 `imminent_gap`，然后按 `upgrade_disabled`、`lon_depart`、`lateral_cap` 的现有顺序降级。
+侧 VRU：高危带即 `warning`，`gate = "high_risk"`。当前 `MeasureSideVru`、`VruSideGapM` 和 `GradeSideVru` 整段搬；两个 IMMINENT 条件写成 `coll`（接触仅 L/R/FL/FR）和 `imminent_gap`，然后按 `upgrade_disabled`、`lon_depart` 降级（**无** `lateral_cap`）。
 
 ### 4.3 变道间隙 `LaneChangeGap`
 
@@ -783,7 +778,7 @@ bool LateralProximity::AcceptSqueeze(uint32_t id, const TargetRiskAssessment& a,
 | 适用 | 车辆或骑行人（`IsVehicle` ∨ `IsCyclist`，行人不算）∧ `region.ego_rear_area` |
 | 报警门 `gap_ttc` | `EvaluateRear` 原样：同向 ≤ 60°、`vel_x_rel ≥ 0.5`、gap > 0、gap TTC < 3.0，且目标 HMI 侧（\|l\| > 0.2 m）等于偏离侧 |
 | 升级门 | 空。`imminent_ttc_coll_sec=2.0` 留着，以后要开就加在这里 |
-| 降级 | `lateral_cap`。现在没有升级，实际不会发生 |
+| 降级 | `upgrade_disabled` / `lon_depart`（Cap / `lateral_cap` 已删） |
 | 写出 | 目标侧灯。账本不禁刹，只禁偏离侧 |
 
 车尾用现有 `collision_rear_filter::ActiveRearLongitudinalX`，在这个类里算，不和挤压的车尾口径合并。

@@ -326,7 +326,7 @@ RiskAssessmentTask 串行跑规划/动力学/碰撞/编队；碰撞内含 **Pred
 | 2 | `DynamicsMonitorTask` | 湿滑、侧翻、漂移、制动力 | issues + `EGO_*` 账本 |
 | 3 | `CollisionRiskTask` | Prediction/`collision_info` → OCC → **ClassifiedRiskTask（7 路）** → 同 ID HMI 后处理 | `collision_info` + 分类账本/灯；Pred/OCC **不直接**写分类账本 |
 | 4 | `PlatoonSafetyTask` | lead 路径重叠 FCW | `front_veh_collision_warn` + `PLATOON_LEAD_FCW` |
-| 后 | `ObserverEmergencyConfirm`（可选） | 双闪上升沿 WARNING→IMMINENT | `upgraded_by_observer_emergency` |
+| 后 | `ObserverEmergencyConfirm`（可选） | 双闪/领航安全停车上升沿 WARNING→IMMINENT；后碰或后杠后>10 m 障碍物否决升急 | `upgraded_by_observer_emergency` |
 | 后 | `FillSuggestedAction` / `alarm_hold_` | 禁轴 / HMI 最短保持 1.5 s | — |
 
 任一步失败 Pipeline 立即停止。

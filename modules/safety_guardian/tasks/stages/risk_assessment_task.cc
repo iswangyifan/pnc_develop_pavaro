@@ -11,7 +11,6 @@
 
 #include "common/input/hnp_status.h"
 #include "common/logger.h"
-#include "common/risk/rear_collision_gate.h"
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_identity.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
@@ -174,8 +173,12 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
     const std::size_t hold_before = observer_emergency_confirm_.hold().size();
     const std::size_t frames_before =
         observer_emergency_confirm_.frames_remaining();
+    const bool trailer_jointed =
+        frame->ego_model().HasChassis() &&
+        frame->ego_model().Chassis().trailer_jointed;
     const auto confirm_result = observer_emergency_confirm_.Apply(
         enabled, hazard_on, lead_safe_stop_on, frame->timestamp_sec(), ledger,
+        frame->world_model(), config.ego_geometry, trailer_jointed,
         config.platoon_safety.observer_emergency_warning_hold_sec,
         config.platoon_safety.observer_emergency_upgrade_hold_frames);
     // Observer confirmation must respect per-risk WARNING-only switches.
@@ -206,9 +209,11 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
         evidence.upgraded_by_observer_emergency = false;
         evidence.suggested_action = SuggestedAction{};
       }
-      // Side VRU stays alarm-only but keeps its forbidden lateral side.
-      if (evidence.type == RiskType::SIDE_VRU &&
-          !config.classified_risk.side_vru.upgrade_enabled) {
+      // Side VRU / rear-fast stay alarm-only but keep forbidden lateral side.
+      if ((evidence.type == RiskType::SIDE_VRU &&
+           !config.classified_risk.side_vru.upgrade_enabled) ||
+          (evidence.type == RiskType::REAR_FAST_APPROACH &&
+           !config.classified_risk.rear_fast_approaching.upgrade_enabled)) {
         evidence.severity = RiskSeverity::WARNING;
         evidence.upgraded_by_observer_emergency = false;
       }
@@ -216,15 +221,6 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
           frame->world_model(),
           config.risk.min_obstacle_tracking_times_for_upgrade,
           IsHnpControl(frame->input_snapshot()), &evidence);
-      // Rear contact stays alarm-only, including observer-confirmed upgrades.
-      if (rear_collision::IsRearCollisionEvidence(
-              frame->world_model(), evidence)) {
-        if (evidence.severity >= RiskSeverity::IMMINENT) {
-          evidence.severity = RiskSeverity::WARNING;
-        }
-        evidence.upgraded_by_observer_emergency = false;
-        evidence.suggested_action = SuggestedAction{};
-      }
     }
     const std::size_t hold_after = observer_emergency_confirm_.hold().size();
     const std::size_t frames_after =
