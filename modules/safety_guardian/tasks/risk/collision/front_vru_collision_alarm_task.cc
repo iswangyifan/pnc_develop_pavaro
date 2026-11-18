@@ -434,11 +434,9 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
           grade_params, obstacle, ego, frame->input_snapshot(), ego_path,
           root_config.ego_region_map);
       const RiskSeverity severity =
-          classified_alarm::CapObstacleEvidenceSeverity(
-              classified_alarm::GradeTtcAndDecelProximity(
-                  obstacle, ego, ego_front_offset_m, severity_grade,
-                  opening.exempt),
-              &obstacle);
+          classified_alarm::GradeTtcAndDecelProximity(
+              obstacle, ego, ego_front_offset_m, severity_grade,
+              opening.exempt);
       const bool confirmed =
           confirmation_.Observe(obstacle.id, required_frames);
       if (confirmed && classified_alarm::BetterCollisionCandidate(

@@ -1549,7 +1549,6 @@ void WriteRiskDetails(const DebugRiskDetails& details, std::ostream* output) {
       *output << ",\"lon_gap_rate_mps\":";
       WriteNumber(details.lon_gap_rate_mps, output);
     }
-    *output << ",\"capped\":" << (details.capped ? "true" : "false");
     if (details.confidence > 0.0) {
       *output << ",\"confidence\":";
       WriteNumber(details.confidence, output);

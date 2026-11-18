@@ -319,7 +319,7 @@ void TestTtcAndDecelRaisesImminent() {
              "FRONT collision fills finite d_rss_m");
 }
 
-void TestNonPrimaryDebugObstacleCapsFrontImminent() {
+void TestNonPrimaryDebugObstacleKeepsFrontGrade() {
   for (const uint32_t debug_flag : {0u, 2u}) {
     FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
     Frame frame = MakeFrame();
@@ -342,12 +342,12 @@ void TestNonPrimaryDebugObstacleCapsFrontImminent() {
     const auto* evidence =
         FindClassified(frame, RiskType::FRONT_VEHICLE);
     ExpectTrue(evidence != nullptr &&
-                   evidence->severity == RiskSeverity::WARNING,
-               "is_debug_obstacle 0/2 cannot enter front IMMINENT");
+                   evidence->severity == RiskSeverity::IMMINENT,
+               "is_debug_obstacle 0/2 keeps Grade IMMINENT");
   }
 }
 
-void TestOccOnlyFusionCapsFrontImminent() {
+void TestOccOnlyFusionKeepsFrontGrade() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(308);
@@ -366,8 +366,8 @@ void TestOccOnlyFusionCapsFrontImminent() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "occ-only fusion front execute");
   const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "fusion_state==8 cannot enter front IMMINENT even if debug==1");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "fusion_state==8 keeps Grade IMMINENT");
 }
 
 void TestHardBrakeNeedsProximityGate() {
@@ -2227,8 +2227,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestCrossingCollisionTtcLatches();
   deepway::safety_guardian::TestCollisionTtcJustAboveImminentStaysWarning();
   deepway::safety_guardian::TestTtcAndDecelRaisesImminent();
-  deepway::safety_guardian::TestNonPrimaryDebugObstacleCapsFrontImminent();
-  deepway::safety_guardian::TestOccOnlyFusionCapsFrontImminent();
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleKeepsFrontGrade();
+  deepway::safety_guardian::TestOccOnlyFusionKeepsFrontGrade();
   deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
   deepway::safety_guardian::TestHardBrakeWithDistanceGate();
   deepway::safety_guardian::TestHardBrakeNeedsClosing();

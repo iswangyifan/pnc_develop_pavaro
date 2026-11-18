@@ -11,9 +11,12 @@
 #include <string>
 #include <vector>
 
+#include "common/config/safety_guardian_config.h"
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_identity.h"
 #include "common/risk/risk_ledger.h"
+#include "common/world/world_model.h"
+#include "tasks/risk/collision/classified_alarm_utils.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -22,9 +25,11 @@ namespace safety_guardian {
 // 1) enabled → merge upgradeable WARNING into Hold (refresh present, keep
 //    absent). Each entry expires warning_hold_sec after last refresh (default
 //    1.5s). Hold is memory only; ledger stays raw unless upgrading.
+//    Obstacle WARNINGs blocked by rear contact / far-behind rear bumper do
+//    not enter Hold.
 // 2) either source rising edge while Hold is non-empty → write scheme
 //    B (Hold↑IMMINENT) for upgrade_hold_frames (default 3), then clear Hold;
-//    ledger back to raw.
+//    ledger back to raw. Blocked targets are re-checked and stay WARNING.
 // 3) confirm level / falling edge / rising edge with empty Hold → no effect.
 class ObserverEmergencyConfirm {
  public:
@@ -52,6 +57,8 @@ class ObserverEmergencyConfirm {
   // values <1 are clamped to 1.
   ApplyResult Apply(bool enabled, bool hazard_on, bool lead_safe_stop_on,
                     double timestamp_sec, RiskLedger* ledger,
+                    const WorldModel& world,
+                    const EgoGeometryConfig& ego_geometry, bool trailer_jointed,
                     double warning_hold_sec = 1.5,
                     std::size_t upgrade_hold_frames = 3) {
     ApplyResult result;
@@ -70,12 +77,12 @@ class ObserverEmergencyConfirm {
     last_lead_safe_stop_on_ = lead_safe_stop_on;
     const bool rising = result.hazard_rising || result.lead_safe_stop_rising;
 
-    MergeHold(*ledger, timestamp_sec);
+    MergeHold(*ledger, timestamp_sec, world, ego_geometry, trailer_jointed);
     ExpireHold(timestamp_sec, warning_hold_sec);
 
     if (frames_remaining_ > 0) {
       result.upgrade_active = true;
-      WriteUpgradeWindow(ledger);
+      WriteUpgradeWindow(ledger, world, ego_geometry, trailer_jointed);
       return result;
     }
 
@@ -84,7 +91,7 @@ class ObserverEmergencyConfirm {
       result.upgrade_active = true;
       frames_remaining_ =
           std::max<std::size_t>(1U, upgrade_hold_frames);
-      WriteUpgradeWindow(ledger);
+      WriteUpgradeWindow(ledger, world, ego_geometry, trailer_jointed);
       return result;
     }
     return result;
@@ -102,10 +109,29 @@ class ObserverEmergencyConfirm {
     return EvidenceHoldKey(a) == EvidenceHoldKey(b) && a.type == b.type;
   }
 
-  void MergeHold(const RiskLedger& ledger, double timestamp_sec) {
+  void EraseHoldMatches(const RiskEvidence& evidence) {
+    for (std::size_t i = 0; i < hold_.size();) {
+      if (HoldKeyEquals(hold_[i], evidence)) {
+        hold_.erase(hold_.begin() + static_cast<std::ptrdiff_t>(i));
+        last_seen_sec_.erase(last_seen_sec_.begin() +
+                             static_cast<std::ptrdiff_t>(i));
+        continue;
+      }
+      ++i;
+    }
+  }
+
+  void MergeHold(const RiskLedger& ledger, double timestamp_sec,
+                 const WorldModel& world, const EgoGeometryConfig& ego_geometry,
+                 bool trailer_jointed) {
     for (const auto& evidence : ledger.evidences()) {
       if (!IsObserverEmergencyUpgradeableType(evidence.type) ||
           evidence.severity != RiskSeverity::WARNING) {
+        continue;
+      }
+      if (classified_alarm::EvidenceBlocksObserverEmergencyUpgrade(
+              world, evidence, ego_geometry, trailer_jointed)) {
+        EraseHoldMatches(evidence);
         continue;
       }
       RiskEvidence stored = evidence;
@@ -157,8 +183,10 @@ class ObserverEmergencyConfirm {
     last_seen_sec_.swap(kept_seen);
   }
 
-  void WriteUpgradeWindow(RiskLedger* ledger) {
-    ComposeUpgradedLedger(ledger);
+  void WriteUpgradeWindow(RiskLedger* ledger, const WorldModel& world,
+                          const EgoGeometryConfig& ego_geometry,
+                          bool trailer_jointed) {
+    ComposeUpgradedLedger(ledger, world, ego_geometry, trailer_jointed);
     if (frames_remaining_ == 0) {
       return;
     }
@@ -169,11 +197,17 @@ class ObserverEmergencyConfirm {
     }
   }
 
-  void ComposeUpgradedLedger(RiskLedger* ledger) const {
+  void ComposeUpgradedLedger(RiskLedger* ledger, const WorldModel& world,
+                             const EgoGeometryConfig& ego_geometry,
+                             bool trailer_jointed) const {
     std::vector<RiskEvidence> composed;
     composed.reserve(hold_.size() + ledger->evidences().size());
 
     for (const auto& held : hold_) {
+      if (classified_alarm::EvidenceBlocksObserverEmergencyUpgrade(
+              world, held, ego_geometry, trailer_jointed)) {
+        continue;
+      }
       RiskEvidence upgraded = held;
       if (upgraded.evidence_key.empty()) {
         upgraded.evidence_key = BuildRiskEvidenceKey(upgraded);
@@ -186,10 +220,15 @@ class ObserverEmergencyConfirm {
     for (const auto& raw : ledger->evidences()) {
       bool covered_by_hold = false;
       for (const auto& held : hold_) {
-        if (HoldKeyEquals(held, raw)) {
-          covered_by_hold = true;
-          break;
+        if (!HoldKeyEquals(held, raw)) {
+          continue;
         }
+        if (classified_alarm::EvidenceBlocksObserverEmergencyUpgrade(
+                world, held, ego_geometry, trailer_jointed)) {
+          continue;
+        }
+        covered_by_hold = true;
+        break;
       }
       if (covered_by_hold) {
         continue;

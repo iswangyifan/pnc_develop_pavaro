@@ -80,7 +80,6 @@ struct SideSqueezePick {
   bool cutout = false;
   bool lon_departing = false;
   double lon_gap_rate = 0.0;
-  bool capped = false;
 };
 
 bool IsCollisionGate(SideSqueezeGate gate) {
@@ -1038,11 +1037,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " v_close=" << MetricStr(metrics.v_close)
            << " ttc_lat=" << MetricStr(metrics.ttc_lat);
 
-    const RiskSeverity pre_cap = severity;
-    severity = classified_alarm::CapLateralObstacleEvidenceSeverity(
-        severity, obstacle, ego_geometry,
-        frame->ego_model().HasChassis() &&
-            frame->ego_model().Chassis().trailer_jointed);
     raw_hit = true;
     if (!confirmation_.Observe(obstacle.id, required_frames)) {
       continue;
@@ -1068,7 +1062,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     cand.cutout = cutout_scenario;
     cand.lon_departing = lon_departing;
     cand.lon_gap_rate = lon_gap_rate;
-    cand.capped = RiskSeverityPriority(severity) < RiskSeverityPriority(pre_cap);
     if (BetterCandidate(cand, best)) {
       best = cand;
     }
@@ -1123,7 +1116,6 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       near_dbg.has_lon_gap_rate = true;
       near_dbg.lon_gap_rate_mps = best.lon_gap_rate;
     }
-    near_dbg.capped = best.capped;
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::SIDE_SQUEEZE, best.severity, "side_squeeze",

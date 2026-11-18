@@ -56,7 +56,6 @@ struct SideVruPick {
   const char* contact = "-";
   bool lon_departing = false;
   double lon_gap_rate = 0.0;
-  bool capped = false;
 };
 
 const char* GateName(SideVruGate gate) {
@@ -400,11 +399,6 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " ttc_coll=" << MetricStr(metrics.ttc_coll)
            << " lon_gap_rate=" << MetricStr(lon_gap_rate);
 
-    const RiskSeverity post_cap =
-        classified_alarm::CapLateralObstacleEvidenceSeverity(
-            graded, obstacle, ego_geometry,
-            frame->ego_model().HasChassis() &&
-                frame->ego_model().Chassis().trailer_jointed);
     raw_hit = true;
     if (!confirmation_.Observe(obstacle.id, required_frames)) {
       continue;
@@ -414,15 +408,13 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     hit_right = hit_right || right_hr;
 
     SideVruPick cand;
-    cand.severity = post_cap;
+    cand.severity = graded;
     cand.metrics = metrics;
     cand.id = obstacle.id;
     cand.gate = gate;
     cand.contact = (gate == SideVruGate::kColl) ? contact : "-";
     cand.lon_departing = lon_departing;
     cand.lon_gap_rate = lon_gap_rate;
-    cand.capped =
-        RiskSeverityPriority(post_cap) < RiskSeverityPriority(graded);
     if (BetterCandidate(cand, best)) {
       best = cand;
     }
@@ -457,7 +449,6 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       near_dbg.has_lon_gap_rate = true;
       near_dbg.lon_gap_rate_mps = best.lon_gap_rate;
     }
-    near_dbg.capped = best.capped;
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::SIDE_VRU, best.severity, "side_vru",
