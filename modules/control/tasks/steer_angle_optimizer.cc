@@ -481,13 +481,14 @@ bool SteerAngleOptimizer::Execute(const LocalView& local_view,
     is_emergency_braking = true;
   }
   if (is_emergency_braking && 
+      // 只在直道且请求大转角时限制
+      steer_angle * kRadToSteerDeg > 50.0 &&
       std::fabs(cmd->debug().mpc_sl_debug().matched_position_point().path_point().kappa()) < 0.003) {
     is_steer_rate_limit_by_braking = true;
-    // TODO：测试初期限制较为宽松
-    if (std::fabs(steering_desired_diff) < 50.0) {
-      steer_rate_limited_by_speed = 0;
-    } else if (std::fabs(steering_desired_diff) < 100.0) {
-      steer_rate_limited_by_speed = 20.0 / kRadToSteerDeg;
+    if (std::fabs(steering_desired_diff) < 10.0) {
+      steer_rate_limited_by_speed = 10.0 / kRadToSteerDeg;
+    } else if (std::fabs(steering_desired_diff) < 30.0) {
+      steer_rate_limited_by_speed = 30.0 / kRadToSteerDeg;
     } else {
       steer_rate_limited_by_speed = 50.0 / kRadToSteerDeg;
     }
