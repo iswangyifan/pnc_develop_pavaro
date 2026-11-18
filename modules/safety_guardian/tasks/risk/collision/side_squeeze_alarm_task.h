@@ -41,6 +41,9 @@ class SideSqueezeAlarmTask : public Task {
   // Same-ID A (wide-side dwell) pulses once after confirmation; B/C/D/E
   // paths are unaffected.
   std::unordered_set<uint32_t> high_risk_dwell_reported_ids_;
+  // obstacle.id → wall-time until which cut-out tightening still applies
+  // after the raw IsCutoutScenario drops (exit hysteresis).
+  std::unordered_map<uint32_t, double> cutout_hold_until_sec_;
 };
 
 }  // namespace safety_guardian
