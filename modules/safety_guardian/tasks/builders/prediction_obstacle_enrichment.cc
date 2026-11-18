@@ -1291,6 +1291,77 @@ void UpdateHistoryMotionState(
                                        : "unknown";
 }
 
+// Soft history direction used only to referee heading vs (vx,vy). Full fitted
+// gates are not required: endpoint displacement of the ego-frame history is
+// enough to tell which raw direction agrees with recent motion.
+bool HistoryDirectionReferee(const WorldModelObstacle& obstacle,
+                             double* referee_heading) {
+  if (referee_heading == nullptr) return false;
+  if (obstacle.has_fitted_direction &&
+      std::isfinite(obstacle.fitted_heading)) {
+    *referee_heading = obstacle.fitted_heading;
+    return true;
+  }
+  constexpr double kMinRefereeDisplacementM = 0.2;
+  if (obstacle.history_ego_frame.size() < 2) return false;
+  const auto& a = obstacle.history_ego_frame.front();
+  const auto& b = obstacle.history_ego_frame.back();
+  if (!std::isfinite(a.x) || !std::isfinite(a.y) || !std::isfinite(b.x) ||
+      !std::isfinite(b.y))
+    return false;
+  const double dx = b.x - a.x;
+  const double dy = b.y - a.y;
+  if (std::hypot(dx, dy) < kMinRefereeDisplacementM) return false;
+  *referee_heading = std::atan2(dy, dx);
+  return true;
+}
+
+double AbsHeadingDiff(double a, double b) {
+  return std::fabs(geom::NormalizeAngle(a - b));
+}
+
+// Among body heading and native velocity, pick the one closer to history XY.
+// Magnitude stays native. Used for native source and fitted→raw fallback.
+void ApplyHistoryRefereedRawDirection(WorldModelObstacle* obstacle) {
+  const double native_speed =
+      std::hypot(obstacle->native_vx, obstacle->native_vy);
+  auto use_unit = [&](double ux, double uy, const char* source) {
+    if (std::isfinite(native_speed) && native_speed > kEps &&
+        std::isfinite(ux) && std::isfinite(uy) &&
+        std::hypot(ux, uy) > kEps) {
+      const double n = std::hypot(ux, uy);
+      obstacle->vx = native_speed * (ux / n);
+      obstacle->vy = native_speed * (uy / n);
+      obstacle->direction_source = source;
+      return true;
+    }
+    return false;
+  };
+  double referee = 0.0;
+  const bool have_referee = HistoryDirectionReferee(*obstacle, &referee);
+  const bool have_heading = std::isfinite(obstacle->heading);
+  const bool have_velocity = std::isfinite(obstacle->native_vx) &&
+                             std::isfinite(obstacle->native_vy) &&
+                             native_speed > kEps;
+  if (have_referee && have_heading && have_velocity) {
+    const double vel_dir =
+        std::atan2(obstacle->native_vy, obstacle->native_vx);
+    if (AbsHeadingDiff(referee, obstacle->heading) + kEps <
+        AbsHeadingDiff(referee, vel_dir)) {
+      if (use_unit(std::cos(obstacle->heading), std::sin(obstacle->heading),
+                   "heading"))
+        return;
+    }
+  } else if (have_referee && have_heading && !have_velocity) {
+    if (use_unit(std::cos(obstacle->heading), std::sin(obstacle->heading),
+                 "heading"))
+      return;
+  }
+  obstacle->vx = obstacle->native_vx;
+  obstacle->vy = obstacle->native_vy;
+  obstacle->direction_source = "native";
+}
+
 void ApplySelectedObstacleDirection(
     const PredictionObstacleEnrichmentOptions& options,
     WorldModelObstacle* obstacle) {
@@ -1307,25 +1378,20 @@ void ApplySelectedObstacleDirection(
       obstacle->vy = native_speed * (vy / direction_speed);
       obstacle->direction_source = source_name;
     } else {
-      obstacle->vx = obstacle->native_vx;
-      obstacle->vy = obstacle->native_vy;
-      obstacle->direction_source = "native";
+      ApplyHistoryRefereedRawDirection(obstacle);
     }
   };
   switch (options.direction_source) {
     case ObstacleDirectionSource::kNative:
-      obstacle->vx = obstacle->native_vx;
-      obstacle->vy = obstacle->native_vy;
-      obstacle->direction_source = source_name;
+      ApplyHistoryRefereedRawDirection(obstacle);
       break;
     case ObstacleDirectionSource::kFitted:
       if (obstacle->has_fitted_direction) {
         use_direction(std::cos(obstacle->fitted_heading),
                       std::sin(obstacle->fitted_heading));
       } else {
-        obstacle->vx = obstacle->native_vx;
-        obstacle->vy = obstacle->native_vy;
-        obstacle->direction_source = "native";
+        // Fitted gates failed: still let history XY choose heading vs (vx,vy).
+        ApplyHistoryRefereedRawDirection(obstacle);
       }
       break;
     case ObstacleDirectionSource::kKalman:
