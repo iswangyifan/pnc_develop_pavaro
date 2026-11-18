@@ -736,7 +736,7 @@ void TestFittedUnavailableAndLowSpeedHistoryUseCurrentRawVelocity() {
   ExpectNear(obstacle.vy, -1.0, 1.0e-9, "missing-history raw vy");
 
   for (int i = 0; i < 7; ++i) {
-    // Small position jitter leaves the fitted speed below its threshold.
+    // Alternating jitter keeps endpoint displacement below the referee gate.
     obstacle.x = 20.0 + 0.2 * (i % 2);
     const double raw_vx = 3.0 + 0.1 * i;
     const double raw_vy = -1.0 - 0.1 * i;
@@ -747,7 +747,7 @@ void TestFittedUnavailableAndLowSpeedHistoryUseCurrentRawVelocity() {
                              nullptr, &history);
     ExpectTrue(!obstacle.has_fitted_direction &&
                    obstacle.direction_source == "native",
-               "short or low-speed history selects native source");
+               "short or low-speed history without usable referee stays native");
     ExpectNear(obstacle.vx, raw_vx, 1.0e-9,
                "fallback takes the current sample raw vx");
     ExpectNear(obstacle.vy, raw_vy, 1.0e-9,
@@ -755,6 +755,42 @@ void TestFittedUnavailableAndLowSpeedHistoryUseCurrentRawVelocity() {
   }
   ExpectTrue(obstacle.history_motion_valid,
              "low-speed noisy history remains valid evidence without a residual gate");
+}
+
+// Frame-568 style: fitted gates fail, but short XY history agrees with body
+// heading more than skewed (vx,vy). Raw-direction fallback must pick heading.
+void TestHistoryRefereesHeadingOverSkewedVelocity() {
+  ObstacleHistoryBuffer history;
+  ObstacleAccelFilterState filter;
+  PredictionObstacleEnrichmentOptions options;
+  options.direction_source = ObstacleDirectionSource::kFitted;
+  options.fitted_min_points = 4;
+  options.fitted_min_speed_mps = 1.0;
+  auto ego = MakeEgo();
+  ego.speed_mps = 0.0;
+  auto obstacle = MakeBoxObstacle(8716, 17.2, -3.6, 3.0, 1.1);
+  obstacle.heading = 3.132488;  // ~179.5 deg, oncoming
+  // Two samples (~0.52 m) along heading — below fitted_min_points.
+  for (int i = 0; i < 2; ++i) {
+    const double t = 0.05 * i;
+    obstacle.x = 17.2 - 0.52 * (i == 0 ? 0.0 : 1.0);
+    obstacle.y = -3.6;
+    // Skewed velocity (~167 deg) vs body heading (~179.5 deg).
+    obstacle.vx = -5.221322;
+    obstacle.vy = 1.222066;
+    EnrichPredictionObstacle(ego, 0.0, t, MakeStraightPath(0.0), nullptr,
+                             options, &filter, nullptr, &obstacle, nullptr,
+                             &history);
+  }
+  ExpectTrue(!obstacle.has_fitted_direction,
+             "two-point history must not satisfy fitted_min_points");
+  ExpectTrue(obstacle.direction_source == "heading",
+             "history referee prefers body heading over skewed velocity");
+  const double speed = std::hypot(-5.221322, 1.222066);
+  ExpectNear(obstacle.vx, speed * std::cos(obstacle.heading), 1.0e-6,
+             "selected vx follows heading with native speed");
+  ExpectNear(obstacle.vy, speed * std::sin(obstacle.heading), 1.0e-6,
+             "selected vy follows heading with native speed");
 }
 
 void TestDimensionQualityGateRejectsFitAndKeepsRawVelocity() {
@@ -780,10 +816,13 @@ void TestDimensionQualityGateRejectsFitAndKeepsRawVelocity() {
                  !obstacle.history_motion_valid &&
                  !obstacle.has_fitted_direction && obstacle.history_is_static,
              "changing width invalidates fit and retains confirmed static");
-  ExpectTrue(obstacle.direction_source == "native",
-             "dimension failure selects raw velocity");
-  ExpectNear(obstacle.vx, 3.0, 1.0e-9, "dimension failure raw vx");
-  ExpectNear(obstacle.vy, -0.4, 1.0e-9, "dimension failure raw vy");
+  // Fit is rejected, but XY still moves along heading=0; referee prefers heading
+  // over the skewed raw (vx,vy).
+  ExpectTrue(obstacle.direction_source == "heading",
+             "dimension failure still referees heading vs raw velocity");
+  const double speed = std::hypot(3.0, -0.4);
+  ExpectNear(obstacle.vx, speed, 1.0e-6, "dimension failure heading vx");
+  ExpectNear(obstacle.vy, 0.0, 1.0e-6, "dimension failure heading vy");
 }
 
 void TestHistoryExcursionCannotLookStaticByReturningToStart() {
@@ -1074,6 +1113,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestFrame567HistoryUsesAllSamples();
   deepway::safety_guardian::
       TestFittedUnavailableAndLowSpeedHistoryUseCurrentRawVelocity();
+  deepway::safety_guardian::TestHistoryRefereesHeadingOverSkewedVelocity();
   deepway::safety_guardian::TestHistoryExcursionCannotLookStaticByReturningToStart();
   deepway::safety_guardian::TestHistorySamplingDedupRollbackAndInvalidTime();
   deepway::safety_guardian::TestDimensionQualityGateRejectsFitAndKeepsRawVelocity();
