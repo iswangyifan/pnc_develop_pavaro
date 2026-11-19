@@ -29,6 +29,10 @@ double FrontDistanceAlongHeading(const pnc::Box2d& box1, const pnc::Box2d& box2)
 // tolerance).
 bool IsObstacleInFront(const pnc::Box2d& box1, const pnc::Box2d& box2, double tolerance = 0.0);
 
+// Same lateral test as IsObstacleInFront, but box2 only needs to reach ahead of box1's centre instead of its
+// front edge: any part of box2 beyond the centre line counts as front.
+bool IsObstacleInFrontOfCenter(const pnc::Box2d& box1, const pnc::Box2d& box2, double tolerance = 0.0);
+
 // Whether any part of box2 is longitudinally ahead of box1's front edge along box1's heading, ignoring lateral
 // position.
 bool IsObstacleAhead(const pnc::Box2d& box1, const pnc::Box2d& box2);

@@ -131,9 +131,39 @@ bool IsObstacleInFront(const pnc::Box2d& box1, const pnc::Box2d& box2, double to
 
   bool lateral_overlap = min_lat < half_width + tolerance;
   // Straddle check: corners on both sides beyond half_width → overlap.
-  if (!lateral_overlap && max_lat_signed > half_width && min_lat_signed < -half_width) { lateral_overlap = true; }
+  if (!lateral_overlap && max_lat_signed > half_width + tolerance && min_lat_signed < -half_width - tolerance) { lateral_overlap = true; }
 
   return lateral_overlap && max_lon > half_length;
+}
+
+bool IsObstacleInFrontOfCenter(const pnc::Box2d& box1, const pnc::Box2d& box2, double tolerance) {
+  const double heading = box1.heading();
+  const pnc::Vec2d dir(std::cos(heading), std::sin(heading));
+  const pnc::Vec2d lat_dir(-std::sin(heading), std::cos(heading));
+  const pnc::Vec2d center = box1.center();
+  const double half_width = box1.width() * 0.5;
+  const auto& corners2 = box2.corners();
+
+  double min_lat = std::numeric_limits<double>::infinity();
+  double max_lon = -std::numeric_limits<double>::infinity();
+  double max_lat_signed = -std::numeric_limits<double>::infinity();
+  double min_lat_signed = std::numeric_limits<double>::infinity();
+  for (const auto& corner : corners2) {
+    const pnc::Vec2d v = corner - center;
+    const double lat_signed = v.x() * lat_dir.x() + v.y() * lat_dir.y();
+    const double lat = std::fabs(lat_signed);
+    const double lon = v.x() * dir.x() + v.y() * dir.y();
+    min_lat = std::min(min_lat, lat);
+    max_lon = std::max(max_lon, lon);
+    max_lat_signed = std::max(max_lat_signed, lat_signed);
+    min_lat_signed = std::min(min_lat_signed, lat_signed);
+  }
+
+  bool lateral_overlap = min_lat < half_width + tolerance;
+  // Straddle check: corners on both sides beyond half_width → overlap.
+  if (!lateral_overlap && max_lat_signed > half_width + tolerance && min_lat_signed < -half_width - tolerance) { lateral_overlap = true; }
+
+  return lateral_overlap && max_lon > 0.0;
 }
 
 // Check if box2 is longitudinally ahead of box1 along box1's heading direction, ignoring lateral position.
