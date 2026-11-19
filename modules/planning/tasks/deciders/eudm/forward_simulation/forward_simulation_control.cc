@@ -134,13 +134,14 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
         ? LeadVehicle::Instance()->obstacle_ptr()->id() : std::string();
     const bool second_is_lead = second_leading != nullptr && !second_leading->first.empty() &&
                                 second_leading->first == platoon_lead_id;
+    // 主目标是否是领航车：次近通道的参数选择与下面的领航车贴边兜底共用。
+    const bool primary_is_lead = !leading_id.empty() && leading_id == platoon_lead_id;
     if (second_leading != nullptr && !second_leading->first.empty() &&
         second_leading->first != leading_id &&
         (second_leading->second(1) < leading_state(1) || second_is_lead)) {
       const LonState& second_state = second_leading->second;
       CACCParameters second_cacc_params = cacc_params;
       second_cacc_params.desired_velocity = std::min(idm_params.desired_velocity(), second_state(1));
-      const bool primary_is_lead = !leading_id.empty() && leading_id == platoon_lead_id;
       // 主目标是领航车、次近是社车：放宽次近 CACC 的位置误差下限（-15 -> -30 m），让远处的次近社车不
       // 拖住取 min 后的自车收间隙/跟领航请求。
       if (!second_is_lead && primary_is_lead) {
@@ -227,6 +228,35 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
     } else { braking_comfort_ = false; }
     // 若 pedestrian_ahead_ 置位（该 future 前方有行人），禁止加速
     if (pedestrian_ahead_ && desired_acc > 0.0) { desired_acc = 0.0; }
+    // 领航车跟得过近（纵向距离 < 3 m）时，用只含位置项的 P 控制器兜底减速，避免编队间距被持续压缩。
+    // kp 随间距插值：3 m 处 0.3，1 m 处 0.4（越近越狠），1 m 以内维持 0.4。
+    const LonState* platoon_lead_state = nullptr;
+    double platoon_lead_s_desired = 0.0;
+    if (primary_is_lead) {
+      platoon_lead_state = &leading_state;
+      platoon_lead_s_desired = s_desired;
+    } else if (second_is_lead) {
+      platoon_lead_state = &second_leading->second;
+      // 与次近通道同口径：编队时距 + 编队最小安全距离，不叠加加塞自适应因子。
+      platoon_lead_s_desired = PlatoonInstruction::Instance()->command().min_safe_following_distance() +
+                               std::fmax(0.0, v * PlatoonInstruction::Instance()->command().time_headway());
+    }
+    if (platoon_lead_state != nullptr && (*platoon_lead_state)(0) < 3.0) {
+      constexpr double kFarGap = 3.0;   // kp = 0.3
+      constexpr double kNearGap = 1.0;  // kp = 0.4
+      const double lead_gap = (*platoon_lead_state)(0);
+      const double closeness =
+          std::min(std::max((kFarGap - lead_gap) / (kFarGap - kNearGap), 0.0), 1.0);
+      const double kp = 0.3 + 0.1 * closeness;
+      const double p_acc = kp * (lead_gap - platoon_lead_s_desired);
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] LEAD_GAP_FALLBACK src=" << (primary_is_lead ? "primary" : "second")
+              << " id=" << (primary_is_lead ? leading_id : second_leading->first) << " gap=" << lead_gap
+              << " s_desired=" << platoon_lead_s_desired << " kp=" << kp << " p_acc=" << p_acc
+              << " acc_before=" << desired_acc;
+      }
+      desired_acc = std::min(desired_acc, p_acc);
+    }
   } else if (is_rear) {
     CACCController cacc;
     CACCParameters cacc_params;
