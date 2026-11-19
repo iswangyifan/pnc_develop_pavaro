@@ -94,9 +94,12 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       injector_ != nullptr && injector_->internal() != nullptr
           ? injector_->internal()->config()
           : default_root;
+  bool allow_non_primary_imminent_control = false;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.front_vehicle_collision;
+    allow_non_primary_imminent_control =
+        root.classified_risk.allow_non_primary_imminent_control;
     ego_front_offset_m = root.ego_geometry.ego_front_offset_m;
     safety_dist_speed_kph = &root.lon_brake.safety_dist_speed_kph;
     safety_dist_m = &root.lon_brake.safety_dist_m;
@@ -179,11 +182,11 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
                                root_config, config, grade_params);
     if (assessment.in_corridor || assessment.in_crossing ||
         (assessment.front_contact && assessment.collision_ttc_ok) ||
-        assessment.inside_ds) {
+        assessment.corridor_ds) {
       ++region_n;
     }
     if (assessment.rear_origin || assessment.side_origin) {
-      if (assessment.front_contact || assessment.inside_ds) {
+      if (assessment.front_contact || assessment.corridor_ds) {
         skipped_rear_n += assessment.rear_origin ? 1 : 0;
         skipped_side_n += assessment.side_origin ? 1 : 0;
       }
@@ -216,7 +219,9 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
            << " driving_hit=" << Yn(assessment.driving_hit)
            << " crossing_hit=" << Yn(assessment.crossing_hit)
            << " overlap_hit=" << Yn(assessment.overlap_hit)
-           << " inside_ds=" << Yn(assessment.inside_ds)
+           << " corridor_ds=" << Yn(assessment.corridor_ds)
+           << " corridor_req=" << Yn(assessment.corridor_required_decel)
+           << " crossing_req=" << Yn(assessment.crossing_required_decel)
            << " corridor_lead_ok=" << Yn(assessment.corridor_lead_ok)
            << " crossing_lead_ok=" << Yn(assessment.crossing_lead_ok)
            << " gate=" << assessment.gate << " hit=" << Yn(assessment.hit);
@@ -232,6 +237,10 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
               << "/" << required_frames;
         severity = RiskSeverity::WARNING;
       }
+      // Cap before ranking so non-primary / OCC-only IMM cannot beat a
+      // primary IMM candidate (Append still Cap's again idempotently).
+      severity = classified_alarm::CapObstacleEvidenceSeverity(
+          severity, &obstacle, allow_non_primary_imminent_control);
       if (confirmed) {
         confirmed_targets.push_back(
             {&obstacle, severity, assessment.req_decel_mps2});
@@ -258,7 +267,8 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
       classified_alarm::AppendClassifiedEvidenceWithSeverity(
           &frame->mutable_safety_codriver_model()->risk_ledger,
           RiskType::FRONT_VEHICLE, severity, "front_vehicle_collision",
-          RiskDirection::FRONT, false, false, true, obstacle, &ego, req_decel);
+          RiskDirection::FRONT, false, false, true, obstacle, &ego, req_decel,
+          0.0, nullptr, allow_non_primary_imminent_control);
     };
     // Preserve the representative alarm first, but retain every confirmed
     // target so response aggregation cannot lose a stronger brake request.

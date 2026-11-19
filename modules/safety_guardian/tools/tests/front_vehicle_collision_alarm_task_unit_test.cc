@@ -319,7 +319,7 @@ void TestTtcAndDecelRaisesImminent() {
              "FRONT collision fills finite d_rss_m");
 }
 
-void TestNonPrimaryDebugObstacleKeepsFrontGrade() {
+void TestNonPrimaryDebugObstacleFrontCappedToWarning() {
   for (const uint32_t debug_flag : {0u, 2u}) {
     FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
     Frame frame = MakeFrame();
@@ -342,12 +342,42 @@ void TestNonPrimaryDebugObstacleKeepsFrontGrade() {
     const auto* evidence =
         FindClassified(frame, RiskType::FRONT_VEHICLE);
     ExpectTrue(evidence != nullptr &&
-                   evidence->severity == RiskSeverity::IMMINENT,
-               "is_debug_obstacle 0/2 keeps Grade IMMINENT");
+                   evidence->severity == RiskSeverity::WARNING,
+               "is_debug_obstacle 0/2 capped to WARNING by default");
   }
 }
 
-void TestOccOnlyFusionKeepsFrontGrade() {
+void TestNonPrimaryDebugObstacleKeepsFrontGradeWhenAllowed() {
+  for (const uint32_t debug_flag : {0u, 2u}) {
+    auto config = MakeConfig();
+    config.classified_risk.allow_non_primary_imminent_control = true;
+    FrontVehicleCollisionAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    auto obstacle = MakeVehicle(310 + debug_flag);
+    obstacle.region.front_driving_area = true;
+    obstacle.is_static = true;
+    obstacle.ttc_sec = 25.0;
+    obstacle.sl_coordinate.SL_s = 20.0;
+    obstacle.sl_coordinate.SL_l = 0.0;
+    obstacle.sl_coordinate.SL_l_dot = 0.0;
+    obstacle.vel_x_rel = -18.0;
+    obstacle.vx = 0.0;
+    obstacle.vy = 0.0;
+    obstacle.is_debug_obstacle = debug_flag;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.2);
+    AddProcessedRaw(&frame, obstacle);
+
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "non-primary debug front execute with switch");
+    const auto* evidence =
+        FindClassified(frame, RiskType::FRONT_VEHICLE);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::IMMINENT,
+               "switch allows is_debug 0/2 Grade IMMINENT");
+  }
+}
+
+void TestOccOnlyFusionFrontCappedToWarning() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(308);
@@ -366,8 +396,34 @@ void TestOccOnlyFusionKeepsFrontGrade() {
 
   ExpectTrue(RunTimes(&task, &frame, 3), "occ-only fusion front execute");
   const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "fusion_state==8 capped to WARNING by default");
+}
+
+void TestOccOnlyFusionKeepsFrontGradeWhenAllowed() {
+  auto config = MakeConfig();
+  config.classified_risk.allow_non_primary_imminent_control = true;
+  FrontVehicleCollisionAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(309);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.sl_coordinate.SL_l = 0.0;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  obstacle.vel_x_rel = -18.0;
+  obstacle.vx = 0.0;
+  obstacle.vy = 0.0;
+  obstacle.fusion_state = 8;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.2);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3),
+             "occ-only fusion front execute with switch");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-             "fusion_state==8 keeps Grade IMMINENT");
+             "switch allows fusion_state==8 Grade IMMINENT");
 }
 
 void TestHardBrakeNeedsProximityGate() {
@@ -2227,8 +2283,10 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestCrossingCollisionTtcLatches();
   deepway::safety_guardian::TestCollisionTtcJustAboveImminentStaysWarning();
   deepway::safety_guardian::TestTtcAndDecelRaisesImminent();
-  deepway::safety_guardian::TestNonPrimaryDebugObstacleKeepsFrontGrade();
-  deepway::safety_guardian::TestOccOnlyFusionKeepsFrontGrade();
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleFrontCappedToWarning();
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleKeepsFrontGradeWhenAllowed();
+  deepway::safety_guardian::TestOccOnlyFusionFrontCappedToWarning();
+  deepway::safety_guardian::TestOccOnlyFusionKeepsFrontGradeWhenAllowed();
   deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
   deepway::safety_guardian::TestHardBrakeWithDistanceGate();
   deepway::safety_guardian::TestHardBrakeNeedsClosing();

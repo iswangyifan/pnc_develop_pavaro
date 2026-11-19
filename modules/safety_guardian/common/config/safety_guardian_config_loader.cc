@@ -2042,6 +2042,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                      error_message);
   }
 
+  if (key == "classified_risk.allow_non_primary_imminent_control") {
+    return ApplyBool(key, value,
+                     &config->classified_risk.allow_non_primary_imminent_control,
+                     line_num, error_message);
+  }
+
   auto &front_vehicle =
       config->classified_risk.front_vehicle_collision;
   if (key == "classified_risk.front_vehicle_collision.enabled") {
@@ -2428,9 +2434,9 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &wrong_way.upgrade_enabled, line_num,
                      error_message);
   }
+  // Removed: upgrade no longer caps target speed. Ignore older conf keys.
   if (key == "classified_risk.wrong_way_vehicle.upgrade_max_speed_mps") {
-    return ApplyDouble(key, value, &wrong_way.upgrade_max_speed_mps, line_num,
-                       error_message);
+    return true;
   }
   if (key == "classified_risk.wrong_way_vehicle.min_ego_speed_mps") {
     return ApplyDouble(key, value, &wrong_way.min_ego_speed_mps, line_num,
@@ -2456,9 +2462,15 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &wrong_way.imminent_ttc_sec, line_num,
                        error_message);
   }
+  if (key ==
+      "classified_risk.wrong_way_vehicle.min_imminent_overlap_ratio") {
+    return ApplyDouble(key, value, &wrong_way.min_imminent_overlap_ratio,
+                       line_num, error_message);
+  }
+  // Removed: wrong-way WARNING already requires body-overlap; soft_near never
+  // arms. Accept and ignore so older conf files still load.
   if (key == "classified_risk.wrong_way_vehicle.hard_brake_distance_m") {
-    return ApplyDouble(key, value, &wrong_way.hard_brake_distance_m, line_num,
-                       error_message);
+    return true;
   }
   if (key == "classified_risk.wrong_way_vehicle.consecutive_frames") {
     return ApplySize(key, value, &wrong_way.consecutive_frames, line_num,

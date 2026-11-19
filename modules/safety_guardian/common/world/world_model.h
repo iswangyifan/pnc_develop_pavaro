@@ -379,7 +379,9 @@ struct WorldModelObstacle {
   uint32_t message_source = 0;
   // EmObstacle.is_debug_obstacle: 0=reserve, 1=主功能目标, 2=被过滤目标.
   // is_debug==2 is not dropped by itself; it is dropped with fusion 0 or 2.
-  // Classified severity no longer demotes non-primary / OCC-only IMM.
+  // Ledger ≥IMMINENT defaults to ==1 and fusion_state!=8 (OCC-only); 0, 2,
+  // and fusion_state==8 are capped to WARNING unless
+  // classified_risk.allow_non_primary_imminent_control is true.
   uint32_t is_debug_obstacle = 0;
   bool is_virtual = false;
   bool has_measurement_timestamp = false;

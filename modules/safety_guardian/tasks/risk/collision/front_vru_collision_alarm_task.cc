@@ -232,9 +232,12 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       injector_ != nullptr && injector_->internal() != nullptr
           ? injector_->internal()->config()
           : default_root;
+  bool allow_non_primary_imminent_control = false;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.front_vru_collision;
+    allow_non_primary_imminent_control =
+        root.classified_risk.allow_non_primary_imminent_control;
     ego_front_offset_m = root.ego_geometry.ego_front_offset_m;
     lead_bound_margin_m = root.ego_region_map.front_driving_lead_bound_margin_m;
     safety_dist_speed_kph = &root.lon_brake.safety_dist_speed_kph;
@@ -308,7 +311,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         PassesCollisionTtc(obstacle, config.ttc_sec);
     // Near-distance brake entry: gap < d_s only counts inside the driving
     // corridor (same product intent as the removed fixed 2 m corridor near).
-    const bool inside_ds =
+    const bool corridor_ds =
         in_corridor &&
         classified_alarm::BumperGapInsideSafetyDist(
             obstacle, ego, ego_front_offset_m, grade_params,
@@ -317,23 +320,23 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         classified_alarm::HasIndependentForwardDecelRisk(
             obstacle, ego, ego_front_offset_m, grade_params);
     if (in_corridor || in_crossing || (front_contact && collision_ttc_ok) ||
-        inside_ds) {
+        corridor_ds) {
       ++region_n;
     }
     if (!in_corridor && !in_crossing) {
       if (CurrentlyRearOrigin(obstacle)) {
-        if (front_contact || inside_ds) {
+        if (front_contact || corridor_ds) {
           ++skipped_rear_n;
         }
         continue;
       }
       if (CurrentlySideOrigin(obstacle)) {
-        if (front_contact || inside_ds) {
+        if (front_contact || corridor_ds) {
           ++skipped_side_n;
         }
         continue;
       }
-      if (!(front_contact && collision_ttc_ok) && !inside_ds) {
+      if (!(front_contact && collision_ttc_ok) && !corridor_ds) {
         continue;
       }
     }
@@ -357,25 +360,29 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         in_crossing && EvaluateCrossing(obstacle, config) && crossing_lead_ok;
     const bool overlap_hit =
         !in_corridor && !in_crossing && collision_ttc_ok && corridor_lead_ok;
-    const bool decel_hit =
-        (in_corridor || (in_crossing && collision_ttc_ok)) &&
-        independent_decel &&
-        (!enforce_lead_bound ||
-         classified_alarm::CurrentForwardTargetWithinLeadRear(
-             obstacle, ego, frame->input_snapshot(), ego_path,
-             lead_bound_margin_m));
-    const bool hit =
-        driving_hit || crossing_hit || overlap_hit || inside_ds || decel_hit;
+    const bool decel_lead_ok =
+        !enforce_lead_bound ||
+        classified_alarm::CurrentForwardTargetWithinLeadRear(
+            obstacle, ego, frame->input_snapshot(), ego_path,
+            lead_bound_margin_m);
+    const bool corridor_required_decel =
+        in_corridor && independent_decel && decel_lead_ok;
+    const bool crossing_required_decel =
+        in_crossing && collision_ttc_ok && independent_decel && decel_lead_ok;
+    const bool hit = driving_hit || crossing_hit || overlap_hit || corridor_ds ||
+                     corridor_required_decel || crossing_required_decel;
 
     const char* gate = "none";
-    if (inside_ds) {
-      gate = "inside_ds";
-    } else if (decel_hit) {
-      gate = "required_decel";
+    if (corridor_ds) {
+      gate = "corridor_ds";
     } else if (driving_hit) {
       gate = "corridor_coll_ttc";
+    } else if (corridor_required_decel) {
+      gate = "corridor_required_decel";
     } else if (crossing_hit) {
       gate = "crossing_coll_ttc";
+    } else if (crossing_required_decel) {
+      gate = "crossing_required_decel";
     } else if (overlap_hit) {
       gate = "overlap_coll_ttc";
     } else if (!corridor_lead_ok) {
@@ -410,7 +417,9 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
           << " driving_hit=" << Yn(driving_hit)
           << " crossing_hit=" << Yn(crossing_hit)
           << " overlap_hit=" << Yn(overlap_hit)
-          << " inside_ds=" << Yn(inside_ds)
+          << " corridor_ds=" << Yn(corridor_ds)
+          << " corridor_req=" << Yn(corridor_required_decel)
+          << " crossing_req=" << Yn(crossing_required_decel)
           << " corridor_lead_ok=" << Yn(corridor_lead_ok)
           << " crossing_lead_ok=" << Yn(crossing_lead_ok)
           << " gate=" << gate << " hit=" << Yn(hit);
@@ -464,7 +473,8 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
             ? std::nullopt
             : classified_alarm::OptionalRequiredEgoDecel(
                   *hit_obs, ego, ego_front_offset_m, &grade_params),
-        ego_front_offset_m, hit_obs == nullptr ? nullptr : &grade_params);
+        ego_front_offset_m, hit_obs == nullptr ? nullptr : &grade_params,
+        allow_non_primary_imminent_control);
   }
   {
     std::ostringstream info;

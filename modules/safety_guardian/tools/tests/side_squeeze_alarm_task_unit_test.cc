@@ -279,25 +279,33 @@ void TestWarningGapRequiresHighRisk() {
              "gap 0.5m upgrades to IMMINENT even without closing");
 }
 
-void TestNonPrimaryDebugObstacleCanReachImminent() {
+WorldModelObstacle MakeNonPrimarySqueezeImminentObstacle(uint32_t id,
+                                                         uint32_t debug_flag) {
+  // Same gap geometry as the primary "gap 0.5m → IMMINENT" fixture so Cap is
+  // actually exercised (length=4.0 can keep ContourGap above the IMM band).
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.length = 0.01;
+  obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.8;
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.x = 5.0;
+  obstacle.vel_y_rel = 0.0;
+  obstacle.is_debug_obstacle = debug_flag;
+  return obstacle;
+}
+
+void TestNonPrimaryDebugObstacleCappedToWarning() {
   for (const uint32_t debug_flag : {0u, 2u}) {
     SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
     Frame frame = MakeFrame();
-    WorldModelObstacle obstacle;
-    obstacle.id = 540 + debug_flag;
-    obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-    obstacle.width = 2.0;
-    obstacle.length = 4.0;
-    obstacle.region.ego_left_area = true;
-    obstacle.region.ego_left_high_risk_area = true;
-    obstacle.sl_coordinate.SL_s = 5.0;
-    obstacle.sl_coordinate.SL_l = 2.8;
-    // Physical box required for CurrentOverlapGap; keep non-primary debug flag.
-    obstacle.y = obstacle.sl_coordinate.SL_l;
-    obstacle.x = 5.0;
-    obstacle.vel_y_rel = 0.0;
-    obstacle.is_debug_obstacle = debug_flag;
-    AddProcessedRaw(&frame, obstacle);
+    AddProcessedRaw(&frame,
+                    MakeNonPrimarySqueezeImminentObstacle(540 + debug_flag,
+                                                          debug_flag));
 
     ExpectTrue(RunTimes(&task, &frame, 3),
                "non-primary debug squeeze execute");
@@ -305,12 +313,31 @@ void TestNonPrimaryDebugObstacleCanReachImminent() {
                "is_debug_obstacle 0/2 still latches classified warning");
     const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
     ExpectTrue(evidence != nullptr &&
-                   evidence->severity == RiskSeverity::IMMINENT,
-               "is_debug_obstacle 0/2 no longer demotes D-IMM");
+                   evidence->severity == RiskSeverity::WARNING,
+               "is_debug_obstacle 0/2 capped to WARNING by default");
   }
 }
 
-void TestOccOnlyFusionCanReachImminent() {
+void TestNonPrimaryDebugObstacleCanReachImminentWhenAllowed() {
+  for (const uint32_t debug_flag : {0u, 2u}) {
+    auto config = MakeConfig();
+    config.classified_risk.allow_non_primary_imminent_control = true;
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    AddProcessedRaw(&frame,
+                    MakeNonPrimarySqueezeImminentObstacle(550 + debug_flag,
+                                                          debug_flag));
+
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "non-primary debug squeeze execute with switch");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::IMMINENT,
+               "switch allows is_debug 0/2 IMMINENT");
+  }
+}
+
+void TestOccOnlyFusionCappedToWarning() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
@@ -331,8 +358,34 @@ void TestOccOnlyFusionCanReachImminent() {
   ExpectTrue(AlarmActive(frame),
              "fusion_state==8 still latches classified warning");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "fusion_state==8 capped to WARNING by default");
+}
+
+void TestOccOnlyFusionCanReachImminentWhenAllowed() {
+  auto config = MakeConfig();
+  config.classified_risk.allow_non_primary_imminent_control = true;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 548;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.8;
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.x = 5.0;
+  obstacle.vel_y_rel = 0.0;
+  obstacle.fusion_state = 8;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3),
+             "occ-only fusion squeeze execute with switch");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-             "fusion_state==8 no longer demotes D-IMM");
+             "switch allows fusion_state==8 IMMINENT");
 }
 
 void TestOccPlusCameraFusionCanReachImminent() {
@@ -2478,8 +2531,10 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestSoftTtcWarningRequiresSideArea();
   deepway::safety_guardian::TestSoftTtcWithoutSideAreaIgnored();
   deepway::safety_guardian::TestWarningGapRequiresHighRisk();
-  deepway::safety_guardian::TestNonPrimaryDebugObstacleCanReachImminent();
-  deepway::safety_guardian::TestOccOnlyFusionCanReachImminent();
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleCappedToWarning();
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleCanReachImminentWhenAllowed();
+  deepway::safety_guardian::TestOccOnlyFusionCappedToWarning();
+  deepway::safety_guardian::TestOccOnlyFusionCanReachImminentWhenAllowed();
   deepway::safety_guardian::TestOccPlusCameraFusionCanReachImminent();
   deepway::safety_guardian::TestWarningGapSlowDepartingStillLatches();
   deepway::safety_guardian::TestWarningGapFleeingDoesNotLatch();

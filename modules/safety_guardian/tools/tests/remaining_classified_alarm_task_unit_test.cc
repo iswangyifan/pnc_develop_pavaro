@@ -69,7 +69,6 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.wrong_way_vehicle.min_speed_mps = 1.0;
   config.classified_risk.wrong_way_vehicle.ttc_sec = 3.0;
   config.classified_risk.wrong_way_vehicle.hard_brake_decel_mps2 = 3.0;
-  config.classified_risk.wrong_way_vehicle.hard_brake_distance_m = 40.0;
   config.classified_risk.wrong_way_vehicle.consecutive_frames = 3;
   config.lon_brake.decel_gain = 1.0;
   return config;
@@ -206,6 +205,38 @@ void SetBodyCollision(WorldModelObstacle* obstacle,
   obstacle->collision_info.contact_region = region;
   obstacle->collision_info.ttc_sec = ttc_sec;
   obstacle->collision_info.contact_body = "TRACTOR";
+}
+
+// Straight ego predicted time trajectory along +x for wrong-way coverage.
+void SetEgoPredictedStraight(Frame* frame, double horizon_sec = 3.0,
+                             double speed_mps = 10.0) {
+  auto* traj = &frame->mutable_ego_model()->ego_predicted_trajectory;
+  traj->Clear();
+  traj->trajectory_valid = true;
+  traj->path_valid = true;
+  traj->horizon_sec = horizon_sec;
+  traj->sample_dt_sec = 0.5;
+  for (double t = 0.0; t <= horizon_sec + 1.0e-6; t += 0.5) {
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = t;
+    sample.path_s = speed_mps * t;
+    sample.x = sample.path_s;
+    sample.y = 0.0;
+    sample.theta = 0.0;
+    sample.v = speed_mps;
+    traj->trajectory_samples.push_back(sample);
+  }
+}
+
+// Opposite vehicle current box. With ego heading 0 @ (s,0) and obs heading π,
+// half_y = width/2. center_y = y → overlap = intersection with ±ego_half_width.
+void PlaceOncomingCurrentBox(WorldModelObstacle* obstacle, double y_m,
+                             double width_m = 2.0, double length_m = 5.0,
+                             double x_m = 20.0) {
+  obstacle->x = x_m;
+  obstacle->y = y_m;
+  obstacle->width = width_m;
+  obstacle->length = length_m;
 }
 
 template <typename TaskT>
@@ -1176,6 +1207,7 @@ void TestRearFastApproachingIgnoresRearBodyCollision() {
 void TestWrongWayVehicleLatches() {
   WrongWayVehicleAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
+  SetEgoPredictedStraight(&frame);
   auto obstacle = MakeVehicle(111);
   obstacle.region.front_driving_area = true;
   obstacle.is_static = false;
@@ -1184,6 +1216,8 @@ void TestWrongWayVehicleLatches() {
   obstacle.sl_coordinate.SL_l = 0.0;
   obstacle.sl_coordinate.SL_l_dot = 0.0;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 2.0);
+  // y=0, width=2 → overlap 2.0 / 2.6 ≈ 77% ≥ 20%.
+  PlaceOncomingCurrentBox(&obstacle, 0.0);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "wrong-way execute 2");
@@ -1224,63 +1258,87 @@ void TestWrongWayUpgradeDisabledKeepsWarning() {
   }
 }
 
-void TestWrongWayUpgradeSpeedBoundary() {
+void TestWrongWayImminentRequiresFrontDrivingAreaAndCoverage() {
   auto config = MakeConfig();
   config.classified_risk.wrong_way_vehicle.upgrade_enabled = true;
-  config.classified_risk.wrong_way_vehicle.upgrade_max_speed_mps = 2.0;
-  config.platoon_safety.observer_emergency_confirm_enabled = true;
-  for (double speed : {1.0, 1.41, 1.999, 2.0, 2.001, 8.0}) {
-    auto injector = MakeInjector(config);
-    WrongWayVehicleAlarmTask task(injector);
+  config.classified_risk.wrong_way_vehicle.min_imminent_overlap_ratio = 0.20;
+  config.ego_geometry.ego_half_width_m = 1.3;  // width 2.6 → 20% = 0.52 m
+
+  {
+    WrongWayVehicleAlarmTask task(MakeInjector(config));
     Frame frame = MakeFrame();
+    SetEgoPredictedStraight(&frame);
     auto obstacle = MakeVehicle(28983);
+    obstacle.tracking_times = 10;
+    obstacle.region.front_driving_area = false;
+    obstacle.heading = M_PI;
+    obstacle.vx = -8.0;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.5);
+    PlaceOncomingCurrentBox(&obstacle, 0.0);  // high coverage, still WARN
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3), "front-contact-only wrong-way");
+    const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "FRONT/FL/FR without front_driving_area stays WARNING");
+    ExpectTrue(frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
+               "front-contact-only still latches HMI");
+  }
+  {
+    WrongWayVehicleAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoPredictedStraight(&frame);
+    auto obstacle = MakeVehicle(28984);
     obstacle.tracking_times = 10;
     obstacle.region.front_driving_area = true;
     obstacle.heading = M_PI;
-    obstacle.vx = -speed;
-    obstacle.vy = 0.0;
+    obstacle.vx = -8.0;
     SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.5);
+    // y=2.0, width=2 → overlap 0.3 / 2.6 ≈ 0.115 < 0.20
+    PlaceOncomingCurrentBox(&obstacle, 2.0);
     AddProcessed(&frame, obstacle);
-    ExpectTrue(RunTimes(&task, &frame, 3), "speed-limited wrong-way execute");
-    const RiskSeverity expected = speed < 2.0 ? RiskSeverity::IMMINENT
-                                            : RiskSeverity::WARNING;
+    ExpectTrue(RunTimes(&task, &frame, 3), "low-coverage wrong-way");
     const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
-    ExpectTrue(evidence != nullptr && evidence->severity == expected,
-               "wrong-way upgrade uses strict target speed upper bound");
-    ExpectTrue(frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
-               "speed limit preserves wrong-way alarm");
-    if (evidence == nullptr) {
-      continue;
-    }
-
-    // Force observer confirmation to exercise its independent upgrade path.
-    InputSnapshot input;
-    input.chassis_snapshot.mutable_vehicle_body_info()
-        ->set_emergency_light_signal(true);
-    Frame observer_frame = MakeFrame(input);
-    AddProcessed(&observer_frame, obstacle);
-    RiskEvidence warning = *evidence;
-    warning.severity = RiskSeverity::WARNING;
-    observer_frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(
-        warning);
-    RiskAssessmentTask stage(injector);
-    GuardianOutput output;
-    ExpectTrue(stage.Execute(&observer_frame, &output),
-               "speed-limited observer confirmation execute");
-    evidence = FindClassified(observer_frame, RiskType::WRONG_WAY);
-    ExpectTrue(evidence != nullptr && evidence->severity == expected &&
-                   evidence->upgraded_by_observer_emergency == (speed < 2.0),
-               "observer confirmation respects wrong-way speed boundary");
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "overlap below 20% of ego width stays WARNING");
   }
-  auto diagonal = MakeVehicle(28984);
-  diagonal.vx = -1.6;
-  diagonal.vy = -1.2;
-  ExpectTrue(!classified_alarm::AllowsWrongWayUpgrade(
-                 &diagonal, config.classified_risk.wrong_way_vehicle),
-             "speed boundary uses vector magnitude, not longitudinal speed");
-  ExpectTrue(!classified_alarm::AllowsWrongWayUpgrade(
+  {
+    WrongWayVehicleAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    // No predicted time trajectory → coverage gate fails.
+    auto obstacle = MakeVehicle(28985);
+    obstacle.tracking_times = 10;
+    obstacle.region.front_driving_area = true;
+    obstacle.heading = M_PI;
+    obstacle.vx = -8.0;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.5);
+    PlaceOncomingCurrentBox(&obstacle, 0.0);
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3), "missing ego traj wrong-way");
+    const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "missing ego predicted traj stays WARNING");
+  }
+  {
+    WrongWayVehicleAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoPredictedStraight(&frame);
+    auto obstacle = MakeVehicle(28986);
+    obstacle.tracking_times = 10;
+    obstacle.region.front_driving_area = true;
+    obstacle.heading = M_PI;
+    obstacle.vx = -8.0;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.5);
+    // y=1.78, width=2 → overlap 0.52 / 2.6 = 0.20 exactly
+    PlaceOncomingCurrentBox(&obstacle, 1.78);
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3), "coverage-ok wrong-way");
+    const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+               "front_driving_area + coverage>=20% + Grade can IMM");
+  }
+  ExpectTrue(classified_alarm::AllowsWrongWayUpgrade(
                  nullptr, config.classified_risk.wrong_way_vehicle),
-             "missing target cannot bypass configured speed limit");
+             "AllowsWrongWayUpgrade only checks upgrade_enabled");
 }
 
 void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
@@ -1753,7 +1811,7 @@ int main(int argc, char** argv) {
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
   }
   if (argc > 1 && std::string(argv[1]) == "--wrong-way-speed-only") {
-    deepway::safety_guardian::TestWrongWayUpgradeSpeedBoundary();
+    deepway::safety_guardian::TestWrongWayImminentRequiresFrontDrivingAreaAndCoverage();
     deepway::safety_guardian::TestWrongWayUpgradeDisabledKeepsWarning();
     deepway::safety_guardian::TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation();
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
@@ -1804,7 +1862,7 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestRearFastApproachingIgnoresRearBodyCollision();
   deepway::safety_guardian::TestWrongWayVehicleLatches();
   deepway::safety_guardian::TestWrongWayUpgradeDisabledKeepsWarning();
-  deepway::safety_guardian::TestWrongWayUpgradeSpeedBoundary();
+  deepway::safety_guardian::TestWrongWayImminentRequiresFrontDrivingAreaAndCoverage();
   deepway::safety_guardian::TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation();
   deepway::safety_guardian::TestObserverConfirmViaLeadSafeStopReqOrHazard();
   deepway::safety_guardian::TestObserverRearContactBlocksUpgrade();
