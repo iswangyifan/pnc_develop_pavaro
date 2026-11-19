@@ -1919,12 +1919,19 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
         if (leading_obst != nullptr) {
           double pair_gap = FrontDistanceAlongHeading(obst_info.init_box, leading_obst->init_box);
           double pair_speed_diff = std::abs(obst_info.pt.v() - leading_obst->pt.v());
+          // 前车必须落在本车横向范围内、且探过本车中心：用 IsObstacleInFrontOfCenter 判，
+          // tol=-0.3 表示横向范围在本车半宽基础上再收 0.3 m。铰接组合的车头与挂车横向基本重合；
+          // 间距接近但横向错开的是邻车道车辆，不能当成这套组合的车头。领航车由编队跟车单独处理，
+          // 不参与挂车配对，避免后车被强行约束到领航车的预测路径上。
+          const bool pair_laterally_aligned =
+              IsObstacleInFrontOfCenter(obst_info.init_box, leading_obst->init_box, -0.3);
           bool is_truck_type = obst_info.sub_type == pnc::PerceptionObstacle::ST_FREIGHT_HAULER;
           // 配对间隙阈值：前车是挂车（ST_TRAILER=4）时放宽到 3.0，否则用 1.5。
           const double pair_gap_threshold = leading_obst->sub_type == pnc::PerceptionObstacle::ST_TRAILER ? 3.0 : 1.5;
           // 配对速度差阈值：前车是挂车（ST_TRAILER=4）时放宽到 2.2，否则用 0.8。
           const double pair_speed_diff_threshold = leading_obst->sub_type == pnc::PerceptionObstacle::ST_TRAILER ? 2.2 : 0.8;
-          if (pair_gap < pair_gap_threshold && pair_speed_diff < pair_speed_diff_threshold && is_truck_type) {
+          if (pair_gap < pair_gap_threshold && pair_speed_diff < pair_speed_diff_threshold && is_truck_type &&
+              pair_laterally_aligned && !leading_obst->is_lead_vehicle) {
               obst_info.is_truck_trailer_pair = true;
               obst_info.truck_trailer_leading_id = leading_id;
               // 按 planning 帧去重计数（间隔 >=0.04s 才算新帧），满 2 次永久绑定。
