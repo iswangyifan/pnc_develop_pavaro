@@ -455,14 +455,16 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 | 报警 TTC | 3.5 | 3.5 | 3.0 | 3.0 |
 | 升级 TTC | 2.0 | 2.0 | 2.5（对向目标改用 `risk.oncoming_imminent_ttc_sec`，当前也是 2.5） | 2.0 |
 | `hard_brake_decel` | 报警入口 3.0；升级通常 3.0，满足 past-lead 条件时 4.0 | 报警入口 3.0；升级通常 3.0，满足 past-lead 条件时 4.0 | 3.0 | 3.0，领航自身豁免 past-lead 调整 |
-| 软近窗 | 60 | 25 | 40 | 40 |
+| 软近窗 | 60 | 25 | 无（告警已要求 body-overlap，不走 soft_near） | 40 |
+| IMM 前方区 | — | — | **须** `front_driving_area`（仅 FRONT/FL/FR 最高 WARN） | — |
+| IMM 覆盖度 | — | — | 当前碰撞覆盖度：自车预测轨迹@ttc × 目标当前框 的横向重叠 / 自车宽 ≥ 0.20 | — |
 | `side_upgrade_max_ttc` | 2.5 | 2.5 | 关 | 关 |
 | 横穿航向门 | (15°, 165°) | 无 | — | 继承前车，产品不测 |
 | `required_decel` 横向重叠 | conf，当前姿态 | conf，当前姿态 | 默认 | 固定当前姿态 |
 | `lead_ok` | 仅 `front_driving_clamp_to_lead=true` 时检查；当前 conf 为 false，旁路 | 同前车 | 不使用 | 恒真，看 `obstacle.is_platoon_lead` |
 | opening exempt | 否 | 进 4.0 / 出 3.0 m/s | 否 | 否 |
 | `d_s` | 表 | 表 | 表 | 表 − 0.5 m，`LonBrakeSafetyDistM` 现有逻辑 |
-| 升级开关 | 恒开 | 恒开 | `upgrade_enabled` 且目标速度 < 2.0 | 恒开 |
+| 升级开关 | 恒开 | 恒开 | 仅 `upgrade_enabled`（无目标车速上沿） | 恒开 |
 | 融合帽 / Cap | **已删除**；Grade 直入账；后碰/远后距仅 Observer 升急否决 | 同左 | 同左 | 领航仍按现有路径豁免短跟踪等 |
 | 升级独立确认 | 是 | 否 | 否 | 否 |
 | 入账 | 全部已确认 | 代表 | 代表 | proxy |
@@ -514,7 +516,7 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 
 | upgrade_gate | 条件 |
 |---|---|
-| `ttc_hit` | （车头碰或 `soft_near`）∧ 升级 TTC ≤ 升级门限。对向用 `oncoming_imminent_ttc` |
+| `ttc_hit` | （车头碰或 `soft_near`）∧ 升级 TTC ≤ 升级门限。对向用 `oncoming_imminent_ttc`。逆行：**不走** `soft_near`；IMM 另须 `front_driving_area` + 当前碰撞覆盖度 ≥20% |
 | `gap_hit` | 非 opening exempt ∧ `side_ttc_ok` ∧ gap < `d_s × imminent_safety_distance_ratio` |
 | `decel_hit` | 非 opening exempt ∧（`side_ttc_ok` 或 req 横向重叠）∧ req ≥ 本次定级参数的 `hard_brake`（前车 / 前 VRU 满足 past-lead 时用调整后门槛） |
 
@@ -891,7 +893,7 @@ tasks/risk/target/
 2. **挤压升级不分侧。** Grade 对目标整体求值，任一侧报警后不会只保留同侧升级依据；左侧报警、右侧占用 ≤ 0.50 m 也会升级。
 3. **前向 `inside_ds` 不保证 IMMINENT。** 条件见 §4.1。
 4. **盲区抑制不到编队。** 编队证据在盲区判断之后才写入。
-5. **逆行升级在 conf 里是开的。** `upgrade_enabled=true`，`upgrade_max_speed_mps=2.0`。旧测试 / 风险文档写的是关闭。代码默认 `enabled=false`，conf 为 true。
+5. **逆行升级在 conf 里是开的。** `upgrade_enabled=true`；已去掉 `upgrade_max_speed_mps`。IMM 另须 `front_driving_area` 与当前碰撞覆盖度（自车预测轨迹@ttc × 目标当前框）≥20%。代码默认 `enabled=false`，conf 为 true。
 6. **侧向 VRU 纵向远离门限是 2.0 m/s。** 旧文档写 0.5；侧 VRU gap 还是原始 width/2，不是挤压的投影半宽或轮廓 gap。
 7. **挤压默认值与 conf 不同。** 代码默认 `warning_gap_m=0.90`（兼 Path D ContourGap 与 Path E SideGapM）、`fit_closing_min_lat_mps=0.35`、`fit_closing_consecutive_frames=2`。conf 是 0.7、0.7、3。`side_coll_max_gap_m` 已删除，旧键解析后忽略。线上以实际加载 conf 为准。
 8. **领航截断不是当前必过门。** `front_driving_clamp_to_lead` 结构体默认 true，当前 conf 为 false；三处前向门一起旁路，`inside_ds` 本来就不受这些门限制。past-lead req 只调升级门，不取消报警确认。

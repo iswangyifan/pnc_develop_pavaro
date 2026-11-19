@@ -1064,8 +1064,6 @@ struct WrongWayVehicleAlarmConfig {
   bool enabled = false;
   // False keeps wrong-way evidence at WARNING, including observer confirmation.
   bool upgrade_enabled = true;
-  // Strict target-speed upper bound for upgrades (m/s); negative disables it.
-  double upgrade_max_speed_mps = -1.0;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   double min_heading_diff_deg = 150.0;
@@ -1074,17 +1072,23 @@ struct WrongWayVehicleAlarmConfig {
   // Required for every candidate that already passed speed + heading; is_static
   // does not skip intercept.
   double ttc_sec = 3.0;
-  // Gap OR required decel OR collision TTC.
-  // Evaluated collisions bypass hard-brake proximity.
+  // Upgrade OR: required decel OR body-overlap collision TTC.
+  // No soft-TTC near window: WARNING already requires has_collision.
   double hard_brake_decel_mps2 = 3.0;
-  double hard_brake_distance_m = 40.0;
   // Overlap TTC <= this grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Oncoming uses risk.oncoming_imminent_ttc_sec.
   double imminent_ttc_sec = 2.5;
+  // IMM also requires current coverage (ego traj @ TTC × obs now) / ego_width.
+  // <=0 disables the coverage gate (front_driving_area still required).
+  double min_imminent_overlap_ratio = 0.20;
   std::size_t consecutive_frames = 2;
 };
 
 struct ClassifiedRiskConfig {
+  // false: ≥IMMINENT only for is_debug==1 and fusion_state!=8 (plus platoon
+  // lead). true: also allow is_debug 0/2 and OCC-only into forbid/brake
+  // evidence.
+  bool allow_non_primary_imminent_control = false;
   FrontVehicleCollisionAlarmConfig front_vehicle_collision;
   FrontVruCollisionAlarmConfig front_vru_collision;
   FrontBlindZoneAlarmConfig front_blind_zone;

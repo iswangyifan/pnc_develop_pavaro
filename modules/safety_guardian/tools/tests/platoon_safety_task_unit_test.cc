@@ -349,7 +349,7 @@ void TestOverlapAtT0Imminent() {
 
 void TestDivertedPathDoesNotHitWhenGapBeyondNearOr() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
-  // gap = 21 - 6 - 5 = 10 m > d_s; path misses → no corridor TTC / inside_ds.
+  // gap = 21 - 6 - 5 = 10 m > d_s; path misses → no corridor TTC / corridor_ds.
   Frame frame =
       MakeFollowFrame(20.0, 42, 21.0, 10.0, 0.0, 0.0, 2, "", 0.0, true, 4.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "diverted-path execute");
@@ -361,14 +361,14 @@ void TestDivertedPathDoesNotHitWhenGapBeyondNearOr() {
 
 void TestCloseGapWithoutCollisionTrajectory() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
-  // gap = 8.5 - 6 - 2 = 0.5 m < d_s: inside_ds without a collision trajectory.
+  // gap = 8.5 - 6 - 2 = 0.5 m < d_s: corridor_ds without a collision trajectory.
   Frame frame = MakeFollowFrame(5.0, 42, 8.5, 4.0, 0.0, 0.0, 2, "", 0.0, false);
   ExpectTrue(RunTimes(&task, &frame, 3), "close-gap OR execute");
   ExpectTrue(AlarmActive(frame) && FrontWarnActive(frame),
              "bumper gap inside d_s must latch even when path misses");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
-                 evidence->reason.find("inside_ds") != std::string::npos,
+                 evidence->reason.find("corridor_ds") != std::string::npos,
              "close-gap OR tags platoon_lead_close_gap");
 }
 
@@ -398,7 +398,7 @@ void TestCloseGapOrWithPlanningStopShort() {
              "gap below effective lead safety distance must latch despite plan stop");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(evidence != nullptr &&
-                 evidence->reason.find("inside_ds") != std::string::npos,
+                 evidence->reason.find("corridor_ds") != std::string::npos,
              "planning-stop close gap uses the shared safety-distance gate");
 }
 

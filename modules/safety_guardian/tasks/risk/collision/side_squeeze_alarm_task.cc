@@ -835,9 +835,12 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   LaneDeviationConfig lane_deviation;
   double ego_half_width_m = 1.3;
   double high_risk_front_extend_m = 8.0;
+  bool allow_non_primary_imminent_control = false;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_squeeze;
+    allow_non_primary_imminent_control =
+        root.classified_risk.allow_non_primary_imminent_control;
     ego_geometry = root.ego_geometry;
     lane_deviation = root.lane_deviation;
     ego_half_width_m = ego_geometry.ego_half_width_m;
@@ -1121,7 +1124,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         RiskType::SIDE_SQUEEZE, best.severity, "side_squeeze",
         classified_alarm::DirectionFromSides(hit_left, hit_right), hit_left,
         hit_right, true, best_obs, std::nullopt, best.gap_m, best.ttc_lat,
-        best.v_close, nullptr, near_dbg);
+        best.v_close, nullptr, near_dbg, allow_non_primary_imminent_control);
   }
 
   classified_alarm::LogClassifiedStatus(

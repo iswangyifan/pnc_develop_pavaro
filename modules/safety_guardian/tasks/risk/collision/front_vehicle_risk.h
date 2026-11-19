@@ -22,7 +22,7 @@ struct FrontVehicleRiskAssessment {
   bool in_crossing = false;
   bool front_contact = false;
   bool collision_ttc_ok = false;
-  bool inside_ds = false;
+  bool corridor_ds = false;
   bool rear_origin = false;
   bool side_origin = false;
   bool corridor_lead_ok = true;
@@ -31,7 +31,8 @@ struct FrontVehicleRiskAssessment {
   bool driving_hit = false;
   bool crossing_hit = false;
   bool overlap_hit = false;
-  bool decel_hit = false;
+  bool corridor_required_decel = false;
+  bool crossing_required_decel = false;
   bool hit = false;
   RiskSeverity severity = RiskSeverity::NONE;
   // Unclamped a_req from grading. Evidence copies this instead of recomputing.
@@ -79,7 +80,7 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
                             ttc < config.ttc_sec;
   // Near-distance brake entry: gap < d_s only counts inside the driving
   // corridor (same product intent as the removed fixed 2 m corridor near).
-  result.inside_ds =
+  result.corridor_ds =
       result.in_corridor &&
       classified_alarm::BumperGapInsideSafetyDist(
           obstacle, ego, root.ego_geometry.ego_front_offset_m, grade,
@@ -94,7 +95,7 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
         (obstacle.region.ego_left_area || obstacle.region.ego_right_area);
     if (result.rear_origin || result.side_origin ||
         (!(result.front_contact && result.collision_ttc_ok) &&
-         !result.inside_ds)) {
+         !result.corridor_ds)) {
       return result;
     }
   }
@@ -121,22 +122,31 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
                         result.crossing_heading_ok && result.crossing_lead_ok;
   result.overlap_hit = !result.in_corridor && !result.in_crossing &&
                        result.collision_ttc_ok && result.corridor_lead_ok;
-  result.decel_hit =
-      (result.in_corridor || (result.in_crossing && result.collision_ttc_ok)) &&
-      independent_decel &&
-      (!enforce_lead_bound || designated_lead ||
-       classified_alarm::CurrentForwardTargetWithinLeadRear(
-           obstacle, ego, input, ego_path, margin));
+  const bool decel_lead_ok =
+      !enforce_lead_bound || designated_lead ||
+      classified_alarm::CurrentForwardTargetWithinLeadRear(
+          obstacle, ego, input, ego_path, margin);
+  result.corridor_required_decel =
+      result.in_corridor && independent_decel && decel_lead_ok;
+  result.crossing_required_decel = result.in_crossing &&
+                                   result.collision_ttc_ok &&
+                                   independent_decel && decel_lead_ok;
   result.hit = result.driving_hit || result.crossing_hit ||
-               result.overlap_hit || result.inside_ds || result.decel_hit;
-  if (result.inside_ds) {
-    result.gate = "inside_ds";
-  } else if (result.decel_hit) {
-    result.gate = "required_decel";
+               result.overlap_hit || result.corridor_ds ||
+               result.corridor_required_decel ||
+               result.crossing_required_decel;
+  // Stamp priority: corridor_ds > corridor_coll_ttc > corridor_required_decel >
+  // crossing_coll_ttc > crossing_required_decel > overlap_coll_ttc.
+  if (result.corridor_ds) {
+    result.gate = "corridor_ds";
   } else if (result.driving_hit) {
     result.gate = "corridor_coll_ttc";
+  } else if (result.corridor_required_decel) {
+    result.gate = "corridor_required_decel";
   } else if (result.crossing_hit) {
     result.gate = "crossing_coll_ttc";
+  } else if (result.crossing_required_decel) {
+    result.gate = "crossing_required_decel";
   } else if (result.overlap_hit) {
     result.gate = "overlap_coll_ttc";
   } else if (!result.corridor_lead_ok) {

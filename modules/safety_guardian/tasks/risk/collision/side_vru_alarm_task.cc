@@ -282,9 +282,12 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   double ego_half_width_m = 1.3;
   EgoGeometryConfig ego_geometry;
   RiskConfig risk_config;
+  bool allow_non_primary_imminent_control = false;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_vru;
+    allow_non_primary_imminent_control =
+        root.classified_risk.allow_non_primary_imminent_control;
     ego_half_width_m = root.ego_geometry.ego_half_width_m;
     ego_geometry = root.ego_geometry;
     risk_config = root.risk;
@@ -456,7 +459,8 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         hit_right, true,
         classified_alarm::FindProcessedObstacle(processed, best.id),
         std::nullopt, best.metrics.gap_m, best.metrics.ttc_lat,
-        best.metrics.v_close, nullptr, near_dbg);
+        best.metrics.v_close, nullptr, near_dbg,
+        allow_non_primary_imminent_control);
   }
 
   classified_alarm::LogClassifiedStatus(

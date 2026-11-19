@@ -96,6 +96,7 @@ void TestRiskConfirmationConfiguration() {
       "classified_risk.front_vru_collision.imminent_ttc_sec = 2.3\n"
       "classified_risk.wrong_way_vehicle.imminent_ttc_sec = 2.2\n"
       "classified_risk.wrong_way_vehicle.upgrade_enabled = false\n"
+      "classified_risk.wrong_way_vehicle.min_imminent_overlap_ratio = 0.25\n"
       "classified_risk.wrong_way_vehicle.upgrade_max_speed_mps = 2.0\n"
       "platoon.imminent_ttc_sec = 2.1\n",
       "risk.conf");
@@ -109,7 +110,8 @@ void TestRiskConfirmationConfiguration() {
              config.classified_risk.front_vru_collision.imminent_ttc_sec == 2.3 &&
              config.classified_risk.wrong_way_vehicle.imminent_ttc_sec == 2.2 &&
              !config.classified_risk.wrong_way_vehicle.upgrade_enabled &&
-             config.classified_risk.wrong_way_vehicle.upgrade_max_speed_mps == 2.0 &&
+             config.classified_risk.wrong_way_vehicle.min_imminent_overlap_ratio ==
+                 0.25 &&
              config.platoon_safety.imminent_ttc_sec == 2.1,
          "risk escalation configuration is loaded");
   const std::string path = "/tmp/control_permission_config_invalid_risk.conf";
