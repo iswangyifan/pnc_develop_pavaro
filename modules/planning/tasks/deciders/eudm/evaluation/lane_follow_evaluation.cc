@@ -500,22 +500,28 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
   //     lane keeping is a bad choice (should change lane to follow leader).
   {
     if (platoon_ref_line != nullptr) {
-      // Find ego's nearest lane (excluding platoon leader ref line)
-      pnc::Vec2d ego_xy(ego_trajectory[0].path_point().x(),
-                        ego_trajectory[0].path_point().y());
-      std::string ego_nearest_lane_id;
-      double min_dis = std::numeric_limits<double>::max();
-      pnc::SLPoint ego_sl;
-      for (const auto& ref_line_info : frame->GetReferenceLineInfos()) {
-        if (ref_line_info->reference_line().id() == platoon_ref_line_id) continue;
-        if (!ref_line_info->reference_line().XYToSL(ego_xy, &ego_sl)) continue;
-        if (std::fabs(ego_sl.l()) < min_dis) {
-          min_dis = std::fabs(ego_sl.l());
-          ego_nearest_lane_id = ref_line_info->reference_line().id();
+      // Judge by the lane LK keeps (frame's ego lane). The nearest lane flips
+      // to the leader's lane past mid lane change while LK still targets the
+      // old lane, dropping this penalty and cancelling the change (L4-45312).
+      std::string ego_lane_id = frame->ego_lane_id();
+      if (ego_lane_id.empty() || ego_lane_id == platoon_ref_line_id) {
+        // Fall back to ego's nearest lane (excluding platoon leader ref line)
+        ego_lane_id.clear();
+        pnc::Vec2d ego_xy(ego_trajectory[0].path_point().x(),
+                          ego_trajectory[0].path_point().y());
+        double min_dis = std::numeric_limits<double>::max();
+        pnc::SLPoint ego_sl;
+        for (const auto& ref_line_info : frame->GetReferenceLineInfos()) {
+          if (ref_line_info->reference_line().id() == platoon_ref_line_id) continue;
+          if (!ref_line_info->reference_line().XYToSL(ego_xy, &ego_sl)) continue;
+          if (std::fabs(ego_sl.l()) < min_dis) {
+            min_dis = std::fabs(ego_sl.l());
+            ego_lane_id = ref_line_info->reference_line().id();
+          }
         }
       }
-      if (!ego_nearest_lane_id.empty() &&
-          ego_nearest_lane_id != leader->target_lane_id()) {
+      if (!ego_lane_id.empty() &&
+          ego_lane_id != leader->target_lane_id()) {
         // Ego is on a different lane from the leader → penalize each
         // lane-keeping layer, since staying on the wrong lane is bad.
         for (const auto& action : action_sequence.dcp_actions()) {

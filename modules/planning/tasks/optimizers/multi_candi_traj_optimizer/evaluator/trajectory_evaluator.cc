@@ -797,7 +797,9 @@ double TrajectoryEvaluator::ComputeEudmPreferenceCost(double eudm_cost,
   if (best_eudm_cost >= std::numeric_limits<double>::max()) {
     return 0.0;
   }
-  constexpr double kMaxDelta = 30.0;
+  // At 30 (x3 = 90) a lane-change future that yields lost to lane keeping on
+  // Progress alone, cancelling a lane change half done (L4-45312).
+  constexpr double kMaxDelta = 60.0;
   return pnc::Clamp(eudm_cost - best_eudm_cost, 0.0, kMaxDelta);
 }
 
