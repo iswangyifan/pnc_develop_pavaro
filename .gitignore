@@ -70,6 +70,8 @@ log
 .deploy-config.json
 *.ebag
 build_acu-linux-x86_64/
+build_ut_x86/
+!scripts/build/
 
 integration/*
 

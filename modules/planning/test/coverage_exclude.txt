@@ -1,0 +1,89 @@
+# 路径（相对 modules/planning）:起始行-结束行   类别   说明
+# 类别仅限 ros（PlanningNode 的 ROS 构造、Init、订阅、Run 及参考线发布）与 dead（全仓无调用点或唯一调用已注释的死代码）。
+
+# --- ros: PlanningNode 的 ROS 构造、Init、订阅、Run 及参考线发布 ---
+interface/ros/planning_node.cc:58-227   ros   PlanningNode::Init，ROS 节点初始化、订阅与定时器注册
+interface/ros/planning_node.cc:281-313  ros   PlanningNode::LoadYamlConfig，仅由 PlanningNode::Init 调用的节点配置加载
+interface/ros/planning_node.cc:561-637  ros   PlanningNode::PublishReferenceLins，ROS 参考线话题发布
+interface/ros/planning_node.cc:691-723  ros   PlanningNode::Run，ROS 定时器主循环与轨迹发布
+
+# --- dead: 全仓无调用点或唯一调用被注释/恒假关闭的死代码 ---
+common/path/discretized_path.cc:54-59   dead   DiscretizedPath::QueryUpperBound，全仓无调用点
+common/path/path_data.cc:149-155   dead   PathData::QueryUpperBound，全仓无调用点
+common/util/util.cc:114-132   dead   util::GetEgoStopDeceleration，全仓无调用点
+patterns/pattern_manager.cc:89-92   dead   PatternManager::UpdatePlanningInternal，全仓无调用点
+platoon/lead_vehicle.cc:594-634   dead   LeadVehicle::FindMatchPoint(Vec2d, vector<PoseInfo>)，重载版本全仓无调用点
+platoon/lead_vehicle.cc:2602-2620   dead   LeadVehicle::CalculateCubicPolyCurve，全仓无调用点
+platoon/lead_vehicle.cc:3339-3483   dead   LeadVehicle::DrawDebugInfo，唯一调用点在 lead_vehicle.cc:345 已被注释
+platoon/lead_vehicle.cc:3668-3687   dead   LeadVehicle::CalculaterTimeHeadway，唯一调用点在 lead_vehicle.cc:3646 已被注释
+platoon/lead_vehicle.h:549-557   dead   LeadVehicle::TurnDirection，仅在 ADEBUG 日志宏中使用
+pnc_map/pure_pursuite_controller.cc:252-288   dead   PurePursuitController::Resample(vector<PathPoint>*)，单参重载唯一调用点在 pure_pursuite_controller.cc:86 已被注释
+pnc_map/pure_pursuite_controller.h:67-76   dead   PurePursuitController::LinSpaced，仅由已注释的但参 Resample 调用
+pnc_map/pure_pursuite_controller.h:78-91   dead   PurePursuitController::ToContinuousAngle，仅由已注释的单参 Resample 调用
+scenarios/common/lane_decider.cc:1793-1870   dead   LaneDecider::CheckCurrentLaneBackSpace，唯一调用点在 lane_decider.cc:3403 已被注释
+scenarios/common/lane_decider.cc:2137-2198   dead   LaneDecider::CheckLateralSpaceByCurRefLine(string)，有参重载全仓无调用点
+scenarios/common/lane_decider.cc:2870-2886   dead   LaneDecider::CheckNearDestination，唯一调用点在 lane_decider.cc:2318 已被注释
+scenarios/common/lane_decider.cc:3186-3206   dead   LaneDecider::CheckLaneChangeEnd，全仓无调用点
+scenarios/common/lane_decider.cc:4248-4278   dead   LaneDecider::GetLaneChangeDistanceBySpeed，调用点在 lane_decider.cc:1389/1717 均已被注释
+scenarios/emergency_pull_over/stage_standby.cc:122-124   dead   EmergencyPullOverStageStandby::FinishStage，全仓无调用点
+scenarios/emergency_stop/stage_standby.cc:191-193   dead   EmergencyStopStageStandby::FinishStage，全仓无调用点
+scenarios/platoon/platoon_autonomous_follow_stage.cc:114-131   dead   PlatoonAutonomousFollowStage::CheckPlatoonInSameLane，唯一调用点在 platoon_autonomous_follow_stage.cc:64 已被注释
+scenarios/platoon/platoon_follow_stage.cc:86-96   dead   PlatoonFollowStage::UpdateStatus，全仓无调用点
+scenarios/platoon_toll_gate/toll_gate_creep_stage.cc:95-105   dead   TollGateCreepStage::UpdateStatus，全仓无调用点
+scenarios/platoon_toll_gate/toll_gate_stop_stage.cc:116-126   dead   TollGateStopStage::UpdateStatus，全仓无调用点
+scenarios/stage.cc:104-112   dead   Stage::ProcessTaskOnOpenSpace，全仓无调用点
+scenarios/stage.cc:124-127   dead   Stage::FinishScenario，仅由无调用的 Standby::FinishStage 调用
+tasks/deciders/eudm/forward_simulation/forward_simulation.cc:859-935   dead   ForwardSimulation::RewriteObstacleYieldTrajectory，唯一调用点在 forward_simulation.cc:1054 已被注释
+tasks/deciders/lane_borrow_decider/lane_borrow_decider.cc:1008-1017   dead   LaneBorrowDecider::LaneBorrowDirection(LaneBorrowDirection)，仅在 ADEBUG 日志宏中使用
+tasks/deciders/lateral_shift_decider/lateral_shift_decider.cc:1673-1688   dead   LateralShiftDecider::IsOutOfLane，唯一调用点在 lateral_shift_decider.cc:107 已被注释
+tasks/deciders/lateral_shift_decider/lateral_shift_decider.cc:1690-1705   dead   LateralShiftDecider::LateralShiftDirection，仅在 ADEBUG 日志宏中使用
+tasks/deciders/lateral_shift_decider/lateral_shift_decider.cc:1725-1740   dead   LateralShiftDecider::IsObstacleAfterRightTurn，唯一调用点在 lateral_shift_decider.cc:447 已被注释
+tasks/deciders/path_bound_decider/path_bound_decider.cc:1848-1859   dead   PrintBound，所有调用点在 path_bound_decider.cc 均已被注释
+tasks/deciders/path_bound_decider/path_bound_decider.cc:6697-6735   dead   PathBoundDecider::ExtendLaneBound，调用点在 path_bound_decider.cc:6634/6636 均已被注释
+tasks/deciders/path_bound_decider/path_bound_decider.cc:8383-8482   dead   PathBoundDecider::DrawPullOverInfo，唯一调用点在 path_bound_decider.cc:2075 已被注释
+tasks/deciders/path_bound_decider/path_bound_decider.cc:8586-8618   dead   PathBoundDecider::RestrictedWithRoadWidth，唯一调用点在 path_bound_decider.cc:7123 已被注释
+tasks/deciders/path_bound_decider/path_bound_decider.cc:8620-8631   dead   PathBoundDecider::SmoothPathBound，调用点在 path_bound_decider.cc:2141-2144 均已被注释
+tasks/deciders/speed_decider/speed_decider.cc:230-267   dead   SpeedDecider::GenerateLonPolynomial，唯一调用点在 speed_decider.cc:95 已被注释
+tasks/deciders/speed_decider/speed_decider.cc:269-326   dead   SpeedDecider::MakeObjectsDecision(PolynomialXOrder)，唯一调用点在 speed_decider.cc:102 已被注释
+tasks/deciders/speed_decider/speed_decider.cc:671-716   dead   SpeedDecider::GetSTLocation(PolynomialXOrder)，仅由已注释的 MakeObjectsDecision(PolynomialXOrder) 调用
+tasks/deciders/speed_decider/speed_decider.cc:856-924   dead   SpeedDecider::UpdateSpeedData，唯一调用点在 speed_decider.cc:106 已被注释
+tasks/deciders/speed_decider/speed_decider.cc:1190-1203   dead   SpeedDecider::CalThwRatio，唯一调用点在 speed_decider.cc:1829 已被注释
+tasks/deciders/speed_decider/speed_decider.cc:1216-1260   dead   SpeedDecider::HasKmerge，全仓无调用点
+tasks/deciders/speed_decider/speed_decider.cc:1287-1367   dead   SpeedDecider::CalAccelerationWithIDM，调用点在 speed_decider.cc:2135-2136 均已被注释
+tasks/deciders/speed_decider/speed_decider.cc:1369-1438   dead   SpeedDecider::CalAccelerationWithPID，调用点在 speed_decider.cc:2138-2139 均已被注释
+tasks/deciders/speed_decider/trajectory1d_generator.cc:98-113   dead   Trajectory1dGenerator::GenerateSpeedProfilesWithDecision，全仓无调用点
+tasks/deciders/speed_decider/trajectory1d_generator.cc:628-645   dead   Trajectory1dGenerator::MinVelocityInKinematicConstraints，唯一调用点在 trajectory1d_generator.cc:425 已被注释
+tasks/deciders/speed_decider/trajectory1d_generator.cc:647-671   dead   Trajectory1dGenerator::IsCollision，唯一调用点在 trajectory1d_generator.cc:339 已被注释
+tasks/deciders/st_graph_decider/speed_limit_decider.cc:211-230   dead   SpeedLimitDecider::MeanKappaInSlidingWindow，唯一调用点在 speed_limit_decider.cc:94 已被注释
+tasks/deciders/st_graph_decider/st_boundary_mapper.cc:728-764   dead   StBoundaryMapper::IgnoreBackObstacleInCurrentLane，调用点在 st_boundary_mapper.cc:154/337 均已被注释
+tasks/deciders/st_graph_decider/st_boundary_mapper.cc:979-1009   dead   StBoundaryMapper::HasKmergeOrRightTurnLane，唯一调用点在 st_boundary_mapper.cc:330 已被注释
+tasks/deciders/st_graph_decider/st_graph_decider.cc:134-196   dead   StGraphDecider::DrawDebugInfo，唯一调用点在 st_graph_decider.cc:114 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:253-260   dead   TrajectoryEvaluator::ObstacleBoxAt，仅由已注释的 CheckCollision 调用
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:262-313   dead   TrajectoryEvaluator::CheckCollision，唯一调用点在 trajectory_evaluator.cc:85 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:623-626   dead   TrajectoryEvaluator::HasValidLaneOrder，仅由已注释的 ComputeConsistencyCost 调用
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:628-695   dead   TrajectoryEvaluator::ComputeConsistencyCost，唯一调用点在 trajectory_evaluator.cc:158 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:697-740   dead   TrajectoryEvaluator::ComputeReferenceCost，唯一调用点在 trajectory_evaluator.cc:167 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:806-857   dead   TrajectoryEvaluator::ComputeTrajectoryDeviationCost，唯一调用点在 trajectory_evaluator.cc:171 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:948-1026   dead   TrajectoryEvaluator::ComputeIllegalLaneChangeCost，唯一调用点在 trajectory_evaluator.cc:179 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1427-1454   dead   MultiCandiTrajOptimizer::MakeStopDecision，唯一调用点在 multi_candi_traj_optimizer.cc:249 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1456-1518   dead   MultiCandiTrajOptimizer::MakeStopDecisionForRightTurn，唯一调用点在 multi_candi_traj_optimizer.cc:250 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1520-1561   dead   MultiCandiTrajOptimizer::IsJaywalkingPedestrian，仅由已注释的 MakeStopDecisionForRightTurn 调用
+tasks/optimizers/path_optimizer/mass_point_model_optimizer.cc:284-320   dead   MassPointModelOptimizer::CalculateTruckStateSpace(int)，唯一调用点在 mass_point_model_optimizer.cc:448 已被注释
+tasks/optimizers/path_optimizer/mass_point_model_optimizer.cc:511-519   dead   MassPointModelOptimizer::CalOriginSlState，唯一调用点在 mass_point_model_optimizer.cc:72 已被注释
+tasks/optimizers/path_optimizer/mass_point_model_optimizer.cc:521-527   dead   MassPointModelOptimizer::CalFinalSlState，唯一调用点在 mass_point_model_optimizer.cc:91 已被注释
+tasks/optimizers/path_optimizer/path_optimizer.cc:1195-1206   dead   PathOptimizer::LogPlannedPath，调用点在 path_optimizer.cc:243/340 均已被注释
+tasks/optimizers/path_optimizer/path_optimizer.cc:1208-1231   dead   PathOptimizer::CreateLogFile，仅由已注释的 LogInfoToFile 调用
+tasks/optimizers/path_optimizer/path_optimizer.cc:1233-1286   dead   PathOptimizer::LogInfoToFile，唯一调用点在 path_optimizer.cc:314 已被注释
+tasks/optimizers/path_optimizer/truck_model_optimizer.cc:440-505   dead   TruckModelOptimizer::TrickLocalizeError，唯一调用点在 truck_model_optimizer.cc:435 已被注释
+tasks/optimizers/path_optimizer/truck_model_optimizer.cc:2093-2123   dead   TruckModelOptimizer::CalculateTractorEdgeLaterOffsetCoeffTest，全仓无调用点
+tasks/optimizers/path_optimizer/truck_model_optimizer.cc:2126-2156   dead   TruckModelOptimizer::CalculateTrailerEdgeLaterOffsetCoeffTest，全仓无调用点
+tasks/optimizers/path_optimizer/truck_model_optimizer.cc:2246-2289   dead   TruckModelOptimizer::DrawSLDebugInfo，唯一调用点在 truck_model_optimizer.cc:357 已被注释
+tasks/optimizers/path_optimizer/truck_model_optimizer.cc:2390-2433   dead   TruckModelOptimizer::UpdateEmergencyStopRecenterLRateHoldState，唯一调用点在 truck_model_optimizer.cc:1502 已被注释
+tasks/optimizers/path_optimizer/truck_model_optimizer_osqp.cc:421-442   dead   TruckModelOptimizerOSQP::CalculateEquilibriumPoints，唯一调用点在 truck_model_optimizer_osqp.cc:175 已被注释
+tasks/optimizers/path_optimizer/truck_model_optimizer_osqp.cc:445-472   dead   TruckModelOptimizerOSQP::CalculateTrailerLaterOffsetCoeffByIndex，仅由无调用的 UintQuadraticForm 调用
+tasks/optimizers/path_optimizer/truck_model_optimizer_osqp.cc:610-615   dead   TruckModelOptimizerOSQP::CalculateBestLaterOffsetParam，仅由无调用的 UintQuadraticForm 调用
+tasks/optimizers/path_optimizer/truck_model_optimizer_osqp.cc:617-640   dead   TruckModelOptimizerOSQP::UintQuadraticForm，全仓无调用点
+tasks/optimizers/speed_optimizer/kinematic_limit.h:101-111   dead   KinematicLimit::GetLimit，仅由死代码 AddEndConstraints 及无调用的内联函数调用
+tasks/optimizers/speed_optimizer/piecewise_jerk_osqp.cc:354-365   dead   PiecewiseJerkOSQP::CalculateAffineEndConstraint_Acc，唯一调用点在 piecewise_jerk_osqp.cc:188 已被注释
+tasks/optimizers/speed_optimizer/speed_optimizer.cc:971-1023   dead   SpeedOptimizer::AddEndConstraints，唯一调用点在 speed_optimizer.cc:493 被 if (false && ...) 关闭
+tasks/optimizers/speed_optimizer/speed_optimizer.cc:1052-1087   dead   SpeedOptimizer::DebugString，唯一调用点在 speed_optimizer.cc:71 已被注释

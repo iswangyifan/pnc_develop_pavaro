@@ -42,6 +42,11 @@ if(NOT module_version)
 endif()
 message(STATUS "pnc module version: ${module_version}")
 
+# build.sh -U passes BUILD_TEST=ON; ctest runs from the build root.
+if(BUILD_TEST)
+  enable_testing()
+endif()
+
 # Add subdirectories for packages
 add_subdirectory(modules)
 
