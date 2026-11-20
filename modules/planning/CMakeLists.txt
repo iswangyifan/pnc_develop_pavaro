@@ -80,6 +80,7 @@ LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX ".+_benchmark[.]+cc") #remove *_benchmark.cc
 LIST(FILTER PLANNING_FILES EXCLUDE REGEX "main[.]+cc") #remove main.cc
+LIST(FILTER PLANNING_FILES EXCLUDE REGEX "^${CMAKE_CURRENT_LIST_DIR}/test/") #remove unit tests
 
 # Include directories
 include_directories(
@@ -181,3 +182,8 @@ file(GLOB MODULE_FILES
         ${CMAKE_CURRENT_SOURCE_DIR}/module/*.module
     )
 install(FILES ${MODULE_FILES} DESTINATION module/)
+
+# Unit tests (build.sh -U / test/planning_ut.sh)
+if(BUILD_TEST)
+    add_subdirectory(test)
+endif()
