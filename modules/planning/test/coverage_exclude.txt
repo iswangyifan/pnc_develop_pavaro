@@ -58,16 +58,16 @@ tasks/deciders/st_graph_decider/speed_limit_decider.cc:211-230   dead   SpeedLim
 tasks/deciders/st_graph_decider/st_boundary_mapper.cc:728-764   dead   StBoundaryMapper::IgnoreBackObstacleInCurrentLane，调用点在 st_boundary_mapper.cc:154/337 均已被注释
 tasks/deciders/st_graph_decider/st_boundary_mapper.cc:979-1009   dead   StBoundaryMapper::HasKmergeOrRightTurnLane，唯一调用点在 st_boundary_mapper.cc:330 已被注释
 tasks/deciders/st_graph_decider/st_graph_decider.cc:134-196   dead   StGraphDecider::DrawDebugInfo，唯一调用点在 st_graph_decider.cc:114 已被注释
-tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:253-260   dead   TrajectoryEvaluator::ObstacleBoxAt，仅由已注释的 CheckCollision 调用
-tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:262-313   dead   TrajectoryEvaluator::CheckCollision，唯一调用点在 trajectory_evaluator.cc:85 已被注释
-tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:623-626   dead   TrajectoryEvaluator::HasValidLaneOrder，仅由已注释的 ComputeConsistencyCost 调用
-tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:628-695   dead   TrajectoryEvaluator::ComputeConsistencyCost，唯一调用点在 trajectory_evaluator.cc:158 已被注释
-tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:697-740   dead   TrajectoryEvaluator::ComputeReferenceCost，唯一调用点在 trajectory_evaluator.cc:167 已被注释
-tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:806-857   dead   TrajectoryEvaluator::ComputeTrajectoryDeviationCost，唯一调用点在 trajectory_evaluator.cc:171 已被注释
-tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:948-1026   dead   TrajectoryEvaluator::ComputeIllegalLaneChangeCost，唯一调用点在 trajectory_evaluator.cc:179 已被注释
-tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1427-1454   dead   MultiCandiTrajOptimizer::MakeStopDecision，唯一调用点在 multi_candi_traj_optimizer.cc:249 已被注释
-tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1456-1518   dead   MultiCandiTrajOptimizer::MakeStopDecisionForRightTurn，唯一调用点在 multi_candi_traj_optimizer.cc:250 已被注释
-tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1520-1561   dead   MultiCandiTrajOptimizer::IsJaywalkingPedestrian，仅由已注释的 MakeStopDecisionForRightTurn 调用
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:256-263   dead   TrajectoryEvaluator::ObstacleBoxAt，仅由已注释的 CheckCollision 调用
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:265-316   dead   TrajectoryEvaluator::CheckCollision，唯一调用点在 trajectory_evaluator.cc:86 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:626-629   dead   TrajectoryEvaluator::HasValidLaneOrder，仅由已注释的 ComputeConsistencyCost 调用
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:631-698   dead   TrajectoryEvaluator::ComputeConsistencyCost，唯一调用点在 trajectory_evaluator.cc:160 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:700-743   dead   TrajectoryEvaluator::ComputeReferenceCost，唯一调用点在 trajectory_evaluator.cc:169 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:809-860   dead   TrajectoryEvaluator::ComputeTrajectoryDeviationCost，唯一调用点在 trajectory_evaluator.cc:173 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:962-1040   dead   TrajectoryEvaluator::ComputeIllegalLaneChangeCost，唯一调用点在 trajectory_evaluator.cc:181 已被注释
+tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1433-1460   dead   MultiCandiTrajOptimizer::MakeStopDecision，全仓无调用点（含注释）
+tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1462-1524   dead   MultiCandiTrajOptimizer::MakeStopDecisionForRightTurn，全仓无调用点（含注释）
+tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1526-1567   dead   MultiCandiTrajOptimizer::IsJaywalkingPedestrian，仅由已注释的 MakeStopDecisionForRightTurn 调用
 tasks/optimizers/path_optimizer/mass_point_model_optimizer.cc:284-320   dead   MassPointModelOptimizer::CalculateTruckStateSpace(int)，唯一调用点在 mass_point_model_optimizer.cc:448 已被注释
 tasks/optimizers/path_optimizer/mass_point_model_optimizer.cc:511-519   dead   MassPointModelOptimizer::CalOriginSlState，唯一调用点在 mass_point_model_optimizer.cc:72 已被注释
 tasks/optimizers/path_optimizer/mass_point_model_optimizer.cc:521-527   dead   MassPointModelOptimizer::CalFinalSlState，唯一调用点在 mass_point_model_optimizer.cc:91 已被注释

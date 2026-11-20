@@ -100,7 +100,7 @@ TEST_F(MctoCaseFixture, TrajectoryEvaluator_CollisionOrOffLane_CostsMore) {
   collide_pair.push_back(pack(through, calm));
   const int collide_best = evaluator.Evaluate(
       scene_.frame(), ego, obstacles, ego->path_id(), speed, &prev,
-      &collide_pair);
+      /*is_lane_cruise=*/false, &collide_pair);
   EXPECT_GE(collide_best, 0);
   EXPECT_LT(collide_pair[0].cost, collide_pair[1].cost);
 
@@ -109,7 +109,7 @@ TEST_F(MctoCaseFixture, TrajectoryEvaluator_CollisionOrOffLane_CostsMore) {
   leave_pair.push_back(pack(leaving, harsh));
   const int leave_best = evaluator.Evaluate(
       scene_.frame(), ego, scene_.frame()->obstacles(), "", speed, &prev,
-      &leave_pair);
+      /*is_lane_cruise=*/false, &leave_pair);
   EXPECT_GE(leave_best, 0);
   EXPECT_LT(leave_pair[0].cost, leave_pair[1].cost);
 
@@ -140,7 +140,8 @@ TEST_F(MctoCaseFixture, TrajectoryEvaluator_CollisionOrOffLane_CostsMore) {
   invalid.push_back(pack(nonfinite, calm));
   invalid.push_back(pack(keep, calm));
   const int only = evaluator.Evaluate(scene_.frame(), ego, obstacles,
-                                      ego->path_id(), speed, nullptr, &invalid);
+                                      ego->path_id(), speed, nullptr,
+                                      /*is_lane_cruise=*/false, &invalid);
   EXPECT_EQ(only, 5);
   EXPECT_TRUE(std::isfinite(invalid[5].cost));
 
