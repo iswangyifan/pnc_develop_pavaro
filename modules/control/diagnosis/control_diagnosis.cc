@@ -318,10 +318,12 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
            << "trigger_msg = " << trigger_msg;
   }
 
+  // zjc@20261120 DEBUG: Receive safety_guardian signal in Controller to replace safety_control
   const bool safety_control_active =
-      local_view.safety_control != nullptr &&
-      (local_view.safety_control->emergency_brake_required() ||
-       local_view.safety_control->emergency_steering_required());
+      local_view.safety_guardian.get() != nullptr &&
+      local_view.safety_guardian->has_control() &&
+      (local_view.safety_guardian->control().emergency_brake_required() ||
+       local_view.safety_guardian->control().emergency_steering_required());
   if (local_view.hnp_status == nullptr ||
       local_view.hnp_status->status() != pnc::HNPStatus::HNP_CONTROL ||
       safety_control_active) {
