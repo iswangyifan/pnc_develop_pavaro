@@ -826,10 +826,17 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
   if (local_view.chassis_info->vehicle_body_info().hnp_work_status() ==
       pnc::HNPStatus::HNP_CONTROL) {
     double wheel_torque_cmd_standstill_ = wheel_torque_cmd;
+    // 起步阶段防抖：退出坡停后短时间内只拦截预览加速度在 0 附近的"假进入"
+    // （起步轨迹加速度爬坡阶段的抖动），不拦截规划确实请求制动的情况。
+    // 预瞄加速度 ≤ -0.2 表示真制动意图，退出 debounce 窗口直接放行。
+    constexpr double kSlopeStopReentryDebounce = 2.0;
+    const bool in_debounce_window =
+        (pnc::Time::NowInSeconds() - slope_stop_exit_time_ < kSlopeStopReentryDebounce);
     if (pnc::TruckStateProvider::speed() < 0.3 && 
         (preview_acceleration_reference_ <= 0.05 || preview_speed_reference_ <= 0.3) &&
         trajectory_message_->scenario_status().scenario_type() !=
-        pnc::ScenarioType::PLATOON_TOLL_GATE) {
+        pnc::ScenarioType::PLATOON_TOLL_GATE &&
+        !(in_debounce_window && acceleration_cmd > -0.2)) {
       wheel_torque_cmd_standstill_ = 0.0;
       is_in_lane_break_hold_mode_ = true;
       acceleration_cmd = std::min(acceleration_cmd, -2.0);
@@ -960,7 +967,10 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
     if (!slope_stop_epb_release_pending_) {
       slope_stop_enter_time_ = 0.0;
     }
-    AINFO << "Slope stop logic exited, request EPB release.";
+    // 记录退出时刻，用于起步阶段防抖：退出后一段时间内禁止重新进入坡停，
+    slope_stop_exit_time_ = pnc::Time::NowInSeconds();
+    AINFO << "Slope stop logic exited, request EPB release. "
+          << "Exit time recorded for debounce: " << slope_stop_exit_time_;
   }
 
   if (slope_stop_epb_release_pending_) {
@@ -1642,6 +1652,7 @@ void WheelTorqueOptimizer::Reset() {
   is_in_lane_break_hold_mode_ = false;
   speed_exit_hold_condition_ = false;
   slope_stop_enter_time_ = 0.0;
+  slope_stop_exit_time_ = 0.0;
   slope_stop_epb_applied_ = false;
   slope_stop_epb_release_pending_ = false;
   slope_stop_epb_feedback_time_ = 0.0;
