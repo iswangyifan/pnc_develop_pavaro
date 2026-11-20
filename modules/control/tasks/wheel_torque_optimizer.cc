@@ -1177,6 +1177,13 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       emergency_negative_torque_hold =
           is_emergency_brake && emergency_brake_active_ &&
           current_time - emergency_brake_start_time_ < 0.6;
+      // 10km/h以下，EBI请求inactive，EBS不使用负扭矩，缩短负扭矩请求时间
+      // 避免负扭矩和液压制动叠加导致车辆制动过度
+      double kNormalNegativeTorqueHoldTime = 0.3;
+      if (pnc::TruckStateProvider::speed() <= 10 / 3.6) { 
+        kNormalNegativeTorqueHoldTime = 0.1;
+      }
+      
       ADEBUG << "use_ebs_brake: " << use_ebs_brake;
       ADEBUG << "ebs_time_diff: " << ebs_time_diff;
       ADEBUG << "emergency_negative_torque_hold: "
@@ -1189,7 +1196,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
           ebs_brake_was_active_ = true;
           ebs_active_time_ = current_time;
         }
-        if (!emergency_negative_torque_hold && ebs_time_diff >= 0.3 &&
+        if (!emergency_negative_torque_hold && ebs_time_diff >= kNormalNegativeTorqueHoldTime &&
             !is_in_lane_break_hold_mode_) {
           wheel_torque_cmd = 0.0;
         }
@@ -1317,8 +1324,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
       previous_wheel_torque_cmd_ -
           config_.wheel_torque_rate_limit() * 4 * FLAGS_control_period,
       previous_wheel_torque_cmd_ +
-          config_.wheel_torque_rate_limit() * 4 * FLAGS_control_period);   // wheel_torque_cmd <= 0.0 提高负扭矩退出速度
-    ADEBUG << "torque_cmd after rate limit else: " << wheel_torque_cmd;
+          config_.wheel_torque_rate_limit() * 40 * FLAGS_control_period);   // wheel_torque_cmd <= 0.0 提高负扭矩退出速度
+    ADEBUG << "torque_cmd after rate limit else: " << wheel_torque_cmd; 
     wheel_torque_cmd =
         std::max(wheel_torque_cmd, config_.wheel_torque_min_limit());
   }
