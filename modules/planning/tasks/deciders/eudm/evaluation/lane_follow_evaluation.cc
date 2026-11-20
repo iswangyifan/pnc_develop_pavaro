@@ -9,6 +9,8 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/util/truck_helper.h"
 #include "platoon/platoon_instruction.h"
+#include "platoon/lead_vehicle.h"
+#include "pnc_map/topology_cognition/road_topology_helper.h"
 
 
 namespace deepway {
@@ -425,6 +427,8 @@ bool LaneFollowEvaluation::CalculateNavigationCost(
   *navigation_cost = 0.0;
 
   // Use the 2nd and 3rd actions (index 1 and 2) instead of main_lat_action
+  const bool mode_is_lane_cruise = internal_->planning_status().scenario_status().stage_type() ==
+                              pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
   const int actions_size = action_sequence.dcp_actions_size();
   for (int idx = 1; idx < actions_size && idx <= 3; ++idx) {
     EudmLatAction lat = action_sequence.dcp_actions(idx).lat_action();
@@ -433,9 +437,9 @@ bool LaneFollowEvaluation::CalculateNavigationCost(
     } else if (lat == EudmLatAction::LANE_CHANGE_RIGHT) {
       *navigation_cost += kLaneChangeRightUnitCost;
     } else if (lat == EudmLatAction::PLATOON_FOLLOWING) {
-      *navigation_cost += 0;
+      *navigation_cost += mode_is_lane_cruise ? 0.1 : 0.0;
     } else if (lat == EudmLatAction::LANE_KEEPING) {
-      *navigation_cost += 0.1;
+      *navigation_cost += mode_is_lane_cruise ? 0.0 : 0.1;
     }
   }
 
@@ -475,12 +479,30 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
   constexpr double kLateralWeight = 0.2;           // Penalty per meter lateral deviation
   constexpr double kDesiredLongitudinalGap = 15.0; // Desired following distance
   constexpr double kLaneKeepOnWrongLanePenalty = 2.0;
-  // 1. Lane match: reward if target lane matches leader's lane
-  //    or the platoon following reference line (跟车参考线)
+  constexpr double kCruiseSameLaneLaneKeepReward = -1.0;  // per LK layer, negative = reward
+
+  // 1a. Lane match: reward when the sequence target lane is the leader's lane or the platoon
+  //     leader reference line (9999).
   std::string platoon_ref_line_id;
   auto platoon_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
   if (platoon_ref_line != nullptr) {
     platoon_ref_line_id = platoon_ref_line->reference_line().id();
+  }
+
+  // Lane-cruise same-lane state, shared by the 1a match suppression and the 1d LK reward.
+  // Same-lane mirrors CheckPlatoonInSameLane: empty/equal lane ids or topologically overlapping
+  // (topology-based, robust to leader target_lane_id resolution jitter).
+  const bool mode_is_lane_cruise = internal_->planning_status().scenario_status().stage_type() ==
+                                   pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
+  const std::string leader_lane_id = LeadVehicle::Instance()->lane_id();
+  const std::string ego_lane_id = frame->ego_lane_id();
+  bool cruise_same_lane = false;
+  if (mode_is_lane_cruise && LeadVehicle::Instance()->is_valided()) {
+    cruise_same_lane = leader_lane_id.empty() || leader_lane_id == ego_lane_id;
+    if (!cruise_same_lane && !ego_lane_id.empty()) {
+      cruise_same_lane = RoadTopologyHelper::Instance()->IsOverlap(
+                         leader_lane_id, ego_lane_id);
+    }
   }
 
   if (FLAGS_enable_eudm_debug_print) {
@@ -490,9 +512,14 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
     << " platoon_ref_line_id=" << platoon_ref_line_id;
   }
 
-  if (action_sequence.target_lane_id() == leader->target_lane_id() ||
-      (platoon_ref_line != nullptr &&
-       action_sequence.target_lane_id() == platoon_ref_line_id)) {
+  // The 9999 match is PF-only (LK targets a map lane), hence a PF bias; suppressed when cruising
+  // same-lane so the 1d reward decides the preference. Platoon follow and the cruise different-lane
+  // (follow-the-leader) case are unchanged.
+  const bool match_via_leader_lane = action_sequence.target_lane_id() == leader->target_lane_id();
+  const bool match_via_platoon_ref = platoon_ref_line != nullptr &&
+                                     action_sequence.target_lane_id() == platoon_ref_line_id &&
+                                     !(mode_is_lane_cruise && cruise_same_lane);
+  if (match_via_leader_lane || match_via_platoon_ref) {
     *platoon_cost += kLaneMatchReward;
   }
 
@@ -533,17 +560,9 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
     }
   }
 
-  // 1c. Leader changing into the ego's own lane: reward lane keeping so the
-  //     LK behavior has higher priority (stay in the ego lane and merge in
-  //     later).  Determined by the leader's lateral position on the ego's
-  //     reference line and its lane-change direction:
-  //       l > 0 (left of ego lane center) + TURN_RIGHT  → into ego lane
-  //       l < 0 (right of ego lane center) + TURN_LEFT  → into ego lane
-  //     This flag is latched: it locks when the leader is still beyond half
-  //     the lane width from the ego lane center (i.e. outside/at the edge of
-  //     the ego lane) and is moving toward the ego lane, and stays locked
-  //     while the leader approaches and cuts in; it is unlocked only when the
-  //     leader's whole box has fully entered the ego lane.
+  // 1c. Leader cutting into the ego lane: latch while the leader is outside the ego lane and
+  //     moving in (l>0 + TURN_RIGHT, or l<0 + TURN_LEFT on the ego reference line), and reward LK
+  //     to stay put and merge later. Unlock once the leader's whole box is fully inside the ego lane.
   {
     static bool leader_changing_to_ego_lane_ = false;
     static int leader_changing_direction_ = 0;  // 1=right, -1=left, 0=none
@@ -656,6 +675,21 @@ bool LaneFollowEvaluation::CalculatePlatoonCost(
           << "(latched), reward LK, ego_lane_id=" << ego_lane_id;
         }
       }
+    }
+  }
+
+  // 1d. Cruise same-lane LK preference: a small per-LK-layer reward gives LANE_KEEPING soft
+  //     priority over PLATOON_FOLLOWING (PF can still outbid on safety/efficiency). Stops once the
+  //     leader leaves the lane, letting 1b + the restored PF match switch back to following it.
+  if (mode_is_lane_cruise && cruise_same_lane) {
+    for (const auto& action : action_sequence.dcp_actions()) {
+      if (action.lat_action() == EudmLatAction::LANE_KEEPING) {
+        *platoon_cost += kCruiseSameLaneLaneKeepReward;
+      }
+    }
+    if (FLAGS_enable_eudm_debug_print) {
+      AINFO << "[EUDM/PlatoonCost] lane-cruise same-lane, reward LK ego_lane="
+            << ego_lane_id << " leader_lane=" << leader_lane_id;
     }
   }
 
@@ -797,7 +831,13 @@ bool LaneFollowEvaluation::CalculateBehaviorCost(
   if (action_sequence.dcp_actions_size() >= 2) {
     const auto& layer0 = action_sequence.dcp_actions(0);
     const auto& layer1 = action_sequence.dcp_actions(1);
-    if (layer0.lat_action() == layer1.lat_action() || layer1.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
+
+    const bool mode_is_lane_cruise = internal_->planning_status().scenario_status().stage_type() ==
+                                     pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
+    const bool lat_default_match = mode_is_lane_cruise
+                                 ? (layer1.lat_action() == EudmLatAction::LANE_KEEPING)
+                                 : (layer1.lat_action() == EudmLatAction::PLATOON_FOLLOWING);
+    if (layer0.lat_action() == layer1.lat_action() || lat_default_match) {
       *behavior_cost += kLatConsistencyReward;
     }
     if (layer0.lon_action() == layer1.lon_action() || layer1.lon_action() == EudmLonAction::MODERATE) {

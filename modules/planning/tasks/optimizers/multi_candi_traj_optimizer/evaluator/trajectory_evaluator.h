@@ -26,11 +26,13 @@ class TrajectoryEvaluator {
 
   // Returns the index of the best trajectory. Returns -1 if no valid trajectory
   // found. prev_trajectory 是上一帧发布、已变换到本帧坐标的轨迹，可为空。
+  // is_lane_cruise：车道巡航（PLATOON_AUTONOMOUS_FOLLOW_STAGE），关闭编队黏性项。
   int Evaluate(Frame* const frame,
                std::shared_ptr<ReferenceLineInfo> const reference_line_info,
                const std::vector<const Obstacle*>& obstacles,
                const std::string& last_best_lane_id, double target_speed,
                const DiscretizedTrajectory* prev_trajectory,
+               bool is_lane_cruise,
                std::vector<EvaluatorCandidate>* const candidates);
 
   static std::vector<double> LateralProfile(const ReferenceLine& ref_line,
@@ -42,8 +44,11 @@ class TrajectoryEvaluator {
   static bool FollowingLeaderInLane(Frame* frame);
 
   // 上一帧跟着领航车、本候选换到别的线时多付的门槛，条件见 FollowingLeaderInLane。
+  // 车道巡航下不生效（返回 0）：LK 优先由 EUDM 决策传递，且该门槛会堵住"跟随变道
+  // 完成后回到车道中心线候选"。
   static double LeaveLeaderCost(Frame* frame, const std::string& candi_lane_id,
-                                const std::string& last_best_lane_id);
+                                const std::string& last_best_lane_id,
+                                bool is_lane_cruise);
 
   // 领航车没在变道、自车起点在领航车路径上：自车正跟着领航车走
   static bool OnLeaderPath(Frame* frame,
@@ -58,7 +63,7 @@ class TrajectoryEvaluator {
       const std::vector<const Obstacle*>& obstacles,
       const EudmScenario* scenario, const std::string& last_best_lane_id,
       double best_eudm_cost, double target_speed,
-      const DiscretizedTrajectory* prev_trajectory,
+      const DiscretizedTrajectory* prev_trajectory, bool is_lane_cruise,
       EvaluatorCandidate* const candidate);
 
   // ref_line_info 是候选所在参考线，用来判哪些目标只算前一段预测，可为空。
@@ -85,7 +90,8 @@ class TrajectoryEvaluator {
       const DiscretizedTrajectory* prev_trajectory);
 
   double ComputePlatoonFollowCost(Frame* const frame,
-                                  const std::vector<State>& states);
+                                  const std::vector<State>& states,
+                                  bool is_lane_cruise);
 
   double ComputeEudmPreferenceCost(double eudm_cost, double best_eudm_cost);
 

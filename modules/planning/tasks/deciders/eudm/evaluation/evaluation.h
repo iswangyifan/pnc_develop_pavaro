@@ -26,9 +26,11 @@ class Evaluation {
 
   void SelectOptimalFuture(Frame* const frame);
 
+ protected:
+  std::shared_ptr<PlanningInternal> internal_;
+
  private:
   EvaluationConfig config_;
-  std::shared_ptr<PlanningInternal> internal_;
 };
 
 } // namespace planning
