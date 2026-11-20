@@ -344,7 +344,8 @@ TEST_F(MctoBranchPairs, DegradeAndSelect) {
   evaluator.Init(eval_cfg);
   const int best = evaluator.Evaluate(
       scene_.frame(), ego, scene_.frame()->obstacles(),
-      leader ? leader->path_id() : "", speed, nullptr, &pair);
+      leader ? leader->path_id() : "", speed, nullptr,
+      /*is_lane_cruise=*/false, &pair);
   EXPECT_GE(best, -1);
   if (best >= 0) {
     EXPECT_TRUE(std::isfinite(pair[best].cost));
