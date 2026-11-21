@@ -90,6 +90,9 @@ class ForwardSimulation {
     std::vector<pnc::PathPoint> cached_path;
     // Predicted path length (m); simulated motion beyond it is extrapolated.
     double pred_path_length = 0.0;
+    // Platoon leader only: articulated trailer box; bounding_box is one rigid box along the tractor heading.
+    bool has_trailer = false;
+    pnc::Box2d trailer_box;
     ObstacleInfo() = default;
     ObstacleInfo(const std::string& _obst_id, const SLBoundary& _sl_boundary, pnc::Box2d& _bounding_box, bool _is_ego, double _length, double _width,
                  double _wheel_base, CandidateTrajectoryPoint _pt, bool _is_lead_vehicle = false,
@@ -372,6 +375,14 @@ class ForwardSimulation {
                                  const ObstacleInfo* obs,
                                  const std::vector<pnc::PathPoint>* path_ptr) const;
 
+  // Leader with an articulated trailer: lower start_s to the trailer's, which swings inside the
+  // tractor's heading in turns (L4-46178). Returns true if the trailer set start_s.
+  static bool LowerLeadStartSByTrailer(const ReferenceLine& reference_line, const ObstacleInfo& obs,
+                                       SLBoundary* const sl_boundary);
+  // Heading and speed of the part at start_s: the trailer if from_trailer, else the leader box
+  static void LeadMotionAtStartS(const ObstacleInfo& obs, bool from_trailer, double* const theta,
+                                 double* const v);
+
   bool FindEgosLeadingVehicle(Frame* const frame, const CandidateTrajectoryPoint& initial_point,
                               const std::shared_ptr<ReferenceLineInfo>& target_ref_line, const DcpAction& action,
                               std::pair<std::string, LonState>* const leading_vehicle,
@@ -518,6 +529,8 @@ class ForwardSimulation {
     SLBoundary sl_boundary;
     pnc::Box2d bounding_box;
     CandidateTrajectoryPoint pt;
+    bool has_trailer = false;
+    pnc::Box2d trailer_box;
     LightObstacleInfo(const SLBoundary& _sl_boundary, const pnc::Box2d& _bounding_box, const CandidateTrajectoryPoint& _pt)
         : sl_boundary(_sl_boundary), bounding_box(_bounding_box), pt(_pt) {}
   };

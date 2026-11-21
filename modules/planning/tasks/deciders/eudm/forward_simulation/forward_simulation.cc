@@ -544,6 +544,12 @@ bool ForwardSimulation::PrepareSimScenario(Frame* const frame, EudmScenario* con
       obstacle_groups_[obst->target_lane_id()].back().is_static = (obs_is_static_[obst->id()] || ct.v() < 0.1) ||
           perception_obst.sub_type() == pnc::PerceptionObstacle::ST_TRAFFIC_CONE ||
           perception_obst.sub_type() == pnc::PerceptionObstacle::ST_OTHER_CONE;
+      if (is_lead_obstacle && LeadVehicle::Instance()->is_trailer_valided() &&
+          LeadVehicle::Instance()->trailer_obstacle_ptr() != nullptr) {
+        auto& lead_info = obstacle_groups_[obst->target_lane_id()].back();
+        lead_info.has_trailer = true;
+        lead_info.trailer_box = LeadVehicle::Instance()->trailer_obstacle_ptr()->bounding_box();
+      }
       // 已永久绑定：构建时直接恢复配对标志。
       const auto bound_it = g_truck_trailer_pair_bindings.find(obst->id());
       if (bound_it != g_truck_trailer_pair_bindings.end() && bound_it->second.success_count >= 2) {
@@ -1806,6 +1812,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
           }
           obst_info.sl_boundary = pre.sl_boundary;
           obst_info.bounding_box = pre.bounding_box;
+          obst_info.has_trailer = pre.has_trailer;
+          obst_info.trailer_box = pre.trailer_box;
           continue;
         }
         // Pick the predicted trajectory and uniform acceleration source:
@@ -1886,6 +1894,8 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
           }
           obst_info.sl_boundary = sl_boundary;
           obst_info.bounding_box = bounding_box;
+          // The trailer is only propagated in PrecomputeLeadVehicle
+          obst_info.has_trailer = false;
           continue;
         }
         // 次近目标无预测路径可跟（follow_path 空）→ 落入下方普通推演，打点便于回放定位。
