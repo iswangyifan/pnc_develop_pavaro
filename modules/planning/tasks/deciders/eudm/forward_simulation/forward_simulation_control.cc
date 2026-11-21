@@ -106,7 +106,41 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
       double vobs_s_desired = vobs_safe_dist + std::fmax(0.0, v * vobs_thw);
       if (leading_state(0) < vobs_s_desired) { cacc_params.kP += 0.1; }  // 自车小于安全距离时增强位置增益
     }
+    // 社会车切入（L4-46052）：前车不是领航车、比自车快、且已贴近到编队安全距离以内时，不追着切入车往前贴 ——
+    // 期望速度按速度误差收窄（误差 < 1.0 时完全跟随自车当前速度，> 1.0 时只留 1.0 的追赶余量），kV 保持名义值。
+    const auto platoon_lead_obs = LeadVehicle::Instance()->obstacle_ptr();
+    const bool primary_is_platoon_lead = platoon_lead_obs != nullptr && leading_id == platoon_lead_obs->id();
+    const bool cut_in_gap_lower_ref =
+        cut_in_active_ && platoon_lead_obs != nullptr && !leading_id.empty() && !primary_is_platoon_lead &&
+        v > 1.0 && leading_state(1) > v && leading_state(0) > 0.0 &&
+        leading_state(0) < PlatoonInstruction::Instance()->command().min_safe_following_distance();
+    if (cut_in_gap_lower_ref) {
+      // 速度误差 < 1.0 时期望速度就取自车当前速度（不追）；> 1.0 时只留 1.0 的追赶余量。
+      const double speed_error = leading_state(1) - v;  // > 0 by the condition above
+      cacc_params.desired_velocity =
+          std::min(cacc_params.desired_velocity, leading_state(1) - std::min(1.0, speed_error));
+    }
+    // 前车比自车慢且间距落进 (0, min_safe_following_distance)：位置增益按贴近程度线性加到最多 +0.2，
+    // 让"自车还在往前贴"的这段更早压下来（L4-46052）。与上面的切入削弱按速度方向互斥；
+    // 领航车不走这条（编队跟车另有 3 m 内的 P 兜底），避免与编队间距策略打架。
+    const double slow_lead_kp_far =
+        PlatoonInstruction::Instance()->command().min_safe_following_distance();
+    double slow_lead_kp_add = 0.0;
+    if (!primary_is_platoon_lead && leading_state(1) < v && leading_state(0) > 0.0 &&
+        slow_lead_kp_far > 1.0) {
+      const double lead_gap = leading_state(0);
+      if (lead_gap <= 1.0) {
+        slow_lead_kp_add = 0.2;
+      } else if (lead_gap < slow_lead_kp_far) {
+        slow_lead_kp_add = 0.2 * (slow_lead_kp_far - lead_gap) / (slow_lead_kp_far - 1.0);
+      }
+    }
+    // 斜坡只作用在主目标这条 CACC 上：次近车 / 间隙前方通道算的是另一台车的 gap，必须沿用名义增益，
+    // 所以 Init 之后把增量撤掉，后面拷贝出去的 second/gf 参数拿到的仍是基准 kP。
+    const double primary_kp = cacc_params.kP + slow_lead_kp_add;
+    cacc_params.kP = primary_kp;
     cacc.Init(cacc_params);
+    cacc_params.kP -= slow_lead_kp_add;
     double thw = 0;
     double safe_distance = 0;
     if (!leading_id.empty() && leading_id != LeadVehicle::Instance()->obstacle_ptr()->id()) {
@@ -123,7 +157,9 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
     if (FLAGS_enable_eudm_debug_print) {
       AINFO << "[EUDM/ForwardSim] EGO_CACC_IN id=" << leading_id << " lead(gap,v,a)=" << leading_state(0)
             << "," << leading_state(1) << "," << leading_state(2) << " s_desired=" << s_desired << " ego_v=" << v
-            << " v_desired=" << cacc_params.desired_velocity;
+            << " v_desired=" << cacc_params.desired_velocity << " kp=" << primary_kp
+            << (cut_in_gap_lower_ref ? " cut_in_lower_ref=1" : "")
+            << (slow_lead_kp_add > 0.0 ? " slow_lead_kp=1" : "");
     }
     desired_acc = cacc.ComputeAcceleration(v, leading_state(1), 0.0,
         leading_state(0), s_desired, leading_state(2), cacc_params.desired_velocity);
