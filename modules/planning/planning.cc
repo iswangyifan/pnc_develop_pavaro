@@ -95,6 +95,13 @@ bool Planning::Process(const LocalView& local_view,
     return false;
   }
 
+  // Ego HMI towing decides whether a trailer is attached (L4-46255)
+  if (local_view_.lead_vehicles != nullptr &&
+      local_view_.lead_vehicles->has_vehicle_config() &&
+      local_view_.lead_vehicles->vehicle_config().has_towing()) {
+    pnc::TruckStateProvider::SetHmiTowing(
+        local_view_.lead_vehicles->vehicle_config().towing());
+  }
   bool status = pnc::TruckStateProvider::Update(
       *(local_view_.localization), *(local_view_.chassis_info),
       *(local_view_.trailer_detection));
