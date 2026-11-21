@@ -103,9 +103,9 @@ Planning::Process (每帧 ~10Hz = FLAGS_planning_loop_rate)
 - **错误处理**：`Alarm`/`ErrorType` 累积错误码；planning 任一环节失败即 `GenerateFallbackTrajectory`（沿用上帧或 estop），不抛异常。
 
 ## 编译
-- X86 全量：`./build.sh -pa`
+- X86 全量：`./build.sh -a`
 - X86 增量（日常改动，推荐）：`./build.sh -q -a -t Debug`
-- arm：`./build.sh -Jpa`（并行 `-Jpa -j`，指定核数 `-Jpa -j8`）
+- arm：`./build.sh -J -a`（并行 `-J -a -j`，指定核数 `-J -a -j8`）
 - 拉依赖：`./download_deps.sh`（x86）/ `./download_deps.sh -J`（aarch64/J6M）
 - `pnc_build_x86.sh`：把 `version.json` 的 `skip_thirdparty:"true"` 改 `"false"` 再跑 `./build.sh -qpa`，正常退出保留修改、异常退出还原。
 - **坑：勿用 `./build.sh -qm <mod>` 单模块编译**。传模块名（如 `planning`）时脚本走 `build_single_module_direct` 的 Strategy 2，用 `cmake ... /workspace/modules` 重配已有缓存（缓存 `CMAKE_HOME_DIRECTORY=/workspace`，全量构建 `pnc.sh` 以 `${PROJECT_ROOT_DIR}` 配置），触发 CMake 源目录不匹配而失败；**失败后 `check_result` 收到非 0 返回会 `rm -rf output/` 再退出——这才是 `output/` 被清空的真正原因（不是 `init_build_env`）**。只编单目标改用：
