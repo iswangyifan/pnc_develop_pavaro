@@ -1896,8 +1896,8 @@ void TestPlanningPathClearUsesConfigurableTtcAndBuffers() {
              "risk ego buffer stays independent of planning clear");
   ExpectNear(config.prediction_obstacle_collision.obstacle_buffer_m, 0.2, 1.0e-9,
              "risk obstacle buffer stays independent of planning clear");
-  ExpectTrue(config.prediction_obstacle_collision.vru_obstacle_buffer_m < 0.0,
-             "risk path leaves VRU buffer disabled by default");
+  ExpectNear(config.prediction_obstacle_collision.vru_obstacle_buffer_m, 0.3,
+             1.0e-9, "risk VRU buffer defaults to 0.3 (enabled)");
 
   Frame frame;
   frame.Init(1, 1.0, InputSnapshot{});
@@ -1960,6 +1960,51 @@ void TestPlanningPathClearUsesConfigurableTtcAndBuffers() {
   AddProcessedOnPathBox(&frame, 8.0, ego_hw + 1.0 + vru_gap);
   ExpectTrue(!PlanningPathHasImminentCollision(frame, config),
              "vehicle near-miss should still use planning_obstacle_buffer 0.4");
+}
+
+void TestRiskCollisionBufferBySpeed() {
+  SafetyGuardianConfig config;
+  ExpectNear(RiskEgoCollisionBufferM(config, 0.0), 0.2, 1.0e-9,
+             "empty risk LUT falls back to ego scalar");
+  ExpectNear(RiskTruckObstacleCollisionBufferM(config, 0.0), 0.3, 1.0e-9,
+             "empty risk LUT falls back to truck scalar");
+
+  auto& risk = config.prediction_obstacle_collision;
+  // Match shipped conf crawl / mid / high breakpoints.
+  risk.buffer_speed_kph = {0.0, 5.0, 15.0, 30.0};
+  risk.ego_buffer_m_by_speed = {0.10, 0.10, 0.10, 0.20};
+  risk.obstacle_buffer_m_by_speed = {0.15, 0.15, 0.15, 0.20};
+  risk.truck_obstacle_buffer_m_by_speed = {0.15, 0.15, 0.20, 0.30};
+  risk.vru_obstacle_buffer_m_by_speed = {0.20, 0.20, 0.25, 0.30};
+
+  ExpectNear(RiskEgoCollisionBufferM(config, 0.0) +
+                 RiskTruckObstacleCollisionBufferM(config, 0.0),
+             0.25, 1.0e-9, "crawl ego+truck effective sum < 0.41");
+  ExpectNear(RiskEgoCollisionBufferM(config, 30.0 / 3.6), 0.20, 1.0e-9,
+             ">=30 kph ego buffer returns to scalar 0.20");
+  ExpectNear(RiskTruckObstacleCollisionBufferM(config, 30.0 / 3.6), 0.30,
+             1.0e-9, ">=30 kph truck buffer returns to scalar 0.30");
+
+  const auto scaled = MakeSpeedScaledCollisionConfig(config, 0.0);
+  ExpectNear(scaled.ego_geometry.collision_buffer_m, 0.10, 1.0e-9,
+             "speed-scaled config writes effective ego buffer");
+  ExpectNear(scaled.prediction_obstacle_collision.truck_obstacle_buffer_m, 0.15,
+             1.0e-9, "speed-scaled config writes effective truck buffer");
+  ExpectNear(config.ego_geometry.collision_buffer_m, 0.2, 1.0e-9,
+             "MakeSpeedScaledCollisionConfig leaves source ego scalar");
+
+  // Planning clear stacks add on the speed-scaled risk value.
+  config.lateral_escape.planning_buffer_add_speed_kph = {0.0};
+  config.lateral_escape.planning_ego_buffer_add_m = {0.1};
+  config.lateral_escape.planning_truck_obstacle_buffer_add_m = {0.05};
+  const auto planning = MakePlanningClearCollisionConfig(config, 0.0);
+  ExpectNear(planning.ego_geometry.collision_buffer_m, 0.20, 1.0e-9,
+             "planning clear = risk-effective ego + add");
+  ExpectNear(planning.prediction_obstacle_collision.truck_obstacle_buffer_m,
+             0.20, 1.0e-9, "planning clear truck >= risk-effective truck");
+  ExpectTrue(planning.ego_geometry.collision_buffer_m >=
+                 RiskEgoCollisionBufferM(config, 0.0) - 1.0e-12,
+             "planning clear ego is never looser than risk");
 }
 
 void TestPlanningClearBufferAddLookup() {
@@ -5837,6 +5882,7 @@ int main(int argc, char** argv) {
       TestPlanningPathHasImminentCollisionDetectsDynamicObstacle();
   deepway::safety_guardian::
       TestPlanningPathClearUsesConfigurableTtcAndBuffers();
+  deepway::safety_guardian::TestRiskCollisionBufferBySpeed();
   deepway::safety_guardian::TestPlanningClearBufferAddLookup();
   deepway::safety_guardian::
       TestPlanningOccupancyUsesTimedTrajectoryNotEgoSpeed();

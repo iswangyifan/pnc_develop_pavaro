@@ -444,9 +444,78 @@ double PlanningBufferAddM(const SafetyGuardianConfig& config,
                                             speed_kph));
 }
 
+double RiskCollisionBufferBySpeedM(const std::vector<double>& speed_kph,
+                                   const std::vector<double>& buffer_m,
+                                   double ego_speed_mps, double fallback_m,
+                                   bool allow_negative) {
+  if (speed_kph.empty() || speed_kph.size() != buffer_m.size()) {
+    if (allow_negative && std::isfinite(fallback_m) && fallback_m < 0.0) {
+      return fallback_m;
+    }
+    return CollisionBufferOrZero(fallback_m);
+  }
+  const double speed_kph_value =
+      std::isfinite(ego_speed_mps) ? std::fabs(ego_speed_mps) * 3.6 : 0.0;
+  const double looked_up =
+      PiecewiseClampLookup(speed_kph.data(), buffer_m.data(),
+                           static_cast<int>(speed_kph.size()), speed_kph_value);
+  if (allow_negative && std::isfinite(looked_up) && looked_up < 0.0) {
+    return looked_up;
+  }
+  return CollisionBufferOrZero(looked_up);
+}
+
+double RiskEgoCollisionBufferM(const SafetyGuardianConfig& config,
+                               double ego_speed_mps) {
+  const auto& risk = config.prediction_obstacle_collision;
+  return RiskCollisionBufferBySpeedM(
+      risk.buffer_speed_kph, risk.ego_buffer_m_by_speed, ego_speed_mps,
+      config.ego_geometry.collision_buffer_m);
+}
+
+double RiskObstacleCollisionBufferM(const SafetyGuardianConfig& config,
+                                    double ego_speed_mps) {
+  const auto& risk = config.prediction_obstacle_collision;
+  return RiskCollisionBufferBySpeedM(
+      risk.buffer_speed_kph, risk.obstacle_buffer_m_by_speed, ego_speed_mps,
+      risk.obstacle_buffer_m);
+}
+
+double RiskTruckObstacleCollisionBufferM(const SafetyGuardianConfig& config,
+                                         double ego_speed_mps) {
+  const auto& risk = config.prediction_obstacle_collision;
+  return RiskCollisionBufferBySpeedM(
+      risk.buffer_speed_kph, risk.truck_obstacle_buffer_m_by_speed,
+      ego_speed_mps, risk.truck_obstacle_buffer_m,
+      /*allow_negative=*/true);
+}
+
+double RiskVruObstacleCollisionBufferM(const SafetyGuardianConfig& config,
+                                       double ego_speed_mps) {
+  const auto& risk = config.prediction_obstacle_collision;
+  return RiskCollisionBufferBySpeedM(
+      risk.buffer_speed_kph, risk.vru_obstacle_buffer_m_by_speed, ego_speed_mps,
+      risk.vru_obstacle_buffer_m, /*allow_negative=*/true);
+}
+
+SafetyGuardianConfig MakeSpeedScaledCollisionConfig(
+    const SafetyGuardianConfig& config, double ego_speed_mps) {
+  SafetyGuardianConfig scaled = config;
+  scaled.ego_geometry.collision_buffer_m =
+      RiskEgoCollisionBufferM(config, ego_speed_mps);
+  auto& risk = scaled.prediction_obstacle_collision;
+  risk.obstacle_buffer_m =
+      RiskObstacleCollisionBufferM(config, ego_speed_mps);
+  risk.truck_obstacle_buffer_m =
+      RiskTruckObstacleCollisionBufferM(config, ego_speed_mps);
+  risk.vru_obstacle_buffer_m =
+      RiskVruObstacleCollisionBufferM(config, ego_speed_mps);
+  return scaled;
+}
+
 double PlanningEgoCollisionBufferM(const SafetyGuardianConfig& config,
                                    double ego_speed_mps) {
-  return config.ego_geometry.collision_buffer_m +
+  return RiskEgoCollisionBufferM(config, ego_speed_mps) +
          PlanningBufferAddM(config,
                             config.lateral_escape.planning_ego_buffer_add_m,
                             ego_speed_mps);
@@ -454,22 +523,23 @@ double PlanningEgoCollisionBufferM(const SafetyGuardianConfig& config,
 
 SafetyGuardianConfig MakePlanningClearCollisionConfig(
     const SafetyGuardianConfig& config, double ego_speed_mps) {
-  SafetyGuardianConfig planning_config = config;
+  SafetyGuardianConfig planning_config =
+      MakeSpeedScaledCollisionConfig(config, ego_speed_mps);
   const auto& escape = config.lateral_escape;
-  const auto& risk = config.prediction_obstacle_collision;
   auto& planning = planning_config.prediction_obstacle_collision;
-  // A disabled truck/VRU risk buffer falls back to the generic base, but the
-  // type-specific add still applies.
-  const double truck_base = risk.truck_obstacle_buffer_m >= 0.0
-                                ? risk.truck_obstacle_buffer_m
-                                : risk.obstacle_buffer_m;
-  const double vru_base = risk.vru_obstacle_buffer_m >= 0.0
-                              ? risk.vru_obstacle_buffer_m
-                              : risk.obstacle_buffer_m;
+  // Speed-scaled risk buffers are already written; planning add stacks on top
+  // so clear is never looser than risk. Disabled truck/VRU (<0) keep the
+  // type-specific add on the effective generic obstacle buffer.
+  const double truck_base = planning.truck_obstacle_buffer_m >= 0.0
+                                ? planning.truck_obstacle_buffer_m
+                                : planning.obstacle_buffer_m;
+  const double vru_base = planning.vru_obstacle_buffer_m >= 0.0
+                              ? planning.vru_obstacle_buffer_m
+                              : planning.obstacle_buffer_m;
   planning_config.ego_geometry.collision_buffer_m =
       PlanningEgoCollisionBufferM(config, ego_speed_mps);
   planning.obstacle_buffer_m =
-      risk.obstacle_buffer_m +
+      planning.obstacle_buffer_m +
       PlanningBufferAddM(config, escape.planning_obstacle_buffer_add_m,
                          ego_speed_mps);
   planning.truck_obstacle_buffer_m =

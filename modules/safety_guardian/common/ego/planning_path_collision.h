@@ -30,13 +30,38 @@ double PlanningBufferAddM(const SafetyGuardianConfig& config,
                           const std::vector<double>& add_m,
                           double ego_speed_mps);
 
-// ego_geometry.collision_buffer_m + planning_ego_buffer_add_m(ego speed);
+// Absolute risk-task buffer (m) from collision.*_buffer_m_by_speed at |ego
+// speed| kph. Empty / size-mismatched tables return fallback_m (clamped >=0
+// unless allow_negative for disabled truck/VRU overrides).
+double RiskCollisionBufferBySpeedM(const std::vector<double>& speed_kph,
+                                   const std::vector<double>& buffer_m,
+                                   double ego_speed_mps, double fallback_m,
+                                   bool allow_negative = false);
+
+// Effective risk ego / obstacle-class buffers at ego speed (absolute LUT or
+// scalar fallback). Feeds CollisionInfo via MakeSpeedScaledCollisionConfig.
+double RiskEgoCollisionBufferM(const SafetyGuardianConfig& config,
+                               double ego_speed_mps);
+double RiskObstacleCollisionBufferM(const SafetyGuardianConfig& config,
+                                    double ego_speed_mps);
+double RiskTruckObstacleCollisionBufferM(const SafetyGuardianConfig& config,
+                                         double ego_speed_mps);
+double RiskVruObstacleCollisionBufferM(const SafetyGuardianConfig& config,
+                                       double ego_speed_mps);
+
+// Copy of config with ego_geometry.collision_buffer_m and
+// prediction_obstacle_collision.{obstacle,truck,vru}_obstacle_buffer_m set to
+// the speed-scaled risk values above. LUT tables are left intact.
+SafetyGuardianConfig MakeSpeedScaledCollisionConfig(
+    const SafetyGuardianConfig& config, double ego_speed_mps);
+
+// Risk-effective ego buffer + planning_ego_buffer_add_m(ego speed);
 // baked into planning_ego_predicted_trajectory.
 double PlanningEgoCollisionBufferM(const SafetyGuardianConfig& config,
                                    double ego_speed_mps);
 
-// Risk config with planning-clear buffers: ego and each obstacle class
-// (generic / truck / VRU) get their risk buffer plus the speed-looked-up add.
+// Risk config with planning-clear buffers: speed-scaled risk buffer plus the
+// speed-looked-up planning add (clear is never looser than risk).
 SafetyGuardianConfig MakePlanningClearCollisionConfig(
     const SafetyGuardianConfig& config, double ego_speed_mps);
 
