@@ -666,8 +666,10 @@ void TestSideCollisionFrontBumperGate() {
           const bool upgraded = evidence != nullptr &&
               RiskSeverityPriority(evidence->severity) >=
                   RiskSeverityPriority(RiskSeverity::IMMINENT);
-          const double expected_limit = front_delta > 0.0 ? 0.6
-              : (limit < 0.8 ? limit : 0.8);
+          // Parallel body heading (fixture default) engages the weak-heading
+          // Path E ceiling (0.5s) when past the front bumper.
+          const double expected_limit =
+              front_delta > 0.0 ? 0.5 : (limit < 0.8 ? limit : 0.8);
           ExpectTrue(upgraded == (ttc < expected_limit),
                      "side collision TTC limit depends on current front position");
         }
@@ -685,6 +687,11 @@ void TestHeadingClosingSideCollisionTtcGate() {
         for (double closing : {-0.3, 0.0, 0.149, 0.15, 0.151}) {
           for (double ttc : {0.59, 0.6, 0.61, 0.7, 0.79, 0.8}) {
             auto config = MakeConfig();
+            // Isolate heading TTC from cut-out ContourGap confirm and from the
+            // default SideGapM < 1.5 Path E gate (angled boxes sit wider).
+            config.classified_risk.side_squeeze.cutout_min_rel_lon_speed_mps =
+                100.0;
+            config.classified_risk.side_squeeze.fit_closing_max_gap_m = 5.0;
             SideSqueezeAlarmTask task(MakeInjector(config));
             Frame frame = MakeFrame();
             auto obstacle = MakeObstacle(581, left, !left);
@@ -731,8 +738,12 @@ void TestHeadingClosingSideCollisionTtcGate() {
                 FindClassified(frame, RiskType::SIDE_SQUEEZE);
             const bool upgraded = evidence != nullptr &&
                                   evidence->severity >= RiskSeverity::IMMINENT;
+            // Past front + weak inward body heading → 0.5s; strong closing →
+            // full 0.8s; not past front → not_past_front 0.6s.
             const double limit =
-                front_delta > 0.0 && closing > 0.15 ? 0.8 : 0.6;
+                front_delta > 0.0
+                    ? (closing > 0.15 ? 0.8 : 0.5)
+                    : 0.6;
             ExpectTrue(upgraded == (ttc < limit),
                        "heading TTC gate: left=" + std::to_string(left) +
                            " path=" + std::to_string(path_heading) +
@@ -783,9 +794,11 @@ void TestFrame563WeakHeadingStaysWarning() {
 void TestIntrudingSideCollisionTtcGate() {
   // {front_driving_area, intruding ceiling, past ego front, expected ceiling}
   struct Case { bool intruding; double ceiling; double front_delta; double expected; };
-  for (const Case& c : {Case{false, 2.0, 0.1, 0.6}, Case{true, 2.0, 0.1, 2.0},
-                        Case{true, 2.0, -0.1, 2.0}, Case{true, -1.0, 0.1, 0.6},
-                        Case{true, 0.5, 0.1, 0.6}}) {
+  // Past-front parallel heading uses weak-heading ceiling 0.5 unless
+  // front_driving_area widens via intruding_ttc_coll_sec.
+  for (const Case& c : {Case{false, 2.0, 0.1, 0.5}, Case{true, 2.0, 0.1, 2.0},
+                        Case{true, 2.0, -0.1, 2.0}, Case{true, -1.0, 0.1, 0.5},
+                        Case{true, 0.5, 0.1, 0.5}}) {
     for (double ttc : {0.7, 0.79, 0.8, 1.25, 1.99, 2.0, 2.5}) {
       auto config = MakeConfig();
       config.classified_risk.side_squeeze.intruding_ttc_coll_sec = c.ceiling;
@@ -1169,6 +1182,23 @@ void TestCutoutBufferedCollKeepsImminentWithActualContourRisk() {
              "cut-out with ContourGap<=0.3 keeps IMMINENT");
 }
 
+void TestCutoutConfirmStillUsesCutoutGapWithLut() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.imminent_gap_speed_kph = {0.0, 30.0};
+  config.classified_risk.side_squeeze.imminent_gap_m_by_speed = {0.50, 0.50};
+  config.classified_risk.side_squeeze.cutout_side_coll_confirm_gap_m = 0.30;
+  config.classified_risk.side_squeeze.path_e_body_confirm_max_speed_kph = 0.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  // ContourGap 0.44 ∈ (0.30, 0.50]: cut-out confirm stays 0.30 despite LUT 0.50.
+  WorldModelObstacle obstacle = MakeCutoutSideCollObstacle(5695, 0.44);
+  AddProcessed(&frame, obstacle);
+  ExpectTrue(RunTimes(&task, &frame, 3), "cutout confirm with LUT execute");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "cut-out confirm must stay at 0.30 even when LUT high-speed is 0.50");
+}
+
 // Lon overlap but similar speed: not cut-out → side-coll IMMINENT even if
 // ContourGap > 0.3.
 void TestLonOverlapSameSpeedKeepsSideCollImminent() {
@@ -1386,20 +1416,35 @@ void TestSideCollisionTtcAtImminentLimitDoesNotUpgrade() {
 }
 
 void TestSideCollisionRequiresGapBelowConfiguredLimit() {
+  // Strict `< fit_closing_max_gap_m`. Skip the exact-equality sample: binary
+  // SideGapM can land a hair under the limit and still arm Path E.
   for (double limit : {0.75, 1.0, 1.5}) {
-    for (double gap : {limit - 0.125, limit, limit + 0.125}) {
+    for (double gap : {limit - 0.125, limit + 0.125}) {
       for (bool left : {true, false}) {
         auto config = MakeConfig();
         config.ego_geometry.ego_half_width_m = 1.0;
-        config.classified_risk.side_squeeze.warning_gap_m = limit;
+        // Path E SideGapM gate (not ContourGap / warning_gap_m).
+        config.classified_risk.side_squeeze.fit_closing_max_gap_m = limit;
+        // Keep occupancy paths from stealing the case via ContourGap rewrite.
+        config.classified_risk.side_squeeze.warning_gap_m = -1.0;
+        config.classified_risk.side_squeeze.imminent_gap_m = -1.0;
         SideSqueezeAlarmTask task(MakeInjector(config));
         Frame frame = MakeFrame();
         WorldModelObstacle obstacle;
         obstacle.id = 58;
         obstacle.x = config.ego_geometry.ego_front_offset_m + 1.0;
         obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-        obstacle.width = 2.0;
-        obstacle.sl_coordinate.SL_l = (left ? 1.0 : -1.0) * (2.0 + gap);
+        // Parallel box: SideGapM = |SL_l| - ego_half - width/2.
+        obstacle.width = 0.01;
+        obstacle.length = 0.01;
+        obstacle.heading = 0.0;
+        obstacle.sl_coordinate.path_heading = 0.0;
+        const double obs_half = 0.5 * obstacle.width;
+        obstacle.sl_coordinate.SL_l =
+            (left ? 1.0 : -1.0) * (1.0 + obs_half + gap);
+        obstacle.y = obstacle.sl_coordinate.SL_l;
+        obstacle.vx = 5.0;
+        obstacle.history_speed_mps = 5.0;
         obstacle.region.ego_left_area = left;
         obstacle.region.ego_right_area = !left;
         obstacle.region.ego_left_high_risk_area = left;
@@ -2181,6 +2226,9 @@ WorldModelObstacle MakeWideHighRiskObstacle(uint32_t id, bool left_high_risk) {
   obstacle.id = id;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
+  // A/B require the wide side band (ego_*_area), not only the high-risk band.
+  obstacle.region.ego_left_area = left_high_risk;
+  obstacle.region.ego_right_area = !left_high_risk;
   obstacle.region.ego_left_high_risk_area = left_high_risk;
   obstacle.region.ego_right_high_risk_area = !left_high_risk;
   // ContourGap ≈ 3.5-1.3-1.0 = 1.2 → within presence_max_gap(1.5), above
@@ -2266,10 +2314,13 @@ void TestHighRiskDwellResetsWhenLeavingHighRisk() {
   SeedFrameAt(&frame, 3.0, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell-reset mid execute");
 
+  // Dwell accumulates on wide side band (ego_*_area), not only high-risk.
+  obstacle.region.ego_left_area = false;
   obstacle.region.ego_left_high_risk_area = false;
   SeedFrameAt(&frame, 3.5, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell-reset leave HR execute");
 
+  obstacle.region.ego_left_area = true;
   obstacle.region.ego_left_high_risk_area = true;
   SeedFrameAt(&frame, 4.0, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell-reset reenter execute");
@@ -2297,9 +2348,11 @@ void TestHighRiskDwellResetsWhenLeavingHighRisk() {
              "dwell pulse must not re-fire while still in high-risk");
 
   // Leave and re-enter after the first pulse: same ID must not dwell again.
+  obstacle.region.ego_left_area = false;
   obstacle.region.ego_left_high_risk_area = false;
   SeedFrameAt(&frame, 10.0, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell-reset leave after pulse");
+  obstacle.region.ego_left_area = true;
   obstacle.region.ego_left_high_risk_area = true;
   SeedFrameAt(&frame, 10.1, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell-reset reenter after pulse");
@@ -2488,6 +2541,75 @@ void TestPresenceGapAboveMaxBlocksAb() {
              "dwell must not accumulate when ContourGap > presence_max_gap");
 }
 
+void TestLowSpeedImminentGapLutBlocksDImm() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.imminent_gap_speed_kph = {0.0, 5.0, 30.0};
+  config.classified_risk.side_squeeze.imminent_gap_m_by_speed = {0.40, 0.40,
+                                                                0.50};
+  config.classified_risk.side_squeeze.path_e_body_confirm_max_speed_kph = 0.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+
+  Frame low = MakeFrame();
+  low.mutable_ego_model()->state.speed_mps = 0.5;  // 1.8 kph → gap ceil 0.40
+  WorldModelObstacle near = MakeObstacle(5691, true, false);
+  near.sl_coordinate.SL_l = 2.75;  // ContourGap ≈ 0.45
+  near.y = near.sl_coordinate.SL_l;
+  AddProcessed(&low, near);
+  ExpectTrue(RunTimes(&task, &low, 3), "low-speed gap 0.45 execute");
+  const auto* low_ev = FindClassified(low, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(low_ev != nullptr && low_ev->severity == RiskSeverity::WARNING,
+             "low-speed LUT 0.40 must not D-IMM at ContourGap 0.45");
+
+  SideSqueezeAlarmTask task_close(MakeInjector(config));
+  Frame low_close = MakeFrame();
+  low_close.mutable_ego_model()->state.speed_mps = 0.5;
+  WorldModelObstacle closer = MakeObstacle(5692, true, false);
+  closer.sl_coordinate.SL_l = 2.55;  // ContourGap ≈ 0.25
+  closer.y = closer.sl_coordinate.SL_l;
+  AddProcessed(&low_close, closer);
+  ExpectTrue(RunTimes(&task_close, &low_close, 3), "low-speed gap 0.25 execute");
+  const auto* close_ev = FindClassified(low_close, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(close_ev != nullptr && close_ev->severity == RiskSeverity::IMMINENT,
+             "low-speed ContourGap 0.25 still D-IMM under LUT 0.40");
+}
+
+void TestLowSpeedPathERequiresBodyConfirm() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.path_e_body_confirm_max_speed_kph = 10.0;
+  config.classified_risk.side_squeeze.imminent_gap_speed_kph = {0.0, 30.0};
+  config.classified_risk.side_squeeze.imminent_gap_m_by_speed = {0.40, 0.50};
+  // Keep D-IMM from stealing the case: ContourGap 0.41 > 0.40.
+  SideSqueezeAlarmTask low_task(MakeInjector(config));
+  Frame low = MakeFrame();
+  low.mutable_ego_model()->state.speed_mps = 0.26;  // ~0.94 kph
+  WorldModelObstacle obstacle = MakeObstacle(5693, true, false);
+  obstacle.x = config.ego_geometry.ego_front_offset_m + 1.0;
+  obstacle.sl_coordinate.SL_l = 2.71;  // ContourGap ≈ 0.41
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.is_static = true;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.ttc_sec = 0.0;
+  AddProcessed(&low, obstacle);
+  ExpectTrue(RunTimes(&low_task, &low, 3), "low-speed path-E confirm execute");
+  const auto* low_ev = FindClassified(low, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(
+      low_ev == nullptr || low_ev->severity != RiskSeverity::IMMINENT,
+      "low-speed Path E must not IMM when ContourGap 0.41 > effective 0.40");
+
+  SideSqueezeAlarmTask high_task(MakeInjector(config));
+  Frame high = MakeFrame();
+  high.mutable_ego_model()->state.speed_mps = 8.0;  // 28.8 kph > 10
+  WorldModelObstacle fast = obstacle;
+  fast.id = 5694;
+  AddProcessed(&high, fast);
+  ExpectTrue(RunTimes(&high_task, &high, 3), "high-speed path-E execute");
+  const auto* high_ev = FindClassified(high, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(high_ev != nullptr && high_ev->severity == RiskSeverity::IMMINENT,
+             "above path_e confirm speed Path E may still IMM on buffered coll");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
@@ -2597,6 +2719,9 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestAheadHighRiskTurnIntentDoesNotLatch();
   deepway::safety_guardian::TestAheadHighRiskDwellDoesNotLatch();
   deepway::safety_guardian::TestPresenceGapAboveMaxBlocksAb();
+  deepway::safety_guardian::TestLowSpeedImminentGapLutBlocksDImm();
+  deepway::safety_guardian::TestLowSpeedPathERequiresBodyConfirm();
+  deepway::safety_guardian::TestCutoutConfirmStillUsesCutoutGapWithLut();
   if (deepway::safety_guardian::g_failures != 0) {
     return 1;
   }

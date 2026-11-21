@@ -13,6 +13,7 @@
 
 #include "common/geometry/geometry2d.h"
 #include "common/logger.h"
+#include "common/risk/risk_evidence.h"
 #include "common/risk/risk_ordering.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
 #include "tasks/risk/lane_deviation_side.h"
@@ -219,12 +220,25 @@ bool ActualContourCollisionRisk(double occupancy_gap_m, double confirm_gap_m) {
   return std::isfinite(occupancy_gap_m) && occupancy_gap_m <= confirm_gap_m;
 }
 
-// Path E: when cut-out, buffered CollisionInfo needs ContourGap confirm.
+// Path E ContourGap confirm when cut-out or low-speed body-confirm is on.
 // Path D uses the same confirm band via occupancy_imminent_gap_m.
-bool BufferedSideCollConfirmed(bool cutout_scenario, double occupancy_gap_m,
-                               double confirm_gap_m) {
-  return !cutout_scenario ||
+bool BufferedSideCollConfirmed(bool require_body_confirm,
+                               double occupancy_gap_m, double confirm_gap_m) {
+  return !require_body_confirm ||
          ActualContourCollisionRisk(occupancy_gap_m, confirm_gap_m);
+}
+
+bool RequirePathEBodyConfirm(bool cutout_scenario, double ego_speed_mps,
+                             const SideSqueezeAlarmConfig& config) {
+  if (cutout_scenario) {
+    return true;
+  }
+  if (!(config.path_e_body_confirm_max_speed_kph > 0.0)) {
+    return false;
+  }
+  const double speed_kph =
+      std::isfinite(ego_speed_mps) ? std::fabs(ego_speed_mps) * 3.6 : 0.0;
+  return speed_kph <= config.path_e_body_confirm_max_speed_kph;
 }
 
 double ObstacleAbsSpeedMps(const WorldModelObstacle& obstacle) {
@@ -525,10 +539,25 @@ bool SideCollBandOk(bool left_side, const WorldModelObstacle& obstacle) {
                    : obstacle.region.ego_right_high_risk_area;
 }
 
-double OccupancyImminentGapM(bool cutout_scenario,
+double OccupancyImminentGapM(bool cutout_scenario, double ego_speed_mps,
                              const SideSqueezeAlarmConfig& config) {
-  return cutout_scenario ? config.cutout_side_coll_confirm_gap_m
-                         : config.imminent_gap_m;
+  double effective = config.imminent_gap_m;
+  if (!config.imminent_gap_speed_kph.empty() &&
+      config.imminent_gap_speed_kph.size() ==
+          config.imminent_gap_m_by_speed.size()) {
+    const double speed_kph =
+        std::isfinite(ego_speed_mps) ? std::fabs(ego_speed_mps) * 3.6 : 0.0;
+    effective = PiecewiseClampLookup(
+        config.imminent_gap_speed_kph.data(),
+        config.imminent_gap_m_by_speed.data(),
+        static_cast<int>(config.imminent_gap_speed_kph.size()), speed_kph);
+  }
+  if (!std::isfinite(effective) || effective < 0.0) {
+    effective = config.imminent_gap_m;
+  }
+  return cutout_scenario
+             ? std::min(effective, config.cutout_side_coll_confirm_gap_m)
+             : effective;
 }
 
 void AssignLedgerGap(double* gap_for_ledger, double gap_m) {
@@ -563,13 +592,17 @@ RiskSeverity GradeSideSqueeze(const SideSqueezeMetrics& m,
                               const SideSqueezeAlarmConfig& config,
                               bool past_ego_front, bool past_imm_rear,
                               bool allow_motion_paths, bool cutout_scenario,
-                              double body_gap_m, double corridor_gap_m,
-                              double* gap_for_ledger) {
+                              double ego_speed_mps, double body_gap_m,
+                              double corridor_gap_m, double* gap_for_ledger) {
   // Path E / D IMM: past_imm_rear is tractor rear by default, or full ego rear
   // (incl. trailer) when InferPathLaneChangeSide reports path lateral shift.
-  // Path E cut-out confirm and Path D IMMINENT both use body-only ContourGap.
+  // Path E ContourGap confirm: always in cut-out; also at low ego speed.
+  const double occupancy_imminent_gap_m =
+      OccupancyImminentGapM(cutout_scenario, ego_speed_mps, config);
+  const bool require_body_confirm =
+      RequirePathEBodyConfirm(cutout_scenario, ego_speed_mps, config);
   const bool side_coll_confirmed = BufferedSideCollConfirmed(
-      cutout_scenario, body_gap_m, config.cutout_side_coll_confirm_gap_m);
+      require_body_confirm, body_gap_m, occupancy_imminent_gap_m);
   const bool close_side_collision =
       SideCollImminentOk(true, allow_motion_paths, past_imm_rear,
                          side_coll_confirmed, m.gap_m, past_ego_front, obstacle,
@@ -581,8 +614,6 @@ RiskSeverity GradeSideSqueeze(const SideSqueezeMetrics& m,
     AssignLedgerGap(gap_for_ledger, m.gap_m);
     return RiskSeverity::IMMINENT;
   }
-  const double occupancy_imminent_gap_m =
-      OccupancyImminentGapM(cutout_scenario, config);
   if (past_imm_rear &&
       OccupancyGapEligible(body_gap_m, occupancy_imminent_gap_m)) {
     AssignLedgerGap(gap_for_ledger, body_gap_m);
@@ -979,22 +1010,24 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         ego_speed_mps, obstacle, config, now_sec, &cutout_hold_until_sec_,
         &cutout_hold_seen);
     const double occupancy_imminent_gap_m =
-        OccupancyImminentGapM(cutout_scenario, config);
+        OccupancyImminentGapM(cutout_scenario, ego_speed_mps, config);
+    const bool require_body_confirm =
+        RequirePathEBodyConfirm(cutout_scenario, ego_speed_mps, config);
 
     const SideSqueezeMetrics metrics = MeasureSideSqueeze(
         obstacle, grade_left, grade_right, config, ego_half_width_m);
     double gap_m = metrics.gap_m;
     RiskSeverity severity = GradeSideSqueeze(
         metrics, obstacle, config, past_ego_front, past_imm_rear,
-        allow_motion_paths, cutout_scenario, body_gap_m, corridor_gap_m,
-        &gap_m);
+        allow_motion_paths, cutout_scenario, ego_speed_mps, body_gap_m,
+        corridor_gap_m, &gap_m);
 
     const bool gap_ok =
         OccupancyGapEligible(corridor_gap_m, config.warning_gap_m);
     const bool gap_hit = allow_motion_paths &&
                          severity != RiskSeverity::NONE && gap_ok;
     const bool side_coll_confirmed = BufferedSideCollConfirmed(
-        cutout_scenario, body_gap_m, config.cutout_side_coll_confirm_gap_m);
+        require_body_confirm, body_gap_m, occupancy_imminent_gap_m);
 
     const SidePathInput left_in =
         MakeSidePathInput(left_area, left_high_risk, left_dwell);

@@ -1915,6 +1915,27 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.truck_obstacle_buffer_m, line_num,
                        error_message);
   }
+  if (key == "collision.buffer_speed_kph") {
+    return ApplyDoubleList(key, value, &collision.buffer_speed_kph, line_num,
+                           error_message);
+  }
+  if (key == "collision.ego_buffer_m_by_speed") {
+    return ApplyDoubleList(key, value, &collision.ego_buffer_m_by_speed,
+                           line_num, error_message);
+  }
+  if (key == "collision.obstacle_buffer_m_by_speed") {
+    return ApplyDoubleList(key, value, &collision.obstacle_buffer_m_by_speed,
+                           line_num, error_message);
+  }
+  if (key == "collision.truck_obstacle_buffer_m_by_speed") {
+    return ApplyDoubleList(key, value,
+                           &collision.truck_obstacle_buffer_m_by_speed, line_num,
+                           error_message);
+  }
+  if (key == "collision.vru_obstacle_buffer_m_by_speed") {
+    return ApplyDoubleList(key, value, &collision.vru_obstacle_buffer_m_by_speed,
+                           line_num, error_message);
+  }
   if (key == "collision.max_consider_distance_m") {
     return ApplyDouble(key, value, &collision.max_consider_distance_m, line_num,
                        error_message);
@@ -2270,6 +2291,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.side_squeeze.imminent_gap_m") {
     return ApplyDouble(key, value, &side_squeeze.imminent_gap_m, line_num,
                        error_message);
+  }
+  if (key == "classified_risk.side_squeeze.imminent_gap_speed_kph") {
+    return ApplyDoubleList(key, value, &side_squeeze.imminent_gap_speed_kph,
+                           line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.imminent_gap_m_by_speed") {
+    return ApplyDoubleList(key, value, &side_squeeze.imminent_gap_m_by_speed,
+                           line_num, error_message);
+  }
+  if (key ==
+      "classified_risk.side_squeeze.path_e_body_confirm_max_speed_kph") {
+    return ApplyDouble(key, value,
+                       &side_squeeze.path_e_body_confirm_max_speed_kph,
+                       line_num, error_message);
   }
   if (key ==
       "classified_risk.side_squeeze.occupancy_require_high_risk_area") {
@@ -3328,6 +3363,70 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
         !valid_add(escape.planning_truck_obstacle_buffer_add_m) ||
         !valid_add(escape.planning_vru_obstacle_buffer_add_m)) {
       SetError(0, "invalid planning-clear buffer add tables", error_message);
+      return false;
+    }
+  }
+  {
+    const auto& collision = config->prediction_obstacle_collision;
+    const auto& speeds = collision.buffer_speed_kph;
+    const bool tables_empty =
+        speeds.empty() && collision.ego_buffer_m_by_speed.empty() &&
+        collision.obstacle_buffer_m_by_speed.empty() &&
+        collision.truck_obstacle_buffer_m_by_speed.empty() &&
+        collision.vru_obstacle_buffer_m_by_speed.empty();
+    if (!tables_empty) {
+      bool valid_axis = !speeds.empty();
+      for (std::size_t i = 0; valid_axis && i < speeds.size(); ++i) {
+        valid_axis = std::isfinite(speeds[i]) &&
+                     (i == 0 || speeds[i] >= speeds[i - 1]);
+      }
+      const auto valid_buf = [&speeds](const std::vector<double>& values,
+                                       bool allow_negative) {
+        if (values.size() != speeds.size()) return false;
+        for (double value : values) {
+          if (!std::isfinite(value)) return false;
+          if (!allow_negative && value < 0.0) return false;
+        }
+        return true;
+      };
+      if (!valid_axis || !valid_buf(collision.ego_buffer_m_by_speed, false) ||
+          !valid_buf(collision.obstacle_buffer_m_by_speed, false) ||
+          !valid_buf(collision.truck_obstacle_buffer_m_by_speed, true) ||
+          !valid_buf(collision.vru_obstacle_buffer_m_by_speed, true)) {
+        SetError(0, "invalid risk collision buffer-by-speed tables",
+                 error_message);
+        return false;
+      }
+    }
+  }
+  {
+    const auto& side_squeeze = config->classified_risk.side_squeeze;
+    const auto& speeds = side_squeeze.imminent_gap_speed_kph;
+    const bool tables_empty =
+        speeds.empty() && side_squeeze.imminent_gap_m_by_speed.empty();
+    if (!tables_empty) {
+      bool valid_axis = !speeds.empty();
+      for (std::size_t i = 0; valid_axis && i < speeds.size(); ++i) {
+        valid_axis = std::isfinite(speeds[i]) &&
+                     (i == 0 || speeds[i] >= speeds[i - 1]);
+      }
+      bool valid_gaps =
+          side_squeeze.imminent_gap_m_by_speed.size() == speeds.size();
+      for (double gap : side_squeeze.imminent_gap_m_by_speed) {
+        if (!std::isfinite(gap) || gap < 0.0) {
+          valid_gaps = false;
+          break;
+        }
+      }
+      if (!valid_axis || !valid_gaps) {
+        SetError(0, "invalid side-squeeze imminent_gap-by-speed tables",
+                 error_message);
+        return false;
+      }
+    }
+    if (!std::isfinite(side_squeeze.path_e_body_confirm_max_speed_kph)) {
+      SetError(0, "invalid side-squeeze path_e_body_confirm_max_speed_kph",
+               error_message);
       return false;
     }
   }

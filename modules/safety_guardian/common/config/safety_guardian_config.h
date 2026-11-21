@@ -801,6 +801,15 @@ struct PredictionObstacleCollisionConfig {
   // If >= 0, PEDESTRIAN/BICYCLE use this instead of obstacle_buffer_m.
   // < 0 means disabled (always obstacle_buffer_m).
   double vru_obstacle_buffer_m = 0.3;
+  // Absolute risk collision buffers by ego speed (kph). Empty / size-mismatched
+  // tables fall back to the scalar buffers above (and ego_geometry.collision
+  // _buffer_m for ego). Unlike lateral_escape.planning_*_buffer_add_*, these
+  // may be smaller than the scalar base at low speed. Feeds CollisionInfo.
+  std::vector<double> buffer_speed_kph;
+  std::vector<double> ego_buffer_m_by_speed;
+  std::vector<double> obstacle_buffer_m_by_speed;
+  std::vector<double> truck_obstacle_buffer_m_by_speed;
+  std::vector<double> vru_obstacle_buffer_m_by_speed;
   double max_consider_distance_m = 50.0;
   // Skip if entirely behind active rear by more than this; <=0 disables.
   double ignore_behind_trailer_rear_m = 10.0;
@@ -971,6 +980,13 @@ struct SideSqueezeAlarmConfig {
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.50;
+  // Absolute Path D-IMM ContourGap ceiling by ego speed (kph). Empty /
+  // size-mismatched tables fall back to imminent_gap_m.
+  std::vector<double> imminent_gap_speed_kph;
+  std::vector<double> imminent_gap_m_by_speed;
+  // Non-cut-out Path E also requires ContourGap <= effective imminent gap
+  // when ego speed (kph) is at or below this. <= 0 disables (cut-out only).
+  double path_e_body_confirm_max_speed_kph = 10.0;
   // Cut-out ContourGap confirm for Path D IMMINENT and Path E (dyn ∨ fit).
   double cutout_side_coll_confirm_gap_m = 0.30;
   double cutout_min_rel_lon_speed_mps = 2.0;

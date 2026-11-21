@@ -17,6 +17,7 @@
 |---|---|
 | 自车速 | 须严格 > `min_ego_speed_mps=0.2` |
 | TTC 口径 | 只用 `collision_info.ttc_sec`（车身重叠），不用软 TTC |
+| 风险碰撞 buffer | `collision.*_buffer_m_by_speed` 按自车速查绝对有效值（现网 0/5/15/30 kph：ego 0.10/0.10/0.10/0.20，truck 0.15/0.15/0.20/0.30）；空表回退标量 `ego_geometry.collision_buffer_m` / `collision.*_obstacle_buffer_m`。与 `lateral_escape.planning_*_buffer_add_*`（只喂 planning clear、只能往上加）分工 |
 | `d_s` 表 | `lon_brake.safety_dist_speed_kph` × `safety_dist_m`（0/10/20/40/60/80 kph → 3/3/3/3/4/4.5 m）；领航目标查表后再 −0.5 m（低速有效约 2.5 m） |
 | `decel_gain` / `response_time` | 1.2 / 0.5 s（算 `a_req`） |
 | `imminent_safety_distance_ratio` | 1.0（`gap < d_s × ratio`） |
@@ -229,8 +230,8 @@
 4. WARNING 净空（D-WARN）：ContourGap ∈ [0, warning_gap_m=0.7]（可含前向走廊）；须高危带；横向远离速度约 ≤ 1.0 m/s。未过 IMM 后杠时即使 gap≤0.50 也可只落 WARNING。
 5. WARNING 横向 TTC（C）：宽侧带 + 逼近（横向闭合 ≥ 约 0.35 m/s）前提下，`ttc_lat = (gap − 0.1 m) / v_close`，约 ≤ 3.0 s；默认 Frenet `SL_l_dot`；静止横向速度按 0。
 6. 同向内收航向：C 路还要求车头内收约 ≥ 4°（已在 WARN 占用带可免）；D occupancy 不看航向。
-7. IMMINENT 净空（D-IMM）：只比**车身** ContourGap ∈ [0, 0.50]（cut-out 时上限改 0.30）；须 `past_imm_rear`；不含前向走廊；不要求横向逼近。
-8. 侧碰升急（E）：须高危带 + 侧碰接触 + `past_imm_rear` + cut-out 确认 + SideGapM < 约 1.5 m；然后 **OR**：① 动态碰撞 TTC 严格小于 `SideCollisionTtcLimit`（基线约 0.8；未过前杠约 0.6；弱内收约 0.5；front_driving 可放到约 2.0）；② FRENET `l_dot` 朝自车 ≥ 约 0.7 且碰撞 TTC < 约 2.0（拟合臂，可不看车身朝向门）。
+7. IMMINENT 净空（D-IMM）：只比**车身** ContourGap ∈ [0, 有效 `imminent_gap`]；有效值按自车速查表（现网 0/5/15/30 kph → 0.40/0.40/0.45/0.50 m，空表回退标量 0.50）；cut-out 时再与 `cutout_side_coll_confirm_gap_m=0.30` 取 min；须 `past_imm_rear`；不含前向走廊；不要求横向逼近。
+8. 侧碰升急（E）：须高危带 + 侧碰接触 + `past_imm_rear` + ContourGap 确认 + SideGapM < 约 1.5 m；然后 **OR**：① 动态碰撞 TTC 严格小于 `SideCollisionTtcLimit`（基线约 0.8；未过前杠约 0.6；弱内收约 0.5；front_driving 可放到约 2.0）；② FRENET `l_dot` 朝自车 ≥ 约 0.7 且碰撞 TTC < 约 2.0（拟合臂，可不看车身朝向门）。ContourGap 确认：cut-out **始终**要求；非 cut-out 时仅当自车速 ≤ `path_e_body_confirm_max_speed_kph`（现网 10 kph）也要求，确认上限=有效 imminent_gap。
 9. Cut-out：纵重叠 + 自车更快 ≥ 约 2.0 m/s + 目标横移 ≤ 约 0.4 m/s → D-IMM 占用上限与 E 的 ContourGap 确认收到约 0.30 m；退出后按 ID 滞回约 0.4 s。
 10. 宽侧带久留（A）：同 ID 在**宽侧带**且 ContourGap ∈ [0, presence_max_gap_m=1.5]（与 D-WARN 同 `CurrentOverlapGap`，可含前向走廊），墙钟**严格大于** 10 s（`now−first > high_risk_dwell_sec`）→ WARNING。
 11. 转向灯/意图（B）：**宽侧带** + ContourGap 同上 + 对应侧转向意图 → WARNING。
@@ -246,12 +247,12 @@
 | 横穿/纵拉否决 | | | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s |
 | 区域 | 宽侧带 | 宽侧带 | 宽侧带 | 高危带 | 高危带 | 高危带 |
 | 纵向 | | | | | 默认：目标前端 > 牵引车后杠；<br>路径有横移时：> 自车最后端（含挂） | 默认：目标前端 > 牵引车后杠；<br>路径有横移时：> 自车最后端（含挂） |
-| 间隙 | ContourGap ∈ [0, presence_max_gap_m=1.5] | ContourGap ∈ [0, presence_max_gap_m=1.5] | | ContourGap ∈ [0, warning_gap_m=0.7]；<br>可含同宽前向走廊 high_risk_front_extend_m（现网 7 m） | 只比车身 ContourGap ∈ [0, 0.50]；不含前向走廊 | SideGapM < fit_closing_max_gap_m=1.5 |
+| 间隙 | ContourGap ∈ [0, presence_max_gap_m=1.5] | ContourGap ∈ [0, presence_max_gap_m=1.5] | | ContourGap ∈ [0, warning_gap_m=0.7]；<br>可含同宽前向走廊 high_risk_front_extend_m（现网 7 m） | 只比车身 ContourGap ∈ [0, 有效 imminent_gap]（车速表 0.40–0.50）；不含前向走廊 | SideGapM < fit_closing_max_gap_m=1.5 |
 | TTC | | | ttc_lat ≤ 3.0<br>（(gap−0.1)/v_close；Frenet SL_l_dot）；<br>静止目标横向速度按 0 | | | **OR**：① 动态 `SideCollisionTtcLimit`（基线 0.8；未过前杠 0.6；弱内收 0.5；front_driving 可放到 2.0）<br>② FRENET `l_dot` 朝自车 ≥ 0.7 且碰撞 TTC < 2.0 |
 | 横向运动 | | | 逼近 ≥ 0.35 | 远离 ≤ 1.0 | | ① 动态臂不要求；<br>② 拟合臂要 `l_dot`≥0.7 |
 | 内收角 | | | ≥ 4°（车体+速度）；对向另有左右窗；已在 WARN 占用带则免 | | | |
-| Cut-out | | | | | 纵重叠 + 自车更快 ≥2.0 + 目标横移 ≤0.4 → IMM 占用上限改 0.30 | ContourGap 确认收到 0.30 |
-| Cut-out 效果 | | | | | IMM 占用上限 0.50→0.30（只比车身 ContourGap） | 侧碰 IMM 额外要求车身 ContourGap ∈[0, 0.30]；SideGapM / 碰撞 TTC 不变 |
+| Cut-out / 低速确认 | | | | | 纵重叠 + 自车更快 ≥2.0 + 目标横移 ≤0.4 → IMM 占用上限改 0.30 | cut-out 始终 ContourGap 确认；非 cut-out 且 ≤10 kph 也确认（上限=有效 imminent_gap） |
+| Cut-out 效果 | | | | | IMM 占用上限 → min(查表, 0.30)（只比车身 ContourGap） | 侧碰 IMM 额外要求车身 ContourGap ≤ 确认上限；SideGapM / 碰撞 TTC 不变 |
 | gate | hr_dwell | signal_hr | ttc_lat | warning_gap | imminent_gap | `imminent_coll` / `fit_coll` / `driving_coll` |
 
 Cut-out 判定：三条件同时：① 纵重叠 `ego_front > obs_rear` 且 `obs_front > ego_front`；② `v_ego − v_obs ≥ 2.0` m/s；③ `|v_lat_obs| ≤ 0.4` m/s。
