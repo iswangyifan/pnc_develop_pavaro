@@ -13,6 +13,7 @@
 #include "tasks/builders/world_model_task.h"
 #include "tasks/action/search_space_task.h"
 #include "virtual_scene/virtual_scene_offset.h"
+#include "gtest/gtest.h"
 
 using namespace deepway::safety_guardian;
 namespace pnc = deepway::pnc;
@@ -585,7 +586,7 @@ void TestDelayedContinuousLidarHistory() {
   }
 }
 
-int main() {
+static int RunLegacyMain() {
   TestDelayedContinuousLidarHistory();
   TestRotatedObservationFrame();
   TestFrame43HistoryPreserved();
@@ -714,3 +715,9 @@ int main() {
   if (!failures) std::cout << "prediction measurement time tests passed\n";
   return failures ? 1 : 0;
 }
+
+TEST(prediction_measurement_time_unit_test, RunAll) {
+  failures = 0;
+  EXPECT_EQ(RunLegacyMain(), 0);
+}
+

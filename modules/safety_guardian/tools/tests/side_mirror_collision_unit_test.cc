@@ -12,6 +12,7 @@
 #include "common/geometry/geometry2d.h"
 #include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/world/world_model.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -182,14 +183,27 @@ void TestMirrorsDisabledNoHit() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(side_mirror_collision_unit_test, TestBodyUnchangedWhenMirrorsEnabled) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestBodyUnchangedWhenMirrorsEnabled();
-  deepway::safety_guardian::TestLargeTruckMirrorHit();
-  deepway::safety_guardian::TestCarAndVruIgnoreMirrors();
-  deepway::safety_guardian::TestMirrorsDisabledNoHit();
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "side mirror collision tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(side_mirror_collision_unit_test, TestLargeTruckMirrorHit) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLargeTruckMirrorHit();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_mirror_collision_unit_test, TestCarAndVruIgnoreMirrors) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCarAndVruIgnoreMirrors();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_mirror_collision_unit_test, TestMirrorsDisabledNoHit) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestMirrorsDisabledNoHit();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

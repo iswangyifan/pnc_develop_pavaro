@@ -18,6 +18,7 @@
 #include "tasks/builders/processing/prediction_obstacle_process_task.h"
 #include "tasks/builders/prediction_obstacle_enrichment.h"
 #include "tasks/risk/collision/prediction_obstacle_collision_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -1105,80 +1106,209 @@ void TestTurningEgoDoesNotInventObstacleMotion() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
-  {
-    using namespace deepway::safety_guardian;
+using namespace deepway::safety_guardian;
+
+namespace {
+class prediction_obstacle_process_task_unit_test_Fixture : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    {
     EgoState ego;
     ego.valid = true;
     std::vector<WorldModelTrajectoryPoint> path;
     for (int x = 0; x <= 200; ++x) {
-      WorldModelTrajectoryPoint p;
-      p.x = p.s = x;
-      path.push_back(p);
+    WorldModelTrajectoryPoint p;
+    p.x = p.s = x;
+    path.push_back(p);
     }
     PredictionObstacleEnrichmentOptions options;
     options.fit_lead_s = 30.0;
     ObstacleHistoryBuffer history;
     for (int i = 0; i < 12; ++i) {
-      WorldModelObstacle obstacle;
-      obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-      obstacle.x = 51.0;
-      obstacle.length = 4.0;
-      obstacle.width = 2.0;
-      obstacle.vx = 7.0;
-      EnrichPredictionObstacle(ego, 0, 10.0 + i * 0.1, path, nullptr,
-          options, nullptr, nullptr, &obstacle, nullptr, &history);
-      ExpectTrue(obstacle.history_fit_skipped && !obstacle.has_fitted_direction &&
-                     obstacle.vx == 7.0 && obstacle.direction_source == "native",
-                 "vehicle ahead of leader skips fit and keeps native velocity");
+    WorldModelObstacle obstacle;
+    obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+    obstacle.x = 51.0;
+    obstacle.length = 4.0;
+    obstacle.width = 2.0;
+    obstacle.vx = 7.0;
+    EnrichPredictionObstacle(ego, 0, 10.0 + i * 0.1, path, nullptr,
+    options, nullptr, nullptr, &obstacle, nullptr, &history);
+    ExpectTrue(obstacle.history_fit_skipped && !obstacle.has_fitted_direction &&
+    obstacle.vx == 7.0 && obstacle.direction_source == "native",
+    "vehicle ahead of leader skips fit and keeps native velocity");
     }
     ExpectTrue(history.samples.size() >= 4, "skipped fit still retains history");
     for (int variant = 0; variant < 3; ++variant) {
-      WorldModelObstacle obstacle;
-      obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-      obstacle.x = variant == 0 ? 50.0 : 51.0;
-      obstacle.heading = variant == 1 ? M_PI : 0.0;
-      obstacle.length = 4.0;
-      obstacle.width = 2.0;
-      if (variant == 2) options.fit_lead_s.reset();
-      EnrichPredictionObstacle(ego, 0, 12.0, path, nullptr, options,
-          nullptr, nullptr, &obstacle);
-      ExpectTrue(!obstacle.history_fit_skipped,
-                 "20m boundary, opposing vehicle and missing leader retain fitting");
+    WorldModelObstacle obstacle;
+    obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+    obstacle.x = variant == 0 ? 50.0 : 51.0;
+    obstacle.heading = variant == 1 ? M_PI : 0.0;
+    obstacle.length = 4.0;
+    obstacle.width = 2.0;
+    if (variant == 2) options.fit_lead_s.reset();
+    EnrichPredictionObstacle(ego, 0, 12.0, path, nullptr, options,
+    nullptr, nullptr, &obstacle);
+    ExpectTrue(!obstacle.history_fit_skipped,
+    "20m boundary, opposing vehicle and missing leader retain fitting");
+    }
     }
   }
+};
+}  // namespace
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestHighResidualHistoryReachesFrenetPrediction) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestHighResidualHistoryReachesFrenetPrediction();
-  deepway::safety_guardian::TestFrenetRearRangeAndLowEgoSpeed();
-  deepway::safety_guardian::TestOncomingVehicleDisplayAttribute();
-  deepway::safety_guardian::TestNativePredictionWithoutEgoEnrichment();
-  deepway::safety_guardian::TestShadowFitDoesNotChangeProductionKinematics();
-  deepway::safety_guardian::
-      TestFiltersInvalidDimensionsAndPreservesActualSize();
-  deepway::safety_guardian::TestClearsProcessedOutputWhenRawInputIsEmpty();
-  deepway::safety_guardian::
-      TestClassifiesPredictionMotionInsteadOfTrajectoryPresence();
-  deepway::safety_guardian::TestInvalidRawObstacleDoesNotReachCollisionRisk();
-  deepway::safety_guardian::TestDropsRadarOnlyFromProcessedAndKeepsRaw();
-  deepway::safety_guardian::TestDropsOccOnlyFusionAsUnprocessed();
-  deepway::safety_guardian::
-      TestDropsLeadMessageSourceFromProcessedUnderHnpControl();
-  deepway::safety_guardian::TestKeepsLeadMessageSourceWhenNotHnpControl();
-  deepway::safety_guardian::TestRadarOnlyPassThroughWhenDropDisabled();
-  deepway::safety_guardian::TestKeepsVirtualObstacleMixedWithReal();
-  deepway::safety_guardian::TestProcessTaskFittedVelocityFollowsWorldMotion();
-  deepway::safety_guardian::TestHistoryStaticOverridesSpuriousNativeMotion();
-  deepway::safety_guardian::TestDuplicatePredictionsDoNotAdvanceMotionState();
-  deepway::safety_guardian::TestHistoryResetAndPoseAlignmentFailure();
-  deepway::safety_guardian::TestTurningEgoDoesNotInventObstacleMotion();
-  deepway::safety_guardian::TestTargetsHaveIndependentMotionStates();
-  deepway::safety_guardian::TestLegacyStaticSurvivesUncertainSpeedAndReleasesOnRealMotion();
-  deepway::safety_guardian::TestHighResidualHistoryCanConfirmMotion();
-  deepway::safety_guardian::TestGradualDimensionChangesBlockMotionConfirmation();
-  deepway::safety_guardian::TestFreshPoseMismatchOmitsBodyAndDoesNotAdvanceMotion();
-  deepway::safety_guardian::Test4537ObservedHistoryRetainsLegacyStatic();
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "prediction obstacle process tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestFrenetRearRangeAndLowEgoSpeed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrenetRearRangeAndLowEgoSpeed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestOncomingVehicleDisplayAttribute) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingVehicleDisplayAttribute();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestNativePredictionWithoutEgoEnrichment) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNativePredictionWithoutEgoEnrichment();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestShadowFitDoesNotChangeProductionKinematics) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestShadowFitDoesNotChangeProductionKinematics();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestFiltersInvalidDimensionsAndPreservesActualSize) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFiltersInvalidDimensionsAndPreservesActualSize();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestClearsProcessedOutputWhenRawInputIsEmpty) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestClearsProcessedOutputWhenRawInputIsEmpty();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestClassifiesPredictionMotionInsteadOfTrajectoryPresence) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestClassifiesPredictionMotionInsteadOfTrajectoryPresence();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestInvalidRawObstacleDoesNotReachCollisionRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInvalidRawObstacleDoesNotReachCollisionRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestDropsRadarOnlyFromProcessedAndKeepsRaw) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDropsRadarOnlyFromProcessedAndKeepsRaw();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestDropsOccOnlyFusionAsUnprocessed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDropsOccOnlyFusionAsUnprocessed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestDropsLeadMessageSourceFromProcessedUnderHnpControl) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDropsLeadMessageSourceFromProcessedUnderHnpControl();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestKeepsLeadMessageSourceWhenNotHnpControl) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestKeepsLeadMessageSourceWhenNotHnpControl();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestRadarOnlyPassThroughWhenDropDisabled) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRadarOnlyPassThroughWhenDropDisabled();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestKeepsVirtualObstacleMixedWithReal) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestKeepsVirtualObstacleMixedWithReal();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestProcessTaskFittedVelocityFollowsWorldMotion) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestProcessTaskFittedVelocityFollowsWorldMotion();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestHistoryStaticOverridesSpuriousNativeMotion) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHistoryStaticOverridesSpuriousNativeMotion();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestDuplicatePredictionsDoNotAdvanceMotionState) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDuplicatePredictionsDoNotAdvanceMotionState();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestHistoryResetAndPoseAlignmentFailure) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHistoryResetAndPoseAlignmentFailure();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestTurningEgoDoesNotInventObstacleMotion) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTurningEgoDoesNotInventObstacleMotion();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestTargetsHaveIndependentMotionStates) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTargetsHaveIndependentMotionStates();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestLegacyStaticSurvivesUncertainSpeedAndReleasesOnRealMotion) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLegacyStaticSurvivesUncertainSpeedAndReleasesOnRealMotion();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestHighResidualHistoryCanConfirmMotion) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighResidualHistoryCanConfirmMotion();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestGradualDimensionChangesBlockMotionConfirmation) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestGradualDimensionChangesBlockMotionConfirmation();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestFreshPoseMismatchOmitsBodyAndDoesNotAdvanceMotion) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFreshPoseMismatchOmitsBodyAndDoesNotAdvanceMotion();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture, Test4537ObservedHistoryRetainsLegacyStatic) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::Test4537ObservedHistoryRetainsLegacyStatic();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

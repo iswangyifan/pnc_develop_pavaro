@@ -34,6 +34,7 @@
 #include "common/risk/risk_evidence.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/world/world_model.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -3050,7 +3051,7 @@ void TestC5LatSearchUsesStickyNotCurrent() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main(int argc, char** argv) {
+static int RunLegacyMain(int argc, char** argv) {
   const std::string source_path = __FILE__;
   FLAGS_truck_config_file =
       source_path.substr(0, source_path.find_last_of('/')) +
@@ -3213,3 +3214,67 @@ int main(int argc, char** argv) {
   std::cout << "lateral escape module tests passed." << std::endl;
   return 0;
 }
+
+TEST(lateral_escape_module_unit_test, Default) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char* args[] = {arg0, nullptr};
+  EXPECT_EQ(RunLegacyMain(1, args), 0);
+}
+
+TEST(lateral_escape_module_unit_test, ModeTermLimitsOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--term-limits-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(lateral_escape_module_unit_test, ModeTriggerBufferOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--trigger-buffer-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(lateral_escape_module_unit_test, ModeHeadingSeedOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--heading-seed-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(lateral_escape_module_unit_test, ModeInitialOverlapOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--initial-overlap-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(lateral_escape_module_unit_test, ModeElkaOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--elka-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(lateral_escape_module_unit_test, ModeSteeringRatioOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--steering-ratio-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(lateral_escape_module_unit_test, ModeAnalyticAyOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--analytic-ay-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+

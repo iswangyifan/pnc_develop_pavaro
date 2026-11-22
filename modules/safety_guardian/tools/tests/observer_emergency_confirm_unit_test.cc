@@ -14,6 +14,7 @@
 #include "common/risk/risk_ledger.h"
 #include "common/world/world_model.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -474,40 +475,81 @@ void TestComposeRechecksRearContact() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
-  using deepway::safety_guardian::TestComposeBKeepsRawOthers;
-  using deepway::safety_guardian::TestComposeRechecksRearContact;
-  using deepway::safety_guardian::TestEnabledOffNoUpgrade;
-  using deepway::safety_guardian::TestFarBehindBlocksObserverUpgrade;
-  using deepway::safety_guardian::TestFrontContactStillUpgrades;
-  using deepway::safety_guardian::TestIndependentConfirmRisingEdges;
-  using deepway::safety_guardian::TestMergeKeepsFrontAddsSide;
-  using deepway::safety_guardian::TestRearContactBlocksObserverUpgrade;
-  using deepway::safety_guardian::TestReArmRequiresFallingThenRising;
-  using deepway::safety_guardian::TestRisingEdgeUpgradesThenClears;
-  using deepway::safety_guardian::TestRisingIgnoredWhenHoldEmpty;
-  using deepway::safety_guardian::TestWarningHoldWithoutConfirm;
-  using deepway::safety_guardian::TestWhitelistAndNonUpgrade;
-
-  TestEnabledOffNoUpgrade();
-  TestWarningHoldWithoutConfirm();
-  TestRisingEdgeUpgradesThenClears();
-  TestRisingIgnoredWhenHoldEmpty();
-  TestReArmRequiresFallingThenRising();
-  TestIndependentConfirmRisingEdges();
-  TestMergeKeepsFrontAddsSide();
-  TestComposeBKeepsRawOthers();
-  TestWhitelistAndNonUpgrade();
-  TestRearContactBlocksObserverUpgrade();
-  TestFarBehindBlocksObserverUpgrade();
-  TestFrontContactStillUpgrades();
-  TestComposeRechecksRearContact();
-
-  if (deepway::safety_guardian::g_failures != 0) {
-    std::cerr << deepway::safety_guardian::g_failures << " failure(s)"
-              << std::endl;
-    return 1;
-  }
-  std::cout << "All observer_emergency_confirm tests passed" << std::endl;
-  return 0;
+TEST(observer_emergency_confirm_unit_test, TestEnabledOffNoUpgrade) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestEnabledOffNoUpgrade();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(observer_emergency_confirm_unit_test, TestWarningHoldWithoutConfirm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWarningHoldWithoutConfirm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(observer_emergency_confirm_unit_test, TestRisingEdgeUpgradesThenClears) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRisingEdgeUpgradesThenClears();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(observer_emergency_confirm_unit_test, TestRisingIgnoredWhenHoldEmpty) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRisingIgnoredWhenHoldEmpty();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(observer_emergency_confirm_unit_test, TestReArmRequiresFallingThenRising) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestReArmRequiresFallingThenRising();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(observer_emergency_confirm_unit_test, TestIndependentConfirmRisingEdges) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestIndependentConfirmRisingEdges();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(observer_emergency_confirm_unit_test, TestMergeKeepsFrontAddsSide) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestMergeKeepsFrontAddsSide();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(observer_emergency_confirm_unit_test, TestComposeBKeepsRawOthers) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestComposeBKeepsRawOthers();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(observer_emergency_confirm_unit_test, TestWhitelistAndNonUpgrade) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWhitelistAndNonUpgrade();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(observer_emergency_confirm_unit_test, TestRearContactBlocksObserverUpgrade) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRearContactBlocksObserverUpgrade();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(observer_emergency_confirm_unit_test, TestFarBehindBlocksObserverUpgrade) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFarBehindBlocksObserverUpgrade();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(observer_emergency_confirm_unit_test, TestFrontContactStillUpgrades) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontContactStillUpgrades();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(observer_emergency_confirm_unit_test, TestComposeRechecksRearContact) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestComposeRechecksRearContact();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

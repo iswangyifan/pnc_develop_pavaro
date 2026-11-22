@@ -1,0 +1,5 @@
+# 路径（相对 modules/safety_guardian）:起始行-结束行   类别   说明
+# 类别仅限 ros（ROS 节点构造、订阅、定时器、发布）与 dead（全仓无调用点或唯一调用已注释）。
+#
+# 示例：
+# interface/pavaro/safety_guardian_node.cc:100-180  ros   SafetyGuardianNode::Init 订阅与定时器注册

@@ -1215,5 +1215,69 @@ bool OccCollisionTask::Execute(Frame *frame, GuardianOutput *output) {
   return finish();
 }
 
+#ifdef SAFETY_GUARDIAN_ENABLE_TEST_HOOKS
+namespace occ_collision_test_hooks {
+
+int ContactRegionToRiskDirectionForTest(CollisionContactRegion region) {
+  return static_cast<int>(ContactRegionToRiskDirection(region));
+}
+
+int DecisionStageRankForTest(const std::string& stage) {
+  return DecisionStageRank(stage);
+}
+
+void FillBodyCollisionInfoForTest(WorldModelOccPolygon::CollisionInfo* collision,
+                                  const CollisionContactDetail& contact,
+                                  double ttc_sec) {
+  FillBodyCollisionInfo(collision, contact, ttc_sec);
+}
+
+bool BetterOccAlarmHitForTest(const WorldModelOccPolygon& candidate,
+                              const WorldModelOccPolygon& selected) {
+  return BetterOccAlarmHit(candidate, selected);
+}
+
+bool IsDynamicOccPolygonForTest(const WorldModelOccPolygon& polygon,
+                                double threshold_mps) {
+  IndexedOccPolygon indexed;
+  indexed.has_velocity = polygon.has_velocity;
+  indexed.vx = polygon.vx;
+  indexed.vy = polygon.vy;
+  return IsDynamicOccPolygon(indexed, threshold_mps);
+}
+
+geometry::Aabb2D ToAabbForTest(bool valid, double min_x, double max_x,
+                           double min_y, double max_y) {
+  EgoPredictedHorizonBounds bounds;
+  bounds.valid = valid;
+  bounds.min_x = min_x;
+  bounds.max_x = max_x;
+  bounds.min_y = min_y;
+  bounds.max_y = max_y;
+  return ToAabb(bounds);
+}
+
+void CollectOccCountsForTest(const WorldModel& world_model, int* static_count,
+                             int* dynamic_count) {
+  std::vector<IndexedOccPolygon> static_polygons;
+  std::vector<IndexedOccPolygon> dynamic_polygons;
+  CollectOccPolygonsForCollision(world_model, &static_polygons,
+                                 &dynamic_polygons);
+  if (static_count != nullptr) {
+    *static_count = static_cast<int>(static_polygons.size());
+  }
+  if (dynamic_count != nullptr) {
+    *dynamic_count = static_cast<int>(dynamic_polygons.size());
+  }
+}
+
+geometry::Polygon2D TranslatePolygonForTest(const geometry::Polygon2D& polygon, double dx,
+                                  double dy) {
+  return TranslatePolygon(polygon, dx, dy);
+}
+
+}  // namespace occ_collision_test_hooks
+#endif
+
 }  // namespace safety_guardian
 }  // namespace deepway

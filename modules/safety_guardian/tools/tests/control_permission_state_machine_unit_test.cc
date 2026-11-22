@@ -6,6 +6,7 @@
 #include <string>
 
 #include "common/permission/control_permission.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -68,11 +69,9 @@ void TestTransitions() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(control_permission_state_machine_unit_test, TestTransitions) {
+  deepway::safety_guardian::failures = 0;
   deepway::safety_guardian::TestTransitions();
-  if (deepway::safety_guardian::failures != 0) {
-    return 1;
-  }
-  std::cout << "control permission state machine tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
 }
+

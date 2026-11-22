@@ -2489,5 +2489,46 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   return frame;
 }
 
+#ifdef SAFETY_GUARDIAN_ENABLE_TEST_HOOKS
+namespace debug_frame_builder_test_hooks {
+
+std::string ScenarioTypeForTest(uint32_t value) {
+  return ScenarioTypeToString(value);
+}
+std::string StageTypeForTest(uint32_t value) {
+  return StageTypeToString(value);
+}
+std::string TrajectoryTypeForTest(uint32_t value) {
+  return TrajectoryTypeToString(value);
+}
+std::string IptsFunctionModeForTest(uint32_t value) {
+  return IptsFunctionModeToString(value);
+}
+std::string GlobalLocalizeStateForTest(int value) {
+  return GlobalLocalizeStateToString(value);
+}
+std::string HnpWorkStatusForTest(int value) {
+  return HnpWorkStatusToString(value);
+}
+std::string ChassisIptsFuncModeReqForTest(int value) {
+  return ChassisIptsFuncModeReqToString(value);
+}
+std::string PlatooningModeForTest(uint32_t value) {
+  return PlatooningModeToString(value);
+}
+std::string RiskTypeForTest(RiskType type) { return RiskTypeName(type); }
+std::string RiskSeverityForTest(RiskSeverity severity) {
+  return RiskSeverityName(severity);
+}
+std::string RoadBoundaryPointTypeForTest(int type) {
+  return RoadBoundaryPointTypeToString(type);
+}
+std::string GuardianStateForTest(GuardianState state) {
+  return DebugGuardianStateName(state);
+}
+
+}  // namespace debug_frame_builder_test_hooks
+#endif
+
 }  // namespace safety_guardian
 }  // namespace deepway

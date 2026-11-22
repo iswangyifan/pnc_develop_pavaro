@@ -2645,5 +2645,52 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
   return true;
 }
 
+#ifdef SAFETY_GUARDIAN_ENABLE_TEST_HOOKS
+namespace trajectory_search_test_hooks {
+
+double SqueezeParallelTimeSecForTest(double ego_speed, double target_speed,
+                                     double ahead_distance,
+                                     double behind_distance,
+                                     double deceleration) {
+  return SqueezeParallelTimeSec(ego_speed, target_speed, ahead_distance,
+                                behind_distance, deceleration);
+}
+
+ResponseTrajectoryPoint LerpPathPointForTest(
+    const ResponseTrajectoryPoint& start, const ResponseTrajectoryPoint& end,
+    double ratio, double s) {
+  return LerpPathPoint(start, end, ratio, s);
+}
+
+ResponseTrajectoryPoint InterpolatePathAtSForTest(
+    const std::vector<ResponseTrajectoryPoint>& path, double s) {
+  return InterpolatePathAtS(path, s);
+}
+
+std::vector<ResponseTrajectoryPoint> ApplyBrakeAlongGeometryForTest(
+    const std::vector<ResponseTrajectoryPoint>& geometry, double speed_mps,
+    double deceleration_mps2) {
+  return ApplyBrakeAlongGeometry(geometry, speed_mps, deceleration_mps2);
+}
+
+std::size_t SampleShiftCountForTest(const LateralFreeLSpace& free_l,
+                                    double step_m, double seed_l,
+                                    bool prefer_seed) {
+  return SampleShiftsFromLatSearch(free_l, step_m, seed_l, prefer_seed).size();
+}
+
+bool UseStickySearchSeedForTest(double seed_l) {
+  return UseStickySearchSeed(seed_l);
+}
+
+int FindLaneDepartureSeverityForTest(const Frame& frame,
+                                     RiskSeverity min_severity) {
+  const RiskEvidence* evidence = FindLaneDepartureEvidence(frame, min_severity);
+  return evidence == nullptr ? -1 : static_cast<int>(evidence->severity);
+}
+
+}  // namespace trajectory_search_test_hooks
+#endif
+
 }  // namespace safety_guardian
 }  // namespace deepway

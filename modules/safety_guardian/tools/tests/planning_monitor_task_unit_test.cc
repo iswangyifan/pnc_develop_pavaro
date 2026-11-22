@@ -16,6 +16,7 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "tasks/risk/planning/planner_road_departure_check.h"
 #include "tasks/risk/planning/planning_monitor_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -2675,71 +2676,345 @@ void TestRoadDepartureLaneQualitySuppressesRoadDeparture() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(planning_monitor_task_unit_test, TestPlannerSwayRecordsModelIssue) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestPlannerSwayRecordsModelIssue();
-  deepway::safety_guardian::TestPlannerSwayCornerOnlyDoesNotAlarm();
-  deepway::safety_guardian::TestPlannerSwayBrakeRecordsImminentIssue();
-  deepway::safety_guardian::TestPlannerSwayUpgradeDisabledPreservesWarning();
-  deepway::safety_guardian::TestPlannerSwayLatChannelLatches();
-  deepway::safety_guardian::TestPlannerSwayCornerMagnitudeLatches();
-  deepway::safety_guardian::TestPlannerSwayJointMagnitudeLatches();
-  deepway::safety_guardian::TestPlannerSwaySameSignBlocksJointMag();
-  deepway::safety_guardian::TestPlannerSwaySingleSwingLatches();
-  deepway::safety_guardian::TestPlannerSwayHoldsIssueForMinDuration();
-  deepway::safety_guardian::TestPlannerSwayTypeAStillAlarmsOnTurnSignal();
-  deepway::safety_guardian::TestPlannerSwayTypeAStillAlarmsOnLaneChangeStatus();
-  deepway::safety_guardian::TestPlannerSwayIntentSuppressesTypeB();
-  deepway::safety_guardian::TestPlannerSwayUsesRawPlanningPathForTracking();
-  deepway::safety_guardian::TestPlannerSwayStillAlarmsInTrajectoryFollow();
-  deepway::safety_guardian::TestPlannerSwayMinHalfCycleIgnoresPremature();
-  deepway::safety_guardian::TestPlannerSwayResetsBelowMinSpeed();
-  deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
-  deepway::safety_guardian::TestPlannerCrosslaneSkippedInTrajectoryFollow();
-  deepway::safety_guardian::TestPlannerCrosslaneFollowSkipCanBeDisabled();
-  deepway::safety_guardian::TestPlanningMonitorCanBeDisabled();
-  deepway::safety_guardian::TestPlannerHardSteeringRecordsModelIssue();
-  deepway::safety_guardian::TestPlannerHardSteeringUsesSanitizedYawRate();
-  deepway::safety_guardian::TestPlannerHardSteeringGatesAreIndependent();
-  deepway::safety_guardian::TestPlannerHardSteeringCurveTrackingDoesNotAlarm();
-  deepway::safety_guardian::TestPlannerHardSteeringCurveSuppressBlocksAlarm();
-  deepway::safety_guardian::TestPlannerHardSteeringIntentSuppressBlocksAlarm();
-  deepway::safety_guardian::TestPlannerHardSteeringResidualUsesResidualTable();
-  deepway::safety_guardian::TestPlannerHardSteeringFfUsesNearLookAhead();
-  deepway::safety_guardian::TestSafetySteeringSuppressesHardSteering();
-  deepway::safety_guardian::TestSwayAlarmSuppressesHardSteering();
-  deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
-  deepway::safety_guardian::TestRoadDepartureUpgradeSwitchCapsPredictedTtc();
-  deepway::safety_guardian::TestRoadDepartureCurveGateSuppressesPredictedElka();
-  deepway::safety_guardian::TestRoadDepartureCurveGateKeepsArmingAcrossDeadBand();
-  deepway::safety_guardian::
-      TestRoadDepartureCurveGateResolvesLaneCenterWithoutEgoLaneId();
-  deepway::safety_guardian::TestRoadDeparturePredictedDeductsBodyBuffer();
-  deepway::safety_guardian::TestRoadDeparturePlanSampleWindowRejectsDistantCurb();
-  deepway::safety_guardian::TestRoadDeparturePredictionReportWindow();
-  deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMarginsAreIndependent();
-  deepway::safety_guardian::TestRoadDeparturePredictionIndependentOfCurrentAlarm();
-  deepway::safety_guardian::TestRoadDeparturePredictsAllAlarmedSides();
-  deepway::safety_guardian::TestPredictionOnlyDepartureConfirmationAndFilters();
-  deepway::safety_guardian::TestRoadDepartureOccGuardrailLatches();
-  deepway::safety_guardian::TestRoadDepartureNonGuardrailOccIgnored();
-  deepway::safety_guardian::TestRoadDepartureInsideLaneIgnored();
-  deepway::safety_guardian::TestRoadDepartureFreespaceLatches();
-  deepway::safety_guardian::TestRoadDepartureDefaultFreespaceIgnored();
-  deepway::safety_guardian::TestRoadDepartureCrossableTypesIgnored();
-  deepway::safety_guardian::TestRoadDepartureCurbTypeLatches();
-  deepway::safety_guardian::TestRoadDepartureSuppressedInTollOn();
-  deepway::safety_guardian::TestRoadDepartureSuppressedNearTollApproachAndExit();
-  deepway::safety_guardian::TestRoadDepartureStillAlarmsFarFromToll();
-  deepway::safety_guardian::TestRoadDeparturePlanHugSurvivesMinAlarmHold();
-  deepway::safety_guardian::TestRoadDepartureHoldDropsBelowMinSpeed();
-  deepway::safety_guardian::TestRoadDepartureNarrowCorridorSuppressesRoadDeparture();
-  deepway::safety_guardian::TestRoadDepartureLaneQualitySuppressesRoadDeparture();
-
-  if (deepway::safety_guardian::g_failures != 0) {
-    std::cerr << deepway::safety_guardian::g_failures
-              << " planning monitor tests failed." << std::endl;
-    return 1;
-  }
-  std::cout << "planning monitor tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayCornerOnlyDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayCornerOnlyDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayBrakeRecordsImminentIssue) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayBrakeRecordsImminentIssue();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayUpgradeDisabledPreservesWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayUpgradeDisabledPreservesWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayLatChannelLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayLatChannelLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayCornerMagnitudeLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayCornerMagnitudeLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayJointMagnitudeLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayJointMagnitudeLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwaySameSignBlocksJointMag) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwaySameSignBlocksJointMag();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwaySingleSwingLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwaySingleSwingLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayHoldsIssueForMinDuration) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayHoldsIssueForMinDuration();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayTypeAStillAlarmsOnTurnSignal) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayTypeAStillAlarmsOnTurnSignal();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayTypeAStillAlarmsOnLaneChangeStatus) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayTypeAStillAlarmsOnLaneChangeStatus();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayIntentSuppressesTypeB) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayIntentSuppressesTypeB();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayUsesRawPlanningPathForTracking) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayUsesRawPlanningPathForTracking();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayStillAlarmsInTrajectoryFollow) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayStillAlarmsInTrajectoryFollow();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayMinHalfCycleIgnoresPremature) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayMinHalfCycleIgnoresPremature();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerSwayResetsBelowMinSpeed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerSwayResetsBelowMinSpeed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerCrosslaneRecordsModelIssue) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerCrosslaneRecordsModelIssue();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerCrosslaneSkippedInTrajectoryFollow) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerCrosslaneSkippedInTrajectoryFollow();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerCrosslaneFollowSkipCanBeDisabled) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerCrosslaneFollowSkipCanBeDisabled();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlanningMonitorCanBeDisabled) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlanningMonitorCanBeDisabled();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerHardSteeringRecordsModelIssue) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerHardSteeringRecordsModelIssue();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerHardSteeringUsesSanitizedYawRate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerHardSteeringUsesSanitizedYawRate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerHardSteeringGatesAreIndependent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerHardSteeringGatesAreIndependent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerHardSteeringCurveTrackingDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerHardSteeringCurveTrackingDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerHardSteeringCurveSuppressBlocksAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerHardSteeringCurveSuppressBlocksAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerHardSteeringIntentSuppressBlocksAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerHardSteeringIntentSuppressBlocksAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerHardSteeringResidualUsesResidualTable) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerHardSteeringResidualUsesResidualTable();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPlannerHardSteeringFfUsesNearLookAhead) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlannerHardSteeringFfUsesNearLookAhead();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestSafetySteeringSuppressesHardSteering) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSafetySteeringSuppressesHardSteering();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestSwayAlarmSuppressesHardSteering) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSwayAlarmSuppressesHardSteering();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureLaneBoundaryLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureLaneBoundaryLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureUpgradeSwitchCapsPredictedTtc) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureUpgradeSwitchCapsPredictedTtc();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureCurveGateSuppressesPredictedElka) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureCurveGateSuppressesPredictedElka();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureCurveGateKeepsArmingAcrossDeadBand) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureCurveGateKeepsArmingAcrossDeadBand();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureCurveGateResolvesLaneCenterWithoutEgoLaneId) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureCurveGateResolvesLaneCenterWithoutEgoLaneId();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDeparturePredictedDeductsBodyBuffer) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDeparturePredictedDeductsBodyBuffer();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDeparturePlanSampleWindowRejectsDistantCurb) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDeparturePlanSampleWindowRejectsDistantCurb();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDeparturePredictionReportWindow) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDeparturePredictionReportWindow();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureWarningAndUpgradeMarginsAreIndependent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMarginsAreIndependent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDeparturePredictionIndependentOfCurrentAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDeparturePredictionIndependentOfCurrentAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDeparturePredictsAllAlarmedSides) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDeparturePredictsAllAlarmedSides();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestPredictionOnlyDepartureConfirmationAndFilters) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPredictionOnlyDepartureConfirmationAndFilters();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureOccGuardrailLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureOccGuardrailLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureNonGuardrailOccIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureNonGuardrailOccIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureInsideLaneIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureInsideLaneIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureFreespaceLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureFreespaceLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureDefaultFreespaceIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureDefaultFreespaceIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureCrossableTypesIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureCrossableTypesIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureCurbTypeLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureCurbTypeLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureSuppressedInTollOn) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureSuppressedInTollOn();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureSuppressedNearTollApproachAndExit) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureSuppressedNearTollApproachAndExit();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureStillAlarmsFarFromToll) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureStillAlarmsFarFromToll();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDeparturePlanHugSurvivesMinAlarmHold) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDeparturePlanHugSurvivesMinAlarmHold();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureHoldDropsBelowMinSpeed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureHoldDropsBelowMinSpeed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureNarrowCorridorSuppressesRoadDeparture) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureNarrowCorridorSuppressesRoadDeparture();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureLaneQualitySuppressesRoadDeparture) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureLaneQualitySuppressesRoadDeparture();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
