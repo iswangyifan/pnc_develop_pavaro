@@ -18,6 +18,7 @@
 #include "tasks/action/control/trajectory_tracking_task.h"
 #include "tasks/action/trajectory_search_task.h"
 #include "tasks/risk/collision/front_vru_collision_alarm_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -626,7 +627,7 @@ void TestInsideSafetyDistanceBrakeFloor() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+static int RunLegacyMain() {
   using namespace deepway::safety_guardian;
   TestRetainsBrakeAcrossLowSpeedRiskReset();
   TestNoHoldWithoutReleasedFrontBrake();
@@ -643,3 +644,9 @@ int main() {
   if (failures == 0) std::cout << "forward stop hold tests passed\n";
   return failures == 0 ? 0 : 1;
 }
+
+TEST(forward_stop_hold_unit_test, RunAll) {
+  deepway::safety_guardian::failures = 0;
+  EXPECT_EQ(RunLegacyMain(), 0);
+}
+

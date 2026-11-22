@@ -1735,5 +1735,100 @@ void PruneObstacleHistories(const std::vector<WorldModelObstacle>& obstacles,
   }
 }
 
+#ifdef SAFETY_GUARDIAN_ENABLE_TEST_HOOKS
+namespace prediction_obstacle_enrichment_test_hooks {
+
+geometry::Point2D WorldVectorToEgoForTest(double x, double y, double heading) {
+  return WorldVectorToEgo(x, y, MakeAxes(heading));
+}
+geometry::Point2D EgoVectorToWorldForTest(double x, double y, double heading) {
+  return EgoVectorToWorld(x, y, MakeAxes(heading));
+}
+geometry::Point2D WorldPointToEgoForTest(double x, double y, double ego_x,
+                                         double ego_y, double ego_heading) {
+  return WorldPointToEgo(x, y, ego_x, ego_y, MakeAxes(ego_heading));
+}
+geometry::Point2D EgoVelocityWorldForTest(const EgoState& ego) {
+  return EgoVelocityWorld(ego);
+}
+geometry::Point2D EgoAccelerationWorldForTest(const EgoState& ego) {
+  return EgoAccelerationWorld(ego);
+}
+bool IsFiniteObstaclePoseForTest(const WorldModelObstacle& obstacle) {
+  return IsFiniteObstaclePose(obstacle);
+}
+geometry::Polygon2D BuildObstaclePolygonForTest(
+    const WorldModelObstacle& obstacle) {
+  return BuildObstaclePolygon(obstacle);
+}
+double SolveClosingTimeForTest(double gap_m, double closing_speed_mps,
+                               double closing_accel_mps2,
+                               double no_risk_time_sec) {
+  return SolveClosingTime(gap_m, closing_speed_mps, closing_accel_mps2,
+                          no_risk_time_sec);
+}
+bool PolygonsOverlapForTest(const geometry::Polygon2D& lhs, bool lhs_valid,
+                            double min_x, double max_x, double min_y,
+                            double max_y, const geometry::Polygon2D& rhs) {
+  geometry::Aabb2D aabb;
+  aabb.valid = lhs_valid;
+  aabb.min_x = min_x;
+  aabb.max_x = max_x;
+  aabb.min_y = min_y;
+  aabb.max_y = max_y;
+  return PolygonsOverlap(lhs, aabb, rhs);
+}
+bool PassesCrossingVelocityGateForTest(
+    bool left_side, double vel_y_rel,
+    const PredictionObstacleEnrichmentOptions& options) {
+  return PassesCrossingVelocityGate(left_side, vel_y_rel, options);
+}
+double AbsHeadingDiffForTest(double lhs, double rhs) {
+  return AbsHeadingDiff(lhs, rhs);
+}
+
+struct ProjectionForTest {
+  bool valid = false;
+  bool clamped_to_endpoint = false;
+  double s = 0.0;
+  double l = 0.0;
+  double distance_m = 0.0;
+  double tangent_x = 1.0;
+  double tangent_y = 0.0;
+};
+
+bool ProjectPointToPathForTest(
+    double px, double py,
+    const std::vector<WorldModelTrajectoryPoint>& path, double s_min,
+    double s_max, ProjectionForTest* projection) {
+  if (projection == nullptr) {
+    return false;
+  }
+  PathProjection internal;
+  const bool ok = ProjectPointToPath(px, py, path, &internal, s_min, s_max);
+  projection->valid = internal.valid;
+  projection->clamped_to_endpoint = internal.clamped_to_endpoint;
+  projection->s = internal.s;
+  projection->l = internal.l;
+  projection->distance_m = internal.distance_m;
+  projection->tangent_x = internal.tangent_x;
+  projection->tangent_y = internal.tangent_y;
+  return ok;
+}
+
+EgoFrontProjection EgoFrontProjectionForTest(
+    const EgoState& ego, const std::vector<WorldModelTrajectoryPoint>& path,
+    const PredictionObstacleEnrichmentOptions& options) {
+  return ComputeEgoFrontProjection(ego, path, options);
+}
+
+std::pair<geometry::Point2D, geometry::Point2D> EgoFrontEdgeForTest(
+    const EgoState& ego, const PredictionObstacleEnrichmentOptions& options) {
+  return EgoFrontEdge(ego, options);
+}
+
+}  // namespace prediction_obstacle_enrichment_test_hooks
+#endif
+
 }  // namespace safety_guardian
 }  // namespace deepway

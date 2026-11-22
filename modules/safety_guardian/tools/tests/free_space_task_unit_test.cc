@@ -11,6 +11,7 @@
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "tasks/builders/freespace/free_space_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -280,18 +281,33 @@ void TestFreeSpaceRequiresRoadBoundary() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(free_space_task_unit_test, TestFreeSpaceWithoutObstaclesUsesRoadBoundaries) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestFreeSpaceWithoutObstaclesUsesRoadBoundaries();
-  deepway::safety_guardian::TestFreeSpaceCutsStaticSideObstacle();
-  deepway::safety_guardian::TestFreeSpaceDetectsCenterBlocked();
-  deepway::safety_guardian::TestFreeSpaceIgnoresClassifiedDynamicPredictionObstacle();
-  deepway::safety_guardian::TestFreeSpaceRequiresRoadBoundary();
-
-  if (deepway::safety_guardian::g_failures != 0) {
-    std::cerr << deepway::safety_guardian::g_failures
-              << " freespace tests failed." << std::endl;
-    return 1;
-  }
-  std::cout << "freespace tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(free_space_task_unit_test, TestFreeSpaceCutsStaticSideObstacle) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFreeSpaceCutsStaticSideObstacle();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(free_space_task_unit_test, TestFreeSpaceDetectsCenterBlocked) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFreeSpaceDetectsCenterBlocked();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(free_space_task_unit_test, TestFreeSpaceIgnoresClassifiedDynamicPredictionObstacle) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFreeSpaceIgnoresClassifiedDynamicPredictionObstacle();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(free_space_task_unit_test, TestFreeSpaceRequiresRoadBoundary) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFreeSpaceRequiresRoadBoundary();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

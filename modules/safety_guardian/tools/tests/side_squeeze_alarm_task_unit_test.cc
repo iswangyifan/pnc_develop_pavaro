@@ -13,6 +13,7 @@
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_ordering.h"
 #include "tasks/risk/collision/side_squeeze_alarm_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -2614,117 +2615,561 @@ void TestLowSpeedPathERequiresBodyConfirm() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main(int argc, char** argv) {
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionRearBumperGate) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestSideCollisionRearBumperGate();
-  deepway::safety_guardian::TestTrailerFlankContourGapStaysWarning();
-  deepway::safety_guardian::TestTrailerFlankPathLateralShiftAllowsImminent();
-  if (argc > 1 && std::string(argv[1]) == "--overlap-only") {
-    deepway::safety_guardian::TestOccupancyNeedsLongitudinalOverlap();
-    deepway::safety_guardian::TestSideCollisionFrontBumperGate();
-    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
-  }
-  deepway::safety_guardian::TestOccupancyNeedsLongitudinalOverlap();
-  deepway::safety_guardian::TestHighRiskForwardBandOccupancy();
-  deepway::safety_guardian::TestCutoutBufferedCollDemotesWithoutActualContourRisk();
-  deepway::safety_guardian::TestCutoutBufferedCollKeepsImminentWithActualContourRisk();
-  deepway::safety_guardian::TestLonOverlapSameSpeedKeepsSideCollImminent();
-  deepway::safety_guardian::TestLonOverlapHighLatSpeedKeepsSideCollImminent();
-  deepway::safety_guardian::TestCutoutDimmsOnlyDemotesAndKeeps();
-  deepway::safety_guardian::TestCutoutFitArmDemotesAndKeeps();
-  deepway::safety_guardian::TestCutoutExitHoldKeepsTightenThenExpires();
-  if (argc > 1 && std::string(argv[1]) == "--gap-only") {
-    deepway::safety_guardian::TestGapUpgradeWithoutClosingSpeed();
-    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
-  }
-  deepway::safety_guardian::TestGapUpgradeWithoutClosingSpeed();
-  if (argc > 1 && std::string(argv[1]) == "--front-bumper-only") {
-    deepway::safety_guardian::TestSideCollisionFrontBumperGate();
-    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
-  }
-  deepway::safety_guardian::TestSideCollisionFrontBumperGate();
-  deepway::safety_guardian::TestHeadingClosingSideCollisionTtcGate();
-  deepway::safety_guardian::TestFrame563WeakHeadingStaysWarning();
-  deepway::safety_guardian::TestIntrudingSideCollisionTtcGate();
-  deepway::safety_guardian::TestSideCollisionRequiresGapBelowConfiguredLimit();
-  deepway::safety_guardian::TestEgoSpeedAtOrBelowGateDoesNotLatch();
-  deepway::safety_guardian::TestHighRiskOnlyOccupancyLatches();
-  deepway::safety_guardian::TestRightHighRiskOnlyOccupancyLatches();
-  deepway::safety_guardian::TestHighRiskOnlyLargeGapDoesNotLatch();
-  deepway::safety_guardian::TestSoftTtcWarningRequiresSideArea();
-  deepway::safety_guardian::TestSoftTtcWithoutSideAreaIgnored();
-  deepway::safety_guardian::TestWarningGapRequiresHighRisk();
-  deepway::safety_guardian::TestNonPrimaryDebugObstacleCappedToWarning();
-  deepway::safety_guardian::TestNonPrimaryDebugObstacleCanReachImminentWhenAllowed();
-  deepway::safety_guardian::TestOccOnlyFusionCappedToWarning();
-  deepway::safety_guardian::TestOccOnlyFusionCanReachImminentWhenAllowed();
-  deepway::safety_guardian::TestOccPlusCameraFusionCanReachImminent();
-  deepway::safety_guardian::TestWarningGapSlowDepartingStillLatches();
-  deepway::safety_guardian::TestWarningGapFleeingDoesNotLatch();
-  deepway::safety_guardian::TestImminentGapRaisesImminent();
-  deepway::safety_guardian::TestCriticalGapByClosingRaisesCritical();
-  deepway::safety_guardian::TestCriticalCollTtcRaisesCritical();
-  deepway::safety_guardian::TestWarningGapAboveImminentStaysWarning();
-  deepway::safety_guardian::TestTtcLatRaisesImminent();
-  deepway::safety_guardian::TestTtcLatRaisesCritical();
-  deepway::safety_guardian::TestSideCollisionRaisesCritical();
-  deepway::safety_guardian::TestSideCollisionWithoutSideAreaIgnored();
-  deepway::safety_guardian::TestSideCollisionCriticalBandRaisesCritical();
-  deepway::safety_guardian::TestSideCollisionImminentBandRaisesImminent();
-  deepway::safety_guardian::TestSideCollisionTtcAtImminentLimitDoesNotUpgrade();
-  deepway::safety_guardian::TestWideSideAreaIgnored();
-  deepway::safety_guardian::TestPedestrianAndBicycleIgnored();
-  deepway::safety_guardian::TestFrontLeftCollisionRaisesCritical();
-  deepway::safety_guardian::TestRearLeftCollisionNotPathEImminent();
-  deepway::safety_guardian::TestWarningGapWithoutHighRiskDoesNotLatch();
-  deepway::safety_guardian::TestBothSidesSqueezeSetsBothNotAction();
-  deepway::safety_guardian::
-      TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn();
-  deepway::safety_guardian::TestCrossingHeadingDoesNotSqueeze();
-  deepway::safety_guardian::TestOncomingOverlapStillSqueezes();
-  deepway::safety_guardian::TestOncomingTtcNear180Ignored();
-  deepway::safety_guardian::TestOncomingTtcLeftBandLatches();
-  deepway::safety_guardian::TestOncomingTtcLeftWrongSideIgnored();
-  deepway::safety_guardian::TestOncomingTtcRightBandLatches();
-  deepway::safety_guardian::TestOncomingTtcNeedsBothHeadings();
-  deepway::safety_guardian::TestOncomingOccupancyIgnoresHeading();
-  deepway::safety_guardian::TestLongitudinalDepartingDoesNotSqueeze();
-  deepway::safety_guardian::TestAheadApproachingStillSqueezes();
-  deepway::safety_guardian::TestAheadDepartingDoesNotSqueeze();
-  deepway::safety_guardian::TestBehindApproachingStillSqueezes();
-  deepway::safety_guardian::TestOverlapNegativeVelXStillSqueezes();
-  deepway::safety_guardian::TestSameDirClosingStillSqueezesWithEgo();
-  deepway::safety_guardian::TestStaticResidualVyDoesNotTtc();
-  deepway::safety_guardian::TestStaticNegativeGapDoesNotOccupancy();
-  deepway::safety_guardian::TestStaticAngledRearOccupancyUsesBodyClearance();
-  deepway::safety_guardian::TestStaticPositiveWarningGapStillOccupancy();
-  deepway::safety_guardian::TestFrenetLatTtcIgnoresBodyVy();
-  deepway::safety_guardian::TestFrenetLatTtcUsesSlLDot();
-  deepway::safety_guardian::TestBodyLatTtcWhenFrenetOff();
-  deepway::safety_guardian::TestHeadingAwareLatGapRaisesCritical();
-  deepway::safety_guardian::TestParallelLengthStillUsesWidthHalf();
-  deepway::safety_guardian::TestInnerCurveParallelHeadingDoesNotSqueeze();
-  deepway::safety_guardian::TestOccupancyIgnoresShallowHeading();
-  deepway::safety_guardian::TestTtcFarRequiresBothInwardHeadings();
-  deepway::safety_guardian::TestFitClosingRaisesImminent();
-  deepway::safety_guardian::TestFitClosingGates();
-  deepway::safety_guardian::TestFitClosingResetsOnMiss();
-  deepway::safety_guardian::TestHighRiskDwellLatchesAfterFiveSeconds();
-  deepway::safety_guardian::TestHighRiskDwellResetsWhenLeavingHighRisk();
-  deepway::safety_guardian::TestHighRiskDwellPulseDoesNotBlockWarningGap();
-  deepway::safety_guardian::TestHighRiskDwellDoesNotInheritAcrossIds();
-  deepway::safety_guardian::TestTurnIntentWithSameSideHighRiskLatches();
-  deepway::safety_guardian::TestTurnIntentOppositeSideDoesNotLatch();
-  deepway::safety_guardian::TestLeadTurnSignalWithSameSideHighRiskLatches();
-  deepway::safety_guardian::TestLeadLaneChangeWithSameSideHighRiskLatches();
-  deepway::safety_guardian::TestAheadHighRiskTurnIntentDoesNotLatch();
-  deepway::safety_guardian::TestAheadHighRiskDwellDoesNotLatch();
-  deepway::safety_guardian::TestPresenceGapAboveMaxBlocksAb();
-  deepway::safety_guardian::TestLowSpeedImminentGapLutBlocksDImm();
-  deepway::safety_guardian::TestLowSpeedPathERequiresBodyConfirm();
-  deepway::safety_guardian::TestCutoutConfirmStillUsesCutoutGapWithLut();
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "side squeeze alarm tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(side_squeeze_alarm_task_unit_test, TestTrailerFlankContourGapStaysWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTrailerFlankContourGapStaysWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTrailerFlankPathLateralShiftAllowsImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTrailerFlankPathLateralShiftAllowsImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOccupancyNeedsLongitudinalOverlap) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccupancyNeedsLongitudinalOverlap();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionFrontBumperGate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionFrontBumperGate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskForwardBandOccupancy) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskForwardBandOccupancy();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutBufferedCollDemotesWithoutActualContourRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutBufferedCollDemotesWithoutActualContourRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutBufferedCollKeepsImminentWithActualContourRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutBufferedCollKeepsImminentWithActualContourRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLonOverlapSameSpeedKeepsSideCollImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLonOverlapSameSpeedKeepsSideCollImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLonOverlapHighLatSpeedKeepsSideCollImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLonOverlapHighLatSpeedKeepsSideCollImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutDimmsOnlyDemotesAndKeeps) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutDimmsOnlyDemotesAndKeeps();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutFitArmDemotesAndKeeps) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutFitArmDemotesAndKeeps();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutExitHoldKeepsTightenThenExpires) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutExitHoldKeepsTightenThenExpires();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestGapUpgradeWithoutClosingSpeed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestGapUpgradeWithoutClosingSpeed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHeadingClosingSideCollisionTtcGate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHeadingClosingSideCollisionTtcGate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFrame563WeakHeadingStaysWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrame563WeakHeadingStaysWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestIntrudingSideCollisionTtcGate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestIntrudingSideCollisionTtcGate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionRequiresGapBelowConfiguredLimit) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionRequiresGapBelowConfiguredLimit();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestEgoSpeedAtOrBelowGateDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestEgoSpeedAtOrBelowGateDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskOnlyOccupancyLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskOnlyOccupancyLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestRightHighRiskOnlyOccupancyLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRightHighRiskOnlyOccupancyLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskOnlyLargeGapDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskOnlyLargeGapDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSoftTtcWarningRequiresSideArea) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSoftTtcWarningRequiresSideArea();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSoftTtcWithoutSideAreaIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSoftTtcWithoutSideAreaIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWarningGapRequiresHighRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWarningGapRequiresHighRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestNonPrimaryDebugObstacleCappedToWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleCappedToWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestNonPrimaryDebugObstacleCanReachImminentWhenAllowed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleCanReachImminentWhenAllowed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOccOnlyFusionCappedToWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccOnlyFusionCappedToWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOccOnlyFusionCanReachImminentWhenAllowed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccOnlyFusionCanReachImminentWhenAllowed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOccPlusCameraFusionCanReachImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccPlusCameraFusionCanReachImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWarningGapSlowDepartingStillLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWarningGapSlowDepartingStillLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWarningGapFleeingDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWarningGapFleeingDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestImminentGapRaisesImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestImminentGapRaisesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCriticalGapByClosingRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCriticalGapByClosingRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCriticalCollTtcRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCriticalCollTtcRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWarningGapAboveImminentStaysWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWarningGapAboveImminentStaysWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTtcLatRaisesImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTtcLatRaisesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTtcLatRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTtcLatRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionWithoutSideAreaIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionWithoutSideAreaIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionCriticalBandRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionCriticalBandRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionImminentBandRaisesImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionImminentBandRaisesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionTtcAtImminentLimitDoesNotUpgrade) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionTtcAtImminentLimitDoesNotUpgrade();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWideSideAreaIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWideSideAreaIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestPedestrianAndBicycleIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPedestrianAndBicycleIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFrontLeftCollisionRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontLeftCollisionRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestRearLeftCollisionNotPathEImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRearLeftCollisionNotPathEImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWarningGapWithoutHighRiskDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWarningGapWithoutHighRiskDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestBothSidesSqueezeSetsBothNotAction) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBothSidesSqueezeSetsBothNotAction();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCrossingHeadingDoesNotSqueeze) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingHeadingDoesNotSqueeze();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingOverlapStillSqueezes) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingOverlapStillSqueezes();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingTtcNear180Ignored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingTtcNear180Ignored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingTtcLeftBandLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingTtcLeftBandLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingTtcLeftWrongSideIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingTtcLeftWrongSideIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingTtcRightBandLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingTtcRightBandLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingTtcNeedsBothHeadings) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingTtcNeedsBothHeadings();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingOccupancyIgnoresHeading) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingOccupancyIgnoresHeading();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLongitudinalDepartingDoesNotSqueeze) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLongitudinalDepartingDoesNotSqueeze();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestAheadApproachingStillSqueezes) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAheadApproachingStillSqueezes();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestAheadDepartingDoesNotSqueeze) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAheadDepartingDoesNotSqueeze();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestBehindApproachingStillSqueezes) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBehindApproachingStillSqueezes();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOverlapNegativeVelXStillSqueezes) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOverlapNegativeVelXStillSqueezes();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSameDirClosingStillSqueezesWithEgo) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSameDirClosingStillSqueezesWithEgo();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestStaticResidualVyDoesNotTtc) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStaticResidualVyDoesNotTtc();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestStaticNegativeGapDoesNotOccupancy) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStaticNegativeGapDoesNotOccupancy();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestStaticAngledRearOccupancyUsesBodyClearance) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStaticAngledRearOccupancyUsesBodyClearance();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestStaticPositiveWarningGapStillOccupancy) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStaticPositiveWarningGapStillOccupancy();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFrenetLatTtcIgnoresBodyVy) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrenetLatTtcIgnoresBodyVy();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFrenetLatTtcUsesSlLDot) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrenetLatTtcUsesSlLDot();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestBodyLatTtcWhenFrenetOff) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBodyLatTtcWhenFrenetOff();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHeadingAwareLatGapRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHeadingAwareLatGapRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestParallelLengthStillUsesWidthHalf) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestParallelLengthStillUsesWidthHalf();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestInnerCurveParallelHeadingDoesNotSqueeze) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInnerCurveParallelHeadingDoesNotSqueeze();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOccupancyIgnoresShallowHeading) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccupancyIgnoresShallowHeading();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTtcFarRequiresBothInwardHeadings) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTtcFarRequiresBothInwardHeadings();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFitClosingRaisesImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFitClosingRaisesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFitClosingGates) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFitClosingGates();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFitClosingResetsOnMiss) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFitClosingResetsOnMiss();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskDwellLatchesAfterFiveSeconds) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskDwellLatchesAfterFiveSeconds();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskDwellResetsWhenLeavingHighRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskDwellResetsWhenLeavingHighRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskDwellPulseDoesNotBlockWarningGap) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskDwellPulseDoesNotBlockWarningGap();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskDwellDoesNotInheritAcrossIds) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskDwellDoesNotInheritAcrossIds();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTurnIntentWithSameSideHighRiskLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTurnIntentWithSameSideHighRiskLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTurnIntentOppositeSideDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTurnIntentOppositeSideDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLeadTurnSignalWithSameSideHighRiskLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLeadTurnSignalWithSameSideHighRiskLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLeadLaneChangeWithSameSideHighRiskLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLeadLaneChangeWithSameSideHighRiskLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestAheadHighRiskTurnIntentDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAheadHighRiskTurnIntentDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestAheadHighRiskDwellDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAheadHighRiskDwellDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestPresenceGapAboveMaxBlocksAb) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPresenceGapAboveMaxBlocksAb();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLowSpeedImminentGapLutBlocksDImm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLowSpeedImminentGapLutBlocksDImm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLowSpeedPathERequiresBodyConfirm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLowSpeedPathERequiresBodyConfirm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutConfirmStillUsesCutoutGapWithLut) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutConfirmStillUsesCutoutGapWithLut();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

@@ -20,6 +20,7 @@
 #include "tasks/action/control/trajectory_tracking_task.h"
 #include "tasks/action/trajectory_search_task.h"
 #include "tasks/risk/collision/front_vehicle_collision_alarm_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -1017,7 +1018,7 @@ void TestAccelerationLimitedFallbackGatesAndRejections() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main(int argc, char** argv) {
+static int RunLegacyMain(int argc, char** argv) {
   using namespace deepway::safety_guardian;
   const std::string source_path = __FILE__;
   FLAGS_truck_config_file =
@@ -1048,3 +1049,19 @@ int main(int argc, char** argv) {
   std::cout << "braking_path_collision_unit_test passed\n";
   return 0;
 }
+
+TEST(braking_path_collision_unit_test, Default) {
+  deepway::safety_guardian::failures = 0;
+  char arg0[] = "legacy_test";
+  char* args[] = {arg0, nullptr};
+  EXPECT_EQ(RunLegacyMain(1, args), 0);
+}
+
+TEST(braking_path_collision_unit_test, ModeAccelerationLimitedOnly) {
+  deepway::safety_guardian::failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--acceleration-limited-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+

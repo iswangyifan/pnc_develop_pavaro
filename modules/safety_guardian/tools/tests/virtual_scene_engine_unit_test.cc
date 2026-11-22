@@ -12,6 +12,7 @@
 #include "virtual_scene/virtual_scene_engine.h"
 #include "virtual_scene/virtual_scene_publish.h"
 #include "virtual_scene.pb.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -790,36 +791,147 @@ void TestPublishedModuleNameTag() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(virtual_scene_engine_unit_test, TestOnTimeSpawnsConstantVelocity) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestOnTimeSpawnsConstantVelocity();
-  deepway::safety_guardian::TestHazardRisingEdge();
-  deepway::safety_guardian::TestHazardRisingResetsAndRespawns();
-  deepway::safety_guardian::TestCutInMovesTowardLane();
-  deepway::safety_guardian::TestPerceptionAttributesPassThrough();
-  deepway::safety_guardian::TestOccKindIsSkipped();
-  deepway::safety_guardian::TestActionSequenceCutInAfterCruise();
-  deepway::safety_guardian::TestSceneIdsStartAt99991AndIncrement();
-  deepway::safety_guardian::TestPredictionTrajectoryUsesVelocity();
-  deepway::safety_guardian::TestMoveToActionLine();
-  deepway::safety_guardian::TestStaticWorldRecedesWithMovingEgo();
-  deepway::safety_guardian::TestBrakeActionLine();
-  deepway::safety_guardian::TestOnTimeDoesNotRespawnAfterLastAction();
-  deepway::safety_guardian::TestMoveToDoesNotChaseWhenEgoYaws();
-  deepway::safety_guardian::TestOnTimeWaitsDelay();
-  deepway::safety_guardian::TestOnTimeDelayRestartsAfterTimestampRewind();
-  deepway::safety_guardian::TestOnTimeIgnoresInvalidLocBeforeOrigin();
-  deepway::safety_guardian::TestLiveYawDoesNotKeepRelativeY();
-  deepway::safety_guardian::TestYawedVelocityMatchesHeading();
-  deepway::safety_guardian::TestLiveBrakeDoesNotSlowSpawnMotion();
-  deepway::safety_guardian::TestWorldMoveToIndependentOfEgoCoast();
-  deepway::safety_guardian::TestWorldConstantVelocityAbsolute();
-  deepway::safety_guardian::TestAppendSubscribedVirtualObstacles();
-  deepway::safety_guardian::TestPublishedModuleNameTag();
-  if (deepway::safety_guardian::g_failures != 0) {
-    std::cerr << deepway::safety_guardian::g_failures
-              << " virtual scene tests failed." << std::endl;
-    return 1;
-  }
-  std::cout << "virtual scene engine tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(virtual_scene_engine_unit_test, TestHazardRisingEdge) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHazardRisingEdge();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestHazardRisingResetsAndRespawns) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHazardRisingResetsAndRespawns();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestCutInMovesTowardLane) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutInMovesTowardLane();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestPerceptionAttributesPassThrough) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPerceptionAttributesPassThrough();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestOccKindIsSkipped) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccKindIsSkipped();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestActionSequenceCutInAfterCruise) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestActionSequenceCutInAfterCruise();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestSceneIdsStartAt99991AndIncrement) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSceneIdsStartAt99991AndIncrement();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestPredictionTrajectoryUsesVelocity) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPredictionTrajectoryUsesVelocity();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestMoveToActionLine) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestMoveToActionLine();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestStaticWorldRecedesWithMovingEgo) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStaticWorldRecedesWithMovingEgo();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestBrakeActionLine) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBrakeActionLine();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestOnTimeDoesNotRespawnAfterLastAction) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOnTimeDoesNotRespawnAfterLastAction();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestMoveToDoesNotChaseWhenEgoYaws) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestMoveToDoesNotChaseWhenEgoYaws();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestOnTimeWaitsDelay) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOnTimeWaitsDelay();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestOnTimeDelayRestartsAfterTimestampRewind) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOnTimeDelayRestartsAfterTimestampRewind();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestOnTimeIgnoresInvalidLocBeforeOrigin) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOnTimeIgnoresInvalidLocBeforeOrigin();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestLiveYawDoesNotKeepRelativeY) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLiveYawDoesNotKeepRelativeY();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestYawedVelocityMatchesHeading) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestYawedVelocityMatchesHeading();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestLiveBrakeDoesNotSlowSpawnMotion) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLiveBrakeDoesNotSlowSpawnMotion();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestWorldMoveToIndependentOfEgoCoast) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWorldMoveToIndependentOfEgoCoast();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestWorldConstantVelocityAbsolute) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWorldConstantVelocityAbsolute();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestAppendSubscribedVirtualObstacles) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAppendSubscribedVirtualObstacles();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_engine_unit_test, TestPublishedModuleNameTag) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPublishedModuleNameTag();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

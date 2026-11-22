@@ -9,6 +9,7 @@
 #include "common/frame/frame.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "tasks/builders/processing/prediction_obstacle_process_task.h"
+#include "gtest/gtest.h"
 
 namespace sg = deepway::safety_guardian;
 
@@ -51,7 +52,7 @@ sg::WorldModelObstacle MakeFrontObstacle() {
 
 }  // namespace
 
-int main() {
+static int RunLegacyMain() {
   int failures = 0;
   auto check = [&](bool ok, const char* message) {
     if (!ok) {
@@ -218,3 +219,8 @@ int main() {
 
   return failures ? 1 : 0;
 }
+
+TEST(lon_ca_collision_unit_test, RunAll) {
+  EXPECT_EQ(RunLegacyMain(), 0);
+}
+

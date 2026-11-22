@@ -16,6 +16,7 @@
 #include "common/geometry/geometry2d.h"
 #include "common/guardian/guardian_output.h"
 #include "tasks/builders/ego_region_map_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -664,30 +665,111 @@ void TestSideBandsKeepArticulationNotch() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(ego_region_map_task_unit_test, TestRearCorridorIsPavedInLocFrame) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestRearCorridorIsPavedInLocFrame();
-  deepway::safety_guardian::TestRearAreaClearedWhenReverseGear();
-  deepway::safety_guardian::TestFrontDrivingSweepsFullPredictedPath();
-  deepway::safety_guardian::TestFrontDrivingClampedByLead();
-  deepway::safety_guardian::TestFrontBlindIsSevenMetersEvenWhenStationary();
-  deepway::safety_guardian::TestFrontBlindShortenedByTrajectory();
-  deepway::safety_guardian::TestFrontBlindCappedAtSevenWhenPathLong();
-  deepway::safety_guardian::TestFrontBlindFollowsCurvedPath();
-  deepway::safety_guardian::TestFrontDrivingShortCurvedHorizonFollowsPath();
-  deepway::safety_guardian::TestCrossingIsConstantWidthFiveLanes();
-  deepway::safety_guardian::TestCrossingAlignedWithDrivingFar();
-  deepway::safety_guardian::TestCrossingFollowsCurvedPath();
-  deepway::safety_guardian::TestRearWidthUsesDefaultLaneWidth();
-  deepway::safety_guardian::TestHighRiskForwardExtendsFromBumper();
-  deepway::safety_guardian::TestHighRiskForwardFollowsCurvedPath();
-  deepway::safety_guardian::TestHighRiskForwardShortenedByDriving();
-  deepway::safety_guardian::TestSideBandsUseDefaultLaneWidth();
-  deepway::safety_guardian::TestSideBandsKeepArticulationNotch();
-  if (deepway::safety_guardian::g_failures > 0) {
-    std::cerr << deepway::safety_guardian::g_failures << " test(s) failed"
-              << std::endl;
-    return 1;
-  }
-  std::cout << "ego_region_map_task_unit_test passed" << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(ego_region_map_task_unit_test, TestRearAreaClearedWhenReverseGear) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRearAreaClearedWhenReverseGear();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestFrontDrivingSweepsFullPredictedPath) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontDrivingSweepsFullPredictedPath();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestFrontDrivingClampedByLead) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontDrivingClampedByLead();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestFrontBlindIsSevenMetersEvenWhenStationary) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontBlindIsSevenMetersEvenWhenStationary();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestFrontBlindShortenedByTrajectory) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontBlindShortenedByTrajectory();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestFrontBlindCappedAtSevenWhenPathLong) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontBlindCappedAtSevenWhenPathLong();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestFrontBlindFollowsCurvedPath) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontBlindFollowsCurvedPath();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestFrontDrivingShortCurvedHorizonFollowsPath) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontDrivingShortCurvedHorizonFollowsPath();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestCrossingIsConstantWidthFiveLanes) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingIsConstantWidthFiveLanes();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestCrossingAlignedWithDrivingFar) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingAlignedWithDrivingFar();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestCrossingFollowsCurvedPath) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingFollowsCurvedPath();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestRearWidthUsesDefaultLaneWidth) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRearWidthUsesDefaultLaneWidth();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestHighRiskForwardExtendsFromBumper) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskForwardExtendsFromBumper();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestHighRiskForwardFollowsCurvedPath) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskForwardFollowsCurvedPath();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestHighRiskForwardShortenedByDriving) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskForwardShortenedByDriving();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestSideBandsUseDefaultLaneWidth) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideBandsUseDefaultLaneWidth();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(ego_region_map_task_unit_test, TestSideBandsKeepArticulationNotch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideBandsKeepArticulationNotch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

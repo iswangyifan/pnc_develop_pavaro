@@ -7,9 +7,10 @@
 #include "common/world/prediction_obstacle_utils.h"
 #include "common/geometry/prediction_obstacle_path_collision.h"
 #include "tasks/action/lateral_escape/lateral_escape_scene.h"
+#include "gtest/gtest.h"
 
 namespace sg = deepway::safety_guardian;
-int main() {
+static int RunLegacyMain() {
   int failures = 0;
   auto check = [&](bool condition, const char* message) {
     if (!condition) { ++failures; std::cerr << message << '\n'; }
@@ -184,3 +185,8 @@ int main() {
   check(source == "kinematic", "missing history must fall back");
   return failures ? 1 : 0;
 }
+
+TEST(history_fit_collision_unit_test, RunAll) {
+  EXPECT_EQ(RunLegacyMain(), 0);
+}
+

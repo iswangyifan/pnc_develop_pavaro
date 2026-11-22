@@ -14,6 +14,7 @@
 #include "common/safety_codriver/min_alarm_hold.h"
 #include "tasks/risk/dynamics/dynamics_monitor_task.h"
 #include "tasks/stages/risk_assessment_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -1034,44 +1035,189 @@ void TestDynamicsMonitorDebugPopulatesWhenNotTriggered() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(dynamics_monitor_task_unit_test, TestSlipperyRoadRecordsModelIssue) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestSlipperyRoadRecordsModelIssue();
-  deepway::safety_guardian::TestSlipperyRearDriveSpinTriggers();
-  deepway::safety_guardian::TestSlipperyFiniteSpeedWithoutValidFlagTriggers();
-  deepway::safety_guardian::TestSlipperyWiperAloneDoesNotTrigger();
-  deepway::safety_guardian::TestSlipperyWiperBoostLowersThreshold();
-  deepway::safety_guardian::TestRolloverRecordsModelIssue();
-  deepway::safety_guardian::TestRolloverRequiresTurning();
-  deepway::safety_guardian::TestRolloverRequiresSpeed();
-  deepway::safety_guardian::TestRolloverFullMassMoreSensitiveThanEmpty();
-  deepway::safety_guardian::TestRolloverLtrPointFourEmptyTriggers();
-  deepway::safety_guardian::TestRolloverNoMassFallsBackToEmptyHeight();
-  deepway::safety_guardian::TestDriftingRecordsModelIssue();
-  deepway::safety_guardian::TestDriftingIgnoresLowLatAccel();
-  deepway::safety_guardian::TestDriftingIgnoresFastSteerRate();
-  deepway::safety_guardian::TestDriftingIgnoresUndersteer();
-  deepway::safety_guardian::TestDriftingRequiresSpeedEveryFrame();
-  deepway::safety_guardian::TestDriftingIgnoresShortHold();
-  deepway::safety_guardian::TestInsufficientBrakingRecordsModelIssue();
-  deepway::safety_guardian::TestInsufficientBrakingMassDiffBelowThreshold();
-  deepway::safety_guardian::TestInsufficientBrakingMassDiffReverseDoesNotAlert();
-  deepway::safety_guardian::TestInsufficientBrakingMassDiffSkipsZeroMass();
-  deepway::safety_guardian::TestInsufficientBrakingMassDiffAlarmInterval();
-  deepway::safety_guardian::TestInsufficientBrakingTracking();
-  deepway::safety_guardian::TestInsufficientBrakingTrackingGraceSuppresses();
-  deepway::safety_guardian::TestInsufficientBrakingTrackingGraceThenAlerts();
-  deepway::safety_guardian::TestInsufficientBrakingEbsFault();
-  deepway::safety_guardian::TestInsufficientBrakingRequiresHnpControl();
-  deepway::safety_guardian::TestDynamicsIssueHoldKeepsIssueForTwoSeconds();
-  deepway::safety_guardian::TestMinAlarmHoldAndAlarmOutputHold();
-  deepway::safety_guardian::TestBrakePrefillFollowsHeldAlarms();
-  deepway::safety_guardian::TestDynamicsMonitorDebugPopulatesWhenNotTriggered();
-
-  if (deepway::safety_guardian::g_failures != 0) {
-    std::cerr << deepway::safety_guardian::g_failures
-              << " dynamics monitor tests failed." << std::endl;
-    return 1;
-  }
-  std::cout << "dynamics monitor tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(dynamics_monitor_task_unit_test, TestSlipperyRearDriveSpinTriggers) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSlipperyRearDriveSpinTriggers();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestSlipperyFiniteSpeedWithoutValidFlagTriggers) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSlipperyFiniteSpeedWithoutValidFlagTriggers();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestSlipperyWiperAloneDoesNotTrigger) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSlipperyWiperAloneDoesNotTrigger();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestSlipperyWiperBoostLowersThreshold) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSlipperyWiperBoostLowersThreshold();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestRolloverRecordsModelIssue) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRolloverRecordsModelIssue();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestRolloverRequiresTurning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRolloverRequiresTurning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestRolloverRequiresSpeed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRolloverRequiresSpeed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestRolloverFullMassMoreSensitiveThanEmpty) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRolloverFullMassMoreSensitiveThanEmpty();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestRolloverLtrPointFourEmptyTriggers) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRolloverLtrPointFourEmptyTriggers();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestRolloverNoMassFallsBackToEmptyHeight) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRolloverNoMassFallsBackToEmptyHeight();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestDriftingRecordsModelIssue) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDriftingRecordsModelIssue();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestDriftingIgnoresLowLatAccel) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDriftingIgnoresLowLatAccel();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestDriftingIgnoresFastSteerRate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDriftingIgnoresFastSteerRate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestDriftingIgnoresUndersteer) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDriftingIgnoresUndersteer();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestDriftingRequiresSpeedEveryFrame) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDriftingRequiresSpeedEveryFrame();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestDriftingIgnoresShortHold) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDriftingIgnoresShortHold();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingRecordsModelIssue) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInsufficientBrakingRecordsModelIssue();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingMassDiffBelowThreshold) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInsufficientBrakingMassDiffBelowThreshold();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingMassDiffReverseDoesNotAlert) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInsufficientBrakingMassDiffReverseDoesNotAlert();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingMassDiffSkipsZeroMass) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInsufficientBrakingMassDiffSkipsZeroMass();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingMassDiffAlarmInterval) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInsufficientBrakingMassDiffAlarmInterval();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingTracking) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInsufficientBrakingTracking();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingTrackingGraceSuppresses) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInsufficientBrakingTrackingGraceSuppresses();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingTrackingGraceThenAlerts) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInsufficientBrakingTrackingGraceThenAlerts();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingEbsFault) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInsufficientBrakingEbsFault();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingRequiresHnpControl) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInsufficientBrakingRequiresHnpControl();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestDynamicsIssueHoldKeepsIssueForTwoSeconds) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDynamicsIssueHoldKeepsIssueForTwoSeconds();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestMinAlarmHoldAndAlarmOutputHold) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestMinAlarmHoldAndAlarmOutputHold();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestBrakePrefillFollowsHeldAlarms) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBrakePrefillFollowsHeldAlarms();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(dynamics_monitor_task_unit_test, TestDynamicsMonitorDebugPopulatesWhenNotTriggered) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDynamicsMonitorDebugPopulatesWhenNotTriggered();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

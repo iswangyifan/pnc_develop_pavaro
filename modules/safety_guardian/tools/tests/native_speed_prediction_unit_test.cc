@@ -16,6 +16,7 @@
 #include "tasks/builders/prediction_obstacle_enrichment.h"
 #include "tasks/builders/processing/frenet_fit_shadow.h"
 #include "tasks/builders/processing/prediction_obstacle_process_task.h"
+#include "gtest/gtest.h"
 
 namespace sg = deepway::safety_guardian;
 namespace {
@@ -565,7 +566,7 @@ void TestLeadStopBound() {
   Check(kin.valid && !kin.lead_stop_bound, "constant-speed lead has no stop bound");
 }
 }  // namespace
-int main() {
+static int RunLegacyMain() {
   TestLeadStopBound();
   TestLongitudinalPathMotion();
   TestFrenetNativeSpeed();
@@ -612,3 +613,9 @@ int main() {
   if (failures == 0) std::cout << "native-speed prediction tests passed\n";
   return failures == 0 ? 0 : 1;
 }
+
+TEST(native_speed_prediction_unit_test, RunAll) {
+  failures = 0;
+  EXPECT_EQ(RunLegacyMain(), 0);
+}
+

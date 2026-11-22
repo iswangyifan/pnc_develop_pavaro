@@ -3628,5 +3628,65 @@ bool LoadVirtualSceneLibrary(const std::string& guardian_conf_path,
   return true;
 }
 
+#ifdef SAFETY_GUARDIAN_ENABLE_TEST_HOOKS
+namespace config_loader_test_hooks {
+
+bool ParseDoubleForTest(const std::string& text, double* value) {
+  return ParseDouble(text, value);
+}
+bool ParseSizeForTest(const std::string& text, std::size_t* value) {
+  return ParseSize(text, value);
+}
+bool ParseBoolForTest(const std::string& text, bool* value) {
+  return ParseBool(text, value);
+}
+bool ParseControlPermissionForTest(const std::string& text, int* value) {
+  if (value == nullptr) {
+    return ParseControlPermissionLevel(text, nullptr);
+  }
+  ControlPermissionLevel level = ControlPermissionLevel::MONITOR_ONLY;
+  const bool ok = ParseControlPermissionLevel(text, &level);
+  if (value != nullptr) {
+    *value = static_cast<int>(level);
+  }
+  return ok;
+}
+bool ParseRiskSeverityForTest(const std::string& text, int* value) {
+  if (value == nullptr) {
+    return ParseRiskSeverity(text, nullptr);
+  }
+  RiskSeverity severity = RiskSeverity::NONE;
+  const bool ok = ParseRiskSeverity(text, &severity);
+  if (value != nullptr) {
+    *value = static_cast<int>(severity);
+  }
+  return ok;
+}
+bool ParseObstacleDirectionForTest(const std::string& text, int* value) {
+  if (value == nullptr) {
+    return ParseObstacleDirectionSource(text, nullptr);
+  }
+  ObstacleDirectionSource source = ObstacleDirectionSource::kKalman;
+  const bool ok = ParseObstacleDirectionSource(text, &source);
+  if (value != nullptr) {
+    *value = static_cast<int>(source);
+  }
+  return ok;
+}
+bool ParseVirtualSceneTriggerForTest(const std::string& text, int* value) {
+  if (value == nullptr) {
+    return ParseVirtualSceneTrigger(text, nullptr);
+  }
+  VirtualSceneRuntimeConfig::Trigger trigger = VirtualSceneRuntimeConfig::Trigger::ON_TIME;
+  const bool ok = ParseVirtualSceneTrigger(text, &trigger);
+  if (value != nullptr) {
+    *value = static_cast<int>(trigger);
+  }
+  return ok;
+}
+
+}  // namespace config_loader_test_hooks
+#endif
+
 }  // namespace safety_guardian
 }  // namespace deepway

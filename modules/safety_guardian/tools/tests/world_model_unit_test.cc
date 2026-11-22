@@ -19,6 +19,7 @@
 #include "tasks/builders/world_model_task.h"
 #include "tasks/builders/primary_driver_model_task.h"
 #include "safety_guardian.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -837,32 +838,116 @@ void TestDebugRoadBoundaryOffsetMovesTowardEgo() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
-  const std::string source = __FILE__;
-  FLAGS_truck_config_file = source.substr(0, source.find_last_of('/')) +
-      "/../../../configs/common/truck_config.pb.txt";
-  deepway::safety_guardian::TestOccQueryReturnsRawPolygons();
-  deepway::safety_guardian::TestHardRoadBoundaryTypeFilter();
-  deepway::safety_guardian::
-      TestPredictionAndLaneQueriesExposeFactsWithoutSeverity();
-  deepway::safety_guardian::TestDebugRoadBoundaryOffsetMovesTowardEgo();
-  deepway::safety_guardian::TestEmLanePoseAlignment();
-  deepway::safety_guardian::TestEmLaneMarkingQualityGate();
-  deepway::safety_guardian::TestEmLanePoseAlignmentFallback();
-  deepway::safety_guardian::TestDebugLaneLinesUseAlignedWorldGeometry();
-  deepway::safety_guardian::TestDebugReferenceLinesFollowWorldFreshness();
-  deepway::safety_guardian::TestJsonlWritesFreeLSpaceOnce();
-  deepway::safety_guardian::TestCycleTimeDoesNotFreezeWithPlanning();
-  deepway::safety_guardian::TestEmLanePoseAlignmentMatchesWorldGeometry();
-  deepway::safety_guardian::TestAlignedCenterlinePrediction();
-  deepway::safety_guardian::TestPlanningAndReferenceRetiming();
-  deepway::safety_guardian::TestAlignedLeadAndObservationHistory();
-  deepway::safety_guardian::TestPlanningUsesPublishedSourcePose();
-  deepway::safety_guardian::TestAlignedRightBoundaryPreservesSideAndPosition();
-
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
+namespace {
+class world_model_unit_test_Fixture : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    const std::string source = __FILE__;
+    FLAGS_truck_config_file = source.substr(0, source.find_last_of('/')) +
+    "/../../../configs/common/truck_config.pb.txt";
   }
-  std::cout << "world model tests passed." << std::endl;
-  return 0;
+};
+}  // namespace
+
+TEST_F(world_model_unit_test_Fixture, TestOccQueryReturnsRawPolygons) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccQueryReturnsRawPolygons();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST_F(world_model_unit_test_Fixture, TestHardRoadBoundaryTypeFilter) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHardRoadBoundaryTypeFilter();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestPredictionAndLaneQueriesExposeFactsWithoutSeverity) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPredictionAndLaneQueriesExposeFactsWithoutSeverity();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestDebugRoadBoundaryOffsetMovesTowardEgo) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDebugRoadBoundaryOffsetMovesTowardEgo();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestEmLanePoseAlignment) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestEmLanePoseAlignment();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestEmLaneMarkingQualityGate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestEmLaneMarkingQualityGate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestEmLanePoseAlignmentFallback) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestEmLanePoseAlignmentFallback();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestDebugLaneLinesUseAlignedWorldGeometry) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDebugLaneLinesUseAlignedWorldGeometry();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestDebugReferenceLinesFollowWorldFreshness) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDebugReferenceLinesFollowWorldFreshness();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestJsonlWritesFreeLSpaceOnce) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestJsonlWritesFreeLSpaceOnce();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestCycleTimeDoesNotFreezeWithPlanning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCycleTimeDoesNotFreezeWithPlanning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestEmLanePoseAlignmentMatchesWorldGeometry) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestEmLanePoseAlignmentMatchesWorldGeometry();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestAlignedCenterlinePrediction) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAlignedCenterlinePrediction();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestPlanningAndReferenceRetiming) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlanningAndReferenceRetiming();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestAlignedLeadAndObservationHistory) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAlignedLeadAndObservationHistory();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestPlanningUsesPublishedSourcePose) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlanningUsesPublishedSourcePose();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(world_model_unit_test_Fixture, TestAlignedRightBoundaryPreservesSideAndPosition) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAlignedRightBoundaryPreservesSideAndPosition();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

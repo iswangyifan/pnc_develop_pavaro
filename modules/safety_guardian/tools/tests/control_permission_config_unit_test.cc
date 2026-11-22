@@ -10,6 +10,7 @@
 #include "common/config/safety_guardian_config_loader.h"
 
 #include "common/permission/control_permission.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -460,22 +461,75 @@ void TestMildBrakeConfiguration() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(control_permission_config_unit_test, TestPastLeadDecelConfiguration) {
+  deepway::safety_guardian::failures = 0;
   deepway::safety_guardian::TestPastLeadDecelConfiguration();
-  deepway::safety_guardian::TestLegacyCompatibilityAndNewKeyPrecedence();
-  deepway::safety_guardian::TestMildBrakeConfiguration();
-  deepway::safety_guardian::TestRiskConfirmationConfiguration();
-  deepway::safety_guardian::TestSideCollisionGapConfiguration();
-  deepway::safety_guardian::TestObstacleHistoryConfiguration();
-  deepway::safety_guardian::TestObstacleDirectionConfiguration();
-  deepway::safety_guardian::TestNativeSpeedAccelerationConfiguration();
-  deepway::safety_guardian::TestOccupiedBoundaryBufferConfiguration();
-  deepway::safety_guardian::TestNoBoundarySideDomainConfiguration();
-  deepway::safety_guardian::TestVirtualBoundaryExtensionConfiguration();
-  deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMargins();
-  if (deepway::safety_guardian::failures != 0) {
-    return 1;
-  }
-  std::cout << "control permission config tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
 }
+
+TEST(control_permission_config_unit_test, TestLegacyCompatibilityAndNewKeyPrecedence) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestLegacyCompatibilityAndNewKeyPrecedence();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(control_permission_config_unit_test, TestMildBrakeConfiguration) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestMildBrakeConfiguration();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(control_permission_config_unit_test, TestRiskConfirmationConfiguration) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestRiskConfirmationConfiguration();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(control_permission_config_unit_test, TestSideCollisionGapConfiguration) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestSideCollisionGapConfiguration();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(control_permission_config_unit_test, TestObstacleHistoryConfiguration) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestObstacleHistoryConfiguration();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(control_permission_config_unit_test, TestObstacleDirectionConfiguration) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestObstacleDirectionConfiguration();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(control_permission_config_unit_test, TestNativeSpeedAccelerationConfiguration) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestNativeSpeedAccelerationConfiguration();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(control_permission_config_unit_test, TestOccupiedBoundaryBufferConfiguration) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestOccupiedBoundaryBufferConfiguration();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(control_permission_config_unit_test, TestNoBoundarySideDomainConfiguration) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestNoBoundarySideDomainConfiguration();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(control_permission_config_unit_test, TestVirtualBoundaryExtensionConfiguration) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestVirtualBoundaryExtensionConfiguration();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(control_permission_config_unit_test, TestRoadDepartureWarningAndUpgradeMargins) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestRoadDepartureWarningAndUpgradeMargins();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+

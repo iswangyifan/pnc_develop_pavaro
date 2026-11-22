@@ -21,6 +21,7 @@
 #include "tasks/risk/collision/front_vehicle_collision_alarm_task.h"
 #include "tasks/risk/collision/prediction_obstacle_collision_task.h"
 #include "tasks/risk/platoon/platoon_safety_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -685,42 +686,171 @@ void TestInvalidLeadAccelerationIsNotValidZero() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(platoon_safety_task_unit_test, TestSkipsWhenNotInFollowContext) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestSkipsWhenNotInFollowContext();
-  deepway::safety_guardian::TestAllowsWhenIptsGateDisabled();
-  deepway::safety_guardian::TestMismatchedIdFallsBackWhenIptsGateDisabled();
-  deepway::safety_guardian::TestSkipsWhenLeadMissing();
-  deepway::safety_guardian::TestSkipsWhenDisabled();
-  deepway::safety_guardian::TestFarSameSpeedNoHit();
-  deepway::safety_guardian::TestNoPlanningTrajectoryStillBrakesByDeceleration();
-  deepway::safety_guardian::TestOppositeHeadingDoesNotAlarm();
-  deepway::safety_guardian::TestSkipsWhenEgoSpeedNotAboveMin();
-  deepway::safety_guardian::TestPathCollisionLatchesAfterThreeFrames();
-  deepway::safety_guardian::TestOverlapAtT0Imminent();
-  deepway::safety_guardian::TestDivertedPathDoesNotHitWhenGapBeyondNearOr();
-  deepway::safety_guardian::TestCloseGapWithoutCollisionTrajectory();
-  deepway::safety_guardian::TestPlanningStopDoesNotHideMeasuredMotionRisk();
-  deepway::safety_guardian::TestCloseGapOrWithPlanningStopShort();
-  deepway::safety_guardian::TestLowDecelTtcRaisesImminent();
-  deepway::safety_guardian::TestLaterTtcLowDecelStaysWarning();
-  deepway::safety_guardian::TestImminentWhenTtcAndDecel();
-  deepway::safety_guardian::TestUrgentCollisionBypassesDistanceGate();
-  deepway::safety_guardian::TestMismatchedFollowIdDoesNotFallbackWhenStrict();
-  deepway::safety_guardian::TestAdjacentLeadOutsideCollisionBandDoesNotHit();
-  deepway::safety_guardian::TestLatGateAllowsLeadInsideHalfWidthBand();
-  deepway::safety_guardian::TestDoesNotClearExistingFrontAlarm();
-
-  deepway::safety_guardian::TestStoppedPlanningWithinSafetyDistance();
-  deepway::safety_guardian::TestLeadReducedSafetyDistance();
-  deepway::safety_guardian::TestProvidedLeadAccelerationAndOrdinaryRiskParity();
-  deepway::safety_guardian::TestInvalidLeadAccelerationIsNotValidZero();
-  deepway::safety_guardian::
-      TestLeadParticipatesInResponseCollisionAndStopHold();
-
-  if (deepway::safety_guardian::g_failures != 0) {
-    std::cerr << deepway::safety_guardian::g_failures
-              << " platoon safety task tests failed." << std::endl;
-    return 1;
-  }
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(platoon_safety_task_unit_test, TestAllowsWhenIptsGateDisabled) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAllowsWhenIptsGateDisabled();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestMismatchedIdFallsBackWhenIptsGateDisabled) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestMismatchedIdFallsBackWhenIptsGateDisabled();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestSkipsWhenLeadMissing) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSkipsWhenLeadMissing();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestSkipsWhenDisabled) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSkipsWhenDisabled();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestFarSameSpeedNoHit) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFarSameSpeedNoHit();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestNoPlanningTrajectoryStillBrakesByDeceleration) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNoPlanningTrajectoryStillBrakesByDeceleration();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestOppositeHeadingDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOppositeHeadingDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestSkipsWhenEgoSpeedNotAboveMin) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSkipsWhenEgoSpeedNotAboveMin();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestPathCollisionLatchesAfterThreeFrames) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPathCollisionLatchesAfterThreeFrames();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestOverlapAtT0Imminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOverlapAtT0Imminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestDivertedPathDoesNotHitWhenGapBeyondNearOr) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDivertedPathDoesNotHitWhenGapBeyondNearOr();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestCloseGapWithoutCollisionTrajectory) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCloseGapWithoutCollisionTrajectory();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestPlanningStopDoesNotHideMeasuredMotionRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPlanningStopDoesNotHideMeasuredMotionRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestCloseGapOrWithPlanningStopShort) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCloseGapOrWithPlanningStopShort();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestLowDecelTtcRaisesImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLowDecelTtcRaisesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestLaterTtcLowDecelStaysWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLaterTtcLowDecelStaysWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestImminentWhenTtcAndDecel) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestImminentWhenTtcAndDecel();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestUrgentCollisionBypassesDistanceGate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestUrgentCollisionBypassesDistanceGate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestMismatchedFollowIdDoesNotFallbackWhenStrict) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestMismatchedFollowIdDoesNotFallbackWhenStrict();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestAdjacentLeadOutsideCollisionBandDoesNotHit) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAdjacentLeadOutsideCollisionBandDoesNotHit();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestLatGateAllowsLeadInsideHalfWidthBand) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLatGateAllowsLeadInsideHalfWidthBand();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestDoesNotClearExistingFrontAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDoesNotClearExistingFrontAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestStoppedPlanningWithinSafetyDistance) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStoppedPlanningWithinSafetyDistance();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestLeadReducedSafetyDistance) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLeadReducedSafetyDistance();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestProvidedLeadAccelerationAndOrdinaryRiskParity) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestProvidedLeadAccelerationAndOrdinaryRiskParity();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestInvalidLeadAccelerationIsNotValidZero) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInvalidLeadAccelerationIsNotValidZero();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(platoon_safety_task_unit_test, TestLeadParticipatesInResponseCollisionAndStopHold) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLeadParticipatesInResponseCollisionAndStopHold();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

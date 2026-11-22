@@ -47,6 +47,7 @@
 #include "tasks/risk/collision/prediction_obstacle_collision_task.h"
 #include "tasks/risk/planning/planning_risk_task.h"
 #include "tasks/risk/platoon/platoon_safety_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -5829,7 +5830,7 @@ void TestTrailerAngleSourceHistoryIgnoresDetection() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main(int argc, char** argv) {
+static int RunLegacyMain(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "--trajectory-sanity-d-only") {
     deepway::safety_guardian::
         TestTrajectorySanityLeadFollowInconsistencyAndSuppress();
@@ -5970,3 +5971,35 @@ int main(int argc, char** argv) {
   std::cout << "safety_guardian tests passed." << std::endl;
   return 0;
 }
+
+TEST(safety_guardian_unit_test, Default) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char* args[] = {arg0, nullptr};
+  EXPECT_EQ(RunLegacyMain(1, args), 0);
+}
+
+TEST(safety_guardian_unit_test, ModeTrajectorySanityDOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--trajectory-sanity-d-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(safety_guardian_unit_test, ModeOccGuardrailHoldOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--occ-guardrail-hold-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(safety_guardian_unit_test, ModeCollisionQueryOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--collision-query-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+

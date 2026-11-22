@@ -11,6 +11,7 @@
 #include "common/frame/frame.h"
 #include "common/scene/scene_context.h"
 #include "tasks/builders/scene/scene_recognition_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -267,15 +268,27 @@ void TestDisabledTask() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(scene_recognition_task_unit_test, TestIndividualSceneMapping) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestIndividualSceneMapping();
-  deepway::safety_guardian::TestPrimarySceneByStatePriority();
-  deepway::safety_guardian::TestInvalidMapInput();
-  deepway::safety_guardian::TestDisabledTask();
-
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "scene recognition task tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(scene_recognition_task_unit_test, TestPrimarySceneByStatePriority) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPrimarySceneByStatePriority();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(scene_recognition_task_unit_test, TestInvalidMapInput) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInvalidMapInput();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(scene_recognition_task_unit_test, TestDisabledTask) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDisabledTask();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

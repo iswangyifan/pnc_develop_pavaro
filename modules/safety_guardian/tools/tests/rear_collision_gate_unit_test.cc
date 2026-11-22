@@ -15,6 +15,7 @@
 #include "tasks/risk/collision/classified_alarm_utils.h"
 #include "tasks/risk/collision/side_squeeze_alarm_task.h"
 #include "tasks/stages/risk_assessment_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -330,13 +331,41 @@ void TestFrontBrakeSurvivesRearWarning() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
-  using namespace deepway::safety_guardian;
-  TestContactRegions();
-  TestRiskAssessmentKeepsRearSeverity();
-  TestCurrentContactLookup();
-  TestFrame323AndCandidateSelection();
-  TestActiveBrakeAndStopHold();
-  TestFrontBrakeSurvivesRearWarning();
-  return failures == 0 ? 0 : 1;
+using namespace deepway::safety_guardian;
+
+TEST(rear_collision_gate_unit_test, TestContactRegions) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestContactRegions();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
 }
+
+TEST(rear_collision_gate_unit_test, TestRiskAssessmentKeepsRearSeverity) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestRiskAssessmentKeepsRearSeverity();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(rear_collision_gate_unit_test, TestCurrentContactLookup) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestCurrentContactLookup();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(rear_collision_gate_unit_test, TestFrame323AndCandidateSelection) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestFrame323AndCandidateSelection();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(rear_collision_gate_unit_test, TestActiveBrakeAndStopHold) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestActiveBrakeAndStopHold();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(rear_collision_gate_unit_test, TestFrontBrakeSurvivesRearWarning) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestFrontBrakeSurvivesRearWarning();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+

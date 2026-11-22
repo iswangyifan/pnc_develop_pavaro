@@ -11,6 +11,7 @@
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "tasks/builders/processing/occ_process_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -236,16 +237,33 @@ void TestKeepsVirtualOccMixedWithReal() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(occ_process_task_unit_test, TestClassifiesStaticAndDynamicOccPolygons) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestClassifiesStaticAndDynamicOccPolygons();
-  deepway::safety_guardian::TestClearsClassificationWhenNoOccInput();
-  deepway::safety_guardian::TestFiltersInvalidOccGeometry();
-  deepway::safety_guardian::TestKeepsOccGuardrailPolyline();
-  deepway::safety_guardian::TestKeepsVirtualOccMixedWithReal();
-
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "occ process tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(occ_process_task_unit_test, TestClearsClassificationWhenNoOccInput) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestClearsClassificationWhenNoOccInput();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(occ_process_task_unit_test, TestFiltersInvalidOccGeometry) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFiltersInvalidOccGeometry();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(occ_process_task_unit_test, TestKeepsOccGuardrailPolyline) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestKeepsOccGuardrailPolyline();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(occ_process_task_unit_test, TestKeepsVirtualOccMixedWithReal) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestKeepsVirtualOccMixedWithReal();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

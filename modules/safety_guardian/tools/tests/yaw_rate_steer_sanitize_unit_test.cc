@@ -7,6 +7,7 @@
 
 #include "common/config/safety_guardian_config.h"
 #include "common/ego/ego_predicted_trajectory_builder.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -207,20 +208,65 @@ void TestIntersectionEmptyFallsBackToTable() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
-  using namespace deepway::safety_guardian;
-  TestSteerStillSpikeClampedToDeadzone();
-  TestSameSignWithinBudgetPasses();
-  TestSameSignOverBudgetClamped();
-  TestOppositeSignOnlyDeadzone();
-  TestLowSpeedSkipsClamp();
-  TestInvalidSteerUsesDeadzoneOnly();
-  TestFirstFramePassesThrough();
-  TestBothDisabledPassesRaw();
-  TestBicycleBandClampsSpike();
-  TestIntersectionEmptyFallsBackToTable();
-  if (failures == 0) {
-    std::cout << "yaw_rate_steer_sanitize_unit_test OK\n";
-  }
-  return failures == 0 ? 0 : 1;
+using namespace deepway::safety_guardian;
+
+TEST(yaw_rate_steer_sanitize_unit_test, TestSteerStillSpikeClampedToDeadzone) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestSteerStillSpikeClampedToDeadzone();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
 }
+
+TEST(yaw_rate_steer_sanitize_unit_test, TestSameSignWithinBudgetPasses) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestSameSignWithinBudgetPasses();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_steer_sanitize_unit_test, TestSameSignOverBudgetClamped) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestSameSignOverBudgetClamped();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_steer_sanitize_unit_test, TestOppositeSignOnlyDeadzone) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestOppositeSignOnlyDeadzone();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_steer_sanitize_unit_test, TestLowSpeedSkipsClamp) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestLowSpeedSkipsClamp();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_steer_sanitize_unit_test, TestInvalidSteerUsesDeadzoneOnly) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestInvalidSteerUsesDeadzoneOnly();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_steer_sanitize_unit_test, TestFirstFramePassesThrough) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestFirstFramePassesThrough();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_steer_sanitize_unit_test, TestBothDisabledPassesRaw) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestBothDisabledPassesRaw();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_steer_sanitize_unit_test, TestBicycleBandClampsSpike) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestBicycleBandClampsSpike();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_steer_sanitize_unit_test, TestIntersectionEmptyFallsBackToTable) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestIntersectionEmptyFallsBackToTable();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+

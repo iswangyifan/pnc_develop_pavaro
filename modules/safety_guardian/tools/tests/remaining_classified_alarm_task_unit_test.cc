@@ -18,6 +18,7 @@
 #include "tasks/risk/collision/side_vru_alarm_task.h"
 #include "tasks/risk/collision/wrong_way_vehicle_alarm_task.h"
 #include "tasks/stages/risk_assessment_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -1805,7 +1806,7 @@ void TestWrongWayStaticWithInterceptStillLatches() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main(int argc, char** argv) {
+static int RunLegacyMain(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "--wrong-way-direction-only") {
     deepway::safety_guardian::TestWrongWayFrontContactUsesForwardRiskDirection();
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
@@ -1888,3 +1889,35 @@ int main(int argc, char** argv) {
   std::cout << "remaining classified alarm tests passed." << std::endl;
   return 0;
 }
+
+TEST(remaining_classified_alarm_task_unit_test, Default) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char* args[] = {arg0, nullptr};
+  EXPECT_EQ(RunLegacyMain(1, args), 0);
+}
+
+TEST(remaining_classified_alarm_task_unit_test, ModeWrongWayDirectionOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--wrong-way-direction-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(remaining_classified_alarm_task_unit_test, ModeWrongWaySpeedOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--wrong-way-speed-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(remaining_classified_alarm_task_unit_test, ModeGapOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--gap-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+

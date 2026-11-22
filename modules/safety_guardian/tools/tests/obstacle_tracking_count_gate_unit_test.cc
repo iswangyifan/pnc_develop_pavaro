@@ -12,6 +12,7 @@
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "tasks/stages/risk_assessment_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -238,7 +239,7 @@ void TestObserverCannotBypassTrackingCount() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+static int RunLegacyMain() {
   using namespace deepway::safety_guardian;
   TestTrackingCountThresholds();
   TestPerTargetAndNearEvidence();
@@ -249,3 +250,9 @@ int main() {
   std::cout << "obstacle tracking count gate tests passed." << std::endl;
   return 0;
 }
+
+TEST(obstacle_tracking_count_gate_unit_test, RunAll) {
+  deepway::safety_guardian::failures = 0;
+  EXPECT_EQ(RunLegacyMain(), 0);
+}
+
