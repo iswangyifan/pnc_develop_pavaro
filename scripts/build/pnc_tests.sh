@@ -1,8 +1,9 @@
 #!/bin/bash
-# build.sh -T runner override for pnc: planning + safety_guardian gtest cases.
-# Both modules register their tests under BUILD_TEST=ON.
+# build.sh -T runner override for pnc: planning + control + safety_guardian gtest cases.
+# Modules register their tests under BUILD_TEST=ON.
 # -L is a regex; every planning test binary is labelled planning_<area>_test,
-# every safety_guardian binary carries the safety_guardian label.
+# control binaries carry control/<area> labels,
+# and every safety_guardian binary carries the safety_guardian label.
 
 pnc_ut_main() {
     if [[ -n "${PROJECT_LOCAL_THRLIB:-}" && -n "${TARGET_DESTDIR:-}" ]]; then
@@ -11,7 +12,7 @@ pnc_ut_main() {
             [[ -d "${d}" ]] && export LD_LIBRARY_PATH="${d}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
         done
     fi
-    ut_run_ctest --output-on-failure -L "(planning|safety_guardian)" -LE "known_failure"
+    ut_run_ctest --output-on-failure -L "(planning|control|safety_guardian)" -LE "known_failure"
 }
 
 pnc_ut_main

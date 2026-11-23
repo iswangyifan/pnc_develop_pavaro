@@ -21,10 +21,23 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-type")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=uninitialized")
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Werror=return-local-addr")
 
+option(PNC_ENABLE_CONTROL_COVERAGE "Enable gcov instrumentation for control unit tests" OFF)
+if(PNC_ENABLE_CONTROL_COVERAGE)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        add_compile_options(-O0 -g --coverage)
+    else()
+        message(FATAL_ERROR "PNC_ENABLE_CONTROL_COVERAGE currently requires GCC/gcov")
+    endif()
+endif()
+
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Choose the build type" FORCE)
 endif()
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2")
+if(PNC_ENABLE_CONTROL_COVERAGE)
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O0")
+else()
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O2")
+endif()
 
 include(${CMAKE_INTERFACE_CONFIG_DIR}/Pavaro.cmake)
 
@@ -72,13 +85,25 @@ file(GLOB CONTROL_FILES
 LIST(FILTER CONTROL_FILES EXCLUDE REGEX ".+_test[.]+h")  #remove *_test.h
 LIST(FILTER CONTROL_FILES EXCLUDE REGEX ".+_test[.]+cc") #remove *_test.cc
 LIST(FILTER CONTROL_FILES EXCLUDE REGEX ".+main[.]+cc") #remove main.cc
+LIST(FILTER CONTROL_FILES EXCLUDE REGEX "^${CMAKE_CURRENT_LIST_DIR}/test/")
 
 # Include directories
+file(GLOB PNC_CONTROL_INTERFACE_INCLUDE_DIRS
+    ${CMAKE_CURRENT_LIST_DIR}/../../thirdparty/acu-linux-x86_64/interface/*/include
+)
+file(GLOB PNC_CONTROL_GUARD_INCLUDE_DIRS
+    ${CMAKE_CURRENT_LIST_DIR}/../../thirdparty/acu-linux-x86_64/guard/include/*
+)
 include_directories(
     ${CMAKE_CURRENT_LIST_DIR}/../
     ${CMAKE_CURRENT_LIST_DIR}/../build-special/proto
     ${ROS2_PROTO_MSG}
     ${GUARD_DIR}/include/guard_alarm_reporter
+    ${CMAKE_CURRENT_LIST_DIR}/../../thirdparty/acu-linux-x86_64/apollo/include
+    ${CMAKE_CURRENT_LIST_DIR}/../../thirdparty/acu-linux-x86_64/apollo/include/pavaro
+    ${CMAKE_CURRENT_LIST_DIR}/../../thirdparty/acu-linux-x86_64/apollo/include/proto
+    ${PNC_CONTROL_INTERFACE_INCLUDE_DIRS}
+    ${PNC_CONTROL_GUARD_INCLUDE_DIRS}
 )
 
 include_directories(${Boost_INCLUDE_DIRS})
@@ -101,6 +126,8 @@ link_directories(
   ${ROS2_PROTO_MSG}/safety_guardian_msgs
   ${CURRENT_ROOT_INSTALL_DIR}/lib
   ${GUARD_DIR}/lib
+  ${CMAKE_CURRENT_LIST_DIR}/../../thirdparty/acu-linux-x86_64/apollo/lib
+  ${CMAKE_CURRENT_LIST_DIR}/../../thirdparty/acu-linux-x86_64/interface/lib
 )
 
 # Create shared library
@@ -158,6 +185,10 @@ target_link_libraries(${PROJECT_NAME_LIB}
                       ${APOLLO_MSG_LIBRARIES}
                       )
 
+if(PNC_ENABLE_CONTROL_COVERAGE)
+    target_link_libraries(${PROJECT_NAME_LIB} gcov)
+endif()
+
 # Install library
 install(TARGETS ${PROJECT_NAME_LIB}
         DESTINATION lib/)
@@ -167,3 +198,11 @@ file(GLOB MODULE_FILES
     ${CMAKE_CURRENT_SOURCE_DIR}/module/*.module
 )
 install(FILES ${MODULE_FILES} DESTINATION module/)
+
+# Unit tests (build.sh -U / test/control_ut.sh).
+# Layout:
+#   test/support/             shared fixtures and environment helpers
+#   test/unit/<area>/*_test.cc one control_<area>_test binary per area
+if(BUILD_TEST)
+    add_subdirectory(test)
+endif()

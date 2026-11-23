@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "common/mpc_solver.h"
+#include "common/mpc_xy_solver.h"
 
 #include "common/time/time.h"
 #include "common/logger.h"
@@ -171,14 +172,22 @@ TEST(MpcSolverTest, ComputationTimeTest) {
   // raw control command vec
   std::vector<std::vector<double>> control_cmd(
       mpc_solver_data_.prediction_horizon(), std::vector<double>(controls, 0));
-  MpcSolver solver(matrix_a_vec_, matrix_b_vec_, matrix_c_vec_,
-                   matrix_q_updated_, matrix_q_final_point_, matrix_r_updated_,
-                   matrix_rd_, matrix_state_, lower_control_bound,
-                   upper_control_bound, lower_control_rate_bound,
-                   upper_control_rate_bound, lower_state_bound_vec,
-                   upper_state_bound_vec, reference, mpc_solver_data_);
-
-  bool status = solver.Solve(&predicted_state, &control_cmd);
+  MpcXySolver solver;
+  solver.Init(mpc_solver_data_, matrix_q_updated_, matrix_q_final_point_,
+              matrix_r_updated_, matrix_rd_, 0.0, 0.0, 0.0, 0.0, 0.0);
+  solver.SetControlBound(lower_control_bound, upper_control_bound,
+                         lower_control_rate_bound, upper_control_rate_bound);
+  std::vector<Eigen::VectorXd> matrix_w_vec(
+      mpc_solver_data_.prediction_horizon() + 1,
+      Eigen::VectorXd::Zero(states));
+  std::vector<Eigen::VectorXd> control_ref(
+      mpc_solver_data_.prediction_horizon() + 1,
+      Eigen::VectorXd::Zero(controls));
+  solver.Update(matrix_a_vec_, matrix_b_vec_, matrix_w_vec, matrix_state_,
+                reference, control_ref);
+  std::vector<double> predicted_state_flat(states * mpc_solver_data_.prediction_horizon(), 0.0);
+  std::vector<double> control_cmd_flat(controls * mpc_solver_data_.prediction_horizon(), 0.0);
+  bool status = solver.Solve(&predicted_state_flat, &control_cmd_flat);
 
   EXPECT_TRUE(status);
 }
