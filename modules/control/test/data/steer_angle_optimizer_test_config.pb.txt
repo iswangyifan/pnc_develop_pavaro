@@ -1,0 +1,52 @@
+scenario_type: CONTROL_LANE_FOLLOW
+stage_type: CONTROL_DEFAULT_STAGE
+
+stage_config: {
+  stage_type: CONTROL_DEFAULT_STAGE
+  enabled: true
+  task_type: STEER_ANGLE_OPTIMIZER
+
+  task_config: {
+    task_type: STEER_ANGLE_OPTIMIZER
+    steer_angle_optimizer_config: {
+      leadlag_config: {
+        intermediate_state_saturation_level: 3000
+        alpha: 1.0
+        beta: 1.0
+        tau: 0.0
+      }
+      angle_filter_cutoff_freq: 0.5
+      steer_angle_not_move_threshold: 0.5
+      enable_leadlag_controller: false
+      enable_steer_angle_filter: false
+      enable_steering_offset: true
+      enable_stop_variable_filter: true
+      short_trajectory_stop_threshold: 5.0
+      stop_filter_transition_time_s: 1.0
+      stop_filter_min_alpha: 0.02
+      stop_filter_max_alpha: 0.98
+      stop_filter_stop_min_alpha: 0.5
+      stop_filter_max_speed_kph: 5.0
+      real_steer_limit: 0.1
+      steering_offset_buffer_length: 100
+      steering_offset_speed_threshold: 50.0
+      steering_offset_steer_threshold: 14.0
+      steering_offset_max_limit: 0.05
+
+      steer_gain_scheduler: {
+        scheduler { speed: 4  ratio: 500 }
+        scheduler { speed: 8  ratio: 350 }
+        scheduler { speed: 12 ratio: 250 }
+        scheduler { speed: 20 ratio: 180 }
+        scheduler { speed: 25 ratio: 120 }
+      }
+      steer_rate_gain_scheduler: {
+        scheduler { speed: 4  ratio: 400 }
+        scheduler { speed: 8  ratio: 350 }
+        scheduler { speed: 12 ratio: 300 }
+        scheduler { speed: 20 ratio: 250 }
+        scheduler { speed: 25 ratio: 200 }
+      }
+    }
+  }
+}

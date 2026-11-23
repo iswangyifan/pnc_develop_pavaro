@@ -1,5 +1,5 @@
 # 路径（相对 modules/control）:起始行-结束行   类别   说明
-# 类别仅限 ros（ControlNode 的 ROS 构造、Init、订阅、Run 及发布）与 dead（全仓无调用点或唯一调用已注释的死代码）。
+# 类别仅限 ros（ControlNode 的 ROS 构造、Init、订阅、Run 及发布）与 dead（全仓无调用点或唯一调用被注释的死代码）。
 # 每条都要写明依据；难测的代码不能剔除。
 
 # --- ros: ControlNode 的 ROS 构造、Init、订阅、Run 及发布 ---
@@ -11,4 +11,9 @@ interface/ros/control_node.cc:387-446  ros   ControlNode::Run，ROS 定时器主
 interface/ros/control_node.cc:448-543  ros   ControlNode::PublishControlDebug，ROS 调试信息话题发布
 
 # --- dead: 全仓无调用点或唯一调用被注释/恒假关闭的死代码 ---
-
+tasks/lat_controller.cc:45-66          dead  SerializeControlComponentVector，匿名命名空间辅助函数，全仓无调用点
+tasks/lat_controller.cc:3664-3725      dead  LatController::PerformanceAnalysis，唯一调用点在 lat_controller.cc:2485 已被注释
+tasks/lat_controller.cc:3728-3831      dead  LatController::PredictedTrajectoryCalculation，唯一调用点在已死的 PerformanceAnalysis 内（lat_controller.cc:3670）
+tasks/lat_controller.cc:3833-3859      dead  LatController::CsvAnalysis，唯一调用点在 lat_controller.cc:2486 已被注释
+tasks/mass_identification.cc:346-401   dead  MassIdentification::EstimateVehicleMassMethodTwo，唯一调用点在 mass_identification.cc:247 已被注释
+common/trajectory_analyzer.cc:40-63    dead  TrajectoryAnalyzer::ExtendTrajectoryInHeadingDirection，唯一调用点在 mpc_sl_optimizer.cc:361 已被注释
