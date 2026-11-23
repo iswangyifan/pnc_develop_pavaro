@@ -340,6 +340,8 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
     // zjc@20261112 Optimize the judgment logic for lateral_error_report
     straight_road_lateral_error_risk_start_ms_ = 0.0;
     turn_road_lateral_error_risk_start_ms_ = 0.0;
+    prev_is_large_kappa_ = false;
+    is_turn_threshold_delay_ = false;
     brake_output_excessive_risk_start_ms_ = 0.0;
     brake_output_insufficient_risk_start_ms_ = 0.0;
     ehps_steering_output_excessive_risk_start_ms_ = 0.0;
@@ -360,17 +362,42 @@ bool ControlDiagnosis::Proc(const LocalView& local_view,
       !control_command.debug().has_mpc_sl_debug()) {
     straight_road_lateral_error_risk_start_ms_ = 0.0;
     turn_road_lateral_error_risk_start_ms_ = 0.0;
+    prev_is_large_kappa_ = false;
+    is_turn_threshold_delay_ = false;
     lateral_error_alarm_active_ = false;
   } else {
     const auto& debug = control_command.debug().mpc_sl_debug();
     if (!debug.has_mpc_l_error()) {
       straight_road_lateral_error_risk_start_ms_ = 0.0;
       turn_road_lateral_error_risk_start_ms_ = 0.0;
+      prev_is_large_kappa_ = false;
+      is_turn_threshold_delay_ = false;
       lateral_error_alarm_active_ = false;
     } else {
       const double lateral_error = std::fabs(debug.mpc_l_error());
-      if (debug.has_matched_position_point() && 
-          std::fabs(debug.matched_position_point().path_point().kappa()) > lateral_error_report_turn_kappa_threshold_) {
+
+      // zjc@20261123 Optimize turn→straight transition lateral_error_report logic
+      const bool is_large_kappa =
+          debug.has_matched_position_point() &&
+          std::fabs(debug.matched_position_point().path_point().kappa()) >
+              lateral_error_report_turn_kappa_threshold_;
+      const double kMinLateralErrorReportThreshold = 0.1;
+      if (is_large_kappa) {
+        is_turn_threshold_delay_ = false;
+      } else if (prev_is_large_kappa_) {
+        is_turn_threshold_delay_ = 
+          lateral_error > std::max(lateral_error_report_threshold_m_ - 0.2, kMinLateralErrorReportThreshold + 0.1);
+      } else if (is_turn_threshold_delay_) {
+        if (lateral_error < std::max(lateral_error_report_threshold_m_ - 0.3, kMinLateralErrorReportThreshold)) {
+          is_turn_threshold_delay_ = false;
+        }
+      }
+      prev_is_large_kappa_ = is_large_kappa;
+      ADEBUG << "diag_laterr_current: " << lateral_error;
+      ADEBUG << "is_large_kappa: " << is_large_kappa;
+      ADEBUG << "is_turn_threshold_delay: " << is_turn_threshold_delay_;
+ 
+      if (is_large_kappa || is_turn_threshold_delay_) {
         // 大曲率弯道
         straight_road_lateral_error_risk_start_ms_ = 0.0;
         if (lateral_error_report_turn_threshold_m_ > 0.0 &&
