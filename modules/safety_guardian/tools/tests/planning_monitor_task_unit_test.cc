@@ -2355,6 +2355,166 @@ void TestRoadDepartureStillAlarmsFarFromToll() {
   ExpectPlanningMonitorIssue(exit_frame, "PLANNER_ROAD_DEPARTURE");
 }
 
+// planning_msgs::msg::Planning::VehicleBehavior values carried by the
+// /pnc/planning scenario_type field. PLATOON_TOLL_GATE is 6 there, while
+// pnc::ScenarioType numbers it 9: keep the two apart in tests too.
+constexpr uint32_t kPlanningScenarioPlatoon = 4;
+constexpr uint32_t kPlanningScenarioTollGate = 6;
+
+Frame MakeFrameWithPlanningScenario(uint64_t sequence_num, double timestamp_sec,
+                                    uint32_t scenario_type,
+                                    double planning_age_sec) {
+  InputSnapshot input;
+  input.planning.received = scenario_type != 0;
+  input.planning.last_receive_time_sec = timestamp_sec - planning_age_sec;
+  input.planning_snapshot.has_message = scenario_type != 0;
+  input.planning_snapshot.scenario_type = scenario_type;
+  Frame frame;
+  frame.Init(sequence_num, timestamp_sec, input);
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 5.0;
+  return frame;
+}
+
+void RunRoadDepartureThreeFramesWithScenario(PlanningMonitorTask* task,
+                                             uint32_t scenario_type,
+                                             double planning_age_sec,
+                                             Frame* last_frame) {
+  GuardianOutput output;
+  for (int index = 1; index <= 3; ++index) {
+    Frame frame = MakeFrameWithPlanningScenario(
+        index, index * 0.1, scenario_type, planning_age_sec);
+    AddRoadBoundary(1.2, &frame);
+    ExpectTrue(task->Execute(&frame, &output), "toll scenario road frame");
+    if (index == 3) {
+      *last_frame = frame;
+    }
+  }
+}
+
+void TestRoadDepartureSuppressedInTollScenario() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  Frame frame;
+  RunRoadDepartureThreeFramesWithScenario(&task, kPlanningScenarioTollGate, 0.0,
+                                          &frame);
+  ExpectTrue(!RoadDepartureActive(frame),
+             "planning toll-gate scenario should suppress road departure");
+  ExpectTrue(frame.primary_driver_model().issues.empty(),
+             "planning toll-gate scenario should not record an issue");
+  ExpectTrue(frame.road_departure_debug().toll_suppressed,
+             "suppressed frame should publish the toll marker");
+  ExpectTrue(frame.road_departure_debug().toll_scenario,
+             "suppressed frame should name the scenario as the route");
+}
+
+void TestRoadDepartureNotSuppressedOutsideTollScenario() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  Frame frame;
+  RunRoadDepartureThreeFramesWithScenario(&task, kPlanningScenarioPlatoon, 0.0,
+                                          &frame);
+  ExpectTrue(RoadDepartureActive(frame),
+             "platoon scenario must keep the normal road-departure verdict");
+  ExpectTrue(!frame.road_departure_debug().toll_suppressed,
+             "non-toll frame must not publish the toll marker");
+  ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE");
+}
+
+void TestRoadDepartureTollScenarioNeedsFreshPlanning() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  Frame frame;
+  // Beyond input.topic_timeout_sec the last scenario must not be held alive:
+  // a dead planning topic may not blind the departure monitor.
+  RunRoadDepartureThreeFramesWithScenario(&task, kPlanningScenarioTollGate, 5.0,
+                                          &frame);
+  ExpectTrue(RoadDepartureActive(frame),
+             "stale planning must not suppress the road departure");
+  ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE");
+}
+
+void TestRoadDepartureTollScenarioSwitchDisabledMatchesLegacy() {
+  SafetyGuardianConfig config = MakePlanningMonitorConfig();
+  config.planning_monitor.road_departure_suppress_in_toll_scenario_enabled =
+      false;
+  PlanningMonitorTask task(MakeInjector(config));
+  Frame frame;
+  RunRoadDepartureThreeFramesWithScenario(&task, kPlanningScenarioTollGate, 0.0,
+                                          &frame);
+  ExpectTrue(RoadDepartureActive(frame),
+             "disabled switch must reproduce the legacy verdict exactly");
+  ExpectPlanningMonitorIssue(frame, "PLANNER_ROAD_DEPARTURE");
+}
+
+struct ScenarioFrameSpec {
+  uint32_t scenario_type;
+  double planning_age_sec;
+};
+
+// One 0.1 s cycle of the departure scenario, returned so the caller can assert
+// on the frame the task actually produced.
+Frame RunScenarioFrame(PlanningMonitorTask* task, int index,
+                       const ScenarioFrameSpec& spec) {
+  GuardianOutput output;
+  Frame frame = MakeFrameWithPlanningScenario(index, index * 0.1,
+                                              spec.scenario_type,
+                                              spec.planning_age_sec);
+  AddRoadBoundary(1.2, &frame);
+  ExpectTrue(task->Execute(&frame, &output), "toll scenario frame");
+  return frame;
+}
+
+void TestRoadDepartureTollScenarioHoldCoversPostExit() {
+  SafetyGuardianConfig config = MakePlanningMonitorConfig();
+  config.planning_monitor.road_departure_toll_buffer_m = 1.0;
+  PlanningMonitorTask task(MakeInjector(config));
+  // 5 m/s over a 0.1 s cycle is 0.5 m per frame, so the buffer covers the first
+  // two post-exit frames and the third leaves the plaza for good.
+  for (int index = 1; index <= 4; ++index) {
+    const Frame frame = RunScenarioFrame(
+        &task, index, {kPlanningScenarioTollGate, 0.0});
+    ExpectTrue(!RoadDepartureActive(frame),
+               "in-scenario frame should stay silent");
+    ExpectTrue(frame.road_departure_debug().toll_scenario,
+               "in-scenario frame should name the scenario");
+  }
+  for (int index = 5; index <= 6; ++index) {
+    const Frame frame = RunScenarioFrame(
+        &task, index, {kPlanningScenarioPlatoon, 0.0});
+    ExpectTrue(!RoadDepartureActive(frame),
+               "post-exit frame within the buffer should stay silent");
+    ExpectTrue(frame.road_departure_debug().toll_suppressed,
+               "held frame should publish the toll marker");
+    ExpectTrue(!frame.road_departure_debug().toll_scenario,
+               "held frame is no longer inside the scenario");
+  }
+  Frame last;
+  for (int index = 7; index <= 9; ++index) {
+    last = RunScenarioFrame(&task, index, {kPlanningScenarioPlatoon, 0.0});
+  }
+  ExpectTrue(!last.road_departure_debug().toll_suppressed,
+             "hold must expire past the travelled buffer");
+  ExpectTrue(RoadDepartureActive(last),
+             "road departure must return once the hold expires");
+  ExpectPlanningMonitorIssue(last, "PLANNER_ROAD_DEPARTURE");
+}
+
+void TestRoadDepartureTollScenarioHoldNeedsFreshPlanning() {
+  PlanningMonitorTask task(MakeInjector(MakePlanningMonitorConfig()));
+  for (int index = 1; index <= 3; ++index) {
+    const Frame frame = RunScenarioFrame(
+        &task, index, {kPlanningScenarioTollGate, 0.0});
+    ExpectTrue(frame.road_departure_debug().toll_suppressed,
+               "fresh toll frames should suppress");
+  }
+  // Planning goes silent: the last scenario says nothing about where the ego is
+  // now, so the hold drops instead of riding the blind spot.
+  const Frame stale =
+      RunScenarioFrame(&task, 4, {kPlanningScenarioTollGate, 5.0});
+  ExpectTrue(!stale.road_departure_debug().toll_suppressed,
+             "stale planning must drop the toll hold");
+}
+
 // The min-alarm hold replays a real predicted TTC, so every severity cap the
 // check layer decided has to travel with that payload. The platoon-follow
 // plan-hug cap is one of them: without it a frame that was deliberately held at
@@ -2991,6 +3151,42 @@ TEST(planning_monitor_task_unit_test, TestRoadDepartureSuppressedNearTollApproac
 TEST(planning_monitor_task_unit_test, TestRoadDepartureStillAlarmsFarFromToll) {
   deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestRoadDepartureStillAlarmsFarFromToll();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureSuppressedInTollScenario) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureSuppressedInTollScenario();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureNotSuppressedOutsideTollScenario) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureNotSuppressedOutsideTollScenario();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureTollScenarioNeedsFreshPlanning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureTollScenarioNeedsFreshPlanning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureTollScenarioSwitchDisabledMatchesLegacy) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureTollScenarioSwitchDisabledMatchesLegacy();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureTollScenarioHoldCoversPostExit) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureTollScenarioHoldCoversPostExit();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(planning_monitor_task_unit_test, TestRoadDepartureTollScenarioHoldNeedsFreshPlanning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRoadDepartureTollScenarioHoldNeedsFreshPlanning();
   EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
 

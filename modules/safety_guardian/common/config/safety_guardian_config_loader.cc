@@ -1422,6 +1422,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &planning_monitor.road_departure_toll_buffer_m,
                        line_num, error_message);
   }
+  if (key ==
+      "planning_monitor.road_departure_suppress_in_toll_scenario_enabled") {
+    return ApplyBool(
+        key, value,
+        &planning_monitor.road_departure_suppress_in_toll_scenario_enabled,
+        line_num, error_message);
+  }
   if (key == "planning_monitor.road_departure_plan_cross_check_enabled") {
     return ApplyBool(key, value,
                      &planning_monitor.road_departure_plan_cross_check_enabled,
