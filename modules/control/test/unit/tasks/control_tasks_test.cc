@@ -13,6 +13,7 @@
 
 namespace deepway {
 namespace control {
+namespace test {
 
 TEST(ControlTaskTest, MpcOptimizerDisabledTaskSkipsExecution) {
   pnc::TaskConfig config;
@@ -122,5 +123,6 @@ TEST(ControlTaskTest, MassIdentificationResetIsSafe) {
   EXPECT_NO_THROW(task.Reset());
 }
 
+}  // namespace test
 }  // namespace control
 }  // namespace deepway

@@ -11,6 +11,7 @@
 
 namespace deepway {
 namespace control {
+namespace test {
 
 TEST(SerpentineDrivingDetectorTest, CurvedRoadAndInvalidDataResetDetection) {
   SerpentineDrivingDetector detector;
@@ -79,5 +80,6 @@ TEST(SerpentineDrivingDetectorTest, HoldCounterExpiresAfterNoTrigger) {
       0.0, 0.0, 0.0, 0.0, 0.0));
 }
 
+}  // namespace test
 }  // namespace control
 }  // namespace deepway

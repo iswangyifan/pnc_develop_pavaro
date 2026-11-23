@@ -8,6 +8,7 @@
 
 namespace deepway {
 namespace control {
+namespace test {
 
 TEST(DependencyInjectorTest, StoresAndReturnsControlState) {
   DependencyInjector injector;
@@ -40,5 +41,6 @@ TEST(DependencyInjectorTest, StoresAndReturnsControlState) {
   EXPECT_FALSE(injector.estop());
 }
 
+}  // namespace test
 }  // namespace control
 }  // namespace deepway

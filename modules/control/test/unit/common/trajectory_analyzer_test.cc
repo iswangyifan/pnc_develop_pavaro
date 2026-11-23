@@ -10,6 +10,7 @@
 
 namespace deepway {
 namespace control {
+namespace test {
 
 // class TrajectoryANalyzerTest : public ::testing::Test {
 //  public:
@@ -167,5 +168,6 @@ TEST(TrajectoryAnalyzerTest, QueryNearestPointByAbsoluteTimeInterpolation) {
   EXPECT_NEAR(point.second.path_point().x(), 1.03, 1e-6);
 }
 
+}  // namespace test
 }  // namespace control
 }  // namespace deepway

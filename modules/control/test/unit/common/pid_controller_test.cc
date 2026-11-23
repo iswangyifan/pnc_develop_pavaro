@@ -8,6 +8,7 @@
 
 namespace deepway {
 namespace control {
+namespace test {
 
 TEST(PIDControllerTest, FirstControlAndDisabledIntegrator) {
   PidConf conf;
@@ -93,5 +94,6 @@ TEST(PIDControllerTest, InvalidDtKeepsPreviousOutput) {
   EXPECT_DOUBLE_EQ(controller.Control(10.0, -1.0), 6.0);
 }
 
+}  // namespace test
 }  // namespace control
 }  // namespace deepway

@@ -8,6 +8,7 @@
 
 namespace deepway {
 namespace control {
+namespace test {
 
 TEST(TrendAnalyzerTest, EmptyAndSingleValueBehavior) {
   TrendAnalyzer analyzer;
@@ -57,5 +58,6 @@ TEST(TrendAnalyzerTest, DecreasingAndConstantTrends) {
   EXPECT_DOUBLE_EQ(analyzer.GetTrendSlope(), 0.0);
 }
 
+}  // namespace test
 }  // namespace control
 }  // namespace deepway

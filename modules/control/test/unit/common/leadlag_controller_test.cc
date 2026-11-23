@@ -9,6 +9,7 @@
 
 namespace deepway {
 namespace control {
+namespace test {
 
 TEST(LeadlagControllerTest, compute) {
   double dt = 0.01;
@@ -48,5 +49,6 @@ TEST(LeadlagControllerTest, compute) {
   EXPECT_EQ(controller.InnerStateSaturationStatus(), -1);
 }
 
+}  // namespace test
 }  // namespace control
 }  // namespace deepway

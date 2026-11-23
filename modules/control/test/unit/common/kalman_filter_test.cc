@@ -8,6 +8,7 @@
 
 namespace deepway {
 namespace control {
+namespace test {
 
 TEST(KalmanFilterTest, UpdateBeforeInitReturnsZero) {
   KalmanFilter filter;
@@ -56,5 +57,6 @@ TEST(KalmanFilterTest, InitUpdateAndReset) {
   EXPECT_DOUBLE_EQ(filter.state()(1), 0.0);
 }
 
+}  // namespace test
 }  // namespace control
 }  // namespace deepway

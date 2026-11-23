@@ -1,0 +1,14 @@
+# 路径（相对 modules/control）:起始行-结束行   类别   说明
+# 类别仅限 ros（ControlNode 的 ROS 构造、Init、订阅、Run 及发布）与 dead（全仓无调用点或唯一调用已注释的死代码）。
+# 每条都要写明依据；难测的代码不能剔除。
+
+# --- ros: ControlNode 的 ROS 构造、Init、订阅、Run 及发布 ---
+interface/ros/control_node.cc:27-35    ros   ControlNode::DeclareParameter，ROS 参数声明，内容全部注释
+interface/ros/control_node.cc:37-62    ros   ControlNode::LoadYamlConfig，仅由 Init 调用的节点配置加载
+interface/ros/control_node.cc:64-71    ros   ControlNode::ResetFilePath，仅由 Init 调用的 gflag 路径设置
+interface/ros/control_node.cc:283-385  ros   ControlNode::Init，ROS 节点初始化、订阅、发布与定时器注册
+interface/ros/control_node.cc:387-446  ros   ControlNode::Run，ROS 定时器主循环与命令发布
+interface/ros/control_node.cc:448-543  ros   ControlNode::PublishControlDebug，ROS 调试信息话题发布
+
+# --- dead: 全仓无调用点或唯一调用被注释/恒假关闭的死代码 ---
+

@@ -10,9 +10,7 @@ find_library(CONTROL_GTEST_LIB NAMES gtestd gtest
     PATHS $ENV{PROJECT_LOCAL_THRLIB}/$ENV{TARGET_DESTDIR}/apollo/lib NO_DEFAULT_PATH)
 find_library(CONTROL_GMOCK_LIB NAMES gmockd gmock
     PATHS $ENV{PROJECT_LOCAL_THRLIB}/$ENV{TARGET_DESTDIR}/apollo/lib NO_DEFAULT_PATH)
-find_library(CONTROL_GTEST_MAIN_LIB NAMES gtest_maind gtest_main
-    PATHS $ENV{PROJECT_LOCAL_THRLIB}/$ENV{TARGET_DESTDIR}/apollo/lib NO_DEFAULT_PATH)
-if(NOT CONTROL_GTEST_LIB OR NOT CONTROL_GMOCK_LIB OR NOT CONTROL_GTEST_MAIN_LIB)
+if(NOT CONTROL_GTEST_LIB OR NOT CONTROL_GMOCK_LIB)
     message(FATAL_ERROR "control tests: gtest/gmock not found in thirdparty apollo/lib")
 endif()
 
@@ -25,12 +23,11 @@ target_include_directories(control_test_support PUBLIC
     ${CMAKE_CURRENT_LIST_DIR}/../..)
 target_compile_definitions(control_test_support PUBLIC
     CONTROL_TEST_CONFIG_DIR="${PNC_ROOT}/modules/configs"
-    CONTROL_TEST_DATA_DIR="${PNC_ROOT}/modules/control/tasks")
+    CONTROL_TEST_DATA_DIR="${CONTROL_TEST_ROOT}/data")
 target_link_libraries(control_test_support PUBLIC
     control_component
     ${CONTROL_GMOCK_LIB}
     ${CONTROL_GTEST_LIB}
-    ${CONTROL_GTEST_MAIN_LIB}
     pthread)
 
 add_custom_target(control_tests)

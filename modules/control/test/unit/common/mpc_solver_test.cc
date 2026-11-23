@@ -11,6 +11,7 @@
 
 namespace deepway {
 namespace control {
+namespace test {
 
 // TEST(MpcSolverTest, ConstructionTimeTest) {
 //   MpcSolverConfig mpc_solver_data_;
@@ -192,5 +193,6 @@ TEST(MpcSolverTest, ComputationTimeTest) {
   EXPECT_TRUE(status);
 }
 
+}  // namespace test
 }  // namespace control
 }  // namespace deepway

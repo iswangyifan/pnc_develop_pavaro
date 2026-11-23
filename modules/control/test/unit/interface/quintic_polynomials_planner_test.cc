@@ -9,6 +9,7 @@
 
 namespace deepway {
 namespace control {
+namespace test {
 
 TEST(QuinticPolynomialsTest, BoundaryValuesAndDerivatives) {
   QuinticPolynomials polynomial(1.0, 2.0, 0.5, 5.0, 1.0, -0.25, 2.0);
@@ -32,5 +33,6 @@ TEST(QuinticPolynomialsTest, ZeroInitialAndFinalVelocity) {
   EXPECT_NEAR(polynomial.CalculateSecondDerivative(5.0), 0.0, 1e-3);
 }
 
+}  // namespace test
 }  // namespace control
 }  // namespace deepway
