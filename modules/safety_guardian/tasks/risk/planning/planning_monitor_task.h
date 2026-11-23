@@ -46,7 +46,26 @@ class PlanningMonitorTask : public Task {
   // reason string.
   void FillRoadDepartureDebug(Frame* frame, bool gate_active,
                               const std::string& cap_reason,
-                              const PlanningMonitorCheckResult& reported) const;
+                              const PlanningMonitorCheckResult& reported,
+                              bool toll_suppressed,
+                              bool toll_in_scenario) const;
+
+  // Suppresses the road departure while planning runs the toll-gate scenario,
+  // and for `road_departure_toll_buffer_m` of travelled distance after it ends:
+  // the queue at the booth and the stop that follows happen next to the same
+  // AVM edge, after planning has already left the scenario. A missing or stale
+  // /pnc/planning drops the hold -- an old scenario is not evidence about where
+  // the ego is now. Returns true for every frame the scenario route suppresses;
+  // `in_scenario` reports whether this frame's own message carried the scenario.
+  struct TollScenarioHold {
+    bool active = false;
+    // Distance driven (m) since the scenario last matched.
+    double traveled_m = 0.0;
+    double last_timestamp_sec = -1.0;
+  };
+  bool UpdateTollScenarioHold(const Frame& frame,
+                              const PlanningMonitorConfig& config,
+                              double topic_timeout_sec, bool* in_scenario);
 
   struct CurveGateState {
     bool active = false;
@@ -73,6 +92,7 @@ class PlanningMonitorTask : public Task {
     double radius_m = 0.0;
   };
   CurveGateState curve_gate_;
+  TollScenarioHold toll_hold_;
 
   PlannerSwayCheck sway_check_;
   PlannerCrosslaneCheck crosslane_check_;

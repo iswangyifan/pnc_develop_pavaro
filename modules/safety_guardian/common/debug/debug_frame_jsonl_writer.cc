@@ -742,7 +742,11 @@ void WriteRoadDepartureDebug(const RoadDepartureDebug& debug,
           << ",\"lane_quality_untrusted\":"
           << (debug.lane_quality_untrusted ? "true" : "false")
           << ",\"lane_mark_count\":" << debug.lane_mark_count
-          << ",\"lane_mark_invalid_count\":" << debug.lane_mark_invalid_count;
+          << ",\"lane_mark_invalid_count\":" << debug.lane_mark_invalid_count
+          << ",\"toll_suppressed\":"
+          << (debug.toll_suppressed ? "true" : "false")
+          << ",\"toll_scenario\":"
+          << (debug.toll_scenario ? "true" : "false");
   *output << ",\"plan_cross_check_enabled\":"
           << (debug.plan_cross_check_enabled ? "true" : "false")
           << ",\"plan_available\":"

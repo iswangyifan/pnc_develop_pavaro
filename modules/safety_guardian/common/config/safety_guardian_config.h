@@ -562,6 +562,11 @@ struct PlanningMonitorConfig {
   double road_departure_max_freespace_s_m = 2.0;
   // Toll plaza: suppress while ON, and within this buffer on APPROACH/EXIT.
   double road_departure_toll_buffer_m = 50.0;
+  // The map mark above needs /map_mark_info to actually carry the toll state,
+  // which it often does not inside a plaza. Planning itself reports the
+  // toll-gate scenario on /pnc/planning, so it can drive the same suppression:
+  // the AVM road boundary hugs the body there and ELKA has nowhere to steer to.
+  bool road_departure_suppress_in_toll_scenario_enabled = true;
   // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
   // The predicted channel extrapolates the current yaw rate, so on a curve
   // entry it reports the outer front corner leaving the lane while the main

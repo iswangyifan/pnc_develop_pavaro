@@ -28,6 +28,12 @@ namespace {
 // Chassis VehicleBodyInfo.IptsFuncModeReq::TRAJ_FOLLOW.
 constexpr uint32_t kIptsTrajectoryFollowModeReq = 2;
 
+// planning_msgs::msg::Planning::VehicleBehavior::PLATOON_TOLL_GATE. This is the
+// numbering of the /pnc/planning wire field (see the mapping in
+// common/interface/ros/planning.cc), NOT pnc::ScenarioType, where the toll gate
+// is 9 and 6 is INTEGRATED_CRUISE.
+constexpr uint32_t kPlanningScenarioTollGate = 6;
+
 bool ShouldSkipCrosslaneInFollow(const EgoModel& ego,
                                  const PlanningMonitorConfig& config) {
   if (!config.skip_crosslane_in_follow_mode || !ego.has_chassis) {
@@ -515,6 +521,63 @@ void PlanningMonitorTask::Reset() {
   hard_steering_hold_.Reset();
   road_departure_hold_.Reset();
   curve_gate_ = CurveGateState{};
+  toll_hold_ = TollScenarioHold{};
+}
+
+// Planning runs the toll gate as its own scenario, so a plaza does not need the
+// map mark to be recognised: the AVM road boundary is delivered right beside the
+// body there and the corridor leaves ELKA nowhere to steer to. The verdict is
+// held for `road_departure_toll_buffer_m` after the scenario ends so the queue
+// and the stop at the booth stay covered.
+bool PlanningMonitorTask::UpdateTollScenarioHold(
+    const Frame& frame, const PlanningMonitorConfig& config,
+    double topic_timeout_sec, bool* in_scenario) {
+  if (in_scenario != nullptr) {
+    *in_scenario = false;
+  }
+  if (!config.road_departure_suppress_in_toll_scenario_enabled) {
+    toll_hold_ = TollScenarioHold{};
+    return false;
+  }
+  const auto& input = frame.input_snapshot();
+  const bool fresh = input.planning_snapshot.has_message &&
+                     input.planning.received &&
+                     frame.timestamp_sec() -
+                             input.planning.last_receive_time_sec <=
+                         std::max(0.0, topic_timeout_sec);
+  // A planning message that is missing or stale is not evidence about the
+  // scenario, and holding the suppression through it would keep a real
+  // departure blind for as long as the topic stays down.
+  if (!fresh) {
+    toll_hold_ = TollScenarioHold{};
+    return false;
+  }
+  const double now_sec = frame.timestamp_sec();
+  const double dt_sec =
+      toll_hold_.last_timestamp_sec >= 0.0
+          ? std::max(0.0, now_sec - toll_hold_.last_timestamp_sec)
+          : 0.0;
+  toll_hold_.last_timestamp_sec = now_sec;
+  if (input.planning_snapshot.scenario_type == kPlanningScenarioTollGate) {
+    toll_hold_.active = true;
+    toll_hold_.traveled_m = 0.0;
+    if (in_scenario != nullptr) {
+      *in_scenario = true;
+    }
+    return true;
+  }
+  if (!toll_hold_.active) {
+    return false;
+  }
+  toll_hold_.traveled_m +=
+      std::max(0.0, frame.ego_model().SpeedMpsOr(0.0)) * dt_sec;
+  if (toll_hold_.traveled_m >
+      std::max(0.0, config.road_departure_toll_buffer_m)) {
+    toll_hold_ = TollScenarioHold{};
+    toll_hold_.last_timestamp_sec = now_sec;
+    return false;
+  }
+  return true;
 }
 
 bool PlanningMonitorTask::UpdateCurveGate(
@@ -680,7 +743,8 @@ bool PlanningMonitorTask::UpdateCurveGate(
 
 void PlanningMonitorTask::FillRoadDepartureDebug(
     Frame* frame, bool gate_active, const std::string& cap_reason,
-    const PlanningMonitorCheckResult& reported) const {
+    const PlanningMonitorCheckResult& reported, bool toll_suppressed,
+    bool toll_in_scenario) const {
   if (frame == nullptr) {
     return;
   }
@@ -720,6 +784,8 @@ void PlanningMonitorTask::FillRoadDepartureDebug(
       lane_quality_world.lane_marking_quality_invalid;
   debug->lane_mark_count = lane_quality_world.lane_mark_count;
   debug->lane_mark_invalid_count = lane_quality_world.lane_mark_invalid_count;
+  debug->toll_suppressed = toll_suppressed;
+  debug->toll_scenario = toll_in_scenario;
   // Planning-trajectory cross-check
   debug->plan_cross_check_enabled =
       road_departure_config.road_departure_plan_cross_check_enabled;
@@ -1028,7 +1094,13 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
   PlanningMonitorCheckResult road_departure;
   const bool curve_gate_active =
       UpdateCurveGate(*frame, config.road_departure_curve_gate);
-  if (ShouldSuppressRoadDepartureForToll(world_model.scene_context, config)) {
+  const bool toll_by_map_mark =
+      ShouldSuppressRoadDepartureForToll(world_model.scene_context, config);
+  bool toll_in_scenario = false;
+  const bool toll_by_scenario = UpdateTollScenarioHold(
+      *frame, config, guardian_config.input.topic_timeout_sec,
+      &toll_in_scenario);
+  if (toll_by_map_mark || toll_by_scenario) {
     road_departure_check_.Reset();
     road_departure_hold_.Reset();
   } else if (!ego_speed_ok) {
@@ -1140,7 +1212,9 @@ bool PlanningMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     }
     reported.reason += (" curve_gate=" + cap_reason) + gate_radius_text();
   }
-  FillRoadDepartureDebug(frame, curve_gate_active, cap_reason, reported);
+  FillRoadDepartureDebug(frame, curve_gate_active, cap_reason, reported,
+                         toll_by_map_mark || toll_by_scenario,
+                         toll_in_scenario);
   // A body-width corridor suppresses the road departure outright, not just its
   // escalation: with a measured edge on both sides of the body the alarm fires on
   // boundary noise on every pass and the driver has nothing to act on, and ELK
