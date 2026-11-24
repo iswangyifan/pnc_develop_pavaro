@@ -55,23 +55,50 @@ DEFINE_bool(enable_eudm_gap_wait_pressure, true, "pressure grows while a gap rea
 
 std::shared_ptr<ReferenceLineInfo> ForwardSimulation::GetGapReferenceLine(Frame* const frame, const DcpAction& action,
                                                                           const pnc::Vec2d& ego_xy) {
+  // 逆向参考线防御（r47/r49）：对向道路画的中心线 s 轴与自车行驶方向相反，gap 判据全建立在
+  // "s 沿行驶方向增大"之上，会整体颠倒（领航 s_f<ego_s、front_blocking 恒真、贴边永不结束）。
+  // 取**自车投影点处的局部切向**判向（r49 教训：全局首末弦向拦不住带回折/局部反向的畸形线）。
+  // 投影失败或切向与自车航向差 >90° 一律返回 nullptr（fail-closed：方向不可信=不贴边，照常直接跟领航线）。
+  auto drop_if_reversed = [this](const std::shared_ptr<ReferenceLineInfo>& ref_line) -> std::shared_ptr<ReferenceLineInfo> {
+    if (ref_line == nullptr) return nullptr;
+    const auto& line = ref_line->reference_line();
+    const pnc::Vec2d ego_start_xy(plannig_start_point_.path_point().x(), plannig_start_point_.path_point().y());
+    pnc::SLPoint ego_start_sl;
+    if (!line.XYToSL(ego_start_xy, &ego_start_sl)) {
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] FindGap: lane " << line.id() << " ego projection failed, return";
+      }
+      return nullptr;
+    }
+    const double heading_diff = std::fabs(pnc::NormalizeAngle(
+        line.GetReferencePoint(ego_start_sl.s()).theta() - plannig_start_point_.path_point().theta()));
+    if (heading_diff > M_PI_2) {
+      if (FLAGS_enable_eudm_debug_print) {
+        AINFO << "[EUDM/ForwardSim] FindGap: lane " << line.id() << " reversed against ego heading, diff="
+              << heading_diff << ", return";
+      }
+      return nullptr;
+    }
+    return ref_line;
+  };
+
   // Lane change action: keep current behavior (target lane).
-  if (action.lat_action() == EudmLatAction::LANE_CHANGE_LEFT) return frame->GetLeftReferenceLineInfo();
-  if (action.lat_action() == EudmLatAction::LANE_CHANGE_RIGHT) return frame->GetRightReferenceLineInfo();
+  if (action.lat_action() == EudmLatAction::LANE_CHANGE_LEFT) return drop_if_reversed(frame->GetLeftReferenceLineInfo());
+  if (action.lat_action() == EudmLatAction::LANE_CHANGE_RIGHT) return drop_if_reversed(frame->GetRightReferenceLineInfo());
   if (action.lat_action() == EudmLatAction::PLATOON_FOLLOWING) {
     // Follow mode: if ego is changing lanes, use the lane in the direction of the lead vehicle's lane change.
     const pnc::Vec2d start_xy(plannig_start_point_.path_point().x(), plannig_start_point_.path_point().y());
     // const pnc::Vec2d start_xy(pnc::TruckStateProvider::tractor_x(), pnc::TruckStateProvider::tractor_y());
     pnc::TurnSignal lc_dir = LeadVehicle::Instance()->lane_change_direction();
-    if (lc_dir == pnc::TurnSignal::TURN_LEFT) return ReachableGapLane(frame->GetLeftReferenceLineInfo(), start_xy);
-    if (lc_dir == pnc::TurnSignal::TURN_RIGHT) return ReachableGapLane(frame->GetRightReferenceLineInfo(), start_xy);
+    if (lc_dir == pnc::TurnSignal::TURN_LEFT) return drop_if_reversed(ReachableGapLane(frame->GetLeftReferenceLineInfo(), start_xy));
+    if (lc_dir == pnc::TurnSignal::TURN_RIGHT) return drop_if_reversed(ReachableGapLane(frame->GetRightReferenceLineInfo(), start_xy));
     // Lead and ego not on the same lane → use the lead vehicle's lane.
     std::string lead_lane_id = lead_vehicle_target_lane_id_;
     if (!lead_lane_id.empty()) {
       std::string ego_lane_id = FindEgoLaneId(frame, ego_xy);
       if (ego_lane_id.empty() || lead_lane_id != ego_lane_id) {
         auto lead_ref_line = frame->FindReferenceLineInfoById(lead_lane_id);
-        if (lead_ref_line != nullptr) return ReachableGapLane(lead_ref_line, start_xy);
+        if (lead_ref_line != nullptr) return drop_if_reversed(ReachableGapLane(lead_ref_line, start_xy));
       }
     }
     // Follow mode without lane change and lead/ego on the same lane: no gap lookup needed.
