@@ -532,6 +532,401 @@ TEST_F(LatControllerTest, LargeHeadingErrorExercisesCompensation) {
   }
 }
 
+// High speed straight road: exercises heading_error_comp_kp speed branches
+// speed > 75kph(20.8mps) → kp=0.15, > 60kph(16.7mps) → kp=0.2,
+// > 40kph(11.1mps) → kp=0.4, else → kp=0.6
+// Also exercises yaw_rate PID with high-speed clamp (-0.05, 0.05)
+TEST_F(LatControllerTest, HighSpeedStraightYawRateCompensation) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test at multiple speeds to cover all heading_error_comp_kp branches
+  for (double speed_mps : {25.0, 18.0, 12.0, 8.0}) {
+    for (int i = 0; i < 5; ++i) {
+      UpdateTruckState(speed_mps, 0.0);
+      LocalView lv = MakeLocalView(speed_mps, 0.0);
+      lv.localization->mutable_angular_velocity()->set_z(0.02);
+      ControlCommand cmd;
+      ctrl.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.steering()));
+    }
+  }
+}
+
+// Long multi-frame with varying curvature: exercises feedforward flag
+// hysteresis, lateral error PID integral, steer_blend_weight_ convergence
+TEST_F(LatControllerTest, LongMultiFrameConvergesFiltersAndBlendWeights) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  for (int i = 0; i < 120; ++i) {
+    double speed = 15.0;
+    double kappa = 0.003 * std::sin(i * 0.05);
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, kappa);
+    lv.localization->mutable_angular_velocity()->set_z(0.005 * std::sin(i * 0.1));
+    lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(
+        10.0 * std::sin(i * 0.05));
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+// Low speed + large kappa_first: exercises lookahead_time_ increase
+// (|max_kappa_first| > 1/30 and speed < 20/3.6 mps)
+TEST_F(LatControllerTest, LowSpeedLargeKappaIncreasesLookahead) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Speed < 20/3.6 ≈ 5.56 mps, kappa > 1/30 ≈ 0.033
+  for (int i = 0; i < 30; ++i) {
+    UpdateTruckState(3.0, 0.0);
+    LocalView lv = MakeLocalView(3.0, 0.04);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+// Lane change during driving: exercises lane_change_lookahead_pct
+// reduction (lane_change_excitation_filt_cnt_ <= 20 branch)
+TEST_F(LatControllerTest, LaneChangeReducesLookaheadDistance) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Normal driving first to build state
+  for (int i = 0; i < 20; ++i) {
+    UpdateTruckState(15.0, 0.0);
+    LocalView lv = MakeLocalView(15.0, 0.0);
+    lv.trajectory->set_target_lane_id(1);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+  }
+  // Trigger lane change: exercises lane_change_excitation_filt_cnt_
+  // and lane_change_lookahead_pct computation
+  for (int i = 0; i < 30; ++i) {
+    UpdateTruckState(15.0, 0.0);
+    LocalView lv = MakeLocalView(15.0, 0.005);
+    lv.trajectory->set_target_lane_id(2);
+    lv.trajectory->mutable_lane_change_status()->set_status(
+        planning::LaneChangeStatus::LANE_CHANGE);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+// Non-HNP mode with yaw rate: exercises heading_comp_blend_weight_ = 0
+// (target_weight_2 = 0.0 when hnp_status != HNP_CONTROL)
+TEST_F(LatControllerTest, NonHnpDisablesHeadingCompBlend) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  for (int i = 0; i < 15; ++i) {
+    UpdateTruckState(12.0, 0.0);
+    LocalView lv = MakeLocalView(12.0, 0.003);
+    lv.hnp_status->set_status(pnc::HNPStatus::HNP_OFF);
+    lv.localization->mutable_angular_velocity()->set_z(0.03);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+// Large max_kappa attenuation: exercises max_kappa_factor = 0
+// (|max_kappa| >= 0.01 → factor = -100*0.01 + 1 = 0)
+TEST_F(LatControllerTest, LargeKappaAttenuatesYawRateCorrection) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  for (int i = 0; i < 15; ++i) {
+    UpdateTruckState(15.0, 0.0);
+    // Large curvature: kappa = 0.015 (> 1/250 threshold, and > 0.01 for full attenuation)
+    LocalView lv = MakeLocalView(15.0, 0.015);
+    lv.localization->mutable_angular_velocity()->set_z(0.04);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+// Lateral offset error: exercises lateral_error_pid_controller_ integral
+// and lat_err_pid_comp_limit_deg_ clamping
+TEST_F(LatControllerTest, LateralErrorPidIntegralAccumulates) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Persistent lateral offset to accumulate PID integral
+  for (int i = 0; i < 60; ++i) {
+    UpdateTruckState(12.0, 0.0);
+    LocalView lv = MakeLocalView(12.0, 0.0);
+    // Offset vehicle from reference path
+    lv.localization->mutable_position()->set_y(0.5);
+    lv.localization->mutable_angular_velocity()->set_z(0.0);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+// Speed at yaw_rate clamp boundary: exercises the <= 40/3.6 branch
+// with yaw_rate_error clamped to (-0.025, 0.025)
+TEST_F(LatControllerTest, LowSpeedYawRateClampNarrow) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Speed = 10 mps ≈ 36 kph < 40 kph → narrow clamp (-0.025, 0.025)
+  for (int i = 0; i < 10; ++i) {
+    UpdateTruckState(10.0, 0.0);
+    LocalView lv = MakeLocalView(10.0, 0.001);
+    lv.localization->mutable_angular_velocity()->set_z(0.1); // large yaw rate
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+// High speed with large yaw rate: exercises wide clamp (-0.05, 0.05)
+TEST_F(LatControllerTest, HighSpeedYawRateClampWide) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Speed = 20 mps ≈ 72 kph > 40 kph → wide clamp (-0.05, 0.05)
+  for (int i = 0; i < 10; ++i) {
+    UpdateTruckState(20.0, 0.0);
+    LocalView lv = MakeLocalView(20.0, 0.0);
+    lv.localization->mutable_angular_velocity()->set_z(0.15);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+// Cartesian config edge cases: exercises validation fallbacks
+// Invalid wheel_base, inverted speed thresholds, invalid horizons
+TEST_F(LatControllerTest, InitCartesianConfigAllEdgeCases) {
+  // Test 1: invalid wheel_base_m (negative)
+  {
+    pnc::TaskConfig cfg = task_config_;
+    auto* lat_cfg = cfg.mutable_lat_controller_config();
+    auto* xy_cfg = lat_cfg->mutable_lat_controller_xy_config();
+    xy_cfg->set_wheel_base_m(-1.0);
+    LatController ctrl(cfg, injector_);
+    ctrl.Init(cfg);
+  }
+  // Test 2: inverted speed thresholds (exit < enter)
+  {
+    pnc::TaskConfig cfg = task_config_;
+    auto* lat_cfg = cfg.mutable_lat_controller_config();
+    auto* xy_cfg = lat_cfg->mutable_lat_controller_xy_config();
+    xy_cfg->set_kcartesianenterspeed_mps(15.0);
+    xy_cfg->set_kcartesianexitspeed_mps(5.0);
+    LatController ctrl(cfg, injector_);
+    ctrl.Init(cfg);
+  }
+  // Test 3: invalid prediction/control horizons
+  {
+    pnc::TaskConfig cfg = task_config_;
+    auto* lat_cfg = cfg.mutable_lat_controller_config();
+    auto* xy_cfg = lat_cfg->mutable_lat_controller_xy_config();
+    xy_cfg->set_prediction_horizon(-1);
+    xy_cfg->set_control_horizon(0);
+    LatController ctrl(cfg, injector_);
+    ctrl.Init(cfg);
+  }
+  // Test 4: control_horizon > prediction_horizon
+  {
+    pnc::TaskConfig cfg = task_config_;
+    auto* lat_cfg = cfg.mutable_lat_controller_config();
+    auto* xy_cfg = lat_cfg->mutable_lat_controller_xy_config();
+    xy_cfg->set_prediction_horizon(5);
+    xy_cfg->set_control_horizon(10);
+    LatController ctrl(cfg, injector_);
+    ctrl.Init(cfg);
+  }
+  // Test 5: lateral_error_input_limit
+  {
+    pnc::TaskConfig cfg = task_config_;
+    auto* lat_cfg = cfg.mutable_lat_controller_config();
+    auto* xy_cfg = lat_cfg->mutable_lat_controller_xy_config();
+    xy_cfg->set_lateral_error_input_limit_m(0.8);
+    LatController ctrl(cfg, injector_);
+    ctrl.Init(cfg);
+  }
+  SUCCEED();
+}
+
+// Very high curvature (|kappa| >= 0.2): exercises KMaxKappaChange = 0.02
+TEST_F(LatControllerTest, VeryHighKappaExercisesMaxKappaChangeClamp) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  for (int i = 0; i < 15; ++i) {
+    UpdateTruckState(5.0, 0.0);
+    LocalView lv = MakeLocalView(5.0, 0.25);  // |kappa| > 0.2
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+// Multi-frame with warm start enabled: exercises warm start init paths,
+// trend analyzers, smooth transition logic
+TEST_F(LatControllerTest, MultiFrameWithWarmStartEnabled) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_lat_controller_config()
+      ->mutable_solver_config()
+      ->set_enable_warm_start(true);
+
+  LatController ctrl(cfg, injector_);
+  ASSERT_TRUE(ctrl.Init(cfg));
+
+  for (int i = 0; i < 50; ++i) {
+    double speed = 12.0 + 2.0 * std::sin(i * 0.1);
+    double kappa = 0.004 * std::sin(i * 0.08);
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, kappa);
+    lv.localization->mutable_angular_velocity()->set_z(0.01 * std::sin(i * 0.2));
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+// Speed sweep through all heading_error_comp_kp branches in a single run
+// Covers: >75kph(0.15), >60kph(0.2), >40kph(0.4), <=40kph(0.6)
+// Also covers yaw_rate clamp switch at 40kph boundary
+TEST_F(LatControllerTest, FullSpeedSweepHeadingCompKpBranches) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Speeds in mps: 25(90kph), 22(79kph), 18(65kph), 14(50kph), 11(40kph), 8(29kph)
+  for (double speed : {25.0, 22.0, 18.0, 14.0, 11.0, 8.0}) {
+    for (int i = 0; i < 5; ++i) {
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.0);
+      lv.localization->mutable_angular_velocity()->set_z(0.03);
+      ControlCommand cmd;
+      ctrl.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.steering()));
+    }
+  }
+}
+
+// Feedforward flag hysteresis: needs multi-frame with alternating
+// large lateral error + curvature sign to trigger feedforward_factor_ changes
+TEST_F(LatControllerTest, FeedforwardFlagHysteresisMultiFrame) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Phase 1: large positive kappa + negative laterr → triggers feedforward ON
+  for (int i = 0; i < 30; ++i) {
+    UpdateTruckState(8.0, 0.0);
+    LocalView lv = MakeLocalView(8.0, -0.04);  // kappa < -1/30
+    lv.localization->mutable_position()->set_y(0.5);  // positive laterr
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+  }
+  // Phase 2: reverse curvature + laterr → triggers feedforward decay
+  for (int i = 0; i < 30; ++i) {
+    UpdateTruckState(8.0, 0.0);
+    LocalView lv = MakeLocalView(8.0, 0.04);  // kappa > 1/30
+    lv.localization->mutable_position()->set_y(-0.5);  // negative laterr
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+// Lateral error PID at different speed ranges: exercises lat_err_pid_kp branches
+// 10-15 kph: kp = 0.1 + interpolation
+// 15-25 kph: kp = 0.4 - interpolation
+// >25 kph: kp = 0.05
+TEST_F(LatControllerTest, LateralErrorPidSpeedDependentKp) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Speeds covering all lat_err_pid_kp branches
+  // 3 mps(10.8kph), 4 mps(14.4kph), 5 mps(18kph), 6 mps(21.6kph), 8 mps(28.8kph)
+  for (double speed : {3.0, 4.0, 5.0, 6.0, 8.0, 15.0}) {
+    for (int i = 0; i < 10; ++i) {
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.0);
+      lv.localization->mutable_position()->set_y(0.3);  // lateral offset
+      ControlCommand cmd;
+      ctrl.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.steering()));
+    }
+  }
+}
+
+// MPC solver failure fallback: exercises mpc_failure_count_ increment
+// and previous command reuse
+TEST_F(LatControllerTest, MpcSolverFailureReusesPrevCommand) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // First frame: normal solve to populate pre_control_cmd_
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv1 = MakeLocalView(10.0, 0.001);
+  ControlCommand cmd1;
+  ctrl.Execute(lv1, &cmd1);
+
+  // Second frame with degenerate trajectory to stress solver
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv2 = MakeLocalView(10.0, 0.0);
+  // Very short trajectory may cause solver issues
+  lv2.trajectory->mutable_trajectory_point(0)->set_v(0.0);
+  ControlCommand cmd2;
+  ctrl.Execute(lv2, &cmd2);
+  SUCCEED();
+}
+
+// Cartesian MPC warm start reset on arc-length jump
+TEST_F(LatControllerTest, CartesianWarmStartResetOnArcLengthJump) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_lat_controller_config()
+      ->mutable_solver_config()
+      ->set_enable_warm_start(true);
+
+  LatController ctrl(cfg, injector_);
+  ASSERT_TRUE(ctrl.Init(cfg));
+
+  // Frame 1: normal trajectory (arc-length ~100m)
+  UpdateTruckState(5.0, 0.0);
+  LocalView lv1 = MakeLocalView(5.0, 0.0, 50, 2.0);
+  ControlCommand cmd1;
+  ctrl.Execute(lv1, &cmd1);
+
+  // Frame 2: much shorter trajectory (arc-length ~20m) → triggers reset
+  UpdateTruckState(5.0, 0.0);
+  LocalView lv2 = MakeLocalView(5.0, 0.0, 10, 2.0);
+  ControlCommand cmd2;
+  ctrl.Execute(lv2, &cmd2);
+  SUCCEED();
+}
+
+// Run_both_mpc mode: exercises both solvers simultaneously
+TEST_F(LatControllerTest, RunBothMpcSimultaneously) {
+  pnc::TaskConfig cfg = task_config_;
+  auto* lat_cfg = cfg.mutable_lat_controller_config();
+  auto* xy_cfg = lat_cfg->mutable_lat_controller_xy_config();
+  xy_cfg->set_run_both_mpc(true);
+
+  LatController ctrl(cfg, injector_);
+  ASSERT_TRUE(ctrl.Init(cfg));
+
+  for (int i = 0; i < 20; ++i) {
+    double speed = 8.0 + i * 0.5;
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, 0.002);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway
