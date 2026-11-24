@@ -126,11 +126,11 @@ run_gcovr() {
   mkdir -p "${out}/html"
   # Scope: control sources only; test/ excluded like devops coverage-scope.json.
   PYTHONPATH=${TOOLS_DIR}/gcovr python3 -m gcovr \
-      --root "${ROOT}" --object-directory "${BUILD_DIR}" \
+      --root "${BUILD_DIR}" --object-directory "${BUILD_DIR}" \
       "${filters[@]}" \
       --exclude "${CONTROL_DIR}/test/" \
       --exclude ".*\.pb\.(h|cc)$" \
-      --gcov-ignore-parse-errors=all \
+      --gcov-ignore-errors=all \
       -j "${JOBS}" "$@" \
       --json-summary "${out}/summary.json" --json-summary-pretty \
       --json "${out}/coverage.json" \
