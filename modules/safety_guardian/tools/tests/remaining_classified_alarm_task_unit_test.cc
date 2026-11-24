@@ -386,6 +386,138 @@ void TestSideVruLonDepartingCapsWarning() {
              "negative min_lon_departing_mps disables the veto");
 }
 
+RiskSeverity SideVruImmRearSeverity(double center_x) {
+  auto config = MakeConfig();
+  SideVruAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  SetEgoSpeed(&frame, 5.0);
+  auto obstacle = MakeVru(593);
+  PlaceLeftHighRisk(&obstacle);
+  obstacle.x = center_x;
+  obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
+      obstacle.width * 0.5 + 0.2;
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.vel_x_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+  if (!RunTimes(&task, &frame, 3)) {
+    return RiskSeverity::NONE;
+  }
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+  if (evidence == nullptr) {
+    return RiskSeverity::NONE;
+  }
+  return evidence->severity;
+}
+
+RiskSeverity SideVruImmRearSeverityWithLength(double center_x,
+                                              double length_m) {
+  auto config = MakeConfig();
+  SideVruAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  SetEgoSpeed(&frame, 5.0);
+  auto obstacle = MakeVru(594);
+  PlaceLeftHighRisk(&obstacle);
+  obstacle.length = length_m;
+  obstacle.x = center_x;
+  obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
+      obstacle.width * 0.5 + 0.2;
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.vel_x_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+  if (!RunTimes(&task, &frame, 3)) {
+    return RiskSeverity::NONE;
+  }
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+  if (evidence == nullptr) {
+    return RiskSeverity::NONE;
+  }
+  return evidence->severity;
+}
+
+void TestSideVruBehindImmRearCapsWarning() {
+  const auto config = MakeConfig();
+  const double tractor_rear = -config.ego_geometry.ego_rear_offset_m;
+  // Fully behind tractor rear → behind_imm_rear=true → IMM gap demoted to WARNING.
+  const double behind_x = tractor_rear - 2.0;
+  ExpectTrue(SideVruImmRearSeverity(behind_x) == RiskSeverity::WARNING,
+             "VRU behind IMM tractor rear with tight gap stays WARNING");
+  // Default length 0.6: center at 0 / front → rear already past tractor rear.
+  ExpectTrue(SideVruImmRearSeverity(0.0) == RiskSeverity::IMMINENT,
+             "VRU past IMM tractor rear with tight gap upgrades");
+  ExpectTrue(
+      SideVruImmRearSeverity(config.ego_geometry.ego_front_offset_m) ==
+          RiskSeverity::IMMINENT,
+      "VRU near ego front with tight gap still upgrades");
+  // Straddle tractor rear only (front still short of ego front) → WARNING.
+  const double length_m = 2.0;
+  const double straddle_x = tractor_rear + 0.3;
+  ExpectTrue(
+      SideVruImmRearSeverityWithLength(straddle_x, length_m) ==
+          RiskSeverity::WARNING,
+      "VRU straddling IMM tractor rear (rear not past) stays WARNING");
+  // Long body: rear still aft of IMM rear, but front already past ego front
+  // → do not suppress IMM.
+  const double ego_front = config.ego_geometry.ego_front_offset_m;
+  const double span_m = (ego_front - tractor_rear) + 1.0;
+  const double past_front_x = 0.5 * (ego_front + tractor_rear);
+  ExpectTrue(
+      SideVruImmRearSeverityWithLength(past_front_x, span_m) ==
+          RiskSeverity::IMMINENT,
+      "VRU front past ego front skips behind_imm_rear suppress");
+}
+
+// Cut-out (reuse side_squeeze.cutout_*): lon overlap + ego faster + low lat
+// → gap-IMM uses min(imminent_gap, confirm=0.30). Coll IMM unchanged.
+void TestSideVruCutoutTightensGapImminent() {
+  auto config = MakeConfig();
+  config.classified_risk.side_vru.consecutive_frames = 1;
+  config.classified_risk.side_vru.imminent_gap_m = 0.50;
+  config.classified_risk.side_squeeze.cutout_side_coll_confirm_gap_m = 0.30;
+  config.classified_risk.side_squeeze.cutout_min_rel_lon_speed_mps = 2.0;
+  config.classified_risk.side_squeeze.cutout_max_obs_lat_speed_mps = 0.4;
+  const double ego_front = config.ego_geometry.ego_front_offset_m;
+  const double obs_l = 3.0;
+
+  auto make_cutout_vru = [&](uint32_t id, double gap) {
+    auto obstacle = MakeVru(id);
+    PlaceLeftHighRisk(&obstacle);
+    obstacle.length = obs_l;
+    // rear≈4.5 < ego_front(6), front≈7.5 → lon overlap; rear past tractor.
+    obstacle.x = ego_front;
+    obstacle.is_static = true;
+    obstacle.vx = 0.0;
+    obstacle.vy = 0.0;
+    obstacle.vel_y_rel = 0.0;
+    obstacle.history_speed_mps = 0.0;
+    obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
+                                  obstacle.width * 0.5 + gap;
+    obstacle.y = obstacle.sl_coordinate.SL_l;
+    return obstacle;
+  };
+
+  {
+    SideVruAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoSpeed(&frame, 5.0);
+    AddProcessed(&frame, make_cutout_vru(595, 0.44));
+    ExpectTrue(RunTimes(&task, &frame, 1), "VRU cutout gap 0.44 execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "cutout gap 0.44 only WARN (confirm 0.30)");
+  }
+  {
+    SideVruAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoSpeed(&frame, 5.0);
+    AddProcessed(&frame, make_cutout_vru(596, 0.25));
+    ExpectTrue(RunTimes(&task, &frame, 1), "VRU cutout gap 0.25 execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+    ExpectTrue(
+        evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+        "cutout gap<=0.30 still IMM");
+  }
+}
+
 void TestSideVruUpgradeDisabledKeepsWarning() {
   auto config = MakeConfig();
   config.classified_risk.side_vru.upgrade_enabled = false;
@@ -1821,8 +1953,17 @@ static int RunLegacyMain(int argc, char** argv) {
     deepway::safety_guardian::TestSideVruGapWithoutClosingSpeed();
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
   }
+  if (argc > 1 && std::string(argv[1]) == "--side-vru-imm-rear-only") {
+    deepway::safety_guardian::TestSideVruBehindImmRearCapsWarning();
+    deepway::safety_guardian::TestSideVruLonDepartingCapsWarning();
+    deepway::safety_guardian::TestSideVruGapWithoutClosingSpeed();
+    deepway::safety_guardian::TestSideVruCutoutTightensGapImminent();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
   deepway::safety_guardian::TestSideVruGapWithoutClosingSpeed();
   deepway::safety_guardian::TestSideVruLonDepartingCapsWarning();
+  deepway::safety_guardian::TestSideVruBehindImmRearCapsWarning();
+  deepway::safety_guardian::TestSideVruCutoutTightensGapImminent();
   deepway::safety_guardian::TestSideVruUpgradeDisabledKeepsWarning();
   deepway::safety_guardian::TestSideVruLatches();
   deepway::safety_guardian::TestSideVruIgnoresVehicle();
@@ -1917,6 +2058,14 @@ TEST(remaining_classified_alarm_task_unit_test, ModeGapOnly) {
   deepway::safety_guardian::g_failures = 0;
   char arg0[] = "legacy_test";
   char arg1[] = "--gap-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(remaining_classified_alarm_task_unit_test, ModeSideVruImmRearOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--side-vru-imm-rear-only";
   char* args[] = {arg0, arg1, nullptr};
   EXPECT_EQ(RunLegacyMain(2, args), 0);
 }

@@ -1514,6 +1514,10 @@ void WriteRiskDetails(const DebugRiskDetails& details, std::ostream* output) {
     WriteNumber(details.req_decel_mps2, output);
     *output << ",\"confidence\":";
     WriteNumber(details.confidence, output);
+    *output << ",\"capped\":" << (details.capped ? "true" : "false");
+    if (!details.cap_reason.empty()) {
+      *output << ",\"cap_reason\":\"" << JsonEscape(details.cap_reason) << "\"";
+    }
   } else if (details.kind == "ObstacleNearDetails") {
     *output << ",\"obstacle_id\":" << details.obstacle_id
             << ",\"obstacle_type\":" << details.obstacle_type
@@ -1552,6 +1556,14 @@ void WriteRiskDetails(const DebugRiskDetails& details, std::ostream* output) {
     if (details.has_lon_gap_rate) {
       *output << ",\"lon_gap_rate_mps\":";
       WriteNumber(details.lon_gap_rate_mps, output);
+    }
+    if (details.has_behind_imm_rear) {
+      *output << ",\"behind_imm_rear\":"
+              << (details.behind_imm_rear ? "true" : "false");
+    }
+    *output << ",\"capped\":" << (details.capped ? "true" : "false");
+    if (!details.cap_reason.empty()) {
+      *output << ",\"cap_reason\":\"" << JsonEscape(details.cap_reason) << "\"";
     }
     if (details.confidence > 0.0) {
       *output << ",\"confidence\":";

@@ -9,10 +9,12 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <unordered_set>
 
 #include "common/logger.h"
 #include "common/risk/risk_ordering.h"
 #include "tasks/risk/collision/classified_alarm_utils.h"
+#include "tasks/risk/lane_deviation_side.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -29,6 +31,7 @@ using classified_alarm::HasRightBodyCollision;
 using classified_alarm::HasSideBodyCollision;
 using classified_alarm::LateralClosingTowardEgo;
 using classified_alarm::MetricStr;
+using classified_alarm::ObstacleLonExtent;
 using classified_alarm::SeverityName;
 using classified_alarm::SideLabel;
 
@@ -36,6 +39,7 @@ enum class SideVruGate : std::uint8_t {
   kNone = 0,
   kHighRisk,
   kLonDepart,
+  kBehindImmRear,
   kColl,
   kImminentGap,
 };
@@ -56,12 +60,16 @@ struct SideVruPick {
   const char* contact = "-";
   bool lon_departing = false;
   double lon_gap_rate = 0.0;
+  bool cutout = false;
+  bool behind_imm_rear = false;
 };
 
 const char* GateName(SideVruGate gate) {
   switch (gate) {
     case SideVruGate::kLonDepart:
       return "lon_depart";
+    case SideVruGate::kBehindImmRear:
+      return "behind_imm_rear";
     case SideVruGate::kColl:
       return "coll";
     case SideVruGate::kImminentGap:
@@ -143,12 +151,13 @@ SideVruMetrics MeasureSideVru(const WorldModelObstacle& obstacle, bool left,
 }
 
 RiskSeverity GradeSideVru(const SideVruMetrics& m,
-                          const SideVruAlarmConfig& config) {
+                          const SideVruAlarmConfig& config,
+                          double imminent_gap_m) {
   if (m.side_coll && std::isfinite(m.ttc_coll) &&
       m.ttc_coll <= config.imminent_ttc_coll_sec) {
     return RiskSeverity::IMMINENT;
   }
-  if (m.gap_m <= config.imminent_gap_m) {
+  if (m.gap_m <= imminent_gap_m) {
     return RiskSeverity::IMMINENT;
   }
   // Presence in the high-risk band (caller-gated) is WARNING.
@@ -174,10 +183,14 @@ bool BetterCandidate(const SideVruPick& cand, const SideVruPick& best) {
   return FiniteOrInf(cand.metrics.gap_m) < FiniteOrInf(best.metrics.gap_m);
 }
 
-SideVruGate ResolveGate(bool lon_departing, bool side_coll, bool coll_action,
-                        double gap_m, double imminent_gap_m) {
+SideVruGate ResolveGate(bool lon_departing, bool behind_imm_rear,
+                        bool side_coll, bool coll_action, double gap_m,
+                        double imminent_gap_m) {
   if (lon_departing) {
     return SideVruGate::kLonDepart;
+  }
+  if (behind_imm_rear) {
+    return SideVruGate::kBehindImmRear;
   }
   if (side_coll && coll_action) {
     return SideVruGate::kColl;
@@ -270,6 +283,7 @@ bool SideVruAlarmTask::Init() { return true; }
 void SideVruAlarmTask::Reset() {
   consecutive_hit_frames_ = 0;
   confirmation_.Reset();
+  cutout_hold_until_sec_.clear();
 }
 
 bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -279,17 +293,22 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   SideVruAlarmConfig config;
+  classified_alarm::CutoutParams cutout_params;
   double ego_half_width_m = 1.3;
   EgoGeometryConfig ego_geometry;
+  LaneDeviationConfig lane_deviation;
   RiskConfig risk_config;
   bool allow_non_primary_imminent_control = false;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_vru;
+    cutout_params = classified_alarm::CutoutParamsFromSideSqueeze(
+        root.classified_risk.side_squeeze);
     allow_non_primary_imminent_control =
         root.classified_risk.allow_non_primary_imminent_control;
     ego_half_width_m = root.ego_geometry.ego_half_width_m;
     ego_geometry = root.ego_geometry;
+    lane_deviation = root.lane_deviation;
     risk_config = root.risk;
   }
 
@@ -312,11 +331,23 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   const EgoState& ego = frame->ego_model().State();
-  double ego_rear_x = 0.0;
-  double ego_front_x = 0.0;
+  // IMM rear gate (same as side squeeze): obstacle rear must pass IMM rear
+  // bumper (tractor rear by default; full ego rear incl. trailer when
+  // InferPathLaneChangeSide reports path lateral shift). lon_depart still uses
+  // trailer-expanded ego_rear_x.
+  const double tractor_rear_x = -ego_geometry.ego_rear_offset_m;
+  double ego_rear_x = tractor_rear_x;
+  double ego_front_x = ego_geometry.ego_front_offset_m;
   const bool has_ego_lon_extent = classified_alarm::EgoLonExtent(
       frame->world_model().QueryEgoRegionMap(), ego_geometry, &ego_rear_x,
       &ego_front_x);
+  const bool path_lat_shift =
+      lane_intent::InferPathLaneChangeSide(
+          *frame, lane_deviation.path_lateral_eps_m,
+          lane_deviation.path_sample_s_min_m,
+          lane_deviation.path_sample_s_max_m) !=
+      lane_intent::LaneChangeSide::kNone;
+  const double imm_rear_x = path_lat_shift ? ego_rear_x : tractor_rear_x;
 
   const auto& processed =
       frame->world_model().QueryProcessedPredictionObstacles();
@@ -329,6 +360,7 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   confirmation_.BeginFrame(frame->timestamp_sec(),
                            risk_config.confirmation_max_gap_sec);
 
+  std::unordered_set<uint32_t> cutout_hold_seen;
   bool raw_hit = false;
   bool hit_left = false;
   bool hit_right = false;
@@ -360,7 +392,20 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         obstacle, left_hr || left_coll, right_hr || right_coll,
         ego_half_width_m);
 
-    RiskSeverity graded = GradeSideVru(metrics, config);
+    double obstacle_rear_x = 0.0;
+    double obstacle_front_x = 0.0;
+    const bool has_lon_extent =
+        ObstacleLonExtent(obstacle, ego, &obstacle_rear_x, &obstacle_front_x);
+    const bool cutout = classified_alarm::ResolveCutoutScenario(
+        has_lon_extent, ego_front_x, obstacle_rear_x, obstacle_front_x,
+        ego_speed_mps, obstacle, cutout_params, frame->timestamp_sec(),
+        &cutout_hold_until_sec_, &cutout_hold_seen);
+    const double effective_imminent_gap =
+        cutout ? std::min(config.imminent_gap_m,
+                          cutout_params.cutout_side_coll_confirm_gap_m)
+               : config.imminent_gap_m;
+
+    RiskSeverity graded = GradeSideVru(metrics, config, effective_imminent_gap);
     if (!config.upgrade_enabled) {
       graded = RiskSeverity::WARNING;
     }
@@ -377,12 +422,27 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       graded = RiskSeverity::WARNING;
     }
 
+    // Same IMM rear bumper as side squeeze: behind_imm_rear=true suppresses IMM.
+    // Skip suppress when obstacle front already cleared ego front.
+    const bool past_ego_front =
+        has_lon_extent && obstacle_front_x > ego_front_x;
+    const bool behind_imm_rear =
+        !(has_lon_extent && obstacle_rear_x > imm_rear_x + kEps) &&
+        !past_ego_front;
+    bool demoted_behind_imm_rear = false;
+    if (behind_imm_rear &&
+        RiskSeverityPriority(graded) >
+            RiskSeverityPriority(RiskSeverity::WARNING)) {
+      graded = RiskSeverity::WARNING;
+      demoted_behind_imm_rear = true;
+    }
+
     const bool coll_action = RiskSeverityPriority(graded) >=
                              RiskSeverityPriority(RiskSeverity::IMMINENT);
     const bool any_coll = left_coll || right_coll;
     const SideVruGate gate = ResolveGate(
-        lon_departing, any_coll, coll_action, metrics.gap_m,
-        config.imminent_gap_m);
+        lon_departing, demoted_behind_imm_rear, any_coll, coll_action,
+        metrics.gap_m, effective_imminent_gap);
     const char* contact = classified_alarm::ContactRegionName(
         obstacle.collision_info.contact_region);
 
@@ -400,6 +460,8 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " v_close=" << MetricStr(metrics.v_close)
            << " ttc_lat=" << MetricStr(metrics.ttc_lat)
            << " ttc_coll=" << MetricStr(metrics.ttc_coll)
+           << " cutout=" << classified_alarm::Yn(cutout)
+           << " behind_imm_rear=" << classified_alarm::Yn(behind_imm_rear)
            << " lon_gap_rate=" << MetricStr(lon_gap_rate);
 
     raw_hit = true;
@@ -418,12 +480,23 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     cand.contact = (gate == SideVruGate::kColl) ? contact : "-";
     cand.lon_departing = lon_departing;
     cand.lon_gap_rate = lon_gap_rate;
+    cand.cutout = cutout;
+    cand.behind_imm_rear = behind_imm_rear;
     if (BetterCandidate(cand, best)) {
       best = cand;
     }
   }
 
   confirmation_.EndFrame();
+  for (auto it = cutout_hold_until_sec_.begin();
+       it != cutout_hold_until_sec_.end();) {
+    if (cutout_hold_seen.find(it->first) == cutout_hold_seen.end()) {
+      it = cutout_hold_until_sec_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+
   consecutive_hit_frames_ = confirmation_.Count(best.id);
   alarm->active = best.severity != RiskSeverity::NONE;
   if (alarm->active) {
@@ -447,11 +520,16 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     if (std::isfinite(best.metrics.gap_m)) {
       near_dbg.body_gap_m = best.metrics.gap_m;
     }
+    near_dbg.has_cutout = true;
+    near_dbg.cutout = best.cutout;
+    near_dbg.imm_rear_mode = path_lat_shift ? "ego" : "tractor";
     near_dbg.lon_departing = best.lon_departing;
     if (best.lon_departing) {
       near_dbg.has_lon_gap_rate = true;
       near_dbg.lon_gap_rate_mps = best.lon_gap_rate;
     }
+    near_dbg.has_behind_imm_rear = true;
+    near_dbg.behind_imm_rear = best.behind_imm_rear;
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::SIDE_VRU, best.severity, "side_vru",

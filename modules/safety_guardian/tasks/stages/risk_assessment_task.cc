@@ -95,6 +95,8 @@ void CapShortTrackedObstacleEvidence(const WorldModel& world,
   evidence->severity = RiskSeverity::WARNING;
   evidence->upgraded_by_observer_emergency = false;
   evidence->suggested_action = SuggestedAction{};
+  classified_alarm::StampEvidenceSeverityCap(
+      evidence, true, classified_alarm::kCapReasonTrackingTimes);
   AINFO << "obstacle_tracking_times_gate: id=" << id
         << " tracking_times=" << (target != nullptr ? target->tracking_times : 0)
         << " threshold=" << min_tracking_times << " severity=WARNING";

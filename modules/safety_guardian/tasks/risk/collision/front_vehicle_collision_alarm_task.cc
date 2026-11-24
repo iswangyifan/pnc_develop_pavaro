@@ -227,6 +227,9 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
            << " gate=" << assessment.gate << " hit=" << Yn(assessment.hit);
     if (assessment.hit) {
       raw_hit = true;
+      // Severity after imminent-confirm, before CapObstacle — Append Caps and
+      // stamps non_primary. Ranking uses the Cap'd value so OCC-only IMM
+      // cannot beat a primary IMM candidate.
       RiskSeverity severity = assessment.severity;
       const bool confirmed =
           confirmation_.Observe(obstacle.id, required_frames);
@@ -237,18 +240,16 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
               << "/" << required_frames;
         severity = RiskSeverity::WARNING;
       }
-      // Cap before ranking so non-primary / OCC-only IMM cannot beat a
-      // primary IMM candidate (Append still Cap's again idempotently).
-      severity = classified_alarm::CapObstacleEvidenceSeverity(
+      const RiskSeverity ranked = classified_alarm::CapObstacleEvidenceSeverity(
           severity, &obstacle, allow_non_primary_imminent_control);
       if (confirmed) {
         confirmed_targets.push_back(
             {&obstacle, severity, assessment.req_decel_mps2});
       }
       if (confirmed && classified_alarm::BetterCollisionCandidate(
-                           severity, obstacle, best_severity, best_obstacle)) {
+                           ranked, obstacle, best_severity, best_obstacle)) {
         best_obstacle = &obstacle;
-        best_severity = severity;
+        best_severity = ranked;
         best_req = assessment.req_decel_mps2;
         hit_id = obstacle.id;
       }
@@ -272,7 +273,13 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
     };
     // Preserve the representative alarm first, but retain every confirmed
     // target so response aggregation cannot lose a stronger brake request.
-    append_evidence(best_obstacle, best_severity, best_req);
+    // Pass pre-Cap severity so Append can stamp capped=non_primary.
+    for (const auto& target : confirmed_targets) {
+      if (target.obstacle == best_obstacle) {
+        append_evidence(target.obstacle, target.severity, target.req_decel_mps2);
+        break;
+      }
+    }
     for (const auto& target : confirmed_targets) {
       if (target.obstacle != best_obstacle) {
         append_evidence(target.obstacle, target.severity, target.req_decel_mps2);
