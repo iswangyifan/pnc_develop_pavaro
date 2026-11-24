@@ -47,6 +47,7 @@ class Planning {
 	void FillVehicleSignal(ADCTrajectory* const ptr_trajectory_pb);
 
   void HoldStillWhenEpbApply(ADCTrajectory* const ptr_trajectory_pb);
+  void HoldSteerWhenStopped(ADCTrajectory* const ptr_trajectory_pb);
 
   void FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb);
 
