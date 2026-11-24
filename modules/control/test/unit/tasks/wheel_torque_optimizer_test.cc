@@ -16,9 +16,10 @@ namespace test {
 class WheelTorqueOptimizerTest : public ::testing::Test {
  protected:
   static void SetUpTestSuite() {
+    // Load production config with full wheel_torque_optimizer_config
     pnc::ScenarioConfig scenario_config;
-    std::string path = ControlTestEnv::DataPath(
-        "test_scenario_config.pb.txt");
+    std::string path = ControlTestEnv::ConfigPath(
+        "control/scenarios/lane_follow_scenario_config.pb.txt");
     if (pnc::File::GetProtoConfig(path, &scenario_config)) {
       for (const auto& stage : scenario_config.stage_config()) {
         for (const auto& task : stage.task_config()) {
@@ -47,10 +48,11 @@ class WheelTorqueOptimizerTest : public ::testing::Test {
 
 pnc::TaskConfig WheelTorqueOptimizerTest::task_config_;
 
-TEST_F(WheelTorqueOptimizerTest, InitDoesNotCrash) {
+TEST_F(WheelTorqueOptimizerTest, InitWithProductionConfig) {
   WheelTorqueOptimizer opt(task_config_, injector_);
-  opt.Init(task_config_);
-  SUCCEED();
+  // Production config has full parameters including resistance_force_table
+  bool init_ok = opt.Init(task_config_);
+  EXPECT_TRUE(init_ok);
 }
 
 TEST_F(WheelTorqueOptimizerTest, ResetIsSafe) {
@@ -58,14 +60,16 @@ TEST_F(WheelTorqueOptimizerTest, ResetIsSafe) {
   EXPECT_NO_THROW(opt.Reset());
 }
 
-// Execute requires full environment (TruckStateProvider::Init, sim clock,
-// TruckConfigProvider). It is tested via integration tests (Control::Proc).
-// Here we verify the API contract compiles and links correctly.
-TEST_F(WheelTorqueOptimizerTest, ExecuteSignatureCompiles) {
-  using ExecFn = bool (WheelTorqueOptimizer::*)(
-      const LocalView&, ControlCommand* const);
-  ExecFn fn = &WheelTorqueOptimizer::Execute;
-  EXPECT_NE(fn, nullptr);
+TEST_F(WheelTorqueOptimizerTest, ResetAfterInitIsSafe) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  EXPECT_NO_THROW(opt.Reset());
+}
+
+TEST_F(WheelTorqueOptimizerTest, DoubleInitIsSafe) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  EXPECT_NO_THROW(opt.Init(task_config_));
 }
 
 TEST_F(WheelTorqueOptimizerTest, ConstructorWithInjector) {
@@ -73,12 +77,9 @@ TEST_F(WheelTorqueOptimizerTest, ConstructorWithInjector) {
   SUCCEED();
 }
 
-TEST_F(WheelTorqueOptimizerTest, TaskTypeIsCorrect) {
-  pnc::TaskConfig cfg;
-  cfg.set_task_type(pnc::TaskType::WHEEL_TORQUE_OPTIMIZER);
-  WheelTorqueOptimizer opt(cfg, injector_);
-  SUCCEED();
-}
+// Execute requires full environment (TruckStateProvider::Init, sim clock,
+// trajectory_analyzer internal state) that is not safely settable in unit
+// tests. Execute coverage is provided by integration tests via Control::Proc.
 
 }  // namespace test
 }  // namespace control

@@ -256,6 +256,7 @@ TEST(MpcSolverBaseTest, ResetFirstControlBoundDoesNotCrash) {
 TEST(MpcSolverBaseTest, WarmStartFromPreviousSolution) {
   MpcTestFixture fx;
   fx.SetUp();
+  fx.config.set_enable_warm_start(true);
   MpcXySolver solver;
   fx.InitAndSolve(&solver);
 
@@ -263,6 +264,7 @@ TEST(MpcSolverBaseTest, WarmStartFromPreviousSolution) {
   std::vector<double> control(fx.controls * fx.config.prediction_horizon(), 0.0);
   EXPECT_TRUE(solver.Solve(&predicted, &control));
 
+  // Set warm start data and solve again — covers warm start code path
   EXPECT_NO_THROW(solver.SetWarmStart(predicted, control));
   solver.Update(fx.matrix_a_vec, fx.matrix_b_vec, fx.matrix_w_vec,
                 fx.matrix_state, fx.reference, fx.control_ref);

@@ -70,9 +70,12 @@ if ! flock -n 9; then
 fi
 
 do_configure() {
+  local cov_flag=""
+  [[ ${WITH_COV} == 1 ]] && cov_flag="-DPNC_ENABLE_CONTROL_COVERAGE=ON"
   cmake -S "${ROOT}" -B "${BUILD_DIR}" \
     -DCMAKE_TOOLCHAIN_FILE=${PRJECT_PLATFORM_DIR}/linux/cmake/toolchain/linux-x86_64.cmake \
     -DCMAKE_BUILD_TYPE=Debug -DBUILD_TEST:BOOL=ON \
+    ${cov_flag} \
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
     -DCMAKE_INSTALL_PREFIX=${BUILD_DIR}/install > "${BUILD_DIR}/configure.log" 2>&1 \
     || { tail -30 "${BUILD_DIR}/configure.log"; return 1; }
