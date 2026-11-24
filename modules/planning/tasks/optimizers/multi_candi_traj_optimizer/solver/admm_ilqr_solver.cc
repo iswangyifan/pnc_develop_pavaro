@@ -7,6 +7,7 @@
 #include "common/truck_config/truck_config_provider.h"
 #include "common/time/time.h"
 #include "common/math/math_utils.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 #include <algorithm>
 #include <cmath>
@@ -375,6 +376,14 @@ bool AdmmIlqrSolver::Solve(
     X_[k + 1] = dynamics_.Step(X_[k], U_[k]);
   }
   checked_ = true;
+  if (FLAGS_enable_mcto_debug_print) {
+    // Published controls after clamping, every 1 s
+    for (int k = 0; k < horizon_; k += 10) {
+      AINFO << "[MCTO_DBG] out lane=" << reference_line_info->path_id() << " k=" << k
+            << " v=" << X_[k](3) << " steer=" << U_[k](1) << " acc=" << U_[k](0)
+            << " steer0=" << u_prev_init_(1);
+    }
+  }
 
   // 前推后按 X 复核横向边界。仅越出路沿才拒绝，车道限制是偏好：跟车变道压线
   // 属正常。

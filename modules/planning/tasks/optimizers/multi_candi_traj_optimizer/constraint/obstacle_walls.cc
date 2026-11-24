@@ -6,6 +6,7 @@
 #include "tasks/optimizers/multi_candi_traj_optimizer/constraint/constraint_params.h"
 #include "common/truck_config/truck_config_provider.h"
 #include "common/math/math_utils.h"
+#include "common/planning_gflags/planning_gflags.h"
 
 #include <cmath>
 #include <algorithm>
@@ -563,6 +564,9 @@ ObstacleWalls::CheckOutputPenetration(
     const double reach = ClearanceReach(clr) + obs.circumradius;
     const double reach_sq = reach * reach;
     const int last = std::min(horizon_, obs.last_step);
+    double obs_full = 0.0;
+    double obs_body = 0.0;
+    int obs_step = -1;
     for (int i = 1; i <= last; ++i) {
       if (!obs.prediction[i].allFinite() || X[i](3) < kStandstillSpeed) {
         continue;
@@ -598,6 +602,17 @@ ObstacleWalls::CheckOutputPenetration(
       if (d_body < 0.0) {
         body_max = std::max(body_max, -d_body);
       }
+      if (-d_full > obs_full) {
+        obs_full = -d_full;
+        obs_body = std::max(0.0, -d_body);
+        obs_step = i;
+      }
+    }
+    if (FLAGS_enable_mcto_debug_print && obs_step > 0) {
+      AINFO << "[MCTO_DBG] pen obs="
+            << (obs.obstacle_ptr != nullptr ? obs.obstacle_ptr->id() : std::string("?"))
+            << " step=" << obs_step << " full=" << obs_full << " body=" << obs_body
+            << " x=" << X[obs_step](0) << " y=" << X[obs_step](1);
     }
   }
   out.full = full_max;
