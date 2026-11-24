@@ -128,6 +128,52 @@ TEST_F(ControlTest, ProcWithHnpOff) {
   SUCCEED();
 }
 
+TEST_F(ControlTest, ProcReplanLaneBreakSkipsScenarioReset) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+
+  auto lv = MakeLocalView();
+  lv.trajectory->set_is_replan(true);
+  lv.trajectory->set_replan_reason("lane_break");
+  pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                  *lv.trailer_detection);
+  ControlCommand cmd;
+  EXPECT_TRUE(ctrl.Proc(lv, &cmd));
+}
+
+TEST_F(ControlTest, ProcReplanResetAndMotionControl) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+
+  auto lv = MakeLocalView();
+  lv.trajectory->set_is_replan(true);
+  lv.trajectory->set_replan_reason("lane_change");
+  pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                  *lv.trailer_detection);
+  ControlCommand cmd;
+  EXPECT_TRUE(ctrl.Proc(lv, &cmd));
+  EXPECT_TRUE(cmd.has_header());
+}
+
+TEST_F(ControlTest, ProcInjectorEstopUsesEstopOutputPath) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+  ctrl.Injector()->set_estop(true);
+  ctrl.Injector()->set_vehicle_mass(17946.0);
+
+  auto lv = MakeLocalView();
+  lv.trajectory->mutable_vehicle_body_control()->set_epb_request(
+      pnc::EpbRequest::APPLY);
+  lv.trajectory->mutable_vehicle_body_control()->set_temporary_stop_request(
+      true);
+  pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                  *lv.trailer_detection);
+  ControlCommand cmd;
+  EXPECT_TRUE(ctrl.Proc(lv, &cmd));
+  EXPECT_DOUBLE_EQ(cmd.vehicle_mass(), 17946.0);
+  EXPECT_EQ(cmd.vehicle_body_control().epb_request(), pnc::EpbRequest::APPLY);
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway

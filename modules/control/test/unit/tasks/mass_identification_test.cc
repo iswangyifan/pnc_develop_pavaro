@@ -6,6 +6,7 @@
 
 #include "common/file/file.h"
 #include "common/local_view.h"
+#include "common/control_gflags.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "support/control_test_env.h"
 #include "gtest/gtest.h"
@@ -240,6 +241,139 @@ TEST_F(MassIdentificationTest, ResetBetweenExecutes) {
   ControlCommand cmd2;
   bool result = task.Execute(lv, &cmd2);
   EXPECT_TRUE(result);
+}
+
+TEST_F(MassIdentificationTest, ExecuteSimulationAccelerationPath) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mass_identification_config()
+      ->set_enable_mass_identification_task(true);
+  MassIdentification task(cfg, injector_);
+  ASSERT_TRUE(task.Init(cfg));
+
+  bool saved = FLAGS_enable_simulation_mode;
+  FLAGS_enable_simulation_mode = true;
+  for (int i = 0; i < 130; ++i) {
+    ControlTestEnv::SetSimTime(60.0 + i * 0.02);
+    UpdateTruckState(12.0, i % 10 == 0 ? 0.8 : 0.3);
+    LocalView lv = MakeLocalView(12.0, i % 10 == 0 ? 0.8 : 0.3);
+    lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(
+        i % 2 == 0 ? 8000.0 : 12000.0);
+    lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(
+        i % 17 == 0 ? 0.02 : 0.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(task.Execute(lv, &cmd));
+    EXPECT_GT(cmd.vehicle_mass(), 0.0);
+  }
+  FLAGS_enable_simulation_mode = saved;
+}
+
+TEST_F(MassIdentificationTest, ExecuteStopCountAndLowSpeedResetPaths) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mass_identification_config()
+      ->set_enable_mass_identification_task(true);
+  MassIdentification task(cfg, injector_);
+  ASSERT_TRUE(task.Init(cfg));
+
+  for (int i = 0; i < 260; ++i) {
+    ControlTestEnv::SetSimTime(70.0 + i * 0.02);
+    UpdateTruckState(0.05, 0.0);
+    LocalView lv = MakeLocalView(0.05, 0.0);
+    lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(0.0);
+    lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(0.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(task.Execute(lv, &cmd));
+  }
+  EXPECT_GT(injector_->vehicle_mass(), 0.0);
+}
+
+TEST_F(MassIdentificationTest, ExecuteStrongAccelerationCoreLogic) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mass_identification_config()
+      ->set_enable_mass_identification_task(true);
+  MassIdentification task(cfg, injector_);
+  ASSERT_TRUE(task.Init(cfg));
+
+  for (int i = 0; i < 180; ++i) {
+    double speed = 8.0 + (i % 20) * 0.15;
+    double accel = i % 12 == 0 ? 0.8 : 0.35;
+    ControlTestEnv::SetSimTime(80.0 + i * 0.02);
+    UpdateTruckState(speed, accel);
+    LocalView lv = MakeLocalView(speed, accel);
+    lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(
+        18000.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(task.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(cmd.vehicle_mass()));
+  }
+}
+
+TEST_F(MassIdentificationTest, CoreLogicTooSmallAndTooLargeBranches) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mass_identification_config()
+      ->set_enable_mass_identification_task(true);
+  MassIdentification task(cfg, injector_);
+  ASSERT_TRUE(task.Init(cfg));
+
+  for (int i = 0; i < 180; ++i) {
+    double speed = i % 30 == 0 ? 0.5 : 12.0;
+    double accel = i % 30 == 0 ? 0.05 : 0.35;
+    double torque =
+        i % 30 == 0 ? 100.0 : (i % 2 == 0 ? 1000.0 : 30000.0);
+    ControlTestEnv::SetSimTime(90.0 + i * 0.02);
+    UpdateTruckState(speed, accel);
+    LocalView lv = MakeLocalView(speed, accel);
+    lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(torque);
+    lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(
+        i % 45 == 0 ? 120.0 : 0.01);
+    ControlCommand cmd;
+    EXPECT_TRUE(task.Execute(lv, &cmd));
+    EXPECT_GT(cmd.vehicle_mass(), 0.0);
+  }
+}
+
+TEST_F(MassIdentificationTest, LongStopAndQueueResetBranches) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mass_identification_config()
+      ->set_enable_mass_identification_task(true);
+  MassIdentification task(cfg, injector_);
+  ASSERT_TRUE(task.Init(cfg));
+
+  for (int i = 0; i < 600; ++i) {
+    ControlTestEnv::SetSimTime(100.0 + i * 0.02);
+    UpdateTruckState(0.02, 0.0);
+    LocalView lv = MakeLocalView(0.02, 0.0);
+    lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(
+        i % 20 == 0 ? 100.0 : 0.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(task.Execute(lv, &cmd));
+  }
+  EXPECT_GT(injector_->vehicle_mass(), 0.0);
+}
+
+TEST_F(MassIdentificationTest, QueueSlowEstimatorBranches) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mass_identification_config()
+      ->set_enable_mass_identification_task(true);
+  MassIdentification task(cfg, injector_);
+  ASSERT_TRUE(task.Init(cfg));
+
+  for (int i = 0; i < 800; ++i) {
+    double speed = 5.0 + (i % 80) * 0.05;
+    double accel =
+        i % 40 < 20 ? 0.25 : (i % 40 == 20 ? 0.05 : 0.15);
+    ControlTestEnv::SetSimTime(200.0 + i * 0.02);
+    UpdateTruckState(speed, accel);
+    LocalView lv = MakeLocalView(speed, accel);
+    lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(
+        5000.0 + (i % 10) * 500.0);
+    lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(
+        i % 100 < 50 ? 0.01 : 0.02);
+    lv.localization->mutable_eular_angles()->set_y(
+        i % 200 == 0 ? 0.02 : 0.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(task.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(cmd.vehicle_mass()));
+  }
 }
 
 }  // namespace test

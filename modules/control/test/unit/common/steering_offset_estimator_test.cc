@@ -7,7 +7,10 @@
 #include <cmath>
 
 #include "common/local_view.h"
+#include "common/truck_state/truck_state_provider.h"
+#include "support/control_test_env.h"
 #include "gtest/gtest.h"
+#include "truck_state.pb.h"
 
 namespace deepway {
 namespace control {
@@ -15,6 +18,22 @@ namespace test {
 
 class SteeringOffsetEstimatorTest : public ::testing::Test {
  protected:
+  static void SetUpTestSuite() {
+    pnc::TruckStateConfig ts_config;
+    ts_config.set_mean_filter_window(5);
+    auto* scheduler =
+        ts_config.mutable_max_acceleration_capacity_scheduler();
+    auto* entry = scheduler->add_scheduler();
+    entry->set_speed_kph(0.0);
+    entry->set_weight_t(17946.0);
+    entry->set_max_acceleration(2.0);
+    entry = scheduler->add_scheduler();
+    entry->set_speed_kph(100.0);
+    entry->set_weight_t(17946.0);
+    entry->set_max_acceleration(1.0);
+    pnc::TruckStateProvider::Init(ts_config);
+  }
+
   void SetUp() override {
     estimator_ = std::make_unique<SteeringOffsetEstimator>(
         /*average_num=*/100, /*vel_thres=*/13.88,
@@ -125,6 +144,59 @@ TEST_F(SteeringOffsetEstimatorTest, UpdateSteeringOffsetTwoWithDifferentInputs) 
     double offset = estimator_->UpdateSteeringOffsetTwo(lv, &cmd);
     EXPECT_TRUE(std::isfinite(offset));
   }
+}
+
+TEST_F(SteeringOffsetEstimatorTest, HighSpeedYawRateModelBranches) {
+  ASSERT_TRUE(estimator_->Init());
+
+  pnc::Localization localization;
+  localization.mutable_linear_velocity()->set_x(20.0);
+  localization.mutable_angular_velocity()->set_z(0.01);
+  pnc::ChassisInfo chassis;
+  chassis.mutable_vehicle_speed_info()->set_speed(20.0);
+  chassis.mutable_vehicle_speed_info()->set_acceleration(0.0);
+  chassis.mutable_steer_info()->set_steer_angle_actual(2.0);
+  pnc::TrailerDetection trailer;
+  pnc::TruckStateProvider::Update(localization, chassis, trailer);
+
+  for (int i = 0; i < 140; ++i) {
+    localization.mutable_angular_velocity()->set_z(
+        i % 2 == 0 ? 0.01 : -0.005);
+    chassis.mutable_steer_info()->set_steer_angle_actual(
+        i % 20 == 0 ? 2.0 : 0.5);
+
+    LocalView lv;
+    lv.localization =
+        std::make_shared<pnc::Localization>(localization);
+    lv.chassis_info =
+        std::make_shared<pnc::ChassisInfo>(chassis);
+    ControlCommand cmd;
+    double offset = estimator_->UpdateSteeringOffsetTwo(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(offset));
+  }
+}
+
+TEST_F(SteeringOffsetEstimatorTest, LowSpeedMethodTwoRemainsZero) {
+  ASSERT_TRUE(estimator_->Init());
+
+  pnc::Localization localization;
+  localization.mutable_linear_velocity()->set_x(0.2);
+  localization.mutable_angular_velocity()->set_z(0.02);
+  pnc::ChassisInfo chassis;
+  chassis.mutable_vehicle_speed_info()->set_speed(0.2);
+  chassis.mutable_steer_info()->set_steer_angle_actual(1.0);
+  pnc::TrailerDetection trailer;
+  pnc::TruckStateProvider::Update(localization, chassis, trailer);
+
+  LocalView lv;
+  lv.localization = std::make_shared<pnc::Localization>(localization);
+  lv.chassis_info = std::make_shared<pnc::ChassisInfo>(chassis);
+  ControlCommand cmd;
+  for (int i = 0; i < 120; ++i) {
+    EXPECT_TRUE(std::isfinite(
+        estimator_->UpdateSteeringOffsetTwo(lv, &cmd)));
+  }
+  EXPECT_NEAR(estimator_->SteeringOffset(), 0.0, 1e-6);
 }
 
 }  // namespace test

@@ -6,6 +6,7 @@
 
 #include "common/file/file.h"
 #include "common/local_view.h"
+#include "common/control_gflags.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "support/control_test_env.h"
 #include "gtest/gtest.h"
@@ -281,6 +282,67 @@ TEST_F(LonControllerTest, ExecuteWithNegativePreviewTime) {
   // Should still succeed with 0 preview window
   bool result = ctrl.Execute(lv, &cmd);
   EXPECT_TRUE(result);
+}
+
+TEST_F(LonControllerTest, ExecuteLowSpeedPositiveFeedforward) {
+  LonController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+  ControlTestEnv::SetSimTime(41.0);
+  UpdateTruckState(0.2, 0.5);
+  LocalView lv = MakeLocalView(0.2, 0.5);
+  lv.trajectory->mutable_scenario_status()->set_scenario_type(
+      pnc::ScenarioType::PLATOON_TOLL_GATE);
+  FLAGS_ctrl_enable_dec_closed_loop = true;
+  ControlCommand cmd;
+  EXPECT_TRUE(ctrl.Execute(lv, &cmd));
+  EXPECT_TRUE(std::isfinite(cmd.debug().mpc_sl_debug().acceleration()));
+  EXPECT_TRUE(std::isfinite(injector_->acceleration()));
+}
+
+TEST_F(LonControllerTest, ExecuteHighSpeedNegativeFeedforward) {
+  LonController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+  ControlTestEnv::SetSimTime(42.0);
+  UpdateTruckState(25.0, -2.0);
+  LocalView lv = MakeLocalView(25.0, -2.0);
+  lv.trajectory->mutable_scenario_status()->set_scenario_type(
+      pnc::ScenarioType::LANE_FOLLOW);
+  ControlCommand cmd;
+  EXPECT_TRUE(ctrl.Execute(lv, &cmd));
+  EXPECT_TRUE(std::isfinite(cmd.debug().mpc_sl_debug().acceleration()));
+}
+
+TEST_F(LonControllerTest, ExecuteUtcCoordinateMode) {
+  LonController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+  bool saved = FLAGS_use_utm_coordinate;
+  FLAGS_use_utm_coordinate = true;
+  ControlTestEnv::SetSimTime(43.0);
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv = MakeLocalView(10.0, 0.0);
+  lv.localization->mutable_position()->set_x(10.0);
+  lv.localization->mutable_position()->set_y(5.0);
+  ControlCommand cmd;
+  EXPECT_TRUE(ctrl.Execute(lv, &cmd));
+  FLAGS_use_utm_coordinate = saved;
+}
+
+TEST_F(LonControllerTest, ExecuteStationErrorBranches) {
+  LonController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+  for (double speed : {0.1, 5.0, 15.0}) {
+    for (double accel : {-2.0, 0.0, 1.0}) {
+      ControlTestEnv::SetSimTime(44.0 + speed);
+      UpdateTruckState(speed, accel);
+      LocalView lv = MakeLocalView(speed, accel);
+      lv.trajectory->mutable_scenario_status()->set_scenario_type(
+          speed < 1.0 ? pnc::ScenarioType::PLATOON_TOLL_GATE
+                      : pnc::ScenarioType::LANE_FOLLOW);
+      ControlCommand cmd;
+      EXPECT_TRUE(ctrl.Execute(lv, &cmd));
+      EXPECT_TRUE(std::isfinite(injector_->acceleration()));
+    }
+  }
 }
 
 }  // namespace test

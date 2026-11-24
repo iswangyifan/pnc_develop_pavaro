@@ -28,6 +28,7 @@ target_link_libraries(control_test_support PUBLIC
     control_component
     ${CONTROL_GMOCK_LIB}
     ${CONTROL_GTEST_LIB}
+    z
     pthread)
 
 add_custom_target(control_tests)
@@ -54,3 +55,9 @@ foreach(area_dir ${CONTROL_TEST_AREAS})
         endif()
     endif()
 endforeach()
+
+file(GLOB_RECURSE CONTROL_REPLAY_SRCS CONFIGURE_DEPENDS
+    ${CONTROL_TEST_ROOT}/replay/*_test.cc)
+if(CONTROL_REPLAY_SRCS)
+    control_add_test_binary(control_replay_test ${CONTROL_REPLAY_SRCS})
+endif()

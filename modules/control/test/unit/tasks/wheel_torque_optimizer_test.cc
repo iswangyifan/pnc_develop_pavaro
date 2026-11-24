@@ -8,6 +8,7 @@
 
 #include "common/file/file.h"
 #include "common/local_view.h"
+#include "common/control_gflags.h"
 #include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "control_config.pb.h"
@@ -392,6 +393,151 @@ TEST_F(WheelTorqueOptimizerTest, ResetMultipleTimes) {
   opt.Reset();
   opt.Reset();
   EXPECT_NO_THROW(opt.Reset());
+}
+
+TEST_F(WheelTorqueOptimizerTest, BoschEbsAndClosedLoopFeedbackBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  bool saved_bosch = FLAGS_ctrl_enable_bosch_simple_ebs_switch;
+  bool saved_closed_loop = FLAGS_ctrl_enable_dec_closed_loop;
+  FLAGS_ctrl_enable_bosch_simple_ebs_switch = true;
+  FLAGS_ctrl_enable_dec_closed_loop = true;
+
+  for (double speed : {0.2, 0.8, 1.2, 8.0}) {
+    UpdateTruckState(speed, -0.8);
+    injector_->set_acceleration(-0.8);
+    LocalView lv = MakeLocalView(speed, -0.8);
+    lv.chassis_info->mutable_vehicle_body_info()->set_black_trst_vld(true);
+    lv.chassis_info->mutable_vehicle_body_info()
+        ->set_kemi_or_bosch_ebs_config(true);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+  }
+  FLAGS_ctrl_enable_bosch_simple_ebs_switch = saved_bosch;
+  FLAGS_ctrl_enable_dec_closed_loop = saved_closed_loop;
+}
+
+TEST_F(WheelTorqueOptimizerTest, TollGateStopPointValidBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  bool saved = FLAGS_ctrl_enable_point_stop_logic;
+  FLAGS_ctrl_enable_point_stop_logic = true;
+
+  for (double distance : {5.0, 1.0, 0.2, -0.2}) {
+    UpdateTruckState(1.0, -0.5);
+    injector_->set_acceleration(-0.5);
+    LocalView lv = MakeLocalView(1.0, -0.5);
+    lv.trajectory->mutable_scenario_status()->set_scenario_type(
+        pnc::ScenarioType::PLATOON_TOLL_GATE);
+    lv.trajectory->set_min_stop_distance(distance);
+    lv.trajectory->mutable_header()->set_timestamp_sec(pnc::Time::NowInSeconds());
+    for (int i = 0; i < 102; ++i) {
+      ControlCommand cmd;
+      EXPECT_TRUE(opt.Execute(lv, &cmd));
+      EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+    }
+  }
+  FLAGS_ctrl_enable_point_stop_logic = saved;
+}
+
+TEST_F(WheelTorqueOptimizerTest, LaneBreakHoldAndReentryBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  for (int i = 0; i < 120; ++i) {
+    double speed = i < 30 ? 0.2 : 0.8;
+    UpdateTruckState(speed, -1.0);
+    injector_->set_acceleration(-1.0);
+    LocalView lv = MakeLocalView(speed, -1.0);
+    lv.trajectory->set_is_replan(i % 40 < 20);
+    lv.trajectory->set_replan_reason(i % 40 < 20 ? "lane_break" : "");
+    lv.trajectory->set_min_stop_distance(0.1);
+    lv.chassis_info->mutable_vehicle_body_info()->set_hnp_work_status(
+        pnc::HNPStatus::HNP_CONTROL);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, NegativeTorqueCountingAndGearBranches) {
+  pnc::TaskConfig cfg = task_config_;
+  auto* config = cfg.mutable_wheel_torque_optimizer_config();
+  config->set_enable_negative_torque_dec(true);
+  WheelTorqueOptimizer opt(cfg, injector_);
+  ASSERT_TRUE(opt.Init(cfg));
+
+  for (double speed : {0.2, 1.0, 3.0, 8.0, 20.0}) {
+    for (pnc::GearPosition gear :
+         {pnc::GEAR_D, pnc::GEAR_N, pnc::GEAR_R}) {
+      UpdateTruckState(speed, speed < 2.0 ? -0.5 : -2.0);
+      injector_->set_acceleration(speed < 2.0 ? -0.5 : -2.0);
+      LocalView lv = MakeLocalView(speed, speed < 2.0 ? -0.5 : -2.0);
+      lv.chassis_info->mutable_gear_info()->set_gearbox_actual(gear);
+      lv.chassis_info->mutable_throttle_info()->set_veh_max_rgn_tq(
+          speed == 3.0 ? 0.0 : -25000.0);
+      for (int i = 0; i < 12; ++i) {
+        ControlCommand cmd;
+        EXPECT_TRUE(opt.Execute(lv, &cmd));
+        EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+        EXPECT_TRUE(std::isfinite(cmd.decelerate()));
+      }
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, SimulationAndAebTestModes) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_wheel_torque_optimizer_config()
+      ->set_enable_negative_torque_dec(true);
+  WheelTorqueOptimizer opt(cfg, injector_);
+  ASSERT_TRUE(opt.Init(cfg));
+
+  bool saved_sim = FLAGS_enable_simulation_mode;
+  bool saved_aeb = FLAGS_ctrl_enable_aeb_test;
+  FLAGS_enable_simulation_mode = true;
+  FLAGS_ctrl_enable_aeb_test = true;
+
+  for (int i = 0; i < 80; ++i) {
+    double speed = i < 40 ? 12.0 : 0.5;
+    double accel = i % 20 < 10 ? -2.5 : 0.5;
+    UpdateTruckState(speed, accel);
+    injector_->set_acceleration(accel);
+    LocalView lv = MakeLocalView(speed, accel);
+    lv.trajectory->set_is_replan(i % 25 == 0);
+    lv.trajectory->set_replan_reason(i % 25 == 0 ? "lane_break" : "");
+    lv.trajectory->set_brake_prefill_req(i % 12 == 0);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+  }
+  FLAGS_enable_simulation_mode = saved_sim;
+  FLAGS_ctrl_enable_aeb_test = saved_aeb;
+}
+
+TEST_F(WheelTorqueOptimizerTest, FullStopEnterAndQuitBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  for (int i = 0; i < 150; ++i) {
+    double speed = i < 100 ? 0.05 : 2.0;
+    UpdateTruckState(speed, i < 100 ? 0.0 : -1.0);
+    injector_->set_acceleration(i < 100 ? 0.0 : -1.0);
+    LocalView lv = MakeLocalView(speed, i < 100 ? 0.0 : -1.0);
+    lv.trajectory->mutable_trajectory_point(
+        lv.trajectory->trajectory_point_size() - 1)
+        ->set_v(i < 100 ? 0.0 : 1.0);
+    injector_->set_s_matched(
+        lv.trajectory->trajectory_point(
+              lv.trajectory->trajectory_point_size() - 1)
+            .path_point()
+            .s() -
+        (i < 100 ? 0.0 : 5.0));
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+  }
 }
 
 }  // namespace test
