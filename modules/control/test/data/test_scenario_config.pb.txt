@@ -1,0 +1,90 @@
+scenario_type: CONTROL_LANE_FOLLOW
+stage_type: CONTROL_DEFAULT_STAGE
+
+stage_config: {
+  stage_type: CONTROL_DEFAULT_STAGE
+  enabled: true
+  task_type: MPC_OPTIMIZER
+  task_type: WHEEL_TORQUE_OPTIMIZER
+  task_type: STEER_ANGLE_OPTIMIZER
+
+  task_config: {
+    task_type: MPC_OPTIMIZER
+    mpc_optimizer_config: {
+      heading_gain_scheduler: {
+        scheduler { speed: 2.5 ratio: 1.0 }
+        scheduler { speed: 5   ratio: 1.0 }
+        scheduler { speed: 15  ratio: 0.4 }
+        scheduler { speed: 20  ratio: 0.35 }
+        scheduler { speed: 25  ratio: 0.35 }
+      }
+      steer_weight_gain_scheduler: {
+        scheduler { speed: 2.5 ratio: 1.0 }
+        scheduler { speed: 5   ratio: 1.0 }
+        scheduler { speed: 10  ratio: 1.1 }
+        scheduler { speed: 15  ratio: 1.1 }
+        scheduler { speed: 20  ratio: 1.35 }
+        scheduler { speed: 25  ratio: 1.55 }
+      }
+    }
+  }
+
+  task_config: {
+    task_type: WHEEL_TORQUE_OPTIMIZER
+    wheel_torque_optimizer_config: {
+      resistance_force_table {
+        scheduler { speed_kph: 10 mass_kg: 11400 force_n: 1395 }
+        scheduler { speed_kph: 50 mass_kg: 11400 force_n: 1395 }
+        scheduler { speed_kph: 60 mass_kg: 11400 force_n: 1395 }
+        scheduler { speed_kph: 70 mass_kg: 11400 force_n: 1652 }
+        scheduler { speed_kph: 80 mass_kg: 11400 force_n: 1831 }
+        scheduler { speed_kph: 10 mass_kg: 19000 force_n: 2220 }
+        scheduler { speed_kph: 50 mass_kg: 19000 force_n: 1992 }
+        scheduler { speed_kph: 60 mass_kg: 19000 force_n: 2068 }
+        scheduler { speed_kph: 70 mass_kg: 19000 force_n: 2529 }
+        scheduler { speed_kph: 80 mass_kg: 19000 force_n: 3193 }
+        scheduler { speed_kph: 10 mass_kg: 34000 force_n: 2540 }
+        scheduler { speed_kph: 50 mass_kg: 34000 force_n: 2540 }
+        scheduler { speed_kph: 60 mass_kg: 34000 force_n: 2540 }
+        scheduler { speed_kph: 70 mass_kg: 34000 force_n: 3168 }
+        scheduler { speed_kph: 80 mass_kg: 34000 force_n: 3801 }
+        scheduler { speed_kph: 10 mass_kg: 49000 force_n: 3200 }
+        scheduler { speed_kph: 50 mass_kg: 49000 force_n: 3200 }
+        scheduler { speed_kph: 60 mass_kg: 49000 force_n: 3369 }
+        scheduler { speed_kph: 70 mass_kg: 49000 force_n: 3938 }
+        scheduler { speed_kph: 80 mass_kg: 49000 force_n: 5008 }
+        scheduler { speed_kph: 10 mass_kg: 55000 force_n: 3464 }
+        scheduler { speed_kph: 50 mass_kg: 55000 force_n: 3464 }
+        scheduler { speed_kph: 60 mass_kg: 55000 force_n: 3700 }
+        scheduler { speed_kph: 70 mass_kg: 55000 force_n: 4246 }
+        scheduler { speed_kph: 80 mass_kg: 55000 force_n: 5490 }
+      }
+    }
+  }
+
+  task_config: {
+    task_type: STEER_ANGLE_OPTIMIZER
+    steer_angle_optimizer_config: {
+      leadlag_config: {
+        intermediate_state_saturation_level: 3000
+        alpha: 1.0
+        beta: 1.0
+        tau: 0.0
+      }
+      steer_gain_scheduler: {
+        scheduler { speed: 4  ratio: 500 }
+        scheduler { speed: 8  ratio: 350 }
+        scheduler { speed: 12 ratio: 250 }
+        scheduler { speed: 20 ratio: 180 }
+        scheduler { speed: 25 ratio: 120 }
+      }
+      steer_rate_gain_scheduler: {
+        scheduler { speed: 4  ratio: 400 }
+        scheduler { speed: 8  ratio: 350 }
+        scheduler { speed: 12 ratio: 300 }
+        scheduler { speed: 20 ratio: 250 }
+        scheduler { speed: 25 ratio: 200 }
+      }
+    }
+  }
+}

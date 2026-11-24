@@ -10,6 +10,7 @@
 
 namespace deepway {
 namespace control {
+namespace test {
 
 // class TrajectoryANalyzerTest : public ::testing::Test {
 //  public:
@@ -21,7 +22,7 @@ void SetTrajectory(const std::vector<double>& xs, const std::vector<double>& ys,
   for (size_t i = 0; i < xs.size(); ++i) {
     auto* point = adc_trajectory->add_trajectory_point();
     point->mutable_path_point()->set_x(xs[i]);
-    point->mutable_path_point()->set_y(xs[i]);
+    point->mutable_path_point()->set_y(ys[i]);
   }
   adc_trajectory->mutable_header()->set_timestamp_sec(100);
 }
@@ -69,7 +70,8 @@ TEST(TrajectoryAnalyzerTest, Constructor) {
   std::vector<double> ys = {1, 1.1, 1.2, 1.3, 1.4};
   SetTrajectory(xs, ys, &adc_trajectory);
 
-  TrajectoryAnalyzer test(&adc_trajectory);
+  TrajectoryAnalyzer test;
+  test.Update(&adc_trajectory);
   EXPECT_EQ(test.trajectory_points().size(), 5);
 
   int i = 0;
@@ -96,7 +98,8 @@ TEST(TrajectoryAnalyzerTest, QueryMatchedTrajectoryPoint) {
   std::vector<double> ss = {1, 1.1, 1.2, 1.3, 1.8};
   SetTrajectory(xs, ys, ss, &adc_trajectory);
 
-  TrajectoryAnalyzer test(&adc_trajectory);
+  TrajectoryAnalyzer test;
+  test.Update(&adc_trajectory);
   pnc::TrajectoryPoint point = test.QueryMatchedTrajectoryPoint(1.21, 1.21);
   EXPECT_NEAR(point.path_point().x(), 1.21, 1e-3);
   EXPECT_NEAR(point.path_point().y(), 1.21, 1e-3);
@@ -112,7 +115,8 @@ TEST(TrajectoryAnalyzerTest, ToTrajectoryFrame) {
   std::vector<double> ys = {0.0, 0.0, 0.0, 0, 0};
   SetTrajectory(xs, ys, &adc_trajectory);
 
-  TrajectoryAnalyzer trajectory_analyzer(&adc_trajectory);
+  TrajectoryAnalyzer trajectory_analyzer;
+  trajectory_analyzer.Update(&adc_trajectory);
   double x = 2.0;
   double y = 1.0;
   double theta = M_PI / 4.0;
@@ -145,23 +149,25 @@ TEST(TrajectoryAnalyzerTest, QueryNearestPointByAbsoluteTimeInterpolation) {
 
   double current_time = 0 - 2.0;
   adc_trajectory.mutable_header()->set_timestamp_sec(current_time);
-  TrajectoryAnalyzer test(&adc_trajectory);
+  TrajectoryAnalyzer test;
+  test.Update(&adc_trajectory);
 
   double time = 0 - 20.0;
   auto point = test.QueryNearestPointByAbsoluteTime(time);
-  AINFO << "points1: " << point.ShortDebugString();
-  EXPECT_NEAR(point.path_point().x(), 1.0, 1e-6);
+  AINFO << "points1: " << point.second.ShortDebugString();
+  EXPECT_NEAR(point.second.path_point().x(), 1.0, 1e-6);
 
   time = current_time + 50.0;
   point = test.QueryNearestPointByAbsoluteTime(time);
-  AINFO << "points2: " << point.ShortDebugString();
-  EXPECT_NEAR(point.path_point().x(), 1.4, 1e-6);
+  AINFO << "points2: " << point.second.ShortDebugString();
+  EXPECT_NEAR(point.second.path_point().x(), 1.4, 1e-6);
 
   time = current_time + 0.03;
   point = test.QueryNearestPointByAbsoluteTime(time);
-  AINFO << "points3: " << point.ShortDebugString();
-  EXPECT_NEAR(point.path_point().x(), 1.0, 1e-6);
+  AINFO << "points3: " << point.second.ShortDebugString();
+  EXPECT_NEAR(point.second.path_point().x(), 1.03, 1e-6);
 }
 
+}  // namespace test
 }  // namespace control
 }  // namespace deepway
