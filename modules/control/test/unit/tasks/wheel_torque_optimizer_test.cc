@@ -540,6 +540,78 @@ TEST_F(WheelTorqueOptimizerTest, FullStopEnterAndQuitBranches) {
   }
 }
 
+TEST_F(WheelTorqueOptimizerTest, SlopeStopEpbFeedbackAndReleaseBranches) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_wheel_torque_optimizer_config()
+      ->set_enable_slope_compensation(true);
+  cfg.mutable_wheel_torque_optimizer_config()
+      ->set_enable_negative_torque_dec(true);
+  WheelTorqueOptimizer opt(cfg, injector_);
+  ASSERT_TRUE(opt.Init(cfg));
+
+  for (int i = 0; i < 4600; ++i) {
+    double speed = i < 400 ? 0.2 : 0.8;
+    UpdateTruckState(speed, i % 100 < 50 ? -1.0 : 0.2);
+    injector_->set_acceleration(i % 100 < 50 ? -1.0 : 0.2);
+    LocalView lv = MakeLocalView(speed, i % 100 < 50 ? -1.0 : 0.2);
+    lv.trajectory->set_is_replan(i % 200 < 100);
+    lv.trajectory->set_replan_reason(i % 200 < 100 ? "lane_break" : "");
+    lv.trajectory->mutable_vehicle_body_control()->set_epb_request(
+        i % 300 < 240 ? pnc::EpbRequest::APPLY
+                      : pnc::EpbRequest::RELEASE);
+    lv.chassis_info->mutable_brake_info()->set_epb_status(
+        i % 180 < 90 ? pnc::BrakeInfo::APPLIED
+                     : pnc::BrakeInfo::RELEASED);
+    lv.chassis_info->mutable_vehicle_body_info()
+        ->set_hnp_work_status(pnc::HNPStatus::HNP_CONTROL);
+    lv.chassis_info->mutable_gear_info()->set_gearbox_actual(
+        i % 300 < 200 ? pnc::GEAR_D : pnc::GEAR_N);
+    lv.localization->mutable_eular_angles()->set_y(
+        i % 2 == 0 ? 0.04 : -0.04);
+    lv.trajectory->mutable_trajectory_point(
+        lv.trajectory->trajectory_point_size() - 1)
+        ->set_v(i % 100 < 50 ? 0.0 : 0.2);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, LeaderStoppedAndSlopeCompensationBranches) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_wheel_torque_optimizer_config()
+      ->set_enable_slope_compensation(true);
+  cfg.mutable_wheel_torque_optimizer_config()
+      ->set_enable_pitch_angle_filter(true);
+  WheelTorqueOptimizer opt(cfg, injector_);
+  ASSERT_TRUE(opt.Init(cfg));
+
+  for (double bumper : {1.2, 3.0, 5.0, 6.5, 8.0}) {
+    for (double speed_difference : {-4.0, -1.0, 0.0, 2.0}) {
+      for (double pitch : {-0.04, 0.0, 0.04}) {
+        UpdateTruckState(2.0, -1.0);
+        injector_->set_acceleration(-1.0);
+        LocalView lv = MakeLocalView(2.0, -1.0);
+        lv.trajectory->mutable_scenario_status()->set_scenario_type(
+            pnc::ScenarioType::LANE_FOLLOW);
+        auto* join =
+            lv.trajectory->mutable_platooning_status()
+                ->mutable_join_platoon_status();
+        join->set_front_bumper_distance(bumper);
+        join->set_speed_difference(speed_difference);
+        lv.localization->mutable_eular_angles()->set_y(pitch);
+        lv.trajectory->mutable_trajectory_point(49)->set_a(-1.0);
+        lv.trajectory->mutable_trajectory_point(49)->set_v(0.2);
+        for (int i = 0; i < 12; ++i) {
+          ControlCommand cmd;
+          EXPECT_TRUE(opt.Execute(lv, &cmd));
+          EXPECT_TRUE(std::isfinite(cmd.decelerate()));
+        }
+      }
+    }
+  }
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway

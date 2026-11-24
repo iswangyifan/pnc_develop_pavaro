@@ -376,6 +376,55 @@ TEST_F(MassIdentificationTest, QueueSlowEstimatorBranches) {
   }
 }
 
+TEST_F(MassIdentificationTest, MethodThreeResistanceAndMassBranches) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mass_identification_config()
+      ->set_enable_mass_identification_task(true);
+  MassIdentification task(cfg, injector_);
+  ASSERT_TRUE(task.Init(cfg));
+
+  for (int i = 0; i < 1000; ++i) {
+    double speed =
+        i % 3 == 0 ? 5.0 : (i % 3 == 1 ? 10.0 : 15.0);
+    double accel =
+        i % 20 < 10 ? 0.25 : (i % 20 < 15 ? 0.8 : 1.2);
+    ControlTestEnv::SetSimTime(300.0 + i * 0.02);
+    UpdateTruckState(speed, accel);
+    LocalView lv = MakeLocalView(speed, accel);
+    lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(
+        i % 5 == 0 ? 25000.0 : 12000.0);
+    lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(
+        i % 10 == 0 ? 0.02 : 0.0);
+    lv.localization->mutable_eular_angles()->set_y(
+        i % 30 == 0 ? 0.01 : 0.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(task.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(cmd.vehicle_mass()));
+  }
+}
+
+TEST_F(MassIdentificationTest, LongQueueEvictionAndReset) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mass_identification_config()
+      ->set_enable_mass_identification_task(true);
+  MassIdentification task(cfg, injector_);
+  ASSERT_TRUE(task.Init(cfg));
+
+  for (int i = 0; i < 1200; ++i) {
+    double speed = i < 400 ? 2.0 : (i < 800 ? 12.0 : 18.0);
+    double accel = i % 50 < 25 ? 0.25 : 0.55;
+    ControlTestEnv::SetSimTime(400.0 + i * 0.02);
+    UpdateTruckState(speed, accel);
+    LocalView lv = MakeLocalView(speed, accel);
+    lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(
+        i % 4 == 0 ? 30000.0 : 10000.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(task.Execute(lv, &cmd));
+  }
+  task.Reset();
+  EXPECT_GT(injector_->vehicle_mass(), 0.0);
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway

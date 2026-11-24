@@ -345,6 +345,32 @@ TEST_F(LonControllerTest, ExecuteStationErrorBranches) {
   }
 }
 
+TEST_F(LonControllerTest, NegativePreviewWindowReturnsFalse) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_lon_controller_config()->set_preview_window(-1);
+  LonController ctrl(cfg, injector_);
+  ASSERT_TRUE(ctrl.Init(cfg));
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv = MakeLocalView(10.0, 0.0);
+  ControlCommand cmd;
+  EXPECT_FALSE(ctrl.Execute(lv, &cmd));
+}
+
+TEST_F(LonControllerTest, PositiveAndNegativeStationErrorAsymmetry) {
+  LonController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+  for (double station_s : {0.0, 0.5, 1.5, -0.5, -1.5}) {
+    ControlTestEnv::SetSimTime(50.0 + std::fabs(station_s));
+    UpdateTruckState(12.0, station_s);
+    LocalView lv = MakeLocalView(12.0, station_s);
+    lv.trajectory->mutable_scenario_status()->set_scenario_type(
+        pnc::ScenarioType::LANE_FOLLOW);
+    ControlCommand cmd;
+    EXPECT_TRUE(ctrl.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(injector_->acceleration()));
+  }
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway
