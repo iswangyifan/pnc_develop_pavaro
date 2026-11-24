@@ -442,10 +442,13 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
           grade_params, obstacle, ego, frame->input_snapshot(), ego_path,
           root_config.ego_region_map);
-      const RiskSeverity severity =
+      RiskSeverity severity =
           classified_alarm::GradeTtcAndDecelProximity(
               obstacle, ego, ego_front_offset_m, severity_grade,
               opening.exempt);
+      if (!config.upgrade_enabled) {
+        severity = RiskSeverity::WARNING;
+      }
       const bool confirmed =
           confirmation_.Observe(obstacle.id, required_frames);
       if (confirmed && classified_alarm::BetterCollisionCandidate(

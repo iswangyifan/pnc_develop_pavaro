@@ -22,7 +22,8 @@ namespace safety_guardian {
 // side-body collision TTC or body gap; longitudinally departing targets, and
 // targets whose rear has not passed the IMM rear bumper (tractor rear, or full
 // ego rear when the planning path has a lateral shift), stay at WARNING.
-// Cut-out reuses side_squeeze.cutout_* to tighten gap-IMM (coll IMM unchanged).
+// Cut-out reuses side_squeeze.cutout_* to tighten gap-IMM and require the same
+// confirm gap for coll IMM.
 class SideVruAlarmTask : public Task {
  public:
   explicit SideVruAlarmTask(const std::shared_ptr<DependencyInjector>& injector);

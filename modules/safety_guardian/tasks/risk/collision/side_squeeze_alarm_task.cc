@@ -489,7 +489,7 @@ bool SideCollImminentOk(bool left_side, bool allow_motion_paths,
                         const SideSqueezeAlarmConfig& config) {
   const bool body_coll = left_side ? HasLeftBodyCollision(obstacle)
                                    : HasRightBodyCollision(obstacle);
-  // behind_imm_rear=true → still aft of IMM rear bumper → no Path E IMM.
+  // behind_imm_rear=true → obstacle front still aft of IMM rear bumper → no Path E IMM.
   if (!(allow_motion_paths && !behind_imm_rear && side_coll_confirmed &&
         body_coll && SideCollBandOk(left_side, obstacle) &&
         std::isfinite(gap_m) && gap_m < config.fit_closing_max_gap_m)) {
@@ -509,7 +509,7 @@ RiskSeverity GradeSideSqueeze(const SideSqueezeMetrics& m,
                               bool allow_motion_paths, bool cutout_scenario,
                               double ego_speed_mps, double body_gap_m,
                               double corridor_gap_m, double* gap_for_ledger) {
-  // Path E / D IMM: behind_imm_rear=true means obstacle rear still aft of the
+  // Path E / D IMM: behind_imm_rear=true means obstacle front still aft of the
   // IMM rear bumper (tractor rear by default, or full ego rear incl. trailer
   // when the planning path has a lateral shift) and front has not cleared ego
   // front → suppress IMM. Path E ContourGap confirm: always in cut-out; also
@@ -817,7 +817,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   const EgoState& ego = frame->ego_model().State();
-  // Path E / D-IMM rear gate: obstacle rear must pass IMM rear bumper (tractor
+  // Path E / D-IMM rear gate: obstacle front must pass IMM rear bumper (tractor
   // rear by default; full ego rear incl. trailer when InferPathLaneChangeSide
   // reports path lateral shift). ContourGap / lon-depart / A-B still use
   // trailer-expanded ego_rear_x.
@@ -926,9 +926,10 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
     const bool past_ego_front = has_lon_extent && obstacle_front_x > ego_front_x;
     // behind_imm_rear=true → suppress Path D/E IMM (same polarity as side VRU).
-    // Skip suppress when obstacle front already cleared ego front.
+    // Allow once the obstacle front has passed the IMM rear bumper. Skip
+    // suppress when that front has already cleared the ego front.
     const bool behind_imm_rear =
-        !(has_lon_extent && obstacle_rear_x > imm_rear_x + kEps) &&
+        !(has_lon_extent && obstacle_front_x > imm_rear_x + kEps) &&
         !past_ego_front;
     const bool cutout_scenario = classified_alarm::ResolveCutoutScenario(
         has_lon_extent, ego_front_x, obstacle_rear_x, obstacle_front_x,

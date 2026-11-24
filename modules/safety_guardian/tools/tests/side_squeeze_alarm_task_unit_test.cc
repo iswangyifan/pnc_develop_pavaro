@@ -894,8 +894,8 @@ void TestSideCollisionRearBumperGate() {
       auto obstacle = MakeObstacle(593, true, false);
       obstacle.region.ego_left_area = true;
       obstacle.length = 4.0;
-      // Center so obstacle rear = tractor_rear + delta (behind_imm_rear uses rear).
-      obstacle.x = tractor_rear_x + delta + 2.0;
+      // Center so obstacle front = tractor_rear + delta (behind_imm_rear uses front).
+      obstacle.x = tractor_rear_x + delta - 2.0;
       obstacle.collision_info.evaluated = true;
       obstacle.collision_info.has_collision = true;
       obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
@@ -907,12 +907,12 @@ void TestSideCollisionRearBumperGate() {
           RiskSeverityPriority(evidence->severity) >=
               RiskSeverityPriority(RiskSeverity::IMMINENT);
       ExpectTrue(upgraded == (delta > 0.0),
-                 "side collision IMM requires rear past tractor rear");
+                 "side collision IMM requires front past tractor rear");
     }
   }
 }
 
-// Rear still aft of IMM rear, but obstacle front already past ego front → IMM.
+// Front still aft of IMM rear, but obstacle front already past ego front → IMM.
 void TestSideCollisionPastEgoFrontSkipsBehindImmRear() {
   auto config = MakeConfig();
   SideSqueezeAlarmTask task(MakeInjector(config));
@@ -1029,7 +1029,7 @@ void TestTrailerFlankPathLateralShiftAllowsImminent() {
 
   const double obs_w = 2.0;
   const double obs_l = 4.0;
-  // Ego rearmost with trailer ≈ -9.5; behind_imm_rear=false needs obstacle rear past it.
+  // Ego rearmost with trailer ≈ -9.5; behind_imm_rear=false needs obstacle front past it.
   const double obstacle_rear_x = -9.4;
   const double contour_gap_m = 0.30;
   auto obstacle = MakeObstacle(17789, true, false);
@@ -1052,7 +1052,7 @@ void TestTrailerFlankPathLateralShiftAllowsImminent() {
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
-             "path lateral shift reopens IMM when rear past ego rearmost");
+             "path lateral shift reopens IMM when front past ego rearmost");
 }
 
 void TestGapUpgradeWithoutClosingSpeed() {
@@ -1080,7 +1080,7 @@ void TestOccupancyNeedsLongitudinalOverlap() {
     Frame frame = MakeFrame();
     auto obstacle = MakeObstacle(591, true, false);
     obstacle.length = 4.0;
-    // Alongside: rear past tractor rear (behind_imm_rear=false). Behind: whole body
+    // Alongside: front past tractor rear (behind_imm_rear=false). Behind: whole body
     // aft of IMM rear bumper.
     obstacle.x =
         behind ? -config.ego_geometry.ego_rear_offset_m - 3.0 : 2.0;
@@ -1401,7 +1401,7 @@ void TestCutoutExitHoldKeepsTightenThenExpires() {
              "armed cutout D-IMM demotes ContourGap 0.44");
 
   // Break cut-out lon overlap (front just behind ego front) but keep body
-  // overlap and behind_imm_rear=false (obstacle rear past tractor rear) so ContourGap
+  // overlap and behind_imm_rear=false (obstacle front past tractor rear) so ContourGap
   // in (0.3, 0.5] can raise D-IMM after hold expires.
   WorldModelObstacle exited = armed;
   const double ego_front = config.ego_geometry.ego_front_offset_m;

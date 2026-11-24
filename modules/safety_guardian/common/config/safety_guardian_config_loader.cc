@@ -2140,6 +2140,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.front_vru_collision.enabled") {
     return ApplyBool(key, value, &front_vru.enabled, line_num, error_message);
   }
+  if (key == "classified_risk.front_vru_collision.upgrade_enabled") {
+    return ApplyBool(key, value, &front_vru.upgrade_enabled, line_num,
+                     error_message);
+  }
   if (key == "classified_risk.front_vru_collision.min_ego_speed_mps") {
     return ApplyDouble(key, value, &front_vru.min_ego_speed_mps, line_num,
                        error_message);
@@ -2394,6 +2398,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.side_vru.imminent_gap_m") {
     return ApplyDouble(key, value, &side_vru.imminent_gap_m, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.side_vru.imminent_gap_max_lat_departing_mps") {
+    return ApplyDouble(key, value,
+                       &side_vru.imminent_gap_max_lat_departing_mps, line_num,
                        error_message);
   }
   if (key == "classified_risk.side_vru.imminent_ttc_coll_sec") {
