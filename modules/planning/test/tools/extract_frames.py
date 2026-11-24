@@ -40,15 +40,6 @@ PLANNING_TOPICS = (
     "/pnc/safety_guardian",
     "/perception/nn/tan",
 )
-CONTROL_TOPICS = (
-    "/pnc/planning",
-    "/localization/output",
-    "/data_interface/chassis/chassis_info",
-    "/data_interface/chassis/vehicle_body",
-    "/perception/em/inner/lidar_trailer_detection",
-    "/pnc/safety_control",
-    "/pnc/safety_guardian",
-)
 THIN_TOPICS = (
     "/localization/output",
     "/v2v/localization/output",
@@ -60,15 +51,6 @@ THIN_TOPICS = (
 SLIM_FIELDS = {
     "/pnc/control": {"": "scalars", "common_header": "all"},  # ControlConversion
     "/pnc/safety_guardian": {"common_header": "all", "control": "scalars"},
-    "/pnc/planning": {
-        "": "scalars",
-        "common_header": "all",
-        "estop": "all",
-        "vehicle_body_control": "all",
-        "scenario_status": "all",
-        "platooning_status": "all",
-        "trajectory_point": "all",
-    },
 }
 TICK_NS = 100_000_000
 MAGIC = b"PLNREC1\n"
@@ -210,24 +192,9 @@ class Slimmer:
             return data
         src, dst = cls.FromString(data), cls()
         for sub, mode in SLIM_FIELDS[topic].items():
-            if sub and sub not in src.DESCRIPTOR.fields_by_name:
-                continue
             s = getattr(src, sub) if sub else src
             d = getattr(dst, sub) if sub else dst
-            sub_field = src.DESCRIPTOR.fields_by_name.get(sub) if sub else None
-            is_repeated = False
-            if sub_field is not None:
-                if hasattr(sub_field, "is_repeated"):
-                    is_repeated = sub_field.is_repeated
-                else:
-                    is_repeated = sub_field.label == sub_field.LABEL_REPEATED
-            if is_repeated:
-                if mode == "all":
-                    d = getattr(dst, sub)
-                    for item in s:
-                        d.add().CopyFrom(item)
-                continue
-            if sub_field is not None and sub_field.message_type is not None and not src.HasField(sub):
+            if sub and not src.HasField(sub):
                 continue
             if mode == "all":
                 d.CopyFrom(s)
@@ -254,11 +221,11 @@ def parse_start(text, path):
     return int(at.timestamp() * 1e9)
 
 
-def extract(path, start_ns, end_ns, topics):
+def extract(path, start_ns, end_ns):
     initial, window = {}, []
     reader = BagReader(path)
     for topic, t, data in reader.messages():
-        if topic not in topics:
+        if topic not in PLANNING_TOPICS:
             continue
         if t < start_ns:
             initial[topic] = (topic, t, data)
@@ -298,12 +265,10 @@ def main():
     ap.add_argument("--start", required=True)
     ap.add_argument("--duration", type=float, required=True)
     ap.add_argument("-o", "--out", required=True)
-    ap.add_argument("--mode", choices=("planning", "control"), default="planning")
     args = ap.parse_args()
     start_ns = parse_start(args.start, args.bag)
     end_ns = start_ns + int(args.duration * 1e9)
-    topics = CONTROL_TOPICS if args.mode == "control" else tuple(PLANNING_TOPICS)
-    records = extract(args.bag, start_ns, end_ns, topics)
+    records = extract(args.bag, start_ns, end_ns)
     write(args.out, start_ns, end_ns, records)
     counts = {}
     for topic, _, data in records:
