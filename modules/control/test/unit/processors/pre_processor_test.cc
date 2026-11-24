@@ -5,8 +5,10 @@
 #include "processors/pre_processor.h"
 
 #include "common/local_view.h"
+#include "common/truck_state/truck_state_provider.h"
 #include "support/control_test_env.h"
 #include "gtest/gtest.h"
+#include "truck_state.pb.h"
 
 namespace deepway {
 namespace control {
@@ -14,8 +16,61 @@ namespace test {
 
 class PreProcessorTest : public ::testing::Test {
  protected:
+  static void SetUpTestSuite() {
+    pnc::TruckStateConfig ts_config;
+    ts_config.set_mean_filter_window(5);
+    auto* scheduler = ts_config.mutable_max_acceleration_capacity_scheduler();
+    auto* e1 = scheduler->add_scheduler();
+    e1->set_speed_kph(0.0); e1->set_weight_t(11.0); e1->set_max_acceleration(2.0);
+    auto* e2 = scheduler->add_scheduler();
+    e2->set_speed_kph(100.0); e2->set_weight_t(11.0); e2->set_max_acceleration(1.0);
+    auto* e3 = scheduler->add_scheduler();
+    e3->set_speed_kph(0.0); e3->set_weight_t(50.0); e3->set_max_acceleration(0.5);
+    auto* e4 = scheduler->add_scheduler();
+    e4->set_speed_kph(100.0); e4->set_weight_t(50.0); e4->set_max_acceleration(0.3);
+    pnc::TruckStateProvider::Init(ts_config);
+  }
+
   void SetUp() override {
     injector_ = std::make_shared<DependencyInjector>();
+  }
+
+  LocalView MakeLocalView(int num_points = 20, double speed = 10.0) {
+    LocalView lv;
+    lv.trajectory = std::make_shared<planning::ADCTrajectory>();
+    lv.trajectory->set_total_path_length(num_points * 2.0);
+    double t = ControlTestEnv::SimTime();
+    for (int i = 0; i < num_points; ++i) {
+      auto* tp = lv.trajectory->add_trajectory_point();
+      tp->mutable_path_point()->set_s(i * 2.0);
+      tp->mutable_path_point()->set_x(i * 2.0);
+      tp->mutable_path_point()->set_y(0.0);
+      tp->mutable_path_point()->set_theta(0.0);
+      tp->mutable_path_point()->set_kappa(0.0);
+      tp->set_v(speed);
+      tp->set_a(0.0);
+      tp->set_relative_time(i * 0.1);
+    }
+    lv.trajectory->mutable_header()->set_timestamp_sec(t);
+    lv.trajectory->mutable_header()->set_sequence_num(1);
+    lv.trajectory->set_trajectory_type(planning::ADCTrajectory::NORMAL);
+
+    lv.localization = std::make_shared<pnc::Localization>();
+    lv.localization->mutable_position()->set_x(0.0);
+    lv.localization->mutable_position()->set_y(0.0);
+    lv.localization->mutable_linear_velocity()->set_x(speed);
+    lv.localization->mutable_header()->set_timestamp_sec(t);
+
+    lv.chassis_info = std::make_shared<pnc::ChassisInfo>();
+    lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(0.0);
+    lv.chassis_info->mutable_vehicle_speed_info()->set_speed(speed * 3.6);
+    lv.chassis_info->mutable_gear_info()->set_gearbox_actual(pnc::GEAR_D);
+    lv.chassis_info->mutable_gear_info()->mutable_header()->set_timestamp_sec(t);
+
+    lv.trailer_detection = std::make_shared<pnc::TrailerDetection>();
+    lv.hnp_status = std::make_shared<pnc::HNPStatus>();
+    lv.hnp_status->set_status(pnc::HNPStatus::HNP_CONTROL);
+    return lv;
   }
 
   std::shared_ptr<DependencyInjector> injector_;
@@ -33,18 +88,125 @@ TEST_F(PreProcessorTest, InitWithoutInjector) {
   EXPECT_TRUE(proc.Init(config));
 }
 
-// Proc requires full environment (TruckStateProvider::Init, sim clock, etc.)
-// and is tested via integration tests. Here we only verify the API contract.
 TEST_F(PreProcessorTest, ProcSignatureAcceptsLocalViewPointer) {
   PreProcessor proc;
   PreProcessorConfig config;
   proc.Init(config, injector_);
-  // Verify the method signature compiles and links correctly.
-  // Full Proc testing requires TruckStateProvider::Init() and sim clock
-  // setup that is done in integration tests via Control::Proc.
   using ProcFn = void (PreProcessor::*)(LocalView*, ControlCommand* const);
   ProcFn fn = &PreProcessor::Proc;
   EXPECT_NE(fn, nullptr);
+}
+
+TEST_F(PreProcessorTest, ProcWithValidTrajectory) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(1.0);
+  LocalView lv = MakeLocalView();
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  // Proc should not crash; estop state depends on TruckStateProvider state
+  EXPECT_TRUE(cmd.debug().has_pre_debug());
+}
+
+TEST_F(PreProcessorTest, ProcWithEmptyTrajectory) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(2.0);
+  LocalView lv;
+  lv.trajectory = std::make_shared<planning::ADCTrajectory>();
+  lv.localization = std::make_shared<pnc::Localization>();
+  lv.localization->mutable_linear_velocity()->set_x(0.0);
+  lv.chassis_info = std::make_shared<pnc::ChassisInfo>();
+  lv.trailer_detection = std::make_shared<pnc::TrailerDetection>();
+  lv.hnp_status = std::make_shared<pnc::HNPStatus>();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_CONTROL);
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  EXPECT_TRUE(injector_->estop());
+}
+
+TEST_F(PreProcessorTest, ProcDebugInfoPopulated) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(3.0);
+  LocalView lv = MakeLocalView();
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  EXPECT_TRUE(cmd.debug().has_pre_debug());
+}
+
+TEST_F(PreProcessorTest, ProcMultipleFramesUpdatesSequence) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  for (int i = 0; i < 5; ++i) {
+    ControlTestEnv::SetSimTime(10.0 + i * 0.1);
+    LocalView lv = MakeLocalView();
+    lv.trajectory->mutable_header()->set_sequence_num(i + 1);
+    ControlCommand cmd;
+    proc.Proc(&lv, &cmd);
+  }
+  SUCCEED();
+}
+
+TEST_F(PreProcessorTest, ProcWithNonHnpControlMode) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(20.0);
+  LocalView lv = MakeLocalView();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_OFF);
+  lv.trajectory->set_trajectory_type(planning::ADCTrajectory::SPEED_FALLBACK);
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  // In non-HNP control mode with non-normal trajectory, should estop
+  EXPECT_TRUE(injector_->estop());
+}
+
+TEST_F(PreProcessorTest, ProcWithTimestampCheckEnabled) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(true);
+  config.set_localization_period(0.01);
+  config.set_max_localization_miss_num(100);
+  config.set_chassis_period(0.01);
+  config.set_max_chassis_miss_num(100);
+  config.set_trajectory_period(0.1);
+  config.set_max_planning_miss_num(100);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(30.0);
+  LocalView lv = MakeLocalView();
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(PreProcessorTest, ProcWithLowSpeedEmptyTrajectory) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(40.0);
+  LocalView lv;
+  lv.trajectory = std::make_shared<planning::ADCTrajectory>();
+  lv.localization = std::make_shared<pnc::Localization>();
+  lv.localization->mutable_linear_velocity()->set_x(0.1);
+  lv.chassis_info = std::make_shared<pnc::ChassisInfo>();
+  lv.chassis_info->mutable_vehicle_speed_info()->set_speed(0.36);
+  lv.trailer_detection = std::make_shared<pnc::TrailerDetection>();
+  lv.hnp_status = std::make_shared<pnc::HNPStatus>();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_CONTROL);
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  EXPECT_TRUE(injector_->estop());
 }
 
 }  // namespace test

@@ -78,6 +78,55 @@ TEST_F(SteeringOffsetEstimatorTest, MultipleUpdatesRemainStable) {
   EXPECT_LE(std::fabs(estimator_->SteeringOffset()), 0.01);
 }
 
+TEST_F(SteeringOffsetEstimatorTest, HighSpeedUpdateConverges) {
+  estimator_->Init();
+  auto loc = std::make_shared<pnc::Localization>();
+  loc->mutable_linear_velocity()->set_x(25.0);
+  loc->mutable_angular_velocity()->set_z(0.0);
+  for (int i = 0; i < 200; ++i) {
+    loc->mutable_angular_velocity()->set_z(0.002);
+    estimator_->UpdateSteeringOffset(loc, 0.01);
+  }
+  EXPECT_TRUE(std::isfinite(estimator_->SteeringOffset()));
+  EXPECT_LE(std::fabs(estimator_->SteeringOffset()), 0.01);
+}
+
+TEST_F(SteeringOffsetEstimatorTest, LowSpeedUpdateDoesNotUpdateOffset) {
+  estimator_->Init();
+  auto loc = std::make_shared<pnc::Localization>();
+  loc->mutable_linear_velocity()->set_x(1.0);  // Below threshold
+  loc->mutable_angular_velocity()->set_z(0.05);
+  for (int i = 0; i < 200; ++i) {
+    estimator_->UpdateSteeringOffset(loc, 0.05);
+  }
+  EXPECT_NEAR(estimator_->SteeringOffset(), 0.0, 1e-6);
+}
+
+TEST_F(SteeringOffsetEstimatorTest, DifferentParametersProduceEstimator) {
+  SteeringOffsetEstimator est(200, 20.0, 0.05, 0.02);
+  EXPECT_TRUE(est.Init());
+  EXPECT_DOUBLE_EQ(est.SteeringOffset(), 0.0);
+}
+
+TEST_F(SteeringOffsetEstimatorTest, UpdateSteeringOffsetTwoWithDifferentInputs) {
+  estimator_->Init();
+  // Test with various speed and steering combinations
+  for (int i = 0; i < 10; ++i) {
+    LocalView lv;
+    lv.trajectory = std::make_shared<planning::ADCTrajectory>();
+    lv.localization = std::make_shared<pnc::Localization>();
+    lv.localization->mutable_linear_velocity()->set_x(15.0 + i);
+    lv.chassis_info = std::make_shared<pnc::ChassisInfo>();
+    lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(0.1 * i);
+    lv.chassis_info->mutable_vehicle_speed_info()->set_speed((15.0 + i) * 3.6);
+    ControlCommand cmd;
+    cmd.mutable_debug()->mutable_mpc_sl_debug()
+        ->mutable_matched_position_point()->mutable_path_point()->set_kappa(0.001 * i);
+    double offset = estimator_->UpdateSteeringOffsetTwo(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(offset));
+  }
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway

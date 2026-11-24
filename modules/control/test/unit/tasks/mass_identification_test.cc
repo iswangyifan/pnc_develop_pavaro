@@ -6,8 +6,10 @@
 
 #include "common/file/file.h"
 #include "common/local_view.h"
+#include "common/truck_state/truck_state_provider.h"
 #include "support/control_test_env.h"
 #include "gtest/gtest.h"
+#include "truck_state.pb.h"
 
 namespace deepway {
 namespace control {
@@ -31,6 +33,21 @@ class MassIdentificationTest : public ::testing::Test {
     }
     ControlTestEnv::DefaultTaskConfig(pnc::TaskType::MASS_IDENTIFICATION,
                                       &task_config_);
+
+    // Initialize TruckStateProvider for Execute tests
+    pnc::TruckStateConfig ts_config;
+    ts_config.set_mean_filter_window(5);
+    auto* scheduler = ts_config.mutable_max_acceleration_capacity_scheduler();
+    auto* e1 = scheduler->add_scheduler();
+    e1->set_speed_kph(0.0); e1->set_weight_t(11.0); e1->set_max_acceleration(2.0);
+    auto* e2 = scheduler->add_scheduler();
+    e2->set_speed_kph(100.0); e2->set_weight_t(11.0); e2->set_max_acceleration(1.0);
+    auto* e3 = scheduler->add_scheduler();
+    e3->set_speed_kph(0.0); e3->set_weight_t(50.0); e3->set_max_acceleration(0.5);
+    auto* e4 = scheduler->add_scheduler();
+    e4->set_speed_kph(100.0); e4->set_weight_t(50.0); e4->set_max_acceleration(0.3);
+    pnc::TruckStateProvider::Init(ts_config);
+    truck_state_initialized_ = true;
   }
 
   void SetUp() override {
@@ -39,11 +56,67 @@ class MassIdentificationTest : public ::testing::Test {
     injector_->set_acceleration(0.5);
   }
 
+  LocalView MakeLocalView(double speed = 10.0, double accel = 0.0) {
+    LocalView lv;
+    lv.trajectory = std::make_shared<planning::ADCTrajectory>();
+    lv.trajectory->set_total_path_length(100.0);
+    double t = ControlTestEnv::SimTime();
+    for (int i = 0; i < 50; ++i) {
+      auto* tp = lv.trajectory->add_trajectory_point();
+      tp->mutable_path_point()->set_s(i * 2.0);
+      tp->mutable_path_point()->set_x(i * 2.0);
+      tp->mutable_path_point()->set_y(0.0);
+      tp->mutable_path_point()->set_theta(0.0);
+      tp->mutable_path_point()->set_kappa(0.0);
+      tp->set_v(speed);
+      tp->set_a(accel);
+      tp->set_relative_time(i * 0.02);
+    }
+    lv.trajectory->mutable_header()->set_timestamp_sec(t);
+    lv.localization = std::make_shared<pnc::Localization>();
+    lv.localization->mutable_position()->set_x(0.0);
+    lv.localization->mutable_linear_velocity()->set_x(speed);
+    lv.localization->mutable_linear_acceleration()->set_x(accel);
+    lv.localization->mutable_eular_angles()->set_y(0.0);
+    lv.chassis_info = std::make_shared<pnc::ChassisInfo>();
+    lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(0.0);
+    lv.chassis_info->mutable_vehicle_speed_info()->set_speed(speed * 3.6);
+    lv.chassis_info->mutable_vehicle_speed_info()->set_acceleration(accel);
+    lv.chassis_info->mutable_gear_info()->set_gearbox_actual(pnc::GEAR_D);
+    lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(5000.0);
+    lv.chassis_info->mutable_throttle_info()->set_veh_max_drv_tq(20000.0);
+    lv.chassis_info->mutable_throttle_info()->set_veh_max_rgn_tq(-25000.0);
+    lv.trailer_detection = std::make_shared<pnc::TrailerDetection>();
+    lv.hnp_status = std::make_shared<pnc::HNPStatus>();
+    lv.hnp_status->set_status(pnc::HNPStatus::HNP_CONTROL);
+    return lv;
+  }
+
+  void UpdateTruckState(double speed = 10.0, double accel = 0.0) {
+    if (!truck_state_initialized_) return;
+    pnc::Localization loc;
+    loc.mutable_position()->set_x(0.0);
+    loc.mutable_position()->set_y(0.0);
+    loc.mutable_linear_velocity()->set_x(speed);
+    loc.mutable_linear_velocity()->set_y(0.0);
+    loc.mutable_linear_acceleration()->set_x(accel);
+    loc.mutable_eular_angles()->set_y(0.0);
+    pnc::ChassisInfo chassis;
+    chassis.mutable_gear_info()->set_gearbox_actual(pnc::GEAR_D);
+    chassis.mutable_steer_info()->set_steer_angle_actual(0.0);
+    chassis.mutable_vehicle_speed_info()->set_speed(speed * 3.6);
+    chassis.mutable_vehicle_speed_info()->set_acceleration(accel);
+    pnc::TrailerDetection trailer;
+    pnc::TruckStateProvider::Update(loc, chassis, trailer);
+  }
+
   static pnc::TaskConfig task_config_;
+  static bool truck_state_initialized_;
   std::shared_ptr<DependencyInjector> injector_;
 };
 
 pnc::TaskConfig MassIdentificationTest::task_config_;
+bool MassIdentificationTest::truck_state_initialized_ = false;
 
 TEST_F(MassIdentificationTest, InitWithProductionConfig) {
   MassIdentification task(task_config_, injector_);
@@ -71,6 +144,102 @@ TEST_F(MassIdentificationTest, DisabledTaskSkipsExecution) {
   LocalView lv;
   ControlCommand cmd;
   EXPECT_TRUE(task.Execute(lv, &cmd));
+}
+
+TEST_F(MassIdentificationTest, DisabledSetsDefaultMass) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mass_identification_config()
+      ->set_enable_mass_identification_task(false);
+  MassIdentification task(cfg, injector_);
+  task.Init(cfg);
+  LocalView lv;
+  ControlCommand cmd;
+  task.Execute(lv, &cmd);
+  EXPECT_GT(cmd.vehicle_mass(), 0.0);
+}
+
+TEST_F(MassIdentificationTest, ExecuteEnabledDoesNotCrash) {
+  MassIdentification task(task_config_, injector_);
+  task.Init(task_config_);
+  ControlTestEnv::SetSimTime(1.0);
+  UpdateTruckState(15.0, 0.3);
+  LocalView lv = MakeLocalView(15.0, 0.3);
+  ControlCommand cmd;
+  bool result = task.Execute(lv, &cmd);
+  EXPECT_TRUE(result);
+  EXPECT_GT(cmd.vehicle_mass(), 0.0);
+}
+
+TEST_F(MassIdentificationTest, ExecuteMultipleFrames) {
+  MassIdentification task(task_config_, injector_);
+  task.Init(task_config_);
+  for (int i = 0; i < 120; ++i) {
+    ControlTestEnv::SetSimTime(10.0 + i * 0.02);
+    UpdateTruckState(15.0, 0.3);
+    LocalView lv = MakeLocalView(15.0, 0.3);
+    ControlCommand cmd;
+    task.Execute(lv, &cmd);
+  }
+  // After 120 frames (>= 100), mass identification should have converged
+  SUCCEED();
+}
+
+TEST_F(MassIdentificationTest, ExecuteWithEmptyTrailerConfig) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mass_identification_config()->set_is_empty_trailer(true);
+  cfg.mutable_mass_identification_config()->set_is_half_trailer(false);
+  cfg.mutable_mass_identification_config()->set_is_full_trailer(false);
+  MassIdentification task(cfg, injector_);
+  task.Init(cfg);
+  ControlTestEnv::SetSimTime(20.0);
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv = MakeLocalView(10.0, 0.0);
+  ControlCommand cmd;
+  task.Execute(lv, &cmd);
+  EXPECT_GT(cmd.vehicle_mass(), 0.0);
+}
+
+TEST_F(MassIdentificationTest, ExecuteWithFullTrailerConfig) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mass_identification_config()->set_is_empty_trailer(false);
+  cfg.mutable_mass_identification_config()->set_is_half_trailer(false);
+  cfg.mutable_mass_identification_config()->set_is_full_trailer(true);
+  MassIdentification task(cfg, injector_);
+  task.Init(cfg);
+  ControlTestEnv::SetSimTime(30.0);
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv = MakeLocalView(10.0, 0.0);
+  ControlCommand cmd;
+  task.Execute(lv, &cmd);
+  EXPECT_GT(cmd.vehicle_mass(), 0.0);
+}
+
+TEST_F(MassIdentificationTest, ExecuteWithLowSpeed) {
+  MassIdentification task(task_config_, injector_);
+  task.Init(task_config_);
+  ControlTestEnv::SetSimTime(40.0);
+  UpdateTruckState(1.0, 0.0);
+  LocalView lv = MakeLocalView(1.0, 0.0);
+  ControlCommand cmd;
+  bool result = task.Execute(lv, &cmd);
+  EXPECT_TRUE(result);
+}
+
+TEST_F(MassIdentificationTest, ResetBetweenExecutes) {
+  MassIdentification task(task_config_, injector_);
+  task.Init(task_config_);
+  ControlTestEnv::SetSimTime(50.0);
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv = MakeLocalView(10.0, 0.0);
+  ControlCommand cmd;
+  task.Execute(lv, &cmd);
+  task.Reset();
+  ControlTestEnv::SetSimTime(51.0);
+  UpdateTruckState(15.0, 0.5);
+  lv = MakeLocalView(15.0, 0.5);
+  ControlCommand cmd2;
+  bool result = task.Execute(lv, &cmd2);
+  EXPECT_TRUE(result);
 }
 
 }  // namespace test

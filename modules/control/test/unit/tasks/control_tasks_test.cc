@@ -4,12 +4,17 @@
 
 #include "gtest/gtest.h"
 
+#include "common/file/file.h"
 #include "common/local_view.h"
+#include "support/control_test_env.h"
 #include "tasks/lat_controller.h"
 #include "tasks/lon_controller.h"
 #include "tasks/mass_identification.h"
 #include "tasks/mpc_optimizer.h"
 #include "tasks/mpc_sl_optimizer.h"
+#include "tasks/steer_angle_optimizer.h"
+#include "tasks/wheel_torque_optimizer.h"
+#include "tasks/task_factory.h"
 
 namespace deepway {
 namespace control {
@@ -82,6 +87,44 @@ TEST(ControlTaskTest, MassIdentificationDisabledResetIsSafe) {
       ->set_enable_mass_identification_task(false);
   MassIdentification task(config, std::make_shared<DependencyInjector>());
   EXPECT_NO_THROW(task.Reset());
+}
+
+TEST(ControlTaskTest, SteerAngleOptimizerResetIsSafe) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::STEER_ANGLE_OPTIMIZER);
+  SteerAngleOptimizer task(config, std::make_shared<DependencyInjector>());
+  EXPECT_NO_THROW(task.Reset());
+}
+
+TEST(ControlTaskTest, WheelTorqueOptimizerResetIsSafe) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::WHEEL_TORQUE_OPTIMIZER);
+  WheelTorqueOptimizer task(config, std::make_shared<DependencyInjector>());
+  EXPECT_NO_THROW(task.Reset());
+}
+
+TEST(ControlTaskTest, MpcOptimizerConstructorDoesNotCrash) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::MPC_OPTIMIZER);
+  auto injector = std::make_shared<DependencyInjector>();
+  MpcOptimizer task(config, injector);
+  SUCCEED();
+}
+
+TEST(ControlTaskTest, SteerAngleOptimizerConstructorDoesNotCrash) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::STEER_ANGLE_OPTIMIZER);
+  auto injector = std::make_shared<DependencyInjector>();
+  SteerAngleOptimizer task(config, injector);
+  SUCCEED();
+}
+
+TEST(ControlTaskTest, WheelTorqueOptimizerConstructorDoesNotCrash) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::WHEEL_TORQUE_OPTIMIZER);
+  auto injector = std::make_shared<DependencyInjector>();
+  WheelTorqueOptimizer task(config, injector);
+  SUCCEED();
 }
 
 }  // namespace test

@@ -74,6 +74,38 @@ TEST_F(MpcOptimizerTest, DisabledTaskSkipsExecution) {
   EXPECT_TRUE(opt.Execute(lv, &cmd));
 }
 
+TEST_F(MpcOptimizerTest, ExecuteWithEmptyTrajectoryDoesNotCrash) {
+  MpcOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  LocalView lv;
+  lv.trajectory = std::make_shared<planning::ADCTrajectory>();
+  lv.localization = std::make_shared<pnc::Localization>();
+  lv.chassis_info = std::make_shared<pnc::ChassisInfo>();
+  lv.hnp_status = std::make_shared<pnc::HNPStatus>();
+  ControlCommand cmd;
+  opt.Execute(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(MpcOptimizerTest, DoubleInitIsSafe) {
+  MpcOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  EXPECT_NO_THROW(opt.Init(task_config_));
+}
+
+TEST_F(MpcOptimizerTest, MultipleResetsAreSafe) {
+  MpcOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  opt.Reset();
+  EXPECT_NO_THROW(opt.Reset());
+}
+
+TEST_F(MpcOptimizerTest, ConstructorDoesNotCrash) {
+  auto injector = std::make_shared<DependencyInjector>();
+  MpcOptimizer opt(task_config_, injector);
+  SUCCEED();
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway
