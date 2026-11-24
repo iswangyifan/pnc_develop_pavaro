@@ -345,6 +345,13 @@ void TestNonPrimaryDebugObstacleFrontCappedToWarning() {
     ExpectTrue(evidence != nullptr &&
                    evidence->severity == RiskSeverity::WARNING,
                "is_debug_obstacle 0/2 capped to WARNING by default");
+    const auto* collision =
+        evidence != nullptr
+            ? std::get_if<ObstacleCollisionDetails>(&evidence->details)
+            : nullptr;
+    ExpectTrue(collision != nullptr && collision->capped &&
+                   collision->cap_reason == "non_primary",
+               "is_debug 0/2 stamps collision capped=non_primary");
   }
 }
 
@@ -399,6 +406,13 @@ void TestOccOnlyFusionFrontCappedToWarning() {
   const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
              "fusion_state==8 capped to WARNING by default");
+  const auto* collision =
+      evidence != nullptr
+          ? std::get_if<ObstacleCollisionDetails>(&evidence->details)
+          : nullptr;
+  ExpectTrue(collision != nullptr && collision->capped &&
+                 collision->cap_reason == "non_primary",
+             "fusion_state==8 stamps collision capped=non_primary");
 }
 
 void TestOccOnlyFusionKeepsFrontGradeWhenAllowed() {

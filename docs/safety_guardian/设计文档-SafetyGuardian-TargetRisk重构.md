@@ -666,7 +666,7 @@ cut-out 时，缓冲侧碰必须额外通过 `body_gap_m ≤ cutout_side_coll_co
 
 | gate | 条件 | 挤压 | 侧 VRU |
 |---|---|---|---|
-| `ttc_lat` | allow_motion ∧ 宽侧带 ∧ soft_ttc（逼近 ≥ 0.35 且 ttc_lat ≤ 3.0）∧ 左向逼近 ≥ 0.35 ∧ `PassesSideInwardHeading` | ✓ | |
+| `ttc_lat` | allow_motion ∧ 宽侧带 ∧ 高危带 ∧ soft_ttc（逼近 ≥ 0.35 且 ttc_lat ≤ 3.0）∧ 左向逼近 ≥ 0.35 ∧ `PassesSideInwardHeading` | ✓ | |
 | `side_coll` | allow_motion ∧ 宽侧带 ∧ 过车尾 ∧ 已定级局部 `gap_m < 0.7` ∧ 左侧碰 ∧ 碰撞 TTC < 限值 ∧ cut-out 侧碰确认（非 cut-out 恒真） | ✓ | |
 | `warning_gap` | allow_motion ∧ `GradeSideSqueeze` 不是 NONE ∧ **corridor_gap** 在 [0, 0.7] ∧ 高危带 ∧ on_left ∧ 左向远离 ≤ 1.0 | ✓ | |
 | `fit_closing` | 已确认 ∧ 该侧 fit 原始命中：allow_motion、fit 开启、过车尾、局部 gap < 1.5、宽侧或高危带、同侧碰撞 TTC < 2.0、有效非静态 `FRENET` 拟合向内速度 ≥ 0.7，专用连续 3 帧。`confirm_bypass = true` | ✓ | |
@@ -700,6 +700,7 @@ cut-out 时，缓冲侧碰必须额外通过 `body_gap_m ≤ cutout_side_coll_co
 |---|---|
 | `upgrade_disabled` | 侧 VRU，`upgrade_enabled=false` |
 | `lon_depart`：越过车头或落后车尾，且纵向间隙张开 > 2.0 m/s | 侧 VRU |
+| `behind_imm_rear`：目标后端未过 IMM 后杠（默认牵引车后杠；路径横移时扩到含挂全长；与挤压同口径） | 侧 VRU（与挤压 D-IMM / Path E 同口径） |
 | `lateral_cap` | **已删除**（原 `CapLateralObstacleEvidenceSeverity`）；侧碰接触仅 L/R/FL/FR；后碰/远后距改由 Observer 升急否决 |
 
 **账本 gap 与代表目标**
@@ -770,7 +771,7 @@ bool LateralProximity::AcceptSqueeze(uint32_t id, const TargetRiskAssessment& a,
 }
 ```
 
-侧 VRU：高危带即 `warning`，`gate = "high_risk"`。当前 `MeasureSideVru`、`VruSideGapM` 和 `GradeSideVru` 整段搬；两个 IMMINENT 条件写成 `coll`（接触仅 L/R/FL/FR）和 `imminent_gap`，然后按 `upgrade_disabled`、`lon_depart` 降级（**无** `lateral_cap`）。
+侧 VRU：高危带即 `warning`，`gate = "high_risk"`。当前 `MeasureSideVru`、`VruSideGapM` 和 `GradeSideVru` 整段搬；两个 IMMINENT 条件写成 `coll`（接触仅 L/R/FL/FR）和 `imminent_gap`，然后按 `upgrade_disabled`、`lon_depart`、`behind_imm_rear`（与挤压同 IMM 后杠）降级（**无** `lateral_cap`）。
 
 ### 4.3 变道间隙 `LaneChangeGap`
 

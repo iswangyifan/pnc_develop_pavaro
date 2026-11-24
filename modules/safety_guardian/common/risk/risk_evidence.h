@@ -42,6 +42,10 @@ struct ObstacleCollisionDetails {
   double confidence = 0.0;
   // Computed required ego deceleration (m/s^2). 1e9 = unset.
   double req_decel_mps2 = 1.0e9;
+  // True when CapObstacle (non_primary) or CapShortTracked demoted ≥IMM→WARNING.
+  bool capped = false;
+  // "non_primary" | "tracking_times"; empty when capped=false.
+  std::string cap_reason;
 };
 
 struct ObstacleNearDetails {
@@ -67,14 +71,22 @@ struct ObstacleNearDetails {
   std::string contact;
   // Body ContourGap; 1e9 = unset.
   double body_gap_m = 1.0e9;
-  // Side-squeeze cut-out; has_cutout=false means unset (e.g. side VRU).
+  // Side cut-out; has_cutout=false means unset.
   bool has_cutout = false;
   bool cutout = false;
-  // "tractor" | "ego"; empty = unset (side VRU).
+  // "tractor" | "ego"; empty = unset.
   std::string imm_rear_mode;
   bool lon_departing = false;
   bool has_lon_gap_rate = false;
   double lon_gap_rate_mps = 0.0;
+  // Obstacle rear still behind IMM rear bumper (suppress IMM); unset when
+  // has_behind_imm_rear=false.
+  bool has_behind_imm_rear = false;
+  bool behind_imm_rear = false;
+  // True when CapObstacle (non_primary) or CapShortTracked demoted ≥IMM→WARNING.
+  bool capped = false;
+  // "non_primary" | "tracking_times"; empty when capped=false.
+  std::string cap_reason;
 };
 
 // Optional debug fields for BuildObstacleNearEvidence / side Append.
@@ -89,6 +101,8 @@ struct ObstacleNearDebugFields {
   bool lon_departing = false;
   bool has_lon_gap_rate = false;
   double lon_gap_rate_mps = 0.0;
+  bool has_behind_imm_rear = false;
+  bool behind_imm_rear = false;
 };
 
 struct EgoPlanningDetails {
