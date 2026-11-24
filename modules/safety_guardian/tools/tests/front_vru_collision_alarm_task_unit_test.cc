@@ -639,6 +639,24 @@ void TestOpeningVruExemptTargetStopDistance() {
              "obs_max_decel <= 0 uses the ego stop distance alone");
 }
 
+void TestUpgradeDisabledKeepsWarning() {
+  auto config = MakeConfig();
+  config.classified_risk.front_vru_collision.upgrade_enabled = false;
+  config.classified_risk.front_vru_collision.consecutive_frames = 1;
+  FrontVruCollisionAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVru(41, WorldModelObstacle::ObstacleType::BICYCLE);
+  obstacle.region.front_blind_area = true;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT_LEFT, 2.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 1), "upgrade-disabled front vru execute");
+  ExpectTrue(AlarmActive(frame), "upgrade-disabled front vru still warns");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VRU);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "upgrade_enabled=false caps collision TTC IMM to WARNING");
+}
+
 void TestOpeningExemptConfigLoads() {
   const char* path = "/tmp/front_vru_opening_exempt_config_test.conf";
   {
@@ -825,6 +843,12 @@ TEST(front_vru_collision_alarm_task_unit_test, TestOpeningVruExemptHysteresis) {
 TEST(front_vru_collision_alarm_task_unit_test, TestOpeningVruExemptTargetStopDistance) {
   deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestOpeningVruExemptTargetStopDistance();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vru_collision_alarm_task_unit_test, TestUpgradeDisabledKeepsWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestUpgradeDisabledKeepsWarning();
   EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
 

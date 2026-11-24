@@ -65,7 +65,7 @@ struct ObstacleNearDetails {
   double longitudinal_distance_m = 1.0e9;
   double lateral_distance_m = 1.0e9;
   double confidence = 0.0;
-  // Trigger gate name, e.g. hr_dwell / imminent_coll / coll.
+  // Trigger gate name, e.g. hr_dwell / imminent_coll / imminent_gap.
   std::string gate;
   // CollisionContactRegion string; set only for collision gates.
   std::string contact;

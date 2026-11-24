@@ -900,6 +900,8 @@ struct FrontVehicleCollisionAlarmConfig {
 
 struct FrontVruCollisionAlarmConfig {
   bool enabled = true;
+  // False keeps front-VRU evidence at WARNING, including observer confirmation.
+  bool upgrade_enabled = true;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
@@ -1026,6 +1028,10 @@ struct SideVruAlarmConfig {
   // Presence in ego_*_high_risk_area is WARNING. IMMINENT upgrade via gap
   // alone or side/corner CollisionInfo TTC.
   double imminent_gap_m = 0.50;
+  // Gap IMM also needs lateral departing speed ≤ this (m/s) on the high-risk
+  // side. Closing (negative) still qualifies. <0 disables. Collision-TTC IMM
+  // does not use this gate.
+  double imminent_gap_max_lat_departing_mps = 0.5;
   double imminent_ttc_coll_sec = 2.0;
   // VRU wholly ahead of the ego front (or behind the rear) with the bumper gap
   // opening faster than this stays WARNING. Negative disables.
