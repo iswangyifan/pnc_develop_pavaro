@@ -693,19 +693,23 @@ bool ReferenceLine::GetSLBoundary(
     sl_corners.push_back(std::move(sl_point));
   }
 
+  std::vector<pnc::SLPoint> sl_mids;
   for (size_t i = 0; i < corners.size(); ++i) {
-    auto index0 = i;
-    auto index1 = (i + 1) % corners.size();
-    const auto& p0 = corners[index0];
-    const auto& p1 = corners[index1];
-
-    const auto p_mid = (p0 + p1) * 0.5;
+    const auto p_mid = (corners[i] + corners[(i + 1) % corners.size()]) * 0.5;
     pnc::SLPoint sl_point_mid;
     if (!XYToSL(p_mid, &sl_point_mid)) {
       AERROR << "Failed to get projection for point: " << p_mid.DebugString()
              << " on reference line.";
       return false;
     }
+    sl_mids.push_back(std::move(sl_point_mid));
+  }
+  KeepOnOneBranch(corners, &sl_corners, &sl_mids);
+
+  for (size_t i = 0; i < corners.size(); ++i) {
+    auto index0 = i;
+    auto index1 = (i + 1) % corners.size();
+    const auto& sl_point_mid = sl_mids[i];
 
     pnc::Vec2d v0(sl_corners[index1].s() - sl_corners[index0].s(),
                   sl_corners[index1].l() - sl_corners[index0].l());
@@ -733,6 +737,57 @@ bool ReferenceLine::GetSLBoundary(
   sl_boundary->set_start_l(start_l);
   sl_boundary->set_end_l(end_l);
   return true;
+}
+
+void ReferenceLine::KeepOnOneBranch(
+    const std::vector<pnc::Vec2d>& corners,
+    std::vector<pnc::SLPoint>* const sl_corners,
+    std::vector<pnc::SLPoint>* const sl_mids) const {
+  // s spread beyond the polygon's own size: points sit on different branches
+  constexpr double kBranchSpreadMargin = 5.0;
+  pnc::Vec2d center(0.0, 0.0);
+  for (const auto& p : corners) {
+    center += p;
+  }
+  center /= static_cast<double>(corners.size());
+  double radius = 0.0;
+  for (const auto& p : corners) {
+    radius = std::max(radius, p.DistanceTo(center));
+  }
+  double min_s = std::numeric_limits<double>::max();
+  double max_s = std::numeric_limits<double>::lowest();
+  for (const auto* sls : {sl_corners, sl_mids}) {
+    for (const auto& sl : *sls) {
+      min_s = std::fmin(min_s, sl.s());
+      max_s = std::fmax(max_s, sl.s());
+    }
+  }
+  if (max_s - min_s <= 2.0 * radius + kBranchSpreadMargin) {
+    return;
+  }
+  pnc::SLPoint center_sl;
+  if (!XYToSL(center, &center_sl)) {
+    return;
+  }
+  const double heading = GetReferencePoint(center_sl.s()).theta();
+  const pnc::Vec2d dir(std::cos(heading), std::sin(heading));
+  auto pull_back = [&](const pnc::Vec2d& p, pnc::SLPoint* const sl) {
+    if (std::fabs(sl->s() - center_sl.s()) <= radius + kBranchSpreadMargin) {
+      return;
+    }
+    const double s_hint = center_sl.s() + (p - center).InnerProd(dir);
+    pnc::SLPoint near_sl;
+    if (XYToSLWithHint(p, s_hint, &near_sl)) {
+      *sl = near_sl;
+    }
+  };
+  const size_t n = corners.size();
+  for (size_t i = 0; i < n; ++i) {
+    pull_back(corners[i], &(*sl_corners)[i]);
+    pull_back((corners[i] + corners[(i + 1) % n]) * 0.5, &(*sl_mids)[i]);
+  }
+  ADEBUG << "SL boundary points on different branches, s spread "
+         << max_s - min_s << " re-projected near s " << center_sl.s();
 }
 
 bool ReferenceLine::GetSpeedLimitFromS(const double s, double* const speed) const{

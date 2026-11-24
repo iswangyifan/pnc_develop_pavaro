@@ -10,6 +10,7 @@
 #include "vehicle_signal.pb.h"
 #include "common/math/math_utils.h"
 #include "common/truck_state/truck_model.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "common/interface/ros/slave_topic.h"
 
 namespace deepway {
@@ -250,6 +251,12 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
         << ", position matched: " << position_matched_index
         << ", standstill: " << is_standstill;
 
+  // Stopped: start from where the wheels are, not the previous plan (L4-46436)
+  if (is_standstill) {
+    stitching_trajectory.back().mutable_path_point()->set_kappa(
+        SteerKappa(truck_state.tractor_state().steering_angle()));
+  }
+
   const double zero_s = stitching_trajectory.back().path_point().s();
   for (auto& tp : stitching_trajectory) {
     if (!tp.has_path_point()) {
@@ -367,6 +374,12 @@ TrajectoryStitcher::ComputeTrajectoryPointFromVehicleState(
   reinit_point.mutable_path_point()->set_z(truck_state.tractor_state().z());
   reinit_point.mutable_path_point()->set_theta(truck_state.tractor_state().heading());
   reinit_point.mutable_path_point()->set_kappa(truck_state.tractor_state().kappa());
+  // Yaw rate gives no curvature at standstill, use the wheel angle
+  constexpr double kStandstillSpeed = 0.1;
+  if (std::fabs(truck_state.tractor_state().linear_velocity()) < kStandstillSpeed) {
+    reinit_point.mutable_path_point()->set_kappa(
+        SteerKappa(truck_state.tractor_state().steering_angle()));
+  }
   reinit_point.set_v(truck_state.tractor_state().linear_velocity());
   reinit_point.set_a(truck_state.tractor_state().linear_acceleration());
   reinit_point.set_relative_time(0.0);
@@ -376,6 +389,15 @@ TrajectoryStitcher::ComputeTrajectoryPointFromVehicleState(
     reinit_point.mutable_path_point()->set_theta_sub(truck_state.tractor_state().heading());
   }
   return reinit_point;
+}
+
+double TrajectoryStitcher::SteerKappa(const double steering_angle) {
+  const auto& tractor = pnc::TruckConfigProvider::GetConfig().tractor_config();
+  if (!std::isfinite(steering_angle) || tractor.steer_ratio() < pnc::kMathEpsilon ||
+      tractor.wheel_base() < pnc::kMathEpsilon) {
+    return 0.0;
+  }
+  return std::tan(steering_angle / tractor.steer_ratio()) / tractor.wheel_base();
 }
 
 std::vector<pnc::TrajectoryPoint>
