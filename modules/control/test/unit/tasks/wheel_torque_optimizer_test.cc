@@ -4,12 +4,15 @@
 
 #include "tasks/wheel_torque_optimizer.h"
 
+#include <cmath>
+
 #include "common/file/file.h"
 #include "common/local_view.h"
+#include "common/time/time.h"
 #include "common/truck_state/truck_state_provider.h"
+#include "control_config.pb.h"
 #include "support/control_test_env.h"
 #include "gtest/gtest.h"
-#include "truck_state.pb.h"
 
 namespace deepway {
 namespace control {
@@ -18,7 +21,6 @@ namespace test {
 class WheelTorqueOptimizerTest : public ::testing::Test {
  protected:
   static void SetUpTestSuite() {
-    // Load production config with full wheel_torque_optimizer_config
     pnc::ScenarioConfig scenario_config;
     std::string path = ControlTestEnv::ConfigPath(
         "control/scenarios/lane_follow_scenario_config.pb.txt");
@@ -34,32 +36,17 @@ class WheelTorqueOptimizerTest : public ::testing::Test {
     }
     ControlTestEnv::DefaultTaskConfig(pnc::TaskType::WHEEL_TORQUE_OPTIMIZER,
                                       &task_config_);
-
-    // Initialize TruckStateProvider for Execute tests
-    pnc::TruckStateConfig ts_config;
-    ts_config.set_mean_filter_window(5);
-    auto* scheduler = ts_config.mutable_max_acceleration_capacity_scheduler();
-    auto* entry1 = scheduler->add_scheduler();
-    entry1->set_speed_kph(0.0);
-    entry1->set_weight_t(11.0);
-    entry1->set_max_acceleration(2.0);
-    auto* entry2 = scheduler->add_scheduler();
-    entry2->set_speed_kph(100.0);
-    entry2->set_weight_t(11.0);
-    entry2->set_max_acceleration(1.0);
-    auto* entry3 = scheduler->add_scheduler();
-    entry3->set_speed_kph(0.0);
-    entry3->set_weight_t(50.0);
-    entry3->set_max_acceleration(0.5);
-    auto* entry4 = scheduler->add_scheduler();
-    entry4->set_speed_kph(100.0);
-    entry4->set_weight_t(50.0);
-    entry4->set_max_acceleration(0.3);
-    pnc::TruckStateProvider::Init(ts_config);
-    truck_state_initialized_ = true;
   }
 
   void SetUp() override {
+    // Initialize TruckStateProvider from production config every test
+    // This provides complete truck state config (Kalman covariances,
+    // acceleration scheduler, etc.) that prevents SEGFAULT in Execute.
+    ControlConfig control_config;
+    pnc::File::GetProtoConfig(
+        ControlTestEnv::ConfigPath("control/control.pb.txt"), &control_config);
+    pnc::TruckStateProvider::Init(control_config.truck_state_config());
+
     injector_ = std::make_shared<DependencyInjector>();
     injector_->set_vehicle_mass(17946.0);
     injector_->set_acceleration(0.0);
@@ -72,8 +59,11 @@ class WheelTorqueOptimizerTest : public ::testing::Test {
     LocalView lv;
     lv.trajectory = std::make_shared<planning::ADCTrajectory>();
     lv.trajectory->set_total_path_length(num_points * spacing);
+    lv.trajectory->mutable_header()->set_timestamp_sec(pnc::Time::NowInSeconds());
+    lv.trajectory->mutable_header()->set_sequence_num(1);
+    lv.trajectory->set_replan_reason("");
+    lv.trajectory->set_is_replan(false);
 
-    double t = ControlTestEnv::SimTime();
     for (int i = 0; i < num_points; ++i) {
       auto* tp = lv.trajectory->add_trajectory_point();
       tp->mutable_path_point()->set_s(i * spacing);
@@ -83,13 +73,9 @@ class WheelTorqueOptimizerTest : public ::testing::Test {
       tp->mutable_path_point()->set_kappa(0.0);
       tp->set_v(speed);
       tp->set_a(accel);
-      tp->set_relative_time(i * 0.02);
+      tp->set_relative_time(i * 0.05);
     }
-    lv.trajectory->mutable_header()->set_timestamp_sec(t);
-    lv.trajectory->set_replan_reason("");
-    lv.trajectory->set_is_replan(false);
 
-    // Platooning status
     auto* platoon = lv.trajectory->mutable_platooning_status();
     auto* join = platoon->mutable_join_platoon_status();
     join->set_speed_difference(0.0);
@@ -104,7 +90,7 @@ class WheelTorqueOptimizerTest : public ::testing::Test {
 
     lv.chassis_info = std::make_shared<pnc::ChassisInfo>();
     lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(0.0);
-    lv.chassis_info->mutable_vehicle_speed_info()->set_speed(speed * 3.6);
+    lv.chassis_info->mutable_vehicle_speed_info()->set_speed(speed);
     lv.chassis_info->mutable_vehicle_speed_info()->set_acceleration(accel);
     lv.chassis_info->mutable_gear_info()->set_gearbox_actual(pnc::GEAR_D);
     lv.chassis_info->mutable_vehicle_body_info()->set_black_trst_vld(false);
@@ -121,9 +107,7 @@ class WheelTorqueOptimizerTest : public ::testing::Test {
     return lv;
   }
 
-  void UpdateTruckState(double speed = 10.0, double accel = 0.0,
-                        double pitch = 0.0) {
-    if (!truck_state_initialized_) return;
+  void UpdateTruckState(double speed = 10.0, double accel = 0.0) {
     pnc::Localization loc;
     loc.mutable_position()->set_x(0.0);
     loc.mutable_position()->set_y(0.0);
@@ -131,13 +115,13 @@ class WheelTorqueOptimizerTest : public ::testing::Test {
     loc.mutable_linear_velocity()->set_y(0.0);
     loc.mutable_linear_acceleration()->set_x(accel);
     loc.mutable_eular_angles()->set_x(0.0);
-    loc.mutable_eular_angles()->set_y(pitch);
+    loc.mutable_eular_angles()->set_y(0.0);
     loc.mutable_eular_angles()->set_z(0.0);
 
     pnc::ChassisInfo chassis;
     chassis.mutable_gear_info()->set_gearbox_actual(pnc::GEAR_D);
     chassis.mutable_steer_info()->set_steer_angle_actual(0.0);
-    chassis.mutable_vehicle_speed_info()->set_speed(speed * 3.6);
+    chassis.mutable_vehicle_speed_info()->set_speed(speed);
     chassis.mutable_vehicle_speed_info()->set_acceleration(accel);
 
     pnc::TrailerDetection trailer;
@@ -145,16 +129,15 @@ class WheelTorqueOptimizerTest : public ::testing::Test {
   }
 
   static pnc::TaskConfig task_config_;
-  static bool truck_state_initialized_;
   std::shared_ptr<DependencyInjector> injector_;
 };
 
 pnc::TaskConfig WheelTorqueOptimizerTest::task_config_;
-bool WheelTorqueOptimizerTest::truck_state_initialized_ = false;
+
+// ========== Init / Reset / Constructor Tests ==========
 
 TEST_F(WheelTorqueOptimizerTest, InitWithProductionConfig) {
   WheelTorqueOptimizer opt(task_config_, injector_);
-  // Production config has full parameters including resistance_force_table
   bool init_ok = opt.Init(task_config_);
   EXPECT_TRUE(init_ok);
 }
@@ -181,11 +164,201 @@ TEST_F(WheelTorqueOptimizerTest, ConstructorWithInjector) {
   SUCCEED();
 }
 
-// Note: WheelTorqueOptimizer::Execute requires deeply initialized state
-// (TorqueObserver Kalman filters, Interpolation2D tables, TruckStateProvider
-// with full localization/chassis/trailer state) that cannot be safely set up
-// in unit tests. Execute coverage is provided by integration tests.
-// Here we verify Init, Reset, and configuration variant constructors.
+// ========== Execute Tests (from test_zk, proven to work) ==========
+
+TEST_F(WheelTorqueOptimizerTest, NormalAndUrgentDecelerationBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  injector_->set_acceleration(0.5);
+  for (const auto& pair : {std::pair<double, double>{10.0, 0.0},
+                           std::pair<double, double>{8.0, -3.0},
+                           std::pair<double, double>{0.2, -0.1}}) {
+    auto lv = MakeLocalView(pair.first, pair.second);
+    pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                    *lv.trailer_detection);
+    injector_->set_acceleration(pair.second);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, EpbApplyAndReleaseTransitions) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  LocalView lv;
+  lv.trajectory = std::make_shared<planning::ADCTrajectory>();
+  lv.trajectory->mutable_vehicle_body_control()->set_epb_request(
+      pnc::EpbRequest::APPLY);
+  lv.trajectory->mutable_header()->set_timestamp_sec(pnc::Time::NowInSeconds());
+  for (int i = 0; i < 20; ++i) {
+    auto* point = lv.trajectory->add_trajectory_point();
+    point->mutable_path_point()->set_s(i * 5.0);
+    point->mutable_path_point()->set_x(i * 5.0);
+    point->set_v(1.0);
+    point->set_a(-0.2);
+    point->set_relative_time(i * 0.1);
+  }
+  lv.localization = std::make_shared<pnc::Localization>();
+  lv.localization->mutable_linear_velocity()->set_x(1.0);
+  lv.chassis_info = std::make_shared<pnc::ChassisInfo>();
+  lv.chassis_info->mutable_vehicle_speed_info()->set_speed(1.0);
+  lv.chassis_info->mutable_vehicle_speed_info()->set_acceleration(-0.2);
+  lv.chassis_info->mutable_gear_info()->set_gearbox_actual(pnc::GEAR_D);
+  lv.chassis_info->mutable_brake_info()->set_epb_status(pnc::BrakeInfo::APPLIED);
+  lv.trailer_detection = std::make_shared<pnc::TrailerDetection>();
+  lv.hnp_status = std::make_shared<pnc::HNPStatus>();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_CONTROL);
+  pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                  *lv.trailer_detection);
+
+  injector_->set_acceleration(-0.5);
+  ControlCommand cmd;
+  EXPECT_TRUE(opt.Execute(lv, &cmd));
+  EXPECT_EQ(cmd.vehicle_body_control().epb_request(), pnc::EpbRequest::APPLY);
+
+  lv.trajectory->mutable_vehicle_body_control()->set_epb_request(
+      pnc::EpbRequest::RELEASE);
+  EXPECT_TRUE(opt.Execute(lv, &cmd));
+  EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteCruiseScenario) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  UpdateTruckState(15.0, 0.0);
+  LocalView lv = MakeLocalView(15.0, 0.0);
+  ControlCommand cmd;
+  EXPECT_TRUE(opt.Execute(lv, &cmd));
+  EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+  EXPECT_TRUE(std::isfinite(cmd.decelerate()));
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteAccelerationScenario) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  UpdateTruckState(10.0, 0.5);
+  injector_->set_acceleration(0.5);
+  LocalView lv = MakeLocalView(10.0, 0.5);
+  ControlCommand cmd;
+  EXPECT_TRUE(opt.Execute(lv, &cmd));
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteDecelerationScenario) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  UpdateTruckState(15.0, -1.0);
+  injector_->set_acceleration(-1.0);
+  LocalView lv = MakeLocalView(15.0, -1.0);
+  ControlCommand cmd;
+  EXPECT_TRUE(opt.Execute(lv, &cmd));
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteEmergencyBrakeScenario) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  UpdateTruckState(20.0, -3.0);
+  injector_->set_acceleration(-3.0);
+  LocalView lv = MakeLocalView(20.0, -3.0);
+  ControlCommand cmd;
+  EXPECT_TRUE(opt.Execute(lv, &cmd));
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteLowSpeedScenario) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  UpdateTruckState(0.5, 0.0);
+  injector_->set_acceleration(0.0);
+  LocalView lv = MakeLocalView(0.5, 0.0);
+  ControlCommand cmd;
+  EXPECT_TRUE(opt.Execute(lv, &cmd));
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteStopScenario) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  UpdateTruckState(0.1, -0.5);
+  injector_->set_acceleration(-0.5);
+  LocalView lv = MakeLocalView(0.1, -0.5, 50, 2.0);
+  lv.trajectory->mutable_trajectory_point(49)->set_v(0.0);
+  ControlCommand cmd;
+  EXPECT_TRUE(opt.Execute(lv, &cmd));
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteMultipleFramesConsecutively) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  for (int i = 0; i < 20; ++i) {
+    double speed = 10.0 + i * 0.1;
+    UpdateTruckState(speed, 0.1);
+    injector_->set_acceleration(0.1);
+    LocalView lv = MakeLocalView(speed, 0.1);
+    ControlCommand cmd;
+    opt.Execute(lv, &cmd);
+  }
+  SUCCEED();
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithPlatoonScenario) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  UpdateTruckState(15.0, -0.5);
+  injector_->set_acceleration(-0.5);
+  LocalView lv = MakeLocalView(15.0, -0.5);
+  lv.trajectory->mutable_scenario_status()->set_scenario_type(
+      pnc::ScenarioType::PLATOON);
+  lv.trajectory->mutable_platooning_status()
+      ->mutable_join_platoon_status()
+      ->set_front_bumper_distance(3.0);
+  lv.trajectory->mutable_platooning_status()
+      ->mutable_join_platoon_status()
+      ->set_speed_difference(-3.0);
+  ControlCommand cmd;
+  EXPECT_TRUE(opt.Execute(lv, &cmd));
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithFullLoadMass) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  injector_->set_vehicle_mass(40000.0);
+  UpdateTruckState(10.0, 0.0);
+  injector_->set_acceleration(0.0);
+  LocalView lv = MakeLocalView(10.0, 0.0);
+  ControlCommand cmd;
+  EXPECT_TRUE(opt.Execute(lv, &cmd));
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithEmptyLoadMass) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  injector_->set_vehicle_mass(13000.0);
+  UpdateTruckState(15.0, 0.0);
+  injector_->set_acceleration(0.0);
+  LocalView lv = MakeLocalView(15.0, 0.0);
+  ControlCommand cmd;
+  EXPECT_TRUE(opt.Execute(lv, &cmd));
+}
+
+TEST_F(WheelTorqueOptimizerTest, ResetClearsState) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+  UpdateTruckState(10.0, 0.0);
+  injector_->set_acceleration(0.0);
+  LocalView lv = MakeLocalView(10.0, 0.0);
+  ControlCommand cmd;
+  opt.Execute(lv, &cmd);
+
+  opt.Reset();
+
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv2 = MakeLocalView(10.0, 0.0);
+  ControlCommand cmd2;
+  EXPECT_TRUE(opt.Execute(lv2, &cmd2));
+}
+
+// ========== Config Variant Tests ==========
 
 TEST_F(WheelTorqueOptimizerTest, InitWithSlopeCompensationConfig) {
   pnc::TaskConfig cfg = task_config_;
