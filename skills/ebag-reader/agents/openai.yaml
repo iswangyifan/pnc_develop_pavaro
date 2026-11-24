@@ -1,0 +1,4 @@
+interface:
+  display_name: "ebag Reader"
+  short_description: "Inspect and query ebag recordings with bundled CLI"
+  default_prompt: "Use $ebag-reader to inspect this ebag file and return only the necessary data."
