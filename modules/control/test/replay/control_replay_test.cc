@@ -63,6 +63,34 @@ TEST(ControlReplayTest, LongitudinalReplayRecordsProduceFiniteCommands) {
   }
 }
 
+// Extended replay: run all records for full duration to exercise
+// multi-frame convergence, warm start, gain scheduling, MPC mode switching
+TEST(ControlReplayTest, ExtendedReplayExercisesMultiFramePaths) {
+  const char* records[] = {
+      "replay/control_1041_60s.rec.gz",
+      "replay/control_2288_60s.rec.gz",
+  };
+
+  for (const char* record : records) {
+    ControlReplayRunner runner;
+    ASSERT_TRUE(runner.Init(record)) << record;
+
+    int frame_count = 0;
+    runner.Run(
+        [&](const ControlReplayRunner::FrameResult& frame) {
+          ++frame_count;
+          ASSERT_NE(frame.control_command, nullptr);
+          // Check debug info is populated
+          EXPECT_TRUE(frame.control_command->debug().has_post_debug());
+          EXPECT_TRUE(frame.control_command->debug().has_pre_debug());
+          EXPECT_TRUE(std::isfinite(frame.control_command->acceleration()));
+          EXPECT_TRUE(std::isfinite(frame.control_command->steering()));
+        },
+        -1);  // run ALL frames
+    EXPECT_GT(frame_count, 500) << record;
+  }
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway
