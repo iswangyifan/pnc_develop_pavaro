@@ -92,3 +92,6 @@ bags/*
 *.zip
 CLAUDE.md
 check_deps.sh
+
+# PingCode personal credentials / cookies used by skills
+skills/**/.pingcode-*.json

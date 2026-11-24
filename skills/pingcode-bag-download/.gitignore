@@ -1,0 +1,4 @@
+# 登录 session cookie / 账号密码（个人凭据，不可分享）
+.pingcode-cookies.json
+.pingcode-credentials.json
+__pycache__/
