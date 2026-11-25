@@ -58,7 +58,7 @@ bool Control::Init(const std::string proto_config_file_path) {
     return false;
   }
 
-  if (enable_csv_) {
+  if (FLAGS_enable_csv_log) {
     control_final_log_file_.close();
     control_final_log_file_.open("/deepway/log/control_final_log.csv", std::ios::out);
     control_final_log_file_ << "frame_id,wall_time_s,steer_cmd_final_deg"
@@ -109,7 +109,7 @@ bool Control::Proc(LocalView &local_view, ControlCommand *const cmd) {
   post_processor_.Proc(local_view, cmd);
   diagnosis_.Proc(local_view, *cmd);
 
-  if (enable_csv_ && control_final_log_file_.is_open()) {
+  if (FLAGS_enable_csv_log && control_final_log_file_.is_open()) {
     control_final_log_file_ << control_final_log_frame_id_++ << ","
                             << std::fixed << std::setprecision(9)
                             << cmd->header().timestamp_sec()
