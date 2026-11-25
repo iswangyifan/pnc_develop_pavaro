@@ -37,6 +37,12 @@ BrakingPathCollisionResult EvaluateBrakingPathCollision(
     const Frame& frame, const SafetyGuardianConfig& config,
     double deceleration_mps2);
 
+// Checks rear contacts in the next 3 s along the longitudinal fallback,
+// limited by the configured obstacle prediction horizon.
+BrakingPathCollisionResult EvaluateBrakingRearCollision(
+    const Frame& frame, const SafetyGuardianConfig& config,
+    double deceleration_mps2);
+
 // Same delay, stopping horizon and prediction-coverage checks, applied to an
 // explicit escape geometry. Unlike longitudinal admission, rear contacts also
 // reject the candidate. Never treats missing coverage as a clear escape.
