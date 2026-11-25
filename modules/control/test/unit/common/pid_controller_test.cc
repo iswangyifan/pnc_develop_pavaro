@@ -94,6 +94,25 @@ TEST(PIDControllerTest, InvalidDtKeepsPreviousOutput) {
   EXPECT_DOUBLE_EQ(controller.Control(10.0, -1.0), 6.0);
 }
 
+TEST(PIDControllerTest, SetPChangesProportionalGain) {
+  PidConf conf;
+  conf.set_integrator_enable(false);
+  conf.set_integrator_saturation_level(10.0);
+  conf.set_integral_decay(1.0);
+  conf.set_kp(1.0);
+  conf.set_ki(0.0);
+  conf.set_kd(0.0);
+
+  PIDController controller;
+  controller.Init(conf);
+
+  EXPECT_DOUBLE_EQ(controller.Control(5.0, 0.1), 5.0);
+
+  controller.SetP(2.0);
+  controller.Reset();
+  EXPECT_DOUBLE_EQ(controller.Control(5.0, 0.1), 10.0);
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway

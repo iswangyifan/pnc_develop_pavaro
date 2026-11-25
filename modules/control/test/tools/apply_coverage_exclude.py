@@ -70,6 +70,7 @@ def filter_coverage(data, entries):
     by_file = {}
     for e in entries:
         by_file.setdefault(e["repo_path"], []).append(e)
+        by_file.setdefault(e["rel_path"], []).append(e)
 
     stats = {
         "ros": {"lines": 0, "functions": 0, "branches": 0},
@@ -78,7 +79,14 @@ def filter_coverage(data, entries):
 
     for fobj in data.get("files", []):
         fname = fobj.get("file", "")
-        rules = by_file.get(fname)
+        normalized = fname.replace("\\", "/")
+        rules = by_file.get(normalized)
+        if rules is None:
+            suffix = "/modules/control/"
+            if suffix in normalized:
+                rules = by_file.get(normalized.split(suffix, 1)[1])
+            elif normalized.startswith("modules/control/"):
+                rules = by_file.get(normalized[len("modules/control/"):])
         if not rules:
             continue
 

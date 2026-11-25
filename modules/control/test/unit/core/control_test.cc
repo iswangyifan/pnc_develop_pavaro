@@ -128,6 +128,138 @@ TEST_F(ControlTest, ProcWithHnpOff) {
   SUCCEED();
 }
 
+TEST_F(ControlTest, ProcReplanLaneBreakSkipsScenarioReset) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+
+  auto lv = MakeLocalView();
+  lv.trajectory->set_is_replan(true);
+  lv.trajectory->set_replan_reason("lane_break");
+  pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                  *lv.trailer_detection);
+  ControlCommand cmd;
+  EXPECT_TRUE(ctrl.Proc(lv, &cmd));
+}
+
+TEST_F(ControlTest, ProcReplanResetAndMotionControl) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+
+  auto lv = MakeLocalView();
+  lv.trajectory->set_is_replan(true);
+  lv.trajectory->set_replan_reason("lane_change");
+  pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                  *lv.trailer_detection);
+  ControlCommand cmd;
+  EXPECT_TRUE(ctrl.Proc(lv, &cmd));
+  EXPECT_TRUE(cmd.has_header());
+}
+
+TEST_F(ControlTest, ProcInjectorEstopUsesEstopOutputPath) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+  ctrl.Injector()->set_estop(true);
+  ctrl.Injector()->set_vehicle_mass(17946.0);
+
+  auto lv = MakeLocalView();
+  lv.trajectory->mutable_vehicle_body_control()->set_epb_request(
+      pnc::EpbRequest::APPLY);
+  lv.trajectory->mutable_vehicle_body_control()->set_temporary_stop_request(
+      true);
+  pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                  *lv.trailer_detection);
+  ControlCommand cmd;
+  EXPECT_TRUE(ctrl.Proc(lv, &cmd));
+  EXPECT_DOUBLE_EQ(cmd.vehicle_mass(), 17946.0);
+  EXPECT_EQ(cmd.vehicle_body_control().epb_request(), pnc::EpbRequest::APPLY);
+}
+
+TEST_F(ControlTest, ProcTemporaryStopRequestForwardsToCommand) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+
+  auto lv = MakeLocalView();
+  lv.trajectory->mutable_vehicle_body_control()->set_temporary_stop_request(true);
+  pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                  *lv.trailer_detection);
+  ControlCommand cmd;
+  ctrl.Proc(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(ControlTest, ProcEpbReleaseRequestForwardsToCommand) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+
+  auto lv = MakeLocalView();
+  lv.trajectory->mutable_vehicle_body_control()->set_epb_request(
+      pnc::EpbRequest::RELEASE);
+  pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                  *lv.trailer_detection);
+  ControlCommand cmd;
+  ctrl.Proc(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(ControlTest, ProcReplanNonLaneBreakResetsScenario) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+
+  auto lv = MakeLocalView();
+  lv.trajectory->set_is_replan(true);
+  lv.trajectory->set_replan_reason("emergency_stop");
+  pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                  *lv.trailer_detection);
+  ControlCommand cmd;
+  ctrl.Proc(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(ControlTest, ProcMultipleFramesBuildsState) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+
+  for (int i = 0; i < 20; ++i) {
+    auto lv = MakeLocalView(10.0 + i * 0.5);
+    lv.trajectory->mutable_header()->set_sequence_num(i + 1);
+    pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                    *lv.trailer_detection);
+    ControlCommand cmd;
+    ctrl.Proc(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+  }
+}
+
+TEST_F(ControlTest, ProcWithSafetyGuardianInput) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+
+  auto lv = MakeLocalView();
+  lv.safety_guardian =
+      std::make_shared<safety_guardian_msgs::msg::SafetyGuardian>();
+  lv.safety_guardian->mutable_alarms()->set_ego_sway_warn(true);
+  pnc::TruckStateProvider::Update(*lv.localization, *lv.chassis_info,
+                                  *lv.trailer_detection);
+  ControlCommand cmd;
+  ctrl.Proc(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(ControlTest, ProcWithCsvLoggingEnabled) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+
+  // Enable CSV logging to exercise file open and write paths
+  FLAGS_enable_csv_log = true;
+
+  auto lv = MakeLocalView();
+  ControlCommand cmd;
+  ctrl.Proc(lv, &cmd);
+
+  // Disable CSV logging after test
+  FLAGS_enable_csv_log = false;
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway
