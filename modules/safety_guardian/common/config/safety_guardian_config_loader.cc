@@ -2135,6 +2135,16 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         key, value, &front_vehicle.required_decel_use_current_lateral_overlap,
         line_num, error_message);
   }
+  if (key ==
+      "classified_risk.front_vehicle_collision.corridor_ds_opening_speed_mps") {
+    return ApplyDouble(key, value, &front_vehicle.corridor_ds_opening_speed_mps,
+                       line_num, error_message);
+  }
+  if (key ==
+      "classified_risk.front_vehicle_collision.corridor_ds_opening_gap_m") {
+    return ApplyDouble(key, value, &front_vehicle.corridor_ds_opening_gap_m,
+                       line_num, error_message);
+  }
 
   auto &front_vru = config->classified_risk.front_vru_collision;
   if (key == "classified_risk.front_vru_collision.enabled") {
@@ -2408,6 +2418,18 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.side_vru.imminent_ttc_coll_sec") {
     return ApplyDouble(key, value, &side_vru.imminent_ttc_coll_sec, line_num,
                        error_message);
+  }
+  if (key ==
+      "classified_risk.side_vru.imminent_gap_before_tractor_rear_m") {
+    return ApplyDouble(key, value,
+                       &side_vru.imminent_gap_before_tractor_rear_m, line_num,
+                       error_message);
+  }
+  if (key ==
+      "classified_risk.side_vru.imminent_ttc_coll_before_tractor_rear_sec") {
+    return ApplyDouble(
+        key, value, &side_vru.imminent_ttc_coll_before_tractor_rear_sec,
+        line_num, error_message);
   }
   if (key == "classified_risk.side_vru.critical_ttc_coll_sec") {
     double ignored = 0.0;

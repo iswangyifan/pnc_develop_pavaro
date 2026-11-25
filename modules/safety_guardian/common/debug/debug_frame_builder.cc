@@ -863,6 +863,11 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
     debug_evidence.details.confidence = collision->confidence;
     debug_evidence.details.capped = collision->capped;
     debug_evidence.details.cap_reason = collision->cap_reason;
+    debug_evidence.details.gate = collision->gate;
+    debug_evidence.details.contact = collision->contact;
+    debug_evidence.details.gap_m = collision->gap_m;
+    debug_evidence.details.has_opening_exempt = collision->has_opening_exempt;
+    debug_evidence.details.opening_exempt = collision->opening_exempt;
   } else if (const auto* near =
                  std::get_if<ObstacleNearDetails>(&evidence.details)) {
     debug_evidence.details.kind = "ObstacleNearDetails";

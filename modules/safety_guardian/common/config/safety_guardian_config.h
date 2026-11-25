@@ -893,6 +893,13 @@ struct FrontVehicleCollisionAlarmConfig {
   // required_decel lateral gate: false = current pose overlap; true =
   // predicted collision pose (collision_info.future_lateral_overlap_m).
   bool required_decel_use_current_lateral_overlap = false;
+  // corridor_ds only: when target longitudinal speed exceeds ego by more than
+  // this (m/s), compare gap against corridor_ds_opening_gap_m instead of
+  // d_s × imminent_safety_distance_ratio. <= 0 disables (always use d_s).
+  double corridor_ds_opening_speed_mps = 2.7;
+  // Absolute bumper gap (m) used by that fast-target corridor_ds branch.
+  // < 0 disables the branch.
+  double corridor_ds_opening_gap_m = 2.0;
   // Non-corridor/non-crossing FRONT overlap also excludes oncoming via
   // wrong_way_vehicle.min_heading_diff_deg (see FrontVehicleCollisionAlarmTask).
   std::size_t consecutive_frames = 2;
@@ -1033,6 +1040,10 @@ struct SideVruAlarmConfig {
   // does not use this gate.
   double imminent_gap_max_lat_departing_mps = 0.5;
   double imminent_ttc_coll_sec = 2.0;
+  // Obstacle front still aft of the tractor rear bumper: tighter IMM tiers.
+  // <0 falls back to imminent_gap_m / imminent_ttc_coll_sec.
+  double imminent_gap_before_tractor_rear_m = 0.30;
+  double imminent_ttc_coll_before_tractor_rear_sec = 0.8;
   // VRU wholly ahead of the ego front (or behind the rear) with the bumper gap
   // opening faster than this stays WARNING. Negative disables.
   double min_lon_departing_mps = 0.5;

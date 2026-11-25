@@ -42,7 +42,7 @@
 | 区域 | 行驶区 `front_driving_area` | 行驶区 `front_driving_area` | 行驶区 `front_driving_area` | 横穿 `left/right_crossing_area` | 横穿 `left/right_crossing_area` | 非走廊 ∧ 非横穿 |
 | 接触 | 若有碰撞：非 L/R/REAR* | 若有碰撞：非 L/R/REAR* | 若有碰撞：非 L/R/REAR* | 须有碰撞：FRONT/FL/FR 或 L/R | 须有碰撞：FRONT/FL/FR 或 L/R | 须有碰撞：FRONT/FL/FR |
 | 碰撞 TTC | | TTC < `ttc_sec=3.5` | 不要求 | TTC < 3.5 | **须** TTC < 3.5 | TTC < 3.5 |
-| 横向 / 近距 | `BumperGapInsideSafetyDist`：① `gap = FrontHardBrakeGapM`（自车前保险杠 → 目标近端面，须 ≥0，负间隙/未求不算）；② 横向过门 = 当前 Frenet 车身重叠（`\|SL_l\| ≤ 半宽+目标半宽+buffer`）或已有评估前碰 FRONT/FL/FR；③ `gap < d_s × imminent_safety_distance_ratio`（现网 ratio=1.0；`d_s` 按自车速查表，领航再 −0.5 m）。含义：走廊内已经贴到安全余量内，不必等 TTC | | `HasIndependentForwardDecelRisk`：req 横向门（现网 `required_decel_use_current_lateral_overlap=false` → 用当前姿态重叠）∧ `a_req ≥ hard_brake_decel=3.0` | | `HasIndependentForwardDecelRisk`：req 横向门（现网用当前姿态重叠）∧ `a_req ≥ 3.0` | |
+| 横向 / 近距 | `BumperGapInsideSafetyDist`：① `gap = FrontHardBrakeGapM`（自车前保险杠 → 目标近端面，须 ≥0，负间隙/未求不算）；② 横向过门 = 当前 Frenet 车身重叠（`\|SL_l\| ≤ 半宽+目标半宽+buffer`）或已有评估前碰 FRONT/FL/FR；③ 近距：目标纵向速度（`SL_s_dot`，无效则车体纵向速度）比自车 `speed_mps` **严格大于** `corridor_ds_opening_speed_mps=2.7` 时改为 `gap < corridor_ds_opening_gap_m=2.0`（替换 `d_s×ratio`，不取 min；速度 ≤0 或间隙 <0 则关闭本条）；否则仍是 `gap < d_s × imminent_safety_distance_ratio`（现网 ratio=1.0；`d_s` 按自车速查表，领航再 −0.5 m）。定级 `gap_hit` 不走这条绝对间隙。含义：走廊内已经贴到安全余量内，不必等 TTC；拉开较快的前车只在更近的 2 m 内才算近距 | | `HasIndependentForwardDecelRisk`：req 横向门（现网 `required_decel_use_current_lateral_overlap=false` → 用当前姿态重叠）∧ `a_req ≥ hard_brake_decel=3.0` | | `HasIndependentForwardDecelRisk`：req 横向门（现网用当前姿态重叠）∧ `a_req ≥ 3.0` | |
 | 航向 | | | | 须 `min < \|hd\| < max`，现网 (15°, 165°)；滤平行/对向只擦横穿区 | | |
 | 领航远界（默认关） | | `corridor_lead_ok`（`CrossingCollisionWithinLeadRear`）：用**当前**领航位姿，在自车路径上找「首次进入领航车长宽盒」的 path_s（再减 margin）记为 `lead_rear_s`；目标预测车身碰撞点的 `collision.path_s`（无则用碰撞 xy 投到自车纵距）须 ≤ `lead_rear_s`。无领航 / 路径碰不到领航盒 → 放过；有领航但求不出碰撞 path_s → 挡 | `CurrentForwardTargetWithinLeadRear`：目标**当前**近端面 path_s（`FrontObstacleNearSM`）须 ≤ 当前领航 `lead_rear_s`（不看未来碰撞点） | `crossing_lead_ok`（`CrossingCollisionWithinLeadRearAtTtc`）：领航先按碰撞 TTC **恒速外推**再算车盒入口；TTC 无效则 t=0；碰撞 path_s ≤ 外推后 `lead_rear_s` | `CurrentForwardTargetWithinLeadRear`：目标**当前**近端面 path_s ≤ 当前领航 `lead_rear_s` | `corridor_lead_ok`：碰撞 path_s ≤ 当前领航 `lead_rear_s`（同走廊 TTC 门） |
 | 跳过 | | | | | | 非走廊非横穿且（`ego_rear_area` 或左右侧区）→ skip；既无车头碰+TTC 也无 `corridor_ds` → skip |
@@ -82,6 +82,8 @@
 | `crossing_heading_min/max_deg` | 15 / 165 |
 | `consecutive_frames` | 2（WARN / IMM 分计） |
 | `required_decel_use_current_lateral_overlap` | false |
+| `corridor_ds_opening_speed_mps` | 2.7（纵向速差须严格大于该值才改近距；≤0 关闭，始终用 `d_s×ratio`） |
+| `corridor_ds_opening_gap_m` | 2.0（上一条成立时 `corridor_ds` 近距改为 `gap <` 该值；<0 关闭。定级 `gap_hit` 仍按 `d_s×ratio`） |
 
 ---
 
@@ -246,19 +248,19 @@
 
 ## 6. 侧向 VRU
 
-1. Cut-out 进入条件同侧向挤压，`effective_imminent_gap = min(side_vru.imminent_gap_m, cutout_side_coll_confirm_gap_m=0.3)`。
+1. Cut-out 进入条件同侧向挤压，`effective_imminent_gap = min(档位间隙, cutout_side_coll_confirm_gap_m=0.3)`。档位间隙见下表「纵向」行。
 
 | 项 | IMM-A 侧碰 | IMM-B 间隙 | WARN |
 |---|---|---|---|
 | 区域 | 高危带 | 高危带 | 高危带 |
 | 接触 | 要：该目标有侧碰，接触区为 L/R/FL/FR | | |
-| 间隙 | | VruSideGapM ≤ 有效 imminent_gap（默认 0.50）；<br>\|SL_l\| − 半车宽 − 目标宽/2 | |
+| 间隙 | | VruSideGapM ≤ 有效 imminent_gap；<br>\|SL_l\| − 半车宽 − 目标宽/2 | |
 | 横向远离 | | 高危侧 `vel_y_rel` 远离 ≤ 0.5 m/s（静止按 0；逼近仍允许；<0 关闭）。<br>左侧远离 = +vy，右侧远离 = −vy | |
-| TTC | 碰撞 TTC ≤ 1.0 s；<br>cutout 时还要 gap ≤ 有效 imminent_gap | | |
-| 纵向（IMM 后杠 `behind_imm_rear`） | 目标前端已过 IMM 后杠（默认牵引车后杠；路径有横移时为自车最后端含挂）才允许；目标前端已过自车前端则不抑制 | 目标前端已过 IMM 后杠（默认牵引车后杠；路径有横移时为自车最后端含挂）才允许；目标前端已过自车前端则不抑制 | |
+| TTC | 碰撞 TTC ≤ 档位上限；<br>cutout 时还要 gap ≤ 有效 imminent_gap | | |
+| 纵向（牵引车后杠） | 只看牵引车后杠，不随路径横移改到含挂最后端。前端已过：TTC ≤ `imminent_ttc_coll_sec=1.0`、间隙 ≤ `imminent_gap_m=0.50`。前端没过或纵向范围未知：TTC ≤ `imminent_ttc_coll_before_tractor_rear_sec=0.8`、间隙 ≤ `imminent_gap_before_tractor_rear_m=0.30`（该键 <0 则退回已过那档）。未过仍可升 IMMINENT。`behind_imm_rear` 只表示没过牵引车后杠，不再把 IMM 压回 WARNING | 同左：已过用 0.50 m，没过用 0.30 m | |
 | 纵向拉开 `lon_departing` | 完全在前/后方且 bumper 间隙张开 > 2.0 m/s；<br>并排重叠不算纵离 | 完全在前/后方且 bumper 间隙张开 > 2.0 m/s；<br>并排重叠不算纵离 | |
 | cutout | gap ≤ `effective_imminent_gap` | gap ≤ `effective_imminent_gap` | |
-| gate 标签 | imminent_coll | imminent_gap | 1. high_risk；<br>2. `lon_departing` 压回时 lon_depart；<br>3. 未过 IMM 后杠压回时 behind_imm_rear |
+| gate 标签 | imminent_coll | imminent_gap | 1. high_risk；<br>2. `lon_departing` 压回时 lon_depart |
 
 ---
 

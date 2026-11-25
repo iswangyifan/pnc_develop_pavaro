@@ -291,6 +291,8 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   next_opening_exempt_ids_.clear();
   RiskSeverity best_severity = RiskSeverity::NONE;
   const WorldModelObstacle* best_obstacle = nullptr;
+  const char* best_gate = nullptr;
+  bool best_opening_exempt = false;
   bool raw_hit = false;
   uint32_t hit_id = 0;
   std::size_t vru_n = 0;
@@ -455,6 +457,8 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                            severity, obstacle, best_severity, best_obstacle)) {
         best_obstacle = &obstacle;
         best_severity = severity;
+        best_gate = gate;
+        best_opening_exempt = opening.exempt;
         hit_id = obstacle.id;
       }
     }
@@ -468,6 +472,10 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     alarms->front_warn.active = true;
     const WorldModelObstacle* hit_obs = best_obstacle;
     const RiskSeverity severity = best_severity;
+    const double gap =
+        hit_obs == nullptr
+            ? 1.0e9
+            : FrontHardBrakeGapM(*hit_obs, ego_front_offset_m);
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::FRONT_VRU, severity, "front_vru_collision",
@@ -477,7 +485,10 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
             : classified_alarm::OptionalRequiredEgoDecel(
                   *hit_obs, ego, ego_front_offset_m, &grade_params),
         ego_front_offset_m, hit_obs == nullptr ? nullptr : &grade_params,
-        allow_non_primary_imminent_control);
+        allow_non_primary_imminent_control,
+        classified_alarm::MakeCollisionExtra(
+            best_gate, hit_obs, gap,
+            /*has_opening_exempt=*/true, best_opening_exempt));
   }
   {
     std::ostringstream info;

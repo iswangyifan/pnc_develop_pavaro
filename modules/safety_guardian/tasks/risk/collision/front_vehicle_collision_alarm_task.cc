@@ -154,6 +154,7 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
     const WorldModelObstacle* obstacle = nullptr;
     RiskSeverity severity = RiskSeverity::NONE;
     std::optional<double> req_decel_mps2;
+    const char* gate = nullptr;
   };
   RiskSeverity best_severity = RiskSeverity::NONE;
   const WorldModelObstacle* best_obstacle = nullptr;
@@ -244,7 +245,7 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
           severity, &obstacle, allow_non_primary_imminent_control);
       if (confirmed) {
         confirmed_targets.push_back(
-            {&obstacle, severity, assessment.req_decel_mps2});
+            {&obstacle, severity, assessment.req_decel_mps2, assessment.gate});
       }
       if (confirmed && classified_alarm::BetterCollisionCandidate(
                            ranked, obstacle, best_severity, best_obstacle)) {
@@ -264,25 +265,33 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
     alarms->front_warn.active = true;
     const auto append_evidence = [&](const WorldModelObstacle* obstacle,
                                      RiskSeverity severity,
-                                     const std::optional<double>& req_decel) {
+                                     const std::optional<double>& req_decel,
+                                     const char* gate) {
+      const double gap =
+          obstacle == nullptr
+              ? 1.0e9
+              : FrontHardBrakeGapM(*obstacle, ego_front_offset_m);
       classified_alarm::AppendClassifiedEvidenceWithSeverity(
           &frame->mutable_safety_codriver_model()->risk_ledger,
           RiskType::FRONT_VEHICLE, severity, "front_vehicle_collision",
           RiskDirection::FRONT, false, false, true, obstacle, &ego, req_decel,
-          0.0, nullptr, allow_non_primary_imminent_control);
+          0.0, nullptr, allow_non_primary_imminent_control,
+          classified_alarm::MakeCollisionExtra(gate, obstacle, gap));
     };
     // Preserve the representative alarm first, but retain every confirmed
     // target so response aggregation cannot lose a stronger brake request.
     // Pass pre-Cap severity so Append can stamp capped=non_primary.
     for (const auto& target : confirmed_targets) {
       if (target.obstacle == best_obstacle) {
-        append_evidence(target.obstacle, target.severity, target.req_decel_mps2);
+        append_evidence(target.obstacle, target.severity, target.req_decel_mps2,
+                        target.gate);
         break;
       }
     }
     for (const auto& target : confirmed_targets) {
       if (target.obstacle != best_obstacle) {
-        append_evidence(target.obstacle, target.severity, target.req_decel_mps2);
+        append_evidence(target.obstacle, target.severity, target.req_decel_mps2,
+                        target.gate);
       }
     }
   }

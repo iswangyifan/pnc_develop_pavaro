@@ -432,13 +432,15 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
                                ? proxy.collision_info.ttc_sec
                                : std::numeric_limits<double>::infinity();
       collision->time_to_overlap_sec = collision->ttc_sec;
-      collision->longitudinal_distance_m = gap_m;
       classified_alarm::StampForwardCollisionGrade(
           collision, proxy, ego, ego_front_offset_m, grade_params);
       collision->center_distance_m =
           lead->has_position()
               ? std::hypot(lead->position().x(), lead->position().y())
               : std::fabs(gap_m);
+      classified_alarm::ApplyObstacleCollisionExtraFields(
+          classified_alarm::MakeCollisionExtra(assessment.gate, &proxy, gap_m),
+          collision);
     }
     frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
   }
