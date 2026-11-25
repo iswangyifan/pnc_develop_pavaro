@@ -1014,19 +1014,59 @@ void FillIntelligentLonBrake(const Frame& frame, const RiskEvidence* evidence,
                              const std::string& reason,
                              SelectedTrajectory* selected,
                              double min_decel_mps2, double ego_front_offset_m,
-                             const LonBrakeConfig& lon_brake,
+                             const SafetyGuardianConfig& config,
                              double fixed_decel_mps2 = -1.0) {
   if (fixed_decel_mps2 <= 0.0) evidence = FindBrakeEvidence(frame);
   const double speed = std::max(0.0, frame.ego_model().SpeedMpsOr(0.0));
-  const double decel = fixed_decel_mps2 > 0.0
+  double decel = fixed_decel_mps2 > 0.0
       ? std::min(LonSafetyMaxCmdDecelMps2(frame), fixed_decel_mps2)
       : IntelligentLonBrakeDecelMps2(
-          frame, evidence, min_decel_mps2, ego_front_offset_m, lon_brake,
+          frame, evidence, min_decel_mps2, ego_front_offset_m, config.lon_brake,
           /*lat_search_available=*/false, &evidence);
   if (decel <= geom::kEpsilon) {
     *selected = SelectedTrajectory{};
     selected->reason = "no brake demand: " + reason;
     return;
+  }
+  if (fixed_decel_mps2 <= 0.0 && evidence != nullptr &&
+      evidence->type == RiskType::SIDE_SQUEEZE) {
+    double forward_decel = 0.0;
+    for (const auto& candidate :
+         frame.safety_codriver_model().risk_ledger.evidences()) {
+      if (candidate.severity < RiskSeverity::WARNING ||
+          !IsForwardRiskEvidence(candidate) ||
+          rear_collision::IsRearCollisionEvidence(frame.world_model(), candidate)) {
+        continue;
+      }
+      const double demand = ForwardLonBrakeDecelMps2(
+          frame, &candidate, 0.0, ego_front_offset_m, config.lon_brake);
+      if (demand > forward_decel) {
+        forward_decel = demand;
+        evidence = &candidate;
+      }
+    }
+    if (forward_decel > geom::kEpsilon) {
+      decel = forward_decel;
+    } else {
+      const auto rear = EvaluateBrakingRearCollision(frame, config, decel);
+      if (rear.valid && rear.has_collision) {
+        const auto target = std::min_element(
+            rear.targets.begin(), rear.targets.end(),
+            [](const PathCollisionTarget& a, const PathCollisionTarget& b) {
+              return a.time_sec < b.time_sec;
+            });
+        *selected = SelectedTrajectory{};
+        selected->rear_collision_vetoed_brake = true;
+        selected->reason = "side squeeze fallback veto: rear collision target=" +
+                           std::to_string(target->obstacle_id) +
+                           " ttc=" + std::to_string(target->time_sec);
+        AINFO << selected->reason;
+        return;
+      }
+      if (!rear.valid) {
+        ADEBUG << "side squeeze fallback rear check unavailable: " << rear.reason;
+      }
+    }
   }
   const auto geometry =
       PredictedSamplesAsResponsePath(frame.ego_model().PredictedTrajectory());
@@ -1105,7 +1145,7 @@ bool FillContinuedForwardBrake(Frame* frame, SafetyInternal* internal,
   // fixed_decel here is this frame's newly calculated command, not a held
   // value.
   FillIntelligentLonBrake(*frame, &retained, retained.reason, selected, 0.0,
-                          EgoFrontOffsetM(config), config.lon_brake, decel);
+                          EgoFrontOffsetM(config), config, decel);
   internal->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
   internal->set_search_fsm_reason(retained.reason);
   return true;
@@ -2174,7 +2214,7 @@ bool TrajectorySearchTask::Execute(Frame* frame, GuardianOutput* output) {
   if (!selected->valid || selected->type == ResponseTrajectoryType::NONE ||
       selected->type == ResponseTrajectoryType::WARNING) {
     FillIntelligentLonBrake(*frame, &retained, retained.reason, selected, 0.0,
-        EgoFrontOffsetM(internal->config()), internal->config().lon_brake,
+        EgoFrontOffsetM(internal->config()), internal->config(),
         hold_decel);
     internal->set_search_fsm_mode(SearchFsmMode::BRAKE_ONLY);
   } else if (selected->deceleration_mps2 < hold_decel) {
@@ -2310,7 +2350,7 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     const std::string reason = "forward stop hold: waiting target and planning startup clear";
     internal->set_search_fsm_reason(reason);
     FillIntelligentLonBrake(*frame, evidence, reason, selected, 0.0,
-                            ego_front_offset_m, config.lon_brake,
+                            ego_front_offset_m, config,
                             ForwardStopHoldDecelMps2(*frame, *internal));
     FillAvoidanceFsmDebug(*internal, escape_debug);
     return true;
@@ -2363,7 +2403,7 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
         static_cast<int>(evidence->severity) >= static_cast<int>(RiskSeverity::IMMINENT)) {
       FillIntelligentLonBrake(*frame, evidence, reason, selected,
                               LonBrakeMinDecelMps2(*frame), ego_front_offset_m,
-                              config.lon_brake);
+                              config);
     } else {
       selected->reason = "tight curve admission inhibited: no imminent risk, no forced brake";
       internal->set_search_fsm_reason(selected->reason);
@@ -2380,7 +2420,7 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     internal->set_search_fsm_reason(front_brake_reason);
     FillIntelligentLonBrake(*frame, front_brake, front_brake_reason, selected,
                             LonBrakeMinDecelMps2(*frame), ego_front_offset_m,
-                            config.lon_brake);
+                            config);
     FillAvoidanceFsmDebug(*internal, escape_debug);
     return true;
   }
@@ -2399,7 +2439,7 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     FillIntelligentLonBrake(*frame, FindBrakeEvidence(*frame),
                             "lateral admission brake check", &brake,
                             LonBrakeMinDecelMps2(*frame), ego_front_offset_m,
-                            config.lon_brake);
+                            config);
     admission.reason = "keep brake-only: no imminent lateral or forward risk";
     if (HasImminentForwardRisk(*frame)) {
       const auto check =
@@ -2517,7 +2557,7 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
             ? "lat_search unavailable, intelligent brake"
             : free_l.invalid_reason + ", intelligent brake",
         selected, LonBrakeMinDecelMps2(*frame), ego_front_offset_m,
-        config.lon_brake, path_failure_decel);
+        config, path_failure_decel);
     FillAvoidanceFsmDebug(*internal, escape_debug);
     return true;
   }
@@ -2535,7 +2575,7 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     FillIntelligentLonBrake(*frame, fallback_evidence,
                             "ego time trajectory unavailable, intelligent brake",
                             selected, LonBrakeMinDecelMps2(*frame),
-                            ego_front_offset_m, config.lon_brake, path_failure_decel);
+                            ego_front_offset_m, config, path_failure_decel);
     FillAvoidanceFsmDebug(*internal, escape_debug);
     return true;
   }
@@ -2554,7 +2594,7 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     FillIntelligentLonBrake(*frame, fallback_evidence,
                             "lat_search_space empty, intelligent brake",
                             selected, LonBrakeMinDecelMps2(*frame),
-                            ego_front_offset_m, config.lon_brake, path_failure_decel);
+                            ego_front_offset_m, config, path_failure_decel);
     FillAvoidanceFsmDebug(*internal, escape_debug);
     return true;
   }
@@ -2602,7 +2642,7 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
     FillIntelligentLonBrake(
         *frame, fallback_evidence,
         "no feasible offset in lat_search_space, intelligent brake", selected,
-        LonBrakeMinDecelMps2(*frame), ego_front_offset_m, config.lon_brake,
+        LonBrakeMinDecelMps2(*frame), ego_front_offset_m, config,
         path_failure_decel);
   } else {
     if (hold_l_left_lat_search) {
@@ -2627,7 +2667,7 @@ bool TrajectorySearchTask::SelectTrajectory(Frame* frame,
           "no feasible heading-aligned initial target: brake only");
       FillIntelligentLonBrake(
           *frame, fallback_evidence, internal->search_fsm_reason(), selected,
-          LonBrakeMinDecelMps2(*frame), ego_front_offset_m, config.lon_brake,
+          LonBrakeMinDecelMps2(*frame), ego_front_offset_m, config,
           path_failure_decel);
       FillAvoidanceFsmDebug(*internal, escape_debug);
       return true;

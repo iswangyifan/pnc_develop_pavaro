@@ -621,6 +621,8 @@ opening exempt 的两个集合留在 `LongitudinalCollision` 上。只对报警�
 
 ### 4.2 横向贴近 `LateralProximity`
 
+侧挤压达到 IMMINENT 且横向搜索无可行解时，先保留独立的前向制动需求。前向需求为零时，用候选 fallback 减速度和制动响应时延预测自车运动。检查未来 3 s（受障碍物预测时域上限约束）。若预测到动态目标与自车尾部接触，则取消该帧的 fallback 制动和制动释放保持，并在日志中记录目标和 TTC。
+
 两档共用机制类和现有过滤 / 封顶函数，但**不共用一套间隙公式**。报警门各写一套。合成一个函数会堆满 `if (is_vru)`。
 
 停留计时、已报告 ID 集合和 fit 确认都是这个类的成员，类型与现在 `SideSqueezeAlarmTask` 的成员相同；不新增跨机制状态结构。当前 cc 内已有的局部 Metrics / Pick / SideHit 可以随实现搬迁，不扩展成公共协议。

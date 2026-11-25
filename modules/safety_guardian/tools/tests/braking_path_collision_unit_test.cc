@@ -368,6 +368,82 @@ void TestRearTargetsCannotAdmitSteering() {
   clear = EvaluateBrakingPathCollision(frame, config, 5.0);
   Check(clear.valid && !clear.has_collision && clear.targets.empty(),
         "rear contact cannot be used as front brake failure");
+  const auto rear_check = EvaluateBrakingRearCollision(frame, config, 5.0);
+  Check(rear_check.valid && !rear_check.has_collision &&
+            std::abs(rear_check.horizon_sec - 3.0) < 1e-6 &&
+            !raw.empty() && raw.front().time_sec > 3.0,
+        "rear contact beyond 3 seconds does not veto the side fallback");
+  frame.mutable_world_model()->processed_prediction_obstacles.clear();
+  const auto rear_clear = EvaluateBrakingRearCollision(frame, config, 5.0);
+  Check(rear_clear.valid && !rear_clear.has_collision,
+        "side fallback has no rear veto when the path is clear");
+  InitFrame(&frame, config, 20.0);
+  const auto long_stop = EvaluateBrakingRearCollision(frame, config, 3.0);
+  Check(long_stop.valid && std::abs(long_stop.horizon_sec - 3.0) < 1e-6 &&
+            std::abs(long_stop.trajectory.trajectory_samples.back().relative_time -
+                     3.0) < 1e-6,
+        "long stopping time does not extend the rear check past 3 seconds");
+}
+
+void TestSideFallbackBrakeRearVeto() {
+  const auto config = TestConfig();
+  struct Scenario {
+    bool closing_rear;
+    bool front_demand;
+  };
+  for (const auto& scenario : {Scenario{false, false}, Scenario{true, false},
+                                Scenario{true, true}}) {
+    Frame frame;
+    InitFrame(&frame, config);
+    auto* model = frame.mutable_safety_codriver_model();
+    model->action_workspace.mutable_search_space()->lateral_free_l.valid = false;
+    RiskEvidence squeeze;
+    squeeze.type = RiskType::SIDE_SQUEEZE;
+    squeeze.severity = RiskSeverity::IMMINENT;
+    ObstacleNearDetails details;
+    details.hit_left = true;
+    squeeze.details = details;
+    model->risk_ledger.AddEvidence(squeeze);
+
+    if (scenario.closing_rear) {
+      auto rear = Box(-12.0, 0.0, false);
+      rear.id += 1;
+      rear.collision_prediction_cached = true;
+      WorldModelObstacle::PredictionTrajectory prediction;
+      prediction.probability = 1.0;
+      for (int i = 0; i <= 50; ++i) {
+        WorldModelObstacle::TrajectoryPoint point;
+        point.relative_time = i * 0.1;
+        point.x = rear.x + 12.0 * point.relative_time;
+        prediction.points.push_back(point);
+      }
+      rear.collision_prediction_trajectories = {prediction};
+      frame.mutable_world_model()->processed_prediction_obstacles = {rear};
+    }
+
+    if (scenario.front_demand) {
+      frame.mutable_world_model()->processed_prediction_obstacles.push_back(
+          Box(10.0, 0.0));
+      AddFrontEvidence(&frame, 0.5);
+    }
+    const bool expect_veto = scenario.closing_rear && !scenario.front_demand;
+    const auto injector = Injector(config);
+    TrajectorySearchTask search(injector);
+    GuardianOutput output;
+    Check(search.Execute(&frame, &output), "side fallback search executes");
+    const auto& selected = model->action_workspace.selected_trajectory();
+    Check(selected.rear_collision_vetoed_brake == expect_veto &&
+              selected.valid != expect_veto,
+          "side-only fallback brakes only when no rear collision is found");
+    auto& published = injector->internal()->published_brake;
+    published.valid = true;
+    published.decel_mps2 = 3.0;
+    published.time_sec = frame.timestamp_sec() - 0.1;
+    TrajectoryTrackingTask tracking(injector);
+    Check(tracking.Init() && tracking.Execute(&frame, &output) &&
+              output.decelerate_isvalid != expect_veto,
+          "a rear veto also cancels the published-brake hold");
+  }
 }
 
 void TestSideAdmissionAndTrackedContinuation() {
@@ -1040,6 +1116,7 @@ static int RunLegacyMain(int argc, char** argv) {
   TestFrame381AdmissionAndOutput();
   TestAdmissionFailureAndReentry();
   TestRearTargetsCannotAdmitSteering();
+  TestSideFallbackBrakeRearVeto();
   TestSideAdmissionAndTrackedContinuation();
   TestForwardDemandDoesNotBecomeFallbackOrSideFloor();
   TestFasterVehicleBrakeCap();
