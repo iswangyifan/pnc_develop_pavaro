@@ -737,7 +737,7 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
           acceleration_cmd_for_stop_point += -0.9;
         }
       }
-      if(acceleration_cmd_for_stop_point > -0.1) {   // 防止车辆只能制动，无法提速，导致车辆在较远的地方停车
+      if(acceleration_cmd_for_stop_point > -0.1 && acceleration_cmd > -0.1) {   // 防止车辆只能制动，无法提速，导致车辆在较远的地方停车
         acceleration_cmd_for_stop_point = acceleration_cmd;
       }
       cmd->mutable_debug()->mutable_longitudinal_debug()->set_acc_after_phase_one(tar_speed);
