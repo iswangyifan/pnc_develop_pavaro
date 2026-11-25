@@ -271,7 +271,10 @@ void ConstraintProjection::BuildStepConstraints(
     if (treat.action == ObstacleTreatment::Action::kStop) {
       stop_ids_.push_back(obs.obstacle_ptr->id());
     }
-    if (treat.reason == ObstacleTreatment::Reason::kSlowOvertake) {
+    // Faster-pass cars are kept too, so the hold gap hysteresis carries over
+    // when one drops out of faster pass
+    if (treat.reason == ObstacleTreatment::Reason::kSlowOvertake ||
+        treat.reason == ObstacleTreatment::Reason::kFasterPass) {
       slow_overtakers_.push_back(obs.obstacle_ptr->id());
     }
     // 让行时 EUDM 推演中对方让行的假设不成立；挤压车已换为原始预测
