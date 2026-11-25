@@ -1518,6 +1518,20 @@ void WriteRiskDetails(const DebugRiskDetails& details, std::ostream* output) {
     if (!details.cap_reason.empty()) {
       *output << ",\"cap_reason\":\"" << JsonEscape(details.cap_reason) << "\"";
     }
+    if (!details.gate.empty()) {
+      *output << ",\"gate\":\"" << JsonEscape(details.gate) << "\"";
+    }
+    if (!details.contact.empty()) {
+      *output << ",\"contact\":\"" << JsonEscape(details.contact) << "\"";
+    }
+    if (std::isfinite(details.gap_m) && details.gap_m < 1.0e8) {
+      *output << ",\"gap_m\":";
+      WriteNumber(details.gap_m, output);
+    }
+    if (details.has_opening_exempt) {
+      *output << ",\"opening_exempt\":"
+              << (details.opening_exempt ? "true" : "false");
+    }
   } else if (details.kind == "ObstacleNearDetails") {
     *output << ",\"obstacle_id\":" << details.obstacle_id
             << ",\"obstacle_type\":" << details.obstacle_type

@@ -437,6 +437,7 @@ export interface RiskDetailsDebug {
   contact?: string | null;
   body_gap_m?: number | null;
   cutout?: boolean | null;
+  opening_exempt?: boolean | null;
   imm_rear_mode?: string | null;
   lon_departing?: boolean | null;
   lon_gap_rate_mps?: number | null;

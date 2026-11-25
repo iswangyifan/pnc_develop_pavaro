@@ -396,6 +396,8 @@ struct DebugRiskDetails {
   double body_gap_m = 1.0e9;
   bool has_cutout = false;
   bool cutout = false;
+  bool has_opening_exempt = false;
+  bool opening_exempt = false;
   std::string imm_rear_mode;
   bool lon_departing = false;
   bool has_lon_gap_rate = false;

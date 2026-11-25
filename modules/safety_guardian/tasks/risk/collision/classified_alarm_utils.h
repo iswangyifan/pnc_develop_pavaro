@@ -1005,13 +1005,16 @@ inline bool HasCurrentLateralOverlap(
 
 // Bumper gap already inside d_s at the current ego speed. gap < 0 (overlap /
 // unset SL_s=0) is excluded so default-zero Frenet does not false-trigger.
+// A finite absolute_gap_limit_m replaces d_s × ratio; it is not a min() with
+// the table. The default infinity keeps the table comparison.
 inline bool BumperGapInsideSafetyDist(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     double ego_front_offset_m, const std::vector<double>* safety_dist_speed_kph,
     const std::vector<double>* safety_dist_m, double ego_half_width_m,
     double ego_buffer_m,
     const PredictionObstacleCollisionConfig* obstacle_collision,
-    double safety_distance_ratio = 1.0) {
+    double safety_distance_ratio = 1.0,
+    double absolute_gap_limit_m = std::numeric_limits<double>::infinity()) {
   if (!ego.valid) {
     return false;
   }
@@ -1023,6 +1026,9 @@ inline bool BumperGapInsideSafetyDist(
                                 obstacle_collision) &&
       !HasEvaluatedFrontCollision(obstacle)) {
     return false;
+  }
+  if (std::isfinite(absolute_gap_limit_m)) {
+    return absolute_gap_limit_m >= 0.0 && gap < absolute_gap_limit_m;
   }
   static const std::vector<double> kEmpty;
   const double d_s = LonBrakeSafetyDistM(
@@ -1177,16 +1183,16 @@ inline bool HasRequiredDecelLateralOverlap(
   return HasCurrentLateralOverlap(obstacle, params);
 }
 
-inline bool BumperGapInsideSafetyDist(const WorldModelObstacle& obstacle,
-                                      const EgoState& ego,
-                                      double ego_front_offset_m,
-                                      const TtcAndDecelProximityParams& params,
-                                      double safety_distance_ratio) {
+inline bool BumperGapInsideSafetyDist(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    double ego_front_offset_m, const TtcAndDecelProximityParams& params,
+    double safety_distance_ratio,
+    double absolute_gap_limit_m = std::numeric_limits<double>::infinity()) {
   return BumperGapInsideSafetyDist(
       obstacle, ego, ego_front_offset_m, params.safety_dist_speed_kph,
       params.safety_dist_m, params.ego_half_width_m,
       params.ego_collision_buffer_m, params.obstacle_collision,
-      safety_distance_ratio);
+      safety_distance_ratio, absolute_gap_limit_m);
 }
 
 // Shared by front vehicle / VRU / platoon. Config must expose
@@ -1831,6 +1837,51 @@ inline RiskSeverity CapObstacleEvidenceSeverity(
 inline constexpr const char* kCapReasonNonPrimary = "non_primary";
 inline constexpr const char* kCapReasonTrackingTimes = "tracking_times";
 
+// Optional Collision details stamped by Append after Build.
+struct ObstacleCollisionExtraFields {
+  const char* gate = nullptr;
+  const char* contact = nullptr;
+  double gap_m = 1.0e9;
+  bool has_opening_exempt = false;
+  bool opening_exempt = false;
+};
+
+inline void ApplyObstacleCollisionExtraFields(
+    const ObstacleCollisionExtraFields& extra,
+    ObstacleCollisionDetails* details) {
+  if (details == nullptr) {
+    return;
+  }
+  if (extra.gate != nullptr && extra.gate[0] != '\0') {
+    details->gate = extra.gate;
+  }
+  if (extra.contact != nullptr && extra.contact[0] != '\0') {
+    details->contact = extra.contact;
+  }
+  if (std::isfinite(extra.gap_m) && extra.gap_m < 1.0e8) {
+    details->gap_m = extra.gap_m;
+  }
+  if (extra.has_opening_exempt) {
+    details->has_opening_exempt = true;
+    details->opening_exempt = extra.opening_exempt;
+  }
+}
+
+inline ObstacleCollisionExtraFields MakeCollisionExtra(
+    const char* gate, const WorldModelObstacle* obstacle, double gap_m,
+    bool has_opening_exempt = false, bool opening_exempt = false) {
+  ObstacleCollisionExtraFields extra;
+  extra.gate = gate;
+  extra.gap_m = gap_m;
+  if (obstacle != nullptr && obstacle->collision_info.has_collision) {
+    extra.contact =
+        ContactRegionName(obstacle->collision_info.contact_region);
+  }
+  extra.has_opening_exempt = has_opening_exempt;
+  extra.opening_exempt = opening_exempt;
+  return extra;
+}
+
 // Stamp CapObstacle / CapShortTracked demotion onto Near or Collision details.
 inline void StampEvidenceSeverityCap(RiskEvidence* evidence, bool capped,
                                      const char* reason) {
@@ -2023,7 +2074,9 @@ inline void AppendClassifiedEvidence(
     RiskDirection direction, bool forbid_left, bool forbid_right,
     bool allow_brake, const WorldModelObstacle* obstacle,
     const EgoState* ego = nullptr,
-    bool allow_non_primary_imminent_control = false) {
+    bool allow_non_primary_imminent_control = false,
+    const ObstacleCollisionExtraFields& collision_extra =
+        ObstacleCollisionExtraFields{}) {
   if (ledger == nullptr) {
     return;
   }
@@ -2046,6 +2099,10 @@ inline void AppendClassifiedEvidence(
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
       type, stored, reason, direction, action, obstacle, ego);
   StampEvidenceSeverityCap(&evidence, demoted, kCapReasonNonPrimary);
+  if (auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
+    ApplyObstacleCollisionExtraFields(collision_extra, collision);
+  }
   ApplyRearFastAxisForbid(&evidence, forbid_left, forbid_right, allow_brake);
   ledger->AddEvidence(std::move(evidence));
 }
@@ -2058,7 +2115,9 @@ inline void AppendClassifiedEvidenceWithSeverity(
     double gap_m = 1.0e9, double ttc_lat_sec = 1.0e9,
     double v_close_mps = 0.0, const EgoState* ego = nullptr,
     const ObstacleNearDebugFields& near_dbg = ObstacleNearDebugFields{},
-    bool allow_non_primary_imminent_control = false) {
+    bool allow_non_primary_imminent_control = false,
+    const ObstacleCollisionExtraFields& collision_extra =
+        ObstacleCollisionExtraFields{}) {
   if (ledger == nullptr) {
     return;
   }
@@ -2081,6 +2140,10 @@ inline void AppendClassifiedEvidenceWithSeverity(
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
       type, stored, reason, direction, action, obstacle, ego);
   StampEvidenceSeverityCap(&evidence, demoted, kCapReasonNonPrimary);
+  if (auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
+    ApplyObstacleCollisionExtraFields(collision_extra, collision);
+  }
   ApplyRearFastAxisForbid(&evidence, forbid_left, forbid_right, allow_brake);
   ledger->AddEvidence(std::move(evidence));
 }
@@ -2110,7 +2173,9 @@ inline void AppendClassifiedEvidenceWithSeverity(
     std::optional<double> target_deceleration_mps2 = std::nullopt,
     double ego_front_offset_m = 0.0,
     const TtcAndDecelProximityParams* grade_params = nullptr,
-    bool allow_non_primary_imminent_control = false) {
+    bool allow_non_primary_imminent_control = false,
+    const ObstacleCollisionExtraFields& collision_extra =
+        ObstacleCollisionExtraFields{}) {
   if (ledger == nullptr) {
     return;
   }
@@ -2141,6 +2206,7 @@ inline void AppendClassifiedEvidenceWithSeverity(
     } else if (target_deceleration_mps2.has_value()) {
       collision->req_decel_mps2 = *target_deceleration_mps2;
     }
+    ApplyObstacleCollisionExtraFields(collision_extra, collision);
   }
   ApplyRearFastAxisForbid(&evidence, forbid_left, forbid_right, allow_brake);
   ledger->AddEvidence(std::move(evidence));

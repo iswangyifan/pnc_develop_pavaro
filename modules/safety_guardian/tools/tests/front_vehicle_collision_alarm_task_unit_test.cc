@@ -965,6 +965,74 @@ void TestCorridorCloseLongitudinalLatchesImminent() {
              "gap inside d_s with large req grades IMMINENT without TTC");
 }
 
+void SetOpeningSpeed(WorldModelObstacle* obstacle, double longitudinal_mps) {
+  obstacle->sl_coordinate.valid = true;
+  obstacle->sl_coordinate.SL_s_dot = longitudinal_mps;
+  obstacle->vx = longitudinal_mps;
+  obstacle->vy = 0.0;
+}
+
+void TestFastOpeningGapBetweenMinAndDsDoesNotAlarm() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame(20.0);  // 72 kph → d_s = 4.3 m
+  auto obstacle = MakeVehicle(60);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 9.0;  // bumper gap 3.0 m, 2.0 < gap < d_s
+  obstacle.sl_coordinate.SL_l = 0.2;
+  SetOpeningSpeed(&obstacle, 23.0);  // +3.0 m/s > 2.7
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "fast opening mid gap execute");
+  ExpectTrue(!AlarmActive(frame),
+             "faster-than-2.7 target with gap between 2 m and d_s must not latch");
+  ExpectTrue(FindClassified(frame, RiskType::FRONT_VEHICLE) == nullptr,
+             "fast opening mid gap writes no evidence");
+}
+
+void TestFastOpeningGapBelowMinStillCorridorDs() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame(20.0);
+  auto obstacle = MakeVehicle(61);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 7.5;  // bumper gap 1.5 m < 2.0
+  obstacle.sl_coordinate.SL_l = 0.2;
+  SetOpeningSpeed(&obstacle, 23.0);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "fast opening close gap execute");
+  ExpectTrue(AlarmActive(frame),
+             "faster-than-2.7 target with gap < 2 m still latches corridor_ds");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "gap < 2 m still grades IMMINENT through unchanged gap_hit");
+}
+
+void TestOpeningBelowSpeedThresholdStillUsesDs() {
+  FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame(20.0);  // d_s = 4.3 m
+  auto obstacle = MakeVehicle(62);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = false;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 9.0;  // bumper gap 3.0 m < d_s, >= 2.0
+  obstacle.sl_coordinate.SL_l = 0.2;
+  SetOpeningSpeed(&obstacle, 22.7);  // +2.7 m/s is not strictly greater
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "slow opening inside d_s execute");
+  ExpectTrue(AlarmActive(frame),
+             "speed delta <= 2.7 still alarms on gap < d_s");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr &&
+                 evidence->severity == RiskSeverity::IMMINENT,
+             "gap < d_s below the opening-speed gate still grades IMMINENT");
+}
+
 void TestBumperGapAtSafetyDistDoesNotLatch() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame(5.0);  // 18 kph → d_s = 3.0 m
@@ -2634,6 +2702,24 @@ TEST(front_vehicle_collision_alarm_task_unit_test, TestCorridorFixedNearGapWitho
 TEST(front_vehicle_collision_alarm_task_unit_test, TestCorridorCloseLongitudinalLatchesImminent) {
   deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestCorridorCloseLongitudinalLatchesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestFastOpeningGapBetweenMinAndDsDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFastOpeningGapBetweenMinAndDsDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestFastOpeningGapBelowMinStillCorridorDs) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFastOpeningGapBelowMinStillCorridorDs();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestOpeningBelowSpeedThresholdStillUsesDs) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOpeningBelowSpeedThresholdStillUsesDs();
   EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
 

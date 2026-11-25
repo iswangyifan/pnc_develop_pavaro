@@ -46,6 +46,16 @@ struct ObstacleCollisionDetails {
   bool capped = false;
   // "non_primary" | "tracking_times"; empty when capped=false.
   std::string cap_reason;
+  // Alarm gate that admitted this evidence, e.g. corridor_ds / corridor_coll_ttc.
+  // Empty for tasks that do not stamp a gate.
+  std::string gate;
+  // CollisionContactRegion string; set only when has_collision.
+  std::string contact;
+  // Decision bumper/rear gap (m). 1e9 = unset.
+  double gap_m = 1.0e9;
+  // Front-VRU opening exempt; has_opening_exempt=false means unset.
+  bool has_opening_exempt = false;
+  bool opening_exempt = false;
 };
 
 struct ObstacleNearDetails {

@@ -212,14 +212,17 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       (consecutive_ok && !suppress_stay) || (vanish_hit && !suppress_vanish);
   if (alarm->active) {
     alarms->front_warn.active = true;
-    const uint32_t ledger_id =
-        consecutive_ok && !suppress_stay ? stay_id : vanish_id;
+    const bool use_stay = consecutive_ok && !suppress_stay;
+    const uint32_t ledger_id = use_stay ? stay_id : vanish_id;
+    const char* gate = use_stay ? "stay" : "vanish";
+    const WorldModelObstacle* hit_obs =
+        classified_alarm::FindProcessedObstacle(processed, ledger_id);
     classified_alarm::AppendClassifiedEvidence(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::FRONT_BLIND_ZONE, "front_blind_zone", RiskDirection::FRONT,
-        false, false, true,
-        classified_alarm::FindProcessedObstacle(processed, ledger_id),
-        &frame->ego_model().State(), allow_non_primary_imminent_control);
+        false, false, true, hit_obs, &frame->ego_model().State(),
+        allow_non_primary_imminent_control,
+        classified_alarm::MakeCollisionExtra(gate, hit_obs, 1.0e9));
   }
 
   {
