@@ -43,7 +43,7 @@ class Control {
   ScenarioManager scenario_manager_;
   Scenario* scenario_ = nullptr;
   std::ofstream control_final_log_file_;
-  bool enable_csv_ = false;
+  // bool enable_csv_ = false;
   unsigned long long control_final_log_frame_id_ = 0ULL;
 };
 

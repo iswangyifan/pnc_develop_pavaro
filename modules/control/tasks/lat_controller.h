@@ -248,7 +248,7 @@ class LatController : public Task {
   double theta_bias_ = 0.0;
 
   // csv
-  bool enable_csv_ = false;
+  // bool enable_csv_ = false;
   // bool enable_first_control_rate_bound_ = true;
 
   // yaw rate
