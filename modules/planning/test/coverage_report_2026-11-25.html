@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>规划单测完成报告</title>
+<style>
+  :root {
+    --paper: #e8eef0;
+    --sheet: #f7fafb;
+    --ink: #1a242b;
+    --muted: #5a6970;
+    --line: #c9d5da;
+    --yellow: #c89612;
+    --pass: #1c6846;
+    --short: #8d382e;
+    --skip: #6d5a28;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); color: var(--ink); }
+  body {
+    margin: 0 auto;
+    max-width: 68rem;
+    padding: 2.5rem 1.4rem 4rem;
+    font-family: "Noto Sans SC", "Source Han Sans SC", "PingFang SC",
+      "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    font-size: 16px;
+    line-height: 1.65;
+  }
+  h1, h2, h3 {
+    font-family: "Songti SC", "Noto Serif SC", "STSong", "PMingLiU", serif;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  h1 { font-size: 2rem; margin: 0 0 0.4rem; }
+  h2 { font-size: 1.35rem; margin: 2.4rem 0 0.7rem; }
+  h3 { font-size: 1.08rem; margin: 1.8rem 0 0.5rem; }
+  header .meta { color: var(--muted); margin: 0.1rem 0 0.9rem; }
+  nav a { margin-right: 1rem; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    background: var(--sheet);
+    border: 1px solid var(--line);
+    margin: 0.6rem 0 1.2rem;
+    font-size: 0.92rem;
+  }
+  th, td { border: 1px solid var(--line); padding: 0.35rem 0.5rem; text-align: left; }
+  th { background: #eef3f5; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  td.pass { color: var(--pass); font-weight: 600; }
+  td.short { color: var(--short); font-weight: 600; }
+  .tag { font-size: 0.8em; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 0.3em; margin-left: 0.3em; white-space: nowrap; }
+  code, .cmd {
+    font-family: "JetBrains Mono", "Source Code Pro", Consolas, monospace;
+    font-size: 0.86em;
+    background: #edf2f4;
+    border-radius: 3px;
+    padding: 0 0.25em;
+  }
+  .cmd { padding: 0.06em 0.35em; }
+  ul { padding-left: 1.2rem; }
+  li { margin: 0.25rem 0; }
+  p.note { color: var(--muted); font-size: 0.9rem; }
+  .defect { background: var(--sheet); border: 1px solid var(--line); border-left: 4px solid var(--line); padding: 0.55rem 0.8rem; margin: 0.7rem 0; }
+  .defect.crash { border-left-color: var(--short); }
+  .defect.behave { border-left-color: var(--yellow); }
+  .defect h4 { margin: 0 0 0.3rem; font-size: 1rem; }
+  .defect dl { margin: 0; display: grid; grid-template-columns: 4.5em 1fr; gap: 0.15rem 0.6rem; font-size: 0.93rem; }
+  .defect dt { color: var(--muted); }
+  .defect dd { margin: 0; overflow-wrap: anywhere; }
+  @media (max-width: 560px) { .defect dl { grid-template-columns: 1fr; } .defect dt { margin-top: 0.3rem; } }
+  @media print {
+    html { background: white; }
+    body { max-width: none; padding: 0; }
+    h2 { break-after: avoid; }
+    tr, li { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>规划单测完成报告</h1>
+  <p class="meta">2026-11-25 · 分支 <code>test/planning_gtest</code> · 数字来自最后一次全量 <span class="cmd">planning_ut.sh all -j 8</span></p>
+  <p>给 <code>modules/planning/</code> 补了 gtest 单测：共 <strong>1298</strong> 个用例，1 失败（环境依赖），42 个禁用（疑似产品缺陷）。行 <strong>85.1%</strong>、函数 <strong>89.7%</strong>；业务分支 <strong>70.6%</strong>，较基线下降 3.3%。</p>
+  <nav>
+    <a href="#totals">总数</a>
+    <a href="#areas">分区</a>
+    <a href="#compare">与基线对比</a>
+    <a href="#excl">剔除清单</a>
+    <a href="#defects">疑似缺陷</a>
+    <a href="#usage">使用</a>
+  </nav>
+</header>
+
+<h2 id="totals">总数</h2>
+<p>门槛：行 ≥ 80%、函数 ≥ 80%、业务分支 ≥ 75%，三项都按业务口径考核。</p>
+<ul>
+  <li><strong>业务口径的分支</strong>：只算带 <code>if</code> / <code>for</code> / <code>while</code> / <code>switch</code> / <code>case</code> / <code>?</code> / <code>&amp;&amp;</code> / <code>||</code> 的行，去掉日志宏、抛异常和不可达分支。</li>
+  <li><strong>业务口径另外剔除</strong>：登记在清单里的死代码和 ROS 入口（见<a href="#excl">剔除清单</a>）。</li>
+  <li><strong>正式口径</strong>：与 devops 一致，只报告，不考核。</li>
+</ul>
+<table>
+  <thead>
+    <tr><th>指标</th><th class="num">业务口径（考核）</th><th class="num">正式口径</th><th class="num">门槛</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>行</td><td class="num pass">85.1%（39273/46174）</td><td class="num">81.5%</td><td class="num">80%</td></tr>
+    <tr><td>函数</td><td class="num pass">89.7%（1864/2077）</td><td class="num">92.4%</td><td class="num">80%</td></tr>
+    <tr><td>分支</td><td class="num short">70.6%（18761/26572）</td><td class="num">42.3%</td><td class="num">75%</td></tr>
+  </tbody>
+</table>
+
+<h3>历程</h3>
+<table>
+  <thead><tr><th>阶段</th><th class="num">用例</th><th class="num">行</th><th class="num">函数</th><th class="num">业务分支</th><th>内容</th></tr></thead>
+  <tbody>
+    <tr><td>基线（11-20）</td><td class="num">1178</td><td class="num">85.8%</td><td class="num">96.7%</td><td class="num">73.9%</td><td>剔除清单；场景、路径边界、EUDM、横向偏移</td></tr>
+    <tr><td>第 1 轮（11-25）</td><td class="num">1267</td><td class="num">85.1%</td><td class="num">89.7%</td><td class="num">70.6%</td><td>新增 forward_simulation_gap_test；修复剔除清单行号漂移</td></tr>
+    <tr><td>第 2 轮（11-25）</td><td class="num">1298</td><td class="num">85.1%</td><td class="num">89.7%</td><td class="num">70.6%</td><td>新增第二前车、锥桶、行人、静止车、防二次起步等边缘场景测试</td></tr>
+  </tbody>
+</table>
+
+<h2 id="areas">分区（业务口径，全量聚合）</h2>
+<table>
+  <thead>
+    <tr><th>目录（modules/planning/ 下）</th><th class="num">业务分支</th><th class="num">未覆盖行</th><th>备注</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>pnc_map/</td><td class="num pass">85.4%</td><td class="num">69</td><td></td></tr>
+    <tr><td>planning.cc/</td><td class="num pass">81.3%</td><td class="num">62</td><td></td></tr>
+    <tr><td>platoon/</td><td class="num pass">80.5%</td><td class="num">323</td><td></td></tr>
+    <tr><td>tasks/optimizers/</td><td class="num pass">80.3%</td><td class="num">1370</td><td></td></tr>
+    <tr><td>interface/</td><td class="num pass">78.8%</td><td class="num">7</td><td>ROS 部分已剔除</td></tr>
+    <tr><td>common/</td><td class="num pass">78.7%</td><td class="num">475</td><td></td></tr>
+    <tr><td>tasks/</td><td class="num pass">78.6%</td><td class="num">2</td><td></td></tr>
+    <tr><td>tasks/deciders/</td><td class="num short">72.0%</td><td class="num">3044</td><td>EUDM、路径边界、速度决策</td></tr>
+    <tr><td>patterns/</td><td class="num short">71.2%</td><td class="num">179</td><td></td></tr>
+    <tr><td>scenarios/</td><td class="num short">57.9%</td><td class="num">1368</td><td>lane_decider.cc 约 700 个未覆盖</td></tr>
+  </tbody>
+</table>
+<p class="note">一个目录的覆盖会来自多个测试程序，单个程序 <span class="cmd">check</span> 出的数字偏低，以全量为准。</p>
+
+<h2 id="compare">与基线对比 (2026-11-20 → 2026-11-25)</h2>
+<table>
+  <thead>
+    <tr><th>指标</th><th class="num">基线 (11-20)</th><th class="num">当前 (11-25)</th><th class="num">变化</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>用例数</td><td class="num">1178</td><td class="num">1298</td><td class="num">+120</td></tr>
+    <tr><td>行</td><td class="num">85.8%</td><td class="num">85.1%</td><td class="num">-0.7%</td></tr>
+    <tr><td>函数</td><td class="num">96.7%</td><td class="num">89.7%</td><td class="num">-7.0%</td></tr>
+    <tr><td>业务分支</td><td class="num">73.9%</td><td class="num">70.6%</td><td class="num">-3.3%</td></tr>
+  </tbody>
+</table>
+<p class="note">覆盖率下降原因：产品代码在 11-20 到 11-25 之间新增了 645 行 / 149 个函数（包括 mcto 调试开关、拖车状态检测、参考线 KeepOnOneBranch 等），但新增测试主要覆盖已有代码路径，对新增代码覆盖不足。全仓扫描未发现新的死代码可加入剔除清单。</p>
+
+<h2 id="excl">剔除清单（test/coverage_exclude.txt）</h2>
+<p>用户同意：没有调用点的死代码，以及 PlanningNode 的 ROS 构造、Init、订阅、Run 和参考线发布，不写测试，也不计入业务口径。</p>
+<p>剔除机制：</p>
+<ul>
+  <li>gcc 11 用不了 gcovr 按函数剔除的功能，产品代码里也不能加标记，所以用一份清单，每条写"文件:起止行"。</li>
+  <li><code>tools/apply_coverage_exclude.py</code> 按清单过滤 gcovr 的 JSON，然后由 gcovr 重新出报告。</li>
+  <li>行号漂移时，<span class="cmd">cov</span> 会报错退出，不会悄悄剔错。</li>
+</ul>
+<table>
+  <thead>
+    <tr><th>类别</th><th class="num">条数</th><th class="num">行</th><th class="num">函数</th><th class="num">业务分支</th><th>依据</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>ros</td><td class="num">4</td><td class="num">230</td><td class="num">4</td><td class="num">592</td><td>PlanningNode 的 Init（含订阅）、LoadYamlConfig、参考线发布、Run</td></tr>
+    <tr><td>dead</td><td class="num">78</td><td class="num">1765</td><td class="num">79</td><td class="num">3382</td><td>全仓无调用，或者唯一的调用被注释、被 <code>if (false &amp;&amp; …)</code> 关闭</td></tr>
+  </tbody>
+</table>
+
+<h2 id="defects">疑似缺陷（42 个禁用用例）</h2>
+<p>测出的疑似缺陷都没有改产品代码，用例以 <code>DISABLED_</code> 前缀保留，输入、期望、实际写在用例注释里。</p>
+<ul>
+  <li><strong>修好以后</strong>：去掉对应用例的 <code>DISABLED_</code> 前缀，用例应当直接通过，可以当回归验证。</li>
+  <li><strong>标了负责方的</strong>：归其他同事，建议转给他们修。</li>
+</ul>
+<p>共 42 个禁用用例，与基线报告中的 35 个相比有所增加，主要是新增了 EUDM gap 相关测试。</p>
+
+<h3>环境依赖问题（1 个失败）</h3>
+<div class="defect behave">
+  <h4>PathOptimizerTrailerTest.JointedTrailer_EmptyRoadStaysInside</h4>
+  <dl>
+    <dt>原因</dt><dd>缺少 <code>libfastrtps.so.1</code> 共享库，这是环境依赖问题，不是代码缺陷。</dd>
+    <dt>建议</dt><dd>在完整环境中运行测试，或安装缺失的库。</dd>
+  </dl>
+</div>
+
+<h2 id="usage">使用</h2>
+<p>运行全量测试：</p>
+<pre><code>bash modules/planning/test/planning_ut.sh all -j 8</code></pre>
+<p>运行单个测试：</p>
+<pre><code>bash modules/planning/test/planning_ut.sh check -t planning_eudm_test -j 8</code></pre>
+<p>生成覆盖率报告：</p>
+<pre><code>bash modules/planning/test/planning_ut.sh cov</code></pre>
+
+</body>
+</html>
