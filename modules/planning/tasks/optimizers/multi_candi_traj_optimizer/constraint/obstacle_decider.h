@@ -160,8 +160,9 @@ class ObstacleDecider {
       const ConstraintObstacle& obs, const std::vector<State>& X_ref,
       const ObsKinematics& kin, const SLBoundary& obs_sl, int step) const;
 
-  // 正被超的慢车：比自车慢、没往自车或参考线靠、当前横向净距不小于最低净距
-  // （上一帧已判则门槛降一档）。余量让不开时守住横向位置超过去，不退到其后方。
+  // 并排超车：速度差不小于 kSlowOvertakeMinDv（自车超慢车，或 5 s 内超不完的
+  // 快车超自车）、没往自车或参考线靠、当前横向净距不小于最低净距（上一帧已守位
+  // 或快车先行则门槛降一档）。余量让不开时守住横向位置，不退到其后方。
   bool IsSlowOvertake(const ConstraintObstacle& obs, const ObsKinematics& kin,
                       int entry_step) const;
 

@@ -107,7 +107,7 @@ struct ObstacleTreatment {
     kAheadFaster,  // 领先车头超过纵向余量、比自车快，前 3 s 不会被追上
     kNoRoom,  // 避让上限内留不出余量
     kFasterPass,  // 比自车快、余量让不开：让它先走，到前面再跟
-    kSlowOvertake,  // 比自车慢、余量让不开但净距够：守住横向位置超过去
+    kSlowOvertake,  // 并排超车、余量让不开但净距够：守住横向位置超过去或让它超过去
     kCrossing,
     kNoGeometry,
     kNewTrack,  // 刚出现的目标，远端冲突先观察
@@ -214,7 +214,7 @@ using ApproachingVehicles = std::unordered_map<std::string, double>;
 // 障碍物 id → 连续出现的帧数（含本帧）
 using TrackAges = std::unordered_map<std::string, int>;
 
-// 上一帧判 kSlowOvertake 的障碍物 id，用于净距门槛滞回
+// 上一帧判 kSlowOvertake / kFasterPass 的障碍物 id，用于守位净距门槛滞回
 using SlowOvertakers = std::unordered_set<std::string>;
 
 // 自车车身外要留的距离
