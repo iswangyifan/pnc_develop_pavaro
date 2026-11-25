@@ -291,7 +291,9 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
 
         // 已确立 gap 前车（自车正并入目标道）时跳过跨组"切入趋势"过滤，目标道前车直接进候选。
         const bool ego_cut_in_scenario = !gap_front_id.empty();
-        if (kv.first != lane_id && !ego_cut_in_scenario) {
+        const bool on_lead_target_lane = !lead_vehicle_target_lane_id_.empty() &&
+                                         lead_vehicle_target_lane_id_ == lane_id;
+        if (kv.first != lane_id && !ego_cut_in_scenario && on_lead_target_lane) {
           // Cross-lane obstacle: count it as a leading vehicle only if it tends to cut
           // in.  Besides intruding into the lane (edge inside lane half width):
           // 1. same general direction as the lane/ego (|heading diff| < 90 deg),
@@ -333,7 +335,10 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           // Cutting-in tendency: the lateral velocity must be large enough (so slow / parallel-but-straddling vehicles are
           // not counted) and must point from the obstacle's side toward the lane centerline, i.e. obs_l_center and
           // signed_angle have opposite signs.
-          if (std::fabs(lat_vel) <= kMinLateralSpeed || (obs_l_center * signed_angle) >= 0.0) {
+          const bool obs_one_side = obs_l_min * obs_l_max > 0.0;
+          const double obs_edge_to_line = std::fmin(std::fabs(obs_l_min), std::fabs(obs_l_max));
+          if (obs_one_side && obs_edge_to_line > lane_half_width - 0.25 * obs.width &&
+              (std::fabs(lat_vel) <= kMinLateralSpeed || (obs_l_center * signed_angle) >= 0.0)) {
             if (FLAGS_enable_eudm_debug_print) {
               AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id << " obs=" << obs.obst_id
                     << " group=" << kv.first << " why=no_cutin_tendency lat_vel=" << lat_vel
@@ -343,7 +348,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           }
         }
 
-        // 最近/次近两档筛选：新候选先算投影速度，再同步更新两档；次近仅调试用。
+        // 最近/次近两档筛选：新候选先算投影速度，再同步更新两档；
         if (longi_dist < min_longi_dist || longi_dist < second_longi_dist) {
           // 若障碍物航向与自车航向差 > 70°，将其速度投影到车道参考线切线方向 （与 FindLeadVehicleOnLeaderRefLine 保持一致，加速度不投影）。
           double leading_v = obs_v;
