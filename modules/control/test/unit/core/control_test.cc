@@ -245,6 +245,21 @@ TEST_F(ControlTest, ProcWithSafetyGuardianInput) {
   SUCCEED();
 }
 
+TEST_F(ControlTest, ProcWithCsvLoggingEnabled) {
+  Control ctrl;
+  ASSERT_TRUE(ctrl.Init(config_path_));
+
+  // Enable CSV logging to exercise file open and write paths
+  FLAGS_enable_csv_log = true;
+
+  auto lv = MakeLocalView();
+  ControlCommand cmd;
+  ctrl.Proc(lv, &cmd);
+
+  // Disable CSV logging after test
+  FLAGS_enable_csv_log = false;
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway

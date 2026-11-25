@@ -927,6 +927,31 @@ TEST_F(LatControllerTest, RunBothMpcSimultaneously) {
   }
 }
 
+// CSV logging enabled: exercises CSV file open, header write, and
+// per-frame serialization (lines 31-332, 616-698, 2495-2615)
+TEST_F(LatControllerTest, CsvLoggingExercisesSerializationPaths) {
+  FLAGS_enable_csv_log = true;
+
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Run multiple frames with varying conditions to exercise all CSV paths
+  for (int i = 0; i < 30; ++i) {
+    double speed = 10.0 + 5.0 * std::sin(i * 0.2);
+    double kappa = 0.005 * std::sin(i * 0.15);
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, kappa);
+    lv.localization->mutable_angular_velocity()->set_z(0.01 * std::sin(i * 0.3));
+    lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(
+        15.0 * std::sin(i * 0.2));
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+
+  FLAGS_enable_csv_log = false;
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway

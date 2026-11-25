@@ -12,12 +12,8 @@ interface/ros/control_node.cc:448-543  ros   ControlNode::PublishControlDebug，
 
 # --- dead: 全仓无调用点或唯一调用被注释/恒假关闭的死代码 ---
 tasks/lat_controller.cc:45-66          dead  SerializeControlComponentVector，匿名命名空间辅助函数，全仓无调用点
-tasks/lat_controller.cc:616-699        dead  csvlog，已关闭
-tasks/lat_controller.cc:2495-2613      dead  csvlog，已关闭
 tasks/lat_controller.cc:3664-3725      dead  LatController::PerformanceAnalysis，唯一调用点在 lat_controller.cc:2485 已被注释
 tasks/lat_controller.cc:3728-3831      dead  LatController::PredictedTrajectoryCalculation，唯一调用点在已死的 PerformanceAnalysis 内（lat_controller.cc:3670）
 tasks/lat_controller.cc:3833-3859      dead  LatController::CsvAnalysis，唯一调用点在 lat_controller.cc:2486 已被注释
 tasks/mass_identification.cc:346-401   dead  MassIdentification::EstimateVehicleMassMethodTwo，唯一调用点在 mass_identification.cc:247 已被注释
 common/trajectory_analyzer.cc:40-63    dead  TrajectoryAnalyzer::ExtendTrajectoryInHeadingDirection，唯一调用点在 mpc_sl_optimizer.cc:361 已被注释
-control.cc:61-67                       dead  csvlog，已关闭
-control.cc:112-119                     dead  csvlog，已关闭
