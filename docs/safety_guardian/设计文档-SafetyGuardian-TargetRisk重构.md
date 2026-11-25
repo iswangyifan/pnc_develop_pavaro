@@ -428,7 +428,7 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 | 挤压 `imminent_coll` / `intruding_coll` | 不看 `allow_motion`，侧别是宽侧带或高危带；仍保留 cut-out 真轮廓确认。`side_coll` 报警门要求 `allow_motion`，写出侧别还要求宽侧带 | `allow_motion` 只留在运动类报警门。dwell / signal 报警时，升级门照算（§9 第 1 条）；不要漏搬共享的 cut-out 确认 |
 | 挤压 `imminent_gap` | 只看 body-only 轮廓净空在 [0, 0.50]，cut-out 收紧为 [0, 0.30]。`warning_gap` 还要 `allow_motion`、远离速度、`on_side`，并用可前伸的 corridor 净空 | 不要挂在 `warning_gap` 下面。`ttc_lat` 报警、远离速度 > 1.0 时，真车身占用仍可升级；只有前伸区贴近不能凭占用升级 |
 | 挤压 `fit_closing` | 与 `fit_closing` 报警门同条件。这是边界，报警门不能再加条件 | 漏掉这个报警门，这条升级就没有入口 |
-| 侧 VRU `coll` / `imminent_gap` | 报警门是高危带。没进高危带现在就 `continue`，升级不会单独输出 | 不要把报警门收成「侧碰或 gap ≤ 0.50」，否则高危带里只该 WARNING 的目标会被漏掉 |
+| 侧 VRU `imminent_coll` / `imminent_gap` | 报警门是高危带。没进高危带现在就 `continue`，升级不会单独输出 | 不要把报警门收成「侧碰或 gap ≤ 0.50」，否则高危带里只该 WARNING 的目标会被漏掉 |
 
 适用层在报警门之前，加严同样会挡住升级门。适用条件保持现有的提前 return，不新增。降级在升级门之后，只把 IMMINENT 压回 WARNING，不取消报警。
 
@@ -666,7 +666,7 @@ cut-out 时，缓冲侧碰必须额外通过 `body_gap_m ≤ cutout_side_coll_co
 
 | gate | 条件 | 挤压 | 侧 VRU |
 |---|---|---|---|
-| `ttc_lat` | allow_motion ∧ 宽侧带 ∧ soft_ttc（逼近 ≥ 0.35 且 ttc_lat ≤ 3.0）∧ 左向逼近 ≥ 0.35 ∧ `PassesSideInwardHeading` | ✓ | |
+| `ttc_lat` | allow_motion ∧ 宽侧带 ∧ 高危带 ∧ soft_ttc（逼近 ≥ 0.35 且 ttc_lat ≤ 3.0）∧ 左向逼近 ≥ 0.35 ∧ `PassesSideInwardHeading` | ✓ | |
 | `side_coll` | allow_motion ∧ 宽侧带 ∧ 过车尾 ∧ 已定级局部 `gap_m < 0.7` ∧ 左侧碰 ∧ 碰撞 TTC < 限值 ∧ cut-out 侧碰确认（非 cut-out 恒真） | ✓ | |
 | `warning_gap` | allow_motion ∧ `GradeSideSqueeze` 不是 NONE ∧ **corridor_gap** 在 [0, 0.7] ∧ 高危带 ∧ on_left ∧ 左向远离 ≤ 1.0 | ✓ | |
 | `fit_closing` | 已确认 ∧ 该侧 fit 原始命中：allow_motion、fit 开启、过车尾、局部 gap < 1.5、宽侧或高危带、同侧碰撞 TTC < 2.0、有效非静态 `FRENET` 拟合向内速度 ≥ 0.7，专用连续 3 帧。`confirm_bypass = true` | ✓ | |
@@ -692,7 +692,7 @@ cut-out 时，缓冲侧碰必须额外通过 `body_gap_m ≤ cutout_side_coll_co
 | `imminent_gap` | **body_gap_m** 在 [0, 0.50]；cut-out 时改为 [0, 0.30] | ✓ | |
 | `fit_closing` | fit 已确认，不附加 cut-out 确认 | ✓ | |
 | `coll` | 侧碰接触区 L/R/FL/FR ∧ TTC ≤ 1.0（不含 RL/RR；不要求碰撞侧与高危带侧相同） | | ✓ |
-| `imminent_gap` | **VruSideGapM ≤ 0.50**（不是投影 SideGapM；这里不加非负下界） | | ✓ |
+| `imminent_gap` | **VruSideGapM ≤ 0.50**（不是投影 SideGapM；这里不加非负下界）且高危侧横向远离 ≤ 0.5 m/s | | ✓ |
 
 **降级**
 
@@ -700,6 +700,7 @@ cut-out 时，缓冲侧碰必须额外通过 `body_gap_m ≤ cutout_side_coll_co
 |---|---|
 | `upgrade_disabled` | 侧 VRU，`upgrade_enabled=false` |
 | `lon_depart`：越过车头或落后车尾，且纵向间隙张开 > 2.0 m/s | 侧 VRU |
+| `behind_imm_rear`：目标前端未过 IMM 后杠（默认牵引车后杠；路径横移时扩到含挂全长；与挤压同口径） | 侧 VRU（与挤压 D-IMM / Path E 同口径） |
 | `lateral_cap` | **已删除**（原 `CapLateralObstacleEvidenceSeverity`）；侧碰接触仅 L/R/FL/FR；后碰/远后距改由 Observer 升急否决 |
 
 **账本 gap 与代表目标**
@@ -770,7 +771,7 @@ bool LateralProximity::AcceptSqueeze(uint32_t id, const TargetRiskAssessment& a,
 }
 ```
 
-侧 VRU：高危带即 `warning`，`gate = "high_risk"`。当前 `MeasureSideVru`、`VruSideGapM` 和 `GradeSideVru` 整段搬；两个 IMMINENT 条件写成 `coll`（接触仅 L/R/FL/FR）和 `imminent_gap`，然后按 `upgrade_disabled`、`lon_depart` 降级（**无** `lateral_cap`）。
+侧 VRU：高危带即 `warning`，`gate = "high_risk"`。当前 `MeasureSideVru`、`VruSideGapM` 和 `GradeSideVru` 整段搬；两个 IMMINENT 条件写成 `imminent_coll`（接触仅 L/R/FL/FR）和 `imminent_gap`（间隙还要高危侧横向远离 ≤ 0.5 m/s，侧碰 TTC 不看），然后按 `upgrade_disabled`、`lon_depart`、`behind_imm_rear`（与挤压同 IMM 后杠）降级。
 
 ### 4.3 变道间隙 `LaneChangeGap`
 

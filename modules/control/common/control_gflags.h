@@ -60,6 +60,8 @@ DECLARE_bool(use_mpc_dead);
 DECLARE_bool(use_laterr_comp);
 DECLARE_bool(use_phierr_comp);
 DECLARE_bool(use_yawrate_comp);
+// zjc@20261125 Change csv_log switch to a configurable switch
+DECLARE_bool(enable_csv_log);
 
 }  // namespace control
 }  // namespace deepway

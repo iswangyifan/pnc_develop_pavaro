@@ -198,6 +198,7 @@ DECLARE_double(toll_gate_avm_far_right_extra_buffer_scale);
 
 // 是否打开eudm打印
 DECLARE_bool(enable_eudm_debug_print);
+DECLARE_bool(enable_mcto_debug_print);
 
 // 制动预充压
 DECLARE_bool(enable_brake_prefill);

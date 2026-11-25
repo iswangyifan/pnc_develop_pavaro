@@ -470,7 +470,8 @@ bool TruckStateProvider::ConstructFromChassis(const ChassisInfo& chassis_info) {
     mutable_tractor_state->set_steering_angle(
         chassis_info.steer_info().steer_angle_actual());
     double steer_ratio = truck_config_.tractor_config().steer_ratio();
-    mutable_tractor_state->set_front_wheel_angle(ToRadian(steering_angle() / steer_ratio));
+    // Chassis steering wheel angle is already in rad
+    mutable_tractor_state->set_front_wheel_angle(steering_angle() / steer_ratio);
   } else {
     AERROR << "Invalid chassis input. chassis steering_angle is empty.";
     return false;

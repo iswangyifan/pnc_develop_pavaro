@@ -440,7 +440,10 @@ export interface RiskDetailsDebug {
   imm_rear_mode?: string | null;
   lon_departing?: boolean | null;
   lon_gap_rate_mps?: number | null;
+  behind_imm_rear?: boolean | null;
   capped?: boolean | null;
+  /** CapObstacle non_primary or CapShortTracked tracking_times. */
+  cap_reason?: string | null;
   side?: string | null;
   metric_name?: string | null;
   metric_value?: number | null;

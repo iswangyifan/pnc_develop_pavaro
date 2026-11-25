@@ -95,6 +95,8 @@ void CapShortTrackedObstacleEvidence(const WorldModel& world,
   evidence->severity = RiskSeverity::WARNING;
   evidence->upgraded_by_observer_emergency = false;
   evidence->suggested_action = SuggestedAction{};
+  classified_alarm::StampEvidenceSeverityCap(
+      evidence, true, classified_alarm::kCapReasonTrackingTimes);
   AINFO << "obstacle_tracking_times_gate: id=" << id
         << " tracking_times=" << (target != nullptr ? target->tracking_times : 0)
         << " threshold=" << min_tracking_times << " severity=WARNING";
@@ -203,7 +205,9 @@ bool RiskAssessmentTask::Execute(Frame* frame, GuardianOutput* output) {
           (evidence.type == RiskType::EGO_ROAD_DEPARTURE &&
            !config.planning_monitor.road_departure_upgrade_enabled) ||
           (evidence.type == RiskType::EGO_SWAY &&
-           !config.planning_monitor.sway_upgrade_enabled);
+           !config.planning_monitor.sway_upgrade_enabled) ||
+          (evidence.type == RiskType::FRONT_VRU &&
+           !config.classified_risk.front_vru_collision.upgrade_enabled);
       if (warning_only) {
         evidence.severity = RiskSeverity::WARNING;
         evidence.upgraded_by_observer_emergency = false;

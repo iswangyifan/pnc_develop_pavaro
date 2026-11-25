@@ -331,6 +331,8 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
     debug_evidence.details.d_rss_m = collision->d_rss_m;
     debug_evidence.details.req_decel_mps2 = collision->req_decel_mps2;
     debug_evidence.details.confidence = collision->confidence;
+    debug_evidence.details.capped = collision->capped;
+    debug_evidence.details.cap_reason = collision->cap_reason;
   } else if (const auto* near =
                  std::get_if<ObstacleNearDetails>(&evidence.details)) {
     debug_evidence.details.kind = "ObstacleNearDetails";
@@ -352,6 +354,10 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
     debug_evidence.details.lon_departing = near->lon_departing;
     debug_evidence.details.has_lon_gap_rate = near->has_lon_gap_rate;
     debug_evidence.details.lon_gap_rate_mps = near->lon_gap_rate_mps;
+    debug_evidence.details.has_behind_imm_rear = near->has_behind_imm_rear;
+    debug_evidence.details.behind_imm_rear = near->behind_imm_rear;
+    debug_evidence.details.capped = near->capped;
+    debug_evidence.details.cap_reason = near->cap_reason;
     debug_evidence.details.confidence = near->confidence;
     debug_evidence.details.direction =
         DirectionFromSides(near->hit_left, near->hit_right);

@@ -66,7 +66,7 @@
 |---|---|---|---|
 | severity | IMMINENT | IMMINENT | IMMINENT |
 | 条件 | （车头碰或 soft_near）∧ 升级 TTC ≤ `imminent_ttc_sec=2.0`（对向则用 `risk.oncoming_imminent_ttc_sec=2.5`，本通道已跳过逆行） | 非 opening_exempt ∧ `side_ttc_ok` ∧ gap < `d_s × 1.0` | 非 opening_exempt ∧（`side_ttc_ok` 或 req 横向重叠）∧ `a_req ≥ 3.0` |
-| `side_ttc_ok` | | 当前横向重叠 **或** 升级 TTC ≤ `side_upgrade_max_ttc_sec=2.5`（无重叠的侧方目标靠 gap/decel 升急时要这条；**纯 TTC 升级不受挡**） | 同左 |
+| `side_ttc_ok` | | 当前横向重叠 **或** 升级 TTC ≤ `side_upgrade_max_ttc_sec=2.5`（无重叠的侧方目标靠 gap/decel 升急时要这条；**纯 TTC 升级不受挡**） | 当前横向重叠 **或** 升级 TTC ≤ `side_upgrade_max_ttc_sec=2.5`（无重叠的侧方目标靠 gap/decel 升急时要这条；**纯 TTC 升级不受挡**） |
 | soft_near / 固定距离 | soft_near 要 `hard_brake_distance_m=60`；**已评估前碰升级不受该固定距离否决** | | |
 | past-lead 降门（仅定级） | | | `WithPastLeadDecelThreshold`：目标近端面已越过领航后界且 conf 配了更大 `front_driving_past_lead_decel` 时，可抬高本帧 decel 门槛（领航自身 / clamp 开着时不调） |
 
@@ -115,10 +115,10 @@
 | 项 | 拉开豁免进入 | 保持 / 退出 |
 |---|---|---|
 | 开关 | `opening_exempt_min_rel_speed_mps=4.0`（≤0 关） | |
-| 自车速 | 纵向车速 < `opening_exempt_max_ego_speed_kph=20` | 同左 |
+| 自车速 | 纵向车速 < `opening_exempt_max_ego_speed_kph=20` | 纵向车速 < `opening_exempt_max_ego_speed_kph=20` |
 | 相对纵开 | `v_obs−v_ego` > 4.0 m/s | 已豁免则 ≤ `exit=3.0` m/s 才退出（滞回） |
-| 目标加速度 | 须有效，且纵加 > −`max_target_decel=1.0`（不能急刹） | 同左 |
-| 间隙 | `gap > max(min_gap=1.3, 自车停车距 − 目标刹停距)`；自车停车用 `response_time`+`inside_safety_dist_min_decel=3.0`；目标刹停用 `obs_max_decel=6.0`（≤0 则目标瞬停） | 同左 |
+| 目标加速度 | 须有效，且纵加 > −`max_target_decel=1.0`（不能急刹） | 须有效，且纵加 > −`max_target_decel=1.0`（不能急刹） |
+| 间隙 | `gap > max(min_gap=1.3, 自车停车距 − 目标刹停距)`；自车停车用 `response_time`+`inside_safety_dist_min_decel=3.0`；目标刹停用 `obs_max_decel=6.0`（≤0 则目标瞬停） | `gap > max(min_gap=1.3, 自车停车距 − 目标刹停距)`；自车停车用 `response_time`+`inside_safety_dist_min_decel=3.0`；目标刹停用 `obs_max_decel=6.0`（≤0 则目标瞬停） |
 | 对定级影响 | 只挡 gap / decel 升 IMM | TTC ≤ 2.0 仍可 IMM |
 
 ### 2.3 关键参数一览
@@ -222,60 +222,43 @@
 
 ## 5. 侧向挤压
 
-怎么判（多路 OR，满足一路就可，再过连续帧）：
-
-1. 总门：开关开、自车速 > 0.2 m/s。
-2. 横穿滤除（仅挡 C–E）：航向差落在约 (45°, 135°) 开区间 → 关运动路径。同向/对向仍可走 C–E。
-3. 纵向拉开跳过（仅挡 C–E）：车头/车尾间隙张开速度 > 约 0.5 m/s 且不是并排重叠 → 关运动路径。
-4. WARNING 净空（D-WARN）：ContourGap ∈ [0, warning_gap_m=0.7]（可含前向走廊）；须高危带；横向远离速度约 ≤ 1.0 m/s。未过 IMM 后杠时即使 gap≤0.50 也可只落 WARNING。
-5. WARNING 横向 TTC（C）：宽侧带 + 逼近（横向闭合 ≥ 约 0.35 m/s）前提下，`ttc_lat = (gap − 0.1 m) / v_close`，约 ≤ 3.0 s；默认 Frenet `SL_l_dot`；静止横向速度按 0。
-6. 同向内收航向：C 路还要求车头内收约 ≥ 4°（已在 WARN 占用带可免）；D occupancy 不看航向。
-7. IMMINENT 净空（D-IMM）：只比**车身** ContourGap ∈ [0, 有效 `imminent_gap`]；有效值按自车速查表（现网 0/5/15/30 kph → 0.40/0.40/0.45/0.50 m，空表回退标量 0.50）；cut-out 时再与 `cutout_side_coll_confirm_gap_m=0.30` 取 min；须 `past_imm_rear`；不含前向走廊；不要求横向逼近。
-8. 侧碰升急（E）：须高危带 + 侧碰接触 + `past_imm_rear` + ContourGap 确认 + SideGapM < 约 1.5 m；然后 **OR**：① 动态碰撞 TTC 严格小于 `SideCollisionTtcLimit`（基线约 0.8；未过前杠约 0.6；弱内收约 0.5；front_driving 可放到约 2.0）；② FRENET `l_dot` 朝自车 ≥ 约 0.7 且碰撞 TTC < 约 2.0（拟合臂，可不看车身朝向门）。ContourGap 确认：cut-out **始终**要求；非 cut-out 时仅当自车速 ≤ `path_e_body_confirm_max_speed_kph`（现网 10 kph）也要求，确认上限=有效 imminent_gap。
-9. Cut-out：纵重叠 + 自车更快 ≥ 约 2.0 m/s + 目标横移 ≤ 约 0.4 m/s → D-IMM 占用上限与 E 的 ContourGap 确认收到约 0.30 m；退出后按 ID 滞回约 0.4 s。
-10. 宽侧带久留（A）：同 ID 在**宽侧带**且 ContourGap ∈ [0, presence_max_gap_m=1.5]（与 D-WARN 同 `CurrentOverlapGap`，可含前向走廊），墙钟**严格大于** 10 s（`now−first > high_risk_dwell_sec`）→ WARNING。
-11. 转向灯/意图（B）：**宽侧带** + ContourGap 同上 + 对应侧转向意图 → WARNING。
-12. IMM 后杠：默认比「目标前端 > 牵引车后杠」；规划路径有横向偏移时扩到「> 自车最后端（含挂）」。
-13. 侧碰接触面仅 L/R/FL/FR（不含 RL/RR）；分级结果直接入账，不再二次压 IMM。
-14. 连续确认约 2 帧。
+1. 补充：有效 imminent 车速表 0/5/15/30 kph → 0.30/0.30/0.35/0.50 m（空表回退 0.50）。
+2. A dwell：墙钟严格大于 10 s（`now−first > high_risk_dwell_sec`）。
+3. 侧碰接触面仅 L/R/FL/FR（不含 RL/RR）；分级结果直接入账，不再二次压 IMM。
+4. Cut-out 判定：三条件同时：① 纵重叠 `ego_front > obs_rear` 且 `obs_front > ego_front`；② `v_ego − v_obs ≥ 2.0` m/s；③ `|v_lat_obs| ≤ 0.4` m/s。
+5. Cut-out 退出滞回：原始条件刚断后，按障碍 ID 仍按 cut-out 加严 `cutout_exit_hold_sec`（现网 0.4 s），避免 ContourGap 仍在 [0.30, 0.50] 时 D-IMM 一帧弹回。≤0 关闭。
 
 ### 各等级触发条件
 
 | 项 | A dwell | B signal | C soft TTC | D-WARN gap | D-IMM gap | E 侧碰 |
 |---|---|---|---|---|---|---|
 | severity | WARNING | WARNING | WARNING | WARNING | IMMINENT | IMMINENT |
-| 横穿/纵拉否决 | | | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s | 去横穿航向 (45°, 135°)<br>去纵向间隙张开 > 0.5 m/s |
-| 区域 | 宽侧带 | 宽侧带 | 宽侧带 | 高危带 | 高危带 | 高危带 |
-| 纵向 | | | | | 默认：目标前端 > 牵引车后杠；<br>路径有横移时：> 自车最后端（含挂） | 默认：目标前端 > 牵引车后杠；<br>路径有横移时：> 自车最后端（含挂） |
-| 间隙 | ContourGap ∈ [0, presence_max_gap_m=1.5] | ContourGap ∈ [0, presence_max_gap_m=1.5] | | ContourGap ∈ [0, warning_gap_m=0.7]；<br>可含同宽前向走廊 high_risk_front_extend_m（现网 7 m） | 只比车身 ContourGap ∈ [0, 有效 imminent_gap]（车速表 0.40–0.50）；不含前向走廊 | SideGapM < fit_closing_max_gap_m=1.5 |
-| TTC | | | ttc_lat ≤ 3.0<br>（(gap−0.1)/v_close；Frenet SL_l_dot）；<br>静止目标横向速度按 0 | | | **OR**：① 动态 `SideCollisionTtcLimit`（基线 0.8；未过前杠 0.6；弱内收 0.5；front_driving 可放到 2.0）<br>② FRENET `l_dot` 朝自车 ≥ 0.7 且碰撞 TTC < 2.0 |
+| 区域 | 宽侧带 | 宽侧带 | 宽侧带 ∧ 高危带 | 高危带 | 高危带 | 高危带 |
+| 横穿否决 | | | 去横穿航向 (45°, 135°) | 去横穿航向 (45°, 135°) | 去横穿航向 (45°, 135°) | 去横穿航向 (45°, 135°) |
+| 纵向拉开 `lon_departing` | | | 完全在前/后方且 bumper 间隙张开 > 0.5 m/s；<br>并排重叠不算纵离 | 完全在前/后方且 bumper 间隙张开 > 0.5 m/s；<br>并排重叠不算纵离 | 完全在前/后方且 bumper 间隙张开 > 0.5 m/s；<br>并排重叠不算纵离 | 完全在前/后方且 bumper 间隙张开 > 0.5 m/s；<br>并排重叠不算纵离 |
+| 纵向（IMM 后杠 `behind_imm_rear`） | | | | | 目标前端已过 IMM 后杠（默认牵引车后杠；路径有横移时为自车最后端含挂）才允许 D-IMM / E；目标前端已过自车前端则不抑制 | 目标前端已过 IMM 后杠（默认牵引车后杠；路径有横移时为自车最后端含挂）才允许 D-IMM / E；目标前端已过自车前端则不抑制 |
+| 间隙 | ContourGap ∈ [0, presence_max_gap_m=1.5] | ContourGap ∈ [0, presence_max_gap_m=1.5] | | ContourGap ∈ [0, warning_gap_m=0.7]；<br>可含同宽前向走廊 | 只比**车身** ContourGap ∈ [0, 车速表]；<br>0/5/15/30 kph → 0.30/0.30/0.35/0.50（空表 0.50）；<br>不含前向走廊 | SideGapM < 1.5。<br>cut-out 和低速都不改 SideGapM |
+| TTC | | | ttc_lat ≤ 3.0；<br>(gap−0.1)/v_close；<br>Frenet SL_l_dot； | | | **OR**：① 动态 `SideCollisionTtcLimit`（基线 0.8；未过前杠 0.6；弱内收 0.5；front_driving 可放到 2.0）<br>② FRENET `l_dot` 朝自车 ≥ 0.7 且碰撞 TTC < 2.0。<br>cut-out 和低速都不改 TTC |
 | 横向运动 | | | 逼近 ≥ 0.35 | 远离 ≤ 1.0 | | ① 动态臂不要求；<br>② 拟合臂要 `l_dot`≥0.7 |
 | 内收角 | | | ≥ 4°（车体+速度）；对向另有左右窗；已在 WARN 占用带则免 | | | |
-| Cut-out / 低速确认 | | | | | 纵重叠 + 自车更快 ≥2.0 + 目标横移 ≤0.4 → IMM 占用上限改 0.30 | cut-out 始终 ContourGap 确认；非 cut-out 且 ≤10 kph 也确认（上限=有效 imminent_gap） |
-| Cut-out 效果 | | | | | IMM 占用上限 → min(查表, 0.30)（只比车身 ContourGap） | 侧碰 IMM 额外要求车身 ContourGap ≤ 确认上限；SideGapM / 碰撞 TTC 不变 |
+| 车身加严 | | | | | cut-out 时，车速表再与 0.30 取更小，得到本列最终上限 | 还要车身 ContourGap ≤ D-IMM 的最终上限，仅当：<br>① cut-out；或<br>② 非 cut-out 且自车 ≤10 kph。<br>高于 10 kph 且非 cut-out：不看车身 ContourGap |
 | gate | hr_dwell | signal_hr | ttc_lat | warning_gap | imminent_gap | `imminent_coll` / `fit_coll` / `driving_coll` |
-
-Cut-out 判定：三条件同时：① 纵重叠 `ego_front > obs_rear` 且 `obs_front > ego_front`；② `v_ego − v_obs ≥ 2.0` m/s；③ `|v_lat_obs| ≤ 0.4` m/s。
-
-Cut-out 退出滞回：原始条件刚断后，按障碍 ID 仍按 cut-out 加严 `cutout_exit_hold_sec`（现网 0.4 s），避免 ContourGap 仍在 [0.30, 0.50] 时 D-IMM 一帧弹回。≤0 关闭。
 
 ## 6. 侧向 VRU
 
-1. 自车速 > 0.2 m/s；只认 VRU。入口：左/右**高风险带**（不在带内不报；软净空/侧碰本身不单独开侧）。
-2. 在带内即 WARNING。
-3. IMMINENT（现网 `upgrade_enabled=true`）：净空约 ≤ 0.50 m（`imminent_gap`，不要求横向逼近），或侧碰 CollisionInfo TTC 约 ≤ 1.0 s 且接触区为 L/R/FL/FR（`coll`，不含 RL/RR）。关掉 upgrade 则只留 WARNING。
-4. 目标整体越过车头（或落后车尾）且纵向间隙张开 > 约 2.0 m/s → 最高 WARNING；并排不限级。
-5. 连续约 2 帧。不与前向 VRU 互灭灯。
+1. Cut-out 进入条件同侧向挤压，`effective_imminent_gap = min(side_vru.imminent_gap_m, cutout_side_coll_confirm_gap_m=0.3)`。
 
 | 项 | IMM-A 侧碰 | IMM-B 间隙 | WARN |
 |---|---|---|---|
 | 区域 | 高危带 | 高危带 | 高危带 |
-| 接触 | 要：该目标有侧碰，接触区为 L/R/FL/FR | 不要求 | 不要求 |
-| 间隙 | 不要求 | VruSideGapM ≤ 0.50 m<br>\|SL_l\| − 半车宽 − 目标宽/2；<br>在 ego_body_area 记 0； | 不要求 |
-| TTC | 碰撞 TTC ≤ 1.0 s | 不要求 | 不要求 |
-| 纵向远离 | 整体越过车头或落后车尾，<br>且间隙张开 > 2.0 m/s → 压回 WARN | 同左 | 不要求 |
-| HMI / 账本 | side_vru_warn + 命中侧灯；<br>SIDE_VRU；禁该侧；IMM 可开盒 | 同左 | 同左 |
-| gate 标签 | coll | imminent_gap | high_risk<br>纵向远离压回时 lon_depart |
+| 接触 | 要：该目标有侧碰，接触区为 L/R/FL/FR | | |
+| 间隙 | | VruSideGapM ≤ 有效 imminent_gap（默认 0.50）；<br>\|SL_l\| − 半车宽 − 目标宽/2 | |
+| 横向远离 | | 高危侧 `vel_y_rel` 远离 ≤ 0.5 m/s（静止按 0；逼近仍允许；<0 关闭）。<br>左侧远离 = +vy，右侧远离 = −vy | |
+| TTC | 碰撞 TTC ≤ 1.0 s；<br>cutout 时还要 gap ≤ 有效 imminent_gap | | |
+| 纵向（IMM 后杠 `behind_imm_rear`） | 目标前端已过 IMM 后杠（默认牵引车后杠；路径有横移时为自车最后端含挂）才允许；目标前端已过自车前端则不抑制 | 目标前端已过 IMM 后杠（默认牵引车后杠；路径有横移时为自车最后端含挂）才允许；目标前端已过自车前端则不抑制 | |
+| 纵向拉开 `lon_departing` | 完全在前/后方且 bumper 间隙张开 > 2.0 m/s；<br>并排重叠不算纵离 | 完全在前/后方且 bumper 间隙张开 > 2.0 m/s；<br>并排重叠不算纵离 | |
+| cutout | gap ≤ `effective_imminent_gap` | gap ≤ `effective_imminent_gap` | |
+| gate 标签 | imminent_coll | imminent_gap | 1. high_risk；<br>2. `lon_departing` 压回时 lon_depart；<br>3. 未过 IMM 后杠压回时 behind_imm_rear |
 
 ---
 
@@ -283,33 +266,27 @@ Cut-out 退出滞回：原始条件刚断后，按障碍 ID 仍按 cut-out 加�
 
 ## 7. 后方快速来车
 
-1. 自车速 > 0.2 m/s（静止不报）。
-2. 目标：车辆或骑行者（行人/手推车不报）。丢弃仅雷达/未置位 fusion（`fusion_state==2` 或 0）。
-3. 须在后方区；同向航向差约 ≤ 60°。
-4. 偏离意图（按位，当前 mask=7：转向灯 \| 领航变道 \| 路径横偏；压线 bit 默认未开）AND 间隙 TTC 约 < 3.0 s（恒速 `gap/vel_x_rel`，不用相对加速度；接近速度须 ≥ 约 0.5 m/s）→ WARNING 前提。目标侧须等于本帧偏离侧。
-5. 升急（`upgrade_enabled`，现网默认 false）：开启且 CollisionInfo 有碰撞且 TTC ≤ 约 2.0 s（`imminent_ttc_coll_sec`）→ IMMINENT；关闭则固定 WARNING。关闭时观察员按键抬高也会被压回 WARNING（侧向禁轴保留）。
-6. 连续约 2 帧。
-7. 同 id 有本通道时，可关掉侧向挤压灯（账本保留）。
+1. 目标：车辆或骑行者（行人/手推车不报）。丢弃仅雷达/未置位 fusion（`fusion_state==2` 或 0）。
+
+
+2. 同 id 有本通道时，可关掉侧向挤压灯（账本保留）。
 
 | 项 | WARN | IMM |
 |---|---|---|
-| 区域 | `ego_rear_area` | 同左 |
-| 同向 | 航向差 ≤ 60° | 同左 |
-| 偏离意图 | 须先有侧（mask=7：signal \| lead \| path）；目标侧 = 偏离侧 | 同左 |
-| 接近 | `vel_x_rel` ≥ 0.5 m/s | 同左 |
-| 间隙 TTC | `gap / vel_x_rel` < 3.0 s（恒速；`gap`=主动后杠→目标前端） | 同左 |
+| 区域 | `ego_rear_area` | `ego_rear_area` |
+| 同向 | 航向差 ≤ 60° | 航向差 ≤ 60° |
+| 偏离意图 | 须先有侧（mask=7：signal \| lead \| path）；目标侧 = 偏离侧 | 须先有侧（mask=7：signal \| lead \| path）；目标侧 = 偏离侧 |
+| 接近 | `vel_x_rel` ≥ 0.5 m/s | `vel_x_rel` ≥ 0.5 m/s |
+| 间隙 TTC | `gap / vel_x_rel` < 3.0 s（恒速；`gap`=主动后杠→目标前端） | `gap / vel_x_rel` < 3.0 s（恒速；`gap`=主动后杠→目标前端） |
 | 碰撞 TTC | 不要求 | 有碰撞且 TTC ≤ 2.0 s（`imminent_ttc_coll_sec`） |
 | 升档开关 | | 须 `upgrade_enabled=true` |
 | gate 标签 | gap_ttc | coll_ttc |
 
 ## 8. 逆行车辆（对向来车）
 
-1. 自车速 > 0.2 m/s；只认车辆。
-2. 目标航向差约 ≥ 150°，目标车速约 ≥ 1.0 m/s。
-3. WARNING 区域/碰撞点：`front_driving_area` **或** 车头碰 FRONT / FL / FR；碰撞 TTC（车身重叠）&lt; 3.0 s。过速度门后一律要拦，不因 `is_static` 跳过。
-4. IMMINENT 额外门（全部 AND，再 OR Grade）：`upgrade_enabled` ∧ **必须** `front_driving_area`（仅 FRONT/FL/FR、不在前方行驶区 → 最高 WARNING）∧ **当前碰撞覆盖度**（自车预测轨迹在 `collision.ttc_sec` 处的后轴位姿 × 目标**当前**框的横向重叠）`/ (2·ego_half_width) ≥ min_imminent_overlap_ratio`（现网 0.20；无时序预测轨迹 / 几何无效 → 门失败）∧ Grade（`a_req ≥ 3.0` **或** 可靠碰撞 TTC ≤ 2.5，对向用 `risk.oncoming_imminent_ttc_sec`）。无 `soft_near` / `hard_brake_distance`；无目标车速升档上沿；**不用** `future_lateral_overlap_m`。
-5. 前向车辆会主动跳过已构成逆行的目标。
-6. 连续约 2 帧。
+1. IMMINENT：仅 FRONT/FL/FR、不在前方行驶区 → 最高 WARNING；
+2. 无时序预测轨迹 / 几何无效 → 覆盖度门失败。
+3. 前向车辆会主动跳过已构成逆行的目标。
 
 | 项 | WARNING | IMMINENT |
 |---|---|---|
@@ -322,8 +299,6 @@ Cut-out 退出滞回：原始条件刚断后，按障碍 ID 仍按 cut-out 加�
 | 定级 | 碰撞 TTC &lt; 3.0 s | Grade：`a_req ≥ 3.0` **或** 重叠 TTC ≤ 2.5 s |
 | gate 标签 | wrong_way_coll | wrong_way_coll |
 
----
-
 ## 观察员紧急确认（Risk 阶段，可选）
 
 1. 开关：`platoon_safety.observer_emergency_confirm_enabled`（编队段现网默认关；独立打开时生效）。
@@ -333,7 +308,7 @@ Cut-out 退出滞回：原始条件刚断后，按障碍 ID 仍按 cut-out 加�
    - 接触区为 `REAR` / `REAR_LEFT` / `REAR_RIGHT` → 不进 Hold、不写 IMM；
    - 或目标中心 `x` 在主动后杠后方超过约 10 m → 同上；
    - `EGO_*`、OCC、解析不到障碍物的证据不受本闸影响。
-5. 另有各风险自己的 `upgrade_enabled`：关闭时 Observer 抬高的 IMM 仍会被压回 WARNING（如现网 `rear_fast`、可选 `side_vru` / 逆行等）。
+5. 另有各风险自己的 `upgrade_enabled`：关闭时 Observer 抬高的 IMM 仍会被压回 WARNING（如现网 `rear_fast`、可选 `front_vru` / `side_vru` / 逆行等）。
 
 ---
 

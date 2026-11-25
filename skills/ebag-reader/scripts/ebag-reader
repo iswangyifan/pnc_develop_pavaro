@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+skill_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+if [[ $(uname -s) != "Linux" || $(uname -m) != "x86_64" ]]; then
+  echo "ebag-reader skill supports Linux x86_64 only." >&2
+  exit 1
+fi
+
+if [[ ! -x "$skill_dir/assets/bin/ebag_reader" ]]; then
+  echo "Bundled ebag_reader executable is missing or is not executable." >&2
+  exit 1
+fi
+
+export LD_LIBRARY_PATH="$skill_dir/assets/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$skill_dir/assets/bin/ebag_reader" "$@"

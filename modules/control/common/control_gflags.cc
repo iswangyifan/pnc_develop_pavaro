@@ -70,6 +70,8 @@ DEFINE_bool(use_mpc_dead, false, "enable use_mpc_dead");
 DEFINE_bool(use_laterr_comp, false, "enable use_laterr_comp");
 DEFINE_bool(use_phierr_comp, false, "enable use_phierr_comp");
 DEFINE_bool(use_yawrate_comp, false, "enable use_yawrate_comp");
+// zjc@20261125 Change csv_log switch to a configurable switch
+DEFINE_bool(enable_csv_log, false, "enable controller_csv_log");
 
 }  // namespace control
 }  // namespace deepway

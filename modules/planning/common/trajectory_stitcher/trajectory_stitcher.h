@@ -58,6 +58,9 @@ class TrajectoryStitcher {
   static bool IsLaunching(const pnc::TruckState& truck_state,
                           const pnc::TrajectoryPoint& time_matched_point);
 
+  // Path curvature of the current wheel angle (steering wheel angle in rad)
+  static double SteerKappa(const double steering_angle);
+
  private:
   static std::vector<pnc::TrajectoryPoint> ComputeReinitStitchingTrajectory(
       const double planning_cycle_time, const pnc::TruckState& truck_state);

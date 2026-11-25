@@ -613,7 +613,7 @@ bool LatController::Init(const pnc::TaskConfig& config) {
       FLAGS_control_period   // dt
   );
   // csv
-  if (enable_csv_) {
+  if (FLAGS_enable_csv_log) {
     lat_control_log_file_.close();
     lat_control_log_file_.open("/deepway/log/lat_control_log.csv", std::ios::out);
     lat_control_log_file_ << "frame_id,"
@@ -2492,7 +2492,7 @@ bool LatController::ComputeControlCommand(const LocalView& local_view,
         << " ms. ";
 
   // csv
-  if (enable_csv_) {
+  if (FLAGS_enable_csv_log) {
     static unsigned long long lat_csv_frame_id = 0ULL;
     const std::string planning_traj_xy =
         SerializeTrajectoryPoints(trajectory_analyzer_.trajectory_points());
