@@ -965,6 +965,10 @@ struct SideSqueezeAlarmConfig {
   // Bumper-to-bumper gap opening along ego-x. Skip when the gap is increasing
   // faster than this. Alongside overlap is never treated as departing.
   double min_lon_departing_mps = 0.5;
+  // Front still aft of the tractor rear, and laterally departing: D-IMM and
+  // Path E stay off when obstacle longitudinal speed exceeds ego by more
+  // than this (m/s). <0 disables that speed half. Does not change cut-out.
+  double imm_min_rel_lon_speed_mps = 0.0;
 
   // Path A/B presence: wide side band ∧ ContourGap in [0, presence_max_gap_m]
   // (same CurrentOverlapGap as D-WARN, body + high_risk_front_extend corridor).
@@ -1035,14 +1039,17 @@ struct SideVruAlarmConfig {
   // Presence in ego_*_high_risk_area is WARNING. IMMINENT upgrade via gap
   // alone or side/corner CollisionInfo TTC.
   double imminent_gap_m = 0.50;
+  // Absolute IMM gap by ego speed (kph). Empty / size-mismatched tables fall
+  // back to imminent_gap_m. Same knots as side-squeeze D-IMM.
+  std::vector<double> imminent_gap_speed_kph;
+  std::vector<double> imminent_gap_m_by_speed;
   // Gap IMM also needs lateral departing speed ≤ this (m/s) on the high-risk
   // side. Closing (negative) still qualifies. <0 disables. Collision-TTC IMM
   // does not use this gate.
   double imminent_gap_max_lat_departing_mps = 0.5;
   double imminent_ttc_coll_sec = 2.0;
-  // Obstacle front still aft of the tractor rear bumper: tighter IMM tiers.
-  // <0 falls back to imminent_gap_m / imminent_ttc_coll_sec.
-  double imminent_gap_before_tractor_rear_m = 0.30;
+  // Obstacle front still aft of the tractor rear bumper: tighter collision TTC.
+  // <0 falls back to imminent_ttc_coll_sec. Gap is not split by this bumper.
   double imminent_ttc_coll_before_tractor_rear_sec = 0.8;
   // VRU wholly ahead of the ego front (or behind the rear) with the bumper gap
   // opening faster than this stays WARNING. Negative disables.

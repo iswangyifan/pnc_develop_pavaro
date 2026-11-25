@@ -449,18 +449,22 @@ void TestSideVruLonDepartingCapsWarning() {
 }
 
 // coll_ttc < 0 leaves the body collision unset. Heading 0, so the front edge
-// is center_x + length/2.
+// is center_x + length/2. Gap uses 0/5/15/30 kph → 0.30/0.30/0.35/0.50.
 RiskSeverity SideVruRearTierSeverity(double center_x, double gap_m,
-                                     double length_m, double coll_ttc) {
+                                     double length_m, double coll_ttc,
+                                     double ego_speed_mps) {
   auto config = MakeConfig();
   config.classified_risk.side_vru.imminent_ttc_coll_sec = 1.0;
   config.classified_risk.side_vru.imminent_gap_m = 0.50;
-  config.classified_risk.side_vru.imminent_gap_before_tractor_rear_m = 0.30;
+  config.classified_risk.side_vru.imminent_gap_speed_kph = {0.0, 5.0, 15.0,
+                                                           30.0};
+  config.classified_risk.side_vru.imminent_gap_m_by_speed = {0.30, 0.30, 0.35,
+                                                            0.50};
   config.classified_risk.side_vru.imminent_ttc_coll_before_tractor_rear_sec =
       0.8;
   SideVruAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame();
-  SetEgoSpeed(&frame, 5.0);
+  SetEgoSpeed(&frame, ego_speed_mps);
   auto obstacle = MakeVru(593);
   PlaceLeftHighRisk(&obstacle);
   obstacle.length = length_m;
@@ -488,32 +492,52 @@ void TestSideVruBehindImmRearCapsWarning() {
   const double tractor_rear = -config.ego_geometry.ego_rear_offset_m;
   // length 0.6 → front = center + 0.3, still aft of the tractor rear.
   const double behind_x = tractor_rear - 2.0;
-  ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.20, /*length_m=*/0.6,
-                                     /*coll_ttc=*/-1.0) ==
-                 RiskSeverity::IMMINENT,
-             "VRU fully behind tractor rear with gap 0.20 still IMM");
-  ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.40, /*length_m=*/0.6,
-                                     /*coll_ttc=*/-1.0) ==
-                 RiskSeverity::WARNING,
-             "VRU fully behind tractor rear with gap 0.40 stays WARNING");
   // front = center + 0.3 = tractor_rear + 0.05.
   const double just_past_x = tractor_rear - 0.25;
+  // 5 kph is on the 0.30 m knot and above min_ego_speed.
+  const double low_speed_mps = 5.0 / 3.6;
+  const double speed_30_kph_mps = 30.0 / 3.6;
+  ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.20, /*length_m=*/0.6,
+                                     /*coll_ttc=*/-1.0, low_speed_mps) ==
+                 RiskSeverity::IMMINENT,
+             "VRU behind tractor rear with gap 0.20 at 5 kph is IMM");
+  ExpectTrue(
+      SideVruRearTierSeverity(just_past_x, /*gap_m=*/0.20, /*length_m=*/0.6,
+                              /*coll_ttc=*/-1.0, low_speed_mps) ==
+          RiskSeverity::IMMINENT,
+      "VRU past tractor rear with gap 0.20 at 5 kph is IMM");
+  ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.40, /*length_m=*/0.6,
+                                     /*coll_ttc=*/-1.0, low_speed_mps) ==
+                 RiskSeverity::WARNING,
+             "VRU behind tractor rear with gap 0.40 at 5 kph stays WARNING");
   ExpectTrue(
       SideVruRearTierSeverity(just_past_x, /*gap_m=*/0.40, /*length_m=*/0.6,
-                              /*coll_ttc=*/-1.0) == RiskSeverity::IMMINENT,
-      "VRU front just past tractor rear with gap 0.40 upgrades");
-  // Gap above both tiers so only the collision TTC can upgrade.
+                              /*coll_ttc=*/-1.0, low_speed_mps) ==
+          RiskSeverity::WARNING,
+      "VRU past tractor rear with gap 0.40 at 5 kph stays WARNING");
+  ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.40, /*length_m=*/0.6,
+                                     /*coll_ttc=*/-1.0, speed_30_kph_mps) ==
+                 RiskSeverity::IMMINENT,
+             "VRU behind tractor rear with gap 0.40 at 30 kph is IMM");
+  ExpectTrue(
+      SideVruRearTierSeverity(just_past_x, /*gap_m=*/0.40, /*length_m=*/0.6,
+                              /*coll_ttc=*/-1.0, speed_30_kph_mps) ==
+          RiskSeverity::IMMINENT,
+      "VRU past tractor rear with gap 0.40 at 30 kph is IMM");
+  // Gap above the table so only the collision TTC can upgrade. 5 m/s is
+  // about 18 kph, where the table is between 0.35 and 0.50.
   ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.60, /*length_m=*/0.6,
-                                     /*coll_ttc=*/0.9) ==
+                                     /*coll_ttc=*/0.9, /*ego_speed_mps=*/5.0) ==
                  RiskSeverity::WARNING,
              "VRU behind tractor rear with coll TTC 0.9 stays WARNING");
   ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.60, /*length_m=*/0.6,
-                                     /*coll_ttc=*/0.7) ==
+                                     /*coll_ttc=*/0.7, /*ego_speed_mps=*/5.0) ==
                  RiskSeverity::IMMINENT,
              "VRU behind tractor rear with coll TTC 0.7 upgrades");
   ExpectTrue(
       SideVruRearTierSeverity(just_past_x, /*gap_m=*/0.60, /*length_m=*/0.6,
-                              /*coll_ttc=*/0.9) == RiskSeverity::IMMINENT,
+                              /*coll_ttc=*/0.9, /*ego_speed_mps=*/5.0) ==
+          RiskSeverity::IMMINENT,
       "VRU past tractor rear with coll TTC 0.9 upgrades");
 }
 

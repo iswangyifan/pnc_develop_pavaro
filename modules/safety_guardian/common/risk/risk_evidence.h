@@ -89,8 +89,11 @@ struct ObstacleNearDetails {
   bool lon_departing = false;
   bool has_lon_gap_rate = false;
   double lon_gap_rate_mps = 0.0;
-  // Obstacle rear still behind IMM rear bumper (suppress IMM); unset when
-  // has_behind_imm_rear=false.
+  // Side squeeze: front has not passed the tractor rear, or longitudinal
+  // extent is unknown. Body tightening matches cut-out unless the target is
+  // also faster than ego and moving laterally away (then D-IMM / Path E stay off).
+  // Side VRU: front has not passed the tractor rear (TTC tier only).
+  // Unset when has_behind_imm_rear=false.
   bool has_behind_imm_rear = false;
   bool behind_imm_rear = false;
   // True when CapObstacle (non_primary) or CapShortTracked demoted ≥IMM→WARNING.

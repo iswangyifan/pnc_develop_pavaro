@@ -293,6 +293,7 @@ void TestWarningGapRequiresHighRisk() {
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.8;
   obstacle.vel_y_rel = 0.0;
+  obstacle.vx = 10.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "warning-gap squeeze execute");
@@ -318,6 +319,7 @@ WorldModelObstacle MakeNonPrimarySqueezeImminentObstacle(uint32_t id,
   obstacle.y = obstacle.sl_coordinate.SL_l;
   obstacle.x = 5.0;
   obstacle.vel_y_rel = 0.0;
+  obstacle.vx = 10.0;
   obstacle.is_debug_obstacle = debug_flag;
   return obstacle;
 }
@@ -420,6 +422,7 @@ void TestOccOnlyFusionCanReachImminentWhenAllowed() {
   obstacle.y = obstacle.sl_coordinate.SL_l;
   obstacle.x = 5.0;
   obstacle.vel_y_rel = 0.0;
+  obstacle.vx = 10.0;
   obstacle.fusion_state = 8;
   AddProcessed(&frame, obstacle);
 
@@ -443,6 +446,7 @@ void TestOccPlusCameraFusionCanReachImminent() {
   obstacle.sl_coordinate.SL_l = 2.8;
   obstacle.vel_y_rel = 0.0;
   obstacle.fusion_state = 8 | 32;
+  obstacle.vx = 10.0;
   SetLatRates(&obstacle, -0.05);
   AddProcessed(&frame, obstacle);
 
@@ -504,6 +508,7 @@ void TestImminentGapRaisesImminent() {
   // gap ≈ 2.7-1.3-1.0 = 0.4 ∈ (0.30, 0.50]; v_close=0.08 ≥ 0.05.
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.7;
+  obstacle.vx = 10.0;
   SetLatRates(&obstacle, -0.08);
   AddProcessed(&frame, obstacle);
 
@@ -526,6 +531,7 @@ void TestCriticalGapByClosingRaisesCritical() {
   // gap ≈ 2.35-1.3-1.0 = 0.05 ≤ 0.30; v_close=0.3 ≥ 0.1.
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.35;
+  obstacle.vx = 10.0;
   SetLatRates(&obstacle, -0.3);
   AddProcessed(&frame, obstacle);
 
@@ -551,6 +557,7 @@ void TestCriticalCollTtcRaisesCritical() {
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
   obstacle.collision_info.ttc_sec = 0.4;
+  obstacle.vx = 10.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "critical-coll squeeze execute");
@@ -641,6 +648,7 @@ void TestSideCollisionRaisesCritical() {
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
   obstacle.collision_info.ttc_sec = 0.4;
+  obstacle.vx = 10.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "left collision squeeze execute");
@@ -704,6 +712,7 @@ void TestSideCollisionFrontBumperGate() {
           obstacle.collision_info.contact_region = left
               ? CollisionContactRegion::LEFT : CollisionContactRegion::RIGHT;
           obstacle.collision_info.ttc_sec = ttc;
+          obstacle.vx = 10.0;
           AddProcessed(&frame, obstacle);
           ExpectTrue(RunTimes(&task, &frame, 3), "front bumper gate execute");
           const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
@@ -743,8 +752,8 @@ void TestHeadingClosingSideCollisionTtcGate() {
             const double relative_heading =
                 closing == 0.0 ? 0.0
                                : (closing > 0.0 ? -side : side) * M_PI / 6.0;
-            const double speed =
-                closing == 0.0 ? 5.0 : 2.0 * std::fabs(closing);
+            // Along-path speed stays above ego so the IMM speed gate is open.
+            const double speed = 10.0;
             obstacle.heading = path_heading + relative_heading;
             obstacle.sl_coordinate.path_heading = path_heading;
             // Keep velocity parallel to the path: only body heading should
@@ -864,6 +873,7 @@ void TestIntrudingSideCollisionTtcGate() {
       obstacle.collision_info.has_collision = true;
       obstacle.collision_info.contact_region = CollisionContactRegion::RIGHT;
       obstacle.collision_info.ttc_sec = ttc;
+      obstacle.vx = 10.0;
       AddProcessed(&frame, obstacle);
       ExpectTrue(RunTimes(&task, &frame, 3), "intruding gate execute");
       const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
@@ -877,42 +887,102 @@ void TestIntrudingSideCollisionTtcGate() {
 }
 
 void TestSideCollisionRearBumperGate() {
+  // Default body gap is ~0.7 m, above the 0.30 cut-out confirm. Aft of the
+  // tractor rear that tighten blocks IMM; past the tractor rear Path E stays.
+  // Speed does not change the gate. A trailer polygon must not move the bumper.
   for (bool trailer : {false, true}) {
-    for (double delta : {-0.1, 0.0, 0.1}) {
-      auto config = MakeConfig();
-      SideSqueezeAlarmTask task(MakeInjector(config));
-      Frame frame = MakeFrame();
-      // No path lateral shift: IMM Path E/F/D gate stays tractor rear.
-      const double tractor_rear_x = -config.ego_geometry.ego_rear_offset_m;
-      if (trailer) {
-        auto& regions = frame.mutable_world_model()->ego_region_map;
-        regions.tractor_polygon = {{-1.0, 1.3}, {6.0, 1.3},
-                                   {6.0, -1.3}, {-1.0, -1.3}};
-        regions.trailer_polygon = {{-5.0, 1.3}, {0.0, 1.3},
-                                   {0.0, -1.3}, {-5.0, -1.3}};
+    for (double vx : {10.0, 0.0}) {
+      for (double delta : {-0.1, 0.0, 0.1}) {
+        auto config = MakeConfig();
+        SideSqueezeAlarmTask task(MakeInjector(config));
+        Frame frame = MakeFrame();
+        const double tractor_rear_x = -config.ego_geometry.ego_rear_offset_m;
+        if (trailer) {
+          auto& regions = frame.mutable_world_model()->ego_region_map;
+          regions.tractor_polygon = {{-1.0, 1.3}, {6.0, 1.3},
+                                     {6.0, -1.3}, {-1.0, -1.3}};
+          regions.trailer_polygon = {{-5.0, 1.3}, {0.0, 1.3},
+                                     {0.0, -1.3}, {-5.0, -1.3}};
+        }
+        auto obstacle = MakeObstacle(593, true, false);
+        obstacle.region.ego_left_area = true;
+        obstacle.length = 4.0;
+        // Center so obstacle front = tractor_rear + delta.
+        obstacle.x = tractor_rear_x + delta - 2.0;
+        obstacle.collision_info.evaluated = true;
+        obstacle.collision_info.has_collision = true;
+        obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+        obstacle.collision_info.ttc_sec = 0.4;
+        obstacle.vx = vx;
+        AddProcessed(&frame, obstacle);
+        ExpectTrue(RunTimes(&task, &frame, 3), "rear bumper TTC gate execute");
+        const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+        const bool upgraded = evidence != nullptr &&
+            RiskSeverityPriority(evidence->severity) >=
+                RiskSeverityPriority(RiskSeverity::IMMINENT);
+        ExpectTrue(upgraded == (delta > 0.0),
+                   "aft of tractor rear uses the 0.30 body tighten");
       }
-      auto obstacle = MakeObstacle(593, true, false);
-      obstacle.region.ego_left_area = true;
-      obstacle.length = 4.0;
-      // Center so obstacle front = tractor_rear + delta (behind_imm_rear uses front).
-      obstacle.x = tractor_rear_x + delta - 2.0;
-      obstacle.collision_info.evaluated = true;
-      obstacle.collision_info.has_collision = true;
-      obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
-      obstacle.collision_info.ttc_sec = 0.4;
-      AddProcessed(&frame, obstacle);
-      ExpectTrue(RunTimes(&task, &frame, 3), "rear bumper TTC gate execute");
-      const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-      const bool upgraded = evidence != nullptr &&
-          RiskSeverityPriority(evidence->severity) >=
-              RiskSeverityPriority(RiskSeverity::IMMINENT);
-      ExpectTrue(upgraded == (delta > 0.0),
-                 "side collision IMM requires front past tractor rear");
     }
   }
 }
 
-// Front still aft of IMM rear, but obstacle front already past ego front → IMM.
+// Front still aft of the tractor rear, body gap 0.25 ≤ 0.30, with a side
+// collision. Faster and laterally away does not upgrade. Either half missing
+// keeps the 0.30 tighten. Past the tractor rear is unchanged.
+void TestRearFastAwaySkipsBodyTighten() {
+  auto config = MakeConfig();
+  config.ego_geometry.ego_half_width_m = 1.3;
+  config.ego_geometry.ego_rear_offset_m = 1.454;
+  config.classified_risk.side_squeeze.warning_gap_m = 0.7;
+  config.classified_risk.side_squeeze.imminent_gap_m = 0.5;
+  config.classified_risk.side_squeeze.imm_min_rel_lon_speed_mps = 1.38;
+  const double tractor_rear_x = -config.ego_geometry.ego_rear_offset_m;
+  struct Case {
+    const char* name;
+    double front_delta;
+    double vx;
+    double vel_y_rel;
+    RiskSeverity severity;
+  };
+  // Ego speed is 5 m/s. vx 8 is faster by 3 m/s; vx 5 is not.
+  const Case cases[] = {
+      {"fast_away", -0.1, 8.0, 0.4, RiskSeverity::WARNING},
+      {"fast_parallel", -0.1, 8.0, 0.0, RiskSeverity::IMMINENT},
+      {"slow_away", -0.1, 5.0, 0.4, RiskSeverity::IMMINENT},
+      {"past_fast_away", 0.1, 8.0, 0.4, RiskSeverity::IMMINENT},
+  };
+  for (const auto& c : cases) {
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    const double obs_w = 2.0;
+    const double obs_l = 4.0;
+    const double contour_gap_m = 0.25;
+    auto obstacle = MakeObstacle(17790, true, false);
+    obstacle.length = obs_l;
+    obstacle.width = obs_w;
+    obstacle.x = tractor_rear_x + c.front_delta - 0.5 * obs_l;
+    obstacle.y = config.ego_geometry.ego_half_width_m + 0.5 * obs_w +
+                 contour_gap_m;
+    obstacle.sl_coordinate.SL_l = obstacle.y;
+    obstacle.vx = c.vx;
+    obstacle.vel_y_rel = c.vel_y_rel;
+    obstacle.region.ego_left_area = true;
+    obstacle.collision_info.evaluated = true;
+    obstacle.collision_info.has_collision = true;
+    obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+    obstacle.collision_info.ttc_sec = 0.0;
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               std::string(c.name) + " rear fast-away execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr && evidence->severity == c.severity,
+               std::string(c.name) +
+                   " rear fast-away follows speed and lateral depart");
+  }
+}
+
+// Front past the tractor rear (here also past the ego front) keeps Path E.
 void TestSideCollisionPastEgoFrontSkipsBehindImmRear() {
   auto config = MakeConfig();
   SideSqueezeAlarmTask task(MakeInjector(config));
@@ -929,6 +999,7 @@ void TestSideCollisionPastEgoFrontSkipsBehindImmRear() {
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
   obstacle.collision_info.ttc_sec = 0.4;
+  obstacle.vx = 10.0;
   AddProcessed(&frame, obstacle);
   ExpectTrue(RunTimes(&task, &frame, 3),
              "past ego front rear-gate skip execute");
@@ -936,19 +1007,36 @@ void TestSideCollisionPastEgoFrontSkipsBehindImmRear() {
   ExpectTrue(evidence != nullptr &&
                  RiskSeverityPriority(evidence->severity) >=
                      RiskSeverityPriority(RiskSeverity::IMMINENT),
-             "front past ego front skips behind_imm_rear suppress");
+             "front past tractor rear keeps side-coll IMMINENT");
+
+  SideSqueezeAlarmTask slow_task(MakeInjector(config));
+  Frame slow_frame = MakeFrame();
+  auto slow = obstacle;
+  slow.id = 5941;
+  slow.vx = 0.0;
+  AddProcessed(&slow_frame, slow);
+  ExpectTrue(RunTimes(&slow_task, &slow_frame, 3),
+             "past ego front slower execute");
+  const auto* slow_evidence = FindClassified(slow_frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(slow_evidence != nullptr &&
+                 RiskSeverityPriority(slow_evidence->severity) >=
+                     RiskSeverityPriority(RiskSeverity::IMMINENT),
+             "front past tractor rear keeps side-coll IMMINENT when slower");
 }
 
-// Trailer-only flank (past trailer rear, not tractor rear): ContourGap may WARN
-// but must not escalate to IMM via Path E or Path D IMM (frames 556 / 540).
+// Trailer-only flank: front still aft of the tractor rear, so the 0.30 body
+// tighten applies. Gap above 0.30 stays WARNING; 0.30 with a body collision
+// upgrades.
 void TestTrailerFlankContourGapStaysWarning() {
   struct Case {
     const char* name;
     double contour_gap_m;
     bool with_collision;
+    RiskSeverity severity;
   };
   for (const Case& c :
-       {Case{"556_warn_band", 0.51, false}, Case{"540_imm_band", 0.30, true}}) {
+       {Case{"556_warn_band", 0.51, false, RiskSeverity::WARNING},
+        Case{"540_imm_band", 0.30, true, RiskSeverity::IMMINENT}}) {
     auto config = MakeConfig();
     config.ego_geometry.ego_half_width_m = 1.3;
     config.ego_geometry.ego_rear_offset_m = 1.454;
@@ -986,16 +1074,15 @@ void TestTrailerFlankContourGapStaysWarning() {
     ExpectTrue(RunTimes(&task, &frame, 3),
                std::string(c.name) + " trailer flank execute");
     const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-    ExpectTrue(evidence != nullptr &&
-                   evidence->severity == RiskSeverity::WARNING,
+    ExpectTrue(evidence != nullptr && evidence->severity == c.severity,
                std::string(c.name) +
-                   " ContourGap alongside trailer must stay WARNING");
+                   " trailer flank uses the 0.30 body tighten");
   }
 }
 
-// Same trailer-flank geometry as 540, but planning path has lateral shift in the
-// lane_deviation sample window → IMM rear gate falls back to ego rearmost.
-void TestTrailerFlankPathLateralShiftAllowsImminent() {
+// Path lateral shift does not move the rear gate off the tractor rear.
+// Front still aft, body gap 0.40 > 0.30, so the tighten keeps WARNING.
+void TestTrailerFlankPathLateralShiftDoesNotReopenImminent() {
   auto config = MakeConfig();
   config.ego_geometry.ego_half_width_m = 1.3;
   config.ego_geometry.ego_rear_offset_m = 1.454;
@@ -1029,9 +1116,10 @@ void TestTrailerFlankPathLateralShiftAllowsImminent() {
 
   const double obs_w = 2.0;
   const double obs_l = 4.0;
-  // Ego rearmost with trailer ≈ -9.5; behind_imm_rear=false needs obstacle front past it.
+  // Front stays aft of the tractor rear (~-1.454) even though it is past
+  // the trailer tail. Path shift must not reopen the wider speed-table gap.
   const double obstacle_rear_x = -9.4;
-  const double contour_gap_m = 0.30;
+  const double contour_gap_m = 0.40;
   auto obstacle = MakeObstacle(17789, true, false);
   obstacle.length = obs_l;
   obstacle.width = obs_w;
@@ -1046,13 +1134,14 @@ void TestTrailerFlankPathLateralShiftAllowsImminent() {
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
   obstacle.collision_info.contact_body = "TRAILER";
   obstacle.collision_info.ttc_sec = 0.0;
+  obstacle.vx = 10.0;
   AddProcessed(&frame, obstacle);
   ExpectTrue(RunTimes(&task, &frame, 3),
              "path-lat trailer flank execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr &&
-                 evidence->severity == RiskSeverity::IMMINENT,
-             "path lateral shift reopens IMM when front past ego rearmost");
+                 evidence->severity == RiskSeverity::WARNING,
+             "path lateral shift does not reopen IMM aft of the tractor rear");
 }
 
 void TestGapUpgradeWithoutClosingSpeed() {
@@ -1064,6 +1153,7 @@ void TestGapUpgradeWithoutClosingSpeed() {
     obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
         obstacle.width * 0.5 + gap;
     SetLatRates(&obstacle, 0.0);
+    obstacle.vx = 10.0;
     AddProcessed(&frame, obstacle);
     ExpectTrue(RunTimes(&task, &frame, 3), "zero closing gap execute");
     const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
@@ -1086,6 +1176,7 @@ void TestOccupancyNeedsLongitudinalOverlap() {
         behind ? -config.ego_geometry.ego_rear_offset_m - 3.0 : 2.0;
     obstacle.y = config.ego_geometry.ego_half_width_m + 1.0 + 0.4;
     obstacle.sl_coordinate.SL_l = obstacle.y;
+    obstacle.vx = 10.0;
     AddProcessed(&frame, obstacle);
     ExpectTrue(RunTimes(&task, &frame, 3), "overlap occupancy execute");
     const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
@@ -1255,7 +1346,7 @@ void TestCutoutBufferedCollKeepsImminentWithActualContourRisk() {
   ExpectTrue(RunTimes(&task, &frame, 3), "cut-out ContourGap<=0.3 execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-             "cut-out with ContourGap<=0.3 keeps IMMINENT");
+             "cut-out front is past ego front, so slower speed does not suppress");
 }
 
 void TestCutoutConfirmStillUsesCutoutGapWithLut() {
@@ -1283,8 +1374,8 @@ void TestLonOverlapSameSpeedKeepsSideCollImminent() {
   frame.mutable_ego_model()->state.speed_mps = 5.0;
   WorldModelObstacle obstacle = MakeCutoutSideCollObstacle(5643, 0.6);
   obstacle.is_static = false;
-  obstacle.history_speed_mps = 5.0;
-  obstacle.vx = 5.0;
+  obstacle.history_speed_mps = 6.0;
+  obstacle.vx = 6.0;
   obstacle.vy = 0.0;
   obstacle.collision_info.ttc_sec = 0.2;
   AddProcessed(&frame, obstacle);
@@ -1292,7 +1383,7 @@ void TestLonOverlapSameSpeedKeepsSideCollImminent() {
   ExpectTrue(RunTimes(&task, &frame, 3), "same-speed overlap execute");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-             "same-speed lon overlap is not cut-out; side-coll stays IMMINENT");
+             "faster than ego and not cut-out; side-coll stays IMMINENT");
 }
 
 // Lon overlap but target laterally fast: not cut-out → side-coll IMMINENT.
@@ -1301,7 +1392,8 @@ void TestLonOverlapHighLatSpeedKeepsSideCollImminent() {
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle = MakeCutoutSideCollObstacle(5644, 0.6);
   obstacle.is_static = false;
-  obstacle.history_speed_mps = 0.0;
+  obstacle.history_speed_mps = 10.0;
+  obstacle.vx = 10.0;
   SetLatRates(&obstacle, -1.0);  // |lat| > cutout_max_obs_lat_speed_mps
   obstacle.collision_info.ttc_sec = 0.2;
   AddProcessed(&frame, obstacle);
@@ -1337,7 +1429,7 @@ void TestCutoutDimmsOnlyDemotesAndKeeps() {
     ExpectTrue(RunTimes(&task, &frame, 1), "cutout D-IMM keep execute");
     const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
     ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-               "cutout ContourGap 0.3 keeps D-IMM-only IMMINENT");
+               "cutout front is past ego front, so slower speed does not suppress D-IMM");
   }
 }
 
@@ -1378,7 +1470,7 @@ void TestCutoutFitArmDemotesAndKeeps() {
     ExpectTrue(RunTimes(&task, &frame, 1), "cutout E-fit keep execute");
     const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
     ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-               "cutout ContourGap<=0.3 keeps E-fit IMMINENT");
+               "cutout front is past ego front, so slower speed does not suppress E-fit");
   }
 }
 
@@ -1407,6 +1499,8 @@ void TestCutoutExitHoldKeepsTightenThenExpires() {
   const double ego_front = config.ego_geometry.ego_front_offset_m;
   exited.length = 6.0;
   exited.x = ego_front - 0.01 - 0.5 * exited.length;
+  exited.vx = 10.0;
+  exited.is_static = false;
   SeedFrameAt(&frame, 1.2, exited);
   ExpectTrue(task.Execute(&frame, nullptr), "cutout hold active execute");
   const auto* held_ev = FindClassified(frame, RiskType::SIDE_SQUEEZE);
@@ -1521,8 +1615,8 @@ void TestSideCollisionRequiresGapBelowConfiguredLimit() {
         obstacle.sl_coordinate.SL_l =
             (left ? 1.0 : -1.0) * (1.0 + obs_half + gap);
         obstacle.y = obstacle.sl_coordinate.SL_l;
-        obstacle.vx = 5.0;
-        obstacle.history_speed_mps = 5.0;
+        obstacle.vx = 10.0;
+        obstacle.history_speed_mps = 10.0;
         obstacle.region.ego_left_area = left;
         obstacle.region.ego_right_area = !left;
         obstacle.region.ego_left_high_risk_area = left;
@@ -1590,6 +1684,7 @@ void TestFrontLeftCollisionRaisesCritical() {
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::FRONT_LEFT;
   obstacle.collision_info.ttc_sec = 0.4;
+  obstacle.vx = 10.0;
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "front-left squeeze execute");
@@ -2653,6 +2748,7 @@ void TestLowSpeedImminentGapLutBlocksDImm() {
   WorldModelObstacle closer = MakeObstacle(5692, true, false);
   closer.sl_coordinate.SL_l = 2.55;  // ContourGap ≈ 0.25
   closer.y = closer.sl_coordinate.SL_l;
+  closer.vx = 10.0;
   AddProcessed(&low_close, closer);
   ExpectTrue(RunTimes(&task_close, &low_close, 3), "low-speed gap 0.25 execute");
   const auto* close_ev = FindClassified(low_close, RiskType::SIDE_SQUEEZE);
@@ -2674,6 +2770,7 @@ void TestLowSpeedPathERequiresBodyConfirm() {
   obstacle.sl_coordinate.SL_l = 2.71;  // ContourGap ≈ 0.41
   obstacle.y = obstacle.sl_coordinate.SL_l;
   obstacle.is_static = true;
+  obstacle.vx = 12.0;
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
@@ -2701,6 +2798,12 @@ void TestLowSpeedPathERequiresBodyConfirm() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
+TEST(side_squeeze_alarm_task_unit_test, TestRearFastAwaySkipsBodyTighten) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRearFastAwaySkipsBodyTighten();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
 TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionRearBumperGate) {
   deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestSideCollisionRearBumperGate();
@@ -2720,9 +2823,9 @@ TEST(side_squeeze_alarm_task_unit_test, TestTrailerFlankContourGapStaysWarning) 
   EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
 
-TEST(side_squeeze_alarm_task_unit_test, TestTrailerFlankPathLateralShiftAllowsImminent) {
+TEST(side_squeeze_alarm_task_unit_test, TestTrailerFlankPathLateralShiftDoesNotReopenImminent) {
   deepway::safety_guardian::g_failures = 0;
-  deepway::safety_guardian::TestTrailerFlankPathLateralShiftAllowsImminent();
+  deepway::safety_guardian::TestTrailerFlankPathLateralShiftDoesNotReopenImminent();
   EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
 
