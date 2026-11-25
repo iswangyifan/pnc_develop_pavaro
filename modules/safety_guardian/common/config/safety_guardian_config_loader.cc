@@ -2260,6 +2260,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.min_lon_departing_mps,
                        line_num, error_message);
   }
+  if (key == "classified_risk.side_squeeze.imm_min_rel_lon_speed_mps") {
+    return ApplyDouble(key, value, &side_squeeze.imm_min_rel_lon_speed_mps,
+                       line_num, error_message);
+  }
   if (key == "classified_risk.side_squeeze.high_risk_dwell_sec") {
     return ApplyDouble(key, value, &side_squeeze.high_risk_dwell_sec, line_num,
                        error_message);
@@ -2410,6 +2414,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_vru.imminent_gap_m, line_num,
                        error_message);
   }
+  if (key == "classified_risk.side_vru.imminent_gap_speed_kph") {
+    return ApplyDoubleList(key, value, &side_vru.imminent_gap_speed_kph,
+                           line_num, error_message);
+  }
+  if (key == "classified_risk.side_vru.imminent_gap_m_by_speed") {
+    return ApplyDoubleList(key, value, &side_vru.imminent_gap_m_by_speed,
+                           line_num, error_message);
+  }
   if (key == "classified_risk.side_vru.imminent_gap_max_lat_departing_mps") {
     return ApplyDouble(key, value,
                        &side_vru.imminent_gap_max_lat_departing_mps, line_num,
@@ -2417,12 +2429,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.side_vru.imminent_ttc_coll_sec") {
     return ApplyDouble(key, value, &side_vru.imminent_ttc_coll_sec, line_num,
-                       error_message);
-  }
-  if (key ==
-      "classified_risk.side_vru.imminent_gap_before_tractor_rear_m") {
-    return ApplyDouble(key, value,
-                       &side_vru.imminent_gap_before_tractor_rear_m, line_num,
                        error_message);
   }
   if (key ==
@@ -3466,6 +3472,37 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
       SetError(0, "invalid side-squeeze path_e_body_confirm_max_speed_kph",
                error_message);
       return false;
+    }
+    if (!std::isfinite(side_squeeze.imm_min_rel_lon_speed_mps)) {
+      SetError(0, "invalid side-squeeze imm_min_rel_lon_speed_mps",
+               error_message);
+      return false;
+    }
+  }
+  {
+    const auto& side_vru = config->classified_risk.side_vru;
+    const auto& speeds = side_vru.imminent_gap_speed_kph;
+    const bool tables_empty =
+        speeds.empty() && side_vru.imminent_gap_m_by_speed.empty();
+    if (!tables_empty) {
+      bool valid_axis = !speeds.empty();
+      for (std::size_t i = 0; valid_axis && i < speeds.size(); ++i) {
+        valid_axis = std::isfinite(speeds[i]) &&
+                     (i == 0 || speeds[i] >= speeds[i - 1]);
+      }
+      bool valid_gaps =
+          side_vru.imminent_gap_m_by_speed.size() == speeds.size();
+      for (double gap : side_vru.imminent_gap_m_by_speed) {
+        if (!std::isfinite(gap) || gap < 0.0) {
+          valid_gaps = false;
+          break;
+        }
+      }
+      if (!valid_axis || !valid_gaps) {
+        SetError(0, "invalid side-vru imminent_gap-by-speed tables",
+                 error_message);
+        return false;
+      }
     }
   }
   {

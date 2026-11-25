@@ -172,18 +172,31 @@ SideVruMetrics MeasureSideVru(const WorldModelObstacle& obstacle, bool left,
   return m;
 }
 
-// Front past the tractor rear uses the loose thresholds. Otherwise, or when
-// the longitudinal extent is unknown, use the tighter before-rear pair.
-// A negative before-rear config falls back to the past-rear value.
-double SideVruTierGapM(const SideVruAlarmConfig& config,
-                       bool past_tractor_rear) {
-  if (past_tractor_rear ||
-      !(config.imminent_gap_before_tractor_rear_m >= 0.0)) {
-    return config.imminent_gap_m;
+// Same lookup as side-squeeze D-IMM. Empty or size-mismatched tables fall
+// back to imminent_gap_m. Cut-out then takes the tighter confirm gap.
+double SideVruImminentGapM(bool cutout, double ego_speed_mps,
+                           const SideVruAlarmConfig& config,
+                           double cutout_confirm_gap_m) {
+  double effective = config.imminent_gap_m;
+  if (!config.imminent_gap_speed_kph.empty() &&
+      config.imminent_gap_speed_kph.size() ==
+          config.imminent_gap_m_by_speed.size()) {
+    const double speed_kph =
+        std::isfinite(ego_speed_mps) ? std::fabs(ego_speed_mps) * 3.6 : 0.0;
+    effective = PiecewiseClampLookup(
+        config.imminent_gap_speed_kph.data(),
+        config.imminent_gap_m_by_speed.data(),
+        static_cast<int>(config.imminent_gap_speed_kph.size()), speed_kph);
   }
-  return config.imminent_gap_before_tractor_rear_m;
+  if (!std::isfinite(effective) || effective < 0.0) {
+    effective = config.imminent_gap_m;
+  }
+  return cutout ? std::min(effective, cutout_confirm_gap_m) : effective;
 }
 
+// Front past the tractor rear uses imminent_ttc_coll_sec. Otherwise, or when
+// the longitudinal extent is unknown, use the tighter before-rear TTC.
+// A negative before-rear config falls back to the past-rear value.
 double SideVruTierTtcCollSec(const SideVruAlarmConfig& config,
                              bool past_tractor_rear) {
   if (past_tractor_rear ||
@@ -443,13 +456,11 @@ bool SideVruAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool past_tractor_rear =
         has_lon_extent && obstacle_front_x > tractor_rear_x + kEps;
     const bool behind_imm_rear = !past_tractor_rear;
-    const double tier_gap_m = SideVruTierGapM(config, past_tractor_rear);
     const double tier_ttc_coll_sec =
         SideVruTierTtcCollSec(config, past_tractor_rear);
-    const double effective_imminent_gap =
-        cutout ? std::min(tier_gap_m,
-                          cutout_params.cutout_side_coll_confirm_gap_m)
-               : tier_gap_m;
+    const double effective_imminent_gap = SideVruImminentGapM(
+        cutout, ego_speed_mps, config,
+        cutout_params.cutout_side_coll_confirm_gap_m);
 
     RiskSeverity graded = GradeSideVru(metrics, config, effective_imminent_gap,
                                        tier_ttc_coll_sec, cutout);

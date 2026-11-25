@@ -230,34 +230,32 @@
 4. Cut-out 判定：三条件同时：① 纵重叠 `ego_front > obs_rear` 且 `obs_front > ego_front`；② `v_ego − v_obs ≥ 2.0` m/s；③ `|v_lat_obs| ≤ 0.4` m/s。
 5. Cut-out 退出滞回：原始条件刚断后，按障碍 ID 仍按 cut-out 加严 `cutout_exit_hold_sec`（现网 0.4 s），避免 ContourGap 仍在 [0.30, 0.50] 时 D-IMM 一帧弹回。≤0 关闭。
 
-### 各等级触发条件
-
 | 项 | A dwell | B signal | C soft TTC | D-WARN gap | D-IMM gap | E 侧碰 |
 |---|---|---|---|---|---|---|
 | severity | WARNING | WARNING | WARNING | WARNING | IMMINENT | IMMINENT |
 | 区域 | 宽侧带 | 宽侧带 | 宽侧带 ∧ 高危带 | 高危带 | 高危带 | 高危带 |
 | 横穿否决 | | | 去横穿航向 (45°, 135°) | 去横穿航向 (45°, 135°) | 去横穿航向 (45°, 135°) | 去横穿航向 (45°, 135°) |
 | 纵向拉开 `lon_departing` | | | 完全在前/后方且 bumper 间隙张开 > 0.5 m/s；<br>并排重叠不算纵离 | 完全在前/后方且 bumper 间隙张开 > 0.5 m/s；<br>并排重叠不算纵离 | 完全在前/后方且 bumper 间隙张开 > 0.5 m/s；<br>并排重叠不算纵离 | 完全在前/后方且 bumper 间隙张开 > 0.5 m/s；<br>并排重叠不算纵离 |
-| 纵向（IMM 后杠 `behind_imm_rear`） | | | | | 目标前端已过 IMM 后杠（默认牵引车后杠；路径有横移时为自车最后端含挂）才允许 D-IMM / E；目标前端已过自车前端则不抑制 | 目标前端已过 IMM 后杠（默认牵引车后杠；路径有横移时为自车最后端含挂）才允许 D-IMM / E；目标前端已过自车前端则不抑制 |
+| 纵向（牵引车后杠） | | | | | 只看牵引车后杠。<br>没过，且比自车快且横向远离：不升 IMMINENT，不套 0.30。<br>否则没过或纵向未知：与 cut-out 相同的车身加严，<br>车速表再与 0.30 取更小 | 只看牵引车后杠。<br>没过，且比自车快且横向远离：不升 IMMINENT，不套 0.30。<br>否则没过或纵向未知：与 cut-out 相同的车身加严，<br>还要车身 ContourGap ≤ 该最终上限 |
 | 间隙 | ContourGap ∈ [0, presence_max_gap_m=1.5] | ContourGap ∈ [0, presence_max_gap_m=1.5] | | ContourGap ∈ [0, warning_gap_m=0.7]；<br>可含同宽前向走廊 | 只比**车身** ContourGap ∈ [0, 车速表]；<br>0/5/15/30 kph → 0.30/0.30/0.35/0.50（空表 0.50）；<br>不含前向走廊 | SideGapM < 1.5。<br>cut-out 和低速都不改 SideGapM |
 | TTC | | | ttc_lat ≤ 3.0；<br>(gap−0.1)/v_close；<br>Frenet SL_l_dot； | | | **OR**：① 动态 `SideCollisionTtcLimit`（基线 0.8；未过前杠 0.6；弱内收 0.5；front_driving 可放到 2.0）<br>② FRENET `l_dot` 朝自车 ≥ 0.7 且碰撞 TTC < 2.0。<br>cut-out 和低速都不改 TTC |
 | 横向运动 | | | 逼近 ≥ 0.35 | 远离 ≤ 1.0 | | ① 动态臂不要求；<br>② 拟合臂要 `l_dot`≥0.7 |
 | 内收角 | | | ≥ 4°（车体+速度）；对向另有左右窗；已在 WARN 占用带则免 | | | |
-| 车身加严 | | | | | cut-out 时，车速表再与 0.30 取更小，得到本列最终上限 | 还要车身 ContourGap ≤ D-IMM 的最终上限，仅当：<br>① cut-out；或<br>② 非 cut-out 且自车 ≤10 kph。<br>高于 10 kph 且非 cut-out：不看车身 ContourGap |
+| 车身加严 | | | | | 车速表再与 0.30 取更小，得到本列最终上限，当：<br>① cut-out；或<br>② 前端没过牵引车后杠，或纵向未知 | 还要车身 ContourGap ≤ D-IMM 的最终上限，仅当：<br>① cut-out；或<br>② 前端没过牵引车后杠，或纵向未知；或<br>③ 非以上情况且自车 ≤10 kph。<br>高于 10 kph、非 cut-out、且前端已过牵引车后杠：不看车身 ContourGap |
 | gate | hr_dwell | signal_hr | ttc_lat | warning_gap | imminent_gap | `imminent_coll` / `fit_coll` / `driving_coll` |
 
 ## 6. 侧向 VRU
 
-1. Cut-out 进入条件同侧向挤压，`effective_imminent_gap = min(档位间隙, cutout_side_coll_confirm_gap_m=0.3)`。档位间隙见下表「纵向」行。
+1. Cut-out 进入条件同侧向挤压，`effective_imminent_gap = min(车速表间隙, cutout_side_coll_confirm_gap_m=0.3)`。车速表见下表「间隙」行。
 
 | 项 | IMM-A 侧碰 | IMM-B 间隙 | WARN |
 |---|---|---|---|
 | 区域 | 高危带 | 高危带 | 高危带 |
 | 接触 | 要：该目标有侧碰，接触区为 L/R/FL/FR | | |
-| 间隙 | | VruSideGapM ≤ 有效 imminent_gap；<br>\|SL_l\| − 半车宽 − 目标宽/2 | |
+| 间隙 | | VruSideGapM ≤ 车速表；<br>0/5/15/30 kph → 0.30/0.30/0.35/0.50（空表 0.50）；<br>\|SL_l\| − 半车宽 − 目标宽/2 | |
 | 横向远离 | | 高危侧 `vel_y_rel` 远离 ≤ 0.5 m/s（静止按 0；逼近仍允许；<0 关闭）。<br>左侧远离 = +vy，右侧远离 = −vy | |
 | TTC | 碰撞 TTC ≤ 档位上限；<br>cutout 时还要 gap ≤ 有效 imminent_gap | | |
-| 纵向（牵引车后杠） | 只看牵引车后杠，不随路径横移改到含挂最后端。前端已过：TTC ≤ `imminent_ttc_coll_sec=1.0`、间隙 ≤ `imminent_gap_m=0.50`。前端没过或纵向范围未知：TTC ≤ `imminent_ttc_coll_before_tractor_rear_sec=0.8`、间隙 ≤ `imminent_gap_before_tractor_rear_m=0.30`（该键 <0 则退回已过那档）。未过仍可升 IMMINENT。`behind_imm_rear` 只表示没过牵引车后杠，不再把 IMM 压回 WARNING | 同左：已过用 0.50 m，没过用 0.30 m | |
+| 纵向（牵引车后杠） | 只看牵引车后杠。<br>前端已过：TTC ≤ 1.0。<br>前端没过或纵向范围未知：TTC ≤ 0.8 | | |
 | 纵向拉开 `lon_departing` | 完全在前/后方且 bumper 间隙张开 > 2.0 m/s；<br>并排重叠不算纵离 | 完全在前/后方且 bumper 间隙张开 > 2.0 m/s；<br>并排重叠不算纵离 | |
 | cutout | gap ≤ `effective_imminent_gap` | gap ≤ `effective_imminent_gap` | |
 | gate 标签 | imminent_coll | imminent_gap | 1. high_risk；<br>2. `lon_departing` 压回时 lon_depart |
