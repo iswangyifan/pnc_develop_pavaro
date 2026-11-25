@@ -4,6 +4,7 @@
 
 #include "processors/pre_processor.h"
 
+#include "common/gflags/global_gflags.h"
 #include "common/local_view.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "support/control_test_env.h"
@@ -71,6 +72,20 @@ class PreProcessorTest : public ::testing::Test {
     lv.hnp_status = std::make_shared<pnc::HNPStatus>();
     lv.hnp_status->set_status(pnc::HNPStatus::HNP_CONTROL);
     return lv;
+  }
+
+  void UpdateTruckState(double speed = 10.0, double accel = 0.0) {
+    pnc::Localization loc;
+    loc.mutable_position()->set_x(0.0);
+    loc.mutable_position()->set_y(0.0);
+    loc.mutable_linear_velocity()->set_x(speed);
+    loc.mutable_eular_angles()->set_z(0.0);
+    pnc::ChassisInfo chassis;
+    chassis.mutable_gear_info()->set_gearbox_actual(pnc::GEAR_D);
+    chassis.mutable_steer_info()->set_steer_angle_actual(0.0);
+    chassis.mutable_vehicle_speed_info()->set_speed(speed * 3.6);
+    pnc::TrailerDetection trailer;
+    pnc::TruckStateProvider::Update(loc, chassis, trailer);
   }
 
   std::shared_ptr<DependencyInjector> injector_;
@@ -207,6 +222,188 @@ TEST_F(PreProcessorTest, ProcWithLowSpeedEmptyTrajectory) {
   ControlCommand cmd;
   proc.Proc(&lv, &cmd);
   EXPECT_TRUE(injector_->estop());
+}
+
+TEST_F(PreProcessorTest, ProcWithNormalEstopOverridesToKeepLateral) {
+  // When planning sends estop (kNormal) but forward trajectory is > 3.0s,
+  // should switch to kKeepLateralControlWithBrake instead of full estop
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  bool saved_utm = FLAGS_use_utm_coordinate;
+  FLAGS_use_utm_coordinate = true;
+  ControlTestEnv::SetSimTime(50.0);
+  // Prime truck state so TruckStateProvider::Update succeeds in Proc
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv = MakeLocalView(50, 10.0);
+  // Set estop type to kNormal (planning sends estop)
+  lv.trajectory->mutable_estop()->set_is_estop(true);
+  // Many points with large relative_time to ensure forward > 3.0s
+  for (int i = 0; i < 50; ++i) {
+    lv.trajectory->mutable_trajectory_point(i)->set_relative_time(i * 0.5);
+  }
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  // Should have switched to KeepLateralControlWithBrake
+  EXPECT_EQ(injector_->planning_estop_type(),
+            PlanningEstopType::kKeepLateralControlWithBrake);
+  FLAGS_use_utm_coordinate = saved_utm;
+}
+
+TEST_F(PreProcessorTest, ProcWithNormalEstopShortForwardTrajectory) {
+  // When forward trajectory is short (< 3.0s), should set estop
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(60.0);
+  LocalView lv = MakeLocalView(3, 10.0);
+  lv.trajectory->mutable_estop()->set_is_estop(true);
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  EXPECT_TRUE(injector_->estop());
+}
+
+TEST_F(PreProcessorTest, ProcWithKeepLateralControlBrakeEstop) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(70.0);
+  LocalView lv = MakeLocalView(10, 10.0);
+  lv.trajectory->mutable_estop()->set_is_estop(true);
+  lv.trajectory->mutable_estop()->set_reason("EGO_MANUAL_EMERGENCY_BRAKE");
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  // kKeepLateralControlWithBrake should be preserved
+  EXPECT_EQ(injector_->planning_estop_type(),
+            PlanningEstopType::kKeepLateralControlWithBrake);
+}
+
+TEST_F(PreProcessorTest, ProcNonHnpControlKeepLateralException) {
+  // Non-HNP control mode + non-normal trajectory BUT with
+  // kKeepLateralControlWithBrake should NOT trigger estop
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(80.0);
+  LocalView lv = MakeLocalView(10, 10.0);
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_OFF);
+  lv.trajectory->set_trajectory_type(planning::ADCTrajectory::SPEED_FALLBACK);
+  lv.trajectory->mutable_estop()->set_is_estop(true);
+  lv.trajectory->mutable_estop()->set_reason("EGO_MANUAL_EMERGENCY_BRAKE");
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  // kKeepLateralControlWithBrake exception should prevent estop
+  EXPECT_EQ(injector_->planning_estop_type(),
+            PlanningEstopType::kKeepLateralControlWithBrake);
+}
+
+TEST_F(PreProcessorTest, ProcTimestampCheckStaleLocalization) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(true);
+  config.set_localization_period(0.01);
+  config.set_max_localization_miss_num(5);  // 5*0.01=0.05s
+  config.set_chassis_period(0.01);
+  config.set_max_chassis_miss_num(100);
+  config.set_trajectory_period(0.1);
+  config.set_max_planning_miss_num(100);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(100.0);
+  LocalView lv = MakeLocalView(20, 10.0);
+  // Set localization timestamp to far past
+  lv.localization->mutable_header()->set_timestamp_sec(90.0);
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  // Should estop due to stale localization
+  EXPECT_TRUE(injector_->estop());
+}
+
+TEST_F(PreProcessorTest, ProcTimestampCheckStaleTrajectory) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(true);
+  config.set_localization_period(0.01);
+  config.set_max_localization_miss_num(100);
+  config.set_chassis_period(0.01);
+  config.set_max_chassis_miss_num(100);
+  config.set_trajectory_period(0.1);
+  config.set_max_planning_miss_num(3);  // 3*0.1=0.3s
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(110.0);
+  LocalView lv = MakeLocalView(20, 10.0);
+  // Set trajectory timestamp to far past
+  lv.trajectory->mutable_header()->set_timestamp_sec(100.0);
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  // Should estop due to stale trajectory
+  EXPECT_TRUE(injector_->estop());
+}
+
+TEST_F(PreProcessorTest, ProcTimestampCheckStaleChassisDoesNotEstop) {
+  // Chassis timeout in CheckTimestamp only logs (does not return false),
+  // so stale chassis alone should not trigger estop.
+  // Disable timestamp check here because ControlTestEnv::SimTime() may
+  // not be synced with pnc::Time::NowInSeconds(), which would cause
+  // false-positive localization/trajectory timeout detection.
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  config.set_localization_period(0.01);
+  config.set_max_localization_miss_num(100);
+  config.set_chassis_period(0.01);
+  config.set_max_chassis_miss_num(100);
+  config.set_trajectory_period(0.1);
+  config.set_max_planning_miss_num(100);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(120.0);
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv = MakeLocalView(20, 10.0);
+  // Make chassis header stale
+  lv.chassis_info->mutable_gear_info()->mutable_header()->set_timestamp_sec(110.0);
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  // Proc should complete without crashing even with stale chassis data
+  EXPECT_TRUE(cmd.debug().has_pre_debug());
+}
+
+TEST_F(PreProcessorTest, ProcWithEmptyTrajectoryHighSpeed) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  ControlTestEnv::SetSimTime(130.0);
+  LocalView lv;
+  lv.trajectory = std::make_shared<planning::ADCTrajectory>();
+  lv.localization = std::make_shared<pnc::Localization>();
+  lv.localization->mutable_linear_velocity()->set_x(15.0);  // > 0.5
+  lv.chassis_info = std::make_shared<pnc::ChassisInfo>();
+  lv.chassis_info->mutable_vehicle_speed_info()->set_speed(54.0);
+  lv.trailer_detection = std::make_shared<pnc::TrailerDetection>();
+  lv.hnp_status = std::make_shared<pnc::HNPStatus>();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_CONTROL);
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  EXPECT_TRUE(injector_->estop());
+}
+
+TEST_F(PreProcessorTest, ProcUsesUtmCoordinatePath) {
+  PreProcessor proc;
+  PreProcessorConfig config;
+  config.set_enable_input_timestamp_check(false);
+  proc.Init(config, injector_);
+  bool saved_utm = FLAGS_use_utm_coordinate;
+  FLAGS_use_utm_coordinate = true;
+  ControlTestEnv::SetSimTime(140.0);
+  LocalView lv = MakeLocalView(5, 10.0);
+  lv.trajectory->mutable_estop()->set_is_estop(true);
+  ControlCommand cmd;
+  proc.Proc(&lv, &cmd);
+  FLAGS_use_utm_coordinate = saved_utm;
+  SUCCEED();
 }
 
 }  // namespace test

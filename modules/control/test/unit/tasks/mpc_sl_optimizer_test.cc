@@ -214,6 +214,116 @@ TEST_F(MpcSlOptimizerTest, ExecuteWithLowSpeed) {
   SUCCEED();
 }
 
+TEST_F(MpcSlOptimizerTest, ExecuteWithHighSpeedStraightLine) {
+  MpcSlOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  ControlTestEnv::SetSimTime(40.0);
+  UpdateTruckState(25.0, 0.0);
+  LocalView lv = MakeLocalView(25.0, 0.0);
+  ControlCommand cmd;
+  opt.Execute(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteWithLargeCurvature) {
+  MpcSlOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  ControlTestEnv::SetSimTime(50.0);
+  UpdateTruckState(8.0, 0.0);
+  LocalView lv = MakeLocalView(8.0, 0.02);
+  ControlCommand cmd;
+  opt.Execute(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteMultipleFramesWithVaryingSpeed) {
+  MpcSlOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  for (int i = 0; i < 20; ++i) {
+    double speed = 5.0 + i;
+    ControlTestEnv::SetSimTime(60.0 + i * 0.02);
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, i % 4 == 0 ? 0.005 : 0.0);
+    ControlCommand cmd;
+    opt.Execute(lv, &cmd);
+  }
+  SUCCEED();
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteWithFewTrajectoryPoints) {
+  MpcSlOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  ControlTestEnv::SetSimTime(70.0);
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv = MakeLocalView(10.0, 0.0, 5);
+  ControlCommand cmd;
+  bool result = opt.Execute(lv, &cmd);
+  // Should succeed or gracefully fail
+  (void)result;
+  SUCCEED();
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteWithLongTrajectory) {
+  MpcSlOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  ControlTestEnv::SetSimTime(80.0);
+  UpdateTruckState(12.0, 0.0);
+  LocalView lv = MakeLocalView(12.0, 0.0, 80);
+  ControlCommand cmd;
+  opt.Execute(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteWithNonzeroSteering) {
+  MpcSlOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  ControlTestEnv::SetSimTime(90.0);
+  injector_->set_steering(0.05);
+  UpdateTruckState(10.0, 0.1);
+  LocalView lv = MakeLocalView(10.0, 0.005);
+  ControlCommand cmd;
+  opt.Execute(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteProducesFiniteAcceleration) {
+  MpcSlOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  ControlTestEnv::SetSimTime(100.0);
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv = MakeLocalView(10.0, 0.0);
+  ControlCommand cmd;
+  opt.Execute(lv, &cmd);
+  EXPECT_TRUE(std::isfinite(injector_->steering()));
+  EXPECT_TRUE(std::isfinite(injector_->acceleration()));
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteDebugInfoPopulated) {
+  MpcSlOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  ControlTestEnv::SetSimTime(110.0);
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv = MakeLocalView(10.0, 0.0);
+  ControlCommand cmd;
+  opt.Execute(lv, &cmd);
+  EXPECT_TRUE(cmd.debug().has_mpc_sl_debug());
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteResetsBetweenDifferentCurvatures) {
+  MpcSlOptimizer opt(task_config_, injector_);
+  opt.Init(task_config_);
+  for (int i = 0; i < 3; ++i) {
+    ControlTestEnv::SetSimTime(120.0 + i);
+    UpdateTruckState(10.0, 0.0);
+    double kappa = i == 0 ? 0.0 : (i == 1 ? 0.01 : -0.01);
+    LocalView lv = MakeLocalView(10.0, kappa);
+    ControlCommand cmd;
+    opt.Execute(lv, &cmd);
+    opt.Reset();
+  }
+  SUCCEED();
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway

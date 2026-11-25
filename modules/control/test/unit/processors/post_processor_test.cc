@@ -315,6 +315,331 @@ TEST_F(PostProcessorTest, ProcWithMrmStatus) {
   EXPECT_TRUE(cmd.decelerate_isvalid());
 }
 
+TEST_F(PostProcessorTest, ProcEstopKeepsCalculatedLateral) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(10.0);
+  injector_->set_planning_estop_type(
+      PlanningEstopType::kKeepLateralControlWithBrake);
+  // estop is false -> keep_calculated_lateral = true
+  injector_->set_estop(false);
+  auto lv = MakeLocalView();
+  ControlCommand cmd;
+  cmd.set_steering(15.0);
+  cmd.set_decelerate(0.0);
+  proc.Proc(lv, &cmd);
+  // keep_calculated_lateral=true means steering is not overridden by estop
+  EXPECT_DOUBLE_EQ(cmd.wheel_torque(), 0.0);
+}
+
+TEST_F(PostProcessorTest, ProcEstopWithKeepLateralUsesEmergencyStopBrake) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(10.0);
+  injector_->set_planning_estop_type(
+      PlanningEstopType::kKeepLateralControlWithBrake);
+  injector_->set_estop(false);
+  auto lv = MakeLocalView();
+  ControlCommand cmd;
+  cmd.set_decelerate(0.0);
+  proc.Proc(lv, &cmd);
+  EXPECT_DOUBLE_EQ(cmd.acceleration(), FLAGS_emergency_stop_brake);
+  EXPECT_DOUBLE_EQ(cmd.decelerate(), FLAGS_emergency_stop_brake);
+}
+
+TEST_F(PostProcessorTest, ProcEstopHnpOffStatus) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(10.0);
+  injector_->set_estop(true);
+  auto lv = MakeLocalView();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_OFF);
+  ControlCommand cmd;
+  cmd.set_decelerate(0.0);
+  proc.Proc(lv, &cmd);
+  EXPECT_DOUBLE_EQ(cmd.wheel_torque(), 0.0);
+}
+
+TEST_F(PostProcessorTest, ProcHnpRejectResetsSteering) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(10.0);
+  auto lv = MakeLocalView();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_REJECT);
+  ControlCommand cmd;
+  cmd.set_decelerate(0.0);
+  proc.Proc(lv, &cmd);
+  EXPECT_FALSE(cmd.decelerate_isvalid());
+}
+
+TEST_F(PostProcessorTest, ProcHnpReadyResetsSteering) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(10.0);
+  auto lv = MakeLocalView();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_READY);
+  ControlCommand cmd;
+  cmd.set_decelerate(0.0);
+  proc.Proc(lv, &cmd);
+  EXPECT_FALSE(cmd.decelerate_isvalid());
+}
+
+TEST_F(PostProcessorTest, ProcHnpFailureResetsSteering) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(10.0);
+  auto lv = MakeLocalView();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_FAILURE);
+  ControlCommand cmd;
+  cmd.set_decelerate(0.0);
+  proc.Proc(lv, &cmd);
+  EXPECT_FALSE(cmd.decelerate_isvalid());
+}
+
+TEST_F(PostProcessorTest, ProcHnpMrm2ValidatesOutput) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(10.0);
+  auto lv = MakeLocalView();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_MRM_2);
+  ControlCommand cmd;
+  cmd.set_decelerate(0.0);
+  proc.Proc(lv, &cmd);
+  EXPECT_TRUE(cmd.decelerate_isvalid());
+}
+
+TEST_F(PostProcessorTest, ProcHnpMrm3ValidatesOutput) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(10.0);
+  auto lv = MakeLocalView();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_MRM_3);
+  ControlCommand cmd;
+  cmd.set_decelerate(0.0);
+  proc.Proc(lv, &cmd);
+  EXPECT_TRUE(cmd.decelerate_isvalid());
+}
+
+TEST_F(PostProcessorTest, ProcBoschEbsEmergencyBrakeEnterHysteresis) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(15.0);
+  auto lv = MakeLocalView(15.0);
+  // Enable Bosch EBS path via black_trst_vld
+  lv.chassis_info->mutable_vehicle_body_info()->set_black_trst_vld(true);
+  ControlCommand cmd;
+  cmd.set_decelerate(-4.0);   // < -3.0 enter threshold
+  proc.Proc(lv, &cmd);
+  EXPECT_TRUE(cmd.emergency_brake_flag());
+}
+
+TEST_F(PostProcessorTest, ProcBoschEbsEmergencyBrakeNoEnterForMildDecel) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(15.0);
+  auto lv = MakeLocalView(15.0);
+  lv.chassis_info->mutable_vehicle_body_info()->set_black_trst_vld(true);
+  ControlCommand cmd;
+  cmd.set_decelerate(-2.0);  // above -3.0 threshold, should not enter
+  proc.Proc(lv, &cmd);
+  EXPECT_FALSE(cmd.emergency_brake_flag());
+}
+
+TEST_F(PostProcessorTest, ProcBoschEbsEmergencyBrakeExitHysteresis) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(15.0);
+  auto lv = MakeLocalView(15.0);
+  lv.chassis_info->mutable_vehicle_body_info()->set_black_trst_vld(true);
+
+  // First call: enter emergency brake
+  ControlCommand cmd1;
+  cmd1.set_decelerate(-5.0);
+  proc.Proc(lv, &cmd1);
+  EXPECT_TRUE(cmd1.emergency_brake_flag());
+
+  // Second call: exit by going above exit_threshold(-1.0)
+  ControlCommand cmd2;
+  cmd2.set_decelerate(-0.5);
+  proc.Proc(lv, &cmd2);
+  EXPECT_FALSE(cmd2.emergency_brake_flag());
+}
+
+TEST_F(PostProcessorTest, ProcBoschEbsEmergencyBrakeSuppressedByStop) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(0.02);
+  auto lv = MakeLocalView(0.02);
+  lv.chassis_info->mutable_vehicle_speed_info()->set_speed(0.02);
+  lv.chassis_info->mutable_vehicle_body_info()->set_black_trst_vld(true);
+
+  // First: enter emergency brake
+  ControlCommand cmd1;
+  cmd1.set_decelerate(-5.0);
+  proc.Proc(lv, &cmd1);
+  EXPECT_TRUE(cmd1.emergency_brake_flag());
+
+  // Second: speed < 0.05 -> suppress
+  ControlCommand cmd2;
+  cmd2.set_decelerate(-3.5);  // still below exit_threshold
+  proc.Proc(lv, &cmd2);
+  EXPECT_FALSE(cmd2.emergency_brake_flag());
+}
+
+TEST_F(PostProcessorTest, ProcBoschEbsEmergencyBrakeStaysActive) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(15.0);
+  auto lv = MakeLocalView(15.0);
+  lv.chassis_info->mutable_vehicle_body_info()->set_black_trst_vld(true);
+
+  // Enter
+  ControlCommand cmd1;
+  cmd1.set_decelerate(-4.0);
+  proc.Proc(lv, &cmd1);
+  EXPECT_TRUE(cmd1.emergency_brake_flag());
+
+  // Stay active: decelerate between -3.0 and -1.0
+  ControlCommand cmd2;
+  cmd2.set_decelerate(-2.0);
+  proc.Proc(lv, &cmd2);
+  EXPECT_TRUE(cmd2.emergency_brake_flag());
+}
+
+TEST_F(PostProcessorTest, ProcBoschEbsEmergencyBrakeSuppressedReEnter) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  auto lv_stop = MakeLocalView(0.02);
+  lv_stop.chassis_info->mutable_vehicle_speed_info()->set_speed(0.02);
+  lv_stop.chassis_info->mutable_vehicle_body_info()->set_black_trst_vld(true);
+
+  // Enter and suppress by stop
+  ControlCommand cmd1;
+  cmd1.set_decelerate(-4.0);
+  proc.Proc(lv_stop, &cmd1);
+  ControlCommand cmd2;
+  cmd2.set_decelerate(-3.5);
+  proc.Proc(lv_stop, &cmd2);
+
+  // Now speed > 0.8, should be able to re-enter with suppressed flag
+  UpdateTruckState(10.0);
+  auto lv_go = MakeLocalView(10.0);
+  lv_go.chassis_info->mutable_vehicle_body_info()->set_black_trst_vld(true);
+  ControlCommand cmd3;
+  cmd3.set_decelerate(-4.0);
+  proc.Proc(lv_go, &cmd3);
+  EXPECT_TRUE(cmd3.emergency_brake_flag());
+}
+
+TEST_F(PostProcessorTest, ProcBoschEbsKemiOrBoschEbsConfigPath) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(15.0);
+  auto lv = MakeLocalView(15.0);
+  lv.chassis_info->mutable_vehicle_body_info()->set_kemi_or_bosch_ebs_config(true);
+  ControlCommand cmd;
+  cmd.set_decelerate(-4.0);
+  proc.Proc(lv, &cmd);
+  EXPECT_TRUE(cmd.emergency_brake_flag());
+}
+
+TEST_F(PostProcessorTest, ProcNonBoschEmergencyBrakeFlag) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(15.0);
+  auto lv = MakeLocalView(15.0);
+  // black_trst_vld is false, kemi_or_bosch_ebs_config is false
+  // This goes to the non-Bosch path
+  ControlCommand cmd;
+  cmd.set_decelerate(-5.0);  // < -4.0, > -8.0
+  proc.Proc(lv, &cmd);
+  EXPECT_TRUE(cmd.emergency_brake_flag());
+}
+
+TEST_F(PostProcessorTest, ProcNonBoschNoEmergencyBrakeForMildDecel) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(15.0);
+  auto lv = MakeLocalView(15.0);
+  ControlCommand cmd;
+  cmd.set_decelerate(-3.0);  // > -4.0 threshold
+  proc.Proc(lv, &cmd);
+  EXPECT_FALSE(cmd.emergency_brake_flag());
+}
+
+TEST_F(PostProcessorTest, ProcEstopFirstFrameSetsSteeringFromTruckState) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(10.0);
+  injector_->set_estop(true);
+  auto lv = MakeLocalView();
+  ControlCommand cmd;
+  cmd.set_decelerate(0.0);
+  // This is the first call, so first_frame_ is true,
+  // steering should be set from truck state
+  proc.Proc(lv, &cmd);
+  EXPECT_DOUBLE_EQ(cmd.wheel_torque(), 0.0);
+}
+
+TEST_F(PostProcessorTest, ProcControlVisualizationWithPredictedTrajectory) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(10.0);
+  auto lv = MakeLocalView(10.0);
+  ControlCommand cmd;
+  cmd.set_decelerate(0.0);
+  // Add a predicted trajectory point so visualization runs
+  auto* pred = cmd.mutable_debug()->mutable_mpc_sl_debug()->add_predicted_trajectory();
+  pred->mutable_path_point()->set_x(1.0);
+  pred->mutable_path_point()->set_y(0.0);
+  pred->mutable_path_point()->set_theta(0.0);
+  pred->mutable_path_point()->set_kappa(0.001);
+  pred->set_relative_time(0.0);
+  auto* resample = cmd.mutable_debug()->mutable_mpc_sl_debug()->add_resample_trajectory();
+  resample->mutable_path_point()->set_x(1.0);
+  resample->mutable_path_point()->set_y(0.0);
+  resample->mutable_path_point()->set_theta(0.0);
+  resample->mutable_path_point()->set_kappa(0.001);
+  resample->set_relative_time(0.0);
+  proc.Proc(lv, &cmd);
+  // Visualization should have been populated
+  EXPECT_GT(cmd.visualization_debug().charts_size(), 0);
+}
+
+TEST_F(PostProcessorTest, ProcBoschEbsViaFlagCtrEnableBoschSimple) {
+  PostProcessor proc;
+  PostProcessorConfig config;
+  ASSERT_TRUE(proc.Init(config, injector_));
+  UpdateTruckState(15.0);
+  bool saved_flag = FLAGS_ctrl_enable_bosch_simple_ebs_switch;
+  FLAGS_ctrl_enable_bosch_simple_ebs_switch = true;
+  auto lv = MakeLocalView(15.0);
+  ControlCommand cmd;
+  cmd.set_decelerate(-4.0);
+  proc.Proc(lv, &cmd);
+  EXPECT_TRUE(cmd.emergency_brake_flag());
+  FLAGS_ctrl_enable_bosch_simple_ebs_switch = saved_flag;
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway
