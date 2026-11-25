@@ -85,6 +85,18 @@ struct RoadDepartureDebug {
   int lane_mark_count = 0;
   int lane_mark_invalid_count = 0;
 
+  // --- Toll plaza gate (whole road departure dropped) ---
+  // True when this frame's road departure was dropped outright because the ego
+  // is inside a toll plaza: either the map mark reports the toll scene, or
+  // planning runs the toll-gate scenario (including its post-exit distance
+  // hold). The AVM road boundary of a plaza runs beside the body and the
+  // corridor leaves ELK nowhere to steer to, so neither the alarm nor the
+  // evidence is raised. `toll_scenario` is the narrower statement: this frame's
+  // planning message itself carried the toll-gate scenario, so a frame held
+  // alive after the exit reads toll_suppressed with toll_scenario false.
+  bool toll_suppressed = false;
+  bool toll_scenario = false;
+
   // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
   // The yaw-rate extrapolation can report the outer front corner leaving the
   // lane on a curve entry while the main function is already steering back.

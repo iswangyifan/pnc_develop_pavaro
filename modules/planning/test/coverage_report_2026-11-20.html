@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>规划单测完成报告</title>
+<style>
+  :root {
+    --paper: #e8eef0;
+    --sheet: #f7fafb;
+    --ink: #1a242b;
+    --muted: #5a6970;
+    --line: #c9d5da;
+    --yellow: #c89612;
+    --pass: #1c6846;
+    --short: #8d382e;
+    --skip: #6d5a28;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); color: var(--ink); }
+  body {
+    margin: 0 auto;
+    max-width: 68rem;
+    padding: 2.5rem 1.4rem 4rem;
+    font-family: "Noto Sans SC", "Source Han Sans SC", "PingFang SC",
+      "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    font-size: 16px;
+    line-height: 1.65;
+  }
+  h1, h2, h3 {
+    font-family: "Songti SC", "Noto Serif SC", "STSong", "PMingLiU", serif;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+  h1 { font-size: 2rem; margin: 0 0 0.4rem; }
+  h2 { font-size: 1.35rem; margin: 2.4rem 0 0.7rem; }
+  h3 { font-size: 1.08rem; margin: 1.8rem 0 0.5rem; }
+  header .meta { color: var(--muted); margin: 0.1rem 0 0.9rem; }
+  nav a { margin-right: 1rem; }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    background: var(--sheet);
+    border: 1px solid var(--line);
+    margin: 0.6rem 0 1.2rem;
+    font-size: 0.92rem;
+  }
+  th, td { border: 1px solid var(--line); padding: 0.35rem 0.5rem; text-align: left; }
+  th { background: #eef3f5; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  td.pass { color: var(--pass); font-weight: 600; }
+  td.short { color: var(--short); font-weight: 600; }
+  .tag { font-size: 0.8em; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 0.3em; margin-left: 0.3em; white-space: nowrap; }
+  code, .cmd {
+    font-family: "JetBrains Mono", "Source Code Pro", Consolas, monospace;
+    font-size: 0.86em;
+    background: #edf2f4;
+    border-radius: 3px;
+    padding: 0 0.25em;
+  }
+  .cmd { padding: 0.06em 0.35em; }
+  ul { padding-left: 1.2rem; }
+  li { margin: 0.25rem 0; }
+  p.note { color: var(--muted); font-size: 0.9rem; }
+  .defect { background: var(--sheet); border: 1px solid var(--line); border-left: 4px solid var(--line); padding: 0.55rem 0.8rem; margin: 0.7rem 0; }
+  .defect.crash { border-left-color: var(--short); }
+  .defect.behave { border-left-color: var(--yellow); }
+  .defect h4 { margin: 0 0 0.3rem; font-size: 1rem; }
+  .defect dl { margin: 0; display: grid; grid-template-columns: 4.5em 1fr; gap: 0.15rem 0.6rem; font-size: 0.93rem; }
+  .defect dt { color: var(--muted); }
+  .defect dd { margin: 0; overflow-wrap: anywhere; }
+  @media (max-width: 560px) { .defect dl { grid-template-columns: 1fr; } .defect dt { margin-top: 0.3rem; } }
+  @media print {
+    html { background: white; }
+    body { max-width: none; padding: 0; }
+    h2 { break-after: avoid; }
+    tr, li { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>规划单测完成报告</h1>
+  <p class="meta">2026-11-20 · 分支 <code>test/planning_gtest</code> · 数字来自最后一次全量 <span class="cmd">planning_ut.sh all -j 6</span></p>
+  <p>给 <code>modules/planning/</code> 补了 gtest 单测：共 <strong>1178</strong> 个用例，0 失败，35 个禁用（疑似产品缺陷）。行 <strong>85.8%</strong>、函数 <strong>96.7%</strong> 已过线；业务分支 <strong>73.9%</strong>，离 75% 还差约 274 个，本阶段到此暂停。</p>
+  <nav>
+    <a href="#totals">总数</a>
+    <a href="#areas">分区</a>
+    <a href="#excl">剔除清单</a>
+    <a href="#defects">疑似缺陷</a>
+    <a href="#remain">剩余缺口</a>
+    <a href="#usage">使用</a>
+  </nav>
+</header>
+
+<h2 id="totals">总数</h2>
+<p>门槛：行 ≥ 80%、函数 ≥ 80%、业务分支 ≥ 75%，三项都按业务口径考核。</p>
+<ul>
+  <li><strong>业务口径的分支</strong>：只算带 <code>if</code> / <code>for</code> / <code>while</code> / <code>switch</code> / <code>case</code> / <code>?</code> / <code>&amp;&amp;</code> / <code>||</code> 的行，去掉日志宏、抛异常和不可达分支。</li>
+  <li><strong>业务口径另外剔除</strong>：登记在清单里的死代码和 ROS 入口（见<a href="#excl">剔除清单</a>）。</li>
+  <li><strong>正式口径</strong>：与 devops 一致，只报告，不考核。</li>
+</ul>
+<table>
+  <thead>
+    <tr><th>指标</th><th class="num">业务口径（考核）</th><th class="num">不剔除</th><th class="num">正式口径</th><th class="num">门槛</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>行</td><td class="num pass">85.8%（39046/45529）</td><td class="num">82.2%</td><td class="num">82.2%</td><td class="num">80%</td></tr>
+    <tr><td>函数</td><td class="num pass">96.7%（1864/1928）</td><td class="num">92.7%</td><td class="num">92.7%</td><td class="num">80%</td></tr>
+    <tr><td>分支</td><td class="num short">73.9%（18610/25178）</td><td class="num">71.4%</td><td class="num">42.2%</td><td class="num">75%</td></tr>
+  </tbody>
+</table>
+<h3>历程</h3>
+<table>
+  <thead><tr><th>阶段</th><th class="num">用例</th><th class="num">行</th><th class="num">函数</th><th class="num">业务分支</th><th>内容</th></tr></thead>
+  <tbody>
+    <tr><td>框架（11-19）</td><td class="num">314</td><td class="num">53.4%</td><td class="num">71.3%</td><td class="num">41.8%</td><td>planning_ut.sh、进程内回放、FrameSnapshot、双口径</td></tr>
+    <tr><td>第 1 轮</td><td class="num">909</td><td class="num">77.4%</td><td class="num">90.9%</td><td class="num">65.0%</td><td>全模块铺开</td></tr>
+    <tr><td>第 2 轮</td><td class="num">1136</td><td class="num">81.5%</td><td class="num">92.5%</td><td class="num">70.6%</td><td>新增 5 份回放数据；借道、横向偏移、场景、pattern</td></tr>
+    <tr><td>第 3 轮</td><td class="num">1178</td><td class="num">85.8%</td><td class="num">96.7%</td><td class="num">73.9%</td><td>剔除清单；场景、路径边界、EUDM、横向偏移。若不剔除，分支为 71.4%</td></tr>
+  </tbody>
+</table>
+
+<h2 id="areas">分区（业务口径，全量聚合）</h2>
+<table>
+  <thead>
+    <tr><th>目录（modules/planning/ 下）</th><th class="num">业务分支</th><th class="num">未覆盖</th><th>备注</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>pnc_map/</td><td class="num pass">85.3%</td><td class="num">139</td><td></td></tr>
+    <tr><td>tasks/deciders/st_graph_decider/</td><td class="num pass">85.1%</td><td class="num">83</td><td></td></tr>
+    <tr><td>tasks/deciders/lane_borrow_decider/</td><td class="num pass">84.4%</td><td class="num">59</td><td>实车没触发过借道，用例都在快照上注入障碍物构造</td></tr>
+    <tr><td>tasks/optimizers/path_optimizer/</td><td class="num pass">83.2%</td><td class="num">243</td><td></td></tr>
+    <tr><td>tasks/optimizers/multi_candi_traj_optimizer/</td><td class="num pass">81.4%</td><td class="num">591</td><td></td></tr>
+    <tr><td>platoon/</td><td class="num pass">80.5%</td><td class="num">322</td><td></td></tr>
+    <tr><td>common/</td><td class="num pass">79.1%</td><td class="num">426</td><td></td></tr>
+    <tr><td>interface/</td><td class="num pass">78.8%</td><td class="num">14</td><td>ROS 部分已剔除，剩下的是回调里的转换逻辑</td></tr>
+    <tr><td>tasks/optimizers/speed_optimizer/</td><td class="num pass">76.2%</td><td class="num">139</td><td>速度规划归其他同事，只写了测试</td></tr>
+    <tr><td>tasks/deciders/speed_decider/</td><td class="num short">72.4%</td><td class="num">326</td><td>速度规划归其他同事，只写了测试</td></tr>
+    <tr><td>tasks/deciders/path_decider/</td><td class="num short">71.4%</td><td class="num">59</td><td>终点停车墙的条件构造不出来</td></tr>
+    <tr><td>tasks/deciders/eudm/</td><td class="num short">71.3%</td><td class="num">1518</td><td>EUDM 归其他同事，只写了测试</td></tr>
+    <tr><td>patterns/</td><td class="num short">71.2%</td><td class="num">153</td><td><code>level_two_plus_pattern.cc</code> 0/80</td></tr>
+    <tr><td>tasks/deciders/path_bound_decider/</td><td class="num short">70.5%</td><td class="num">803</td><td></td></tr>
+    <tr><td>tasks/deciders/lateral_shift_decider/</td><td class="num short">60.7%</td><td class="num">270</td><td>实车回放触发不了，用例在快照上构造</td></tr>
+    <tr><td>scenarios/</td><td class="num short">57.9%</td><td class="num">1312</td><td><code>lane_decider.cc</code> 约 700 个未覆盖</td></tr>
+  </tbody>
+</table>
+<p class="note">一个目录的覆盖会来自多个测试程序，单个程序 <span class="cmd">check</span> 出的数字偏低，以全量为准。</p>
+
+<h2 id="excl">剔除清单（test/coverage_exclude.txt）</h2>
+<p>用户同意：没有调用点的死代码，以及 PlanningNode 的 ROS 构造、Init、订阅、Run 和参考线发布，不写测试，也不计入业务口径。</p>
+<p>剔除机制：</p>
+<ul>
+  <li>gcc 11 用不了 gcovr 按函数剔除的功能，产品代码里也不能加标记，所以用一份清单，每条写"文件:起止行"。</li>
+  <li><code>tools/apply_coverage_exclude.py</code> 按清单过滤 gcovr 的 JSON，然后由 gcovr 重新出报告。</li>
+  <li>行号漂移时，<span class="cmd">cov</span> 会报错退出，不会悄悄剔错。</li>
+</ul>
+<table>
+  <thead>
+    <tr><th>类别</th><th class="num">条数</th><th class="num">行</th><th class="num">函数</th><th class="num">业务分支</th><th>依据</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>ros</td><td class="num">4</td><td class="num">230</td><td class="num">4</td><td class="num">58</td><td>PlanningNode 的 Init（含订阅）、LoadYamlConfig、参考线发布、Run</td></tr>
+    <tr><td>dead</td><td class="num">78</td><td class="num">1766</td><td class="num">79</td><td class="num">813</td><td>全仓无调用，或者唯一的调用被注释、被 <code>if (false &amp;&amp; …)</code> 关闭；每条都写了依据</td></tr>
+  </tbody>
+</table>
+<p>核对结果：</p>
+<ul>
+  <li><strong>已覆盖数不变</strong>：剔除前后行 39046、函数 1864、分支 18610 一个不差，说明被剔掉的代码在测试里一次都没执行过。</li>
+  <li><strong>过滤不改动其他数据</strong>：清单为空时，过滤结果和原始数据逐项相同。</li>
+  <li><strong>没有漏掉的调用点</strong>：按函数名全仓搜索，命中的都是其他类的同名非虚函数，或者调用点在注释里。</li>
+  <li><strong>3 条严格说不算死代码</strong>：<code>TurnDirection</code>、<code>LaneBorrowDirection</code>、<code>LateralShiftDirection</code> 在 ADEBUG 日志语句里有调用，只是测试时日志关闭、没执行到。三条合计 12 个分支，影响可以忽略，所以保留在清单里。</li>
+</ul>
+
+<h2 id="defects">疑似缺陷（35 个禁用用例）</h2>
+<p>测出的疑似缺陷都没有改产品代码，用例以 <code>DISABLED_</code> 前缀保留，输入、期望、实际写在用例注释里。</p>
+<ul>
+  <li><strong>修好以后</strong>：去掉对应用例的 <code>DISABLED_</code> 前缀，用例应当直接通过，可以当回归验证。</li>
+  <li><strong>"位置"里的行号</strong>：对应提交 <code>6fa2d2e8</code> 时的产品代码。</li>
+  <li><strong>标了负责方的</strong>：归其他同事，建议转给他们修。</li>
+</ul>
+<p>共 31 处缺陷、35 个用例：有些缺陷由多个用例测出，所以处数少于用例数。</p>
+<table><thead><tr><th>类别</th><th class="num">处</th><th class="num">用例</th></tr></thead><tbody>
+<tr><td>崩溃或越界</td><td class="num">7</td><td class="num">11</td></tr>
+<tr><td>行为与设计、注释不符</td><td class="num">17</td><td class="num">17</td></tr>
+<tr><td>健壮性和告警</td><td class="num">7</td><td class="num">7</td></tr>
+</tbody></table>
+<h3>崩溃或越界（7 处，11 个用例，建议优先修）</h3>
+<div class="defect crash">
+  <h4>1. 路径边界：车道边缘有障碍物时段错误</h4>
+  <dl>
+    <dt>用例</dt><dd><code>PathBoundBranchTest.OppositeEdgeBoxesBlockLaterally</code><br><code>PathBoundBranchTest.StaggeredSidesBlockLongitudinally</code><br><code>PathBoundBranchTest.LaneChangeTargetInsideTheLaneGetsTheLongerBuffer</code></dd>
+    <dt>位置</dt><dd>tasks/deciders/path_bound_decider/path_bound_decider.cc，<code>PathBoundDecider::Process</code> 内，崩溃行尚未定位</dd>
+    <dt>原因</dt><dd>三种输入都会在 <code>Process</code> 里段错误：两侧各有一辆静止车，距车道线 0.3 m；左右错开各一辆，距车道线 0.5 m；变道中目标车道内有障碍物（start_l 在 0–2.4 m 之间）。同样的障碍物放宽到 ±1.1 m，或者不在变道中，就不会崩。崩溃只和障碍物贴边、换道目标在车道内有关，推测是障碍物区间或阻塞下标处理越界。</dd>
+    <dt>后果</dt><dd>老流水线 stage（急停、靠边、收费站、车道保持）里，旁边车道的车贴着车道线走，或者变道目标车道里有车，planning 进程就会崩溃。</dd>
+    <dt>建议</dt><dd>用 ASan 或 gdb 跑这三个用例定位崩溃行；修好后去掉 DISABLED_ 前缀。</dd>
+  </dl>
+</div>
+<div class="defect crash">
+  <h4>2. 靠边位置搜索从下标 −1 开始读</h4>
+  <dl>
+    <dt>用例</dt><dd><code>PathBoundBranchTest.SearchPullOverPositionReadsBeforeTheFirstSample</code></dd>
+    <dt>位置</dt><dd>path_bound_decider.cc:2413–2417，<code>SearchPullOverPosition</code></dd>
+    <dt>原因</dt><dd><code>int idx = -1;</code> 之后，while 条件先读 <code>path_bound[idx]</code> 再 <code>++idx</code>，第一次读的是 <code>path_bound[-1]</code>。这个用例只做记录，没有真跑。</dd>
+    <dt>后果</dt><dd>没有预设靠边位置时，第一次靠边规划就会越界读：可能崩溃，也可能读到垃圾值、算错靠边点。</dd>
+    <dt>建议</dt><dd><code>idx</code> 从 0 开始，条件里先判断 <code>idx &lt; size</code>。</dd>
+  </dl>
+</div>
+<div class="defect crash">
+  <h4>3. 路径优化：frame 或参考线为空时解引用</h4>
+  <dl>
+    <dt>用例</dt><dd><code>PathOptimizerTest.NullFrame_ReturnsFalse</code><br><code>PathOptimizerTest.NullReferenceLine_ReturnsFalse</code></dd>
+    <dt>位置</dt><dd>tasks/optimizers/path_optimizer/path_optimizer.cc:184、295–296（<code>OptimizeSequence</code>）</dd>
+    <dt>原因</dt><dd>优化器启用且处于换道状态时，直接用 <code>frame_-&gt;is_replan()</code> 和 <code>reference_line_info_-&gt;reference_line()</code>，没有判空。</dd>
+    <dt>后果</dt><dd>上游传了空指针时进程崩溃，而不是返回失败、走兜底。正常流程里很少触发。</dd>
+    <dt>建议</dt><dd><code>Process</code> 入口对两个指针判空，为空时返回 false。</dd>
+  </dl>
+</div>
+<div class="defect crash">
+  <h4>4. 质点模型优化器：横向边界左右颠倒时段错误</h4>
+  <dl>
+    <dt>用例</dt><dd><code>MassPointModelOptimizerTest.InvertedLBounds_Fail</code></dd>
+    <dt>位置</dt><dd>tasks/optimizers/path_optimizer/mass_point_model_optimizer.cc，<code>OptimizePath</code> 的二次规划组装</dd>
+    <dt>原因</dt><dd>边界每个点都是 l_min = 1、l_max = −1（下界大于上界）时，组装阶段段错误，没有返回 false。</dd>
+    <dt>后果</dt><dd>道路太窄，或者两侧障碍物把边界夹反时，进程崩溃，而不是优化失败后走兜底。</dd>
+    <dt>建议</dt><dd>组装前检查每个点 l_min ≤ l_max，不满足就返回 false。</dd>
+  </dl>
+</div>
+<div class="defect crash">
+  <h4>5. 卡车 OSQP 优化器：组装时下标越界</h4>
+  <dl>
+    <dt>用例</dt><dd><code>TruckModelOptimizerOsqpTest.EmptyRoad_PathInsideBoundary</code><br><code>TruckModelOptimizerOsqpTest.InvertedLBounds_Fail</code></dd>
+    <dt>位置</dt><dd>tasks/optimizers/path_optimizer/truck_model_optimizer_osqp.cc，<code>OptimizePath</code> 的二次规划组装</dd>
+    <dt>原因</dt><dd>即使是空路加 0.2 m 横向偏移这种正常输入，也会抛 <code>std::out_of_range</code>，越界下标正好等于向量长度，是差一错误。</dd>
+    <dt>后果</dt><dd><code>path_optimizer.h:70</code> 里这个优化器的实例是注释掉的，目前没在用。重新启用的话，每一帧都会抛异常，进程终止。</dd>
+    <dt>建议</dt><dd>重新启用前修好下标；修好后这两个用例可以直接验证。</dd>
+  </dl>
+</div>
+<div class="defect crash">
+  <h4>6. 参考线生成：routing 为空指针时崩溃</h4>
+  <dl>
+    <dt>用例</dt><dd><code>ReferenceLineProviderTest.NullRouting_ReturnsFalse</code></dd>
+    <dt>位置</dt><dd>pnc_map/reference_line_provider.cc:677（<code>SetLaneProperties</code>，定义在 621 行）</dd>
+    <dt>原因</dt><dd><code>routing-&gt;link_ids_size()</code> 前没有判空。这个用例只做记录，没有真跑。</dd>
+    <dt>后果</dt><dd>启动时或者 routing 话题断了、还没收到消息时，生成参考线会崩溃。</dd>
+    <dt>建议</dt><dd><code>CreateReferenceLines</code> 入口对 routing 判空。</dd>
+  </dl>
+</div>
+<div class="defect crash">
+  <h4>7. L2+ 模式：默认场景建不出来，接着解引用空指针</h4>
+  <dl>
+    <dt>用例</dt><dd><code>PatternBase.ProcessRunsAdaptiveCruise</code></dd>
+    <dt>位置</dt><dd>patterns/l2_plus/level_two_plus_pattern.cc:26、33；scenarios/scenario_factory.cc:36–67</dd>
+    <dt>原因</dt><dd>L2+ 的默认场景是 <code>ADAPTIVE_CRUISE</code>，但 <code>ScenarioFactory</code> 的 switch 里没有这个 case，走 default 返回 nullptr，<code>Process</code> 随后解引用 <code>current_scenario_</code>。</dd>
+    <dt>后果</dt><dd>一旦切到 L2+ 模式，第一帧就崩溃。</dd>
+    <dt>建议</dt><dd>给工厂补上 ADAPTIVE_CRUISE；如果 L2+ 已经弃用，删掉这个 pattern。</dd>
+  </dl>
+</div>
+<h3>行为与设计、注释不符（17 处，17 个用例）</h3>
+<div class="defect behave">
+  <h4>8. MRM 靠边时踩急停，场景每帧来回切换</h4>
+  <dl>
+    <dt>用例</dt><dd><code>PlatoonPatternTest.PullOverAbortedByManualBrake</code></dd>
+    <dt>位置</dt><dd>patterns/platoon/platoon_pattern.cc:141–148（靠边 → 急停），162–168（急停 → 靠边）</dd>
+    <dt>原因</dt><dd>在 EMERGENCY_PULL_OVER 下，手动急刹会切到 EMERGENCY_STOP。而 EMERGENCY_STOP 分支里只要 HNP 是 MRM_1，就切回 EMERGENCY_PULL_OVER，这里没有检查 <code>manual_brake</code>。实测从第 28 帧起，场景在 3 和 2 之间逐帧来回切。</dd>
+    <dt>后果</dt><dd>MRM 一级靠边过程中，司机或远程踩了急停，规划每帧在急停和靠边之间切换，轨迹和速度目标交替变化，可能出现刹车不连续、方向来回打。</dd>
+    <dt>建议</dt><dd>162 行的条件加上 <code>&amp;&amp; !manual_brake</code>（远程急停同理）。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>9. 速度决策：车速 30 km/h 以上时，速度曲线穿过路径上的静止障碍物<span class="tag">速度规划同事</span></h4>
+  <dl>
+    <dt>用例</dt><dd><code>SpeedDeciderTest.StoppedObstacleOnPathKeepsTheProfileBehind</code></dd>
+    <dt>位置</dt><dd>tasks/deciders/speed_decider/speed_decider.cc:28（<code>kCrossYieldMaxEgoSpeed</code>）、176、1718</dd>
+    <dt>原因</dt><dd>静止障碍物得到的是 follow 决策，但 <code>OnLaneForwardSimulation</code> 跟踪的是编队领航车。横穿让行刹车只在 30 km/h 以下启用，所以 8 s 时 s≈100 m，障碍物在 42 m 处。</dd>
+    <dt>后果</dt><dd>老流水线 stage 里车速超过 30 km/h 时，速度规划对路径上的静止障碍物不减速，只能靠下游或 AEB 兜底。</dd>
+    <dt>建议</dt><dd>转给速度规划同事：follow 决策下要以障碍物为终点约束，不受横穿让行的车速门限影响。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>10. 速度决策："跟得太近"判断被注释掉，永远返回 false<span class="tag">速度规划同事</span></h4>
+  <dl>
+    <dt>用例</dt><dd><code>SpeedDeciderTest.ObstacleInsideBrakingDistanceGetsStop</code></dd>
+    <dt>位置</dt><dd>speed_decider.cc:849–852（<code>IsFollowTooClose</code>，798 行起）</dd>
+    <dt>原因</dt><dd>TTC 达到 −1 s 时，只打一条 "follow too close" 日志，<code>return true</code> 被注释掉了，函数总是返回 false。</dd>
+    <dt>后果</dt><dd>前方 9 m 有静止障碍物、自车车速明显更高时，得到的是跟车决策而不是停车决策，刹车偏晚。</dd>
+    <dt>建议</dt><dd>转给速度规划同事确认：注释掉是不是有意的。如果是，就删掉这个函数和日志。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>11. 匀加速模型：达到限速后的位置公式写错<span class="tag">速度规划同事</span></h4>
+  <dl>
+    <dt>用例</dt><dd><code>ConstantAccelerationModelTest.AcceleratingBeyondCapStaysAtOrAboveCapDistance</code></dd>
+    <dt>位置</dt><dd>tasks/deciders/speed_decider/kinematics_model.cc:40</dd>
+    <dt>原因</dt><dd><code>v_max_ * (t - this-&gt;v_max_)</code> 应该是 <code>(t - this-&gt;vmax_time_)</code>。比如初速 30 m/s、加速度 1 m/s²，第 10 s 的位置远小于到达限速时的 162.5 m，甚至可能是负数。</dd>
+    <dt>后果</dt><dd>用这个模型推演的位置在达到限速以后全错（会往回退），基于它的避让和超车判断会失真。</dd>
+    <dt>建议</dt><dd>转给速度规划同事：把 <code>v_max_</code> 改成 <code>vmax_time_</code>。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>12. ST 图：已有决策的障碍物不生成 ST 边界<span class="tag">速度规划同事</span></h4>
+  <dl>
+    <dt>用例</dt><dd><code>StGraphDeciderTest.Mapper_ExistingFollow_BuildsBoundary</code></dd>
+    <dt>位置</dt><dd>tasks/deciders/st_graph_decider/st_boundary_mapper.cc:248–257（<code>ComputeSTBoundaryWithDecision</code>）</dd>
+    <dt>原因</dt><dd>函数体是空的，<code>if (decision.has_follow()) {}</code> 之后直接 return。</dd>
+    <dt>后果</dt><dd>障碍物已经带着 follow、yield、overtake 决策时，ST 图里没有它，速度优化看不到这个约束。</dd>
+    <dt>建议</dt><dd>转给速度规划同事：补全实现，或者在调用处改走普通建边界流程。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>13. ST 图：变道时后方车的边界下沿是负数<span class="tag">速度规划同事</span></h4>
+  <dl>
+    <dt>用例</dt><dd><code>StGraphDeciderTest.Mapper_LaneChangeCatchUp_LowerSIsNonNegative</code></dd>
+    <dt>位置</dt><dd>st_boundary_mapper.cc 中后方车轨迹分支（另外三处在 266、379、588 行都有 <code>fmax(0, …)</code>）</dd>
+    <dt>原因</dt><dd>变道时，后方 18 m 有一辆 10 m/s 的车，分支里减去半车长和 2 m 余量后没有夹到 0，下沿约 −5.75 m。</dd>
+    <dt>后果</dt><dd>ST 图出现 s 为负的边界，速度决策和优化对它的处理没有定义，可能产生多余的让行或减速。</dd>
+    <dt>建议</dt><dd>和其他分支一样，用 <code>std::fmax(0.0, lower_s)</code> 夹到 0。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>14. 编队指令：车速正好 10 km/h 时时距为负</h4>
+  <dl>
+    <dt>用例</dt><dd><code>PlatoonInstructionTest.Exactly10Kph_TimeHeadwayStaysZero</code></dd>
+    <dt>位置</dt><dd>platoon/platoon_instruction.cc:103、121</dd>
+    <dt>原因</dt><dd>基础时距用的条件是 <code>v_ego &gt; 10</code>，置 0 用的条件是 <code>v_ego &lt; 10</code>，车速正好 10 时两个分支都不进，算出 0 − 5.278 / 2.78 ≈ −1.9 s。注释写的是 v ≤ 10 时时距为 0。</dd>
+    <dt>后果</dt><dd>车速恰好落在 10.0 km/h 的那一帧，下发负时距，跟车距离指令跳一下。实际很少正好命中。</dd>
+    <dt>建议</dt><dd>把 121 行改成 <code>v_ego &lt;= 10.0</code>。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>15. 编队指令：领航车左右转向灯同时亮时，保留上次的变道方向</h4>
+  <dl>
+    <dt>用例</dt><dd><code>PlatoonInstructionTest.BothTurnSignals_ClearLaneChange</code></dd>
+    <dt>位置</dt><dd>platoon_instruction.cc:158–167</dd>
+    <dt>原因</dt><dd>if/else 链只处理全灭、只左、只右三种情况，两灯同亮时不进任何分支，<code>lane_change_direction</code> 保持上一帧的值。而 <code>LeadVehicle</code> 对同一输入判为 TURN_NONE（lead_vehicle.cc:328、334），两边结论不一致。</dd>
+    <dt>后果</dt><dd>领航车打着左转灯又开了双闪时，自车编队指令仍是 LEFT，可能继续执行变道。</dd>
+    <dt>建议</dt><dd>加一个两灯同亮 → FORWARD 的分支，和 LeadVehicle 保持一致。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>16. 紧急靠边减速阶段：车已经停了却进不了待机</h4>
+  <dl>
+    <dt>用例</dt><dd><code>EmergencyPullOverStageTest.SlowDown_StoppedEgo_GoesToStandby</code></dd>
+    <dt>位置</dt><dd>scenarios/emergency_pull_over/stage_slow_down.cc:57（减速完成判断）、64（已停车判断）</dd>
+    <dt>原因</dt><dd>"减速完成"判断 <code>ego_speed - target_slow_down_speed &lt;= kSpeedTolarence</code> 写在"已停车"判断前面。车速为 0 时 0 − 5 ≤ 1 先成立，进了接近阶段；去待机的分支永远走不到。上一版报告说是"单位不一致"，那个说法不对，特此更正。</dd>
+    <dt>后果</dt><dd>MRM 靠边触发时车已经停住或接近停止，仍然进入接近阶段、重新规划靠边路径，可能先停下再起步去靠边。</dd>
+    <dt>建议</dt><dd>把 64 行的已停车判断挪到 57 行前面。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>17. 横向偏移：新建决策器时不读已有的偏移状态</h4>
+  <dl>
+    <dt>用例</dt><dd><code>LateralShiftReplay.PresetStatusIsNotTheHysteresisMemory</code></dd>
+    <dt>位置</dt><dd>tasks/deciders/lateral_shift_decider/lateral_shift_decider.h:178；lateral_shift_decider.cc:184（<code>ResetLastFrameInfo</code>）</dd>
+    <dt>原因</dt><dd>滞回判断用的是成员变量 <code>last_lane_shift_direction_</code>，初值 NONE，只有决策器自己写过状态之后才会从 proto 同步。proto 里已有的偏移状态，新实例的第一帧不会读到。</dd>
+    <dt>后果</dt><dd>换了决策器实例（比如切 stage）的第一帧，上一个 stage 的偏移被清成 NONE，路径从偏移位置跳回车道中心，下一帧再重新偏移。</dd>
+    <dt>建议</dt><dd>构造或 <code>Init</code> 时从 <code>planning_status().lateral_shift_status()</code> 初始化这组成员。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>18. 换道决策：推荐车道在右侧时不发起换道准备</h4>
+  <dl>
+    <dt>用例</dt><dd><code>LaneDeciderProcessTest.RecommendedRight_Prepares</code></dd>
+    <dt>位置</dt><dd>scenarios/common/lane_decider.cc:3561 起（<code>CheckChangeToRecommendedLane</code>）</dd>
+    <dt>原因</dt><dd>构造的条件：右车道是推荐车道、自车所在车道不是；车道序号 2 对 1，两条车道不重叠；效率判断已跳过；不在推荐车道的计时阈值是 −1。结果仍是 LANE_FOLLOW，右侧分支没有触发。具体哪一行条件挡住了还没逐行定位。</dd>
+    <dt>后果</dt><dd>自主行驶时，推荐车道（例如出口方向）在右侧，自车不主动换过去，可能错过出口或匝道。</dd>
+    <dt>建议</dt><dd>在这个用例下逐行调试 3561 行起的右侧分支条件。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>19. 路径边界：两侧同时有障碍物时，阻塞类型判成单侧</h4>
+  <dl>
+    <dt>用例</dt><dd><code>PathBoundBranchTest.LaneLineBoxesBlockFromBothSidesAtOnce</code></dd>
+    <dt>位置</dt><dd>path_bound_decider.cc:5723–5741</dd>
+    <dt>原因</dt><dd>"两侧都堵"要求同一个采样点上，左侧余量和右侧余量都小于车宽限值。障碍物压在两条车道线上时，这两个不等式在同一点不会同时成立，结果先命中右侧分支，得到类型 3（kRightObstacleLeftLane），而不是类型 4（kBothSideObstacleLane）。</dd>
+    <dt>后果</dt><dd>左右车道线上都有大车时，下游按"只有右侧有障碍物"处理，可能往左侧借道或偏移，而实际左侧也不通。</dd>
+    <dt>建议</dt><dd>两侧判断改为在一段纵向窗口内取两侧的最小余量，而不是同一采样点。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>20. 路径边界：考虑挂车时空路也返回失败</h4>
+  <dl>
+    <dt>用例</dt><dd><code>PathBoundBranchTest.JointedTrailerRejectsAnEmptyRoad</code></dd>
+    <dt>位置</dt><dd>path_bound_decider.cc:2502、2675、3081（<code>!FLAGS_path_plan_ignore_trailer</code> 分支）</dd>
+    <dt>原因</dt><dd><code>FLAGS_path_plan_ignore_trailer</code> 默认为 true（planning_gflags.cc:210）。改成 false 后，空路的 <code>Process</code> 也返回 false。</dd>
+    <dt>后果</dt><dd>目前默认值下不会触发。如果打开挂车考虑，老流水线 stage 的路径边界全部失败。</dd>
+    <dt>建议</dt><dd>打开这个开关之前先修好；这个用例可以直接验证。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>21. 急停接近阶段连续 10 帧输出兜底轨迹</h4>
+  <dl>
+    <dt>用例</dt><dd><code>ScnTimeline.L4_38335_NoFallbackFrames</code></dd>
+    <dt>位置</dt><dd>急停接近 stage 调用 <code>GenerateFallbackTrajectory</code> 的地方，原因尚未定位</dd>
+    <dt>原因</dt><dd>l4_38335 开环回放第 145–154 帧，仍处在 EMERGENCY_STOP_APPROACH，轨迹来自 <code>GenerateFallbackTrajectory</code>，estop 原因为 emergency_stop。开环回放里自车位置不响应规划，这可能是回放带来的假象。</dd>
+    <dt>后果</dt><dd>如果实车也这样，急停接近阶段会连续约 1 s 输出带 estop 标志的兜底轨迹。</dd>
+    <dt>建议</dt><dd>先查这份 bag 实车 <code>/pnc/planning</code> 同一时段有没有 estop；有的话再查兜底的触发条件。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>22. EUDM：右变道场景被标成左变道<span class="tag">EUDM 同事</span></h4>
+  <dl>
+    <dt>用例</dt><dd><code>LaneFollowKeyScenariosTest.RightChange_LabelIsRight</code></dd>
+    <dt>位置</dt><dd>tasks/deciders/eudm/key_scenarios/lane_follow_key_scenarios.cc:1072（<code>GetLaneChangeRightScenarios</code>，1051 行起）</dd>
+    <dt>原因</dt><dd>函数里写的是 <code>set_ego_policy_label(EudmLatAction::LANE_CHANGE_LEFT)</code>。</dd>
+    <dt>后果</dt><dd>右变道动作找不到对应的关键场景，不会被推演，EUDM 实际上评估不了右变道。</dd>
+    <dt>建议</dt><dd>转给 EUDM 同事：改成 LANE_CHANGE_RIGHT。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>23. EUDM：本车道借道永远不生成<span class="tag">EUDM 同事</span></h4>
+  <dl>
+    <dt>用例</dt><dd><code>ForwardSimulationTest.SameLaneBorrow_BuildsAPath</code></dd>
+    <dt>位置</dt><dd>tasks/deciders/eudm/forward_simulation/forward_simulation.cc:3138–3144（<code>PrepareBorrowTargetAndPath</code>，2991 行起）</dd>
+    <dt>原因</dt><dd><code>borrow_lane_mod_ == 2</code>（领航车和自车同车道）时，清空目标后直接 <code>return false;</code>，后面的距离检查和借道逻辑都执行不到。</dd>
+    <dt>后果</dt><dd>同车道前方有静止车时，EUDM 不会给出借道未来，只能刹停等待。</dd>
+    <dt>建议</dt><dd>转给 EUDM 同事确认：如果是有意关闭，就删掉后面执行不到的代码，并更新 3119 行的注释。</dd>
+  </dl>
+</div>
+<div class="defect behave">
+  <h4>24. EUDM：前方有慢车时推演不减速<span class="tag">EUDM 同事</span></h4>
+  <dl>
+    <dt>用例</dt><dd><code>ForwardSimulationTest.SlowLead_ReducesSimulatedSpeed</code></dd>
+    <dt>位置</dt><dd>forward_simulation.cc 的保持车道推演，原因尚未定位</dd>
+    <dt>原因</dt><dd>自车 8 m/s，前方 30 m 有一辆 2 m/s 的慢车。保持车道的推演末速度和没有前车时完全一样，都是约 4.119 m/s，最小加速度也相同（−1.66）；车头间距最小缩到 0.83 m。推演里前车没有被当作前车。</dd>
+    <dt>后果</dt><dd>EUDM 对慢前车的推演过于乐观，种子轨迹不减速，要靠 MCTO 或安全检查拦下，表现为刹车偏晚。</dd>
+    <dt>建议</dt><dd>转给 EUDM 同事：查 IDM 前车选择，看这辆车为什么没被选上。</dd>
+  </dl>
+</div>
+<h3>健壮性和告警（7 处，7 个用例）</h3>
+<div class="defect ">
+  <h4>25. 告警文字缺少 bit 43（MCTO 失败）</h4>
+  <dl>
+    <dt>用例</dt><dd><code>AlarmTest.ErrorTypeString_NamesMultiCandiTrajOptimizerFailure</code></dd>
+    <dt>位置</dt><dd>common/alarm/alarm.h:81 起（<code>ErrorTypeString</code>，只处理到 258 行的 bit 42）</dd>
+    <dt>原因</dt><dd><code>kMultiCandiTrajOptimizerFailed = 1UL &lt;&lt; 43</code>（error_code.h:93）没有对应的文字。</dd>
+    <dt>后果</dt><dd>MCTO 失败时告警文字是空的，从日志和平台上看不出是什么错误。</dd>
+    <dt>建议</dt><dd>补上 bit 43 的分支。</dd>
+  </dl>
+</div>
+<div class="defect ">
+  <h4>26. OCC 丢失、OCC 延迟、MCTO 失败三类告警不上报</h4>
+  <dl>
+    <dt>用例</dt><dd><code>AlarmTest.ErrorTypeMap_CoversOccAndMctoErrors</code></dd>
+    <dt>位置</dt><dd>common/alarm/error_code.h:97–141（<code>ErrorTypeMap</code>）；alarm_reporter.h:31–33</dd>
+    <dt>原因</dt><dd>这三类错误（error_code.h:89、90、93）有上报码 0x8029、0x8030、0x8031，但不在 <code>ErrorTypeMap</code> 里，<code>AlarmReporter::Report</code> 查不到就直接 return。</dd>
+    <dt>后果</dt><dd>OCC 丢失或延迟、MCTO 失败都不会报到平台，运维看不到。</dd>
+    <dt>建议</dt><dd>在 <code>ErrorTypeMap</code> 里补上这三项。</dd>
+  </dl>
+</div>
+<div class="defect ">
+  <h4>27. 交互场景忽略 stage 的错误返回</h4>
+  <dl>
+    <dt>用例</dt><dd><code>ThinScenarioTest.Interactive_NullFrame_ReturnsUnknown</code></dd>
+    <dt>位置</dt><dd>scenarios/interactive/interactive_stage.cc:21</dd>
+    <dt>原因</dt><dd><code>Stage::Process(frame, adc_trajectory);</code> 的返回值没有用上，两个 task 又都返回成功，空 frame 时场景仍然报 PROCESSING。</dd>
+    <dt>后果</dt><dd>交互场景出错时不会进入错误处理。目前影响小。</dd>
+    <dt>建议</dt><dd>用上 <code>Stage::Process</code> 的返回值。</dd>
+  </dl>
+</div>
+<div class="defect ">
+  <h4>28. 参考线少于两个点时不写长度</h4>
+  <dl>
+    <dt>用例</dt><dd><code>ReferenceLineTest.FewerThanTwoPoints_LengthIsZero</code></dd>
+    <dt>位置</dt><dd>pnc_map/reference_line.cc:1151–1153（<code>set_path_points</code>）</dd>
+    <dt>原因</dt><dd>点数小于 2 时直接 return，<code>length_</code> 保持旧值或初值。</dd>
+    <dt>后果</dt><dd>退化的参考线 <code>length()</code> 返回旧值，按长度判断的逻辑会误判。</dd>
+    <dt>建议</dt><dd>return 前把 <code>length_</code> 置 0。</dd>
+  </dl>
+</div>
+<div class="defect ">
+  <h4>29. routing 内容为空仍返回成功</h4>
+  <dl>
+    <dt>用例</dt><dd><code>ReferenceLineProviderTest.EmptyRouting_ReturnsFalse</code></dd>
+    <dt>位置</dt><dd>pnc_map/reference_line_provider.cc，<code>CreateReferenceLines</code></dd>
+    <dt>原因</dt><dd>routing 没有任何 link 和 lane id 时仍返回 true，照常输出车道中心线。routing 只用来标记匹配车道和推荐车道。</dd>
+    <dt>后果</dt><dd>routing 内容丢失时上游察觉不到，推荐车道标记全部缺失。也可能本来就是这样设计的：没有 routing 也要能跟车道走。</dd>
+    <dt>建议</dt><dd>先确认设计意图。如果是有意的，改这个用例的期望并解除禁用。</dd>
+  </dl>
+</div>
+<div class="defect ">
+  <h4>30. 纯跟踪：前视点和车重合时输出 NaN 曲率</h4>
+  <dl>
+    <dt>用例</dt><dd><code>PurePursuitControllerTest.CoincidentPoint_ReturnsFalse</code></dd>
+    <dt>位置</dt><dd>pnc_map/pure_pursuite_controller.cc:146–148（<code>Track</code> 在 76 行）</dd>
+    <dt>原因</dt><dd>前视距离为 0，<code>atan2(0, 0)</code> 之后再除以 <code>lookahead_distance</code>，曲率是 NaN，<code>Track</code> 仍返回 true。</dd>
+    <dt>后果</dt><dd>路径点重合时输出 NaN，下游如果不检查就会污染轨迹。</dd>
+    <dt>建议</dt><dd>前视距离小于一个很小的阈值时，返回 false。</dd>
+  </dl>
+</div>
+<div class="defect ">
+  <h4>31. DiscretizedPath::QueryUpperBound 比较写反</h4>
+  <dl>
+    <dt>用例</dt><dd><code>DiscretizedPathTest.QueryUpperBound_IsFirstPointAboveS</code></dd>
+    <dt>位置</dt><dd>common/path/discretized_path.cc:55–58</dd>
+    <dt>原因</dt><dd><code>std::upper_bound</code> 的比较应该是 <code>s &lt; pt.s()</code>，这里写成了 <code>pt.s() &lt; s</code>，结果反了。</dd>
+    <dt>后果</dt><dd>目前没有调用点，已经进了剔除清单，不影响行为；以后有人调用就会拿到错误下标。</dd>
+    <dt>建议</dt><dd>改正比较，或者直接删除这个函数。</dd>
+  </dl>
+</div>
+
+<h2 id="remain">剩余缺口（差约 274 个分支到 75%）</h2>
+<p>建议先做前两项，合计约 360 个分支，已超过缺口，而且都有现成写法可以照搬：</p>
+<ol>
+  <li><strong>EUDM 借道</strong>（约 230 个）：<code>PrepareBorrowTargetAndPath</code>、<code>GenerateBorrowTrajectory</code>、<code>DetermineBorrowSide</code> 等函数，目前只执行到 3–120 次。照 <code>EudmBranchTest</code> 的 fixture 注入借道动作，可以整块补上。</li>
+  <li><strong>路径边界收费站 OCC 稳定化</strong>（约 130 个）：<code>ApplyTollGateOccBoundaryStabilization</code>（36/157）、<code>ShouldUseTollGateOccAfterInteriorConf</code>（22/66）等。照 <code>NearBoundaryInwardOccIsUsedAfterFiveFrames</code> 的多帧确认写法补。</li>
+  <li><strong>横向偏移</strong>（约 70 个）：<code>StillUnsafe</code>、<code>IsSafe</code>、<code>NeedShiftReturnInFuture</code>。要先让 <code>IsSafe</code> 返回 false，下一帧再让同一个障碍物进 <code>StillUnsafe</code>。</li>
+  <li><strong>场景</strong>：<code>lane_decider.cc</code> 约 700 个，未覆盖最多但最难补。照五车道网格用例（<code>FiveLaneGrid_*</code>）的写法继续。</li>
+</ol>
+<p>以下构造不出、也不在剔除清单里：</p>
+<ul>
+  <li>没有公开写入口的状态：车道编号、<code>lane_change_direction</code>、<code>current_turn_signal</code>。</li>
+  <li><code>ApplyLeadIntervalRoadWidthConstraint</code> 的车身轮廓、滞回和边界跳变分支。</li>
+  <li>需要左侧并行车的横向偏移左走廊分支。</li>
+</ul>
+
+<h2 id="usage">使用</h2>
+<ul>
+  <li><strong>容器内全量</strong>：<span class="cmd">bash modules/planning/test/planning_ut.sh all -j 6</span>，约 20–30 分钟。报告在 <code>build_ut_x86/coverage/{official,business}/</code>。</li>
+  <li><strong>单区迭代</strong>：<span class="cmd">planning_ut.sh check -t planning_&lt;区&gt;_test -f &lt;被测目录&gt;</span>。</li>
+  <li><strong>CI</strong>：<span class="cmd">./build.sh -U</span> 编译，<span class="cmd">./build.sh -T</span> 运行。<code>scripts/build/pnc_tests.sh</code> 只跑 planning 标签的用例。</li>
+  <li><strong>回放数据</strong>：6 份，共 8.0 MB，在 <code>test/data/replay/</code>，用 <code>tools/extract_frames.py</code> 从 ebag 切出。</li>
+  <li><strong>维护</strong>：改了产品代码以后，如果 <span class="cmd">cov</span> 报剔除清单行号不匹配，按报错更新 <code>coverage_exclude.txt</code>。</li>
+  <li>写法、断言原则和口径说明见 <code>test/README.md</code>。</li>
+</ul>
+</body>
+</html>

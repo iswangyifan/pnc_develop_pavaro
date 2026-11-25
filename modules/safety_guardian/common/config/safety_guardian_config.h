@@ -562,6 +562,11 @@ struct PlanningMonitorConfig {
   double road_departure_max_freespace_s_m = 2.0;
   // Toll plaza: suppress while ON, and within this buffer on APPROACH/EXIT.
   double road_departure_toll_buffer_m = 50.0;
+  // The map mark above needs /map_mark_info to actually carry the toll state,
+  // which it often does not inside a plaza. Planning itself reports the
+  // toll-gate scenario on /pnc/planning, so it can drive the same suppression:
+  // the AVM road boundary hugs the body there and ELKA has nowhere to steer to.
+  bool road_departure_suppress_in_toll_scenario_enabled = true;
   // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
   // The predicted channel extrapolates the current yaw rate, so on a curve
   // entry it reports the outer front corner leaving the lane while the main
@@ -801,6 +806,15 @@ struct PredictionObstacleCollisionConfig {
   // If >= 0, PEDESTRIAN/BICYCLE use this instead of obstacle_buffer_m.
   // < 0 means disabled (always obstacle_buffer_m).
   double vru_obstacle_buffer_m = 0.3;
+  // Absolute risk collision buffers by ego speed (kph). Empty / size-mismatched
+  // tables fall back to the scalar buffers above (and ego_geometry.collision
+  // _buffer_m for ego). Unlike lateral_escape.planning_*_buffer_add_*, these
+  // may be smaller than the scalar base at low speed. Feeds CollisionInfo.
+  std::vector<double> buffer_speed_kph;
+  std::vector<double> ego_buffer_m_by_speed;
+  std::vector<double> obstacle_buffer_m_by_speed;
+  std::vector<double> truck_obstacle_buffer_m_by_speed;
+  std::vector<double> vru_obstacle_buffer_m_by_speed;
   double max_consider_distance_m = 50.0;
   // Skip if entirely behind active rear by more than this; <=0 disables.
   double ignore_behind_trailer_rear_m = 10.0;
@@ -886,6 +900,8 @@ struct FrontVehicleCollisionAlarmConfig {
 
 struct FrontVruCollisionAlarmConfig {
   bool enabled = true;
+  // False keeps front-VRU evidence at WARNING, including observer confirmation.
+  bool upgrade_enabled = true;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
@@ -971,6 +987,13 @@ struct SideSqueezeAlarmConfig {
   double warning_gap_m = 0.90;
   double warning_max_lat_departing_mps = 1.0;
   double imminent_gap_m = 0.50;
+  // Absolute Path D-IMM ContourGap ceiling by ego speed (kph). Empty /
+  // size-mismatched tables fall back to imminent_gap_m.
+  std::vector<double> imminent_gap_speed_kph;
+  std::vector<double> imminent_gap_m_by_speed;
+  // Non-cut-out Path E also requires ContourGap <= effective imminent gap
+  // when ego speed (kph) is at or below this. <= 0 disables (cut-out only).
+  double path_e_body_confirm_max_speed_kph = 10.0;
   // Cut-out ContourGap confirm for Path D IMMINENT and Path E (dyn ∨ fit).
   double cutout_side_coll_confirm_gap_m = 0.30;
   double cutout_min_rel_lon_speed_mps = 2.0;
@@ -1005,6 +1028,10 @@ struct SideVruAlarmConfig {
   // Presence in ego_*_high_risk_area is WARNING. IMMINENT upgrade via gap
   // alone or side/corner CollisionInfo TTC.
   double imminent_gap_m = 0.50;
+  // Gap IMM also needs lateral departing speed ≤ this (m/s) on the high-risk
+  // side. Closing (negative) still qualifies. <0 disables. Collision-TTC IMM
+  // does not use this gate.
+  double imminent_gap_max_lat_departing_mps = 0.5;
   double imminent_ttc_coll_sec = 2.0;
   // VRU wholly ahead of the ego front (or behind the rear) with the bumper gap
   // opening faster than this stays WARNING. Negative disables.
@@ -1024,8 +1051,10 @@ struct RearFastApproachingAlarmConfig {
   // (trailer rear when jointed) to the obstacle forward face. WARNING
   // latch requires gap TTC < ttc_sec (plus deviation + same side).
   double ttc_sec = 3.0;
-  // Collision-TTC IMMINENT threshold under the WARNING premise. Evidence is
-  // currently forced to WARNING regardless of collision TTC; keep for upgrade.
+  // False keeps rear-fast evidence at WARNING, including observer confirmation.
+  // When true, collision TTC <= imminent_ttc_coll_sec also upgrades WARNING → IMM.
+  bool upgrade_enabled = false;
+  // Collision-TTC IMMINENT threshold under the WARNING premise (upgrade path).
   double imminent_ttc_coll_sec = 2.0;
   double same_direction_heading_deg = 60.0;
   std::size_t consecutive_frames = 2;
@@ -1062,8 +1091,6 @@ struct WrongWayVehicleAlarmConfig {
   bool enabled = false;
   // False keeps wrong-way evidence at WARNING, including observer confirmation.
   bool upgrade_enabled = true;
-  // Strict target-speed upper bound for upgrades (m/s); negative disables it.
-  double upgrade_max_speed_mps = -1.0;
   // Ego speed must be strictly above this to fire.
   double min_ego_speed_mps = 0.2;
   double min_heading_diff_deg = 150.0;
@@ -1072,17 +1099,23 @@ struct WrongWayVehicleAlarmConfig {
   // Required for every candidate that already passed speed + heading; is_static
   // does not skip intercept.
   double ttc_sec = 3.0;
-  // Gap OR required decel OR collision TTC.
-  // Evaluated collisions bypass hard-brake proximity.
+  // Upgrade OR: required decel OR body-overlap collision TTC.
+  // No soft-TTC near window: WARNING already requires has_collision.
   double hard_brake_decel_mps2 = 3.0;
-  double hard_brake_distance_m = 40.0;
   // Overlap TTC <= this grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Oncoming uses risk.oncoming_imminent_ttc_sec.
   double imminent_ttc_sec = 2.5;
+  // IMM also requires current coverage (ego traj @ TTC × obs now) / ego_width.
+  // <=0 disables the coverage gate (front_driving_area still required).
+  double min_imminent_overlap_ratio = 0.20;
   std::size_t consecutive_frames = 2;
 };
 
 struct ClassifiedRiskConfig {
+  // false: ≥IMMINENT only for is_debug==1 and fusion_state!=8 (plus platoon
+  // lead). true: also allow is_debug 0/2 and OCC-only into forbid/brake
+  // evidence.
+  bool allow_non_primary_imminent_control = false;
   FrontVehicleCollisionAlarmConfig front_vehicle_collision;
   FrontVruCollisionAlarmConfig front_vru_collision;
   FrontBlindZoneAlarmConfig front_blind_zone;

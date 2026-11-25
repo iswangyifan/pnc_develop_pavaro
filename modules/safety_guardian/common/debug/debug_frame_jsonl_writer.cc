@@ -742,7 +742,11 @@ void WriteRoadDepartureDebug(const RoadDepartureDebug& debug,
           << ",\"lane_quality_untrusted\":"
           << (debug.lane_quality_untrusted ? "true" : "false")
           << ",\"lane_mark_count\":" << debug.lane_mark_count
-          << ",\"lane_mark_invalid_count\":" << debug.lane_mark_invalid_count;
+          << ",\"lane_mark_invalid_count\":" << debug.lane_mark_invalid_count
+          << ",\"toll_suppressed\":"
+          << (debug.toll_suppressed ? "true" : "false")
+          << ",\"toll_scenario\":"
+          << (debug.toll_scenario ? "true" : "false");
   *output << ",\"plan_cross_check_enabled\":"
           << (debug.plan_cross_check_enabled ? "true" : "false")
           << ",\"plan_available\":"
@@ -1510,6 +1514,10 @@ void WriteRiskDetails(const DebugRiskDetails& details, std::ostream* output) {
     WriteNumber(details.req_decel_mps2, output);
     *output << ",\"confidence\":";
     WriteNumber(details.confidence, output);
+    *output << ",\"capped\":" << (details.capped ? "true" : "false");
+    if (!details.cap_reason.empty()) {
+      *output << ",\"cap_reason\":\"" << JsonEscape(details.cap_reason) << "\"";
+    }
   } else if (details.kind == "ObstacleNearDetails") {
     *output << ",\"obstacle_id\":" << details.obstacle_id
             << ",\"obstacle_type\":" << details.obstacle_type
@@ -1549,7 +1557,14 @@ void WriteRiskDetails(const DebugRiskDetails& details, std::ostream* output) {
       *output << ",\"lon_gap_rate_mps\":";
       WriteNumber(details.lon_gap_rate_mps, output);
     }
+    if (details.has_behind_imm_rear) {
+      *output << ",\"behind_imm_rear\":"
+              << (details.behind_imm_rear ? "true" : "false");
+    }
     *output << ",\"capped\":" << (details.capped ? "true" : "false");
+    if (!details.cap_reason.empty()) {
+      *output << ",\"cap_reason\":\"" << JsonEscape(details.cap_reason) << "\"";
+    }
     if (details.confidence > 0.0) {
       *output << ",\"confidence\":";
       WriteNumber(details.confidence, output);

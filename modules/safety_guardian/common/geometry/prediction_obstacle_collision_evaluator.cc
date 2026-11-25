@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 
+#include "common/ego/planning_path_collision.h"
 #include "common/geometry/collision_buffer.h"
 #include "common/geometry/collision_decision_stage.h"
 #include "common/geometry/collision_rear_filter.h"
@@ -239,8 +240,10 @@ void MergeEarlierBodyEval(
 PredictionObstacleCollisionEvaluation EvaluatePredictionObstacleCollision(
     const WorldModelObstacle& obstacle, const EgoModel& ego,
     const SafetyGuardianConfig& root, PredictionObstacleCollisionDebug* debug) {
-  const auto& config = root.prediction_obstacle_collision;
-  const auto& ego_geometry = root.ego_geometry;
+  const SafetyGuardianConfig scaled = MakeSpeedScaledCollisionConfig(
+      root, ego.SpeedMpsOr(0.0));
+  const auto& config = scaled.prediction_obstacle_collision;
+  const auto& ego_geometry = scaled.ego_geometry;
   const bool trailer_jointed =
       ego.HasChassis() && ego.Chassis().trailer_jointed;
   PredictionObstacleCollisionEvaluation best;

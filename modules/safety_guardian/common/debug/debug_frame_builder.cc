@@ -861,6 +861,8 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
     debug_evidence.details.d_rss_m = collision->d_rss_m;
     debug_evidence.details.req_decel_mps2 = collision->req_decel_mps2;
     debug_evidence.details.confidence = collision->confidence;
+    debug_evidence.details.capped = collision->capped;
+    debug_evidence.details.cap_reason = collision->cap_reason;
   } else if (const auto* near =
                  std::get_if<ObstacleNearDetails>(&evidence.details)) {
     debug_evidence.details.kind = "ObstacleNearDetails";
@@ -883,7 +885,10 @@ DebugRiskEvidence BuildDebugRiskEvidence(const RiskEvidence& evidence) {
     debug_evidence.details.lon_departing = near->lon_departing;
     debug_evidence.details.has_lon_gap_rate = near->has_lon_gap_rate;
     debug_evidence.details.lon_gap_rate_mps = near->lon_gap_rate_mps;
+    debug_evidence.details.has_behind_imm_rear = near->has_behind_imm_rear;
+    debug_evidence.details.behind_imm_rear = near->behind_imm_rear;
     debug_evidence.details.capped = near->capped;
+    debug_evidence.details.cap_reason = near->cap_reason;
     debug_evidence.details.confidence = near->confidence;
     debug_evidence.details.direction =
         DirectionFromSides(near->hit_left, near->hit_right);
@@ -2489,6 +2494,47 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
                         &frame.trailer_probe);
   return frame;
 }
+
+#ifdef SAFETY_GUARDIAN_ENABLE_TEST_HOOKS
+namespace debug_frame_builder_test_hooks {
+
+std::string ScenarioTypeForTest(uint32_t value) {
+  return ScenarioTypeToString(value);
+}
+std::string StageTypeForTest(uint32_t value) {
+  return StageTypeToString(value);
+}
+std::string TrajectoryTypeForTest(uint32_t value) {
+  return TrajectoryTypeToString(value);
+}
+std::string IptsFunctionModeForTest(uint32_t value) {
+  return IptsFunctionModeToString(value);
+}
+std::string GlobalLocalizeStateForTest(int value) {
+  return GlobalLocalizeStateToString(value);
+}
+std::string HnpWorkStatusForTest(int value) {
+  return HnpWorkStatusToString(value);
+}
+std::string ChassisIptsFuncModeReqForTest(int value) {
+  return ChassisIptsFuncModeReqToString(value);
+}
+std::string PlatooningModeForTest(uint32_t value) {
+  return PlatooningModeToString(value);
+}
+std::string RiskTypeForTest(RiskType type) { return RiskTypeName(type); }
+std::string RiskSeverityForTest(RiskSeverity severity) {
+  return RiskSeverityName(severity);
+}
+std::string RoadBoundaryPointTypeForTest(int type) {
+  return RoadBoundaryPointTypeToString(type);
+}
+std::string GuardianStateForTest(GuardianState state) {
+  return DebugGuardianStateName(state);
+}
+
+}  // namespace debug_frame_builder_test_hooks
+#endif
 
 }  // namespace safety_guardian
 }  // namespace deepway

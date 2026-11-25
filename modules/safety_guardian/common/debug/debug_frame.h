@@ -400,7 +400,10 @@ struct DebugRiskDetails {
   bool lon_departing = false;
   bool has_lon_gap_rate = false;
   double lon_gap_rate_mps = 0.0;
+  bool has_behind_imm_rear = false;
+  bool behind_imm_rear = false;
   bool capped = false;
+  std::string cap_reason;
   std::string side;
   std::string metric_name;
   double metric_value = 1.0e9;

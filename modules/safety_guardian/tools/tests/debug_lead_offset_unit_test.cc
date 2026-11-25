@@ -7,6 +7,7 @@
 #include <string>
 
 #include "common/input/debug_lead_offset.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -143,12 +144,15 @@ void TestHeadingDirectionAndGuards() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(debug_lead_offset_unit_test, TestShiftsFollowedLeadAndMatchedPerception) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestShiftsFollowedLeadAndMatchedPerception();
-  deepway::safety_guardian::TestHeadingDirectionAndGuards();
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "debug lead offset tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(debug_lead_offset_unit_test, TestHeadingDirectionAndGuards) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHeadingDirectionAndGuards();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

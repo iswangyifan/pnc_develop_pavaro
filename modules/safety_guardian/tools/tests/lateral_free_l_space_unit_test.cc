@@ -28,6 +28,7 @@
 #include "tasks/action/lateral_free_l_space.h"
 #include "tasks/action/search_space_task.h"
 #include "tasks/action/trajectory_search_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -3362,7 +3363,7 @@ void TestSideVruCurrentFrontOverlapBrakesBeforeSearchOrHold() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main(int argc, char** argv) {
+static int RunLegacyMain(int argc, char** argv) {
   const std::string source_path = __FILE__;
   FLAGS_truck_config_file =
       source_path.substr(0, source_path.find_last_of('/')) +
@@ -3505,3 +3506,19 @@ int main(int argc, char** argv) {
   std::cout << "lateral_free_l_space_unit_test passed\n";
   return 0;
 }
+
+TEST(lateral_free_l_space_unit_test, Default) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char* args[] = {arg0, nullptr};
+  EXPECT_EQ(RunLegacyMain(1, args), 0);
+}
+
+TEST(lateral_free_l_space_unit_test, ModeFreeLOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--free-l-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+

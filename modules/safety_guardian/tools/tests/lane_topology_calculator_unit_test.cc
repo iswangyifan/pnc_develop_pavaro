@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "common/world/lane_topology_calculator.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -101,13 +102,21 @@ void TestDisconnectedBranchDoesNotInflateArcLength() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(lane_topology_calculator_unit_test, TestDuplicateBentCenterLinesAreOverlap) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestDuplicateBentCenterLinesAreOverlap();
-  deepway::safety_guardian::TestCrossingCenterLinesNeedSeparationOnBothSides();
-  deepway::safety_guardian::TestDisconnectedBranchDoesNotInflateArcLength();
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "lane topology calculator tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(lane_topology_calculator_unit_test, TestCrossingCenterLinesNeedSeparationOnBothSides) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingCenterLinesNeedSeparationOnBothSides();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(lane_topology_calculator_unit_test, TestDisconnectedBranchDoesNotInflateArcLength) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDisconnectedBranchDoesNotInflateArcLength();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

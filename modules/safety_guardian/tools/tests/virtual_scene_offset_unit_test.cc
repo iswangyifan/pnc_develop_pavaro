@@ -8,6 +8,7 @@
 
 #include "prediction_obstacle.pb.h"
 #include "virtual_scene/virtual_scene_offset.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -158,17 +159,33 @@ void TestIgnoresEgoWorldPose() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(virtual_scene_offset_unit_test, TestCopiesObstacleInRoiAndShiftsY) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestCopiesObstacleInRoiAndShiftsY();
-  deepway::safety_guardian::TestSkipsObstacleOutsideRoi();
-  deepway::safety_guardian::TestDisabledDoesNothing();
-  deepway::safety_guardian::TestAppendsBesideExistingVirtual();
-  deepway::safety_guardian::TestIgnoresEgoWorldPose();
-  if (deepway::safety_guardian::g_failures != 0) {
-    std::cerr << deepway::safety_guardian::g_failures
-              << " virtual scene offset tests failed." << std::endl;
-    return 1;
-  }
-  std::cout << "virtual scene offset tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(virtual_scene_offset_unit_test, TestSkipsObstacleOutsideRoi) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSkipsObstacleOutsideRoi();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_offset_unit_test, TestDisabledDoesNothing) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDisabledDoesNothing();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_offset_unit_test, TestAppendsBesideExistingVirtual) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAppendsBesideExistingVirtual();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(virtual_scene_offset_unit_test, TestIgnoresEgoWorldPose) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestIgnoresEgoWorldPose();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

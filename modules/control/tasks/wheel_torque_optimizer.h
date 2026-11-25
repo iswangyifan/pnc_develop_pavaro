@@ -99,6 +99,7 @@ class WheelTorqueOptimizer : public Task {
   bool is_in_lane_break_hold_mode_ = false;
   bool speed_exit_hold_condition_ = false;
   double slope_stop_enter_time_ = 0.0;
+  double slope_stop_exit_time_ = 0.0;  // 退出坡停时刻，起步阶段防抖
   bool slope_stop_epb_applied_ = false;
   bool slope_stop_epb_release_pending_ = false;
   double slope_stop_epb_feedback_time_ = 0.0;

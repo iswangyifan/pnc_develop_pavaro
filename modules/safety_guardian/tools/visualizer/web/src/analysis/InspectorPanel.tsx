@@ -432,6 +432,15 @@ function detailKindFields(details: RiskDetailsDebug | null | undefined): Evidenc
         value: formatEvidenceMetric(details.req_decel_mps2, 3, "m/s²"),
       },
       { label: "confidence", value: formatEvidenceMetric(details.confidence, 3) },
+      { label: "capped", value: formatBoolean(details.capped) },
+      {
+        label: "cap_reason",
+        value: formatText(
+          details.cap_reason != null && String(details.cap_reason).length > 0
+            ? details.cap_reason
+            : "-",
+        ),
+      },
     ];
   }
   if (kind === "ObstacleNearDetails") {
@@ -444,7 +453,28 @@ function detailKindFields(details: RiskDetailsDebug | null | undefined): Evidenc
       { label: "ttc_lat_sec", value: formatEvidenceMetric(details.ttc_lat_sec, 3, "s") },
       { label: "v_close_mps", value: formatEvidenceMetric(details.v_close_mps, 3, "m/s") },
       { label: "capped", value: formatBoolean(details.capped) },
+      {
+        label: "cap_reason",
+        value: formatText(
+          details.cap_reason != null && String(details.cap_reason).length > 0
+            ? details.cap_reason
+            : "-",
+        ),
+      },
       { label: "lon_departing", value: formatBoolean(details.lon_departing) },
+      { label: "cutout", value: formatBoolean(details.cutout) },
+      {
+        label: "imm_rear_mode",
+        value: formatText(
+          details.imm_rear_mode != null && String(details.imm_rear_mode).length > 0
+            ? details.imm_rear_mode
+            : "-",
+        ),
+      },
+      {
+        label: "behind_imm_rear",
+        value: formatBoolean(details.behind_imm_rear),
+      },
     ];
     if (details.contact != null && String(details.contact).length > 0) {
       fields.splice(1, 0, {
@@ -462,15 +492,6 @@ function detailKindFields(details: RiskDetailsDebug | null | undefined): Evidenc
       fields.splice(fields.findIndex((f) => f.label === "gap_m") + 1, 0, {
         label: "body_gap_m",
         value: formatEvidenceMetric(details.body_gap_m, 3, "m"),
-      });
-    }
-    if (details.cutout != null) {
-      fields.push({ label: "cutout", value: formatBoolean(details.cutout) });
-    }
-    if (details.imm_rear_mode != null && String(details.imm_rear_mode).length > 0) {
-      fields.push({
-        label: "imm_rear_mode",
-        value: formatText(details.imm_rear_mode),
       });
     }
     if (isMeaningfulMetric(details.lon_gap_rate_mps)) {

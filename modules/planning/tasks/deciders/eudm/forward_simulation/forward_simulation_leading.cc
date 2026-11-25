@@ -199,6 +199,9 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           }
           continue;
         }
+        double obs_theta = 0.0, obs_v = 0.0;
+        LeadMotionAtStartS(obs, LowerLeadStartSByTrailer(lane_ref_line->reference_line(), obs, &obs_sl_on_lane),
+                           &obs_theta, &obs_v);
 
         const double obs_l_min = obs_sl_on_lane.start_l();
         const double obs_l_max = obs_sl_on_lane.end_l();
@@ -270,7 +273,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
         // 均 >= margin 即可绕行）。门禁按廉价优先：编队 → 慢速(v<0.2) → 无 gap 贴边 → 不在前方 → 扫掠；
         // 领航车/行人/动态目标在函数内部已豁免。
         const bool mg_platoon = action.lat_action() == EudmLatAction::PLATOON_FOLLOWING;
-        const bool mg_slow = obs.is_static || obs.pt.v() < 0.2;
+        const bool mg_slow = obs.is_static || obs_v < 0.2;
         const bool mg_no_lat_offset = std::fabs(lat_track_offset_) < 1e-6;
         const bool mg_not_in_front = !IsObstacleInFront(ego_box, obs.bounding_box, 0.0);
         const bool mg_path_ok = path_ptr != nullptr && path_ptr->size() >= 2;
@@ -281,7 +284,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           if (FLAGS_enable_eudm_debug_print) {
             AINFO << "[EUDM/ForwardSim] FindLeadingOnLane skip lane=" << lane_id
                   << " obs=" << obs.obst_id << " group=" << kv.first
-                  << " why=can_merge_away_static v=" << obs.pt.v();
+                  << " why=can_merge_away_static v=" << obs_v;
           }
           continue;
         }
@@ -315,7 +318,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
           const double lane_heading = lane_ref_line->reference_line().GetReferencePoint(obs_sl_on_lane.start_s()).theta();
           // Signed angle of the obstacle's heading relative to the lane direction: > 0 -> heading toward +l (left), < 0 ->
           // toward -l.
-          const double signed_angle = pnc::NormalizeAngle(obs.pt.path_point().theta() - lane_heading);
+          const double signed_angle = pnc::NormalizeAngle(obs_theta - lane_heading);
 
           // Exclude oncoming / cross traffic (heading opposite to lane).
           if (std::fabs(signed_angle) >= M_PI / 2.0) {
@@ -326,7 +329,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
             continue;
           }
           // Lateral velocity of the obstacle relative to the lane direction.
-          const double lat_vel = obs.pt.v() * std::sin(signed_angle);
+          const double lat_vel = obs_v * std::sin(signed_angle);
           // Cutting-in tendency: the lateral velocity must be large enough (so slow / parallel-but-straddling vehicles are
           // not counted) and must point from the obstacle's side toward the lane centerline, i.e. obs_l_center and
           // signed_angle have opposite signs.
@@ -343,11 +346,11 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
         // 最近/次近两档筛选：新候选先算投影速度，再同步更新两档；次近仅调试用。
         if (longi_dist < min_longi_dist || longi_dist < second_longi_dist) {
           // 若障碍物航向与自车航向差 > 70°，将其速度投影到车道参考线切线方向 （与 FindLeadVehicleOnLeaderRefLine 保持一致，加速度不投影）。
-          double leading_v = obs.pt.v();
-          const double heading_diff = std::fabs(pnc::NormalizeAngle(obs.pt.path_point().theta() - initial_point.path_point().theta()));
+          double leading_v = obs_v;
+          const double heading_diff = std::fabs(pnc::NormalizeAngle(obs_theta - initial_point.path_point().theta()));
           if (heading_diff > 70.0 * M_PI / 180.0) {
             const double lane_heading = lane_ref_line->reference_line() .GetReferencePoint(obs_sl_on_lane.start_s()).theta();
-            const double proj = std::cos(pnc::NormalizeAngle(obs.pt.path_point().theta() - lane_heading));
+            const double proj = std::cos(pnc::NormalizeAngle(obs_theta - lane_heading));
             leading_v *= proj;
           }
           const LonState cand_state(longi_dist, leading_v, obs.pt.a());
@@ -418,6 +421,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
     // Find lead vehicle's latest simulated position and bounding box from obstacle_groups_
     pnc::Vec2d lead_pos;
     pnc::Box2d lead_bounding_box;
+    const ObstacleInfo* lead_info = nullptr;
     double lead_v = 0.0;
     double lead_a = 0.0;
     bool found_lead_sim = false;
@@ -427,6 +431,7 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
         if (obs.is_lead_vehicle && !obs.is_ego && obs.obst_id == lead_id) {
           lead_pos = pnc::Vec2d(obs.pt.path_point().x(), obs.pt.path_point().y());
           lead_bounding_box = obs.bounding_box;
+          lead_info = &obs;
           lead_v = obs.pt.v();
           lead_a = obs.pt.a();
           found_lead_sim = true;
@@ -442,6 +447,10 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
     SLBoundary lead_sl_boundary;
     double leader_longi_dist = std::numeric_limits<double>::max();
     if (!ego_ref_line->reference_line().GetSLBoundaryFast(lead_bounding_box, &lead_sl_boundary)) return false;
+    double lead_theta = 0.0;
+    LeadMotionAtStartS(*lead_info, LowerLeadStartSByTrailer(ego_ref_line->reference_line(), *lead_info,
+                                                            &lead_sl_boundary),
+                       &lead_theta, &lead_v);
 
     if (!cached_ego_boundary_valid) return false;
     leader_longi_dist = lead_sl_boundary.start_s() - cached_ego_boundary.end_s();
@@ -546,6 +555,9 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(Frame* const frame,
       if (kv.first == leader_ref_line->reference_line().id()) {
         obs_sl_on_leader = obs.sl_boundary;
       } else if (!leader_ref_line->reference_line().GetSLBoundaryFast(obs.bounding_box, &obs_sl_on_leader)) continue;
+      double obs_theta = 0.0, obs_v = 0.0;
+      LeadMotionAtStartS(obs, LowerLeadStartSByTrailer(leader_ref_line->reference_line(), obs, &obs_sl_on_leader),
+                         &obs_theta, &obs_v);
       double longi_dist = obs_sl_on_leader.start_s() - ego_sl_boundary.end_s();
       double longi_dist_end = obs_sl_on_leader.end_s() - ego_sl_boundary.end_s();
       if (!obs.is_lead_vehicle && longi_dist_end <= 0.3) continue;
@@ -605,11 +617,11 @@ bool ForwardSimulation::FindLeadVehicleOnLeaderRefLine(Frame* const frame,
       }
       // 最近/次近两档距离筛选：次近仅用于调试输出，观察被选前车之外的次近候选。
       if (longi_dist < min_longi_dist || longi_dist < second_longi_dist) {
-        double leading_v = obs.pt.v();
-        const double heading_diff = std::fabs(pnc::NormalizeAngle(obs.pt.path_point().theta() - initial_point.path_point().theta()));
+        double leading_v = obs_v;
+        const double heading_diff = std::fabs(pnc::NormalizeAngle(obs_theta - initial_point.path_point().theta()));
         if (heading_diff > 70.0 * M_PI / 180.0) {
           const double lane_heading = leader_ref_line->reference_line() .GetReferencePoint(obs_sl_on_leader.start_s()).theta();
-          leading_v = obs.pt.v() * std::cos(pnc::NormalizeAngle(obs.pt.path_point().theta() - lane_heading));
+          leading_v = obs_v * std::cos(pnc::NormalizeAngle(obs_theta - lane_heading));
         }
         const LonState cand_state(longi_dist, leading_v, obs.pt.a());
         if (longi_dist < min_longi_dist) {
@@ -845,6 +857,37 @@ void ForwardSimulation::FindObstsLeadingVehicle(size_t index, const std::vector<
   }
 }
 
+bool ForwardSimulation::LowerLeadStartSByTrailer(const ReferenceLine& reference_line, const ObstacleInfo& obs,
+                                                 SLBoundary* const sl_boundary) {
+  if (!obs.is_lead_vehicle || !obs.has_trailer) return false;
+  SLBoundary trailer_sl;
+  if (!reference_line.GetSLBoundaryFast(obs.trailer_box, &trailer_sl, sl_boundary->start_s())) return false;
+  // The trailer front sits at the hitch inside the leader box; anything else is a projection onto another branch
+  constexpr double kAttachTol = 3.0;
+  if (trailer_sl.end_s() < sl_boundary->start_s() - kAttachTol ||
+      trailer_sl.end_s() > sl_boundary->end_s() + kAttachTol) {
+    return false;
+  }
+  if (FLAGS_enable_eudm_debug_print) {
+    AINFO << "[EUDM/ForwardSim] LEAD_TRAILER_SL id=" << obs.obst_id << " rigid_start_s=" << sl_boundary->start_s()
+          << " trailer_s=[" << trailer_sl.start_s() << "," << trailer_sl.end_s() << "]";
+  }
+  if (trailer_sl.start_s() >= sl_boundary->start_s()) return false;
+  sl_boundary->set_start_s(trailer_sl.start_s());
+  return true;
+}
+
+void ForwardSimulation::LeadMotionAtStartS(const ObstacleInfo& obs, bool from_trailer, double* const theta,
+                                           double* const v) {
+  *theta = obs.pt.path_point().theta();
+  *v = obs.pt.v();
+  if (!from_trailer) return;
+  // The trailer rear moves along the trailer heading at v * cos(articulation)
+  const double trailer_theta = obs.trailer_box.heading();
+  *v *= std::cos(pnc::NormalizeAngle(*theta - trailer_theta));
+  *theta = trailer_theta;
+}
+
 bool ForwardSimulation::PrecomputeLeadVehicle(Frame* const frame, EudmScenario* const scenario) {
   // Find the lead vehicle in obstacle_groups_ using the LeadVehicle singleton.
   const std::string lead_id = LeadVehicle::Instance()->obstacle_ptr()->id();
@@ -885,6 +928,24 @@ bool ForwardSimulation::PrecomputeLeadVehicle(Frame* const frame, EudmScenario* 
   double current_s = lead_obs->pt.path_point().s();
   SLBoundary sl_boundary_pre(lead_obs->init_sl_boundary);
   CandidateTrajectoryPoint current_pt = lead_obs->pt;
+
+  // Trailer: hitch fixed in the leader box frame, trailer heading follows the hitch (L4-46178)
+  const bool has_trailer = lead_obs->has_trailer;
+  double hitch_lon = 0.0, hitch_lat = 0.0, trailer_theta = 0.0;
+  const double trailer_length = lead_obs->trailer_box.length();
+  const double trailer_width = lead_obs->trailer_box.width();
+  // Hitch to trailer axle, assuming about 3 m of rear overhang
+  const double trailer_axle_dist = std::max(1.0, trailer_length - 3.0);
+  pnc::Vec2d hitch;
+  if (has_trailer) {
+    trailer_theta = lead_obs->trailer_box.heading();
+    hitch = lead_obs->trailer_box.center() + pnc::Vec2d::CreateUnitVec2d(trailer_theta) * (trailer_length / 2.0);
+    const double lead_theta = current_state(2);
+    const double dx = hitch.x() - current_state(0);
+    const double dy = hitch.y() - current_state(1);
+    hitch_lon = dx * std::cos(lead_theta) + dy * std::sin(lead_theta);
+    hitch_lat = -dx * std::sin(lead_theta) + dy * std::cos(lead_theta);
+  }
 
   for (int step = 0; step < kNumPrecomputeSteps; ++step) {
     // Build the follow path (same as in OtherAgentsForwardSimOneStep).
@@ -939,6 +1000,22 @@ bool ForwardSimulation::PrecomputeLeadVehicle(Frame* const frame, EudmScenario* 
     }
     // Store the precomputed step (lightweight copy with only the fields needed for applying the cached data).
     lead_precomputed_steps_.emplace_back(sl_boundary, bounding_box, next_pt);
+    if (has_trailer) {
+      const double c = std::cos(next_state(2));
+      const double sn = std::sin(next_state(2));
+      const pnc::Vec2d next_hitch(next_state(0) + hitch_lon * c - hitch_lat * sn,
+                                  next_state(1) + hitch_lon * sn + hitch_lat * c);
+      const pnc::Vec2d move = next_hitch - hitch;
+      if (move.Length() > 1e-3) {
+        trailer_theta = pnc::NormalizeAngle(
+            trailer_theta + move.Length() / trailer_axle_dist * std::sin(move.Angle() - trailer_theta));
+      }
+      hitch = next_hitch;
+      auto& step = lead_precomputed_steps_.back();
+      step.has_trailer = true;
+      step.trailer_box = pnc::Box2d(hitch - pnc::Vec2d::CreateUnitVec2d(trailer_theta) * (trailer_length / 2.0),
+                                    trailer_theta, trailer_length, trailer_width);
+    }
 
     // Advance for the next iteration.
     current_state = next_state;

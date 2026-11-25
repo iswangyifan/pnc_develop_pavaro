@@ -1299,5 +1299,63 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
   return true;
 }
 
+#ifdef SAFETY_GUARDIAN_ENABLE_TEST_HOOKS
+namespace world_model_task_test_hooks {
+
+bool IsFreshForTest(bool received, double last_receive_time_sec, double now_sec,
+                    double timeout_sec) {
+  TopicState topic;
+  topic.received = received;
+  topic.last_receive_time_sec = last_receive_time_sec;
+  return IsFresh(topic, now_sec, timeout_sec);
+}
+
+std::string LaneMarkingTypeForTest(uint32_t type) {
+  return LaneMarkingTypeToString(type);
+}
+
+bool IsFiniteEgoStateForTest(const EgoState& state) {
+  return IsFiniteEgoState(state);
+}
+
+bool IsFiniteChassisStateForTest(const ChassisState& state) {
+  return IsFiniteChassisState(state);
+}
+
+bool ParseLeadIdForTest(const std::string& text, int32_t* id) {
+  return ParseLeadId(text, id);
+}
+
+int SelectLeadIdForTest(const InputSnapshot& input) {
+  const pnc::LeadVehicle* lead = SelectLeadVehicle(input, input.planning_snapshot);
+  return lead == nullptr ? -1 : lead->id();
+}
+
+bool IsRoadBoundaryLineForTest(const std::string& type) {
+  return IsRoadBoundaryLine(type);
+}
+
+bool ResolveLeadLocalPoseForTest(const pnc::LeadVehicles& lead_vehicles,
+                                 const pnc::LeadVehicle& lead, double ego_x,
+                                 double ego_y, double ego_theta, double* local_x,
+                                 double* local_y, double* local_theta) {
+  double vehicle_x = 0.0;
+  double vehicle_y = 0.0;
+  return ResolveLeadLocalPoseLikePlanning(
+      lead_vehicles, lead, ego_x, ego_y, ego_theta, local_x, local_y,
+      local_theta, &vehicle_x, &vehicle_y);
+}
+
+bool IsLeadLegalForTest(double local_x, double local_y, double local_theta,
+                        double vehicle_x, double vehicle_y, double ego_x,
+                        double ego_y, double ego_theta, double ego_speed_mps) {
+  return IsLeadVehicleLegalLikePlanning(local_x, local_y, local_theta,
+                                        vehicle_x, vehicle_y, ego_x, ego_y,
+                                        ego_theta, ego_speed_mps);
+}
+
+}  // namespace world_model_task_test_hooks
+#endif
+
 }  // namespace safety_guardian
 }  // namespace deepway

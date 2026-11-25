@@ -11,6 +11,7 @@
 
 #include "common/world/native_speed_kalman.h"
 #include "tasks/builders/prediction_obstacle_enrichment.h"
+#include "gtest/gtest.h"
 
 namespace sg = deepway::safety_guardian;
 namespace {
@@ -158,7 +159,7 @@ void TestObstacle3198SpeedRebound() {
 }
 }  // namespace
 
-int main() {
+static int RunLegacyMain() {
   TestIsolatedSpeedSpikes();
   TestRealManeuverResponse();
   TestNoisyConstantSpeed();
@@ -237,3 +238,9 @@ int main() {
   Check(!sg::ValidateNativeSpeedKalmanOptions(options), "invalid noise configuration rejected");
   return failures ? 1 : 0;
 }
+
+TEST(native_speed_kalman_unit_test, RunAll) {
+  failures = 0;
+  EXPECT_EQ(RunLegacyMain(), 0);
+}
+

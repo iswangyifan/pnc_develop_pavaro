@@ -16,6 +16,7 @@
 #include "common/world/prediction_obstacle_utils.h"
 #include "common/world/world_model.h"
 #include "tasks/builders/prediction_obstacle_enrichment.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -516,23 +517,81 @@ void TestVruCannotCancelPrimaryCollision() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(yaw_rate_prediction_unit_test, TestYawRateFitFromHeadingHistory) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestYawRateFitFromHeadingHistory();
-  deepway::safety_guardian::TestYawRateRejectsFlippedBox();
-  deepway::safety_guardian::TestYawRateHeadingStepLimit();
-  deepway::safety_guardian::TestYawRateDimensionChangeLimit();
-  deepway::safety_guardian::TestYawRateRejectsNoisyHeading();
-  deepway::safety_guardian::Test11985AlignsInsteadOfCrossing();
-  deepway::safety_guardian::TestTurningAwayCapsAtPerpendicular();
-  deepway::safety_guardian::TestOncomingConvergesToReverseParallel();
-  deepway::safety_guardian::TestNotBuiltCases();
-  deepway::safety_guardian::TestAlignedTargetFollowsCurvedPath();
-  deepway::safety_guardian::TestReliefSharesPrimaryLonCa();
-  deepway::safety_guardian::TestReliefOnlyCancelsCollisions();
-  deepway::safety_guardian::TestVruCannotCancelPrimaryCollision();
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "yaw rate prediction tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(yaw_rate_prediction_unit_test, TestYawRateRejectsFlippedBox) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestYawRateRejectsFlippedBox();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_prediction_unit_test, TestYawRateHeadingStepLimit) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestYawRateHeadingStepLimit();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_prediction_unit_test, TestYawRateDimensionChangeLimit) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestYawRateDimensionChangeLimit();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_prediction_unit_test, TestYawRateRejectsNoisyHeading) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestYawRateRejectsNoisyHeading();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_prediction_unit_test, Test11985AlignsInsteadOfCrossing) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::Test11985AlignsInsteadOfCrossing();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_prediction_unit_test, TestTurningAwayCapsAtPerpendicular) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTurningAwayCapsAtPerpendicular();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_prediction_unit_test, TestOncomingConvergesToReverseParallel) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingConvergesToReverseParallel();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_prediction_unit_test, TestNotBuiltCases) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNotBuiltCases();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_prediction_unit_test, TestAlignedTargetFollowsCurvedPath) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAlignedTargetFollowsCurvedPath();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_prediction_unit_test, TestReliefSharesPrimaryLonCa) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestReliefSharesPrimaryLonCa();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_prediction_unit_test, TestReliefOnlyCancelsCollisions) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestReliefOnlyCancelsCollisions();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_prediction_unit_test, TestVruCannotCancelPrimaryCollision) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestVruCannotCancelPrimaryCollision();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

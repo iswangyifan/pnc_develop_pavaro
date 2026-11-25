@@ -5,6 +5,7 @@
 #include "tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.h"
 
 #include <algorithm>
+#include <bitset>
 #include <limits>
 
 #include "common/logger/logger.h"
@@ -53,7 +54,9 @@ void MultiCandiTrajOptimizer::Reset() {
   last_pose_ = pnc::LocalizePose();
   consecutive_fallback_count_ = 0;
   leader_cross_stop_ = false;
+  leader_cross_latched_ = false;
   leader_cross_clear_time_ = -1.0;
+  leader_cross_history_ = 0;
   last_best_lane_id_.clear();
   closing_frames_.clear();
   closing_speed_.clear();
@@ -616,10 +619,16 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
   }
   ADEBUG << "[MultiCandiOpt] target_speed=" << target_speed
          << " cruise=" << reference_line_info->cruise_speed();
+  // Lane cruise (PLATOON_AUTONOMOUS_FOLLOW_STAGE): MCTO drops the platoon-stickiness terms
+  // (LeaveLeader margin, platoon-follow cost); the PF/LK preference comes from EUDM via
+  // ComputeEudmPreferenceCost instead.
+  const bool is_lane_cruise = internal_ != nullptr &&
+                                           internal_->planning_status().scenario_status().stage_type() ==
+                                           pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE;
   int best_idx = evaluator_.Evaluate(
       frame, reference_line_info, obstacles, last_best_lane_id_, target_speed,
       internal_ ? &internal_->publishable_trajectory() : nullptr,
-      &eval_candidates);
+      is_lane_cruise, &eval_candidates);
 
   if (best_idx < 0 || best_idx >= static_cast<int>(candidates_.size())) {
     AERROR << "Evaluator failed to select a valid trajectory. Generating "
@@ -801,6 +810,22 @@ void MultiCandiTrajOptimizer::UpdateLeaderCrossStop(
   constexpr double kCrossMargin = 1.0;   // m
   constexpr double kStopSpeed = 0.2;     // m/s
   constexpr double kReleaseTime = 2.0;   // s
+  // Brake while any of the last 3 frames crossed; latch only when 3 of the last 5
+  // did, so a one-frame EM glitch does not hold the stop (L4-46209)
+  constexpr unsigned int kBrakeMask = 0x7;    // last 3 frames
+  constexpr unsigned int kHistoryMask = 0x1F;  // last 5 frames
+  constexpr int kLatchFrames = 3;
+  // Not driving autonomously: drop the lock. Set while driving manually it never
+  // releases (ego never stops) and brakes right after activation (L4-46209).
+  const auto hnp = frame->GetHNPStatus();
+  if (hnp != pnc::HNPStatus::HNP_CONTROL && hnp != pnc::HNPStatus::HNP_MRM_1 &&
+      hnp != pnc::HNPStatus::HNP_MRM_2 && hnp != pnc::HNPStatus::HNP_MRM_3) {
+    leader_cross_stop_ = false;
+    leader_cross_latched_ = false;
+    leader_cross_clear_time_ = -1.0;
+    leader_cross_history_ = 0;
+    return;
+  }
   const auto* lead = LeadVehicle::Instance();
   const auto& geometry =
       reference_line_info->reference_line().road_boundary_geometry();
@@ -837,15 +862,25 @@ void MultiCandiTrajOptimizer::UpdateLeaderCrossStop(
     if (crossed) {
       AERROR << "[MultiCandiOpt] leader crossed hard boundary: side="
              << (left ? "left" : "right") << ", outside=" << outside
-             << "m, leader=(" << x << ", " << y << "), stop";
+             << "m, leader=(" << x << ", " << y << ")";
     }
+  }
+  leader_cross_history_ =
+      ((leader_cross_history_ << 1) | (crossed ? 1u : 0u)) & kHistoryMask;
+  const int recent =
+      static_cast<int>(std::bitset<5>(leader_cross_history_).count());
+  if (!leader_cross_latched_ && recent >= kLatchFrames) {
+    leader_cross_latched_ = true;
+    AERROR << "[MultiCandiOpt] leader crossed hard boundary in " << recent
+           << " of last 5 frames, latch stop";
   }
   if (crossed) {
     leader_cross_stop_ = true;
     leader_cross_clear_time_ = -1.0;
     return;
   }
-  if (!leader_cross_stop_) {
+  if (!leader_cross_latched_) {
+    leader_cross_stop_ = (leader_cross_history_ & kBrakeMask) != 0;
     return;
   }
   // 没停稳不计时，刹停过程中不放开
@@ -859,7 +894,9 @@ void MultiCandiTrajOptimizer::UpdateLeaderCrossStop(
   }
   if (now - leader_cross_clear_time_ >= kReleaseTime) {
     leader_cross_stop_ = false;
+    leader_cross_latched_ = false;
     leader_cross_clear_time_ = -1.0;
+    leader_cross_history_ = 0;
     AINFO << "[MultiCandiOpt] leader back inside hard boundary, release stop";
   }
 }

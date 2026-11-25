@@ -33,6 +33,11 @@ build/
 install/
 install_manifest.txt
 cmake-build-debug/
+coverage/
+**/coverage/
+*.gcov
+*.gcda
+*.gcno
 **/__pycache__/
 *.pyc
 **/CMakeCache.txt
@@ -70,6 +75,8 @@ log
 .deploy-config.json
 *.ebag
 build_acu-linux-x86_64/
+build_ut_x86/
+!scripts/build/
 
 integration/*
 
@@ -85,3 +92,6 @@ bags/*
 *.zip
 CLAUDE.md
 check_deps.sh
+
+# PingCode personal credentials / cookies used by skills
+skills/**/.pingcode-*.json

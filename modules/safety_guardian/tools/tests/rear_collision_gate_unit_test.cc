@@ -15,6 +15,7 @@
 #include "tasks/risk/collision/classified_alarm_utils.h"
 #include "tasks/risk/collision/side_squeeze_alarm_task.h"
 #include "tasks/stages/risk_assessment_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -122,50 +123,49 @@ void TestContactRegions() {
     const bool rear = region == CollisionContactRegion::REAR ||
                       region == CollisionContactRegion::REAR_LEFT ||
                       region == CollisionContactRegion::REAR_RIGHT;
-    for (auto severity : {RiskSeverity::NONE, RiskSeverity::WARNING,
-                          RiskSeverity::IMMINENT, RiskSeverity::CRITICAL}) {
-      Check(classified_alarm::CapObstacleEvidenceSeverity(severity, &target) ==
-                (rear && severity >= RiskSeverity::IMMINENT
-                     ? RiskSeverity::WARNING : severity),
-            "only valid rear contacts cap candidate severity");
-    }
+    Check(rear_collision::IsRearCollision(target) == rear,
+          "IsRearCollision matches REAR/REAR_LEFT/REAR_RIGHT only");
+    Check(classified_alarm::IsLeftSideContact(region) ==
+              (region == CollisionContactRegion::LEFT ||
+               region == CollisionContactRegion::FRONT_LEFT),
+          "left side contact is L/FL only");
+    Check(classified_alarm::IsRightSideContact(region) ==
+              (region == CollisionContactRegion::RIGHT ||
+               region == CollisionContactRegion::FRONT_RIGHT),
+          "right side contact is R/FR only");
     target.collision_info.has_collision = false;
-    Check(classified_alarm::CapObstacleEvidenceSeverity(
-              RiskSeverity::CRITICAL, &target) == RiskSeverity::CRITICAL,
-          "a stale contact region without collision does not cap severity");
+    Check(!rear_collision::IsRearCollision(target),
+          "stale contact without collision is not a rear collision");
   }
 }
 
-void TestObserverAndOtherTargets() {
+// Former Risk-stage rear gate (IMM→WARNING, clear action) is removed.
+// Severity and suggested_action are kept; Action still filters rear contacts.
+void TestRiskAssessmentKeepsRearSeverity() {
   for (auto region : {CollisionContactRegion::REAR,
                       CollisionContactRegion::REAR_LEFT,
                       CollisionContactRegion::REAR_RIGHT}) {
     for (bool near : {false, true}) {
-      auto injector = MakeInjector(true);
+      auto injector = MakeInjector(false);
       RiskAssessmentTask task(injector);
       const auto rear = Target(47432, region);
       const auto front = Target(123, CollisionContactRegion::FRONT);
       GuardianOutput output;
-      for (int step = 0; step < 3; ++step) {
-        auto frame = MakeFrame(1.0 + 0.1 * step, step == 1);
-        AddTarget(&frame, rear);
-        AddTarget(&frame, front);
-        auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
-        ledger->AddEvidence(Evidence(rear, step == 2 ? RiskSeverity::CRITICAL
-                                                      : RiskSeverity::WARNING,
-                                     near));
-        ledger->AddEvidence(Evidence(front, RiskSeverity::CRITICAL, false));
-        Check(task.Execute(&frame, &output), "risk stage executes");
-        const auto& evidence = ledger->evidences().front();
-        Check(evidence.severity == RiskSeverity::WARNING &&
-                  !evidence.upgraded_by_observer_emergency &&
-                  !evidence.suggested_action.target_deceleration_mps2 &&
-                  evidence.suggested_action.lateral_not_action ==
-                      LateralNotAction::NONE,
-              "rear contact stays alarm-only through observer confirmation");
-        Check(ledger->evidences()[1].severity == RiskSeverity::CRITICAL,
-              "independent front collision keeps its severity");
-      }
+      auto frame = MakeFrame();
+      AddTarget(&frame, rear);
+      AddTarget(&frame, front);
+      auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
+      ledger->AddEvidence(Evidence(rear, RiskSeverity::CRITICAL, near));
+      ledger->AddEvidence(Evidence(front, RiskSeverity::CRITICAL, false));
+      Check(task.Execute(&frame, &output), "risk stage executes");
+      const auto& evidence = ledger->evidences().front();
+      Check(evidence.severity == RiskSeverity::CRITICAL &&
+                evidence.suggested_action.target_deceleration_mps2 &&
+                evidence.suggested_action.lateral_not_action ==
+                    LateralNotAction::NOT_LEFT,
+            "Risk no longer demotes rear-contact evidence or clears action");
+      Check(ledger->evidences()[1].severity == RiskSeverity::CRITICAL,
+            "independent front collision keeps its severity");
     }
   }
 }
@@ -331,13 +331,41 @@ void TestFrontBrakeSurvivesRearWarning() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
-  using namespace deepway::safety_guardian;
-  TestContactRegions();
-  TestObserverAndOtherTargets();
-  TestCurrentContactLookup();
-  TestFrame323AndCandidateSelection();
-  TestActiveBrakeAndStopHold();
-  TestFrontBrakeSurvivesRearWarning();
-  return failures == 0 ? 0 : 1;
+using namespace deepway::safety_guardian;
+
+TEST(rear_collision_gate_unit_test, TestContactRegions) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestContactRegions();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
 }
+
+TEST(rear_collision_gate_unit_test, TestRiskAssessmentKeepsRearSeverity) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestRiskAssessmentKeepsRearSeverity();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(rear_collision_gate_unit_test, TestCurrentContactLookup) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestCurrentContactLookup();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(rear_collision_gate_unit_test, TestFrame323AndCandidateSelection) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestFrame323AndCandidateSelection();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(rear_collision_gate_unit_test, TestActiveBrakeAndStopHold) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestActiveBrakeAndStopHold();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(rear_collision_gate_unit_test, TestFrontBrakeSurvivesRearWarning) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestFrontBrakeSurvivesRearWarning();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+

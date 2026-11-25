@@ -6,6 +6,7 @@
 #include <limits>
 
 #include "tasks/builders/processing/frenet_fit_shadow.h"
+#include "gtest/gtest.h"
 
 using namespace deepway::safety_guardian;
 namespace {
@@ -268,7 +269,7 @@ void HeadingGate() {
         "after resuming only the entry limit applies");
 }
 }  // namespace
-int main() {
+static int RunLegacyMain() {
   RiskPriorityRetainsFitChecks();
   HeadingGate();
   StraightAndFallback(); ReferenceChanges(); Curves();
@@ -322,3 +323,9 @@ int main() {
   if (failures == 0) std::cout << "Frenet shadow tests passed\n";
   return failures == 0 ? 0 : 1;
 }
+
+TEST(frenet_fit_shadow_unit_test, RunAll) {
+  failures = 0;
+  EXPECT_EQ(RunLegacyMain(), 0);
+}
+

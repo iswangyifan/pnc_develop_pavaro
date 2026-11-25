@@ -24,6 +24,7 @@
 #include "tasks/action/control/trajectory_tracking_task.h"
 #include "tasks/action/trajectory_search_task.h"
 #include "tasks/risk/collision/prediction_obstacle_collision_task.h"
+#include "gtest/gtest.h"
 
 using namespace deepway::safety_guardian;
 namespace deepway {
@@ -1543,7 +1544,7 @@ void TestFutureFrontOverlap(Check check) {
 
 }  // namespace
 
-int main() {
+static int RunLegacyMain() {
   const std::string source_path = __FILE__;
   FLAGS_truck_config_file =
       source_path.substr(0, source_path.find_last_of('/')) +
@@ -1740,3 +1741,8 @@ int main() {
         "ACTIVE tight curve alone cannot force maximum brake without evidence");
   return failures ? 1 : 0;
 }
+
+TEST(search_fsm_entry_unit_test, RunAll) {
+  EXPECT_EQ(RunLegacyMain(), 0);
+}
+

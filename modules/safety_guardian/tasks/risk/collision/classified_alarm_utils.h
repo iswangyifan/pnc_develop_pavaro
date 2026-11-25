@@ -14,11 +14,13 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/ego/ego_predicted_trajectory.h"
 #include "common/geometry/collision_buffer.h"
 #include "common/geometry/collision_query_engine.h"
 #include "common/geometry/collision_rear_filter.h"
@@ -49,6 +51,67 @@ constexpr int32_t kOccOnlyFusionState = 8;
 // boxes mislabeled as PEDESTRIAN in this bag were 4.0x1.6 m and 6–12 m.
 constexpr double kMaxVruLengthM = 4.0;
 constexpr double kMaxVruWidthM = 2.0;
+// Observer emergency upgrade: targets farther than this behind the active
+// rear bumper stay WARNING-only (same band as the former CapLateral).
+constexpr double kObserverUpgradeMaxBehindRearM = 10.0;
+
+// True when rear contact or center is >10 m behind the active rear bumper.
+inline bool BlocksObserverEmergencyUpgrade(
+    const WorldModelObstacle& obstacle, const EgoGeometryConfig& geometry,
+    bool trailer_jointed) {
+  if (rear_collision::IsRearCollision(obstacle)) {
+    return true;
+  }
+  const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
+      trailer_jointed, geometry.trailer, geometry.ego_rear_offset_m);
+  return !std::isfinite(obstacle.x) ||
+         obstacle.x < rear_x - kObserverUpgradeMaxBehindRearM;
+}
+
+// Resolve prediction / lead target for observer upgrade gates. Processed
+// obstacles take precedence. Returns nullptr when not resolvable (do not block).
+inline const WorldModelObstacle* FindObstacleForObserverEvidence(
+    const WorldModel& world, const RiskEvidence& evidence) {
+  if (!IsObstacleRiskType(evidence.type) ||
+      evidence.type == RiskType::OCC_BODY_COLLISION) {
+    return nullptr;
+  }
+  uint32_t id = 0;
+  std::string target_id;
+  if (const auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
+    id = collision->obstacle_id;
+    target_id = collision->target_id;
+  } else if (const auto* near =
+                 std::get_if<ObstacleNearDetails>(&evidence.details)) {
+    id = near->obstacle_id;
+    target_id = near->target_id;
+  } else {
+    return nullptr;
+  }
+  for (const auto* obstacles : {&world.QueryProcessedPredictionObstacles(),
+                                &world.QueryPredictionObstacles()}) {
+    for (const auto& obstacle : *obstacles) {
+      if (obstacle.id == id ||
+          (obstacle.is_platoon_lead && !target_id.empty() &&
+           obstacle.platoon_target_id == target_id)) {
+        return &obstacle;
+      }
+    }
+  }
+  return nullptr;
+}
+
+inline bool EvidenceBlocksObserverEmergencyUpgrade(
+    const WorldModel& world, const RiskEvidence& evidence,
+    const EgoGeometryConfig& geometry, bool trailer_jointed) {
+  const WorldModelObstacle* obstacle =
+      FindObstacleForObserverEvidence(world, evidence);
+  if (obstacle == nullptr) {
+    return false;
+  }
+  return BlocksObserverEmergencyUpgrade(*obstacle, geometry, trailer_jointed);
+}
 
 inline bool IsVehicleSubType(
     WorldModelObstacle::ObstacleSubType sub_type) {
@@ -136,19 +199,162 @@ inline double ObstacleSpeedMps(const WorldModelObstacle& obstacle) {
 }
 
 inline bool AllowsWrongWayUpgrade(
-    const WorldModelObstacle* obstacle,
+    const WorldModelObstacle* /*obstacle*/,
     const WrongWayVehicleAlarmConfig& config) {
-  if (!config.upgrade_enabled) {
+  return config.upgrade_enabled;
+}
+
+// Tractor rear-axle pose sampled from the ego predicted time trajectory.
+struct EgoPredictedPoseSample {
+  double x = 0.0;
+  double y = 0.0;
+  double theta = 0.0;
+};
+
+inline bool SampleEgoPredictedPoseAtTime(
+    const EgoPredictedTrajectory& trajectory, double time_sec,
+    EgoPredictedPoseSample* pose) {
+  if (pose == nullptr || !trajectory.HasTimeTrajectory() ||
+      !std::isfinite(time_sec) || time_sec < 0.0) {
     return false;
   }
-  if (config.upgrade_max_speed_mps < 0.0) {
+  const auto& samples = trajectory.trajectory_samples;
+  if (time_sec <= samples.front().relative_time) {
+    pose->x = samples.front().x;
+    pose->y = samples.front().y;
+    pose->theta = samples.front().theta;
+    return std::isfinite(pose->x) && std::isfinite(pose->y) &&
+           std::isfinite(pose->theta);
+  }
+  if (time_sec >= samples.back().relative_time) {
+    pose->x = samples.back().x;
+    pose->y = samples.back().y;
+    pose->theta = samples.back().theta;
+    return std::isfinite(pose->x) && std::isfinite(pose->y) &&
+           std::isfinite(pose->theta);
+  }
+  for (std::size_t i = 1; i < samples.size(); ++i) {
+    if (time_sec > samples[i].relative_time) {
+      continue;
+    }
+    const auto& a = samples[i - 1];
+    const auto& b = samples[i];
+    const double dt = b.relative_time - a.relative_time;
+    const double alpha =
+        dt > geometry::kEpsilon ? (time_sec - a.relative_time) / dt : 0.0;
+    pose->x = a.x + alpha * (b.x - a.x);
+    pose->y = a.y + alpha * (b.y - a.y);
+    pose->theta = a.theta + alpha * (b.theta - a.theta);
+    return std::isfinite(pose->x) && std::isfinite(pose->y) &&
+           std::isfinite(pose->theta);
+  }
+  return false;
+}
+
+// Same lateral-box formula as FillFutureLateralOverlapInfo, but for an
+// explicit ego pose and the obstacle's current box.
+inline bool LateralOverlapAtEgoPoseM(const WorldModelObstacle& obstacle,
+                                     const EgoPredictedPoseSample& ego_pose,
+                                     double ego_half_width_m,
+                                     double* overlap_m) {
+  if (overlap_m == nullptr || !std::isfinite(ego_pose.x) ||
+      !std::isfinite(ego_pose.y) || !std::isfinite(ego_pose.theta) ||
+      !std::isfinite(obstacle.x) || !std::isfinite(obstacle.y) ||
+      !std::isfinite(obstacle.heading) || !std::isfinite(obstacle.length) ||
+      !std::isfinite(obstacle.width) || obstacle.length <= 0.0 ||
+      obstacle.width <= 0.0 || !std::isfinite(ego_half_width_m) ||
+      ego_half_width_m <= 0.0) {
+    return false;
+  }
+  const double dx = obstacle.x - ego_pose.x;
+  const double dy = obstacle.y - ego_pose.y;
+  const double center_y =
+      -dx * std::sin(ego_pose.theta) + dy * std::cos(ego_pose.theta);
+  const double heading = obstacle.heading - ego_pose.theta;
+  const double half_y =
+      0.5 * (std::abs(obstacle.length * std::sin(heading)) +
+             std::abs(obstacle.width * std::cos(heading)));
+  const double overlap = std::min(ego_half_width_m, center_y + half_y) -
+                         std::max(-ego_half_width_m, center_y - half_y);
+  if (!std::isfinite(overlap)) {
+    return false;
+  }
+  *overlap_m = std::max(0.0, overlap);
+  return true;
+}
+
+// Current collision coverage: ego predicted pose @ collision TTC × obstacle
+// current box, divided by ego width. Fails when traj/ttc/geometry invalid.
+inline bool ComputeWrongWayCurrentCoverageRatio(
+    const WorldModelObstacle& obstacle,
+    const EgoPredictedTrajectory& ego_trajectory, double ego_half_width_m,
+    double* overlap_m, double* overlap_ratio) {
+  if (overlap_m != nullptr) {
+    *overlap_m = std::numeric_limits<double>::quiet_NaN();
+  }
+  if (overlap_ratio != nullptr) {
+    *overlap_ratio = std::numeric_limits<double>::quiet_NaN();
+  }
+  const auto& collision = obstacle.collision_info;
+  if (!collision.has_collision || !std::isfinite(collision.ttc_sec) ||
+      collision.ttc_sec < 0.0) {
+    return false;
+  }
+  EgoPredictedPoseSample ego_pose;
+  if (!SampleEgoPredictedPoseAtTime(ego_trajectory, collision.ttc_sec,
+                                    &ego_pose)) {
+    return false;
+  }
+  double local_overlap = 0.0;
+  if (!LateralOverlapAtEgoPoseM(obstacle, ego_pose, ego_half_width_m,
+                                &local_overlap)) {
+    return false;
+  }
+  const double ego_width_m = 2.0 * ego_half_width_m;
+  if (!(std::isfinite(ego_width_m) && ego_width_m > 0.0)) {
+    return false;
+  }
+  const double ratio = local_overlap / ego_width_m;
+  if (overlap_m != nullptr) {
+    *overlap_m = local_overlap;
+  }
+  if (overlap_ratio != nullptr) {
+    *overlap_ratio = ratio;
+  }
+  return std::isfinite(ratio);
+}
+
+// Wrong-way IMM coverage: current-path overlap / ego_width.
+// <=0 min_ratio disables this gate. Invalid coverage fails the gate.
+inline bool PassesWrongWayImminentOverlap(
+    const WorldModelObstacle& obstacle,
+    const EgoPredictedTrajectory& ego_trajectory, double ego_half_width_m,
+    double min_overlap_ratio) {
+  if (!(std::isfinite(min_overlap_ratio) && min_overlap_ratio > 0.0)) {
     return true;
   }
-  if (obstacle == nullptr) {
+  double ratio = 0.0;
+  if (!ComputeWrongWayCurrentCoverageRatio(obstacle, ego_trajectory,
+                                           ego_half_width_m, nullptr, &ratio)) {
     return false;
   }
-  const double speed = ObstacleSpeedMps(*obstacle);
-  return std::isfinite(speed) && speed < config.upgrade_max_speed_mps;
+  return ratio >= min_overlap_ratio;
+}
+
+inline bool AllowsWrongWayImminent(
+    const WorldModelObstacle& obstacle,
+    const EgoPredictedTrajectory& ego_trajectory, double ego_half_width_m,
+    const WrongWayVehicleAlarmConfig& config) {
+  if (!AllowsWrongWayUpgrade(&obstacle, config)) {
+    return false;
+  }
+  // IMM requires the front driving corridor; FRONT/FL/FR alone stays WARNING.
+  if (!obstacle.region.front_driving_area) {
+    return false;
+  }
+  return PassesWrongWayImminentOverlap(obstacle, ego_trajectory,
+                                       ego_half_width_m,
+                                       config.min_imminent_overlap_ratio);
 }
 
 inline double HeadingAbsDiffDeg(const WorldModelObstacle& obstacle,
@@ -207,16 +413,15 @@ inline double FiniteOrInf(double value) {
 }
 
 // Side-body contact regions shared by side squeeze and side VRU.
+// Side-body IMM / side-collision faces: L/R/FL/FR only (no REAR_LEFT/RIGHT).
 inline bool IsLeftSideContact(CollisionContactRegion region) {
   return region == CollisionContactRegion::LEFT ||
-         region == CollisionContactRegion::FRONT_LEFT ||
-         region == CollisionContactRegion::REAR_LEFT;
+         region == CollisionContactRegion::FRONT_LEFT;
 }
 
 inline bool IsRightSideContact(CollisionContactRegion region) {
   return region == CollisionContactRegion::RIGHT ||
-         region == CollisionContactRegion::FRONT_RIGHT ||
-         region == CollisionContactRegion::REAR_RIGHT;
+         region == CollisionContactRegion::FRONT_RIGHT;
 }
 
 inline bool HasLeftBodyCollision(const WorldModelObstacle& obstacle) {
@@ -984,7 +1189,7 @@ inline bool BumperGapInsideSafetyDist(const WorldModelObstacle& obstacle,
       safety_distance_ratio);
 }
 
-// Shared by front vehicle / VRU / platoon / wrong-way. Config must expose
+// Shared by front vehicle / VRU / platoon. Config must expose
 // hard_brake_decel_mps2, hard_brake_distance_m, imminent_ttc_sec.
 template <typename ConfigT>
 inline TtcAndDecelProximityParams MakeTtcAndDecelProximityParams(
@@ -997,6 +1202,25 @@ inline TtcAndDecelProximityParams MakeTtcAndDecelProximityParams(
   params.warning_ttc_sec = warning_ttc_sec;
   params.hard_brake_decel_mps2 = config.hard_brake_decel_mps2;
   params.hard_brake_distance_m = config.hard_brake_distance_m;
+  params.safety_dist_speed_kph = safety_dist_speed_kph;
+  params.safety_dist_m = safety_dist_m;
+  params.decel_gain = decel_gain;
+  params.response_time_sec = response_time_sec;
+  params.imminent_ttc_sec = config.imminent_ttc_sec;
+  return params;
+}
+
+// Wrong-way WARNING already requires body-overlap collision, so soft_near /
+// hard_brake_distance never arms; omit that config field.
+inline TtcAndDecelProximityParams MakeTtcAndDecelProximityParams(
+    const WrongWayVehicleAlarmConfig& config, double warning_ttc_sec,
+    const std::vector<double>* safety_dist_speed_kph = nullptr,
+    const std::vector<double>* safety_dist_m = nullptr,
+    double decel_gain = 1.0,
+    double response_time_sec = kLonBrakeResponseTimeSec) {
+  TtcAndDecelProximityParams params;
+  params.warning_ttc_sec = warning_ttc_sec;
+  params.hard_brake_decel_mps2 = config.hard_brake_decel_mps2;
   params.safety_dist_speed_kph = safety_dist_speed_kph;
   params.safety_dist_m = safety_dist_m;
   params.decel_gain = decel_gain;
@@ -1319,6 +1543,114 @@ inline bool IsLongitudinallyDeparting(const WorldModelObstacle& obstacle,
   return gap_rate > min_departing_mps;
 }
 
+// Cut-out params shared by side squeeze and side VRU (sourced from
+// classified_risk.side_squeeze.cutout_*).
+struct CutoutParams {
+  double cutout_side_coll_confirm_gap_m = 0.30;
+  double cutout_min_rel_lon_speed_mps = 2.0;
+  double cutout_max_obs_lat_speed_mps = 0.4;
+  double cutout_exit_hold_sec = 0.4;
+};
+
+inline CutoutParams CutoutParamsFromSideSqueeze(
+    const SideSqueezeAlarmConfig& config) {
+  CutoutParams params;
+  params.cutout_side_coll_confirm_gap_m =
+      config.cutout_side_coll_confirm_gap_m;
+  params.cutout_min_rel_lon_speed_mps = config.cutout_min_rel_lon_speed_mps;
+  params.cutout_max_obs_lat_speed_mps = config.cutout_max_obs_lat_speed_mps;
+  params.cutout_exit_hold_sec = config.cutout_exit_hold_sec;
+  return params;
+}
+
+inline double CutoutObstacleAbsSpeedMps(const WorldModelObstacle& obstacle) {
+  if (obstacle.is_static) {
+    return 0.0;
+  }
+  if (std::isfinite(obstacle.history_speed_mps) &&
+      obstacle.history_speed_mps >= 0.0) {
+    return obstacle.history_speed_mps;
+  }
+  if (std::isfinite(obstacle.vx) && std::isfinite(obstacle.vy)) {
+    return std::hypot(obstacle.vx, obstacle.vy);
+  }
+  return 0.0;
+}
+
+inline double CutoutObstacleLatSpeedAbsMps(
+    const WorldModelObstacle& obstacle) {
+  const double body = obstacle.is_static ? 0.0 : obstacle.vel_y_rel;
+  if (std::isfinite(body)) {
+    return std::fabs(body);
+  }
+  return std::isfinite(obstacle.vy) ? std::fabs(obstacle.vy) : 0.0;
+}
+
+// Cut-out: lon overlap + ego much faster longitudinally + target barely
+// moving laterally. Obstacles fully behind the bumper fail lon overlap.
+inline bool IsCutoutScenario(bool has_lon_extent, double ego_front_x,
+                             double obstacle_rear_x, double obstacle_front_x,
+                             double ego_speed_mps,
+                             const WorldModelObstacle& obstacle,
+                             const CutoutParams& params) {
+  if (!has_lon_extent) {
+    return false;
+  }
+  const bool lon_overlap =
+      ego_front_x > obstacle_rear_x + kLonExtentEps &&
+      obstacle_front_x > ego_front_x;
+  if (!lon_overlap) {
+    return false;
+  }
+  if (!std::isfinite(ego_speed_mps)) {
+    return false;
+  }
+  const double rel_lon_mps =
+      ego_speed_mps - CutoutObstacleAbsSpeedMps(obstacle);
+  if (!(std::isfinite(rel_lon_mps) &&
+        rel_lon_mps >= params.cutout_min_rel_lon_speed_mps)) {
+    return false;
+  }
+  return CutoutObstacleLatSpeedAbsMps(obstacle) <=
+         params.cutout_max_obs_lat_speed_mps;
+}
+
+// Raw cut-out plus per-ID exit hold so gap-IMM does not bounce when ContourGap
+// is still in (confirm, imminent_gap] right after lon-overlap ends.
+inline bool ResolveCutoutScenario(
+    bool has_lon_extent, double ego_front_x, double obstacle_rear_x,
+    double obstacle_front_x, double ego_speed_mps,
+    const WorldModelObstacle& obstacle, const CutoutParams& params,
+    double now_sec, std::unordered_map<uint32_t, double>* hold_until_sec,
+    std::unordered_set<uint32_t>* hold_seen) {
+  const bool raw =
+      IsCutoutScenario(has_lon_extent, ego_front_x, obstacle_rear_x,
+                       obstacle_front_x, ego_speed_mps, obstacle, params);
+  if (hold_until_sec == nullptr) {
+    return raw;
+  }
+  if (hold_seen != nullptr) {
+    hold_seen->insert(obstacle.id);
+  }
+  const double hold_sec = params.cutout_exit_hold_sec;
+  if (!(hold_sec > 0.0) || !std::isfinite(now_sec)) {
+    hold_until_sec->erase(obstacle.id);
+    return raw;
+  }
+  if (raw) {
+    (*hold_until_sec)[obstacle.id] = now_sec + hold_sec;
+    return true;
+  }
+  const auto it = hold_until_sec->find(obstacle.id);
+  if (it != hold_until_sec->end() && now_sec <= it->second) {
+    return true;
+  }
+  if (it != hold_until_sec->end()) {
+    hold_until_sec->erase(it);
+  }
+  return false;
+}
+
 inline bool InSideArea(const WorldModelObstacle& obstacle, bool left) {
   return left ? obstacle.region.ego_left_area
               : obstacle.region.ego_right_area;
@@ -1468,6 +1800,56 @@ inline bool IsSideDodgeFirstHazard(RiskType type) {
   return IsSideDodgeFirstType(type);
 }
 
+inline bool AllowsImminentObstacleEvidence(
+    const WorldModelObstacle* obstacle,
+    bool allow_non_primary_imminent_control = false) {
+  if (obstacle == nullptr) {
+    return false;
+  }
+  if (allow_non_primary_imminent_control || obstacle->is_platoon_lead) {
+    return true;
+  }
+  return obstacle->is_debug_obstacle == kPrimaryDebugObstacle &&
+         obstacle->fusion_state != kOccOnlyFusionState;
+}
+
+// Cap ≥IMMINENT to WARNING unless primary (or switch / platoon lead).
+// Does not demote on rear_collision.
+inline RiskSeverity CapObstacleEvidenceSeverity(
+    RiskSeverity severity, const WorldModelObstacle* obstacle,
+    bool allow_non_primary_imminent_control = false) {
+  if (AllowsImminentObstacleEvidence(obstacle,
+                                     allow_non_primary_imminent_control)) {
+    return severity;
+  }
+  if (static_cast<int>(severity) >= static_cast<int>(RiskSeverity::IMMINENT)) {
+    return RiskSeverity::WARNING;
+  }
+  return severity;
+}
+
+inline constexpr const char* kCapReasonNonPrimary = "non_primary";
+inline constexpr const char* kCapReasonTrackingTimes = "tracking_times";
+
+// Stamp CapObstacle / CapShortTracked demotion onto Near or Collision details.
+inline void StampEvidenceSeverityCap(RiskEvidence* evidence, bool capped,
+                                     const char* reason) {
+  if (evidence == nullptr || !capped) {
+    return;
+  }
+  const std::string reason_str = reason == nullptr ? "" : reason;
+  if (auto* near = std::get_if<ObstacleNearDetails>(&evidence->details)) {
+    near->capped = true;
+    near->cap_reason = reason_str;
+    return;
+  }
+  if (auto* collision =
+          std::get_if<ObstacleCollisionDetails>(&evidence->details)) {
+    collision->capped = true;
+    collision->cap_reason = reason_str;
+  }
+}
+
 inline RiskSeverity ClassifiedActionSeverity(
     RiskType type, const WorldModelObstacle* obstacle) {
   if (type == RiskType::FRONT_BLIND_ZONE) {
@@ -1505,41 +1887,6 @@ inline std::optional<double> OptionalRequiredEgoDecel(
 
 inline bool IsNearRiskType(RiskType type) {
   return type == RiskType::SIDE_SQUEEZE || type == RiskType::SIDE_VRU;
-}
-
-inline bool AllowsImminentObstacleEvidence(
-    const WorldModelObstacle* obstacle) {
-  return obstacle != nullptr &&
-         (obstacle->is_platoon_lead ||
-          (obstacle->is_debug_obstacle == kPrimaryDebugObstacle &&
-           obstacle->fusion_state != kOccOnlyFusionState));
-}
-
-inline RiskSeverity CapObstacleEvidenceSeverity(
-    RiskSeverity severity, const WorldModelObstacle* obstacle) {
-  if (AllowsImminentObstacleEvidence(obstacle) &&
-      !rear_collision::IsRearCollision(*obstacle)) {
-    return severity;
-  }
-  if (static_cast<int>(severity) >= static_cast<int>(RiskSeverity::IMMINENT)) {
-    return RiskSeverity::WARNING;
-  }
-  return severity;
-}
-
-// Only targets centered within 10m behind the active rear bumper or ahead
-// may raise lateral-avoidance evidence above WARNING.
-inline RiskSeverity CapLateralObstacleEvidenceSeverity(
-    RiskSeverity severity, const WorldModelObstacle& obstacle,
-    const EgoGeometryConfig& geometry, bool trailer_jointed) {
-  severity = CapObstacleEvidenceSeverity(severity, &obstacle);
-  const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
-      trailer_jointed, geometry.trailer, geometry.ego_rear_offset_m);
-  if (static_cast<int>(severity) >= static_cast<int>(RiskSeverity::IMMINENT) &&
-      (!std::isfinite(obstacle.x) || obstacle.x < rear_x - 10.0)) {
-    return RiskSeverity::WARNING;
-  }
-  return severity;
 }
 
 inline bool BetterCollisionCandidate(RiskSeverity severity,
@@ -1675,22 +2022,30 @@ inline void AppendClassifiedEvidence(
     RiskLedger* ledger, RiskType type, const char* reason,
     RiskDirection direction, bool forbid_left, bool forbid_right,
     bool allow_brake, const WorldModelObstacle* obstacle,
-    const EgoState* ego = nullptr) {
+    const EgoState* ego = nullptr,
+    bool allow_non_primary_imminent_control = false) {
   if (ledger == nullptr) {
     return;
   }
   const SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
-  const RiskSeverity severity = CapObstacleEvidenceSeverity(
-      ClassifiedActionSeverity(type, obstacle), obstacle);
+  const RiskSeverity raw = ClassifiedActionSeverity(type, obstacle);
+  const RiskSeverity stored = CapObstacleEvidenceSeverity(
+      raw, obstacle, allow_non_primary_imminent_control);
+  const bool demoted =
+      static_cast<int>(raw) >= static_cast<int>(RiskSeverity::IMMINENT) &&
+      stored == RiskSeverity::WARNING;
   if (IsNearRiskType(type)) {
-    ledger->AddEvidence(BuildObstacleNearEvidence(
-        type, severity, reason, forbid_left, forbid_right, action, obstacle,
-        1.0e9, 1.0e9, 0.0));
+    RiskEvidence evidence = BuildObstacleNearEvidence(
+        type, stored, reason, forbid_left, forbid_right, action, obstacle,
+        1.0e9, 1.0e9, 0.0);
+    StampEvidenceSeverityCap(&evidence, demoted, kCapReasonNonPrimary);
+    ledger->AddEvidence(std::move(evidence));
     return;
   }
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
-      type, severity, reason, direction, action, obstacle, ego);
+      type, stored, reason, direction, action, obstacle, ego);
+  StampEvidenceSeverityCap(&evidence, demoted, kCapReasonNonPrimary);
   ApplyRearFastAxisForbid(&evidence, forbid_left, forbid_right, allow_brake);
   ledger->AddEvidence(std::move(evidence));
 }
@@ -1702,23 +2057,30 @@ inline void AppendClassifiedEvidenceWithSeverity(
     std::optional<double> target_deceleration_mps2 = std::nullopt,
     double gap_m = 1.0e9, double ttc_lat_sec = 1.0e9,
     double v_close_mps = 0.0, const EgoState* ego = nullptr,
-    const ObstacleNearDebugFields& near_dbg = ObstacleNearDebugFields{}) {
+    const ObstacleNearDebugFields& near_dbg = ObstacleNearDebugFields{},
+    bool allow_non_primary_imminent_control = false) {
   if (ledger == nullptr) {
     return;
   }
   SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
   action.target_deceleration_mps2 = target_deceleration_mps2;
-  const RiskSeverity stored =
-      CapObstacleEvidenceSeverity(severity, obstacle);
+  const RiskSeverity stored = CapObstacleEvidenceSeverity(
+      severity, obstacle, allow_non_primary_imminent_control);
+  const bool demoted =
+      static_cast<int>(severity) >= static_cast<int>(RiskSeverity::IMMINENT) &&
+      stored == RiskSeverity::WARNING;
   if (IsNearRiskType(type)) {
-    ledger->AddEvidence(BuildObstacleNearEvidence(
+    RiskEvidence evidence = BuildObstacleNearEvidence(
         type, stored, reason, forbid_left, forbid_right, action, obstacle,
-        gap_m, ttc_lat_sec, v_close_mps, near_dbg));
+        gap_m, ttc_lat_sec, v_close_mps, near_dbg);
+    StampEvidenceSeverityCap(&evidence, demoted, kCapReasonNonPrimary);
+    ledger->AddEvidence(std::move(evidence));
     return;
   }
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
       type, stored, reason, direction, action, obstacle, ego);
+  StampEvidenceSeverityCap(&evidence, demoted, kCapReasonNonPrimary);
   ApplyRearFastAxisForbid(&evidence, forbid_left, forbid_right, allow_brake);
   ledger->AddEvidence(std::move(evidence));
 }
@@ -1747,23 +2109,30 @@ inline void AppendClassifiedEvidenceWithSeverity(
     const EgoState* ego,
     std::optional<double> target_deceleration_mps2 = std::nullopt,
     double ego_front_offset_m = 0.0,
-    const TtcAndDecelProximityParams* grade_params = nullptr) {
+    const TtcAndDecelProximityParams* grade_params = nullptr,
+    bool allow_non_primary_imminent_control = false) {
   if (ledger == nullptr) {
     return;
   }
   SuggestedAction action =
       MakeClassifiedSuggestedAction(forbid_left, forbid_right, allow_brake);
   action.target_deceleration_mps2 = target_deceleration_mps2;
-  const RiskSeverity stored =
-      CapObstacleEvidenceSeverity(severity, obstacle);
+  const RiskSeverity stored = CapObstacleEvidenceSeverity(
+      severity, obstacle, allow_non_primary_imminent_control);
+  const bool demoted =
+      static_cast<int>(severity) >= static_cast<int>(RiskSeverity::IMMINENT) &&
+      stored == RiskSeverity::WARNING;
   if (IsNearRiskType(type)) {
-    ledger->AddEvidence(BuildObstacleNearEvidence(
+    RiskEvidence evidence = BuildObstacleNearEvidence(
         type, stored, reason, forbid_left, forbid_right, action, obstacle,
-        1.0e9, 1.0e9, 0.0));
+        1.0e9, 1.0e9, 0.0);
+    StampEvidenceSeverityCap(&evidence, demoted, kCapReasonNonPrimary);
+    ledger->AddEvidence(std::move(evidence));
     return;
   }
   RiskEvidence evidence = BuildObstacleCollisionEvidence(
       type, stored, reason, direction, action, obstacle, ego);
+  StampEvidenceSeverityCap(&evidence, demoted, kCapReasonNonPrimary);
   if (auto* collision =
           std::get_if<ObstacleCollisionDetails>(&evidence.details)) {
     if (grade_params != nullptr && obstacle != nullptr && ego != nullptr) {

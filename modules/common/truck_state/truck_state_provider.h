@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <string>
 
 #include "chassis.pb.h"
@@ -72,6 +73,11 @@ class TruckStateProvider {
 
   static bool UpdateVehicleMass(const double mass);
 
+  // Towing setting from the ego HMI config: 1 towing, 2 not towing, others
+  // unknown. When known it decides trailer_jointed instead of the chassis
+  // signal, which stays 1 on solo tractors (L4-46255).
+  static void SetHmiTowing(const uint32_t towing);
+
  private:
   static bool ConstructFromLocalization(
       const Localization& localization, const ChassisInfo& chassis_info);
@@ -98,6 +104,9 @@ class TruckStateProvider {
   // go straight count
   static double go_straight_distance_;
   static bool is_first_compute_;
+  // Last towing setting from the HMI config, 0 until received
+  static uint32_t hmi_towing_;
+  static bool towing_mismatch_;
 
   // localize
   static LocalizePose utm_localize_pose_;

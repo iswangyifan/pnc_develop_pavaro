@@ -9,6 +9,7 @@
 #include "common/geometry/prediction_obstacle_path_collision.h"
 #include "common/world/prediction_obstacle_utils.h"
 #include "common/world/world_model.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -280,21 +281,63 @@ void TestLeadVehicleMessageSources() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(prediction_obstacle_utils_unit_test, TestZeroAccelMatchesConstantVelocity) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestZeroAccelMatchesConstantVelocity();
-  deepway::safety_guardian::
-      TestNativeVelocityOverridesSelectedSpeedAndAcceleration();
-  deepway::safety_guardian::TestAccelerationDoesNotStopOrReversePrediction();
-  deepway::safety_guardian::TestKinematicTrajectoryPreservesBodyHeading();
-  deepway::safety_guardian::TestZeroNativeVelocityKeepsPose();
-  deepway::safety_guardian::Test36737FallbackDoesNotInventFrontCollision();
-  deepway::safety_guardian::TestFrame69FallbackDoesNotRotateTruckIntoEgo();
-  deepway::safety_guardian::TestNativeLateralMotionStillDetectsCollision();
-  deepway::safety_guardian::TestPredictionOccConsumedFusionStates();
-  deepway::safety_guardian::TestLeadVehicleMessageSources();
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "prediction obstacle utils tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(prediction_obstacle_utils_unit_test, TestNativeVelocityOverridesSelectedSpeedAndAcceleration) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNativeVelocityOverridesSelectedSpeedAndAcceleration();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_utils_unit_test, TestAccelerationDoesNotStopOrReversePrediction) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAccelerationDoesNotStopOrReversePrediction();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_utils_unit_test, TestKinematicTrajectoryPreservesBodyHeading) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestKinematicTrajectoryPreservesBodyHeading();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_utils_unit_test, TestZeroNativeVelocityKeepsPose) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestZeroNativeVelocityKeepsPose();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_utils_unit_test, Test36737FallbackDoesNotInventFrontCollision) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::Test36737FallbackDoesNotInventFrontCollision();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_utils_unit_test, TestFrame69FallbackDoesNotRotateTruckIntoEgo) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrame69FallbackDoesNotRotateTruckIntoEgo();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_utils_unit_test, TestNativeLateralMotionStillDetectsCollision) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNativeLateralMotionStillDetectsCollision();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_utils_unit_test, TestPredictionOccConsumedFusionStates) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPredictionOccConsumedFusionStates();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_utils_unit_test, TestLeadVehicleMessageSources) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLeadVehicleMessageSources();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

@@ -18,6 +18,7 @@
 #include "tasks/risk/collision/side_vru_alarm_task.h"
 #include "tasks/risk/collision/wrong_way_vehicle_alarm_task.h"
 #include "tasks/stages/risk_assessment_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -69,7 +70,6 @@ SafetyGuardianConfig MakeConfig() {
   config.classified_risk.wrong_way_vehicle.min_speed_mps = 1.0;
   config.classified_risk.wrong_way_vehicle.ttc_sec = 3.0;
   config.classified_risk.wrong_way_vehicle.hard_brake_decel_mps2 = 3.0;
-  config.classified_risk.wrong_way_vehicle.hard_brake_distance_m = 40.0;
   config.classified_risk.wrong_way_vehicle.consecutive_frames = 3;
   config.lon_brake.decel_gain = 1.0;
   return config;
@@ -208,6 +208,38 @@ void SetBodyCollision(WorldModelObstacle* obstacle,
   obstacle->collision_info.contact_body = "TRACTOR";
 }
 
+// Straight ego predicted time trajectory along +x for wrong-way coverage.
+void SetEgoPredictedStraight(Frame* frame, double horizon_sec = 3.0,
+                             double speed_mps = 10.0) {
+  auto* traj = &frame->mutable_ego_model()->ego_predicted_trajectory;
+  traj->Clear();
+  traj->trajectory_valid = true;
+  traj->path_valid = true;
+  traj->horizon_sec = horizon_sec;
+  traj->sample_dt_sec = 0.5;
+  for (double t = 0.0; t <= horizon_sec + 1.0e-6; t += 0.5) {
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = t;
+    sample.path_s = speed_mps * t;
+    sample.x = sample.path_s;
+    sample.y = 0.0;
+    sample.theta = 0.0;
+    sample.v = speed_mps;
+    traj->trajectory_samples.push_back(sample);
+  }
+}
+
+// Opposite vehicle current box. With ego heading 0 @ (s,0) and obs heading π,
+// half_y = width/2. center_y = y → overlap = intersection with ±ego_half_width.
+void PlaceOncomingCurrentBox(WorldModelObstacle* obstacle, double y_m,
+                             double width_m = 2.0, double length_m = 5.0,
+                             double x_m = 20.0) {
+  obstacle->x = x_m;
+  obstacle->y = y_m;
+  obstacle->width = width_m;
+  obstacle->length = length_m;
+}
+
 template <typename TaskT>
 bool RunTimes(TaskT* task, Frame* frame, int times) {
   GuardianOutput output;
@@ -288,6 +320,68 @@ void TestSideVruLatches() {
              "left high-risk vru must light left_warn only");
 }
 
+RiskSeverity SideVruGapSeverity(double vel_y_rel, bool left, bool with_collision,
+                                 double max_depart_mps, bool is_static) {
+  auto config = MakeConfig();
+  config.classified_risk.side_vru.consecutive_frames = 1;
+  config.classified_risk.side_vru.imminent_gap_max_lat_departing_mps =
+      max_depart_mps;
+  SideVruAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  SetEgoSpeed(&frame, 5.0);
+  auto obstacle = MakeVru(591);
+  if (left) {
+    PlaceLeftHighRisk(&obstacle);
+  } else {
+    obstacle.region.ego_right_high_risk_area = true;
+  }
+  const double side_sign = left ? 1.0 : -1.0;
+  obstacle.sl_coordinate.SL_l = side_sign * (
+      config.ego_geometry.ego_half_width_m + obstacle.width * 0.5 + 0.2);
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.vel_y_rel = vel_y_rel;
+  obstacle.is_static = is_static;
+  if (with_collision) {
+    SetBodyCollision(&obstacle,
+                     left ? CollisionContactRegion::LEFT
+                          : CollisionContactRegion::RIGHT,
+                     0.8);
+  }
+  AddProcessed(&frame, obstacle);
+  if (!RunTimes(&task, &frame, 1)) {
+    return RiskSeverity::NONE;
+  }
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+  if (evidence == nullptr) {
+    return RiskSeverity::NONE;
+  }
+  return evidence->severity;
+}
+
+void TestSideVruGapRequiresSlowLateralDepart() {
+  ExpectTrue(SideVruGapSeverity(1.0, true, false, 0.5, false) ==
+                 RiskSeverity::WARNING,
+             "left VRU departing 1.0 m/s must not take imminent_gap");
+  ExpectTrue(SideVruGapSeverity(0.5, true, false, 0.5, false) ==
+                 RiskSeverity::IMMINENT,
+             "left VRU departing exactly 0.5 m/s still takes imminent_gap");
+  ExpectTrue(SideVruGapSeverity(-1.0, true, false, 0.5, false) ==
+                 RiskSeverity::IMMINENT,
+             "left VRU closing still takes imminent_gap");
+  ExpectTrue(SideVruGapSeverity(-1.0, false, false, 0.5, false) ==
+                 RiskSeverity::WARNING,
+             "right VRU departing 1.0 m/s must not take imminent_gap");
+  ExpectTrue(SideVruGapSeverity(1.0, true, true, 0.5, false) ==
+                 RiskSeverity::IMMINENT,
+             "side-collision TTC still upgrades while departing fast");
+  ExpectTrue(SideVruGapSeverity(1.0, true, false, 0.5, true) ==
+                 RiskSeverity::IMMINENT,
+             "static VRU ignores residual vel_y_rel on the gap arm");
+  ExpectTrue(SideVruGapSeverity(1.0, true, false, -1.0, false) ==
+                 RiskSeverity::IMMINENT,
+             "negative departing ceiling disables the gap gate");
+}
+
 void TestSideVruGapWithoutClosingSpeed() {
   for (double gap : {0.2, 0.4}) {
     auto config = MakeConfig();
@@ -352,6 +446,166 @@ void TestSideVruLonDepartingCapsWarning() {
              "VRU alongside the body is never vetoed by its speed");
   ExpectTrue(SideVruLonSeverity(-1.0, ahead_x, 2.0) == RiskSeverity::IMMINENT,
              "negative min_lon_departing_mps disables the veto");
+}
+
+RiskSeverity SideVruImmRearSeverity(double center_x) {
+  auto config = MakeConfig();
+  SideVruAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  SetEgoSpeed(&frame, 5.0);
+  auto obstacle = MakeVru(593);
+  PlaceLeftHighRisk(&obstacle);
+  obstacle.x = center_x;
+  obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
+      obstacle.width * 0.5 + 0.2;
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.vel_x_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+  if (!RunTimes(&task, &frame, 3)) {
+    return RiskSeverity::NONE;
+  }
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+  if (evidence == nullptr) {
+    return RiskSeverity::NONE;
+  }
+  return evidence->severity;
+}
+
+RiskSeverity SideVruImmRearSeverityWithLength(double center_x,
+                                              double length_m) {
+  auto config = MakeConfig();
+  SideVruAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  SetEgoSpeed(&frame, 5.0);
+  auto obstacle = MakeVru(594);
+  PlaceLeftHighRisk(&obstacle);
+  obstacle.length = length_m;
+  obstacle.x = center_x;
+  obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
+      obstacle.width * 0.5 + 0.2;
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.vel_x_rel = 0.0;
+  AddProcessed(&frame, obstacle);
+  if (!RunTimes(&task, &frame, 3)) {
+    return RiskSeverity::NONE;
+  }
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+  if (evidence == nullptr) {
+    return RiskSeverity::NONE;
+  }
+  return evidence->severity;
+}
+
+void TestSideVruBehindImmRearCapsWarning() {
+  const auto config = MakeConfig();
+  const double tractor_rear = -config.ego_geometry.ego_rear_offset_m;
+  // Fully behind tractor rear → behind_imm_rear=true → IMM gap demoted to WARNING.
+  const double behind_x = tractor_rear - 2.0;
+  ExpectTrue(SideVruImmRearSeverity(behind_x) == RiskSeverity::WARNING,
+             "VRU behind IMM tractor rear with tight gap stays WARNING");
+  // Default length 0.6: center at 0 / front → rear already past tractor rear.
+  ExpectTrue(SideVruImmRearSeverity(0.0) == RiskSeverity::IMMINENT,
+             "VRU past IMM tractor rear with tight gap upgrades");
+  ExpectTrue(
+      SideVruImmRearSeverity(config.ego_geometry.ego_front_offset_m) ==
+          RiskSeverity::IMMINENT,
+      "VRU near ego front with tight gap still upgrades");
+  // Straddle tractor rear: front already past, rear still aft → IMM.
+  const double length_m = 2.0;
+  const double straddle_x = tractor_rear + 0.3;
+  ExpectTrue(
+      SideVruImmRearSeverityWithLength(straddle_x, length_m) ==
+          RiskSeverity::IMMINENT,
+      "VRU front past IMM tractor rear upgrades even if rear is still aft");
+  // Long body: rear still aft of IMM rear, but front already past ego front
+  // → do not suppress IMM.
+  const double ego_front = config.ego_geometry.ego_front_offset_m;
+  const double span_m = (ego_front - tractor_rear) + 1.0;
+  const double past_front_x = 0.5 * (ego_front + tractor_rear);
+  ExpectTrue(
+      SideVruImmRearSeverityWithLength(past_front_x, span_m) ==
+          RiskSeverity::IMMINENT,
+      "VRU front past ego front skips behind_imm_rear suppress");
+}
+
+// Cut-out (reuse side_squeeze.cutout_*): lon overlap + ego faster + low lat
+// → gap-IMM and coll-IMM both need gap ≤ min(imminent_gap, confirm=0.30).
+void TestSideVruCutoutTightensGapImminent() {
+  auto config = MakeConfig();
+  config.classified_risk.side_vru.consecutive_frames = 1;
+  config.classified_risk.side_vru.imminent_gap_m = 0.50;
+  config.classified_risk.side_vru.imminent_ttc_coll_sec = 2.0;
+  config.classified_risk.side_squeeze.cutout_side_coll_confirm_gap_m = 0.30;
+  config.classified_risk.side_squeeze.cutout_min_rel_lon_speed_mps = 2.0;
+  config.classified_risk.side_squeeze.cutout_max_obs_lat_speed_mps = 0.4;
+  const double ego_front = config.ego_geometry.ego_front_offset_m;
+  const double obs_l = 3.0;
+
+  auto make_cutout_vru = [&](uint32_t id, double gap) {
+    auto obstacle = MakeVru(id);
+    PlaceLeftHighRisk(&obstacle);
+    obstacle.length = obs_l;
+    // rear≈4.5 < ego_front(6), front≈7.5 → lon overlap; rear past tractor.
+    obstacle.x = ego_front;
+    obstacle.is_static = true;
+    obstacle.vx = 0.0;
+    obstacle.vy = 0.0;
+    obstacle.vel_y_rel = 0.0;
+    obstacle.history_speed_mps = 0.0;
+    obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
+                                  obstacle.width * 0.5 + gap;
+    obstacle.y = obstacle.sl_coordinate.SL_l;
+    return obstacle;
+  };
+
+  {
+    SideVruAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoSpeed(&frame, 5.0);
+    AddProcessed(&frame, make_cutout_vru(595, 0.44));
+    ExpectTrue(RunTimes(&task, &frame, 1), "VRU cutout gap 0.44 execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "cutout gap 0.44 only WARN (confirm 0.30)");
+  }
+  {
+    SideVruAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoSpeed(&frame, 5.0);
+    AddProcessed(&frame, make_cutout_vru(596, 0.25));
+    ExpectTrue(RunTimes(&task, &frame, 1), "VRU cutout gap 0.25 execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+    ExpectTrue(
+        evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+        "cutout gap<=0.30 still IMM");
+  }
+  {
+    // Side coll + tight TTC, but ContourGap still above confirm → WARN.
+    SideVruAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoSpeed(&frame, 5.0);
+    auto obstacle = make_cutout_vru(597, 0.44);
+    SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 0.5);
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 1), "VRU cutout coll gap 0.44 execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+    ExpectTrue(
+        evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+        "cutout coll with gap 0.44 demotes to WARN");
+  }
+  {
+    SideVruAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoSpeed(&frame, 5.0);
+    auto obstacle = make_cutout_vru(598, 0.25);
+    SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, 0.5);
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 1), "VRU cutout coll gap 0.25 execute");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
+    ExpectTrue(
+        evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+        "cutout coll with gap<=0.30 still IMM");
+  }
 }
 
 void TestSideVruUpgradeDisabledKeepsWarning() {
@@ -651,8 +905,11 @@ void TestRearFastApproachingByGapTtc() {
              "gap TTC without collision TTC stays WARNING");
 }
 
-void TestRearFastApproachingImminentTtcStaysWarning() {
-  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+void TestRearFastApproachingImminentTtcStaysWarningWhenUpgradeOff() {
+  auto config = MakeConfig();
+  config.classified_risk.rear_fast_approaching.upgrade_enabled = false;
+  config.classified_risk.rear_fast_approaching.imminent_ttc_coll_sec = 2.0;
+  RearFastApproachingAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kLeft);
   auto obstacle = MakeVehicle(711);
@@ -669,11 +926,14 @@ void TestRearFastApproachingImminentTtcStaysWarning() {
   ExpectTrue(RunTimes(&task, &frame, 3), "rear coll imm execute");
   const auto* evidence = FindClassified(frame, RiskType::REAR_FAST_APPROACH);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "rear approach stays WARNING with imminent collision TTC");
+             "upgrade off keeps WARNING with imminent collision TTC");
 }
 
-void TestRearFastApproachingTightCollisionTtcStaysWarning() {
-  RearFastApproachingAlarmTask task(MakeInjector(MakeConfig()));
+void TestRearFastApproachingUpgradeRaisesImminent() {
+  auto config = MakeConfig();
+  config.classified_risk.rear_fast_approaching.upgrade_enabled = true;
+  config.classified_risk.rear_fast_approaching.imminent_ttc_coll_sec = 2.0;
+  RearFastApproachingAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame();
   SetLaneChange(&frame, TestLaneChangeSide::kLeft);
   auto obstacle = MakeVehicle(712);
@@ -684,14 +944,13 @@ void TestRearFastApproachingTightCollisionTtcStaysWarning() {
   obstacle.collision_info.evaluated = true;
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::REAR_LEFT;
-  // Below imminent_ttc_coll_sec (2.0); evidence still forced WARNING.
   obstacle.collision_info.ttc_sec = 1.2;
   AddProcessed(&frame, obstacle);
 
-  ExpectTrue(RunTimes(&task, &frame, 3), "rear coll tight execute");
+  ExpectTrue(RunTimes(&task, &frame, 3), "rear coll upgrade execute");
   const auto* evidence = FindClassified(frame, RiskType::REAR_FAST_APPROACH);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "rear approach stays WARNING with tight collision TTC");
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "upgrade on raises IMMINENT when collision TTC is tight");
 }
 
 void TestRearFastApproachingByTtc() {
@@ -1171,6 +1430,7 @@ void TestRearFastApproachingIgnoresRearBodyCollision() {
 void TestWrongWayVehicleLatches() {
   WrongWayVehicleAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
+  SetEgoPredictedStraight(&frame);
   auto obstacle = MakeVehicle(111);
   obstacle.region.front_driving_area = true;
   obstacle.is_static = false;
@@ -1179,6 +1439,8 @@ void TestWrongWayVehicleLatches() {
   obstacle.sl_coordinate.SL_l = 0.0;
   obstacle.sl_coordinate.SL_l_dot = 0.0;
   SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 2.0);
+  // y=0, width=2 → overlap 2.0 / 2.6 ≈ 77% ≥ 20%.
+  PlaceOncomingCurrentBox(&obstacle, 0.0);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 2), "wrong-way execute 2");
@@ -1219,70 +1481,97 @@ void TestWrongWayUpgradeDisabledKeepsWarning() {
   }
 }
 
-void TestWrongWayUpgradeSpeedBoundary() {
+void TestWrongWayImminentRequiresFrontDrivingAreaAndCoverage() {
   auto config = MakeConfig();
   config.classified_risk.wrong_way_vehicle.upgrade_enabled = true;
-  config.classified_risk.wrong_way_vehicle.upgrade_max_speed_mps = 2.0;
-  config.platoon_safety.observer_emergency_confirm_enabled = true;
-  for (double speed : {1.0, 1.41, 1.999, 2.0, 2.001, 8.0}) {
-    auto injector = MakeInjector(config);
-    WrongWayVehicleAlarmTask task(injector);
+  config.classified_risk.wrong_way_vehicle.min_imminent_overlap_ratio = 0.20;
+  config.ego_geometry.ego_half_width_m = 1.3;  // width 2.6 → 20% = 0.52 m
+
+  {
+    WrongWayVehicleAlarmTask task(MakeInjector(config));
     Frame frame = MakeFrame();
+    SetEgoPredictedStraight(&frame);
     auto obstacle = MakeVehicle(28983);
+    obstacle.tracking_times = 10;
+    obstacle.region.front_driving_area = false;
+    obstacle.heading = M_PI;
+    obstacle.vx = -8.0;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.5);
+    PlaceOncomingCurrentBox(&obstacle, 0.0);  // high coverage, still WARN
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3), "front-contact-only wrong-way");
+    const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "FRONT/FL/FR without front_driving_area stays WARNING");
+    ExpectTrue(frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
+               "front-contact-only still latches HMI");
+  }
+  {
+    WrongWayVehicleAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoPredictedStraight(&frame);
+    auto obstacle = MakeVehicle(28984);
     obstacle.tracking_times = 10;
     obstacle.region.front_driving_area = true;
     obstacle.heading = M_PI;
-    obstacle.vx = -speed;
-    obstacle.vy = 0.0;
+    obstacle.vx = -8.0;
     SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.5);
+    // y=2.0, width=2 → overlap 0.3 / 2.6 ≈ 0.115 < 0.20
+    PlaceOncomingCurrentBox(&obstacle, 2.0);
     AddProcessed(&frame, obstacle);
-    ExpectTrue(RunTimes(&task, &frame, 3), "speed-limited wrong-way execute");
-    const RiskSeverity expected = speed < 2.0 ? RiskSeverity::IMMINENT
-                                            : RiskSeverity::WARNING;
+    ExpectTrue(RunTimes(&task, &frame, 3), "low-coverage wrong-way");
     const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
-    ExpectTrue(evidence != nullptr && evidence->severity == expected,
-               "wrong-way upgrade uses strict target speed upper bound");
-    ExpectTrue(frame.safety_codriver_model().alarms.wrong_way_veh_warn.active,
-               "speed limit preserves wrong-way alarm");
-    if (evidence == nullptr) {
-      continue;
-    }
-
-    // Force observer confirmation to exercise its independent upgrade path.
-    InputSnapshot input;
-    input.chassis_snapshot.mutable_vehicle_body_info()
-        ->set_emergency_light_signal(true);
-    Frame observer_frame = MakeFrame(input);
-    AddProcessed(&observer_frame, obstacle);
-    RiskEvidence warning = *evidence;
-    warning.severity = RiskSeverity::WARNING;
-    observer_frame.mutable_safety_codriver_model()->risk_ledger.AddEvidence(
-        warning);
-    RiskAssessmentTask stage(injector);
-    GuardianOutput output;
-    ExpectTrue(stage.Execute(&observer_frame, &output),
-               "speed-limited observer confirmation execute");
-    evidence = FindClassified(observer_frame, RiskType::WRONG_WAY);
-    ExpectTrue(evidence != nullptr && evidence->severity == expected &&
-                   evidence->upgraded_by_observer_emergency == (speed < 2.0),
-               "observer confirmation respects wrong-way speed boundary");
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "overlap below 20% of ego width stays WARNING");
   }
-  auto diagonal = MakeVehicle(28984);
-  diagonal.vx = -1.6;
-  diagonal.vy = -1.2;
-  ExpectTrue(!classified_alarm::AllowsWrongWayUpgrade(
-                 &diagonal, config.classified_risk.wrong_way_vehicle),
-             "speed boundary uses vector magnitude, not longitudinal speed");
-  ExpectTrue(!classified_alarm::AllowsWrongWayUpgrade(
+  {
+    WrongWayVehicleAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    // No predicted time trajectory → coverage gate fails.
+    auto obstacle = MakeVehicle(28985);
+    obstacle.tracking_times = 10;
+    obstacle.region.front_driving_area = true;
+    obstacle.heading = M_PI;
+    obstacle.vx = -8.0;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.5);
+    PlaceOncomingCurrentBox(&obstacle, 0.0);
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3), "missing ego traj wrong-way");
+    const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+               "missing ego predicted traj stays WARNING");
+  }
+  {
+    WrongWayVehicleAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    SetEgoPredictedStraight(&frame);
+    auto obstacle = MakeVehicle(28986);
+    obstacle.tracking_times = 10;
+    obstacle.region.front_driving_area = true;
+    obstacle.heading = M_PI;
+    obstacle.vx = -8.0;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.5);
+    // y=1.78, width=2 → overlap 0.52 / 2.6 = 0.20 exactly
+    PlaceOncomingCurrentBox(&obstacle, 1.78);
+    AddProcessed(&frame, obstacle);
+    ExpectTrue(RunTimes(&task, &frame, 3), "coverage-ok wrong-way");
+    const auto* evidence = FindClassified(frame, RiskType::WRONG_WAY);
+    ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+               "front_driving_area + coverage>=20% + Grade can IMM");
+  }
+  ExpectTrue(classified_alarm::AllowsWrongWayUpgrade(
                  nullptr, config.classified_risk.wrong_way_vehicle),
-             "missing target cannot bypass configured speed limit");
+             "AllowsWrongWayUpgrade only checks upgrade_enabled");
 }
 
 void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
   for (bool upgrade_enabled : {false, true}) {
     SafetyGuardianConfig config;
     config.classified_risk.wrong_way_vehicle.upgrade_enabled = upgrade_enabled;
+    config.classified_risk.front_vru_collision.upgrade_enabled = upgrade_enabled;
     config.classified_risk.side_vru.upgrade_enabled = upgrade_enabled;
+    config.classified_risk.rear_fast_approaching.upgrade_enabled =
+        upgrade_enabled;
     config.planning_monitor.road_departure_upgrade_enabled = upgrade_enabled;
     config.planning_monitor.sway_upgrade_enabled = upgrade_enabled;
     config.platoon_safety.observer_emergency_confirm_enabled = true;
@@ -1292,13 +1581,14 @@ void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
         ->set_emergency_light_signal(true);
     Frame frame = MakeFrame(input);
     auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
-    for (RiskType type : {RiskType::WRONG_WAY, RiskType::EGO_ROAD_DEPARTURE,
-                          RiskType::EGO_SWAY, RiskType::FRONT_VEHICLE,
-                          RiskType::SIDE_VRU}) {
+    for (RiskType type :
+         {RiskType::WRONG_WAY, RiskType::EGO_ROAD_DEPARTURE, RiskType::EGO_SWAY,
+          RiskType::FRONT_VEHICLE, RiskType::FRONT_VRU, RiskType::SIDE_VRU,
+          RiskType::REAR_FAST_APPROACH}) {
       RiskEvidence evidence;
       evidence.type = type;
       evidence.severity = RiskSeverity::WARNING;
-      if (type == RiskType::SIDE_VRU) {
+      if (type == RiskType::SIDE_VRU || type == RiskType::REAR_FAST_APPROACH) {
         evidence.suggested_action.lateral_not_action =
             LateralNotAction::NOT_LEFT;
       }
@@ -1326,9 +1616,20 @@ void TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation() {
                    side_vru->suggested_action.lateral_not_action ==
                        LateralNotAction::NOT_LEFT,
                "observer confirmation respects the side vru upgrade switch");
+    const auto* rear_fast = FindClassified(frame, RiskType::REAR_FAST_APPROACH);
+    ExpectTrue(rear_fast != nullptr && rear_fast->severity == expected &&
+                   rear_fast->upgraded_by_observer_emergency ==
+                       upgrade_enabled &&
+                   rear_fast->suggested_action.lateral_not_action ==
+                       LateralNotAction::NOT_LEFT,
+               "observer confirmation respects the rear-fast upgrade switch");
+    const auto* front_vru = FindClassified(frame, RiskType::FRONT_VRU);
+    ExpectTrue(front_vru != nullptr && front_vru->severity == expected &&
+                   front_vru->upgraded_by_observer_emergency == upgrade_enabled,
+               "observer confirmation respects the front vru upgrade switch");
     const auto* front = FindClassified(frame, RiskType::FRONT_VEHICLE);
     ExpectTrue(front != nullptr && front->severity == RiskSeverity::IMMINENT,
-               "wrong-way upgrade switch leaves other risk upgrades available");
+               "front-vru upgrade switch leaves other risk upgrades available");
   }
 }
 
@@ -1374,6 +1675,39 @@ void TestObserverConfirmViaLeadSafeStopReqOrHazard() {
                    front->upgraded_by_observer_emergency,
                "emergency_light alone still upgrades WARNING");
   }
+}
+
+void TestObserverRearContactBlocksUpgrade() {
+  SafetyGuardianConfig config;
+  config.platoon_safety.observer_emergency_confirm_enabled = true;
+  RiskAssessmentTask task(MakeInjector(config));
+  InputSnapshot input;
+  input.chassis_snapshot.mutable_vehicle_body_info()
+      ->set_emergency_light_signal(true);
+  Frame frame = MakeFrame(input);
+  WorldModelObstacle obstacle;
+  obstacle.id = 1;
+  obstacle.x = 5.0;
+  SetBodyCollision(&obstacle, CollisionContactRegion::REAR, /*ttc_sec=*/1.0);
+  AddProcessedRaw(&frame, obstacle);
+
+  auto* ledger = &frame.mutable_safety_codriver_model()->risk_ledger;
+  RiskEvidence evidence;
+  evidence.type = RiskType::FRONT_VEHICLE;
+  evidence.severity = RiskSeverity::WARNING;
+  ObstacleCollisionDetails details;
+  details.obstacle_id = 1;
+  details.target_id = "1";
+  details.direction = RiskDirection::FRONT;
+  evidence.details = details;
+  ledger->AddEvidence(evidence);
+
+  GuardianOutput output;
+  ExpectTrue(task.Execute(&frame, &output), "rear-contact observer execute");
+  const auto* front = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(front != nullptr && front->severity == RiskSeverity::WARNING &&
+                 !front->upgraded_by_observer_emergency,
+             "rear-contact FRONT WARNING does not upgrade via observer");
 }
 
 void TestWrongWaySameDirectionIgnored() {
@@ -1464,19 +1798,19 @@ void TestSideVruRearLeftCollisionWithHighRisk() {
   SetEgoSpeed(&frame, 5.0);
   auto obstacle = MakeVru(122);
   PlaceLeftHighRisk(&obstacle);
-  // Below imminent_ttc_coll (2.0).
+  // Below imminent_ttc_coll (2.0), but REAR_LEFT is not a side contact.
   SetBodyCollision(&obstacle, CollisionContactRegion::REAR_LEFT, 1.8);
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "side vru rear-left execute");
   ExpectTrue(frame.safety_codriver_model().alarms.side_vru_warn.active,
-             "REAR_LEFT body collision with high-risk should latch");
+             "high-risk should latch even without side-contact IMM");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::WARNING,
-             "ttc_coll=1.8 rear-left contact stays WARNING");
+             "REAR_LEFT is not a side contact; tight TTC must not raise IMM");
   ExpectTrue(frame.safety_codriver_model().alarms.left_warn.active,
-             "REAR_LEFT with left high-risk lights left_warn");
+             "left high-risk lights left_warn");
 }
 
 void TestSideVruIgnoresWideAreaOnly() {
@@ -1699,23 +2033,34 @@ void TestWrongWayStaticWithInterceptStillLatches() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main(int argc, char** argv) {
+static int RunLegacyMain(int argc, char** argv) {
   if (argc > 1 && std::string(argv[1]) == "--wrong-way-direction-only") {
     deepway::safety_guardian::TestWrongWayFrontContactUsesForwardRiskDirection();
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
   }
   if (argc > 1 && std::string(argv[1]) == "--wrong-way-speed-only") {
-    deepway::safety_guardian::TestWrongWayUpgradeSpeedBoundary();
+    deepway::safety_guardian::TestWrongWayImminentRequiresFrontDrivingAreaAndCoverage();
     deepway::safety_guardian::TestWrongWayUpgradeDisabledKeepsWarning();
     deepway::safety_guardian::TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation();
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
   }
   if (argc > 1 && std::string(argv[1]) == "--gap-only") {
     deepway::safety_guardian::TestSideVruGapWithoutClosingSpeed();
+    deepway::safety_guardian::TestSideVruGapRequiresSlowLateralDepart();
+    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
+  }
+  if (argc > 1 && std::string(argv[1]) == "--side-vru-imm-rear-only") {
+    deepway::safety_guardian::TestSideVruBehindImmRearCapsWarning();
+    deepway::safety_guardian::TestSideVruLonDepartingCapsWarning();
+    deepway::safety_guardian::TestSideVruGapWithoutClosingSpeed();
+    deepway::safety_guardian::TestSideVruCutoutTightensGapImminent();
     return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
   }
   deepway::safety_guardian::TestSideVruGapWithoutClosingSpeed();
+  deepway::safety_guardian::TestSideVruGapRequiresSlowLateralDepart();
   deepway::safety_guardian::TestSideVruLonDepartingCapsWarning();
+  deepway::safety_guardian::TestSideVruBehindImmRearCapsWarning();
+  deepway::safety_guardian::TestSideVruCutoutTightensGapImminent();
   deepway::safety_guardian::TestSideVruUpgradeDisabledKeepsWarning();
   deepway::safety_guardian::TestSideVruLatches();
   deepway::safety_guardian::TestSideVruIgnoresVehicle();
@@ -1728,8 +2073,8 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestRearFastApproachingStoppedEgoIgnored();
   deepway::safety_guardian::TestRearFastApproachingDropsRadarOnlyOrUnsetFusion();
   deepway::safety_guardian::TestRearFastApproachingByGapTtc();
-  deepway::safety_guardian::TestRearFastApproachingImminentTtcStaysWarning();
-  deepway::safety_guardian::TestRearFastApproachingTightCollisionTtcStaysWarning();
+  deepway::safety_guardian::TestRearFastApproachingImminentTtcStaysWarningWhenUpgradeOff();
+  deepway::safety_guardian::TestRearFastApproachingUpgradeRaisesImminent();
   deepway::safety_guardian::TestRearFastApproachingByTtc();
   deepway::safety_guardian::TestRearApproachGapUsesRearBumperToFront();
   deepway::safety_guardian::TestRearFastApproachingPathSideWithoutStatusLatches();
@@ -1756,9 +2101,10 @@ int main(int argc, char** argv) {
   deepway::safety_guardian::TestRearFastApproachingIgnoresRearBodyCollision();
   deepway::safety_guardian::TestWrongWayVehicleLatches();
   deepway::safety_guardian::TestWrongWayUpgradeDisabledKeepsWarning();
-  deepway::safety_guardian::TestWrongWayUpgradeSpeedBoundary();
+  deepway::safety_guardian::TestWrongWayImminentRequiresFrontDrivingAreaAndCoverage();
   deepway::safety_guardian::TestWrongWayUpgradeSwitchAlsoGatesObserverConfirmation();
   deepway::safety_guardian::TestObserverConfirmViaLeadSafeStopReqOrHazard();
+  deepway::safety_guardian::TestObserverRearContactBlocksUpgrade();
   deepway::safety_guardian::TestWrongWaySameDirectionIgnored();
   deepway::safety_guardian::TestWrongWaySlowIgnored();
   deepway::safety_guardian::TestRearCollisionTtcWithoutRearArea();
@@ -1781,3 +2127,43 @@ int main(int argc, char** argv) {
   std::cout << "remaining classified alarm tests passed." << std::endl;
   return 0;
 }
+
+TEST(remaining_classified_alarm_task_unit_test, Default) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char* args[] = {arg0, nullptr};
+  EXPECT_EQ(RunLegacyMain(1, args), 0);
+}
+
+TEST(remaining_classified_alarm_task_unit_test, ModeWrongWayDirectionOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--wrong-way-direction-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(remaining_classified_alarm_task_unit_test, ModeWrongWaySpeedOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--wrong-way-speed-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(remaining_classified_alarm_task_unit_test, ModeGapOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--gap-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+
+TEST(remaining_classified_alarm_task_unit_test, ModeSideVruImmRearOnly) {
+  deepway::safety_guardian::g_failures = 0;
+  char arg0[] = "legacy_test";
+  char arg1[] = "--side-vru-imm-rear-only";
+  char* args[] = {arg0, arg1, nullptr};
+  EXPECT_EQ(RunLegacyMain(2, args), 0);
+}
+

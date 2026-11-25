@@ -95,6 +95,13 @@ bool Planning::Process(const LocalView& local_view,
     return false;
   }
 
+  // Ego HMI towing decides whether a trailer is attached (L4-46255)
+  if (local_view_.lead_vehicles != nullptr &&
+      local_view_.lead_vehicles->has_vehicle_config() &&
+      local_view_.lead_vehicles->vehicle_config().has_towing()) {
+    pnc::TruckStateProvider::SetHmiTowing(
+        local_view_.lead_vehicles->vehicle_config().towing());
+  }
   bool status = pnc::TruckStateProvider::Update(
       *(local_view_.localization), *(local_view_.chassis_info),
       *(local_view_.trailer_detection));
@@ -208,6 +215,7 @@ bool Planning::Process(const LocalView& local_view,
   } else {
     GenerateFallbackTrajectory(ptr_trajectory_pb);
   }
+  HoldSteerWhenStopped(ptr_trajectory_pb);
   FillBrakePrefill(ptr_trajectory_pb);
   // 本帧错误码收齐后再判断恢复，每个出口都要调
   AlarmReporter::Instance()->ReportResolved(Alarm::Instance()->error_codes());
@@ -1179,6 +1187,31 @@ void Planning::HoldStillWhenEpbApply(ADCTrajectory* const ptr_trajectory_pb) {
   internal_->set_publishable_trajectory(
       PublishableTrajectory(*ptr_trajectory_pb));
   AINFO << "EPB apply, hold still trajectory, s: " << hold_point.s();
+}
+
+// Stay-stopped plans keep the wheels where they are; recentering here makes
+// the restart of a tight turn infeasible (L4-46436)
+void Planning::HoldSteerWhenStopped(ADCTrajectory* const ptr_trajectory_pb) {
+  constexpr double kStoppedPlanSpeed = 0.1;
+  if (ptr_trajectory_pb->trajectory_point_size() == 0 ||
+      local_view_.chassis_info->vehicle_speed_info().speed() >=
+          pnc::TruckConfigProvider::GetConfig()
+              .tractor_config()
+              .max_abs_speed_when_stopped()) {
+    return;
+  }
+  for (const auto& p : ptr_trajectory_pb->trajectory_point()) {
+    if (std::fabs(p.v()) >= kStoppedPlanSpeed) {
+      return;
+    }
+  }
+  const double kappa =
+      TrajectoryStitcher::SteerKappa(pnc::TruckStateProvider::steering_angle());
+  for (auto& p : *ptr_trajectory_pb->mutable_trajectory_point()) {
+    p.mutable_path_point()->set_kappa(kappa);
+    p.mutable_path_point()->set_dkappa(0.0);
+  }
+  ADEBUG << "Stopped, hold steer kappa: " << kappa;
 }
 
 void Planning::FillPlatooningStatus(ADCTrajectory* const ptr_trajectory_pb) {

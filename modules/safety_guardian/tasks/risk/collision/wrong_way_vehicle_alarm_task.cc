@@ -5,6 +5,7 @@
 #include "tasks/risk/collision/wrong_way_vehicle_alarm_task.h"
 
 #include <cmath>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -163,14 +164,19 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
 
   WrongWayVehicleAlarmConfig config;
   double ego_front_offset_m = 6.521;
+  double ego_half_width_m = 1.3;
   const std::vector<double>* safety_dist_speed_kph = nullptr;
   const std::vector<double>* safety_dist_m = nullptr;
   double decel_gain = 1.0;
   double response_time_sec = kLonBrakeResponseTimeSec;
+  bool allow_non_primary_imminent_control = false;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.wrong_way_vehicle;
+    allow_non_primary_imminent_control =
+        root.classified_risk.allow_non_primary_imminent_control;
     ego_front_offset_m = root.ego_geometry.ego_front_offset_m;
+    ego_half_width_m = root.ego_geometry.ego_half_width_m;
     safety_dist_speed_kph = &root.lon_brake.safety_dist_speed_kph;
     safety_dist_m = &root.lon_brake.safety_dist_m;
     decel_gain = root.lon_brake.decel_gain;
@@ -285,13 +291,25 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
            << " hit=" << classified_alarm::Yn(hit);
     if (hit) {
       raw_hit = true;
-      const RiskSeverity severity =
-          classified_alarm::AllowsWrongWayUpgrade(&obstacle, config)
-              ? classified_alarm::CapObstacleEvidenceSeverity(
-                    classified_alarm::GradeTtcAndDecelProximity(
-                        obstacle, ego, ego_front_offset_m, grade_params),
-                    &obstacle)
-              : RiskSeverity::WARNING;
+      RiskSeverity severity = RiskSeverity::WARNING;
+      const auto& ego_traj = frame->ego_model().PredictedTrajectory();
+      if (classified_alarm::AllowsWrongWayImminent(
+              obstacle, ego_traj, ego_half_width_m, config)) {
+        severity = classified_alarm::GradeTtcAndDecelProximity(
+            obstacle, ego, ego_front_offset_m, grade_params);
+      } else {
+        double ov_m = std::numeric_limits<double>::quiet_NaN();
+        double ov_ratio = std::numeric_limits<double>::quiet_NaN();
+        const bool cov_ok = classified_alarm::ComputeWrongWayCurrentCoverageRatio(
+            obstacle, ego_traj, ego_half_width_m, &ov_m, &ov_ratio);
+        ADEBUG << "wrong-way imm capped id=" << obstacle.id
+               << " upgrade=" << classified_alarm::Yn(config.upgrade_enabled)
+               << " fd="
+               << classified_alarm::Yn(obstacle.region.front_driving_area)
+               << " cov_ok=" << classified_alarm::Yn(cov_ok)
+               << " ov_m=" << ov_m << " ov_ratio=" << ov_ratio << "/"
+               << config.min_imminent_overlap_ratio;
+      }
       const bool confirmed =
           confirmation_.Observe(obstacle.id, required_frames);
       if (confirmed && classified_alarm::BetterCollisionCandidate(
@@ -324,7 +342,8 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         direction, false, false, true, hit_obstacle, &ego,
         classified_alarm::OptionalRequiredEgoDecel(
             *hit_obstacle, ego, ego_front_offset_m, &grade_params),
-        ego_front_offset_m, &grade_params);
+        ego_front_offset_m, &grade_params,
+        allow_non_primary_imminent_control);
   }
 
   {

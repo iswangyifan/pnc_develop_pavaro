@@ -20,6 +20,7 @@
 #include "tasks/risk/collision/rear_fast_approaching_alarm_task.h"
 #include "tasks/risk/collision/side_squeeze_alarm_task.h"
 #include "tasks/risk/collision/wrong_way_vehicle_alarm_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -319,7 +320,7 @@ void TestTtcAndDecelRaisesImminent() {
              "FRONT collision fills finite d_rss_m");
 }
 
-void TestNonPrimaryDebugObstacleCapsFrontImminent() {
+void TestNonPrimaryDebugObstacleFrontCappedToWarning() {
   for (const uint32_t debug_flag : {0u, 2u}) {
     FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
     Frame frame = MakeFrame();
@@ -343,11 +344,48 @@ void TestNonPrimaryDebugObstacleCapsFrontImminent() {
         FindClassified(frame, RiskType::FRONT_VEHICLE);
     ExpectTrue(evidence != nullptr &&
                    evidence->severity == RiskSeverity::WARNING,
-               "is_debug_obstacle 0/2 cannot enter front IMMINENT");
+               "is_debug_obstacle 0/2 capped to WARNING by default");
+    const auto* collision =
+        evidence != nullptr
+            ? std::get_if<ObstacleCollisionDetails>(&evidence->details)
+            : nullptr;
+    ExpectTrue(collision != nullptr && collision->capped &&
+                   collision->cap_reason == "non_primary",
+               "is_debug 0/2 stamps collision capped=non_primary");
   }
 }
 
-void TestOccOnlyFusionCapsFrontImminent() {
+void TestNonPrimaryDebugObstacleKeepsFrontGradeWhenAllowed() {
+  for (const uint32_t debug_flag : {0u, 2u}) {
+    auto config = MakeConfig();
+    config.classified_risk.allow_non_primary_imminent_control = true;
+    FrontVehicleCollisionAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    auto obstacle = MakeVehicle(310 + debug_flag);
+    obstacle.region.front_driving_area = true;
+    obstacle.is_static = true;
+    obstacle.ttc_sec = 25.0;
+    obstacle.sl_coordinate.SL_s = 20.0;
+    obstacle.sl_coordinate.SL_l = 0.0;
+    obstacle.sl_coordinate.SL_l_dot = 0.0;
+    obstacle.vel_x_rel = -18.0;
+    obstacle.vx = 0.0;
+    obstacle.vy = 0.0;
+    obstacle.is_debug_obstacle = debug_flag;
+    SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.2);
+    AddProcessedRaw(&frame, obstacle);
+
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "non-primary debug front execute with switch");
+    const auto* evidence =
+        FindClassified(frame, RiskType::FRONT_VEHICLE);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::IMMINENT,
+               "switch allows is_debug 0/2 Grade IMMINENT");
+  }
+}
+
+void TestOccOnlyFusionFrontCappedToWarning() {
   FrontVehicleCollisionAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(308);
@@ -367,7 +405,40 @@ void TestOccOnlyFusionCapsFrontImminent() {
   ExpectTrue(RunTimes(&task, &frame, 3), "occ-only fusion front execute");
   const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "fusion_state==8 cannot enter front IMMINENT even if debug==1");
+             "fusion_state==8 capped to WARNING by default");
+  const auto* collision =
+      evidence != nullptr
+          ? std::get_if<ObstacleCollisionDetails>(&evidence->details)
+          : nullptr;
+  ExpectTrue(collision != nullptr && collision->capped &&
+                 collision->cap_reason == "non_primary",
+             "fusion_state==8 stamps collision capped=non_primary");
+}
+
+void TestOccOnlyFusionKeepsFrontGradeWhenAllowed() {
+  auto config = MakeConfig();
+  config.classified_risk.allow_non_primary_imminent_control = true;
+  FrontVehicleCollisionAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  auto obstacle = MakeVehicle(309);
+  obstacle.region.front_driving_area = true;
+  obstacle.is_static = true;
+  obstacle.ttc_sec = 25.0;
+  obstacle.sl_coordinate.SL_s = 20.0;
+  obstacle.sl_coordinate.SL_l = 0.0;
+  obstacle.sl_coordinate.SL_l_dot = 0.0;
+  obstacle.vel_x_rel = -18.0;
+  obstacle.vx = 0.0;
+  obstacle.vy = 0.0;
+  obstacle.fusion_state = 8;
+  SetBodyCollision(&obstacle, CollisionContactRegion::FRONT, 1.2);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3),
+             "occ-only fusion front execute with switch");
+  const auto* evidence = FindClassified(frame, RiskType::FRONT_VEHICLE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "switch allows fusion_state==8 Grade IMMINENT");
 }
 
 void TestHardBrakeNeedsProximityGate() {
@@ -2194,86 +2265,417 @@ void TestCurvePathLeadGateUsesPathSNotHeading() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main(int argc, char** argv) {
+TEST(front_vehicle_collision_alarm_task_unit_test, TestLeadBoundSwitchControlsAllForwardEntries) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestLeadBoundSwitchControlsAllForwardEntries();
-  deepway::safety_guardian::TestPastLeadDecelThresholdSelection();
-  deepway::safety_guardian::TestPastLeadDecelUpgradePreservesOtherBranches();
-  if (argc > 1 && std::string(argv[1]) == "--lead-bound-only") {
-    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
-  }
-  deepway::safety_guardian::TestFrame479RequiredDecelWithoutCollision();
-  deepway::safety_guardian::TestCrossingRequiredDecelWithoutCollision();
-  deepway::safety_guardian::TestCrossingRequiredDecelNeedsWarningTtc();
-  deepway::safety_guardian::TestCrossingRequiredDecelPredictedLateralOverlap();
-  deepway::safety_guardian::TestFrame481RequiredDecelWithLead();
-  deepway::safety_guardian::TestTwoHitEvidenceActsImmediately();
-  deepway::safety_guardian::TestForwardLevelsSharePredicates();
-  deepway::safety_guardian::TestNonUrgentGapUsesOrdinaryConfirmation();
-  deepway::safety_guardian::TestEscalationChoosesQualifiedWorstTarget();
-  deepway::safety_guardian::TestEscalationPerTargetConfirmation();
-  deepway::safety_guardian::TestYawRateImminentNeedsTwoConsecutiveFrames();
-  deepway::safety_guardian::TestConfirmationTimeDiscontinuityAndMissingTarget();
-  deepway::safety_guardian::TestNearGapRequiresLateralRisk();
-  deepway::safety_guardian::
-      TestZeroTtcUsesImminentThreshold();
-  deepway::safety_guardian::TestVruCollisionBeyondDistanceAndOncomingTtc();
-  deepway::safety_guardian::TestOncomingMotionRoutesToWarningOnlyWrongWay();
-  deepway::safety_guardian::TestStoppedOppositeHeadingVehicleRemainsFrontRisk();
-  deepway::safety_guardian::TestRearChoosesWorstCollisionTarget();
-  deepway::safety_guardian::TestDrivingTtcLatchesAfterThreeFrames();
-  deepway::safety_guardian::TestSkipsWhenEgoSpeedNotAboveMin();
-  deepway::safety_guardian::TestCrossingSoftTtcDoesNotAlarm();
-  deepway::safety_guardian::TestCrossingSoftTtcEvenWithLatArrivalDoesNotAlarm();
-  deepway::safety_guardian::TestCrossingCollisionTtcLatches();
-  deepway::safety_guardian::TestCollisionTtcJustAboveImminentStaysWarning();
-  deepway::safety_guardian::TestTtcAndDecelRaisesImminent();
-  deepway::safety_guardian::TestNonPrimaryDebugObstacleCapsFrontImminent();
-  deepway::safety_guardian::TestOccOnlyFusionCapsFrontImminent();
-  deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
-  deepway::safety_guardian::TestHardBrakeWithDistanceGate();
-  deepway::safety_guardian::TestHardBrakeNeedsClosing();
-  deepway::safety_guardian::TestCrossingIgnoresHardBrake();
-  deepway::safety_guardian::TestNonVehicleIgnored();
-  deepway::safety_guardian::TestMissedFrameResetsCount();
-  deepway::safety_guardian::TestCollisionTtcPreferredOverGapTtc();
-  deepway::safety_guardian::TestFrontCollisionWithoutRegion();
-  deepway::safety_guardian::TestRearOriginFrontContactDoesNotPullIntoCorridor();
-  deepway::safety_guardian::TestSideOriginFrontContactDoesNotPullIntoCorridor();
-  deepway::safety_guardian::TestCrossingOriginFrontContactWithOverlapTtcFires();
-  deepway::safety_guardian::TestSideOriginStillFiresWhenAlreadyInCorridor();
-  deepway::safety_guardian::TestFrontContactStillFiresWhenAlreadyInCorridor();
-  deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
-  deepway::safety_guardian::TestLateralCollisionDoesNotTriggerFront();
-  deepway::safety_guardian::TestLateralCollisionInCrossingAreaStillFires();
-  deepway::safety_guardian::TestParallelHeadingInCrossingAreaDoesNotFire();
-  deepway::safety_guardian::TestCrossingCollisionPastLeadAtTtcDoesNotAlarm();
-  deepway::safety_guardian::TestCrossingCollisionWithinLeadStillFires();
-  deepway::safety_guardian::
-      TestCrossingCollisionPastCurrentRearButBeforeTtcRearStillFires();
-  deepway::safety_guardian::
-      TestCrossingCollisionPastCurrentRearNoSpeedDoesNotAlarm();
-  deepway::safety_guardian::TestCorridorCollisionPastLeadDoesNotAlarm();
-  deepway::safety_guardian::TestCorridorCollisionWithinLeadStillFires();
-  deepway::safety_guardian::TestCorridorGapInsideSafetyDistFiresWithLead();
-  deepway::safety_guardian::TestAlreadyOverlappingFrontCollision();
-  deepway::safety_guardian::TestMovingCorridorWithoutCollisionTtcDoesNotAlarm();
-  deepway::safety_guardian::TestStaticCorridorSoftTtcDoesNotLatch();
-  deepway::safety_guardian::TestMovingHardBrakeWithoutInterceptDoesNotAlarm();
-  deepway::safety_guardian::
-      TestCorridorFixedNearGapWithoutOverlapDoesNotLatch();
-  deepway::safety_guardian::TestCorridorCloseLongitudinalLatchesImminent();
-  deepway::safety_guardian::TestBumperGapAtSafetyDistDoesNotLatch();
-  deepway::safety_guardian::TestCrossingGapWithoutCollisionDoesNotLatch();
-  deepway::safety_guardian::
-      TestBumperGapInsideSafetyDistWithoutCorridorDoesNotLatch();
-  deepway::safety_guardian::TestCurvePathLeadGateUsesPathSNotHeading();
-  deepway::safety_guardian::TestCurrentLateralOverlapUsesCollisionBuffers();
-  deepway::safety_guardian::TestSideTargetGapAndDecelUpgradeWaitTtc();
-  deepway::safety_guardian::
-      TestYawRateTrajectoryCollisionUpgradesOnlyWithinHorizon();
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "front vehicle collision alarm tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestPastLeadDecelThresholdSelection) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPastLeadDecelThresholdSelection();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestPastLeadDecelUpgradePreservesOtherBranches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPastLeadDecelUpgradePreservesOtherBranches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestFrame479RequiredDecelWithoutCollision) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrame479RequiredDecelWithoutCollision();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingRequiredDecelWithoutCollision) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingRequiredDecelWithoutCollision();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingRequiredDecelNeedsWarningTtc) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingRequiredDecelNeedsWarningTtc();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingRequiredDecelPredictedLateralOverlap) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingRequiredDecelPredictedLateralOverlap();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestFrame481RequiredDecelWithLead) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrame481RequiredDecelWithLead();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestTwoHitEvidenceActsImmediately) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTwoHitEvidenceActsImmediately();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestForwardLevelsSharePredicates) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestForwardLevelsSharePredicates();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestNonUrgentGapUsesOrdinaryConfirmation) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNonUrgentGapUsesOrdinaryConfirmation();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestEscalationChoosesQualifiedWorstTarget) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestEscalationChoosesQualifiedWorstTarget();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestEscalationPerTargetConfirmation) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestEscalationPerTargetConfirmation();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestYawRateImminentNeedsTwoConsecutiveFrames) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestYawRateImminentNeedsTwoConsecutiveFrames();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestConfirmationTimeDiscontinuityAndMissingTarget) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestConfirmationTimeDiscontinuityAndMissingTarget();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestNearGapRequiresLateralRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNearGapRequiresLateralRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestZeroTtcUsesImminentThreshold) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestZeroTtcUsesImminentThreshold();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestVruCollisionBeyondDistanceAndOncomingTtc) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestVruCollisionBeyondDistanceAndOncomingTtc();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestOncomingMotionRoutesToWarningOnlyWrongWay) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingMotionRoutesToWarningOnlyWrongWay();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestStoppedOppositeHeadingVehicleRemainsFrontRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStoppedOppositeHeadingVehicleRemainsFrontRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestRearChoosesWorstCollisionTarget) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRearChoosesWorstCollisionTarget();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestDrivingTtcLatchesAfterThreeFrames) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDrivingTtcLatchesAfterThreeFrames();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestSkipsWhenEgoSpeedNotAboveMin) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSkipsWhenEgoSpeedNotAboveMin();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingSoftTtcDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingSoftTtcDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingSoftTtcEvenWithLatArrivalDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingSoftTtcEvenWithLatArrivalDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingCollisionTtcLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingCollisionTtcLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCollisionTtcJustAboveImminentStaysWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCollisionTtcJustAboveImminentStaysWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestTtcAndDecelRaisesImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTtcAndDecelRaisesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestNonPrimaryDebugObstacleFrontCappedToWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleFrontCappedToWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestNonPrimaryDebugObstacleKeepsFrontGradeWhenAllowed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleKeepsFrontGradeWhenAllowed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestOccOnlyFusionFrontCappedToWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccOnlyFusionFrontCappedToWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestOccOnlyFusionKeepsFrontGradeWhenAllowed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccOnlyFusionKeepsFrontGradeWhenAllowed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestHardBrakeNeedsProximityGate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHardBrakeNeedsProximityGate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestHardBrakeWithDistanceGate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHardBrakeWithDistanceGate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestHardBrakeNeedsClosing) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHardBrakeNeedsClosing();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingIgnoresHardBrake) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingIgnoresHardBrake();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestNonVehicleIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNonVehicleIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestMissedFrameResetsCount) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestMissedFrameResetsCount();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCollisionTtcPreferredOverGapTtc) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCollisionTtcPreferredOverGapTtc();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestFrontCollisionWithoutRegion) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontCollisionWithoutRegion();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestRearOriginFrontContactDoesNotPullIntoCorridor) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRearOriginFrontContactDoesNotPullIntoCorridor();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestSideOriginFrontContactDoesNotPullIntoCorridor) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideOriginFrontContactDoesNotPullIntoCorridor();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingOriginFrontContactWithOverlapTtcFires) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingOriginFrontContactWithOverlapTtcFires();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestSideOriginStillFiresWhenAlreadyInCorridor) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideOriginStillFiresWhenAlreadyInCorridor();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestFrontContactStillFiresWhenAlreadyInCorridor) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontContactStillFiresWhenAlreadyInCorridor();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestRearCollisionDoesNotTriggerFront) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRearCollisionDoesNotTriggerFront();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestLateralCollisionDoesNotTriggerFront) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLateralCollisionDoesNotTriggerFront();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestLateralCollisionInCrossingAreaStillFires) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLateralCollisionInCrossingAreaStillFires();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestParallelHeadingInCrossingAreaDoesNotFire) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestParallelHeadingInCrossingAreaDoesNotFire();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingCollisionPastLeadAtTtcDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingCollisionPastLeadAtTtcDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingCollisionWithinLeadStillFires) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingCollisionWithinLeadStillFires();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingCollisionPastCurrentRearButBeforeTtcRearStillFires) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingCollisionPastCurrentRearButBeforeTtcRearStillFires();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingCollisionPastCurrentRearNoSpeedDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingCollisionPastCurrentRearNoSpeedDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCorridorCollisionPastLeadDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCorridorCollisionPastLeadDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCorridorCollisionWithinLeadStillFires) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCorridorCollisionWithinLeadStillFires();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCorridorGapInsideSafetyDistFiresWithLead) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCorridorGapInsideSafetyDistFiresWithLead();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestAlreadyOverlappingFrontCollision) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAlreadyOverlappingFrontCollision();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestMovingCorridorWithoutCollisionTtcDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestMovingCorridorWithoutCollisionTtcDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestStaticCorridorSoftTtcDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStaticCorridorSoftTtcDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestMovingHardBrakeWithoutInterceptDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestMovingHardBrakeWithoutInterceptDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCorridorFixedNearGapWithoutOverlapDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCorridorFixedNearGapWithoutOverlapDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCorridorCloseLongitudinalLatchesImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCorridorCloseLongitudinalLatchesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestBumperGapAtSafetyDistDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBumperGapAtSafetyDistDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCrossingGapWithoutCollisionDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingGapWithoutCollisionDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestBumperGapInsideSafetyDistWithoutCorridorDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBumperGapInsideSafetyDistWithoutCorridorDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCurvePathLeadGateUsesPathSNotHeading) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCurvePathLeadGateUsesPathSNotHeading();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestCurrentLateralOverlapUsesCollisionBuffers) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCurrentLateralOverlapUsesCollisionBuffers();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestSideTargetGapAndDecelUpgradeWaitTtc) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideTargetGapAndDecelUpgradeWaitTtc();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_vehicle_collision_alarm_task_unit_test, TestYawRateTrajectoryCollisionUpgradesOnlyWithinHorizon) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestYawRateTrajectoryCollisionUpgradesOnlyWithinHorizon();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

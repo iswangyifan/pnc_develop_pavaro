@@ -12,6 +12,7 @@
 #include "common/world/risk_triggered_frenet_fit.h"
 #include "tasks/builders/processing/prediction_obstacle_process_task.h"
 #include "tasks/risk/collision/prediction_obstacle_collision_task.h"
+#include "gtest/gtest.h"
 
 namespace sg = deepway::safety_guardian;
 namespace {
@@ -250,7 +251,7 @@ void TestQualityAndResetGatesRemain() {
 }
 }  // namespace
 
-int main() {
+static int RunLegacyMain() {
   TestRequestLifecycle();
   TestCollisionFeedbackPipeline();
   TestQualityAndResetGatesRemain();
@@ -258,3 +259,9 @@ int main() {
   std::cout << "risk-triggered Frenet fit tests passed\n";
   return 0;
 }
+
+TEST(risk_triggered_frenet_fit_unit_test, RunAll) {
+  failures = 0;
+  EXPECT_EQ(RunLegacyMain(), 0);
+}
+

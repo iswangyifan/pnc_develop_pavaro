@@ -17,6 +17,7 @@
 #include "common/world/ego_region_map.h"
 #include "common/world/world_model.h"
 #include "tasks/builders/prediction_obstacle_enrichment.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -1071,57 +1072,213 @@ void TestFrontGapFrame476() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main(int argc, char** argv) {
+TEST(prediction_obstacle_enrichment_unit_test, TestFrontGapProjectsAllCorners) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestFrontGapProjectsAllCorners();
-  deepway::safety_guardian::TestFrontGapPrefersNearestEdgeOverFarCorner();
-  deepway::safety_guardian::TestFrontGapFrame476();
-  if (argc > 1 && std::string(argv[1]) == "--front-gap-only") {
-    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
-  }
-  deepway::safety_guardian::TestFrenetEndpointExtension();
-  deepway::safety_guardian::TestFrenetBeyondPathEndKeepsExtendedSlS();
-  deepway::safety_guardian::TestFrenetAtPathEndWithoutBeyondKeepsRealSlS();
-  if (argc > 1 && std::string(argv[1]) == "--projection-only") {
-    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
-  }
-  deepway::safety_guardian::TestBackwardJumpTranslatesHistory();
-  if (argc > 1 && std::string(argv[1]) == "--history-shift-only") {
-    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
-  }
-  deepway::safety_guardian::TestSoftTtcSubtractsSafetyMargin();
-  deepway::safety_guardian::TestSoftTtcZeroWhenInsideSafetyMargin();
-  deepway::safety_guardian::TestTractorOverlapIsExclusiveEgoBody();
-  deepway::safety_guardian::TestTrailerOverlapIsExclusiveEgoBody();
-  deepway::safety_guardian::TestHitchGapIsNotEgoBody();
-  deepway::safety_guardian::TestSideHighRiskWithoutBodyStillClassifies();
-  deepway::safety_guardian::TestFrontBlindWithoutBodyStillClassifies();
-  deepway::safety_guardian::TestFrenetOnPredictedPath();
-  deepway::safety_guardian::TestFrenetRearOnEgoHistory();
-  deepway::safety_guardian::TestVirtualObstacleMatchesRealKinematics();
-  deepway::safety_guardian::TestInternalKalmanIgnoresPerceptionAccel();
-  deepway::safety_guardian::TestKalmanPrefersPositionOverRadarLateralSpeed();
-  deepway::safety_guardian::TestKalmanConstantSpeedAccelStaysSmall();
-  deepway::safety_guardian::TestParkedCarVelocitySurvivesEgoYaw();
-  deepway::safety_guardian::TestNativeVelocitySourceKeepsPerception();
-  deepway::safety_guardian::TestFittedVelocityUsesWorldTransformedHistory();
-  deepway::safety_guardian::TestFittedParkedHistoryIsStationaryInCurrentEgo();
-  deepway::safety_guardian::TestVirtualUsesFittedVelocitySource();
-  deepway::safety_guardian::TestZeroAyWhenAbsLLarge();
-  deepway::safety_guardian::TestKeepsAyWhenInEgoLane();
-  deepway::safety_guardian::TestZeroAyWhenSideRegion();
-  deepway::safety_guardian::TestWholeHistoryKeepsHighResidualFit();
-  deepway::safety_guardian::TestFrame567HistoryUsesAllSamples();
-  deepway::safety_guardian::
-      TestFittedUnavailableAndLowSpeedHistoryUseCurrentRawVelocity();
-  deepway::safety_guardian::TestHistoryRefereesHeadingOverSkewedVelocity();
-  deepway::safety_guardian::TestHistoryExcursionCannotLookStaticByReturningToStart();
-  deepway::safety_guardian::TestHistorySamplingDedupRollbackAndInvalidTime();
-  deepway::safety_guardian::TestDimensionQualityGateRejectsFitAndKeepsRawVelocity();
-  if (deepway::safety_guardian::g_failures != 0) {
-    std::cerr << deepway::safety_guardian::g_failures << " test(s) failed"
-              << std::endl;
-    return 1;
-  }
-  std::cout << "prediction obstacle enrichment tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFrontGapPrefersNearestEdgeOverFarCorner) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontGapPrefersNearestEdgeOverFarCorner();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFrontGapFrame476) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontGapFrame476();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFrenetEndpointExtension) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrenetEndpointExtension();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFrenetBeyondPathEndKeepsExtendedSlS) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrenetBeyondPathEndKeepsExtendedSlS();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFrenetAtPathEndWithoutBeyondKeepsRealSlS) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrenetAtPathEndWithoutBeyondKeepsRealSlS();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestBackwardJumpTranslatesHistory) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBackwardJumpTranslatesHistory();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestSoftTtcSubtractsSafetyMargin) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSoftTtcSubtractsSafetyMargin();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestSoftTtcZeroWhenInsideSafetyMargin) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSoftTtcZeroWhenInsideSafetyMargin();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestTractorOverlapIsExclusiveEgoBody) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTractorOverlapIsExclusiveEgoBody();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestTrailerOverlapIsExclusiveEgoBody) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTrailerOverlapIsExclusiveEgoBody();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestHitchGapIsNotEgoBody) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHitchGapIsNotEgoBody();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestSideHighRiskWithoutBodyStillClassifies) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideHighRiskWithoutBodyStillClassifies();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFrontBlindWithoutBodyStillClassifies) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontBlindWithoutBodyStillClassifies();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFrenetOnPredictedPath) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrenetOnPredictedPath();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFrenetRearOnEgoHistory) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrenetRearOnEgoHistory();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestVirtualObstacleMatchesRealKinematics) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestVirtualObstacleMatchesRealKinematics();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestInternalKalmanIgnoresPerceptionAccel) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInternalKalmanIgnoresPerceptionAccel();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestKalmanPrefersPositionOverRadarLateralSpeed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestKalmanPrefersPositionOverRadarLateralSpeed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestKalmanConstantSpeedAccelStaysSmall) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestKalmanConstantSpeedAccelStaysSmall();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestParkedCarVelocitySurvivesEgoYaw) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestParkedCarVelocitySurvivesEgoYaw();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestNativeVelocitySourceKeepsPerception) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNativeVelocitySourceKeepsPerception();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFittedVelocityUsesWorldTransformedHistory) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFittedVelocityUsesWorldTransformedHistory();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFittedParkedHistoryIsStationaryInCurrentEgo) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFittedParkedHistoryIsStationaryInCurrentEgo();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestVirtualUsesFittedVelocitySource) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestVirtualUsesFittedVelocitySource();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestZeroAyWhenAbsLLarge) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestZeroAyWhenAbsLLarge();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestKeepsAyWhenInEgoLane) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestKeepsAyWhenInEgoLane();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestZeroAyWhenSideRegion) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestZeroAyWhenSideRegion();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestWholeHistoryKeepsHighResidualFit) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWholeHistoryKeepsHighResidualFit();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFrame567HistoryUsesAllSamples) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrame567HistoryUsesAllSamples();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestFittedUnavailableAndLowSpeedHistoryUseCurrentRawVelocity) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFittedUnavailableAndLowSpeedHistoryUseCurrentRawVelocity();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestHistoryRefereesHeadingOverSkewedVelocity) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHistoryRefereesHeadingOverSkewedVelocity();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestHistoryExcursionCannotLookStaticByReturningToStart) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHistoryExcursionCannotLookStaticByReturningToStart();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestHistorySamplingDedupRollbackAndInvalidTime) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHistorySamplingDedupRollbackAndInvalidTime();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(prediction_obstacle_enrichment_unit_test, TestDimensionQualityGateRejectsFitAndKeepsRawVelocity) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDimensionQualityGateRejectsFitAndKeepsRawVelocity();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

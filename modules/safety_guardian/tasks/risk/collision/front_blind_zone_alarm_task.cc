@@ -103,8 +103,12 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   }
 
   FrontBlindZoneAlarmConfig config;
+  bool allow_non_primary_imminent_control = false;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
-    config = injector_->internal()->config().classified_risk.front_blind_zone;
+    const auto& classified = injector_->internal()->config().classified_risk;
+    config = classified.front_blind_zone;
+    allow_non_primary_imminent_control =
+        classified.allow_non_primary_imminent_control;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
@@ -215,7 +219,7 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         RiskType::FRONT_BLIND_ZONE, "front_blind_zone", RiskDirection::FRONT,
         false, false, true,
         classified_alarm::FindProcessedObstacle(processed, ledger_id),
-        &frame->ego_model().State());
+        &frame->ego_model().State(), allow_non_primary_imminent_control);
   }
 
   {

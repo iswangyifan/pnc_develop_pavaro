@@ -12,6 +12,7 @@
 #include "common/risk/risk_common.h"
 #include "common/risk/risk_evidence.h"
 #include "tasks/risk/collision/front_blind_zone_alarm_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -296,22 +297,75 @@ void TestFrontCollisionSuppressesHmi() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+TEST(front_blind_zone_alarm_task_unit_test, TestLatchesAfterThreeFrames) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestLatchesAfterThreeFrames();
-  deepway::safety_guardian::TestOutsideRegionIgnored();
-  deepway::safety_guardian::TestIsDebugOneStayingLatchesAfterThreeFrames();
-  deepway::safety_guardian::TestDebug1VanishAlarmsOneFrame();
-  deepway::safety_guardian::TestDebug1MovedOutDoesNotAlarm();
-  deepway::safety_guardian::TestDebug1VanishSuppressedByFcw();
-  deepway::safety_guardian::TestMissedFrameResetsCount();
-  deepway::safety_guardian::TestHighSpeedDisabled();
-  deepway::safety_guardian::TestVehicleIgnored();
-  deepway::safety_guardian::TestUnknownIgnored();
-  deepway::safety_guardian::TestBarrierIgnored();
-  deepway::safety_guardian::TestFrontCollisionSuppressesHmi();
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "front blind zone alarm tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(front_blind_zone_alarm_task_unit_test, TestOutsideRegionIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOutsideRegionIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_blind_zone_alarm_task_unit_test, TestIsDebugOneStayingLatchesAfterThreeFrames) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestIsDebugOneStayingLatchesAfterThreeFrames();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_blind_zone_alarm_task_unit_test, TestDebug1VanishAlarmsOneFrame) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDebug1VanishAlarmsOneFrame();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_blind_zone_alarm_task_unit_test, TestDebug1MovedOutDoesNotAlarm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDebug1MovedOutDoesNotAlarm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_blind_zone_alarm_task_unit_test, TestDebug1VanishSuppressedByFcw) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestDebug1VanishSuppressedByFcw();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_blind_zone_alarm_task_unit_test, TestMissedFrameResetsCount) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestMissedFrameResetsCount();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_blind_zone_alarm_task_unit_test, TestHighSpeedDisabled) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighSpeedDisabled();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_blind_zone_alarm_task_unit_test, TestVehicleIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestVehicleIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_blind_zone_alarm_task_unit_test, TestUnknownIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestUnknownIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_blind_zone_alarm_task_unit_test, TestBarrierIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBarrierIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(front_blind_zone_alarm_task_unit_test, TestFrontCollisionSuppressesHmi) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontCollisionSuppressesHmi();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

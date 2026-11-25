@@ -13,6 +13,7 @@
 #include "common/risk/risk_evidence.h"
 #include "common/risk/risk_ordering.h"
 #include "tasks/risk/collision/side_squeeze_alarm_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -64,6 +65,10 @@ Frame MakeFrame() {
   ego->state.speed_mps = 5.0;
   return frame;
 }
+
+void SeedFrameAt(Frame* frame, double time_sec,
+                 const WorldModelObstacle& obstacle,
+                 const InputSnapshot& input = InputSnapshot{});
 
 WorldModelObstacle MakeObstacle(uint32_t id, bool left_high_risk,
                                 bool right_high_risk) {
@@ -212,7 +217,9 @@ void TestSoftTtcWarningRequiresSideArea() {
   obstacle.id = 51;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
+  // Path C needs wide side band AND high-risk band.
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   // gap ≈ 3.5-1.3-1.0 = 1.2 > warning_gap(0.70); soft TTC only.
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
@@ -253,6 +260,26 @@ void TestSoftTtcWithoutSideAreaIgnored() {
              "soft TTC without ego_left/right_area must not latch");
 }
 
+void TestSoftTtcWithoutHighRiskIgnored() {
+  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 512;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  // Wide side alone is not enough for soft TTC; high-risk band also required.
+  obstacle.region.ego_left_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 3.5;
+  SetLatRates(&obstacle, -0.5);
+  SetInwardHeading(&obstacle, true);
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3), "soft-ttc no-high-risk execute");
+  ExpectTrue(!AlarmActive(frame),
+             "soft TTC without high-risk band must not latch");
+}
+
 void TestWarningGapRequiresHighRisk() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
@@ -275,25 +302,33 @@ void TestWarningGapRequiresHighRisk() {
              "gap 0.5m upgrades to IMMINENT even without closing");
 }
 
-void TestNonPrimaryDebugObstacleCannotReachImminent() {
+WorldModelObstacle MakeNonPrimarySqueezeImminentObstacle(uint32_t id,
+                                                         uint32_t debug_flag) {
+  // Same gap geometry as the primary "gap 0.5m → IMMINENT" fixture so Cap is
+  // actually exercised (length=4.0 can keep ContourGap above the IMM band).
+  WorldModelObstacle obstacle;
+  obstacle.id = id;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.length = 0.01;
+  obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.8;
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.x = 5.0;
+  obstacle.vel_y_rel = 0.0;
+  obstacle.is_debug_obstacle = debug_flag;
+  return obstacle;
+}
+
+void TestNonPrimaryDebugObstacleCappedToWarning() {
   for (const uint32_t debug_flag : {0u, 2u}) {
     SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
     Frame frame = MakeFrame();
-    WorldModelObstacle obstacle;
-    obstacle.id = 540 + debug_flag;
-    obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-    obstacle.width = 2.0;
-    obstacle.length = 4.0;
-    obstacle.region.ego_left_area = true;
-    obstacle.region.ego_left_high_risk_area = true;
-    obstacle.sl_coordinate.SL_s = 5.0;
-    obstacle.sl_coordinate.SL_l = 2.8;
-    // Physical box required for CurrentOverlapGap; keep non-primary debug flag.
-    obstacle.y = obstacle.sl_coordinate.SL_l;
-    obstacle.x = 5.0;
-    obstacle.vel_y_rel = 0.0;
-    obstacle.is_debug_obstacle = debug_flag;
-    AddProcessedRaw(&frame, obstacle);
+    AddProcessedRaw(&frame,
+                    MakeNonPrimarySqueezeImminentObstacle(540 + debug_flag,
+                                                          debug_flag));
 
     ExpectTrue(RunTimes(&task, &frame, 3),
                "non-primary debug squeeze execute");
@@ -302,11 +337,43 @@ void TestNonPrimaryDebugObstacleCannotReachImminent() {
     const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
     ExpectTrue(evidence != nullptr &&
                    evidence->severity == RiskSeverity::WARNING,
-               "is_debug_obstacle 0/2 cannot enter >=IMMINENT");
+               "is_debug_obstacle 0/2 capped to WARNING by default");
+    const auto* near =
+        evidence != nullptr
+            ? std::get_if<ObstacleNearDetails>(&evidence->details)
+            : nullptr;
+    ExpectTrue(near != nullptr && near->capped &&
+                   near->cap_reason == "non_primary",
+               "is_debug 0/2 stamps near capped=non_primary");
   }
 }
 
-void TestOccOnlyFusionCannotReachImminent() {
+void TestNonPrimaryDebugObstacleCanReachImminentWhenAllowed() {
+  for (const uint32_t debug_flag : {0u, 2u}) {
+    auto config = MakeConfig();
+    config.classified_risk.allow_non_primary_imminent_control = true;
+    SideSqueezeAlarmTask task(MakeInjector(config));
+    Frame frame = MakeFrame();
+    AddProcessedRaw(&frame,
+                    MakeNonPrimarySqueezeImminentObstacle(550 + debug_flag,
+                                                          debug_flag));
+
+    ExpectTrue(RunTimes(&task, &frame, 3),
+               "non-primary debug squeeze execute with switch");
+    const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+    ExpectTrue(evidence != nullptr &&
+                   evidence->severity == RiskSeverity::IMMINENT,
+               "switch allows is_debug 0/2 IMMINENT");
+    const auto* near =
+        evidence != nullptr
+            ? std::get_if<ObstacleNearDetails>(&evidence->details)
+            : nullptr;
+    ExpectTrue(near != nullptr && !near->capped && near->cap_reason.empty(),
+               "allow_non_primary leaves near uncapped");
+  }
+}
+
+void TestOccOnlyFusionCappedToWarning() {
   SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
@@ -317,6 +384,8 @@ void TestOccOnlyFusionCannotReachImminent() {
   obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 2.8;
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.x = 5.0;
   obstacle.vel_y_rel = 0.0;
   obstacle.fusion_state = 8;
   AddProcessed(&frame, obstacle);
@@ -326,7 +395,39 @@ void TestOccOnlyFusionCannotReachImminent() {
              "fusion_state==8 still latches classified warning");
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "fusion_state==8 cannot enter >=IMMINENT even if debug==1");
+             "fusion_state==8 capped to WARNING by default");
+  const auto* near =
+      evidence != nullptr ? std::get_if<ObstacleNearDetails>(&evidence->details)
+                          : nullptr;
+  ExpectTrue(near != nullptr && near->capped &&
+                 near->cap_reason == "non_primary",
+             "fusion_state==8 stamps near capped=non_primary");
+}
+
+void TestOccOnlyFusionCanReachImminentWhenAllowed() {
+  auto config = MakeConfig();
+  config.classified_risk.allow_non_primary_imminent_control = true;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  WorldModelObstacle obstacle;
+  obstacle.id = 548;
+  obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
+  obstacle.width = 2.0;
+  obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
+  obstacle.sl_coordinate.SL_s = 5.0;
+  obstacle.sl_coordinate.SL_l = 2.8;
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.x = 5.0;
+  obstacle.vel_y_rel = 0.0;
+  obstacle.fusion_state = 8;
+  AddProcessed(&frame, obstacle);
+
+  ExpectTrue(RunTimes(&task, &frame, 3),
+             "occ-only fusion squeeze execute with switch");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
+             "switch allows fusion_state==8 IMMINENT");
 }
 
 void TestOccPlusCameraFusionCanReachImminent() {
@@ -490,6 +591,7 @@ void TestTtcLatRaisesImminent() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
   SetLatRates(&obstacle, -1.0);  // ttc_lat ≈ (1.2-0.1)/1.0 = 1.1 ∈ (0.8, 1.5]
@@ -511,6 +613,7 @@ void TestTtcLatRaisesCritical() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
   SetLatRates(&obstacle, -2.0);  // ttc_lat ≈ (1.2-0.1)/2.0 = 0.55 ≤ 0.8
@@ -607,8 +710,10 @@ void TestSideCollisionFrontBumperGate() {
           const bool upgraded = evidence != nullptr &&
               RiskSeverityPriority(evidence->severity) >=
                   RiskSeverityPriority(RiskSeverity::IMMINENT);
-          const double expected_limit = front_delta > 0.0 ? 0.6
-              : (limit < 0.8 ? limit : 0.8);
+          // Parallel body heading (fixture default) engages the weak-heading
+          // Path E ceiling (0.5s) when past the front bumper.
+          const double expected_limit =
+              front_delta > 0.0 ? 0.5 : (limit < 0.8 ? limit : 0.8);
           ExpectTrue(upgraded == (ttc < expected_limit),
                      "side collision TTC limit depends on current front position");
         }
@@ -626,6 +731,11 @@ void TestHeadingClosingSideCollisionTtcGate() {
         for (double closing : {-0.3, 0.0, 0.149, 0.15, 0.151}) {
           for (double ttc : {0.59, 0.6, 0.61, 0.7, 0.79, 0.8}) {
             auto config = MakeConfig();
+            // Isolate heading TTC from cut-out ContourGap confirm and from the
+            // default SideGapM < 1.5 Path E gate (angled boxes sit wider).
+            config.classified_risk.side_squeeze.cutout_min_rel_lon_speed_mps =
+                100.0;
+            config.classified_risk.side_squeeze.fit_closing_max_gap_m = 5.0;
             SideSqueezeAlarmTask task(MakeInjector(config));
             Frame frame = MakeFrame();
             auto obstacle = MakeObstacle(581, left, !left);
@@ -672,8 +782,12 @@ void TestHeadingClosingSideCollisionTtcGate() {
                 FindClassified(frame, RiskType::SIDE_SQUEEZE);
             const bool upgraded = evidence != nullptr &&
                                   evidence->severity >= RiskSeverity::IMMINENT;
+            // Past front + weak inward body heading → 0.5s; strong closing →
+            // full 0.8s; not past front → not_past_front 0.6s.
             const double limit =
-                front_delta > 0.0 && closing > 0.15 ? 0.8 : 0.6;
+                front_delta > 0.0
+                    ? (closing > 0.15 ? 0.8 : 0.5)
+                    : 0.6;
             ExpectTrue(upgraded == (ttc < limit),
                        "heading TTC gate: left=" + std::to_string(left) +
                            " path=" + std::to_string(path_heading) +
@@ -724,9 +838,11 @@ void TestFrame563WeakHeadingStaysWarning() {
 void TestIntrudingSideCollisionTtcGate() {
   // {front_driving_area, intruding ceiling, past ego front, expected ceiling}
   struct Case { bool intruding; double ceiling; double front_delta; double expected; };
-  for (const Case& c : {Case{false, 2.0, 0.1, 0.6}, Case{true, 2.0, 0.1, 2.0},
-                        Case{true, 2.0, -0.1, 2.0}, Case{true, -1.0, 0.1, 0.6},
-                        Case{true, 0.5, 0.1, 0.6}}) {
+  // Past-front parallel heading uses weak-heading ceiling 0.5 unless
+  // front_driving_area widens via intruding_ttc_coll_sec.
+  for (const Case& c : {Case{false, 2.0, 0.1, 0.5}, Case{true, 2.0, 0.1, 2.0},
+                        Case{true, 2.0, -0.1, 2.0}, Case{true, -1.0, 0.1, 0.5},
+                        Case{true, 0.5, 0.1, 0.5}}) {
     for (double ttc : {0.7, 0.79, 0.8, 1.25, 1.99, 2.0, 2.5}) {
       auto config = MakeConfig();
       config.classified_risk.side_squeeze.intruding_ttc_coll_sec = c.ceiling;
@@ -778,6 +894,7 @@ void TestSideCollisionRearBumperGate() {
       auto obstacle = MakeObstacle(593, true, false);
       obstacle.region.ego_left_area = true;
       obstacle.length = 4.0;
+      // Center so obstacle front = tractor_rear + delta (behind_imm_rear uses front).
       obstacle.x = tractor_rear_x + delta - 2.0;
       obstacle.collision_info.evaluated = true;
       obstacle.collision_info.has_collision = true;
@@ -793,6 +910,33 @@ void TestSideCollisionRearBumperGate() {
                  "side collision IMM requires front past tractor rear");
     }
   }
+}
+
+// Front still aft of IMM rear, but obstacle front already past ego front → IMM.
+void TestSideCollisionPastEgoFrontSkipsBehindImmRear() {
+  auto config = MakeConfig();
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  const double tractor_rear_x = -config.ego_geometry.ego_rear_offset_m;
+  const double ego_front_x = config.ego_geometry.ego_front_offset_m;
+  const double length_m = (ego_front_x - tractor_rear_x) + 1.0;
+  auto obstacle = MakeObstacle(594, true, false);
+  obstacle.region.ego_left_area = true;
+  obstacle.length = length_m;
+  // rear = tractor_rear - 0.25, front = rear + length > ego_front.
+  obstacle.x = tractor_rear_x - 0.25 + 0.5 * length_m;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.ttc_sec = 0.4;
+  AddProcessed(&frame, obstacle);
+  ExpectTrue(RunTimes(&task, &frame, 3),
+             "past ego front rear-gate skip execute");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr &&
+                 RiskSeverityPriority(evidence->severity) >=
+                     RiskSeverityPriority(RiskSeverity::IMMINENT),
+             "front past ego front skips behind_imm_rear suppress");
 }
 
 // Trailer-only flank (past trailer rear, not tractor rear): ContourGap may WARN
@@ -885,12 +1029,13 @@ void TestTrailerFlankPathLateralShiftAllowsImminent() {
 
   const double obs_w = 2.0;
   const double obs_l = 4.0;
-  const double obstacle_front_x = -8.87;
+  // Ego rearmost with trailer ≈ -9.5; behind_imm_rear=false needs obstacle front past it.
+  const double obstacle_rear_x = -9.4;
   const double contour_gap_m = 0.30;
   auto obstacle = MakeObstacle(17789, true, false);
   obstacle.length = obs_l;
   obstacle.width = obs_w;
-  obstacle.x = obstacle_front_x - 0.5 * obs_l;
+  obstacle.x = obstacle_rear_x + 0.5 * obs_l;
   obstacle.y = config.ego_geometry.ego_half_width_m + 0.5 * obs_w +
                contour_gap_m;
   obstacle.sl_coordinate.SL_l = obstacle.y;
@@ -907,7 +1052,7 @@ void TestTrailerFlankPathLateralShiftAllowsImminent() {
   const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
   ExpectTrue(evidence != nullptr &&
                  evidence->severity == RiskSeverity::IMMINENT,
-             "path lateral shift reopens IMM at ego rearmost");
+             "path lateral shift reopens IMM when front past ego rearmost");
 }
 
 void TestGapUpgradeWithoutClosingSpeed() {
@@ -935,7 +1080,10 @@ void TestOccupancyNeedsLongitudinalOverlap() {
     Frame frame = MakeFrame();
     auto obstacle = MakeObstacle(591, true, false);
     obstacle.length = 4.0;
-    obstacle.x = behind ? -config.ego_geometry.ego_rear_offset_m - 3.0 : 0.0;
+    // Alongside: front past tractor rear (behind_imm_rear=false). Behind: whole body
+    // aft of IMM rear bumper.
+    obstacle.x =
+        behind ? -config.ego_geometry.ego_rear_offset_m - 3.0 : 2.0;
     obstacle.y = config.ego_geometry.ego_half_width_m + 1.0 + 0.4;
     obstacle.sl_coordinate.SL_l = obstacle.y;
     AddProcessed(&frame, obstacle);
@@ -1110,6 +1258,23 @@ void TestCutoutBufferedCollKeepsImminentWithActualContourRisk() {
              "cut-out with ContourGap<=0.3 keeps IMMINENT");
 }
 
+void TestCutoutConfirmStillUsesCutoutGapWithLut() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.imminent_gap_speed_kph = {0.0, 30.0};
+  config.classified_risk.side_squeeze.imminent_gap_m_by_speed = {0.50, 0.50};
+  config.classified_risk.side_squeeze.cutout_side_coll_confirm_gap_m = 0.30;
+  config.classified_risk.side_squeeze.path_e_body_confirm_max_speed_kph = 0.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+  Frame frame = MakeFrame();
+  // ContourGap 0.44 ∈ (0.30, 0.50]: cut-out confirm stays 0.30 despite LUT 0.50.
+  WorldModelObstacle obstacle = MakeCutoutSideCollObstacle(5695, 0.44);
+  AddProcessed(&frame, obstacle);
+  ExpectTrue(RunTimes(&task, &frame, 3), "cutout confirm with LUT execute");
+  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
+             "cut-out confirm must stay at 0.30 even when LUT high-speed is 0.50");
+}
+
 // Lon overlap but similar speed: not cut-out → side-coll IMMINENT even if
 // ContourGap > 0.3.
 void TestLonOverlapSameSpeedKeepsSideCollImminent() {
@@ -1235,10 +1400,12 @@ void TestCutoutExitHoldKeepsTightenThenExpires() {
   ExpectTrue(armed_ev != nullptr && armed_ev->severity == RiskSeverity::WARNING,
              "armed cutout D-IMM demotes ContourGap 0.44");
 
-  // Break cut-out lon overlap (obs fully behind bumper) but keep body overlap
-  // so ContourGap stays finite in (0.3, 0.5].
+  // Break cut-out lon overlap (front just behind ego front) but keep body
+  // overlap and behind_imm_rear=false (obstacle front past tractor rear) so ContourGap
+  // in (0.3, 0.5] can raise D-IMM after hold expires.
   WorldModelObstacle exited = armed;
   const double ego_front = config.ego_geometry.ego_front_offset_m;
+  exited.length = 6.0;
   exited.x = ego_front - 0.01 - 0.5 * exited.length;
   SeedFrameAt(&frame, 1.2, exited);
   ExpectTrue(task.Execute(&frame, nullptr), "cutout hold active execute");
@@ -1327,20 +1494,35 @@ void TestSideCollisionTtcAtImminentLimitDoesNotUpgrade() {
 }
 
 void TestSideCollisionRequiresGapBelowConfiguredLimit() {
+  // Strict `< fit_closing_max_gap_m`. Skip the exact-equality sample: binary
+  // SideGapM can land a hair under the limit and still arm Path E.
   for (double limit : {0.75, 1.0, 1.5}) {
-    for (double gap : {limit - 0.125, limit, limit + 0.125}) {
+    for (double gap : {limit - 0.125, limit + 0.125}) {
       for (bool left : {true, false}) {
         auto config = MakeConfig();
         config.ego_geometry.ego_half_width_m = 1.0;
-        config.classified_risk.side_squeeze.warning_gap_m = limit;
+        // Path E SideGapM gate (not ContourGap / warning_gap_m).
+        config.classified_risk.side_squeeze.fit_closing_max_gap_m = limit;
+        // Keep occupancy paths from stealing the case via ContourGap rewrite.
+        config.classified_risk.side_squeeze.warning_gap_m = -1.0;
+        config.classified_risk.side_squeeze.imminent_gap_m = -1.0;
         SideSqueezeAlarmTask task(MakeInjector(config));
         Frame frame = MakeFrame();
         WorldModelObstacle obstacle;
         obstacle.id = 58;
         obstacle.x = config.ego_geometry.ego_front_offset_m + 1.0;
         obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
-        obstacle.width = 2.0;
-        obstacle.sl_coordinate.SL_l = (left ? 1.0 : -1.0) * (2.0 + gap);
+        // Parallel box: SideGapM = |SL_l| - ego_half - width/2.
+        obstacle.width = 0.01;
+        obstacle.length = 0.01;
+        obstacle.heading = 0.0;
+        obstacle.sl_coordinate.path_heading = 0.0;
+        const double obs_half = 0.5 * obstacle.width;
+        obstacle.sl_coordinate.SL_l =
+            (left ? 1.0 : -1.0) * (1.0 + obs_half + gap);
+        obstacle.y = obstacle.sl_coordinate.SL_l;
+        obstacle.vx = 5.0;
+        obstacle.history_speed_mps = 5.0;
         obstacle.region.ego_left_area = left;
         obstacle.region.ego_right_area = !left;
         obstacle.region.ego_left_high_risk_area = left;
@@ -1416,13 +1598,17 @@ void TestFrontLeftCollisionRaisesCritical() {
              "FRONT_LEFT collision TTC <0.8s should raise IMMINENT");
 }
 
-void TestRearLeftCollisionStaysWarning() {
-  SideSqueezeAlarmTask task(MakeInjector(MakeConfig()));
+void TestRearLeftCollisionNotPathEImminent() {
+  // Isolate Path E: ContourGap≈1.2 above warning_gap; dwell off.
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.high_risk_dwell_sec = 0.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;
   obstacle.id = 56;
-  obstacle.x = MakeConfig().ego_geometry.ego_front_offset_m + 1.0;
-  obstacle.sl_coordinate.SL_l = 3.0;
+  obstacle.x = config.ego_geometry.ego_front_offset_m + 1.0;
+  obstacle.y = 3.5;
+  obstacle.sl_coordinate.SL_l = 3.5;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_left_area = true;
@@ -1434,9 +1620,8 @@ void TestRearLeftCollisionStaysWarning() {
   AddProcessed(&frame, obstacle);
 
   ExpectTrue(RunTimes(&task, &frame, 3), "rear-left squeeze execute");
-  const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-  ExpectTrue(evidence != nullptr && evidence->severity == RiskSeverity::WARNING,
-             "REAR_LEFT Cap demotes Path E IMMINENT to WARNING");
+  ExpectTrue(!AlarmActive(frame),
+             "REAR_LEFT is not a side contact; Path E must not latch");
 }
 
 void TestWarningGapWithoutHighRiskDoesNotLatch() {
@@ -1661,7 +1846,9 @@ WorldModelObstacle MakeSoftLeftCloser(uint32_t id, double x, double vel_x_rel,
   obstacle.x = x;
   obstacle.y = 3.5;
   obstacle.heading = heading;
+  // Path C: wide side band AND high-risk band.
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
   obstacle.vel_x_rel = vel_x_rel;
@@ -1858,7 +2045,9 @@ void TestSameDirClosingStillSqueezesWithEgo() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.heading = 0.0;
+  // Path C: wide side band AND high-risk band.
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
   obstacle.vel_x_rel = 0.0;
@@ -1963,7 +2152,9 @@ WorldModelObstacle MakeSoftTtcLeftVehicle() {
   obstacle.id = 260;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
+  // Path C: wide side band AND high-risk band.
   obstacle.region.ego_left_area = true;
+  obstacle.region.ego_left_high_risk_area = true;
   // gap ≈ 3.5-1.3-1.0 = 1.2 > warning_gap; TTC only.
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = 3.5;
@@ -1977,6 +2168,7 @@ WorldModelObstacle MakeSoftTtcRightVehicle() {
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
   obstacle.region.ego_right_area = true;
+  obstacle.region.ego_right_high_risk_area = true;
   obstacle.sl_coordinate.SL_s = 5.0;
   obstacle.sl_coordinate.SL_l = -3.5;
   SetInwardHeading(&obstacle, false);
@@ -2030,6 +2222,8 @@ void TestHeadingAwareLatGapRaisesCritical() {
   auto obstacle = MakeSoftTtcLeftVehicle();
   obstacle.width = 2.0;
   obstacle.length = 4.0;
+  // Center far enough that rotated rear still clears IMM tractor rear.
+  obstacle.x = 2.0;
   obstacle.heading = -30.0 * M_PI / 180.0;
   obstacle.sl_coordinate.path_heading = 0.0;
   SetLatRates(&obstacle, -0.5);
@@ -2119,6 +2313,9 @@ WorldModelObstacle MakeWideHighRiskObstacle(uint32_t id, bool left_high_risk) {
   obstacle.id = id;
   obstacle.type = WorldModelObstacle::ObstacleType::VEHICLE;
   obstacle.width = 2.0;
+  // A/B require the wide side band (ego_*_area), not only the high-risk band.
+  obstacle.region.ego_left_area = left_high_risk;
+  obstacle.region.ego_right_area = !left_high_risk;
   obstacle.region.ego_left_high_risk_area = left_high_risk;
   obstacle.region.ego_right_high_risk_area = !left_high_risk;
   // ContourGap ≈ 3.5-1.3-1.0 = 1.2 → within presence_max_gap(1.5), above
@@ -2130,7 +2327,7 @@ WorldModelObstacle MakeWideHighRiskObstacle(uint32_t id, bool left_high_risk) {
 }
 
 void SeedFrameAt(Frame* frame, double time_sec, const WorldModelObstacle& obstacle,
-                 const InputSnapshot& input = InputSnapshot{}) {
+                 const InputSnapshot& input) {
   frame->Init(static_cast<uint64_t>(time_sec * 100.0), time_sec, input);
   auto* ego = frame->mutable_ego_model();
   ego->has_state = true;
@@ -2204,10 +2401,13 @@ void TestHighRiskDwellResetsWhenLeavingHighRisk() {
   SeedFrameAt(&frame, 3.0, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell-reset mid execute");
 
+  // Dwell accumulates on wide side band (ego_*_area), not only high-risk.
+  obstacle.region.ego_left_area = false;
   obstacle.region.ego_left_high_risk_area = false;
   SeedFrameAt(&frame, 3.5, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell-reset leave HR execute");
 
+  obstacle.region.ego_left_area = true;
   obstacle.region.ego_left_high_risk_area = true;
   SeedFrameAt(&frame, 4.0, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell-reset reenter execute");
@@ -2235,9 +2435,11 @@ void TestHighRiskDwellResetsWhenLeavingHighRisk() {
              "dwell pulse must not re-fire while still in high-risk");
 
   // Leave and re-enter after the first pulse: same ID must not dwell again.
+  obstacle.region.ego_left_area = false;
   obstacle.region.ego_left_high_risk_area = false;
   SeedFrameAt(&frame, 10.0, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell-reset leave after pulse");
+  obstacle.region.ego_left_area = true;
   obstacle.region.ego_left_high_risk_area = true;
   SeedFrameAt(&frame, 10.1, obstacle);
   ExpectTrue(task.Execute(&frame, &output), "dwell-reset reenter after pulse");
@@ -2426,116 +2628,647 @@ void TestPresenceGapAboveMaxBlocksAb() {
              "dwell must not accumulate when ContourGap > presence_max_gap");
 }
 
+void TestLowSpeedImminentGapLutBlocksDImm() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.imminent_gap_speed_kph = {0.0, 5.0, 30.0};
+  config.classified_risk.side_squeeze.imminent_gap_m_by_speed = {0.40, 0.40,
+                                                                0.50};
+  config.classified_risk.side_squeeze.path_e_body_confirm_max_speed_kph = 0.0;
+  SideSqueezeAlarmTask task(MakeInjector(config));
+
+  Frame low = MakeFrame();
+  low.mutable_ego_model()->state.speed_mps = 0.5;  // 1.8 kph → gap ceil 0.40
+  WorldModelObstacle near = MakeObstacle(5691, true, false);
+  near.sl_coordinate.SL_l = 2.75;  // ContourGap ≈ 0.45
+  near.y = near.sl_coordinate.SL_l;
+  AddProcessed(&low, near);
+  ExpectTrue(RunTimes(&task, &low, 3), "low-speed gap 0.45 execute");
+  const auto* low_ev = FindClassified(low, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(low_ev != nullptr && low_ev->severity == RiskSeverity::WARNING,
+             "low-speed LUT 0.40 must not D-IMM at ContourGap 0.45");
+
+  SideSqueezeAlarmTask task_close(MakeInjector(config));
+  Frame low_close = MakeFrame();
+  low_close.mutable_ego_model()->state.speed_mps = 0.5;
+  WorldModelObstacle closer = MakeObstacle(5692, true, false);
+  closer.sl_coordinate.SL_l = 2.55;  // ContourGap ≈ 0.25
+  closer.y = closer.sl_coordinate.SL_l;
+  AddProcessed(&low_close, closer);
+  ExpectTrue(RunTimes(&task_close, &low_close, 3), "low-speed gap 0.25 execute");
+  const auto* close_ev = FindClassified(low_close, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(close_ev != nullptr && close_ev->severity == RiskSeverity::IMMINENT,
+             "low-speed ContourGap 0.25 still D-IMM under LUT 0.40");
+}
+
+void TestLowSpeedPathERequiresBodyConfirm() {
+  auto config = MakeConfig();
+  config.classified_risk.side_squeeze.path_e_body_confirm_max_speed_kph = 10.0;
+  config.classified_risk.side_squeeze.imminent_gap_speed_kph = {0.0, 30.0};
+  config.classified_risk.side_squeeze.imminent_gap_m_by_speed = {0.40, 0.50};
+  // Keep D-IMM from stealing the case: ContourGap 0.41 > 0.40.
+  SideSqueezeAlarmTask low_task(MakeInjector(config));
+  Frame low = MakeFrame();
+  low.mutable_ego_model()->state.speed_mps = 0.26;  // ~0.94 kph
+  WorldModelObstacle obstacle = MakeObstacle(5693, true, false);
+  obstacle.x = config.ego_geometry.ego_front_offset_m + 1.0;
+  obstacle.sl_coordinate.SL_l = 2.71;  // ContourGap ≈ 0.41
+  obstacle.y = obstacle.sl_coordinate.SL_l;
+  obstacle.is_static = true;
+  obstacle.collision_info.evaluated = true;
+  obstacle.collision_info.has_collision = true;
+  obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
+  obstacle.collision_info.ttc_sec = 0.0;
+  AddProcessed(&low, obstacle);
+  ExpectTrue(RunTimes(&low_task, &low, 3), "low-speed path-E confirm execute");
+  const auto* low_ev = FindClassified(low, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(
+      low_ev == nullptr || low_ev->severity != RiskSeverity::IMMINENT,
+      "low-speed Path E must not IMM when ContourGap 0.41 > effective 0.40");
+
+  SideSqueezeAlarmTask high_task(MakeInjector(config));
+  Frame high = MakeFrame();
+  high.mutable_ego_model()->state.speed_mps = 8.0;  // 28.8 kph > 10
+  WorldModelObstacle fast = obstacle;
+  fast.id = 5694;
+  AddProcessed(&high, fast);
+  ExpectTrue(RunTimes(&high_task, &high, 3), "high-speed path-E execute");
+  const auto* high_ev = FindClassified(high, RiskType::SIDE_SQUEEZE);
+  ExpectTrue(high_ev != nullptr && high_ev->severity == RiskSeverity::IMMINENT,
+             "above path_e confirm speed Path E may still IMM on buffered coll");
+}
+
 }  // namespace
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main(int argc, char** argv) {
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionRearBumperGate) {
+  deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestSideCollisionRearBumperGate();
-  deepway::safety_guardian::TestTrailerFlankContourGapStaysWarning();
-  deepway::safety_guardian::TestTrailerFlankPathLateralShiftAllowsImminent();
-  if (argc > 1 && std::string(argv[1]) == "--overlap-only") {
-    deepway::safety_guardian::TestOccupancyNeedsLongitudinalOverlap();
-    deepway::safety_guardian::TestSideCollisionFrontBumperGate();
-    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
-  }
-  deepway::safety_guardian::TestOccupancyNeedsLongitudinalOverlap();
-  deepway::safety_guardian::TestHighRiskForwardBandOccupancy();
-  deepway::safety_guardian::TestCutoutBufferedCollDemotesWithoutActualContourRisk();
-  deepway::safety_guardian::TestCutoutBufferedCollKeepsImminentWithActualContourRisk();
-  deepway::safety_guardian::TestLonOverlapSameSpeedKeepsSideCollImminent();
-  deepway::safety_guardian::TestLonOverlapHighLatSpeedKeepsSideCollImminent();
-  deepway::safety_guardian::TestCutoutDimmsOnlyDemotesAndKeeps();
-  deepway::safety_guardian::TestCutoutFitArmDemotesAndKeeps();
-  deepway::safety_guardian::TestCutoutExitHoldKeepsTightenThenExpires();
-  if (argc > 1 && std::string(argv[1]) == "--gap-only") {
-    deepway::safety_guardian::TestGapUpgradeWithoutClosingSpeed();
-    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
-  }
-  deepway::safety_guardian::TestGapUpgradeWithoutClosingSpeed();
-  if (argc > 1 && std::string(argv[1]) == "--front-bumper-only") {
-    deepway::safety_guardian::TestSideCollisionFrontBumperGate();
-    return deepway::safety_guardian::g_failures == 0 ? 0 : 1;
-  }
-  deepway::safety_guardian::TestSideCollisionFrontBumperGate();
-  deepway::safety_guardian::TestHeadingClosingSideCollisionTtcGate();
-  deepway::safety_guardian::TestFrame563WeakHeadingStaysWarning();
-  deepway::safety_guardian::TestIntrudingSideCollisionTtcGate();
-  deepway::safety_guardian::TestSideCollisionRequiresGapBelowConfiguredLimit();
-  deepway::safety_guardian::TestEgoSpeedAtOrBelowGateDoesNotLatch();
-  deepway::safety_guardian::TestHighRiskOnlyOccupancyLatches();
-  deepway::safety_guardian::TestRightHighRiskOnlyOccupancyLatches();
-  deepway::safety_guardian::TestHighRiskOnlyLargeGapDoesNotLatch();
-  deepway::safety_guardian::TestSoftTtcWarningRequiresSideArea();
-  deepway::safety_guardian::TestSoftTtcWithoutSideAreaIgnored();
-  deepway::safety_guardian::TestWarningGapRequiresHighRisk();
-  deepway::safety_guardian::TestNonPrimaryDebugObstacleCannotReachImminent();
-  deepway::safety_guardian::TestOccOnlyFusionCannotReachImminent();
-  deepway::safety_guardian::TestOccPlusCameraFusionCanReachImminent();
-  deepway::safety_guardian::TestWarningGapSlowDepartingStillLatches();
-  deepway::safety_guardian::TestWarningGapFleeingDoesNotLatch();
-  deepway::safety_guardian::TestImminentGapRaisesImminent();
-  deepway::safety_guardian::TestCriticalGapByClosingRaisesCritical();
-  deepway::safety_guardian::TestCriticalCollTtcRaisesCritical();
-  deepway::safety_guardian::TestWarningGapAboveImminentStaysWarning();
-  deepway::safety_guardian::TestTtcLatRaisesImminent();
-  deepway::safety_guardian::TestTtcLatRaisesCritical();
-  deepway::safety_guardian::TestSideCollisionRaisesCritical();
-  deepway::safety_guardian::TestSideCollisionWithoutSideAreaIgnored();
-  deepway::safety_guardian::TestSideCollisionCriticalBandRaisesCritical();
-  deepway::safety_guardian::TestSideCollisionImminentBandRaisesImminent();
-  deepway::safety_guardian::TestSideCollisionTtcAtImminentLimitDoesNotUpgrade();
-  deepway::safety_guardian::TestWideSideAreaIgnored();
-  deepway::safety_guardian::TestPedestrianAndBicycleIgnored();
-  deepway::safety_guardian::TestFrontLeftCollisionRaisesCritical();
-  deepway::safety_guardian::TestRearLeftCollisionStaysWarning();
-  deepway::safety_guardian::TestWarningGapWithoutHighRiskDoesNotLatch();
-  deepway::safety_guardian::TestBothSidesSqueezeSetsBothNotAction();
-  deepway::safety_guardian::
-      TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn();
-  deepway::safety_guardian::TestCrossingHeadingDoesNotSqueeze();
-  deepway::safety_guardian::TestOncomingOverlapStillSqueezes();
-  deepway::safety_guardian::TestOncomingTtcNear180Ignored();
-  deepway::safety_guardian::TestOncomingTtcLeftBandLatches();
-  deepway::safety_guardian::TestOncomingTtcLeftWrongSideIgnored();
-  deepway::safety_guardian::TestOncomingTtcRightBandLatches();
-  deepway::safety_guardian::TestOncomingTtcNeedsBothHeadings();
-  deepway::safety_guardian::TestOncomingOccupancyIgnoresHeading();
-  deepway::safety_guardian::TestLongitudinalDepartingDoesNotSqueeze();
-  deepway::safety_guardian::TestAheadApproachingStillSqueezes();
-  deepway::safety_guardian::TestAheadDepartingDoesNotSqueeze();
-  deepway::safety_guardian::TestBehindApproachingStillSqueezes();
-  deepway::safety_guardian::TestOverlapNegativeVelXStillSqueezes();
-  deepway::safety_guardian::TestSameDirClosingStillSqueezesWithEgo();
-  deepway::safety_guardian::TestStaticResidualVyDoesNotTtc();
-  deepway::safety_guardian::TestStaticNegativeGapDoesNotOccupancy();
-  deepway::safety_guardian::TestStaticAngledRearOccupancyUsesBodyClearance();
-  deepway::safety_guardian::TestStaticPositiveWarningGapStillOccupancy();
-  deepway::safety_guardian::TestFrenetLatTtcIgnoresBodyVy();
-  deepway::safety_guardian::TestFrenetLatTtcUsesSlLDot();
-  deepway::safety_guardian::TestBodyLatTtcWhenFrenetOff();
-  deepway::safety_guardian::TestHeadingAwareLatGapRaisesCritical();
-  deepway::safety_guardian::TestParallelLengthStillUsesWidthHalf();
-  deepway::safety_guardian::TestInnerCurveParallelHeadingDoesNotSqueeze();
-  deepway::safety_guardian::TestOccupancyIgnoresShallowHeading();
-  deepway::safety_guardian::TestTtcFarRequiresBothInwardHeadings();
-  deepway::safety_guardian::TestFitClosingRaisesImminent();
-  deepway::safety_guardian::TestFitClosingGates();
-  deepway::safety_guardian::TestFitClosingResetsOnMiss();
-  deepway::safety_guardian::TestHighRiskDwellLatchesAfterFiveSeconds();
-  deepway::safety_guardian::TestHighRiskDwellResetsWhenLeavingHighRisk();
-  deepway::safety_guardian::TestHighRiskDwellPulseDoesNotBlockWarningGap();
-  deepway::safety_guardian::TestHighRiskDwellDoesNotInheritAcrossIds();
-  deepway::safety_guardian::TestTurnIntentWithSameSideHighRiskLatches();
-  deepway::safety_guardian::TestTurnIntentOppositeSideDoesNotLatch();
-  deepway::safety_guardian::TestLeadTurnSignalWithSameSideHighRiskLatches();
-  deepway::safety_guardian::TestLeadLaneChangeWithSameSideHighRiskLatches();
-  deepway::safety_guardian::TestAheadHighRiskTurnIntentDoesNotLatch();
-  deepway::safety_guardian::TestAheadHighRiskDwellDoesNotLatch();
-  deepway::safety_guardian::TestPresenceGapAboveMaxBlocksAb();
-  if (deepway::safety_guardian::g_failures != 0) {
-    return 1;
-  }
-  std::cout << "side squeeze alarm tests passed." << std::endl;
-  return 0;
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
+
+TEST(side_squeeze_alarm_task_unit_test,
+     TestSideCollisionPastEgoFrontSkipsBehindImmRear) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionPastEgoFrontSkipsBehindImmRear();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTrailerFlankContourGapStaysWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTrailerFlankContourGapStaysWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTrailerFlankPathLateralShiftAllowsImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTrailerFlankPathLateralShiftAllowsImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOccupancyNeedsLongitudinalOverlap) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccupancyNeedsLongitudinalOverlap();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionFrontBumperGate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionFrontBumperGate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskForwardBandOccupancy) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskForwardBandOccupancy();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutBufferedCollDemotesWithoutActualContourRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutBufferedCollDemotesWithoutActualContourRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutBufferedCollKeepsImminentWithActualContourRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutBufferedCollKeepsImminentWithActualContourRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLonOverlapSameSpeedKeepsSideCollImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLonOverlapSameSpeedKeepsSideCollImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLonOverlapHighLatSpeedKeepsSideCollImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLonOverlapHighLatSpeedKeepsSideCollImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutDimmsOnlyDemotesAndKeeps) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutDimmsOnlyDemotesAndKeeps();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutFitArmDemotesAndKeeps) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutFitArmDemotesAndKeeps();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutExitHoldKeepsTightenThenExpires) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutExitHoldKeepsTightenThenExpires();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestGapUpgradeWithoutClosingSpeed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestGapUpgradeWithoutClosingSpeed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHeadingClosingSideCollisionTtcGate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHeadingClosingSideCollisionTtcGate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFrame563WeakHeadingStaysWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrame563WeakHeadingStaysWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestIntrudingSideCollisionTtcGate) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestIntrudingSideCollisionTtcGate();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionRequiresGapBelowConfiguredLimit) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionRequiresGapBelowConfiguredLimit();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestEgoSpeedAtOrBelowGateDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestEgoSpeedAtOrBelowGateDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskOnlyOccupancyLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskOnlyOccupancyLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestRightHighRiskOnlyOccupancyLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRightHighRiskOnlyOccupancyLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskOnlyLargeGapDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskOnlyLargeGapDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSoftTtcWarningRequiresSideArea) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSoftTtcWarningRequiresSideArea();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSoftTtcWithoutSideAreaIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSoftTtcWithoutSideAreaIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSoftTtcWithoutHighRiskIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSoftTtcWithoutHighRiskIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWarningGapRequiresHighRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWarningGapRequiresHighRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestNonPrimaryDebugObstacleCappedToWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleCappedToWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestNonPrimaryDebugObstacleCanReachImminentWhenAllowed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestNonPrimaryDebugObstacleCanReachImminentWhenAllowed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOccOnlyFusionCappedToWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccOnlyFusionCappedToWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOccOnlyFusionCanReachImminentWhenAllowed) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccOnlyFusionCanReachImminentWhenAllowed();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOccPlusCameraFusionCanReachImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccPlusCameraFusionCanReachImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWarningGapSlowDepartingStillLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWarningGapSlowDepartingStillLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWarningGapFleeingDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWarningGapFleeingDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestImminentGapRaisesImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestImminentGapRaisesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCriticalGapByClosingRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCriticalGapByClosingRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCriticalCollTtcRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCriticalCollTtcRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWarningGapAboveImminentStaysWarning) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWarningGapAboveImminentStaysWarning();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTtcLatRaisesImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTtcLatRaisesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTtcLatRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTtcLatRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionWithoutSideAreaIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionWithoutSideAreaIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionCriticalBandRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionCriticalBandRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionImminentBandRaisesImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionImminentBandRaisesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSideCollisionTtcAtImminentLimitDoesNotUpgrade) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSideCollisionTtcAtImminentLimitDoesNotUpgrade();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWideSideAreaIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWideSideAreaIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestPedestrianAndBicycleIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPedestrianAndBicycleIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFrontLeftCollisionRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrontLeftCollisionRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestRearLeftCollisionNotPathEImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestRearLeftCollisionNotPathEImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestWarningGapWithoutHighRiskDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestWarningGapWithoutHighRiskDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestBothSidesSqueezeSetsBothNotAction) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBothSidesSqueezeSetsBothNotAction();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLeftObstaclePositiveVelYDoesNotRaiseRightWarn();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCrossingHeadingDoesNotSqueeze) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCrossingHeadingDoesNotSqueeze();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingOverlapStillSqueezes) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingOverlapStillSqueezes();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingTtcNear180Ignored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingTtcNear180Ignored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingTtcLeftBandLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingTtcLeftBandLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingTtcLeftWrongSideIgnored) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingTtcLeftWrongSideIgnored();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingTtcRightBandLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingTtcRightBandLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingTtcNeedsBothHeadings) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingTtcNeedsBothHeadings();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOncomingOccupancyIgnoresHeading) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOncomingOccupancyIgnoresHeading();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLongitudinalDepartingDoesNotSqueeze) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLongitudinalDepartingDoesNotSqueeze();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestAheadApproachingStillSqueezes) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAheadApproachingStillSqueezes();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestAheadDepartingDoesNotSqueeze) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAheadDepartingDoesNotSqueeze();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestBehindApproachingStillSqueezes) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBehindApproachingStillSqueezes();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOverlapNegativeVelXStillSqueezes) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOverlapNegativeVelXStillSqueezes();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestSameDirClosingStillSqueezesWithEgo) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestSameDirClosingStillSqueezesWithEgo();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestStaticResidualVyDoesNotTtc) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStaticResidualVyDoesNotTtc();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestStaticNegativeGapDoesNotOccupancy) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStaticNegativeGapDoesNotOccupancy();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestStaticAngledRearOccupancyUsesBodyClearance) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStaticAngledRearOccupancyUsesBodyClearance();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestStaticPositiveWarningGapStillOccupancy) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestStaticPositiveWarningGapStillOccupancy();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFrenetLatTtcIgnoresBodyVy) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrenetLatTtcIgnoresBodyVy();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFrenetLatTtcUsesSlLDot) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFrenetLatTtcUsesSlLDot();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestBodyLatTtcWhenFrenetOff) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestBodyLatTtcWhenFrenetOff();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHeadingAwareLatGapRaisesCritical) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHeadingAwareLatGapRaisesCritical();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestParallelLengthStillUsesWidthHalf) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestParallelLengthStillUsesWidthHalf();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestInnerCurveParallelHeadingDoesNotSqueeze) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestInnerCurveParallelHeadingDoesNotSqueeze();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestOccupancyIgnoresShallowHeading) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestOccupancyIgnoresShallowHeading();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTtcFarRequiresBothInwardHeadings) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTtcFarRequiresBothInwardHeadings();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFitClosingRaisesImminent) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFitClosingRaisesImminent();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFitClosingGates) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFitClosingGates();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestFitClosingResetsOnMiss) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestFitClosingResetsOnMiss();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskDwellLatchesAfterFiveSeconds) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskDwellLatchesAfterFiveSeconds();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskDwellResetsWhenLeavingHighRisk) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskDwellResetsWhenLeavingHighRisk();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskDwellPulseDoesNotBlockWarningGap) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskDwellPulseDoesNotBlockWarningGap();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestHighRiskDwellDoesNotInheritAcrossIds) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestHighRiskDwellDoesNotInheritAcrossIds();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTurnIntentWithSameSideHighRiskLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTurnIntentWithSameSideHighRiskLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestTurnIntentOppositeSideDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestTurnIntentOppositeSideDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLeadTurnSignalWithSameSideHighRiskLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLeadTurnSignalWithSameSideHighRiskLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLeadLaneChangeWithSameSideHighRiskLatches) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLeadLaneChangeWithSameSideHighRiskLatches();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestAheadHighRiskTurnIntentDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAheadHighRiskTurnIntentDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestAheadHighRiskDwellDoesNotLatch) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestAheadHighRiskDwellDoesNotLatch();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestPresenceGapAboveMaxBlocksAb) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestPresenceGapAboveMaxBlocksAb();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLowSpeedImminentGapLutBlocksDImm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLowSpeedImminentGapLutBlocksDImm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestLowSpeedPathERequiresBodyConfirm) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestLowSpeedPathERequiresBodyConfirm();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST(side_squeeze_alarm_task_unit_test, TestCutoutConfirmStillUsesCutoutGapWithLut) {
+  deepway::safety_guardian::g_failures = 0;
+  deepway::safety_guardian::TestCutoutConfirmStillUsesCutoutGapWithLut();
+  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+

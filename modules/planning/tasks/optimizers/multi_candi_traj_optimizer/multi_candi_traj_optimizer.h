@@ -133,7 +133,8 @@ class MultiCandiTrajOptimizer : public Task {
       const std::vector<Control>& in_control,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
 
-  // 领航车后轴越过硬边界时锁住刹停，停稳且不再越过满 2 s 才松开（L4-44968）
+  // 领航车后轴越过硬边界时锁住刹停，停稳且不再越过满 2 s 才松开（L4-44968）；
+  // 只在自动驾驶中判；近 3 帧有越过就刹，近 5 帧有 3 帧越过才锁住（L4-46209）
   void UpdateLeaderCrossStop(
       Frame* const frame,
       std::shared_ptr<ReferenceLineInfo> const reference_line_info);
@@ -183,9 +184,12 @@ class MultiCandiTrajOptimizer : public Task {
   // last_states_ 所在帧的定位，复用前据此换到当帧车体系
   pnc::LocalizePose last_pose_;
   int consecutive_fallback_count_ = 0;
-  // 领航车越过硬边界的刹停锁，及锁住后停稳且不再越过的起始时刻（未开始为 -1）
+  // 领航车越过硬边界的刹停、锁住标志，锁住后停稳且不再越过的起始时刻（未开始为
+  // -1），近几帧是否越过（最低位为本帧）
   bool leader_cross_stop_ = false;
+  bool leader_cross_latched_ = false;
   double leader_cross_clear_time_ = -1.0;
+  unsigned int leader_cross_history_ = 0;
 
   // 本帧被拒候选中路程最短（制动最强）的一个，由 SolveCandidates 写入
   std::vector<State> hardest_states_;

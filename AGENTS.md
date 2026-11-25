@@ -3,13 +3,34 @@
 工程根：`asw/swcs/algorithm/pnc/`（宿主机，仓库根 `x86_platoon_pavaro` 下）。docker 容器内挂载到 `/workspace`，容器名 `x86_dev_pnc_container`，宿主机可用 `docker exec x86_dev_pnc_container ...` 执行。
 
 ## 快速参考（AI agent 先读这里）
+- **问题排查 / 回归**：用户给了 PingCode 问题号（`L4-xxxxx`）、bag，问"车为什么这样 / 分析一下 / 解决一下"，或要"回归测试 / 发版前回归"时，按下一节「问题排查与回归」用 `skills/` 下的流程和工具，不要从头摸索。
 - **相对路径基准**：本文所有相对路径均相对工程根 `asw/swcs/algorithm/pnc/`（= 容器内 `/workspace`）。
 - **容器**：`x86_dev_pnc_container`。宿主机跑一次性命令：`docker exec -u developer x86_dev_pnc_container bash -lc '<cmd>'`（需 root 权限用 `-u root`）。**编译 / 仿真必须在容器内跑**。
 - **进容器**：`bash dev_into_x86.sh`（x86）/ `./dev_into_cross.sh`（arm，交叉编译）。
 - **日常增量编译**：`./build.sh -q -a -t Debug`（**切勿用 `-qm` 单模块**，会清 `output/`，见「编译」节）。
-- **跑仿真**：`./logsim.sh -b <ebag> -p`（`-p`=planning `-c`=control `-safe`=safety+monitor `-d`=rviz debug）。
+- **跑仿真**：`./logsim.sh -b <ebag> -p`（`-p`=planning `-c`=control `-safe`=safety+monitor `-d`=rviz debug）。排查问题用 `skills/pnc-issue-resolver/scripts/runsim.py`（封装 `logsim_web.sh --no-nginx`，到 bag 时刻自动停、拼好日志）。
 - **看日志**：`output/acu-linux-x86_64/debug/pnc/log/`，前缀 `pnc`（planning → `pnc.planning.log`）。
 - **当前版本**：见 `version.json` 的 `version` 字段 → 产物后缀 `lib*.so.<version>`。
+
+## 问题排查与回归（AI agent 必读）
+
+`skills/` 下是全组共用的排查流程和工具（总览见 `skills/README.md`），规划、控制、安全的问题都适用：
+
+| 场景 | 读 |
+|---|---|
+| 分析或解决一个实车问题（问题号、bag、"为什么这样"） | `skills/pnc-issue-resolver/SKILL.md`；细节手册 `references/troubleshooting.md`（含现象 → 根因表），模块归属 `references/owners.md` |
+| 场景库回归、把排查过的问题加进场景库 | `skills/pnc-scenario-lib/SKILL.md` |
+| 取 PingCode 问题详情、下载 bag | `skills/pingcode-bag-download/SKILL.md` |
+| 其他 PingCode 操作（评论、指派、改字段、流转） | `skills/pingcode-skill/SKILL.md` |
+| 读 ebag 数据 | `skills/ebag-reader/SKILL.md` |
+
+硬规则（细节在各 SKILL.md）：
+- "看一下 / 分析一下"只分析、不改代码；"解决 / 处理 / 走全流程"才改，**改代码前先把方案发给用户确认**。
+- 只改用户负责的模块（`owners.md`）；根因在别的模块或上游（定位、感知、预测、EM）时，只出能直接转给负责人的结论。
+- 新建分支提交，不推送；在宿主机提交，不在容器里提交。
+- PingCode 账号和 cookie 是个人凭据，不要输出、不要提交（已被 `.gitignore` 忽略）。
+- 场景库回归缺 bag 时，先问用户要不要从 PingCode 数据地址下载。
+- 排查完把现象表（`troubleshooting.md` §6）和场景库（`cases.json`）补上并提交，供全组复用。
 
 ## 项目架构总览
 `pavaro` 是基于 **Apollo-style DAG** 框架的规控二进制。运行时 `dag/test_planning.dag` 装载各 `module/*.module`，每个 module 指向一个组件 `.so`，组件在框架线程池（executor group `pnc`）中调度。四个算法组件 + 一个调试工具 + 公共库：
@@ -103,9 +124,9 @@ Planning::Process (每帧 ~10Hz = FLAGS_planning_loop_rate)
 - **错误处理**：`Alarm`/`ErrorType` 累积错误码；planning 任一环节失败即 `GenerateFallbackTrajectory`（沿用上帧或 estop），不抛异常。
 
 ## 编译
-- X86 全量：`./build.sh -pa`
+- X86 全量：`./build.sh -a`
 - X86 增量（日常改动，推荐）：`./build.sh -q -a -t Debug`
-- arm：`./build.sh -Jpa`（并行 `-Jpa -j`，指定核数 `-Jpa -j8`）
+- arm：`./build.sh -J -a`（并行 `-J -a -j`，指定核数 `-J -a -j8`）
 - 拉依赖：`./download_deps.sh`（x86）/ `./download_deps.sh -J`（aarch64/J6M）
 - `pnc_build_x86.sh`：把 `version.json` 的 `skip_thirdparty:"true"` 改 `"false"` 再跑 `./build.sh -qpa`，正常退出保留修改、异常退出还原。
 - **坑：勿用 `./build.sh -qm <mod>` 单模块编译**。传模块名（如 `planning`）时脚本走 `build_single_module_direct` 的 Strategy 2，用 `cmake ... /workspace/modules` 重配已有缓存（缓存 `CMAKE_HOME_DIRECTORY=/workspace`，全量构建 `pnc.sh` 以 `${PROJECT_ROOT_DIR}` 配置），触发 CMake 源目录不匹配而失败；**失败后 `check_result` 收到非 0 返回会 `rm -rf output/` 再退出——这才是 `output/` 被清空的真正原因（不是 `init_build_env`）**。只编单目标改用：
@@ -117,7 +138,7 @@ Planning::Process (每帧 ~10Hz = FLAGS_planning_loop_rate)
 - 构建缓存：`/workspace/build/pavaro_alog/build`（`build` → `build_acu-linux-x86_64` 软链）。CMake 目标名（`cmake --build . --target help` 可列全）：`pnc_common`/`pnc_proto`/`planning_component`/`control_component`/`safety_component`/`safety_monitor_component`/`planning_debug_tool_component`。
 
 ## 仿真回放
-- 启动：`./logsim.sh -b <ebag> -p`
+- 启动：`./logsim.sh -b <ebag> -p`；`logsim_web.sh` 参数相同，另有 `--slave`（从板角色）、`--loop false`、`--no-nginx`（排查时固定加）
 - 参数：`-b <ebag>` `-s <秒(jump_from_start)>` `-p`(planning) `-c`(control) `-safe`(safety+safety_monitor) `-d`(rviz planning debug) `--clean-extra`
 - `logsim.sh` 行为：
   - 启动清空 `output/.../pnc/log/*`。

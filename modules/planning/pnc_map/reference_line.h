@@ -329,6 +329,12 @@ using LaneTypeSection = std::pair<std::pair<double, double>, pnc::LaneType>;
       const std::vector<WidthSection>& width_section, const double s,
       double* const left, double* const right) const;
 
+  // Points of one polygon may project onto different branches of a
+  // self-approaching line (U-turn loop); pull outliers back near the center
+  void KeepOnOneBranch(const std::vector<pnc::Vec2d>& corners,
+                       std::vector<pnc::SLPoint>* const sl_corners,
+                       std::vector<pnc::SLPoint>* const sl_mids) const;
+
   void maxSlidingWindow(
       const std::vector<double>& origin_nums,
       const int window_size,

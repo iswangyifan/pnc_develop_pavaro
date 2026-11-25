@@ -12,6 +12,7 @@
 #include "common/foundation/dependency_injector.h"
 #include "common/frame/frame.h"
 #include "tasks/stages/risk_assessment_task.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -131,6 +132,16 @@ void TestTrackingCountThresholds() {
                      evidence.suggested_action.lon_not_action ==
                          LonNotAction::NONE,
                  "downgraded evidence has no residual control suggestions");
+          const auto* collision =
+              std::get_if<ObstacleCollisionDetails>(&evidence.details);
+          Expect(collision != nullptr && collision->capped &&
+                     collision->cap_reason == "tracking_times",
+                 "short track stamps collision capped=tracking_times");
+        } else if (allowed || severity < RiskSeverity::IMMINENT) {
+          const auto* collision =
+              std::get_if<ObstacleCollisionDetails>(&evidence.details);
+          Expect(collision != nullptr && !collision->capped,
+                 "mature or already-WARNING evidence stays uncapped");
         }
       }
     }
@@ -161,6 +172,20 @@ void TestPerTargetAndNearEvidence() {
              ledger->evidences()[1].severity == RiskSeverity::CRITICAL &&
              ledger->evidences()[2].severity == RiskSeverity::WARNING,
          "short collision / near tracks do not downgrade another mature target");
+  const auto* short_collision =
+      std::get_if<ObstacleCollisionDetails>(&ledger->evidences()[0].details);
+  const auto* mature_collision =
+      std::get_if<ObstacleCollisionDetails>(&ledger->evidences()[1].details);
+  const auto* short_near =
+      std::get_if<ObstacleNearDetails>(&ledger->evidences()[2].details);
+  Expect(short_collision != nullptr && short_collision->capped &&
+             short_collision->cap_reason == "tracking_times",
+         "short collision stamped tracking_times");
+  Expect(mature_collision != nullptr && !mature_collision->capped,
+         "mature collision uncapped");
+  Expect(short_near != nullptr && short_near->capped &&
+             short_near->cap_reason == "tracking_times",
+         "short near stamped tracking_times");
 }
 
 void TestExcludedSourcesAndGeometry() {
@@ -238,7 +263,7 @@ void TestObserverCannotBypassTrackingCount() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
+static int RunLegacyMain() {
   using namespace deepway::safety_guardian;
   TestTrackingCountThresholds();
   TestPerTargetAndNearEvidence();
@@ -249,3 +274,9 @@ int main() {
   std::cout << "obstacle tracking count gate tests passed." << std::endl;
   return 0;
 }
+
+TEST(obstacle_tracking_count_gate_unit_test, RunAll) {
+  deepway::safety_guardian::failures = 0;
+  EXPECT_EQ(RunLegacyMain(), 0);
+}
+

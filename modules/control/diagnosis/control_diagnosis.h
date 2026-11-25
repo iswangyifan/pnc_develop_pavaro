@@ -76,6 +76,9 @@ class ControlDiagnosis {
   // zjc@20261112 Optimize the judgment logic for lateral_error_report
   double straight_road_lateral_error_risk_start_ms_ = 0.0;
   double turn_road_lateral_error_risk_start_ms_ = 0.0;
+  // zjc@20261123 Optimize turn→straight transition lateral_error_report logic
+  bool prev_is_large_kappa_ = false;
+  bool is_turn_threshold_delay_ = false;
   double brake_output_excessive_risk_start_ms_ = 0.0;
   double brake_output_insufficient_risk_start_ms_ = 0.0;
   double ehps_steering_output_excessive_risk_start_ms_ = 0.0;

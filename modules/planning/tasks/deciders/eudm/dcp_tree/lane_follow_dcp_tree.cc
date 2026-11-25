@@ -171,7 +171,13 @@ bool LaneFollowDcpTree::CalculateOngoingAction(
   if (prev_trajectory.empty()) {
     ADEBUG << "last publishable trajectory is empty";
     ongoing_action_.set_lon_action(EudmLonAction::MODERATE);
-    ongoing_action_.set_lat_action(EudmLatAction::PLATOON_FOLLOWING);
+    // Lane cruise (PLATOON_AUTONOMOUS_FOLLOW_STAGE) defaults to lane keeping; platoon follow
+    // keeps the historical platoon-following default.
+    ongoing_action_.set_lat_action(
+        internal_->planning_status().scenario_status().stage_type() ==
+                pnc::StageType::PLATOON_AUTONOMOUS_FOLLOW_STAGE
+            ? EudmLatAction::LANE_KEEPING
+            : EudmLatAction::PLATOON_FOLLOWING);
     ongoing_action_.set_during_time(0.0);
     return true;
   }

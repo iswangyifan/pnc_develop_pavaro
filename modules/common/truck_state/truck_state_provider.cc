@@ -17,6 +17,12 @@
 namespace deepway {
 namespace pnc {
 
+namespace {
+// HmiVehicleConfig.towing values
+constexpr uint32_t kHmiTowing = 1;
+constexpr uint32_t kHmiNotTowing = 2;
+}  // namespace
+
 TruckState TruckStateProvider::truck_state_;
 TruckState TruckStateProvider::last_truck_state_;
 double TruckStateProvider::last_trailer_heading_ = 0.0;
@@ -26,6 +32,8 @@ double TruckStateProvider::p_ = 0.0;
 MeanFilter TruckStateProvider::mean_filter_;
 double TruckStateProvider::go_straight_distance_ = 0.0;
 bool TruckStateProvider::is_first_compute_ = true;
+uint32_t TruckStateProvider::hmi_towing_ = 0;
+bool TruckStateProvider::towing_mismatch_ = false;
 LocalizePose TruckStateProvider::utm_localize_pose_;
 LocalizePose TruckStateProvider::global_localize_pose_;
 LocalizePose TruckStateProvider::localize_pose_;
@@ -256,6 +264,10 @@ bool TruckStateProvider::UpdateMaxDeceleration(const double value) {
   return true;
 }
 
+void TruckStateProvider::SetHmiTowing(const uint32_t towing) {
+  hmi_towing_ = towing;
+}
+
 bool TruckStateProvider::UpdateVehicleMass(const double mass) {
   double mass_temp = pnc::Clamp(mass, 11000.0, 50000.0); // [11, 57]t
   truck_state_.set_mass(mass_temp);
@@ -458,7 +470,8 @@ bool TruckStateProvider::ConstructFromChassis(const ChassisInfo& chassis_info) {
     mutable_tractor_state->set_steering_angle(
         chassis_info.steer_info().steer_angle_actual());
     double steer_ratio = truck_config_.tractor_config().steer_ratio();
-    mutable_tractor_state->set_front_wheel_angle(ToRadian(steering_angle() / steer_ratio));
+    // Chassis steering wheel angle is already in rad
+    mutable_tractor_state->set_front_wheel_angle(steering_angle() / steer_ratio);
   } else {
     AERROR << "Invalid chassis input. chassis steering_angle is empty.";
     return false;
@@ -473,7 +486,19 @@ bool TruckStateProvider::ConstructFromChassis(const ChassisInfo& chassis_info) {
 
   if (chassis_info.has_vehicle_body_info() &&
       chassis_info.vehicle_body_info().has_is_trailer_jointed()) {
-    truck_state_.set_trailer_jointed(chassis_info.vehicle_body_info().is_trailer_jointed());
+    const bool chassis_jointed =
+        chassis_info.vehicle_body_info().is_trailer_jointed();
+    bool jointed = chassis_jointed;
+    if (hmi_towing_ == kHmiTowing || hmi_towing_ == kHmiNotTowing) {
+      jointed = hmi_towing_ == kHmiTowing;
+    }
+    const bool mismatch = jointed != chassis_jointed;
+    if (mismatch && !towing_mismatch_) {
+      AERROR << "Trailer jointed from HMI towing=" << hmi_towing_
+             << " overrides chassis is_trailer_jointed=" << chassis_jointed;
+    }
+    towing_mismatch_ = mismatch;
+    truck_state_.set_trailer_jointed(jointed);
   } else {
     AERROR << "Invalid chassis input. chassis trailer_jointed is empty.";
     return false;

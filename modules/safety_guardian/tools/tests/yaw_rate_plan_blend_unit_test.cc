@@ -15,6 +15,7 @@
 #include "common/ego/ego_model.h"
 #include "common/ego/ego_predicted_trajectory_builder.h"
 #include "common/types/trajectory_point.h"
+#include "gtest/gtest.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -371,20 +372,47 @@ void TestMaxWeightSoftensVersusFullFollow() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
-int main() {
-  using namespace deepway::safety_guardian;
-  TestEnableOffConstantOmega();
-  TestKappaBlendCurveExitAndEntry();
-  TestEnableOnWithoutKappaFallsBackToOmega0();
-  TestBuildKappaPathFromCenterlineXy();
-  TestHoldFreezesOmega0();
-  TestMaxWeightZeroIsConstantOmega();
-  TestMaxWeightSoftensVersusFullFollow();
-  if (failures != 0) {
-    std::cerr << "yaw_rate_plan_blend_unit_test FAILED " << failures
-              << " check(s)\n";
-    return 1;
-  }
-  std::cout << "yaw_rate_plan_blend_unit_test OK\n";
-  return 0;
+using namespace deepway::safety_guardian;
+
+TEST(yaw_rate_plan_blend_unit_test, TestEnableOffConstantOmega) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestEnableOffConstantOmega();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
 }
+
+TEST(yaw_rate_plan_blend_unit_test, TestKappaBlendCurveExitAndEntry) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestKappaBlendCurveExitAndEntry();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_plan_blend_unit_test, TestEnableOnWithoutKappaFallsBackToOmega0) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestEnableOnWithoutKappaFallsBackToOmega0();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_plan_blend_unit_test, TestBuildKappaPathFromCenterlineXy) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestBuildKappaPathFromCenterlineXy();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_plan_blend_unit_test, TestHoldFreezesOmega0) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestHoldFreezesOmega0();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_plan_blend_unit_test, TestMaxWeightZeroIsConstantOmega) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestMaxWeightZeroIsConstantOmega();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_plan_blend_unit_test, TestMaxWeightSoftensVersusFullFollow) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestMaxWeightSoftensVersusFullFollow();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+

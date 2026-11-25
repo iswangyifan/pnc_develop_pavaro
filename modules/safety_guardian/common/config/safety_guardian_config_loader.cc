@@ -1422,6 +1422,13 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &planning_monitor.road_departure_toll_buffer_m,
                        line_num, error_message);
   }
+  if (key ==
+      "planning_monitor.road_departure_suppress_in_toll_scenario_enabled") {
+    return ApplyBool(
+        key, value,
+        &planning_monitor.road_departure_suppress_in_toll_scenario_enabled,
+        line_num, error_message);
+  }
   if (key == "planning_monitor.road_departure_plan_cross_check_enabled") {
     return ApplyBool(key, value,
                      &planning_monitor.road_departure_plan_cross_check_enabled,
@@ -1915,6 +1922,27 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.truck_obstacle_buffer_m, line_num,
                        error_message);
   }
+  if (key == "collision.buffer_speed_kph") {
+    return ApplyDoubleList(key, value, &collision.buffer_speed_kph, line_num,
+                           error_message);
+  }
+  if (key == "collision.ego_buffer_m_by_speed") {
+    return ApplyDoubleList(key, value, &collision.ego_buffer_m_by_speed,
+                           line_num, error_message);
+  }
+  if (key == "collision.obstacle_buffer_m_by_speed") {
+    return ApplyDoubleList(key, value, &collision.obstacle_buffer_m_by_speed,
+                           line_num, error_message);
+  }
+  if (key == "collision.truck_obstacle_buffer_m_by_speed") {
+    return ApplyDoubleList(key, value,
+                           &collision.truck_obstacle_buffer_m_by_speed, line_num,
+                           error_message);
+  }
+  if (key == "collision.vru_obstacle_buffer_m_by_speed") {
+    return ApplyDoubleList(key, value, &collision.vru_obstacle_buffer_m_by_speed,
+                           line_num, error_message);
+  }
   if (key == "collision.max_consider_distance_m") {
     return ApplyDouble(key, value, &collision.max_consider_distance_m, line_num,
                        error_message);
@@ -2042,6 +2070,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                      error_message);
   }
 
+  if (key == "classified_risk.allow_non_primary_imminent_control") {
+    return ApplyBool(key, value,
+                     &config->classified_risk.allow_non_primary_imminent_control,
+                     line_num, error_message);
+  }
+
   auto &front_vehicle =
       config->classified_risk.front_vehicle_collision;
   if (key == "classified_risk.front_vehicle_collision.enabled") {
@@ -2105,6 +2139,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   auto &front_vru = config->classified_risk.front_vru_collision;
   if (key == "classified_risk.front_vru_collision.enabled") {
     return ApplyBool(key, value, &front_vru.enabled, line_num, error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.upgrade_enabled") {
+    return ApplyBool(key, value, &front_vru.upgrade_enabled, line_num,
+                     error_message);
   }
   if (key == "classified_risk.front_vru_collision.min_ego_speed_mps") {
     return ApplyDouble(key, value, &front_vru.min_ego_speed_mps, line_num,
@@ -2265,6 +2303,20 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_squeeze.imminent_gap_m, line_num,
                        error_message);
   }
+  if (key == "classified_risk.side_squeeze.imminent_gap_speed_kph") {
+    return ApplyDoubleList(key, value, &side_squeeze.imminent_gap_speed_kph,
+                           line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.imminent_gap_m_by_speed") {
+    return ApplyDoubleList(key, value, &side_squeeze.imminent_gap_m_by_speed,
+                           line_num, error_message);
+  }
+  if (key ==
+      "classified_risk.side_squeeze.path_e_body_confirm_max_speed_kph") {
+    return ApplyDouble(key, value,
+                       &side_squeeze.path_e_body_confirm_max_speed_kph,
+                       line_num, error_message);
+  }
   if (key ==
       "classified_risk.side_squeeze.occupancy_require_high_risk_area") {
     bool ignored = false;
@@ -2348,6 +2400,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_vru.imminent_gap_m, line_num,
                        error_message);
   }
+  if (key == "classified_risk.side_vru.imminent_gap_max_lat_departing_mps") {
+    return ApplyDouble(key, value,
+                       &side_vru.imminent_gap_max_lat_departing_mps, line_num,
+                       error_message);
+  }
   if (key == "classified_risk.side_vru.imminent_ttc_coll_sec") {
     return ApplyDouble(key, value, &side_vru.imminent_ttc_coll_sec, line_num,
                        error_message);
@@ -2375,6 +2432,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.rear_fast_approaching.ttc_sec") {
     return ApplyDouble(key, value, &rear_fast.ttc_sec, line_num, error_message);
+  }
+  if (key == "classified_risk.rear_fast_approaching.upgrade_enabled") {
+    return ApplyBool(key, value, &rear_fast.upgrade_enabled, line_num,
+                     error_message);
   }
   if (key == "classified_risk.rear_fast_approaching.imminent_ttc_coll_sec") {
     return ApplyDouble(key, value, &rear_fast.imminent_ttc_coll_sec, line_num,
@@ -2424,9 +2485,9 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(key, value, &wrong_way.upgrade_enabled, line_num,
                      error_message);
   }
+  // Removed: upgrade no longer caps target speed. Ignore older conf keys.
   if (key == "classified_risk.wrong_way_vehicle.upgrade_max_speed_mps") {
-    return ApplyDouble(key, value, &wrong_way.upgrade_max_speed_mps, line_num,
-                       error_message);
+    return true;
   }
   if (key == "classified_risk.wrong_way_vehicle.min_ego_speed_mps") {
     return ApplyDouble(key, value, &wrong_way.min_ego_speed_mps, line_num,
@@ -2452,9 +2513,15 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &wrong_way.imminent_ttc_sec, line_num,
                        error_message);
   }
+  if (key ==
+      "classified_risk.wrong_way_vehicle.min_imminent_overlap_ratio") {
+    return ApplyDouble(key, value, &wrong_way.min_imminent_overlap_ratio,
+                       line_num, error_message);
+  }
+  // Removed: wrong-way WARNING already requires body-overlap; soft_near never
+  // arms. Accept and ignore so older conf files still load.
   if (key == "classified_risk.wrong_way_vehicle.hard_brake_distance_m") {
-    return ApplyDouble(key, value, &wrong_way.hard_brake_distance_m, line_num,
-                       error_message);
+    return true;
   }
   if (key == "classified_risk.wrong_way_vehicle.consecutive_frames") {
     return ApplySize(key, value, &wrong_way.consecutive_frames, line_num,
@@ -3316,6 +3383,70 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     }
   }
   {
+    const auto& collision = config->prediction_obstacle_collision;
+    const auto& speeds = collision.buffer_speed_kph;
+    const bool tables_empty =
+        speeds.empty() && collision.ego_buffer_m_by_speed.empty() &&
+        collision.obstacle_buffer_m_by_speed.empty() &&
+        collision.truck_obstacle_buffer_m_by_speed.empty() &&
+        collision.vru_obstacle_buffer_m_by_speed.empty();
+    if (!tables_empty) {
+      bool valid_axis = !speeds.empty();
+      for (std::size_t i = 0; valid_axis && i < speeds.size(); ++i) {
+        valid_axis = std::isfinite(speeds[i]) &&
+                     (i == 0 || speeds[i] >= speeds[i - 1]);
+      }
+      const auto valid_buf = [&speeds](const std::vector<double>& values,
+                                       bool allow_negative) {
+        if (values.size() != speeds.size()) return false;
+        for (double value : values) {
+          if (!std::isfinite(value)) return false;
+          if (!allow_negative && value < 0.0) return false;
+        }
+        return true;
+      };
+      if (!valid_axis || !valid_buf(collision.ego_buffer_m_by_speed, false) ||
+          !valid_buf(collision.obstacle_buffer_m_by_speed, false) ||
+          !valid_buf(collision.truck_obstacle_buffer_m_by_speed, true) ||
+          !valid_buf(collision.vru_obstacle_buffer_m_by_speed, true)) {
+        SetError(0, "invalid risk collision buffer-by-speed tables",
+                 error_message);
+        return false;
+      }
+    }
+  }
+  {
+    const auto& side_squeeze = config->classified_risk.side_squeeze;
+    const auto& speeds = side_squeeze.imminent_gap_speed_kph;
+    const bool tables_empty =
+        speeds.empty() && side_squeeze.imminent_gap_m_by_speed.empty();
+    if (!tables_empty) {
+      bool valid_axis = !speeds.empty();
+      for (std::size_t i = 0; valid_axis && i < speeds.size(); ++i) {
+        valid_axis = std::isfinite(speeds[i]) &&
+                     (i == 0 || speeds[i] >= speeds[i - 1]);
+      }
+      bool valid_gaps =
+          side_squeeze.imminent_gap_m_by_speed.size() == speeds.size();
+      for (double gap : side_squeeze.imminent_gap_m_by_speed) {
+        if (!std::isfinite(gap) || gap < 0.0) {
+          valid_gaps = false;
+          break;
+        }
+      }
+      if (!valid_axis || !valid_gaps) {
+        SetError(0, "invalid side-squeeze imminent_gap-by-speed tables",
+                 error_message);
+        return false;
+      }
+    }
+    if (!std::isfinite(side_squeeze.path_e_body_confirm_max_speed_kph)) {
+      SetError(0, "invalid side-squeeze path_e_body_confirm_max_speed_kph",
+               error_message);
+      return false;
+    }
+  }
+  {
     // The plan cross-check delays an escalation to
     // road_departure_plan_clear_ttc_sec. Two misconfigurations turn the feature
     // into a silent no-op: a non-positive value (delay disabled) and a value at
@@ -3512,6 +3643,66 @@ bool LoadVirtualSceneLibrary(const std::string& guardian_conf_path,
   }
   return true;
 }
+
+#ifdef SAFETY_GUARDIAN_ENABLE_TEST_HOOKS
+namespace config_loader_test_hooks {
+
+bool ParseDoubleForTest(const std::string& text, double* value) {
+  return ParseDouble(text, value);
+}
+bool ParseSizeForTest(const std::string& text, std::size_t* value) {
+  return ParseSize(text, value);
+}
+bool ParseBoolForTest(const std::string& text, bool* value) {
+  return ParseBool(text, value);
+}
+bool ParseControlPermissionForTest(const std::string& text, int* value) {
+  if (value == nullptr) {
+    return ParseControlPermissionLevel(text, nullptr);
+  }
+  ControlPermissionLevel level = ControlPermissionLevel::MONITOR_ONLY;
+  const bool ok = ParseControlPermissionLevel(text, &level);
+  if (value != nullptr) {
+    *value = static_cast<int>(level);
+  }
+  return ok;
+}
+bool ParseRiskSeverityForTest(const std::string& text, int* value) {
+  if (value == nullptr) {
+    return ParseRiskSeverity(text, nullptr);
+  }
+  RiskSeverity severity = RiskSeverity::NONE;
+  const bool ok = ParseRiskSeverity(text, &severity);
+  if (value != nullptr) {
+    *value = static_cast<int>(severity);
+  }
+  return ok;
+}
+bool ParseObstacleDirectionForTest(const std::string& text, int* value) {
+  if (value == nullptr) {
+    return ParseObstacleDirectionSource(text, nullptr);
+  }
+  ObstacleDirectionSource source = ObstacleDirectionSource::kKalman;
+  const bool ok = ParseObstacleDirectionSource(text, &source);
+  if (value != nullptr) {
+    *value = static_cast<int>(source);
+  }
+  return ok;
+}
+bool ParseVirtualSceneTriggerForTest(const std::string& text, int* value) {
+  if (value == nullptr) {
+    return ParseVirtualSceneTrigger(text, nullptr);
+  }
+  VirtualSceneRuntimeConfig::Trigger trigger = VirtualSceneRuntimeConfig::Trigger::ON_TIME;
+  const bool ok = ParseVirtualSceneTrigger(text, &trigger);
+  if (value != nullptr) {
+    *value = static_cast<int>(trigger);
+  }
+  return ok;
+}
+
+}  // namespace config_loader_test_hooks
+#endif
 
 }  // namespace safety_guardian
 }  // namespace deepway

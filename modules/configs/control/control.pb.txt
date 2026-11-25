@@ -169,7 +169,7 @@ alarm_report_config {
   lateral_error_report_threshold_m: 0.5
   lateral_error_report_turn_threshold_m: 1.5
   lateral_error_report_turn_kappa_threshold: 0.05
-  lateral_error_report_error_hold_ms: 400.0
+  lateral_error_report_error_hold_ms: 500.0
   longitudinal_error_report_threshold_m: 8.0
   longitudinal_acc_response_error_report_threshold_mps2: 2.0
   deceleration_request_enable_threshold_mps2: -0.1
