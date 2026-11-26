@@ -357,7 +357,7 @@ void TestNonPrimaryDebugObstacleFrontCappedToWarning() {
 void TestNonPrimaryDebugObstacleKeepsFrontGradeWhenAllowed() {
   for (const uint32_t debug_flag : {0u, 2u}) {
     auto config = MakeConfig();
-    config.classified_risk.allow_non_primary_imminent_control = true;
+    config.risk.allow_non_primary_imminent_control = true;
     FrontVehicleCollisionAlarmTask task(MakeInjector(config));
     Frame frame = MakeFrame();
     auto obstacle = MakeVehicle(310 + debug_flag);
@@ -416,7 +416,7 @@ void TestOccOnlyFusionFrontCappedToWarning() {
 
 void TestOccOnlyFusionKeepsFrontGradeWhenAllowed() {
   auto config = MakeConfig();
-  config.classified_risk.allow_non_primary_imminent_control = true;
+  config.risk.allow_non_primary_imminent_control = true;
   FrontVehicleCollisionAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame();
   auto obstacle = MakeVehicle(309);
@@ -1806,12 +1806,6 @@ void CheckImminentForwardLevelPredicates(const ConfigT& config) {
   ExpectTrue(grade(MakeRegressionVehicle(232, -0.01, 10.0, 0.0)) ==
                  RiskSeverity::WARNING,
              "body overlap stays WARNING when IMMINENT TTC is disabled");
-  params.imminent_ttc_sec = config.imminent_ttc_sec;
-  params.imminent_safety_distance_ratio = 1.5;
-  auto obstacle = MakeRegressionVehicle(232, 4.0, 10.0, 25.0);
-  obstacle.collision_info = {};
-  ExpectTrue(grade(obstacle) == RiskSeverity::IMMINENT,
-             "changing the gap ratio also changes gap eligibility");
 }
 
 void TestForwardLevelsSharePredicates() {
@@ -2073,17 +2067,18 @@ void TestPastLeadDecelThresholdSelection() {
   obstacle.front_gap.evaluated = true;
   obstacle.front_gap.valid = true;
   obstacle.front_gap.near_s = 25.0;
-  auto config = MakeConfig().ego_region_map;
-  config.front_driving_clamp_to_lead = false;
+  auto region = MakeConfig().ego_region_map;
+  region.front_driving_clamp_to_lead = false;
+  double past_lead_decel_mps2 = 4.0;
   classified_alarm::TtcAndDecelProximityParams params;
   const auto threshold = [&]() {
     return classified_alarm::WithPastLeadDecelThreshold(
                params, obstacle, frame.ego_model().State(),
-               frame.input_snapshot(), {}, config)
+               frame.input_snapshot(), {}, region, past_lead_decel_mps2)
         .hard_brake_decel_mps2;
   };
   ExpectTrue(threshold() == 4.0, "evaluated near face beyond lead uses four");
-  config.front_driving_past_lead_decel_mps2 = 4.5;
+  past_lead_decel_mps2 = 4.5;
   ExpectTrue(threshold() == 4.5, "configured threshold is used per target");
   params.hard_brake_decel_mps2 = 5.0;
   ExpectTrue(threshold() == 5.0,
@@ -2102,10 +2097,10 @@ void TestPastLeadDecelThresholdSelection() {
   ExpectTrue(threshold() == 3.0,
              "near face at lead rear keeps normal threshold");
   obstacle.front_gap.near_s = 9.0;
-  config.front_driving_lead_bound_margin_m = 2.0;
+  region.front_driving_lead_bound_margin_m = 2.0;
   ExpectTrue(threshold() == 4.5,
              "comparison honors existing lead bound margin");
-  config.front_driving_clamp_to_lead = true;
+  region.front_driving_clamp_to_lead = true;
   ExpectTrue(threshold() == 3.0, "true bypasses past-lead threshold entirely");
 
   // On an L-shaped path, lead rear path-s is 18, not heading projection x=10.
@@ -2120,14 +2115,15 @@ void TestPastLeadDecelThresholdSelection() {
   frame.mutable_ego_model()->has_state = true;
   frame.mutable_ego_model()->state = ego_state;
   FillLShapedPath(&frame);
-  config.front_driving_clamp_to_lead = false;
-  config.front_driving_lead_bound_margin_m = 0.0;
+  region.front_driving_clamp_to_lead = false;
+  region.front_driving_lead_bound_margin_m = 0.0;
   const auto path =
       frame.ego_model().PredictedTrajectory().PathPointsAsTrajectory();
   for (const double near_s : {17.0, 19.0}) {
     obstacle.front_gap.near_s = near_s;
     const auto selected = classified_alarm::WithPastLeadDecelThreshold(
-        params, obstacle, frame.ego_model().State(), input, path, config);
+        params, obstacle, frame.ego_model().State(), input, path, region,
+        past_lead_decel_mps2);
     ExpectTrue(
         selected.hard_brake_decel_mps2 == (near_s < 18.0 ? 3.0 : 4.5),
         "curved path threshold uses path-s rather than heading projection");
@@ -2203,9 +2199,10 @@ void TestPastLeadDecelUpgradePreservesOtherBranches() {
       // With v_close=10, response=0 and d_s=3, req=50/(gap-3).
       // All targets are beyond the default lead rear s=10.
       config.lon_brake.response_time_sec = 0.0;
+      // Large d_s forces inside_ds / gap_hit without changing target geometry.
       config.lon_brake.safety_dist_m.assign(
-          config.lon_brake.safety_dist_speed_kph.size(), 3.0);
-      config.risk.imminent_safety_distance_ratio = test.inside_ds ? 100.0 : 1.0;
+          config.lon_brake.safety_dist_speed_kph.size(),
+          test.inside_ds ? 1000.0 : 3.0);
       config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 1.0;
       auto& vehicle = config.classified_risk.front_vehicle_collision;
       vehicle.ttc_sec = 3.5;

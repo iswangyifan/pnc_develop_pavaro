@@ -275,7 +275,7 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.rear_fast_approaching;
     allow_non_primary_imminent_control =
-        root.classified_risk.allow_non_primary_imminent_control;
+        root.risk.allow_non_primary_imminent_control;
     ego_geometry = root.ego_geometry;
     lane_deviation = root.lane_deviation;
     risk_config = root.risk;

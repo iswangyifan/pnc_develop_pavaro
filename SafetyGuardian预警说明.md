@@ -20,7 +20,7 @@
 | 风险碰撞 buffer | `collision.*_buffer_m_by_speed` 按自车速查绝对有效值（现网 0/5/15/30 kph：ego 0.10/0.10/0.10/0.20，truck 0.15/0.15/0.20/0.30）；空表回退标量 `ego_geometry.collision_buffer_m` / `collision.*_obstacle_buffer_m`。与 `lateral_escape.planning_*_buffer_add_*`（只喂 planning clear、只能往上加）分工 |
 | `d_s` 表 | `lon_brake.safety_dist_speed_kph` × `safety_dist_m`（0/10/20/40/60/80 kph → 3/3/3/3/4/4.5 m）；领航目标查表后再 −0.5 m（低速有效约 2.5 m） |
 | `decel_gain` / `response_time` | 1.2 / 0.5 s（算 `a_req`） |
-| `imminent_safety_distance_ratio` | 1.0（`gap < d_s × ratio`） |
+| 间隙门 | `gap < d_s`（`BumperGapInsideSafetyDist`） |
 | 领航远界 `front_driving_clamp_to_lead` | **现网 false**。开着时目标不得比领航车盒入口更远才算前碰命中；关则远界判断恒真。算法见 §0 |
 
 `d_s` 与 `a_req`：刹停余量按自车速插值；`s_brake = gap − d_s − response_time·v_rel`，`a_req` 再乘 `decel_gain`。
@@ -58,7 +58,7 @@
 
 未命中时先看 `corridor_lead_ok`：不过标 `past_lead`。目标还在横穿区且 `crossing_lead_ok` 不过，标 `past_lead_ttc`。
 
-定级里的 `WithPastLeadDecelThreshold` 不是这扇门。近端面已经越过当前领航入口、并且配置的 `front_driving_past_lead_decel_mps2`（现网 4.0）高于原来的减速度门槛时，把本帧 `decel_hit` 门槛抬高。clamp 开着，或目标就是领航时，不抬。
+定级里的 `WithPastLeadDecelThreshold` 不是这扇门。近端面已经越过当前领航入口、并且通道配置的 `past_lead_decel_mps2`（前车 / 前 VRU 现网各 4.0）高于原来的减速度门槛时，把本帧 `decel_hit` 门槛抬高。clamp 开着，或目标就是领航时，不抬。
 
 ---
 
@@ -97,7 +97,7 @@
 
 1. `gap = FrontHardBrakeGapM`（前杠→目标近端面，须 ≥0）。
 2. 横向：当前 Frenet 车身重叠，或已有评估前碰 FRONT/FL/FR。
-3. 近距：目标纵向速度比自车严格快过 `corridor_ds_opening_speed_mps=2.7` 时，改为 `gap < corridor_ds_opening_gap_m=2.0`；否则 `gap < d_s × ratio`（现网 ratio=1.0）。定级 `gap_hit` **不**走这条 2 m 绝对间隙。
+3. 近距：目标纵向速度比自车严格快过 `corridor_ds_opening_speed_mps=2.7` 时，改为 `gap < corridor_ds_opening_gap_m=2.0`；否则 `gap < d_s`。定级 `gap_hit` **不**走这条 2 m 绝对间隙。
 
 ### 1.2 定级（hit 之后 → WARNING / IMMINENT）
 
@@ -106,7 +106,7 @@
 | 项 | ttc_hit | gap_hit | decel_hit |
 |---|---|---|---|
 | severity | IMMINENT | IMMINENT | IMMINENT |
-| 条件 | （车头碰或 soft_near）∧ 升级 TTC ≤ `imminent_ttc_sec=2.0`（对向则用 `risk.oncoming_imminent_ttc_sec=2.5`，本通道已跳过逆行） | `side_ttc_ok` ∧ gap < `d_s × 1.0` | （`side_ttc_ok` 或 req 横向重叠）∧ `a_req ≥ 3.5` |
+| 条件 | （车头碰或 soft_near）∧ 升级 TTC ≤ `imminent_ttc_sec=2.0`| `side_ttc_ok` ∧ gap < `d_s × 1.0` | （`side_ttc_ok` 或 req 横向重叠）∧ `a_req ≥ 3.5` |
 | `side_ttc_ok` | | 当前横向重叠 **或** 升级 TTC ≤ `side_upgrade_max_ttc_sec=2.5`（无重叠的侧方目标靠 gap/decel 升急时要这条；**纯 TTC 升级不受挡**） | 当前横向重叠 **或** 升级 TTC ≤ `side_upgrade_max_ttc_sec=2.5`（无重叠的侧方目标靠 gap/decel 升急时要这条；**纯 TTC 升级不受挡**） |
 | past-lead 降门（仅定级） | | | 见 §0 末段，不是报警门 |
 
@@ -121,8 +121,8 @@
 | `crossing_heading_min/max_deg` | 15 / 165 |
 | `consecutive_frames` | 2（WARN / IMM 分计） |
 | `required_decel_use_current_lateral_overlap` | false |
-| `corridor_ds_opening_speed_mps` | 2.7（纵向速差须严格大于该值才改近距；≤0 关闭，始终用 `d_s×ratio`） |
-| `corridor_ds_opening_gap_m` | 2.0（上一条成立时 `corridor_ds` 近距改为 `gap <` 该值；<0 关闭。定级 `gap_hit` 仍按 `d_s×ratio`） |
+| `corridor_ds_opening_speed_mps` | 2.7（纵向速差须严格大于该值才改近距；≤0 关闭，始终用 `d_s`） |
+| `corridor_ds_opening_gap_m` | 2.0（上一条成立时 `corridor_ds` 近距改为 `gap <` 该值；<0 关闭。定级 `gap_hit` 仍按 `d_s`） |
 
 ---
 
@@ -135,7 +135,7 @@
 | 区域 | 行驶区 | 行驶区 | 行驶区 | 横穿 | 横穿 | 非走廊 ∧ 非横穿 |
 | 接触 | 若有碰撞：非 L/R/REAR* | 若有碰撞：非 L/R/REAR* | 若有碰撞：非 L/R/REAR* | 须有碰撞：FRONT/FL/FR 或 L/R | 须有碰撞：FRONT/FL/FR 或 L/R | 须有碰撞：FRONT/FL/FR |
 | 碰撞 TTC | | TTC < 3.5 | 不要求 | TTC < 3.5 | TTC < 3.5 | TTC < 3.5 |
-| 近距 / 减速度 | `BumperGapInsideSafetyDist`：当前重叠或已有评估前碰，且 gap < `d_s × ratio`。没有前车那条「快过 2.7 m/s 改比 2 m」 | | `a_req ≥ 3.5` ∧ 当前姿态横向重叠 | | `a_req ≥ 3.5` ∧ 当前姿态横向重叠 | |
+| 近距 / 减速度 | `BumperGapInsideSafetyDist`：当前重叠或已有评估前碰，且 gap < `d_s`。没有前车那条「快过 2.7 m/s 改比 2 m」 | | `a_req ≥ 3.5` ∧ 当前姿态横向重叠 | | `a_req ≥ 3.5` ∧ 当前姿态横向重叠 | |
 | 领航远界（默认关，§0） | 不查 | `corridor_lead_ok` | 近端面 ≤ 当前入口 | `crossing_lead_ok` | 近端面 ≤ 当前入口 | `corridor_lead_ok` |
 | gate | `corridor_ds` | `corridor_coll_ttc` | `corridor_required_decel` | `crossing_coll_ttc` | `crossing_required_decel` | `overlap_coll_ttc` |
 
@@ -147,15 +147,15 @@
 |---|---|---|
 | `imminent_ttc_sec` | **1.8** | 碰撞/软近距升级 TTC 门；<0 关。前车仍 2.0 |
 | `hard_brake_decel_mps2` | 3.5 | 所需减速度升 IMM 门槛 |
-| `side_upgrade_max_ttc_sec` | 1.8（临时，原 2.5） | 无当前横向重叠时，gap/decel 升 IMM 还须升级 TTC ≤ 该值；<0 关。现网不再和 IMM TTC 对齐：无重叠且 TTC 在 (1.8, 2.0] 仍可靠 gap/decel 升 IMM；(2.0, 2.5] 不行 |
+| `side_upgrade_max_ttc_sec` | 1.8 | 无当前横向重叠时，gap/decel 升 IMM 还须升级 TTC ≤ 该值；<0 关 |
 
 升 IMM 三臂（或）：
 
 | 臂 | 条件 | 侧向限制 `side_ttc_ok` | 拉开豁免 |
 |---|---|---|---|
 | `ttc_hit` | （车头碰或 soft_near）∧ 升级 TTC ≤ **1.8** | 不限 | 不受影响 |
-| `gap_hit` | bumper gap < `d_s × ratio`（现网 ratio=1.0） | 无横向重叠时须升级 TTC ≤ 1.8（临时，原 2.5） | 豁免时关闭 |
-| `decel_hit` | `a_req ≥ 3.5` | 无横向重叠时须升级 TTC ≤ 1.8（临时，原 2.5；或 req 横向门已过） | 豁免时关闭 |
+| `gap_hit` | bumper gap < `d_s` | 无横向重叠时须升级 TTC ≤ 1.8 | 豁免时关闭 |
+| `decel_hit` | `a_req ≥ 3.5` | 无横向重叠时须升级 TTC ≤ 1.8（或 req 横向门已过） | 豁免时关闭 |
 
 三臂都不过 → WARNING。`opening_exempt` 只关掉后两臂。
 
@@ -200,7 +200,7 @@
 |---|---|---|
 | `ttc_sec` / `imminent_ttc_sec` | 3.5 / **1.8** | 报警 TTC 同；IMM TTC 前车仍 2.0 |
 | `hard_brake_decel_mps2` | **3.5** | 同 |
-| `side_upgrade_max_ttc_sec` | 1.8（临时，原 2.5） | 前车仍 2.5 |
+| `side_upgrade_max_ttc_sec` | 1.8 | 前车 2.5 |
 | 横穿航向窗 | **无** | 前车有 |
 | `consecutive_frames` | 2（WARN / IMM **分计**） | 同 |
 | `upgrade_enabled` | true | 前车无此独立开关 |
@@ -258,7 +258,7 @@
 | 目标 | 车辆（非逆行） | VRU | lead topic 代理 |
 | 报警 TTC | 3.5 | 3.5 | **2.5** |
 | IMM TTC | 2.0 | **1.8** | 2.0 |
-| 无重叠时 gap/decel 的 TTC 上限 | 2.5 | 1.8（临时） | 关闭（不限 TTC） |
+| 无重叠时 gap/decel 的 TTC 上限 | 2.5 | 1.8 | 关闭（不限 TTC） |
 | d_s | 原表 | 原表 | 表 **−0.5** |
 | 横穿航向 | (15°,165°) | 无 | 继承前车窗 |
 | 拉开豁免 | 无 | 有 | 无 |

@@ -238,7 +238,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.front_vru_collision;
     allow_non_primary_imminent_control =
-        root.classified_risk.allow_non_primary_imminent_control;
+        root.risk.allow_non_primary_imminent_control;
     ego_front_offset_m = root.ego_geometry.ego_front_offset_m;
     lead_bound_margin_m = root.ego_region_map.front_driving_lead_bound_margin_m;
     safety_dist_speed_kph = &root.lon_brake.safety_dist_speed_kph;
@@ -321,8 +321,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const bool corridor_ds =
         in_corridor &&
         classified_alarm::BumperGapInsideSafetyDist(
-            obstacle, ego, ego_front_offset_m, grade_params,
-            root_config.risk.imminent_safety_distance_ratio);
+            obstacle, ego, ego_front_offset_m, grade_params);
     const bool independent_decel =
         classified_alarm::HasIndependentForwardDecelRisk(
             obstacle, ego, ego_front_offset_m, grade_params);
@@ -448,7 +447,7 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       }
       const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
           grade_params, obstacle, ego, frame->input_snapshot(), ego_path,
-          root_config.ego_region_map);
+          root_config.ego_region_map, config.past_lead_decel_mps2);
       classified_alarm::ForwardGradeArms grade_arms;
       RiskSeverity severity =
           classified_alarm::GradeTtcAndDecelProximity(

@@ -40,10 +40,10 @@ struct RiskConfig {
   // Ordinary perception vehicles / VRUs must strictly exceed this track count
   // before their evidence may reach IMMINENT. OCC / barriers / leads exempt.
   std::size_t min_obstacle_tracking_times_for_upgrade = 2;
-  // Forward gap thresholds relative to the speed-dependent safety distance.
-  double imminent_safety_distance_ratio = 1.0;
-  // Oncoming collision grading uses TTC instead of the following-car model.
-  double oncoming_imminent_ttc_sec = 2.5;
+  // false: ≥IMMINENT forbid/brake only for is_debug==1 and fusion_state!=8
+  // (plus platoon lead). true: also allow is_debug 0/2 and OCC-only into
+  // control evidence. HMI warning is not gated by this switch.
+  bool allow_non_primary_imminent_control = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -161,11 +161,6 @@ struct EgoRegionMapConfig {
   // position; the front blind strip's independent lead clamp is unchanged.
   bool front_driving_clamp_to_lead = true;
   double front_driving_lead_bound_margin_m = 0.0;
-  // With clamp=false, raise only the required-decel IMMINENT threshold for
-  // non-lead targets whose current near face is beyond a valid lead path-s
-  // bound. Never lower the normal threshold. Warning eligibility, TTC, safety
-  // distance and confirmation are unchanged. Ignored with clamp=true.
-  double front_driving_past_lead_decel_mps2 = 4.0;
 
   // Shared lane width for side / rear / crossing bands.
   double default_lane_width_m = 3.0;
@@ -878,6 +873,12 @@ struct FrontVehicleCollisionAlarmConfig {
   // Positive required ego deceleration (m/s^2): hard-brake trigger + IMM
   // floor.
   double hard_brake_decel_mps2 = 3.0;
+  // With ego_region_map.front_driving_clamp_to_lead=false, raise only the
+  // required-decel IMMINENT threshold for non-lead targets whose current near
+  // face is beyond a valid lead path-s bound. Never lower hard_brake_decel.
+  // Warning eligibility, TTC, safety distance and confirmation are unchanged.
+  // Ignored when clamp=true / lead itself / inside bound / no valid lead bound.
+  double past_lead_decel_mps2 = 4.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
   double imminent_ttc_sec = 2.0;
@@ -893,8 +894,8 @@ struct FrontVehicleCollisionAlarmConfig {
   // predicted collision pose (collision_info.future_lateral_overlap_m).
   bool required_decel_use_current_lateral_overlap = false;
   // corridor_ds only: when target longitudinal speed exceeds ego by more than
-  // this (m/s), compare gap against corridor_ds_opening_gap_m instead of
-  // d_s × imminent_safety_distance_ratio. <= 0 disables (always use d_s).
+  // this (m/s), compare gap against corridor_ds_opening_gap_m instead of d_s.
+  // <= 0 disables (always use d_s).
   double corridor_ds_opening_speed_mps = 2.7;
   // Absolute bumper gap (m) used by that fast-target corridor_ds branch.
   // < 0 disables the branch.
@@ -914,11 +915,15 @@ struct FrontVruCollisionAlarmConfig {
   double ttc_sec = 3.5;
   // Gap OR required deceleration OR collision TTC.
   double hard_brake_decel_mps2 = 3.0;
+  // Same past-lead required-decel IMMINENT raise as
+  // FrontVehicleCollisionAlarmConfig.past_lead_decel_mps2.
+  double past_lead_decel_mps2 = 4.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
   double imminent_ttc_sec = 2.0;
   // Same side-target gate as FrontVehicleCollisionAlarmConfig.
-  // 临时：2.0，与 imminent_ttc_sec 对齐。无横向重叠时 (2.0, 2.5] 不再靠 gap/decel 升 IMM。
+  // Target without buffered current lateral overlap: gap / required-decel
+  // upgrades need collision TTC <= this (TTC upgrades unchanged). < 0 disables.
   double side_upgrade_max_ttc_sec = 2.0;
   // required_decel lateral gate: false = current pose overlap; true =
   // predicted collision pose (collision_info.future_lateral_overlap_m).
@@ -1120,7 +1125,7 @@ struct WrongWayVehicleAlarmConfig {
   // No soft-TTC near window: WARNING already requires has_collision.
   double hard_brake_decel_mps2 = 3.0;
   // Overlap TTC <= this grades IMMINENT (OR with hard_brake_decel).
-  // < 0 disables. Oncoming uses risk.oncoming_imminent_ttc_sec.
+  // < 0 disables. Wrong-way ttc_hit reads this key directly.
   double imminent_ttc_sec = 2.5;
   // IMM also requires current coverage (ego traj @ TTC × obs now) / ego_width.
   // <=0 disables the coverage gate (front_driving_area still required).
@@ -1129,10 +1134,6 @@ struct WrongWayVehicleAlarmConfig {
 };
 
 struct ClassifiedRiskConfig {
-  // false: ≥IMMINENT only for is_debug==1 and fusion_state!=8 (plus platoon
-  // lead). true: also allow is_debug 0/2 and OCC-only into forbid/brake
-  // evidence.
-  bool allow_non_primary_imminent_control = false;
   FrontVehicleCollisionAlarmConfig front_vehicle_collision;
   FrontVruCollisionAlarmConfig front_vru_collision;
   FrontBlindZoneAlarmConfig front_blind_zone;

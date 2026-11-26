@@ -353,7 +353,7 @@ void TestNonPrimaryDebugObstacleCappedToWarning() {
 void TestNonPrimaryDebugObstacleCanReachImminentWhenAllowed() {
   for (const uint32_t debug_flag : {0u, 2u}) {
     auto config = MakeConfig();
-    config.classified_risk.allow_non_primary_imminent_control = true;
+    config.risk.allow_non_primary_imminent_control = true;
     SideSqueezeAlarmTask task(MakeInjector(config));
     Frame frame = MakeFrame();
     AddProcessedRaw(&frame,
@@ -408,7 +408,7 @@ void TestOccOnlyFusionCappedToWarning() {
 
 void TestOccOnlyFusionCanReachImminentWhenAllowed() {
   auto config = MakeConfig();
-  config.classified_risk.allow_non_primary_imminent_control = true;
+  config.risk.allow_non_primary_imminent_control = true;
   SideSqueezeAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame();
   WorldModelObstacle obstacle;

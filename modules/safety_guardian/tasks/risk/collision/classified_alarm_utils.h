@@ -1000,15 +1000,14 @@ inline bool HasCurrentLateralOverlap(
 
 // Bumper gap already inside d_s at the current ego speed. gap < 0 (overlap /
 // unset SL_s=0) is excluded so default-zero Frenet does not false-trigger.
-// A finite absolute_gap_limit_m replaces d_s × ratio; it is not a min() with
-// the table. The default infinity keeps the table comparison.
+// A finite absolute_gap_limit_m replaces d_s; it is not a min() with the
+// table. The default infinity keeps the table comparison.
 inline bool BumperGapInsideSafetyDist(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     double ego_front_offset_m, const std::vector<double>* safety_dist_speed_kph,
     const std::vector<double>* safety_dist_m, double ego_half_width_m,
     double ego_buffer_m,
     const PredictionObstacleCollisionConfig* obstacle_collision,
-    double safety_distance_ratio = 1.0,
     double absolute_gap_limit_m = std::numeric_limits<double>::infinity()) {
   if (!ego.valid) {
     return false;
@@ -1031,8 +1030,7 @@ inline bool BumperGapInsideSafetyDist(
       safety_dist_speed_kph != nullptr ? *safety_dist_speed_kph : kEmpty,
       safety_dist_m != nullptr ? *safety_dist_m : kEmpty,
       obstacle.is_platoon_lead);
-  return std::isfinite(safety_distance_ratio) && safety_distance_ratio > 0.0 &&
-         gap < d_s * safety_distance_ratio;
+  return std::isfinite(d_s) && gap < d_s;
 }
 
 inline bool IsOncomingObstacle(const WorldModelObstacle& obstacle,
@@ -1061,11 +1059,10 @@ struct TtcAndDecelProximityParams {
   const std::vector<double>* safety_dist_m = nullptr;
   double decel_gain = 1.0;
   double response_time_sec = kLonBrakeResponseTimeSec;
-  // Negative threshold disables the IMMINENT TTC branch.
+  // Negative threshold disables the IMMINENT TTC branch. Channel-local
+  // (front / VRU / wrong_way / platoon imminent_ttc_sec); no global override.
   double imminent_ttc_sec = 2.5;
-  double imminent_safety_distance_ratio = 1.0;
   double ego_half_width_m = 1.3;
-  double oncoming_imminent_ttc_sec = 2.5;
   // Current-overlap buffers, matching the collision query.
   double ego_collision_buffer_m = 0.0;
   const PredictionObstacleCollisionConfig* obstacle_collision = nullptr;
@@ -1079,36 +1076,35 @@ struct TtcAndDecelProximityParams {
 inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
                                   TtcAndDecelProximityParams* params) {
   params->ego_half_width_m = config.ego_geometry.ego_half_width_m;
-  params->imminent_safety_distance_ratio =
-      config.risk.imminent_safety_distance_ratio;
-  params->oncoming_imminent_ttc_sec = config.risk.oncoming_imminent_ttc_sec;
   params->ego_collision_buffer_m = config.ego_geometry.collision_buffer_m;
   params->obstacle_collision = &config.prediction_obstacle_collision;
 }
 
 // Use only for severity grading, not warning eligibility: targets needing
 // 3..4 m/s^2 must still be observed/confirmed under the original entry rules.
+// past_lead_decel_mps2 comes from the channel AlarmConfig; region_map supplies
+// clamp / lead-bound geometry only.
 inline TtcAndDecelProximityParams WithPastLeadDecelThreshold(
     const TtcAndDecelProximityParams& params,
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const InputSnapshot& input,
     const std::vector<WorldModelTrajectoryPoint>& path,
-    const EgoRegionMapConfig& config) {
+    const EgoRegionMapConfig& region_map, double past_lead_decel_mps2) {
   auto adjusted = params;
-  if (config.front_driving_clamp_to_lead || obstacle.is_platoon_lead ||
-      !std::isfinite(config.front_driving_past_lead_decel_mps2) ||
-      config.front_driving_past_lead_decel_mps2 <=
-          params.hard_brake_decel_mps2) {
+  if (region_map.front_driving_clamp_to_lead || obstacle.is_platoon_lead ||
+      !std::isfinite(past_lead_decel_mps2) ||
+      past_lead_decel_mps2 <= params.hard_brake_decel_mps2) {
     return adjusted;
   }
   double lead_rear_s = 0.0;
   const double near_s = FrontObstacleNearSM(obstacle);
   if (std::isfinite(near_s) && near_s < 1.0e8 &&
-      LeadRearPathS(input, ego, path, config.front_driving_lead_bound_margin_m,
+      LeadRearPathS(input, ego, path,
+                    region_map.front_driving_lead_bound_margin_m,
                     &lead_rear_s) &&
       std::isfinite(lead_rear_s) && lead_rear_s < 1.0e8 &&
       near_s > lead_rear_s + 1.0e-6) {
-    adjusted.hard_brake_decel_mps2 = config.front_driving_past_lead_decel_mps2;
+    adjusted.hard_brake_decel_mps2 = past_lead_decel_mps2;
   }
   return adjusted;
 }
@@ -1162,13 +1158,12 @@ inline bool HasRequiredDecelLateralOverlap(
 inline bool BumperGapInsideSafetyDist(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     double ego_front_offset_m, const TtcAndDecelProximityParams& params,
-    double safety_distance_ratio,
     double absolute_gap_limit_m = std::numeric_limits<double>::infinity()) {
   return BumperGapInsideSafetyDist(
       obstacle, ego, ego_front_offset_m, params.safety_dist_speed_kph,
       params.safety_dist_m, params.ego_half_width_m,
       params.ego_collision_buffer_m, params.obstacle_collision,
-      safety_distance_ratio, absolute_gap_limit_m);
+      absolute_gap_limit_m);
 }
 
 // Shared by front vehicle / VRU / platoon / wrong-way. Config must expose
@@ -1235,9 +1230,8 @@ inline RiskSeverity GradeTtcAndDecelProximity(
     double ego_front_offset_m, const TtcAndDecelProximityParams& params,
     bool proximity_upgrade_exempt = false, double* req_decel_mps2 = nullptr,
     ForwardGradeArms* grade_arms = nullptr) {
-  const bool inside_ds = BumperGapInsideSafetyDist(
-      obstacle, ego, ego_front_offset_m, params,
-      params.imminent_safety_distance_ratio);
+  const bool inside_ds =
+      BumperGapInsideSafetyDist(obstacle, ego, ego_front_offset_m, params);
   const bool lateral_overlap = HasCurrentLateralOverlap(obstacle, params);
   const bool req_lateral_overlap =
       HasRequiredDecelLateralOverlap(obstacle, params);
@@ -1275,19 +1269,16 @@ inline RiskSeverity GradeTtcAndDecelProximity(
       params.side_upgrade_max_ttc_sec < 0.0 ||
       (std::isfinite(upgrade_ttc) && upgrade_ttc >= 0.0 &&
        upgrade_ttc <= params.side_upgrade_max_ttc_sec);
-  const bool oncoming = IsOncomingObstacle(obstacle, ego);
-  const double ttc_threshold =
-      oncoming ? params.oncoming_imminent_ttc_sec : params.imminent_ttc_sec;
   const bool gap_hit =
       !proximity_upgrade_exempt && side_ttc_ok &&
-      BumperGapInsideSafetyDist(obstacle, ego, ego_front_offset_m, params,
-                                params.imminent_safety_distance_ratio);
+      BumperGapInsideSafetyDist(obstacle, ego, ego_front_offset_m, params);
   const bool decel_hit =
       !proximity_upgrade_exempt && (side_ttc_ok || req_lateral_overlap) &&
       has_req && req >= params.hard_brake_decel_mps2;
-  const bool ttc_hit = (collision || soft_near) &&
-                       std::isfinite(ttc_threshold) && ttc_threshold >= 0.0 &&
-                       upgrade_ttc <= ttc_threshold;
+  const bool ttc_hit =
+      (collision || soft_near) && std::isfinite(params.imminent_ttc_sec) &&
+      params.imminent_ttc_sec >= 0.0 &&
+      upgrade_ttc <= params.imminent_ttc_sec;
   WriteForwardGradeArms(grade_arms, ttc_hit, gap_hit, decel_hit);
   const RiskSeverity severity =
       (gap_hit || decel_hit || ttc_hit) ? RiskSeverity::IMMINENT
