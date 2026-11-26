@@ -39,10 +39,10 @@ tasks/deciders/lateral_shift_decider/lateral_shift_decider.cc:1673-1688   dead  
 tasks/deciders/lateral_shift_decider/lateral_shift_decider.cc:1690-1705   dead   LateralShiftDecider::LateralShiftDirection，仅在 ADEBUG 日志宏中使用
 tasks/deciders/lateral_shift_decider/lateral_shift_decider.cc:1725-1740   dead   LateralShiftDecider::IsObstacleAfterRightTurn，唯一调用点在 lateral_shift_decider.cc:447 已被注释
 tasks/deciders/path_bound_decider/path_bound_decider.cc:1848-1859   dead   PrintBound，所有调用点在 path_bound_decider.cc 均已被注释
-tasks/deciders/path_bound_decider/path_bound_decider.cc:6697-6735   dead   PathBoundDecider::ExtendLaneBound，调用点在 path_bound_decider.cc:6634/6636 均已被注释
-tasks/deciders/path_bound_decider/path_bound_decider.cc:8383-8482   dead   PathBoundDecider::DrawPullOverInfo，唯一调用点在 path_bound_decider.cc:2075 已被注释
-tasks/deciders/path_bound_decider/path_bound_decider.cc:8586-8618   dead   PathBoundDecider::RestrictedWithRoadWidth，唯一调用点在 path_bound_decider.cc:7123 已被注释
-tasks/deciders/path_bound_decider/path_bound_decider.cc:8620-8631   dead   PathBoundDecider::SmoothPathBound，调用点在 path_bound_decider.cc:2141-2144 均已被注释
+tasks/deciders/path_bound_decider/path_bound_decider.cc:6723-6761   dead   PathBoundDecider::ExtendLaneBound，调用点在 path_bound_decider.cc:6660/6662 均已被注释
+tasks/deciders/path_bound_decider/path_bound_decider.cc:8409-8508   dead   PathBoundDecider::DrawPullOverInfo，唯一调用点在 path_bound_decider.cc:2075 已被注释
+tasks/deciders/path_bound_decider/path_bound_decider.cc:8612-8644   dead   PathBoundDecider::RestrictedWithRoadWidth，唯一调用点在 path_bound_decider.cc:7149 已被注释
+tasks/deciders/path_bound_decider/path_bound_decider.cc:8646-8657   dead   PathBoundDecider::SmoothPathBound，调用点在 path_bound_decider.cc:2141-2144 均已被注释
 tasks/deciders/speed_decider/speed_decider.cc:230-267   dead   SpeedDecider::GenerateLonPolynomial，唯一调用点在 speed_decider.cc:95 已被注释
 tasks/deciders/speed_decider/speed_decider.cc:269-326   dead   SpeedDecider::MakeObjectsDecision(PolynomialXOrder)，唯一调用点在 speed_decider.cc:102 已被注释
 tasks/deciders/speed_decider/speed_decider.cc:671-716   dead   SpeedDecider::GetSTLocation(PolynomialXOrder)，仅由已注释的 MakeObjectsDecision(PolynomialXOrder) 调用
