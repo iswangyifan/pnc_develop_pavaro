@@ -53,7 +53,6 @@ SafetyGuardianConfig MakeConfig() {
   alarm->enabled = true;
   alarm->ttc_sec = 4.0;
   alarm->hard_brake_decel_mps2 = 3.0;
-  alarm->hard_brake_distance_m = 25.0;
   alarm->imminent_ttc_sec = 2.0;
   alarm->consecutive_frames = 3;
   config.ego_geometry.ego_front_offset_m = 6.0;

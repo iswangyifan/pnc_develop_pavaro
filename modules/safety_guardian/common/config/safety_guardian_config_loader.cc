@@ -2111,8 +2111,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key ==
       "classified_risk.front_vehicle_collision.hard_brake_distance_m") {
-    return ApplyDouble(key, value, &front_vehicle.hard_brake_distance_m,
-                       line_num, error_message);
+    // Removed: soft_near no longer uses a fixed SL_s / path_s distance gate.
+    return true;
   }
   if (key == "classified_risk.front_vehicle_collision.consecutive_frames") {
     return ApplySize(key, value, &front_vehicle.consecutive_frames, line_num,
@@ -2199,8 +2199,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        line_num, error_message);
   }
   if (key == "classified_risk.front_vru_collision.hard_brake_distance_m") {
-    return ApplyDouble(key, value, &front_vru.hard_brake_distance_m, line_num,
-                       error_message);
+    // Removed: soft_near no longer uses a fixed SL_s / path_s distance gate.
+    return true;
   }
   if (key == "classified_risk.front_vru_collision.imminent_ttc_sec") {
     return ApplyDouble(key, value, &front_vru.imminent_ttc_sec, line_num,
@@ -2586,8 +2586,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        error_message);
   }
   if (key == "platoon.hard_brake_distance_m") {
-    return ApplyDouble(key, value, &platoon_safety.hard_brake_distance_m,
-                       line_num, error_message);
+    // Removed: soft_near no longer uses a fixed SL_s / path_s distance gate.
+    return true;
   }
   if (key == "platoon.same_direction_heading_deg") {
     return ApplyDouble(key, value, &platoon_safety.same_direction_heading_deg,

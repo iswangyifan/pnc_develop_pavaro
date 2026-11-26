@@ -59,7 +59,6 @@ SafetyGuardianConfig MakeConfig() {
   alarm->enabled = true;
   alarm->ttc_sec = 3.0;
   alarm->hard_brake_decel_mps2 = 3.0;
-  alarm->hard_brake_distance_m = 40.0;
   alarm->imminent_ttc_sec = 2.5;
   alarm->consecutive_frames = 3;
   config.ego_geometry.ego_front_offset_m = 6.0;
@@ -1231,9 +1230,6 @@ void TestFrame479RequiredDecelWithoutCollision() {
     config.lon_brake.response_time_sec = 0.5;
     config.classified_risk.front_vehicle_collision.consecutive_frames = 2;
     config.classified_risk.front_vru_collision.consecutive_frames = 2;
-    // Prove the required-deceleration branch does not depend on fixed distance.
-    config.classified_risk.front_vehicle_collision.hard_brake_distance_m = 1;
-    config.classified_risk.front_vru_collision.hard_brake_distance_m = 1;
     auto injector = MakeInjector(config);
     FrontVehicleCollisionAlarmTask vehicle_task(injector);
     FrontVruCollisionAlarmTask vru_task(injector);
@@ -1353,8 +1349,6 @@ void RunCrossingRequiredDecelCase(bool vru, double collision_ttc,
   config.classified_risk.front_vru_collision.consecutive_frames = 2;
   config.classified_risk.front_vehicle_collision.ttc_sec = 3.0;
   config.classified_risk.front_vru_collision.ttc_sec = 3.0;
-  config.classified_risk.front_vehicle_collision.hard_brake_distance_m = 1;
-  config.classified_risk.front_vru_collision.hard_brake_distance_m = 1;
   auto injector = MakeInjector(config);
   FrontVehicleCollisionAlarmTask vehicle_task(injector);
   FrontVruCollisionAlarmTask vru_task(injector);
@@ -1843,7 +1837,6 @@ void TestNonUrgentGapUsesOrdinaryConfirmation() {
 
 void TestVruCollisionBeyondDistanceAndOncomingTtc() {
   auto config = MakeConfig();
-  config.classified_risk.front_vru_collision.hard_brake_distance_m = 25.0;
   config.classified_risk.front_vru_collision.consecutive_frames = 2;
   FrontVruCollisionAlarmTask vru_task(MakeInjector(config));
   Frame frame = MakeFrame();
@@ -1861,7 +1854,7 @@ void TestVruCollisionBeyondDistanceAndOncomingTtc() {
   const auto* evidence = FindClassified(frame, RiskType::FRONT_VRU);
   ExpectTrue(
       evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-      "25m gate cannot veto evaluated urgent VRU collision");
+      "far evaluated urgent VRU collision still grades IMMINENT");
 
   for (double ttc : {1.3, 2.0, 2.9}) {
     FrontVehicleCollisionAlarmTask task(MakeInjector(config));

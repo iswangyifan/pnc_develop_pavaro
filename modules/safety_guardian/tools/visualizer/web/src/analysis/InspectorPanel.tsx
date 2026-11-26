@@ -433,8 +433,18 @@ function detailKindFields(details: RiskDetailsDebug | null | undefined): Evidenc
         ),
       },
     ];
+    if (details.ttc_hit != null || details.gap_hit != null || details.decel_hit != null) {
+      fields.splice(
+        2,
+        0,
+        { label: "ttc_hit", value: formatBoolean(details.ttc_hit) },
+        { label: "gap_hit", value: formatBoolean(details.gap_hit) },
+        { label: "decel_hit", value: formatBoolean(details.decel_hit) },
+      );
+    }
     if (details.contact != null && String(details.contact).length > 0) {
-      fields.splice(2, 0, {
+      const contactAt = fields.findIndex((field) => field.label === "obstacle_type");
+      fields.splice(contactAt < 0 ? 2 : contactAt, 0, {
         label: "contact",
         value: formatText(details.contact),
       });
@@ -675,6 +685,12 @@ function EvidenceItem({
     details?.gate != null && String(details.gate).length > 0
       ? String(details.gate)
       : null;
+  const gradeArms =
+    details?.ttc_hit != null || details?.gap_hit != null || details?.decel_hit != null
+      ? `ttc_hit=${details?.ttc_hit === true ? "Y" : "N"} gap_hit=${
+          details?.gap_hit === true ? "Y" : "N"
+        } decel_hit=${details?.decel_hit === true ? "Y" : "N"}`
+      : null;
 
   return (
     <details
@@ -690,6 +706,7 @@ function EvidenceItem({
           <span className="evidence-head-meta">
             {formatText(targetId || evidence.evidence_key)}
             {evidenceGate ? ` · ${evidenceGate}` : ""}
+            {gradeArms ? ` · ${gradeArms}` : ""}
             {nearSide ? ` · ${nearSide}` : ""} · {metric.label}{" "}
             {formatEvidenceMetric(metric.value, 2, metric.unit)} · TTC{" "}
             {formatEvidenceMetric(collisionTimeSec, 2, "s")}
