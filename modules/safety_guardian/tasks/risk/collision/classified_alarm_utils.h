@@ -552,19 +552,14 @@ inline bool PassesInwardHeadingBoth(bool left_side,
   return body >= min_inward_heading_deg && vel >= min_inward_heading_deg;
 }
 
-// Path-relative heading in [0, 360). NormalizeAngle is (-180, 180].
+// Path-relative heading in [0, 360). Normalize before converting to degrees.
 inline double HeadingDeg360(double heading_rel_rad) {
-  if (!std::isfinite(heading_rel_rad)) {
-    return std::numeric_limits<double>::quiet_NaN();
-  }
-  double deg = heading_rel_rad / kDegToRad;
-  while (deg < 0.0) {
+  double deg = geometry::NormalizeAngle(heading_rel_rad) / kDegToRad;
+  if (deg < 0.0) {
     deg += 360.0;
   }
-  while (deg >= 360.0) {
-    deg -= 360.0;
-  }
-  return deg;
+  // A tiny negative angle can round to exactly 360 after the addition.
+  return deg >= 360.0 ? 0.0 : deg;
 }
 
 inline bool HeadingDeg360InRange(double heading_rel_rad, double min_deg,

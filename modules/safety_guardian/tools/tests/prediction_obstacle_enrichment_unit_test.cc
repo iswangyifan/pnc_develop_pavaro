@@ -1072,6 +1072,53 @@ void TestFrontGapFrame476() {
 }  // namespace safety_guardian
 }  // namespace deepway
 
+TEST(prediction_obstacle_enrichment_unit_test,
+     FrontGapRejectsUnboundedSamplingBeforeIntegerConversion) {
+  using namespace deepway::safety_guardian;
+  auto ego = MakeEgo();
+  auto path = MakeStraightPath(4.0);
+  PredictionObstacleEnrichmentOptions options;
+  options.direction_source = ObstacleDirectionSource::kNative;
+  PrepareEgoFrontProjection(ego, path, &options);
+  // Includes L4-47342's actual length and a count that still fits in int.
+  // The latter proves that guarding only integer overflow is insufficient.
+  for (const double size : {2616123981824.0, 1000000.0,
+                            std::numeric_limits<double>::max()}) {
+    for (const bool wide : {false, true}) {
+      auto obstacle = MakeBoxObstacle(6017, 12.593895, -4.512214,
+                                     wide ? 4.0 : size, wide ? size : 2.0);
+      obstacle.heading = 2.79840350151062;
+      EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr, options,
+                               nullptr, nullptr, &obstacle);
+      EXPECT_TRUE(obstacle.front_gap.evaluated);
+      EXPECT_FALSE(obstacle.front_gap.valid) << size << " wide=" << wide;
+      EXPECT_FALSE(std::isfinite(FrontHardBrakeGapM(obstacle, 6.521)));
+    }
+  }
+}
+
+TEST(prediction_obstacle_enrichment_unit_test,
+     FrontGapPreservesLongTruckAndSamplingBudgetBoundary) {
+  using namespace deepway::safety_guardian;
+  auto ego = MakeEgo();
+  auto path = MakeStraightPath(4.0);
+  PredictionObstacleEnrichmentOptions options;
+  options.direction_source = ObstacleDirectionSource::kNative;
+  PrepareEgoFrontProjection(ego, path, &options);
+  for (const double length : {25.0, 39.5, 40.0}) {
+    auto obstacle = MakeBoxObstacle(1, 80.0, 0.0, length, 3.0);
+    EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr, options,
+                             nullptr, nullptr, &obstacle);
+    ASSERT_TRUE(obstacle.front_gap.valid) << length;
+    EXPECT_NEAR(obstacle.front_gap.gap_m, 80.0 - length / 2.0 - 6.521,
+                1.0e-6);
+  }
+  auto over_budget = MakeBoxObstacle(2, 80.0, 0.0, 40.5, 3.0);
+  EnrichPredictionObstacle(ego, 4.0, 1.0, path, nullptr, options,
+                           nullptr, nullptr, &over_budget);
+  EXPECT_FALSE(over_budget.front_gap.valid);
+}
+
 TEST(prediction_obstacle_enrichment_unit_test, TestFrontGapProjectsAllCorners) {
   deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestFrontGapProjectsAllCorners();

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "updated": "2026-11-24",
+ "updated": "2026-11-26",
  "categories": {
   "LC": "变道",
   "AVOID": "横向避让",
@@ -4801,6 +4801,37 @@
    "owner": "MCTO（obstacle_decider no_room / faster_pass）",
    "fix": "85e0afd4（fix/mcto_fast_overtake_hold）：比自车快、5 s 内超不到车头前方的车并入守位（kSlowOvertake 两个方向都认），种子往它那边挪的照常让行；kFasterPass 计入守位净距滞回。仿真 14:09:50.9–54.6 no_room 12→0 帧、前 1 s 最小加速度 -2.80→-0.29、输出与种子一致；回归 L4-43359/38702/39846 无回退",
    "check": "14:09:51.0–52.2 对 11442 不应 yield/no_room；输出 1 s 处车速不应低于种子（~12.2）；1 s 内最大减速；对 11442 并排净距不缩小",
+   "takeover": null
+  },
+  {
+   "id": "L4-47342",
+   "issues": [
+    "L4-47342",
+    "L4-47223"
+   ],
+   "title": "编队跟随 SafetyGuardian 单帧卡住，随后 CPU 超限进入 MRM",
+   "vehicle": "E2521_2288",
+   "bag": "bag/Road_Test/1125/L4-47342_20261125_15_23_20 _编队跟随_长直路_跟随车进mrm2_cpu超限_duplicate.ebag",
+   "bag_start": "2026-11-25 15:22:00",
+   "tap": "15:23:20",
+   "t": "15:23:27.638",
+   "t_rel": 87.638,
+   "s": 70,
+   "stop": "2026-11-25_15:23:33",
+   "run": false,
+   "cat": "BRAKE",
+   "cat_name": "异常减速/急停/不走",
+   "tags": [
+    "安全层",
+    "CPU超限",
+    "异常障碍物尺寸",
+    "ARM与x86差异"
+   ],
+   "symptom": "实车 15:23:27.638 开始的 SafetyGuardian 帧未完成，最后记录为目标5914，之后持续 safety_guardian_run 调度失败；x86 原版回放可越过该时刻。",
+   "cause": "EM 15:23:27.546 发布6017，length=2616123981824m；ComputeFrontGap 每0.5m采样，约5.23e12次请求越界转int。x86最小验证为负数，ARM64指令可饱和为INT_MAX，存在巨量循环路径；与实车时序高度吻合，但尚无匹配实车栈或ARM整组件复现。",
+   "owner": "safety_guardian（输入/采样防护）+ EM（异常尺寸来源）",
+   "fix": "fix/safety_guardian_contour_sampling_l47342：长宽限定(0.1,40]m，超大值写WARNING及WorldModel.issues；轮廓采样在转int前限制每边80次，超限返回无效净距；恢复fmod航向归一化，原始障碍物heading在坐标对齐前检查有限性及±(2π+1e-6)rad范围。",
+   "check": "仅guardian回放（logsim_web.sh -guardian --loop false --no-nginx），不要用默认planning批跑：本用例run=false因现有场景工具尚不支持guardian时钟/判据。检查6017仍在原始输入，但不在processed；LENGTH_INVALID保留原始值；15:23:27.638后持续完成帧。直接富化测试超预算净距无效、正常长车及保险杠交叠不变。ARM现场闭环及修复后ebag回放待验证。",
    "takeover": null
   }
  ]

@@ -36,6 +36,36 @@ TEST(Geometry2dTest, ScalarHelpers) {
       {std::numeric_limits<double>::quiet_NaN(), 0.0}));
 }
 
+TEST(Geometry2dTest, NormalizeAngleRejectsNonFiniteInput) {
+  for (double angle : {std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::infinity(),
+                       -std::numeric_limits<double>::infinity()}) {
+    EXPECT_TRUE(std::isnan(NormalizeAngle(angle)));
+  }
+}
+
+TEST(Geometry2dTest, NormalizeAngleHandlesLargeFiniteInput) {
+  for (double angle : {1e20, -1e20, std::numeric_limits<double>::max(),
+                       std::numeric_limits<double>::lowest()}) {
+    const double normalized = NormalizeAngle(angle);
+    EXPECT_TRUE(std::isfinite(normalized));
+    EXPECT_GE(normalized, -M_PI);
+    EXPECT_LE(normalized, M_PI);
+    EXPECT_DOUBLE_EQ(NormalizeAngle(normalized), normalized);
+    EXPECT_DOUBLE_EQ(NormalizeAngle(-angle), -normalized);
+  }
+}
+
+TEST(Geometry2dTest, NormalizeAnglePreservesBoundaries) {
+  for (double angle : {-M_PI, -0.0, 0.0, M_PI}) {
+    EXPECT_DOUBLE_EQ(NormalizeAngle(angle), angle);
+  }
+  EXPECT_NEAR(NormalizeAngle(5.0 * M_PI), M_PI, 1e-12);
+  EXPECT_NEAR(NormalizeAngle(-5.0 * M_PI), -M_PI, 1e-12);
+  EXPECT_LT(NormalizeAngle(M_PI + 1e-6), 0.0);
+  EXPECT_GT(NormalizeAngle(-M_PI - 1e-6), 0.0);
+}
+
 TEST(Geometry2dTest, PointAndSegmentDistance) {
   const Point2D a{0.0, 0.0};
   const Point2D b{4.0, 0.0};

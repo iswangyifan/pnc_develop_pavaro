@@ -48,10 +48,14 @@ inline double Clamp(double value, double lower, double upper) {
 }
 
 inline double NormalizeAngle(double angle) {
-  while (angle > M_PI) {
-    angle -= 2.0 * M_PI;
+  if (!IsFinite(angle)) {
+    return std::numeric_limits<double>::quiet_NaN();
   }
-  while (angle < -M_PI) {
+  // Large angles may not change when repeatedly adding or subtracting 2*pi.
+  angle = std::fmod(angle, 2.0 * M_PI);
+  if (angle > M_PI) {
+    angle -= 2.0 * M_PI;
+  } else if (angle < -M_PI) {
     angle += 2.0 * M_PI;
   }
   return angle;
