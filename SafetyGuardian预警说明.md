@@ -135,7 +135,7 @@
 | 区域 | 行驶区 | 行驶区 | 行驶区 | 横穿 | 横穿 | 非走廊 ∧ 非横穿 |
 | 接触 | 若有碰撞：非 L/R/REAR* | 若有碰撞：非 L/R/REAR* | 若有碰撞：非 L/R/REAR* | 须有碰撞：FRONT/FL/FR 或 L/R | 须有碰撞：FRONT/FL/FR 或 L/R | 须有碰撞：FRONT/FL/FR |
 | 碰撞 TTC | | TTC < 3.5 | 不要求 | TTC < 3.5 | TTC < 3.5 | TTC < 3.5 |
-| 近距 / 减速度 | `BumperGapInsideSafetyDist`：当前重叠或已有评估前碰，且 gap < `d_s`。没有前车那条「快过 2.7 m/s 改比 2 m」 | | `a_req ≥ 3.5` ∧ 当前姿态横向重叠 | | `a_req ≥ 3.5` ∧ 当前姿态横向重叠 | |
+| 近距 / 减速度 | `BumperGapInsideSafetyDist`：当前重叠或已有评估前碰，且 gap < `d_s`| | `a_req ≥ 3.5` ∧ 当前姿态横向重叠 | | `a_req ≥ 3.5` ∧ 当前姿态横向重叠 | |
 | 领航远界（默认关，§0） | 不查 | `corridor_lead_ok` | 近端面 ≤ 当前入口 | `crossing_lead_ok` | 近端面 ≤ 当前入口 | `corridor_lead_ok` |
 | gate | `corridor_ds` | `corridor_coll_ttc` | `corridor_required_decel` | `crossing_coll_ttc` | `crossing_required_decel` | `overlap_coll_ttc` |
 
