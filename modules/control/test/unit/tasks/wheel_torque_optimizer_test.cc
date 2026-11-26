@@ -612,6 +612,656 @@ TEST_F(WheelTorqueOptimizerTest, LeaderStoppedAndSlopeCompensationBranches) {
   }
 }
 
+TEST_F(WheelTorqueOptimizerTest, GearNeutralAndReverseBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test GEAR_N branch
+  for (int i = 0; i < 5; ++i) {
+    UpdateTruckState(0.5, 0.0);
+    LocalView lv = MakeLocalView(0.5, 0.0);
+    lv.chassis_info->mutable_gear_info()->set_gearbox_actual(pnc::GEAR_N);
+    lv.chassis_info->mutable_vehicle_speed_info()->set_speed(0.5);
+    lv.chassis_info->mutable_brake_info()->set_epb_status(
+        pnc::BrakeInfo::RELEASED);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+  }
+
+  // Test GEAR_R branch
+  for (int i = 0; i < 5; ++i) {
+    UpdateTruckState(1.0, -0.5);
+    LocalView lv = MakeLocalView(1.0, -0.5);
+    lv.chassis_info->mutable_gear_info()->set_gearbox_actual(pnc::GEAR_R);
+    lv.chassis_info->mutable_vehicle_speed_info()->set_speed(1.0);
+    lv.chassis_info->mutable_vehicle_speed_info()->set_acceleration(-0.5);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, FullLoadMassBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test veh_mass > 33000 (full load) branch
+  injector_->set_vehicle_mass(40000.0);
+  for (int i = 0; i < 10; ++i) {
+    UpdateTruckState(8.0, -0.5);
+    LocalView lv = MakeLocalView(8.0, -0.5);
+    lv.trajectory->mutable_trajectory_point(49)->set_v(0.0);
+    lv.trajectory->mutable_trajectory_point(49)->set_a(-1.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(cmd.decelerate()));
+  }
+
+  // Test veh_mass between 19500 and 33000 (middle range - uses default thresholds)
+  injector_->set_vehicle_mass(25000.0);
+  for (int i = 0; i < 10; ++i) {
+    UpdateTruckState(10.0, -0.3);
+    LocalView lv = MakeLocalView(10.0, -0.3);
+    lv.trajectory->mutable_trajectory_point(49)->set_v(2.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, BrakeCompensationAndEpbBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Trigger acc_kalman < -0.5 (brake compensation) path
+  for (int i = 0; i < 20; ++i) {
+    double speed = 8.0;
+    double accel = -2.5;  // strong deceleration
+    UpdateTruckState(speed, accel);
+    injector_->set_acceleration(accel);
+    LocalView lv = MakeLocalView(speed, accel);
+    lv.chassis_info->mutable_vehicle_speed_info()->set_acceleration(accel);
+    lv.chassis_info->mutable_vehicle_body_info()->set_black_trst_vld(false);
+    lv.trajectory->mutable_trajectory_point(49)->set_a(-2.0);
+    lv.trajectory->mutable_trajectory_point(49)->set_v(2.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, EpbApplyReleaseAndHoldStates) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // EPB APPLY state
+  for (int i = 0; i < 10; ++i) {
+    UpdateTruckState(0.0, 0.0);
+    LocalView lv = MakeLocalView(0.0, 0.0);
+    lv.chassis_info->mutable_brake_info()->set_epb_status(
+        pnc::BrakeInfo::APPLIED);
+    lv.trajectory->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::APPLY);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+  }
+
+  // EPB RELEASE request while moving
+  for (int i = 0; i < 5; ++i) {
+    UpdateTruckState(5.0, 0.0);
+    LocalView lv = MakeLocalView(5.0, 0.0);
+    lv.trajectory->mutable_vehicle_body_control()->set_epb_request(
+        pnc::EpbRequest::RELEASE);
+    lv.chassis_info->mutable_brake_info()->set_epb_status(
+        pnc::BrakeInfo::APPLIED);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, BlackTrustAndHnpWorkStatusBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // black_trst_vld = true path
+  for (int i = 0; i < 8; ++i) {
+    UpdateTruckState(10.0, 0.0);
+    LocalView lv = MakeLocalView(10.0, 0.0);
+    lv.chassis_info->mutable_vehicle_body_info()->set_black_trst_vld(true);
+    lv.chassis_info->mutable_vehicle_body_info()->set_hnp_work_status(
+        pnc::HNPStatus::HNP_OFF);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, PlatoonJoinAndLeaderBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Platoon join with various bumper distances and speed differences
+  for (double bumper : {1.5, 3.0, 5.0, 10.0, 15.0}) {
+    for (double speed_diff : {-5.0, -2.0, 0.0, 3.0, 6.0}) {
+      UpdateTruckState(15.0, 0.0);
+      LocalView lv = MakeLocalView(15.0, 0.0);
+      auto* join = lv.trajectory->mutable_platooning_status()
+                       ->mutable_join_platoon_status();
+      join->set_front_bumper_distance(bumper);
+      join->set_speed_difference(speed_diff);
+      lv.trajectory->mutable_scenario_status()->set_scenario_type(
+          pnc::ScenarioType::PLATOON);
+      ControlCommand cmd;
+      EXPECT_TRUE(opt.Execute(lv, &cmd));
+      EXPECT_TRUE(std::isfinite(cmd.decelerate()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, PathRemainAndStopPointBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Very short path_remain to trigger stop logic branches
+  for (int i = 0; i < 30; ++i) {
+    double speed = std::max(0.1, 10.0 - i * 0.5);
+    UpdateTruckState(speed, -1.0);
+    LocalView lv = MakeLocalView(speed, -1.0, 50, 0.1);
+    lv.trajectory->set_total_path_length(5.0);
+    lv.trajectory->mutable_trajectory_point(49)->set_v(0.0);
+    lv.trajectory->mutable_trajectory_point(49)->set_a(-2.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, NegativeTorqueAndRegenBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test regen torque path (negative motor torque)
+  for (int i = 0; i < 20; ++i) {
+    UpdateTruckState(12.0, -0.5);
+    LocalView lv = MakeLocalView(12.0, -0.5);
+    lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(
+        -15000.0);
+    lv.chassis_info->mutable_throttle_info()->set_veh_max_drv_tq(20000.0);
+    lv.chassis_info->mutable_throttle_info()->set_veh_max_rgn_tq(-25000.0);
+    lv.trajectory->mutable_trajectory_point(49)->set_a(-1.0);
+    lv.trajectory->mutable_trajectory_point(49)->set_v(5.0);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, FilterEnableVariations) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_wheel_torque_optimizer_config()
+      ->set_enable_wheel_torque_filter(true);
+  cfg.mutable_wheel_torque_optimizer_config()
+      ->set_enable_acceleration_filter(true);
+  cfg.mutable_wheel_torque_optimizer_config()
+      ->set_enable_acceleration_mean_filter(true);
+  cfg.mutable_wheel_torque_optimizer_config()
+      ->set_enable_brake_filter(true);
+  cfg.mutable_wheel_torque_optimizer_config()
+      ->set_enable_pitch_angle_filter(true);
+
+  WheelTorqueOptimizer opt(cfg, injector_);
+  ASSERT_TRUE(opt.Init(cfg));
+
+  for (int i = 0; i < 15; ++i) {
+    double speed = 5.0 + i * 0.5;
+    UpdateTruckState(speed, 0.2);
+    LocalView lv = MakeLocalView(speed, 0.2);
+    lv.localization->mutable_eular_angles()->set_y(0.03);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+    EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, KalmanFilterConvergenceBranches) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Run many frames to exercise Kalman filter convergence paths
+  for (int i = 0; i < 200; ++i) {
+    double speed = 10.0 + (i % 30) * 0.1;
+    double accel = (i % 10 < 5) ? 0.3 : -0.3;
+    UpdateTruckState(speed, accel);
+    injector_->set_acceleration(accel);
+    LocalView lv = MakeLocalView(speed, accel);
+    lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(
+        (i % 2 == 0) ? 8000.0 : -5000.0);
+    lv.trajectory->mutable_trajectory_point(49)->set_a(accel);
+    lv.trajectory->mutable_trajectory_point(49)->set_v(speed);
+    ControlCommand cmd;
+    EXPECT_TRUE(opt.Execute(lv, &cmd));
+  }
+}
+
+// Additional tests for improved branch coverage
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithVaryingRoadSlope) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test with different road slopes
+  for (int slope_idx = 0; slope_idx < 5; ++slope_idx) {
+    double slope = (slope_idx - 2) * 0.02;  // -0.04 to 0.04 rad
+    for (int i = 0; i < 20; ++i) {
+      ControlTestEnv::SetSimTime(3000.0 + slope_idx * 100 + i * 0.02);
+      double speed = 15.0;
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.0);
+      lv.localization->mutable_eular_angles()->set_y(slope);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithDifferentVehicleMasses) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test with different vehicle masses
+  for (int mass_idx = 0; mass_idx < 6; ++mass_idx) {
+    double mass = 15000.0 + mass_idx * 5000.0;  // 15t to 40t
+    injector_->set_vehicle_mass(mass);
+    for (int i = 0; i < 15; ++i) {
+      ControlTestEnv::SetSimTime(3100.0 + mass_idx * 100 + i * 0.02);
+      double speed = 12.0;
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.0);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithRapidAccelerationChanges) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test with rapid acceleration changes
+  for (int i = 0; i < 50; ++i) {
+    ControlTestEnv::SetSimTime(3200.0 + i * 0.02);
+    double speed = 10.0 + i * 0.2;
+    double accel = (i % 10 < 5) ? 1.5 : -1.5;
+    UpdateTruckState(speed, accel);
+    LocalView lv = MakeLocalView(speed, accel);
+    for (int j = 0; j < 50; ++j) {
+      lv.trajectory->mutable_trajectory_point(j)->set_a(accel);
+    }
+    ControlCommand cmd;
+    opt.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithDifferentGearPositions) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test with different gear positions
+  for (int gear_idx = 0; gear_idx < 4; ++gear_idx) {
+    for (int i = 0; i < 20; ++i) {
+      ControlTestEnv::SetSimTime(3300.0 + gear_idx * 100 + i * 0.02);
+      double speed = (gear_idx == 0) ? 0.0 : 10.0 + i * 0.1;
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.0);
+      // Set different gear positions
+      if (gear_idx == 0) {
+        lv.chassis_info->mutable_gear_info()->set_gearbox_actual(pnc::GEAR_P);
+      } else if (gear_idx == 1) {
+        lv.chassis_info->mutable_gear_info()->set_gearbox_actual(pnc::GEAR_R);
+      } else if (gear_idx == 2) {
+        lv.chassis_info->mutable_gear_info()->set_gearbox_actual(pnc::GEAR_N);
+      } else {
+        lv.chassis_info->mutable_gear_info()->set_gearbox_actual(pnc::GEAR_D);
+      }
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithBrakePedalInput) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test with brake pedal input
+  for (int i = 0; i < 30; ++i) {
+    ControlTestEnv::SetSimTime(3400.0 + i * 0.02);
+    double speed = 20.0 - i * 0.3;
+    UpdateTruckState(speed, -0.5);
+    LocalView lv = MakeLocalView(speed, -0.5);
+    // Simulate brake pedal
+    lv.chassis_info->mutable_brake_info()->set_pedal_command(
+        (i % 10) * 10.0);
+    ControlCommand cmd;
+    opt.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithRegenBraking) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test with regenerative braking
+  for (int i = 0; i < 40; ++i) {
+    ControlTestEnv::SetSimTime(3500.0 + i * 0.02);
+    double speed = 18.0 - i * 0.2;
+    UpdateTruckState(speed, -0.3);
+    LocalView lv = MakeLocalView(speed, -0.3);
+    // Simulate regen braking via deceleration command
+    lv.chassis_info->mutable_brake_info()->set_deceleration_command(
+        -5.0 - i * 0.1);
+    ControlCommand cmd;
+    opt.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithBoundaryMassValues) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test at exact boundary mass values (12000, 19500, 33000)
+  std::vector<double> boundary_masses = {11999.0, 12000.0, 12001.0,
+                                         19499.0, 19500.0, 19501.0,
+                                         32999.0, 33000.0, 33001.0};
+
+  for (double mass : boundary_masses) {
+    injector_->set_vehicle_mass(mass);
+    for (int i = 0; i < 10; ++i) {
+      ControlTestEnv::SetSimTime(3600.0 + mass / 1000.0 + i * 0.02);
+      double speed = 12.0;
+      UpdateTruckState(speed, -0.5);
+      LocalView lv = MakeLocalView(speed, -0.5);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithSpeedThresholdBoundaries) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test at speed thresholds: 0.1, 0.3, 0.5, 1.0, 5.0, 20.0 m/s
+  std::vector<double> threshold_speeds = {0.05, 0.1, 0.15, 0.25, 0.3, 0.35,
+                                         0.45, 0.5, 0.55, 0.95, 1.0, 1.05,
+                                         4.95, 5.0, 5.05, 19.95, 20.0, 20.05};
+
+  for (double speed : threshold_speeds) {
+    for (int i = 0; i < 8; ++i) {
+      ControlTestEnv::SetSimTime(3700.0 + speed * 100 + i * 0.02);
+      UpdateTruckState(speed, (speed < 1.0) ? 0.0 : -0.3);
+      LocalView lv = MakeLocalView(speed, (speed < 1.0) ? 0.0 : -0.3);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithAccelerationTransitions) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test rapid transitions between acceleration and deceleration
+  for (int i = 0; i < 60; ++i) {
+    ControlTestEnv::SetSimTime(3800.0 + i * 0.02);
+    double speed = 15.0;
+    double accel = (i % 10 < 5) ? 1.5 : -2.0;
+    UpdateTruckState(speed, accel);
+    injector_->set_acceleration(accel);
+    LocalView lv = MakeLocalView(speed, accel);
+    ControlCommand cmd;
+    opt.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.decelerate()));
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithZeroAndNegativeTorque) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test with zero and negative motor torque values
+  std::vector<double> torque_values = {0.0, -1000.0, -5000.0, -10000.0,
+                                      -15000.0, -20000.0, -25000.0};
+
+  for (double torque : torque_values) {
+    for (int i = 0; i < 12; ++i) {
+      ControlTestEnv::SetSimTime(3900.0 + std::abs(torque) / 1000.0 + i * 0.02);
+      double speed = 10.0;
+      UpdateTruckState(speed, -0.5);
+      LocalView lv = MakeLocalView(speed, -0.5);
+      lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(torque);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithVaryingPathLengths) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test with different trajectory path lengths
+  std::vector<double> path_lengths = {0.1, 1.0, 5.0, 10.0, 50.0, 100.0, 500.0};
+
+  for (double path_len : path_lengths) {
+    for (int i = 0; i < 10; ++i) {
+      ControlTestEnv::SetSimTime(4000.0 + path_len + i * 0.02);
+      double speed = 8.0;
+      UpdateTruckState(speed, -0.5);
+      LocalView lv = MakeLocalView(speed, -0.5, 50, path_len / 50.0);
+      lv.trajectory->set_total_path_length(path_len);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithEpbStateTransitions) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test EPB state transitions: RELEASED -> APPLIED -> ERROR -> RELEASED
+  std::vector<pnc::BrakeInfo::EpbStatus> epb_states = {
+    pnc::BrakeInfo::RELEASED,
+    pnc::BrakeInfo::APPLIED,
+    pnc::BrakeInfo::ERROR,
+    pnc::BrakeInfo::PROPORTIONAL_BRAKING,
+    pnc::BrakeInfo::RELEASED
+  };
+
+  for (auto epb_state : epb_states) {
+    for (int i = 0; i < 15; ++i) {
+      ControlTestEnv::SetSimTime(4100.0 + static_cast<int>(epb_state) * 100 + i * 0.02);
+      double speed = (epb_state == pnc::BrakeInfo::APPLIED) ? 0.0 : 5.0;
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.0);
+      lv.chassis_info->mutable_brake_info()->set_epb_status(epb_state);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithHnpWorkStatusVariations) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test different HNP work status values
+  std::vector<pnc::HNPStatus::Status> hnp_statuses = {
+    pnc::HNPStatus::HNP_CONTROL,
+    pnc::HNPStatus::HNP_OFF,
+    pnc::HNPStatus::HNP_READY,
+    pnc::HNPStatus::HNP_REJECT,
+    pnc::HNPStatus::HNP_FAILURE
+  };
+
+  for (auto hnp_status : hnp_statuses) {
+    for (int i = 0; i < 12; ++i) {
+      ControlTestEnv::SetSimTime(4200.0 + static_cast<int>(hnp_status) * 100 + i * 0.02);
+      double speed = 10.0;
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.0);
+      lv.chassis_info->mutable_vehicle_body_info()->set_hnp_work_status(hnp_status);
+      lv.hnp_status->set_status(hnp_status);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithReplanScenarios) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test different replan scenarios
+  std::vector<std::string> replan_reasons = {
+    "", "obstacle_avoidance", "lane_change", "emergency_stop",
+    "trajectory_adjustment", "speed_adjustment"
+  };
+
+  for (const auto& reason : replan_reasons) {
+    for (int i = 0; i < 15; ++i) {
+      ControlTestEnv::SetSimTime(4300.0 + i * 0.02);
+      double speed = 15.0;
+      UpdateTruckState(speed, -0.3);
+      LocalView lv = MakeLocalView(speed, -0.3);
+      lv.trajectory->set_is_replan(!reason.empty());
+      lv.trajectory->set_replan_reason(reason);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithKalmanFilterStates) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test Kalman filter behavior over extended periods
+  for (int phase = 0; phase < 3; ++phase) {
+    for (int i = 0; i < 100; ++i) {
+      ControlTestEnv::SetSimTime(4400.0 + phase * 5.0 + i * 0.02);
+      double speed = 12.0 + (i % 20) * 0.1;
+      double accel = (phase == 0) ? 0.5 : ((phase == 1) ? -0.5 : 0.0);
+      UpdateTruckState(speed, accel);
+      injector_->set_acceleration(accel);
+      LocalView lv = MakeLocalView(speed, accel);
+      lv.chassis_info->mutable_throttle_info()->set_motor_torque_actual(
+          8000.0 + (i % 10) * 500.0);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithPlatoonSpacingVariations) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test platoon scenarios with varying bumper distances and speed differences
+  std::vector<double> bumper_distances = {1.0, 2.0, 3.0, 5.0, 8.0, 12.0, 20.0};
+  std::vector<double> speed_diffs = {-3.0, -1.5, -0.5, 0.0, 0.5, 1.5, 3.0};
+
+  for (double bumper : bumper_distances) {
+    for (double speed_diff : speed_diffs) {
+      for (int i = 0; i < 8; ++i) {
+        ControlTestEnv::SetSimTime(4500.0 + bumper * 10 + speed_diff + i * 0.02);
+        double speed = 15.0;
+        UpdateTruckState(speed, (speed_diff < 0) ? speed_diff * 0.3 : 0.0);
+        LocalView lv = MakeLocalView(speed, (speed_diff < 0) ? speed_diff * 0.3 : 0.0);
+        auto* join = lv.trajectory->mutable_platooning_status()
+                         ->mutable_join_platoon_status();
+        join->set_front_bumper_distance(bumper);
+        join->set_speed_difference(speed_diff);
+        lv.trajectory->mutable_scenario_status()->set_scenario_type(
+            pnc::ScenarioType::PLATOON);
+        ControlCommand cmd;
+        opt.Execute(lv, &cmd);
+        EXPECT_TRUE(std::isfinite(cmd.decelerate()));
+      }
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithSlopeCompensation) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_wheel_torque_optimizer_config()->set_enable_slope_compensation(true);
+  WheelTorqueOptimizer opt(cfg, injector_);
+  ASSERT_TRUE(opt.Init(cfg));
+
+  // Test with various road slopes
+  std::vector<double> slopes = {-0.05, -0.03, -0.01, 0.0, 0.01, 0.03, 0.05};
+
+  for (double slope : slopes) {
+    for (int i = 0; i < 15; ++i) {
+      ControlTestEnv::SetSimTime(4600.0 + slope * 1000 + i * 0.02);
+      double speed = 10.0;
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.0);
+      lv.localization->mutable_eular_angles()->set_y(slope);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.wheel_torque()));
+    }
+  }
+}
+
+TEST_F(WheelTorqueOptimizerTest, ExecuteWithEmergencyScenarios) {
+  WheelTorqueOptimizer opt(task_config_, injector_);
+  ASSERT_TRUE(opt.Init(task_config_));
+
+  // Test emergency scenarios
+  for (int scenario = 0; scenario < 4; ++scenario) {
+    for (int i = 0; i < 30; ++i) {
+      ControlTestEnv::SetSimTime(4700.0 + scenario * 10.0 + i * 0.02);
+      double speed, accel;
+
+      switch (scenario) {
+        case 0:  // Emergency brake
+          speed = 25.0 - i * 0.5;
+          accel = -4.0;
+          break;
+        case 1:  // Rapid acceleration
+          speed = 5.0 + i * 0.3;
+          accel = 2.5;
+          break;
+        case 2:  // Stop and go
+          speed = (i < 15) ? 10.0 - i * 0.6 : i * 0.6 - 9.0;
+          accel = (i < 15) ? -1.5 : 1.5;
+          break;
+        default:  // Oscillating
+          speed = 15.0 + 5.0 * std::sin(i * 0.3);
+          accel = 3.0 * std::cos(i * 0.3);
+          break;
+      }
+
+      UpdateTruckState(std::max(0.0, speed), accel);
+      injector_->set_acceleration(accel);
+      LocalView lv = MakeLocalView(std::max(0.0, speed), accel);
+      ControlCommand cmd;
+      opt.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.acceleration()));
+    }
+  }
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway
