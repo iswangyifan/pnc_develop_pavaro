@@ -26,7 +26,7 @@
 | 变化 | 当前行为 | 本文落点 |
 |---|---|---|
 | 领航边界开关 | 前车 / 前 VRU 的碰撞点、TTC 时刻碰撞点、当前近端面门都受 `front_driving_clamp_to_lead` 控制；当前 conf 为 false | §3.5、§4.1 |
-| 超过领航边界的 req 升级 | 仅定级时调 `WithPastLeadDecelThreshold`；当前门槛 4.0 m/s²，报警入口仍用 3.0 m/s² | §4.1、§14.3 |
+| 超过领航边界的 req 升级 | 仅定级时调 `WithPastLeadDecelThreshold`；通道 `past_lead_decel_mps2` 现网 4.0 m/s²，报警入口仍用通道 `hard_brake` | §4.1、§14.3 |
 | 挤压占用间隙 | WARNING 可看车身 + 同宽前向延伸区；IMMINENT 只看牵引车 / 挂车真车身轮廓 | §4.2 |
 | 挤压 cut-out / 弱内收 | cut-out 的缓冲侧碰和紧占用共用真轮廓 0.30 m 确认；已过车头但车身航向内收弱时收紧基础侧碰 TTC | §4.2 |
 | 挤压内收门 / dwell | 近占用可豁免航向门；远处区分同向 / 对向的车身与速度航向。当前 conf 打开 presence / intent，同 ID dwell 确认后只脉冲一次 | §4.2、§9 |
@@ -422,7 +422,7 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 
 | 升级门（条件保持现实现） | 报警门比它松在哪 | 不能加到报警门上的限制 |
 |---|---|---|
-| 纵向 `gap_hit` | 与 `inside_ds` 用同一次 `BumperGapInsideSafetyDist`、同一个 `imminent_safety_distance_ratio`。`gap_hit` 另外要求 `side_ttc_ok`，且不是 opening exempt | 不要把 `side_ttc_ok` 写进 `inside_ds`。现在「车头碰、无横向重叠、升级 TTC > 2.5 s」只报警、不升级 |
+| 纵向 `gap_hit` | 与 `inside_ds` 用同一次 `BumperGapInsideSafetyDist`（`gap < d_s`）。`gap_hit` 另外要求 `side_ttc_ok`，且不是 opening exempt | 不要把 `side_ttc_ok` 写进 `inside_ds`。现在「车头碰、无横向重叠、升级 TTC > 2.5 s」只报警、不升级 |
 | 纵向 `decel_hit` | 不要求走廊，也不要求当前近端面 `lead_ok`。`required_decel` 报警门要求区域资格，且仅在开启领航截断时检查当前近端边界。超过领航边界的升级可用更高 req 门槛 | 升级门在任一报警门通过后求值。`inside_ds` 或碰撞 TTC 报警时，`decel_hit` 仍要算；不得把 `severity_grade` 的 4.0 门槛回灌到报警入口 |
 | 纵向 `ttc_hit` | 报警碰撞门用报警 TTC（3.5 / 3.0），升级用更短的升级 TTC。`soft_near` 不要求 `lead_ok` | opening exempt 只去掉 `gap_hit` 和 `decel_hit`，不能放到报警门上，否则 `ttc_hit` 一起被挡 |
 | 挤压 `imminent_coll` / `intruding_coll` | 不看 `allow_motion`，侧别是宽侧带或高危带；仍保留 cut-out 真轮廓确认。`side_coll` 报警门要求 `allow_motion`，写出侧别还要求宽侧带 | `allow_motion` 只留在运动类报警门。dwell / signal 报警时，升级门照算（§9 第 1 条）；不要漏搬共享的 cut-out 确认 |
@@ -484,7 +484,7 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 报警门使用原始 `grade`；只有命中报警门后，前车 / 前 VRU 的定级才调 `WithPastLeadDecelThreshold` 得到局部 `severity_grade`：
 
 - 仅 clamp=false、非领航自身，且有效 `FrontObstacleNearSM` > 有效 `LeadRearPathS + 1e-6` 时才调整；边界包含 `front_driving_lead_bound_margin_m`。比较沿路径的 s，**不是**车体系 x 或世界系 x。
-- 升级 req 门槛取不低于原门槛的 `front_driving_past_lead_decel_mps2`，当前 conf 为 **4.0 m/s²**；无有效边界、边界内 / 恰好边界、开启 clamp、领航自身都沿用原门槛。
+- 升级 req 门槛取不低于原门槛的通道 `past_lead_decel_mps2`（`classified_risk.front_vehicle_collision` / `front_vru_collision`），当前 conf 各为 **4.0 m/s²**；无有效边界、边界内 / 恰好边界、开启 clamp、领航自身都沿用原门槛。
 - 报警入口仍用 **3.0 m/s²**。req 落在 [3.0, 4.0) 的目标仍会报警、累加确认；若 TTC / 安全距离另一路命中，仍可独立升级。不要把这个调整实现成最终 severity 的统一封顶或新增降级原因。
 - `GradeTtcAndDecelProximity` 内的 `independent_decel` 资格也使用传入的 `severity_grade`，但不改变 TTC、`inside_ds`、opening exempt、融合帽、连续帧确认或下游制动退出规则。逆行档当前不调用此参数调整，不因共用 `GradeForward` 而顺带加上。
 
@@ -504,7 +504,7 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 | `corridor_coll_ttc` | 走廊 ∧ 碰撞 TTC < 报警 TTC ∧ `corridor_lead_ok` | ✓ | ✓ | | ✓ |
 | `crossing_coll_ttc` | 横穿 ∧ TTC 达标 ∧ 航向门 ∧ `crossing_lead_ok` | ✓ | ✓（无航向门） | | ✓ |
 | `overlap_coll_ttc` | 非走廊非横穿 ∧ TTC 达标 ∧ `corridor_lead_ok` | ✓ | ✓ | | ✓ |
-| `inside_ds` | 与 `gap_hit` 同一次 `BumperGapInsideSafetyDist`、同一个 `imminent_safety_distance_ratio`。不要求 `side_ttc_ok` | ✓ | ✓ | | ✓ |
+| `inside_ds` | 与 `gap_hit` 同一次 `BumperGapInsideSafetyDist`（`gap < d_s`）。不要求 `side_ttc_ok` | ✓ | ✓ | | ✓ |
 | `required_decel` | （走廊，或横穿且 TTC 达标）∧ req 横向重叠 ∧ req ≥ **原始** `hard_brake` ∧（clamp 关闭，或领航自身，或当前近端面 `lead_ok`） | ✓ | ✓ | | ✓ |
 | `wrong_way_coll` | 目标速度 ≥ 1.0 ∧ 对向 ∧ 碰撞 TTC < 3.0 | | | ✓ | |
 
@@ -517,7 +517,7 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 | upgrade_gate | 条件 |
 |---|---|
 | `ttc_hit` | （车头碰或 `soft_near`）∧ 升级 TTC ≤ 升级门限。对向用 `oncoming_imminent_ttc`。逆行：**不走** `soft_near`；IMM 另须 `front_driving_area` + 当前碰撞覆盖度 ≥20% |
-| `gap_hit` | 非 opening exempt ∧ `side_ttc_ok` ∧ gap < `d_s × imminent_safety_distance_ratio` |
+| `gap_hit` | 非 opening exempt ∧ `side_ttc_ok` ∧ gap < `d_s` |
 | `decel_hit` | 非 opening exempt ∧（`side_ttc_ok` 或 req 横向重叠）∧ req ≥ 本次定级参数的 `hard_brake`（前车 / 前 VRU 满足 past-lead 时用调整后门槛） |
 
 `side_ttc_ok` = 当前横向重叠，或 `side_upgrade_max_ttc < 0`，或升级 TTC 落在 `[0, side_upgrade_max_ttc]`。升级 TTC 用 `CollisionUpgradeTtcSec`，yaw-rate 命中只在 `yaw_rate_upgrade_horizon_sec` 内可信。
@@ -579,7 +579,9 @@ TargetRiskAssessment LongitudinalCollision::EvaluateForward(
   // lead_ok 受 clamp 开关控制，入口始终使用原始 grade。
   if (!a.warning) return a;
   const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
-      grade, obstacle, ego, frame.input_snapshot(), ego_path, Config().ego_region_map);
+      grade, obstacle, ego, frame.input_snapshot(), ego_path,
+      Config().ego_region_map,
+      Config().classified_risk.front_vehicle_collision.past_lead_decel_mps2);
   GradeForward(obstacle, ego, frame, severity_grade, /*opening_exempt=*/false, &a);
   return a;
 }
@@ -591,7 +593,9 @@ TargetRiskAssessment LongitudinalCollision::EvaluateVru(...) {
   if (!a.warning) return a;
   const bool exempt = EvaluateOpeningExempt(obstacle);   // 沿用原函数，写 next 集合
   const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
-      grade, obstacle, ego, frame.input_snapshot(), ego_path, Config().ego_region_map);
+      grade, obstacle, ego, frame.input_snapshot(), ego_path,
+      Config().ego_region_map,
+      Config().classified_risk.front_vru_collision.past_lead_decel_mps2);
   GradeForward(obstacle, ego, frame, severity_grade, exempt, &a);
   return a;
 }
@@ -882,7 +886,7 @@ tasks/risk/target/
 
 `classified_alarm_utils.h` 继续放度量、过滤、封顶、写账本、去重。迁移期如果只是把函数搬到别的头文件，可以；不要为此新造类型。外部引用在 P3 再切，在此之前旧头可以变成转发头。
 
-配置 key、`safety_guardian.conf`、`SafetyGuardianConfig` 在**后续 TargetRisk 结构迁移中**都不改。这不否认当前分支已经新增 `front_driving_past_lead_decel_mps2`、cut-out 参数并修改部分 conf；迁移必须从本文新基线出发，不回退到 11 月 5 日配置。
+配置 key、`safety_guardian.conf`、`SafetyGuardianConfig` 在**后续 TargetRisk 结构迁移中**都不改。这不否认当前分支已经新增通道级 `past_lead_decel_mps2`、cut-out 参数并修改部分 conf；迁移必须从本文新基线出发，不回退到 11 月 5 日配置。
 
 7 份 `*_代码走查.md` 在 P3 按机制归到 `tasks/risk/target/` 旁。
 

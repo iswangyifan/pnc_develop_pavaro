@@ -786,7 +786,7 @@ bool SideSqueezeAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.side_squeeze;
     allow_non_primary_imminent_control =
-        root.classified_risk.allow_non_primary_imminent_control;
+        root.risk.allow_non_primary_imminent_control;
     ego_geometry = root.ego_geometry;
     ego_half_width_m = ego_geometry.ego_half_width_m;
     high_risk_front_extend_m = root.ego_region_map.high_risk_front_extend_m;

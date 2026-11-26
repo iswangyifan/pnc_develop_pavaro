@@ -45,7 +45,7 @@ struct FrontVehicleRiskAssessment {
 };
 
 // Finite gap limit when the target's longitudinal speed exceeds ego by more
-// than corridor_ds_opening_speed_mps. Infinity keeps the d_s × ratio compare.
+// than corridor_ds_opening_speed_mps. Infinity keeps the d_s compare.
 inline double CorridorDsOpeningGapLimitM(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const FrontVehicleCollisionAlarmConfig& config) {
@@ -103,12 +103,11 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
                             ttc < config.ttc_sec;
   // Near-distance brake entry inside the driving corridor. A target pulling
   // away faster than corridor_ds_opening_speed_mps uses the fixed opening gap
-  // instead of d_s × ratio. Grade still uses the table.
+  // instead of d_s. Grade still uses the table.
   result.corridor_ds =
       result.in_corridor &&
       classified_alarm::BumperGapInsideSafetyDist(
           obstacle, ego, root.ego_geometry.ego_front_offset_m, grade,
-          root.risk.imminent_safety_distance_ratio,
           CorridorDsOpeningGapLimitM(obstacle, ego, config));
   const bool independent_decel = classified_alarm::HasIndependentForwardDecelRisk(
       obstacle, ego, root.ego_geometry.ego_front_offset_m, grade);
@@ -185,7 +184,8 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
   }
   if (result.hit) {
     const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
-        grade, obstacle, ego, input, ego_path, root.ego_region_map);
+        grade, obstacle, ego, input, ego_path, root.ego_region_map,
+        config.past_lead_decel_mps2);
     double graded_req = 0.0;
     result.severity = classified_alarm::GradeTtcAndDecelProximity(
         obstacle, ego, root.ego_geometry.ego_front_offset_m, severity_grade,

@@ -105,10 +105,10 @@ bool FrontBlindZoneAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   FrontBlindZoneAlarmConfig config;
   bool allow_non_primary_imminent_control = false;
   if (injector_ != nullptr && injector_->internal() != nullptr) {
-    const auto& classified = injector_->internal()->config().classified_risk;
-    config = classified.front_blind_zone;
+    const auto& root = injector_->internal()->config();
+    config = root.classified_risk.front_blind_zone;
     allow_non_primary_imminent_control =
-        classified.allow_non_primary_imminent_control;
+        root.risk.allow_non_primary_imminent_control;
   }
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;

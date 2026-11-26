@@ -334,15 +334,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         key, value, &config->risk.min_obstacle_tracking_times_for_upgrade,
         line_num, error_message);
   }
-  if (key == "risk.imminent_safety_distance_ratio") {
-    return ApplyDouble(key, value, &config->risk.imminent_safety_distance_ratio,
-                       line_num, error_message);
+  if (key == "risk.allow_non_primary_imminent_control") {
+    return ApplyBool(key, value,
+                     &config->risk.allow_non_primary_imminent_control, line_num,
+                     error_message);
   }
-  if (key == "risk.oncoming_imminent_ttc_sec") {
-    return ApplyDouble(key, value, &config->risk.oncoming_imminent_ttc_sec,
-                       line_num, error_message);
-  }
-
   // Context build
   if (key == "input.topic_timeout_sec") {
     return ApplyDouble(key, value, &config->input.topic_timeout_sec, line_num,
@@ -711,9 +707,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        line_num, error_message);
   }
   if (key == "ego_region_map.front_driving_past_lead_decel_mps2") {
-    return ApplyDouble(key, value,
-                       &ego_region_map.front_driving_past_lead_decel_mps2,
-                       line_num, error_message);
+    // Removed: past-lead IMM raise lives on front_vehicle / front_vru.
+    return true;
   }
   if (key == "ego_region_map.default_lane_width_m") {
     return ApplyDouble(key, value, &ego_region_map.default_lane_width_m,
@@ -2070,12 +2065,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                      error_message);
   }
 
-  if (key == "classified_risk.allow_non_primary_imminent_control") {
-    return ApplyBool(key, value,
-                     &config->classified_risk.allow_non_primary_imminent_control,
-                     line_num, error_message);
-  }
-
   auto &front_vehicle =
       config->classified_risk.front_vehicle_collision;
   if (key == "classified_risk.front_vehicle_collision.enabled") {
@@ -2098,6 +2087,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key ==
       "classified_risk.front_vehicle_collision.hard_brake_decel_mps2") {
     return ApplyDouble(key, value, &front_vehicle.hard_brake_decel_mps2,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.front_vehicle_collision.past_lead_decel_mps2") {
+    return ApplyDouble(key, value, &front_vehicle.past_lead_decel_mps2,
                        line_num, error_message);
   }
   if (key == "classified_risk.front_vehicle_collision.imminent_ttc_sec") {
@@ -2168,6 +2161,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.front_vru_collision.hard_brake_decel_mps2") {
     return ApplyDouble(key, value, &front_vru.hard_brake_decel_mps2, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.past_lead_decel_mps2") {
+    return ApplyDouble(key, value, &front_vru.past_lead_decel_mps2, line_num,
                        error_message);
   }
   if (key == "classified_risk.front_vru_collision.side_upgrade_max_ttc_sec") {
@@ -3277,9 +3274,14 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
         !valid_imminent_forward_thresholds(
             config->classified_risk.wrong_way_vehicle) ||
         !valid_imminent_forward_thresholds(config->platoon_safety) ||
+        !std::isfinite(config->classified_risk.front_vehicle_collision
+                           .past_lead_decel_mps2) ||
+        config->classified_risk.front_vehicle_collision.past_lead_decel_mps2 <=
+            0.0 ||
         !std::isfinite(
-            config->ego_region_map.front_driving_past_lead_decel_mps2) ||
-        config->ego_region_map.front_driving_past_lead_decel_mps2 <= 0.0) {
+            config->classified_risk.front_vru_collision.past_lead_decel_mps2) ||
+        config->classified_risk.front_vru_collision.past_lead_decel_mps2 <=
+            0.0) {
       SetError(0, "invalid IMMINENT forward thresholds", error_message);
       return false;
     }
@@ -3535,11 +3537,7 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     }
   }
   if (!std::isfinite(risk.confirmation_max_gap_sec) ||
-      risk.confirmation_max_gap_sec <= 0.0 ||
-      !std::isfinite(risk.imminent_safety_distance_ratio) ||
-      risk.imminent_safety_distance_ratio <= 0.0 ||
-      !std::isfinite(risk.oncoming_imminent_ttc_sec) ||
-      risk.oncoming_imminent_ttc_sec < 0.0) {
+      risk.confirmation_max_gap_sec <= 0.0) {
     SetError(0, "invalid risk confirmation or grade thresholds", error_message);
     return false;
   }
@@ -3555,9 +3553,13 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
       !valid_imminent_forward_thresholds(
           config->classified_risk.wrong_way_vehicle) ||
       !valid_imminent_forward_thresholds(config->platoon_safety) ||
+      !std::isfinite(config->classified_risk.front_vehicle_collision
+                         .past_lead_decel_mps2) ||
+      config->classified_risk.front_vehicle_collision.past_lead_decel_mps2 <=
+          0.0 ||
       !std::isfinite(
-          config->ego_region_map.front_driving_past_lead_decel_mps2) ||
-      config->ego_region_map.front_driving_past_lead_decel_mps2 <= 0.0) {
+          config->classified_risk.front_vru_collision.past_lead_decel_mps2) ||
+      config->classified_risk.front_vru_collision.past_lead_decel_mps2 <= 0.0) {
     SetError(0, "invalid IMMINENT forward thresholds", error_message);
     return false;
   }

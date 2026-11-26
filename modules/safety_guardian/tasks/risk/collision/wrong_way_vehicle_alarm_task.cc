@@ -174,7 +174,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.wrong_way_vehicle;
     allow_non_primary_imminent_control =
-        root.classified_risk.allow_non_primary_imminent_control;
+        root.risk.allow_non_primary_imminent_control;
     ego_front_offset_m = root.ego_geometry.ego_front_offset_m;
     ego_half_width_m = root.ego_geometry.ego_half_width_m;
     safety_dist_speed_kph = &root.lon_brake.safety_dist_speed_kph;
