@@ -1,5 +1,5 @@
 {
-"version":"0.1.32",
+"version":"0.1.33",
   "project_type":"application",
   "app_name":"pnc",
   "default_feature":"acu-linux-x86_64",
@@ -10,7 +10,7 @@
         "do_artifacts":[
           {
             "base":"guard",
-            "version":"0.1.19.*",
+            "version":"0.1.20.*",
             "dest":"guard",
             "maturity":"{{artMat}}"
           },
@@ -58,7 +58,7 @@
         "do_artifacts":[
           {
             "base":"guard",
-            "version":"0.1.19.*",
+            "version":"0.1.20.*",
             "dest":"guard",
             "maturity":"{{artMat}}"
           },
