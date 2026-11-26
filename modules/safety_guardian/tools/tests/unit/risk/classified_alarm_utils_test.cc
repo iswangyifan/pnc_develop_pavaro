@@ -169,6 +169,25 @@ TEST(ClassifiedAlarmUtilsTest, SpeedAndDirectionPredicates) {
   EXPECT_TRUE(AllowsWrongWayUpgrade(&obstacle, config));
 }
 
+TEST(ClassifiedAlarmUtilsTest, HeadingDegreesHandlesExtremeInput) {
+  for (double angle : {1e20, -1e20, 1e308, -1e308,
+                       std::numeric_limits<double>::max(),
+                       std::numeric_limits<double>::lowest(),
+                       -std::numeric_limits<double>::denorm_min()}) {
+    const double degrees = HeadingDeg360(angle);
+    EXPECT_TRUE(std::isfinite(degrees));
+    EXPECT_GE(degrees, 0.0);
+    EXPECT_LT(degrees, 360.0);
+  }
+  for (double angle : {std::numeric_limits<double>::quiet_NaN(),
+                       std::numeric_limits<double>::infinity(),
+                       -std::numeric_limits<double>::infinity()}) {
+    EXPECT_TRUE(std::isnan(HeadingDeg360(angle)));
+  }
+  EXPECT_DOUBLE_EQ(HeadingDeg360(M_PI), 180.0);
+  EXPECT_DOUBLE_EQ(HeadingDeg360(-M_PI), 180.0);
+}
+
 TEST(ClassifiedAlarmUtilsTest, HeadingHelpers) {
   EXPECT_DOUBLE_EQ(HeadingDeg360(-M_PI / 2.0), 270.0);
   EXPECT_DOUBLE_EQ(HeadingDeg360(0.0), 0.0);

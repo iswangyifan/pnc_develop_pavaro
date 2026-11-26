@@ -212,6 +212,39 @@ void TestFiltersInvalidDimensionsAndPreservesActualSize() {
              "each invalid dimension should create a model issue");
 }
 
+void TestRejectsOversizedDimensionsAndKeepsDiagnostics() {
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  auto* world = frame.mutable_world_model();
+  world->has_prediction_obstacles = true;
+  world->prediction_obstacles = {
+      MakeObstacle(6017, 2616123981824.0, 5.948473930358887, false),
+      MakeObstacle(2, 4.0, 40.01, false),
+      MakeObstacle(3, 40.01, 2.0, true),
+      MakeObstacle(4, std::numeric_limits<double>::max(), 2.0, false),
+      MakeObstacle(5, 25.0, 3.0, false),
+      MakeObstacle(6, 40.0, 40.0, true)};
+  PredictionObstacleProcessTask task(MakeInjector());
+  ASSERT_TRUE(task.Execute(&frame, nullptr));
+  ASSERT_EQ(world->prediction_obstacles.size(), 6U);
+  ASSERT_EQ(world->processed_prediction_obstacles.size(), 2U);
+  EXPECT_EQ(world->processed_prediction_obstacles[0].id, 5U);
+  EXPECT_DOUBLE_EQ(world->processed_prediction_obstacles[0].length, 25.0);
+  EXPECT_EQ(world->processed_prediction_obstacles[1].id, 6U);
+  EXPECT_DOUBLE_EQ(world->processed_prediction_obstacles[1].width, 40.0);
+  ASSERT_EQ(world->issues.size(), 4U);
+  EXPECT_EQ(world->issues[0].code, "PREDICTION_OBSTACLE_LENGTH_INVALID");
+  EXPECT_EQ(world->issues[0].target_id, "6017");
+  EXPECT_DOUBLE_EQ(world->issues[0].metric_value, 2616123981824.0);
+  EXPECT_EQ(world->issues[1].code, "PREDICTION_OBSTACLE_WIDTH_INVALID");
+  EXPECT_EQ(world->issues[2].target_id, "3");
+  // A corrupt observation must not poison the next valid sample of this ID.
+  world->prediction_obstacles = {MakeObstacle(6017, 4.0, 2.0, false)};
+  ASSERT_TRUE(task.Execute(&frame, nullptr));
+  ASSERT_EQ(world->processed_prediction_obstacles.size(), 1U);
+  EXPECT_EQ(world->processed_prediction_obstacles[0].id, 6017U);
+}
+
 void TestClearsProcessedOutputWhenRawInputIsEmpty() {
   Frame frame;
   frame.Init(1, 0.0, InputSnapshot{});
@@ -1190,6 +1223,84 @@ TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestFiltersInvalidDim
   deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestFiltersInvalidDimensionsAndPreservesActualSize();
   EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture,
+       TestRejectsOversizedDimensionsAndKeepsDiagnostics) {
+  deepway::safety_guardian::TestRejectsOversizedDimensionsAndKeepsDiagnostics();
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture,
+       RejectsInvalidRawHeadingsAndRetainsDiagnostics) {
+  using namespace deepway::safety_guardian;
+  Frame frame;
+  frame.Init(1, 1.0, InputSnapshot{});
+  auto* world = frame.mutable_world_model();
+  world->has_prediction_obstacles = true;
+  const double headings[] = {
+      0.0, -M_PI, M_PI, -2.0 * M_PI, 2.0 * M_PI,
+      -2.0 * M_PI - 0.5e-6, 2.0 * M_PI + 0.5e-6,
+      -2.0 * M_PI - 2.0e-6, 2.0 * M_PI + 2.0e-6,
+      -1e20, 1e20, std::numeric_limits<double>::max(),
+      std::numeric_limits<double>::quiet_NaN(),
+      std::numeric_limits<double>::infinity(),
+      -std::numeric_limits<double>::infinity()};
+  for (std::size_t i = 0; i < sizeof(headings) / sizeof(headings[0]); ++i) {
+    auto obstacle = MakeObstacle(static_cast<uint32_t>(i + 1), 4.0, 2.0, false);
+    obstacle.heading = headings[i];
+    world->prediction_obstacles.push_back(obstacle);
+  }
+  PredictionObstacleProcessTask task(MakeInjector());
+  ASSERT_TRUE(task.Execute(&frame, nullptr));
+  ASSERT_EQ(world->prediction_obstacles.size(), 15U);
+  ASSERT_EQ(world->processed_prediction_obstacles.size(), 7U);
+  for (std::size_t i = 0; i < 7; ++i) {
+    EXPECT_EQ(world->processed_prediction_obstacles[i].id, i + 1);
+  }
+  ASSERT_EQ(world->issues.size(), 8U);
+  for (std::size_t i = 0; i < world->issues.size(); ++i) {
+    const auto& issue = world->issues[i];
+    EXPECT_EQ(issue.code, "PREDICTION_OBSTACLE_HEADING_INVALID");
+    EXPECT_EQ(issue.target_id, std::to_string(i + 8));
+    EXPECT_EQ(issue.metric_name, "heading");
+    EXPECT_EQ(issue.metric_unit, "rad");
+    if (std::isnan(headings[i + 7])) {
+      EXPECT_TRUE(std::isnan(issue.metric_value));
+    } else {
+      EXPECT_DOUBLE_EQ(issue.metric_value, headings[i + 7]);
+    }
+  }
+  EXPECT_DOUBLE_EQ(world->prediction_obstacles[10].heading, 1e20);
+  // The same ID must recover on a subsequent valid observation.
+  auto recovered = MakeObstacle(11, 4.0, 2.0, false);
+  recovered.heading = 0.3;
+  world->prediction_obstacles = {recovered};
+  ASSERT_TRUE(task.Execute(&frame, nullptr));
+  ASSERT_EQ(world->processed_prediction_obstacles.size(), 1U);
+  EXPECT_EQ(world->processed_prediction_obstacles.front().id, 11U);
+}
+
+TEST_F(prediction_obstacle_process_task_unit_test_Fixture,
+       RejectsRawHeadingBeforePoseAlignment) {
+  using namespace deepway::safety_guardian;
+  InputSnapshot input;
+  input.prediction.received = true;
+  Frame frame;
+  frame.Init(1, 1.0, input);
+  frame.mutable_ego_model()->has_state = true;
+  frame.mutable_ego_model()->state.valid = true;
+  auto* world = frame.mutable_world_model();
+  world->has_prediction_obstacles = true;
+  auto obstacle = MakeObstacle(6017, 4.0, 2.0, false);
+  obstacle.heading = 1e20;
+  world->prediction_obstacles = {obstacle};
+  PredictionObstacleProcessTask task(MakeInjector());
+  ASSERT_TRUE(task.Execute(&frame, nullptr));
+  ASSERT_EQ(world->prediction_obstacles.size(), 1U);
+  EXPECT_DOUBLE_EQ(world->prediction_obstacles.front().heading, 1e20);
+  EXPECT_TRUE(world->processed_prediction_obstacles.empty());
+  ASSERT_EQ(world->issues.size(), 1U);
+  EXPECT_EQ(world->issues.front().code, "PREDICTION_OBSTACLE_HEADING_INVALID");
 }
 
 TEST_F(prediction_obstacle_process_task_unit_test_Fixture, TestClearsProcessedOutputWhenRawInputIsEmpty) {
