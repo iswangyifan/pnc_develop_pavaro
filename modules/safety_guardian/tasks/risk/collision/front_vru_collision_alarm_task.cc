@@ -140,6 +140,7 @@ bool FrontVruCollisionAlarmTask::Init() { return true; }
 void FrontVruCollisionAlarmTask::Reset() {
   consecutive_hit_frames_ = 0;
   confirmation_.Reset();
+  imminent_confirmation_.Reset();
   opening_exempt_ids_.clear();
   next_opening_exempt_ids_.clear();
 }
@@ -288,11 +289,15 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       classified_alarm::RequiredFrames(config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
                            root_config.risk.confirmation_max_gap_sec);
+  imminent_confirmation_.BeginFrame(
+      frame->timestamp_sec(), root_config.risk.confirmation_max_gap_sec);
   next_opening_exempt_ids_.clear();
   RiskSeverity best_severity = RiskSeverity::NONE;
   const WorldModelObstacle* best_obstacle = nullptr;
   const char* best_gate = nullptr;
   bool best_opening_exempt = false;
+  bool best_has_grade_arms = false;
+  classified_alarm::ForwardGradeArms best_grade_arms;
   bool raw_hit = false;
   uint32_t hit_id = 0;
   std::size_t vru_n = 0;
@@ -444,27 +449,38 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
       const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
           grade_params, obstacle, ego, frame->input_snapshot(), ego_path,
           root_config.ego_region_map);
+      classified_alarm::ForwardGradeArms grade_arms;
       RiskSeverity severity =
           classified_alarm::GradeTtcAndDecelProximity(
               obstacle, ego, ego_front_offset_m, severity_grade,
-              opening.exempt);
+              opening.exempt, nullptr, &grade_arms);
       if (!config.upgrade_enabled) {
         severity = RiskSeverity::WARNING;
       }
       const bool confirmed =
           confirmation_.Observe(obstacle.id, required_frames);
+      if (severity >= RiskSeverity::IMMINENT &&
+          !imminent_confirmation_.Observe(obstacle.id, required_frames)) {
+        AINFO << "front vru imminent pending id=" << obstacle.id
+              << " consecutive=" << imminent_confirmation_.Count(obstacle.id)
+              << "/" << required_frames;
+        severity = RiskSeverity::WARNING;
+      }
       if (confirmed && classified_alarm::BetterCollisionCandidate(
                            severity, obstacle, best_severity, best_obstacle)) {
         best_obstacle = &obstacle;
         best_severity = severity;
         best_gate = gate;
         best_opening_exempt = opening.exempt;
+        best_has_grade_arms = true;
+        best_grade_arms = grade_arms;
         hit_id = obstacle.id;
       }
     }
   }
 
   confirmation_.EndFrame();
+  imminent_confirmation_.EndFrame();
   opening_exempt_ids_.swap(next_opening_exempt_ids_);
   consecutive_hit_frames_ = confirmation_.Count(hit_id);
   alarm->active = best_obstacle != nullptr;
@@ -488,7 +504,8 @@ bool FrontVruCollisionAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         allow_non_primary_imminent_control,
         classified_alarm::MakeCollisionExtra(
             best_gate, hit_obs, gap,
-            /*has_opening_exempt=*/true, best_opening_exempt));
+            /*has_opening_exempt=*/true, best_opening_exempt,
+            best_has_grade_arms ? &best_grade_arms : nullptr));
   }
   {
     std::ostringstream info;

@@ -710,12 +710,12 @@ struct PlanningMonitorConfig {
   // Residual relaxation for trailer lag and kappa noise. Saturates at 1.3.
   std::vector<double> hard_steering_kappa_residual_scale_y = {
       1.0, 1.0, 1.0, 1.1, 1.2, 1.3, 1.3};
-  // Handwheel deg/s vs speed (km/h). Same breakpoints as control
-  // steer_rate_gain_scheduler; urban band (3.6~30) capped at 200.
+  // Handwheel deg/s vs speed (km/h). ≤10 km/h relaxed for creep false alarms;
+  // urban band (16~30 km/h) capped at 200.
   std::vector<double> hard_steering_speed_steer_rate_limit_x = {
       0.0, 1.8, 3.6, 9.0, 16.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0};
   std::vector<double> hard_steering_speed_steer_rate_limit_y = {
-      30.0, 50.0, 200.0, 200.0, 200.0, 200.0, 200.0, 120.0, 80.0, 60.0, 60.0,
+      80.0, 150.0, 300.0, 300.0, 200.0, 200.0, 200.0, 120.0, 80.0, 60.0, 60.0,
       60.0, 60.0};
   // Handwheel residual |steer − curvature feedforward| vs speed (km/h).
   // Used only when curvature feedforward is finite. Urban band is about
@@ -876,9 +876,8 @@ struct FrontVehicleCollisionAlarmConfig {
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
   double ttc_sec = 3.5;
   // Positive required ego deceleration (m/s^2): hard-brake trigger + IMM
-  // floor. Evaluated front collisions bypass the fixed distance gate.
+  // floor.
   double hard_brake_decel_mps2 = 3.0;
-  double hard_brake_distance_m = 60.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
   double imminent_ttc_sec = 2.0;
@@ -915,12 +914,12 @@ struct FrontVruCollisionAlarmConfig {
   double ttc_sec = 3.5;
   // Gap OR required deceleration OR collision TTC.
   double hard_brake_decel_mps2 = 3.0;
-  double hard_brake_distance_m = 25.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
   double imminent_ttc_sec = 2.0;
   // Same side-target gate as FrontVehicleCollisionAlarmConfig.
-  double side_upgrade_max_ttc_sec = 2.5;
+  // 临时：2.0，与 imminent_ttc_sec 对齐。无横向重叠时 (2.0, 2.5] 不再靠 gap/decel 升 IMM。
+  double side_upgrade_max_ttc_sec = 2.0;
   // required_decel lateral gate: false = current pose overlap; true =
   // predicted collision pose (collision_info.future_lateral_overlap_m).
   bool required_decel_use_current_lateral_overlap = false;
@@ -1159,8 +1158,6 @@ struct PlatoonSafetyConfig {
   double hard_brake_decel_mps2 = 3.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   double imminent_ttc_sec = 2.0;
-  // Fixed distance for the soft-TTC fallback (same as FCW).
-  double hard_brake_distance_m = 40.0;
   std::size_t consecutive_frames = 2;
   // When true: require IPTS follow modes (2/3) and exact follow_vehicle_id↔lead.id
   // match. When false: skip both; unmatched ID falls back to the sole lead.

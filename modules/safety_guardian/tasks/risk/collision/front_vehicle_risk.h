@@ -39,6 +39,9 @@ struct FrontVehicleRiskAssessment {
   // Unclamped a_req from grading. Evidence copies this instead of recomputing.
   std::optional<double> req_decel_mps2;
   const char* gate = "fail_gates";
+  // Set only after a hit is graded. All three false keeps WARNING.
+  bool has_grade_arms = false;
+  classified_alarm::ForwardGradeArms grade_arms;
 };
 
 // Finite gap limit when the target's longitudinal speed exceeds ego by more
@@ -186,7 +189,8 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
     double graded_req = 0.0;
     result.severity = classified_alarm::GradeTtcAndDecelProximity(
         obstacle, ego, root.ego_geometry.ego_front_offset_m, severity_grade,
-        false, &graded_req);
+        false, &graded_req, &result.grade_arms);
+    result.has_grade_arms = true;
     if (graded_req > 0.0) result.req_decel_mps2 = graded_req;
   }
   return result;

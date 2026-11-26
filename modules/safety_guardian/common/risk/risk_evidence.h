@@ -56,6 +56,11 @@ struct ObstacleCollisionDetails {
   // Front-VRU opening exempt; has_opening_exempt=false means unset.
   bool has_opening_exempt = false;
   bool opening_exempt = false;
+  // Grade arms that decide IMMINENT. Unset when has_grade_arms=false.
+  bool has_grade_arms = false;
+  bool ttc_hit = false;
+  bool gap_hit = false;
+  bool decel_hit = false;
 };
 
 struct ObstacleNearDetails {

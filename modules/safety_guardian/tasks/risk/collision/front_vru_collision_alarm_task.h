@@ -51,6 +51,8 @@ class FrontVruCollisionAlarmTask : public Task {
 
   std::size_t consecutive_hit_frames_ = 0;
   TargetRiskConfirmation confirmation_;
+  // WARNING hits must not contribute to IMMINENT confirmation.
+  TargetRiskConfirmation imminent_confirmation_;
   // Hysteresis: ids exempt last frame stay exempt until the exit speed.
   std::unordered_set<uint32_t> opening_exempt_ids_;
   std::unordered_set<uint32_t> next_opening_exempt_ids_;

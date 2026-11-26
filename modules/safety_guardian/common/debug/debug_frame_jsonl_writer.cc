@@ -1532,6 +1532,11 @@ void WriteRiskDetails(const DebugRiskDetails& details, std::ostream* output) {
       *output << ",\"opening_exempt\":"
               << (details.opening_exempt ? "true" : "false");
     }
+    if (details.has_grade_arms) {
+      *output << ",\"ttc_hit\":" << (details.ttc_hit ? "true" : "false")
+              << ",\"gap_hit\":" << (details.gap_hit ? "true" : "false")
+              << ",\"decel_hit\":" << (details.decel_hit ? "true" : "false");
+    }
   } else if (details.kind == "ObstacleNearDetails") {
     *output << ",\"obstacle_id\":" << details.obstacle_id
             << ",\"obstacle_type\":" << details.obstacle_type
