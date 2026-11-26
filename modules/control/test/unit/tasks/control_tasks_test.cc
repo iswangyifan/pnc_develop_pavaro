@@ -127,6 +127,73 @@ TEST(ControlTaskTest, WheelTorqueOptimizerConstructorDoesNotCrash) {
   SUCCEED();
 }
 
+// Test Task::name() method for coverage
+TEST(ControlTaskTest, TaskNameMethodReturnsCorrectType) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::LAT_CONTROLLER);
+  auto injector = std::make_shared<DependencyInjector>();
+  LatController task(config, injector);
+  EXPECT_EQ(task.name(), "LAT_CONTROLLER");
+}
+
+TEST(ControlTaskTest, TaskNameMethodForLonController) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::LON_CONTROLLER);
+  auto injector = std::make_shared<DependencyInjector>();
+  LonController task(config, injector);
+  EXPECT_EQ(task.name(), "LON_CONTROLLER");
+}
+
+TEST(ControlTaskTest, TaskNameMethodForMassIdentification) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::MASS_IDENTIFICATION);
+  auto injector = std::make_shared<DependencyInjector>();
+  MassIdentification task(config, injector);
+  EXPECT_EQ(task.name(), "MASS_IDENTIFICATION");
+}
+
+TEST(ControlTaskTest, TaskNameMethodForMpcOptimizer) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::MPC_OPTIMIZER);
+  auto injector = std::make_shared<DependencyInjector>();
+  MpcOptimizer task(config, injector);
+  EXPECT_EQ(task.name(), "MPC_OPTIMIZER");
+}
+
+TEST(ControlTaskTest, TaskNameMethodForMpcSlOptimizer) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::MPC_SL_OPTIMIZER);
+  auto injector = std::make_shared<DependencyInjector>();
+  MpcSlOptimizer task(config, injector);
+  EXPECT_EQ(task.name(), "MPC_SL_OPTIMIZER");
+}
+
+TEST(ControlTaskTest, TaskNameMethodForSteerAngleOptimizer) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::STEER_ANGLE_OPTIMIZER);
+  auto injector = std::make_shared<DependencyInjector>();
+  SteerAngleOptimizer task(config, injector);
+  EXPECT_EQ(task.name(), "STEER_ANGLE_OPTIMIZER");
+}
+
+TEST(ControlTaskTest, TaskNameMethodForWheelTorqueOptimizer) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::WHEEL_TORQUE_OPTIMIZER);
+  auto injector = std::make_shared<DependencyInjector>();
+  WheelTorqueOptimizer task(config, injector);
+  EXPECT_EQ(task.name(), "WHEEL_TORQUE_OPTIMIZER");
+}
+
+// Test Task::Config() method for coverage
+TEST(ControlTaskTest, TaskConfigMethodReturnsConfig) {
+  pnc::TaskConfig config;
+  config.set_task_type(pnc::TaskType::LAT_CONTROLLER);
+  auto injector = std::make_shared<DependencyInjector>();
+  LatController task(config, injector);
+  const auto& returned_config = task.Config();
+  EXPECT_EQ(returned_config.task_type(), pnc::TaskType::LAT_CONTROLLER);
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway

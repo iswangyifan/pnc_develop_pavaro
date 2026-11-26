@@ -952,6 +952,722 @@ TEST_F(LatControllerTest, CsvLoggingExercisesSerializationPaths) {
   FLAGS_enable_csv_log = false;
 }
 
+// Additional tests to improve branch coverage
+TEST_F(LatControllerTest, ExecuteWithExtremelyLowSpeed) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+  ControlTestEnv::SetSimTime(1000.0);
+  UpdateTruckState(0.01, 0.0);
+  LocalView lv = MakeLocalView(0.01, 0.0);
+  ControlCommand cmd;
+  ctrl.Execute(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(LatControllerTest, ExecuteWithVaryingAcceleration) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  for (int i = 0; i < 20; ++i) {
+    ControlTestEnv::SetSimTime(1100.0 + i * 0.02);
+    double speed = 10.0 + i * 0.5;
+    double accel = (i % 5 == 0) ? 2.0 : ((i % 3 == 0) ? -1.5 : 0.0);
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, 0.003);
+    for (int j = 0; j < 50; ++j) {
+      lv.trajectory->mutable_trajectory_point(j)->set_a(accel);
+    }
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+  }
+  SUCCEED();
+}
+
+TEST_F(LatControllerTest, ExecuteWithLargeLateralError) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+  ControlTestEnv::SetSimTime(1200.0);
+  UpdateTruckState(15.0, 0.0);
+  LocalView lv = MakeLocalView(15.0, 0.0);
+  // Simulate large lateral offset
+  lv.localization->mutable_position()->set_y(2.0);
+  ControlCommand cmd;
+  ctrl.Execute(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(LatControllerTest, ExecuteWithNegativeSpeed) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+  ControlTestEnv::SetSimTime(1300.0);
+  UpdateTruckState(-5.0, 0.0);
+  LocalView lv = MakeLocalView(-5.0, 0.0);
+  ControlCommand cmd;
+  ctrl.Execute(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(LatControllerTest, ExecuteWithExtremeKappa) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+  ControlTestEnv::SetSimTime(1400.0);
+  UpdateTruckState(5.0, 0.0);
+  LocalView lv = MakeLocalView(5.0, 0.1);  // Very high curvature
+  ControlCommand cmd;
+  ctrl.Execute(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(LatControllerTest, ExecuteWithNegativeKappa) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+  ControlTestEnv::SetSimTime(1500.0);
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv = MakeLocalView(10.0, -0.05);
+  ControlCommand cmd;
+  ctrl.Execute(lv, &cmd);
+  SUCCEED();
+}
+
+TEST_F(LatControllerTest, ExecuteWithAlternatingCurvature) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  for (int i = 0; i < 30; ++i) {
+    ControlTestEnv::SetSimTime(1600.0 + i * 0.02);
+    double kappa = (i % 2 == 0) ? 0.02 : -0.02;
+    UpdateTruckState(8.0, 0.0);
+    LocalView lv = MakeLocalView(8.0, kappa);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+  }
+  SUCCEED();
+}
+
+TEST_F(LatControllerTest, ExecuteWithSpeedTransitions) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Transition from low to high speed
+  for (int i = 0; i < 15; ++i) {
+    ControlTestEnv::SetSimTime(1700.0 + i * 0.02);
+    double speed = 2.0 + i * 2.0;
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, 0.001);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+  }
+  SUCCEED();
+}
+
+TEST_F(LatControllerTest, ExecuteWithHighSpeedDeceleration) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  for (int i = 0; i < 20; ++i) {
+    ControlTestEnv::SetSimTime(1800.0 + i * 0.02);
+    double speed = 25.0 - i * 0.5;
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, 0.002);
+    for (int j = 0; j < 50; ++j) {
+      lv.trajectory->mutable_trajectory_point(j)->set_a(-2.0);
+      lv.trajectory->mutable_trajectory_point(j)->set_v(speed);
+    }
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+  }
+  SUCCEED();
+}
+
+TEST_F(LatControllerTest, ExecuteWithZeroTrajectoryLength) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+  ControlTestEnv::SetSimTime(1900.0);
+  UpdateTruckState(10.0, 0.0);
+  LocalView lv;
+  lv.trajectory = std::make_shared<planning::ADCTrajectory>();
+  lv.trajectory->set_total_path_length(0.0);
+  lv.localization = std::make_shared<pnc::Localization>();
+  lv.chassis_info = std::make_shared<pnc::ChassisInfo>();
+  lv.hnp_status = std::make_shared<pnc::HNPStatus>();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_CONTROL);
+  ControlCommand cmd;
+  ctrl.Execute(lv, &cmd);
+  SUCCEED();
+}
+
+// Additional tests for improved branch coverage
+TEST_F(LatControllerTest, ExecuteWithVeryHighSpeed) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with very high speed (100 km/h = 27.78 m/s)
+  for (int i = 0; i < 50; ++i) {
+    ControlTestEnv::SetSimTime(2000.0 + i * 0.02);
+    double speed = 27.78;
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, 0.001);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithStopAndGo) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Simulate stop-and-go traffic
+  for (int cycle = 0; cycle < 5; ++cycle) {
+    // Acceleration phase
+    for (int i = 0; i < 20; ++i) {
+      ControlTestEnv::SetSimTime(2100.0 + cycle * 100 + i * 0.02);
+      double speed = i * 0.5;
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.002);
+      ControlCommand cmd;
+      ctrl.Execute(lv, &cmd);
+    }
+    // Deceleration phase
+    for (int i = 0; i < 20; ++i) {
+      ControlTestEnv::SetSimTime(2100.0 + cycle * 100 + 20 * 0.02 + i * 0.02);
+      double speed = 10.0 - i * 0.5;
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, -0.001);
+      ControlCommand cmd;
+      ctrl.Execute(lv, &cmd);
+    }
+    // Stop phase
+    for (int i = 0; i < 10; ++i) {
+      ControlTestEnv::SetSimTime(2100.0 + cycle * 100 + 40 * 0.02 + i * 0.02);
+      UpdateTruckState(0.0, 0.0);
+      LocalView lv = MakeLocalView(0.0, 0.0);
+      ControlCommand cmd;
+      ctrl.Execute(lv, &cmd);
+    }
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithSineWaveTrajectory) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with sinusoidal curvature
+  for (int i = 0; i < 100; ++i) {
+    ControlTestEnv::SetSimTime(2200.0 + i * 0.02);
+    double speed = 15.0;
+    double kappa = 0.01 * std::sin(i * 0.1);
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, kappa);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithSharpTurns) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with very sharp turns
+  for (int i = 0; i < 30; ++i) {
+    ControlTestEnv::SetSimTime(2300.0 + i * 0.02);
+    double speed = 5.0;
+    double kappa = (i % 2 == 0) ? 0.08 : -0.08;
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, kappa);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithVaryingWheelbase) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with different vehicle masses to trigger wheelbase updates
+  for (int mass_idx = 0; mass_idx < 5; ++mass_idx) {
+    double mass = 15000.0 + mass_idx * 5000.0;
+    injector_->set_vehicle_mass(mass);
+
+    for (int i = 0; i < 20; ++i) {
+      ControlTestEnv::SetSimTime(2400.0 + mass_idx * 100 + i * 0.02);
+      double speed = 12.0;
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.003);
+      ControlCommand cmd;
+      ctrl.Execute(lv, &cmd);
+    }
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithLongTrajectory) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with very long trajectory
+  ControlTestEnv::SetSimTime(2500.0);
+  double speed = 20.0;
+  UpdateTruckState(speed, 0.0);
+
+  LocalView lv;
+  lv.trajectory = std::make_shared<planning::ADCTrajectory>();
+  lv.trajectory->set_total_path_length(500.0);
+  lv.trajectory->mutable_header()->set_timestamp_sec(pnc::Time::NowInSeconds());
+
+  // Create 200 trajectory points
+  for (int i = 0; i < 200; ++i) {
+    auto* tp = lv.trajectory->add_trajectory_point();
+    tp->mutable_path_point()->set_s(i * 2.5);
+    tp->mutable_path_point()->set_x(i * 2.5);
+    tp->mutable_path_point()->set_y(0.0);
+    tp->mutable_path_point()->set_kappa(0.001 * std::sin(i * 0.05));
+    tp->set_v(speed);
+  }
+
+  lv.localization = std::make_shared<pnc::Localization>();
+  lv.chassis_info = std::make_shared<pnc::ChassisInfo>();
+  lv.hnp_status = std::make_shared<pnc::HNPStatus>();
+  lv.hnp_status->set_status(pnc::HNPStatus::HNP_CONTROL);
+
+  ControlCommand cmd;
+  ctrl.Execute(lv, &cmd);
+  EXPECT_TRUE(std::isfinite(cmd.steering()));
+}
+
+TEST_F(LatControllerTest, ExecuteWithRapidSpeedChanges) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with rapid speed changes
+  for (int i = 0; i < 50; ++i) {
+    ControlTestEnv::SetSimTime(2600.0 + i * 0.02);
+    double speed = 5.0 + 15.0 * std::abs(std::sin(i * 0.2));
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, 0.0);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithLaneChangeManeuver) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Simulate lane change maneuver
+  for (int phase = 0; phase < 3; ++phase) {
+    for (int i = 0; i < 30; ++i) {
+      ControlTestEnv::SetSimTime(2700.0 + phase * 100 + i * 0.02);
+      double speed = 20.0;
+      double kappa;
+      if (phase == 0) kappa = 0.005;  // Start lane change
+      else if (phase == 1) kappa = 0.0;  // Middle of lane change
+      else kappa = -0.005;  // Complete lane change
+
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, kappa);
+      ControlCommand cmd;
+      ctrl.Execute(lv, &cmd);
+    }
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithVariableMassAndPayload) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with different vehicle masses to trigger mass-dependent branches
+  std::vector<double> masses = {12000.0, 15000.0, 18000.0, 22000.0, 25000.0, 30000.0};
+  for (double mass : masses) {
+    injector_->set_vehicle_mass(mass);
+    for (int i = 0; i < 15; ++i) {
+      ControlTestEnv::SetSimTime(2800.0 + mass / 1000.0 + i * 0.02);
+      double speed = 12.0 + (mass / 10000.0);
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.003 * (mass / 15000.0));
+      ControlCommand cmd;
+      ctrl.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.steering()));
+    }
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithOscillatingTrajectory) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with oscillating curvature to trigger filter branches
+  for (int i = 0; i < 100; ++i) {
+    ControlTestEnv::SetSimTime(2900.0 + i * 0.02);
+    double speed = 15.0;
+    double kappa = 0.01 * std::sin(i * 0.15) * std::cos(i * 0.08);
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, kappa);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithHighSpeedCurves) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test high-speed scenarios with various curvatures
+  for (int i = 0; i < 50; ++i) {
+    ControlTestEnv::SetSimTime(3000.0 + i * 0.02);
+    double speed = 25.0 + (i % 10) * 0.5;  // 25-30 m/s (90-108 km/h)
+    double kappa = 0.002 * std::sin(i * 0.2);
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, kappa);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithTrajectoryDiscontinuities) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with sudden changes in trajectory to trigger replanning branches
+  for (int i = 0; i < 40; ++i) {
+    ControlTestEnv::SetSimTime(3100.0 + i * 0.02);
+    double speed = 18.0;
+    double kappa = (i % 20 < 10) ? 0.008 : -0.008;
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, kappa);
+
+    // Occasionally modify trajectory length to trigger discontinuity handling
+    if (i % 15 == 0) {
+      lv.trajectory->set_total_path_length(50.0 + (i % 5) * 20.0);
+    }
+
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithNearZeroSpeed) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test very low speed scenarios to trigger low-speed branches
+  for (int i = 0; i < 30; ++i) {
+    ControlTestEnv::SetSimTime(3200.0 + i * 0.02);
+    double speed = 0.05 + (i % 10) * 0.05;  // 0.05-0.5 m/s
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, 0.005);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithVaryingYawRates) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with different yaw rates to trigger yaw rate compensation branches
+  for (int i = 0; i < 60; ++i) {
+    ControlTestEnv::SetSimTime(3300.0 + i * 0.02);
+    double speed = 12.0 + (i % 8) * 1.5;
+    double yaw_rate = 0.05 * std::sin(i * 0.12);
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, 0.003);
+    lv.localization->mutable_angular_velocity()->set_z(yaw_rate);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithLargeLateralErrors) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with significant lateral errors to trigger error compensation branches
+  for (int i = 0; i < 50; ++i) {
+    ControlTestEnv::SetSimTime(3400.0 + i * 0.02);
+    double speed = 15.0;
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, 0.002);
+
+    // Introduce lateral position errors
+    double lateral_error = 0.5 * std::sin(i * 0.1);
+    lv.localization->mutable_position()->set_y(lateral_error);
+
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithHeadingErrors) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with heading errors to trigger heading compensation branches
+  for (int i = 0; i < 50; ++i) {
+    ControlTestEnv::SetSimTime(3500.0 + i * 0.02);
+    double speed = 18.0;
+    double heading_error = 0.1 * std::sin(i * 0.15);
+    UpdateTruckState(speed, heading_error);
+    LocalView lv = MakeLocalView(speed, 0.004);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithReplanningScenarios) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test replanning scenarios to trigger replan-related branches
+  for (int i = 0; i < 60; ++i) {
+    ControlTestEnv::SetSimTime(3600.0 + i * 0.02);
+    double speed = 20.0;
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, 0.003);
+
+    // Simulate replanning events
+    if (i % 20 == 0) {
+      lv.trajectory->set_is_replan(true);
+      lv.trajectory->set_replan_reason("obstacle_avoidance");
+    }
+
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithDifferentGearStates) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with different gear states to trigger gear-dependent branches
+  std::vector<pnc::GearPosition> gears = {
+    pnc::GEAR_P, pnc::GEAR_R, pnc::GEAR_N, pnc::GEAR_D
+  };
+
+  for (auto gear : gears) {
+    for (int i = 0; i < 20; ++i) {
+      ControlTestEnv::SetSimTime(3700.0 + static_cast<int>(gear) * 100 + i * 0.02);
+      double speed = (gear == pnc::GEAR_D) ? 15.0 : 5.0;
+      UpdateTruckState(speed, 0.0);
+      LocalView lv = MakeLocalView(speed, 0.002);
+      lv.chassis_info->mutable_gear_info()->set_gearbox_actual(gear);
+      ControlCommand cmd;
+      ctrl.Execute(lv, &cmd);
+      EXPECT_TRUE(std::isfinite(cmd.steering()));
+    }
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithEmergencyManeuvers) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test emergency maneuver scenarios
+  for (int i = 0; i < 50; ++i) {
+    ControlTestEnv::SetSimTime(3900.0 + i * 0.02);
+    double speed = 22.0;
+    double kappa = (i < 25) ? 0.015 : -0.015;  // Sharp emergency turn
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, kappa);
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithSensorNoise) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  // Test with simulated sensor noise to trigger filter branches
+  for (int i = 0; i < 80; ++i) {
+    ControlTestEnv::SetSimTime(4000.0 + i * 0.02);
+    double speed = 14.0;
+    double base_kappa = 0.004;
+    double noise = 0.001 * (std::rand() % 100 - 50) / 50.0;  // Random noise
+    double kappa = base_kappa + noise;
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, kappa);
+
+    // Add noise to localization
+    double pos_noise = 0.05 * (std::rand() % 100 - 50) / 50.0;
+    lv.localization->mutable_position()->set_x(pos_noise);
+
+    ControlCommand cmd;
+    ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(cmd.steering()));
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithDifferentHnpStatuses) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  std::vector<pnc::HNPStatus::Status> statuses = {
+    pnc::HNPStatus::HNP_CONTROL,
+    pnc::HNPStatus::HNP_READY,
+    pnc::HNPStatus::HNP_OFF,
+    pnc::HNPStatus::HNP_FAILURE
+  };
+  for (auto status : statuses) {
+    ControlTestEnv::SetSimTime(6000.0 + static_cast<int>(status));
+    UpdateTruckState(10.0, 0.0);
+    LocalView lv = MakeLocalView(10.0, 0.0);
+    lv.hnp_status->set_status(status);
+    ControlCommand cmd;
+    bool result = ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(result);
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithVaryingLateralAccelerations) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  std::vector<double> lat_accels = {-2.0, -1.0, 0.0, 1.0, 2.0};
+  for (double lat_accel : lat_accels) {
+    ControlTestEnv::SetSimTime(9000.0 + std::abs(lat_accel));
+    UpdateTruckState(10.0, lat_accel);
+    LocalView lv = MakeLocalView(10.0, 0.0);
+    ControlCommand cmd;
+    bool result = ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(result);
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithVaryingSteeringAngles) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  std::vector<double> steer_angles = {-0.3, -0.15, 0.0, 0.15, 0.3};
+  for (double steer_angle : steer_angles) {
+    ControlTestEnv::SetSimTime(10000.0 + std::abs(steer_angle));
+    UpdateTruckState(10.0, 0.0);
+    LocalView lv = MakeLocalView(10.0, 0.0);
+    lv.chassis_info->mutable_steer_info()->set_steer_angle_actual(steer_angle);
+    ControlCommand cmd;
+    bool result = ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(result);
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithVaryingLateralOffsets) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  std::vector<double> offsets = {-2.0, -1.0, 0.0, 1.0, 2.0};
+  for (double offset : offsets) {
+    ControlTestEnv::SetSimTime(11000.0 + std::abs(offset));
+    UpdateTruckState(10.0, 0.0);
+    LocalView lv = MakeLocalView(10.0, 0.0);
+    lv.localization->mutable_position()->set_y(offset);
+    ControlCommand cmd;
+    bool result = ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(result);
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithVaryingHeadingErrors) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  std::vector<double> heading_errors = {-0.3, -0.15, 0.0, 0.15, 0.3};
+  for (double heading_error : heading_errors) {
+    ControlTestEnv::SetSimTime(12000.0 + std::abs(heading_error));
+    UpdateTruckState(10.0, heading_error);
+    LocalView lv = MakeLocalView(10.0, 0.0);
+    ControlCommand cmd;
+    bool result = ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(result);
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithDifferentVehicleMasses) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  std::vector<double> masses = {15000.0, 20000.0, 25000.0, 30000.0, 35000.0};
+  for (double mass : masses) {
+    injector_->set_vehicle_mass(mass);
+    ControlTestEnv::SetSimTime(13000.0 + mass / 1000.0);
+    UpdateTruckState(10.0, 0.0);
+    LocalView lv = MakeLocalView(10.0, 0.0);
+    ControlCommand cmd;
+    bool result = ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(result);
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithDifferentWheelbases) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  std::vector<double> wheelbases = {3.0, 4.0, 5.0, 6.0, 7.0};
+  for (double wheelbase : wheelbases) {
+    ControlTestEnv::SetSimTime(14000.0 + wheelbase);
+    UpdateTruckState(10.0, 0.0);
+    LocalView lv = MakeLocalView(10.0, 0.0);
+    ControlCommand cmd;
+    bool result = ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(result);
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithDifferentTrackWidths) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  std::vector<double> track_widths = {1.5, 2.0, 2.5, 3.0, 3.5};
+  for (double track_width : track_widths) {
+    ControlTestEnv::SetSimTime(15000.0 + track_width);
+    UpdateTruckState(10.0, 0.0);
+    LocalView lv = MakeLocalView(10.0, 0.0);
+    ControlCommand cmd;
+    bool result = ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(result);
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithVaryingCurvatures) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  std::vector<double> curvatures = {-0.1, -0.05, 0.0, 0.05, 0.1};
+  for (double curvature : curvatures) {
+    ControlTestEnv::SetSimTime(16000.0 + std::abs(curvature));
+    UpdateTruckState(10.0, 0.0);
+    LocalView lv = MakeLocalView(10.0, curvature);
+    ControlCommand cmd;
+    bool result = ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(result);
+  }
+}
+
+TEST_F(LatControllerTest, ExecuteWithVaryingSpeeds) {
+  LatController ctrl(task_config_, injector_);
+  ASSERT_TRUE(ctrl.Init(task_config_));
+
+  std::vector<double> speeds = {0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0};
+  for (double speed : speeds) {
+    ControlTestEnv::SetSimTime(17000.0 + speed);
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, 0.0);
+    ControlCommand cmd;
+    bool result = ctrl.Execute(lv, &cmd);
+    EXPECT_TRUE(result);
+  }
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway

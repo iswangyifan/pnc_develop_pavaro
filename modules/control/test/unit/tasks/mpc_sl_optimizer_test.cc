@@ -324,6 +324,165 @@ TEST_F(MpcSlOptimizerTest, ExecuteResetsBetweenDifferentCurvatures) {
   SUCCEED();
 }
 
+TEST_F(MpcSlOptimizerTest, InitWithDelayedModelEnabled) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_delayed_model(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_steering_tau(0.1);
+  MpcSlOptimizer opt(cfg, injector_);
+  bool init_ok = opt.Init(cfg);
+  EXPECT_TRUE(init_ok);
+}
+
+TEST_F(MpcSlOptimizerTest, InitWithSteeringInputDelayCompensation) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mpc_sl_optimizer_config()
+      ->set_enable_steering_input_delay_compensation(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_steering_input_delay(0.04);
+  MpcSlOptimizer opt(cfg, injector_);
+  bool init_ok = opt.Init(cfg);
+  EXPECT_TRUE(init_ok);
+}
+
+TEST_F(MpcSlOptimizerTest, InitWithRefAccLowPassFilter) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_ref_acc_low_pass(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_ref_acc_low_pass_cutoff_freq(5.0);
+  MpcSlOptimizer opt(cfg, injector_);
+  bool init_ok = opt.Init(cfg);
+  EXPECT_TRUE(init_ok);
+}
+
+TEST_F(MpcSlOptimizerTest, InitWithRefAccMeanFilter) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_ref_acc_mean(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_ref_acc_mean_window(10);
+  MpcSlOptimizer opt(cfg, injector_);
+  bool init_ok = opt.Init(cfg);
+  EXPECT_TRUE(init_ok);
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteWithDelayedModelAndCurvature) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_delayed_model(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_steering_tau(0.15);
+  MpcSlOptimizer opt(cfg, injector_);
+  ASSERT_TRUE(opt.Init(cfg));
+
+  for (int i = 0; i < 15; ++i) {
+    ControlTestEnv::SetSimTime(130.0 + i * 0.02);
+    UpdateTruckState(10.0, 0.0);
+    double kappa = i < 5 ? 0.0 : (i < 10 ? 0.005 : -0.005);
+    LocalView lv = MakeLocalView(10.0, kappa);
+    ControlCommand cmd;
+    opt.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(injector_->steering()));
+  }
+}
+
+TEST_F(MpcSlOptimizerTest, InitWithSteeringInputDelayCompensationShortDelay) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mpc_sl_optimizer_config()
+      ->set_enable_steering_input_delay_compensation(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_steering_input_delay(0.02);
+  MpcSlOptimizer opt(cfg, injector_);
+  bool init_ok = opt.Init(cfg);
+  EXPECT_TRUE(init_ok);
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteWithAllFiltersEnabled) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_delayed_model(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_steering_tau(0.1);
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_ref_acc_low_pass(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_ref_acc_low_pass_cutoff_freq(8.0);
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_ref_acc_mean(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_ref_acc_mean_window(5);
+  MpcSlOptimizer opt(cfg, injector_);
+  ASSERT_TRUE(opt.Init(cfg));
+
+  for (int i = 0; i < 30; ++i) {
+    ControlTestEnv::SetSimTime(150.0 + i * 0.02);
+    double speed = 8.0 + (i % 10) * 0.5;
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, i % 15 == 0 ? 0.01 : 0.0);
+    ControlCommand cmd;
+    // Execute may fail with delayed model; verify no crash and finite output
+    (void)opt.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(injector_->acceleration()));
+  }
+}
+
+TEST_F(MpcSlOptimizerTest, InitWithVerySmallSteeringTau) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_delayed_model(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_steering_tau(0.0001);
+  MpcSlOptimizer opt(cfg, injector_);
+  bool init_ok = opt.Init(cfg);
+  EXPECT_TRUE(init_ok);
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteWithNoDelayedModelStraightLine) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_delayed_model(false);
+  MpcSlOptimizer opt(cfg, injector_);
+  ASSERT_TRUE(opt.Init(cfg));
+
+  for (int i = 0; i < 10; ++i) {
+    ControlTestEnv::SetSimTime(160.0 + i * 0.02);
+    UpdateTruckState(12.0, 0.0);
+    LocalView lv = MakeLocalView(12.0, 0.0);
+    ControlCommand cmd;
+    opt.Execute(lv, &cmd);
+  }
+  SUCCEED();
+}
+
+TEST_F(MpcSlOptimizerTest, ExecuteSpeedSweepWithDelayedModel) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_delayed_model(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_steering_tau(0.12);
+  MpcSlOptimizer opt(cfg, injector_);
+  ASSERT_TRUE(opt.Init(cfg));
+
+  for (int i = 0; i < 40; ++i) {
+    double speed = 2.0 + i * 0.5;
+    ControlTestEnv::SetSimTime(170.0 + i * 0.02);
+    UpdateTruckState(speed, 0.0);
+    double kappa = (i % 20 < 10) ? 0.003 : -0.003;
+    LocalView lv = MakeLocalView(speed, kappa);
+    injector_->set_steering(i % 5 == 0 ? 0.02 : 0.0);
+    ControlCommand cmd;
+    // Delayed model may fail in some speed ranges; verify no crash
+    (void)opt.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(injector_->steering()));
+  }
+}
+
+TEST_F(MpcSlOptimizerTest, MultiFrameConvergenceWithDelayedModel) {
+  pnc::TaskConfig cfg = task_config_;
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_delayed_model(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_steering_tau(0.1);
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_ref_acc_low_pass(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_ref_acc_low_pass_cutoff_freq(5.0);
+  cfg.mutable_mpc_sl_optimizer_config()->set_enable_ref_acc_mean(true);
+  cfg.mutable_mpc_sl_optimizer_config()->set_ref_acc_mean_window(8);
+  MpcSlOptimizer opt(cfg, injector_);
+  ASSERT_TRUE(opt.Init(cfg));
+
+  for (int i = 0; i < 100; ++i) {
+    double speed = 10.0;
+    double kappa = i < 30 ? 0.005 : (i < 60 ? -0.005 : 0.0);
+    ControlTestEnv::SetSimTime(200.0 + i * 0.02);
+    UpdateTruckState(speed, 0.0);
+    LocalView lv = MakeLocalView(speed, kappa);
+    ControlCommand cmd;
+    // Delayed model may fail; verify no crash and finite outputs
+    (void)opt.Execute(lv, &cmd);
+    EXPECT_TRUE(std::isfinite(injector_->steering()));
+    EXPECT_TRUE(std::isfinite(injector_->acceleration()));
+  }
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway
