@@ -5,6 +5,7 @@
 #include "tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <bitset>
 #include <limits>
 
@@ -1038,6 +1039,10 @@ void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
   constexpr double kClosingRangeL = 6.0;   // m
 
   closing_speed_.clear();
+  if (frame->ego_lane_id() != closing_lane_id_) {
+    closing_l_hist_.clear();
+    closing_lane_id_ = frame->ego_lane_id();
+  }
   const auto lane = frame->ego_lane_id().empty()
                         ? nullptr
                         : frame->FindReferenceLineInfoById(frame->ego_lane_id());
@@ -1046,10 +1051,13 @@ void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
       !lane->reference_line().XYToSL(
           pnc::Vec2d(init_state_(0), init_state_(1)), &ego_sl)) {
     closing_frames_.clear();
+    closing_l_hist_.clear();
     return;
   }
   const auto& ref_line = lane->reference_line();
+  const double now = frame->planning_start_time();
   std::unordered_map<std::string, int> frames;
+  LatHistory hist;
   for (const Obstacle* obs : frame->obstacles()) {
     if (obs == nullptr || obs->is_occ() || obs->is_static()) {
       continue;
@@ -1062,12 +1070,22 @@ void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
         std::abs(sl.l() - ego_sl.l()) > kClosingRangeL) {
       continue;
     }
+    const double l_rate =
+        LatRate(obs->id(), now, sl.l(), &closing_l_hist_, &hist);
     // 横向速度按车道方向量，不按自车航向：小航向偏差在高速下会带来明显横速
     const pnc::Vec2d dir =
         pnc::Vec2d::CreateUnitVec2d(ref_line.GetReferencePoint(sl.s()).theta());
     const double v_lat =
         dir.CrossProd(pnc::Vec2d(po.velocity().x(), po.velocity().y()));
-    const double v_close = sl.l() < ego_sl.l() ? v_lat : -v_lat;
+    double v_close = sl.l() < ego_sl.l() ? v_lat : -v_lat;
+    if (v_close < kClosingLatSpeed) {
+      continue;
+    }
+    // Position must agree with the velocity (see LatRate)
+    if (std::isnan(l_rate)) {
+      continue;
+    }
+    v_close = std::min(v_close, sl.l() < ego_sl.l() ? l_rate : -l_rate);
     if (v_close < kClosingLatSpeed) {
       continue;
     }
@@ -1081,6 +1099,30 @@ void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
     }
   }
   closing_frames_ = std::move(frames);
+  closing_l_hist_ = std::move(hist);
+}
+
+double MultiCandiTrajOptimizer::LatRate(const std::string& key,
+                                        const double now, const double l,
+                                        LatHistory* const prev,
+                                        LatHistory* const cur) {
+  // The velocity heading of long trucks can be off by ~2 deg, i.e. 0.6 m/s of
+  // fake lateral speed at 80 km/h, while l hardly moves (L4-47549)
+  constexpr double kWindow = 1.0;   // s
+  constexpr double kMinSpan = 0.5;  // s
+  auto& h = (*cur)[key];
+  const auto old = prev->find(key);
+  if (old != prev->end() && !old->second.empty() &&
+      old->second.back().first < now) {
+    h = std::move(old->second);
+  }
+  h.emplace_back(now, l);
+  while (h.size() > 1 && now - h.front().first > kWindow + 1e-3) {
+    h.pop_front();
+  }
+  const double span = now - h.front().first;
+  return span < kMinSpan ? std::numeric_limits<double>::quiet_NaN()
+                         : (h.back().second - h.front().second) / span;
 }
 
 void MultiCandiTrajOptimizer::UpdateTrackAges(Frame* const frame) {
@@ -1106,7 +1148,9 @@ void MultiCandiTrajOptimizer::UpdateApproachingVehicles(Frame* const frame) {
 
   approaching_speed_.clear();
   const pnc::Vec2d ego_xy(init_state_(0), init_state_(1));
+  const double now = frame->planning_start_time();
   std::unordered_map<std::string, int> frames;
+  LatHistory hist;
   for (const auto& ref_info : frame->GetReferenceLineInfos()) {
     if (ref_info == nullptr) {
       continue;
@@ -1137,12 +1181,19 @@ void MultiCandiTrajOptimizer::UpdateApproachingVehicles(Frame* const frame) {
           ref_line.GetReferencePoint(sl.s()).theta());
       const double v_lat =
           dir.CrossProd(pnc::Vec2d(po.velocity().x(), po.velocity().y()));
-      const double v_close = sl.l() < 0.0 ? v_lat : -v_lat;
+      const std::string key =
+          ConstraintProjection::ApproachKey(ref_line.id(), obs->id());
+      const double l_rate =
+          LatRate(key, now, sl.l(), &approach_l_hist_, &hist);
+      double v_close = sl.l() < 0.0 ? v_lat : -v_lat;
+      if (v_close < kApproachLatSpeed || std::isnan(l_rate)) {
+        continue;
+      }
+      // Position must agree with the velocity (see LatRate, L4-47472)
+      v_close = std::min(v_close, sl.l() < 0.0 ? l_rate : -l_rate);
       if (v_close < kApproachLatSpeed) {
         continue;
       }
-      const std::string key =
-          ConstraintProjection::ApproachKey(ref_line.id(), obs->id());
       const auto it = approaching_frames_.find(key);
       const int n = (it == approaching_frames_.end() ? 0 : it->second) + 1;
       frames[key] = n;
@@ -1152,6 +1203,7 @@ void MultiCandiTrajOptimizer::UpdateApproachingVehicles(Frame* const frame) {
     }
   }
   approaching_frames_ = std::move(frames);
+  approach_l_hist_ = std::move(hist);
 }
 
 void MultiCandiTrajOptimizer::LimitLongitudinalControl(double dt,
