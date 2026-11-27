@@ -1,4 +1,5 @@
 #include "unit/path_optimizer/path_optimizer_fixture.h"
+#include "unit/path_optimizer/path_optimizer_trailer_fixture.h"
 
 namespace deepway {
 namespace planning {
@@ -150,34 +151,11 @@ TEST_F(PathOptimizerScenarioTest, BothCorridorsNarrow_MultiThreadFails) {
   EXPECT_FALSE(optimizer->Process(info, scene_.frame()));
 }
 
-class PathOptimizerTrailerTest : public PathOptFixture {
- protected:
-  void SetUp() override {
-    saved_ignore_trailer_ = FLAGS_path_plan_ignore_trailer;
-    PathOptFixture::SetUp();
-  }
-  void TearDown() override {
-    FLAGS_path_plan_ignore_trailer = saved_ignore_trailer_;
-  }
-
-  void JointTrailer() {
-    auto* chassis = scene_.local_view()->chassis_info.get();
-    auto* trailer = scene_.local_view()->trailer_detection.get();
-    ASSERT_NE(chassis, nullptr);
-    ASSERT_NE(trailer, nullptr);
-    chassis->mutable_vehicle_body_info()->set_is_trailer_jointed(true);
-    trailer->set_valid(true);
-    trailer->set_theta(0.0);
-    FLAGS_path_plan_ignore_trailer = false;
-  }
-
-  bool saved_ignore_trailer_ = true;
-};
+class PathOptimizerTrailerTest : public PathOptTrailerFixture {};
 
 TEST_F(PathOptimizerTrailerTest, JointedTrailer_EmptyRoadStaysInside) {
-  JointTrailer();
   Prepare();
-  ASSERT_TRUE(pnc::TruckStateProvider::is_trailer_jointed());
+  AssertTrailerGateOpen();
   auto optimizer = MakeOpt(false);
   auto info = scene_.Line("45");
   const PathBoundary* regular = Regular();
