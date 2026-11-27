@@ -520,7 +520,7 @@ if (required_decel 报警) { if (decel_hit) IMMINENT; }  // 挡掉 inside_ds 报
 | `gap_hit` | 非 opening exempt ∧ `side_ttc_ok` ∧ gap < `d_s` |
 | `decel_hit` | 非 opening exempt ∧（`side_ttc_ok` 或 req 横向重叠）∧ req ≥ 本次定级参数的 `hard_brake`（前车 / 前 VRU 满足 past-lead 时用调整后门槛） |
 
-`side_ttc_ok` = 当前横向重叠，或 `side_upgrade_max_ttc < 0`，或升级 TTC 落在 `[0, side_upgrade_max_ttc]`。升级 TTC 用 `CollisionUpgradeTtcSec`，yaw-rate 命中只在 `yaw_rate_upgrade_horizon_sec` 内可信。
+`side_ttc_ok` = 当前横向重叠，或 `side_upgrade_max_ttc < 0`，或升级 TTC 落在 `[0, side_upgrade_max_ttc]`。升级 TTC 用 `CollisionUpgradeTtcSec`：有 `ego_lane_centerline` / `lead_history` 时 yaw-rate 命中不截断；二者皆无（裸恒 ω）时只在 `yaw_rate_no_kappa_upgrade_horizon_sec` 内可信。
 
 只有车头碰、没有当前横向重叠、且升级 TTC > 2.5 s 时，`inside_ds` 亮灯但不升级。
 

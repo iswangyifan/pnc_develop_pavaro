@@ -2047,6 +2047,13 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
   frame.ego.yaw_rate_rollout_mode_effective =
       ego_model.yaw_rate_rollout_mode_effective;
   frame.ego.yaw_rate_kappa_blend_source = ego_model.yaw_rate_kappa_blend_source;
+  frame.ego.yaw_rate_curve_u = ego_model.yaw_rate_curve_u;
+  frame.ego.yaw_rate_kappa_blend_hold_sec_effective =
+      ego_model.yaw_rate_kappa_blend_hold_sec_effective;
+  frame.ego.yaw_rate_blend_time_sec_effective =
+      ego_model.yaw_rate_blend_time_sec_effective;
+  frame.ego.yaw_rate_kappa_blend_max_weight_effective =
+      ego_model.yaw_rate_kappa_blend_max_weight_effective;
   const auto& input = processing_frame.input_snapshot();
   const auto& localization = input.localization_snapshot;
   if (localization.has_global_state()) {
@@ -2203,6 +2210,34 @@ SafetyGuardianDebugFrame BuildSafetyGuardianDebugFrame(
     point.trailer_valid = sample.trailer_valid;
     point.trailer_polygon = ToDebugPoints(sample.trailer_polygon);
     frame.yaw_rate_predicted_trajectory.points.emplace_back(point);
+  }
+
+  const auto& yaw_rate_const_path =
+      ego_model.yaw_rate_const_predicted_trajectory;
+  frame.yaw_rate_const_predicted_trajectory.valid =
+      yaw_rate_const_path.HasTimeTrajectory();
+  frame.yaw_rate_const_predicted_trajectory.source =
+      "VEHICLE_MOTION_YAW_RATE_CONST";
+  frame.yaw_rate_const_predicted_trajectory.coordinate_frame = "EGO_VEHICLE";
+  frame.yaw_rate_const_predicted_trajectory.sample_dt_sec =
+      yaw_rate_const_path.sample_dt_sec;
+  frame.yaw_rate_const_predicted_trajectory.horizon_sec =
+      yaw_rate_const_path.horizon_sec;
+  frame.yaw_rate_const_predicted_trajectory.points.reserve(
+      yaw_rate_const_path.trajectory_samples.size());
+  for (const auto& sample : yaw_rate_const_path.trajectory_samples) {
+    DebugTrajectoryPoint point;
+    point.x = sample.x;
+    point.y = sample.y;
+    point.theta = sample.theta;
+    point.s = sample.path_s;
+    point.v = sample.v;
+    point.a = sample.a;
+    point.relative_time = sample.relative_time;
+    point.tractor_polygon = ToDebugPoints(sample.tractor_polygon);
+    point.trailer_valid = sample.trailer_valid;
+    point.trailer_polygon = ToDebugPoints(sample.trailer_polygon);
+    frame.yaw_rate_const_predicted_trajectory.points.emplace_back(point);
   }
 
   const auto& centerline = ego_model.ego_lane_centerline_trajectory;

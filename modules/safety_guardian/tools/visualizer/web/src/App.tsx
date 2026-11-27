@@ -1270,6 +1270,18 @@ export function App(): JSX.Element {
     }));
   };
 
+  const updateYawRatePredictedTrajectoryConstOccupancyBox = (
+    value: boolean,
+  ) => {
+    setLayers((previous) => ({
+      ...previous,
+      yawRatePredictedTrajectory: {
+        ...previous.yawRatePredictedTrajectory,
+        constOccupancyBox: value,
+      },
+    }));
+  };
+
   const updateEgoRegionMapEnabled = (value: boolean) => {
     setLayers((previous) => ({
       ...previous,
@@ -1924,21 +1936,45 @@ export function App(): JSX.Element {
               <span>{renderLayerLabel("yaw rate + speed prediction")}</span>
             </label>
             {layers.yawRatePredictedTrajectory.enabled ? (
-              <label
-                className="layer-toggle layer-toggle-nested"
-                title="yaw_rate_predicted_trajectory.points occupancy boxes"
-              >
-                <input
-                  checked={layers.yawRatePredictedTrajectory.occupancyBox}
-                  onChange={(event) =>
-                    updateYawRatePredictedTrajectoryOccupancyBox(
-                      event.target.checked,
-                    )
-                  }
-                  type="checkbox"
-                />
-                <span>{renderLayerLabel("occupancy box")}</span>
-              </label>
+              <>
+                <label
+                  className="layer-toggle layer-toggle-nested"
+                  title="yaw_rate_predicted_trajectory.points occupancy boxes"
+                >
+                  <input
+                    checked={layers.yawRatePredictedTrajectory.occupancyBox}
+                    onChange={(event) =>
+                      updateYawRatePredictedTrajectoryOccupancyBox(
+                        event.target.checked,
+                      )
+                    }
+                    type="checkbox"
+                  />
+                  <span>{renderLayerLabel("occupancy box")}</span>
+                </label>
+                <label
+                  className="layer-toggle layer-toggle-nested"
+                  title="yaw_rate_const_predicted_trajectory.points occupancy boxes (const ω, κ-off)"
+                >
+                  <input
+                    checked={
+                      layers.yawRatePredictedTrajectory.constOccupancyBox ===
+                      true
+                    }
+                    onChange={(event) =>
+                      updateYawRatePredictedTrajectoryConstOccupancyBox(
+                        event.target.checked,
+                      )
+                    }
+                    type="checkbox"
+                  />
+                  <span>
+                    {renderLayerLabel(
+                      "occupancy box (old)",
+                    )}
+                  </span>
+                </label>
+              </>
             ) : null}
             <label
               className="layer-toggle"

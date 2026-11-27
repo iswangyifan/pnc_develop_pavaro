@@ -475,9 +475,9 @@ void EgoYawRateEstimator::Reset() {
   filtered_yaw_rate_radps_ = 0.0;
 }
 
-double EgoYawRateEstimator::Update(
-    double timestamp_sec, double raw_yaw_rate_radps,
-    const EgoPredictedTrajectoryConfig& config) {
+double EgoYawRateEstimator::UpdateWithTimeConstant(
+    double timestamp_sec, double raw_yaw_rate_radps, double time_constant_sec,
+    double max_filter_gap_sec) {
   if (!geom::IsFinite(timestamp_sec) || timestamp_sec <= 0.0 ||
       !geom::IsFinite(raw_yaw_rate_radps)) {
     return std::numeric_limits<double>::quiet_NaN();
@@ -491,8 +491,7 @@ double EgoYawRateEstimator::Update(
   }
 
   const double delta_time_sec = timestamp_sec - last_timestamp_sec_;
-  const double max_gap_sec =
-      std::max(geom::kEpsilon, config.max_filter_gap_sec);
+  const double max_gap_sec = std::max(geom::kEpsilon, max_filter_gap_sec);
   if (delta_time_sec < -geom::kEpsilon || delta_time_sec > max_gap_sec) {
     Reset();
     initialized_ = true;
@@ -502,13 +501,20 @@ double EgoYawRateEstimator::Update(
   }
 
   if (delta_time_sec > geom::kEpsilon) {
-    const double alpha = EmaAlpha(
-        delta_time_sec, config.yaw_rate_filter_time_constant_sec);
+    const double alpha = EmaAlpha(delta_time_sec, time_constant_sec);
     filtered_yaw_rate_radps_ +=
         alpha * (raw_yaw_rate_radps - filtered_yaw_rate_radps_);
     last_timestamp_sec_ = timestamp_sec;
   }
   return filtered_yaw_rate_radps_;
+}
+
+double EgoYawRateEstimator::Update(
+    double timestamp_sec, double raw_yaw_rate_radps,
+    const EgoPredictedTrajectoryConfig& config) {
+  return UpdateWithTimeConstant(timestamp_sec, raw_yaw_rate_radps,
+                                config.yaw_rate_filter_time_constant_sec,
+                                config.max_filter_gap_sec);
 }
 
 namespace {
@@ -1192,6 +1198,124 @@ std::vector<WorldModelTrajectoryPoint> BuildKappaPathFromXyPoints(
   return path;
 }
 
+void SmoothKappaPathAlongS(std::vector<WorldModelTrajectoryPoint>* path) {
+  if (path == nullptr || path->size() < 3U) {
+    return;
+  }
+  std::vector<double> smoothed(path->size(), 0.0);
+  smoothed.front() = path->front().kappa;
+  smoothed.back() = path->back().kappa;
+  for (std::size_t i = 1; i + 1U < path->size(); ++i) {
+    smoothed[i] =
+        (path->at(i - 1U).kappa + path->at(i).kappa + path->at(i + 1U).kappa) /
+        3.0;
+  }
+  for (std::size_t i = 0; i < path->size(); ++i) {
+    path->at(i).kappa = smoothed[i];
+  }
+}
+
+void EgoKappaPathFilter::Reset() {
+  initialized_ = false;
+  last_timestamp_sec_ = 0.0;
+  ds_m_ = 1.0;
+  kappa_ema_.clear();
+}
+
+std::vector<WorldModelTrajectoryPoint> EgoKappaPathFilter::Update(
+    const std::vector<WorldModelTrajectoryPoint>& measured_path,
+    double timestamp_sec, double s_max_m,
+    const EgoPredictedTrajectoryConfig& config) {
+  std::vector<WorldModelTrajectoryPoint> working = measured_path;
+  SmoothKappaPathAlongS(&working);
+  if (working.size() < 2U) {
+    Reset();
+    return {};
+  }
+
+  const double filter_tc = config.yaw_rate_kappa_path_filter_time_constant_sec;
+  const double ds =
+      std::max(0.2, config.yaw_rate_kappa_path_sample_ds_m > geom::kEpsilon
+                        ? config.yaw_rate_kappa_path_sample_ds_m
+                        : 1.0);
+  const double path_s_max = working.back().s;
+  const double horizon_s =
+      s_max_m > geom::kEpsilon ? std::min(s_max_m, path_s_max) : path_s_max;
+  if (horizon_s < ds) {
+    if (filter_tc <= geom::kEpsilon) {
+      return working;
+    }
+  }
+
+  const std::size_t count =
+      static_cast<std::size_t>(std::floor(horizon_s / ds)) + 1U;
+  std::vector<double> measured_kappa(count, 0.0);
+  for (std::size_t i = 0; i < count; ++i) {
+    const double s = static_cast<double>(i) * ds;
+    double kappa = 0.0;
+    if (!LookupKappaByS(working, s, &kappa)) {
+      kappa = 0.0;
+    }
+    measured_kappa[i] = kappa;
+  }
+
+  if (filter_tc <= geom::kEpsilon) {
+    std::vector<WorldModelTrajectoryPoint> out;
+    out.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+      WorldModelTrajectoryPoint sample;
+      sample.s = static_cast<double>(i) * ds;
+      sample.kappa = measured_kappa[i];
+      out.push_back(sample);
+    }
+    return out;
+  }
+
+  if (!geom::IsFinite(timestamp_sec) || timestamp_sec <= 0.0) {
+    return working;
+  }
+
+  const double max_gap_sec =
+      std::max(geom::kEpsilon, config.max_filter_gap_sec);
+  if (!initialized_ || std::fabs(ds_m_ - ds) > 1.0e-9) {
+    initialized_ = true;
+    last_timestamp_sec_ = timestamp_sec;
+    ds_m_ = ds;
+    kappa_ema_ = measured_kappa;
+  } else {
+    if (kappa_ema_.size() < count) {
+      const std::size_t old_size = kappa_ema_.size();
+      kappa_ema_.resize(count);
+      for (std::size_t i = old_size; i < count; ++i) {
+        kappa_ema_[i] = measured_kappa[i];
+      }
+    } else if (kappa_ema_.size() > count) {
+      kappa_ema_.resize(count);
+    }
+    const double delta_time_sec = timestamp_sec - last_timestamp_sec_;
+    if (delta_time_sec < -geom::kEpsilon || delta_time_sec > max_gap_sec) {
+      kappa_ema_ = measured_kappa;
+      last_timestamp_sec_ = timestamp_sec;
+    } else if (delta_time_sec > geom::kEpsilon) {
+      const double alpha = EmaAlpha(delta_time_sec, filter_tc);
+      for (std::size_t i = 0; i < count; ++i) {
+        kappa_ema_[i] += alpha * (measured_kappa[i] - kappa_ema_[i]);
+      }
+      last_timestamp_sec_ = timestamp_sec;
+    }
+  }
+
+  std::vector<WorldModelTrajectoryPoint> out;
+  out.reserve(kappa_ema_.size());
+  for (std::size_t i = 0; i < kappa_ema_.size(); ++i) {
+    WorldModelTrajectoryPoint sample;
+    sample.s = static_cast<double>(i) * ds_m_;
+    sample.kappa = kappa_ema_[i];
+    out.push_back(sample);
+  }
+  return out;
+}
+
 void BuildEgoPredictedTrajectoryFromVehicleMotion(
     const EgoModel& ego_model,
     const EgoLongitudinalMotionEstimate& motion,
@@ -1227,6 +1351,18 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     EgoPredictedTrajectory* predicted_trajectory) {
   if (yaw_rate_options.effective_rollout_mode != nullptr) {
     *yaw_rate_options.effective_rollout_mode = 0;
+  }
+  if (yaw_rate_options.effective_curve_u != nullptr) {
+    *yaw_rate_options.effective_curve_u = 0.0;
+  }
+  if (yaw_rate_options.effective_hold_sec != nullptr) {
+    *yaw_rate_options.effective_hold_sec = 0.0;
+  }
+  if (yaw_rate_options.effective_blend_time_sec != nullptr) {
+    *yaw_rate_options.effective_blend_time_sec = 0.0;
+  }
+  if (yaw_rate_options.effective_max_weight != nullptr) {
+    *yaw_rate_options.effective_max_weight = 0.0;
   }
   if (predicted_trajectory == nullptr) {
     return;
@@ -1275,12 +1411,97 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     *yaw_rate_options.effective_rollout_mode = rollout_mode;
   }
 
-  const double hold_sec =
+  // |ω| → curve_u → lerp straight/curve hold,blend,w_max.
+  const double hold_straight =
       std::max(0.0, trajectory_config.yaw_rate_kappa_blend_hold_sec);
-  const double blend_time_sec =
+  const double blend_straight =
       std::max(geom::kEpsilon, trajectory_config.yaw_rate_blend_time_sec);
-  const double max_weight = std::min(
+  const double w_max_straight = std::min(
       1.0, std::max(0.0, trajectory_config.yaw_rate_kappa_blend_max_weight));
+  const double hold_curve =
+      std::max(0.0, trajectory_config.yaw_rate_kappa_blend_hold_sec_curve);
+  const double blend_curve =
+      std::max(geom::kEpsilon, trajectory_config.yaw_rate_blend_time_sec_curve);
+  const double w_max_curve = std::min(
+      1.0,
+      std::max(0.0, trajectory_config.yaw_rate_kappa_blend_max_weight_curve));
+  const double enter_radps = trajectory_config.yaw_rate_curve_enter_radps;
+  const double full_radps = trajectory_config.yaw_rate_curve_full_radps;
+  // schedule_ω drives curve_u; omega0 (rollout) integrates the path.
+  const double schedule_omega =
+      geom::IsFinite(yaw_rate_options.schedule_yaw_rate_radps)
+          ? yaw_rate_options.schedule_yaw_rate_radps
+          : omega0;
+  double curve_u = 0.0;
+  if (enter_radps > 0.0 && full_radps > enter_radps) {
+    curve_u = Smoothstep01((std::fabs(schedule_omega) - enter_radps) /
+                           (full_radps - enter_radps));
+  }
+  // curve_u filter: slow enter, fast exit (task-owned state).
+  const double curve_u_tc_up =
+      trajectory_config.yaw_rate_curve_u_filter_time_constant_sec;
+  const double curve_u_tc_down_cfg =
+      trajectory_config.yaw_rate_curve_u_filter_time_constant_sec_down;
+  const double curve_u_tc_down =
+      curve_u_tc_down_cfg < 0.0 ? curve_u_tc_up : curve_u_tc_down_cfg;
+  const double curve_u_max_step_up =
+      std::max(0.0, trajectory_config.yaw_rate_curve_u_max_step);
+  const double curve_u_max_step_down_cfg =
+      trajectory_config.yaw_rate_curve_u_max_step_down;
+  const double curve_u_max_step_down =
+      curve_u_max_step_down_cfg < 0.0 ? curve_u_max_step_up
+                                     : std::max(0.0, curve_u_max_step_down_cfg);
+  const bool curve_u_filter_enabled =
+      curve_u_tc_up > geom::kEpsilon || curve_u_tc_down > geom::kEpsilon ||
+      curve_u_max_step_up > geom::kEpsilon ||
+      curve_u_max_step_down > geom::kEpsilon;
+  if (yaw_rate_options.has_filtered_curve_u != nullptr &&
+      yaw_rate_options.filtered_curve_u != nullptr && curve_u_filter_enabled) {
+    const double dt = yaw_rate_options.curve_u_filter_dt_sec;
+    if (!(*yaw_rate_options.has_filtered_curve_u) || !geom::IsFinite(dt) ||
+        dt < -geom::kEpsilon ||
+        dt > std::max(geom::kEpsilon, trajectory_config.max_filter_gap_sec)) {
+      *yaw_rate_options.filtered_curve_u = curve_u;
+      *yaw_rate_options.has_filtered_curve_u = true;
+    } else {
+      const double previous = *yaw_rate_options.filtered_curve_u;
+      const bool rising = curve_u > previous;
+      const double curve_u_tc = rising ? curve_u_tc_up : curve_u_tc_down;
+      const double curve_u_max_step =
+          rising ? curve_u_max_step_up : curve_u_max_step_down;
+      double filtered = previous;
+      if (dt > geom::kEpsilon && curve_u_tc > geom::kEpsilon) {
+        filtered += EmaAlpha(dt, curve_u_tc) * (curve_u - filtered);
+      } else {
+        filtered = curve_u;
+      }
+      if (curve_u_max_step > geom::kEpsilon) {
+        filtered = previous + geom::Clamp(filtered - previous, -curve_u_max_step,
+                                          curve_u_max_step);
+      }
+      *yaw_rate_options.filtered_curve_u = geom::Clamp(filtered, 0.0, 1.0);
+    }
+    curve_u = *yaw_rate_options.filtered_curve_u;
+  }
+  const double hold_sec =
+      (1.0 - curve_u) * hold_straight + curve_u * hold_curve;
+  const double blend_time_sec =
+      std::max(geom::kEpsilon,
+               (1.0 - curve_u) * blend_straight + curve_u * blend_curve);
+  const double max_weight =
+      (1.0 - curve_u) * w_max_straight + curve_u * w_max_curve;
+  if (yaw_rate_options.effective_curve_u != nullptr) {
+    *yaw_rate_options.effective_curve_u = curve_u;
+  }
+  if (yaw_rate_options.effective_hold_sec != nullptr) {
+    *yaw_rate_options.effective_hold_sec = hold_sec;
+  }
+  if (yaw_rate_options.effective_blend_time_sec != nullptr) {
+    *yaw_rate_options.effective_blend_time_sec = blend_time_sec;
+  }
+  if (yaw_rate_options.effective_max_weight != nullptr) {
+    *yaw_rate_options.effective_max_weight = max_weight;
+  }
 
   auto yaw_rate_at_time = [&](double time_sec, double path_s_hint,
                               double speed_at_time) -> double {

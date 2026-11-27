@@ -370,7 +370,8 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
       platoon_config, platoon_config.warning_ttc_sec,
       &config.lon_brake.safety_dist_speed_kph, &config.lon_brake.safety_dist_m,
       config.lon_brake.decel_gain, config.lon_brake.response_time_sec);
-  classified_alarm::ConfigureForwardGrade(config, &grade_params);
+  classified_alarm::ConfigureForwardGrade(config, frame->ego_model(),
+                                          frame->world_model(), &grade_params);
   grade_params.required_decel_use_current_lateral_overlap =
       risk_config.required_decel_use_current_lateral_overlap;
   const auto assessment = AssessFrontVehicleRisk(

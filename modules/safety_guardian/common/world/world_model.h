@@ -226,9 +226,7 @@ struct WorldModelObstacle {
     // Dual-ego-trajectory merge: which ego traj produced this hit.
     EgoCollisionTrajectorySource trajectory_source =
         EgoCollisionTrajectorySource::UNKNOWN;
-    // Per ego trajectory body-collision TTC (1e9 = no hit / not evaluated);
-    // ttc_sec above is the earlier of the two. Severity upgrades trust the
-    // yaw-rate one only within collision.yaw_rate_upgrade_horizon_sec.
+    // Per-trajectory body TTC (1e9 = none); ttc_sec is the earlier of the two.
     double predicted_ttc_sec = 1.0e9;
     double yaw_rate_ttc_sec = 1.0e9;
     // A primary-trajectory body collision (earliest TTC below) that the

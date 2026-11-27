@@ -38,12 +38,9 @@ struct RiskConfig {
   // Hold after raw trigger drops (alarms + model issues).
   double min_alarm_hold_sec = 1.5;
   double confirmation_max_gap_sec = 1.0;
-  // Ordinary perception vehicles / VRUs must strictly exceed this track count
-  // before their evidence may reach IMMINENT. OCC / barriers / leads exempt.
+  // Perception tracks need count > this for IMMINENT (OCC/barrier/lead exempt).
   std::size_t min_obstacle_tracking_times_for_upgrade = 2;
-  // false: ≥IMMINENT forbid/brake only for is_debug==1 and fusion_state!=8
-  // (plus platoon lead). true: also allow is_debug 0/2 and OCC-only into
-  // control evidence. HMI warning is not gated by this switch.
+  // false: control evidence only primary tracks; true: allow non-primary/OCC.
   bool allow_non_primary_imminent_control = false;
 };
 
@@ -60,21 +57,15 @@ struct WorldModelConfig {
   double prediction_future_tolerance_sec = 0.5;
   // Temporarily disable lane topology calculation by default.
   bool enable_lane_topology = false;
-  // Keep the last valid lane topology for debug visualization after the
-  // current frame temporarily loses all topology matches.
+  // Hold last lane topology for debug when matches drop this frame.
   double lane_topology_hold_sec = 1.0;
   double history_retain_length_m = 30.0;
   double history_min_point_spacing_m = 0.2;
-  // Debug only (ELK tests): shift road-boundary lines (ROAD_BOUNDARY / CURB /
-  // GUARDRAIL) along their normal in the SG world model. Positive moves the
-  // boundary toward ego (narrower road). Planning and OCC are unaffected.
+  // Debug: shift road boundaries toward ego (narrower). Planning/OCC untouched.
   bool debug_road_boundary_offset_enabled = false;
   double debug_road_boundary_left_offset_m = 0.0;
   double debug_road_boundary_right_offset_m = 0.0;
-  // Debug only: shift the followed lead and its matched perception obstacle
-  // backward along the lead heading in the SG input (positive = closer to
-  // ego). Planning is unaffected; the shifted lead is also published on the
-  // virtual-scene topic as obstacle 99990.
+  // Debug: shift lead backward along heading (virtual-scene id 99990).
   bool debug_lead_backward_offset_enabled = false;
   double debug_lead_backward_offset_m = 0.0;
 };
@@ -93,16 +84,29 @@ struct EgoPredictedTrajectoryConfig {
   double acceleration_filter_time_constant_sec = 1.0;
   // Yaw-rate EMA after optional sanitize (0 = pass-through).
   double yaw_rate_filter_time_constant_sec = 0.3;
-  // κ-shape enable for yaw_rate_predicted_trajectory:
-  // false → const ω0; true → ω0 smoothstep to v·κ (platoon: lead_history;
-  // else: EM ego-lane centerline); no κ path → ω0. No steer-rate bicycle.
+  // YawRate κ blend: false=const ω0; true=ω0→v·κ (lead_history / centerline).
+  // Manual Ego copies that YawRate result.
   bool yaw_rate_kappa_blend_enable = false;
-  // Hold const ω0 for this many seconds before κ blend ramps.
+  // Straight-side hold / ramp / w_max (curve_* below for bend side).
   double yaw_rate_kappa_blend_hold_sec = 0.4;
-  // Smoothstep ramp duration (s) from 0 to max_weight after hold.
   double yaw_rate_blend_time_sec = 0.8;
-  // Cap on κ blend weight in [0,1]; 1 = old full follow after ramp.
   double yaw_rate_kappa_blend_max_weight = 0.60;
+  // |ω0| in [enter, full] → curve_u; lerp hold/blend/w_max. enter<=0 disables.
+  double yaw_rate_curve_enter_radps = 0.0;
+  double yaw_rate_curve_full_radps = 0.0;
+  double yaw_rate_kappa_blend_hold_sec_curve = 0.4;
+  double yaw_rate_blend_time_sec_curve = 0.8;
+  double yaw_rate_kappa_blend_max_weight_curve = 0.60;
+  // curve_u EMA / |Δ| caps: up=enter turn, down=exit (<0 → reuse up).
+  double yaw_rate_curve_u_filter_time_constant_sec = 0.0;
+  double yaw_rate_curve_u_filter_time_constant_sec_down = -1.0;
+  double yaw_rate_curve_u_max_step = 0.0;
+  double yaw_rate_curve_u_max_step_down = -1.0;
+  // Blend κ(s) cross-frame EMA on s-grid (0=off).
+  double yaw_rate_kappa_path_filter_time_constant_sec = 0.0;
+  double yaw_rate_kappa_path_sample_ds_m = 1.0;
+  // Extra ω0 EMA for rollout only (0=use primary EMA).
+  double yaw_rate_rollout_filter_time_constant_sec = 0.0;
   double acceleration_deadband_mps2 = 0.12;
   double max_filter_gap_sec = 1.0;
   // Sanitize before EMA. Independent switches; both default off.
@@ -144,49 +148,30 @@ struct EgoRegionMapConfig {
   bool enabled = true;
   double trailer_freshness_sec = 1.0;
 
-  // Front blind: unbuffered tractor occupancy, ego half-width. Max travel
-  // ahead of the current pose. When moving, also capped by the same
-  // corridor_end_s as front_driving (timed samples + optional lead clamp);
-  // stationary / no path → this full length along heading. Body overlap
-  // excluded later (ego_body exclusive).
+  // Front blind strip length (m); moving also capped by front_driving far-s.
   double front_blind_length_m = 7.0;
 
-  // Front driving: unbuffered tractor occupancy swept along the full
-  // predicted trajectory, half-width = ego_half + lateral_offset.
+  // Front driving half-width add-on (ego_half + this).
   double front_driving_lateral_offset_m = 0.3;
-  // When the paved trajectory enters the lead box, cap the front driving
-  // sweep at that path-s. High-risk forward hat and crossing ribbons use
-  // this same far-s. No intersection means no clamp. This switch also
-  // controls the explicit lead-bound gates for front vehicle/VRU collision
-  // and required-decel risks. False leaves those risks unrestricted by lead
-  // position; the front blind strip's independent lead clamp is unchanged.
+  // Cap front_driving / high-risk / crossing at lead entry; also gates
+  // front vehicle/VRU / required-decel lead bounds. Blind strip separate.
   bool front_driving_clamp_to_lead = true;
   double front_driving_lead_bound_margin_m = 0.0;
 
-  // Shared lane width for side / rear / crossing bands.
   double default_lane_width_m = 3.0;
   double max_lane_width_m = 5.0;
-  // Rear box: straight back from the tail along the body heading for
-  // history_retain_length_m. Width is rear_lane_count * default_lane_width_m.
+  // Rear box width = rear_lane_count * default_lane_width_m.
   double rear_lane_count = 3.0;
 
-  // Wide side bands: front and rear stay flush with the bumper and the
-  // tractor/trailer tail. A positive value still extends ahead of the bumper.
+  // Side band: >0 extends ahead of bumper; ends flush with bumper/tail if 0.
   double side_longitudinal_extend_m = 0.0;
   double side_adjacent_lane_count = 1.0;
   double high_risk_lateral_m = 2.0;
-  // High-risk: body flanks (tractor+trailer, outer = half_w + lateral) plus a
-  // forward hat whose inner edge rides the driving occupancy outer contour
-  // (bumper-corner at driving_half_width) and outer =
-  // inner + high_risk_lateral_m - front_driving_lateral_offset_m (= body
-  // high_risk_outer). Travel = min(this, driving corridor_end_s).
+  // High-risk forward hat travel; capped by driving corridor_end_s.
   double high_risk_front_extend_m = 7.0;
   double high_risk_rear_extend_m = 0.0;
 
-  // Crossing: bumper-corner ribbon hugging driving outer contour (same style
-  // as high-risk forward hat). Inner = driving_half_width; outer =
-  // inner + crossing_lane_count * lane_width - front_driving_lateral_offset_m.
-  // Travel = front_driving corridor_end_s.
+  // Crossing ribbon lane count (travel = front_driving corridor_end_s).
   double crossing_lane_count = 5.0;
 };
 
@@ -214,32 +199,21 @@ struct PredictionObstacleProcessingConfig {
   bool frenet_fit_debug_enabled = false;
   double static_speed_threshold_mps = 0.2;
   double static_prediction_displacement_threshold_m = 0.5;
-  // Drop fusion_state==2 (radar-only) or 0 (unset) when is_debug_obstacle!=1.
-  // Primary tracks (is_debug_obstacle==1) stay in processed even if radar-only
-  // or unset.
+  // Drop radar-only/unset fusion unless is_debug_obstacle==1.
   bool drop_radar_only = true;
-  // Align the lidar observation zero and predicted trajectories to the current
-  // localization time (0 < dt <= 0.5 s). Moving targets use interpolated t=0
-  // predictions, with bounded velocity extrapolation only as a fallback.
+  // Align obs/pred to localization time (dt in (0, 0.5]).
   bool time_alignment_enabled = false;  // TMP_BASELINE
-  // Crossing ROI second gate: lateral closing toward ego (m/s).
   double crossing_min_lat_closing_mps = 0.3;
-  // Soft (longitudinal) TTC safety buffer subtracted from bumper gap (m).
   double ttc_safety_margin_m = 0.8;
-  // Timestamp-aligned, ego-motion-compensated history of observed positions.
   double history_window_sec = 1.0;
   std::size_t fitted_min_points = 4;
   double fitted_min_dt_sec = 0.6;
   double fitted_min_displacement_m = 0.5;
-  // Historical direction / path is usable only above this fitted speed.
-  // Prediction speed magnitude continues to come from the native velocity.
+  // Fitted direction usable only above this; speed magnitude stays native.
   double fitted_min_speed_mps = 1.0;
   bool risk_triggered_frenet_fit_enabled = true;
   double risk_triggered_frenet_fit_hold_sec = 0.5;
-  // Heading vs reference tangent above this (deg) keeps the target on XY fit,
-  // including risk-triggered fits; it returns once the difference has stayed
-  // below frenet_fit_heading_resume_deg for frenet_fit_heading_resume_hold_sec.
-  // < 0 disables.
+  // Heading vs path: above max → XY fit; resume after hold below resume_deg.
   double frenet_fit_max_heading_diff_deg = 40.0;
   double frenet_fit_heading_resume_deg = 15.0;
   double frenet_fit_heading_resume_hold_sec = 1.4;
@@ -253,22 +227,18 @@ struct PredictionObstacleProcessingConfig {
   double yaw_rate_fit_residual_gate_deg = 3.0;
   double yaw_rate_min_abs_degps = 3.0;
   double yaw_rate_min_relative_heading_deg = 5.0;
-  // Body heading vs fitted motion direction above this rejects the fit.
   double yaw_rate_max_heading_motion_diff_deg = 30.0;
-  // History classification is independent of fitted_min_displacement_m.
   double history_static_speed_mps = 0.2;
   double history_moving_speed_mps = 0.5;
   double history_static_max_displacement_m = 0.5;
-  // Legacy configuration only; XY/Frenet residuals are diagnostic values.
-  double history_fit_residual_gate_m = 0.3;
+  double history_fit_residual_gate_m = 0.3;  // legacy / diagnostic
   double history_max_sample_gap_sec = 0.5;
   double history_max_dimension_change_m = 0.5;
   double history_max_dimension_change_ratio = 0.2;
   double history_pose_max_extrapolation_sec = 0.1;
   std::size_t history_static_confirm_samples = 3;
   std::size_t history_moving_confirm_samples = 3;
-  // Ego-frame CA Kalman for obstacle lon/lat (p, v, a). Position is trusted;
-  // radar velocity is down-weighted and innovation-gated.
+  // Ego-frame CA Kalman (p,v,a); radar vel down-weighted + gated.
   double kinematic_min_dt_sec = 1.0e-3;
   double kinematic_max_dt_sec = 0.5;
   double kinematic_lon_jerk_std = 5.0;
@@ -281,8 +251,7 @@ struct PredictionObstacleProcessingConfig {
   double kinematic_lat_vel_gate_mps = 4.0;
   double kinematic_lon_accel_limit_mps2 = 6.0;
   double kinematic_lat_accel_limit_mps2 = 4.0;
-  // Suppress legacy normal acceleration when |SL_l| (or |y|) >= this, or
-  // in side regions. Tangential acceleration is retained. <=0 disables |l|.
+  // Zero ay when |l|>=this or in side regions; <=0 disables.
   double kinematic_zero_ay_abs_l_m = 2.5;
 };
 
@@ -373,16 +342,11 @@ struct PlanningTrajectorySanityConfig {
   double lead_follow_sample_s_min_m = 5.0;
   double lead_follow_sample_s_max_m = 40.0;
   std::size_t lead_follow_consecutive_frames = 2;
-  // After ResolveDeviationSide clears, keep C suppressed for this long (s).
-  // <=0 disables the post-release hold (raw cue only).
+  // Hold C suppress after deviation clears; <=0 = raw cue only.
   double lead_follow_deviation_suppress_hold_sec = 2.0;
-  // C suppress_deviation_side source bits (same layout as rear_fast mask):
-  // bit0 signal, bit1 lead, bit2 path, bit3 lane. Default 3 = signal|lead only
-  // (no path / lane — path residual alone must not suppress C).
+  // Bits: 0 signal, 1 lead, 2 path, 3 lane (default 3 = signal|lead).
   uint32_t lead_follow_deviation_source_mask = 3;
-  // After safety lateral steering (output.steering_isvalid) clears, keep
-  // HardSteeringSuppressed true for this long (s). Refreshed while active.
-  // <=0 disables the latch (no cross-frame HardSteeringSuppressed).
+  // Hold HardSteeringSuppressed after safety steer clears; <=0 off.
   double safety_steering_suppress_hold_sec = 2.0;
 };
 
@@ -406,60 +370,27 @@ inline SwayChannelConfig MakeSwayChannel(double thresh, double warn_ptp) {
   return channel;
 }
 
-// Curve gate for the predicted road-departure channel (ELKA). In a curve the
-// yaw-rate extrapolation predicts the inner body corner crossing the inner
-// boundary; for a long-wheelbase truck that is normal cornering, not a lane
-// departure. When the ego-lane geometry ahead (full lane centerline,
-// then planning lane reference, then the 4 s projection, then the road
-// boundary) is a curve and only the
-// predicted channel fired with a small exceed on the inside of the turn, the
-// evidence is capped at WARNING so ELKA cannot arm. The current-body channels, the road-departure
-// HMI alarm, and the real (large-exceed) predicted departure are untouched.
+// Cap small predicted-only inside-curve departures at WARNING (ELKA).
 struct RoadDepartureCurveGateConfig {
   bool enabled = false;
-  // Hysteresis on the minimum radius of the ego-lane centerline ahead.
   double enter_radius_m = 200.0;
   double exit_radius_m = 250.0;
-  // Radius window ahead: clamp(v * lookahead_sec, min_lookahead_m,
-  // max_lookahead_m). Time based so the window covers the curve at any speed;
-  // the minimum distance keeps low-speed turn entry visible.
+  // Lookahead window: clamp(v*lookahead_sec, min, max).
   double lookahead_sec = 4.0;
   double min_lookahead_m = 30.0;
   double max_lookahead_m = 40.0;
-  // Sub-window used for R = sub_window / |d_theta|; the second-smallest value
-  // is used so one lane-junction outlier cannot trigger the gate. The gate then
-  // takes min(second-smallest, whole-window net radius) so a low-speed window
-  // with very few samples does not flicker in and out of the curve state.
+  // Sub-window for R; uses 2nd-smallest + whole-window net.
   double sub_window_m = 10.0;
-  // Entry must not lag ELKA arming: ELKA arms on the first IMMINENT frame, so a
-  // positive enter_hold_sec leaves the gate unarmed exactly when a small corner
-  // cut first escalates (reason "curve_gate=arming") and the suppression never
-  // applies. Hysteresis stays on the exit side (exit_hold_sec).
+  // Prefer enter_hold=0 so gate arms before first IMMINENT.
   double enter_hold_sec = 0.0;
   double exit_hold_sec = 0.5;
-  // Hold the previous gate state across an ego-lane-id switch (centerline
-  // selector hand-over) before trusting the new geometry.
   double lane_id_settle_sec = 0.5;
-  // If the centerline is lost, keep the previous state this long, then clear.
   double invalid_hold_sec = 0.5;
-  // Only predicted-only hits with |exceed| below this are capped.
   double max_predicted_exceed_m = 0.30;
-  // Extra radius sources that describe the ego's own motion / planning path
-  // instead of the EM lane pick (see PlanningMonitorTask::UpdateCurveGate).
-  // The lane center can be stale or mis-picked (EM still carries the previous
-  // map branch while planning follows the LEAD reference), while the predicted
-  // channel extrapolates the ego yaw rate: a lane-only radius then reports
-  // "straight" on the very frame a 0.16 m inner-corner cut escalates and arms
-  // ELKA. The tightest source wins and brings its own inside side, so the gate
-  // can never disagree with the geometry that actually triggers the
-  // prediction. Both default to off: the old lane-only behaviour is kept.
+  // Optional tighter radius from planning path / ego motion (off = lane only).
   bool use_planning_path_radius = false;
   bool use_motion_radius = false;
-  // v / |yaw_rate| is meaningless near standstill.
   double motion_min_speed_mps = 2.0;
-  // The instantaneous sources above must stay inside enter_radius_m for this
-  // many consecutive frames, so one noisy yaw-rate sample cannot arm the gate
-  // and suppress a real escalation for a frame.
   std::size_t extra_confirm_frames = 2;
 };
 
@@ -528,163 +459,45 @@ struct PlanningMonitorConfig {
   // Predicted-body margins used for TTC escalation, independent of warning.
   double road_departure_upgrade_margin_m = 0.15;
   double road_departure_occ_guardrail_upgrade_margin_m = 0.15;
-  // The yaw-rate predicted body corners already carry
-  // ego_geometry.collision_buffer_m (0.2 m). Comparing those inflated corners
-  // against road_departure_upgrade_margin_m therefore made the effective margin
-  // config + buffer, so a body still 3~6 cm inside the line reported an exceed
-  // and could escalate to IMMINENT, arming ELKA.
-  // true: subtract the buffer from both the margin and the reported exceed so
-  // the comparison uses the true body outline (effective margin == config).
-  // false: legacy inflated-corner comparison (code default; enabled by conf).
+  // true: compare true body (deduct collision_buffer); false: inflated corners.
   bool road_departure_predicted_deduct_body_buffer = false;
-  // Prediction channel (ELKA): when false, the future-departure check only
-  // uses physical road boundaries (ROAD_BOUNDARY / CURB / GUARDRAIL lane
-  // lines) and ignores OCC guardrail (type=3/sub_type=28) polylines.
+  // Predicted channel: include OCC guardrail polylines (false = lane edges only).
   bool road_departure_predicted_occ_guardrail_enabled = false;
-  // Prediction report window (s): a future-departure hit is only reported when
-  // its earliest TTC is at or below this.  The yaw-rate extrapolation runs to
-  // the full ego horizon (4 s, sample_dt 0.2 s) while the predicted-body margin
-  // is only road_departure_upgrade_margin_m (0.15 m): any persistent yaw rate
-  // above ~1 deg/s -- ordinary curve following and the lane-keeping trim of a
-  // straight road -- meets that margin seconds ahead, so far-ahead hits are
-  // extrapolation noise rather than a departure.  Keeps the HMI warning and the
-  // ledger evidence meaningful.  Must stay at or above
-  // elka.prediction_imminent_ttc_sec or a future departure could never escalate
-  // to IMMINENT and ELKA could never arm; PlanningMonitorTask clamps it up to
-  // that value.  <=0 keeps the legacy ungated behavior (report any hit).
+  // Report predicted hits only if TTC <= this; <=0 = ungated. Clamped to ELKA.
   double road_departure_prediction_report_ttc_sec = 2.0;
   std::size_t road_departure_consecutive_frames = 3;
   double road_departure_max_abs_sample_x_m = 5.0;
   double road_departure_max_abs_boundary_l_m = 8.0;
   double road_departure_max_freespace_s_m = 2.0;
-  // Toll plaza: suppress while ON, and within this buffer on APPROACH/EXIT.
   double road_departure_toll_buffer_m = 50.0;
-  // The map mark above needs /map_mark_info to actually carry the toll state,
-  // which it often does not inside a plaza. Planning itself reports the
-  // toll-gate scenario on /pnc/planning, so it can drive the same suppression:
-  // the AVM road boundary hugs the body there and ELKA has nowhere to steer to.
+  // Also suppress when planning reports toll-gate scenario.
   bool road_departure_suppress_in_toll_scenario_enabled = true;
-  // --- Planning-trajectory cross-check (dual-trajectory gate for ELKA) ---
-  // The predicted channel extrapolates the current yaw rate, so on a curve
-  // entry it reports the outer front corner leaving the lane while the main
-  // function is already steering back. Checking the planning trajectory
-  // against the same boundaries gives an independent verdict.
-  //
-  // The verdict never suppresses the alarm, it only delays escalation:
-  //   yaw-rate hit + plan hit inside the IMMINENT window
-  //       -> escalate on the normal thresholds (may reach CRITICAL)
-  //   yaw-rate hit + plan clear (no hit, or only after that window)
-  //       -> hold at WARNING until the TTC reaches
-  //          road_departure_plan_clear_ttc_sec, then escalate
-  //          (1.7 s -> 1.0 s is ~7 frames at 10 Hz). Severity is capped at
-  //          IMMINENT: CRITICAL is reserved for a departure the plan also sees.
-  // When the planning trajectory is unavailable, or the ego is not tracking it,
-  // the check degrades to the old behaviour, so it can never create a blind
-  // spot.
-  // Enabled by default: the yaw-rate channel alone is the pessimistic one, and
-  // the cross-check can only DEFER an escalation, never drop the evidence.
+  // Plan cross-check: may defer escalation only, never drop evidence.
   bool road_departure_plan_cross_check_enabled = true;
-  // Window (s) in which BOTH channels must see the boundary to count as "the
-  // plan also has risk". Filled by PlanningMonitorTask from
-  // elka.prediction_imminent_ttc_sec -- NOT read from the conf file, so the two
-  // cannot drift apart. A planning hit later than this is treated as no hit.
-  // <=0 means "any hit counts".
+  // Both channels must hit within this TTC (filled from ELKA; <=0 = any).
   double road_departure_plan_imminent_ttc_sec = 0.0;
-  // TTC the yaw-rate channel must reach before it may escalate while the plan
-  // is clear (s). Must stay below road_departure_plan_imminent_ttc_sec or the
-  // delay would be a no-op; <=0 disables the delay.
+  // Escalate yaw-rate-only when TTC reaches this while plan is clear; <=0 off.
   double road_departure_plan_clear_ttc_sec = 1.0;
-  // The planning trajectory is drawn from the planned path, not from the ego's
-  // actual pose, so "the plan keeps the lane" is only meaningful while the ego
-  // is actually tracking it. Above this |tracking_lateral_error_m| the plan is
-  // not trusted and the cross-check does not defer escalation -- otherwise the
-  // monitored function would be vetoing the monitor while the vehicle is
-  // already off the planned path.
+  // Ignore plan cross-check above this |tracking_lateral_error_m|.
   double road_departure_plan_trust_max_tracking_error_m = 0.3;
-  // X fallback window (m) for boundary sampling in the plan cross-check. When
-  // a predicted corner's x is not covered by any hard boundary segment, the
-  // check borrows the y of the nearest hard point within this distance. The
-  // shared road_departure_max_abs_sample_x_m (5 m) lets a corner borrow the y
-  // of a curb several metres ahead across a virtual (crossable) stretch: a
-  // plan that turns back inside the line before reaching that curb still
-  // reported plan risk, so the dual-trajectory gate could never defer the
-  // false ELKA escalation. Keep this window small so the fallback only
-  // bridges sparse boundary endpoints. The yaw-rate channel keeps
-  // road_departure_max_abs_sample_x_m. Code default keeps the legacy shared
-  // window; the conf tightens it.
+  // Plan boundary sample x-fallback window (yaw-rate keeps max_abs_sample_x).
   double road_departure_plan_max_abs_sample_x_m = 5.0;
-  // Curve gate for the predicted road-departure channel (ELKA).
   RoadDepartureCurveGateConfig road_departure_curve_gate;
-  // LEAD-crossed boundary untrust (map -> no-map transition guard).
-  // When the LEAD vehicle is found clearly beyond a physical road boundary on
-  // one side, that boundary cannot be a real road edge ahead of the ego: the
-  // planner is following the LEAD reference while perception still carries the
-  // previous map branch, so the two frames disagree by metres and tens of
-  // degrees and the predicted channel reports a departure the LEAD drove
-  // across. Hits on that side are capped at WARNING (the HMI alarm stays on)
-  // so ELKA cannot arm on an impossible edge. Freespace and OCC guardrail are
-  // intentionally NOT affected: they do not depend on lane projection.
+  // Cap WARNING when LEAD is beyond a physical boundary (stale map edge).
   bool road_departure_leader_untrust_enabled = false;
-  // How far beyond the innermost boundary on that side the LEAD must be (m).
   double road_departure_leader_untrust_min_beyond_m = 0.5;
-  // Window ahead of the LEAD that stays untrusted (m).
   double road_departure_leader_untrust_forward_m = 40.0;
-  // Window behind the ego that stays untrusted (m); 0 starts at the ego rear.
   double road_departure_leader_untrust_back_m = 0.0;
-  // A LEAD further ahead than this cannot certify the boundary (m).
   double road_departure_leader_untrust_max_lead_range_m = 150.0;
-  // Platoon-follow low-speed "plan hugs the boundary" suppression.
-  // A platoon follower crawling behind a valid LEAD tracks a planning trajectory
-  // that is generated to follow the LEAD along the road edge, so the plan itself
-  // crosses the same-side boundary and the ego body crosses it too -- the
-  // commanded follow behaviour, not an unintended road exit. When enabled, in
-  // platoon follow below this ego speed with a close valid LEAD, if the plan
-  // crosses the same-side boundary AND the ego is faithfully tracking it
-  // (|lateral tracking error| <=
-  // road_departure_plan_trust_max_tracking_error_m), the departure is capped at
-  // WARNING (HMI alarm stays) so ELKA cannot arm. Control not in place, a missing
-  // plan, a non-lane winning channel, or any context gate failing keeps ELK armed.
+  // Platoon crawl: plan hugs edge + tracking OK → cap WARNING.
   bool road_departure_leader_untrust_platoon_enabled = false;
-  // Ego speed cap (m/s) for the plan-hug suppression.
   double road_departure_leader_untrust_platoon_max_speed_mps = 5.0;
-  // Front-bumper gap (m) within which the LEAD counts as a close follow.
   double road_departure_leader_untrust_platoon_max_lead_distance_m = 20.0;
-  // --- Narrow-corridor suppression (no lateral escape room) ---
-  // A corridor whose measured edges sit close on BOTH sides of the body leaves
-  // nothing for ELK to do: steering towards the roomier side still ends inside
-  // the same corridor, and the search space is empty. In that geometry a body
-  // corner entering the alarm band is also within perception noise of the
-  // boundary, so the road departure fires on every pass without anything the
-  // driver or the controller could act on.
-  //
-  // When enabled, no hard-obstacle channel fired this frame (freespace / OCC
-  // guardrail keep alarming and braking), both road boundaries are measured, the
-  // body is still between them, and both side clearances are at or below
-  // road_departure_narrow_corridor_max_side_clearance_m, the road departure is
-  // dropped outright: no alarm, no issue, no ledger evidence. The debug block
-  // still publishes the side clearances, so a silent passage stays explainable.
-  // A real crossing -- body over either edge -- and a one-sided corridor are
-  // never suppressed (fail-safe).
+  // Both sides tight + no hard obstacle → drop road departure (fail-safe off
+  // if body already over edge or one-sided).
   bool road_departure_narrow_corridor_enabled = true;
-  // Side clearance (m) at or below which the corridor counts as body-width. Both
-  // sides have to be that tight, so the rule is equivalent to a corridor no
-  // wider than the body (2 x ego_geometry.ego_half_width_m = 2.6 m) plus twice
-  // this value: 0.5 m mutes a 2.6 m truck inside 3.6 m. A wider lane cannot
-  // satisfy both sides once the body closes on one of them -- in a 3.75 m lane the
-  // clearances sum to 1.15 m, so the suppression lifts as soon as one side drops
-  // below twice this value minus that sum. The shipped conf uses 0.7 m, which also
-  // mutes a centered truck inside a standard lane and leaves the reaction to the
-  // frame where the body actually approaches the edge.
   double road_departure_narrow_corridor_max_side_clearance_m = 0.5;
-  // --- Lane-marking quality suppression (boundary geometry unusable) ---
-  // Perception publishes a quality per lane_mark; MARKING_INVALID (0) means the
-  // line cannot be trusted. The EM road boundary is derived from that same lane
-  // perception, so a single invalid mark makes every edge unusable this frame.
-  // When enabled, the road departure is dropped outright -- no alarm, no issue,
-  // no ledger evidence -- including the freespace and OCC-guardrail channels,
-  // and both the consecutive-frame counter and the min-alarm hold are cleared so
-  // nothing re-escalates once quality recovers. The debug block still publishes
-  // the mark counts, so a silent passage stays explainable.
+  // MARKING_INVALID → drop road departure this frame (incl. freespace/OCC).
   bool road_departure_lane_quality_untrust_enabled = true;
   bool hard_steering_enabled = true;
   // Ego speed must be strictly above this to fire.
@@ -692,31 +505,22 @@ struct PlanningMonitorConfig {
   double hard_steering_timer_sec = 0.2;
   double hard_steering_nominal_period_sec = 0.1;
   double hard_steering_max_delta_time_sec = 1.0;
-  // Residual feedforward uses peak |κ| in [0, this] (s), not the shared sway
-  // 2 s look-ahead. Curve suppress / κ limit scales still use
-  // sway_curve_kappa_look_ahead_sec. ≤0 falls back to that shared horizon.
+  // FF κ look-ahead (s); ≤0 → sway_curve_kappa_look_ahead_sec.
   double hard_steering_ff_kappa_look_ahead_sec = 1.0;
-  // Multiply speed-scheduled limits so tracking near the control cap does not alarm.
   double hard_steering_limit_margin = 1.15;
-  // |path κ| (1/m) breakpoints shared by the rate and residual scales.
   std::vector<double> hard_steering_kappa_limit_scale_x = {
       0.0, 0.005, 0.01, 0.02, 0.04, 0.08, 0.15};
-  // Rate relaxation. 1.0 through |κ|=0.02 (R≥50 m); saturates at 1.5.
   std::vector<double> hard_steering_kappa_rate_scale_y = {
       1.0, 1.0, 1.0, 1.0, 1.25, 1.5, 1.5};
-  // Residual relaxation for trailer lag and kappa noise. Saturates at 1.3.
   std::vector<double> hard_steering_kappa_residual_scale_y = {
       1.0, 1.0, 1.0, 1.1, 1.2, 1.3, 1.3};
-  // Handwheel deg/s vs speed (km/h). ≤10 km/h relaxed for creep false alarms;
-  // urban band (16~30 km/h) capped at 200.
+  // Handwheel deg/s vs speed (km/h).
   std::vector<double> hard_steering_speed_steer_rate_limit_x = {
       0.0, 1.8, 3.6, 9.0, 16.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0};
   std::vector<double> hard_steering_speed_steer_rate_limit_y = {
       80.0, 150.0, 300.0, 300.0, 200.0, 200.0, 200.0, 120.0, 80.0, 60.0, 60.0,
       60.0, 60.0};
-  // Handwheel residual |steer − curvature feedforward| vs speed (km/h).
-  // Used only when curvature feedforward is finite. Urban band is about
-  // 4–7 deg of road wheel at steer ratio 18.
+  // |steer − κ feedforward| vs speed (km/h).
   std::vector<double> hard_steering_speed_steer_residual_limit_x = {
       10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 72.0, 90.0};
   std::vector<double> hard_steering_speed_steer_residual_limit_y = {
@@ -731,28 +535,13 @@ struct DynamicsMonitorConfig {
   bool insufficient_braking_enabled = true;
   // Ego speed must be strictly above this to fire.
   double insufficient_braking_min_speed_mps = 1.0;
-  // A: brake tracking (a_cmd vs localization ax). Intent gate: a_cmd <= this.
+  // Brake tracking (a_cmd vs localization ax). Intent gate: a_cmd <= this.
   double braking_tracking_intent_mps2 = -0.8;
   double braking_tracking_margin_mps2 = 0.5;
   double braking_tracking_hold_sec = 1.0;
-  // A: after braking intent rising edge, skip a_cmd vs a_meas for this many
+  // After braking intent rising edge, skip a_cmd vs a_meas for this many
   // seconds (do not accumulate tracking_risk_count). <=0 disables grace.
   double braking_tracking_grace_sec = 0.3;
-  // B: chassis ebs_fault (失效门, same-frame; no dedicated conf key).
-  // C: alert only if (control_clamped - ebs) / control_clamped > this
-  // (ebs much lighter). Reverse (ebs heavier) does not alert. Default 0.30;
-  // skip if either mass is 0.
-  double vehicle_mass_diff_ratio = 0.30;
-  double mass_diff_hold_sec = 10.0;
-  // C: after one mass_diff alert, suppress re-alert until this interval
-  // elapses (even if the mass gap stays above threshold). <=0 disables.
-  double mass_diff_alarm_interval_sec = 30.0;
-  // C warmup before mass compare (mass identification settle).
-  double vehicle_mass_estimated_skip_timer_sec = 60.0;
-  // Legacy alias for mass_diff_hold_sec (loader still accepts this key).
-  double insufficient_braking_skip_timer_sec = 10.0;
-  double control_mass_min_kg = 11000.0;
-  double control_mass_max_kg = 50000.0;
   double dynamics_nominal_period_sec = 0.1;
   double dynamics_max_delta_time_sec = 1.0;
   // Ego speed must be strictly above this to fire. Default 20 kph.
@@ -767,6 +556,9 @@ struct DynamicsMonitorConfig {
   double slippery_wiper_boost_hold_sec = 30.0;
   uint32_t slippery_wiper_status_code = 6;
   double vehicle_ltr_threshold = 0.4;
+  // Rollover: clamp control mass before CoM / LTR mass path.
+  double control_mass_min_kg = 11000.0;
+  double control_mass_max_kg = 50000.0;
   // Empty-load CoM height; used as fallback when mass unavailable.
   double rollover_center_of_mass_height_m = 1.878;
   double rollover_com_height_full_m = 2.08;
@@ -803,10 +595,7 @@ struct PredictionObstacleCollisionConfig {
   // If >= 0, PEDESTRIAN/BICYCLE use this instead of obstacle_buffer_m.
   // < 0 means disabled (always obstacle_buffer_m).
   double vru_obstacle_buffer_m = 0.3;
-  // Absolute risk collision buffers by ego speed (kph). Empty / size-mismatched
-  // tables fall back to the scalar buffers above (and ego_geometry.collision
-  // _buffer_m for ego). Unlike lateral_escape.planning_*_buffer_add_*, these
-  // may be smaller than the scalar base at low speed. Feeds CollisionInfo.
+  // Speed-table absolute buffers (kph); empty → scalar buffers above.
   std::vector<double> buffer_speed_kph;
   std::vector<double> ego_buffer_m_by_speed;
   std::vector<double> obstacle_buffer_m_by_speed;
@@ -821,11 +610,8 @@ struct PredictionObstacleCollisionConfig {
   // YawRatePredictedTrajectory body-overlap horizon (s). Actual yaw-rate pass
   // uses min(future_trajectory_horizon_sec, this). <=0 disables that pass.
   double yaw_rate_collision_horizon_sec = 2.0;
-  // A collision found only on the YawRatePredictedTrajectory may upgrade
-  // severity (IMMINENT / control) only within this TTC (s); later ones up to
-  // yaw_rate_collision_horizon_sec stay warning-only. Constant-yaw-rate
-  // extrapolation is unreliable further out (e.g. tight curves).
-  double yaw_rate_upgrade_horizon_sec = 2.0;
+  // No path κ: yaw-rate-only upgrades need TTC <= this (s). With κ: uncapped.
+  double yaw_rate_no_kappa_upgrade_horizon_sec = 2.0;
   double min_future_trajectory_probability = 0.05;
   // Obstacle future motion for body-overlap:
   // true  = kinematic (v, a) from the current state
