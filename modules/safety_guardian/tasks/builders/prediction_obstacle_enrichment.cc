@@ -25,6 +25,8 @@ namespace geom = geometry;
 constexpr double kEps = 1.0e-6;
 // Interior samples along each contour edge. Corners are always included.
 constexpr double kFrontGapEdgeSampleStepM = 0.5;
+// Boxes have four edges: at most 320 interior samples per target.
+constexpr int kMaxFrontGapEdgeSamples = 80;
 
 struct EgoFrameAxes {
   double cos_h = 1.0;
@@ -308,9 +310,16 @@ WorldModelObstacle::FrontGapProjection ComputeFrontGap(
     const double edge_x = end.x - start.x;
     const double edge_y = end.y - start.y;
     const double edge_length = std::hypot(edge_x, edge_y);
+    // Check in floating point before converting: an out-of-range double to
+    // int is undefined and can turn a corrupt box into billions of samples.
+    const double requested_steps =
+        std::floor(edge_length / kFrontGapEdgeSampleStepM);
+    if (!std::isfinite(requested_steps) ||
+        requested_steps > kMaxFrontGapEdgeSamples) {
+      return gap;  // Invalid, not a partially sampled positive clearance.
+    }
     if (!(edge_length > kFrontGapEdgeSampleStepM)) continue;
-    const int steps =
-        static_cast<int>(std::floor(edge_length / kFrontGapEdgeSampleStepM));
+    const int steps = static_cast<int>(requested_steps);
     ContourStation previous;
     if (!StationOfContourPoint(start.x, start.y, ego, path, front, &previous)) {
       return gap;

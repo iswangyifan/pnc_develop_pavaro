@@ -40,10 +40,10 @@ struct RiskConfig {
   // Ordinary perception vehicles / VRUs must strictly exceed this track count
   // before their evidence may reach IMMINENT. OCC / barriers / leads exempt.
   std::size_t min_obstacle_tracking_times_for_upgrade = 2;
-  // Forward gap thresholds relative to the speed-dependent safety distance.
-  double imminent_safety_distance_ratio = 1.0;
-  // Oncoming collision grading uses TTC instead of the following-car model.
-  double oncoming_imminent_ttc_sec = 2.5;
+  // false: ≥IMMINENT forbid/brake only for is_debug==1 and fusion_state!=8
+  // (plus platoon lead). true: also allow is_debug 0/2 and OCC-only into
+  // control evidence. HMI warning is not gated by this switch.
+  bool allow_non_primary_imminent_control = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -161,11 +161,6 @@ struct EgoRegionMapConfig {
   // position; the front blind strip's independent lead clamp is unchanged.
   bool front_driving_clamp_to_lead = true;
   double front_driving_lead_bound_margin_m = 0.0;
-  // With clamp=false, raise only the required-decel IMMINENT threshold for
-  // non-lead targets whose current near face is beyond a valid lead path-s
-  // bound. Never lower the normal threshold. Warning eligibility, TTC, safety
-  // distance and confirmation are unchanged. Ignored with clamp=true.
-  double front_driving_past_lead_decel_mps2 = 4.0;
 
   // Shared lane width for side / rear / crossing bands.
   double default_lane_width_m = 3.0;
@@ -710,12 +705,12 @@ struct PlanningMonitorConfig {
   // Residual relaxation for trailer lag and kappa noise. Saturates at 1.3.
   std::vector<double> hard_steering_kappa_residual_scale_y = {
       1.0, 1.0, 1.0, 1.1, 1.2, 1.3, 1.3};
-  // Handwheel deg/s vs speed (km/h). Same breakpoints as control
-  // steer_rate_gain_scheduler; urban band (3.6~30) capped at 200.
+  // Handwheel deg/s vs speed (km/h). ≤10 km/h relaxed for creep false alarms;
+  // urban band (16~30 km/h) capped at 200.
   std::vector<double> hard_steering_speed_steer_rate_limit_x = {
       0.0, 1.8, 3.6, 9.0, 16.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0, 90.0};
   std::vector<double> hard_steering_speed_steer_rate_limit_y = {
-      30.0, 50.0, 200.0, 200.0, 200.0, 200.0, 200.0, 120.0, 80.0, 60.0, 60.0,
+      80.0, 150.0, 300.0, 300.0, 200.0, 200.0, 200.0, 120.0, 80.0, 60.0, 60.0,
       60.0, 60.0};
   // Handwheel residual |steer − curvature feedforward| vs speed (km/h).
   // Used only when curvature feedforward is finite. Urban band is about
@@ -876,9 +871,14 @@ struct FrontVehicleCollisionAlarmConfig {
   // Collision body-overlap TTC gate (s). Soft TTC (obstacle.ttc_sec) is unused.
   double ttc_sec = 3.5;
   // Positive required ego deceleration (m/s^2): hard-brake trigger + IMM
-  // floor. Evaluated front collisions bypass the fixed distance gate.
+  // floor.
   double hard_brake_decel_mps2 = 3.0;
-  double hard_brake_distance_m = 60.0;
+  // With ego_region_map.front_driving_clamp_to_lead=false, raise only the
+  // required-decel IMMINENT threshold for non-lead targets whose current near
+  // face is beyond a valid lead path-s bound. Never lower hard_brake_decel.
+  // Warning eligibility, TTC, safety distance and confirmation are unchanged.
+  // Ignored when clamp=true / lead itself / inside bound / no valid lead bound.
+  double past_lead_decel_mps2 = 4.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
   double imminent_ttc_sec = 2.0;
@@ -893,6 +893,13 @@ struct FrontVehicleCollisionAlarmConfig {
   // required_decel lateral gate: false = current pose overlap; true =
   // predicted collision pose (collision_info.future_lateral_overlap_m).
   bool required_decel_use_current_lateral_overlap = false;
+  // corridor_ds only: when target longitudinal speed exceeds ego by more than
+  // this (m/s), compare gap against corridor_ds_opening_gap_m instead of d_s.
+  // <= 0 disables (always use d_s).
+  double corridor_ds_opening_speed_mps = 2.7;
+  // Absolute bumper gap (m) used by that fast-target corridor_ds branch.
+  // < 0 disables the branch.
+  double corridor_ds_opening_gap_m = 2.0;
   // Non-corridor/non-crossing FRONT overlap also excludes oncoming via
   // wrong_way_vehicle.min_heading_diff_deg (see FrontVehicleCollisionAlarmTask).
   std::size_t consecutive_frames = 2;
@@ -908,12 +915,16 @@ struct FrontVruCollisionAlarmConfig {
   double ttc_sec = 3.5;
   // Gap OR required deceleration OR collision TTC.
   double hard_brake_decel_mps2 = 3.0;
-  double hard_brake_distance_m = 25.0;
+  // Same past-lead required-decel IMMINENT raise as
+  // FrontVehicleCollisionAlarmConfig.past_lead_decel_mps2.
+  double past_lead_decel_mps2 = 4.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   // < 0 disables. Evaluated collisions still need TTC < ttc_sec.
   double imminent_ttc_sec = 2.0;
   // Same side-target gate as FrontVehicleCollisionAlarmConfig.
-  double side_upgrade_max_ttc_sec = 2.5;
+  // Target without buffered current lateral overlap: gap / required-decel
+  // upgrades need collision TTC <= this (TTC upgrades unchanged). < 0 disables.
+  double side_upgrade_max_ttc_sec = 2.0;
   // required_decel lateral gate: false = current pose overlap; true =
   // predicted collision pose (collision_info.future_lateral_overlap_m).
   bool required_decel_use_current_lateral_overlap = false;
@@ -958,6 +969,10 @@ struct SideSqueezeAlarmConfig {
   // Bumper-to-bumper gap opening along ego-x. Skip when the gap is increasing
   // faster than this. Alongside overlap is never treated as departing.
   double min_lon_departing_mps = 0.5;
+  // Front still aft of the tractor rear, and laterally departing: D-IMM and
+  // Path E stay off when obstacle longitudinal speed exceeds ego by more
+  // than this (m/s). <0 disables that speed half. Does not change cut-out.
+  double imm_min_rel_lon_speed_mps = 0.0;
 
   // Path A/B presence: wide side band ∧ ContourGap in [0, presence_max_gap_m]
   // (same CurrentOverlapGap as D-WARN, body + high_risk_front_extend corridor).
@@ -1028,11 +1043,18 @@ struct SideVruAlarmConfig {
   // Presence in ego_*_high_risk_area is WARNING. IMMINENT upgrade via gap
   // alone or side/corner CollisionInfo TTC.
   double imminent_gap_m = 0.50;
+  // Absolute IMM gap by ego speed (kph). Empty / size-mismatched tables fall
+  // back to imminent_gap_m. Same knots as side-squeeze D-IMM.
+  std::vector<double> imminent_gap_speed_kph;
+  std::vector<double> imminent_gap_m_by_speed;
   // Gap IMM also needs lateral departing speed ≤ this (m/s) on the high-risk
   // side. Closing (negative) still qualifies. <0 disables. Collision-TTC IMM
   // does not use this gate.
   double imminent_gap_max_lat_departing_mps = 0.5;
   double imminent_ttc_coll_sec = 2.0;
+  // Obstacle front still aft of the tractor rear bumper: tighter collision TTC.
+  // <0 falls back to imminent_ttc_coll_sec. Gap is not split by this bumper.
+  double imminent_ttc_coll_before_tractor_rear_sec = 0.8;
   // VRU wholly ahead of the ego front (or behind the rear) with the bumper gap
   // opening faster than this stays WARNING. Negative disables.
   double min_lon_departing_mps = 0.5;
@@ -1103,7 +1125,7 @@ struct WrongWayVehicleAlarmConfig {
   // No soft-TTC near window: WARNING already requires has_collision.
   double hard_brake_decel_mps2 = 3.0;
   // Overlap TTC <= this grades IMMINENT (OR with hard_brake_decel).
-  // < 0 disables. Oncoming uses risk.oncoming_imminent_ttc_sec.
+  // < 0 disables. Wrong-way ttc_hit reads this key directly.
   double imminent_ttc_sec = 2.5;
   // IMM also requires current coverage (ego traj @ TTC × obs now) / ego_width.
   // <=0 disables the coverage gate (front_driving_area still required).
@@ -1112,10 +1134,6 @@ struct WrongWayVehicleAlarmConfig {
 };
 
 struct ClassifiedRiskConfig {
-  // false: ≥IMMINENT only for is_debug==1 and fusion_state!=8 (plus platoon
-  // lead). true: also allow is_debug 0/2 and OCC-only into forbid/brake
-  // evidence.
-  bool allow_non_primary_imminent_control = false;
   FrontVehicleCollisionAlarmConfig front_vehicle_collision;
   FrontVruCollisionAlarmConfig front_vru_collision;
   FrontBlindZoneAlarmConfig front_blind_zone;
@@ -1141,8 +1159,6 @@ struct PlatoonSafetyConfig {
   double hard_brake_decel_mps2 = 3.0;
   // Overlap TTC <= this also grades IMMINENT (OR with hard_brake_decel).
   double imminent_ttc_sec = 2.0;
-  // Fixed distance for the soft-TTC fallback (same as FCW).
-  double hard_brake_distance_m = 40.0;
   std::size_t consecutive_frames = 2;
   // When true: require IPTS follow modes (2/3) and exact follow_vehicle_id↔lead.id
   // match. When false: skip both; unmatched ID falls back to the sole lead.

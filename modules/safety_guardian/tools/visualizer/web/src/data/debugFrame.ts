@@ -434,9 +434,14 @@ export interface RiskDetailsDebug {
   ttc_coll_sec?: number | null;
   v_close_mps?: number | null;
   gate?: string | null;
+  /** Grade arms. Absent on evidence that does not run forward grading. */
+  ttc_hit?: boolean | null;
+  gap_hit?: boolean | null;
+  decel_hit?: boolean | null;
   contact?: string | null;
   body_gap_m?: number | null;
   cutout?: boolean | null;
+  opening_exempt?: boolean | null;
   imm_rear_mode?: string | null;
   lon_departing?: boolean | null;
   lon_gap_rate_mps?: number | null;

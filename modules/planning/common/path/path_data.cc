@@ -118,23 +118,43 @@ void PathData::UpdatePlannedPath() {
       pt.set_dkappa(0.0);
     }
   }
+  if (!std::isfinite(pt.dkappa())) {
+    ADEBUG << "Reset non-finite start dkappa to 0.";
+    pt.set_dkappa(0.0);
+  }
   pt.set_ddkappa(0.0);
 
   double s = 0.0;
   planned_path_[0].set_s(s);
   for (int i = 1; i < planned_path_.size(); ++i) {
-    double delta_s = pnc::Distance(planned_path_[i - 1], planned_path_[i]);
-    s += delta_s;
-    planned_path_[i].set_s(s);
-    if (!planned_path_[i].has_dkappa()) {
-      double dkappa =
-          (planned_path_[i].kappa() - planned_path_[i - 1].kappa()) / delta_s;
-      planned_path_[i].set_dkappa(dkappa);
+    const double delta_s = pnc::Distance(planned_path_[i - 1], planned_path_[i]);
+    const bool finite_delta_s = std::isfinite(delta_s);
+    if (!finite_delta_s) {
+      ADEBUG << "Non-finite station gap at index " << i;
     }
-
-    double ddkappa =
-        (planned_path_[i].dkappa() - planned_path_[i - 1].dkappa()) / delta_s;
-    planned_path_[i].set_ddkappa(ddkappa);
+    // Do not propagate a non-finite gap into the stations of the whole path.
+    s += finite_delta_s ? delta_s : 0.0;
+    planned_path_[i].set_s(s);
+    // Duplicate stations at standstill/crawl or a frozen tail cannot define a
+    // curvature rate; keep the published derivatives finite and neutral.
+    const bool degenerate = !finite_delta_s || delta_s <= pnc::kMathEpsilon;
+    if (!planned_path_[i].has_dkappa()) {
+      const double dkappa =
+          degenerate ? 0.0
+                     : (planned_path_[i].kappa() -
+                        planned_path_[i - 1].kappa()) / delta_s;
+      planned_path_[i].set_dkappa(std::isfinite(dkappa) ? dkappa : 0.0);
+    }
+    // A provided dkappa (frozen tail or start point) may itself be non-finite.
+    if (!std::isfinite(planned_path_[i].dkappa())) {
+      ADEBUG << "Reset non-finite dkappa to 0 at index " << i;
+      planned_path_[i].set_dkappa(0.0);
+    }
+    const double ddkappa =
+        degenerate ? 0.0
+                   : (planned_path_[i].dkappa() -
+                      planned_path_[i - 1].dkappa()) / delta_s;
+    planned_path_[i].set_ddkappa(std::isfinite(ddkappa) ? ddkappa : 0.0);
   }
 }
 

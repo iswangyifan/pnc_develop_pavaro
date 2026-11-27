@@ -214,7 +214,6 @@ FrontVehicleCollisionAlarmConfig LeadRiskConfig(
   config.min_ego_speed_mps = lead.min_ego_speed_mps;
   config.ttc_sec = lead.warning_ttc_sec;
   config.hard_brake_decel_mps2 = lead.hard_brake_decel_mps2;
-  config.hard_brake_distance_m = lead.hard_brake_distance_m;
   config.imminent_ttc_sec = lead.imminent_ttc_sec;
   config.consecutive_frames = lead.consecutive_frames;
   config.required_decel_use_current_lateral_overlap = false;
@@ -234,6 +233,7 @@ bool PlatoonSafetyTask::Init() { return true; }
 void PlatoonSafetyTask::Reset() {
   consecutive_hit_frames_ = 0;
   confirmation_.Reset();
+  imminent_confirmation_.Reset();
 }
 
 bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
@@ -376,7 +376,7 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
   const auto assessment = AssessFrontVehicleRisk(
       proxy, ego, input, ego_path, config, risk_config, grade_params);
   const bool raw_hit = assessment.hit;
-  const RiskSeverity severity = assessment.severity;
+  RiskSeverity severity = assessment.severity;
   // Keep the normalized lead available to the same response-path collision,
   // braking and stop-hold queries as ordinary processed obstacles.
   auto existing = std::find_if(processed.begin(), processed.end(),
@@ -398,9 +398,19 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
       classified_alarm::RequiredFrames(platoon_config.consecutive_frames);
   confirmation_.BeginFrame(frame->timestamp_sec(),
                            config.risk.confirmation_max_gap_sec);
+  imminent_confirmation_.BeginFrame(frame->timestamp_sec(),
+                                    config.risk.confirmation_max_gap_sec);
   const bool platoon_alarm_active =
       raw_hit && confirmation_.Observe(proxy.id, required_frames);
+  if (raw_hit && severity >= RiskSeverity::IMMINENT &&
+      !imminent_confirmation_.Observe(proxy.id, required_frames)) {
+    AINFO << "platoon lead imminent pending id=" << proxy.id
+          << " consecutive=" << imminent_confirmation_.Count(proxy.id) << "/"
+          << required_frames;
+    severity = RiskSeverity::WARNING;
+  }
   confirmation_.EndFrame();
+  imminent_confirmation_.EndFrame();
   consecutive_hit_frames_ = confirmation_.Count(proxy.id);
 
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
@@ -432,13 +442,17 @@ bool PlatoonSafetyTask::Execute(Frame* frame, GuardianOutput* output) {
                                ? proxy.collision_info.ttc_sec
                                : std::numeric_limits<double>::infinity();
       collision->time_to_overlap_sec = collision->ttc_sec;
-      collision->longitudinal_distance_m = gap_m;
       classified_alarm::StampForwardCollisionGrade(
           collision, proxy, ego, ego_front_offset_m, grade_params);
       collision->center_distance_m =
           lead->has_position()
               ? std::hypot(lead->position().x(), lead->position().y())
               : std::fabs(gap_m);
+      classified_alarm::ApplyObstacleCollisionExtraFields(
+          classified_alarm::MakeCollisionExtra(
+              assessment.gate, &proxy, gap_m, false, false,
+              assessment.has_grade_arms ? &assessment.grade_arms : nullptr),
+          collision);
     }
     frame->mutable_safety_codriver_model()->risk_ledger.AddEvidence(evidence);
   }

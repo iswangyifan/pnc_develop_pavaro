@@ -71,6 +71,10 @@ void LimitCandidateAction(const Frame& frame, GuardianOutput* output) {
 // release_jerk_mps3. Stronger demand passes through unchanged.
 void ApplyBrakeReleaseSlew(const Frame& frame, SafetyInternal* internal,
                            GuardianOutput* output) {
+  if (frame.safety_codriver_model().action_workspace.selected_trajectory()
+          .rear_collision_vetoed_brake) {
+    return;
+  }
   const auto& lon_brake = internal->config().lon_brake;
   auto& last = internal->published_brake;
   const double demand =
@@ -267,7 +271,7 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
   if (selected == nullptr || !selected->valid) {
     lateral_tracker_.Reset();
     ClearFollowedEscapePath(injector_->internal().get());
-    if (test_mode && selected != nullptr) {
+    if (selected != nullptr && (test_mode || selected->rear_collision_vetoed_brake)) {
       output->reason = selected->reason;
     }
     if (release_slew) {

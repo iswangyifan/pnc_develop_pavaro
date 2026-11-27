@@ -174,7 +174,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.wrong_way_vehicle;
     allow_non_primary_imminent_control =
-        root.classified_risk.allow_non_primary_imminent_control;
+        root.risk.allow_non_primary_imminent_control;
     ego_front_offset_m = root.ego_geometry.ego_front_offset_m;
     ego_half_width_m = root.ego_geometry.ego_half_width_m;
     safety_dist_speed_kph = &root.lon_brake.safety_dist_speed_kph;
@@ -224,6 +224,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   classified_alarm::ConfigureForwardGrade(root_config, &grade_params);
   bool raw_hit = false;
   const WorldModelObstacle* hit_obstacle = nullptr;
+  const char* best_gate = nullptr;
   uint32_t hit_id = 0;
   std::size_t vehicle_n = 0;
   std::size_t nearby_n = 0;
@@ -316,6 +317,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                            severity, obstacle, best_severity, hit_obstacle)) {
         hit_obstacle = &obstacle;
         best_severity = severity;
+        best_gate = gate;
         hit_id = obstacle.id;
       }
     }
@@ -336,6 +338,7 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
                 contact == CollisionContactRegion::FRONT_RIGHT
             ? RiskDirection::FRONT
             : classified_alarm::DirectionFromRegion(*hit_obstacle);
+    const double gap = FrontHardBrakeGapM(*hit_obstacle, ego_front_offset_m);
     classified_alarm::AppendClassifiedEvidenceWithSeverity(
         &frame->mutable_safety_codriver_model()->risk_ledger,
         RiskType::WRONG_WAY, severity, "wrong_way",
@@ -343,7 +346,8 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
         classified_alarm::OptionalRequiredEgoDecel(
             *hit_obstacle, ego, ego_front_offset_m, &grade_params),
         ego_front_offset_m, &grade_params,
-        allow_non_primary_imminent_control);
+        allow_non_primary_imminent_control,
+        classified_alarm::MakeCollisionExtra(best_gate, hit_obstacle, gap));
   }
 
   {

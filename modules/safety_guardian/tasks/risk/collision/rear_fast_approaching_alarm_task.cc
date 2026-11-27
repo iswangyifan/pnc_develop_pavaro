@@ -37,6 +37,8 @@ struct RearFastPick {
   RiskSeverity severity = RiskSeverity::NONE;
   const WorldModelObstacle* obstacle = nullptr;
   uint32_t id = 0;
+  const char* gate = nullptr;
+  double gap_m = 1.0e9;
 };
 
 const char* ObstacleTypeName(WorldModelObstacle::ObstacleType type) {
@@ -185,7 +187,8 @@ std::string BuildRearFastStatus(bool active, RiskSeverity severity,
 void EmitRearFastOutput(Frame* frame, bool active, RiskSeverity severity,
                         bool deviation_left, bool hmi_lamp_left,
                         const WorldModelObstacle* hit_obstacle,
-                        bool allow_non_primary_imminent_control) {
+                        bool allow_non_primary_imminent_control,
+                        const char* gate, double gap_m) {
   auto* alarms = &frame->mutable_safety_codriver_model()->alarms;
   alarms->rear_fast_approach_veh_warn.active = active;
   if (!active) {
@@ -205,7 +208,8 @@ void EmitRearFastOutput(Frame* frame, bool active, RiskSeverity severity,
       RiskDirection::REAR, deviation_left /*forbid_left*/,
       !deviation_left /*forbid_right*/, true /*allow_brake*/, hit_obstacle,
       std::nullopt, 1.0e9, 1.0e9, 0.0, nullptr, ObstacleNearDebugFields{},
-      allow_non_primary_imminent_control);
+      allow_non_primary_imminent_control,
+      classified_alarm::MakeCollisionExtra(gate, hit_obstacle, gap_m));
 }
 
 }  // namespace
@@ -271,7 +275,7 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
     const auto& root = injector_->internal()->config();
     config = root.classified_risk.rear_fast_approaching;
     allow_non_primary_imminent_control =
-        root.classified_risk.allow_non_primary_imminent_control;
+        root.risk.allow_non_primary_imminent_control;
     ego_geometry = root.ego_geometry;
     lane_deviation = root.lane_deviation;
     risk_config = root.risk;
@@ -386,6 +390,8 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
         best.obstacle = &obstacle;
         best.severity = severity;
         best.id = obstacle.id;
+        best.gate = gate;
+        best.gap_m = gap_m;
       }
     }
   }
@@ -403,7 +409,8 @@ bool RearFastApproachingAlarmTask::Execute(Frame* frame,
   const RiskSeverity severity = active ? best.severity : RiskSeverity::NONE;
 
   EmitRearFastOutput(frame, active, severity, deviation_left, hmi_lamp_left,
-                     hit_obstacle, allow_non_primary_imminent_control);
+                     hit_obstacle, allow_non_primary_imminent_control,
+                     best.gate, best.gap_m);
 
   classified_alarm::LogClassifiedStatus(
       active,

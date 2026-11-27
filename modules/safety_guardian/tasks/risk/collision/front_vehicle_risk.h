@@ -6,6 +6,7 @@
 #define SAFETY_GUARDIAN_TASKS_RISK_COLLISION_FRONT_VEHICLE_RISK_H_
 
 #include <cmath>
+#include <limits>
 #include <optional>
 #include <vector>
 
@@ -38,7 +39,29 @@ struct FrontVehicleRiskAssessment {
   // Unclamped a_req from grading. Evidence copies this instead of recomputing.
   std::optional<double> req_decel_mps2;
   const char* gate = "fail_gates";
+  // Set only after a hit is graded. All three false keeps WARNING.
+  bool has_grade_arms = false;
+  classified_alarm::ForwardGradeArms grade_arms;
 };
+
+// Finite gap limit when the target's longitudinal speed exceeds ego by more
+// than corridor_ds_opening_speed_mps. Infinity keeps the d_s compare.
+inline double CorridorDsOpeningGapLimitM(
+    const WorldModelObstacle& obstacle, const EgoState& ego,
+    const FrontVehicleCollisionAlarmConfig& config) {
+  if (!(config.corridor_ds_opening_speed_mps > 0.0) ||
+      !(config.corridor_ds_opening_gap_m >= 0.0) || !ego.valid ||
+      !std::isfinite(ego.speed_mps)) {
+    return std::numeric_limits<double>::infinity();
+  }
+  const double target_speed =
+      ObstacleLongitudinalSpeedMps(obstacle, ego.loc_heading);
+  if (!std::isfinite(target_speed) ||
+      target_speed - ego.speed_mps <= config.corridor_ds_opening_speed_mps) {
+    return std::numeric_limits<double>::infinity();
+  }
+  return config.corridor_ds_opening_gap_m;
+}
 
 inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
     const WorldModelObstacle& obstacle, const EgoState& ego,
@@ -78,13 +101,14 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
   result.collision_ttc_ok = obstacle.collision_info.has_collision &&
                             std::isfinite(ttc) && ttc >= 0.0 && ttc < 1.0e8 &&
                             ttc < config.ttc_sec;
-  // Near-distance brake entry: gap < d_s only counts inside the driving
-  // corridor (same product intent as the removed fixed 2 m corridor near).
+  // Near-distance brake entry inside the driving corridor. A target pulling
+  // away faster than corridor_ds_opening_speed_mps uses the fixed opening gap
+  // instead of d_s. Grade still uses the table.
   result.corridor_ds =
       result.in_corridor &&
       classified_alarm::BumperGapInsideSafetyDist(
           obstacle, ego, root.ego_geometry.ego_front_offset_m, grade,
-          root.risk.imminent_safety_distance_ratio);
+          CorridorDsOpeningGapLimitM(obstacle, ego, config));
   const bool independent_decel = classified_alarm::HasIndependentForwardDecelRisk(
       obstacle, ego, root.ego_geometry.ego_front_offset_m, grade);
   if (!result.in_corridor && !result.in_crossing) {
@@ -160,11 +184,13 @@ inline FrontVehicleRiskAssessment AssessFrontVehicleRisk(
   }
   if (result.hit) {
     const auto severity_grade = classified_alarm::WithPastLeadDecelThreshold(
-        grade, obstacle, ego, input, ego_path, root.ego_region_map);
+        grade, obstacle, ego, input, ego_path, root.ego_region_map,
+        config.past_lead_decel_mps2);
     double graded_req = 0.0;
     result.severity = classified_alarm::GradeTtcAndDecelProximity(
         obstacle, ego, root.ego_geometry.ego_front_offset_m, severity_grade,
-        false, &graded_req);
+        false, &graded_req, &result.grade_arms);
+    result.has_grade_arms = true;
     if (graded_req > 0.0) result.req_decel_mps2 = graded_req;
   }
   return result;

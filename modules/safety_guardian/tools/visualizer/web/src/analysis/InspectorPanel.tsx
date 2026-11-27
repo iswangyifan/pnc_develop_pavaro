@@ -401,27 +401,18 @@ function detailKindFields(details: RiskDetailsDebug | null | undefined): Evidenc
   }
   const kind = String(details.kind ?? "");
   if (kind === "ObstacleCollisionDetails") {
-    return [
+    // Hide target_id / longitudinal_distance_m / center_distance_m /
+    // time_to_overlap_sec from the Evidence panel (still in JSONL if written).
+    const fields: EvidenceFieldEntry[] = [
       { label: "obstacle_id", value: formatText(details.obstacle_id?.toString()) },
-      { label: "target_id", value: formatText(details.target_id) },
+      { label: "gate", value: formatText(details.gate) },
       { label: "obstacle_type", value: formatText(details.obstacle_type?.toString()) },
       { label: "direction", value: formatText(details.direction) },
       { label: "ttc_sec", value: formatEvidenceMetric(details.ttc_sec, 3, "s") },
-      {
-        label: "time_to_overlap_sec",
-        value: formatEvidenceMetric(details.time_to_overlap_sec, 3, "s"),
-      },
-      {
-        label: "longitudinal_distance_m",
-        value: formatEvidenceMetric(details.longitudinal_distance_m, 3, "m"),
-      },
+      { label: "gap_m", value: formatEvidenceMetric(details.gap_m, 3, "m") },
       {
         label: "lateral_distance_m",
         value: formatEvidenceMetric(details.lateral_distance_m, 3, "m"),
-      },
-      {
-        label: "center_distance_m",
-        value: formatEvidenceMetric(details.center_distance_m, 3, "m"),
       },
       {
         label: "d_rss_m",
@@ -442,6 +433,29 @@ function detailKindFields(details: RiskDetailsDebug | null | undefined): Evidenc
         ),
       },
     ];
+    if (details.ttc_hit != null || details.gap_hit != null || details.decel_hit != null) {
+      fields.splice(
+        2,
+        0,
+        { label: "ttc_hit", value: formatBoolean(details.ttc_hit) },
+        { label: "gap_hit", value: formatBoolean(details.gap_hit) },
+        { label: "decel_hit", value: formatBoolean(details.decel_hit) },
+      );
+    }
+    if (details.contact != null && String(details.contact).length > 0) {
+      const contactAt = fields.findIndex((field) => field.label === "obstacle_type");
+      fields.splice(contactAt < 0 ? 2 : contactAt, 0, {
+        label: "contact",
+        value: formatText(details.contact),
+      });
+    }
+    if (details.opening_exempt != null) {
+      fields.push({
+        label: "opening_exempt",
+        value: formatBoolean(details.opening_exempt),
+      });
+    }
+    return fields;
   }
   if (kind === "ObstacleNearDetails") {
     const fields: EvidenceFieldEntry[] = [
@@ -667,9 +681,15 @@ function EvidenceItem({
             ? "R"
             : null
       : null;
-  const nearGate =
-    details?.kind === "ObstacleNearDetails" && details.gate
+  const evidenceGate =
+    details?.gate != null && String(details.gate).length > 0
       ? String(details.gate)
+      : null;
+  const gradeArms =
+    details?.ttc_hit != null || details?.gap_hit != null || details?.decel_hit != null
+      ? `ttc_hit=${details?.ttc_hit === true ? "Y" : "N"} gap_hit=${
+          details?.gap_hit === true ? "Y" : "N"
+        } decel_hit=${details?.decel_hit === true ? "Y" : "N"}`
       : null;
 
   return (
@@ -685,7 +705,8 @@ function EvidenceItem({
           <span className="evidence-head-type">{evidenceType(evidence)}</span>
           <span className="evidence-head-meta">
             {formatText(targetId || evidence.evidence_key)}
-            {nearGate ? ` · ${nearGate}` : ""}
+            {evidenceGate ? ` · ${evidenceGate}` : ""}
+            {gradeArms ? ` · ${gradeArms}` : ""}
             {nearSide ? ` · ${nearSide}` : ""} · {metric.label}{" "}
             {formatEvidenceMetric(metric.value, 2, metric.unit)} · TTC{" "}
             {formatEvidenceMetric(collisionTimeSec, 2, "s")}
