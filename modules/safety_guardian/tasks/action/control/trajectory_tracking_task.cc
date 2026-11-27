@@ -43,17 +43,39 @@ void ClearCandidateAction(GuardianOutput* output) {
   output->steering_rate = 0.0;
 }
 
-void LimitCandidateAction(const Frame& frame, GuardianOutput* output) {
+void LimitCandidateAction(const Frame& frame, GuardianOutput* output,
+                          const SafetyGuardianConfig* config = nullptr) {
   output->emergency_brake_required = output->decelerate_isvalid;
   output->emergency_steering_required = output->steering_isvalid;
 
   const auto& limits = frame.ego_model().CapabilityLimits();
   if (!limits.valid) {
+    // Losing capability cannot preserve a previously extended command. Keep
+    // legacy invalid-capability behavior for ordinary commands unchanged.
+    if (output->decelerate_isvalid && frame.safety_codriver_model()
+            .action_workspace.selected_trajectory().strong_brake.allowed) {
+      output->decelerate = std::max(output->decelerate, -5.0);
+    }
     return;
   }
   if (output->decelerate_isvalid) {
+    double lower = limits.min_allowed_decelerate_mps2;
+    const auto& selected = frame.safety_codriver_model()
+                               .action_workspace.selected_trajectory();
+    const auto& strong = selected.strong_brake;
+    if (config && config->lon_brake.strong_brake.enabled && selected.valid &&
+        selected.type == ResponseTrajectoryType::BRAKE && !output->steering_isvalid &&
+        strong.allowed && strong.rear_checked && strong.rear_valid &&
+        !strong.rear_collision && strong.frame_sequence_num == frame.sequence_num() &&
+        strong.frame_time_sec == frame.timestamp_sec() &&
+        strong.target_id == selected.target_id &&
+        std::isfinite(strong.allowed_decel_mps2) &&
+        selected.deceleration_mps2 == strong.allowed_decel_mps2) {
+      lower = std::min(lower, -std::min({5.5, strong.allowed_decel_mps2,
+                                      config->lon_brake.strong_brake.max_decel_mps2}));
+    }
     output->decelerate =
-        Clamp(output->decelerate, limits.min_allowed_decelerate_mps2,
+        Clamp(output->decelerate, lower,
               limits.max_allowed_decelerate_mps2);
   }
   if (output->steering_isvalid) {
@@ -354,7 +376,7 @@ bool TrajectoryTrackingTask::Execute(Frame* frame, GuardianOutput* output) {
   if (release_slew) {
     ApplyBrakeReleaseSlew(*frame, injector_->internal().get(), output);
   }
-  LimitCandidateAction(*frame, output);
+  LimitCandidateAction(*frame, output, &config);
   return true;
 }
 

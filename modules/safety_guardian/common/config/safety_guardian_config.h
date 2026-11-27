@@ -12,6 +12,7 @@
 #include "common/permission/control_permission.h"
 #include "common/risk/risk_common.h"
 #include "common/world/native_speed_kalman.h"
+#include "common/world/frenet_lateral_decay.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -242,6 +243,7 @@ struct PredictionObstacleProcessingConfig {
   double frenet_fit_max_heading_diff_deg = 40.0;
   double frenet_fit_heading_resume_deg = 15.0;
   double frenet_fit_heading_resume_hold_sec = 1.4;
+  FrenetLateralDecayOptions frenet_lateral_decay{true};
   // History heading regression gives the target yaw rate. A moving target
   // angled to the ego path by >= yaw_rate_min_relative_heading_deg with a
   // confident |yaw rate| >= yaw_rate_min_abs_degps replaces the straight-line
@@ -1178,16 +1180,29 @@ struct PlatoonSafetyConfig {
 // Intelligent lon brake and classified S-DECEL share this stop residual.
 // Piecewise-linear clamp on relative speed (km/h). Ledger d_rss still uses
 // the hardcoded RssSafeDistanceBufferM table.
+struct StrongBrakeConfig {
+  bool enabled = false;
+  double max_decel_mps2 = 5.5;  // Positive magnitude, not a global capability.
+  double min_overlap_m = 0.5;  // Unbuffered width, strict greater-than.
+  double curvature_lookahead_m = 30.0;  // Maximum; shortened to candidate stopping distance.
+  double min_average_radius_m = 1000.0;  // Strict greater-than for all 3 paths.
+  double rear_horizon_sec = 4.0;
+};
+
 struct LonBrakeConfig {
+  StrongBrakeConfig strong_brake;
   std::vector<double> safety_dist_speed_kph = {0.0, 10.0, 20.0, 40.0, 60.0,
                                                80.0};
   std::vector<double> safety_dist_m = {2.0, 2.0, 2.0, 2.0, 3.5, 3.5};
   // Multiplies a_req after a_kin - a_lead. Compensates actuator lag.
   // <=0 or non-finite treated as 1.0 in ComputeLonBrakeKinematics.
   double decel_gain = 1.2;
-  // Reaction delay in s_brake = gap - d_s - response_time * v_rel.
+  // Reaction delay; current ego acceleration updates distance and end speed.
   // <0 or non-finite falls back to 0.4 in ComputeLonBrakeKinematics.
   double response_time_sec = 0.4;
+  // Positive maximum existing braking credited during response (not output).
+  // Positive measured acceleration is treated as zero in this demand model.
+  double response_decel_credit_cap_mps2 = 4.0;
   // Positive command floor once the current bumper gap is inside d_s(v_ego).
   // Applies to forward braking and stop hold, subject to ego capability.
   double inside_safety_dist_min_decel_mps2 = 3.0;

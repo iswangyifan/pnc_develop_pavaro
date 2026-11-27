@@ -9,7 +9,7 @@
 | 代码 | `modules/safety_guardian/tasks/builders/`、`tasks/stages/context_build_task.cc` |
 | 下游 | [Risk](./设计文档-SafetyGuardian-Risk.md) → [Action](../../modules/safety_guardian/tasks/action/README.md) |
 | 事实基线 | 2026-10-14 |
-| 最近修订 | 2026-11-26：L4-47342 异常尺寸过滤与轮廓采样预算 |
+| 最近修订 | 2026-11-27：Frenet 衰减增加当前车身纵向位置门 |
 
 代码里没有名为 contest 的模块。整机顺序是 **Context → Risk → Active**；本文写 Context。
 
@@ -149,6 +149,16 @@ x86 得到负数而跳过循环，ARM64 编译指令则可饱和到最大正整�
 无效目标保留原始观测，不进入 processed，并写 WARNING 与
 `PREDICTION_OBSTACLE_HEADING_INVALID`（ID、原值、单位 rad）。不能在通用
 归一化函数中直接拒绝所有超出 `[-π, π]` 的输入（合法角度差也会超出此范围）。
+
+**同向近并行外推衰减（L4-47189，实验）**：`history_frenet` 已成立后，
+先要求当前目标前保位于自车尾部到前保之间（含边界，非扩展拟合 ROI）；
+挂车几何启用且已挂车时取挂车尾部，否则取牵引车尾部。前保取朝向旋转后的
+前边缘最大 x 端点。不满足时保持原预测和碰撞检测。满足后仅按拟合运动夹角
+决定权重：≤5°完整、5°～10°平滑降为零、≥10°不衰减。
+保持前1 s后减弱远期横向趋势；不额外检查点数、三段趋势或横向速度。
+关闭开关恢复原分支，仍按原始速率沿 XY 弧长推进，不修改风险门限和
+制动力度。权重、跳过原因进调试日志；真实切入/横穿整包回归待完成。
+完整配置与限制见 [frenet_fit_shadow.md](../../modules/safety_guardian/docs/frenet_fit_shadow.md)。
 
 ### 2.6 `OccProcessTask` — OCC 可被碰撞与 freespace 使用
 

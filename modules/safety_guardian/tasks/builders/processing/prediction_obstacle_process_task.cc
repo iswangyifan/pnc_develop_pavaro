@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/geometry/collision_rear_filter.h"
 #include "common/geometry/geometry2d.h"
 #include "common/input/hnp_status.h"
 #include "common/input/measurement_alignment.h"
@@ -914,7 +915,11 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
                   .frenet_fit_heading_resume_deg * M_PI / 180.0,
               config->prediction_obstacle_processing
                   .frenet_fit_heading_resume_hold_sec,
-              history_max_age_sec);
+              history_max_age_sec,
+              config->prediction_obstacle_processing.frenet_lateral_decay,
+              collision_rear_filter::ActiveRearLongitudinalX(
+                  jointed, trailer, config->ego_geometry.ego_rear_offset_m),
+              config->ego_geometry.ego_front_offset_m);
         }
         // Both history branches use endpoint displacement over the history
         // span. Keep SL/history diagnostics, but do not amplify

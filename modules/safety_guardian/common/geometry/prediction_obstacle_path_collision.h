@@ -113,14 +113,16 @@ PredictionObstaclePathClearance QueryPredictionObstaclePathCollision(
 // may be null when callers only need a yes/no body-overlap result.
 // A body overlap on collision_prediction_trajectories is cancelled when the
 // obstacle's yaw_rate_relief_trajectories are clear; relief never adds a
-// collision or moves its time earlier.
+// collision or moves its time earlier. Strict rear admission passes false for
+// allow_yaw_rate_relief so a primary hit cannot be cancelled.
 PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
     const WorldModelObstacle& obstacle,
     const EgoPredictedTrajectory& predicted_path,
     const EgoGeometryConfig& ego_geometry,
     const PredictionObstacleCollisionConfig& config,
     const TrailerCollisionConfig& trailer_config, bool trailer_jointed,
-    PredictionObstacleCollisionDebug* debug);
+    PredictionObstacleCollisionDebug* debug,
+    bool allow_yaw_rate_relief = true);
 
 // Body overlap within [0, imminent_ttc_sec]. Static -> path query; dynamic ->
 // future trajectory query. Does not mutate obstacle.collision_info. With a
@@ -131,7 +133,8 @@ bool HasImminentPredictionObstacleCollision(
     const std::vector<WorldModelObstacle>& obstacles, bool trailer_jointed,
     const SafetyGuardianConfig& config, double imminent_ttc_sec,
     bool exclude_currently_behind_ego = false,
-    std::vector<PathCollisionTarget>* targets = nullptr);
+    std::vector<PathCollisionTarget>* targets = nullptr,
+    bool allow_yaw_rate_relief = true);
 
 }  // namespace safety_guardian
 }  // namespace deepway

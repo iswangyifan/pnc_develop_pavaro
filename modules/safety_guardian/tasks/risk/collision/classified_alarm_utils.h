@@ -1044,10 +1044,12 @@ inline bool ComputeGradeReqDecel(
     const std::vector<double>* safety_dist_speed_kph = nullptr,
     const std::vector<double>* safety_dist_m = nullptr,
     double decel_gain = 1.0,
-    double response_time_sec = kLonBrakeResponseTimeSec) {
+    double response_time_sec = kLonBrakeResponseTimeSec,
+    double response_decel_credit_cap_mps2 = 4.0) {
   return ComputeForwardRequiredDecelMps2(
       obstacle, ego, ego_front_offset_m, req_decel_mps2,
-      safety_dist_speed_kph, safety_dist_m, decel_gain, response_time_sec);
+      safety_dist_speed_kph, safety_dist_m, decel_gain, response_time_sec,
+      response_decel_credit_cap_mps2);
 }
 
 struct TtcAndDecelProximityParams {
@@ -1059,6 +1061,7 @@ struct TtcAndDecelProximityParams {
   const std::vector<double>* safety_dist_m = nullptr;
   double decel_gain = 1.0;
   double response_time_sec = kLonBrakeResponseTimeSec;
+  double response_decel_credit_cap_mps2 = 4.0;
   // Negative threshold disables the IMMINENT TTC branch. Channel-local
   // (front / VRU / wrong_way / platoon imminent_ttc_sec); no global override.
   double imminent_ttc_sec = 2.5;
@@ -1075,6 +1078,8 @@ struct TtcAndDecelProximityParams {
 
 inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
                                   TtcAndDecelProximityParams* params) {
+  params->response_decel_credit_cap_mps2 =
+      config.lon_brake.response_decel_credit_cap_mps2;
   params->ego_half_width_m = config.ego_geometry.ego_half_width_m;
   params->ego_collision_buffer_m = config.ego_geometry.collision_buffer_m;
   params->obstacle_collision = &config.prediction_obstacle_collision;
@@ -1195,7 +1200,8 @@ inline bool HasIndependentForwardDecelRisk(
   double req = 0.0;
   if (!ComputeGradeReqDecel(obstacle, ego, ego_front_offset_m, &req,
                             params.safety_dist_speed_kph, params.safety_dist_m,
-                            params.decel_gain, params.response_time_sec)) {
+                            params.decel_gain, params.response_time_sec,
+                            params.response_decel_credit_cap_mps2)) {
     return false;
   }
   return req >= params.hard_brake_decel_mps2;
@@ -1251,7 +1257,8 @@ inline RiskSeverity GradeTtcAndDecelProximity(
   double req = 0.0;
   const bool has_req = ComputeGradeReqDecel(
       obstacle, ego, ego_front_offset_m, &req, params.safety_dist_speed_kph,
-      params.safety_dist_m, params.decel_gain, params.response_time_sec);
+      params.safety_dist_m, params.decel_gain, params.response_time_sec,
+      params.response_decel_credit_cap_mps2);
   if (req_decel_mps2 != nullptr && has_req) *req_decel_mps2 = req;
   const bool independent_decel =
       has_req && req_lateral_overlap && req >= params.hard_brake_decel_mps2;
@@ -1911,7 +1918,9 @@ inline std::optional<double> OptionalRequiredEgoDecel(
           grade_params != nullptr ? grade_params->safety_dist_m : nullptr,
           grade_params != nullptr ? grade_params->decel_gain : 1.0,
           grade_params != nullptr ? grade_params->response_time_sec
-                                  : kLonBrakeResponseTimeSec)) {
+                                  : kLonBrakeResponseTimeSec,
+          grade_params != nullptr ? grade_params->response_decel_credit_cap_mps2
+                                  : 4.0)) {
     return std::nullopt;
   }
   return req;
@@ -2140,7 +2149,8 @@ inline void StampForwardCollisionGrade(
   if (!ComputeGradeReqDecel(obstacle, ego, ego_front_offset_m, &req,
                             params.safety_dist_speed_kph,
                             params.safety_dist_m, params.decel_gain,
-                            params.response_time_sec)) {
+                            params.response_time_sec,
+                            params.response_decel_credit_cap_mps2)) {
     return;
   }
   details->req_decel_mps2 = req;
