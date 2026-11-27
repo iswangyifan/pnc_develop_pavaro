@@ -2255,7 +2255,7 @@ void ForwardSimulation::SortObstaclesOnEachLane() {
 }
 
 bool ForwardSimulation::ConfirmBorrowTargetVehicle(
-    const ObstacleInfo** borrow_target) const {
+    Frame* const frame, const ObstacleInfo** borrow_target) const {
   if (borrow_target != nullptr) {
     *borrow_target = nullptr;
   }
@@ -2268,6 +2268,7 @@ bool ForwardSimulation::ConfirmBorrowTargetVehicle(
   double min_front_dist = std::numeric_limits<double>::max();
   bool found = false;
   const ObstacleInfo* nearest = nullptr;
+  const auto lead_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
   for (const auto& kv : obstacle_groups_) {
     for (const auto& obs : kv.second) {
       // 自车与领航车均不作为待 borrow 的目标，直接跳过。
@@ -2295,7 +2296,7 @@ bool ForwardSimulation::ConfirmBorrowTargetVehicle(
         }
         continue;
       }
-      // 横向重叠率（重叠宽度/两者较小车宽）须 >= 40%，避免把邻道车辆
+      // 横向重叠率（重叠宽度/两者较小车宽）须 >= 10%，避免把邻道车辆
       // 误选为待 borrow 目标。
       {
         const double ec = std::cos(ego_box.heading());
@@ -2329,6 +2330,32 @@ bool ForwardSimulation::ConfirmBorrowTargetVehicle(
           continue;
         }
       }
+      if (lead_ref_line == nullptr) {
+        continue;
+      }
+      SLBoundary obs_sl_on_lead;
+      if (lead_ref_line->reference_line().GetSLBoundary(
+              obs.bounding_box, &obs_sl_on_lead)) {
+        const double ego_half_width =
+            pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0;
+        const double lead_corridor_half = ego_half_width + 0.1;
+        const double obs_edge_l =
+            std::fmin(std::fabs(obs_sl_on_lead.start_l()),
+                      std::fabs(obs_sl_on_lead.end_l()));
+        const double obs_overlap_l =
+            std::fmin(obs_sl_on_lead.end_l(), lead_corridor_half) -
+            std::fmax(obs_sl_on_lead.start_l(), -lead_corridor_half);
+        if (obs_edge_l <= lead_corridor_half || obs_overlap_l > 0.0) {
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] ConfirmBorrowTargetVehicle: skip"
+                  << " obs_id=" << obs.obst_id
+                  << " reason=on_lead_ref_line edge_l=" << obs_edge_l
+                  << " overlap_l=" << obs_overlap_l
+                  << " thr=" << lead_corridor_half;
+          }
+          continue;
+        }
+      } else continue;
       // 取沿自车朝向方向前方距离最小者，即离自车前方最近的待 borrow 目标。
       const double front_dist =
           FrontDistanceAlongHeading(ego_box, obs.bounding_box);
@@ -3066,7 +3093,7 @@ bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
   // false。确认到的目标车指针写入成员 borrow_target_，供下方
   // GenerateBorrowTrajectory 直接使用。
   if (borrow_target_ == nullptr) {
-    if (!ConfirmBorrowTargetVehicle(&borrow_target_)) {
+    if (!ConfirmBorrowTargetVehicle(frame, &borrow_target_)) {
       if (FLAGS_enable_eudm_debug_print) {
         AINFO << "[EUDM/ForwardSim] PrepareBorrowTargetAndPath: reject borrow, "
               << "reason=no_borrow_target";
