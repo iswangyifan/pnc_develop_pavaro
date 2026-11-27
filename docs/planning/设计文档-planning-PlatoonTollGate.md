@@ -331,6 +331,8 @@ front_edge_final = stop_point_s - 5.0 = stop_line_s + stop_line_offset
 | ETC | +2.2 | -7.2 | 停止线**后方** 2.2m |
 | 非 ETC | -0.64 | -4.36 | 停止线**前方** 0.64m |
 
+**停车墙前有其他目标**（L4-47429）：停车墙在领航车车身范围内时，速度规划把跟车目标改成停车墙，不跟领航车。自车和停车墙之间有其他目标（社会车、行人、锥桶等任何类型）时，保留该目标、刹停在它后方；这时不向控制下发定点停车距离（保持 -1），控制按轨迹跟踪。控制的定点停车输出也与轨迹跟踪取制动更强者，不会比轨迹要求刹得轻。
+
 ---
 
 ## 5. 补充说明
@@ -417,6 +419,8 @@ ETC 停在 +2.2m 时停止线仍在窗口内（2.2 < 4.7），可持续维持停
 | `Toll gate non-ETC: barrier lowered after release for` | 放行后落杆已连续多久（ADEBUG） |
 | `Toll gate non-ETC: barrier lowered after release, restop` | 放行后落杆持续够久，重新停车位（相对停止线）、车头相对停止线、车速、落杆时长 |
 | `Create stop wall for toll gate` | 停车墙 id、停止线 s、偏移、`stop_distance` |
+| `keep target obstacle before stop wall` | 停车墙前有其他目标，保留它为跟车目标（id、车尾 s、停车墙 s） |
+| `skip stop wall behind target obstacle` | 同上，本帧不下发定点停车距离 |
 | `ETC lane, ego passed stop line` | ETC 越线限速生效 |
 | `need_stop_at_stop_line_` | 停车阶段本帧停车决策 |
 

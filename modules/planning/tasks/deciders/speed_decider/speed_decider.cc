@@ -119,6 +119,7 @@ bool SpeedDecider::Process(
   target_obstacle_ = nullptr;
   has_stop_obstacle_ = false;
   stop_obstacle_ = nullptr;
+  target_before_stop_wall_ = false;
   is_simulation_completed_ = false;
   cross_st_boundaries_.clear();
 
@@ -1035,7 +1036,24 @@ bool SpeedDecider::FindTargetObstacle() {
     if (reference_line_info_->reference_line().GetSLBoundary(
             stop_obstacle_->bounding_box(), &stop_sl_boundary)) {
       double leader_end_s = platoon_leader_sl_boundary.end_s();
-      if (stop_sl_boundary.start_s() <= leader_end_s) {
+      // Any obstacle between ego and the stop wall stays the target; only the
+      // leader itself (or its duplicate track) gives way to the stop wall
+      SLBoundary target_sl_boundary;
+      target_before_stop_wall_ =
+          target_obstacle_ != nullptr && target_obstacle_ != stop_obstacle_ &&
+          target_obstacle_->id() !=
+              LeadVehicle::Instance()->obstacle_ptr()->id() &&
+          reference_line_info_->reference_line().GetSLBoundary(
+              target_obstacle_->bounding_box(), &target_sl_boundary) &&
+          target_sl_boundary.start_s() < stop_sl_boundary.start_s() &&
+          target_sl_boundary.end_s() < platoon_leader_sl_boundary.start_s();
+      if (target_before_stop_wall_) {
+        ADEBUG << "keep target obstacle before stop wall, id="
+               << target_obstacle_->id()
+               << ", target_end_s=" << target_sl_boundary.end_s()
+               << ", stop_start_s=" << stop_sl_boundary.start_s()
+               << ", leader_start_s=" << platoon_leader_sl_boundary.start_s();
+      } else if (stop_sl_boundary.start_s() <= leader_end_s) {
         ADEBUG << "stop obstacle is behind/within leader box, "
                << "stop_start_s=" << stop_sl_boundary.start_s()
                << ", leader_end_s=" << leader_end_s
@@ -1962,6 +1980,11 @@ bool SpeedDecider::OnLaneForwardSimulation(SpeedData* const speed_data) {
         ADEBUG << "[min stop distance] skip path end stop wall, "
                   "stop_obstacle_id: "
                << stop_obstacle_id << ", stop-s_obs: " << stop_s_obs_actural;
+      } else if (target_before_stop_wall_) {
+        // Keep -1 so control tracks the trajectory instead of the wall point
+        ADEBUG << "[min stop distance] skip stop wall behind target obstacle, "
+                  "stop_obstacle_id: "
+               << stop_obstacle_id << ", target id: " << target_obstacle_->id();
       } else {
         reference_line_info_->set_min_stop_distance(stop_s_obs_actural);
         ADEBUG << "[min stop distance]stop-s_obs: " << stop_s_obs_actural;

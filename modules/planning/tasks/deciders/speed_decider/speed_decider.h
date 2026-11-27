@@ -155,6 +155,8 @@ class SpeedDecider : public Task {
   Obstacle* target_obstacle_ = nullptr;
   bool has_stop_obstacle_ = false;
   Obstacle* stop_obstacle_ = nullptr;
+  // A closer obstacle before the stop wall stays the target (L4-47429)
+  bool target_before_stop_wall_ = false;
 
   bool is_simulation_completed_ = false;
 
