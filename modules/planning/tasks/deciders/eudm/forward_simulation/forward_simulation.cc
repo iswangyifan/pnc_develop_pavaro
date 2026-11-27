@@ -1555,14 +1555,14 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
   std::vector<std::string> bad_perception_ids;
 
   // 感知失真后方目标判定（各推演分支写完本步轨迹点后调用）：仅"前车是自车"的后方跟车可命中（gap 后车除外）。
-  // 判碰窗口：默认前 3 步（第 k 步时 ego_trajectory 长度 k+1）；目标与自车航向差<5°放宽到前 5 步。
+  // 判碰窗口：默认前 3 步（第 k 步时 ego_trajectory 长度 k+1）；目标与自车航向差<20°放宽到前 5 步。
   // 轨迹首点(自车首点 x 目标首点)与本步推演点(自车当前 box x 目标当前 box)两组都判碰，任一命中即标记：
   //  a) 该组速度差 obst.v-ego.v>4 且盒体重叠；b) 交叠多边形全部顶点"它头 obs_lon>-1 x 我尾 ego_lon<-1"，
   //    或交叠面积>其车体面积 50% 且全部交叠顶点 ego_lon<0（大面积穿入我后半即失真，不要求头对尾）；
   //  c) 其轨迹首点至少一角在自车首点尾边界之后（来源佐证：来自后方，允许已部分侵入）。
   const auto rear_screen_bad_perception = [&](const ObstacleInfo& oi, bool leading_is_ego) -> bool {
     const bool heading_aligned = std::fabs(pnc::NormalizeAngle(oi.pt.path_point().theta() -
-        ego_now_pt.path_point().theta())) < 5.0 * M_PI / 180.0;
+        ego_now_pt.path_point().theta())) < 20.0 * M_PI / 180.0; 
     if (!leading_is_ego || oi.obst_id == gap_rear_id ||
         scenario->ego_trajectory_size() > (heading_aligned ? 6 : 4)) {
       return false;
