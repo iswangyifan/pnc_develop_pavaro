@@ -449,11 +449,20 @@ int ObstacleDecider::SeedOverlapStep(
 }
 
 bool ObstacleDecider::SeedMovesToward(const std::vector<State>& X_ref,
-                                           const int step, const int dir) {
+                                           const int step, const int dir,
+                                           const ReferenceLine* const lane) {
   const Position n0(-std::sin(X_ref[0](2)), std::cos(X_ref[0](2)));
+  pnc::SLPoint sl0;
+  const bool on_lane =
+      lane != nullptr &&
+      lane->XYToSL(pnc::Vec2d(X_ref[0](0), X_ref[0](1)), &sl0);
   for (int i = 1; i <= step; ++i) {
-    if (dir * n0.dot(X_ref[i].head<2>() - X_ref[0].head<2>()) >
-        kSeedTowardTol) {
+    pnc::SLPoint sl;
+    const double shift =
+        on_lane && lane->XYToSL(pnc::Vec2d(X_ref[i](0), X_ref[i](1)), &sl)
+            ? sl.l() - sl0.l()
+            : n0.dot(X_ref[i].head<2>() - X_ref[0].head<2>());
+    if (dir * shift > kSeedTowardTol) {
       return true;
     }
   }
@@ -717,8 +726,15 @@ ObstacleTreatment ObstacleDecider::DecideTreatment(
   // 上限内留不出余量时守在这一侧，减速退到其后方；侧方静止目标车身不冲突时只
   // 横向避让，不制动。
   const bool side_feasible = out.side > 0 ? left_feasible : right_feasible;
-  const bool faster_clear = !side_feasible && out.faster && !body_conflict &&
-                            !SeedMovesToward(X_ref, worst_idx, -out.side);
+  const auto ego_lane =
+      side_feasible || !out.faster || body_conflict || frame == nullptr ||
+              frame->ego_lane_id().empty()
+          ? nullptr
+          : frame->FindReferenceLineInfoById(frame->ego_lane_id());
+  const bool faster_clear =
+      !side_feasible && out.faster && !body_conflict &&
+      !SeedMovesToward(X_ref, worst_idx, -out.side,
+                       ego_lane ? &ego_lane->reference_line() : nullptr);
   const int pass_step = faster_clear ? PassAheadStep(kin) : -1;
   if (side_feasible) {
     out.action = Action::kPass;

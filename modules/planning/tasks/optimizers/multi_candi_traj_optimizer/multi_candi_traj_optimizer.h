@@ -57,6 +57,12 @@ class MultiCandiTrajOptimizer : public Task {
 
   // 按自车车道方向统计持续向自车横移的车辆，写入 closing_speed_，并行求解前调用
   void UpdateClosingVehicles(Frame* const frame);
+  using LatHistory =
+      std::unordered_map<std::string, std::deque<std::pair<double, double>>>;
+  // Appends (now, l) to key's history carried over from prev into cur, and
+  // returns the l rate over the last ~1 s; NaN if it spans less than 0.5 s
+  static double LatRate(const std::string& key, double now, double l,
+                        LatHistory* prev, LatHistory* cur);
 
   // 按参考线统计持续向其横移的车辆，写入 approaching_speed_，供约束层确认切入；
   // 并行求解前调用。
@@ -200,10 +206,10 @@ class MultiCandiTrajOptimizer : public Task {
 
   // 各车连续向自车横移的帧数，及本帧达标车辆朝自车的横向速度
   std::unordered_map<std::string, int> closing_frames_;
-  // Recent (time, l) on the ego lane per obstacle, for the position-based
-  // closing speed; reset when the ego lane changes
-  std::unordered_map<std::string, std::deque<std::pair<double, double>>>
-      closing_l_hist_;
+  // Recent (time, l) per obstacle, for position-checked lateral speeds:
+  // closing on the ego lane (reset when it changes), approach per reference
+  LatHistory closing_l_hist_;
+  LatHistory approach_l_hist_;
   std::string closing_lane_id_;
   ClosingVehicles closing_speed_;
   // 同上，按参考线量：键是 ConstraintProjection::ApproachKey。
