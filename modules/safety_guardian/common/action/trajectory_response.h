@@ -148,6 +148,7 @@ struct TrajectoryCheckResult {
 };
 
 struct SelectedTrajectory {
+  bool rear_collision_vetoed_brake = false;
   bool valid = false;
   bool collision_avoidable = false;
   bool dynamics_valid = false;

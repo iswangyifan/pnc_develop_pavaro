@@ -448,43 +448,34 @@ void TestSideVruLonDepartingCapsWarning() {
              "negative min_lon_departing_mps disables the veto");
 }
 
-RiskSeverity SideVruImmRearSeverity(double center_x) {
+// coll_ttc < 0 leaves the body collision unset. Heading 0, so the front edge
+// is center_x + length/2. Gap uses 0/5/15/30 kph → 0.30/0.30/0.35/0.50.
+RiskSeverity SideVruRearTierSeverity(double center_x, double gap_m,
+                                     double length_m, double coll_ttc,
+                                     double ego_speed_mps) {
   auto config = MakeConfig();
+  config.classified_risk.side_vru.imminent_ttc_coll_sec = 1.0;
+  config.classified_risk.side_vru.imminent_gap_m = 0.50;
+  config.classified_risk.side_vru.imminent_gap_speed_kph = {0.0, 5.0, 15.0,
+                                                           30.0};
+  config.classified_risk.side_vru.imminent_gap_m_by_speed = {0.30, 0.30, 0.35,
+                                                            0.50};
+  config.classified_risk.side_vru.imminent_ttc_coll_before_tractor_rear_sec =
+      0.8;
   SideVruAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame();
-  SetEgoSpeed(&frame, 5.0);
+  SetEgoSpeed(&frame, ego_speed_mps);
   auto obstacle = MakeVru(593);
-  PlaceLeftHighRisk(&obstacle);
-  obstacle.x = center_x;
-  obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
-      obstacle.width * 0.5 + 0.2;
-  obstacle.y = obstacle.sl_coordinate.SL_l;
-  obstacle.vel_x_rel = 0.0;
-  AddProcessed(&frame, obstacle);
-  if (!RunTimes(&task, &frame, 3)) {
-    return RiskSeverity::NONE;
-  }
-  const auto* evidence = FindClassified(frame, RiskType::SIDE_VRU);
-  if (evidence == nullptr) {
-    return RiskSeverity::NONE;
-  }
-  return evidence->severity;
-}
-
-RiskSeverity SideVruImmRearSeverityWithLength(double center_x,
-                                              double length_m) {
-  auto config = MakeConfig();
-  SideVruAlarmTask task(MakeInjector(config));
-  Frame frame = MakeFrame();
-  SetEgoSpeed(&frame, 5.0);
-  auto obstacle = MakeVru(594);
   PlaceLeftHighRisk(&obstacle);
   obstacle.length = length_m;
   obstacle.x = center_x;
-  obstacle.sl_coordinate.SL_l = config.ego_geometry.ego_half_width_m +
-      obstacle.width * 0.5 + 0.2;
+  obstacle.sl_coordinate.SL_l =
+      config.ego_geometry.ego_half_width_m + obstacle.width * 0.5 + gap_m;
   obstacle.y = obstacle.sl_coordinate.SL_l;
   obstacle.vel_x_rel = 0.0;
+  if (coll_ttc >= 0.0) {
+    SetBodyCollision(&obstacle, CollisionContactRegion::LEFT, coll_ttc);
+  }
   AddProcessed(&frame, obstacle);
   if (!RunTimes(&task, &frame, 3)) {
     return RiskSeverity::NONE;
@@ -499,33 +490,55 @@ RiskSeverity SideVruImmRearSeverityWithLength(double center_x,
 void TestSideVruBehindImmRearCapsWarning() {
   const auto config = MakeConfig();
   const double tractor_rear = -config.ego_geometry.ego_rear_offset_m;
-  // Fully behind tractor rear → behind_imm_rear=true → IMM gap demoted to WARNING.
+  // length 0.6 → front = center + 0.3, still aft of the tractor rear.
   const double behind_x = tractor_rear - 2.0;
-  ExpectTrue(SideVruImmRearSeverity(behind_x) == RiskSeverity::WARNING,
-             "VRU behind IMM tractor rear with tight gap stays WARNING");
-  // Default length 0.6: center at 0 / front → rear already past tractor rear.
-  ExpectTrue(SideVruImmRearSeverity(0.0) == RiskSeverity::IMMINENT,
-             "VRU past IMM tractor rear with tight gap upgrades");
+  // front = center + 0.3 = tractor_rear + 0.05.
+  const double just_past_x = tractor_rear - 0.25;
+  // 5 kph is on the 0.30 m knot and above min_ego_speed.
+  const double low_speed_mps = 5.0 / 3.6;
+  const double speed_30_kph_mps = 30.0 / 3.6;
+  ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.20, /*length_m=*/0.6,
+                                     /*coll_ttc=*/-1.0, low_speed_mps) ==
+                 RiskSeverity::IMMINENT,
+             "VRU behind tractor rear with gap 0.20 at 5 kph is IMM");
   ExpectTrue(
-      SideVruImmRearSeverity(config.ego_geometry.ego_front_offset_m) ==
+      SideVruRearTierSeverity(just_past_x, /*gap_m=*/0.20, /*length_m=*/0.6,
+                              /*coll_ttc=*/-1.0, low_speed_mps) ==
           RiskSeverity::IMMINENT,
-      "VRU near ego front with tight gap still upgrades");
-  // Straddle tractor rear: front already past, rear still aft → IMM.
-  const double length_m = 2.0;
-  const double straddle_x = tractor_rear + 0.3;
+      "VRU past tractor rear with gap 0.20 at 5 kph is IMM");
+  ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.40, /*length_m=*/0.6,
+                                     /*coll_ttc=*/-1.0, low_speed_mps) ==
+                 RiskSeverity::WARNING,
+             "VRU behind tractor rear with gap 0.40 at 5 kph stays WARNING");
   ExpectTrue(
-      SideVruImmRearSeverityWithLength(straddle_x, length_m) ==
-          RiskSeverity::IMMINENT,
-      "VRU front past IMM tractor rear upgrades even if rear is still aft");
-  // Long body: rear still aft of IMM rear, but front already past ego front
-  // → do not suppress IMM.
-  const double ego_front = config.ego_geometry.ego_front_offset_m;
-  const double span_m = (ego_front - tractor_rear) + 1.0;
-  const double past_front_x = 0.5 * (ego_front + tractor_rear);
+      SideVruRearTierSeverity(just_past_x, /*gap_m=*/0.40, /*length_m=*/0.6,
+                              /*coll_ttc=*/-1.0, low_speed_mps) ==
+          RiskSeverity::WARNING,
+      "VRU past tractor rear with gap 0.40 at 5 kph stays WARNING");
+  ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.40, /*length_m=*/0.6,
+                                     /*coll_ttc=*/-1.0, speed_30_kph_mps) ==
+                 RiskSeverity::IMMINENT,
+             "VRU behind tractor rear with gap 0.40 at 30 kph is IMM");
   ExpectTrue(
-      SideVruImmRearSeverityWithLength(past_front_x, span_m) ==
+      SideVruRearTierSeverity(just_past_x, /*gap_m=*/0.40, /*length_m=*/0.6,
+                              /*coll_ttc=*/-1.0, speed_30_kph_mps) ==
           RiskSeverity::IMMINENT,
-      "VRU front past ego front skips behind_imm_rear suppress");
+      "VRU past tractor rear with gap 0.40 at 30 kph is IMM");
+  // Gap above the table so only the collision TTC can upgrade. 5 m/s is
+  // about 18 kph, where the table is between 0.35 and 0.50.
+  ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.60, /*length_m=*/0.6,
+                                     /*coll_ttc=*/0.9, /*ego_speed_mps=*/5.0) ==
+                 RiskSeverity::WARNING,
+             "VRU behind tractor rear with coll TTC 0.9 stays WARNING");
+  ExpectTrue(SideVruRearTierSeverity(behind_x, /*gap_m=*/0.60, /*length_m=*/0.6,
+                                     /*coll_ttc=*/0.7, /*ego_speed_mps=*/5.0) ==
+                 RiskSeverity::IMMINENT,
+             "VRU behind tractor rear with coll TTC 0.7 upgrades");
+  ExpectTrue(
+      SideVruRearTierSeverity(just_past_x, /*gap_m=*/0.60, /*length_m=*/0.6,
+                              /*coll_ttc=*/0.9, /*ego_speed_mps=*/5.0) ==
+          RiskSeverity::IMMINENT,
+      "VRU past tractor rear with coll TTC 0.9 upgrades");
 }
 
 // Cut-out (reuse side_squeeze.cutout_*): lon overlap + ego faster + low lat

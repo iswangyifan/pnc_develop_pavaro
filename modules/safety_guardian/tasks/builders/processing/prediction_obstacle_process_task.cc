@@ -39,6 +39,11 @@ void AddProcessPerfTrace(Frame* frame, const char* name, double duration_ms) {
 }
 
 constexpr double kMinimumObstacleDimensionM = 0.1;
+// Generous physical bound; corrupt dimensions must not reach geometry loops.
+constexpr double kMaximumObstacleDimensionM = 40.0;
+// Accept signed and unsigned single-turn headings, including float rounding.
+// This is an input plausibility gate, not the contract of NormalizeAngle.
+constexpr double kMaximumRawObstacleHeadingRad = 2.0 * M_PI + 1.0e-6;
 constexpr double kDefaultStaticSpeedThresholdMps = 0.2;
 constexpr double kDefaultStaticDisplacementThresholdM = 0.5;
 // Measurement-to-current time alignment gates, as planning
@@ -242,7 +247,8 @@ void LogProcessedObstacle(uint64_t sequence_num, const EgoState& ego,
 }
 
 bool IsValidDimension(double value) {
-  return std::isfinite(value) && value > kMinimumObstacleDimensionM;
+  return std::isfinite(value) && value > kMinimumObstacleDimensionM &&
+         value <= kMaximumObstacleDimensionM;
 }
 
 bool ShouldDropRadarOnly(bool drop_radar_only,
@@ -259,6 +265,12 @@ void AppendInvalidDimensionIssue(const WorldModelObstacle& obstacle,
                                  const char* dimension_name,
                                  double value,
                                  WorldModel* world_model) {
+  if (value > kMaximumObstacleDimensionM) {
+    AWARN << "prediction obstacle invalid dimension id=" << obstacle.id
+          << " " << dimension_name << "=" << value
+          << " accepted_range=(" << kMinimumObstacleDimensionM << ","
+          << kMaximumObstacleDimensionM << "] m";
+  }
   world_model->issues.emplace_back(ModelIssue{
       std::string("PREDICTION_OBSTACLE_") + code_suffix + "_INVALID",
       std::string("prediction obstacle has invalid ") + dimension_name,
@@ -525,6 +537,20 @@ bool PredictionObstacleProcessTask::Execute(Frame* frame,
   world_model->processed_prediction_obstacles.reserve(
       world_model->prediction_obstacles.size());
   for (auto& obstacle : world_model->prediction_obstacles) {
+    // Validate before alignment can normalize corrupt input into a plausible
+    // direction. Retain the original observation for diagnostics.
+    if (!std::isfinite(obstacle.heading) ||
+        std::fabs(obstacle.heading) > kMaximumRawObstacleHeadingRad) {
+      AWARN << "prediction obstacle invalid raw heading id=" << obstacle.id
+            << " heading=" << obstacle.heading << " accepted_range=[-"
+            << kMaximumRawObstacleHeadingRad << ","
+            << kMaximumRawObstacleHeadingRad << "] rad";
+      world_model->issues.emplace_back(ModelIssue{
+          "PREDICTION_OBSTACLE_HEADING_INVALID",
+          "prediction obstacle has invalid raw heading",
+          std::to_string(obstacle.id), "heading", obstacle.heading, "rad", 0.0});
+      continue;
+    }
     if (!obstacle.has_measurement_timestamp) {
       const auto& input = frame->input_snapshot();
       const auto& batch = obstacle.is_virtual

@@ -396,6 +396,13 @@ struct DebugRiskDetails {
   double body_gap_m = 1.0e9;
   bool has_cutout = false;
   bool cutout = false;
+  bool has_opening_exempt = false;
+  bool opening_exempt = false;
+  // Grade arms. Unset when has_grade_arms=false.
+  bool has_grade_arms = false;
+  bool ttc_hit = false;
+  bool gap_hit = false;
+  bool decel_hit = false;
   std::string imm_rear_mode;
   bool lon_departing = false;
   bool has_lon_gap_rate = false;

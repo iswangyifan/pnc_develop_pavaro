@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -36,7 +37,7 @@ class PathBoundFixture : public ::testing::Test {
 
   bool Run(const std::string& line_id = "45") {
     auto info = scene_.Line(line_id);
-    if (info == nullptr) {
+    if (info == nullptr || decider_ == nullptr) {
       return false;
     }
     info->mutable_path_boundary()->clear();
@@ -126,9 +127,16 @@ class PathBoundFixture : public ::testing::Test {
   // Ego s on a replay line. Call after Build().
   double EgoS(const std::string& line_id = "45") {
     auto info = scene_.Line(line_id);
+    if (info == nullptr) {
+      ADD_FAILURE() << "Build the scene before querying ego s: " << line_id;
+      return std::numeric_limits<double>::quiet_NaN();
+    }
     pnc::SLPoint sl;
     const auto& p = info->planning_start_point().path_point();
-    info->reference_line().XYToSL(pnc::Vec2d(p.x(), p.y()), &sl);
+    if (!info->reference_line().XYToSL(pnc::Vec2d(p.x(), p.y()), &sl)) {
+      ADD_FAILURE() << "Failed to project ego onto " << line_id;
+      return std::numeric_limits<double>::quiet_NaN();
+    }
     return sl.s();
   }
 
@@ -149,11 +157,12 @@ class PathBoundFixture : public ::testing::Test {
                  pnc::PerceptionObstacle::Type type,
                  pnc::PerceptionObstacle::SubType sub_type) {
     auto info = scene_.Line(line_id);
+    ASSERT_NE(info, nullptr);
     pnc::SLPoint sl;
     sl.set_s(s);
     sl.set_l(l);
     pnc::Vec2d xy;
-    info->reference_line().SLToXY(sl, &xy);
+    ASSERT_TRUE(info->reference_line().SLToXY(sl, &xy));
     BScene::Obs obs;
     obs.id = id;
     obs.x = xy.x();

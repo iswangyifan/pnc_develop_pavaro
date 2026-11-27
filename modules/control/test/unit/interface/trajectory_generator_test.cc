@@ -79,6 +79,61 @@ TEST_F(TrajectoryGeneratorTest, HybridAStarProducesTrajectory) {
   EXPECT_GT(traj.trajectory_point_size(), 0);
 }
 
+TEST_F(TrajectoryGeneratorTest, CircularAccProducesTrajectory) {
+  gen_.GenerateCircularMotionTrajectoryAcc();
+  auto traj = gen_.Trajectory();
+  EXPECT_GT(traj.trajectory_point_size(), 0);
+}
+
+TEST_F(TrajectoryGeneratorTest, SineWaveAccProducesTrajectory) {
+  gen_.GenerateSineWaveTrajectoryAcc();
+  auto traj = gen_.Trajectory();
+  EXPECT_GT(traj.trajectory_point_size(), 0);
+}
+
+TEST_F(TrajectoryGeneratorTest, DoubleLaneChangeConstSpeedBProducesTrajectory) {
+  gen_.GenerateDoubleLaneChangeTrajectoryConstSpeedB();
+  auto traj = gen_.Trajectory();
+  EXPECT_GT(traj.trajectory_point_size(), 0);
+}
+
+TEST_F(TrajectoryGeneratorTest, DoubleLaneChangeAccProducesTrajectory) {
+  gen_.GenerateDoubleLaneChangeTrajectoryAcc();
+  auto traj = gen_.Trajectory();
+  EXPECT_GT(traj.trajectory_point_size(), 0);
+}
+
+TEST_F(TrajectoryGeneratorTest, StraightAccHasIncreasingSpeed) {
+  gen_.GenerateStraightTrajectoryAcc();
+  auto traj = gen_.Trajectory();
+  ASSERT_GE(traj.trajectory_point_size(), 2);
+  // Acceleration should produce speed variation
+  bool has_variation = false;
+  for (int i = 1; i < traj.trajectory_point_size(); ++i) {
+    if (std::fabs(traj.trajectory_point(i).v() -
+                  traj.trajectory_point(i - 1).v()) > 1e-6) {
+      has_variation = true;
+      break;
+    }
+  }
+  EXPECT_TRUE(has_variation);
+}
+
+TEST_F(TrajectoryGeneratorTest, MultipleGenerationsDontCrash) {
+  gen_.GenerateStraightTrajectoryConstSpeed();
+  gen_.GenerateStraightTrajectoryAcc();
+  gen_.GenerateCircularMotionTrajectoryConstSpeed();
+  gen_.GenerateCircularMotionTrajectoryAcc();
+  gen_.GenerateSineWaveTrajectoryConstSpeed();
+  gen_.GenerateSineWaveTrajectoryAcc();
+  gen_.GenerateDoubleLaneChangeTrajectoryConstSpeed();
+  gen_.GenerateDoubleLaneChangeTrajectoryConstSpeedB();
+  gen_.GenerateDoubleLaneChangeTrajectoryAcc();
+  gen_.GenerateTrajectoryByFiveOrderSplines();
+  gen_.GenerateStraightTrajectoryByHybridAStar();
+  SUCCEED();
+}
+
 }  // namespace test
 }  // namespace control
 }  // namespace deepway

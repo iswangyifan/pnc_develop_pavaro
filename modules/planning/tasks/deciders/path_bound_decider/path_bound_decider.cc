@@ -2405,12 +2405,18 @@ bool PathBoundDecider::SearchPullOverPosition(
     const ReferenceLineInfo& reference_line_info,
     const PathBound& path_bound,
     std::tuple<double, double, double, int>* const pull_over_configuration) const {
+  if (pull_over_configuration == nullptr || path_bound.empty()) {
+    return false;
+  }
   auto* pull_over_status =
       internal_->mutable_planning_status()->mutable_emergency_pull_over_status();
   double pull_over_s = 0.0;
   FindEmergencyPullOverS(reference_line_info, &pull_over_s);
   ADEBUG << "pull_over_s is " << pull_over_s;
-  int idx = -1;
+  if (!std::isfinite(pull_over_s)) {
+    return false;
+  }
+  int idx = 0;
   // 1. Locate the first point after emergency_pull_over s.
   while (idx < static_cast<int>(path_bound.size()) &&
          std::get<0>(path_bound[idx]) < pull_over_s) {
@@ -2432,6 +2438,11 @@ bool PathBoundDecider::SearchPullOverPosition(
       lon_search_coeff * adc_length_ +
       config_.path_bound_decider_config().pull_over_obstacle_buffer();
   const double pull_over_space_width = lat_search_coeff * adc_width_;
+  if (!std::isfinite(pull_over_space_length) ||
+      !std::isfinite(pull_over_space_width) || pull_over_space_length <= 0.0 ||
+      pull_over_space_width <= 0.0) {
+    return false;
+  }
   ADEBUG << "pull_over_space_length is " << pull_over_space_length
          << ", pull_over_space_width is " << pull_over_space_width;
   // 2. Find a window that is close to road-edge.
@@ -2492,7 +2503,6 @@ bool PathBoundDecider::SearchPullOverPosition(
     }
     ADEBUG << "is_feasible_window? " << is_feasible_window;
     if (is_feasible_window) {
-      has_a_feasible_window = true;
       const auto& reference_line = reference_line_info.reference_line();
       // estimate pull over point to have the vehicle keep same safety distance
       // to front and back
@@ -2518,10 +2528,15 @@ bool PathBoundDecider::SearchPullOverPosition(
       int start_idx = idx;
       int end_idx = j;
 
-      auto pull_over_idx = static_cast<size_t>(
+      const double candidate_idx =
           back_clear_to_total_length_ratio * static_cast<double>(end_idx) +
           (1.0 - back_clear_to_total_length_ratio) *
-              static_cast<double>(start_idx));
+              static_cast<double>(start_idx);
+      if (!std::isfinite(candidate_idx) || candidate_idx < start_idx ||
+          candidate_idx >= end_idx || candidate_idx >= path_bound.size()) {
+        return false;
+      }
+      const auto pull_over_idx = static_cast<size_t>(candidate_idx);
       ADEBUG << "start_idx = " << start_idx << ", end_idx = " << end_idx
              << ", pull_over_idx = " << pull_over_idx
              << ", back_clear_to_total_length_ratio = "
@@ -2536,7 +2551,12 @@ bool PathBoundDecider::SearchPullOverPosition(
       pull_over_sl_point.set_l(pull_over_l);
 
       pnc::Vec2d pull_over_xy_point;
-      reference_line.SLToXY(pull_over_sl_point, &pull_over_xy_point);
+      if (!reference_line.SLToXY(pull_over_sl_point, &pull_over_xy_point) ||
+          !std::isfinite(pull_over_xy_point.x()) ||
+          !std::isfinite(pull_over_xy_point.y())) {
+        return false;
+      }
+      has_a_feasible_window = true;
       const double pull_over_x = pull_over_xy_point.x();
       const double pull_over_y = pull_over_xy_point.y();
 
@@ -3200,6 +3220,12 @@ bool PathBoundDecider::GenerateEmergencyPullOverBound(
                 externded_right_obstacle_bound_sections, 
                 origin_obstacles_bound, lane_bound,
                 obstacles_bound, blocking_obstacle_id, is_bound_clear);
+  if (lane_bound->empty() || obstacles_bound->empty()) {
+    AERROR << "Empty emergency pull-over boundary after blocking check."
+           << " lane_size=" << lane_bound->size()
+           << ", obstacle_size=" << obstacles_bound->size();
+    return false;
+  }
   UpdateLaneBoundByObstacleBound(*obstacles_bound, lane_bound);
   return true;
 }

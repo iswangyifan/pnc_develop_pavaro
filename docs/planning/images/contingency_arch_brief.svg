@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 800" width="1600" height="800">
+<defs>
+  <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7b8590"/></marker>
+  <filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#1d2b3a" flood-opacity="0.10"/></filter>
+  <style>
+    text { font-family: "Noto Sans CJK SC", "PingFang SC", "Microsoft YaHei", sans-serif; text-anchor: middle; fill: #1f2933; }
+    .h { font-size: 30px; font-weight: 700; }
+    .s { font-size: 20px; fill: #52606d; }
+    .tag { font-size: 17px; font-weight: 600; }
+    .e { fill: none; stroke: #7b8590; stroke-width: 2.5; }
+    .new { fill: #eaf6f2; stroke: #129a7a; stroke-width: 2.5; }
+    .old { fill: #f3f5f7; stroke: #a3acb6; stroke-width: 2.5; }
+    .sm { font-size: 17px; }
+  </style>
+</defs>
+<rect width="1600" height="800" fill="#ffffff"/>
+
+<!-- edges -->
+<path class="e" d="M300,400 L362,400" marker-end="url(#ah)"/>
+<path class="e" d="M660,400 L752,400" marker-end="url(#ah)"/>
+<path class="e" d="M710,400 L710,147 Q710,135 722,135 L752,135" marker-end="url(#ah)"/>
+<path class="e" d="M710,400 L710,653 Q710,665 722,665 L752,665" marker-end="url(#ah)"/>
+<path class="e" d="M1270,135 L1288,135 Q1300,135 1300,147 L1300,400"/>
+<path class="e" d="M1270,665 L1288,665 Q1300,665 1300,653 L1300,400"/>
+<path class="e" d="M1270,400 L1342,400" marker-end="url(#ah)"/>
+<circle cx="710" cy="400" r="4.5" fill="#7b8590"/>
+<circle cx="1300" cy="400" r="4.5" fill="#7b8590"/>
+
+<!-- 1 trigger -->
+<g filter="url(#sh)"><rect class="old" x="40" y="320" width="260" height="160" rx="18"/></g>
+<text class="h" x="170" y="388">预测可能侵入</text>
+<text class="s" x="170" y="424">预测轨迹侵入自车走廊</text>
+<text class="s" x="170" y="452">前向推演检出潜在碰撞</text>
+
+<!-- 2 responsibility -->
+<g filter="url(#sh)"><polygon class="new" points="392,315 630,315 670,400 630,485 392,485 352,400"/></g>
+<text class="h" x="511" y="385">责任判断</text>
+<text class="s" x="511" y="420">冲突点到达先后判定</text>
+<text class="s" x="511" y="448">对方合理反应可停性校验</text>
+
+<!-- 3a other yields -->
+<g filter="url(#sh)"><rect class="new" x="760" y="65" width="510" height="140" rx="18"/></g>
+<rect x="784" y="87" width="112" height="30" rx="15" fill="#129a7a"/>
+<text class="tag" x="840" y="108" style="fill:#fff">对方应让</text>
+<text class="h" x="1015" y="155">自车正常行驶</text>
+<text class="s" x="1015" y="187">自车享有路权，执行标称轨迹</text>
+
+<!-- 3b defensive planning -->
+<g filter="url(#sh)"><rect class="new" x="760" y="245" width="510" height="310" rx="18"/></g>
+<rect x="784" y="267" width="112" height="30" rx="15" fill="#129a7a"/>
+<text class="tag" x="840" y="288" style="fill:#fff">自车应让</text>
+<text class="h" x="1015" y="335">防御性规划</text>
+<rect x="800" y="352" width="430" height="34" rx="8" fill="#ffffff" stroke="#129a7a" stroke-opacity="0.45" stroke-width="1.5"/>
+<text x="1015" y="375" style="font-size:18px;fill:#0e7a61;font-weight:600">构建 CMPC 问题（标称 + 应急场景）· QP 求解</text>
+<!-- mini illustration: shared segment then fork -->
+<path d="M820,470 L930,470" stroke="#1f2933" stroke-width="6" stroke-linecap="round" fill="none"/>
+<path d="M930,470 C990,470 1020,442 1080,436 L1200,434" stroke="#2f6fd6" stroke-width="5" stroke-linecap="round" fill="none"/>
+<path d="M930,470 C985,472 1010,496 1060,500" stroke="#e07b24" stroke-width="5" stroke-linecap="round" fill="none"/>
+<line x1="1078" y1="482" x2="1078" y2="518" stroke="#d64545" stroke-width="5" stroke-linecap="round"/>
+<circle cx="820" cy="470" r="7" fill="#1f2933"/>
+<text class="sm" x="875" y="455" style="fill:#1f2933;font-weight:600">共享段</text>
+<text class="sm" x="1150" y="422" style="fill:#2f6fd6;font-weight:600">标称分支</text>
+<text class="sm" x="1094" y="507" style="fill:#e07b24;font-weight:600;text-anchor:start">应急分支：线前停车</text>
+<text x="1078" y="474" style="font-size:15px;fill:#d64545;font-weight:600">冲突线</text>
+<text class="s" x="1015" y="540">按侵入概率加权，共享段内轻度预减速</text>
+
+<!-- 3c fallback -->
+<g filter="url(#sh)"><rect class="old" x="760" y="595" width="510" height="140" rx="18"/></g>
+<rect x="784" y="617" width="112" height="30" rx="15" fill="#8a949e"/>
+<text class="tag" x="840" y="638" style="fill:#fff">来不及让</text>
+<text class="h" x="1015" y="685">安全刹车兜底</text>
+<text class="s" x="1015" y="717">不可避撞工况，沿用既有制动策略</text>
+
+<!-- 4 output -->
+<g filter="url(#sh)"><rect class="old" x="1350" y="300" width="210" height="200" rx="18"/></g>
+<text class="h" x="1455" y="362">统一下发</text>
+<line x1="1385" y1="382" x2="1525" y2="382" stroke="#d3d8de" stroke-width="1.5"/>
+<text class="s" x="1455" y="420">轨迹规划</text>
+<text class="s" x="1455" y="456">制动预充压</text>
+
+<!-- legend -->
+<rect x="40" y="750" width="26" height="20" rx="5" class="new" style="stroke-width:2"/>
+<text class="sm" x="78" y="766" style="text-anchor:start;fill:#52606d">本次新增</text>
+<rect x="190" y="750" width="26" height="20" rx="5" class="old" style="stroke-width:2"/>
+<text class="sm" x="228" y="766" style="text-anchor:start;fill:#52606d">原有能力</text>
+</svg>

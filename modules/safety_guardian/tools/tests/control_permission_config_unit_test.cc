@@ -89,8 +89,6 @@ void TestRiskConfirmationConfiguration() {
   const auto config = LoadConfigText(
       "risk.confirmation_max_gap_sec = 0.5\n"
       "risk.min_obstacle_tracking_times_for_upgrade = 3\n"
-      "risk.oncoming_imminent_ttc_sec = 2.0\n"
-      "risk.imminent_safety_distance_ratio = 0.8\n"
       "planning_monitor.road_departure_upgrade_enabled = false\n"
       "planning_monitor.sway_upgrade_enabled = false\n"
       "classified_risk.front_vehicle_collision.imminent_ttc_sec = 2.2\n"
@@ -103,8 +101,6 @@ void TestRiskConfirmationConfiguration() {
       "risk.conf");
   Expect(config.risk.confirmation_max_gap_sec == 0.5 &&
              config.risk.min_obstacle_tracking_times_for_upgrade == 3 &&
-             config.risk.oncoming_imminent_ttc_sec == 2.0 &&
-             config.risk.imminent_safety_distance_ratio == 0.8 &&
              !config.planning_monitor.road_departure_upgrade_enabled &&
              !config.planning_monitor.sway_upgrade_enabled &&
              config.classified_risk.front_vehicle_collision.imminent_ttc_sec == 2.2 &&
@@ -121,8 +117,6 @@ void TestRiskConfirmationConfiguration() {
                            "risk.min_obstacle_tracking_times_for_upgrade = 2.5\n",
                            "risk.min_obstacle_tracking_times_for_upgrade = nan\n",
                            "risk.min_obstacle_tracking_times_for_upgrade = inf\n",
-                           "risk.imminent_safety_distance_ratio = 0\n",
-                           "risk.oncoming_imminent_ttc_sec = -1\n",
                            "classified_risk.front_vehicle_collision.hard_brake_decel_mps2 = 0\n",
                            "classified_risk.front_vru_collision.hard_brake_decel_mps2 = 0\n",
                            "platoon.hard_brake_decel_mps2 = 0\n",
@@ -401,30 +395,40 @@ void TestVirtualBoundaryExtensionConfiguration() {
 void TestPastLeadDecelConfiguration() {
   const auto defaults = LoadConfigText("", "past_lead_default.conf");
   Expect(defaults.ego_region_map.front_driving_clamp_to_lead &&
-             defaults.ego_region_map.front_driving_past_lead_decel_mps2 == 4.0,
+             defaults.classified_risk.front_vehicle_collision
+                     .past_lead_decel_mps2 == 4.0 &&
+             defaults.classified_risk.front_vru_collision
+                     .past_lead_decel_mps2 == 4.0,
          "past-lead threshold defaults to four with legacy clamp enabled");
   const auto config = LoadConfigText(
       "ego_region_map.front_driving_clamp_to_lead = false\n"
-      "ego_region_map.front_driving_past_lead_decel_mps2 = 4.5\n",
+      "classified_risk.front_vehicle_collision.past_lead_decel_mps2 = 4.5\n"
+      "classified_risk.front_vru_collision.past_lead_decel_mps2 = 4.6\n",
       "past_lead.conf");
   Expect(!config.ego_region_map.front_driving_clamp_to_lead &&
-             config.ego_region_map.front_driving_past_lead_decel_mps2 == 4.5,
+             config.classified_risk.front_vehicle_collision
+                     .past_lead_decel_mps2 == 4.5 &&
+             config.classified_risk.front_vru_collision.past_lead_decel_mps2 ==
+                 4.6,
          "past-lead required-decel upgrade threshold is configurable");
   const std::string path = "/tmp/sg_invalid_past_lead.conf";
-  for (const char* value : {"0", "-1", "nan", "inf"}) {
-    {
-      std::ofstream out(path);
-      out << "ego_region_map.front_driving_past_lead_decel_mps2 = " << value
-          << '\n';
+  for (const char* key :
+       {"classified_risk.front_vehicle_collision.past_lead_decel_mps2",
+        "classified_risk.front_vru_collision.past_lead_decel_mps2"}) {
+    for (const char* value : {"0", "-1", "nan", "inf"}) {
+      {
+        std::ofstream out(path);
+        out << key << " = " << value << '\n';
+      }
+      SafetyGuardianConfig invalid;
+      std::string error;
+      Expect(!LoadSafetyGuardianConfig(path, &invalid, &error) && !error.empty(),
+             "invalid past-lead threshold is rejected");
     }
-    SafetyGuardianConfig invalid;
-    std::string error;
-    Expect(!LoadSafetyGuardianConfig(path, &invalid, &error) && !error.empty(),
-           "invalid past-lead threshold is rejected");
   }
   std::remove(path.c_str());
   SafetyGuardianConfig invalid;
-  invalid.ego_region_map.front_driving_past_lead_decel_mps2 = 0.0;
+  invalid.classified_risk.front_vehicle_collision.past_lead_decel_mps2 = 0.0;
   std::string error;
   Expect(!LoadSafetyGuardianConfig("", &invalid, &error) && !error.empty(),
          "in-memory config validation rejects invalid past-lead threshold");

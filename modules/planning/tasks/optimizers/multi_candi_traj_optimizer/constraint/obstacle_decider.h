@@ -118,10 +118,11 @@ class ObstacleDecider {
                    const ConstraintObstacle& obs,
                    const ObsKinematics& kin) const;
 
-  // 种子在第 step 步前相对起点航向往 dir 侧（1 左 / -1 右）横移超过
-  // kSeedTowardTol，按自车系而非道路量。
+  // 种子在第 step 步前往 dir 侧（1 左 / -1 右）横移超过 kSeedTowardTol。
+  // Measured as l change on the ego lane so a seed following a curve does not
+  // count (L4-47472); without an ego lane, along the start heading normal.
   static bool SeedMovesToward(const std::vector<State>& X_ref, int step,
-                              int dir);
+                              int dir, const ReferenceLine* lane);
 
   // 是否横穿参考线：运动中、原始预测进入参考线半车宽以内且与切向夹角足够大；
   // 是则返回进入的那一步，否则 -1。
@@ -160,8 +161,9 @@ class ObstacleDecider {
       const ConstraintObstacle& obs, const std::vector<State>& X_ref,
       const ObsKinematics& kin, const SLBoundary& obs_sl, int step) const;
 
-  // 正被超的慢车：比自车慢、没往自车或参考线靠、当前横向净距不小于最低净距
-  // （上一帧已判则门槛降一档）。余量让不开时守住横向位置超过去，不退到其后方。
+  // 并排超车：速度差不小于 kSlowOvertakeMinDv（自车超慢车，或 5 s 内超不完的
+  // 快车超自车）、没往自车或参考线靠、当前横向净距不小于最低净距（上一帧已守位
+  // 或快车先行则门槛降一档）。余量让不开时守住横向位置，不退到其后方。
   bool IsSlowOvertake(const ConstraintObstacle& obs, const ObsKinematics& kin,
                       int entry_step) const;
 

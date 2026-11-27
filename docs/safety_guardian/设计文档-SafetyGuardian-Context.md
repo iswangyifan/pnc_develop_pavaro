@@ -9,6 +9,7 @@
 | 代码 | `modules/safety_guardian/tasks/builders/`、`tasks/stages/context_build_task.cc` |
 | 下游 | [Risk](./设计文档-SafetyGuardian-Risk.md) → [Action](../../modules/safety_guardian/tasks/action/README.md) |
 | 事实基线 | 2026-10-14 |
+| 最近修订 | 2026-11-26：L4-47342 异常尺寸过滤与轮廓采样预算 |
 
 代码里没有名为 contest 的模块。整机顺序是 **Context → Risk → Active**；本文写 Context。
 
@@ -113,7 +114,7 @@ SearchSpace / 预测碰撞主扫掠吃 `ego_predicted_trajectory`；碰撞 Task 
 
 从原始 Prediction 生成 `processed_prediction_obstacles`：
 
-1. 丢掉长或宽非法（写 `WorldModel.issues`）
+1. 长、宽必须有限且在 `(0.1, 40] m` 内；不合法的目标不进 processed，保留原始观测并写 `WorldModel.issues`。超大尺寸另写 WARNING（目标 ID、原值、允许范围），不钳成一个虚假的正常车框
 2. 默认丢掉 `fusion_state==2`（仅雷达）或 `0`（未置位）且 `is_debug_obstacle!=1` 的目标；主功能目标（`is_debug==1`）即使仅雷达 / 未置位也保留。`drop_radar_only` 可配
 3. **不**按 `is_debug_obstacle==2`（感知已过滤目标）单独丢弃；这类目标仍进 processed，除非被尺寸或仅雷达/未置位门挡掉
 4. 富化：native 速率、历史方向拟合、`obstacle_direction_source` 写 `vx/vy`、native 速率两状态 Kalman（切向加速度）、Frenet SL、软 TTC/THW、Region Map 相交 → `obstacle.region.*`
@@ -121,6 +122,33 @@ SearchSpace / 预测碰撞主扫掠吃 `ego_predicted_trajectory`；碰撞 Task 
 6. 按速度 / 预测位移 + 历史静动态状态标 `is_static`
 
 分类预警遍历的是 **processed**，不是原始列表。
+
+**轮廓采样计算量保护（2026-11-26，L4-47342）**：富化中的
+`ComputeFrontGap()` 仍按 0.5 m 采样，每条矩形边最多 80 次（四条边至多
+320 次）。先用浮点数检查请求采样数有限且不超预算，再转 `int`；超限返回
+`evaluated=true, valid=false`，不能把部分轮廓的结果作为有效正净距。
+`FrontHardBrakeGapM()` 对此返回 NaN，不回退成中心点近似。此保护独立于入口尺寸
+过滤，直接调用富化（如编队）也不会因超大边长进入巨量循环；正常尺寸和保险杠
+交叠的原有采样逻辑不变。
+
+L4-47342 原始 EM 目标 6017 的长度为 `2616123981824 m`，需要约
+`5.23e12` 个采样点。原来的越界浮点转 `int` 属于 C++ 未定义行为：最小验证中
+x86 得到负数而跳过循环，ARM64 编译指令则可饱和到最大正整数并进入巨量计算。
+这与实车 15:23:27.638 开始的一帧未返回、后续持续调度失败高度吻合；实际实车
+停留函数仍需匹配版本 ARM 复现或现场调用栈确认。上游异常尺寸来源由 EM 排查。
+
+
+**航向数值防护**：公共几何函数 `geometry::NormalizeAngle` 对有限角度使用
+`fmod` 归约到 `[-π, π]`，保留正负 π 边界；NaN 和正负无穷大返回 NaN。
+不再循环加减 `2π`，避免巨大但有限的角度因循环次数过多或浮点减法不再改变原值而
+持续占用线程。规划曲率检查与分类预警的角度转换统一复用该函数；曲率检查先分别
+归一化两端角度再求差，避免有限数相减溢出。此项为异常输入数值防护，不代表
+归一化后的原始航向可信，也未确认是 L4-47223 的实际触发原因。预测障碍物原始 heading 在坐标对齐、归一化之前检查：
+必须有限且在 `[-2π-1e-6, 2π+1e-6] rad` 内，兼容有符号/无符号单圈表示及
+浮点边界误差。这是接口未明确范围时的兼容性保护门限，不是通用角度函数的限制。
+无效目标保留原始观测，不进入 processed，并写 WARNING 与
+`PREDICTION_OBSTACLE_HEADING_INVALID`（ID、原值、单位 rad）。不能在通用
+归一化函数中直接拒绝所有超出 `[-π, π]` 的输入（合法角度差也会超出此范围）。
 
 ### 2.6 `OccProcessTask` — OCC 可被碰撞与 freespace 使用
 

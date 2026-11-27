@@ -46,6 +46,21 @@ struct ObstacleCollisionDetails {
   bool capped = false;
   // "non_primary" | "tracking_times"; empty when capped=false.
   std::string cap_reason;
+  // Alarm gate that admitted this evidence, e.g. corridor_ds / corridor_coll_ttc.
+  // Empty for tasks that do not stamp a gate.
+  std::string gate;
+  // CollisionContactRegion string; set only when has_collision.
+  std::string contact;
+  // Decision bumper/rear gap (m). 1e9 = unset.
+  double gap_m = 1.0e9;
+  // Front-VRU opening exempt; has_opening_exempt=false means unset.
+  bool has_opening_exempt = false;
+  bool opening_exempt = false;
+  // Grade arms that decide IMMINENT. Unset when has_grade_arms=false.
+  bool has_grade_arms = false;
+  bool ttc_hit = false;
+  bool gap_hit = false;
+  bool decel_hit = false;
 };
 
 struct ObstacleNearDetails {
@@ -79,8 +94,11 @@ struct ObstacleNearDetails {
   bool lon_departing = false;
   bool has_lon_gap_rate = false;
   double lon_gap_rate_mps = 0.0;
-  // Obstacle rear still behind IMM rear bumper (suppress IMM); unset when
-  // has_behind_imm_rear=false.
+  // Side squeeze: front has not passed the tractor rear, or longitudinal
+  // extent is unknown. Body tightening matches cut-out unless the target is
+  // also faster than ego and moving laterally away (then D-IMM / Path E stay off).
+  // Side VRU: front has not passed the tractor rear (TTC tier only).
+  // Unset when has_behind_imm_rear=false.
   bool has_behind_imm_rear = false;
   bool behind_imm_rear = false;
   // True when CapObstacle (non_primary) or CapShortTracked demoted ≥IMM→WARNING.

@@ -161,6 +161,62 @@ TEST_F(MctoDecisionGaps, SlowOvertake_ReachesLatGap) {
   }
 }
 
+// Long truck 3.3 m/s faster beside a barrier seed, its front at the ego axle:
+// it cannot get ahead within the faster-pass window, so it is held beside
+// instead of braking behind it (L4-46936). A small gap without last frame's
+// hold, or a seed stepping toward it, does not hold.
+TEST_F(MctoDecisionGaps, FasterLongTruck_HoldsBeside) {
+  using Reason = ObstacleTreatment::Reason;
+  struct Case {
+    const char* id;
+    double gap;
+    bool held;
+    double toward;
+    bool hold;
+  };
+  const Case cases[] = {{"961", 1.05, false, 0.0, true},
+                        {"962", 0.95, false, 0.0, false},
+                        {"963", 0.95, true, 0.0, true},
+                        {"964", 1.05, false, 0.30, false}};
+  const double half = HalfWidth();
+  const double t0 = PredT0(scene_.frame());
+  const double ego_v = 11.7;
+  const double truck_v = 15.0;
+  const double truck_len = 12.8;
+  const double truck_half = 1.35;
+  const double seed_y = -8.15;
+  for (const auto& c : cases) {
+    scene_.Clear();
+    scene_.prev_slow.clear();
+    if (c.held) {
+      scene_.prev_slow.insert(c.id);
+    }
+    auto spec = CarAt(c.id, -0.5 * truck_len - truck_v * t0,
+                      seed_y + half + truck_half + c.gap, truck_v);
+    spec.length = truck_len;
+    spec.width = 2.0 * truck_half;
+    scene_.Add(spec);
+    ASSERT_TRUE(scene_.Build());
+    auto ego = scene_.EgoLane();
+    ASSERT_NE(ego, nullptr);
+    auto seed = Parked(ego_v);
+    for (int i = 0; i < static_cast<int>(seed.size()); ++i) {
+      seed[i](1) = seed_y + (i > 0 ? c.toward : 0.0);
+    }
+    TrackCar(&seed, 0.0, ego_v);
+    auto treat = scene_.Decide(ego, seed);
+    ASSERT_EQ(treat.count(c.id), 1u) << c.id;
+    const auto& t = treat[c.id];
+    if (c.hold) {
+      EXPECT_EQ(t.reason, Reason::kSlowOvertake) << c.id;
+      EXPECT_EQ(t.action, ObstacleTreatment::Action::kPass) << c.id;
+      EXPECT_TRUE(t.lat.stay) << c.id;
+    } else {
+      EXPECT_NE(t.reason, Reason::kSlowOvertake) << c.id;
+    }
+  }
+}
+
 // Same barrier seed, faster car beside the axle. One seed steps toward +y
 // and one toward -y, so exactly one of them moves toward the car.
 TEST_F(MctoDecisionGaps, SeedMovesToward_LoopBothWays) {

@@ -6,6 +6,8 @@
 
 #include <cmath>
 
+#include "common/geometry/geometry2d.h"
+
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
@@ -58,13 +60,11 @@ bool ResolveSwayPeakPathKappa(
           std::isfinite(point.y) && std::isfinite(point.theta)) {
         const double ds = std::hypot(point.x - prev->x, point.y - prev->y);
         if (ds > kMinDs) {
-          double dtheta = point.theta - prev->theta;
-          while (dtheta > M_PI) {
-            dtheta -= 2.0 * M_PI;
-          }
-          while (dtheta < -M_PI) {
-            dtheta += 2.0 * M_PI;
-          }
+          // Normalize each operand first so their difference cannot overflow.
+          const double heading = geometry::NormalizeAngle(point.theta);
+          const double previous_heading = geometry::NormalizeAngle(prev->theta);
+          const double dtheta =
+              geometry::NormalizeAngle(heading - previous_heading);
           const double geom_k = dtheta / ds;
           if (std::isfinite(geom_k)) {
             const double abs_k = std::fabs(geom_k);

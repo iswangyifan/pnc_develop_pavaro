@@ -51,7 +51,6 @@ SafetyGuardianConfig MakeConfig() {
   config.platoon_safety.warning_ttc_sec = 3.0;
   config.platoon_safety.imminent_ttc_sec = 2.0;
   config.platoon_safety.hard_brake_decel_mps2 = 3.0;
-  config.platoon_safety.hard_brake_distance_m = 40.0;
   config.platoon_safety.same_direction_heading_deg = 60.0;
   config.platoon_safety.consecutive_frames = 3;
   config.ego_geometry.ego_front_offset_m = 6.0;
@@ -441,14 +440,14 @@ void TestImminentWhenTtcAndDecel() {
 
 void TestUrgentCollisionBypassesDistanceGate() {
   PlatoonSafetyTask task(MakeInjector(MakeConfig()));
-  // path_ttc≈1.4s, high decel, but path_s≈42 > hard_brake_distance 40.
+  // path_ttc≈1.4s, high decel, path_s≈42 (formerly beyond soft-near window).
   Frame frame = MakeFollowFrame(30.0, 42, 53.0, 10.0, 0.0, 0.0);
   ExpectTrue(RunTimes(&task, &frame, 3), "far-hard-brake execute");
   ExpectTrue(AlarmActive(frame), "evaluated urgent path hit still latches");
   const auto* evidence = FirstPlatoonLeadEvidence(frame);
   ExpectTrue(
       evidence != nullptr && evidence->severity == RiskSeverity::IMMINENT,
-      "evaluated urgent collision bypasses the fixed distance gate");
+      "evaluated urgent collision still grades IMMINENT at longer path_s");
 }
 
 void TestMismatchedFollowIdDoesNotFallbackWhenStrict() {
@@ -579,8 +578,6 @@ void TestProvidedLeadAccelerationAndOrdinaryRiskParity() {
   config.classified_risk.front_vehicle_collision.consecutive_frames = 1;
   config.classified_risk.front_vehicle_collision.ttc_sec =
       config.platoon_safety.warning_ttc_sec;
-  config.classified_risk.front_vehicle_collision.hard_brake_distance_m =
-      config.platoon_safety.hard_brake_distance_m;
   // Same-speed leader braking at -4: no collision needed for decel entry.
   // The lead stops within 3.1m, so only a ~4m gap still needs over 3 m/s^2
   // (at the former 10m gap the ego needs under 2 m/s^2).

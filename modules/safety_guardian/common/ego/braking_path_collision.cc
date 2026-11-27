@@ -69,7 +69,8 @@ WorldModelTrajectoryPoint SamplePath(
 
 BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
     const Frame& frame, const SafetyGuardianConfig& config, double decel,
-    const std::vector<WorldModelTrajectoryPoint>* escape_path) {
+    const std::vector<WorldModelTrajectoryPoint>* escape_path,
+    bool rear_only = false) {
   BrakingPathCollisionResult result;
   result.deceleration_mps2 = decel;
   result.reason = "braking path unavailable";
@@ -99,7 +100,7 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
                 config.lateral_escape.planning_collision_ttc_sec});
   for (const auto& evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (evidence.type == RiskType::REAR_FAST_APPROACH ||
+    if (rear_only || evidence.type == RiskType::REAR_FAST_APPROACH ||
         EvidenceDirection(evidence) == RiskDirection::REAR) {
       continue;
     }
@@ -110,15 +111,18 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
         details->ttc_sec < 1.0e8)
       horizon = std::max(horizon, details->ttc_sec);
   }
+  const double prediction_horizon =
+      config.prediction_obstacle_collision.future_trajectory_horizon_sec;
+  if (rear_only && std::isfinite(prediction_horizon)) {
+    // Side-squeeze fallback only considers rear contacts in the next 3 s.
+    horizon = std::min(3.0, prediction_horizon);
+  }
   result.horizon_sec = horizon;
   result.reason = "braking prediction horizon insufficient";
   const double dt = config.ego_predicted_trajectory.sample_dt_sec;
   if (!std::isfinite(horizon) || !std::isfinite(dt) || dt <= 0.0 ||
-      !std::isfinite(
-          config.prediction_obstacle_collision.future_trajectory_horizon_sec) ||
-      horizon >
-          config.prediction_obstacle_collision.future_trajectory_horizon_sec +
-              geom::kEpsilon)
+      !std::isfinite(prediction_horizon) || horizon <= 0.0 ||
+      horizon > prediction_horizon + geom::kEpsilon)
     return result;
 
   // The live primary path includes tracking correction. Never use an SG escape
@@ -141,8 +145,13 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
       EgoLongitudinalMotionEstimate{}, config.ego_predicted_trajectory,
       config.ego_geometry, config.ego_geometry.trailer, &projected);
   const auto& path = projected.path_points;
-  const double stop_s = delay_s + brake_speed * brake_speed / (2.0 * decel);
-  if (path.size() < 2 || path.back().s + geom::kEpsilon < stop_s) return result;
+  const double brake_time = std::clamp(horizon - result.response_time_sec,
+                                       0.0, brake_speed / decel);
+  const double required_s =
+      rear_only && horizon < result.response_time_sec
+          ? speed * horizon + 0.5 * initial_accel * horizon * horizon
+          : delay_s + brake_speed * brake_time - 0.5 * decel * brake_time * brake_time;
+  if (path.size() < 2 || path.back().s + geom::kEpsilon < required_s) return result;
   for (std::size_t i = 1; i < path.size(); ++i) {
     if (!std::isfinite(path[i].s) || path[i].s <= path[i - 1].s) return result;
   }
@@ -153,7 +162,7 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
                               : world.QueryPredictionObstacles();
   for (const auto& evidence :
        frame.safety_codriver_model().risk_ledger.evidences()) {
-    if (evidence.severity < RiskSeverity::IMMINENT ||
+    if (rear_only || evidence.severity < RiskSeverity::IMMINENT ||
         !IsObstacleRiskType(evidence.type) ||
         evidence.type == RiskType::REAR_FAST_APPROACH ||
         EvidenceDirection(evidence) == RiskDirection::REAR)
@@ -175,8 +184,8 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
       jointed, config.ego_geometry.trailer,
       config.ego_geometry.ego_rear_offset_m);
   for (const auto& obstacle : obstacles) {
-    if (obstacle.x >
-        config.prediction_obstacle_collision.max_consider_distance_m)
+    if (rear_only ||
+        obstacle.x > config.prediction_obstacle_collision.max_consider_distance_m)
       continue;
     geom::Polygon2D polygon;
     result.reason = "obstacle geometry unavailable for braking";
@@ -190,7 +199,8 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
       return result;
   }
 
-  std::vector<double> times{0.0, result.response_time_sec, stop_time, horizon};
+  std::vector<double> times{0.0, std::min(result.response_time_sec, horizon),
+                            std::min(stop_time, horizon), horizon};
   const double sample_dt = std::clamp(dt, 0.05, 0.1);
   for (double t = sample_dt; t < horizon; t += sample_dt) {
     times.push_back(t);
@@ -228,17 +238,29 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
       !result.trajectory.trajectory_samples.front().trailer_valid)
     return result;
   QueryResponsePathCollision(result.trajectory, frame, config, horizon,
-                             &result.targets, escape_path == nullptr);
+                             &result.targets, escape_path == nullptr && !rear_only);
   // A rear-end threat caused by braking is not evidence that front collision
   // avoidance requires a lateral maneuver. Rear risk stays in its own ledger.
   if (escape_path == nullptr) {
     result.targets.erase(
         std::remove_if(result.targets.begin(), result.targets.end(),
-                       [](const PathCollisionTarget& target) {
+                       [rear_only, &obstacles](const PathCollisionTarget& target) {
                          const auto region = target.contact_detail.region;
-                         return region == CollisionContactRegion::REAR ||
-                                region == CollisionContactRegion::REAR_LEFT ||
-                                region == CollisionContactRegion::REAR_RIGHT;
+                         const bool rear =
+                             region == CollisionContactRegion::REAR ||
+                             region == CollisionContactRegion::REAR_LEFT ||
+                             region == CollisionContactRegion::REAR_RIGHT;
+                         if (!rear_only) return rear;
+                         if (!rear || target.source !=
+                                          PathCollisionTargetSource::PREDICTION) {
+                           return true;
+                         }
+                         return std::none_of(
+                             obstacles.begin(), obstacles.end(),
+                             [&target](const WorldModelObstacle& obstacle) {
+                               return obstacle.id == target.obstacle_id &&
+                                      !obstacle.is_static;
+                             });
                        }),
         result.targets.end());
   }
@@ -262,6 +284,15 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
 BrakingPathCollisionResult EvaluateBrakingPathCollision(
     const Frame& frame, const SafetyGuardianConfig& config, double decel) {
   return EvaluateBrakingPathCollisionImpl(frame, config, decel, nullptr);
+}
+
+BrakingPathCollisionResult EvaluateBrakingRearCollision(
+    const Frame& frame, const SafetyGuardianConfig& config, double decel) {
+  auto rear_config = config;
+  rear_config.prediction_obstacle_collision.ignore_behind_trailer_rear_m = 0.0;
+  rear_config.lateral_escape.current_escape_occ_enabled = false;
+  return EvaluateBrakingPathCollisionImpl(frame, rear_config, decel, nullptr,
+                                          /*rear_only=*/true);
 }
 
 BrakingPathCollisionResult EvaluateBrakingEscapePathCollision(

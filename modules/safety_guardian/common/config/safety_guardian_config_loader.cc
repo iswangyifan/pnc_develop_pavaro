@@ -334,15 +334,11 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         key, value, &config->risk.min_obstacle_tracking_times_for_upgrade,
         line_num, error_message);
   }
-  if (key == "risk.imminent_safety_distance_ratio") {
-    return ApplyDouble(key, value, &config->risk.imminent_safety_distance_ratio,
-                       line_num, error_message);
+  if (key == "risk.allow_non_primary_imminent_control") {
+    return ApplyBool(key, value,
+                     &config->risk.allow_non_primary_imminent_control, line_num,
+                     error_message);
   }
-  if (key == "risk.oncoming_imminent_ttc_sec") {
-    return ApplyDouble(key, value, &config->risk.oncoming_imminent_ttc_sec,
-                       line_num, error_message);
-  }
-
   // Context build
   if (key == "input.topic_timeout_sec") {
     return ApplyDouble(key, value, &config->input.topic_timeout_sec, line_num,
@@ -711,9 +707,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        line_num, error_message);
   }
   if (key == "ego_region_map.front_driving_past_lead_decel_mps2") {
-    return ApplyDouble(key, value,
-                       &ego_region_map.front_driving_past_lead_decel_mps2,
-                       line_num, error_message);
+    // Removed: past-lead IMM raise lives on front_vehicle / front_vru.
+    return true;
   }
   if (key == "ego_region_map.default_lane_width_m") {
     return ApplyDouble(key, value, &ego_region_map.default_lane_width_m,
@@ -2070,12 +2065,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                      error_message);
   }
 
-  if (key == "classified_risk.allow_non_primary_imminent_control") {
-    return ApplyBool(key, value,
-                     &config->classified_risk.allow_non_primary_imminent_control,
-                     line_num, error_message);
-  }
-
   auto &front_vehicle =
       config->classified_risk.front_vehicle_collision;
   if (key == "classified_risk.front_vehicle_collision.enabled") {
@@ -2100,6 +2089,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &front_vehicle.hard_brake_decel_mps2,
                        line_num, error_message);
   }
+  if (key == "classified_risk.front_vehicle_collision.past_lead_decel_mps2") {
+    return ApplyDouble(key, value, &front_vehicle.past_lead_decel_mps2,
+                       line_num, error_message);
+  }
   if (key == "classified_risk.front_vehicle_collision.imminent_ttc_sec") {
     return ApplyDouble(key, value, &front_vehicle.imminent_ttc_sec, line_num,
                        error_message);
@@ -2111,8 +2104,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key ==
       "classified_risk.front_vehicle_collision.hard_brake_distance_m") {
-    return ApplyDouble(key, value, &front_vehicle.hard_brake_distance_m,
-                       line_num, error_message);
+    // Removed: soft_near no longer uses a fixed SL_s / path_s distance gate.
+    return true;
   }
   if (key == "classified_risk.front_vehicle_collision.consecutive_frames") {
     return ApplySize(key, value, &front_vehicle.consecutive_frames, line_num,
@@ -2134,6 +2127,16 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyBool(
         key, value, &front_vehicle.required_decel_use_current_lateral_overlap,
         line_num, error_message);
+  }
+  if (key ==
+      "classified_risk.front_vehicle_collision.corridor_ds_opening_speed_mps") {
+    return ApplyDouble(key, value, &front_vehicle.corridor_ds_opening_speed_mps,
+                       line_num, error_message);
+  }
+  if (key ==
+      "classified_risk.front_vehicle_collision.corridor_ds_opening_gap_m") {
+    return ApplyDouble(key, value, &front_vehicle.corridor_ds_opening_gap_m,
+                       line_num, error_message);
   }
 
   auto &front_vru = config->classified_risk.front_vru_collision;
@@ -2158,6 +2161,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.front_vru_collision.hard_brake_decel_mps2") {
     return ApplyDouble(key, value, &front_vru.hard_brake_decel_mps2, line_num,
+                       error_message);
+  }
+  if (key == "classified_risk.front_vru_collision.past_lead_decel_mps2") {
+    return ApplyDouble(key, value, &front_vru.past_lead_decel_mps2, line_num,
                        error_message);
   }
   if (key == "classified_risk.front_vru_collision.side_upgrade_max_ttc_sec") {
@@ -2189,8 +2196,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        line_num, error_message);
   }
   if (key == "classified_risk.front_vru_collision.hard_brake_distance_m") {
-    return ApplyDouble(key, value, &front_vru.hard_brake_distance_m, line_num,
-                       error_message);
+    // Removed: soft_near no longer uses a fixed SL_s / path_s distance gate.
+    return true;
   }
   if (key == "classified_risk.front_vru_collision.imminent_ttc_sec") {
     return ApplyDouble(key, value, &front_vru.imminent_ttc_sec, line_num,
@@ -2248,6 +2255,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   }
   if (key == "classified_risk.side_squeeze.min_lon_departing_mps") {
     return ApplyDouble(key, value, &side_squeeze.min_lon_departing_mps,
+                       line_num, error_message);
+  }
+  if (key == "classified_risk.side_squeeze.imm_min_rel_lon_speed_mps") {
+    return ApplyDouble(key, value, &side_squeeze.imm_min_rel_lon_speed_mps,
                        line_num, error_message);
   }
   if (key == "classified_risk.side_squeeze.high_risk_dwell_sec") {
@@ -2400,6 +2411,14 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &side_vru.imminent_gap_m, line_num,
                        error_message);
   }
+  if (key == "classified_risk.side_vru.imminent_gap_speed_kph") {
+    return ApplyDoubleList(key, value, &side_vru.imminent_gap_speed_kph,
+                           line_num, error_message);
+  }
+  if (key == "classified_risk.side_vru.imminent_gap_m_by_speed") {
+    return ApplyDoubleList(key, value, &side_vru.imminent_gap_m_by_speed,
+                           line_num, error_message);
+  }
   if (key == "classified_risk.side_vru.imminent_gap_max_lat_departing_mps") {
     return ApplyDouble(key, value,
                        &side_vru.imminent_gap_max_lat_departing_mps, line_num,
@@ -2408,6 +2427,12 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "classified_risk.side_vru.imminent_ttc_coll_sec") {
     return ApplyDouble(key, value, &side_vru.imminent_ttc_coll_sec, line_num,
                        error_message);
+  }
+  if (key ==
+      "classified_risk.side_vru.imminent_ttc_coll_before_tractor_rear_sec") {
+    return ApplyDouble(
+        key, value, &side_vru.imminent_ttc_coll_before_tractor_rear_sec,
+        line_num, error_message);
   }
   if (key == "classified_risk.side_vru.critical_ttc_coll_sec") {
     double ignored = 0.0;
@@ -2558,8 +2583,8 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        error_message);
   }
   if (key == "platoon.hard_brake_distance_m") {
-    return ApplyDouble(key, value, &platoon_safety.hard_brake_distance_m,
-                       line_num, error_message);
+    // Removed: soft_near no longer uses a fixed SL_s / path_s distance gate.
+    return true;
   }
   if (key == "platoon.same_direction_heading_deg") {
     return ApplyDouble(key, value, &platoon_safety.same_direction_heading_deg,
@@ -3249,9 +3274,14 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
         !valid_imminent_forward_thresholds(
             config->classified_risk.wrong_way_vehicle) ||
         !valid_imminent_forward_thresholds(config->platoon_safety) ||
+        !std::isfinite(config->classified_risk.front_vehicle_collision
+                           .past_lead_decel_mps2) ||
+        config->classified_risk.front_vehicle_collision.past_lead_decel_mps2 <=
+            0.0 ||
         !std::isfinite(
-            config->ego_region_map.front_driving_past_lead_decel_mps2) ||
-        config->ego_region_map.front_driving_past_lead_decel_mps2 <= 0.0) {
+            config->classified_risk.front_vru_collision.past_lead_decel_mps2) ||
+        config->classified_risk.front_vru_collision.past_lead_decel_mps2 <=
+            0.0) {
       SetError(0, "invalid IMMINENT forward thresholds", error_message);
       return false;
     }
@@ -3445,6 +3475,37 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
                error_message);
       return false;
     }
+    if (!std::isfinite(side_squeeze.imm_min_rel_lon_speed_mps)) {
+      SetError(0, "invalid side-squeeze imm_min_rel_lon_speed_mps",
+               error_message);
+      return false;
+    }
+  }
+  {
+    const auto& side_vru = config->classified_risk.side_vru;
+    const auto& speeds = side_vru.imminent_gap_speed_kph;
+    const bool tables_empty =
+        speeds.empty() && side_vru.imminent_gap_m_by_speed.empty();
+    if (!tables_empty) {
+      bool valid_axis = !speeds.empty();
+      for (std::size_t i = 0; valid_axis && i < speeds.size(); ++i) {
+        valid_axis = std::isfinite(speeds[i]) &&
+                     (i == 0 || speeds[i] >= speeds[i - 1]);
+      }
+      bool valid_gaps =
+          side_vru.imminent_gap_m_by_speed.size() == speeds.size();
+      for (double gap : side_vru.imminent_gap_m_by_speed) {
+        if (!std::isfinite(gap) || gap < 0.0) {
+          valid_gaps = false;
+          break;
+        }
+      }
+      if (!valid_axis || !valid_gaps) {
+        SetError(0, "invalid side-vru imminent_gap-by-speed tables",
+                 error_message);
+        return false;
+      }
+    }
   }
   {
     // The plan cross-check delays an escalation to
@@ -3476,11 +3537,7 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     }
   }
   if (!std::isfinite(risk.confirmation_max_gap_sec) ||
-      risk.confirmation_max_gap_sec <= 0.0 ||
-      !std::isfinite(risk.imminent_safety_distance_ratio) ||
-      risk.imminent_safety_distance_ratio <= 0.0 ||
-      !std::isfinite(risk.oncoming_imminent_ttc_sec) ||
-      risk.oncoming_imminent_ttc_sec < 0.0) {
+      risk.confirmation_max_gap_sec <= 0.0) {
     SetError(0, "invalid risk confirmation or grade thresholds", error_message);
     return false;
   }
@@ -3496,9 +3553,13 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
       !valid_imminent_forward_thresholds(
           config->classified_risk.wrong_way_vehicle) ||
       !valid_imminent_forward_thresholds(config->platoon_safety) ||
+      !std::isfinite(config->classified_risk.front_vehicle_collision
+                         .past_lead_decel_mps2) ||
+      config->classified_risk.front_vehicle_collision.past_lead_decel_mps2 <=
+          0.0 ||
       !std::isfinite(
-          config->ego_region_map.front_driving_past_lead_decel_mps2) ||
-      config->ego_region_map.front_driving_past_lead_decel_mps2 <= 0.0) {
+          config->classified_risk.front_vru_collision.past_lead_decel_mps2) ||
+      config->classified_risk.front_vru_collision.past_lead_decel_mps2 <= 0.0) {
     SetError(0, "invalid IMMINENT forward thresholds", error_message);
     return false;
   }
