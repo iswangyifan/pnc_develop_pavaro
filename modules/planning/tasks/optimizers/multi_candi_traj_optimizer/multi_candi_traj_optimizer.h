@@ -5,6 +5,7 @@
 #ifndef PLANNING_TASKS_OPTIMIZERS_MULTI_CANDI_TRAJ_OPTIMIZER_MULTI_CANDI_TRAJ_OPTIMIZER_H_
 #define PLANNING_TASKS_OPTIMIZERS_MULTI_CANDI_TRAJ_OPTIMIZER_MULTI_CANDI_TRAJ_OPTIMIZER_H_
 
+#include <deque>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -199,6 +200,11 @@ class MultiCandiTrajOptimizer : public Task {
 
   // 各车连续向自车横移的帧数，及本帧达标车辆朝自车的横向速度
   std::unordered_map<std::string, int> closing_frames_;
+  // Recent (time, l) on the ego lane per obstacle, for the position-based
+  // closing speed; reset when the ego lane changes
+  std::unordered_map<std::string, std::deque<std::pair<double, double>>>
+      closing_l_hist_;
+  std::string closing_lane_id_;
   ClosingVehicles closing_speed_;
   // 同上，按参考线量：键是 ConstraintProjection::ApproachKey。
   std::unordered_map<std::string, int> approaching_frames_;

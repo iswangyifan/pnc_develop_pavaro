@@ -1036,8 +1036,17 @@ void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
   // 只看自车附近的车
   constexpr double kClosingRangeS = 30.0;  // m
   constexpr double kClosingRangeL = 6.0;   // m
+  // Lateral position over this window must agree with the velocity: the
+  // velocity heading of long trucks can be off by ~2 deg, i.e. 0.6 m/s of
+  // fake lateral speed at 80 km/h (L4-47549)
+  constexpr double kClosingPosWindow = 1.0;   // s
+  constexpr double kClosingPosMinSpan = 0.5;  // s
 
   closing_speed_.clear();
+  if (frame->ego_lane_id() != closing_lane_id_) {
+    closing_l_hist_.clear();
+    closing_lane_id_ = frame->ego_lane_id();
+  }
   const auto lane = frame->ego_lane_id().empty()
                         ? nullptr
                         : frame->FindReferenceLineInfoById(frame->ego_lane_id());
@@ -1046,10 +1055,13 @@ void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
       !lane->reference_line().XYToSL(
           pnc::Vec2d(init_state_(0), init_state_(1)), &ego_sl)) {
     closing_frames_.clear();
+    closing_l_hist_.clear();
     return;
   }
   const auto& ref_line = lane->reference_line();
+  const double now = frame->planning_start_time();
   std::unordered_map<std::string, int> frames;
+  std::unordered_map<std::string, std::deque<std::pair<double, double>>> hist;
   for (const Obstacle* obs : frame->obstacles()) {
     if (obs == nullptr || obs->is_occ() || obs->is_static()) {
       continue;
@@ -1062,12 +1074,32 @@ void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
         std::abs(sl.l() - ego_sl.l()) > kClosingRangeL) {
       continue;
     }
+    auto& l_hist = hist[obs->id()];
+    const auto old = closing_l_hist_.find(obs->id());
+    if (old != closing_l_hist_.end() && !old->second.empty() &&
+        old->second.back().first < now) {
+      l_hist = std::move(old->second);
+    }
+    l_hist.emplace_back(now, sl.l());
+    while (l_hist.size() > 1 &&
+           now - l_hist.front().first > kClosingPosWindow + 1e-3) {
+      l_hist.pop_front();
+    }
     // 横向速度按车道方向量，不按自车航向：小航向偏差在高速下会带来明显横速
     const pnc::Vec2d dir =
         pnc::Vec2d::CreateUnitVec2d(ref_line.GetReferencePoint(sl.s()).theta());
     const double v_lat =
         dir.CrossProd(pnc::Vec2d(po.velocity().x(), po.velocity().y()));
-    const double v_close = sl.l() < ego_sl.l() ? v_lat : -v_lat;
+    double v_close = sl.l() < ego_sl.l() ? v_lat : -v_lat;
+    if (v_close < kClosingLatSpeed) {
+      continue;
+    }
+    const double span = now - l_hist.front().first;
+    if (span < kClosingPosMinSpan) {
+      continue;
+    }
+    const double dl = l_hist.back().second - l_hist.front().second;
+    v_close = std::min(v_close, (sl.l() < ego_sl.l() ? dl : -dl) / span);
     if (v_close < kClosingLatSpeed) {
       continue;
     }
@@ -1081,6 +1113,7 @@ void MultiCandiTrajOptimizer::UpdateClosingVehicles(Frame* const frame) {
     }
   }
   closing_frames_ = std::move(frames);
+  closing_l_hist_ = std::move(hist);
 }
 
 void MultiCandiTrajOptimizer::UpdateTrackAges(Frame* const frame) {
