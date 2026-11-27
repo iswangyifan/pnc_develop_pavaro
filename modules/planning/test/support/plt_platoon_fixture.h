@@ -40,6 +40,7 @@ class PlatoonFixture : public ::testing::Test {
     bool use_target_vehicle_history_data = false;
     bool use_lane_center_line_follow_social_vehicle = false;
     bool enable_direct_use_v2v_acceleration = true;
+    bool use_utm_coordinate = false;
   };
 
   // One lead-vehicle sample in the vehicle frame (use_utm_coordinate is false).
@@ -58,6 +59,11 @@ class PlatoonFixture : public ::testing::Test {
     bool has_vehicle_pos = true;
     int vehicle_pos = 1;
     bool with_header = true;
+    bool with_header_timestamp = true;
+    bool has_localization_pose = false;
+    double localization_pose_x = 0.0;
+    double localization_pose_y = 0.0;
+    double localization_pose_theta = 0.0;
     bool with_leader = true;
     bool left_signal = false;
     bool right_signal = false;
@@ -82,7 +88,10 @@ class PlatoonFixture : public ::testing::Test {
     bool with_prediction = true;
     bool prediction_spike = false;
     bool prediction_reverse = false;
+    double prediction_first_relative_time = 0.0;
+    double prediction_time_step = -1.0;
     bool with_v2v = false;
+    bool with_v2v_acceleration = true;
     double v2v_acc = 0.0;
     double v2v_speed = 10.0;
     double v2v_time_offset = 0.0;
@@ -121,6 +130,7 @@ class PlatoonFixture : public ::testing::Test {
         FLAGS_use_lane_center_line_follow_social_vehicle;
     flags.enable_direct_use_v2v_acceleration =
         FLAGS_enable_direct_use_v2v_acceleration;
+    flags.use_utm_coordinate = FLAGS_use_utm_coordinate;
     return flags;
   }
 
@@ -133,6 +143,7 @@ class PlatoonFixture : public ::testing::Test {
         flags.use_lane_center_line_follow_social_vehicle;
     FLAGS_enable_direct_use_v2v_acceleration =
         flags.enable_direct_use_v2v_acceleration;
+    FLAGS_use_utm_coordinate = flags.use_utm_coordinate;
   }
 
   // TruckStateProvider::Init reloads gflags, so flags are restored afterwards.
@@ -174,14 +185,21 @@ class PlatoonFixture : public ::testing::Test {
   static pnc::LeadVehicles MakeLeadVehicles(const LeaderSample& sample) {
     pnc::LeadVehicles leads;
     if (sample.with_header) {
-      leads.mutable_header()->set_timestamp_sec(sample.t);
-      leads.mutable_header()->set_lidar_timestamp(
-          static_cast<uint64_t>(sample.t * 1e9));
+      if (sample.with_header_timestamp) {
+        leads.mutable_header()->set_timestamp_sec(sample.t);
+        leads.mutable_header()->set_lidar_timestamp(
+            static_cast<uint64_t>(sample.t * 1e9));
+      }
     }
     if (sample.use_container_pose) {
       leads.mutable_localization_pose()->set_x(sample.ego_x);
       leads.mutable_localization_pose()->set_y(sample.ego_y);
       leads.mutable_localization_pose()->set_theta(sample.ego_heading);
+    } else if (sample.has_localization_pose) {
+      leads.mutable_localization_pose()->set_x(sample.localization_pose_x);
+      leads.mutable_localization_pose()->set_y(sample.localization_pose_y);
+      leads.mutable_localization_pose()->set_theta(
+          sample.localization_pose_theta);
     }
     if (!sample.with_leader) {
       return leads;
@@ -221,7 +239,9 @@ class PlatoonFixture : public ::testing::Test {
   }
 
   static void AddPrediction(pnc::LeadVehicle* leader, const LeaderSample& sample) {
-    const double dt = sample.prediction_spike ? 0.1 : 1.0;
+    const double dt = sample.prediction_time_step >= 0.0
+                          ? sample.prediction_time_step
+                          : (sample.prediction_spike ? 0.1 : 1.0);
     // Reverse case: the first point sits behind the leader and the next
     // segment runs forward through it, so the stationary connector can match.
     const double forward = sample.prediction_spike ? 80.0 : 10.0;
@@ -232,7 +252,7 @@ class PlatoonFixture : public ::testing::Test {
         sample.prediction_reverse ? sample.lead_x + 14.0 : sample.lead_x + 2.0 * forward};
     for (int i = 0; i < 3; ++i) {
       auto* point = leader->add_prediction_trajectory();
-      point->set_relative_time(dt * i);
+      point->set_relative_time(sample.prediction_first_relative_time + dt * i);
       point->set_v(sample.lead_speed);
       point->set_a(sample.lead_acc);
       point->set_da(0.0);
@@ -249,7 +269,9 @@ class PlatoonFixture : public ::testing::Test {
       return v2v;
     }
     v2v.mutable_header()->set_timestamp_sec(sample.t + sample.v2v_time_offset);
-    v2v.mutable_linear_acceleration()->set_x(sample.v2v_acc);
+    if (sample.with_v2v_acceleration) {
+      v2v.mutable_linear_acceleration()->set_x(sample.v2v_acc);
+    }
     v2v.mutable_linear_velocity()->set_x(sample.v2v_speed);
     return v2v;
   }
