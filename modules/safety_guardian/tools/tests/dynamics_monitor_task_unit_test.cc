@@ -553,18 +553,14 @@ void TestDriftingIgnoresShortHold() {
              "high ay but hold < 1.5s must not alert");
 }
 
-void FillChassisForInsufficientBraking(Frame* frame, double ebs_mass_kg,
-                                         double ax_mps2 = 0.0,
-                                         bool ebs_fault = false) {
+void FillChassisForInsufficientBraking(Frame* frame, double ax_mps2 = 0.0) {
   auto* ego_model = frame->mutable_ego_model();
   ego_model->has_chassis = true;
   auto* chassis = &ego_model->chassis;
   chassis->valid = true;
   chassis->speed_mps = 5.0;
   chassis->acceleration_mps2 = ax_mps2;
-  chassis->ebs_vehicle_mass_kg = ebs_mass_kg;
-  chassis->ebs_fault = ebs_fault;
-  // Tracking A uses localization longitudinal ax (EgoState), not chassis ax.
+  // Tracking uses localization longitudinal ax (EgoState), not chassis ax.
   ego_model->has_state = true;
   auto* ego = &ego_model->state;
   ego->valid = true;
@@ -598,152 +594,9 @@ void ExpectInsufficientReasonContains(const Frame& frame,
              "insufficient braking reason should contain " + tag);
 }
 
-void TestInsufficientBrakingMassDiffExceeds() {
-  auto config = MakeDynamicsConfig();
-  config.dynamics_monitor.insufficient_braking_enabled = true;
-  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 0.0;
-  config.dynamics_monitor.mass_diff_hold_sec = 0.1;
-  config.dynamics_monitor.insufficient_braking_skip_timer_sec = 0.1;
-  config.dynamics_monitor.vehicle_mass_diff_ratio = 0.30;
-  // Keep first-fire assertion free of interval side effects.
-  config.dynamics_monitor.mass_diff_alarm_interval_sec = 0.0;
-
-  DynamicsMonitorTask task(MakeInjector(config));
-  GuardianOutput output;
-  // control 30t − ebs 20t → ratio ≈ 0.333 > 0.30.
-  const auto input = MakeControlInput(30000.0);
-
-  auto frame0 = MakeFrame(1, 0.0, input);
-  FillChassisForInsufficientBraking(&frame0, 20000.0);
-  ExpectTrue(task.Execute(&frame0, &output), "mass diff frame 0");
-  ExpectTrue(frame0.safety_codriver_model().risk_ledger.evidences().empty(),
-             "first mass-diff frame should not alert");
-
-  auto frame1 = MakeFrame(2, 0.1, input);
-  FillChassisForInsufficientBraking(&frame1, 20000.0);
-  ExpectTrue(task.Execute(&frame1, &output), "mass diff frame 1");
-  ExpectDynamicsIssue(frame1, "INSUFFICIENT_BRAKING_CAPACITY");
-  ExpectInsufficientReasonContains(frame1, "mass_diff");
-}
-
-void TestInsufficientBrakingMassDiffAlarmInterval() {
-  auto config = MakeDynamicsConfig();
-  config.dynamics_monitor.insufficient_braking_enabled = true;
-  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 0.0;
-  config.dynamics_monitor.mass_diff_hold_sec = 0.0;
-  config.dynamics_monitor.insufficient_braking_skip_timer_sec = 0.0;
-  config.dynamics_monitor.vehicle_mass_diff_ratio = 0.30;
-  config.dynamics_monitor.mass_diff_alarm_interval_sec = 0.3;
-  config.dynamics_monitor.dynamics_nominal_period_sec = 0.1;
-
-  DynamicsMonitorTask task(MakeInjector(config));
-  GuardianOutput output;
-  const auto input = MakeControlInput(30000.0);
-
-  auto frame0 = MakeFrame(1, 0.0, input);
-  FillChassisForInsufficientBraking(&frame0, 20000.0);
-  ExpectTrue(task.Execute(&frame0, &output), "mass interval first");
-  ExpectDynamicsIssue(frame0, "INSUFFICIENT_BRAKING_CAPACITY");
-  ExpectInsufficientReasonContains(frame0, "mass_diff");
-
-  // Still over threshold, but inside re-alert interval → suppress.
-  auto frame1 = MakeFrame(2, 0.1, input);
-  FillChassisForInsufficientBraking(&frame1, 20000.0);
-  ExpectTrue(task.Execute(&frame1, &output), "mass interval suppress 1");
-  ExpectTrue(frame1.ego_model().issues.empty(),
-             "mass_diff should stay quiet inside alarm interval");
-
-  auto frame2 = MakeFrame(3, 0.2, input);
-  FillChassisForInsufficientBraking(&frame2, 20000.0);
-  ExpectTrue(task.Execute(&frame2, &output), "mass interval suppress 2");
-  ExpectTrue(frame2.ego_model().issues.empty(),
-             "mass_diff should stay quiet before interval elapses");
-
-  // After ~0.3s cooldown ticks, C may report again.
-  auto frame3 = MakeFrame(4, 0.3, input);
-  FillChassisForInsufficientBraking(&frame3, 20000.0);
-  ExpectTrue(task.Execute(&frame3, &output), "mass interval rearm");
-  ExpectDynamicsIssue(frame3, "INSUFFICIENT_BRAKING_CAPACITY");
-  ExpectInsufficientReasonContains(frame3, "mass_diff");
-}
-
-void TestInsufficientBrakingMassDiffBelowThreshold() {
-  auto config = MakeDynamicsConfig();
-  config.dynamics_monitor.insufficient_braking_enabled = true;
-  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 0.0;
-  config.dynamics_monitor.mass_diff_hold_sec = 0.0;
-  config.dynamics_monitor.insufficient_braking_skip_timer_sec = 0.0;
-  config.dynamics_monitor.vehicle_mass_diff_ratio = 0.30;
-
-  DynamicsMonitorTask task(MakeInjector(config));
-  GuardianOutput output;
-  // 5t / 25t = 0.20 stays under 0.30 ratio.
-  const auto input = MakeControlInput(25000.0);
-
-  auto frame = MakeFrame(1, 0.0, input);
-  FillChassisForInsufficientBraking(&frame, 20000.0);
-  ExpectTrue(task.Execute(&frame, &output), "mass diff below");
-  ExpectTrue(frame.ego_model().issues.empty(),
-             "mass diff below ratio must not alert");
-}
-
-void TestInsufficientBrakingMassDiffReverseDoesNotAlert() {
-  auto config = MakeDynamicsConfig();
-  config.dynamics_monitor.insufficient_braking_enabled = true;
-  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 0.0;
-  config.dynamics_monitor.mass_diff_hold_sec = 0.0;
-  config.dynamics_monitor.insufficient_braking_skip_timer_sec = 0.0;
-  config.dynamics_monitor.vehicle_mass_diff_ratio = 0.30;
-  config.dynamics_monitor.mass_diff_alarm_interval_sec = 0.0;
-
-  DynamicsMonitorTask task(MakeInjector(config));
-  GuardianOutput output;
-  // ebs heavier by 10t (control 20t, ebs 30t) → reverse gap, must not alert.
-  const auto input = MakeControlInput(20000.0);
-  auto frame = MakeFrame(1, 0.0, input);
-  FillChassisForInsufficientBraking(&frame, 30000.0);
-  ExpectTrue(task.Execute(&frame, &output), "mass diff reverse");
-  ExpectTrue(frame.ego_model().issues.empty(),
-             "ebs heavier than control must not alert mass_diff");
-}
-
-void TestInsufficientBrakingMassDiffSkipsZeroMass() {
-  auto config = MakeDynamicsConfig();
-  config.dynamics_monitor.insufficient_braking_enabled = true;
-  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 0.0;
-  config.dynamics_monitor.mass_diff_hold_sec = 0.0;
-  config.dynamics_monitor.insufficient_braking_skip_timer_sec = 0.0;
-  config.dynamics_monitor.vehicle_mass_diff_ratio = 0.30;
-  config.dynamics_monitor.mass_diff_alarm_interval_sec = 0.0;
-
-  DynamicsMonitorTask task(MakeInjector(config));
-  GuardianOutput output;
-
-  // control mass == 0 → skip C (must not clamp into [min,max] and fire).
-  auto frame_ctrl = MakeFrame(1, 0.0, MakeControlInput(0.0));
-  FillChassisForInsufficientBraking(&frame_ctrl, 20000.0);
-  ExpectTrue(task.Execute(&frame_ctrl, &output), "zero control mass");
-  ExpectTrue(frame_ctrl.ego_model().issues.empty(),
-             "zero control mass must skip mass_diff");
-  ExpectTrue(frame_ctrl.dynamics_monitor_debug().braking.info.find(
-                 "zero_control_mass") != std::string::npos,
-             "info should mark zero_control_mass");
-
-  // ebs mass == 0 → skip C.
-  auto frame_ebs = MakeFrame(2, 0.1, MakeControlInput(30000.0));
-  FillChassisForInsufficientBraking(&frame_ebs, 0.0);
-  ExpectTrue(task.Execute(&frame_ebs, &output), "zero ebs mass");
-  ExpectTrue(frame_ebs.ego_model().issues.empty(),
-             "zero ebs mass must skip mass_diff");
-  ExpectTrue(frame_ebs.dynamics_monitor_debug().braking.info.find(
-                 "zero_ebs_mass") != std::string::npos,
-             "info should mark zero_ebs_mass");
-}
-
 void TestInsufficientBrakingTracking() {
   auto config = MakeDynamicsConfig();
   config.dynamics_monitor.insufficient_braking_enabled = true;
-  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 600.0;
   config.dynamics_monitor.braking_tracking_intent_mps2 = -0.8;
   config.dynamics_monitor.braking_tracking_margin_mps2 = 0.5;
   config.dynamics_monitor.braking_tracking_hold_sec = 0.1;
@@ -756,13 +609,13 @@ void TestInsufficientBrakingTracking() {
   const auto input = MakeControlInput(20000.0, true, -2.0);
 
   auto frame0 = MakeFrame(1, 0.0, input);
-  FillChassisForInsufficientBraking(&frame0, 20000.0, -1.0);
+  FillChassisForInsufficientBraking(&frame0, -1.0);
   ExpectTrue(task.Execute(&frame0, &output), "tracking frame 0");
   ExpectTrue(frame0.ego_model().issues.empty(),
              "first tracking frame should not alert");
 
   auto frame1 = MakeFrame(2, 0.1, input);
-  FillChassisForInsufficientBraking(&frame1, 20000.0, -1.0);
+  FillChassisForInsufficientBraking(&frame1, -1.0);
   ExpectTrue(task.Execute(&frame1, &output), "tracking frame 1");
   ExpectDynamicsIssue(frame1, "INSUFFICIENT_BRAKING_CAPACITY");
   ExpectInsufficientReasonContains(frame1, "tracking");
@@ -773,7 +626,6 @@ void TestInsufficientBrakingTrackingGraceSuppresses() {
   // tracking_risk_count forced to 0.
   auto config = MakeDynamicsConfig();
   config.dynamics_monitor.insufficient_braking_enabled = true;
-  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 600.0;
   config.dynamics_monitor.braking_tracking_intent_mps2 = -0.8;
   config.dynamics_monitor.braking_tracking_margin_mps2 = 0.5;
   config.dynamics_monitor.braking_tracking_hold_sec = 0.1;
@@ -786,7 +638,7 @@ void TestInsufficientBrakingTrackingGraceSuppresses() {
 
   for (int i = 0; i < 3; ++i) {
     auto frame = MakeFrame(static_cast<uint64_t>(i + 1), i * 0.1, input);
-    FillChassisForInsufficientBraking(&frame, 20000.0, -1.0);
+    FillChassisForInsufficientBraking(&frame, -1.0);
     ExpectTrue(task.Execute(&frame, &output),
                "tracking grace suppress frame " + std::to_string(i));
     ExpectTrue(frame.ego_model().issues.empty(),
@@ -801,7 +653,6 @@ void TestInsufficientBrakingTrackingGraceThenAlerts() {
   // After grace elapses, same a_cmd vs a_meas error must accumulate hold.
   auto config = MakeDynamicsConfig();
   config.dynamics_monitor.insufficient_braking_enabled = true;
-  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 600.0;
   config.dynamics_monitor.braking_tracking_intent_mps2 = -0.8;
   config.dynamics_monitor.braking_tracking_margin_mps2 = 0.5;
   config.dynamics_monitor.braking_tracking_hold_sec = 0.1;
@@ -815,7 +666,7 @@ void TestInsufficientBrakingTrackingGraceThenAlerts() {
   // Frames 0..2: grace (elapsed 0 / 0.1 / 0.2).
   for (int i = 0; i < 3; ++i) {
     auto frame = MakeFrame(static_cast<uint64_t>(i + 1), i * 0.1, input);
-    FillChassisForInsufficientBraking(&frame, 20000.0, -1.0);
+    FillChassisForInsufficientBraking(&frame, -1.0);
     ExpectTrue(task.Execute(&frame, &output),
                "tracking grace wait frame " + std::to_string(i));
     ExpectTrue(frame.ego_model().issues.empty(),
@@ -824,7 +675,7 @@ void TestInsufficientBrakingTrackingGraceThenAlerts() {
 
   // Frame 3: elapsed=0.3 → out of grace, risk_count=1, hold=0.1 not yet > 0.1.
   auto frame3 = MakeFrame(4, 0.3, input);
-  FillChassisForInsufficientBraking(&frame3, 20000.0, -1.0);
+  FillChassisForInsufficientBraking(&frame3, -1.0);
   ExpectTrue(task.Execute(&frame3, &output), "tracking post-grace frame 3");
   ExpectTrue(frame3.ego_model().issues.empty(),
              "first post-grace risk frame should not alert yet");
@@ -834,41 +685,28 @@ void TestInsufficientBrakingTrackingGraceThenAlerts() {
 
   // Frame 4: risk_count=2, hold=0.2 > 0.1 → alert.
   auto frame4 = MakeFrame(5, 0.4, input);
-  FillChassisForInsufficientBraking(&frame4, 20000.0, -1.0);
+  FillChassisForInsufficientBraking(&frame4, -1.0);
   ExpectTrue(task.Execute(&frame4, &output), "tracking post-grace frame 4");
   ExpectDynamicsIssue(frame4, "INSUFFICIENT_BRAKING_CAPACITY");
   ExpectInsufficientReasonContains(frame4, "tracking");
 }
 
-void TestInsufficientBrakingEbsFault() {
-  auto config = MakeDynamicsConfig();
-  config.dynamics_monitor.insufficient_braking_enabled = true;
-  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 600.0;
-
-  DynamicsMonitorTask task(MakeInjector(config));
-  GuardianOutput output;
-  const auto input = MakeControlInput(20000.0);
-
-  auto frame = MakeFrame(1, 0.0, input);
-  FillChassisForInsufficientBraking(&frame, 20000.0, 0.0, true);
-  ExpectTrue(task.Execute(&frame, &output), "ebs fault");
-  ExpectDynamicsIssue(frame, "INSUFFICIENT_BRAKING_CAPACITY");
-  ExpectInsufficientReasonContains(frame, "ebs_fault");
-}
-
 void TestInsufficientBrakingRequiresHnpControl() {
   auto config = MakeDynamicsConfig();
   config.dynamics_monitor.insufficient_braking_enabled = true;
-  config.dynamics_monitor.vehicle_mass_estimated_skip_timer_sec = 600.0;
+  config.dynamics_monitor.braking_tracking_intent_mps2 = -0.8;
+  config.dynamics_monitor.braking_tracking_margin_mps2 = 0.5;
+  config.dynamics_monitor.braking_tracking_hold_sec = 0.0;
+  config.dynamics_monitor.braking_tracking_grace_sec = 0.0;
 
   DynamicsMonitorTask task(MakeInjector(config));
   GuardianOutput output;
-  // Same ebs_fault stimulus, but HNP_READY (2) — must not evaluate.
-  const auto input = MakeControlInput(20000.0, false, 0.0, 2);
+  // Same tracking stimulus, but HNP_READY (2) — must not evaluate.
+  const auto input = MakeControlInput(20000.0, true, -2.0, 2);
 
   auto frame = MakeFrame(1, 0.0, input);
-  FillChassisForInsufficientBraking(&frame, 20000.0, 0.0, true);
-  ExpectTrue(task.Execute(&frame, &output), "non-hnp ebs fault");
+  FillChassisForInsufficientBraking(&frame, -1.0);
+  ExpectTrue(task.Execute(&frame, &output), "non-hnp tracking");
   ExpectTrue(frame.safety_codriver_model().risk_ledger.evidences().empty(),
              "insufficient braking must require IsHnpControl");
   ExpectTrue(frame.dynamics_monitor_debug().braking.info.find(
@@ -877,7 +715,7 @@ void TestInsufficientBrakingRequiresHnpControl() {
 }
 
 void TestInsufficientBrakingRecordsModelIssue() {
-  TestInsufficientBrakingMassDiffExceeds();
+  TestInsufficientBrakingTracking();
 }
 
 void FillChassisClearSlip(Frame* frame) {
@@ -1143,30 +981,6 @@ TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingRecordsModelIssue) 
   EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
 
-TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingMassDiffBelowThreshold) {
-  deepway::safety_guardian::g_failures = 0;
-  deepway::safety_guardian::TestInsufficientBrakingMassDiffBelowThreshold();
-  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
-}
-
-TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingMassDiffReverseDoesNotAlert) {
-  deepway::safety_guardian::g_failures = 0;
-  deepway::safety_guardian::TestInsufficientBrakingMassDiffReverseDoesNotAlert();
-  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
-}
-
-TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingMassDiffSkipsZeroMass) {
-  deepway::safety_guardian::g_failures = 0;
-  deepway::safety_guardian::TestInsufficientBrakingMassDiffSkipsZeroMass();
-  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
-}
-
-TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingMassDiffAlarmInterval) {
-  deepway::safety_guardian::g_failures = 0;
-  deepway::safety_guardian::TestInsufficientBrakingMassDiffAlarmInterval();
-  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
-}
-
 TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingTracking) {
   deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestInsufficientBrakingTracking();
@@ -1182,12 +996,6 @@ TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingTrackingGraceSuppre
 TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingTrackingGraceThenAlerts) {
   deepway::safety_guardian::g_failures = 0;
   deepway::safety_guardian::TestInsufficientBrakingTrackingGraceThenAlerts();
-  EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
-}
-
-TEST(dynamics_monitor_task_unit_test, TestInsufficientBrakingEbsFault) {
-  deepway::safety_guardian::g_failures = 0;
-  deepway::safety_guardian::TestInsufficientBrakingEbsFault();
   EXPECT_EQ(deepway::safety_guardian::g_failures, 0) << "legacy assertion failure";
 }
 

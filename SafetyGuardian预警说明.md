@@ -16,12 +16,15 @@
 | 项 | 现网值 / 口径 |
 |---|---|
 | 自车速 | 须严格 > `min_ego_speed_mps=0.2` |
-| TTC 口径 | 报警门只用 `collision_info.ttc_sec`（车身重叠）。定级里的 soft_near 才用软 TTC |
+| TTC 口径 | 报警门只用 `collision_info.ttc_sec`（车身重叠合并结果）。定级里的 soft_near 才用软 TTC |
+| 升级 TTC | 定级 `ttc_hit` / `side_ttc_ok` 等用的「升级 TTC」= min(主轨迹命中 TTC, 可信的 YawRate 命中 TTC)。主轨迹（PREDICTED）命中任意 TTC 都可信；YawRate 命中：本帧有中心线或 lead 历史（path κ）时不截断，**都没有**（裸恒 ω）时须 ≤ `collision.yaw_rate_no_kappa_upgrade_horizon_sec=1.5` 才参与升级。报警 WARNING 仍可用更晚的 YawRate 命中 |
+| 双轨碰撞搜窗 | 主未来轨迹 `collision.future_trajectory_horizon_sec=5.5`；YawRate 遍 `collision.yaw_rate_collision_horizon_sec=5.5`（实际取二者较小值；OCC 同为 5.5） |
 | 风险碰撞 buffer | `collision.*_buffer_m_by_speed` 按自车速查绝对有效值（现网 0/5/15/30 kph：ego 0.10/0.10/0.10/0.20，truck 0.15/0.15/0.20/0.30）；空表回退标量 `ego_geometry.collision_buffer_m` / `collision.*_obstacle_buffer_m`。与 `lateral_escape.planning_*_buffer_add_*`（只喂 planning clear、只能往上加）分工 |
 | `d_s` 表 | `lon_brake.safety_dist_speed_kph` × `safety_dist_m`（0/10/20/40/60/80 kph → 3/3/3/3/4/4.5 m）；领航目标查表后再 −0.5 m（低速有效约 2.5 m） |
 | `decel_gain` / `response_time` | 1.2 / 0.5 s（算 `a_req`） |
 | 间隙门 | `gap < d_s`（`BumperGapInsideSafetyDist`） |
 | 领航远界 `front_driving_clamp_to_lead` | **现网 false**。开着时目标不得比领航车盒入口更远才算前碰命中；关则远界判断恒真。算法见 §0 |
+| 自车安全轨迹 | 见文末「自车轨迹」：接管+规划 → 规划几何；未接管 → **等于本帧 YawRate 最终结果**（含 κ）；逃逸路径可覆盖安全轨 |
 
 `d_s` 与 `a_req`：刹停余量按自车速插值；`s_brake = gap − d_s − response_time·v_rel`，`a_req` 再乘 `decel_gain`。
 
@@ -102,6 +105,8 @@
 ### 1.2 定级（hit 之后 → WARNING / IMMINENT）
 
 资格（不过则停 WARNING）：定级内 `BumperGapInsideSafetyDist`（近距 gap，**不**再强制走廊）**或**（车头碰 ∧ TTC < 报警 TTC）**或** soft_near（无评估碰撞、软 TTC<报警、横向重叠；**无**固定距离门）**或** independent_decel。
+
+「升级 TTC」口径见上文公共表（主轨任意可信；YawRate 无 path κ 时截断 1.5 s）。
 
 | 项 | ttc_hit | gap_hit | decel_hit |
 |---|---|---|---|
@@ -459,24 +464,12 @@
 
 ## 18. 制动力不足
 
-### A. 刹不住跟踪
+刹不住跟踪：
 
 1. 自车速 > 约 1.0 m/s。
 2. 有明确制动请求：取控制/SG 更急（更负）的减速度指令；`a_cmd ≤ 约 -0.8 m/s²` 才进跟踪窗。
 3. 启动宽限：制动意图上升沿后约 0.3 s（`braking_tracking_grace_sec`）内不累计误差；≤0 可关。宽限结束后再比数值。
 4. 拿 `a_cmd` 和定位纵向 `a_meas` 比：若 `a_meas > a_cmd + 约 0.5`（实际比请求弱超过 0.5），开始累计；持续约 > 0.8 s（`braking_tracking_hold_sec`）就报。
-
-### B. EBS 失效
-
-1. 底盘 `ebs_fault` 为真，当帧就报（不看车速、不看持续窗）。
-
-### C. 质量差
-
-1. 自车速 > 约 1.0 m/s；控制质量和 EBS 质量都须为非零；控制质量会夹紧到约 1.1～5 万 kg。
-2. 只在「控制估算质量比 EBS 更重太多」时报：`(control − ebs) / control > 约 30%`。EBS 偏重不报。任一侧质量为 0 不判。
-3. 该比值超限须持续约 > 10 s 才报。
-4. 启动后质量估计先暖机约 300 s（约 5 分钟），暖机期内 C 不报。
-5. 报过一次后约 300 s（约 5 分钟）内不重复报；到期若仍超限可再报。
 
 ---
 
@@ -489,13 +482,14 @@
 | 位置 | 判据 | 成立 | 不成立 | 现网 |
 |---|---|---|---|---|
 | 运行门禁 `require_hnp_ready_to_run` | `IsHnpStatusReady` | 报警和控制都发 | 流水线照跑；压报警和控制，原因 `hnp_not_ready` | true |
-| 制动力不足 | `IsHnpControl` | 可评 tracking / ebs_fault / mass_diff | 不评，`skip=non_hnp_control`；清累计与 hold | 开 |
+| 制动力不足 | `IsHnpControl` | 可评制动跟踪 | 不评，`skip=non_hnp_control`；清累计与 hold | 开 |
 | 画龙 Type A | `HnpControlGraceGate`：`IsHnpControl` + `input_hnp_control_grace_sec`（3 s） | 可报 Type A | Clear heading/lat/corner 振荡器，Type A 不报（非 3 或宽限内）；Type B 幅值仍可报；Type C 随 corner Clear | 开 |
 | 轨迹合理性 A 输入 | 平台 `HnpControlGraceGate`：`IsHnpControl` + `input_hnp_control_grace_sec`（3 s） | 宽限后连续缺帧才报 | 不评，`skip_non_hnp_control` / `skip_hnp_control_grace`，缺帧计数清零 | 开 |
 | 轨迹合理性 B 几何 | `HnpControlGraceGate`：`IsHnpControl` + `input_hnp_control_grace_sec`（3 s） | 有规划行为才查空轨迹 / 点数 / 非有限 / 时间与 s 单调 | 不评，`skip_non_hnp_control` / `skip_hnp_control_grace` | 开 |
 | 轨迹合理性 C 跟车一致性 | 不看 HNP。`ipts_function_mode == 2`（编队跟随），且 follow id 有效、有领航参考线、规划点数 ≥ 2 | 比规划轨迹相对领航参考线的横向偏差 | `gate_skip` | 开；跟 HNP 无关 |
-| 主动自车轨迹 | 底盘新鲜且 `hnp_work_status == 3`，并且可用规划点 ≥ 2 | 主动轨迹走规划路径 | 走车体运动外推（横摆角速度） | 开 |
-| 横摆曲率混合 | 不看 HNP。`yaw_rate_kappa_blend_enable`；规划消息在且 `ipts_function_mode == 2`，领航历史点 ≥ 2 | κ 用领航历史 | 否则用本车道中心线；都没有则 `none` | **现网 false（关）**；跟 HNP 无关 |
+| 主动自车轨迹（Ego） | 底盘新鲜且 `hnp_work_status == 3`，并且可用规划点 ≥ 2 | Ego = 规划几何 | Ego = **本帧 YawRate 最终结果**（逃逸路径激活时用逃逸，不跟 YawRate） | 开 |
+| YawRate 外推 | 每帧必建，不看 HNP | 车身运动外推；带占用几何 | — | 开 |
+| 横摆 κ 外形 | 不看 HNP。`yaw_rate_kappa_blend_enable`（**只塑造 YawRate**） | true：hold 后 smoothstep 往 `v·κ` 收，权重 ≤ w_max；编队 `ipts==2` 且 lead 历史 ≥2 → κ 用领航历史，否则 EM 中心线；都没有则恒 ω | false：全程恒 ω | **现网 true（开）**；直道 hold/blend/w_max=0.4/0.8/0.60，弯中 0.2/0.3/0.92（\|ω\|∈[0.06,0.15] 分档）；κ 路径跨帧 EMA 0.5 s；积分用二次 ω EMA 1.0 s |
 | 预测处理 | `IsHnpControl` 且 `message_source` 为 1 或 2 | 领航目标不进 processed，留给编队通道 | 1 / 2 当社会障碍物进碰撞 | 开 |
 | 预测转 OCC | `IsHnpControl` 且 `message_source` 为 1 或 2，且 `fusion_state` 为 8 或 10 | 领航目标不进 OCC 多边形 | 1 / 2 仍可进 OCC | 开 |
 | 短跟踪升级封顶 | `IsHnpControl` 时 `message_source != 0` 也豁免；`is_platoon_lead` 始终豁免 | 短跟踪不把证据压回 WARNING | 社会目标跟踪次数不够则压回 WARNING | 开 |
@@ -503,3 +497,17 @@
 | 出路沿·编队贴边 | 不看 HNP。`ipts_function_mode == 2`，车道几何通道胜出，规划有风险且同侧，跟踪误差可信，领航有效且在前，车速 ≤ 5 m/s，车头距 ≤ 20 m | 严重度封在 WARNING，ELKA 不能升级；HMI 仍报 | 不封顶 | `road_departure_leader_untrust_platoon_enabled = true` |
 | 编队安全 | 不看 HNP。`require_follow_ipts_mode` 为真时还要 follow id，且 `ipts` 为 2（编队跟随）或 3（车辆跟随） | 才建领航目标并做编队安全 | 直接返回 | 该开关 false，现网不拿 IPTS 当入口 |
 | 跟踪测试 | `tracking_test_use_planning_path` 且 `IsHnpStatusReady` | 跟踪任务跟着规划曲线算 | 不计算、不输出，原因 `hnp not ready` | 测试开关 false，量产不走 |
+
+---
+
+# 自车轨迹（碰撞 / 出路沿共用）
+
+每帧先建 **YawRate**（车身外推），再填 **Ego（安全轨迹）**。
+
+| 轨迹 | 规则（现网） |
+|---|---|
+| YawRate | 始终车身外推。`yaw_rate_kappa_blend_enable=true`：近端 hold 恒 ω，再往 lead 历史或 EM 中心线 κ 收（权重有上限）；无 κ 路径 → 恒 ω。时域 `max_horizon_sec=4.0`，步长 0.2 s |
+| Ego | 接管+可用规划 → 规划几何；未接管 → **拷贝 YawRate 最终结果**；跟随逃逸激活 → 逃逸路径（YawRate 仍单独建） |
+| 中心线 | EM 选道几何；用 YawRate 的 v/a/t 标注；也作非编队 κ 源 |
+
+与前向定级的关系：报警门看合并后的 `ttc_sec`；升 IMM 看「升级 TTC」（上表）。无 path κ 时，仅靠 YawRate、且 TTC > 1.5 s 的命中可以撑 WARNING，但不能单独把严重度升到 IMMINENT/控车。

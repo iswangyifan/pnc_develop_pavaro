@@ -80,6 +80,11 @@ struct DebugEgo {
   int yaw_rate_rollout_mode_effective = 0;
   // "none" | "lead_history" | "ego_lane_centerline"
   std::string yaw_rate_kappa_blend_source = "none";
+  // Situational κ-blend: curve_u in [0,1], effective hold/blend/w_max.
+  double yaw_rate_curve_u = 0.0;
+  double yaw_rate_kappa_blend_hold_sec_effective = 0.0;
+  double yaw_rate_blend_time_sec_effective = 0.0;
+  double yaw_rate_kappa_blend_max_weight_effective = 0.0;
   // Chassis overlay: localization global_state / HNP / IptsFuncModeReq.
   bool has_global_state = false;
   int32_t global_state = -1;
@@ -887,6 +892,7 @@ struct SafetyGuardianDebugFrame {
   std::vector<DebugTrajectoryPoint> planning_trajectory;
   std::vector<DebugTrajectoryPoint> control_adjusted_planning_trajectory;
   DebugTrajectorySeries yaw_rate_predicted_trajectory;
+  DebugTrajectorySeries yaw_rate_const_predicted_trajectory;
   DebugTrajectorySeries ego_lane_centerline_trajectory;
   DebugEgoPredictedTrajectory ego_predicted_trajectory;
   DebugHistoryTrajectory ego_history_path;

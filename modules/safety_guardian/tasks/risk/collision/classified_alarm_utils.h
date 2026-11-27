@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
+#include "common/ego/ego_model.h"
 #include "common/ego/ego_predicted_trajectory.h"
 #include "common/geometry/collision_buffer.h"
 #include "common/geometry/collision_query_engine.h"
@@ -47,15 +48,12 @@ constexpr double kDegToRad = M_PI / 180.0;
 constexpr uint32_t kPrimaryDebugObstacle = 1;
 // PerceptionObstacle.fusion_state bitmask: 8=occ. Equality means OCC-only.
 constexpr int32_t kOccOnlyFusionState = 8;
-// Pedestrian / bicycle / cart / motorcycle typical extent. Car and truck
-// boxes mislabeled as PEDESTRIAN in this bag were 4.0x1.6 m and 6–12 m.
+// VRU box size cap (reject car/truck mislabels).
 constexpr double kMaxVruLengthM = 4.0;
 constexpr double kMaxVruWidthM = 2.0;
-// Observer emergency upgrade: targets farther than this behind the active
-// rear bumper stay WARNING-only (same band as the former CapLateral).
+// Observer upgrade: >this behind active rear → WARNING-only.
 constexpr double kObserverUpgradeMaxBehindRearM = 10.0;
 
-// True when rear contact or center is >10 m behind the active rear bumper.
 inline bool BlocksObserverEmergencyUpgrade(
     const WorldModelObstacle& obstacle, const EgoGeometryConfig& geometry,
     bool trailer_jointed) {
@@ -68,8 +66,7 @@ inline bool BlocksObserverEmergencyUpgrade(
          obstacle.x < rear_x - kObserverUpgradeMaxBehindRearM;
 }
 
-// Resolve prediction / lead target for observer upgrade gates. Processed
-// obstacles take precedence. Returns nullptr when not resolvable (do not block).
+// Observer upgrade target; processed first. nullptr = do not block.
 inline const WorldModelObstacle* FindObstacleForObserverEvidence(
     const WorldModel& world, const RiskEvidence& evidence) {
   if (!IsObstacleRiskType(evidence.type) ||
@@ -181,7 +178,7 @@ inline bool IsVru(const WorldModelObstacle& obstacle) {
   return IsVruType(obstacle.type);
 }
 
-// Bicycle / motorcycle / tricycle. Pedestrians and carts stay out.
+// Bicycle / motorcycle / tricycle (not pedestrian/cart).
 inline bool IsCyclist(const WorldModelObstacle& obstacle) {
   using SubType = WorldModelObstacle::ObstacleSubType;
   if (IsVehicleSubType(obstacle.sub_type) || !FitsVruSize(obstacle)) {
@@ -204,7 +201,6 @@ inline bool AllowsWrongWayUpgrade(
   return config.upgrade_enabled;
 }
 
-// Tractor rear-axle pose sampled from the ego predicted time trajectory.
 struct EgoPredictedPoseSample {
   double x = 0.0;
   double y = 0.0;
@@ -251,8 +247,7 @@ inline bool SampleEgoPredictedPoseAtTime(
   return false;
 }
 
-// Same lateral-box formula as FillFutureLateralOverlapInfo, but for an
-// explicit ego pose and the obstacle's current box.
+// Lateral box overlap at an explicit ego pose vs obstacle current box.
 inline bool LateralOverlapAtEgoPoseM(const WorldModelObstacle& obstacle,
                                      const EgoPredictedPoseSample& ego_pose,
                                      double ego_half_width_m,
@@ -283,8 +278,7 @@ inline bool LateralOverlapAtEgoPoseM(const WorldModelObstacle& obstacle,
   return true;
 }
 
-// Current collision coverage: ego predicted pose @ collision TTC × obstacle
-// current box, divided by ego width. Fails when traj/ttc/geometry invalid.
+// Wrong-way coverage = lateral overlap @ collision TTC / ego_width.
 inline bool ComputeWrongWayCurrentCoverageRatio(
     const WorldModelObstacle& obstacle,
     const EgoPredictedTrajectory& ego_trajectory, double ego_half_width_m,
@@ -324,8 +318,7 @@ inline bool ComputeWrongWayCurrentCoverageRatio(
   return std::isfinite(ratio);
 }
 
-// Wrong-way IMM coverage: current-path overlap / ego_width.
-// <=0 min_ratio disables this gate. Invalid coverage fails the gate.
+// Wrong-way IMM coverage gate; <=0 min_ratio disables.
 inline bool PassesWrongWayImminentOverlap(
     const WorldModelObstacle& obstacle,
     const EgoPredictedTrajectory& ego_trajectory, double ego_half_width_m,
@@ -348,8 +341,7 @@ inline bool AllowsWrongWayImminent(
   if (!AllowsWrongWayUpgrade(&obstacle, config)) {
     return false;
   }
-  // IMM requires the front driving corridor; FRONT/FL/FR alone stays WARNING.
-  if (!obstacle.region.front_driving_area) {
+  if (!obstacle.region.front_driving_area) {  // else stay WARNING
     return false;
   }
   return PassesWrongWayImminentOverlap(obstacle, ego_trajectory,
@@ -380,9 +372,7 @@ inline bool IsOppositeDirection(const WorldModelObstacle& obstacle,
   return HeadingAbsDiffDeg(obstacle, ego) >= min_heading_diff_deg;
 }
 
-// Body orientation can lag the selected motion direction near the oncoming
-// threshold. Use either cue to route moving vehicles consistently between FCW
-// and WrongWay. Stationary vehicles remain FCW obstacles regardless of heading.
+// Oncoming if body or motion heading opposes ego (stationary → false).
 inline bool IsOncomingVehicle(const WorldModelObstacle& obstacle,
                               const EgoState& ego,
                               const WrongWayVehicleAlarmConfig& config) {
@@ -412,8 +402,7 @@ inline double FiniteOrInf(double value) {
   return std::isfinite(value) ? value : std::numeric_limits<double>::infinity();
 }
 
-// Side-body contact regions shared by side squeeze and side VRU.
-// Side-body IMM / side-collision faces: L/R/FL/FR only (no REAR_LEFT/RIGHT).
+// Side contact: L/R/FL/FR only (no REAR_*).
 inline bool IsLeftSideContact(CollisionContactRegion region) {
   return region == CollisionContactRegion::LEFT ||
          region == CollisionContactRegion::FRONT_LEFT;
@@ -438,9 +427,7 @@ inline bool HasSideBodyCollision(const WorldModelObstacle& obstacle) {
   return HasLeftBodyCollision(obstacle) || HasRightBodyCollision(obstacle);
 }
 
-// Squeeze lateral TTC rate. Both frames are left-positive, so
-// LateralClosingTowardEgo applies unchanged. Frenet uses planning-path
-// SL_l_dot (v · n); body frame uses vel_y_rel.
+// Lateral TTC rate: Frenet SL_l_dot or body vel_y_rel (both left+).
 inline double LateralRateForLatTtc(const WorldModelObstacle& obstacle,
                                    bool use_frenet_lat_ttc) {
   if (use_frenet_lat_ttc) {
@@ -449,7 +436,7 @@ inline double LateralRateForLatTtc(const WorldModelObstacle& obstacle,
   return obstacle.vel_y_rel;
 }
 
-// AABB half-size along the path normal. Parallel to the path → width/2.
+// Half-extent along path normal (parallel → width/2).
 inline double ObstacleLateralHalfExtent(double heading_rel_rad, double length,
                                         double width) {
   const double half_l =
@@ -472,9 +459,7 @@ inline double PathRelativeHeading(const WorldModelObstacle& obstacle) {
                                   obstacle.sl_coordinate.path_heading);
 }
 
-// Velocity heading vs path tangent. Lane-change targets often yaw-lag: body
-// still ~parallel while vx/vy already point inward. Inner-curve parallel
-// traffic stays near 0 because Cartesian velocity follows the lane.
+// Velocity heading vs path (catches yaw-lag cut-ins).
 inline double VelocityPathRelativeHeading(const WorldModelObstacle& obstacle) {
   if (!std::isfinite(obstacle.vx) || !std::isfinite(obstacle.vy) ||
       !std::isfinite(obstacle.sl_coordinate.path_heading)) {
@@ -491,8 +476,7 @@ inline double SignedInwardDeg(bool left_side, double heading_rel_rad) {
   return (left_side ? -heading_rel_rad : heading_rel_rad) / kDegToRad;
 }
 
-// Positive when the obstacle's heading points toward the path from that side.
-// Left: clockwise (negative yaw). Right: counterclockwise (positive yaw).
+// Positive = heading toward path from that side.
 inline double InwardHeadingDeg(bool left_side, const WorldModelObstacle& obstacle) {
   return SignedInwardDeg(left_side, PathRelativeHeading(obstacle));
 }
@@ -502,7 +486,6 @@ inline double InwardVelocityHeadingDeg(bool left_side,
   return SignedInwardDeg(left_side, VelocityPathRelativeHeading(obstacle));
 }
 
-// Body inward, or velocity inward when allow_velocity_heading is set.
 inline double InwardMotionHeadingDeg(bool left_side,
                                      const WorldModelObstacle& obstacle,
                                      bool allow_velocity_heading) {
@@ -513,8 +496,7 @@ inline double InwardMotionHeadingDeg(bool left_side,
   return std::max(body, InwardVelocityHeadingDeg(left_side, obstacle));
 }
 
-// Legacy body-or-velocity inward gate (45° skip). Squeeze TTC uses
-// PassesInwardHeadingBoth / PassesOncomingHeadingBoth instead.
+// Legacy inward gate (45° skip); prefer PassesInwardHeadingBoth.
 inline bool PassesInwardHeading(bool left_side,
                                 const WorldModelObstacle& obstacle,
                                 double min_inward_heading_deg,
@@ -538,9 +520,7 @@ inline bool PassesInwardHeading(bool left_side,
          min_inward_heading_deg;
 }
 
-// Gap-closing TTC path (gap > occupancy band): body AND velocity must both
-// point inward by at least the threshold (same inward sign). Occupancy skips
-// this.
+// Gap-closing: body and velocity both inward; occupancy skips.
 inline bool PassesInwardHeadingBoth(bool left_side,
                                     const WorldModelObstacle& obstacle,
                                     double min_inward_heading_deg) {
@@ -552,13 +532,11 @@ inline bool PassesInwardHeadingBoth(bool left_side,
   return body >= min_inward_heading_deg && vel >= min_inward_heading_deg;
 }
 
-// Path-relative heading in [0, 360). Normalize before converting to degrees.
 inline double HeadingDeg360(double heading_rel_rad) {
   double deg = geometry::NormalizeAngle(heading_rel_rad) / kDegToRad;
   if (deg < 0.0) {
     deg += 360.0;
   }
-  // A tiny negative angle can round to exactly 360 after the addition.
   return deg >= 360.0 ? 0.0 : deg;
 }
 
@@ -574,10 +552,7 @@ inline bool HeadingDeg360InRange(double heading_rel_rad, double min_deg,
   return deg >= min_deg && deg <= max_deg;
 }
 
-// Oncoming TTC: body AND velocity in a side-dependent 0-360 band.
-// Left  (180+tol)~(180+crossing_min) default 184°~225°.
-// Right crossing_min~(180-tol)         default 45°~176°.
-// Occupancy skips this. min_inward <= 0 disables.
+// Oncoming TTC: body+vel in side 0–360 band; min_inward<=0 disables.
 inline bool PassesOncomingHeadingBoth(bool left_side,
                                       const WorldModelObstacle& obstacle,
                                       double min_inward_heading_deg,
@@ -596,8 +571,7 @@ inline bool PassesOncomingHeadingBoth(bool left_side,
          HeadingDeg360InRange(VelocityPathRelativeHeading(obstacle), lo, hi);
 }
 
-// Lateral body-to-body gap in Frenet: |SL_l| minus ego half-width minus the
-// obstacle's path-normal half-extent. Unset SL_l must not invent a zero gap.
+// Frenet lateral gap; unset SL_l → +inf (not 0).
 inline double SideGapM(const WorldModelObstacle& obstacle,
                        double ego_half_width_m) {
   constexpr double kGapEps = 1.0e-3;
@@ -635,7 +609,6 @@ inline void ExtendPathPointToS(WorldModelTrajectoryPoint* point, double s) {
   point->s = s;
 }
 
-// Clip t from [*t0, *t1] into the slab |coordinate| <= limit.
 inline bool ClipLeadPathToSlab(double start, double end, double limit,
                                double* t0, double* t1) {
   const double delta = end - start;
@@ -669,7 +642,6 @@ inline bool SegmentEntersLeadAabb(double x0, double y0, double x1, double y1,
   return true;
 }
 
-// First path-s at which the centerline enters the lead oriented box.
 inline bool FirstPathSEnteringLeadBox(
     const std::vector<WorldModelTrajectoryPoint>& path,
     const geometry::Point2D& center, double heading, double half_length,
@@ -706,8 +678,7 @@ inline bool FirstPathSEnteringLeadBox(
   return false;
 }
 
-// Path for lead entry. Missing geometry becomes a heading ray so straight-line
-// unit tests without a paved trajectory still clamp at the lead box.
+// Lead query path; missing geometry → heading ray.
 inline std::vector<WorldModelTrajectoryPoint> BuildLeadQueryPath(
     const std::vector<WorldModelTrajectoryPoint>& path, const EgoState& ego,
     double query_end_s) {
@@ -798,8 +769,7 @@ inline const pnc::LeadVehicle* SelectLeadVehicle(
   return best;
 }
 
-// Lead bound: first path-s where the ego trajectory enters the lead oriented
-// box, minus margin. No entry → false (caller treats as no clamp).
+// Lead rear path-s = box entry − margin; no entry → false.
 inline bool LeadRearPathSFromPose(
     const geometry::Point2D& center, double heading, double length_m,
     double width_m, const EgoState& ego,
@@ -822,7 +792,6 @@ inline bool LeadRearPathSFromPose(
   return true;
 }
 
-// Current-pose lead entry along the ego trajectory (no motion).
 inline bool LeadRearPathS(const InputSnapshot& input, const EgoState& ego,
                           const std::vector<WorldModelTrajectoryPoint>& path,
                           double margin_m, double* lead_rear_s) {
@@ -845,8 +814,7 @@ inline bool LeadRearPathS(const InputSnapshot& input, const EgoState& ego,
                                margin_m, lead_rear_s);
 }
 
-// Required braking uses current target geometry and needs no future contact.
-// Compare its current near face with the current lead rear in the same path-s.
+// Current target near-face vs current lead rear (required-decel path).
 inline bool CurrentForwardTargetWithinLeadRear(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const InputSnapshot& input,
@@ -860,8 +828,7 @@ inline bool CurrentForwardTargetWithinLeadRear(
          target_rear_s <= lead_rear_s + 1.0e-6;
 }
 
-// CV-propagate lead center by speed * t along lead heading, then path-s entry
-// into that pose. t<=0 or missing/non-finite speed → current pose.
+// Lead rear at t (CV prop); t<=0 or bad speed → current pose.
 inline bool LeadRearPathSAtTime(
     const InputSnapshot& input, const EgoState& ego,
     const std::vector<WorldModelTrajectoryPoint>& path, double time_sec,
@@ -892,9 +859,7 @@ inline bool LeadRearPathSAtTime(
                                margin_m, lead_rear_s);
 }
 
-// Body-overlap intercept along the ego trajectory. Prefer collision.path_s
-// (same frame as lead path entry). Fallback: heading projection of xy when
-// path_s is unset. No soft-TTC intercept.
+// Body-hit path-s (prefer collision.path_s; else xy projection).
 inline bool PredictedCrossingCollisionS(const WorldModelObstacle& obstacle,
                                         const EgoState& ego,
                                         double* collision_s) {
@@ -922,9 +887,7 @@ inline bool PredictedCrossingCollisionS(const WorldModelObstacle& obstacle,
   return false;
 }
 
-// Corridor gate: no lead / path never meets lead → pass. With a lead, body
-// intercept path_s must sit at or before the *current* lead path entry.
-// Unknown intercept → fail closed.
+// Corridor: hit path-s ≤ current lead entry; no lead → pass; unknown → fail.
 inline bool CrossingCollisionWithinLeadRear(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const InputSnapshot& input,
@@ -940,8 +903,7 @@ inline bool CrossingCollisionWithinLeadRear(
   return collision_s <= lead_rear_s + 1.0e-6;
 }
 
-// Crossing gate: same as above but lead pose after CV prop by collision TTC.
-// Non-finite / unset collision TTC → t=0 (static rear).
+// Same as CrossingCollisionWithinLeadRear with lead at collision TTC.
 inline bool CrossingCollisionWithinLeadRearAtTtc(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     const InputSnapshot& input,
@@ -972,9 +934,7 @@ inline bool HasEvaluatedFrontCollision(const WorldModelObstacle& obstacle) {
           contact == CollisionContactRegion::FRONT_RIGHT);
 }
 
-// Current Frenet lateral body overlap, inflated by the same buffers as the
-// collision query: ego collision buffer plus the type-specific prediction
-// obstacle buffer (null obstacle config adds none).
+// Current Frenet lateral overlap with collision buffers.
 inline bool HasCurrentLateralOverlap(
     const WorldModelObstacle& obstacle, double ego_half_width_m,
     double ego_buffer_m,
@@ -998,10 +958,7 @@ inline bool HasCurrentLateralOverlap(
                              obstacle_buffer;
 }
 
-// Bumper gap already inside d_s at the current ego speed. gap < 0 (overlap /
-// unset SL_s=0) is excluded so default-zero Frenet does not false-trigger.
-// A finite absolute_gap_limit_m replaces d_s; it is not a min() with the
-// table. The default infinity keeps the table comparison.
+// Bumper gap < d_s (or absolute_gap_limit_m); gap<0 excluded.
 inline bool BumperGapInsideSafetyDist(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     double ego_front_offset_m, const std::vector<double>* safety_dist_speed_kph,
@@ -1053,11 +1010,9 @@ inline bool ComputeGradeReqDecel(
 }
 
 struct TtcAndDecelProximityParams {
-  // Collision/soft-TTC eligibility horizon; the gap branch can hit without TTC.
-  double warning_ttc_sec = 3.5;
+  double warning_ttc_sec = 3.5;  // soft-TTC / collision warn horizon
   double hard_brake_decel_mps2 = 3.0;
-  // Intelligent-brake / S-DECEL d_s table. Null → RssSafeDistanceBufferM.
-  const std::vector<double>* safety_dist_speed_kph = nullptr;
+  const std::vector<double>* safety_dist_speed_kph = nullptr;  // null → RSS
   const std::vector<double>* safety_dist_m = nullptr;
   double decel_gain = 1.0;
   double response_time_sec = kLonBrakeResponseTimeSec;
@@ -1066,15 +1021,16 @@ struct TtcAndDecelProximityParams {
   // (front / VRU / wrong_way / platoon imminent_ttc_sec); no global override.
   double imminent_ttc_sec = 2.5;
   double ego_half_width_m = 1.3;
-  // Current-overlap buffers, matching the collision query.
   double ego_collision_buffer_m = 0.0;
   const PredictionObstacleCollisionConfig* obstacle_collision = nullptr;
-  // Without buffered current lateral overlap, the gap and required-decel
-  // upgrades need collision TTC <= this. < 0 disables.
-  double side_upgrade_max_ttc_sec = -1.0;
-  // required_decel: false = current pose; true = predicted pose.
+  bool yaw_rate_has_path_kappa = false;  // else yaw TTC capped
+  double side_upgrade_max_ttc_sec = -1.0;  // side gap/decel; <0 off
   bool required_decel_use_current_lateral_overlap = false;
 };
+
+inline bool YawRateHasPathKappa(const EgoModel& ego, const WorldModel& world) {
+  return ego.HasEgoLaneCenterlineTrajectory() || world.HasLeadHistoryPath();
+}
 
 inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
                                   TtcAndDecelProximityParams* params) {
@@ -1085,10 +1041,14 @@ inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
   params->obstacle_collision = &config.prediction_obstacle_collision;
 }
 
-// Use only for severity grading, not warning eligibility: targets needing
-// 3..4 m/s^2 must still be observed/confirmed under the original entry rules.
-// past_lead_decel_mps2 comes from the channel AlarmConfig; region_map supplies
-// clamp / lead-bound geometry only.
+inline void ConfigureForwardGrade(const SafetyGuardianConfig& config,
+                                  const EgoModel& ego, const WorldModel& world,
+                                  TtcAndDecelProximityParams* params) {
+  ConfigureForwardGrade(config, params);
+  params->yaw_rate_has_path_kappa = YawRateHasPathKappa(ego, world);
+}
+
+// Past-lead softer hard_brake for grade only (not warn entry).
 inline TtcAndDecelProximityParams WithPastLeadDecelThreshold(
     const TtcAndDecelProximityParams& params,
     const WorldModelObstacle& obstacle, const EgoState& ego,
@@ -1114,10 +1074,7 @@ inline TtcAndDecelProximityParams WithPastLeadDecelThreshold(
   return adjusted;
 }
 
-// Body-collision TTC trusted for severity upgrades: the main (PREDICTED) ego
-// trajectory hit at any TTC, the ego yaw-rate trajectory hit only within
-// collision.yaw_rate_upgrade_horizon_sec. collision_info filled outside the
-// dual-trajectory evaluator (no per-trajectory TTC) keeps ttc_sec.
+// Upgrade TTC: min(predicted, yaw-rate); yaw-rate capped unless path κ exists.
 inline double CollisionUpgradeTtcSec(const WorldModelObstacle& obstacle,
                                      const TtcAndDecelProximityParams& params) {
   constexpr double kUnset = 1.0e8;
@@ -1127,9 +1084,13 @@ inline double CollisionUpgradeTtcSec(const WorldModelObstacle& obstacle,
       !(collision.yaw_rate_ttc_sec < kUnset)) {
     return collision.ttc_sec;
   }
-  const double yaw_limit = params.obstacle_collision != nullptr
-      ? params.obstacle_collision->yaw_rate_upgrade_horizon_sec
-      : std::numeric_limits<double>::infinity();
+  const double yaw_limit =
+      params.yaw_rate_has_path_kappa
+          ? std::numeric_limits<double>::infinity()
+          : (params.obstacle_collision != nullptr
+                 ? params.obstacle_collision
+                       ->yaw_rate_no_kappa_upgrade_horizon_sec
+                 : std::numeric_limits<double>::infinity());
   double ttc = collision.predicted_ttc_sec;
   if (collision.yaw_rate_ttc_sec <= yaw_limit) {
     ttc = std::min(ttc, collision.yaw_rate_ttc_sec);
@@ -1171,8 +1132,6 @@ inline bool BumperGapInsideSafetyDist(
       absolute_gap_limit_m);
 }
 
-// Shared by front vehicle / VRU / platoon / wrong-way. Config must expose
-// hard_brake_decel_mps2 and imminent_ttc_sec.
 template <typename ConfigT>
 inline TtcAndDecelProximityParams MakeTtcAndDecelProximityParams(
     const ConfigT& config, double warning_ttc_sec,
@@ -1191,8 +1150,7 @@ inline TtcAndDecelProximityParams MakeTtcAndDecelProximityParams(
   return params;
 }
 
-// A physically overlapping forward target can qualify by required braking
-// alone; TTC and fixed proximity gates belong to the other entry branches.
+// Required-decel arm alone (needs lateral overlap).
 inline bool HasIndependentForwardDecelRisk(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     double ego_front_offset_m, const TtcAndDecelProximityParams& params) {
@@ -1207,9 +1165,7 @@ inline bool HasIndependentForwardDecelRisk(
   return req >= params.hard_brake_decel_mps2;
 }
 
-// Which grade arm raised IMMINENT. All false means the hit stayed WARNING.
-// Front vehicle, front VRU, and platoon stamp this onto the evidence.
-struct ForwardGradeArms {
+struct ForwardGradeArms {  // which IMM arms fired; all false → WARNING
   bool ttc_hit = false;
   bool gap_hit = false;
   bool decel_hit = false;
@@ -1225,12 +1181,7 @@ inline void WriteForwardGradeArms(ForwardGradeArms* arms, bool ttc_hit,
   arms->decel_hit = decel_hit;
 }
 
-// Eligibility shared; gap OR required-decel OR TTC. Evaluated front collisions
-// bypass the fixed distance gate; soft TTC also requires lateral overlap.
-// A side target (no buffered current overlap) measures gap/required decel
-// against a bumper it may never reach, so those upgrades wait for collision
-// TTC <= side_upgrade_max_ttc_sec. proximity_upgrade_exempt drops the gap and
-// required-decel upgrades (caller-proven opening target); TTC upgrade remains.
+// Grade: warn by gap/collision/soft-TTC/decel; IMM by gap|decel|TTC arms.
 inline RiskSeverity GradeTtcAndDecelProximity(
     const WorldModelObstacle& obstacle, const EgoState& ego,
     double ego_front_offset_m, const TtcAndDecelProximityParams& params,
@@ -1250,8 +1201,6 @@ inline RiskSeverity GradeTtcAndDecelProximity(
       std::isfinite(params.warning_ttc_sec) && ttc < params.warning_ttc_sec;
   const bool collision =
       HasEvaluatedFrontCollision(obstacle) && ttc_below_warning;
-  // soft_near: no body collision yet, soft TTC under warning, lateral overlap.
-  // No fixed SL_s / path_s distance gate.
   const bool soft_near = !obstacle.collision_info.has_collision &&
                          ttc_below_warning && lateral_overlap;
   double req = 0.0;
@@ -1266,8 +1215,6 @@ inline RiskSeverity GradeTtcAndDecelProximity(
     WriteForwardGradeArms(grade_arms, false, false, false);
     return RiskSeverity::WARNING;
   }
-  // Upgrades only trust collision TTCs inside the yaw-rate upgrade horizon;
-  // a later yaw-rate-only hit still produced the warning above.
   const double upgrade_ttc = obstacle.collision_info.has_collision
                                  ? CollisionUpgradeTtcSec(obstacle, params)
                                  : ttc;
@@ -1348,7 +1295,7 @@ inline std::string MetricStr(double value) {
   return buf;
 }
 
-// Keep INFO for active classified alarms; demote idle funnel to DEBUG.
+// Active classified → INFO; idle funnel → DEBUG.
 inline void LogClassifiedStatus(bool active, const std::string& info) {
   if (active) {
     AINFO << info;
@@ -1361,7 +1308,7 @@ inline const char* ContactRegionName(CollisionContactRegion region) {
   return CollisionContactRegionToString(region);
 }
 
-// Longitudinal extents along ego-x; shared by side squeeze and side VRU.
+// Ego-x lon extents (side squeeze / side VRU).
 constexpr double kLonExtentEps = 1.0e-3;
 
 inline void PointToEgoX(double world_x, double world_y, const EgoState& ego,
@@ -1492,7 +1439,7 @@ inline bool ObstacleLonExtent(const WorldModelObstacle& obstacle,
   return std::isfinite(*rear_x) && std::isfinite(*front_x);
 }
 
-// true when the bumper-to-bumper gap along ego-x is opening.
+// Bumper-to-bumper gap along ego-x is opening.
 inline bool IsLongitudinallyDeparting(const WorldModelObstacle& obstacle,
                                       const EgoState& ego, double ego_rear_x,
                                       double ego_front_x,
@@ -1527,9 +1474,7 @@ inline bool IsLongitudinallyDeparting(const WorldModelObstacle& obstacle,
   return gap_rate > min_departing_mps;
 }
 
-// Cut-out params shared by side squeeze and side VRU (sourced from
-// classified_risk.side_squeeze.cutout_*).
-struct CutoutParams {
+struct CutoutParams {  // from classified_risk.side_squeeze.cutout_*
   double cutout_side_coll_confirm_gap_m = 0.30;
   double cutout_min_rel_lon_speed_mps = 2.0;
   double cutout_max_obs_lat_speed_mps = 0.4;
@@ -1570,8 +1515,7 @@ inline double CutoutObstacleLatSpeedAbsMps(
   return std::isfinite(obstacle.vy) ? std::fabs(obstacle.vy) : 0.0;
 }
 
-// Cut-out: lon overlap + ego much faster longitudinally + target barely
-// moving laterally. Obstacles fully behind the bumper fail lon overlap.
+// Cut-out: lon overlap + ego faster lon + target slow lat.
 inline bool IsCutoutScenario(bool has_lon_extent, double ego_front_x,
                              double obstacle_rear_x, double obstacle_front_x,
                              double ego_speed_mps,
@@ -1599,8 +1543,7 @@ inline bool IsCutoutScenario(bool has_lon_extent, double ego_front_x,
          params.cutout_max_obs_lat_speed_mps;
 }
 
-// Raw cut-out plus per-ID exit hold so gap-IMM does not bounce when ContourGap
-// is still in (confirm, imminent_gap] right after lon-overlap ends.
+// Cut-out with per-ID exit hold (avoids gap-IMM bounce).
 inline bool ResolveCutoutScenario(
     bool has_lon_extent, double ego_front_x, double obstacle_rear_x,
     double obstacle_front_x, double ego_speed_mps,
@@ -1705,9 +1648,7 @@ inline bool HasMeaningfulTtc(double ttc_sec) {
   return std::isfinite(ttc_sec) && ttc_sec >= 0.0 && ttc_sec < 1.0e8;
 }
 
-// Time for a closing gap to reach 0 under constant relative accel.
-// s(t) = gap - v t - 0.5 a t^2. closing_speed > 0 shrinks the gap.
-// Non-finite accel falls back to constant-velocity gap / v.
+// Closing-gap TTC under const relative accel; bad a → gap/v.
 inline double SolveClosingTtcSec(double gap_m, double closing_speed_mps,
                                  double closing_accel_mps2) {
   constexpr double kEps = 1.0e-6;
@@ -1744,8 +1685,7 @@ inline double SolveClosingTtcSec(double gap_m, double closing_speed_mps,
   return ttc;
 }
 
-// Time to the lateral safety margin, not time to geometric touch.
-// remaining = gap - margin; already inside the margin → 0; not closing → inf.
+// Time to lateral margin (inside → 0; not closing → inf).
 inline double LatTtcFromGap(double gap_m, double v_close,
                             double safety_margin_m) {
   constexpr double kCloseEps = 1.0e-3;
@@ -1760,7 +1700,6 @@ inline double LatTtcFromGap(double gap_m, double v_close,
   return remaining / v_close;
 }
 
-// Lateral TTC ladder (side squeeze). Needs min closing speed.
 inline bool PassesLatTtc(double v_close, double ttc_lat,
                           double min_closing_mps, double ttc_limit_sec) {
   return v_close >= min_closing_mps && std::isfinite(ttc_lat) &&
@@ -1797,8 +1736,7 @@ inline bool AllowsImminentObstacleEvidence(
          obstacle->fusion_state != kOccOnlyFusionState;
 }
 
-// Cap ≥IMMINENT to WARNING unless primary (or switch / platoon lead).
-// Does not demote on rear_collision.
+// Cap ≥IMMINENT→WARNING unless primary / switch / lead.
 inline RiskSeverity CapObstacleEvidenceSeverity(
     RiskSeverity severity, const WorldModelObstacle* obstacle,
     bool allow_non_primary_imminent_control = false) {
@@ -1815,14 +1753,12 @@ inline RiskSeverity CapObstacleEvidenceSeverity(
 inline constexpr const char* kCapReasonNonPrimary = "non_primary";
 inline constexpr const char* kCapReasonTrackingTimes = "tracking_times";
 
-// Optional Collision details stamped by Append after Build.
 struct ObstacleCollisionExtraFields {
   const char* gate = nullptr;
   const char* contact = nullptr;
   double gap_m = 1.0e9;
   bool has_opening_exempt = false;
   bool opening_exempt = false;
-  // Non-null: stamp the three grade arms. Null leaves them unset.
   const ForwardGradeArms* grade_arms = nullptr;
 };
 
@@ -1870,7 +1806,6 @@ inline ObstacleCollisionExtraFields MakeCollisionExtra(
   return extra;
 }
 
-// Stamp CapObstacle / CapShortTracked demotion onto Near or Collision details.
 inline void StampEvidenceSeverityCap(RiskEvidence* evidence, bool capped,
                                      const char* reason) {
   if (evidence == nullptr || !capped) {
@@ -1897,8 +1832,7 @@ inline RiskSeverity ClassifiedActionSeverity(
   if (IsSideDodgeFirstType(type)) {
     return RiskSeverity::WARNING;
   }
-  // Collision overlap alone does not raise IMMINENT; only TTC does.
-  constexpr double kImminentTtcSec = 1.5;
+  constexpr double kImminentTtcSec = 1.5;  // IMM by TTC only
   const double ttc_sec = ClassifiedTtcSec(obstacle);
   if (HasMeaningfulTtc(ttc_sec) && ttc_sec <= kImminentTtcSec) {
     return RiskSeverity::IMMINENT;
@@ -1978,12 +1912,7 @@ inline bool HasSharedTargetId(const std::unordered_set<std::string>& a,
   return false;
 }
 
-// Same-ID classified HMI priority (ledger unchanged):
-// REAR_FAST_APPROACH > SIDE_SQUEEZE > FRONT_VEHICLE/FRONT_VRU.
-// Class lamps cleared by priority. Side direction lamps stay as written by
-// tasks. When front_veh / front_vru class lamps are suppressed by a higher
-// same-id priority, also clear front_warn unless another front class lamp
-// remains.
+// Same-ID HMI: rear_fast > squeeze > front; ledger unchanged.
 inline void SuppressSameIdClassifiedHmiAlarms(AlarmOutput* alarms,
                                               const RiskLedger& ledger) {
   if (alarms == nullptr) {
@@ -2037,8 +1966,6 @@ inline void SuppressSameIdClassifiedHmiAlarms(AlarmOutput* alarms,
   }
 }
 
-// Rear-fast forbids the lane-change side. allow_brake=false would set
-// NOT_BRAKE (禁刹); current rear-fast passes allow_brake=true.
 inline void ApplyRearFastAxisForbid(RiskEvidence* evidence, bool forbid_left,
                                     bool forbid_right, bool allow_brake) {
   if (evidence == nullptr || evidence->type != RiskType::REAR_FAST_APPROACH) {
@@ -2051,8 +1978,6 @@ inline void ApplyRearFastAxisForbid(RiskEvidence* evidence, bool forbid_left,
   }
 }
 
-// Near risks (squeeze / side VRU): forbid the ledgered side(s). Both sides →
-// NOT_BOTH. allow_brake=false → NOT_BRAKE.
 inline SuggestedAction MakeClassifiedSuggestedAction(bool forbid_left,
                                                      bool forbid_right,
                                                      bool allow_brake) {

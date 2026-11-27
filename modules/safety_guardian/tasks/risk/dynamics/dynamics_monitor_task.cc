@@ -282,9 +282,8 @@ bool DynamicsMonitorTask::Execute(Frame* frame, GuardianOutput* output) {
     braking.info = "skip=non_hnp_control";
   } else {
     braking = insufficient_braking_check_.Check(
-        chassis_state, ego_ax_valid, ego_ax_mps2, control.vehicle_mass_kg,
-        control.has_message, control.decelerate_isvalid, control.decelerate,
-        sg_decel.valid, sg_decel.mps2, config);
+        chassis_state, ego_ax_valid, ego_ax_mps2, control.decelerate_isvalid,
+        control.decelerate, sg_decel.valid, sg_decel.mps2, config);
   }
   const auto held_braking =
       HoldIssue(&insufficient_braking_hold_, braking, timestamp_sec);

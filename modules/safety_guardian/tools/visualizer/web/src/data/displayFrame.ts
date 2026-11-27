@@ -541,6 +541,10 @@ export function adaptDisplayFrame(
       rawFrame.yaw_rate_predicted_trajectory,
       pose,
     );
+    const yawRateConstPredictedTrajectory = trajectorySeriesToDisplayWorld(
+      rawFrame.yaw_rate_const_predicted_trajectory,
+      pose,
+    );
     const egoLaneCenterlineTrajectory = trajectorySeriesToDisplayWorld(
       rawFrame.ego_lane_centerline_trajectory,
       pose,
@@ -551,6 +555,8 @@ export function adaptDisplayFrame(
         rawFrame.control_adjusted_planning_trajectory ||
       egoPredictedTrajectory !== rawFrame.ego_predicted_trajectory ||
       yawRatePredictedTrajectory !== rawFrame.yaw_rate_predicted_trajectory ||
+      yawRateConstPredictedTrajectory !==
+        rawFrame.yaw_rate_const_predicted_trajectory ||
       egoLaneCenterlineTrajectory !== rawFrame.ego_lane_centerline_trajectory;
     if (!planningConverted) {
       return {
@@ -566,6 +572,7 @@ export function adaptDisplayFrame(
         control_adjusted_planning_trajectory: controlAdjustedPlanningTrajectory,
         ego_predicted_trajectory: egoPredictedTrajectory,
         yaw_rate_predicted_trajectory: yawRatePredictedTrajectory,
+        yaw_rate_const_predicted_trajectory: yawRateConstPredictedTrajectory,
         ego_lane_centerline_trajectory: egoLaneCenterlineTrajectory,
         // Collision markers are produced in the same frame as planning.
         ...collisionGeometryToWorld(rawFrame, pose),
@@ -591,6 +598,10 @@ export function adaptDisplayFrame(
       ),
       yaw_rate_predicted_trajectory: trajectorySeriesToDisplayWorld(
         rawFrame.yaw_rate_predicted_trajectory,
+        pose,
+      ),
+      yaw_rate_const_predicted_trajectory: trajectorySeriesToDisplayWorld(
+        rawFrame.yaw_rate_const_predicted_trajectory,
         pose,
       ),
       ego_lane_centerline_trajectory: trajectorySeriesToDisplayWorld(

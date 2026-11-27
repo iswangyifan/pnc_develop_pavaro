@@ -308,6 +308,309 @@ void TestMaxWeightZeroIsConstantOmega() {
   }
 }
 
+void TestSituationalCurveScheduleByAbsOmega() {
+  SafetyGuardianConfig config = MakeBaseConfig();
+  config.ego_predicted_trajectory.max_horizon_sec = 4.0;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec = 0.4;
+  config.ego_predicted_trajectory.yaw_rate_blend_time_sec = 0.8;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight = 0.60;
+  config.ego_predicted_trajectory.yaw_rate_curve_enter_radps = 0.06;
+  config.ego_predicted_trajectory.yaw_rate_curve_full_radps = 0.15;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec_curve = 0.2;
+  config.ego_predicted_trajectory.yaw_rate_blend_time_sec_curve = 0.4;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight_curve = 0.90;
+
+  // κ→0 path: residual far-end ω ≈ (1-w_max)*ω0; higher w_max → less overshoot.
+  std::vector<WorldModelTrajectoryPoint> straight_kappa(3);
+  for (int i = 0; i < 3; ++i) {
+    straight_kappa[i].s = static_cast<double>(i) * 20.0;
+    straight_kappa[i].x = straight_kappa[i].s;
+    straight_kappa[i].kappa = 0.0;
+  }
+
+  auto build = [&](double omega0, double* curve_u, double* hold_eff,
+                   double* blend_eff, double* w_max_eff) {
+    EgoModel ego = MakeEgo(10.0);
+    const auto motion = MakeMotion(10.0);
+    VehicleMotionYawRateOptions options;
+    options.kappa_blend_enable = true;
+    options.blend_kappa_path = &straight_kappa;
+    options.effective_curve_u = curve_u;
+    options.effective_hold_sec = hold_eff;
+    options.effective_blend_time_sec = blend_eff;
+    options.effective_max_weight = w_max_eff;
+    EgoPredictedTrajectory traj;
+    BuildEgoPredictedTrajectoryFromVehicleMotion(
+        ego, motion, config.ego_predicted_trajectory, config.ego_geometry,
+        config.ego_geometry.trailer, 5.0, 20.0, omega0, true, false, options,
+        &traj);
+    return traj;
+  };
+
+  double curve_u = -1.0;
+  double hold_eff = -1.0;
+  double blend_eff = -1.0;
+  double w_max_eff = -1.0;
+  EgoPredictedTrajectory straight_sched =
+      build(0.02, &curve_u, &hold_eff, &blend_eff, &w_max_eff);
+  ExpectTrue(curve_u < 1.0e-6, "ω0 below enter → curve_u≈0");
+  ExpectTrue(std::fabs(hold_eff - 0.4) < 1.0e-9, "straight hold effective");
+  ExpectTrue(std::fabs(w_max_eff - 0.60) < 1.0e-9, "straight w_max effective");
+
+  curve_u = -1.0;
+  hold_eff = -1.0;
+  blend_eff = -1.0;
+  w_max_eff = -1.0;
+  EgoPredictedTrajectory curve_sched =
+      build(0.20, &curve_u, &hold_eff, &blend_eff, &w_max_eff);
+  ExpectTrue(std::fabs(curve_u - 1.0) < 1.0e-9, "ω0 above full → curve_u=1");
+  ExpectTrue(std::fabs(hold_eff - 0.2) < 1.0e-9, "curve hold effective");
+  ExpectTrue(std::fabs(blend_eff - 0.4) < 1.0e-9, "curve blend effective");
+  ExpectTrue(std::fabs(w_max_eff - 0.90) < 1.0e-9, "curve w_max effective");
+
+  ExpectTrue(!straight_sched.trajectory_samples.empty() &&
+                 !curve_sched.trajectory_samples.empty(),
+             "situational samples");
+  if (!straight_sched.trajectory_samples.empty() &&
+      !curve_sched.trajectory_samples.empty()) {
+    const double theta_low_omega =
+        std::fabs(straight_sched.trajectory_samples.back().theta);
+    // Force same high ω0 but disable situational (enter=0) for baseline.
+    config.ego_predicted_trajectory.yaw_rate_curve_enter_radps = 0.0;
+    config.ego_predicted_trajectory.yaw_rate_curve_full_radps = 0.0;
+    double unused_u = 0.0;
+    double unused_h = 0.0;
+    double unused_b = 0.0;
+    double unused_w = 0.0;
+    EgoPredictedTrajectory no_situational =
+        build(0.20, &unused_u, &unused_h, &unused_b, &unused_w);
+    ExpectTrue(!no_situational.trajectory_samples.empty(),
+               "no-situational samples");
+    if (!no_situational.trajectory_samples.empty()) {
+      const double theta_curve =
+          std::fabs(curve_sched.trajectory_samples.back().theta);
+      const double theta_no_sit =
+          std::fabs(no_situational.trajectory_samples.back().theta);
+      ExpectTrue(theta_curve + 1.0e-3 < theta_no_sit,
+                 "curve schedule reduces κ=0 overshoot vs straight schedule");
+      ExpectTrue(theta_low_omega > 0.0, "low-ω0 still integrates");
+    }
+  }
+}
+
+void TestKappaPathFilterReducesFarTipJitter() {
+  SafetyGuardianConfig config = MakeBaseConfig();
+  config.ego_predicted_trajectory.max_horizon_sec = 4.0;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec = 0.2;
+  config.ego_predicted_trajectory.yaw_rate_blend_time_sec = 0.4;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight = 0.90;
+  config.ego_predicted_trajectory.yaw_rate_kappa_path_filter_time_constant_sec =
+      0.5;
+  config.ego_predicted_trajectory.yaw_rate_kappa_path_sample_ds_m = 1.0;
+  config.ego_predicted_trajectory.max_filter_gap_sec = 2.0;
+
+  EgoModel ego = MakeEgo(6.0);
+  const auto motion = MakeMotion(6.0);
+  const double omega0 = 0.18;
+
+  auto make_kappa = [](double kappa_far) {
+    std::vector<WorldModelTrajectoryPoint> path(5);
+    for (int i = 0; i < 5; ++i) {
+      path[i].s = static_cast<double>(i) * 8.0;
+      path[i].x = path[i].s;
+      path[i].y = 0.0;
+      // Ramp kappa toward far value so tip is sensitive to far κ.
+      path[i].kappa = kappa_far * (static_cast<double>(i) / 4.0);
+    }
+    return path;
+  };
+
+  EgoKappaPathFilter filter;
+  double raw_jump = 0.0;
+  double filtered_jump = 0.0;
+  {
+    const auto k_a = make_kappa(-0.02);
+    const auto k_b = make_kappa(-0.05);
+    VehicleMotionYawRateOptions options;
+    options.kappa_blend_enable = true;
+    options.blend_kappa_path = &k_a;
+    EgoPredictedTrajectory traj_a;
+    BuildEgoPredictedTrajectoryFromVehicleMotion(
+        ego, motion, config.ego_predicted_trajectory, config.ego_geometry,
+        config.ego_geometry.trailer, 5.0, 20.0, omega0, true, false, options,
+        &traj_a);
+    options.blend_kappa_path = &k_b;
+    EgoPredictedTrajectory traj_b;
+    BuildEgoPredictedTrajectoryFromVehicleMotion(
+        ego, motion, config.ego_predicted_trajectory, config.ego_geometry,
+        config.ego_geometry.trailer, 5.0, 20.0, omega0, true, false, options,
+        &traj_b);
+    ExpectTrue(!traj_a.trajectory_samples.empty() &&
+                   !traj_b.trajectory_samples.empty(),
+               "raw kappa jitter samples");
+    if (!traj_a.trajectory_samples.empty() &&
+        !traj_b.trajectory_samples.empty()) {
+      raw_jump = std::fabs(traj_b.trajectory_samples.back().y -
+                           traj_a.trajectory_samples.back().y);
+    }
+  }
+  {
+    const auto k_a = make_kappa(-0.02);
+    const auto k_b = make_kappa(-0.05);
+    const auto f_a =
+        filter.Update(k_a, 100.0, 40.0, config.ego_predicted_trajectory);
+    const auto f_b =
+        filter.Update(k_b, 100.1, 40.0, config.ego_predicted_trajectory);
+    VehicleMotionYawRateOptions options;
+    options.kappa_blend_enable = true;
+    options.blend_kappa_path = &f_a;
+    EgoPredictedTrajectory traj_a;
+    BuildEgoPredictedTrajectoryFromVehicleMotion(
+        ego, motion, config.ego_predicted_trajectory, config.ego_geometry,
+        config.ego_geometry.trailer, 5.0, 20.0, omega0, true, false, options,
+        &traj_a);
+    options.blend_kappa_path = &f_b;
+    EgoPredictedTrajectory traj_b;
+    BuildEgoPredictedTrajectoryFromVehicleMotion(
+        ego, motion, config.ego_predicted_trajectory, config.ego_geometry,
+        config.ego_geometry.trailer, 5.0, 20.0, omega0, true, false, options,
+        &traj_b);
+    ExpectTrue(!traj_a.trajectory_samples.empty() &&
+                   !traj_b.trajectory_samples.empty(),
+               "filtered kappa jitter samples");
+    if (!traj_a.trajectory_samples.empty() &&
+        !traj_b.trajectory_samples.empty()) {
+      filtered_jump = std::fabs(traj_b.trajectory_samples.back().y -
+                                traj_a.trajectory_samples.back().y);
+    }
+  }
+  ExpectTrue(raw_jump > 1.0e-3, "raw far tip actually moves when κ jumps");
+  ExpectTrue(filtered_jump + 1.0e-4 < raw_jump * 0.75,
+             "κ path EMA reduces far-tip frame jump vs raw κ");
+}
+
+void TestCurveUTemporalFilterLimitsStep() {
+  SafetyGuardianConfig config = MakeBaseConfig();
+  config.ego_predicted_trajectory.yaw_rate_curve_enter_radps = 0.06;
+  config.ego_predicted_trajectory.yaw_rate_curve_full_radps = 0.15;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec = 0.4;
+  config.ego_predicted_trajectory.yaw_rate_blend_time_sec = 0.8;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight = 0.60;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec_curve = 0.3;
+  config.ego_predicted_trajectory.yaw_rate_blend_time_sec_curve = 0.4;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight_curve = 0.85;
+  config.ego_predicted_trajectory.yaw_rate_curve_u_filter_time_constant_sec =
+      0.0;
+  config.ego_predicted_trajectory.yaw_rate_curve_u_filter_time_constant_sec_down =
+      0.0;
+  config.ego_predicted_trajectory.yaw_rate_curve_u_max_step = 0.08;
+  config.ego_predicted_trajectory.yaw_rate_curve_u_max_step_down = 0.25;
+  config.ego_predicted_trajectory.max_filter_gap_sec = 2.0;
+
+  std::vector<WorldModelTrajectoryPoint> curve(3);
+  for (int i = 0; i < 3; ++i) {
+    curve[i].s = static_cast<double>(i) * 10.0;
+    curve[i].x = curve[i].s;
+    curve[i].kappa = 0.0;
+  }
+
+  EgoModel ego = MakeEgo(6.0);
+  const auto motion = MakeMotion(6.0);
+  bool has_u = false;
+  double filtered_u = 0.0;
+  double u_low = -1.0;
+  double u_high = -1.0;
+  double u_down = -1.0;
+  VehicleMotionYawRateOptions options;
+  options.kappa_blend_enable = true;
+  options.blend_kappa_path = &curve;
+  options.has_filtered_curve_u = &has_u;
+  options.filtered_curve_u = &filtered_u;
+  options.effective_curve_u = &u_low;
+  options.curve_u_filter_dt_sec = 0.1;
+  EgoPredictedTrajectory traj;
+  BuildEgoPredictedTrajectoryFromVehicleMotion(
+      ego, motion, config.ego_predicted_trajectory, config.ego_geometry,
+      config.ego_geometry.trailer, 5.0, 20.0, 0.02, true, false, options, &traj);
+  ExpectTrue(has_u, "curve_u filter initialized");
+  ExpectTrue(u_low < 1.0e-6, "low ω0 → curve_u≈0");
+
+  options.effective_curve_u = &u_high;
+  options.curve_u_filter_dt_sec = 0.1;
+  BuildEgoPredictedTrajectoryFromVehicleMotion(
+      ego, motion, config.ego_predicted_trajectory, config.ego_geometry,
+      config.ego_geometry.trailer, 5.0, 20.0, 0.20, true, false, options, &traj);
+  ExpectTrue(u_high > 0.0 && u_high <= 0.08 + 1.0e-9,
+             "max_step_up caps curve_u rise to 0.08/frame");
+
+  // Force filtered state to full curve, then drop ω → asymmetric down step.
+  filtered_u = 1.0;
+  has_u = true;
+  options.effective_curve_u = &u_down;
+  options.curve_u_filter_dt_sec = 0.1;
+  BuildEgoPredictedTrajectoryFromVehicleMotion(
+      ego, motion, config.ego_predicted_trajectory, config.ego_geometry,
+      config.ego_geometry.trailer, 5.0, 20.0, 0.02, true, false, options, &traj);
+  ExpectTrue(u_down < 1.0 - 1.0e-6, "exit reduces curve_u");
+  ExpectTrue(u_down >= 1.0 - 0.25 - 1.0e-9 && u_down <= 1.0 - 0.25 + 1.0e-9,
+             "max_step_down allows 0.25 drop per frame");
+  ExpectTrue(u_down < u_high,
+             "exit step larger than enter step (asymmetric)");
+}
+
+void TestScheduleOmegaDecouplesCurveUFromRolloutOmega() {
+  // Integration ω stays high (rollout lag), schedule ω already below enter →
+  // curve_u must fall even though Build(... filtered_yaw_rate) is still high.
+  SafetyGuardianConfig config = MakeBaseConfig();
+  config.ego_predicted_trajectory.yaw_rate_curve_enter_radps = 0.06;
+  config.ego_predicted_trajectory.yaw_rate_curve_full_radps = 0.15;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec = 0.4;
+  config.ego_predicted_trajectory.yaw_rate_blend_time_sec = 0.8;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight = 0.60;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec_curve = 0.3;
+  config.ego_predicted_trajectory.yaw_rate_blend_time_sec_curve = 0.4;
+  config.ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight_curve = 0.85;
+  config.ego_predicted_trajectory.yaw_rate_curve_u_filter_time_constant_sec =
+      0.0;
+  config.ego_predicted_trajectory.yaw_rate_curve_u_filter_time_constant_sec_down =
+      0.0;
+  config.ego_predicted_trajectory.yaw_rate_curve_u_max_step = 0.08;
+  config.ego_predicted_trajectory.yaw_rate_curve_u_max_step_down = 0.25;
+  config.ego_predicted_trajectory.max_filter_gap_sec = 2.0;
+
+  std::vector<WorldModelTrajectoryPoint> curve(3);
+  for (int i = 0; i < 3; ++i) {
+    curve[i].s = static_cast<double>(i) * 10.0;
+    curve[i].x = curve[i].s;
+    curve[i].kappa = 0.0;
+  }
+
+  EgoModel ego = MakeEgo(6.0);
+  const auto motion = MakeMotion(6.0);
+  bool has_u = true;
+  double filtered_u = 1.0;
+  double u_eff = -1.0;
+  double w_max_eff = -1.0;
+  VehicleMotionYawRateOptions options;
+  options.kappa_blend_enable = true;
+  options.blend_kappa_path = &curve;
+  options.has_filtered_curve_u = &has_u;
+  options.filtered_curve_u = &filtered_u;
+  options.effective_curve_u = &u_eff;
+  options.effective_max_weight = &w_max_eff;
+  options.curve_u_filter_dt_sec = 0.1;
+  options.schedule_yaw_rate_radps = 0.02;  // primary EMA already straight
+  EgoPredictedTrajectory traj;
+  BuildEgoPredictedTrajectoryFromVehicleMotion(
+      ego, motion, config.ego_predicted_trajectory, config.ego_geometry,
+      config.ego_geometry.trailer, 5.0, 20.0,
+      /*rollout omega*/ 0.18, true, false, options, &traj);
+  ExpectTrue(u_eff <= 0.75 + 1.0e-9,
+             "schedule ω below enter drops curve_u despite high rollout ω");
+  ExpectTrue(w_max_eff < 0.85 - 1.0e-3,
+             "effective w_max leaves curve-side when schedule exits");
+}
+
 void TestMaxWeightSoftensVersusFullFollow() {
   SafetyGuardianConfig config = MakeBaseConfig();
   config.ego_predicted_trajectory.max_horizon_sec = 4.0;
@@ -413,6 +716,31 @@ TEST(yaw_rate_plan_blend_unit_test, TestMaxWeightZeroIsConstantOmega) {
 TEST(yaw_rate_plan_blend_unit_test, TestMaxWeightSoftensVersusFullFollow) {
   deepway::safety_guardian::failures = 0;
   deepway::safety_guardian::TestMaxWeightSoftensVersusFullFollow();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_plan_blend_unit_test, TestSituationalCurveScheduleByAbsOmega) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestSituationalCurveScheduleByAbsOmega();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_plan_blend_unit_test, TestKappaPathFilterReducesFarTipJitter) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestKappaPathFilterReducesFarTipJitter();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_plan_blend_unit_test, TestCurveUTemporalFilterLimitsStep) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestCurveUTemporalFilterLimitsStep();
+  EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
+}
+
+TEST(yaw_rate_plan_blend_unit_test,
+     TestScheduleOmegaDecouplesCurveUFromRolloutOmega) {
+  deepway::safety_guardian::failures = 0;
+  deepway::safety_guardian::TestScheduleOmegaDecouplesCurveUFromRolloutOmega();
   EXPECT_EQ(deepway::safety_guardian::failures, 0) << "legacy assertion failure";
 }
 

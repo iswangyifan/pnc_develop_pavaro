@@ -205,6 +205,7 @@ const virtualObjectFill = 0xfef08a;
 const virtualObjectStroke = 0xeab308;
 const leadNormalColor = 0x0f766e;
 const yawRateTrajectoryColor = 0xbe123c;
+const yawRateConstOccupancyColor = 0xb0b6c0;
 const egoLaneCenterlineTrajectoryColor = 0xb45309;
 const trailerFillColor = 0xb0b8c0;
 const trailerStrokeColor = 0x6b7280;
@@ -4750,6 +4751,54 @@ function drawFrame(
   }
 
   if (
+    visibility.yawRatePredictedTrajectory.enabled &&
+    visibility.yawRatePredictedTrajectory.constOccupancyBox === true &&
+    frame.yaw_rate_const_predicted_trajectory?.valid === true
+  ) {
+    const constTrajectory = frame.yaw_rate_const_predicted_trajectory;
+    const constSamples = constTrajectory.points ?? [];
+    const horizonSec = finiteOr(
+      constTrajectory.horizon_sec,
+      constSamples[constSamples.length - 1]?.relative_time ?? 0,
+    );
+    const stride =
+      isPlaying && constSamples.length > 60
+        ? Math.ceil(constSamples.length / 60)
+        : 1;
+    constSamples.forEach((sample, index) => {
+      if (index % stride !== 0) {
+        return;
+      }
+      const timeSec = finiteOr(sample.relative_time, 0);
+      const fade =
+        horizonSec > 0 ? 1 - Math.min(1, timeSec / horizonSec) * 0.55 : 0.45;
+      const alpha = 0.08 + fade * 0.12;
+      if ((sample.tractor_polygon?.length ?? 0) >= 3) {
+        drawPolygon(
+          layers.yawRatePredictedTrajectory,
+          sample.tractor_polygon ?? [],
+          transform,
+          yawRateConstOccupancyColor,
+          yawRateConstOccupancyColor,
+          alpha,
+          1.2,
+        );
+      }
+      if (sample.trailer_valid && (sample.trailer_polygon?.length ?? 0) >= 3) {
+        drawPolygon(
+          layers.yawRatePredictedTrajectory,
+          sample.trailer_polygon ?? [],
+          transform,
+          0xc8cdd6,
+          0xc8cdd6,
+          alpha * 0.9,
+          1.0,
+        );
+      }
+    });
+  }
+
+  if (
     visibility.egoLaneCenterlineTrajectory &&
     frame.ego_lane_centerline_trajectory?.valid === true
   ) {
@@ -6471,6 +6520,13 @@ function PixiWorldView(
         items.push({
           color: colorNumberToCss(yawRateTrajectoryColor),
           label: "横摆预测占位框",
+          style: "thin-line",
+        });
+      }
+      if (layers.yawRatePredictedTrajectory.constOccupancyBox === true) {
+        items.push({
+          color: colorNumberToCss(yawRateConstOccupancyColor),
+          label: "恒定YawRate占位框",
           style: "thin-line",
         });
       }

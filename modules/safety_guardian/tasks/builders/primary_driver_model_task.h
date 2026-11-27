@@ -22,7 +22,12 @@ class PrimaryDriverModelTask : public Task {
  private:
   EgoLongitudinalMotionEstimator motion_estimator_;
   EgoYawRateEstimator yaw_rate_estimator_;
+  EgoYawRateEstimator yaw_rate_rollout_estimator_;  // rollout ω only
   EgoYawRateSanitizer yaw_rate_sanitizer_;
+  EgoKappaPathFilter kappa_path_filter_;
+  bool has_filtered_curve_u_ = false;
+  double filtered_curve_u_ = 0.0;
+  double last_curve_u_filter_timestamp_sec_ = 0.0;
 };
 
 }  // namespace safety_guardian

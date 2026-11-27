@@ -5,6 +5,7 @@
 #ifndef SAFETY_GUARDIAN_COMMON_EGO_EGO_PREDICTED_TRAJECTORY_BUILDER_H_
 #define SAFETY_GUARDIAN_COMMON_EGO_EGO_PREDICTED_TRAJECTORY_BUILDER_H_
 
+#include <limits>
 #include <vector>
 
 #include "common/config/safety_guardian_config.h"
@@ -40,11 +41,31 @@ class EgoYawRateEstimator {
   void Reset();
   double Update(double timestamp_sec, double raw_yaw_rate_radps,
                 const EgoPredictedTrajectoryConfig& config);
+  // EMA with explicit τ (rollout secondary filter).
+  double UpdateWithTimeConstant(double timestamp_sec, double raw_yaw_rate_radps,
+                                double time_constant_sec,
+                                double max_filter_gap_sec);
 
  private:
   bool initialized_ = false;
   double last_timestamp_sec_ = 0.0;
   double filtered_yaw_rate_radps_ = 0.0;
+};
+
+// κ(s) along-s smooth + optional cross-frame s-grid EMA (τ<=0 → spatial only).
+class EgoKappaPathFilter {
+ public:
+  void Reset();
+  std::vector<WorldModelTrajectoryPoint> Update(
+      const std::vector<WorldModelTrajectoryPoint>& measured_path,
+      double timestamp_sec, double s_max_m,
+      const EgoPredictedTrajectoryConfig& config);
+
+ private:
+  bool initialized_ = false;
+  double last_timestamp_sec_ = 0.0;
+  double ds_m_ = 1.0;
+  std::vector<double> kappa_ema_;
 };
 
 // Optional Δω table and/or bicycle band clamp on raw yaw-rate (before EMA).
@@ -145,13 +166,22 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
     bool build_coarse_envelopes,
     EgoPredictedTrajectory* predicted_path);
 
-// When kappa_blend_enable: caller supplies blend_kappa_path (lead history or
-// EM ego-lane centerline). Effective: 0 = const ω0, 1 = ω0→v·κ (hold then
-// smoothstep to w_max).
+// κ blend options: path + optional schedule debug / curve_u filter state.
 struct VehicleMotionYawRateOptions {
   bool kappa_blend_enable = false;
   const std::vector<WorldModelTrajectoryPoint>* blend_kappa_path = nullptr;
   int* effective_rollout_mode = nullptr;
+  double* effective_curve_u = nullptr;
+  double* effective_hold_sec = nullptr;
+  double* effective_blend_time_sec = nullptr;
+  double* effective_max_weight = nullptr;
+  bool* has_filtered_curve_u = nullptr;
+  double* filtered_curve_u = nullptr;
+  double curve_u_filter_dt_sec =
+      std::numeric_limits<double>::quiet_NaN();
+  // ω for curve_u only (primary EMA); NaN → use integration omega0.
+  double schedule_yaw_rate_radps =
+      std::numeric_limits<double>::quiet_NaN();
 };
 
 void BuildEgoPredictedTrajectoryFromVehicleMotion(
@@ -171,6 +201,8 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
 // Cumulative-s + finite-diff kappa from x/y/(optional theta). Empty if <2 pts.
 std::vector<WorldModelTrajectoryPoint> BuildKappaPathFromXyPoints(
     const std::vector<WorldModelTrajectoryPoint>& points);
+
+void SmoothKappaPathAlongS(std::vector<WorldModelTrajectoryPoint>* path);
 
 }  // namespace safety_guardian
 }  // namespace deepway

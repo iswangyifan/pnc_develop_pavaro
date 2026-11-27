@@ -221,7 +221,8 @@ bool WrongWayVehicleAlarmTask::Execute(Frame* frame, GuardianOutput* output) {
   auto grade_params = classified_alarm::MakeTtcAndDecelProximityParams(
       config, config.ttc_sec, safety_dist_speed_kph, safety_dist_m, decel_gain,
       response_time_sec);
-  classified_alarm::ConfigureForwardGrade(root_config, &grade_params);
+  classified_alarm::ConfigureForwardGrade(root_config, frame->ego_model(),
+                                          frame->world_model(), &grade_params);
   bool raw_hit = false;
   const WorldModelObstacle* hit_obstacle = nullptr;
   const char* best_gate = nullptr;

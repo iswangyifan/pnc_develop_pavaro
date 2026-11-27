@@ -2678,6 +2678,14 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
          << frame.ego.yaw_rate_rollout_mode_effective;
   stream << ",\"yaw_rate_kappa_blend_source\":\""
          << JsonEscape(frame.ego.yaw_rate_kappa_blend_source) << "\"";
+  stream << ",\"yaw_rate_curve_u\":";
+  WriteNumber(frame.ego.yaw_rate_curve_u, &stream);
+  stream << ",\"yaw_rate_kappa_blend_hold_sec_effective\":";
+  WriteNumber(frame.ego.yaw_rate_kappa_blend_hold_sec_effective, &stream);
+  stream << ",\"yaw_rate_blend_time_sec_effective\":";
+  WriteNumber(frame.ego.yaw_rate_blend_time_sec_effective, &stream);
+  stream << ",\"yaw_rate_kappa_blend_max_weight_effective\":";
+  WriteNumber(frame.ego.yaw_rate_kappa_blend_max_weight_effective, &stream);
   stream << ",\"global_state\":";
   if (frame.ego.has_global_state) {
     stream << frame.ego.global_state;
@@ -2756,6 +2764,9 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
 
   stream << ",\"yaw_rate_predicted_trajectory\":";
   WriteTrajectorySeries(frame.yaw_rate_predicted_trajectory, &stream);
+
+  stream << ",\"yaw_rate_const_predicted_trajectory\":";
+  WriteTrajectorySeries(frame.yaw_rate_const_predicted_trajectory, &stream);
 
   stream << ",\"ego_lane_centerline_trajectory\":";
   WriteTrajectorySeries(frame.ego_lane_centerline_trajectory, &stream);
