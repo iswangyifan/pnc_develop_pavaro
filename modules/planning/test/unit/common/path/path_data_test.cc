@@ -1,6 +1,7 @@
 #include "common/path/path_data.h"
 
 #include <cmath>
+#include <limits>
 #include <vector>
 
 #include "common/planning_gflags/planning_gflags.h"
@@ -48,6 +49,22 @@ class PathDataTest : public ::testing::Test {
       pt.set_s(i);
       pt.set_l(l);
       pt.set_kappa(kappa);
+      points.push_back(pt);
+    }
+    return points;
+  }
+
+  // Straight path along +x; s is recomputed by UpdatePlannedPath.
+  static std::vector<pnc::PathPoint> StraightPath(
+      const std::vector<double>& x, const std::vector<double>& kappa) {
+    std::vector<pnc::PathPoint> points;
+    for (size_t i = 0; i < x.size(); ++i) {
+      pnc::PathPoint pt;
+      pt.set_x(x[i]);
+      pt.set_y(0.0);
+      pt.set_theta(0.0);
+      pt.set_theta_sub(0.0);
+      pt.set_kappa(kappa[i]);
       points.push_back(pt);
     }
     return points;
@@ -130,6 +147,122 @@ TEST_F(PathDataTest, UpdatePlannedPath_GivenDkappa_IsKept) {
   ASSERT_TRUE(data.set_frenet_points(frenet));
   EXPECT_NEAR(data.planned_path()[0].dkappa(), 0.002, 1e-12);
   EXPECT_NEAR(data.planned_path()[1].dkappa(), 0.5, 1e-12);
+}
+
+TEST_F(PathDataTest, UpdatePlannedPath_DuplicateStations_ZeroAndFinite) {
+  PathData data;
+  data.set_planned_path(
+      StraightPath({0.0, 0.0, 0.5, 1.0}, {0.01, 0.02, 0.02, 0.03}));
+  data.UpdatePlannedPath();
+  const auto& path = data.planned_path();
+  ASSERT_EQ(path.size(), 4u);
+  EXPECT_DOUBLE_EQ(path[1].dkappa(), 0.0);
+  EXPECT_DOUBLE_EQ(path[1].ddkappa(), 0.0);
+  EXPECT_NEAR(path[3].dkappa(), 0.02, 1e-12);
+  for (const auto& pt : path) {
+    EXPECT_TRUE(std::isfinite(pt.s()));
+    EXPECT_TRUE(std::isfinite(pt.dkappa()));
+    EXPECT_TRUE(std::isfinite(pt.ddkappa()));
+  }
+}
+
+TEST_F(PathDataTest, UpdatePlannedPath_DuplicateStation_ProvidedDkappaKept) {
+  PathData data;
+  auto points = StraightPath({0.0, 0.0, 1.0}, {0.0, 0.0, 0.0});
+  points[1].set_dkappa(0.5);
+  data.set_planned_path(points);
+  data.UpdatePlannedPath();
+  const auto& path = data.planned_path();
+  EXPECT_NEAR(path[1].dkappa(), 0.5, 1e-12);
+  EXPECT_DOUBLE_EQ(path[1].ddkappa(), 0.0);
+  EXPECT_TRUE(std::isfinite(path[2].dkappa()));
+  EXPECT_TRUE(std::isfinite(path[2].ddkappa()));
+}
+
+TEST_F(PathDataTest, UpdatePlannedPath_NonFiniteDkappa_SanitizedBeforeDdkappa) {
+  PathData data;
+  auto points = StraightPath({0.0, 0.5, 1.0}, {0.0, 0.0, 0.0});
+  points[1].set_dkappa(std::numeric_limits<double>::quiet_NaN());
+  data.set_planned_path(points);
+  data.UpdatePlannedPath();
+  const auto& path = data.planned_path();
+  EXPECT_DOUBLE_EQ(path[1].dkappa(), 0.0);
+  EXPECT_TRUE(std::isfinite(path[1].ddkappa()));
+  EXPECT_TRUE(std::isfinite(path[2].ddkappa()));
+}
+
+TEST_F(PathDataTest, UpdatePlannedPath_PointZeroNonFiniteDkappa_Sanitized) {
+  PathData data;
+  auto points = StraightPath({0.0, 1.0}, {0.0, 0.0});
+  points[0].set_dkappa(std::numeric_limits<double>::infinity());
+  data.set_planned_path(points);
+  data.UpdatePlannedPath();
+  EXPECT_DOUBLE_EQ(data.planned_path()[0].dkappa(), 0.0);
+
+  PathData frenet_data;
+  auto reference = Reference(3);
+  reference[0].set_dkappa(std::numeric_limits<double>::quiet_NaN());
+  frenet_data.set_reference_points(reference);
+  ASSERT_TRUE(frenet_data.set_frenet_points(Frenet(3, 0.0)));
+  EXPECT_DOUBLE_EQ(frenet_data.planned_path()[0].dkappa(), 0.0);
+  EXPECT_TRUE(std::isfinite(frenet_data.planned_path()[1].ddkappa()));
+}
+
+TEST_F(PathDataTest, UpdatePlannedPath_NonFiniteDeltaS_KeepsProgressFinite) {
+  PathData data;
+  auto points = StraightPath({0.0, 0.5, 1.0, 1.5}, {0.0, 0.01, 0.02, 0.03});
+  points[2].set_x(std::numeric_limits<double>::quiet_NaN());
+  data.set_planned_path(points);
+  data.UpdatePlannedPath();
+  const auto& path = data.planned_path();
+  for (const auto& pt : path) {
+    EXPECT_TRUE(std::isfinite(pt.s()));
+  }
+  EXPECT_TRUE(std::isfinite(path[2].dkappa()));
+  EXPECT_TRUE(std::isfinite(path[2].ddkappa()));
+  EXPECT_TRUE(std::isfinite(path[3].dkappa()));
+  EXPECT_TRUE(std::isfinite(path[3].ddkappa()));
+}
+
+TEST_F(PathDataTest, UpdatePlannedPath_FrozenTail_FiniteDdkappa) {
+  PathData data;
+  data.set_planned_path(StraightPath({0.0, 1.0, 2.0, 3.0, 4.0},
+                                     {0.0, 0.01, 0.02, 0.03, 0.04}));
+  data.UpdatePlannedPath();
+  auto frozen_path = data.planned_path();
+  const pnc::PathPoint frozen = frozen_path[1];
+  ASSERT_TRUE(std::isfinite(frozen.dkappa()));
+  ASSERT_TRUE(std::isfinite(frozen.ddkappa()));
+  for (size_t i = 2; i < frozen_path.size(); ++i) {
+    frozen_path[i] = frozen;
+  }
+  data.set_planned_path(frozen_path);
+  data.UpdatePlannedPath();
+  const auto& path = data.planned_path();
+  for (size_t i = 1; i < path.size(); ++i) {
+    EXPECT_TRUE(std::isfinite(path[i].dkappa()));
+    EXPECT_TRUE(std::isfinite(path[i].ddkappa()));
+  }
+  EXPECT_NEAR(path[2].dkappa(), frozen.dkappa(), 1e-12);
+  EXPECT_DOUBLE_EQ(path[2].ddkappa(), 0.0);
+}
+
+TEST_F(PathDataTest, GetPathPointByS_AfterFrozenTail_FiniteDkappa) {
+  PathData data;
+  data.set_planned_path(StraightPath({0.0, 1.0, 2.0}, {0.0, 0.01, 0.02}));
+  data.UpdatePlannedPath();
+  auto frozen_path = data.planned_path();
+  frozen_path[2] = frozen_path[1];
+  data.set_planned_path(frozen_path);
+  data.UpdatePlannedPath();
+
+  pnc::PathPoint pt;
+  ASSERT_TRUE(data.GetPathPointByS(0.5, &pt));
+  EXPECT_TRUE(std::isfinite(pt.dkappa()));
+  EXPECT_TRUE(std::isfinite(pt.ddkappa()));
+  ASSERT_TRUE(data.GetPathPointByS(1.0, &pt));
+  EXPECT_TRUE(std::isfinite(pt.dkappa()));
+  EXPECT_TRUE(std::isfinite(pt.ddkappa()));
 }
 
 TEST_F(PathDataTest, UpdatePlannedPath_EmptyPath_DoesNothing) {

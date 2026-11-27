@@ -619,3 +619,8 @@ TEST(native_speed_prediction_unit_test, RunAll) {
   EXPECT_EQ(RunLegacyMain(), 0);
 }
 
+TEST(native_speed_prediction_unit_test, LeadStopBoundOnly) {
+  failures = 0;
+  TestLeadStopBound();
+  EXPECT_EQ(failures, 0);
+}

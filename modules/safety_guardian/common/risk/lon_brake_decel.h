@@ -171,7 +171,8 @@ inline LonBrakeKinematics ComputeLonBrakeKinematics(
     const std::vector<double>& safety_dist_speed_kph = {},
     const std::vector<double>& safety_dist_m = {}, double decel_gain = 1.0,
     double response_time_sec = kLonBrakeResponseTimeSec,
-    bool is_platoon_lead = false) {
+    bool is_platoon_lead = false, double ego_accel_mps2 = 0.0,
+    double response_decel_credit_cap_mps2 = 4.0) {
   LonBrakeKinematics out;
   const bool gap_valid =
       std::isfinite(gap_m) && gap_m >= 0.0 && gap_m < kLonBrakeUnsetGapSentinel;
@@ -200,16 +201,37 @@ inline LonBrakeKinematics ComputeLonBrakeKinematics(
   const bool lead_braking = lead_decel > 0.0 && out.v_lead_mps > 0.0;
   const double lead_stop_time =
       lead_braking ? out.v_lead_mps / lead_decel : 0.0;
-  // The ego coasts through the response time while a braking lead already
-  // decelerates, so both branches start from the post-response state.
-  double v_rel_after = out.v_rel_mps;
-  double room = gap_m - out.safety_dist_m - response_time * out.v_rel_mps;
-  if (lead_braking) {
-    v_rel_after = ego_speed - out.v_lead_mps + lead_decel * response_time;
-    room = gap_m - out.safety_dist_m -
-           (ego_speed - out.v_lead_mps) * response_time -
-           0.5 * lead_decel * response_time * response_time;
-  }
+  // Use the same current-state model on every frame, without a first-brake
+  // state machine. Invalid acceleration retains the conservative coasting
+  // fallback; negative acceleration is integrated only until ego stops.
+  // Credit at most the configured existing braking during response, so a
+  // transient large measured deceleration cannot suppress demand excessively.
+  // Positive acceleration retains the legacy coasting response assumption.
+  const double credit_cap = std::isfinite(response_decel_credit_cap_mps2) &&
+          response_decel_credit_cap_mps2 > 0.0
+      ? response_decel_credit_cap_mps2 : 4.0;
+  const double ego_accel = std::isfinite(ego_accel_mps2)
+      ? std::clamp(ego_accel_mps2, -credit_cap, 0.0) : 0.0;
+  const double ego_response_time = ego_accel < 0.0
+      ? std::min(response_time, ego_speed / -ego_accel) : response_time;
+  const double ego_response_distance = ego_speed * ego_response_time +
+      0.5 * ego_accel * ego_response_time * ego_response_time;
+  const double ego_speed_after =
+      std::max(0.0, ego_speed + ego_accel * ego_response_time);
+  const double lead_response_time = lead_braking
+      ? std::min(response_time, lead_stop_time) : response_time;
+  const double lead_response_distance = out.v_lead_mps * lead_response_time -
+      (lead_braking ? 0.5 * lead_decel * lead_response_time * lead_response_time
+                    : 0.0);
+  const double lead_speed_after = lead_braking
+      ? std::max(0.0, out.v_lead_mps - lead_decel * lead_response_time)
+      : out.v_lead_mps;
+  const double v_rel_after = ego_speed_after - lead_speed_after;
+  // Preserve the existing non-braking opening policy: do not credit extra
+  // space from a faster target pulling away during the response time.
+  const double response_closing = ego_response_distance - lead_response_distance;
+  const double room = gap_m - out.safety_dist_m -
+      (lead_braking ? response_closing : std::max(0.0, response_closing));
   // Relative motion closes to zero speed after 2 * room / v_rel; if the lead
   // stops first (or the gap is opening), the closest approach is at rest.
   // Exhausted room keeps the relative branch and its s_brake floor.
@@ -222,12 +244,9 @@ inline LonBrakeKinematics ComputeLonBrakeKinematics(
       std::min(kLonBrakeMaxBrakeDistanceM,
                std::max(kLonBrakeMinBrakeDistanceM, room));
   out.s_brake_m = brake_distance;
-  // "No room" keeps its current-state meaning (gap within d_s plus response
-  // closing), independent of the branch; TrajectorySearch brakes at full
-  // command there.
-  out.s_brake_at_min =
-      gap_m - out.safety_dist_m - response_time * out.v_rel_mps <=
-      kLonBrakeMinBrakeDistanceM + 1.0e-9;
+  // The near-distance floor uses the same response displacement as a_req.
+  // TrajectorySearch never uses that floor to reduce a larger formula demand.
+  out.s_brake_at_min = room <= kLonBrakeMinBrakeDistanceM + 1.0e-9;
   const double v_close = std::max(0.0, v_rel_after);
   out.a_kin_mps2 = (v_close * v_close) / (2.0 * brake_distance);
   out.a_req_mps2 = out.a_kin_mps2 + lead_decel;
@@ -236,8 +255,8 @@ inline LonBrakeKinematics ComputeLonBrakeKinematics(
     out.s_stop_m = std::max(
         kLonBrakeMinBrakeDistanceM,
         gap_m + out.v_lead_mps * out.v_lead_mps / (2.0 * lead_decel) -
-            out.safety_dist_m - ego_speed * response_time);
-    out.a_stop_mps2 = ego_speed * ego_speed / (2.0 * out.s_stop_m);
+            out.safety_dist_m - ego_response_distance);
+    out.a_stop_mps2 = ego_speed_after * ego_speed_after / (2.0 * out.s_stop_m);
     out.a_req_mps2 = out.a_stop_mps2;
   }
   const double gain =
@@ -253,14 +272,16 @@ inline LonBrakeKinematics ComputeObstacleLonBrakeKinematics(
     const WorldModelObstacle& obstacle, double gap_m,
     const std::vector<double>& safety_dist_speed_kph,
     const std::vector<double>& safety_dist_m, double decel_gain,
-    double response_time_sec) {
+    double response_time_sec, double response_decel_credit_cap_mps2 = 4.0) {
   return ComputeLonBrakeKinematics(
       EgoLongitudinalSpeedMps(ego, ego_speed_mps, obstacle.sl_coordinate),
       ObstacleLongitudinalSpeedMps(obstacle, ego.loc_heading),
       ObstacleLongitudinalAccelMps2(obstacle, ego.loc_heading),
       obstacle.speed_accel_filter.valid || obstacle.has_acceleration, gap_m,
       safety_dist_speed_kph, safety_dist_m, decel_gain, response_time_sec,
-      obstacle.is_platoon_lead);
+      obstacle.is_platoon_lead,
+      EgoLongitudinalAccelMps2(ego, obstacle.sl_coordinate),
+      response_decel_credit_cap_mps2);
 }
 
 inline bool IsOncomingObstacleForLonBrake(const WorldModelObstacle& obstacle,
@@ -285,7 +306,8 @@ inline bool ComputeForwardRequiredDecelMps2(
     const std::vector<double>* safety_dist_speed_kph = nullptr,
     const std::vector<double>* safety_dist_m = nullptr,
     double decel_gain = 1.0,
-    double response_time_sec = kLonBrakeResponseTimeSec) {
+    double response_time_sec = kLonBrakeResponseTimeSec,
+    double response_decel_credit_cap_mps2 = 4.0) {
   if (req_decel_mps2 == nullptr || !ego.valid ||
       IsOncomingObstacleForLonBrake(obstacle, ego)) {
     return false;
@@ -296,7 +318,7 @@ inline bool ComputeForwardRequiredDecelMps2(
       ego, ego.speed_mps, obstacle, gap,
       safety_dist_speed_kph != nullptr ? *safety_dist_speed_kph : kEmpty,
       safety_dist_m != nullptr ? *safety_dist_m : kEmpty, decel_gain,
-      response_time_sec);
+      response_time_sec, response_decel_credit_cap_mps2);
   if (!kin.valid || !std::isfinite(kin.a_req_mps2) || kin.a_req_mps2 <= 0.0) {
     return false;
   }

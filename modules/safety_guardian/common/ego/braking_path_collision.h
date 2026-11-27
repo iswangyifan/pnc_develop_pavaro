@@ -43,6 +43,16 @@ BrakingPathCollisionResult EvaluateBrakingRearCollision(
     const Frame& frame, const SafetyGuardianConfig& config,
     double deceleration_mps2);
 
+// Strict forward-strong-brake admission. Full horizon (default 4s), fresh
+// perception and complete predictions required for vehicles whose current body
+// reaches behind the active rear bumper. Front targets do not participate.
+// Unknown is never rear-safe. Does not use the rear ignore zone or yaw-rate
+// collision relief. The legacy
+// 3s side-squeeze rear check above is intentionally unchanged.
+BrakingPathCollisionResult EvaluateStrongBrakingRearCollision(
+    const Frame& frame, const SafetyGuardianConfig& config,
+    double deceleration_mps2);
+
 // Same delay, stopping horizon and prediction-coverage checks, applied to an
 // explicit escape geometry. Unlike longitudinal admission, rear contacts also
 // reject the candidate. Never treats missing coverage as a clear escape.
