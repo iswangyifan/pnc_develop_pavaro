@@ -147,7 +147,25 @@ struct TrajectoryCheckResult {
   std::string rejection_reason;
 };
 
+struct StrongBrakeDebug {
+  bool enabled = false;
+  bool allowed = false;
+  bool rear_checked = false;
+  bool rear_valid = false;
+  bool rear_collision = false;
+  uint64_t frame_sequence_num = 0;
+  double frame_time_sec = 0.0;
+  double allowed_decel_mps2 = 0.0;
+  double requested_decel_mps2 = 0.0;
+  double overlap_m = 0.0;
+  double curvature_check_distance_m = 0.0;
+  std::array<double, 3> average_radius_m = {{0.0, 0.0, 0.0}};
+  std::string target_id;
+  std::string reason = "disabled";
+};
+
 struct SelectedTrajectory {
+  StrongBrakeDebug strong_brake;
   bool rear_collision_vetoed_brake = false;
   bool valid = false;
   bool collision_avoidable = false;

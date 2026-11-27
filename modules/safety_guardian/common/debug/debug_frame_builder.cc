@@ -1616,7 +1616,8 @@ DebugObstacle BuildDebugPredictionObstacle(
         *processed, ego, config.ego_geometry.ego_front_offset_m,
         &debug_obstacle.req_decel_mps2, &config.lon_brake.safety_dist_speed_kph,
         &config.lon_brake.safety_dist_m, config.lon_brake.decel_gain,
-        config.lon_brake.response_time_sec);
+        config.lon_brake.response_time_sec,
+        config.lon_brake.response_decel_credit_cap_mps2);
   }
   debug_obstacle.heading = kinematics.heading;
   debug_obstacle.vx = kinematics.vx;

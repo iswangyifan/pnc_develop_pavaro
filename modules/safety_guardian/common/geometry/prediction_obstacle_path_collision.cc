@@ -665,14 +665,14 @@ PredictionObstacleFutureCollision EvaluatePredictionObstacleFutureCollision(
     const PredictionObstacleCollisionConfig& config,
     const TrailerCollisionConfig& trailer_config,
     bool trailer_jointed,
-    PredictionObstacleCollisionDebug* debug) {
+    PredictionObstacleCollisionDebug* debug, bool allow_yaw_rate_relief) {
   if (!obstacle.collision_prediction_cached) {
     return PredictionObstacleFutureCollision{};
   }
   const auto primary = EvaluateFutureCollisionOnTrajectories(
       obstacle, obstacle.collision_prediction_trajectories, predicted_path,
       ego_geometry, config, trailer_config, trailer_jointed, debug);
-  if (!HasFutureBodyOverlap(primary) ||
+  if (!allow_yaw_rate_relief || !HasFutureBodyOverlap(primary) ||
       obstacle.yaw_rate_relief_trajectories.empty()) {
     return primary;
   }
@@ -694,7 +694,7 @@ bool HasImminentPredictionObstacleCollision(
     const std::vector<WorldModelObstacle>& obstacles, bool trailer_jointed,
     const SafetyGuardianConfig& config, double imminent_ttc_sec,
     bool exclude_currently_behind_ego,
-    std::vector<PathCollisionTarget>* targets) {
+    std::vector<PathCollisionTarget>* targets, bool allow_yaw_rate_relief) {
   if (!predicted.HasTimeTrajectory()) {
     return false;
   }
@@ -754,7 +754,7 @@ bool HasImminentPredictionObstacleCollision(
 
     const auto future = EvaluatePredictionObstacleFutureCollision(
         obstacle, predicted, ego_geometry, obs_config, trailer_config,
-        trailer_jointed, /*debug=*/nullptr);
+        trailer_jointed, /*debug=*/nullptr, allow_yaw_rate_relief);
     if (IsImminentBodyHit(future.valid, future.body_clearance_m, future.time_sec,
                           imminent_ttc_sec)) {
       if (targets == nullptr) return true;

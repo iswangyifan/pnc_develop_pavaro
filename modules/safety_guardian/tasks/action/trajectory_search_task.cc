@@ -4,6 +4,8 @@
 
 #include "tasks/action/trajectory_search_task.h"
 
+#include "tasks/action/strong_brake_gate.h"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -836,11 +838,13 @@ double ForwardStopHoldDecelMps2(const Frame& frame,
 }
 
 double ClampLonSafetyBrakeDecelMps2(const Frame& frame, double decel,
-                                    double min_decel_mps2) {
+                                    double min_decel_mps2,
+                                    double command_cap_mps2 = -1.0) {
   if (std::isfinite(min_decel_mps2) && min_decel_mps2 > 0.0) {
     decel = std::max(decel, min_decel_mps2);
   }
-  const double max_cmd = LonSafetyMaxCmdDecelMps2(frame);
+  const double max_cmd = command_cap_mps2 > 0.0
+      ? command_cap_mps2 : LonSafetyMaxCmdDecelMps2(frame);
   decel = std::min(max_cmd, std::max(kLonSafetyMinCmdDecelMps2, decel));
   return std::max(0.0, decel);
 }
@@ -854,9 +858,14 @@ double ForwardLonBrakeDecelMps2(const Frame& frame,
                                 const RiskEvidence* evidence,
                                 double min_decel_mps2,
                                 double ego_front_offset_m,
-                                const LonBrakeConfig& lon_brake) {
+                                const LonBrakeConfig& lon_brake,
+                                double command_cap_mps2 = -1.0,
+                                double* raw_request_mps2 = nullptr) {
+  if (raw_request_mps2) *raw_request_mps2 =
+      std::numeric_limits<double>::quiet_NaN();
   const double ego_speed = std::max(0.0, frame.ego_model().SpeedMpsOr(0.0));
-  const double max_cmd = LonSafetyMaxCmdDecelMps2(frame);
+  const double max_cmd = command_cap_mps2 > 0.0
+      ? command_cap_mps2 : LonSafetyMaxCmdDecelMps2(frame);
   if (evidence == nullptr) {
     return 0.0;
   }
@@ -873,7 +882,8 @@ double ForwardLonBrakeDecelMps2(const Frame& frame,
   const LonBrakeKinematics kin = ComputeObstacleLonBrakeKinematics(
       ego, ego_speed, obstacle != nullptr ? *obstacle : fallback_obstacle,
       gap_m, lon_brake.safety_dist_speed_kph, lon_brake.safety_dist_m,
-      lon_brake.decel_gain, lon_brake.response_time_sec);
+      lon_brake.decel_gain, lon_brake.response_time_sec,
+      lon_brake.response_decel_credit_cap_mps2);
   if (!kin.valid) {
     // A non-obstacle evidence (EGO_ROAD_DEPARTURE, EGO_SWAY, EGO_CROSSLANE,
     // ...) has no obstacle to measure a gap/TTC against, so the kinematics are
@@ -896,9 +906,10 @@ double ForwardLonBrakeDecelMps2(const Frame& frame,
     return ClampLonSafetyBrakeDecelMps2(frame, max_cmd, min_decel_mps2);
   }
 
-  double decel = max_cmd;
-  if (!(kin.s_brake_at_min && ego_speed > 1.0)) {
-    decel = kin.a_req_mps2;
+  if (raw_request_mps2) *raw_request_mps2 = kin.a_req_mps2;
+  double decel = kin.a_req_mps2;
+  if (kin.s_brake_at_min && ego_speed > 1.0) {
+    decel = std::max(decel, lon_brake.inside_safety_dist_min_decel_mps2);
   }
   if (!std::isfinite(decel)) {
     decel = max_cmd;
@@ -940,7 +951,8 @@ double ForwardLonBrakeDecelMps2(const Frame& frame,
   }
   // Outside the safety distance, valid zero demand is not a failed calculation.
   if (decel <= geom::kEpsilon) return 0.0;
-  return ClampLonSafetyBrakeDecelMps2(frame, decel, min_decel_mps2);
+  return ClampLonSafetyBrakeDecelMps2(
+      frame, decel, min_decel_mps2, command_cap_mps2);
 }
 
 double IntelligentLonBrakeDecelMps2(const Frame& frame,
@@ -2190,6 +2202,80 @@ bool TrajectorySearchTask::ExecuteElkaCorrection(
 }
 
 bool TrajectorySearchTask::Execute(Frame* frame, GuardianOutput* output) {
+  if (!ExecuteOrdinarySelection(frame, output)) return false;
+  ApplyStrongBrake(frame);
+  return true;
+}
+
+void TrajectorySearchTask::ApplyStrongBrake(Frame* frame) {
+  auto* selected = frame->mutable_safety_codriver_model()
+                       ->action_workspace.mutable_selected_trajectory();
+  selected->strong_brake = StrongBrakeDebug{};
+  const auto& config = injector_->internal()->config();
+  const auto& options = config.lon_brake.strong_brake;
+  auto& debug = selected->strong_brake;
+  debug.enabled = options.enabled;
+  if (!options.enabled) return;
+  debug.reason = "no_extra_forward_demand";
+  const double normal_cap = LonSafetyMaxCmdDecelMps2(*frame);
+  const double extended_cap = std::min(5.5, options.max_decel_mps2);
+  if (!selected->valid || selected->type != ResponseTrajectoryType::BRAKE ||
+      selected->deceleration_mps2 < normal_cap || extended_cap <= normal_cap ||
+      !frame->ego_model().HasCapabilityLimits()) return;
+
+  const RiskEvidence* chosen = nullptr;
+  double chosen_decel = normal_cap;
+  StrongBrakeDebug chosen_debug;
+  for (const auto& evidence :
+       frame->safety_codriver_model().risk_ledger.evidences()) {
+    if (!EvidenceAtLeastImminent(evidence) || !IsForwardRiskEvidence(evidence) ||
+        ForbidsBrake(evidence.suggested_action.lon_not_action) ||
+        rear_collision::IsRearCollisionEvidence(frame->world_model(), evidence))
+      continue;
+    const auto* obstacle = FindBrakeObstacle(*frame, evidence);
+    if (!obstacle) continue;
+    double raw_request = 0.0;
+    const double demand = ForwardLonBrakeDecelMps2(
+        *frame, &evidence, 0.0, config.ego_geometry.ego_front_offset_m,
+        config.lon_brake, extended_cap, &raw_request);
+    if (!std::isfinite(raw_request) || raw_request <= normal_cap ||
+        demand <= chosen_decel) continue;
+    StrongBrakeDebug candidate;
+    candidate.enabled = true;
+    candidate.target_id = EvidenceTargetId(evidence);
+    candidate.requested_decel_mps2 = raw_request;
+    if (!CheckStrongBrakeGeometry(*frame, *obstacle, config, demand, &candidate)) {
+      if (!chosen) debug = candidate;
+      continue;
+    }
+    chosen = &evidence;
+    chosen_decel = demand;
+    chosen_debug = candidate;
+  }
+  if (!chosen) return;
+  debug = chosen_debug;
+  // Expensive rollout occurs once, and ONLY after all three cheap gates.
+  debug.rear_checked = true;
+  const auto rear = EvaluateStrongBrakingRearCollision(*frame, config, chosen_decel);
+  debug.rear_valid = rear.valid;
+  debug.rear_collision = rear.has_collision;
+  debug.reason = !rear.valid ? "rear_unknown: " + rear.reason
+                            : "rear_collision";
+  if (!rear.valid || rear.has_collision) return;  // ordinary brake untouched
+  debug.allowed = true;
+  debug.allowed_decel_mps2 = chosen_decel;
+  debug.frame_sequence_num = frame->sequence_num();
+  debug.frame_time_sec = frame->timestamp_sec();
+  debug.reason = "allowed";
+  selected->deceleration_mps2 = chosen_decel;
+  selected->points = PredictedSamplesAsResponsePath(rear.trajectory);
+  selected->evidence_ids.clear();
+  StampSelectedEvidence(chosen, selected);
+  FillSelectedTimestamps(*frame, selected);
+  selected->reason += ", conditional strong brake";
+}
+
+bool TrajectorySearchTask::ExecuteOrdinarySelection(Frame* frame, GuardianOutput* output) {
   if (!SelectTrajectory(frame, output)) {
     return false;
   }

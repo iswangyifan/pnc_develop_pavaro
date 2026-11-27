@@ -70,9 +70,18 @@ WorldModelTrajectoryPoint SamplePath(
 BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
     const Frame& frame, const SafetyGuardianConfig& config, double decel,
     const std::vector<WorldModelTrajectoryPoint>* escape_path,
-    bool rear_only = false) {
+    bool rear_only = false, double strict_rear_horizon = 0.0) {
   BrakingPathCollisionResult result;
   result.deceleration_mps2 = decel;
+  const bool strict_rear = strict_rear_horizon > 0.0;
+  if (strict_rear) {
+    const auto& topic = frame.input_snapshot().prediction;
+    const double age = frame.timestamp_sec() - topic.last_receive_time_sec;
+    result.reason = "rear perception unavailable or stale";
+    if (!topic.received || !std::isfinite(age) || age < 0.0 ||
+        age > config.world_model.topic_timeout_sec ||
+        frame.world_model().HasUnalignedObstacleGeometry()) return result;
+  }
   result.reason = "braking path unavailable";
   const auto& ego = frame.ego_model();
   const double speed = ego.SpeedMpsOr(std::numeric_limits<double>::quiet_NaN());
@@ -115,7 +124,8 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
       config.prediction_obstacle_collision.future_trajectory_horizon_sec;
   if (rear_only && std::isfinite(prediction_horizon)) {
     // Side-squeeze fallback only considers rear contacts in the next 3 s.
-    horizon = std::min(3.0, prediction_horizon);
+    horizon = strict_rear ? strict_rear_horizon
+                          : std::min(3.0, prediction_horizon);
   }
   result.horizon_sec = horizon;
   result.reason = "braking prediction horizon insufficient";
@@ -180,19 +190,60 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
       return result;
   }
   const bool jointed = ego.HasChassis() && ego.Chassis().trailer_jointed;
+  if (strict_rear && jointed && !config.ego_geometry.trailer.enabled) {
+    result.reason = "attached trailer geometry disabled";
+    return result;
+  }
   const double rear_x = collision_rear_filter::ActiveRearLongitudinalX(
       jointed, config.ego_geometry.trailer,
       config.ego_geometry.ego_rear_offset_m);
-  for (const auto& obstacle : obstacles) {
-    if (rear_only ||
+  // Only vehicles whose current body reaches behind the active rear bumper
+  // participate in the new rear check. Do not validate unrelated front/side
+  // targets (including the platoon lead proxy) as rear perception evidence.
+  std::vector<WorldModelObstacle> rear_obstacles;
+  if (strict_rear) {
+    for (const auto& obstacle : obstacles) {
+      if (obstacle.type != WorldModelObstacle::ObstacleType::VEHICLE) continue;
+      double min_x = obstacle.x;
+      if (std::isfinite(obstacle.heading) && std::isfinite(obstacle.length) &&
+          obstacle.length > 0.0 && std::isfinite(obstacle.width) &&
+          obstacle.width > 0.0) {
+        min_x -= 0.5 * (obstacle.length * std::abs(std::cos(obstacle.heading)) +
+                        obstacle.width * std::abs(std::sin(obstacle.heading)));
+      }
+      // Unknown rear geometry must still reach validation and fail closed.
+      if (std::isfinite(min_x) && min_x > rear_x) continue;
+      rear_obstacles.push_back(obstacle);
+    }
+  }
+  const auto& checked_obstacles = strict_rear ? rear_obstacles : obstacles;
+  for (const auto& obstacle : checked_obstacles) {
+    if ((!strict_rear && rear_only) ||
         obstacle.x > config.prediction_obstacle_collision.max_consider_distance_m)
       continue;
     geom::Polygon2D polygon;
     result.reason = "obstacle geometry unavailable for braking";
     if (!BuildPredictionObstaclePolygon(obstacle, 0.0, &polygon)) return result;
-    if (escape_path == nullptr &&
+    if (!strict_rear && escape_path == nullptr &&
         collision_rear_filter::MaxPolygonX(polygon) < rear_x)
       continue;
+    if (strict_rear && !obstacle.is_static) {
+      const double age = frame.timestamp_sec() - obstacle.measurement_timestamp_sec;
+      result.reason = "rear obstacle measurement unavailable or stale";
+      if (!obstacle.has_measurement_timestamp || !std::isfinite(age) ||
+          age < -config.world_model.prediction_future_tolerance_sec ||
+          age > config.world_model.topic_timeout_sec) return result;
+    }
+    // A target classified static but carrying nonzero measured motion cannot
+    // certify the rear clear using a stationary box instead of a prediction.
+    if (strict_rear && obstacle.is_static &&
+        obstacle.x <= config.ego_geometry.ego_front_offset_m &&
+        (!std::isfinite(obstacle.native_vx) ||
+         !std::isfinite(obstacle.native_vy) ||
+         std::hypot(obstacle.native_vx, obstacle.native_vy) > geom::kEpsilon)) {
+      result.reason = "static classification conflicts with rear motion";
+      return result;
+    }
     result.reason = "obstacle prediction does not cover braking horizon";
     if (!PredictionCoversHorizon(obstacle, config.prediction_obstacle_collision,
                                  horizon))
@@ -237,14 +288,21 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
   if (jointed && config.ego_geometry.trailer.enabled &&
       !result.trajectory.trajectory_samples.front().trailer_valid)
     return result;
-  QueryResponsePathCollision(result.trajectory, frame, config, horizon,
-                             &result.targets, escape_path == nullptr && !rear_only);
+  if (strict_rear) {
+    HasImminentPredictionObstacleCollision(
+        result.trajectory, checked_obstacles, jointed, config, horizon,
+        /*exclude_currently_behind_ego=*/false, &result.targets,
+        /*allow_yaw_rate_relief=*/false);
+  } else {
+    QueryResponsePathCollision(result.trajectory, frame, config, horizon,
+                               &result.targets, escape_path == nullptr && !rear_only);
+  }
   // A rear-end threat caused by braking is not evidence that front collision
   // avoidance requires a lateral maneuver. Rear risk stays in its own ledger.
   if (escape_path == nullptr) {
     result.targets.erase(
         std::remove_if(result.targets.begin(), result.targets.end(),
-                       [rear_only, &obstacles](const PathCollisionTarget& target) {
+                       [rear_only, strict_rear, &obstacles](const PathCollisionTarget& target) {
                          const auto region = target.contact_detail.region;
                          const bool rear =
                              region == CollisionContactRegion::REAR ||
@@ -255,6 +313,7 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
                                           PathCollisionTargetSource::PREDICTION) {
                            return true;
                          }
+                         if (strict_rear) return false;
                          return std::none_of(
                              obstacles.begin(), obstacles.end(),
                              [&target](const WorldModelObstacle& obstacle) {
@@ -273,9 +332,10 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
   }
   result.has_collision = !result.targets.empty();
   result.valid = true;
-  result.reason = result.has_collision
-                      ? "braking path still collides"
-                      : "braking path front/side collision free";
+  result.reason = strict_rear
+      ? (result.has_collision ? "braking rear collision" : "braking rear clear")
+      : (result.has_collision ? "braking path still collides"
+                              : "braking path front/side collision free");
   return result;
 }
 
@@ -293,6 +353,16 @@ BrakingPathCollisionResult EvaluateBrakingRearCollision(
   rear_config.lateral_escape.current_escape_occ_enabled = false;
   return EvaluateBrakingPathCollisionImpl(frame, rear_config, decel, nullptr,
                                           /*rear_only=*/true);
+}
+
+BrakingPathCollisionResult EvaluateStrongBrakingRearCollision(
+    const Frame& frame, const SafetyGuardianConfig& config, double decel) {
+  auto rear_config = config;
+  rear_config.prediction_obstacle_collision.ignore_behind_trailer_rear_m = 0.0;
+  rear_config.lateral_escape.current_escape_occ_enabled = false;
+  return EvaluateBrakingPathCollisionImpl(
+      frame, rear_config, decel, nullptr, /*rear_only=*/true,
+      config.lon_brake.strong_brake.rear_horizon_sec);
 }
 
 BrakingPathCollisionResult EvaluateBrakingEscapePathCollision(

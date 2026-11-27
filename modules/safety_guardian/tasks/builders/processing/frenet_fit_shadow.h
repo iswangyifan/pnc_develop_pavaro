@@ -4,13 +4,14 @@
 #ifndef SAFETY_GUARDIAN_TASKS_BUILDERS_PROCESSING_FRENET_FIT_SHADOW_H_
 #define SAFETY_GUARDIAN_TASKS_BUILDERS_PROCESSING_FRENET_FIT_SHADOW_H_
 
-#include <string>
 #include <limits>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "common/debug/frenet_fit_debug.h"
 #include "common/types/ego_state.h"
+#include "common/world/frenet_lateral_decay.h"
 
 namespace deepway {
 namespace safety_guardian {
@@ -52,6 +53,9 @@ struct FrenetFitReference {
 // heading_resume_hold_sec (resume < 0: max minus 2 deg, no hold).
 // max_history_age_sec bounds the latest observation age independently of
 // inter-observation max_sample_gap; negative retains the legacy shared bound.
+// Decay additionally requires the current obstacle front bumper to lie within
+// [ego_rear_x, ego_front_x] in ego coordinates (not the expanded fit ROI).
+// Missing/nonfinite body bounds keep the original, undecayed prediction.
 class FrenetFitShadow {
  public:
   void Reset();
@@ -65,7 +69,10 @@ class FrenetFitShadow {
       double max_sample_gap, double now, double native_speed_mps,
       bool bypass_roi = false, double max_heading_diff_rad = -1.0,
       double heading_resume_rad = -1.0, double heading_resume_hold_sec = 0.0,
-      double max_history_age_sec = -1.0);
+      double max_history_age_sec = -1.0,
+      const FrenetLateralDecayOptions& lateral_decay = {},
+      double ego_rear_x = std::numeric_limits<double>::quiet_NaN(),
+      double ego_front_x = std::numeric_limits<double>::quiet_NaN());
 
  private:
   FrenetFitReference selected_;
