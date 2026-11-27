@@ -9,7 +9,7 @@ interface/ros/planning_node.cc:691-723  ros   PlanningNode::Run，ROS 定时器�
 
 # --- dead: 全仓无调用点或唯一调用被注释/恒假关闭的死代码 ---
 common/path/discretized_path.cc:54-59   dead   DiscretizedPath::QueryUpperBound，全仓无调用点
-common/path/path_data.cc:149-155   dead   PathData::QueryUpperBound，全仓无调用点
+common/path/path_data.cc:169-175   dead   PathData::QueryUpperBound，全仓无调用点
 common/util/util.cc:114-132   dead   util::GetEgoStopDeceleration，全仓无调用点
 patterns/pattern_manager.cc:89-92   dead   PatternManager::UpdatePlanningInternal，全仓无调用点
 platoon/lead_vehicle.cc:594-634   dead   LeadVehicle::FindMatchPoint(Vec2d, vector<PoseInfo>)，重载版本全仓无调用点
