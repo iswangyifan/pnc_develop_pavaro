@@ -251,8 +251,10 @@ std::vector<pnc::TrajectoryPoint> TrajectoryStitcher::ComputeStitchingTrajectory
         << ", position matched: " << position_matched_index
         << ", standstill: " << is_standstill;
 
-  // Stopped: start from where the wheels are, not the previous plan (L4-46436)
-  if (is_standstill) {
+  // Stopped: start from where the wheels are, not the previous plan (L4-46436).
+  // Not while a launch is planned: control does not steer at standstill, so
+  // resetting it every frame keeps the plan from ever starting (L4-47982)
+  if (is_standstill && IsStayStoppedPlan(*prev_trajectory, time_matched_index)) {
     stitching_trajectory.back().mutable_path_point()->set_kappa(
         SteerKappa(truck_state.tractor_state().steering_angle()));
   }
@@ -389,6 +391,17 @@ TrajectoryStitcher::ComputeTrajectoryPointFromVehicleState(
     reinit_point.mutable_path_point()->set_theta_sub(truck_state.tractor_state().heading());
   }
   return reinit_point;
+}
+
+bool TrajectoryStitcher::IsStayStoppedPlan(
+    const PublishableTrajectory& trajectory, const size_t from_index) {
+  constexpr double kStoppedPlanSpeed = 0.1;  // as in Planning::HoldSteerWhenStopped
+  for (size_t i = from_index; i < trajectory.NumOfPoints(); ++i) {
+    if (std::fabs(trajectory.TrajectoryPointAt(i).v()) >= kStoppedPlanSpeed) {
+      return false;
+    }
+  }
+  return true;
 }
 
 double TrajectoryStitcher::SteerKappa(const double steering_angle) {
