@@ -1,0 +1,30 @@
+{
+ "id": "L4-46255",
+ "issues": [
+  "L4-46255"
+ ],
+ "title": "【E2521_2290】【 V2.20.1.11-26W47-RD】【东疆保税区】【Contingency】 20261120_154029_无图区域右侧护栏墙&左前有社会车辆挤压&对右侧护栏有碰撞风险&人工接管",
+ "vehicle": "E2521_2290",
+ "bag": "bags/20261120/pnc_E2521_2290_pavaro_record_20261120153929_20261120154129.ebag",
+ "bag_start": "2026-11-20 15:39:29",
+ "tap": "15:40:29",
+ "t": "15:40:24.000",
+ "t_rel": 55.0,
+ "s": 40,
+ "stop": "2026-11-20_15:40:29",
+ "run": true,
+ "cat": "AVOID",
+ "cat_name": "横向避让",
+ "tags": [
+  "单车头误报挂车",
+  "底盘 is_trailer_jointed 错",
+  "无车道线",
+  "左后慢车",
+  "往右让贴护栏"
+ ],
+ "symptom": "无车道线（EmLanesLost）13.5 m/s 跟领航车，左后小车 15452 追上并排后持续往右挤（3 s 右移 0.65 m，离自车左侧 0.5–0.6 m）；自车 22.9 s 起往右让，路面系 23.6→26.6 s 右移 0.8 m，右侧离护栏 1.27→约 0.5 m，领航车一直离护栏约 1.45 m；15:40:25.85 接管",
+ "cause": "根因：自车实为单车头（HMI towing=2、车长 9 m，激光挂车检测整包 valid=0），底盘 vehicle_body.is_trailer_jointed 却整包为 1；MCTO 按挂车算自车轮廓（RearReach 48 km/h 时后轴后约 5.7 m，单车头 1.45 m），左后慢车 15452（车头在后轴后 4–8 m、比自车慢约 1 m/s）被当成与虚拟挂车并排，判 pass/right margin_conflict、need_l 0.5→1.04 m 往右推。临时令 is_trailer_jointed=false 回放：15452 全程 guard/clear，规划不右移、往领航车线回（y40 −0.18→+0.24~+1.0）。次要：无车道线时 MarkSqueezing/UpdateClosingVehicles 不生效、让行不看护栏空间、护栏 OCC 隔帧（5 Hz）；相机路沿与 OCC 吻合（10–20 m 差 ≤0.1），接管时车身离护栏约 0.65–0.75 m",
+ "owner": "底盘/整车（is_trailer_jointed 与实际挂接不符）；规划侧已改为以自车 HMI towing 为准",
+ "fix": "960b2c55（分支 fix/ego_trailer_from_hmi）：TruckStateProvider 是否带挂以自车 HMI towing（1 带挂 / 2 不带挂）为准，未知才用底盘；planning.cc 每帧从 EM 转发的 pred_hmi_veh_conf 取 towing。本单 15452 全程 guard（clear 248/laneless_overtaker 44 帧），rejected 6→0、allfail 3→0、jump40 0.48→0.13；回归 L4-38438/L4-39285（HMI=底盘=1）无变化，L4-42721（HMI=2、底盘 17:19:47 起误报 1）输出差 ≤0.07 m；单测 HmiTowingTest 3 条通过。此前 MCTO A+B 方案已放弃（stash）",
+ "check": "22–25.8 s 15452 的 treat 行；/data_interface/chassis/vehicle_body is_trailer_jointed 与 /hmi/vehicle_config towing 是否一致；规划 40 m 处 y（基线 22.8–23.4 约 −0.17）"
+}

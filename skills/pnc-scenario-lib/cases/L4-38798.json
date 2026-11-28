@@ -1,0 +1,31 @@
+{
+ "id": "L4-38798",
+ "issues": [
+  "L4-38798"
+ ],
+ "title": "【E2521_2779】【天津东疆港】【V2.15.1.8-26W42-RD】【替换pnc包】 20261016_104637_左侧锥桶_领航车正常通行_跟随车出现点刹",
+ "vehicle": "E2521_2779",
+ "bag": "bags/20261016/pnc_E2521_2779_pavaro_record_20261016104537_20261016104737.ebag",
+ "bag_start": "2026-10-16 10:45:37",
+ "tap": "10:46:37",
+ "t": "10:46:33.600",
+ "t_rel": 56.6,
+ "s": 40,
+ "stop": "2026-10-16_10:46:39",
+ "run": true,
+ "cat": "BRAKE",
+ "cat_name": "异常减速/急停/不走",
+ "tags": [
+  "施工锥桶",
+  "锥桶当前车",
+  "EUDM 首步切入",
+  "CACC 按 v=0 刹车",
+  "LK 未来判撞"
+ ],
+ "symptom": "跟领航车同车道约 14.6 m/s，左侧锥桶 2304（0.5×0.5 m，静止）侵入本车道约 0.5 m，56.5 s 首次检出、在前方约 25 m、车体系 y=+1.6 m（距车身左缘仅 0–0.1 m）。56.65 s 起规划速度剖面突降（2 s 处 14.7→8.2，首段 -4.2 m/s²）持续 3 帧，控制 57.18 s 下发 -4.0，实车 57.0–58.3 s 减速 -4 m/s²、14.7→11.7 m/s 后恢复。safety_control 未触发，领航车匀速 15 m/s 正常通过",
+ "cause": "EUDM FindEgosLeadingVehicle 选前车时横向范围是车宽 ±0.8 m（forward_simulation.cc:4131 写死，:4268 判重叠），不区分静止锥桶，PF 未来把车道边缘的锥桶当成 v=0 前车（s=13.3 m），触发 LAY1_FIRST_STEP_CUTIN，CACC desired_vel=0、desired_acc=-6.5，首步限幅到 -4。LK 未来被 StrictSafetyCheck 判与锥桶相撞（车身框和锥桶框横向重叠约 7 cm）cost=inf，候选只剩两条刹车的 PF。MCTO 对锥桶判 pass/right why=no_room（向右让、不建纵向墙），输出速度跟种子刹车。归属 EUDM",
+ "owner": "EUDM",
+ "fix": "",
+ "check": "56.6 s 前后 PF 种子首步加速度不应到 -4（基线 -4），EUDM 打印里 EgoAgentForwardSimOneStep 的 leading_vehicle 不应为锥桶 2304；规划 2 s 处速度不应掉到 10 m/s 以下（基线 8.3）",
+ "takeover": null
+}

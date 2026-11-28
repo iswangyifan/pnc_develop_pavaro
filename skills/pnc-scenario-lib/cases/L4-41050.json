@@ -1,0 +1,29 @@
+{
+ "id": "L4-41050",
+ "issues": [
+  "L4-41050"
+ ],
+ "title": "【E2521_1042】【 临河-口岸】【V2.17.1.-26W33-RD】 20261027_131938_编队跟随&跟随车突然进入mrc",
+ "vehicle": "E2521_1042",
+ "bag": "bags/20261027/pnc_E2521_1042_pavaro_record_20261027131838_20261027132038.ebag",
+ "bag_start": "2026-10-27 13:18:38",
+ "tap": "13:19:38",
+ "t": "13:19:33.437",
+ "t_rel": 55.4,
+ "s": 35,
+ "stop": "2026-10-27_13:19:38",
+ "run": true,
+ "cat": "BRAKE",
+ "cat_name": "异常减速/急停/不走",
+ "tags": [
+  "领航车位姿跳变",
+  "进MRC",
+  "时间戳与数据不对齐"
+ ],
+ "symptom": "77 km/h 跟车（实车 V2.17.1.1-26W44），13:19:33.437–33.686 planning 3 帧报 kLeadVehicleFromEMError，stage 3→1→30（MRC）；领航车 src=2、感知 id 14580 不变、相对位置稳定 50.2 m",
+ "cause": "领航车消息里的自车 localization_pose 与 header 时间戳不对齐：33.157→33.377 时间戳差 0.219 s、位姿走 10.3 m（21 m/s 应 4.6 m），领航车 local 位置前跳 5.8 m；33.291 那条在 planning 取输入后才到，该帧直接和 33.157 比。IsPoseJump 纵向 5.82 > 5.44 判跳变，33.856 恢复。评论里的 255 m 不是触发原因",
+ "owner": "EM/融合（领航车消息时间戳和数据不对齐）；lead_vehicle（纵向门限 5 m 偏紧）",
+ "fix": "30110958：纵向突跳门限 5→10 m（横向 2→3 m），本例纵向 5.82 m 不再触发",
+ "check": "13:19:33.4–33.9 有无 kLeadVehicleFromEMError / Lead vehicle pose jump，stage 是否进 30",
+ "takeover": ""
+}

@@ -1,0 +1,31 @@
+{
+ "id": "L4-45688",
+ "issues": [
+  "L4-45688"
+ ],
+ "title": "【E2521_2287】【天津东疆保税区】【V2.19.1-26W46.RD】【二期测试集】【博世EBS】 【更新了宏杰发的主板MCU】20261118_113314_前方静止车&领航车左变道&后方快速来车_后车往左打方向_目标车头超过时往右回了一下方向_目标车的挂在后车车头位置时后车又往左打方向_有碰撞风险接管",
+ "vehicle": "E2521_2287",
+ "bag": "bags/20261118/pnc_E2521_2287_pavaro_record_20261118113214_20261118113414.ebag",
+ "bag_start": "2026-11-18 11:32:14",
+ "tap": "11:33:14",
+ "t": "11:33:08.800",
+ "t_rel": 54.8,
+ "s": 36,
+ "stop": "2026-11-18_11:33:15",
+ "run": true,
+ "cat": "LC",
+ "cat_name": "变道",
+ "tags": [
+  "跟领航车左变道",
+  "左后方快速大车",
+  "实车无车道线",
+  "EmLanesDelay",
+  "接口版本不一致",
+  "仿真需设emlanes门限0复现"
+ ],
+ "symptom": "跟领航车左变道，左后方大车追上来仍向左打方向，11:33:13.2 刹车接管。实车 planning 为 develop 36529014（已含 8c187f9d），仿真同代码不变道",
+ "cause": "实车 planning 收到的 /perception/em/lanes 解出来是空消息（common_header 时间戳 0，延迟 1.795e9），整段每帧 EmLanesDelay → 车道参考线和道路边界全丢，只剩 9999、无自车车道 → EUDM FindGap 目标车道=9999 直接 return，不找后车、不等待。bag 里 EM 侧数据正常（老 0.1 s），仿真按字节解码正常故有车道线。V2.19.1.3 车 + develop 包（11-14 后）全部如此；11-13 正式包、11-12 develop 9464423d（interface 0.1.32）正常。EM 的 EmLanes 有 road_boundaries=9（integ interface 0.1.33.10），develop 用的 dev interface 0.1.33 没有；planning 与 em_lane 不同主机",
+ "owner": "PNC 打包/集成（planning 包接口版本须与系统 EM 一致）",
+ "fix": "",
+ "check": "临时设 --emlanes_msg_delay_threshold=0 复现：11:33:08.8 起 20 m 处左移 1.1→2.1 m；FindGap target_lane=9999 return。修复后实车 /pnc/planning error_code 不应再有 bit15、lane_id≠0"
+}

@@ -39,7 +39,7 @@ bash skills/install.sh -t ~/.agents/skills   # 其他 agent 的 skill 目录
 ## 共享的东西，用完记得提交
 
 - `pnc-issue-resolver/references/troubleshooting.md` §6 现象 → 根因表：查清一个问题就加一行（现象、先查什么、根因和归属、提交号、问题号）。
-- `pnc-scenario-lib/cases.json` 场景库用例：排查完就加一条，后面所有人回归都能用上。
+- `pnc-scenario-lib/cases/` 场景库用例，一个问题一个 JSON 文件：典型、有价值的问题问过再加，后面所有人回归都能用上。
 - `pnc-issue-resolver/references/owners.md` 模块归属：人员变动时改。
 - 脚本有改进、加了新的分析脚本（尤其控制、安全的日志解析），直接提交到对应 skill 的 `scripts/`。
 

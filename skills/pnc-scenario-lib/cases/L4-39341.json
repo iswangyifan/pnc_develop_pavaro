@@ -1,0 +1,27 @@
+{
+ "id": "L4-39341",
+ "issues": [
+  "L4-39341"
+ ],
+ "title": "【1927】【临河-乌海】【V2.15.1.8-26W42-RD】【ins定位、pnc、预测、em】 20261019_123042_跟随车异常点刹，退出编队",
+ "vehicle": "E2521_1927",
+ "bag": "bags/20261019/pnc_E2521_1927_pavaro_record_20261019122942_20261019123142.ebag",
+ "bag_start": "2026-10-19 12:29:42",
+ "tap": "12:30:42",
+ "t": "12:30:33.927",
+ "t_rel": 51.9,
+ "s": 40,
+ "stop": "2026-10-19_12:30:47",
+ "run": true,
+ "cat": "BRAKE",
+ "cat_name": "异常减速/急停/不走",
+ "tags": [
+  "领航车飘移",
+  "领航车异常"
+ ],
+ "symptom": "领航车数据融合→单源（pid 3→0）后两帧内横向左跳 7.1+7.1 m，飘到左侧约 14 m 持续 5.5 s；9999 线跟过去，路径 40 m 处左偏 5.7 m，车速 16→10 点刹后接管",
+ "cause": "上游领航车定位测试版本问题（王雅菡：已替包）。planning 侧 HandlePositionJump 只滤历史、连跳 5 帧就当重定位重建，预测轨迹不滤，也不报警",
+ "owner": "定位（planning 加防护：lead_vehicle）",
+ "fix": "6496a658（fix/mcto，IsPoseJump）",
+ "check": "12:30:34.0 首帧报 pose jump + LeadVehicleFromEMError，3 帧后进 EMERGENCY_STOP；该段无车道线，走 fallback estop"
+}

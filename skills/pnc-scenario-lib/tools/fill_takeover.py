@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从 bag 里读接管时刻，写进 cases.json 的 takeover 字段（bag 当天的时分秒）。
+"""从 bag 里读接管时刻，写进该用例文件的 takeover 字段（bag 当天的时分秒）。
 
 用法：tools/fill_takeover.py [--id L4-38099 ...] [--force]
 接管 = 回放起点（bag 开始 + s）之后，HNP（/data_interface/chassis/vehicle_body 的 hnp_work_status）第一次
@@ -14,7 +14,7 @@ import sys
 import subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from lib_paths import CASES, PNC, READER  # noqa: E402
+from lib_paths import PNC, READER, load_cases, save_case  # noqa: E402
 AUTO = {3, 4, 5, 6}
 
 
@@ -50,9 +50,7 @@ def main():
     ap.add_argument('--id', action='append', default=[])
     ap.add_argument('--force', action='store_true')
     a = ap.parse_args()
-    path = CASES
-    d = json.load(open(path))
-    for c in d['cases']:
+    for c in load_cases():
         if (a.id and c['id'] not in a.id) or not c.get('run') or ('takeover' in c and not a.force):
             continue
         if not os.path.exists(os.path.join(PNC, c['bag'])):
@@ -60,8 +58,7 @@ def main():
             continue
         c['takeover'] = takeover(c)
         print('%-12s 问题 %s  接管 %s' % (c['id'], c['t'], c['takeover']))
-        json.dump(d, open(path, 'w'), ensure_ascii=False, indent=1)
-        open(path, 'a').write('\n')
+        save_case(c)
 
 
 if __name__ == '__main__':

@@ -1,0 +1,29 @@
+{
+ "id": "L4-39115",
+ "issues": [
+  "L4-39115"
+ ],
+ "title": "【E2521_2779】【天津东疆港】【V2.15.1.8-26W42-RD】【替换pnc包】 20261016_163506_编队路口掉头_进入MRC",
+ "vehicle": "E2521_2779",
+ "bag": "bags/20261016/pnc_E2521_2779_pavaro_record_20261016163406_20261016163606.ebag",
+ "bag_start": "2026-10-16 16:34:06",
+ "tap": "16:35:06",
+ "t": "16:33:56.155",
+ "t_rel": -9.8,
+ "s": 0,
+ "stop": "2026-10-16_16:34:11",
+ "run": false,
+ "cat": "TURN",
+ "cat_name": "路口转弯/掉头",
+ "tags": [
+  "掉头",
+  "编队距离负值",
+  "MRM",
+  "bag不覆盖"
+ ],
+ "symptom": "掉头时 front_bumper_distance 单帧 -57.85（PFsm 日志），0.19 s 后进 MRM1；打点晚 70 s，切片不覆盖",
+ "cause": "同 L4-39470（领航车投影跳到进场段、参考线在自车处被截断）",
+ "owner": "lead_vehicle / pattern_manager",
+ "fix": "0ec4b743（fix/lead_vehicle_uturn_ref_cut）",
+ "check": "bag 不覆盖，用 L4-39470 回归"
+}

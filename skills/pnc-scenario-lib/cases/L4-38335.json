@@ -1,0 +1,30 @@
+{
+ "id": "L4-38335",
+ "issues": [
+  "L4-38335"
+ ],
+ "title": "【E2521_1042】【临河-口岸】【V2.14.1-26W33-RD+pnc_1012_2234】【无人专项】 20261014_144114_AD302-001第二次未停稳后进行二次追车",
+ "vehicle": "E2521_1042",
+ "bag": "bags/20261014/pnc_E2521_1042_pavaro_record_20261014144014_20261014144214.ebag",
+ "bag_start": "2026-10-14 14:40:14",
+ "tap": "14:41:14",
+ "t": "14:41:01.000",
+ "t_rel": 47.0,
+ "s": 10,
+ "stop": "2026-10-14_14:41:06",
+ "run": true,
+ "cat": "BRAKE",
+ "cat_name": "异常减速/急停/不走",
+ "tags": [
+  "MRM1",
+  "MRM2",
+  "靠边",
+  "场景切换"
+ ],
+ "symptom": "MRM1 靠边已进 APPROACH，HNP 升到 MRM2 后切急停，从 RECENTER 往车道中心回再停",
+ "cause": "EMERGENCY_PULL_OVER 下 MRM2/MRM3 无条件切 EMERGENCY_STOP",
+ "owner": "PNC(场景切换)",
+ "fix": "339f3df4（靠边 APPROACH/STANDBY 时 MRM 升级不切急停）",
+ "check": "MRM2 后场景是否保持 EMERGENCY_PULL_OVER/APPROACH；残留：单帧找不到自车车道仍会切急停",
+ "takeover": null
+}

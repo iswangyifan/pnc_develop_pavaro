@@ -1,0 +1,28 @@
+{
+ "id": "L4-39470",
+ "issues": [
+  "L4-39470"
+ ],
+ "title": "【E2521_2226】【V2.15.2.1-26W42-RD】【安全控制调试】 20261020_101320_掉头的时候&跟随车故障停车",
+ "vehicle": "E2521_2226",
+ "bag": "bags/20261020/pnc_E2521_2226_pavaro_record_20261020101220_20261020101420.ebag",
+ "bag_start": "2026-10-20 10:12:20",
+ "tap": "10:13:20",
+ "t": "10:13:14.100",
+ "t_rel": 54.1,
+ "s": 10,
+ "stop": "2026-10-20_10:13:19",
+ "run": true,
+ "cat": "TURN",
+ "cat_name": "路口转弯/掉头",
+ "tags": [
+  "掉头",
+  "编队距离负值",
+  "MRM"
+ ],
+ "symptom": "掉头时 planning 发出的与领航车距离（front_bumper_distance）跳到 -51~-57 m，CAN 透传后进 MRM1；掉头中段另有 -0.2~-2.8 的小负值",
+ "cause": "领航车参考线保留自车后 50 m 历史，掉头后进场段折到领航车旁约 3 m；领航车离自己拟合线 2.3–3.4 m，全局最近投影跳到进场段（leader_sl.s 83→0~5），lead_vehicle.cc '不穿过ego车'截断把线切在自车处（s≈43），pattern_manager 算出 0-52。小负值来自 ego_x>leader_x 分支（自车系下领航车在正左侧、x 略小于 0）",
+ "owner": "lead_vehicle / pattern_manager",
+ "fix": "0ec4b743（fix/lead_vehicle_uturn_ref_cut）",
+ "check": "全程 pattern_manager inter_distance 无负值（改前 fb<-10 7 帧、-10~0 31 帧）；9999 线不在自车处截断"
+}

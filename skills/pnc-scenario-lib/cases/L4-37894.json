@@ -1,0 +1,31 @@
+{
+ "id": "L4-37894",
+ "issues": [
+  "L4-37894"
+ ],
+ "title": "【E2521_1041】【内蒙北段】【 V2.14.1.3-26W41-RD】【无人专项】 20261012_152138_左弯道跟随领航车向右变道_右侧有社会车辆&长时间抑制变道后跟随车急刹",
+ "vehicle": "E2521_1041",
+ "bag": "bags/20261012/pnc_E2521_1041_pavaro_record_20261012152038_20261012152238.ebag",
+ "bag_start": "2026-10-12 15:20:38",
+ "tap": "15:21:38",
+ "t": "15:21:31.700",
+ "t_rel": 53.7,
+ "s": 34,
+ "stop": "2026-10-12_15:21:37",
+ "run": true,
+ "cat": "BRAKE",
+ "cat_name": "异常减速/急停/不走",
+ "tags": [
+  "车道线质量失效",
+  "无自车车道",
+  "EUDM 找不到前车",
+  "CACC 按 v=0 刹车",
+  "右侧并排车"
+ ],
+ "symptom": "领航车已向右变道，自车右侧并排社会车 35187 挡住、长时间留在原车道（离领航车线约 3.3 m）。15:21:31.68 感知三条车道线 quality 1→0，规划丢掉车道 1、2 参考线，自车车道为空；同一帧起规划轨迹急刹（末速 14.4→4.8 m/s，控制最大 -6 m/s²）。实车 /pnc/planning 同样 lane_id 2→0、末速掉到 4.6；safety_control 只报 risk_type 5 级别 1，emergency_brake_required 始终 false，不是 AEB",
+ "cause": "车道线质量失效时 ReferenceLineInfo::Init 直接丢掉车道参考线，自车车道为空，EUDM 只剩两条 PF 序列（platoon_only=true）。自车前车查找：FindEgosLeadingVehicle 因 ego_ref_line 为空失败；兜底的 FindLeadVehicleOnLeaderRefLine 要求和前车横向重叠（间隙 ≤0.2 m），自车离领航车线 3.3 m，和领航车 99990 重叠 -0.73 m，被排除，返回找不到。找不到时前车占位为 (s=1e6, v=0, a=0)，自车 CACC 的 desired_velocity = min(v_des, 前车速度) = 0，desired_acc=-4.77，限幅后首步 -4，种子 6 s 内从 15.7 降到 4.8 m/s，MCTO 跟着种子速度急刹。归属：EUDM（forward_simulation.cc:3117 无前车时按 v=0 跟车；:4388 横向重叠门槛）；车道线质量为何掉 0 归感知",
+ "owner": "EUDM",
+ "fix": "",
+ "check": "31.7 s 车道线失效后 PF 种子首步加速度不应到 -4（基线 -4），EUDM 打印里 EgoAgentForwardSimOneStep 的 leading_vehicle 不应为空/占位；规划末速不应掉到 5 m/s 以下（基线 4.8）",
+ "takeover": null
+}
