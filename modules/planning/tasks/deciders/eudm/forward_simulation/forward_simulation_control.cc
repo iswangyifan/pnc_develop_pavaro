@@ -69,7 +69,8 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
                                          bool use_path_theta, bool platoon_only,
                                          const std::string& lc_avoid_target_id,
                                          const std::pair<std::string, LonState>* const second_leading,
-                                         const std::pair<std::string, LonState>* const gap_front_on_lead_line) {
+                                         const std::pair<std::string, LonState>* const gap_front_on_lead_line,
+                                         const double speed_cap) {
   double desired_acc = 0.0;
   // Cache ego speed to avoid repeated Eigen element access.
   const double v = init_state(3);
@@ -244,6 +245,19 @@ bool ForwardSimulation::PropagateOneStep(double sim_dt, IdmConfigs& idm_params, 
               << " s_desired=" << gf_s_desired << " gf_acc=" << gf_acc << " primary_acc=" << desired_acc;
       }
       desired_acc = std::min(desired_acc, gf_acc);
+    }
+    // The curve speed limit only enters the CACC velocity term, so catching up a
+    // large gap kept accelerating past it (L4-47992); then only ease back down.
+    // Far gap as in the CACC gap blend start; close following is left as is
+    constexpr double kFarGapRatio = 1.5;
+    const double v_cap = std::max(speed_cap, idm_params.desired_velocity());
+    if (v > v_cap && leading_state(0) > kFarGapRatio * s_desired) {
+      const double cap_acc = cacc_params.kV * (v_cap - v);
+      if (FLAGS_enable_eudm_debug_print && desired_acc > cap_acc) {
+        AINFO << "[EUDM/ForwardSim] EGO_SPEED_CAP v=" << v << " cap=" << v_cap << " acc=" << desired_acc
+              << " -> " << cap_acc;
+      }
+      desired_acc = std::min(desired_acc, cap_acc);
     }
     // Anti-second-start
     if (leading_state(1) < 0.1 && leading_state(2) < 0.0001 && leading_state(0) <= safe_distance) {
