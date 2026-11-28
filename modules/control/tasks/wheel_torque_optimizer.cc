@@ -752,7 +752,8 @@ bool WheelTorqueOptimizer::Execute(const LocalView &local_view,
         acceleration_cmd_for_stop_point = acceleration_cmd_for_stop_point + stop_point_distance_remaining_; // min_stop_distance < 1.5时，stop_point_distance_remaining为负值，增加制动
       } 
     }
-    acceleration_cmd =  acceleration_cmd_for_stop_point;
+    // Never brake less than trajectory tracking asks (L4-47429)
+    acceleration_cmd = std::min(acceleration_cmd, acceleration_cmd_for_stop_point);
   }
   // 定点停车逻辑（非收费站）
   double acc_old = acceleration_cmd;
