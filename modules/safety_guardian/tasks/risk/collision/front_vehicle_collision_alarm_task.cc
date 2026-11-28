@@ -140,7 +140,8 @@ bool FrontVehicleCollisionAlarmTask::Execute(Frame* frame,
   auto grade_params = classified_alarm::MakeTtcAndDecelProximityParams(
       config, config.ttc_sec, safety_dist_speed_kph, safety_dist_m, decel_gain,
       response_time_sec);
-  classified_alarm::ConfigureForwardGrade(root_config, &grade_params);
+  classified_alarm::ConfigureForwardGrade(root_config, frame->ego_model(),
+                                          frame->world_model(), &grade_params);
   grade_params.side_upgrade_max_ttc_sec = config.side_upgrade_max_ttc_sec;
   grade_params.required_decel_use_current_lateral_overlap =
       config.required_decel_use_current_lateral_overlap;

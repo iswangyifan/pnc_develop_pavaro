@@ -1501,7 +1501,8 @@ bool ForwardSimulation::EgoAgentForwardSimOneStep(double dt, Frame* const frame,
                         /*is_rear=*/false, /*is_cacc_forward=*/false, /*use_path_theta=*/true,
                         /*platoon_only=*/platoon_only, /*lc_avoid_target_id=*/lc_avoid_target_id,
                         /*second_leading=*/&second_lead,
-                        /*gap_front_on_lead_line=*/&gap_front_on_lead_line)) return false;
+                        /*gap_front_on_lead_line=*/&gap_front_on_lead_line,
+                        /*speed_cap=*/scenario->desired_speed())) return false;
 
   CandidateTrajectoryPoint next_point;
   auto* path_pt = next_point.mutable_path_point();

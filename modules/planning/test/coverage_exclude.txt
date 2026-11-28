@@ -9,7 +9,7 @@ interface/ros/planning_node.cc:691-723  ros   PlanningNode::Run，ROS 定时器�
 
 # --- dead: 全仓无调用点或唯一调用被注释/恒假关闭的死代码 ---
 common/path/discretized_path.cc:54-59   dead   DiscretizedPath::QueryUpperBound，全仓无调用点
-common/path/path_data.cc:149-155   dead   PathData::QueryUpperBound，全仓无调用点
+common/path/path_data.cc:169-175   dead   PathData::QueryUpperBound，全仓无调用点
 common/util/util.cc:114-132   dead   util::GetEgoStopDeceleration，全仓无调用点
 patterns/pattern_manager.cc:89-92   dead   PatternManager::UpdatePlanningInternal，全仓无调用点
 platoon/lead_vehicle.cc:594-634   dead   LeadVehicle::FindMatchPoint(Vec2d, vector<PoseInfo>)，重载版本全仓无调用点
@@ -65,9 +65,9 @@ tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:63
 tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:700-743   dead   TrajectoryEvaluator::ComputeReferenceCost，唯一调用点在 trajectory_evaluator.cc:169 已被注释
 tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:809-860   dead   TrajectoryEvaluator::ComputeTrajectoryDeviationCost，唯一调用点在 trajectory_evaluator.cc:173 已被注释
 tasks/optimizers/multi_candi_traj_optimizer/evaluator/trajectory_evaluator.cc:962-1040   dead   TrajectoryEvaluator::ComputeIllegalLaneChangeCost，唯一调用点在 trajectory_evaluator.cc:181 已被注释
-tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1464-1491   dead   MultiCandiTrajOptimizer::MakeStopDecision，全仓无调用点（含注释）
-tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1493-1555   dead   MultiCandiTrajOptimizer::MakeStopDecisionForRightTurn，全仓无调用点（含注释）
-tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1557-1598   dead   MultiCandiTrajOptimizer::IsJaywalkingPedestrian，仅由已注释的 MakeStopDecisionForRightTurn 调用
+tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1516-1543   dead   MultiCandiTrajOptimizer::MakeStopDecision，全仓无调用点（含注释）
+tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1545-1607   dead   MultiCandiTrajOptimizer::MakeStopDecisionForRightTurn，全仓无调用点（含注释）
+tasks/optimizers/multi_candi_traj_optimizer/multi_candi_traj_optimizer.cc:1609-1650   dead   MultiCandiTrajOptimizer::IsJaywalkingPedestrian，仅由已注释的 MakeStopDecisionForRightTurn 调用
 tasks/optimizers/path_optimizer/mass_point_model_optimizer.cc:284-320   dead   MassPointModelOptimizer::CalculateTruckStateSpace(int)，唯一调用点在 mass_point_model_optimizer.cc:448 已被注释
 tasks/optimizers/path_optimizer/mass_point_model_optimizer.cc:511-519   dead   MassPointModelOptimizer::CalOriginSlState，唯一调用点在 mass_point_model_optimizer.cc:72 已被注释
 tasks/optimizers/path_optimizer/mass_point_model_optimizer.cc:521-527   dead   MassPointModelOptimizer::CalFinalSlState，唯一调用点在 mass_point_model_optimizer.cc:91 已被注释

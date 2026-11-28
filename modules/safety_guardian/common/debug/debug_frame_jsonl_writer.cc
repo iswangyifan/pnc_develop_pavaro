@@ -110,6 +110,11 @@ void WriteFrenetFit(const FrenetFitDebug& fit, std::ostream* output) {
   number("s_dot", fit.s_dot); number("l_dot", fit.l_dot);
   number("s_residual_m", fit.s_residual_m);
   number("l_residual_m", fit.l_residual_m); number("span_sec", fit.span_sec);
+  *output << ",\"lateral_decay_applied\":"
+          << (fit.lateral_decay_applied ? "true" : "false")
+          << ",\"lateral_decay_reason\":\""
+          << JsonEscape(fit.lateral_decay_reason) << "\"";
+  number("lateral_decay_weight", fit.lateral_decay_weight);
   number("roi_rear_s", fit.roi_rear_s); number("roi_front_s", fit.roi_front_s);
   number("roi_half_width_m", fit.roi_half_width_m);
   number("heading_diff_deg", fit.heading_diff_deg);
@@ -2161,6 +2166,28 @@ void WriteSelectedTrajectory(const SelectedTrajectory& trajectory,
   WriteNumber(trajectory.current_target_dl_m, output);
   *output << ",\"deceleration_mps2\":";
   WriteNumber(trajectory.deceleration_mps2, output);
+  const auto& strong = trajectory.strong_brake;
+  *output << ",\"strong_brake\":{\"enabled\":" << (strong.enabled ? "true" : "false")
+          << ",\"allowed\":" << (strong.allowed ? "true" : "false")
+          << ",\"rear_checked\":" << (strong.rear_checked ? "true" : "false")
+          << ",\"rear_valid\":" << (strong.rear_valid ? "true" : "false")
+          << ",\"rear_collision\":" << (strong.rear_collision ? "true" : "false")
+          << ",\"target_id\":\"" << JsonEscape(strong.target_id)
+          << "\",\"reason\":\"" << JsonEscape(strong.reason)
+          << "\",\"overlap_m\":";
+  WriteNumber(strong.overlap_m, output);
+  *output << ",\"curvature_check_distance_m\":";
+  WriteNumber(strong.curvature_check_distance_m, output);
+  *output << ",\"requested_decel_mps2\":";
+  WriteNumber(strong.requested_decel_mps2, output);
+  *output << ",\"allowed_decel_mps2\":";
+  WriteNumber(strong.allowed_decel_mps2, output);
+  *output << ",\"average_radius_m\":[";
+  for (std::size_t i = 0; i < strong.average_radius_m.size(); ++i) {
+    if (i) *output << ",";
+    WriteNumber(strong.average_radius_m[i], output);
+  }
+  *output << "]}";
   *output << ",\"reason\":\"" << JsonEscape(trajectory.reason)
           << "\",\"points\":[";
   for (std::size_t i = 0; i < trajectory.points.size(); ++i) {
@@ -2651,6 +2678,14 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
          << frame.ego.yaw_rate_rollout_mode_effective;
   stream << ",\"yaw_rate_kappa_blend_source\":\""
          << JsonEscape(frame.ego.yaw_rate_kappa_blend_source) << "\"";
+  stream << ",\"yaw_rate_curve_u\":";
+  WriteNumber(frame.ego.yaw_rate_curve_u, &stream);
+  stream << ",\"yaw_rate_kappa_blend_hold_sec_effective\":";
+  WriteNumber(frame.ego.yaw_rate_kappa_blend_hold_sec_effective, &stream);
+  stream << ",\"yaw_rate_blend_time_sec_effective\":";
+  WriteNumber(frame.ego.yaw_rate_blend_time_sec_effective, &stream);
+  stream << ",\"yaw_rate_kappa_blend_max_weight_effective\":";
+  WriteNumber(frame.ego.yaw_rate_kappa_blend_max_weight_effective, &stream);
   stream << ",\"global_state\":";
   if (frame.ego.has_global_state) {
     stream << frame.ego.global_state;
@@ -2729,6 +2764,9 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
 
   stream << ",\"yaw_rate_predicted_trajectory\":";
   WriteTrajectorySeries(frame.yaw_rate_predicted_trajectory, &stream);
+
+  stream << ",\"yaw_rate_const_predicted_trajectory\":";
+  WriteTrajectorySeries(frame.yaw_rate_const_predicted_trajectory, &stream);
 
   stream << ",\"ego_lane_centerline_trajectory\":";
   WriteTrajectorySeries(frame.ego_lane_centerline_trajectory, &stream);

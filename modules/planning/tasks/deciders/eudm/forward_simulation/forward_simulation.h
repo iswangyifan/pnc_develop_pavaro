@@ -329,7 +329,8 @@ class ForwardSimulation {
                         bool is_cacc_forward = false, bool use_path_theta = false, bool platoon_only = false,
                         const std::string& lc_avoid_target_id = "",
                         const std::pair<std::string, LonState>* const second_leading = nullptr,
-                        const std::pair<std::string, LonState>* const gap_front_on_lead_line = nullptr);
+                        const std::pair<std::string, LonState>* const gap_front_on_lead_line = nullptr,
+                        double speed_cap = std::numeric_limits<double>::infinity());
 
   // Nearest social vehicle on the lane-change side (side_sign: +1 left, -1 right) by init_box;
   // distance via best_dist, nullptr if none.

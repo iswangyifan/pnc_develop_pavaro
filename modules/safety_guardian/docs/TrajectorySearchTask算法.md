@@ -85,8 +85,9 @@ flowchart TD
 | 目标 l 限速 | `lateral_escape.target_l_slew_mps` | 0.6 m/s | 触发证据 `severity` 不是 CRITICAL 时，`current_target_l` 向搜索 `target_l` 靠近的 `|dl/dt|`；`≤0` 则本帧贴到 `target_l`（旧行为） |
 | CRITICAL 时目标 l 限速 | `lateral_escape.target_l_slew_escape_mps` | 1.5 m/s | 触发证据 `evidence.severity == CRITICAL` 时用这个；`≤0` 则仍用 `target_l_slew_mps` |
 | 停稳余量 d_s 相对速度 | `lon_brake.safety_dist_speed_kph` | 0,10,20,40,60,80 km/h | 与 `safety_dist_m` 等长查表 |
-| 停稳余量 d_s | `lon_brake.safety_dist_m` | **3.0 / 3.0 / 3.0 / 3.0 / 4.0 / 4.5** m（对 0–80 km/h） | 智能刹与 S-DECEL：`s_brake = gap − d_s − response_time·v_rel`；两端外取端点，中间线性插值 |
-| 反应延迟 | `lon_brake.response_time_sec` | **0.5** s | 扣减 `response_time·v_rel`；`<0` 回退 0.4；与 `brake_reaction_time_sec`（hard_stop）无关 |
+| 停稳余量 d_s | `lon_brake.safety_dist_m` | **3.0 / 3.0 / 3.0 / 3.0 / 4.0 / 4.5** m（对 0–80 km/h） | 智能刹与 S-DECEL：`s_brake = gap − d_s − 反应阶段相对接近位移`；两端外取端点，中间线性插值 |
+| 反应期制动计入上限 | `lon_brake.response_decel_credit_cap_mps2` | **4.0** m/s² | 当前−6按−4计入，−2不变，正加速度按0；仅影响需求公式，不限制输出；非正/非有限配置拒绝加载 |
+| 反应延迟 | `lon_brake.response_time_sec` | **0.5** s | 按当前自车加速度计算反应位移及结束速度；`<0` 回退 0.4；与 `brake_reaction_time_sec`（hard_stop）无关 |
 | 减速度增益 | `lon_brake.decel_gain` | **1.2** | `a_req` 算出后再乘；补偿执行器偏软。`≤0` 当 1.0 |
 | 安全距离内制动下限 | `lon_brake.inside_safety_dist_min_decel_mps2` | **3.0** m/s² | 当前车距≤按自车速度查表的 d_s 时，领航车和普通前向障碍的命令强度至少为此值；低速停车保持同样生效，更强制动保留，最终受车辆能力上限约束 |
 | 制动释放斜率 | `lon_brake.release_jerk_mps3` | **10** m/s³ | TrajectoryTracking 中避让 FSM 仍 ACTIVE 时，命令变小（含本帧无制动）从上一帧**实际下发**值按此斜率下降；加大不限；回 IDLE 立即释放；与上次下发间隔 >0.5s 或时间回退不做斜率；`≤0` 关闭 |
@@ -94,7 +95,7 @@ flowchart TD
 
 领航车在共用距离查表中统一减0.5m并钳制不小于0：当前低速有效 d_s 为2.5m，普通障碍为3m。风险距离分级、制动距离分母、安全距离内3m/s²命令下限与停车保持释放均使用该目标的有效 d_s。附加释放滞回仍为1m，因此领航车释放距离为3.5m、普通障碍为4m（以外扩后目标最近端判断）。碰撞TTC等独立风险入口继续生效。
 
-智能刹与分类告警 S-DECEL 共用 `ComputeLonBrakeKinematics` 的 **`a_req`**（见 §5.2）：\(t_r\)=`lon_brake.response_time_sec`（conf 默认 **0.5**），\(d_s\) 按相对速度查 `lon_brake.safety_dist_*`（conf：0–40 km/h → **3.0** m，60 → **4.0**，80 → **4.5**）。前车不刹时 \(a_{\mathrm{req}} = v_{\mathrm{rel}}^{2}/(2(gap - d_s - t_r v_{\mathrm{rel}}))\)；前车刹车时按响应结束状态分两支：最近点在前车停下前 → 相对分支 \(b_l + v_{\mathrm{rel}}'^{2}/(2\,room)\)，否则 → 刹停分支 \(v_{\mathrm{ego}}^{2}/(2(gap + v_{\mathrm{lead}}^{2}/(2b_l) - d_s - t_r v_{\mathrm{ego}}))\)；两支都再乘 `decel_gain`（**1.2**），详见 §5.2。命令再夹 `[2, 4] m/s²`（再受能力上限）。前车航向速度 \(v_{\mathrm{lead}}\) 下限 `-2 m/s`。`a_lead` 为新切向加速度投到障碍物所在位置的路径切线，只取刹车（夹到 `[-7, 0]`，死区 `0.3`）。账本 `d_rss_m` 仍单独写 RSS，**不进**这套分母。
+智能刹与分类告警 S-DECEL 共用 `ComputeLonBrakeKinematics` 的 **`a_req`**（见 §5.2）：响应时间 `lon_brake.response_time_sec` 默认0.5 s，停车余量按当前相对速度查表。反应期统一采用自车当前沿路径加速度（截断到[−4, 0] m/s²），更新反应位移及结束速度，不区分首次触发/制动已建立；减速提前停车时积分到停车时刻。无效加速度回退旧匀速假设。前车减速时保留相对/刹停两个分支，但两者均使用反应结束后的自车状态。最终需求仍乘 `decel_gain`（1.2），再按原有目标策略、常规或本帧授权的强制动上限限幅。账本 `d_rss_m` 仍单独写RSS，不进入这套分母。
 
 ## 1. 入口与外层
 
@@ -343,7 +344,7 @@ OCC 风险任务用 `occ.collision_enabled`，FreeSpace 静态 OCC 用 `freespac
 
 ### 5.2 减速度
 
-`a_req` 在 `common/risk/lon_brake_decel.h` 的 `ComputeLonBrakeKinematics`。分类告警和智能制动统一通过 `ComputeObstacleLonBrakeKinematics` 取得沿参考路径的输入：障碍物速度读取绝对 `SL_s_dot`，加速度为新切向估计沿障碍物位置路径切线的投影，自车速度沿自身位置的路径切线投影。投影无效时，速度和加速度一致回退到自车航向。分类告警 `GradeTtcAndDecelProximity` 用同一个 **未夹上限** 的 `a_req` 去比 3 / 5。
+`a_req` 在 `common/risk/lon_brake_decel.h` 的 `ComputeLonBrakeKinematics`。分类告警和智能制动统一通过 `ComputeObstacleLonBrakeKinematics` 取得沿参考路径的输入：障碍物速度读取绝对 `SL_s_dot`，加速度为新切向估计沿障碍物位置路径切线的投影，自车速度和当前加速度沿自身位置的路径切线投影。投影无效时，速度和加速度一致回退到自车航向。分类告警 `GradeTtcAndDecelProximity` 用同一个 **未夹上限** 的 `a_req` 去比 3 / 5。
 
 避撞式（正值 m/s²），分母是安全距不是 RSS：
 
@@ -354,29 +355,39 @@ d_s    = LonBrakeSafetyDistM(v_rel, lon_brake.safety_dist_speed_kph, lon_brake.s
          # 默认 0–40 km/h → 2.0 m，60–80 → 3.5 m；表空/不等长则回退 RssSafeDistanceBufferM
 a_lead = clamp(a_t·cos(θ_motion - θ_path), -7, 0)  # 无加速度/非有限/死区<0.3 → 0；加速不减 req
 b_l    = -a_lead；t_r = lon_brake.response_time_sec（0.5）
-# 响应时间内自车匀速、刹车前车已在减速，两分支都从响应结束时刻出发
-if b_l > 0 and v_lead > 0:
-  v_rel' = v_ego_s - v_lead + b_l * t_r          # 未截断
-  room   = gap - d_s - (v_ego_s - v_lead) * t_r - 0.5 * b_l * t_r²
-else:
-  v_rel' = v_rel；room = gap - d_s - t_r * v_rel  # 与旧公式一致
+# 自车响应阶段：使用当前沿路径加速度 a_ego，不区分首次/持续制动。
+# a_ego 非有限则回退0；否则截断到[-lon_brake.response_decel_credit_cap_mps2, 0]（默认[-4, 0]）。
+# 位移和结束速度均使用同一截断加速度；负加速度提前停车时，t_e截到停车时刻。
+t_e = min(t_r, v_ego_s / -a_ego) if a_ego < 0 else t_r
+s_e = v_ego_s * t_e + 0.5 * a_ego * t_e²
+v_e = max(0, v_ego_s + a_ego * t_e)
+# 前车保持原有仅考虑减速的策略，反应期停车后不倒退。
+T = v_lead / b_l if b_l > 0 and v_lead > 0 else infinity
+t_l = min(t_r, T)
+s_l = v_lead * t_l - 0.5 * b_l * t_l²  # 非刹车前车不含二次项
+v_l = max(0, v_lead - b_l * t_l)       # 非刹车前车保持原速度，含原有负速度输入
+v_rel' = v_e - v_l
+closing = s_e - s_l
+# 非刹车目标仍不因响应期拉开额外放大可用空间，保留原有保守策略。
+room = gap - d_s - (closing if T < infinity else max(0, closing))
 s_brake = clamp(room, 0.1, 100)
-a_kin  = max(0, v_rel')² / (2 * s_brake)
-a_req  = a_kin + b_l                              # 相对分支：最近点出现时两车都在动
-# 前车先停（或间距在拉开）→ 最近点在两车都停下时，改用刹停分支
-T = v_lead / b_l
-if b_l > 0 and v_lead > 0 and (T <= t_r or v_rel' <= 0 or (room > 0.1 and 2*room/v_rel' > T - t_r)):
-  s_stop = max(0.1, gap + v_lead²/(2 b_l) - d_s - v_ego_s * t_r)   # 自车扣绝对响应位移
-  a_req  = v_ego_s² / (2 * s_stop)
-a_req *= decel_gain                               # lon_brake.decel_gain，默认 1.2；≤0 当 1.0；两分支都乘
-# 分支切换点两式相等，a_req 对 b_l 连续。s_brake_at_min 仍按当前状态 gap - d_s - t_r·v_rel ≤ 0.1 判定（与分支无关）
+a_kin = max(0, v_rel')² / (2 * s_brake)
+a_req = a_kin + b_l
+if T < infinity and (T <= t_r or v_rel' <= 0 or (room > 0.1 and 2*room/v_rel' > T - t_r)):
+  s_stop = max(0.1, gap + v_lead²/(2*b_l) - d_s - s_e)
+  a_req = v_e² / (2*s_stop)
+a_req *= decel_gain                     # 仍为1.2，不随本次模型修改调整
+s_brake_at_min = room <= 0.1            # 与需求使用同一反应位移
+# 前车停车边界两分支连续；自车反应期间停车后不产生负速度或倒退位移。
 gap    = FrontHardBrakeGapM               # 轮廓角点加边上 0.5 m 采样，取 sqrt(s^2+l^2) 最小的点，间隙为该点 s − 自车前沿 s；无可用轨迹用车身纵轴。预处理缓存，风险/制动/软 TTC 共用，不用未来重叠 path_s
 
 # 仅智能刹命令
 a_max = 车辆制动能力幅值（无效时回退 5）
-a = a_max                                # 当前间距已无余量（gap - d_s - t_r·v_rel ≤ 0.1）且车速>1，保留原强制最大制动
-a = 0                                    # 其他情况下，有效 a_req 为零
-a = clamp(a_req, max(2, min_decel), a_max) # 其他有效正需求
+a = a_req
+if s_brake_at_min and v_ego > 1:
+  a = max(a, lon_brake.inside_safety_dist_min_decel_mps2)  # 默认3，不再直接覆盖为 a_max
+# 后续仍保留非有限值兜底、近距下限、单目标速度优势限幅以及能力限幅。
+# 有效零需求在无下限介入时保持0；最终正需求至少 max(2, min_decel)，最高 a_max。
 d_s_ego = LonBrakeSafetyDistM(v_ego, lon_brake.safety_dist_speed_kph, lon_brake.safety_dist_m)
 if gap <= d_s_ego:
   a = min(a_max, max(a, lon_brake.inside_safety_dist_min_decel_mps2))  # 默认至少3
@@ -428,3 +439,80 @@ Tracking 读 `selected` 出转向/减速；本 Task **不**写 `GuardianOutput`�
 ## 8. 过期说明
 
 不以旧五档开盒、`TrajectorySearchSpace` 档位开关、warning_only 为准。以本文件 + 状态机文档为准。
+
+
+### L4-47189 制动需求修正验证（2026-11-26）
+
+仅调整无空间时的命令选择：公式需求优先，配置下限兜底，不改变运动学公式、
+风险升级或轨迹碰撞检查。改前制动路径测试2/2、停车保持测试1/1通过；
+改后制动路径测试3/3、停车保持测试1/1通过。新增覆盖FRONT_VEHICLE、FRONT_VRU、
+PLATOON_LEAD_FCW：小/零公式需求在无空间时取3，可配3.5；公式需求3.84不被压低，
+大需求及静止目标仍可限幅到5。原无效净距最大制动兜底、非近距零需求释放继续通过。
+已有frame381回归由5改为3后，制动路径仍通过前侧碰撞检查，无需横向避让。
+运行组件构建成功；L4-47189整包以及真实急刹/切入安全回归尚未执行，
+不可仅凭这些单测认定实车风险已闭环。
+
+## 条件式最大制动放大（2026-11-27，默认关闭）
+
+`lon_brake.strong_brake.enabled=false` 保留现有行为。开启后仍先完成普通
+选轨、制动聚合与保持逻辑；只有最终为纯纵向 `BRAKE`、当前前向
+`IMMINENT+` 证据的有效公式需求超过普通上限时，才申请本帧额外上限。
+不修改普通车辆能力、停车距离、风险触发条件或较快目标的温和制动策略；
+不用于主动避让转向，也不将无效运动学的最大制动兜底升级。
+
+按以下顺序短路执行，且各条件必须属于同一个有额外需求的目标：
+
+1. **当前真实横向交叠宽度严格 >0.5 m**。当前目标框须与主行驶路径的
+   前向走廊真实相交；宽度使用真实目标尺寸和自车半宽，不计 ego、目标、
+   区域或碰撞 buffer，不是覆盖率百分比。仅未来预测切入不满足。
+2. **道路、领航车历史路径、规划路径在统一检查距离内的平均半径严格
+   >1000 m**。检查距离 `L = min(curvature_lookahead_m, 反应距离 + 制动距离)`，
+   默认最大30 m；使用本次候选下发幅值（5.2按5.2计算，不统一按5.5）、
+   当前速度及与后向评估一致的反应延迟。延迟内仅保留正加速度，不假定
+   当前已测减速度持续；制动距离使用延迟结束速度的平方除以两倍候选幅值。
+   各路径从自车投影位置向前取同一个 L，沿几何弧长积分 `|kappa|` 后
+   除以 L，再取倒数；不是左右曲率有符号平均，也不直接平均半径。
+   直线半径为无穷大，通过；任一路径缺失、无效或不足 L 不通过。
+   不以输入路径现有长度缩短 L，不外推补齐，不用某一路径替代其他来源。
+3. **雨刷未明确指示雨天**。`wiper_valid` 有效且为正在工作/停车扫动、
+   手动/自动低高速、点动/清洗等状态时立即拒绝放大；OFF、AUTO_OFF、
+   MANUAL_OFF 不作为工作状态。没有有效雨刷信息不额外否决，但不是
+   已确认无雨。不能只比较非零，也不沿用湿滑检查仅高速档的持续计时。
+4. **只有前三项全部通过，才对最终候选做一次完整4秒后向检查**。
+   仅检查当前车框后缘达到自车尾部或更后方的 VEHICLE 目标，包括后左、
+   后右；车框范围不带 buffer，连接挂车时使用挂车尾部纵向边界。
+   前方领航车及其他无关前向目标不参与此检查的时间戳、覆盖或碰撞否决。
+   使用实际制动幅值、较保守的反应延迟及牵引车/挂车车身，停车后保持
+   静止继续检查至4秒。该检查关闭后方距离忽略区，不允许 yaw-rate
+   relief 抵消主预测后碰；感知过期、未对齐、相关预测不足或挂车几何
+   不可用等均为未知。后碰或未知只拒绝额外上限，原普通制动不变。
+   既有侧挤回退的最多3秒后向检查及未知时行为不变。
+
+不新增虚拟目标排除、置信度、跟踪点数、时间跨度、运动状态或确认等待。
+静止目标、虚拟测试目标沿用原有风险规则参与。允许后按实际需求下发，
+如5.2对应−5.2，超过5.5才截至−5.5，不是条件满足就固定给−5.5。
+
+`SelectedTrajectory.strong_brake` 记录允许幅值、对应目标、帧序号/时间、
+真实交叠、实际检查距离 curvature_check_distance_m、三个平均半径、后向是否执行及拒绝原因。最终 tracking 仅对
+本帧匹配的纯纵向命令放宽限幅；下一帧未授权、目标变更或保持/释放路径
+都不能残留超普通上限的权限。直线的无穷半径在 JSON 数值中为 `null`，
+需结合已通过条件/原因区分直线和未评估。
+
+配置初值为最大幅值5.5、交叠0.5 m、前视30 m、半径1000 m、后向4 s。
+输出扩展不等于车型实际能力或防侧翻保证，平均曲率也不能排除局部急弯；
+雨刷未工作不证明路面附着足够。实际开放需在验证过的车辆及工况内进行。
+本次不自动开启运行开关或替换 output 库。
+
+### 当前自车加速度参与需求计算（2026-11-27）
+
+首次触发和持续制动统一按当前状态计算，不新增制动建立状态机。该模型假定
+当前测得的自车沿路径加速度在响应时间内持续，但负值最多计入
+`response_decel_credit_cap_mps2`（默认4.0 m/s²）：−6按−4、−2仍按−2，
+正加速度按0处理，位移与结束速度都使用截断值，避免瞬时大减速度过度降低需求。这不是执行器保证。输入健康
+控制仍保留，非有限及正加速度回退旧匀速假设；不额外计入正加速造成的需求增量。停车余量、响应时间、需求增益及命令上限均未调整。
+
+443帧记录的近似纵向输入（14.775595 m/s、−4.226944 m/s²，目标
+−0.256392 m/s、净距24.268454 m）单独代入，原始需求约由10.39降至
+7.52 m/s²（当前加速度按−4计入），仍高于5.5；这不是整包回放结果，也不意味着应将此帧强行
+调成舒适制动。强制动资格/后向安全评估的候选轨迹仍保持原有更保守的
+响应段模型，不借本次需求公式调整降低这些门限。

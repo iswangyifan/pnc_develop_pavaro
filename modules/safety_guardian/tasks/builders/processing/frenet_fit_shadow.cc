@@ -257,7 +257,9 @@ FrenetFitDebug FrenetFitShadow::Calculate(
     double residual_gate, double max_sample_gap, double now,
     double native_speed_mps, bool bypass_roi, double max_heading_diff_rad,
     double heading_resume_rad, double heading_resume_hold_sec,
-    double max_history_age_sec) {
+    double max_history_age_sec,
+    const FrenetLateralDecayOptions& lateral_decay,
+    double ego_rear_x, double ego_front_x) {
   FrenetFitDebug result;
   auto expand_and_retry = [&]() {
     selected_.points = std::move(selected_.full_points);
@@ -271,7 +273,8 @@ FrenetFitDebug FrenetFitShadow::Calculate(
                      lane_width, horizon, min_points, min_span, residual_gate,
                      max_sample_gap, now, native_speed_mps, bypass_roi,
                      max_heading_diff_rad, heading_resume_rad,
-                     heading_resume_hold_sec, max_history_age_sec);
+                     heading_resume_hold_sec, max_history_age_sec, lateral_decay,
+                     ego_rear_x, ego_front_x);
   };
   result.reason = reason_;
   if (!has_reference_) return result;
@@ -394,6 +397,38 @@ FrenetFitDebug FrenetFitShadow::Calculate(
     result.reason = "no_fitted_direction";
     return result;
   }
+  if (lateral_decay.enabled) {
+    result.lateral_decay_reason = "invalid_options";
+    if (ValidateFrenetLateralDecayOptions(lateral_decay)) {
+      const double angle_deg = std::atan2(std::abs(result.l_dot), result.s_dot)
+                               * 180.0 / M_PI;
+      const auto weight = [](double value, double full, double zero) {
+        const double x = std::clamp((zero - value) / (zero - full), 0.0, 1.0);
+        return x * x * (3.0 - 2.0 * x);
+      };
+      const double w = weight(angle_deg, lateral_decay.full_angle_deg,
+                              lateral_decay.zero_angle_deg);
+      // The forward-most endpoint of the oriented front bumper, not the
+      // obstacle center or an arbitrary overlap of the two full body boxes.
+      const double obstacle_front_x = x + 0.5 * length * std::cos(heading) +
+                                      0.5 * width * std::abs(std::sin(heading));
+      const bool valid_bounds = std::isfinite(ego_rear_x) &&
+          std::isfinite(ego_front_x) && ego_rear_x <= ego_front_x &&
+          std::isfinite(obstacle_front_x);
+      result.lateral_decay_reason = !valid_bounds
+          ? "invalid_longitudinal_bounds"
+          : "outside_longitudinal_overlap";
+      if (valid_bounds && obstacle_front_x >= ego_rear_x &&
+          obstacle_front_x <= ego_front_x) {
+        result.lateral_decay_reason = "outside_angle_gate";
+        if (w > 0.0) {
+          result.lateral_decay_weight = w;
+          result.lateral_decay_applied = true;
+          result.lateral_decay_reason = "angle_gate";
+        }
+      }
+    }
+  }
   // Retain the fitted SL path, but discard its historical time scale. Sample
   // XY geometry densely and advance along its actual arc at native speed.
   // Normalizing (s_dot, l_dot) alone would use reference-line distance instead
@@ -417,8 +452,20 @@ FrenetFitDebug FrenetFitShadow::Calculate(
     }
     const double u = i * kGeometryStepM;
     FrenetFitPoint p;
+    double lateral = current.l + result.l_dot / fitted_rate * u;
+    if (result.lateral_decay_applied && native_speed_mps > 0.0) {
+      // Use elapsed native-speed arc time, not the historical SL time scale.
+      // Midpoint integration on the 0.25 m geometry grid keeps the lateral
+      // tangent continuous; final samples still advance at native XY speed.
+      const double time = (arc.back() + 0.5 * kGeometryStepM) / native_speed_mps;
+      const double fade = std::exp(-std::max(0.0, time - lateral_decay.hold_sec)
+                                   / lateral_decay.tau_sec);
+      const double factor = 1.0 - result.lateral_decay_weight * (1.0 - fade);
+      lateral = geometry.back().l +
+          result.l_dot / fitted_rate * kGeometryStepM * factor;
+    }
     if (!Cartesian(selected_, current.s + result.s_dot / fitted_rate * u,
-                   current.l + result.l_dot / fitted_rate * u, &p)) {
+                   lateral, &p)) {
       if (!selected_.full_points.empty()) return expand_and_retry();
       result.truncated = true;
       break;

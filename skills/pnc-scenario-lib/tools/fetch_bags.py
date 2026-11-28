@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从 PingCode 问题的"数据地址(L4)"下载场景库用例缺的 bag，放到 cases.json 里写的路径。宿主机执行。
+"""从 PingCode 问题的"数据地址(L4)"下载场景库用例缺的 bag，放到用例 bag 字段写的路径。宿主机执行。
 
 用法：tools/fetch_bags.py --id L4-37073 [--id ...]      只下指定用例
       tools/fetch_bags.py --missing [--cat AVOID]       下所有本地缺的（可按分类）
@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from lib_paths import CASES, FETCH_ISSUE, PNC  # noqa: E402
+from lib_paths import FETCH_ISSUE, PNC, load_cases  # noqa: E402
 
 
 def local(c):
@@ -55,7 +55,7 @@ def main():
     ap.add_argument('--cat', action='append', default=[])
     ap.add_argument('--dry-run', action='store_true')
     a = ap.parse_args()
-    cases = json.load(open(CASES))['cases']
+    cases = load_cases()
     if a.id:
         cases = [c for c in cases if c['id'] in a.id]
     elif a.missing:

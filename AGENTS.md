@@ -30,7 +30,7 @@
 - 新建分支提交，不推送；在宿主机提交，不在容器里提交。
 - PingCode 账号和 cookie 是个人凭据，不要输出、不要提交（已被 `.gitignore` 忽略）。
 - 场景库回归缺 bag 时，先问用户要不要从 PingCode 数据地址下载。
-- 排查完把现象表（`troubleshooting.md` §6）和场景库（`cases.json`）补上并提交，供全组复用。
+- 排查完补现象表（`troubleshooting.md` §6）；典型问题问过用户后加进场景库（`skills/pnc-scenario-lib/cases/<问题号>.json`），一起提交，供全组复用。
 
 ## 项目架构总览
 `pavaro` 是基于 **Apollo-style DAG** 框架的规控二进制。运行时 `dag/test_planning.dag` 装载各 `module/*.module`，每个 module 指向一个组件 `.so`，组件在框架线程池（executor group `pnc`）中调度。四个算法组件 + 一个调试工具 + 公共库：

@@ -16,6 +16,7 @@
 #include "gflags/gflags.h"
 #include "common/gflags/global_gflags.h"
 #include "common/planning_gflags/planning_gflags.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "unit/path_bound/path_bound_fixture.h"
 #include "support/private_access.h"
 
@@ -195,6 +196,75 @@ struct BranchOccPassAccess {
 };
 template struct BranchOccPassAccess<
     &PathBoundDecider::FindTollGateOccPassThroughPoint>;
+
+// -- init/fallback/extend guard bindings ------------------------------------
+
+using BranchGuardPathBound = PathBoundDecider::PathBound;
+using BranchGuardSectionList =
+    std::vector<PathBoundDecider::ObstacleBoundSection>;
+
+using BranchGuardInitPathBound =
+    bool (PathBoundDecider::*)(BranchGuardPathBound*);
+PLANNING_TEST_BIND_PRIVATE(BranchGuardInitPathBoundTag, PathBoundDecider,
+                           InitPathBound, BranchGuardInitPathBound);
+
+using BranchGuardInitLaneFromFallback = bool (PathBoundDecider::*)(
+    const BranchGuardPathBound&, BranchGuardPathBound*);
+PLANNING_TEST_BIND_PRIVATE(BranchGuardInitLaneFromFallbackTag,
+                           PathBoundDecider, InitLaneBoundByFallbackBound,
+                           BranchGuardInitLaneFromFallback);
+
+using BranchGuardGenPullOverFallback = bool (PathBoundDecider::*)(
+    const ReferenceLineInfo&, const std::pair<double, double>&,
+    BranchGuardPathBound*);
+PLANNING_TEST_BIND_PRIVATE(BranchGuardGenPullOverFallbackTag, PathBoundDecider,
+                           GeneratePullOverFallBackBound,
+                           BranchGuardGenPullOverFallback);
+
+using BranchGuardGenRegularFallback = bool (PathBoundDecider::*)(
+    const ReferenceLineInfo&, const std::pair<double, double>&,
+    const std::pair<double, double>&, BranchGuardPathBound*);
+PLANNING_TEST_BIND_PRIVATE(BranchGuardGenRegularFallbackTag, PathBoundDecider,
+                           GenerateRegularFallBackBound,
+                           BranchGuardGenRegularFallback);
+
+using BranchGuardUpdateLaneFromObstacle = bool (PathBoundDecider::*)(
+    const BranchGuardPathBound&, BranchGuardPathBound*);
+PLANNING_TEST_BIND_PRIVATE(BranchGuardUpdateLaneFromObstacleTag,
+                           PathBoundDecider, UpdateLaneBoundByObstacleBound,
+                           BranchGuardUpdateLaneFromObstacle);
+
+using BranchGuardExtendBound = bool (PathBoundDecider::*)(
+    const BranchGuardSectionList&, const BranchGuardSectionList&,
+    BranchGuardSectionList*, BranchGuardSectionList*, BranchGuardPathBound*,
+    BranchGuardPathBound*) const;
+PLANNING_TEST_BIND_PRIVATE(BranchGuardExtendBoundTag, PathBoundDecider,
+                           ExtendBound, BranchGuardExtendBound);
+
+using BranchGuardHasStaticInRange = bool (PathBoundDecider::*)(
+    const ReferenceLineInfo&, const double, const double);
+PLANNING_TEST_BIND_PRIVATE(BranchGuardHasStaticInRangeTag, PathBoundDecider,
+                           HasStaticObstacleInRange,
+                           BranchGuardHasStaticInRange);
+
+PLANNING_TEST_BIND_PRIVATE(BranchGuardSRangeStartTag, PathBoundDecider,
+                           s_range_start_, BranchDoubleMember);
+PLANNING_TEST_BIND_PRIVATE(BranchGuardSRangeEndTag, PathBoundDecider,
+                           s_range_end_, BranchDoubleMember);
+
+using BranchGuardLateralBlockInfo = void (PathBoundDecider::*)(
+    const int, const std::vector<PathBoundDecider::ObstacleBoundSection>&,
+    const std::vector<PathBoundDecider::ObstacleBoundSection>&,
+    const BranchGuardPathBound&, int*, std::string*, int*, std::string*) const;
+PLANNING_TEST_BIND_PRIVATE(BranchGuardLateralBlockInfoTag, PathBoundDecider,
+                           ObstacleLateralBlockInfo,
+                           BranchGuardLateralBlockInfo);
+
+using BranchGuardTrailerOffset =
+    double (PathBoundDecider::*)(const double, const double, const double,
+                                 const double);
+PLANNING_TEST_BIND_PRIVATE(BranchGuardTrailerOffsetTag, PathBoundDecider,
+                           CalculateTrailerOffset, BranchGuardTrailerOffset);
 
 // -- shared helpers ---------------------------------------------------------
 
@@ -1724,6 +1794,139 @@ TEST_F(PathBoundStaticLutTest, ZeroSpeedKeepsTheDefaultBuffers) {
   ASSERT_TRUE(Run());
   ASSERT_NE(Regular(), nullptr);
   EXPECT_FALSE(Regular()->obstacle_boundary().empty());
+}
+
+// -- init/fallback guard battery --------------------------------------------
+
+class PathBoundGuardTest : public PathBoundBranchTestBase {};
+
+TEST_F(PathBoundGuardTest, InitAndFallbackRejectInvalidInputs) {
+  scene_.ClearObstacles();
+  Build();
+  ASSERT_NE(decider_, nullptr);
+  auto init = PrivateGet(BranchGuardInitPathBoundTag{});
+  EXPECT_FALSE((decider_.get()->*init)(nullptr));
+
+  // start >= end leaves the sample loop empty.
+  decider_.get()->*PrivateGet(BranchGuardSRangeStartTag{}) = 10.0;
+  decider_.get()->*PrivateGet(BranchGuardSRangeEndTag{}) = 5.0;
+  BranchGuardPathBound out;
+  EXPECT_FALSE((decider_.get()->*init)(&out));
+
+  ReferenceLineInfo empty_info;
+  BranchGuardPathBound fallback;
+  auto pull_over = PrivateGet(BranchGuardGenPullOverFallbackTag{});
+  EXPECT_FALSE((decider_.get()->*pull_over)(
+      empty_info, std::make_pair(0.0, 0.0), &fallback));
+
+  auto regular = PrivateGet(BranchGuardGenRegularFallbackTag{});
+  EXPECT_FALSE((decider_.get()->*regular)(
+      empty_info, std::make_pair(0.0, 0.0), std::make_pair(0.0, 0.0),
+      &fallback));
+
+  auto init_lane = PrivateGet(BranchGuardInitLaneFromFallbackTag{});
+  EXPECT_FALSE((decider_.get()->*init_lane)(BranchGuardPathBound(), &out));
+  fallback.emplace_back(0.0, -1.0, 1.0);
+  EXPECT_FALSE((decider_.get()->*init_lane)(fallback, nullptr));
+}
+
+TEST_F(PathBoundGuardTest, LaneAndExtendRejectSizeMismatch) {
+  scene_.ClearObstacles();
+  Build();
+  ASSERT_NE(decider_, nullptr);
+
+  auto update = PrivateGet(BranchGuardUpdateLaneFromObstacleTag{});
+  EXPECT_FALSE((decider_.get()->*update)(BranchGuardPathBound(), nullptr));
+  BranchGuardPathBound lane(1, std::make_tuple(0.0, -1.0, 1.0));
+  EXPECT_FALSE((decider_.get()->*update)(BranchGuardPathBound(), &lane));
+
+  auto extend = PrivateGet(BranchGuardExtendBoundTag{});
+  BranchGuardSectionList empty;
+  EXPECT_FALSE((decider_.get()->*extend)(empty, empty, nullptr, nullptr,
+                                         nullptr, nullptr));
+  BranchGuardPathBound ext_lane;
+  BranchGuardPathBound ext_obstacle;
+  EXPECT_FALSE((decider_.get()->*extend)(empty, empty, &empty, &empty, nullptr,
+                                         &ext_obstacle));
+
+  BranchGuardSectionList ext_left;
+  BranchGuardSectionList ext_right;
+  EXPECT_TRUE((decider_.get()->*extend)(empty, empty, &ext_left, &ext_right,
+                                        &ext_lane, &ext_obstacle));
+}
+
+TEST_F(PathBoundGuardTest, StaticObstacleInRangeDetectsAndSkips) {
+  scene_.ClearObstacles();
+  Build();
+  const double ego_s = EgoS();
+  AddBox(ego_s + 20.0, 1.0, 7101, 4.0, 1.0);
+  Build();
+  // Process() initializes the per-frame obstacle scope used by the query.
+  ASSERT_TRUE(Run());
+  auto info = scene_.Line("45");
+  ASSERT_NE(info, nullptr);
+  auto has_static = PrivateGet(BranchGuardHasStaticInRangeTag{});
+  EXPECT_TRUE((decider_.get()->*has_static)(*info, ego_s + 18.0,
+                                            ego_s + 22.0));
+  EXPECT_FALSE((decider_.get()->*has_static)(*info, ego_s + 60.0,
+                                             ego_s + 70.0));
+}
+
+TEST_F(PathBoundGuardTest, ExtendBoundNullExtendedSections) {
+  scene_.ClearObstacles();
+  Build();
+  auto extend = PrivateGet(BranchGuardExtendBoundTag{});
+  BranchGuardSectionList empty;
+  BranchGuardPathBound lane;
+  BranchGuardPathBound obstacle;
+  EXPECT_FALSE((decider_.get()->*extend)(empty, empty, nullptr, nullptr, &lane,
+                                         &obstacle));
+}
+
+TEST_F(PathBoundGuardTest, TrailerOffsetStraightAndCurved) {
+  scene_.ClearObstacles();
+  Build();
+  ASSERT_TRUE(Run());
+  auto offset = PrivateGet(BranchGuardTrailerOffsetTag{});
+  const auto& trailer = pnc::TruckConfigProvider::GetConfig().trailer_config();
+  const double length =
+      trailer.wheel_base() + trailer.back_edge_to_center();
+  const double straight = (decider_.get()->*offset)(0.5, 0.1, 0.2, 0.0);
+  EXPECT_NEAR(straight, 0.5 - length * (0.1 + 0.2), 1e-9);
+  EXPECT_TRUE(std::isfinite((decider_.get()->*offset)(0.5, 0.1, 0.2, 0.1)));
+  EXPECT_TRUE(std::isfinite((decider_.get()->*offset)(0.5, 0.1, 0.2, -0.1)));
+}
+
+TEST_F(PathBoundGuardTest, LateralBlockInfoRejectsInvalidSections) {
+  scene_.ClearObstacles();
+  Build();
+  ASSERT_TRUE(Run());
+  auto lateral = PrivateGet(BranchGuardLateralBlockInfoTag{});
+  BranchGuardPathBound origin(3, std::make_tuple(0.0, -1.0, 1.0));
+  BranchGuardSectionList empty;
+  int left_idx = -2;
+  int right_idx = -2;
+  std::string left_id;
+  std::string right_id;
+
+  // Index below zero and beyond the obstacle bound.
+  (decider_.get()->*lateral)(-1, empty, empty, origin, &left_idx, &left_id,
+                             &right_idx, &right_id);
+  (decider_.get()->*lateral)(5, empty, empty, origin, &left_idx, &left_id,
+                             &right_idx, &right_id);
+  // Valid index but no covering section on either side.
+  (decider_.get()->*lateral)(0, empty, empty, origin, &left_idx, &left_id,
+                             &right_idx, &right_id);
+
+  // Covering section whose nested obstacle bounds index past the origin bound.
+  PathBoundDecider::ObstacleBoundSection section(0, 0, "right_obstacle", -1.0,
+                                                 1.0);
+  PathBoundDecider::ObstacleBoundSection nested(999, 999, "nested", 0.0, 0.0);
+  section.obs_bounds.push_back(nested);
+  (decider_.get()->*lateral)(0, empty, {section}, origin, &left_idx, &left_id,
+                             &right_idx, &right_id);
+  (decider_.get()->*lateral)(0, {section}, empty, origin, &left_idx, &left_id,
+                             &right_idx, &right_id);
 }
 
 }  // namespace test

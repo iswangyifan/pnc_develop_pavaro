@@ -3,16 +3,21 @@
 #include "tasks/deciders/eudm/key_scenarios/lane_follow_key_scenarios.h"
 
 #include <cmath>
+#include <limits>
 #include <string>
+#include <vector>
 
 #include "common/planning_gflags/planning_gflags.h"
+#include "common/truck_config/truck_config_provider.h"
 #include "common/truck_state/truck_state_provider.h"
 #include "common/util/truck_helper.h"
 #include "gflags/gflags.h"
 #include "gtest/gtest.h"
 #include "platoon/lead_vehicle.h"
+#include "support/a_truck_state_helper.h"
 #include "support/b_scene.h"
 #include "support/e2_scene.h"
+#include "support/private_access.h"
 
 namespace deepway {
 namespace planning {
@@ -1551,6 +1556,53 @@ TEST_F(ForwardSimulationTest, GapScenario_VeryCloseLead_GapFallbackKpAdjust) {
   ForwardSimulation simulation(config.eudm_config().forward_simulation_config(),
                                scene.internal_ptr());
   EXPECT_TRUE(simulation.ClosedLoopSimulate(scene.frame()));
+}
+
+using FsState = ForwardSimulation::State;
+using FsLonState = ForwardSimulation::LonState;
+using FsLead = std::pair<std::string, FsLonState>;
+PLANNING_TEST_BIND_PRIVATE(
+    PropagateOneStepTag, ForwardSimulation, PropagateOneStep,
+    bool (ForwardSimulation::*)(double, IdmConfigs&, const PurePursuitConfigs&, double, const FsState&,
+                                const std::vector<pnc::PathPoint>&, const FsLonState&,
+                                ForwardSimulation::Control*, FsState*, bool, double, const std::string&,
+                                double, bool, bool, bool, bool, const std::string&, const FsLead*,
+                                const FsLead*, double));
+
+// Catching up a far lead must not push the ego past the curve speed cap (L4-47992)
+TEST_F(ForwardSimulationTest, FarGapCatchUp_StopsAtSpeedCap) {
+  BScene scene;
+  ATruckStateHelper::Ego ego;
+  ego.speed = 4.0;
+  ASSERT_TRUE(ATruckStateHelper::Apply(ego));
+  const pnc::TaskConfig config = E2Scene::EudmConfig(true);
+  const auto& sim_config = config.eudm_config().forward_simulation_config();
+  ForwardSimulation simulation(sim_config, scene.internal_ptr());
+  IdmConfigs idm = sim_config.moderate_idm_params();
+  constexpr double kCurveSpeed = 2.7;
+  idm.set_desired_velocity(kCurveSpeed);
+  std::vector<pnc::PathPoint> path;
+  for (int i = 0; i < 100; ++i) {
+    pnc::PathPoint point;
+    point.set_x(i);
+    point.set_s(i);
+    path.push_back(point);
+  }
+  ForwardSimulation::State init;
+  init << 0.0, 0.0, 0.0, 4.0;
+  const ForwardSimulation::LonState far_lead(50.0, 3.0, 0.0);
+  const double wheel_base = pnc::TruckConfigProvider::GetConfig().tractor_config().wheel_base();
+  const auto next_speed = [&](const double cap) {
+    ForwardSimulation::Control last = ForwardSimulation::Control::Zero();
+    ForwardSimulation::State next = init;
+    const auto propagate = PrivateGet(PropagateOneStepTag{});
+    EXPECT_TRUE((simulation.*propagate)(0.2, idm, sim_config.pp_params(), wheel_base, init, path, far_lead,
+                                        &last, &next, /*use_cacc=*/true, 0.0, "", 0.0, false, false, true,
+                                        false, "", nullptr, nullptr, cap));
+    return next(3);
+  };
+  EXPECT_GT(next_speed(std::numeric_limits<double>::infinity()), init(3));
+  EXPECT_LT(next_speed(kCurveSpeed), init(3));
 }
 
 }  // namespace test

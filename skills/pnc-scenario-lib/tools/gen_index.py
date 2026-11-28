@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
-"""由 cases.json 生成场景库目录页 index.html。改了 cases.json 后重跑一次。"""
+"""由 cases/ 下的用例生成场景库目录页 index.html。加或改了用例后重跑一次。"""
 import collections
 import html
-import json
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from lib_paths import CASES, WORK  # noqa: E402
+from lib_paths import WORK, load_cases, load_categories  # noqa: E402
 E = html.escape
 
 
 def main():
-    d = json.load(open(CASES))
-    cases, cats = d['cases'], d['categories']
+    cases, cats = load_cases(), load_categories()
     by_cat = collections.OrderedDict((k, []) for k in cats)
     for c in cases:
         by_cat[c['cat']].append(c)
@@ -29,9 +28,9 @@ def main():
 <td>{sym}<div class="tags">{tags}</div><div class="dim ttl">{title}</div></td><td>{cause}</td><td>{owner}</td><td>{fix}</td>
 <td>{check}</td><td><code>{cmd}</code></td></tr>'''.format(
                 search=E((c['id'] + ' ' + ' '.join(c['issues']) + c['symptom'] + c['cause'] + c['owner'] + ' '.join(c['tags'])
-                          + c['vehicle'] + c['fix']).lower()),
+                          + (c['vehicle'] or '') + (c['fix'] or '')).lower()),
                 id=E(c['id']), others=('<div class="dim">' + E(' '.join(others)) + '</div>') if others else '',
-                veh=E(c['vehicle']), date=E(c['bag_start'][:10]), t=E(c['t'][:8]), rel=c['t_rel'],
+                veh=E(c['vehicle'] or ''), date=E((c['bag_start'] or '')[:10]), t=E(c['t'][:8]), rel=c['t_rel'] if c['t_rel'] is not None else '?',
                 sym=E(c['symptom']), tags=''.join('<span>%s</span>' % E(t) for t in c['tags']), title=E(c['title']),
                 cause=E(c['cause']), owner=E(c['owner']), fix=E(c['fix'] or '—'), check=E(c['check']), cmd=E(cmd)))
         secs.append('<h2 id="%s">%s <span class="dim">%d</span></h2><div class="wrap"><table><tr><th>问题号</th><th>现象</th>'
@@ -51,7 +50,7 @@ td.id{white-space:nowrap}code{font-size:11.5px;word-break:break-all}.ttl{margin-
 .tags span{display:inline-block;background:var(--chip);border-radius:9px;padding:0 7px;margin:3px 4px 0 0;font-size:11.5px}
 </style></head><body>
 <h1>Planning 实车问题场景库</h1>
-<div class="dim">共 {n} 个用例，{nrun} 个可仿真回归 · 更新于 {upd} · 归属：{own}</div>
+<div class="dim">共 {n} 个用例，{nrun} 个可仿真回归 · 生成于 {upd} · 归属：{own}</div>
 <nav>{nav}</nav>
 <input id="q" placeholder="搜索：问题号 / 车号 / 现象 / 标签 / 归属 / commit">
 <p class="dim">回归：<code>skills/pnc-scenario-lib/tools/run.py base --all</code> 跑基线，改完代码编译后 <code>tools/run.py new --all</code>，再 <code>tools/compare.py base new</code> 出对比报告。详见 skills/pnc-scenario-lib/SKILL.md。</p>
@@ -61,7 +60,7 @@ document.getElementById('q').addEventListener('input',e=>{{const q=e.target.valu
 document.querySelectorAll('tr[data-k]').forEach(r=>{{r.style.display=!q||r.dataset.k.includes(q)?'':'none'}})}});
 </script></body></html>'''
     page = page.replace('{{', '{').replace('}}', '}')
-    for k, v in dict(n=len(cases), nrun=sum(c['run'] for c in cases), upd=E(d['updated']),
+    for k, v in dict(n=len(cases), nrun=sum(c['run'] for c in cases), upd=E(time.strftime('%Y-%m-%d')),
                      own=E('，'.join('%s %d' % kv for kv in owners.most_common())), nav=nav, secs=''.join(secs)).items():
         page = page.replace('{%s}' % k, str(v))
     os.makedirs(WORK, exist_ok=True)

@@ -71,12 +71,39 @@ PathPoint InterpolateByRatio(const PathPoint& p0, const PathPoint& p1,
   return pt;
 }
 
+namespace {
+// Endpoint result of an interpolation: keep the endpoint values (including a
+// possibly non-finite derivative) instead of mixing in 0 * NaN terms, and
+// normalize headings the same way AngleSlerp does at the endpoints.
+PathPoint EndpointPoint(const PathPoint& point, const double s) {
+  PathPoint pt = point;
+  pt.set_s(s);
+  pt.set_theta(NormalizeAngle(pt.theta()));
+  pt.set_theta_sub(NormalizeAngle(pt.theta_sub()));
+  return pt;
+}
+}  // namespace
+
 PathPoint Interpolate(const PathPoint& p0, const PathPoint& p1,
                       const double s) {
-  double s0 = p0.s();
-  double s1 = p1.s();
-  double r = (s - s0) / (s1 - s0);
+  const double s0 = p0.s();
+  const double s1 = p1.s();
+  if (!std::isfinite(s)) {
+    ADEBUG << "Non-finite station " << s << ", return the first point.";
+    return EndpointPoint(p0, s0);
+  }
+  if (std::fabs(s1 - s0) <= kMathEpsilon) {
+    ADEBUG << "input s difference is too small";
+    return EndpointPoint(p0, s);
+  }
+  if (std::fabs(s - s0) <= kMathEpsilon) {
+    return EndpointPoint(p0, s);
+  }
+  if (std::fabs(s - s1) <= kMathEpsilon) {
+    return EndpointPoint(p1, s);
+  }
 
+  const double r = (s - s0) / (s1 - s0);
   PathPoint pt;
   pt.set_x((1 - r) * p0.x() + r * p1.x());
   pt.set_y((1 - r) * p0.y() + r * p1.y());

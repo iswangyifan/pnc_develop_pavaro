@@ -129,6 +129,7 @@ struct EgoModel {
   // Diagnostic yaw-rate prediction remains independent of the active safety
   // trajectory, which may use planning geometry while autonomous.
   EgoPredictedTrajectory yaw_rate_predicted_trajectory;
+  EgoPredictedTrajectory yaw_rate_const_predicted_trajectory;
   YawRatePredictionInput yaw_rate_prediction_input =
       YawRatePredictionInput::FILTERED_YAW_RATE;
   // Debug: localization raw → sanitize (result) → EMA (rad/s).
@@ -144,6 +145,11 @@ struct EgoModel {
   int yaw_rate_rollout_mode_effective = 0;
   // When mode==1: "lead_history" | "ego_lane_centerline"; else "none".
   std::string yaw_rate_kappa_blend_source = "none";
+  // κ-blend schedule debug (curve_u and effective hold/blend/w_max).
+  double yaw_rate_curve_u = 0.0;
+  double yaw_rate_kappa_blend_hold_sec_effective = 0.0;
+  double yaw_rate_blend_time_sec_effective = 0.0;
+  double yaw_rate_kappa_blend_max_weight_effective = 0.0;
   // Current ego-lane centerline in the EM vehicle frame. Longitudinal motion
   // fields are associated with yaw_rate_predicted_trajectory by path distance.
   bool ego_lane_centerline_trajectory_valid = false;

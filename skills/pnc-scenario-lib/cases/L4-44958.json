@@ -1,0 +1,30 @@
+{
+ "id": "L4-44958",
+ "issues": [
+  "L4-44958"
+ ],
+ "title": "【E2520_0041】【天津东疆港】【V2.19.1.3-26W46-RD】【版本验收】 20261113_163041_路口直行_跟随车异常急减速",
+ "vehicle": "E2520_0041",
+ "bag": "bags/20261113/pnc_E2520_0041_pavaro_record_20261113162941_20261113163141.ebag",
+ "bag_start": "2026-11-13 16:29:41",
+ "tap": "16:30:41",
+ "t": "16:30:36.900",
+ "t_rel": 55.9,
+ "s": 36,
+ "stop": "2026-11-13_16:30:42",
+ "run": true,
+ "cat": "BRAKE",
+ "cat_name": "异常减速/急停/不走",
+ "tags": [
+  "路口直行",
+  "感知ID撞号99990",
+  "EUDM无可行未来",
+  "备份刹停",
+  "领航车被当静止"
+ ],
+ "symptom": "跟领航车路口直行 12 m/s，16:30:36.9 起 EUDM 无候选、输出 -3.1~-3.4 刹到 0.4 m/s，39.3 恢复；44.5 又点刹一次。领航车一直 11.9 m/s 匀速",
+ "cause": "感知 ID 自增到 99990（36.80–50.0），给对向车道一辆静止小车（79.8,8.1）编了 99990，与 planning 领航车保留 ID（99990+编队位-1）撞号。IndexedList 按 ID 覆盖、EUDM 按 ID 去重（already_in_filtered_obstcles），领航车在碰撞检查里位置是自己的（29.9 m）、轨迹却 11 步不动；自车 1.7 s 追尾 → 全部未来 COLLISION_CHECK_FAILED → nofut → 备份刹车。车慢下来后碰撞时刻移出时域才恢复。之后感知 ID 从小号重新开始",
+ "owner": "EM/感知（ID 分配要避开 99990–99999 编队保留段）；planning 已加防护",
+ "fix": "EM 修 ID 分配（已转）。planning 防护（289abe05，分支 fix/mcto_leader_cross_hard_boundary）：Obstacle::ObstacleId 把落在 99990–99999 的感知 id 加 1000000 改名保留；回放 nofut 25→0 帧，36.9–39.7 保持 12 m/s",
+ "check": "日志是否打 perception id 99990 collides with platoon vehicle id, renamed；36.9–39.7 有无 nofut/备份刹车"
+}

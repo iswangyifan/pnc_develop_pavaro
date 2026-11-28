@@ -27,6 +27,8 @@ class TrajectorySearchTask : public Task {
 
  private:
   friend class TrajectorySearchTaskTestPeer;
+  bool ExecuteOrdinarySelection(Frame* frame, GuardianOutput* output);
+  void ApplyStrongBrake(Frame* frame);
   bool SelectTrajectory(Frame* frame, GuardianOutput* output);
   void UpdateSqueezeSeparationBrake(Frame& frame, bool active);
   void ClearTargetLSlewState();

@@ -58,6 +58,10 @@ class TrajectoryStitcher {
   static bool IsLaunching(const pnc::TruckState& truck_state,
                           const pnc::TrajectoryPoint& time_matched_point);
 
+  // Trajectory stays below stopped speed from from_index on
+  static bool IsStayStoppedPlan(const PublishableTrajectory& trajectory,
+                                const size_t from_index);
+
   // Path curvature of the current wheel angle (steering wheel angle in rad)
   static double SteerKappa(const double steering_angle);
 

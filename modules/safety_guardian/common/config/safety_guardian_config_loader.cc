@@ -478,6 +478,79 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
         &ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight, line_num,
         error_message);
   }
+  if (key == "ego_predicted_trajectory.yaw_rate_curve_enter_radps") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.yaw_rate_curve_enter_radps,
+                       line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_curve_full_radps") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.yaw_rate_curve_full_radps,
+                       line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec_curve") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_kappa_blend_hold_sec_curve, line_num,
+        error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_blend_time_sec_curve") {
+    return ApplyDouble(
+        key, value, &ego_predicted_trajectory.yaw_rate_blend_time_sec_curve,
+        line_num, error_message);
+  }
+  if (key ==
+      "ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight_curve") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_kappa_blend_max_weight_curve,
+        line_num, error_message);
+  }
+  if (key ==
+      "ego_predicted_trajectory.yaw_rate_curve_u_filter_time_constant_sec") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_curve_u_filter_time_constant_sec,
+        line_num, error_message);
+  }
+  if (key ==
+      "ego_predicted_trajectory."
+      "yaw_rate_curve_u_filter_time_constant_sec_down") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory
+             .yaw_rate_curve_u_filter_time_constant_sec_down,
+        line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_curve_u_max_step") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.yaw_rate_curve_u_max_step,
+                       line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_curve_u_max_step_down") {
+    return ApplyDouble(key, value,
+                       &ego_predicted_trajectory.yaw_rate_curve_u_max_step_down,
+                       line_num, error_message);
+  }
+  if (key ==
+      "ego_predicted_trajectory.yaw_rate_kappa_path_filter_time_constant_sec") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_kappa_path_filter_time_constant_sec,
+        line_num, error_message);
+  }
+  if (key == "ego_predicted_trajectory.yaw_rate_kappa_path_sample_ds_m") {
+    return ApplyDouble(
+        key, value, &ego_predicted_trajectory.yaw_rate_kappa_path_sample_ds_m,
+        line_num, error_message);
+  }
+  if (key ==
+      "ego_predicted_trajectory.yaw_rate_rollout_filter_time_constant_sec") {
+    return ApplyDouble(
+        key, value,
+        &ego_predicted_trajectory.yaw_rate_rollout_filter_time_constant_sec,
+        line_num, error_message);
+  }
   // Deprecated bicycle δ̇ params: ignored.
   if (key == "ego_predicted_trajectory.yaw_rate_steer_angle_abs_max_rad" ||
       key == "ego_predicted_trajectory.yaw_rate_steer_rate_horizon_sec" ||
@@ -906,6 +979,30 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "prediction_obstacle_processing.frenet_fit_heading_resume_hold_sec") {
     return ApplyDouble(key, value,
                        &prediction_processing.frenet_fit_heading_resume_hold_sec,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.frenet_lateral_decay.enabled") {
+    return ApplyBool(key, value, &prediction_processing.frenet_lateral_decay.enabled,
+                     line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.frenet_lateral_decay.hold_sec") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.frenet_lateral_decay.hold_sec,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.frenet_lateral_decay.tau_sec") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.frenet_lateral_decay.tau_sec,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.frenet_lateral_decay.full_angle_deg") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.frenet_lateral_decay.full_angle_deg,
+                       line_num, error_message);
+  }
+  if (key == "prediction_obstacle_processing.frenet_lateral_decay.zero_angle_deg") {
+    return ApplyDouble(key, value,
+                       &prediction_processing.frenet_lateral_decay.zero_angle_deg,
                        line_num, error_message);
   }
   if (key == "prediction_obstacle_processing.yaw_rate_prediction_enabled") {
@@ -1703,44 +1800,6 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
                        &dynamics_monitor.braking_tracking_grace_sec, line_num,
                        error_message);
   }
-  if (key == "dynamics_monitor.mass_diff_hold_sec") {
-    if (!ApplyDouble(key, value, &dynamics_monitor.mass_diff_hold_sec,
-                     line_num, error_message)) {
-      return false;
-    }
-    dynamics_monitor.insufficient_braking_skip_timer_sec =
-        dynamics_monitor.mass_diff_hold_sec;
-    return true;
-  }
-  if (key == "dynamics_monitor.mass_diff_alarm_interval_sec") {
-    return ApplyDouble(key, value,
-                       &dynamics_monitor.mass_diff_alarm_interval_sec,
-                       line_num, error_message);
-  }
-  if (key == "dynamics_monitor.vehicle_mass_diff_ratio") {
-    return ApplyDouble(key, value, &dynamics_monitor.vehicle_mass_diff_ratio,
-                       line_num, error_message);
-  }
-  // Compat: fixed-kg mass gap removed; accept and ignore.
-  if (key == "dynamics_monitor.vehicle_mass_diff_threshold_kg") {
-    double ignored = 0.0;
-    return ApplyDouble(key, value, &ignored, line_num, error_message);
-  }
-  if (key == "dynamics_monitor.vehicle_mass_estimated_skip_timer_sec") {
-    return ApplyDouble(
-        key, value, &dynamics_monitor.vehicle_mass_estimated_skip_timer_sec,
-        line_num, error_message);
-  }
-  if (key == "dynamics_monitor.insufficient_braking_skip_timer_sec") {
-    if (!ApplyDouble(key, value,
-                     &dynamics_monitor.insufficient_braking_skip_timer_sec,
-                     line_num, error_message)) {
-      return false;
-    }
-    dynamics_monitor.mass_diff_hold_sec =
-        dynamics_monitor.insufficient_braking_skip_timer_sec;
-    return true;
-  }
   if (key == "dynamics_monitor.control_mass_min_kg") {
     return ApplyDouble(key, value, &dynamics_monitor.control_mass_min_kg,
                        line_num, error_message);
@@ -1958,8 +2017,9 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplyDouble(key, value, &collision.yaw_rate_collision_horizon_sec,
                        line_num, error_message);
   }
-  if (key == "collision.yaw_rate_upgrade_horizon_sec") {
-    return ApplyDouble(key, value, &collision.yaw_rate_upgrade_horizon_sec,
+  if (key == "collision.yaw_rate_no_kappa_upgrade_horizon_sec") {
+    return ApplyDouble(key, value,
+                       &collision.yaw_rate_no_kappa_upgrade_horizon_sec,
                        line_num, error_message);
   }
   if (key == "collision.min_future_trajectory_probability") {
@@ -2612,6 +2672,30 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
 
   // Response action
   auto &lon_brake = config->lon_brake;
+  if (key == "lon_brake.strong_brake.enabled") {
+    return ApplyBool(key, value, &lon_brake.strong_brake.enabled,
+                     line_num, error_message);
+  }
+  if (key == "lon_brake.strong_brake.max_decel_mps2") {
+    return ApplyDouble(key, value, &lon_brake.strong_brake.max_decel_mps2,
+                       line_num, error_message);
+  }
+  if (key == "lon_brake.strong_brake.min_overlap_m") {
+    return ApplyDouble(key, value, &lon_brake.strong_brake.min_overlap_m,
+                       line_num, error_message);
+  }
+  if (key == "lon_brake.strong_brake.curvature_lookahead_m") {
+    return ApplyDouble(key, value, &lon_brake.strong_brake.curvature_lookahead_m,
+                       line_num, error_message);
+  }
+  if (key == "lon_brake.strong_brake.min_average_radius_m") {
+    return ApplyDouble(key, value, &lon_brake.strong_brake.min_average_radius_m,
+                       line_num, error_message);
+  }
+  if (key == "lon_brake.strong_brake.rear_horizon_sec") {
+    return ApplyDouble(key, value, &lon_brake.strong_brake.rear_horizon_sec,
+                       line_num, error_message);
+  }
   if (key == "lon_brake.mild_brake_speed_advantage_mps") {
     return ApplyDouble(key, value, &lon_brake.mild_brake_speed_advantage_mps,
                        line_num, error_message);
@@ -2655,6 +2739,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
   if (key == "lon_brake.decel_gain") {
     return ApplyDouble(key, value, &lon_brake.decel_gain, line_num,
                        error_message);
+  }
+  if (key == "lon_brake.response_decel_credit_cap_mps2") {
+    return ApplyDouble(key, value, &lon_brake.response_decel_credit_cap_mps2,
+                       line_num, error_message);
   }
   if (key == "lon_brake.response_time_sec") {
     return ApplyDouble(key, value, &lon_brake.response_time_sec, line_num,
@@ -3207,6 +3295,7 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
   const auto valid_history_config =
       [](const PredictionObstacleProcessingConfig &p) {
         return ValidateNativeSpeedKalmanOptions(p.speed_accel) &&
+               ValidateFrenetLateralDecayOptions(p.frenet_lateral_decay) &&
                std::isfinite(p.history_window_sec) &&
                p.history_window_sec > 0.0 && p.fitted_min_points >= 2 &&
                p.fitted_min_points <= 128 &&
@@ -3258,8 +3347,8 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
       };
   const auto valid_yaw_rate_upgrade =
       [](const PredictionObstacleCollisionConfig &c) {
-        return std::isfinite(c.yaw_rate_upgrade_horizon_sec) &&
-               c.yaw_rate_upgrade_horizon_sec >= 0.0;
+        return std::isfinite(c.yaw_rate_no_kappa_upgrade_horizon_sec) &&
+               c.yaw_rate_no_kappa_upgrade_horizon_sec >= 0.0;
       };
   if (file_path.empty()) {
     const auto valid_imminent_forward_thresholds = [](const auto &forward) {
@@ -3291,7 +3380,7 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
       return false;
     }
     if (!valid_yaw_rate_upgrade(config->prediction_obstacle_collision)) {
-      SetError(0, "invalid collision.yaw_rate_upgrade_horizon_sec",
+      SetError(0, "invalid collision.yaw_rate_no_kappa_upgrade_horizon_sec",
                error_message);
       return false;
     }
@@ -3366,6 +3455,24 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
                           error_message)) {
       return false;
     }
+  }
+  const auto& strong = config->lon_brake.strong_brake;
+  if (!std::isfinite(strong.max_decel_mps2) || strong.max_decel_mps2 <= 0.0 ||
+      strong.max_decel_mps2 > 5.5 ||
+      !std::isfinite(strong.min_overlap_m) || strong.min_overlap_m < 0.0 ||
+      !std::isfinite(strong.curvature_lookahead_m) ||
+      strong.curvature_lookahead_m <= 0.0 ||
+      !std::isfinite(strong.min_average_radius_m) ||
+      strong.min_average_radius_m <= 0.0 ||
+      !std::isfinite(strong.rear_horizon_sec) || strong.rear_horizon_sec < 4.0 ||
+      strong.rear_horizon_sec > 10.0) {
+    if (error_message) *error_message = "invalid lon_brake.strong_brake options";
+    return false;
+  }
+  if (!std::isfinite(config->lon_brake.response_decel_credit_cap_mps2) ||
+      config->lon_brake.response_decel_credit_cap_mps2 <= 0.0) {
+    SetError(0, "invalid response deceleration credit cap", error_message);
+    return false;
   }
   const auto& risk = config->risk;
   if (!std::isfinite(config->lon_brake.mild_brake_speed_advantage_mps) ||
@@ -3568,7 +3675,7 @@ bool LoadSafetyGuardianConfig(const std::string &file_path,
     return false;
   }
   if (!valid_yaw_rate_upgrade(config->prediction_obstacle_collision)) {
-    SetError(0, "invalid collision.yaw_rate_upgrade_horizon_sec",
+    SetError(0, "invalid collision.yaw_rate_no_kappa_upgrade_horizon_sec",
              error_message);
     return false;
   }

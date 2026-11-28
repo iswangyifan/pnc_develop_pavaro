@@ -1156,18 +1156,21 @@ void TestSideTargetGapAndDecelUpgradeWaitTtc() {
 
 // Frame 578 (target 1712): a side target hit only by the ego yaw-rate
 // trajectory at TTC 2.35 s warned but upgraded via side_ttc_ok + gap/decel.
-// Yaw-rate hits upgrade only within collision.yaw_rate_upgrade_horizon_sec;
-// main (PREDICTED) trajectory hits keep the old upgrade rule.
+// Without path κ, yaw-rate hits upgrade only within
+// collision.yaw_rate_no_kappa_upgrade_horizon_sec; with centerline/lead_history
+// the cap is lifted. Main (PREDICTED) hits keep the old upgrade rule.
 void TestYawRateTrajectoryCollisionUpgradesOnlyWithinHorizon() {
   auto config = MakeConfig();
   auto& alarm = config.classified_risk.front_vehicle_collision;
   alarm.ttc_sec = 3.5;
   alarm.side_upgrade_max_ttc_sec = 2.5;
-  config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 2.0;
+  config.prediction_obstacle_collision.yaw_rate_no_kappa_upgrade_horizon_sec =
+      2.0;
   auto params = classified_alarm::MakeTtcAndDecelProximityParams(
       alarm, alarm.ttc_sec, &config.lon_brake.safety_dist_speed_kph,
       &config.lon_brake.safety_dist_m);
   classified_alarm::ConfigureForwardGrade(config, &params);
+  params.yaw_rate_has_path_kappa = false;
   params.side_upgrade_max_ttc_sec = alarm.side_upgrade_max_ttc_sec;
   params.imminent_ttc_sec = 2.0;
   EgoState ego;
@@ -1194,18 +1197,24 @@ void TestYawRateTrajectoryCollisionUpgradesOnlyWithinHorizon() {
   };
   constexpr double kNone = 1.0e9;
   ExpectTrue(grade(make(kNone, 2.35)) == RiskSeverity::WARNING,
-             "yaw-rate-only hit beyond 2 s stays WARNING");
+             "no-κ yaw-rate-only hit beyond 2 s stays WARNING");
   ExpectTrue(grade(make(kNone, 1.9)) == RiskSeverity::IMMINENT,
-             "yaw-rate-only hit within 2 s still upgrades");
+             "no-κ yaw-rate-only hit within 2 s still upgrades");
   ExpectTrue(grade(make(2.35, kNone)) == RiskSeverity::IMMINENT,
              "main trajectory hit keeps the 2.5 s side upgrade");
   ExpectTrue(grade(make(2.45, 2.35)) == RiskSeverity::IMMINENT,
              "a later main trajectory hit still allows the upgrade");
   ExpectTrue(grade(make(3.0, 2.35)) == RiskSeverity::WARNING,
              "main hit beyond the side gate plus far yaw hit stays WARNING");
-  config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 2.5;
+  config.prediction_obstacle_collision.yaw_rate_no_kappa_upgrade_horizon_sec =
+      2.5;
   ExpectTrue(grade(make(kNone, 2.35)) == RiskSeverity::IMMINENT,
              "horizon equal to the yaw search keeps the old behaviour");
+  params.yaw_rate_has_path_kappa = true;
+  config.prediction_obstacle_collision.yaw_rate_no_kappa_upgrade_horizon_sec =
+      2.0;
+  ExpectTrue(grade(make(kNone, 2.35)) == RiskSeverity::IMMINENT,
+             "with path κ, yaw-rate-only hit beyond horizon still upgrades");
 }
 
 WorldModelObstacle MakeRegressionVehicle(uint32_t id, double gap, double speed,
@@ -1617,7 +1626,8 @@ void TestYawRateImminentNeedsTwoConsecutiveFrames() {
   alarm.consecutive_frames = 2;
   alarm.ttc_sec = 3.5;
   alarm.imminent_ttc_sec = 2.0;
-  config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 1.5;
+  config.prediction_obstacle_collision.yaw_rate_no_kappa_upgrade_horizon_sec =
+      1.5;
   FrontVehicleCollisionAlarmTask task(MakeInjector(config));
   Frame frame = MakeFrame(4.656033);
   auto obstacle = MakeRegressionVehicle(1751, 7.658347, 0.191193, 1.55);
@@ -2203,7 +2213,8 @@ void TestPastLeadDecelUpgradePreservesOtherBranches() {
       config.lon_brake.safety_dist_m.assign(
           config.lon_brake.safety_dist_speed_kph.size(),
           test.inside_ds ? 1000.0 : 3.0);
-      config.prediction_obstacle_collision.yaw_rate_upgrade_horizon_sec = 1.0;
+      config.prediction_obstacle_collision
+          .yaw_rate_no_kappa_upgrade_horizon_sec = 1.0;
       auto& vehicle = config.classified_risk.front_vehicle_collision;
       vehicle.ttc_sec = 3.5;
       vehicle.imminent_ttc_sec = 2.5;

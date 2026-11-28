@@ -1,0 +1,30 @@
+{
+ "id": "L4-45312",
+ "issues": [
+  "L4-45312"
+ ],
+ "title": "【E2521_2287】【天津东疆保税区】【V2.19.1-26W46.RD】【二期测试集】【博世EBS】 20261117_110610_ADT-206-008-01-领航车左变道后方快速来车_后车变道一半取消变道_加速离目标车比较近的时候才变道",
+ "vehicle": "E2521_2287",
+ "bag": "bags/20261117/pnc_E2521_2287_pavaro_record_20261117110510_20261117110710.ebag",
+ "bag_start": "2026-11-17 11:05:10",
+ "tap": "11:06:10",
+ "t": "11:06:13.200",
+ "t_rel": 63.2,
+ "s": 40,
+ "stop": "2026-11-17_11:06:18",
+ "run": true,
+ "cat": "LC",
+ "cat_name": "变道",
+ "tags": [
+  "跟领航车左变道",
+  "左后方快速小车超车",
+  "变道一半取消",
+  "MCTO选了EUDM代价最高的LK",
+  "Progress压过EUDM偏好"
+ ],
+ "symptom": "领航车 8632 左变道，左后方小车 9135 以 17–18 m/s 超过自车（11:06:08.4 并排），超到左前方约 20 m 后减速到 12 m/s。自车 11:06:10.8 进 LANE_CHANGE、11:06:12.3 开始左并；11:06:13.196 起规划改选 LANE_KEEPING/MODERATE 往右回原车道（8 s 处 y −3.9～−5.5 m），车身中心压到车道线后折回，持续 5.1 s 到 11:06:18.29 才重新选 PF",
+ "cause": "MCTO 评估器选了 EUDM 代价最高的未来：PF/M eudm_cost≈0（最优）、PF/C≈7、LK/M≈49.5。PF 种子为排到减速的 9135 后面缓刹（6 s 内 11.1→8.5 m/s，a 最小 −0.8），比 LK 少走约 9–10 m，Progress（权重 10/m）差 106–118；EUDM 偏好项差值封顶 30×权重 3=90（trajectory_evaluator.cc ComputeEudmPreferenceCost，c6995631）压不住。变道中自车离领航车线 >1.5 m 且领航车在别的车道，PlatoonFollow、OnLeaderPath 保留、LeaveLeaderCost 全为 0，没有别的项护住 9999。切过去后 9999 背 LatConsist 16 + Comfort 6–10，LK 被锁住。仿真 11:06:11.996–13.999 复现（切换帧 LK 仅赢 2.7）。补充（上限改 60 后回放）：11:06:15.2 起 EUDM 编队代价 1b（lane_follow_evaluation.cc:499-526）按 EUDM 起点的最近车道判“自车不在领航车车道”，起点越过 104/105 两车道中心的中点后 LK 每层 +2 的惩罚清零（LK 代价 51→15，pla 6→0），但 LK 目标仍是原车道 104（Frame 自车车道仍 104），差值 <30，上限管不到，MCTO 又按 Progress 选 LK；基线 17.9 s 同样出现",
+ "owner": "MCTO（EUDM 偏好封顶）；EUDM（1b 车道保持惩罚按最近车道判，过中点即失效）",
+ "fix": "55248c73（MCTO）+ e97fd45c（EUDM），分支 fix/mcto_eudm_pref_cap：MCTO EUDM 偏好差值上限 30→60 + EUDM 1b 按 Frame 自车车道（LK 实际保持的车道）判错车道惩罚。L4-45312 11:06:11.5–18.0 选 LK 49→2 帧（只剩 14.2 s 两帧，40 m 处差 0.5 m），15.2 s 后 LK eudm_cost 保持 50；L4-44525 候选切换 9→0",
+ "check": "11:06:12–11:06:14 Best lane_id 是否还是 104（LK）；eval_cost.py 看 9999/104 的 Progress 差与 Eudm 项；输出 8 s 处 y 不应转负（不回原车道）；11:06:15.2 起 LK 的 eudm_cost 是否从约 51 掉到约 15、Best 是否转 104"
+}

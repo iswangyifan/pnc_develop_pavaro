@@ -1,0 +1,30 @@
+{
+ "id": "L4-40796",
+ "issues": [
+  "L4-40796"
+ ],
+ "title": "【编队E1801_3731】【长兴道路】【em_fusion_1026+pnc_1025_2224+V2.16.2.8-26W43-RD】 20261026_105347_跟车行驶_进MRC&接管",
+ "vehicle": "E1801_3731",
+ "bag": "bags/20261026/pnc_E1801_3731_pavaro_record_20261026105247_20261026105447.ebag",
+ "bag_start": "2026-10-26 10:52:47",
+ "tap": "10:53:47",
+ "t": "10:53:43.428",
+ "t_rel": 56.4,
+ "s": 36,
+ "stop": "2026-10-26_10:53:48",
+ "run": true,
+ "cat": "BRAKE",
+ "cat_name": "异常减速/急停/不走",
+ "tags": [
+  "领航车位姿跳变",
+  "message_source 切换",
+  "进MRC",
+  "fuod 掉帧"
+ ],
+ "symptom": "63 km/h 跟车，10:53:43.48–43.78 planning 连续 4 帧报 kLeadVehicleFromEMError、find_valid_leading_vehicle=false，stage 3→1→20→30（MRC），43.94 恢复；领航车感知 id 34956 未变",
+ "cause": "领航车 message_source 1→2（43.428），车长 12.0→19、planning 按源平移（src=2 视为几何中心，+19/2−6.52=+2.98 m 到后轴；src=1 且感知 id≠0 视为后轴不平移）瞬时生效，但感知位置切源时是平滑过渡的（原始 x 只 +0.55 m，约 1 s 才收敛到新源参考点），参考点一帧前跳约 3 m；叠加 fuod 掉帧、时间戳和数据不对齐（+2.36 m），IsPoseJump 纵向 5.34 > 5.21 判跳变，4 帧后恢复。两车 GNSS 距离对比：src=2 稳态 x 比领航车定位点近 2.9 m（≈几何中心，与平移量吻合），src=1 稳态近 5.7 m（不是后轴）。27.64 的 2→1 切换同样跳 -4.30 m",
+ "owner": "lead_vehicle（按源标志瞬时平移，我们的）；EM/融合（src=1 位置不是后轴、切源位置平滑而类型/车长瞬切、fuod 8 Hz 时间戳不均）",
+ "fix": "30110958：参考点类型切换（后轴/几何中心）那一帧不判突跳、直接换基准；门限横向 3 m、纵向 10 m。仿真 27.67/43.48 两次切源只打 reference point switched，不再报跳变",
+ "check": "10:53:43.4–43.9 有无 kLeadVehicleFromEMError / Lead vehicle pose jump、stage 是否进 20/30；同时看 27.64 切源帧 lon 偏差",
+ "takeover": ""
+}

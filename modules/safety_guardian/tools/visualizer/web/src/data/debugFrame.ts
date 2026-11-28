@@ -64,6 +64,11 @@ export interface EgoDebug {
   yaw_rate_rollout_mode_effective?: number | null;
   /** none | lead_history | ego_lane_centerline */
   yaw_rate_kappa_blend_source?: string | null;
+  /** Situational κ-blend: |ω0|→curve_u, then effective hold/blend/w_max. */
+  yaw_rate_curve_u?: number | null;
+  yaw_rate_kappa_blend_hold_sec_effective?: number | null;
+  yaw_rate_blend_time_sec_effective?: number | null;
+  yaw_rate_kappa_blend_max_weight_effective?: number | null;
   /** Localization GlobalLocalizeState, e.g. 10 = AHRS_FUSE_ALL_GOOD. */
   global_state?: number | null;
   global_state_name?: string | null;
@@ -1090,6 +1095,7 @@ export interface EgoPredictedTrajectoryLayerVisibility {
 export interface YawRatePredictedTrajectoryLayerVisibility {
   enabled: boolean;
   occupancyBox: boolean;
+  constOccupancyBox: boolean;
 }
 
 export function createDefaultEgoPredictedTrajectoryLayers(): EgoPredictedTrajectoryLayerVisibility {
@@ -1103,6 +1109,7 @@ export function createDefaultYawRatePredictedTrajectoryLayers(): YawRatePredicte
   return {
     enabled: true,
     occupancyBox: true,
+    constOccupancyBox: false,
   };
 }
 
@@ -1243,6 +1250,7 @@ export interface SafetyGuardianDebugFrame {
   planning_trajectory: TrajectoryPointDebug[];
   control_adjusted_planning_trajectory?: TrajectoryPointDebug[];
   yaw_rate_predicted_trajectory?: TrajectorySeriesDebug;
+  yaw_rate_const_predicted_trajectory?: TrajectorySeriesDebug;
   ego_lane_centerline_trajectory?: TrajectorySeriesDebug;
   ego_predicted_trajectory?: EgoPredictedTrajectoryDebug;
   ego_history_path?: HistoryTrajectoryDebug;

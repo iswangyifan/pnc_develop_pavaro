@@ -36,6 +36,9 @@ struct HistoryFitPrediction {
   double s_residual_m = 0.0;
   double l_residual_m = 0.0;
   double span_sec = 0.0;
+  bool lateral_decay_applied = false;
+  double lateral_decay_weight = 0.0;
+  std::string lateral_decay_reason = "disabled";
   double roi_rear_s = 0.0;
   double roi_front_s = 0.0;
   double roi_half_width_m = 0.0;

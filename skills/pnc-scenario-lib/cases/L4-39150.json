@@ -1,0 +1,32 @@
+{
+ "id": "L4-39150",
+ "issues": [
+  "L4-39150"
+ ],
+ "title": "【E2521_2221】【天津东疆保税区】【 V2.15.1.8-26W42-RD】【pnc_1016_0919】【周发版验收】 20261016_170451_触发MRC跟随车停下后方向向左猛打两圈&未挂N档",
+ "vehicle": "E2521_2221",
+ "bag": "bags/20261016/pnc_E2521_2221_pavaro_record_20261016170351_20261016170551.ebag",
+ "bag_start": "2026-10-16 17:03:51",
+ "tap": "17:04:51",
+ "t": "17:04:38.490",
+ "t_rel": 47.5,
+ "s": 27,
+ "stop": "2026-10-16_17:04:43",
+ "run": true,
+ "cat": "TURN",
+ "cat_name": "路口转弯/掉头",
+ "tags": [
+  "MRC靠边停车",
+  "跟随右转驶出最右车道",
+  "TRAJECTORY_FALLBACK",
+  "复用上帧轨迹",
+  "停车原地打方向",
+  "未挂N"
+ ],
+ "symptom": "跟领航车右转时 hnp 进 MRC（46.96 s），进入靠边停车后轨迹变成 10 m 内刹停、往左拐 0.42 rad；车停稳后方向盘向左打到 +676°（约两圈），APPROACH 卡住 60 s，108 s 才挂 N",
+ "cause": "自车已跟领航车右转驶出 lane 8（最右车道，地图直行），Frame 仍以 lane 8 为当前车道。LANE_CHANGE 阶段横向偏移超 3.5 m 后改用 9999，按 |l|<0.8 判已到最右、直接结束；SLOW_DOWN/APPROACH 直接用 GetCurrentReferenceLineInfo（lane 8，l=-3.7、航向差 32°），SLOW_DOWN 那帧做车道收敛、往左拐回 lane 8；APPROACH 的 pull-over 边界判 ADC is out of lane boundary（l -3.9→-7.6），每帧失败，复用这条往左的轨迹，控制在停车时还按航向误差把方向打满；失败时提前 return ERROR，走不到停车判断，进不了 STANDBY，不挂 N",
+ "owner": "PNC 靠边停车场景（我们）；停车原地打方向归控制",
+ "fix": "已改未提交：靠边停车各阶段在自车离当前车道超 3.5 m 或牵引车框出路沿 0.3 m 时改用领航车线；APPROACH 失败但停稳直接转 STANDBY；停车线截到参考线尾；靠边停车 STANDBY 停稳挂 N",
+ "check": "47–52 s 输出轨迹不往左拐回 lane 8（末端 y 不为正、航向不为正）；APPROACH 无 ADC is out of lane boundary；停稳后进 STANDBY 并挂 N",
+ "takeover": null
+}

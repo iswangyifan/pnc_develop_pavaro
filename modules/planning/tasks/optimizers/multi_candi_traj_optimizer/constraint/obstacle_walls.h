@@ -135,6 +135,12 @@ class ObstacleWalls {
     return EgoCollisionReach(truck_config_, clr.front, clr.lat);
   }
 
+  // A side-by-side squeezing car keeps its lateral position in the ego lane for
+  // kSqueezeHoldTime: a heading error can bend its prediction away, leaving a
+  // margin conflict of one or two steps (L4-47868). Returns the drift dropped.
+  double HoldSqueezeLateral(const ReferenceLine& lane, const Position& ego,
+                            ConstraintObstacle* const obs);
+
   // 建一步的碰撞多边形。BuildCollisionPolygons 与 MaxPenetration 的补建共用。
   void BuildPolyAt(ConstraintObstacle* const obs, int i,
                    std::vector<PolyPoint>* const body);
