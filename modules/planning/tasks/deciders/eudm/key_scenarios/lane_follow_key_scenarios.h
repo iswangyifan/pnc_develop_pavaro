@@ -5,10 +5,12 @@
 #ifndef PLANNING_TASKS_DECIDERS_EUDM_KEY_SCENARIOS_LANE_FOLLOW_KEY_SCENARIOS_H_
 #define PLANNING_TASKS_DECIDERS_EUDM_KEY_SCENARIOS_LANE_FOLLOW_KEY_SCENARIOS_H_
 
+#include <array>
 #include <deque>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "tasks/deciders/eudm/key_scenarios/key_scenarios.h"
 
@@ -127,30 +129,32 @@ class LaneFollowKeyScenarios : public KeyScenarios {
   std::unordered_map<std::string, const Obstacle*> filtered_obstcles_;
   std::unordered_map<std::string, double> desired_speed_;
 
-  // Recent (measurement time, de-jumped speed) samples per obstacle id. Only
-  // obstacles in filtered_obstcles_ are kept.
+  // Recent (measurement time, speed) samples per obstacle id, perception
+  // glitches left out. Only obstacles in filtered_obstcles_ are kept.
   struct ObstacleAccEstimator {
     std::deque<std::pair<double, double>> samples;
-    double first_time = 0.0;  // when estimation started, for warm-up
-    double last_raw_v = 0.0;  // previous raw speed
-    double last_acc = 0.0;    // previous fitted value (clamped)
+    // Consecutive speeds off the fitted line on one side: time, speed, residual
+    std::vector<std::array<double, 3>> outliers;
+    double last_acc = 0.0;  // previous fitted value (clamped)
     bool has_acc = false;
   };
 
-  // 0.8 s window, at least 0.4 s span, and output only after 1 s of estimation:
-  // a new track's speed has not converged, so use the perceived acceleration
-  // during warm-up.
+  // 0.8 s window; fit once 3 samples span 0.3 s, constant speed before that
+  // (a new track's perceived acceleration is too noisy to use)
   static constexpr double kAccWindow = 0.8;
-  static constexpr double kAccMinSpan = 0.4;
-  static constexpr double kAccWarmUp = 1.0;
-  // A change between consecutive speeds above this that also differs from the
-  // expected change by as much is treated as a perception jump.
-  static constexpr double kAccJumpSpeed = 0.8;
+  static constexpr double kAccMinSpan = 0.3;
+  // A speed this far off the fitted line is a perception glitch; this many in
+  // a row on one side is a real level change
+  static constexpr double kAccOutlierSpeed = 0.8;
+  static constexpr int kAccOutlierConfirm = 3;
   // Below this speed the magnitude makes speed noise all positive, so a
   // positive fitted acceleration is unreliable.
   static constexpr double kAccStaticSpeed = 1.0;
 
-  static double FitSlope(const std::deque<std::pair<double, double>>& samples);
+  static double FitSlope(const std::deque<std::pair<double, double>>& samples,
+                         double* mean_t = nullptr, double* mean_v = nullptr);
+  // Speed expected at time t from the samples so far
+  static double ExpectedSpeed(const ObstacleAccEstimator& est, double t);
   std::unordered_map<std::string, ObstacleAccEstimator>
       obstacle_acc_estimators_;
   // Pre-computed estimated acceleration per filtered obstacle, refreshed once

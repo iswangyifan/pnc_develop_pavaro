@@ -1244,41 +1244,60 @@ double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
 
   auto& est = obstacle_acc_estimators_[obs_id];
   auto& samples = est.samples;
+  auto& outliers = est.outliers;
+  const double last_time =
+      outliers.empty() ? (samples.empty() ? 0.0 : samples.back().first)
+                       : outliers.back()[0];
   // Restart if time goes backwards or the gap exceeds the window; the same
   // prediction message is not added twice.
-  if (!samples.empty() && (measure_time < samples.back().first ||
+  if (!samples.empty() && (measure_time < last_time ||
                            measure_time - samples.back().first > kAccWindow)) {
     samples.clear();
   }
-  bool jump = false;
+  double residual = 0.0;
   if (samples.empty()) {
-    est.first_time = measure_time;
     est.has_acc = false;
+    outliers.clear();
     samples.emplace_back(measure_time, obs_v);
-    est.last_raw_v = obs_v;
-  } else if (measure_time > samples.back().first) {
-    // Speed steps and zigzags are perception artifacts that would drag the
-    // slope to +-4. Replace this step's change with the one expected from the
-    // current estimate, i.e. shift older samples as a whole; slope unchanged.
-    const double dt = measure_time - samples.back().first;
-    const double expect = (est.has_acc ? est.last_acc : 0.0) * dt;
-    double dv = obs_v - est.last_raw_v;
-    if (std::fabs(dv) > kAccJumpSpeed &&
-        std::fabs(dv - expect) > kAccJumpSpeed) {
-      dv = expect;
-      jump = true;
+  } else if (measure_time > last_time) {
+    // Glitches (a spike that decays back over a few frames, a zigzag) would
+    // drag the slope to +-4. Judge each speed by its distance to the fitted
+    // line, not by the step from the previous frame, so the whole glitch is
+    // left out. A sustained offset is a real level change: shift older
+    // samples onto it, slope unchanged.
+    residual = obs_v - ExpectedSpeed(est, measure_time);
+    if (std::fabs(residual) <= kAccOutlierSpeed) {
+      outliers.clear();
+      samples.emplace_back(measure_time, obs_v);
+    } else {
+      if (!outliers.empty() && (outliers.back()[2] > 0.0) != (residual > 0.0)) {
+        outliers.clear();
+      }
+      outliers.push_back({measure_time, obs_v, residual});
+      if (static_cast<int>(outliers.size()) >= kAccOutlierConfirm) {
+        double offset = 0.0;
+        for (const auto& outlier : outliers) {
+          offset += outlier[2];
+        }
+        offset /= static_cast<double>(outliers.size());
+        for (auto& sample : samples) {
+          sample.second += offset;
+        }
+        for (const auto& outlier : outliers) {
+          samples.emplace_back(outlier[0], outlier[1]);
+        }
+        outliers.clear();
+      }
     }
-    samples.emplace_back(measure_time, samples.back().second + dv);
-    est.last_raw_v = obs_v;
   }
   while (measure_time - samples.front().first > kAccWindow) {
     samples.pop_front();
   }
 
-  double estimated_a = est.has_acc ? est.last_acc : obs_a;
+  // Constant speed until the fit is ready
+  double estimated_a = est.has_acc ? est.last_acc : 0.0;
   const double span = samples.back().first - samples.front().first;
-  const bool ready = samples.size() >= 3 && span >= kAccMinSpan &&
-                     measure_time - est.first_time >= kAccWarmUp;
+  const bool ready = samples.size() >= 3 && span >= kAccMinSpan;
   if (ready) {
     estimated_a = pnc::Clamp(FitSlope(samples),
                              FLAGS_longitudinal_acceleration_lower_bound,
@@ -1293,7 +1312,8 @@ double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
   }
   if (FLAGS_enable_eudm_debug_print) {
     AINFO << "[EUDM/KeyScenarios] EstimateKeyObstacleAcc: obs=" << obs_id
-          << " n=" << samples.size() << " span=" << span << " jump=" << jump
+          << " n=" << samples.size() << " span=" << span
+          << " residual=" << residual << " outliers=" << outliers.size()
           << " ready=" << ready << " a=" << estimated_a << " obs_a=" << obs_a;
   }
 
@@ -1304,23 +1324,44 @@ double LaneFollowKeyScenarios::EstimateKeyObstacleAcc(
 }
 
 double LaneFollowKeyScenarios::FitSlope(
-    const std::deque<std::pair<double, double>>& samples) {
-  double mean_t = 0.0;
-  double mean_v = 0.0;
+    const std::deque<std::pair<double, double>>& samples, double* mean_t,
+    double* mean_v) {
+  double sum_t = 0.0;
+  double sum_v = 0.0;
   for (const auto& sample : samples) {
-    mean_t += sample.first;
-    mean_v += sample.second;
+    sum_t += sample.first;
+    sum_v += sample.second;
   }
-  mean_t /= static_cast<double>(samples.size());
-  mean_v /= static_cast<double>(samples.size());
+  const double avg_t = sum_t / static_cast<double>(samples.size());
+  const double avg_v = sum_v / static_cast<double>(samples.size());
   double num = 0.0;
   double den = 0.0;
   for (const auto& sample : samples) {
-    const double dt = sample.first - mean_t;
-    num += dt * (sample.second - mean_v);
+    const double dt = sample.first - avg_t;
+    num += dt * (sample.second - avg_v);
     den += dt * dt;
   }
+  if (mean_t != nullptr) {
+    *mean_t = avg_t;
+  }
+  if (mean_v != nullptr) {
+    *mean_v = avg_v;
+  }
   return den > 1e-6 ? num / den : 0.0;
+}
+
+double LaneFollowKeyScenarios::ExpectedSpeed(const ObstacleAccEstimator& est,
+                                             const double t) {
+  const auto& samples = est.samples;
+  if (samples.size() >= 3 &&
+      samples.back().first - samples.front().first >= kAccMinSpan) {
+    double mean_t = 0.0;
+    double mean_v = 0.0;
+    const double slope = FitSlope(samples, &mean_t, &mean_v);
+    return mean_v + slope * (t - mean_t);
+  }
+  return samples.back().second +
+         (est.has_acc ? est.last_acc : 0.0) * (t - samples.back().first);
 }
 
 KeyObstacle 
