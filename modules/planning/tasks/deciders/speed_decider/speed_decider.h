@@ -100,6 +100,11 @@ class SpeedDecider : public Task {
   
   bool FindTargetObstacle();
 
+  // Nearest real obstacle ahead of ego, before the stop wall and behind the leader
+  Obstacle* FindObstacleBeforeStopWall(
+      const SLBoundary& stop_sl_boundary,
+      const SLBoundary& leader_sl_boundary) const;
+
   struct FrontFrontVehicleInfo {
     bool is_valid = false;
     double s_obs = 300.0;

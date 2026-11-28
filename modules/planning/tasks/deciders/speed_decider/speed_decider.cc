@@ -1036,21 +1036,15 @@ bool SpeedDecider::FindTargetObstacle() {
     if (reference_line_info_->reference_line().GetSLBoundary(
             stop_obstacle_->bounding_box(), &stop_sl_boundary)) {
       double leader_end_s = platoon_leader_sl_boundary.end_s();
-      // Any obstacle between ego and the stop wall stays the target; only the
-      // leader itself (or its duplicate track) gives way to the stop wall
-      SLBoundary target_sl_boundary;
-      target_before_stop_wall_ =
-          target_obstacle_ != nullptr && target_obstacle_ != stop_obstacle_ &&
-          target_obstacle_->id() !=
-              LeadVehicle::Instance()->obstacle_ptr()->id() &&
-          reference_line_info_->reference_line().GetSLBoundary(
-              target_obstacle_->bounding_box(), &target_sl_boundary) &&
-          target_sl_boundary.start_s() < stop_sl_boundary.start_s() &&
-          target_sl_boundary.end_s() < platoon_leader_sl_boundary.start_s();
+      // Any obstacle between ego and the stop wall stays the target. Search by
+      // position: a stopped leader gets a 0 m stop decision and wins above
+      Obstacle* obstacle_before_wall = FindObstacleBeforeStopWall(
+          stop_sl_boundary, platoon_leader_sl_boundary);
+      target_before_stop_wall_ = obstacle_before_wall != nullptr;
       if (target_before_stop_wall_) {
+        target_obstacle_ = obstacle_before_wall;
         ADEBUG << "keep target obstacle before stop wall, id="
                << target_obstacle_->id()
-               << ", target_end_s=" << target_sl_boundary.end_s()
                << ", stop_start_s=" << stop_sl_boundary.start_s()
                << ", leader_start_s=" << platoon_leader_sl_boundary.start_s();
       } else if (stop_sl_boundary.start_s() <= leader_end_s) {
@@ -1073,6 +1067,40 @@ bool SpeedDecider::FindTargetObstacle() {
     return true;
   }
   return false;
+}
+
+Obstacle* SpeedDecider::FindObstacleBeforeStopWall(
+    const SLBoundary& stop_sl_boundary,
+    const SLBoundary& leader_sl_boundary) const {
+  PathDecision* path_decision = reference_line_info_->path_decision();
+  const std::string& leader_id = LeadVehicle::Instance()->obstacle_ptr()->id();
+  const double ego_start_s = reference_line_info_->tractor_sl_boundary().start_s();
+  Obstacle* nearest = nullptr;
+  double nearest_start_s = std::numeric_limits<double>::infinity();
+  for (const auto* obstacle : path_decision->obstacles().Items()) {
+    // Virtual walls and the leader (or its duplicate track) are not kept
+    if (obstacle == stop_obstacle_ || obstacle->is_virtual() ||
+        obstacle->id() == leader_id || obstacle->st_boundary().IsEmpty()) {
+      continue;
+    }
+    const auto& lon_decision = obstacle->longitudinal_decision();
+    if (!lon_decision.has_follow() && !lon_decision.has_stop()) {
+      continue;
+    }
+    SLBoundary sl_boundary;
+    if (!reference_line_info_->reference_line().GetSLBoundary(
+            obstacle->bounding_box(), &sl_boundary) ||
+        sl_boundary.end_s() < ego_start_s ||
+        sl_boundary.start_s() >= stop_sl_boundary.start_s() ||
+        sl_boundary.end_s() >= leader_sl_boundary.start_s()) {
+      continue;
+    }
+    if (sl_boundary.start_s() < nearest_start_s) {
+      nearest_start_s = sl_boundary.start_s();
+      nearest = path_decision->Find(obstacle->id());
+    }
+  }
+  return nearest;
 }
 
 SpeedDecider::FrontFrontVehicleInfo SpeedDecider::FindFrontFrontVehicle(
