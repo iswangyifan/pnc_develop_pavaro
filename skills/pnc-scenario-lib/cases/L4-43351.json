@@ -1,0 +1,30 @@
+{
+ "id": "L4-43351",
+ "issues": [
+  "L4-43351"
+ ],
+ "title": "【E2521_2226】【月发版】【雅讯CDCU】 20261106_172231_跟随车obu故障_领航车刹车跟随车刹不住接管",
+ "vehicle": "E2521_2226",
+ "bag": "bags/20261106/pnc_E2521_2226_pavaro_record_20261106172131_20261106172331.ebag",
+ "bag_start": "2026-11-06 17:21:31",
+ "tap": "17:22:31",
+ "t": "17:22:27.000",
+ "t_rel": 56.0,
+ "s": 36,
+ "stop": "2026-11-06_17:22:32",
+ "run": true,
+ "cat": "BRAKE",
+ "cat_name": "异常减速/急停/不走",
+ "tags": [
+  "V2V 断开（OBU 故障）",
+  "领航车纯感知源",
+  "低速 20 km/h 跟停",
+  "减速不足"
+ ],
+ "symptom": "全程无 /v2v/*，领航车 message_source=1、感知加速度 -99；PSC 自车仍 FOLLOW_PLATOONING、领航车 DISCONNECTION。50 s 自车 5.7 m/s、车头间距约 13 m，领航车 5.4→0.35 m/s 缓刹（约 -0.4～-0.7）；规划首点只 -0.2～-1.1、55 s 松到 -0.38，车距 13→3.8 m（56 s），safety_guardian 56.11 报 -5 未执行，56.6 司机接管，停后约 2 m",
+ "cause": "V2V 断开后领航车加速度判无效恒取 0（lead_vehicle.cc:262），EUDM CACC 加速度前馈（kA 0.9）失效；反馈增益只有 kP 0.1、kV 0.4，期望车距仍按编队时距 2.0 s−0.01·kph（21 km/h 约 10 m），规划/PSC 无 V2V 断开降级。感知速度 53–55 s 卡在 2.6–2.85，速度差变小反而松刹。离线纵向模型复现实车（车距误差 <0.2 m）：不接管约 58.5 s 顶上；同一 CACC 有 V2V 加速度最小车距 5.1 m。次要：EUDM 9999 线车距 55–56 s 多算 0.5–0.8 m、56.15 一帧跳 1.3 m",
+ "owner": "lead_vehicle / PlatoonInstruction（我们）；PSC 降级、safety_guardian 待转",
+ "fix": "fix/mcto @ aab0080a（未推送）：B V2V 断开（EM 加速度 -99）时编队时距 +1.0 s（gflag v2v_lost_extra_time_headway，按 0.1 s/s 渐变，加完封顶 max_following_time_headway 3.0、不压低原时距）；C LeadVehicle 用感知位置 1.5 s 二次拟合估领航车加速度、只取减速。开环（重规划阈值 0.5 m）规划 ≤-0.5 提前 2.1 s、≤-1.0 提前 1.5 s；闭环模型最小车距 -0.8→6.7 m",
+ "check": "日志 v2v lost: true、perception acc 在 50–56 s 为 -0.2～-1.9；Platoon instruction thw 比改前大 1.0；开环比较前把 replan_longitudinal_distance_threshold 临时设 0.5，否则拼接起点落后真实自车 9 m、车距多算 8 m；V2V 正常用例 v2v lost 应恒为 false",
+ "takeover": "17:22:27.586"
+}

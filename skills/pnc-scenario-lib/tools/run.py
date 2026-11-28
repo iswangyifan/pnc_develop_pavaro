@@ -23,7 +23,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import metrics  # noqa: E402
-from lib_paths import CASES, CONTAINER, LOG_DIR, PNC, RESULTS  # noqa: E402
+from lib_paths import CONTAINER, LOG_DIR, PNC, RESULTS, load_cases  # noqa: E402
 
 
 def sh(cmd, check=False):
@@ -92,7 +92,7 @@ def main():
     ap.add_argument('--remetric', action='store_true')
     ap.add_argument('--skip-missing', action='store_true')
     a = ap.parse_args()
-    cases = [c for c in json.load(open(CASES))['cases'] if c['run']]
+    cases = [c for c in load_cases() if c['run']]
     if not a.all:
         cases = [c for c in cases if c['cat'] in a.cat or c['id'] in a.id]
     if not cases:

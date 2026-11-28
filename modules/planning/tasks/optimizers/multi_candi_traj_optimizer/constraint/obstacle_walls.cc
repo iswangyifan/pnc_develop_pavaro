@@ -24,6 +24,9 @@ constexpr double kNoRoomRetreatDecel = 1.5;  // m/s^2
 constexpr double kClosingMinClear = 0.6;  // m
 // 并排挤压车按当前横速外推的最长时间（L4-42350）
 constexpr double kSqueezeCloseTime = 3.0;  // s
+// A squeezing car keeps its lateral position this long: drift away in its
+// prediction is ignored until then (L4-47868)
+constexpr double kSqueezeHoldTime = 3.0;  // s
 // 障碍物墙最多退到车身外这么远
 const Clearance kHardClearance{kRearClearBuffer, kRearClearBuffer,
                                kRoadBoundsLimitBuffer};
@@ -403,6 +406,7 @@ void ObstacleWalls::MarkSqueezing(Frame* const frame,
   const Position p0 = X_ref[0].head<2>();
   const Position t0(std::cos(X_ref[0](2)), std::sin(X_ref[0](2)));
   const double along = t0.dot(p0);
+  const auto lane = frame->FindReferenceLineInfoById(frame->ego_lane_id());
   for (auto& obs : obstacles_) {
     // 锥桶、杆子等静止小目标不判挤压，按普通障碍物绕行
     if (obs.obstacle_ptr == nullptr ||
@@ -425,9 +429,56 @@ void ObstacleWalls::MarkSqueezing(Frame* const frame,
     obs.treatment.squeeze = true;
     obs.last_step = horizon_;
     UseRawPrediction(&obs);
+    const double held =
+        lane ? HoldSqueezeLateral(lane->reference_line(), p0, &obs) : 0.0;
     ADEBUG << "[MultiCandiOpt] obst " << obs.obstacle_ptr->id()
-           << " squeezes ego, clear=" << clear << "m, use raw prediction";
+           << " squeezes ego, clear=" << clear
+           << "m, use raw prediction, drift held=" << held << "m";
   }
+}
+
+double ObstacleWalls::HoldSqueezeLateral(const ReferenceLine& lane,
+                                         const Position& ego,
+                                         ConstraintObstacle* const obs) {
+  pnc::SLPoint ego_sl;
+  pnc::SLPoint sl0;
+  const State& s0 = obs->prediction[0];
+  if (!lane.XYToSL(pnc::Vec2d(ego(0), ego(1)), &ego_sl) ||
+      !lane.XYToSL(pnc::Vec2d(s0(0), s0(1)), &sl0)) {
+    return 0.0;
+  }
+  // +1: it is on the left of ego
+  const double side = sl0.l() > ego_sl.l() ? 1.0 : -1.0;
+  const int hold_steps = static_cast<int>(std::round(kSqueezeHoldTime / dt_));
+  const int last = std::min(horizon_, obs->last_step);
+  // Drift away from ego to drop; kept after the hold so the path stays smooth
+  double shift = 0.0;
+  double max_shift = 0.0;
+  std::vector<PolyPoint> body;
+  for (int i = 1; i <= last; ++i) {
+    State& st = obs->prediction[i];
+    pnc::SLPoint sl;
+    if (!lane.XYToSL(pnc::Vec2d(st(0), st(1)), &sl)) {
+      continue;
+    }
+    const bool hold = i <= hold_steps;
+    if (hold) {
+      shift = std::max(0.0, side * (sl.l() - sl0.l()));
+    }
+    pnc::Vec2d xy;
+    sl.set_l(sl.l() - side * shift);
+    if (shift <= 0.0 || !lane.SLToXY(sl, &xy)) {
+      continue;
+    }
+    st(0) = xy.x();
+    st(1) = xy.y();
+    if (hold) {
+      st(2) = lane.GetReferencePoint(sl.s()).theta();
+    }
+    BuildPolyAt(obs, i, &body);
+    max_shift = std::max(max_shift, shift);
+  }
+  return max_shift;
 }
 
 bool ObstacleWalls::IsStaticSmall(const ConstraintObstacle& obs) {

@@ -1,0 +1,30 @@
+{
+ "id": "L4-46436",
+ "issues": [
+  "L4-46436"
+ ],
+ "title": "【E2520_0041】【天津东疆港】【V2.20.2.3-26W47-RD】【版本验收】 20261121_150538_故障恢复后_领航车给挂上D档_跟随车方向向右回正_停止不起步",
+ "vehicle": "E2520_0041",
+ "bag": "bags/20261121/pnc_E2520_0041_pavaro_record_20261121150438_20261121150638.ebag",
+ "bag_start": "2026-11-21 15:04:38",
+ "tap": "15:05:38",
+ "t": "15:05:15.000",
+ "t_rel": 37.0,
+ "s": 0,
+ "stop": "2026-11-21_15:05:20",
+ "run": true,
+ "cat": "TURN",
+ "cat_name": "转弯/掉头",
+ "tags": [
+  "跟领航车掉头",
+  "MRM 恢复后不起步",
+  "EUDM 领航车间距负值",
+  "掉头环线投影串段",
+  "EPB"
+ ],
+ "symptom": "掉头中自车 MRM 停车（15:04:41.5）并 EPB 驻车，领航车继续掉头约 38 m 后 15:05:00 停住；15:05:14.9 挂 D 释放 EPB 后规划 v 一直为 0、不急停，直到 bag 结束不起步（fb 43.6 m 不变）",
+ "cause": "9999 线是自车后 50 m 历史 + 掉头环线，终点在领航车中心；领航车 13 m 框车头超出线终点 6.5 m，左前角离线终点 6.6 m、离自车后方尾段仅 5.3 m，GetSLBoundary 全局最近点把它投到尾段 s≈10（中心投影 s=106.4 正确）→ EUDM 领航车 start_s 取 min → gap≈-46~-48（实车 fb 43.6 正确，因 0ec4b743 只修了 pattern_manager）。LEAD_GAP_FALLBACK p_acc≈-21 → PF 种子全刹停（实车 candidate 代价 69.6/76.8 与仿真一致），MCTO 跟种子原地不动。15:04:58.7–15:05:00.3 领航车停到串段位置后翻转，之后两车都不动形成死锁；EPB 释放前就已翻转；（11-24 补）EUDM 能出起步种子后 MCTO 仍全拒急停：停车时 MCTO 只回正不原地打方向（挂 D 后实际转角左 9.1→-0.94），起步转角按机械限速 0.014 rad/步从 0 爬升且 1.5 m/s² 加速，转弯比种子（0.5 s 即 0.31 rad）大，右前角扫进右前 occ_4 穿透 1.09 m",
+ "owner": "EUDM / ReferenceLine::GetSLBoundary（掉头环线投影串段，同 L4-39470 类） + MCTO 静止起步转向",
+ "fix": "b23ab77f（分支 fix/planning_standstill_hold_steer）：ReferenceLine::GetSLBoundary 加串段保护（角点 s 跨度超框尺寸+5 m 时以中心 s 就近重投影）；静止时规划起点取底盘方向盘转角、全程停车轨迹保持转角；front_wheel_angle 去掉多余 ToRadian。s=0 gap -48→+39~42，15:04:45.9 起每帧有起步轨迹；回归 L4-43727 拒 18/全拒 4→0、L4-39470 10:13:10 串段误刹消失、L4-46178 不变",
+ "check": "开 EUDM 打印：15:05:15 后 FindLeadVehicleOnLeaderRefLine state s 应≈+43（与 join_platoon_status.front_bumper_distance 一致），EGO_CACC_IN 不再走 LEAD_GAP_FALLBACK 负值；实车 candidate_trajectory PF/M vmax 应>0。仿真必须 s=0（s=27 起步 9999 线不同、MCTO 全拒急停，与实车不符）；s=0 起点前期拼接落后 3 m 为仿真初态伪影；MCTO 侧用 s=30 仿真看 15:05:15 后是否仍 rej4 estop，及输出首段转角是否先原地打到种子转角再起步"
+}

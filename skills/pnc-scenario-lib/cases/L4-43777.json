@@ -1,0 +1,32 @@
+{
+ "id": "L4-43777",
+ "issues": [
+  "L4-43777"
+ ],
+ "title": "【E2521_1927】【 V2.18.2.4-26W45-RD】【电厂无图区域】【月发版】 20261107_120325_触发mrm停车领航车CDCU距离显示255m",
+ "vehicle": "E2521_1927",
+ "bag": "bags/20261107/pnc_E2521_1927_pavaro_record_20261107120225_20261107120425.ebag",
+ "bag_start": "2026-11-07 12:02:25",
+ "tap": "12:03:25",
+ "t": "12:03:19.700",
+ "t_rel": 54.7,
+ "s": 35,
+ "stop": "2026-11-07_12:03:24",
+ "run": false,
+ "cat": "BRAKE",
+ "cat_name": "异常减速/急停/不走",
+ "tags": [
+  "领航参考线",
+  "无图无车道线",
+  "参考线超500m",
+  "LeadVehicleInPlnningError",
+  "MRM",
+  "仿真不复现"
+ ],
+ "symptom": "无图区域约 34 km/h 跟车，12:03:19.7 起报 LeadVehicleInPlnningError（bit39，不是 FromEM），THW/前保距离变 1e6（CDCU 显示 255 m），进 EMERGENCY_STOP、HNP 3/5 跳，持续 62 s 到 12:04:21.9",
+ "cause": "9999 参考线起点在世界系钉在 (9593,-15092) 54 s 不动，长度随自车行驶 151→491 m，自车身后 315 m 的领航车历史一直没被 50 m 裁剪删掉；12:03:19.699 采样长度过 500 m（lead_vehicle.cc GenerateReferencePoints），主从板同时报（his_pts 554/523）。无车道线+无 9999 → CalculatePlatoonStates 返回 false，join 状态停在默认 1e6。失败后 KeepLatestHistoryOnly+重拟仍 >500（sup_pts 1975–2102）无法自愈。历史在 bag 前已开始积累，bag 只有 ERROR 日志，裁剪为何失效未查实；从零回放历史约 85 m 不复现",
+ "owner": "PNC(lead_vehicle)",
+ "fix": "6325c59f（fix/lead_vehicle：DropPointsFarBehindEgo 兜底，历史/补充路径开头自车纵向身后 >80 m 的点删掉 + 最终失败清补充路径）",
+ "check": "仿真不复现；关掉原 50 m 裁剪后回放：历史压在约 118 m、总长 ≤179 m、无 sample error；正常回放兜底不触发",
+ "takeover": null
+}

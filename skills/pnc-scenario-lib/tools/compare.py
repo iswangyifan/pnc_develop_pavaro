@@ -10,7 +10,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-from lib_paths import CASES, RESULTS  # noqa: E402
+from lib_paths import RESULTS, load_cases  # noqa: E402
 
 # 指标, 名称, 变差判据(a, b) -> bool
 RULES = [
@@ -32,7 +32,6 @@ BETTER = {k: (lambda a, b, f=f: f(b, a)) for k, _, f in RULES}
 def main():
     base, new = sys.argv[1], sys.argv[2]
     out = sys.argv[3] if len(sys.argv) > 3 else os.path.join(RESULTS, '%s_vs_%s.html' % (base, new))
-    lib = json.load(open(CASES))
     A = json.load(open(os.path.join(RESULTS, base, 'metrics.json')))
     B = json.load(open(os.path.join(RESULTS, new, 'metrics.json')))
     meta = {}
@@ -40,7 +39,7 @@ def main():
         p = os.path.join(RESULTS, t, 'meta.json')
         meta[t] = json.load(open(p)) if os.path.exists(p) else {}
     rows, worse_n, better_n = [], 0, 0
-    for c in lib['cases']:
+    for c in load_cases():
         if c['id'] not in A or c['id'] not in B:
             continue
         a, b = A[c['id']], B[c['id']]
