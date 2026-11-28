@@ -391,6 +391,21 @@ bool ForwardSimulation::FindEgosLeadingVehicle(Frame* const frame, const Candida
   std::pair<std::string, LonState> ego_lane_leading;
   bool found_ego_lane = find_leading_on_lane(ego_lane_id, &ego_lane_leading);
 
+  // No usable platoon leader, or a LANE_KEEPING sequence: only the ego lane's own leading vehicle matters. For lane
+  // keeping the platoon leader may sit in another lane and be longitudinally nearer, which must not turn it into the
+  // ego's leading vehicle.
+  if (!LeadVehicle::Instance()->is_valided() && action.lat_action() == EudmLatAction::LANE_KEEPING) {
+    if (found_ego_lane) {
+      *leading_vehicle = ego_lane_leading;
+      if (second_leading_vehicle != nullptr) {
+        second_leading_vehicle->first = ego_lane_second_id;
+        second_leading_vehicle->second = ego_lane_second_state;
+      }
+      return true;
+    }
+    return false;
+  }
+
   // If PLATOON_FOLLOWING + CONSERVATIVE + leader is lane-changing,ignore the vehicle directly ahead in the ego lane.
   // if (found_ego_lane && action.lat_action() == EudmLatAction::PLATOON_FOLLOWING && 
   //     action.lon_action() == EudmLonAction::CONSERVATIVE &&

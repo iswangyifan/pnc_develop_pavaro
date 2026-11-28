@@ -1069,7 +1069,7 @@ bool LaneFollowKeyScenarios::GetLaneChangeRightScenarios(
   EudmScenario scenario;
   int id = static_cast<int>(key_scenarios_.size());
   scenario.set_id(id);
-  scenario.set_ego_policy_label(EudmLatAction::LANE_CHANGE_LEFT);
+  scenario.set_ego_policy_label(EudmLatAction::LANE_CHANGE_RIGHT);
   scenario.set_probability(1.0);
   for (const auto& obs_pair : filtered_obstcles_) {
     if (IsOnAttentionLanes(obs_pair.second, obs_pair.second->project_infos(),

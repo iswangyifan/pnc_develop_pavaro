@@ -1556,14 +1556,14 @@ bool ForwardSimulation::OtherAgentsForwardSimOneStep(double sim_dt, Frame* const
   std::vector<std::string> bad_perception_ids;
 
   // 感知失真后方目标判定（各推演分支写完本步轨迹点后调用）：仅"前车是自车"的后方跟车可命中（gap 后车除外）。
-  // 判碰窗口：默认前 3 步（第 k 步时 ego_trajectory 长度 k+1）；目标与自车航向差<5°放宽到前 5 步。
+  // 判碰窗口：默认前 3 步（第 k 步时 ego_trajectory 长度 k+1）；目标与自车航向差<20°放宽到前 5 步。
   // 轨迹首点(自车首点 x 目标首点)与本步推演点(自车当前 box x 目标当前 box)两组都判碰，任一命中即标记：
   //  a) 该组速度差 obst.v-ego.v>4 且盒体重叠；b) 交叠多边形全部顶点"它头 obs_lon>-1 x 我尾 ego_lon<-1"，
   //    或交叠面积>其车体面积 50% 且全部交叠顶点 ego_lon<0（大面积穿入我后半即失真，不要求头对尾）；
   //  c) 其轨迹首点至少一角在自车首点尾边界之后（来源佐证：来自后方，允许已部分侵入）。
   const auto rear_screen_bad_perception = [&](const ObstacleInfo& oi, bool leading_is_ego) -> bool {
     const bool heading_aligned = std::fabs(pnc::NormalizeAngle(oi.pt.path_point().theta() -
-        ego_now_pt.path_point().theta())) < 5.0 * M_PI / 180.0;
+        ego_now_pt.path_point().theta())) < 20.0 * M_PI / 180.0; 
     if (!leading_is_ego || oi.obst_id == gap_rear_id ||
         scenario->ego_trajectory_size() > (heading_aligned ? 6 : 4)) {
       return false;
@@ -2256,7 +2256,7 @@ void ForwardSimulation::SortObstaclesOnEachLane() {
 }
 
 bool ForwardSimulation::ConfirmBorrowTargetVehicle(
-    const ObstacleInfo** borrow_target) const {
+    Frame* const frame, const ObstacleInfo** borrow_target) const {
   if (borrow_target != nullptr) {
     *borrow_target = nullptr;
   }
@@ -2269,6 +2269,7 @@ bool ForwardSimulation::ConfirmBorrowTargetVehicle(
   double min_front_dist = std::numeric_limits<double>::max();
   bool found = false;
   const ObstacleInfo* nearest = nullptr;
+  const auto lead_ref_line = frame->GetPlatoonLeaderReferenceLineInfo();
   for (const auto& kv : obstacle_groups_) {
     for (const auto& obs : kv.second) {
       // 自车与领航车均不作为待 borrow 的目标，直接跳过。
@@ -2296,7 +2297,7 @@ bool ForwardSimulation::ConfirmBorrowTargetVehicle(
         }
         continue;
       }
-      // 横向重叠率（重叠宽度/两者较小车宽）须 >= 40%，避免把邻道车辆
+      // 横向重叠率（重叠宽度/两者较小车宽）须 >= 10%，避免把邻道车辆
       // 误选为待 borrow 目标。
       {
         const double ec = std::cos(ego_box.heading());
@@ -2330,6 +2331,32 @@ bool ForwardSimulation::ConfirmBorrowTargetVehicle(
           continue;
         }
       }
+      if (lead_ref_line == nullptr) {
+        continue;
+      }
+      SLBoundary obs_sl_on_lead;
+      if (lead_ref_line->reference_line().GetSLBoundary(
+              obs.bounding_box, &obs_sl_on_lead)) {
+        const double ego_half_width =
+            pnc::TruckConfigProvider::GetConfig().tractor_config().width() / 2.0;
+        const double lead_corridor_half = ego_half_width + 0.1;
+        const double obs_edge_l =
+            std::fmin(std::fabs(obs_sl_on_lead.start_l()),
+                      std::fabs(obs_sl_on_lead.end_l()));
+        const double obs_overlap_l =
+            std::fmin(obs_sl_on_lead.end_l(), lead_corridor_half) -
+            std::fmax(obs_sl_on_lead.start_l(), -lead_corridor_half);
+        if (obs_edge_l <= lead_corridor_half || obs_overlap_l > 0.0) {
+          if (FLAGS_enable_eudm_debug_print) {
+            AINFO << "[EUDM/ForwardSim] ConfirmBorrowTargetVehicle: skip"
+                  << " obs_id=" << obs.obst_id
+                  << " reason=on_lead_ref_line edge_l=" << obs_edge_l
+                  << " overlap_l=" << obs_overlap_l
+                  << " thr=" << lead_corridor_half;
+          }
+          continue;
+        }
+      } else continue;
       // 取沿自车朝向方向前方距离最小者，即离自车前方最近的待 borrow 目标。
       const double front_dist =
           FrontDistanceAlongHeading(ego_box, obs.bounding_box);
@@ -3067,7 +3094,7 @@ bool ForwardSimulation::PrepareBorrowTargetAndPath(Frame* const frame) {
   // false。确认到的目标车指针写入成员 borrow_target_，供下方
   // GenerateBorrowTrajectory 直接使用。
   if (borrow_target_ == nullptr) {
-    if (!ConfirmBorrowTargetVehicle(&borrow_target_)) {
+    if (!ConfirmBorrowTargetVehicle(frame, &borrow_target_)) {
       if (FLAGS_enable_eudm_debug_print) {
         AINFO << "[EUDM/ForwardSim] PrepareBorrowTargetAndPath: reject borrow, "
               << "reason=no_borrow_target";

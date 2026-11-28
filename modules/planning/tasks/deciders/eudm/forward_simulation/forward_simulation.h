@@ -163,8 +163,8 @@ class ForwardSimulation {
   };
 
   // 确认待 borrow 目标车：以本帧规划起点自车 box 遍历 obstacle_groups_，IsObstacleInFront
-  // 过滤 + 横向重叠率>=40% + FrontDistanceAlongHeading 取最近者；输出目标车指针。
-  bool ConfirmBorrowTargetVehicle(const ObstacleInfo** borrow_target) const;
+  // 过滤 + 横向重叠率>=10% + FrontDistanceAlongHeading 取最近者；输出目标车指针。
+  bool ConfirmBorrowTargetVehicle(Frame* const frame, const ObstacleInfo** borrow_target) const;
   // 选出要 borrow 的道路 id：borrow_lane_mod_==1 返回领航车所在车道；==2 在左右参考线中
   // 取目标车离其更远的一侧（空间大）；其余返回空串（无法 borrow）。
   static std::string DetermineBorrowSide(const pnc::Box2d& target_box, Frame* const frame);
