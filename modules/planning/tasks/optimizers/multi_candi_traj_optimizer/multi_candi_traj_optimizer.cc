@@ -412,6 +412,7 @@ bool MultiCandiTrajOptimizer::BuildCandidateFromFuture(
       lat_action == EudmLatAction::LANE_CHANGE_RIGHT ||
       lat_action == EudmLatAction::NUDGE;
   candidate->eudm_cost = future.cost();
+  candidate->is_borrow = (seq.main_lon_action() == EudmLonAction::BORROW);
   candidate->label = tag + "_" + EudmLatAction_Name(lat_action) + "/" +
                      EudmLonAction_Name(seq.main_lon_action());
   return true;
@@ -606,6 +607,7 @@ bool MultiCandiTrajOptimizer::EvaluateAndOutput(
     eval_cand.controls = all_optimized_controls[i];
     eval_cand.eudm_scenario = candidates_[i].eudm_scenario;
     eval_cand.eudm_cost = candidates_[i].eudm_cost;
+    eval_cand.is_borrow = candidates_[i].is_borrow;
     eval_candidates.push_back(eval_cand);
     ADEBUG << "Eval candidate " << i << ", lane_id: " << eval_cand.lane_id
            << ", label: " << eval_cand.label;

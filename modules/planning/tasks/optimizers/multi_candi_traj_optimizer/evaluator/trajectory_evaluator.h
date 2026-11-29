@@ -144,6 +144,7 @@ class TrajectoryEvaluator {
 
   double truck_length_ = 0.0;
   double truck_width_ = 0.0;
+  double rear_axle_to_center_ = 0.0;
 };
 
 }  // namespace planning
