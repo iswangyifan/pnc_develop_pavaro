@@ -35,6 +35,7 @@ void TrajectoryEvaluator::Init(
   //                   truck_config_.trailer_config().front_overhang_length();
   // }
   truck_width_ = truck_config_.tractor_config().width();
+  rear_axle_to_center_ = truck_config_.tractor_config().rear_axle_to_center();
 }
 
 int TrajectoryEvaluator::Evaluate(
@@ -61,6 +62,18 @@ int TrajectoryEvaluator::Evaluate(
   for (const auto& candi : *candidates) {
     best_eudm_cost = std::min(best_eudm_cost, candi.eudm_cost);
   }
+  // EUDM 明确首选借道（BORROW）时，其为绕行主动限低速，Progress 代价必然
+  // 远逊于未减速的普通候选；只要该借道候选通过求解与有效性检查，评估器不再
+  // 因 Progress 优势翻回普通候选（L4-47875）。
+  bool eudm_prefers_borrow = false;
+  for (const auto& candi : *candidates) {
+    if (candi.is_borrow && candi.eudm_cost <= best_eudm_cost + 1e-6) {
+      eudm_prefers_borrow = true;
+      break;
+    }
+  }
+  int borrow_index = -1;
+  double borrow_cost = std::numeric_limits<double>::max();
 
   for (size_t i = 0; i < candidates->size(); ++i) {
     const auto candi_ref_line =
@@ -99,6 +112,11 @@ int TrajectoryEvaluator::Evaluate(
       min_cost = cost;
       best_index = static_cast<int>(i);
     }
+    if (eudm_prefers_borrow && candidates->at(i).is_borrow &&
+        cost < borrow_cost) {
+      borrow_cost = cost;
+      borrow_index = static_cast<int>(i);
+    }
     if (on_leader_path && !LeavesLeader(frame, candidates->at(i).lane_id)) {
       leader_line_valid =
           leader_line_valid ||
@@ -110,7 +128,16 @@ int TrajectoryEvaluator::Evaluate(
       }
     }
   }
-  if (leader_line_valid && kept_index != best_index) {
+  if (eudm_prefers_borrow && borrow_index >= 0) {
+    if (borrow_index != best_index) {
+      ADEBUG << "Candidate " << best_index << " ("
+             << candidates->at(best_index).label
+             << ") overrides EUDM BORROW, keep candidate " << borrow_index
+             << " (" << candidates->at(borrow_index).label << ")";
+      best_index = borrow_index;
+      min_cost = borrow_cost;
+    }
+  } else if (leader_line_valid && kept_index != best_index) {
     ADEBUG << "Lane " << candidates->at(best_index).lane_id
            << " leaves the leader path, keep lane "
            << candidates->at(kept_index).lane_id;
@@ -535,8 +562,10 @@ double TrajectoryEvaluator::ComputeSafetyCost(
     double x = states[i](0);
     double y = states[i](1);
     double theta = states[i](2);
-    // Construct ego box
-    pnc::Box2d ego_box({x, y}, theta, truck_length_, truck_width_);
+    // 状态点在牵引车后轴，构造牵引车包围盒需前移到几何中心
+    const double cx = x + rear_axle_to_center_ * std::cos(theta);
+    const double cy = y + rear_axle_to_center_ * std::sin(theta);
+    pnc::Box2d ego_box({cx, cy}, theta, truck_length_, truck_width_);
     
     int power = i / 10;
     double discount = std::pow(weights_.discount_factor(), power);

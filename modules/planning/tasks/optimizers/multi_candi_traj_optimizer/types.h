@@ -340,6 +340,8 @@ struct CandidateTrajectory {
   // 不跑 EUDM 时为 true
   bool eudm_allow_cross_lane = true;
   double eudm_cost = 0.0;
+  // 对应 EUDM future 的主纵向动作为 BORROW（借道绕行）
+  bool is_borrow = false;
 };
 
 struct EvaluatorCandidate {
@@ -350,6 +352,7 @@ struct EvaluatorCandidate {
   std::vector<State> reference;
   const EudmScenario* eudm_scenario = nullptr;  // 同 CandidateTrajectory
   double eudm_cost = 0.0;                       // 同 CandidateTrajectory
+  bool is_borrow = false;                       // 同 CandidateTrajectory
   double cost;
 };
 
