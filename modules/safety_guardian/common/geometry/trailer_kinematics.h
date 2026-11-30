@@ -77,13 +77,8 @@ inline bool ResolveInitialTrailerHeading(const EgoModel& ego_model,
     *trailer_heading = NormalizeAngle(ego_model.TrailerHeading());
     return true;
   }
-  // Match TruckStateProvider when jointed but detection missing: fall back to
-  // tractor heading (go-straight assumption).
-  if (ego_model.HasChassis() && ego_model.Chassis().trailer_jointed &&
-      IsFinite(tractor_heading)) {
-    *trailer_heading = NormalizeAngle(tractor_heading);
-    return true;
-  }
+  // When neither articulation nor heading is resolved, treat as no trailer
+  // geometry rather than guessing go-straight.
   return false;
 }
 

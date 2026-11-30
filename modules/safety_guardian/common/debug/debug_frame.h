@@ -861,6 +861,11 @@ struct TrailerProbeDebug {
   std::string angle_source = "none";
   double effective_total_length_m = 0.0;
   double trailer_rear_m = 0.0;
+  // Self-history health: rejected this frame, end age/gap, cumulative resets.
+  bool history_rejected = false;
+  double history_end_age_sec = 0.0;
+  double history_end_gap_m = 0.0;
+  uint32_t history_reset_count = 0;
 };
 
 // Shared lane-deviation cues for rear-fast / debug (ResolveDeviationSide).

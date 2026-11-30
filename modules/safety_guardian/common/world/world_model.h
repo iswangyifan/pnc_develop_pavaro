@@ -495,6 +495,8 @@ struct WorldModelHistoryTrajectory {
   bool valid = false;
   // Lead vehicle id when this is a lead history; 0 for ego.
   int32_t id = 0;
+  // Cumulative self-history recovery resets (ego only; lead stays 0).
+  uint32_t recovery_reset_count = 0;
   std::vector<WorldModelHistoryPoint> points;
 };
 

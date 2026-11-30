@@ -5,6 +5,7 @@
 #ifndef SAFETY_GUARDIAN_COMMON_EGO_EGO_MODEL_H_
 #define SAFETY_GUARDIAN_COMMON_EGO_EGO_MODEL_H_
 
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -115,11 +116,17 @@ struct EgoModel {
   double trailer_effective_total_length_m = 0.0;
   // Debug: "hmi" | "detection_fallback" | "off"
   std::string trailer_present_source = "off";
-  // Debug: "detection" | "sticky" | "history" | "go_straight" | "none"
+  // Debug: "detection" | "sticky" | "history" | "detection_fallback" | "none"
   std::string trailer_angle_source = "none";
   double trailer_detection_angle_rad =
       std::numeric_limits<double>::quiet_NaN();
   bool trailer_detection_valid = false;
+  // Trailer history diagnostics for this frame (NaN when not measured).
+  bool trailer_history_rejected = false;
+  double trailer_history_end_age_sec =
+      std::numeric_limits<double>::quiet_NaN();
+  double trailer_history_end_gap_m =
+      std::numeric_limits<double>::quiet_NaN();
   // Planning supplies geometry only; time samples use ego localization motion.
   EgoPredictedTrajectory ego_predicted_trajectory;
   // Always built from the unadjusted planning path. Collision along this
@@ -157,6 +164,25 @@ struct EgoModel {
   int32_t ego_lane_id = 0;
   std::vector<WorldModelTrajectoryPoint> ego_lane_centerline_trajectory;
 };
+
+// pnc::GearPosition::GEAR_R / pnc::Direction::BACKWARD
+constexpr uint32_t kGearReverse = 2;
+constexpr uint32_t kDirectionBackward = 1;
+
+// Shared reverse detection for ego-only consumers (rear region, history).
+inline bool IsEgoReversing(const EgoModel& ego_model) {
+  if (!ego_model.has_chassis) {
+    return false;
+  }
+  const auto& chassis = ego_model.chassis;
+  if (chassis.gear == kGearReverse) {
+    return true;
+  }
+  // Direction can chatter at standstill; only treat BACKWARD as reverse when
+  // the vehicle is actually moving.
+  return chassis.direction == kDirectionBackward &&
+         std::isfinite(chassis.speed_mps) && chassis.speed_mps > 0.2;
+}
 
 }  // namespace safety_guardian
 }  // namespace deepway

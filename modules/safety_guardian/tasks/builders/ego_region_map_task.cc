@@ -29,9 +29,6 @@ namespace {
 namespace geom = geometry;
 
 constexpr double kEpsilon = 1.0e-6;
-// pnc::GearPosition::GEAR_R / pnc::Direction::BACKWARD
-constexpr uint32_t kGearReverse = 2;
-constexpr uint32_t kDirectionBackward = 1;
 // Bumper-corner ribbons (high-risk forward hat + crossing).
 constexpr double kRibbonSegmentLengthM = 2.0;
 constexpr double kRibbonSampleStepM = 0.5;
@@ -347,21 +344,6 @@ void AppendBumperCornerRibbon(
   }
   out->insert(out->end(), std::make_move_iterator(parts.begin()),
               std::make_move_iterator(parts.end()));
-}
-
-bool IsEgoReversing(const EgoModel& ego_model) {
-  if (!ego_model.has_chassis) {
-    return false;
-  }
-  const auto& chassis = ego_model.chassis;
-  if (chassis.gear == kGearReverse) {
-    return true;
-  }
-  // Direction can chatter at standstill; only treat BACKWARD as reverse when
-  // the vehicle is actually moving.
-  return chassis.direction == kDirectionBackward &&
-         std::isfinite(chassis.speed_mps) &&
-         chassis.speed_mps > 0.2;
 }
 
 double ClampLaneWidth(double lane_width_m, const EgoRegionMapConfig& config) {
