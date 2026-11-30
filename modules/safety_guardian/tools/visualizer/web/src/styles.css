@@ -4872,3 +4872,123 @@ input[type="range"] {
 .speed-accel-hover { font-size: 11px; color: #334155; }
 
 .acceleration-value { margin: 8px 0; font-variant-numeric: tabular-nums; }
+
+.action-request-curves-panel {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 2;
+  width: min(360px, calc(100% - 20px));
+  max-height: calc(100% - 20px);
+  overflow: hidden;
+  margin: 0;
+  border: 1px solid #c9d2df;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 4px 14px rgba(32, 48, 64, 0.1);
+  padding: 6px 8px;
+  cursor: default;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.action-request-curves-panel.is-collapsed {
+  width: auto;
+  max-width: min(300px, calc(100% - 20px));
+  padding: 4px 8px;
+}
+
+.action-request-curves-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #667085;
+  cursor: pointer;
+  text-align: left;
+}
+
+.action-request-curves-toggle-label {
+  flex-shrink: 0;
+  color: #1f2937;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.action-request-curves-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #111827;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-request-curves-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.action-request-curve-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.action-request-curve-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.action-request-curve-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #334155;
+  font-weight: 600;
+}
+
+.action-request-curve-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 3px;
+  border-radius: 2px;
+}
+
+.action-request-curve-readout {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-request-curve-readout small {
+  color: #64748b;
+  font-size: 10px;
+}
+
+.action-request-curve-readout strong {
+  color: #0f172a;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.action-request-curve-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+}

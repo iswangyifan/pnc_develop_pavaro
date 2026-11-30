@@ -282,11 +282,14 @@ namespace safety_guardian {
 TEST(SafetyGuardianConfigLoaderTest, ResponseDecelCreditCapDefaultsAndValidation) {
   SafetyGuardianConfig config;
   EXPECT_DOUBLE_EQ(config.lon_brake.response_decel_credit_cap_mps2, 4.0);
+  EXPECT_DOUBLE_EQ(config.lon_brake.release_max_req_decel_mps2, 2.5);
   std::string error;
   const auto path = WriteTempConfig("response_credit",
-      "lon_brake.response_decel_credit_cap_mps2 = 2.5\n");
+      "lon_brake.response_decel_credit_cap_mps2 = 2.5\n"
+      "lon_brake.release_max_req_decel_mps2 = 1.8\n");
   ASSERT_TRUE(LoadSafetyGuardianConfig(path, &config, &error)) << error;
   EXPECT_DOUBLE_EQ(config.lon_brake.response_decel_credit_cap_mps2, 2.5);
+  EXPECT_DOUBLE_EQ(config.lon_brake.release_max_req_decel_mps2, 1.8);
   std::remove(path.c_str());
   for (const char* value : {"0", "-1", "nan", "inf"}) {
     SafetyGuardianConfig invalid;

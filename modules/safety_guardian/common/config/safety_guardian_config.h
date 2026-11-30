@@ -1009,6 +1009,10 @@ struct LonBrakeConfig {
   // Before the slew, a brake demand that vanishes (zero) while ACTIVE keeps
   // the last published command for this many frames. 0 disables.
   std::size_t release_hold_frames = 2;
+  // Forward brake exit hysteresis: while ACTIVE with published braking, do not
+  // start planning-clear exit confirmation if any in-lane forward obstacle
+  // still requires deceleration >= this threshold (m/s^2). <= 0 disables.
+  double release_max_req_decel_mps2 = 2.5;
 };
 
 struct LateralEscapeConfig {

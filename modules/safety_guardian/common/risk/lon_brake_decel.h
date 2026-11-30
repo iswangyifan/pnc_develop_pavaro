@@ -201,64 +201,81 @@ inline LonBrakeKinematics ComputeLonBrakeKinematics(
   const bool lead_braking = lead_decel > 0.0 && out.v_lead_mps > 0.0;
   const double lead_stop_time =
       lead_braking ? out.v_lead_mps / lead_decel : 0.0;
-  // Use the same current-state model on every frame, without a first-brake
-  // state machine. Invalid acceleration retains the conservative coasting
-  // fallback; negative acceleration is integrated only until ego stops.
-  // Credit at most the configured existing braking during response, so a
-  // transient large measured deceleration cannot suppress demand excessively.
-  // Positive acceleration retains the legacy coasting response assumption.
+  // Evaluate pure kinematics for a given response delay `rt` (0 for no-delay
+  // baseline, `response_time` for build-up delay).
+  auto eval_with_delay = [&](double rt, double ego_accel_used) {
+    LonBrakeKinematics res = out;
+    const double ego_rt = ego_accel_used < 0.0
+        ? std::min(rt, ego_speed / -ego_accel_used) : rt;
+    const double ego_resp_dist = ego_speed * ego_rt +
+        0.5 * ego_accel_used * ego_rt * ego_rt;
+    const double ego_speed_after =
+        std::max(0.0, ego_speed + ego_accel_used * ego_rt);
+    const double lead_rt = lead_braking
+        ? std::min(rt, lead_stop_time) : rt;
+    const double lead_resp_dist = res.v_lead_mps * lead_rt -
+        (lead_braking ? 0.5 * lead_decel * lead_rt * lead_rt : 0.0);
+    const double lead_speed_after = lead_braking
+        ? std::max(0.0, res.v_lead_mps - lead_decel * lead_rt)
+        : res.v_lead_mps;
+    const double v_rel_after = ego_speed_after - lead_speed_after;
+    // Preserve the existing non-braking opening policy: do not credit extra
+    // space from a faster target pulling away during the response time.
+    const double response_closing = ego_resp_dist - lead_resp_dist;
+    const double room = gap_m - res.safety_dist_m -
+        (lead_braking ? response_closing : std::max(0.0, response_closing));
+    // Relative motion closes to zero speed after 2 * room / v_rel; if the lead
+    // stops first (or the gap is opening), the closest approach is at rest.
+    // Exhausted room keeps the relative branch and its s_brake floor.
+    res.lead_stop_bound =
+        lead_braking &&
+        (lead_stop_time <= rt || v_rel_after <= 0.0 ||
+         (room > kLonBrakeMinBrakeDistanceM &&
+          2.0 * room / v_rel_after > lead_stop_time - rt));
+    const double brake_distance =
+        std::min(kLonBrakeMaxBrakeDistanceM,
+                 std::max(kLonBrakeMinBrakeDistanceM, room));
+    res.s_brake_m = brake_distance;
+    // The near-distance floor uses the same response displacement as a_req.
+    // TrajectorySearch never uses that floor to reduce a larger formula demand.
+    res.s_brake_at_min = room <= kLonBrakeMinBrakeDistanceM + 1.0e-9;
+    const double v_close = std::max(0.0, v_rel_after);
+    res.a_kin_mps2 = (v_close * v_close) / (2.0 * brake_distance);
+    res.a_req_mps2 = res.a_kin_mps2 + lead_decel;
+    if (res.lead_stop_bound) {
+      // gap + lead stop distance >= ego response travel + ego stop + d_s.
+      res.s_stop_m = std::max(
+          kLonBrakeMinBrakeDistanceM,
+          gap_m + res.v_lead_mps * res.v_lead_mps / (2.0 * lead_decel) -
+              res.safety_dist_m - ego_resp_dist);
+      res.a_stop_mps2 = ego_speed_after * ego_speed_after / (2.0 * res.s_stop_m);
+      res.a_req_mps2 = res.a_stop_mps2;
+    }
+    return res;
+  };
+
+  // Actuator build-up delay applies only when braking must INCREASE above the
+  // current deceleration (a_no_delay > ego_decel_cur). When current braking
+  // already meets or exceeds the zero-delay kinematic requirement, no build-up
+  // delay is needed, preventing self-confounding demand collapse while already
+  // braking hard. Continuous at a_no_delay == ego_decel_cur.
   const double credit_cap = std::isfinite(response_decel_credit_cap_mps2) &&
           response_decel_credit_cap_mps2 > 0.0
       ? response_decel_credit_cap_mps2 : 4.0;
   const double ego_accel = std::isfinite(ego_accel_mps2)
       ? std::clamp(ego_accel_mps2, -credit_cap, 0.0) : 0.0;
-  const double ego_response_time = ego_accel < 0.0
-      ? std::min(response_time, ego_speed / -ego_accel) : response_time;
-  const double ego_response_distance = ego_speed * ego_response_time +
-      0.5 * ego_accel * ego_response_time * ego_response_time;
-  const double ego_speed_after =
-      std::max(0.0, ego_speed + ego_accel * ego_response_time);
-  const double lead_response_time = lead_braking
-      ? std::min(response_time, lead_stop_time) : response_time;
-  const double lead_response_distance = out.v_lead_mps * lead_response_time -
-      (lead_braking ? 0.5 * lead_decel * lead_response_time * lead_response_time
-                    : 0.0);
-  const double lead_speed_after = lead_braking
-      ? std::max(0.0, out.v_lead_mps - lead_decel * lead_response_time)
-      : out.v_lead_mps;
-  const double v_rel_after = ego_speed_after - lead_speed_after;
-  // Preserve the existing non-braking opening policy: do not credit extra
-  // space from a faster target pulling away during the response time.
-  const double response_closing = ego_response_distance - lead_response_distance;
-  const double room = gap_m - out.safety_dist_m -
-      (lead_braking ? response_closing : std::max(0.0, response_closing));
-  // Relative motion closes to zero speed after 2 * room / v_rel; if the lead
-  // stops first (or the gap is opening), the closest approach is at rest.
-  // Exhausted room keeps the relative branch and its s_brake floor.
-  out.lead_stop_bound =
-      lead_braking &&
-      (lead_stop_time <= response_time || v_rel_after <= 0.0 ||
-       (room > kLonBrakeMinBrakeDistanceM &&
-        2.0 * room / v_rel_after > lead_stop_time - response_time));
-  const double brake_distance =
-      std::min(kLonBrakeMaxBrakeDistanceM,
-               std::max(kLonBrakeMinBrakeDistanceM, room));
-  out.s_brake_m = brake_distance;
-  // The near-distance floor uses the same response displacement as a_req.
-  // TrajectorySearch never uses that floor to reduce a larger formula demand.
-  out.s_brake_at_min = room <= kLonBrakeMinBrakeDistanceM + 1.0e-9;
-  const double v_close = std::max(0.0, v_rel_after);
-  out.a_kin_mps2 = (v_close * v_close) / (2.0 * brake_distance);
-  out.a_req_mps2 = out.a_kin_mps2 + lead_decel;
-  if (out.lead_stop_bound) {
-    // gap + lead stop distance >= ego response travel + ego stop + d_s.
-    out.s_stop_m = std::max(
-        kLonBrakeMinBrakeDistanceM,
-        gap_m + out.v_lead_mps * out.v_lead_mps / (2.0 * lead_decel) -
-            out.safety_dist_m - ego_response_distance);
-    out.a_stop_mps2 = ego_speed_after * ego_speed_after / (2.0 * out.s_stop_m);
-    out.a_req_mps2 = out.a_stop_mps2;
+  const double ego_decel_cur = -ego_accel;
+
+  const LonBrakeKinematics no_delay = eval_with_delay(0.0, 0.0);
+  if (response_time > 0.0 && no_delay.a_req_mps2 > ego_decel_cur) {
+    const LonBrakeKinematics delayed = eval_with_delay(response_time, ego_accel);
+    // Clamping exhausted room to the 0.1m floor must never make the delayed
+    // demand smaller than the zero-delay kinematic requirement.
+    out = delayed.a_req_mps2 >= no_delay.a_req_mps2 ? delayed : no_delay;
+  } else {
+    out = no_delay;
   }
+
   const double gain =
       (std::isfinite(decel_gain) && decel_gain > 0.0) ? decel_gain : 1.0;
   out.a_req_mps2 *= gain;

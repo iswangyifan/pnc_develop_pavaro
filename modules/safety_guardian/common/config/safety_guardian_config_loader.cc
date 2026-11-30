@@ -2728,6 +2728,10 @@ bool ApplyConfigValue(const std::string &key, const std::string &value,
     return ApplySize(key, value, &lon_brake.release_hold_frames, line_num,
                      error_message);
   }
+  if (key == "lon_brake.release_max_req_decel_mps2") {
+    return ApplyDouble(key, value, &lon_brake.release_max_req_decel_mps2,
+                       line_num, error_message);
+  }
   if (key == "lon_brake.safety_dist_speed_kph") {
     return ApplyDoubleList(key, value, &lon_brake.safety_dist_speed_kph,
                            line_num, error_message);

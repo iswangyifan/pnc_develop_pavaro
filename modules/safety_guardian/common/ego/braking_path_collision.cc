@@ -154,16 +154,33 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
       escape_path != nullptr ? *escape_path : baseline.PathPointsAsTrajectory(),
       EgoLongitudinalMotionEstimate{}, config.ego_predicted_trajectory,
       config.ego_geometry, config.ego_geometry.trailer, &projected);
-  const auto& path = projected.path_points;
+  auto path = projected.path_points;
   const double brake_time = std::clamp(horizon - result.response_time_sec,
                                        0.0, brake_speed / decel);
   const double required_s =
       rear_only && horizon < result.response_time_sec
           ? speed * horizon + 0.5 * initial_accel * horizon * horizon
           : delay_s + brake_speed * brake_time - 0.5 * decel * brake_time * brake_time;
-  if (path.size() < 2 || path.back().s + geom::kEpsilon < required_s) return result;
+  if (path.size() < 2) return result;
   for (std::size_t i = 1; i < path.size(); ++i) {
     if (!std::isfinite(path[i].s) || path[i].s <= path[i - 1].s) return result;
+  }
+  if (path.back().s + geom::kEpsilon < required_s) {
+    if (!strict_rear) return result;
+    // Strong-brake rear check may run when planning has already shortened to a
+    // braking stop; extend along the tail tangent to cover required_s.
+    const auto& tail = path.back();
+    if (!std::isfinite(tail.x) || !std::isfinite(tail.y) ||
+        !std::isfinite(tail.theta)) {
+      return result;
+    }
+    const double extra_s = required_s - tail.s;
+    EgoPredictedPathPoint extended = tail;
+    extended.x = tail.x + extra_s * std::cos(tail.theta);
+    extended.y = tail.y + extra_s * std::sin(tail.theta);
+    extended.s = required_s;
+    extended.kappa = 0.0;
+    path.push_back(extended);
   }
 
   const auto& world = frame.world_model();
@@ -233,16 +250,6 @@ BrakingPathCollisionResult EvaluateBrakingPathCollisionImpl(
       if (!obstacle.has_measurement_timestamp || !std::isfinite(age) ||
           age < -config.world_model.prediction_future_tolerance_sec ||
           age > config.world_model.topic_timeout_sec) return result;
-    }
-    // A target classified static but carrying nonzero measured motion cannot
-    // certify the rear clear using a stationary box instead of a prediction.
-    if (strict_rear && obstacle.is_static &&
-        obstacle.x <= config.ego_geometry.ego_front_offset_m &&
-        (!std::isfinite(obstacle.native_vx) ||
-         !std::isfinite(obstacle.native_vy) ||
-         std::hypot(obstacle.native_vx, obstacle.native_vy) > geom::kEpsilon)) {
-      result.reason = "static classification conflicts with rear motion";
-      return result;
     }
     result.reason = "obstacle prediction does not cover braking horizon";
     if (!PredictionCoversHorizon(obstacle, config.prediction_obstacle_collision,
