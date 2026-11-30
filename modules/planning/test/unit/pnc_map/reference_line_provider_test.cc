@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 
+#include "common/time/time.h"
 #include "em_lane.pb.h"
 #include "gtest/gtest.h"
 #include "routing.pb.h"
@@ -215,6 +216,32 @@ TEST(ReferenceLineProviderHelperTest, PublicHelpers_CoverEarlyReturns) {
   ReferenceLineProvider provider;
   ASSERT_TRUE(provider.Start());
   provider.Stop();
+  // time_delay_ms_ is only written at the end of CreateReferenceLines; a
+  // Start alone leaves it uninitialized. Run one minimal pass so the metric
+  // is defined before asserting on it. The lead singleton may still hold a
+  // "valid" state from an earlier test in this process; reset it so the
+  // leader-path branch does not run on stale data.
+  LeadVehicle::Instance()->reset();
+  {
+    auto em_lanes = std::make_shared<pnc::EmLanes>();
+    em_lanes->mutable_header()->set_timestamp_sec(pnc::Time::NowInSeconds());
+    auto* lane = em_lanes->add_lane_info();
+    lane->set_lane_id(1);
+    lane->set_leftline_id(-1);
+    lane->set_rightline_id(2);
+    lane->set_lane_order(pnc::THIRD_LANE);
+    lane->set_width(3.5);
+    for (int i = 0; i <= 10; ++i) {
+      auto* pt = lane->add_pts_center();
+      pt->set_x(2.0 * i);
+      pt->set_y(0.0);
+      pt->set_z(0.0);
+    }
+    auto routing = std::make_shared<pnc::Routing>();
+    routing->mutable_header()->set_timestamp_sec(pnc::Time::NowInSeconds());
+    std::list<ReferenceLine> lines;
+    EXPECT_TRUE(provider.CreateReferenceLines(routing, em_lanes, &lines));
+  }
   EXPECT_GE(provider.time_delay_ms(), 0.0);
 
   auto construct = PrivateGet(ConstructTag{});

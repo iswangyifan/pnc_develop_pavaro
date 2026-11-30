@@ -601,22 +601,28 @@ void TestOpeningVruExemptGates() {
 
 void TestOpeningVruExemptHysteresis() {
   FrontVruCollisionAlarmTask task(MakeInjector(MakeOpeningConfig(true)));
-  // Fresh frame per step: the ledger accumulates within one frame.
-  const auto step = [&task](double rel_speed_mps, int times) {
-    OpeningCase c;
-    c.rel_speed_mps = rel_speed_mps;
-    Frame frame = MakeFrame(c.ego_speed_mps);
-    AddProcessed(&frame, MakeOpeningVru(c));
-    RunTimes(&task, &frame, times);
-    const auto* evidence = FindClassified(frame, RiskType::FRONT_VRU);
-    return evidence == nullptr ? RiskSeverity::NONE : evidence->severity;
+  // One fresh frame per execution: the exempt ledger lives in the task, while
+  // the IMMINENT double-confirmation counts consecutive task executions, so
+  // a step that should read IMMINENT needs its own frames to confirm.
+  const auto step = [&task](double rel_speed_mps, int frames) {
+    RiskSeverity severity = RiskSeverity::NONE;
+    for (int i = 0; i < frames; ++i) {
+      OpeningCase c;
+      c.rel_speed_mps = rel_speed_mps;
+      Frame frame = MakeFrame(c.ego_speed_mps);
+      AddProcessed(&frame, MakeOpeningVru(c));
+      RunTimes(&task, &frame, 1);
+      const auto* evidence = FindClassified(frame, RiskType::FRONT_VRU);
+      severity = evidence == nullptr ? RiskSeverity::NONE : evidence->severity;
+    }
+    return severity;
   };
   ExpectTrue(step(5.2, 3) == RiskSeverity::WARNING, "hysteresis enters exempt");
   ExpectTrue(step(3.5, 1) == RiskSeverity::WARNING,
              "exempt target stays exempt above the exit speed");
-  ExpectTrue(step(2.5, 1) == RiskSeverity::IMMINENT,
+  ExpectTrue(step(2.5, 3) == RiskSeverity::IMMINENT,
              "exempt target leaves at the exit speed");
-  ExpectTrue(step(3.5, 1) == RiskSeverity::IMMINENT,
+  ExpectTrue(step(3.5, 3) == RiskSeverity::IMMINENT,
              "re-entry needs the enter speed again");
 }
 

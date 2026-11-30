@@ -446,6 +446,8 @@ TEST_F(EudmBranchTest, RearSlowCar_IsNotABadPerception) {
 }
 
 // Two platoon scenarios: the second borrow future reuses the cached path.
+// The leader line is shifted onto the right corridor so it fully bypasses
+// the stopped car (borrow premise of 0f96e6ea).
 TEST_F(EudmBranchTest, BorrowPath_SecondScenarioReusesTheCache) {
   BScene scene;
   ASSERT_TRUE(E2Scene::Warm(&scene));
@@ -455,7 +457,8 @@ TEST_F(EudmBranchTest, BorrowPath_SecondScenarioReusesTheCache) {
                   {{EudmLatAction::LANE_KEEPING, EudmLonAction::MODERATE},
                    {EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::MODERATE},
                    {EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::BORROW}},
-                  "44", true));
+                  "44", true, -1, true,
+                  [](BScene* s) { E2Scene::ShiftLeaderLine(s, -4.0); }));
   EXPECT_TRUE(HasBorrowTrajectory(*scene.frame()->eudm_data()));
 }
 

@@ -42,10 +42,22 @@ if(NOT module_version)
 endif()
 message(STATUS "pnc module version: ${module_version}")
 
-# build.sh -U passes BUILD_TEST=ON; ctest runs from the build root.
-if(BUILD_TEST)
-  enable_testing()
+# ── 单元测试支持 ──（CI 单测集成说明 步骤 1）
+option(ENABLE_GTEST "Build unit tests" OFF)
+if(DEFINED ENV{UT_COMPILE} AND "$ENV{UT_COMPILE}" STREQUAL "true")
+    set(ENABLE_GTEST ON CACHE BOOL "" FORCE)
 endif()
+# BUILD_TEST 兼容别名：devops build_env.sh 在 CI -U 时注入 -DBUILD_TEST=ON，
+# 本地 planning_ut.sh / control_ut.sh 等也传该开关；命中即等价开启 ENABLE_GTEST。
+if(BUILD_TEST)
+    set(ENABLE_GTEST ON CACHE BOOL "" FORCE)
+endif()
+
+if(ENABLE_GTEST)
+    enable_testing()
+endif()
+# 测试子目录在 modules/{planning,control,safety_guardian} 的 CMakeLists.txt
+# 里按 ENABLE_GTEST 引入（pnc 的 test/ 分布在三个模块下）。
 
 # Add subdirectories for packages
 add_subdirectory(modules)

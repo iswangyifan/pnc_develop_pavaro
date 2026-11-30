@@ -142,27 +142,21 @@ target_link_libraries(${PROJECT_NAME_LIB}
                       ${APOLLO_MSG_LIBRARIES}
                       )
 
-# Unit tests: every test is a gtest binary. build.sh -U passes BUILD_TEST=ON.
-if(BUILD_TEST)
+# Unit tests: every test is a gtest binary. CI -U sets UT_COMPILE=true which
+# the root CMakeLists maps to ENABLE_GTEST (BUILD_TEST stays a compat alias).
+if(ENABLE_GTEST)
   enable_testing()
   include(GoogleTest)
   target_compile_definitions(${PROJECT_NAME_LIB}
       PRIVATE SAFETY_GUARDIAN_ENABLE_TEST_HOOKS)
 
-  find_library(SAFETY_GUARDIAN_GTEST_LIB NAMES gtestd gtest
-      PATHS $ENV{PROJECT_LOCAL_THRLIB}/$ENV{TARGET_DESTDIR}/apollo/lib
-      NO_DEFAULT_PATH)
-  find_library(SAFETY_GUARDIAN_GMOCK_LIB NAMES gmockd gmock
-      PATHS $ENV{PROJECT_LOCAL_THRLIB}/$ENV{TARGET_DESTDIR}/apollo/lib
-      NO_DEFAULT_PATH)
-  find_library(SAFETY_GUARDIAN_GTEST_MAIN_LIB NAMES gtest_maind gtest_main
-      PATHS $ENV{PROJECT_LOCAL_THRLIB}/$ENV{TARGET_DESTDIR}/apollo/lib
-      NO_DEFAULT_PATH)
-  if(NOT SAFETY_GUARDIAN_GTEST_LIB
-     OR NOT SAFETY_GUARDIAN_GMOCK_LIB
-     OR NOT SAFETY_GUARDIAN_GTEST_MAIN_LIB)
-    message(FATAL_ERROR
-        "safety_guardian tests: gtest/gmock not found in thirdparty apollo/lib")
+  # Pavaro 提供的 GoogleTest（CI 单测集成说明 步骤 3）。legacy 用例没有
+  # 自定义 main，由 gtest_main 提供。
+  configure_gtest_libraries(SAFETY_GUARDIAN_GTEST_LIB
+      SAFETY_GUARDIAN_GTEST_MAIN_LIB)
+  if(NOT SAFETY_GUARDIAN_GTEST_LIB OR NOT SAFETY_GUARDIAN_GTEST_MAIN_LIB)
+      message(FATAL_ERROR
+          "safety_guardian tests: configure_gtest_libraries returned no gtest (ENABLE_GTEST off?)")
   endif()
 
   add_custom_target(safety_guardian_tests)
@@ -191,7 +185,6 @@ if(BUILD_TEST)
     add_executable(${TEST_TARGET} ${TEST_SOURCE})
     target_link_libraries(${TEST_TARGET}
         ${PROJECT_NAME_LIB}
-        ${SAFETY_GUARDIAN_GMOCK_LIB}
         ${SAFETY_GUARDIAN_GTEST_MAIN_LIB}
         ${SAFETY_GUARDIAN_GTEST_LIB})
     # Legacy binaries share static state across their TESTs, so run the whole
@@ -220,7 +213,6 @@ if(BUILD_TEST)
         add_executable(${AREA_TARGET} ${AREA_SRCS})
         target_link_libraries(${AREA_TARGET}
             ${PROJECT_NAME_LIB}
-            ${SAFETY_GUARDIAN_GMOCK_LIB}
             ${SAFETY_GUARDIAN_GTEST_MAIN_LIB}
             ${SAFETY_GUARDIAN_GTEST_LIB})
         gtest_discover_tests(${AREA_TARGET}

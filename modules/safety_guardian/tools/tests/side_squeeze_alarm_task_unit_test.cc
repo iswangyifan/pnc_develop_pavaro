@@ -749,12 +749,14 @@ void TestHeadingClosingSideCollisionTtcGate() {
             Frame frame = MakeFrame();
             auto obstacle = MakeObstacle(581, left, !left);
             const double side = left ? 1.0 : -1.0;
-            const double relative_heading =
-                closing == 0.0 ? 0.0
-                               : (closing > 0.0 ? -side : side) * M_PI / 6.0;
-            // Along-path speed stays above ego so the IMM speed gate is open.
+            // The weak-heading gate judges the lateral projection of the body
+            // speed (BaseSideCollisionTtcLimit): tilt the heading just enough
+            // that the closing speed is exactly the swept value. closing > 0
+            // heads toward the ego, closing < 0 heads away.
             const double speed = 10.0;
-            obstacle.heading = path_heading + relative_heading;
+            const double tilt =
+                -side * std::asin(std::clamp(closing / speed, -1.0, 1.0));
+            obstacle.heading = path_heading + tilt;
             obstacle.sl_coordinate.path_heading = path_heading;
             // Keep velocity parallel to the path: only body heading should
             // select the new TTC ceiling, not velocity heading or SL_l_dot.
@@ -771,8 +773,8 @@ void TestHeadingClosingSideCollisionTtcGate() {
             obstacle.y =
                 side * (config.ego_geometry.ego_half_width_m + half_y + 0.65);
             const double path_half_y =
-                2.0 * std::fabs(std::sin(relative_heading)) +
-                std::fabs(std::cos(relative_heading));
+                2.0 * std::fabs(std::sin(tilt)) +
+                std::fabs(std::cos(tilt));
             obstacle.sl_coordinate.SL_l =
                 side *
                 (config.ego_geometry.ego_half_width_m + path_half_y + 0.65);
@@ -791,8 +793,10 @@ void TestHeadingClosingSideCollisionTtcGate() {
                 FindClassified(frame, RiskType::SIDE_SQUEEZE);
             const bool upgraded = evidence != nullptr &&
                                   evidence->severity >= RiskSeverity::IMMINENT;
-            // Past front + weak inward body heading → 0.5s; strong closing →
-            // full 0.8s; not past front → not_past_front 0.6s.
+            // Past front: the weak-heading ceiling covers every closing speed
+            // at or below 0.15 m/s (weak inward or departing); a strong
+            // closing above 0.15 keeps the full 0.8s ceiling. Not past front:
+            // 0.6s.
             const double limit =
                 front_delta > 0.0
                     ? (closing > 0.15 ? 0.8 : 0.5)
@@ -928,8 +932,10 @@ void TestSideCollisionRearBumperGate() {
 }
 
 // Front still aft of the tractor rear, body gap 0.25 ≤ 0.30, with a side
-// collision. Faster and laterally away does not upgrade. Either half missing
-// keeps the 0.30 tighten. Past the tractor rear is unchanged.
+// collision. A front entirely aft of the tractor rear has no longitudinal
+// overlap with the ego body, so the ContourGap is undefined and no
+// side-squeeze evidence is produced at all (f0c21056). Past the tractor
+// rear keeps the D-IMM / Path E logic.
 void TestRearFastAwaySkipsBodyTighten() {
   auto config = MakeConfig();
   config.ego_geometry.ego_half_width_m = 1.3;
@@ -945,11 +951,14 @@ void TestRearFastAwaySkipsBodyTighten() {
     double vel_y_rel;
     RiskSeverity severity;
   };
-  // Ego speed is 5 m/s. vx 8 is faster by 3 m/s; vx 5 is not.
+  // Ego speed is 5 m/s. vx 8 is faster by 3 m/s; vx 5 is not. The first three
+  // fronts sit fully aft of the tractor rear (front_delta -0.1 minus the
+  // half length): no body overlap, no evidence (NONE). The past-front case
+  // keeps its IMMINENT.
   const Case cases[] = {
-      {"fast_away", -0.1, 8.0, 0.4, RiskSeverity::WARNING},
-      {"fast_parallel", -0.1, 8.0, 0.0, RiskSeverity::IMMINENT},
-      {"slow_away", -0.1, 5.0, 0.4, RiskSeverity::IMMINENT},
+      {"fast_away", -0.1, 8.0, 0.4, RiskSeverity::NONE},
+      {"fast_parallel", -0.1, 8.0, 0.0, RiskSeverity::NONE},
+      {"slow_away", -0.1, 5.0, 0.4, RiskSeverity::NONE},
       {"past_fast_away", 0.1, 8.0, 0.4, RiskSeverity::IMMINENT},
   };
   for (const auto& c : cases) {
@@ -976,7 +985,9 @@ void TestRearFastAwaySkipsBodyTighten() {
     ExpectTrue(RunTimes(&task, &frame, 3),
                std::string(c.name) + " rear fast-away execute");
     const auto* evidence = FindClassified(frame, RiskType::SIDE_SQUEEZE);
-    ExpectTrue(evidence != nullptr && evidence->severity == c.severity,
+    const RiskSeverity actual =
+        evidence == nullptr ? RiskSeverity::NONE : evidence->severity;
+    ExpectTrue(actual == c.severity,
                std::string(c.name) +
                    " rear fast-away follows speed and lateral depart");
   }
@@ -999,7 +1010,12 @@ void TestSideCollisionPastEgoFrontSkipsBehindImmRear() {
   obstacle.collision_info.has_collision = true;
   obstacle.collision_info.contact_region = CollisionContactRegion::LEFT;
   obstacle.collision_info.ttc_sec = 0.4;
+  // The cut-out resolver prefers history_speed_mps (default 0.0) over the
+  // vx/vy vector: publish the real 10 m/s so "ego faster by 2 m/s" does not
+  // misclassify this buffered side contact as a cut-out (which would demand
+  // the 0.30 ContourGap confirm, see TestCutoutBufferedColl*).
   obstacle.vx = 10.0;
+  obstacle.history_speed_mps = 10.0;
   AddProcessed(&frame, obstacle);
   ExpectTrue(RunTimes(&task, &frame, 3),
              "past ego front rear-gate skip execute");
@@ -1013,7 +1029,10 @@ void TestSideCollisionPastEgoFrontSkipsBehindImmRear() {
   Frame slow_frame = MakeFrame();
   auto slow = obstacle;
   slow.id = 5941;
-  slow.vx = 0.0;
+  // Slower than the ego but within the 2 m/s cut-out trigger, so this still
+  // exercises the plain past-front Path E rather than a cut-out demotion.
+  slow.vx = 3.5;
+  slow.history_speed_mps = 3.5;
   AddProcessed(&slow_frame, slow);
   ExpectTrue(RunTimes(&slow_task, &slow_frame, 3),
              "past ego front slower execute");

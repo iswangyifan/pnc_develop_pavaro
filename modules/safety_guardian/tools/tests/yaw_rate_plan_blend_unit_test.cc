@@ -554,7 +554,9 @@ void TestCurveUTemporalFilterLimitsStep() {
   ExpectTrue(u_down < 1.0 - 1.0e-6, "exit reduces curve_u");
   ExpectTrue(u_down >= 1.0 - 0.25 - 1.0e-9 && u_down <= 1.0 - 0.25 + 1.0e-9,
              "max_step_down allows 0.25 drop per frame");
-  ExpectTrue(u_down < u_high,
+  // Asymmetry is on the per-frame step, not the value: the capped rise is
+  // u_high (<= max_step_up), the drop is 1.0 - u_down (= max_step_down).
+  ExpectTrue((1.0 - u_down) > u_high,
              "exit step larger than enter step (asymmetric)");
 }
 

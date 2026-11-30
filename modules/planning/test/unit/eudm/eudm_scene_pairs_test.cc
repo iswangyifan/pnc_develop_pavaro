@@ -59,13 +59,17 @@ class EudmScenePairsTest : public ::testing::Test {
 
   static bool Run(BScene* scene, bool platoon, double speed,
                   const std::vector<std::pair<EudmLatAction, EudmLonAction>>& actions,
-                  const std::string& retarget_lane) {
+                  const std::string& retarget_lane, bool shift_leader_line = false) {
     E2Scene::PrimeSpeed(scene, speed);
     if (platoon) {
       E2Scene::UsePlatoon(scene);
     } else {
       E2Scene::UseLaneFollow(scene);
       LeadVehicle::Instance()->reset();
+    }
+    // Borrow premise (0f96e6ea): the leader line must fully bypass the target.
+    if (shift_leader_line) {
+      E2Scene::ShiftLeaderLine(scene, -4.0);
     }
     Inject(scene, actions);
     google::SetCommandLineOption("enable_eudm_gap_catchup_gate", "true");
@@ -104,7 +108,9 @@ bool HasBorrowStep(const EudmData& data) {
 }
 
 // Lead target lane "44" is the right neighbour, so borrow builds a path and
-// steps it. A second car sits further along that lane.
+// steps it. The leader line is shifted onto that corridor so it fully
+// bypasses the stopped car (borrow premise of 0f96e6ea). A second car sits
+// further along that lane.
 TEST_F(EudmScenePairsTest, RightBorrow_StepsAroundTheStoppedCar) {
   BScene scene;
   ASSERT_TRUE(E2Scene::Warm(&scene));
@@ -116,7 +122,7 @@ TEST_F(EudmScenePairsTest, RightBorrow_StepsAroundTheStoppedCar) {
                   {{EudmLatAction::LANE_KEEPING, EudmLonAction::MODERATE},
                    {EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::MODERATE},
                    {EudmLatAction::PLATOON_FOLLOWING, EudmLonAction::BORROW}},
-                  "44"));
+                  "44", true));
   EXPECT_TRUE(HasBorrowStep(*scene.frame()->eudm_data()));
 }
 

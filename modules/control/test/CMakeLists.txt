@@ -6,12 +6,14 @@ include(GoogleTest)
 set(CONTROL_TEST_ROOT ${CMAKE_CURRENT_LIST_DIR})
 set(PNC_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../..)
 
-find_library(CONTROL_GTEST_LIB NAMES gtestd gtest
-    PATHS $ENV{PROJECT_LOCAL_THRLIB}/$ENV{TARGET_DESTDIR}/apollo/lib NO_DEFAULT_PATH)
-find_library(CONTROL_GMOCK_LIB NAMES gmockd gmock
-    PATHS $ENV{PROJECT_LOCAL_THRLIB}/$ENV{TARGET_DESTDIR}/apollo/lib NO_DEFAULT_PATH)
-if(NOT CONTROL_GTEST_LIB OR NOT CONTROL_GMOCK_LIB)
-    message(FATAL_ERROR "control tests: gtest/gmock not found in thirdparty apollo/lib")
+# Pavaro 提供的 GoogleTest（CI 单测集成说明 步骤 3）：
+# configure_gtest_libraries 按构建类型在 thirdparty gtest/lib 与 apollo/lib
+# 中选择库文件，避免链接器选中镜像里的系统 gtest。control 的 main 由
+# support/test_main.cc 提供，不链接 gtest_main。
+configure_gtest_libraries(CONTROL_GTEST_LIB CONTROL_GTEST_MAIN_LIB)
+if(NOT CONTROL_GTEST_LIB)
+    message(FATAL_ERROR
+        "control tests: configure_gtest_libraries returned no gtest (ENABLE_GTEST off?)")
 endif()
 
 file(GLOB CONTROL_TEST_SUPPORT_SRCS CONFIGURE_DEPENDS
@@ -26,7 +28,6 @@ target_compile_definitions(control_test_support PUBLIC
     CONTROL_TEST_DATA_DIR="${CONTROL_TEST_ROOT}/data")
 target_link_libraries(control_test_support PUBLIC
     control_component
-    ${CONTROL_GMOCK_LIB}
     ${CONTROL_GTEST_LIB}
     z
     pthread)
