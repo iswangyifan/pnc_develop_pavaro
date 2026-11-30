@@ -199,10 +199,12 @@ file(GLOB MODULE_FILES
 )
 install(FILES ${MODULE_FILES} DESTINATION module/)
 
-# Unit tests (build.sh -U / test/control_ut.sh).
+# ── 单元测试支持 ──（CI 单测集成说明 步骤 1）
 # Layout:
 #   test/support/             shared fixtures and environment helpers
 #   test/unit/<area>/*_test.cc one control_<area>_test binary per area
-if(BUILD_TEST)
+# ENABLE_GTEST 由根 CMakeLists 依据 $ENV{UT_COMPILE}（CI -U）或
+# BUILD_TEST 别名开启；此守卫与根开关保持单一键位。
+if(ENABLE_GTEST)
     add_subdirectory(test)
 endif()

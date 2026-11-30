@@ -7,12 +7,14 @@ include(GoogleTest)
 set(PLANNING_TEST_ROOT ${CMAKE_CURRENT_LIST_DIR})
 set(PNC_ROOT ${CMAKE_CURRENT_LIST_DIR}/../../..)
 
-find_library(PLANNING_GTEST_LIB NAMES gtestd gtest
-    PATHS $ENV{PROJECT_LOCAL_THRLIB}/$ENV{TARGET_DESTDIR}/apollo/lib NO_DEFAULT_PATH)
-find_library(PLANNING_GMOCK_LIB NAMES gmockd gmock
-    PATHS $ENV{PROJECT_LOCAL_THRLIB}/$ENV{TARGET_DESTDIR}/apollo/lib NO_DEFAULT_PATH)
-if(NOT PLANNING_GTEST_LIB OR NOT PLANNING_GMOCK_LIB)
-    message(FATAL_ERROR "planning tests: gtest/gmock not found in thirdparty apollo/lib")
+# Pavaro 提供的 GoogleTest（CI 单测集成说明 步骤 3）：
+# configure_gtest_libraries 按构建类型在 thirdparty gtest/lib 与 apollo/lib
+# 中选择库文件，避免链接器选中镜像里的系统 gtest。planning 的 main 由
+# support/test_main.cc 提供，不链接 gtest_main。
+configure_gtest_libraries(PLANNING_GTEST_LIB PLANNING_GTEST_MAIN_LIB)
+if(NOT PLANNING_GTEST_LIB)
+    message(FATAL_ERROR
+        "planning tests: configure_gtest_libraries returned no gtest (ENABLE_GTEST off?)")
 endif()
 
 file(GLOB PLANNING_TEST_SUPPORT_SRCS CONFIGURE_DEPENDS ${PLANNING_TEST_ROOT}/support/*.cc)
@@ -26,7 +28,6 @@ target_compile_definitions(planning_test_support PUBLIC
     PLANNING_TEST_DATA_DIR="${PLANNING_TEST_ROOT}/data")
 target_link_libraries(planning_test_support PUBLIC
     planning_component
-    ${PLANNING_GMOCK_LIB}
     ${PLANNING_GTEST_LIB}
     z
     pthread)
