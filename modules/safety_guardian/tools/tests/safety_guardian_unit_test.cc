@@ -5747,7 +5747,8 @@ WorldModelHistoryTrajectory MakeLongEgoHistoryForTrailer() {
   double x = 0.0;
   for (int i = 0; i < n; ++i) {
     WorldModelHistoryPoint pt;
-    pt.timestamp = 10.0 + 0.2 * i;
+    // Ends at the resolver's now (10.0) so the history end is fresh.
+    pt.timestamp = 10.0 - 0.2 * (n - 1 - i);
     pt.x = x;
     pt.y = 0.0;
     pt.theta = 0.0;
@@ -5777,10 +5778,8 @@ void TestTrailerAngleSourceDetectionSkipsHistory() {
   ego.state.world_heading = 0.0;
 
   TrailerAngleStickyState sticky;
-  const auto history = MakeLongEgoHistoryForTrailer();
   const TrailerAngleResult angle =
-      ResolveTrailerAngle(input, ego, trailer, true, 10.0, 1.0, history,
-                          &sticky);
+      ResolveTrailerAngle(input, ego, trailer, true, 10.0, 1.0, &sticky);
   ExpectTrue(angle.source == "detection",
              "detection mode uses lidar theta");
   ExpectNear(angle.articulation_rad, 0.20, 1.0e-6,
@@ -5798,7 +5797,7 @@ void TestTrailerAngleSourceHistoryIgnoresDetection() {
   input.trailer_detection.received = true;
   input.trailer_detection.last_receive_time_sec = 10.0;
   input.trailer_detection_snapshot.set_valid(true);
-  // Distinct from history result so a wrong mode would latch 0.25.
+  // Distinct from kinematics decay so a wrong mode would stay latched at 0.25.
   input.trailer_detection_snapshot.set_theta(0.25);
 
   EgoModel ego;
@@ -5806,22 +5805,24 @@ void TestTrailerAngleSourceHistoryIgnoresDetection() {
   ego.state.valid = true;
   ego.state.loc_heading = 0.0;
   ego.state.world_heading = 0.0;
+  ego.state.speed_mps = 5.0;
 
-  // Seed sticky so history integrate starts from a non-zero articulation;
-  // straight history then keeps that seed → history source with ~seed angle.
   TrailerAngleStickyState sticky;
-  sticky.valid = true;
-  sticky.articulation_rad = -0.15;
-  sticky.timestamp_sec = 9.0;  // older than hold window
-
-  const auto history = MakeLongEgoHistoryForTrailer();
-  const TrailerAngleResult angle =
-      ResolveTrailerAngle(input, ego, trailer, true, 10.0, 1.0, history,
-                          &sticky);
+  // Frame 0 initializes from detection (0.25); subsequent straight motion
+  // propagates incrementally and ignores the constant 0.25 detection.
+  TrailerAngleResult angle;
+  for (int i = 0; i < 6; ++i) {
+    const double t = 10.0 + 0.2 * i;
+    input.trailer_detection.last_receive_time_sec = t;
+    ego.state.world_x = 1.0 * i;
+    angle = ResolveTrailerAngle(input, ego, trailer, true, t, 1.0, &sticky);
+  }
   ExpectTrue(angle.source == "history",
-             "history mode ignores lidar detection");
+             "history mode keeps incremental kinematics as primary source");
   ExpectTrue(std::abs(angle.articulation_rad - 0.25) > 1.0e-3,
-             "history mode must not adopt detection theta");
+             "history mode must not stay latched to detection theta");
+  ExpectTrue(angle.articulation_rad > 0.0 && angle.articulation_rad < 0.25,
+             "initial articulation decays along straight forward motion");
   ExpectTrue(angle.detection_valid,
              "detection still recorded for probe when unused");
 }

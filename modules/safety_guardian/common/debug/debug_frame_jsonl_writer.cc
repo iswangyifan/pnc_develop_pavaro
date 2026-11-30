@@ -2921,6 +2921,13 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   WriteNumber(probe.effective_total_length_m, &stream);
   stream << ",\"trailer_rear_m\":";
   WriteNumber(probe.trailer_rear_m, &stream);
+  stream << ",\"history_rejected\":"
+         << (probe.history_rejected ? "true" : "false")
+         << ",\"history_end_age_sec\":";
+  WriteNumber(probe.history_end_age_sec, &stream);
+  stream << ",\"history_end_gap_m\":";
+  WriteNumber(probe.history_end_gap_m, &stream);
+  stream << ",\"history_reset_count\":" << probe.history_reset_count;
   stream << "}";
 
   stream << ",\"task_trace\":";

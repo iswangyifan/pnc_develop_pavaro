@@ -16,6 +16,9 @@ namespace safety_guardian {
 namespace {
 
 constexpr int kMaxConsecutiveJumps = 5;
+constexpr int kMaxConsecutiveMoveBackRejects = 5;
+constexpr int kMaxConsecutiveTimeRollbacks = 5;
+constexpr double kMaxTimeRollbackSec = 1.0;
 constexpr double kMaxLatStepM = 1.5;
 constexpr double kStepFactor = 3.0;
 constexpr double kStepMarginM = 5.0;
@@ -25,7 +28,16 @@ constexpr double kStepMarginM = 5.0;
 void HistoryTrajectoryTracker::Clear() {
   points_.clear();
   jump_count_ = 0;
+  move_back_reject_count_ = 0;
+  time_rollback_count_ = 0;
   last_history_s_ = 0.0;
+}
+
+void HistoryTrajectoryTracker::RecoveryReset() {
+  if (!points_.empty()) {
+    ++recovery_reset_count_;
+  }
+  Clear();
 }
 
 void HistoryTrajectoryTracker::FillTrajectory(
@@ -36,6 +48,7 @@ void HistoryTrajectoryTracker::FillTrajectory(
   trajectory->id = id_;
   trajectory->points = points_;
   trajectory->valid = !points_.empty();
+  trajectory->recovery_reset_count = recovery_reset_count_;
 }
 
 bool HistoryTrajectoryTracker::IsMoveBack(
@@ -175,7 +188,8 @@ void HistoryTrajectoryTracker::Update(
     double timestamp_sec, double x, double y, double theta, double speed_mps,
     double accel_mps2, double ref_x, double ref_y, double ref_theta,
     double retain_length_m, double expected_speed_mps,
-    bool judge_first_segment_in_ref_frame, double min_point_spacing_m) {
+    bool judge_first_segment_in_ref_frame, double min_point_spacing_m,
+    const HistoryRecoveryOptions& recovery) {
   if (!geometry::IsFinite(timestamp_sec) || !geometry::IsFinite(x) ||
       !geometry::IsFinite(y) || !geometry::IsFinite(theta) ||
       !geometry::IsFinite(speed_mps) || !geometry::IsFinite(accel_mps2) ||
@@ -184,10 +198,31 @@ void HistoryTrajectoryTracker::Update(
     return;
   }
 
+  if (recovery.enabled && recovery.ego_reversing) {
+    RecoveryReset();
+    return;
+  }
+
   WorldModelHistoryPoint current;
   if (!points_.empty() && timestamp_sec <= points_.back().timestamp) {
-    TrimByRetainLength(ref_x, ref_y, retain_length_m);
-    return;
+    // Equal or slightly older samples are ignored. Sustained clock rollback
+    // beyond kMaxTimeRollbackSec resets the buffer after consecutive frames
+    // so a single out-of-order sample does not wipe healthy history.
+    if (recovery.enabled &&
+        points_.back().timestamp - timestamp_sec > kMaxTimeRollbackSec) {
+      if (++time_rollback_count_ >= kMaxConsecutiveTimeRollbacks) {
+        RecoveryReset();
+      } else {
+        TrimByRetainLength(ref_x, ref_y, retain_length_m);
+        return;
+      }
+    } else {
+      time_rollback_count_ = 0;
+      TrimByRetainLength(ref_x, ref_y, retain_length_m);
+      return;
+    }
+  } else {
+    time_rollback_count_ = 0;
   }
   current.timestamp = timestamp_sec;
   current.x = x;
@@ -208,7 +243,17 @@ void HistoryTrajectoryTracker::Update(
 
   if (IsMoveBack(x, y, ref_x, ref_y, ref_theta,
                  judge_first_segment_in_ref_frame)) {
-    return;
+    // Standing still legitimately rejects move-back samples. Only forward
+    // motion that keeps being rejected means the buffer end has detached.
+    if (!recovery.enabled || speed_mps <= recovery.moving_speed_mps) {
+      return;
+    }
+    if (++move_back_reject_count_ < kMaxConsecutiveMoveBackRejects) {
+      return;
+    }
+    RecoveryReset();
+  } else {
+    move_back_reject_count_ = 0;
   }
   if (HandlePositionJump(timestamp_sec, x, y, theta, speed_mps, accel_mps2,
                          expected_speed_mps)) {

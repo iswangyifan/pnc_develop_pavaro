@@ -18,6 +18,17 @@ namespace safety_guardian {
 // reject move-back / jumps, and trim by retain length relative to ego.
 // Lead pose / legality are resolved in WorldModelTask to match planning
 // set_current_localize + IsLeadVehicleLegal.
+// Self-history recovery. Disabled by default so lead history keeps its
+// original behaviour. Ego callers enable it to avoid a frozen buffer that
+// keeps returning an old end point while the vehicle moves.
+struct HistoryRecoveryOptions {
+  bool enabled = false;
+  // While reversing the forward integration is invalid: keep no history.
+  bool ego_reversing = false;
+  // Consecutive move-back rejections are only counted above this speed.
+  double moving_speed_mps = 0.5;
+};
+
 class HistoryTrajectoryTracker {
  public:
   void Clear();
@@ -27,10 +38,13 @@ class HistoryTrajectoryTracker {
               double ref_theta, double retain_length_m,
               double expected_speed_mps = 0.0,
               bool judge_first_segment_in_ref_frame = true,
-              double min_point_spacing_m = 0.2);
+              double min_point_spacing_m = 0.2,
+              const HistoryRecoveryOptions& recovery = HistoryRecoveryOptions());
 
   void set_id(int32_t id) { id_ = id; }
   int32_t id() const { return id_; }
+  // Cumulative count of recovery resets that actually dropped history.
+  uint32_t recovery_reset_count() const { return recovery_reset_count_; }
 
   const std::vector<WorldModelHistoryPoint>& points() const { return points_; }
 
@@ -47,9 +61,14 @@ class HistoryTrajectoryTracker {
   void TrimByRetainLength(double ref_x, double ref_y, double retain_length_m);
   void DedupNearZeroDs();
   void RenormalizeS();
+  // Clear() that also counts when history was actually dropped.
+  void RecoveryReset();
 
   int32_t id_ = 0;
   int jump_count_ = 0;
+  int move_back_reject_count_ = 0;
+  int time_rollback_count_ = 0;
+  uint32_t recovery_reset_count_ = 0;
   double last_history_s_ = 0.0;
   std::vector<WorldModelHistoryPoint> points_;
 };

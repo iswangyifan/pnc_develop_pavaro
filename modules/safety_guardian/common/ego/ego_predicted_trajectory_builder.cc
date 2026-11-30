@@ -1538,11 +1538,13 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
                                ego_model.Chassis().trailer_jointed &&
                                trailer_config.enabled;
   double trailer_heading = ego.loc_heading;
+  bool trailer_heading_ready = false;
   if (trailer_enabled) {
     double resolved_heading = 0.0;
     if (geom::ResolveInitialTrailerHeading(ego_model, ego.loc_heading,
                                            &resolved_heading)) {
       trailer_heading = resolved_heading;
+      trailer_heading_ready = true;
     }
   }
 
@@ -1623,7 +1625,7 @@ void BuildEgoPredictedTrajectoryFromVehicleMotion(
                               &sample);
     }
 
-    if (trailer_enabled) {
+    if (trailer_heading_ready) {
       const geom::Point2D hitch = geom::HitchFromTractorRearAxle(
           sample.x, sample.y, sample.theta, rear_axle_to_hitch);
       if (has_previous_hitch) {

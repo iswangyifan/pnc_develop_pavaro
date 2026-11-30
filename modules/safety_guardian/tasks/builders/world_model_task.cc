@@ -962,13 +962,17 @@ void WorldModelTask::UpdateEgoHistoryPath(Frame* frame,
   ego_history_tracker_.set_id(0);
   const double localization_time = frame->input_snapshot()
       .localization_snapshot.header().timestamp_sec();
+  HistoryRecoveryOptions recovery;
+  recovery.enabled = true;
+  recovery.ego_reversing = IsEgoReversing(ego_model);
   ego_history_tracker_.Update(
       IsMeasurementTimeValid(localization_time) ? localization_time :
           frame->timestamp_sec(),
       ego.world_x, ego.world_y, ego.world_heading,
       speed_mps, accel_mps2, ego.world_x, ego.world_y, ego.world_heading,
       retain_length_m, speed_mps,
-      /*judge_first_segment_in_ref_frame=*/false, min_point_spacing_m);
+      /*judge_first_segment_in_ref_frame=*/false, min_point_spacing_m,
+      recovery);
   ego_history_tracker_.FillTrajectory(&world_model->ego_history_path);
   world_model->has_ego_history_path = world_model->ego_history_path.HasPath();
 }
@@ -1179,21 +1183,20 @@ bool WorldModelTask::Execute(Frame* frame, GuardianOutput* output) {
   ego_model->has_trailer_geometry = true;
   ego_model->trailer_effective_total_length_m = length.effective_total_length_m;
 
-  // Use prior-frame ego history for hitch integrate (tracker not yet updated).
-  WorldModelHistoryTrajectory prior_history;
-  ego_history_tracker_.FillTrajectory(&prior_history);
-
   ego_model->has_trailer_heading = false;
   ego_model->has_trailer_articulation = false;
   ego_model->trailer_heading = 0.0;
   ego_model->trailer_articulation_rad = 0.0;
   const TrailerAngleResult angle = ResolveTrailerAngle(
       input_snapshot, *ego_model, ego_model->trailer_geometry, present.present,
-      frame->timestamp_sec(), config.topic_timeout_sec, prior_history,
+      frame->timestamp_sec(), config.topic_timeout_sec,
       &trailer_angle_sticky_);
   ego_model->trailer_angle_source = angle.source;
   ego_model->trailer_detection_valid = angle.detection_valid;
   ego_model->trailer_detection_angle_rad = angle.detection_angle_rad;
+  ego_model->trailer_history_rejected = angle.history_rejected;
+  ego_model->trailer_history_end_age_sec = angle.history_end_age_sec;
+  ego_model->trailer_history_end_gap_m = angle.history_end_gap_m;
   ego_model->has_trailer_articulation = angle.has_articulation;
   ego_model->trailer_articulation_rad = angle.articulation_rad;
   ego_model->has_trailer_heading = angle.has_heading;

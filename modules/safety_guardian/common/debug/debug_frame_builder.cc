@@ -1335,6 +1335,11 @@ void FillTrailerProbeDebug(const Frame& processing_frame,
   probe->angle_source = ego_model.trailer_angle_source;
   probe->effective_total_length_m = ego_model.trailer_effective_total_length_m;
   probe->trailer_rear_m = trailer_cfg.trailer_rear_offset_m;
+  probe->history_rejected = ego_model.trailer_history_rejected;
+  probe->history_end_age_sec = ego_model.trailer_history_end_age_sec;
+  probe->history_end_gap_m = ego_model.trailer_history_end_gap_m;
+  probe->history_reset_count =
+      processing_frame.world_model().ego_history_path.recovery_reset_count;
 }
 
 void FillLateralEscapeDebug(const Frame& frame,

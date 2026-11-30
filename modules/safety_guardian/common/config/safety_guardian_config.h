@@ -272,9 +272,9 @@ struct FreeSpaceConfig {
 };
 
 // Trailer articulation angle primary source.
-// auto: detection -> sticky -> history -> go_straight (legacy cascade)
-// detection: detection -> sticky -> go_straight (skip history)
-// history: history -> sticky -> go_straight (skip detection)
+// auto: detection -> sticky -> incremental kinematics -> none
+// detection: detection -> sticky -> none (skip kinematics)
+// history: incremental kinematics -> detection_fallback -> none
 enum class TrailerAngleSourceMode : uint8_t {
   kAuto = 0,
   kDetection = 1,

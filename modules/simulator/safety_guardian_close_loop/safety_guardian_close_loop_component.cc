@@ -569,9 +569,13 @@ class SafetyDynamicModelComponent
     UpdateGearStateLocked();
     UpdateAccelerationCommandLocked();
     constexpr double kStandstillBrakeLockSpeedMps = 0.3;
-    const bool locked = gear_state_ == chassis_msgs::msg::ChassisInfo::GEAR_P ||
-        parking_brake_command_ == 1 ||
-        (standstill_brake_command_ && speed_ <= kStandstillBrakeLockSpeedMps);
+    // Control may request EPB (parking_brake == 1) as auxiliary braking while
+    // moving; only lock the vehicle at low speed instead of zeroing speed in
+    // one step.
+    const bool locked =
+        gear_state_ == chassis_msgs::msg::ChassisInfo::GEAR_P ||
+        ((parking_brake_command_ == 1 || standstill_brake_command_) &&
+         speed_ <= kStandstillBrakeLockSpeedMps);
     const auto response = UpdateLongitudinalActuator(
         acceleration_, acceleration_cmd_, dt, longitudinal_tau_sec_);
     acceleration_ = locked ? 0.0 : response.acceleration_mps2;

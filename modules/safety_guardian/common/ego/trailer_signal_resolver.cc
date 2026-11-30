@@ -24,6 +24,14 @@ constexpr double kMaxRateDegps = 50.0;
 constexpr double kMinTrailerSpanM = 2.0;
 constexpr double kMinTrailerRearM = 0.5;
 constexpr double kMaxTrailerRearM = 15.0;
+// Incremental trailer kinematics guards.
+constexpr double kKinematicsMaxGapSec = 1.0;
+constexpr double kKinematicsMaxRollbackSec = 1.0;
+constexpr double kKinematicsMinStepM = 0.02;
+constexpr double kKinematicsJumpStepFactor = 3.0;
+constexpr double kKinematicsJumpMarginM = 5.0;
+// Detection seed is only trusted for plausible articulation.
+constexpr double kMaxSeedArticulationDeg = 60.0;
 constexpr uint32_t kHmiTowingPresent = 1U;
 
 bool IsFresh(const TopicState& topic, double now_sec, double timeout_sec) {
@@ -66,54 +74,151 @@ double RateLimitArticulation(double previous_rad, double candidate_rad,
                                   std::copysign(max_step, delta));
 }
 
-bool HistoryHitchArticulation(const WorldModelHistoryTrajectory& history,
-                              const EgoModel& ego_model,
-                              const TrailerCollisionConfig& trailer_geometry,
-                              double sticky_art_rad, bool sticky_valid,
-                              double* articulation_rad,
-                              double* trailer_heading) {
-  if (articulation_rad == nullptr || trailer_heading == nullptr) {
+// Step dt and hitch displacement of the incremental kinematics tracker.
+struct KinematicsStepMeasure {
+  double dt_sec = std::numeric_limits<double>::quiet_NaN();
+  double step_m = std::numeric_limits<double>::quiet_NaN();
+};
+
+void ResetKinematics(TrailerKinematicsState* state) {
+  if (state == nullptr) {
+    return;
+  }
+  if (state->initialized || state->tracking) {
+    ++state->reset_count;
+  }
+  state->initialized = false;
+  state->tracking = false;
+  state->last_timestamp_sec = 0.0;
+  state->last_hitch_x = 0.0;
+  state->last_hitch_y = 0.0;
+  state->trailer_heading = 0.0;
+  state->converge_dist_m = 0.0;
+}
+
+// Advances trailer heading incrementally from the previous hitch pose to the
+// current hitch pose. Decoupled from ego_history_tracker_:
+// - Reversing, timeout/rollback, or a localization jump resets the tracker.
+// - Cold start with a plausible same-frame lidar detection initializes
+//   immediately on frame 1 (no time-mismatch and no 2L blind spot).
+// - Cold start without detection accumulates forward motion silently and
+//   becomes valid once forward distance >= 2L (unknown initial angle decayed);
+//   before convergence it returns false so downstream treats ego as no-trailer.
+bool StepTrailerKinematics(const EgoModel& ego_model,
+                           const TrailerCollisionConfig& trailer_geometry,
+                           bool has_seed, double seed_art_rad, double now_sec,
+                           TrailerKinematicsState* state,
+                           KinematicsStepMeasure* step_measure,
+                           double* articulation_rad, double* trailer_heading) {
+  if (state == nullptr || articulation_rad == nullptr ||
+      trailer_heading == nullptr) {
     return false;
   }
-  if (!history.HasPath() || history.points.size() < 2U) {
+  if (!ego_model.HasState()) {
+    ResetKinematics(state);
+    return false;
+  }
+  const auto& ego = ego_model.State();
+  if (!geometry::IsFinite(ego.world_x) || !geometry::IsFinite(ego.world_y) ||
+      !geometry::IsFinite(ego.world_heading) || !geometry::IsFinite(now_sec)) {
+    ResetKinematics(state);
     return false;
   }
   const double L = trailer_geometry.hitch_to_trailer_axle_m;
   const double hitch_m = trailer_geometry.tractor_rear_axle_to_hitch_m;
   if (!(L > geometry::kEpsilon)) {
+    ResetKinematics(state);
     return false;
   }
-  const double path_length =
-      history.points.back().s - history.points.front().s;
-  if (path_length < 2.0 * L) {
+  if (IsEgoReversing(ego_model)) {
+    ResetKinematics(state);
     return false;
   }
 
-  double heading = history.points.front().theta;
-  if (sticky_valid) {
-    heading = geometry::NormalizeAngle(history.points.front().theta +
-                                       sticky_art_rad);
-  }
-  geometry::Point2D prev_hitch = geometry::HitchFromTractorRearAxle(
-      history.points.front().x, history.points.front().y,
-      history.points.front().theta, hitch_m);
-  for (std::size_t i = 1; i < history.points.size(); ++i) {
-    const auto& pt = history.points[i];
-    const geometry::Point2D hitch = geometry::HitchFromTractorRearAxle(
-        pt.x, pt.y, pt.theta, hitch_m);
-    geometry::IntegrateTrailerHeading(prev_hitch, hitch, L, &heading);
-    prev_hitch = hitch;
+  const geometry::Point2D curr_hitch = geometry::HitchFromTractorRearAxle(
+      ego.world_x, ego.world_y, ego.world_heading, hitch_m);
+
+  if (state->initialized || state->tracking) {
+    const double dt = now_sec - state->last_timestamp_sec;
+    const double dx = curr_hitch.x - state->last_hitch_x;
+    const double dy = curr_hitch.y - state->last_hitch_y;
+    const double step_dist = std::hypot(dx, dy);
+    if (step_measure != nullptr) {
+      step_measure->dt_sec = std::fabs(dt);
+      step_measure->step_m = step_dist;
+    }
+    const double speed_mps = std::max(0.0, ego_model.SpeedMpsOr(ego.speed_mps));
+    const double max_step =
+        std::max(speed_mps * std::max(dt, 0.0) * kKinematicsJumpStepFactor +
+                     kKinematicsJumpMarginM,
+                 kKinematicsJumpMarginM);
+    if (dt > kKinematicsMaxGapSec || dt < -kKinematicsMaxRollbackSec ||
+        step_dist > max_step) {
+      ResetKinematics(state);
+    }
   }
 
-  if (!ego_model.HasState() ||
-      !geometry::IsFinite(ego_model.State().world_heading)) {
-    return false;
+  if (!state->initialized) {
+    if (has_seed) {
+      state->trailer_heading =
+          geometry::NormalizeAngle(ego.world_heading + seed_art_rad);
+      state->last_hitch_x = curr_hitch.x;
+      state->last_hitch_y = curr_hitch.y;
+      state->last_timestamp_sec = now_sec;
+      state->converge_dist_m = 0.0;
+      state->initialized = true;
+      state->tracking = true;
+    } else if (!state->tracking) {
+      state->trailer_heading = ego.world_heading;
+      state->last_hitch_x = curr_hitch.x;
+      state->last_hitch_y = curr_hitch.y;
+      state->last_timestamp_sec = now_sec;
+      state->converge_dist_m = 0.0;
+      state->tracking = true;
+      return false;
+    } else {
+      const double dx = curr_hitch.x - state->last_hitch_x;
+      const double dy = curr_hitch.y - state->last_hitch_y;
+      const double step_dist = std::hypot(dx, dy);
+      const double lon_move = dx * std::cos(ego.world_heading) +
+                              dy * std::sin(ego.world_heading);
+      if (step_dist > kKinematicsMinStepM && lon_move > 0.0) {
+        geometry::IntegrateTrailerHeading(
+            {state->last_hitch_x, state->last_hitch_y}, curr_hitch, L,
+            &state->trailer_heading);
+        state->last_hitch_x = curr_hitch.x;
+        state->last_hitch_y = curr_hitch.y;
+        state->converge_dist_m += step_dist;
+        if (state->converge_dist_m >= 2.0 * L) {
+          state->initialized = true;
+        }
+      }
+      state->last_timestamp_sec = now_sec;
+      if (!state->initialized) {
+        return false;
+      }
+    }
+  } else {
+    const double dx = curr_hitch.x - state->last_hitch_x;
+    const double dy = curr_hitch.y - state->last_hitch_y;
+    const double step_dist = std::hypot(dx, dy);
+    const double lon_move = dx * std::cos(ego.world_heading) +
+                            dy * std::sin(ego.world_heading);
+    if (step_dist > kKinematicsMinStepM && lon_move > 0.0) {
+      geometry::IntegrateTrailerHeading(
+          {state->last_hitch_x, state->last_hitch_y}, curr_hitch, L,
+          &state->trailer_heading);
+      state->last_hitch_x = curr_hitch.x;
+      state->last_hitch_y = curr_hitch.y;
+    }
+    state->last_timestamp_sec = now_sec;
   }
-  *trailer_heading = heading;
-  // History is in world/localize frame (world_x/y/heading). Articulation is
-  // body-frame: trailer_heading - tractor world heading.
-  *articulation_rad = geometry::NormalizeAngle(
-      heading - ego_model.State().world_heading);
+
+  *trailer_heading = state->trailer_heading;
+  // Kinematics runs in world/localize frame. Articulation is body-frame:
+  // trailer_heading - tractor world heading.
+  *articulation_rad =
+      geometry::NormalizeAngle(state->trailer_heading - ego.world_heading);
   return geometry::IsFinite(*articulation_rad);
 }
 
@@ -187,7 +292,6 @@ TrailerAngleResult ResolveTrailerAngle(
     const InputSnapshot& input, const EgoModel& ego_model,
     const TrailerCollisionConfig& trailer_geometry, bool trailer_present,
     double now_sec, double topic_timeout_sec,
-    const WorldModelHistoryTrajectory& ego_history,
     TrailerAngleStickyState* sticky) {
   TrailerAngleResult result;
   if (!trailer_present || sticky == nullptr) {
@@ -261,40 +365,54 @@ TrailerAngleResult ResolveTrailerAngle(
     return true;
   };
 
+  // Lidar seed for kinematics cold-start: same frame, plausible range only.
+  const bool seed_ok =
+      result.detection_valid &&
+      std::fabs(geometry::NormalizeAngle(result.detection_angle_rad)) <=
+          kMaxSeedArticulationDeg * kDegToRad;
+
   auto try_history = [&]() -> bool {
     if (!allow_history) {
       return false;
     }
     double hist_art = 0.0;
     double hist_heading = 0.0;
-    if (!HistoryHitchArticulation(ego_history, ego_model, trailer_geometry,
-                                  sticky->articulation_rad, sticky->valid,
-                                  &hist_art, &hist_heading)) {
+    KinematicsStepMeasure measure;
+    const bool ok = StepTrailerKinematics(
+        ego_model, trailer_geometry, seed_ok, result.detection_angle_rad,
+        now_sec, &sticky->kinematics, &measure, &hist_art, &hist_heading);
+    result.history_end_age_sec = measure.dt_sec;
+    result.history_end_gap_m = measure.step_m;
+    if (!ok) {
+      // An unusable kinematics step must not leak an old articulation back
+      // through sticky on a later frame.
+      result.history_rejected = true;
+      sticky->valid = false;
       return false;
     }
     apply_articulation(hist_art, "history", true);
     return true;
   };
 
-  // history mode prefers path integrate; detection/auto prefer lidar theta.
+  auto try_detection_fallback = [&]() -> bool {
+    if (!result.detection_valid) {
+      return false;
+    }
+    apply_articulation(detection.theta(), "detection_fallback", true);
+    return true;
+  };
+
+  // history mode: incremental kinematics first, lidar only as fallback; when
+  // neither is available, return "none" so downstream treats ego as no-trailer.
+  // detection/auto prefer lidar theta, then sticky, then kinematics (auto).
   if (mode == TrailerAngleSourceMode::kHistory) {
-    if (try_history() || try_sticky()) {
+    if (try_history() || try_detection_fallback()) {
       return result;
     }
   } else {
     if (try_detection() || try_sticky() || try_history()) {
       return result;
     }
-  }
-
-  if (ego_model.HasState() &&
-      geometry::IsFinite(ego_model.State().loc_heading)) {
-    result.has_heading = true;
-    result.trailer_heading =
-        geometry::NormalizeAngle(ego_model.State().loc_heading);
-    result.source = "go_straight";
-    // Keep sticky for short recovery but do not invent articulation.
-    return result;
   }
 
   result.source = "none";
