@@ -203,6 +203,25 @@ class E2Scene {
     }
     return false;
   }
+
+  // Laterally offset the leader reference line ("9999") in place. Call after
+  // the last Build() (PrimeSpeed/UsePlatoon rebuild and would wipe it). Used
+  // to satisfy the borrow premise of 0f96e6ea: the leader line must fully
+  // bypass the borrow target, so tests shift it onto the neighbour corridor
+  // while the target stays in the ego lane. Positive lateral is left.
+  static void ShiftLeaderLine(BScene* scene, double lateral) {
+    auto info = scene->Line("9999");
+    if (info == nullptr) {
+      return;
+    }
+    auto pts = BScene::MutableLine(info)->reference_points();
+    for (auto& pt : pts) {
+      const double theta = pt.theta();
+      pt.set_x(pt.x() - lateral * std::sin(theta));
+      pt.set_y(pt.y() + lateral * std::cos(theta));
+    }
+    BScene::MutableLine(info)->set_path_points(pts);
+  }
 };
 
 }  // namespace test

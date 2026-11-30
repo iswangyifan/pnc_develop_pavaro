@@ -48,6 +48,10 @@ TEST_F(MctoCaseFixture, TrajectoryEvaluator_CollisionOrOffLane_CostsMore) {
   scene_.Add(beside_behind);
   ASSERT_TRUE(scene_.Build());
   ego = scene_.EgoLane();
+  ASSERT_NE(ego, nullptr);
+  // The rebuild above freed the ReferenceLineInfo captured before it; the
+  // old line reference is dangling, so re-take it before later use.
+  const auto& rebuilt_line = ego->reference_line();
 
   const auto keep = scene_.Seed(speed);
   const double off = lane_left + lane_right;
@@ -146,9 +150,9 @@ TEST_F(MctoCaseFixture, TrajectoryEvaluator_CollisionOrOffLane_CostsMore) {
   EXPECT_TRUE(std::isfinite(invalid[5].cost));
 
   const auto lateral =
-      TrajectoryEvaluator::LateralProfile(line, keep);
+      TrajectoryEvaluator::LateralProfile(rebuilt_line, keep);
   EXPECT_EQ(lateral.size(), keep.size());
-  EXPECT_TRUE(TrajectoryEvaluator::LateralProfile(line, {}).empty());
+  EXPECT_TRUE(TrajectoryEvaluator::LateralProfile(rebuilt_line, {}).empty());
 }
 
 }  // namespace test

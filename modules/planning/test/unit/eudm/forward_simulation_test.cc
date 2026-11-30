@@ -288,6 +288,10 @@ TEST_F(ForwardSimulationTest, SlowEgo_BorrowAndGapVehiclesStayClear) {
   E2Scene::UsePlatoon(&scene);
   google::SetCommandLineOption("enable_platoon_collision_virtual_obstacle", "true");
   FLAGS_enable_eudm_debug_print = true;
+  // Borrow premise (0f96e6ea): the leader reference line must fully bypass
+  // the stopped car, so shift the leader line onto the right neighbour
+  // corridor while the target stays in the ego lane.
+  E2Scene::ShiftLeaderLine(&scene, -4.0);
 
   auto* data = scene.frame()->mutable_eudm_data();
   data->clear_action_sequences();
@@ -553,6 +557,8 @@ TEST_F(ForwardSimulationTest, DetermineBorrowSide_Mod1ReturnsLeadTargetLane) {
   E2Scene::AddAhead(&scene, 850, 20.0, 0.0, 0.0);
   E2Scene::PrimeSpeed(&scene, 0.5);
   E2Scene::UsePlatoon(&scene);
+  // Borrow premise (0f96e6ea): the leader line must fully bypass the target.
+  E2Scene::ShiftLeaderLine(&scene, -4.0);
   auto* data = scene.frame()->mutable_eudm_data();
   data->clear_action_sequences();
   data->clear_key_scenarios();
@@ -601,6 +607,8 @@ TEST_F(ForwardSimulationTest, BorrowSideObstacleOutsideThreshold_AllowsBorrow) {
   E2Scene::AddAgent(&scene, 852, 10.0, 5.0, 0.0, 0.0, pnc::PerceptionObstacle::ST_CAR, 4.5, 2.0);
   E2Scene::PrimeSpeed(&scene, 0.5);
   E2Scene::UsePlatoon(&scene);
+  // Borrow premise (0f96e6ea): the leader line must fully bypass the target.
+  E2Scene::ShiftLeaderLine(&scene, -4.0);
   auto* data = scene.frame()->mutable_eudm_data();
   data->clear_action_sequences();
   data->clear_key_scenarios();
@@ -646,6 +654,8 @@ TEST_F(ForwardSimulationTest, BorrowTargetJustBelowSpeedThreshold_AllowsBorrow) 
   E2Scene::AddAhead(&scene, 853, 20.0, 0.0, 0.9);
   E2Scene::PrimeSpeed(&scene, 0.5);
   E2Scene::UsePlatoon(&scene);
+  // Borrow premise (0f96e6ea): the leader line must fully bypass the target.
+  E2Scene::ShiftLeaderLine(&scene, -4.0);
   auto* data = scene.frame()->mutable_eudm_data();
   data->clear_action_sequences();
   data->clear_key_scenarios();
@@ -690,6 +700,9 @@ TEST_F(ForwardSimulationTest, BorrowEgoSpeedAtThreshold_AllowsBorrow) {
   E2Scene::AddAhead(&scene, 854, 20.0, 0.0, 0.0);
   E2Scene::PrimeSpeed(&scene, 1.0);  // Exactly at threshold
   E2Scene::UsePlatoon(&scene);
+  // Borrow premise (0f96e6ea): the leader reference line must fully bypass
+  // the target, so shift the leader line onto the right neighbour corridor.
+  E2Scene::ShiftLeaderLine(&scene, -4.0);
   auto* data = scene.frame()->mutable_eudm_data();
   data->clear_action_sequences();
   data->clear_key_scenarios();

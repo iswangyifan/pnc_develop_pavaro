@@ -2466,10 +2466,12 @@ Frame RunScenarioFrame(PlanningMonitorTask* task, int index,
 
 void TestRoadDepartureTollScenarioHoldCoversPostExit() {
   SafetyGuardianConfig config = MakePlanningMonitorConfig();
-  config.planning_monitor.road_departure_toll_buffer_m = 1.0;
+  // 5 m/s over a 0.1 s cycle is 0.5 m per frame: 1.2 m covers the first two
+  // post-exit frames (1.0 m nominal plus a floating-point margin, since the
+  // travelled distance lands just above the nominal value) while the third
+  // frame at 1.5 m leaves the plaza for good.
+  config.planning_monitor.road_departure_toll_buffer_m = 1.2;
   PlanningMonitorTask task(MakeInjector(config));
-  // 5 m/s over a 0.1 s cycle is 0.5 m per frame, so the buffer covers the first
-  // two post-exit frames and the third leaves the plaza for good.
   for (int index = 1; index <= 4; ++index) {
     const Frame frame = RunScenarioFrame(
         &task, index, {kPlanningScenarioTollGate, 0.0});
