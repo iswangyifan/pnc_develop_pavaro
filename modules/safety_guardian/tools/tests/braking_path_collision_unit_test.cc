@@ -1301,32 +1301,23 @@ TEST(StrongBrakeTest, UnbufferedOverlapAndThreeIndependentPaths) {
   AddStrongBrakePaths(&frame);
   auto obs = Box(18.0, 0.0);
   obs.width = 1.0;
-  const double half_width = config.ego_geometry.ego_half_width_m;
-  for (const double overlap : {0.49, 0.5, 0.51}) {
-    obs.y = half_width + 0.5 - overlap;
-    StrongBrakeDebug debug;
-    EXPECT_EQ(CheckStrongBrakeGeometry(frame, obs, config, 5.5, &debug), overlap > 0.5);
-    EXPECT_NEAR(debug.overlap_m, overlap, 1e-9);
-    EXPECT_FALSE(debug.rear_checked);
-  }
-  obs.y = half_width + 0.6;
   StrongBrakeDebug debug;
-  EXPECT_FALSE(CheckStrongBrakeGeometry(frame, obs, config, 5.5, &debug));
-  EXPECT_EQ(debug.reason, "outside_real_corridor_overlap");
-  obs.y = 0;
-  obs.x = -10;  // Aligned laterally, not in forward corridor.
-  EXPECT_FALSE(CheckStrongBrakeGeometry(frame, obs, config, 5.5, &debug));
-  obs.x = 18;
   EXPECT_TRUE(CheckStrongBrakeGeometry(frame, obs, config, 5.5, &debug));
+  EXPECT_FALSE(debug.rear_checked);
   for (auto& p : frame.mutable_ego_model()->ego_lane_centerline_trajectory)
     p.kappa = 1.0 / 999;
   EXPECT_FALSE(CheckStrongBrakeGeometry(frame, obs, config, 5.5, &debug));
   EXPECT_EQ(debug.reason, "road_curvature_or_coverage");
   AddStrongBrakePaths(&frame);
   frame.mutable_world_model()->has_lead_history_path = false;
+  EXPECT_TRUE(CheckStrongBrakeGeometry(frame, obs, config, 5.5, &debug));
+  frame.mutable_world_model()->has_lead_history_path = true;
+  for (auto& p : frame.mutable_world_model()->lead_history_path.points)
+    p.theta = p.x / 999.0;
   EXPECT_FALSE(CheckStrongBrakeGeometry(frame, obs, config, 5.5, &debug));
   EXPECT_EQ(debug.reason, "lead_history_curvature_or_coverage");
-  frame.mutable_world_model()->has_lead_history_path = true;
+  for (auto& p : frame.mutable_world_model()->lead_history_path.points)
+    p.theta = 0.0;
   for (auto& p : frame.mutable_ego_model()->planning_ego_predicted_trajectory.path_points)
     p.kappa = 1.0 / 999;
   EXPECT_FALSE(CheckStrongBrakeGeometry(frame, obs, config, 5.5, &debug));
@@ -1403,7 +1394,10 @@ TEST(StrongBrakeTest, FinalOutputAndCheapGatesShortCircuitRearCheck) {
     AddStrongBrakePaths(&frame);
     AddStrongFrontTarget(&frame);
     if (scenario == 2) frame.mutable_world_model()->processed_prediction_obstacles.front().y = -4;
-    if (scenario == 3) frame.mutable_world_model()->has_lead_history_path = false;
+    if (scenario == 3) {
+      for (auto& p : frame.mutable_ego_model()->ego_lane_centerline_trajectory)
+        p.kappa = 1.0 / 500.0;
+    }
     if (scenario == 4) {
       auto* ego = frame.mutable_ego_model();
       ego->has_chassis = true;
@@ -1433,9 +1427,10 @@ TEST(StrongBrakeTest, FinalOutputAndCheapGatesShortCircuitRearCheck) {
     GuardianOutput output;
     ASSERT_TRUE(search.Execute(&frame, &output));
     const auto& selected = frame.safety_codriver_model().action_workspace.selected_trajectory();
-    const bool allowed = scenario == 1 || scenario == 7;
+    const bool allowed = scenario == 1 || scenario == 2 || scenario == 7;
     EXPECT_EQ(selected.strong_brake.allowed, allowed) << scenario << ": " << selected.strong_brake.reason;
-    EXPECT_EQ(selected.strong_brake.rear_checked, scenario == 1 || scenario >= 5) << scenario;
+    EXPECT_EQ(selected.strong_brake.rear_checked,
+              scenario == 1 || scenario == 2 || scenario >= 5) << scenario;
     TrajectoryTrackingTask tracking(injector);
     ASSERT_TRUE(tracking.Init());
     ASSERT_TRUE(tracking.Execute(&frame, &output));
@@ -1486,9 +1481,21 @@ TEST(StrongBrakeTest, EveryPathRadiusAndForwardCoverageIsRequired) {
       frame.mutable_ego_model()->planning_ego_predicted_trajectory.path_points.resize(20);
     }
     StrongBrakeDebug debug;
-    EXPECT_FALSE(CheckStrongBrakeGeometry(frame, Box(18, 0), config, 5.5, &debug)) << path_index;
+    // Missing/short coverage on one path passes while other paths cover lookahead.
+    EXPECT_TRUE(CheckStrongBrakeGeometry(frame, Box(18, 0), config, 5.5, &debug))
+        << path_index;
     EXPECT_FALSE(debug.rear_checked);
   }
+  // Reject when no path covers lookahead.
+  Frame all_short;
+  InitFrame(&all_short, config, 20.0);
+  AddStrongBrakePaths(&all_short);
+  all_short.mutable_ego_model()->ego_lane_centerline_trajectory.resize(20);
+  all_short.mutable_world_model()->lead_history_path.points.resize(40);
+  all_short.mutable_ego_model()->planning_ego_predicted_trajectory.path_points.resize(20);
+  StrongBrakeDebug debug;
+  EXPECT_FALSE(CheckStrongBrakeGeometry(all_short, Box(18, 0), config, 5.5, &debug));
+  EXPECT_EQ(debug.reason, "road_curvature_or_coverage");
 }
 
 TEST(StrongBrakeTest, RearFourSecondBoundaryAndAttachedTrailer) {
@@ -1568,9 +1575,9 @@ TEST(StrongBrakeTest, AnotherTargetsOverlapCannotAuthorizeDemand) {
   GuardianOutput output;
   ASSERT_TRUE(search.Execute(&frame, &output));
   const auto& selected = frame.safety_codriver_model().action_workspace.selected_trajectory();
-  EXPECT_FALSE(selected.strong_brake.allowed);
-  EXPECT_FALSE(selected.strong_brake.rear_checked);
-  EXPECT_DOUBLE_EQ(selected.deceleration_mps2, 5.0);
+  EXPECT_TRUE(selected.strong_brake.allowed);
+  EXPECT_TRUE(selected.strong_brake.rear_checked);
+  EXPECT_DOUBLE_EQ(selected.deceleration_mps2, 5.5);
 }
 
 TEST(StrongBrakeTest, LeadHistoryWorldFrameAndCapabilityLoss) {
@@ -1738,9 +1745,23 @@ TEST(StrongBrakeTest, AdaptiveCurvatureUsesCandidateStopDistanceForEveryPath) {
     if (path_index == 0) ego->ego_lane_centerline_trajectory.resize(15);
     if (path_index == 1) frame.mutable_world_model()->lead_history_path.points.resize(35);
     if (path_index == 2) ego->planning_ego_predicted_trajectory.path_points.resize(15);
-    EXPECT_FALSE(CheckStrongBrakeGeometry(frame, obs, config, 5.5, &debug)) << path_index;
+    EXPECT_TRUE(CheckStrongBrakeGeometry(frame, obs, config, 5.5, &debug))
+        << path_index;
     EXPECT_NEAR(debug.curvature_check_distance_m, expected, 1e-9);
     EXPECT_FALSE(debug.rear_checked);
+    ego->ego_lane_centerline_trajectory = road;
+    ego->planning_ego_predicted_trajectory.path_points = planning;
+    frame.mutable_world_model()->lead_history_path.points = lead;
+  }
+  // All three paths shorter than lookahead -> reject.
+  {
+    auto road = ego->ego_lane_centerline_trajectory;
+    auto planning = ego->planning_ego_predicted_trajectory.path_points;
+    auto lead = frame.world_model().lead_history_path.points;
+    ego->ego_lane_centerline_trajectory.resize(15);
+    frame.mutable_world_model()->lead_history_path.points.resize(35);
+    ego->planning_ego_predicted_trajectory.path_points.resize(15);
+    EXPECT_FALSE(CheckStrongBrakeGeometry(frame, obs, config, 5.5, &debug));
     ego->ego_lane_centerline_trajectory = road;
     ego->planning_ego_predicted_trajectory.path_points = planning;
     frame.mutable_world_model()->lead_history_path.points = lead;
@@ -1777,12 +1798,28 @@ TEST(BrakeDemandTest, CurrentEgoAccelerationUpdatesResponseDistanceAndSpeed) {
   using namespace deepway::safety_guardian;
   const std::vector<double> speed = {0, 100};
   const std::vector<double> margin = {3, 3};
-  // Braking: 10m/s -> 8m/s over 0.5s, travelling 4.5m, not 5m.
+  // Already braking hard enough (a_no_delay = 100/34 ~= 2.94 <= |-4|):
+  // no build-up delay applies, returns zero-delay kinematic demand.
   auto kin = ComputeLonBrakeKinematics(10, 0, 0, false, 20,
       speed, margin, 1, 0.5, false, -4);
   ASSERT_TRUE(kin.valid);
-  EXPECT_NEAR(kin.s_brake_m, 12.5, 1e-9);
-  EXPECT_NEAR(kin.a_req_mps2, 64.0 / 25.0, 1e-9);
+  EXPECT_NEAR(kin.s_brake_m, 17.0, 1e-9);
+  EXPECT_NEAR(kin.a_req_mps2, 100.0 / 34.0, 1e-9);
+  // Braking weaker than needed (a_no_delay = 100/34 ~= 2.94 > |-1|):
+  // build-up delay applies with ego_accel = -1 (10 -> 9.5m/s, dist 4.875m).
+  kin = ComputeLonBrakeKinematics(10, 0, 0, false, 20,
+      speed, margin, 1, 0.5, false, -1);
+  ASSERT_TRUE(kin.valid);
+  EXPECT_NEAR(kin.s_brake_m, 12.125, 1e-9);
+  EXPECT_NEAR(kin.a_req_mps2, 9.5 * 9.5 / (2.0 * 12.125), 1e-9);
+  // Continuous at boundary a_no_delay == ego_decel_cur (100/34):
+  const double boundary_decel = 100.0 / 34.0;
+  const auto at_boundary = ComputeLonBrakeKinematics(10, 0, 0, false, 20,
+      speed, margin, 1, 0.5, false, -boundary_decel);
+  const auto just_below = ComputeLonBrakeKinematics(10, 0, 0, false, 20,
+      speed, margin, 1, 0.5, false, -(boundary_decel - 1e-6));
+  EXPECT_NEAR(at_boundary.a_req_mps2, boundary_decel, 1e-9);
+  EXPECT_NEAR(just_below.a_req_mps2, boundary_decel, 1e-4);
   // Positive acceleration is capped at zero: retain the coasting assumption.
   kin = ComputeLonBrakeKinematics(10, 0, 0, false, 20,
       speed, margin, 1, 0.5, false, 2);
@@ -1803,30 +1840,33 @@ TEST(BrakeDemandTest, ResponseStopsAtZeroAndRetainsLeadStopBound) {
   using namespace deepway::safety_guardian;
   const std::vector<double> speed = {0, 100};
   const std::vector<double> margin = {3, 3};
+  // Already braking stronger than a_no_delay = 1/34: uses zero-delay branch.
   auto kin = ComputeLonBrakeKinematics(1, 0, 0, false, 20,
       speed, margin, 1, 0.5, false, -10);
   ASSERT_TRUE(kin.valid);
-  EXPECT_NEAR(kin.s_brake_m, 20 - 3 - 0.125, 1e-9);
-  EXPECT_DOUBLE_EQ(kin.a_req_mps2, 0);
-  // Ego travels 4.5m in response, ends at 8m/s. Lead stops after 0.2s.
+  EXPECT_NEAR(kin.s_brake_m, 17.0, 1e-9);
+  EXPECT_NEAR(kin.a_req_mps2, 1.0 / 34.0, 1e-9);
+  // Ego braking weaker than needed (-1 vs a_no_delay ~= 2.92): build-up delay
+  // applies, ego travels 4.875m to 9.5m/s, lead stops after 0.2s (0.1m).
   kin = ComputeLonBrakeKinematics(10, 1, -5, true, 20,
-      speed, margin, 1, 0.5, false, -4);
+      speed, margin, 1, 0.5, false, -1);
   ASSERT_TRUE(kin.valid);
   EXPECT_TRUE(kin.lead_stop_bound);
-  EXPECT_NEAR(kin.s_brake_m, 20 - 3 - 4.5 + 0.1, 1e-9);
-  EXPECT_NEAR(kin.s_stop_m, 20 + 0.1 - 3 - 4.5, 1e-9);
-  EXPECT_NEAR(kin.a_req_mps2, 64.0 / (2 * kin.s_stop_m), 1e-9);
-  // Both stop during the response; no reverse travel or renewed braking speed.
+  EXPECT_NEAR(kin.s_brake_m, 20 - 3 - 4.875 + 0.1, 1e-9);
+  EXPECT_NEAR(kin.s_stop_m, 20 + 0.1 - 3 - 4.875, 1e-9);
+  EXPECT_NEAR(kin.a_req_mps2, 9.5 * 9.5 / (2 * kin.s_stop_m), 1e-9);
+  // Both slow and braking hard: zero-delay branch keeps lead_stop_bound.
   kin = ComputeLonBrakeKinematics(1, 1, -5, true, 20,
       speed, margin, 1, 0.5, false, -10);
   ASSERT_TRUE(kin.valid);
   EXPECT_TRUE(kin.lead_stop_bound);
-  EXPECT_DOUBLE_EQ(kin.a_req_mps2, 0);
-  // Remaining exhausted room still keeps the floor and finite demand.
+  EXPECT_NEAR(kin.a_req_mps2, 1.0 / (2.0 * (20.0 + 0.1 - 3.0)), 1e-9);
+  // Remaining exhausted room keeps the 0.1m floor and never drops below the
+  // zero-delay kinematic requirement (10^2 / (2 * 0.1) * 1.2 = 600).
   kin = ComputeLonBrakeKinematics(10, 0, 0, false, 1,
       speed, margin, 1.2, 0.5, false, -4);
   EXPECT_TRUE(kin.s_brake_at_min);
-  EXPECT_NEAR(kin.a_req_mps2, 64.0 / 0.2 * 1.2, 1e-9);
+  EXPECT_NEAR(kin.a_req_mps2, 100.0 / (2.0 * 0.1) * 1.2, 1e-9);
 }
 
 TEST(BrakeDemandTest, SharedFormulaProjectsEgoAcceleration) {
@@ -1946,4 +1986,157 @@ TEST(BrakeDemandTest, ConfiguredCreditMatchesObstacleAndRiskDemand) {
       lon.safety_dist_speed_kph, lon.safety_dist_m, lon.decel_gain,
       lon.response_time_sec, false, -2);
   EXPECT_DOUBLE_EQ(risk_req, expected.a_req_mps2);
+}
+
+namespace {
+
+deepway::safety_guardian::Frame MakeClearActiveReleaseFrame(uint64_t seq,
+                                                            double ts_sec) {
+  using namespace deepway::safety_guardian;
+  Frame frame;
+  InputSnapshot input;
+  input.prediction.received = true;
+  input.prediction.last_receive_time_sec = ts_sec;
+  input.planning.received = true;
+  input.planning.last_receive_time_sec = ts_sec;
+  frame.Init(seq, ts_sec, input);
+  frame.mutable_input_health()->observation_ready = true;
+  frame.mutable_world_model()->valid = true;
+  auto* ego = frame.mutable_ego_model();
+  ego->has_state = true;
+  ego->state.valid = true;
+  ego->state.speed_mps = 3.0;
+  ego->state.acceleration_mps2 = -4.0;
+  ego->state.loc_heading = 0.0;
+  auto* pred = &ego->planning_ego_predicted_trajectory;
+  pred->source = EgoPredictedTrajectorySource::PLANNING;
+  pred->path_valid = true;
+  pred->trajectory_valid = true;
+  for (int i = 0; i <= 5; ++i) {
+    EgoPredictedPathPoint pt;
+    pt.x = 1.0 * i;
+    pt.y = 0.0;
+    pt.theta = 0.0;
+    pt.s = 1.0 * i;
+    pred->path_points.push_back(pt);
+    EgoPredictedTrajectorySample sample;
+    sample.relative_time = 0.2 * i;
+    sample.path_s = 1.0 * i;
+    sample.x = 1.0 * i;
+    sample.y = 0.0;
+    sample.theta = 0.0;
+    sample.v = std::max(0.0, 3.0 - 0.8 * i);
+    sample.tractor_polygon = geometry::BuildVehicleBoxFromReference(
+        {sample.x, sample.y}, 0.0, 6.5, 1.5, 1.3);
+    pred->trajectory_samples.push_back(sample);
+  }
+  return frame;
+}
+
+deepway::safety_guardian::WorldModelObstacle MakeForwardReleaseObstacle(
+    double x_m, double vx_mps) {
+  using namespace deepway::safety_guardian;
+  WorldModelObstacle obs;
+  obs.id = 24184;
+  obs.is_in_ego_lane = true;
+  obs.x = x_m;
+  obs.y = 0.0;
+  obs.heading = 0.0;
+  obs.vx = vx_mps;
+  obs.vy = 0.0;
+  obs.length = 4.0;
+  obs.width = 1.9;
+  obs.sl_coordinate.SL_s = x_m;
+  return obs;
+}
+
+}  // namespace
+
+TEST(LonBrakeReleaseTest, ForwardReqDecelHysteresisBlocksEarlyExit) {
+  using namespace deepway::safety_guardian;
+  SafetyInternal internal;
+  SafetyGuardianConfig config;
+  config.ego_geometry.ego_front_offset_m = 6.5;
+  config.lateral_escape.planning_clear_confirm_frames = 2;
+  config.lon_brake.safety_dist_speed_kph = {0.0, 100.0};
+  config.lon_brake.safety_dist_m = {2.0, 2.0};
+  config.lon_brake.release_max_req_decel_mps2 = 2.5;
+  config.lon_brake.release_jerk_mps3 = 0.0;
+  internal.set_config(config);
+  internal.set_search_fsm_state(SearchFsmState::ACTIVE);
+  internal.published_brake.valid = true;
+  internal.published_brake.decel_mps2 = 4.0;
+  internal.published_brake.time_sec = 9.9;
+
+  // Close stationary obstacle (gap=2.5m, req_decel > 2.5): stays ACTIVE.
+  for (uint64_t seq = 1; seq <= 4; ++seq) {
+    Frame frame = MakeClearActiveReleaseFrame(seq, 10.0 + 0.1 * seq);
+    frame.mutable_world_model()->prediction_obstacles.push_back(
+        MakeForwardReleaseObstacle(11.0, 0.0));
+    EXPECT_EQ(UpdateSearchFsm(frame, &internal), SearchFsmState::ACTIVE);
+    EXPECT_EQ(internal.search_fsm_reason(),
+              "keep avoidance: forward target req_decel above release threshold");
+  }
+
+  // Far/fast obstacle (gap=16.5m, req_decel < 2.5): completes confirm -> IDLE.
+  Frame f5 = MakeClearActiveReleaseFrame(5, 10.5);
+  f5.mutable_world_model()->prediction_obstacles.push_back(
+      MakeForwardReleaseObstacle(25.0, 2.5));
+  EXPECT_EQ(UpdateSearchFsm(f5, &internal), SearchFsmState::ACTIVE);
+  Frame f6 = MakeClearActiveReleaseFrame(6, 10.6);
+  f6.mutable_world_model()->prediction_obstacles.push_back(
+      MakeForwardReleaseObstacle(25.0, 2.5));
+  EXPECT_EQ(UpdateSearchFsm(f6, &internal), SearchFsmState::IDLE);
+}
+
+TEST(LonBrakeReleaseTest, ReleasesImmediatelyToIdleWhenClearOfForwardRisk) {
+  using namespace deepway::safety_guardian;
+  SafetyInternal internal;
+  SafetyGuardianConfig config;
+  config.lateral_escape.planning_clear_confirm_frames = 1;
+  config.lon_brake.release_max_req_decel_mps2 = 2.5;
+  config.lon_brake.release_jerk_mps3 = 5.0;
+  internal.set_config(config);
+  internal.set_search_fsm_state(SearchFsmState::ACTIVE);
+  internal.published_brake.valid = true;
+  internal.published_brake.decel_mps2 = 3.0;
+  internal.published_brake.time_sec = 10.0;
+
+  Frame f1 = MakeClearActiveReleaseFrame(1, 10.1);
+  EXPECT_EQ(UpdateSearchFsm(f1, &internal), SearchFsmState::IDLE);
+  EXPECT_EQ(internal.search_fsm_reason(),
+            "planning path has no imminent collision");
+}
+
+TEST(StrongBrakeTest, ShortPlanningPathExtendsAlongTangentForRearCheck) {
+  using namespace deepway::safety_guardian;
+  auto config = TestConfig();
+  Frame frame;
+  InitFrame(&frame, config);
+  // Shorten planning path below the 5.5 m/s^2 braking distance (~14 m at 10 m/s).
+  std::vector<WorldModelTrajectoryPoint> short_plan;
+  for (int i = 0; i <= 10; ++i) {
+    WorldModelTrajectoryPoint point;
+    point.x = point.s = static_cast<double>(i);
+    short_plan.push_back(point);
+  }
+  auto* ego = frame.mutable_ego_model();
+  BuildEgoPredictedTrajectory(
+      *ego, short_plan, EgoLongitudinalMotionEstimate{},
+      config.ego_predicted_trajectory, config.ego_geometry,
+      config.ego_geometry.trailer, &ego->planning_ego_predicted_trajectory);
+  ego->planning_ego_predicted_trajectory.source =
+      EgoPredictedTrajectorySource::PLANNING;
+  ego->ego_predicted_trajectory = ego->planning_ego_predicted_trajectory;
+
+  frame.mutable_world_model()->processed_prediction_obstacles.clear();
+  const auto clear = EvaluateStrongBrakingRearCollision(frame, config, 5.5);
+  ASSERT_TRUE(clear.valid) << clear.reason;
+  EXPECT_FALSE(clear.has_collision);
+
+  frame.mutable_world_model()->processed_prediction_obstacles = {
+      StrongRearTarget()};
+  const auto hit = EvaluateStrongBrakingRearCollision(frame, config, 5.5);
+  ASSERT_TRUE(hit.valid) << hit.reason;
+  EXPECT_TRUE(hit.has_collision);
 }

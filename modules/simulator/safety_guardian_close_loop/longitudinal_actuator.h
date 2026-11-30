@@ -7,12 +7,61 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 
 namespace deepway {
 namespace simulator {
 
 // Reaches 90.05% of a step command within 0.3 seconds.
 constexpr double kDefaultLongitudinalTimeConstantSec = 0.13;
+// Pure transport/dead-time delay before the longitudinal actuator sees a cmd.
+constexpr double kDefaultLongitudinalDelaySec = 0.4;
+
+class LongitudinalCommandDelayBuffer {
+ public:
+  void Reset(double initial_command, double now_sec) {
+    queue_.clear();
+    held_command_ = std::isfinite(initial_command) ? initial_command : 0.0;
+    last_push_time_sec_ = now_sec;
+  }
+
+  void Push(double now_sec, double command) {
+    if (!std::isfinite(now_sec) || !std::isfinite(command)) {
+      return;
+    }
+    if (now_sec < last_push_time_sec_ - 1.0e-3) {
+      Reset(command, now_sec);
+      return;
+    }
+    last_push_time_sec_ = now_sec;
+    queue_.push_back({now_sec, command});
+  }
+
+  double Sample(double now_sec, double delay_sec) {
+    if (!std::isfinite(delay_sec) || delay_sec <= 0.0) {
+      if (!queue_.empty()) {
+        held_command_ = queue_.back().command;
+        queue_.clear();
+      }
+      return held_command_;
+    }
+    const double cutoff = now_sec - delay_sec;
+    while (!queue_.empty() && queue_.front().time_sec <= cutoff + 1.0e-9) {
+      held_command_ = queue_.front().command;
+      queue_.pop_front();
+    }
+    return held_command_;
+  }
+
+ private:
+  struct Entry {
+    double time_sec = 0.0;
+    double command = 0.0;
+  };
+  std::deque<Entry> queue_;
+  double held_command_ = 0.0;
+  double last_push_time_sec_ = -1.0;
+};
 
 struct LongitudinalActuatorResponse {
   double target_acceleration_mps2 = 0.0;

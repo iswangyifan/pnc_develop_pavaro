@@ -83,11 +83,32 @@ void TestVariableStepAndLimits() {
         "invalid time constant falls back to the default");
 }
 
+void TestCommandDelayBuffer() {
+  using deepway::simulator::LongitudinalCommandDelayBuffer;
+  using deepway::simulator::kDefaultLongitudinalDelaySec;
+  LongitudinalCommandDelayBuffer buf;
+  buf.Reset(-0.3, 10.0);
+  buf.Push(10.0, -5.0);
+  // Before 0.4s dead time elapses, holds initial -0.3.
+  Check(std::fabs(buf.Sample(10.2, kDefaultLongitudinalDelaySec) - (-0.3)) < 1e-12,
+        "holds initial command before delay elapses");
+  Check(std::fabs(buf.Sample(10.39, kDefaultLongitudinalDelaySec) - (-0.3)) < 1e-12,
+        "still holds initial command just before 0.4s");
+  // At t=10.4s, the -5.0 command pushed at t=10.0s arrives.
+  Check(std::fabs(buf.Sample(10.4, kDefaultLongitudinalDelaySec) - (-5.0)) < 1e-12,
+        "delivers delayed command at exactly 0.4s");
+  // Zero delay passes through immediately.
+  buf.Push(10.5, -2.0);
+  Check(std::fabs(buf.Sample(10.5, 0.0) - (-2.0)) < 1e-12,
+        "delay=0 passes through immediately");
+}
+
 }  // namespace
 
 int main() {
   TestStepAndRelease();
   TestVariableStepAndLimits();
+  TestCommandDelayBuffer();
   if (failures == 0) std::cout << "longitudinal actuator tests passed\n";
   return failures == 0 ? 0 : 1;
 }

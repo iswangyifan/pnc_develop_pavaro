@@ -425,6 +425,12 @@ class SafetyDynamicModelComponent
         "SAFETY_CLOSE_LONGITUDINAL_TAU_SEC", kDefaultLongitudinalTimeConstantSec);
     longitudinal_tau_sec_ = std::isfinite(configured_tau) && configured_tau >= 0.0
         ? configured_tau : kDefaultLongitudinalTimeConstantSec;
+    const double configured_delay = EnvDouble(
+        "SAFETY_CLOSE_LONGITUDINAL_DELAY_SEC", kDefaultLongitudinalDelaySec);
+    longitudinal_delay_sec_ =
+        std::isfinite(configured_delay) && configured_delay >= 0.0
+            ? configured_delay
+            : kDefaultLongitudinalDelaySec;
     // <= 0 applies the steering command immediately.
     const double configured_t95 =
         EnvDouble("SAFETY_CLOSE_STEERING_T95_SEC", kDefaultSteeringT95Sec);
@@ -492,6 +498,7 @@ class SafetyDynamicModelComponent
         [this] { Step(); }, _node, std::chrono::milliseconds(10));
     AINFO << "Safety dynamic model initialized hold_hnp=" << hold_hnp_
           << " longitudinal_tau_sec=" << longitudinal_tau_sec_
+          << " longitudinal_delay_sec=" << longitudinal_delay_sec_
           << " steering_t95_sec=" << steering_t95_sec_;
     return timer_ != nullptr;
   }
@@ -539,6 +546,7 @@ class SafetyDynamicModelComponent
     trailer_heading_ = heading_;
     initialized_ = true;
     last_time_sec_ = pnc::Time::NowInSeconds();
+    longitudinal_delay_buffer_.Reset(acceleration_, last_time_sec_);
     last_actuator_log_time_sec_ = -1.0;
     PublishLocked(last_time_sec_);
   }
@@ -576,8 +584,11 @@ class SafetyDynamicModelComponent
         gear_state_ == chassis_msgs::msg::ChassisInfo::GEAR_P ||
         ((parking_brake_command_ == 1 || standstill_brake_command_) &&
          speed_ <= kStandstillBrakeLockSpeedMps);
+    longitudinal_delay_buffer_.Push(now, acceleration_cmd_);
+    const double delayed_acceleration_cmd =
+        longitudinal_delay_buffer_.Sample(now, longitudinal_delay_sec_);
     const auto response = UpdateLongitudinalActuator(
-        acceleration_, acceleration_cmd_, dt, longitudinal_tau_sec_);
+        acceleration_, delayed_acceleration_cmd, dt, longitudinal_tau_sec_);
     acceleration_ = locked ? 0.0 : response.acceleration_mps2;
     speed_ = locked ? 0.0 : std::max(0.0, speed_ + response.delta_speed_mps);
     if (last_actuator_log_time_sec_ < 0.0 ||
@@ -771,6 +782,8 @@ class SafetyDynamicModelComponent
   uint64_t sequence_ = 0;
   double last_time_sec_ = 0.0;
   double longitudinal_tau_sec_ = kDefaultLongitudinalTimeConstantSec;
+  double longitudinal_delay_sec_ = kDefaultLongitudinalDelaySec;
+  LongitudinalCommandDelayBuffer longitudinal_delay_buffer_;
   double last_actuator_log_time_sec_ = -1.0;
   double x_ = 0.0, y_ = 0.0, heading_ = 0.0;
   double trailer_heading_ = 0.0, speed_ = 0.0, acceleration_ = 0.0;

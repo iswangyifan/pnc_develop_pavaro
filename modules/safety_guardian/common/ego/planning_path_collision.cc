@@ -843,6 +843,38 @@ SearchFsmState UpdateSearchFsm(Frame& frame, SafetyInternal* internal,
         "keep avoidance: squeeze separation brake pending");
     return SearchFsmState::ACTIVE;
   }
+  if (config.lon_brake.release_max_req_decel_mps2 > 0.0 &&
+      internal->published_brake.valid &&
+      internal->published_brake.decel_mps2 > 0.0 &&
+      frame.ego_model().HasState()) {
+    const auto& ego_state = frame.ego_model().State();
+    const double front_offset = config.ego_geometry.ego_front_offset_m;
+    const auto& world_model = frame.world_model();
+    const auto& obstacles = world_model.HasProcessedPredictionObstacles()
+                                ? world_model.QueryProcessedPredictionObstacles()
+                                : world_model.QueryPredictionObstacles();
+    for (const auto& obs : obstacles) {
+      if (!obs.is_in_ego_lane || !std::isfinite(obs.x) ||
+          obs.x <= front_offset ||
+          IsOncomingObstacleForLonBrake(obs, ego_state)) {
+        continue;
+      }
+      double req_decel = 0.0;
+      if (ComputeForwardRequiredDecelMps2(
+              obs, ego_state, front_offset, &req_decel,
+              &config.lon_brake.safety_dist_speed_kph,
+              &config.lon_brake.safety_dist_m, config.lon_brake.decel_gain,
+              config.lon_brake.response_time_sec,
+              config.lon_brake.response_decel_credit_cap_mps2) &&
+          std::isfinite(req_decel) &&
+          req_decel >= config.lon_brake.release_max_req_decel_mps2) {
+        internal->reset_planning_clear_exit_count();
+        internal->set_search_fsm_reason(
+            "keep avoidance: forward target req_decel above release threshold");
+        return SearchFsmState::ACTIVE;
+      }
+    }
+  }
   const auto& planning_collision = EvaluatePlanningPathCollision(frame, config);
   if (!planning_collision.trajectory_available) {
     internal->reset_planning_clear_exit_count();

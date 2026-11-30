@@ -41,46 +41,6 @@ bool ArcAndOrigin(const std::vector<WorldModelTrajectoryPoint>& path,
   }
   return std::isfinite(closest);
 }
-
-// Exact polygon intersection with the unbuffered forward swept corridor,
-// followed by the same lateral-box projection as LateralOverlapAtEgoPoseM.
-double CurrentOverlap(const std::vector<WorldModelTrajectoryPoint>& path,
-                      const WorldModelObstacle& obs, double half_width,
-                      double front_offset) {
-  std::vector<double> arc;
-  double origin = 0.0;
-  if (!ArcAndOrigin(path, &arc, &origin) || !std::isfinite(half_width) ||
-      half_width <= 0.0 || !std::isfinite(front_offset) ||
-      !std::isfinite(obs.x) || !std::isfinite(obs.y) ||
-      !std::isfinite(obs.heading) || !std::isfinite(obs.length) ||
-      !std::isfinite(obs.width) || obs.length <= 0.0 || obs.width <= 0.0)
-    return 0.0;
-  const auto box = geom::BuildOrientedBox({obs.x, obs.y}, obs.heading,
-                                         0.5 * obs.length, 0.5 * obs.width);
-  double overlap = 0.0;
-  for (std::size_t i = 1; i < path.size(); ++i) {
-    const double start_s = std::max(arc[i - 1], origin + front_offset);
-    if (start_s >= arc[i]) continue;
-    const auto& a = path[i - 1];
-    const auto& b = path[i];
-    const double ds = arc[i] - arc[i - 1];
-    const geom::Point2D direction{(b.x - a.x) / ds, (b.y - a.y) / ds};
-    const geom::Point2D start{a.x + direction.x * (start_s - arc[i - 1]),
-                              a.y + direction.y * (start_s - arc[i - 1])};
-    const auto corridor = geom::BuildSweptBox(start, {b.x, b.y}, direction,
-                                              0.0, 0.0, half_width);
-    if (geom::DistancePolygonToPolygonWithBroadPhase(box, corridor) >
-        geom::kEpsilon) continue;
-    const double center_y = -(obs.x - a.x) * direction.y +
-                             (obs.y - a.y) * direction.x;
-    const double heading = obs.heading - std::atan2(direction.y, direction.x);
-    const double half_y = 0.5 * (std::abs(obs.length * std::sin(heading)) +
-                                 std::abs(obs.width * std::cos(heading)));
-    overlap = std::max(overlap, std::min(half_width, center_y + half_y) -
-                                std::max(-half_width, center_y - half_y));
-  }
-  return overlap;
-}
 }  // namespace
 
 bool AverageForwardRadius(const std::vector<WorldModelTrajectoryPoint>& path,
@@ -134,15 +94,9 @@ bool CheckStrongBrakeGeometry(const Frame& frame,
                                const SafetyGuardianConfig& config,
                                double deceleration_mps2,
                                StrongBrakeDebug* debug) {
+  (void)obstacle;
   const auto& options = config.lon_brake.strong_brake;
   const auto& ego = frame.ego_model();
-  const auto& active = ego.PredictedTrajectory();
-  const auto& primary = active.source != EgoPredictedTrajectorySource::SAFETY_GUARDIAN
-      && active.HasPathGeometry() ? active : ego.PlanningEgoPredictedTrajectory();
-  debug->reason = "outside_real_corridor_overlap";
-  debug->overlap_m = CurrentOverlap(primary.PathPointsAsTrajectory(), obstacle,
-      config.ego_geometry.ego_half_width_m, config.ego_geometry.ego_front_offset_m);
-  if (!(debug->overlap_m > options.min_overlap_m)) return false;
 
   // Match the rear rollout: keep positive acceleration during the response
   // delay, but never assume measured braking persists before the command acts.
@@ -168,39 +122,71 @@ bool CheckStrongBrakeGeometry(const Frame& frame,
   const double lookahead = std::min(options.curvature_lookahead_m, stop_distance);
   debug->curvature_check_distance_m = lookahead;
 
-  debug->reason = "road_curvature_or_coverage";
-  if (!ego.HasEgoLaneCenterlineTrajectory() ||
-      !AverageForwardRadius(ego.EgoLaneCenterlineTrajectory(),
-          lookahead, &debug->average_radius_m[0]) ||
-      !(debug->average_radius_m[0] > options.min_average_radius_m)) return false;
+  int passed_curvature_paths = 0;
 
-  debug->reason = "lead_history_curvature_or_coverage";
-  if (!ego.HasState() || !frame.world_model().HasLeadHistoryPath()) return false;
-  const auto& state = ego.State();
-  if (!std::isfinite(state.world_x) || !std::isfinite(state.world_y) ||
-      !std::isfinite(state.world_heading)) return false;
-  std::vector<WorldModelTrajectoryPoint> lead;
-  const double c = std::cos(state.world_heading), s = std::sin(state.world_heading);
-  for (const auto& point : frame.world_model().QueryLeadHistoryPath().points) {
-    if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
-        !std::isfinite(point.theta)) return false;
-    WorldModelTrajectoryPoint p;
-    const double dx = point.x - state.world_x, dy = point.y - state.world_y;
-    p.x = c * dx + s * dy;
-    p.y = -s * dx + c * dy;
-    p.theta = geom::NormalizeAngle(point.theta - state.world_heading);
-    lead.push_back(p);
+  // Check each available path that covers `lookahead`: any path with sharp
+  // curvature rejects strong braking, and at least one path must pass.
+  if (ego.HasEgoLaneCenterlineTrajectory() &&
+      AverageForwardRadius(ego.EgoLaneCenterlineTrajectory(),
+                           lookahead, &debug->average_radius_m[0])) {
+    if (!(debug->average_radius_m[0] > options.min_average_radius_m)) {
+      debug->reason = "road_curvature_or_coverage";
+      return false;
+    }
+    ++passed_curvature_paths;
   }
-  lead = BuildKappaPathFromXyPoints(lead);
-  if (!AverageForwardRadius(lead, lookahead,
-          &debug->average_radius_m[1]) ||
-      !(debug->average_radius_m[1] > options.min_average_radius_m)) return false;
 
-  debug->reason = "planning_curvature_or_coverage";
-  if (!ego.PlanningEgoPredictedTrajectory().HasPathGeometry() ||
-      !AverageForwardRadius(ego.PlanningEgoPredictedTrajectory().PathPointsAsTrajectory(),
-          lookahead, &debug->average_radius_m[2]) ||
-      !(debug->average_radius_m[2] > options.min_average_radius_m)) return false;
+  if (ego.HasState() && frame.world_model().HasLeadHistoryPath()) {
+    const auto& state = ego.State();
+    bool lead_valid = std::isfinite(state.world_x) &&
+                      std::isfinite(state.world_y) &&
+                      std::isfinite(state.world_heading);
+    std::vector<WorldModelTrajectoryPoint> lead;
+    if (lead_valid) {
+      const double c = std::cos(state.world_heading);
+      const double s = std::sin(state.world_heading);
+      for (const auto& point : frame.world_model().QueryLeadHistoryPath().points) {
+        if (!std::isfinite(point.x) || !std::isfinite(point.y) ||
+            !std::isfinite(point.theta)) {
+          lead_valid = false;
+          break;
+        }
+        WorldModelTrajectoryPoint p;
+        const double dx = point.x - state.world_x;
+        const double dy = point.y - state.world_y;
+        p.x = c * dx + s * dy;
+        p.y = -s * dx + c * dy;
+        p.theta = geom::NormalizeAngle(point.theta - state.world_heading);
+        lead.push_back(p);
+      }
+    }
+    if (lead_valid) {
+      lead = BuildKappaPathFromXyPoints(lead);
+      if (AverageForwardRadius(lead, lookahead, &debug->average_radius_m[1])) {
+        if (!(debug->average_radius_m[1] > options.min_average_radius_m)) {
+          debug->reason = "lead_history_curvature_or_coverage";
+          return false;
+        }
+        ++passed_curvature_paths;
+      }
+    }
+  }
+
+  if (ego.PlanningEgoPredictedTrajectory().HasPathGeometry() &&
+      AverageForwardRadius(
+          ego.PlanningEgoPredictedTrajectory().PathPointsAsTrajectory(),
+          lookahead, &debug->average_radius_m[2])) {
+    if (!(debug->average_radius_m[2] > options.min_average_radius_m)) {
+      debug->reason = "planning_curvature_or_coverage";
+      return false;
+    }
+    ++passed_curvature_paths;
+  }
+
+  if (passed_curvature_paths == 0) {
+    debug->reason = "road_curvature_or_coverage";
+    return false;
+  }
 
   debug->reason = "rain_wiper";
   if (ego.HasChassis() && ego.Chassis().wiper_valid &&

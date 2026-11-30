@@ -2092,11 +2092,14 @@ export function App(): JSX.Element {
 
         <section className="main-panel">
           <PixiWorldView
+            currentIndex={currentIndex}
             frame={displayFrame?.frame ?? null}
+            frames={frames}
             infoFrame={currentFrame}
             isPlaying={isPlaying}
             layers={layers}
             onSelectDebugTarget={handleDebugTargetSelect}
+            onSelectFrame={selectFrame}
             predictionTimeResetToken={predictionTimeResetToken}
             ref={worldViewRef}
             selectedLateralEscapeCandidateId={activeLateralEscapeCandidateId}

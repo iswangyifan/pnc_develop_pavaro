@@ -65,11 +65,15 @@ import {
 } from "./egoViewState";
 import { classifiedOccPolygons, classifiedOccEntries } from "../data/displayFrame";
 import { VehicleStatePanel } from "../analysis/VehicleStatePanel";
+import { ActionRequestCurvesPanel } from "../analysis/ActionRequestCurvesPanel";
 
 interface Props {
   frame: SafetyGuardianDebugFrame | null;
   /** Raw debug frame for OCC / obstacle inspector fields (see ../PRINCIPLES.md). */
   infoFrame?: SafetyGuardianDebugFrame | null;
+  frames?: SafetyGuardianDebugFrame[];
+  currentIndex?: number;
+  onSelectFrame?: (index: number) => void;
   isPlaying: boolean;
   layers: LayerVisibility;
   onSelectDebugTarget?: (target: DebugSelectionTarget | null) => void;
@@ -6367,6 +6371,9 @@ function PixiWorldView(
   {
     frame,
     infoFrame = null,
+    frames = [],
+    currentIndex = 0,
+    onSelectFrame,
     isPlaying,
     layers,
     onSelectDebugTarget,
@@ -7450,6 +7457,13 @@ function PixiWorldView(
       ) : null;
       })}
       </div>
+      {frames.length > 0 ? (
+        <ActionRequestCurvesPanel
+          currentIndex={currentIndex}
+          frames={frames}
+          onSelectFrame={onSelectFrame}
+        />
+      ) : null}
     </div>
   );
 });
