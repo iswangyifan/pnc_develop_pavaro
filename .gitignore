@@ -93,5 +93,6 @@ bags/*
 CLAUDE.md
 check_deps.sh
 
-# PingCode personal credentials / cookies used by skills
+# PingCode personal credentials / cookies & local bcecmd used by skills
 skills/**/.pingcode-*.json
+skills/pingcode-bag-download/linux-bcecmd/
