@@ -1,0 +1,106 @@
+{
+  "id": "60cb0518-497f-4a26-9f37-2abf7be25e6b",
+  "scene_id": 503,
+  "name": "adt_503_005_tricycle_merge_p0",
+  "source_case_id": "2",
+  "created_at": "2026-12-09T05:40:41.175Z",
+  "status": "completed",
+  "requested_duration_sec": 150,
+  "elapsed_sec": 150.00753808021545,
+  "stop_requested": false,
+  "environment": {
+    "road": "ramp",
+    "road_length_m": 2000,
+    "lane_count": 2,
+    "lane_width_m": 3.75,
+    "ego_lane": 1,
+    "ego_s_m": 50,
+    "ego_speed_mps": 6.94,
+    "with_trailer": false,
+    "mass_ton": 18,
+    "control_mode": "p",
+    "lead_enabled": true,
+    "lead_gap_m": 30,
+    "lead_speed_mps": 9.5,
+    "platoon_speed_kph": 25,
+    "duration_sec": 150,
+    "initialization": "cold_start",
+    "algorithm_profile": "current_frozen",
+    "control": false,
+    "safety": false,
+    "safety_monitor": false,
+    "record_ebag": false
+  },
+  "case_revision": 1,
+  "ebag": {
+    "enabled": false,
+    "status": "disabled",
+    "files": [],
+    "scope": "all_local_topics"
+  },
+  "software": {
+    "image": "sha256:e264d59bde2bf627800f722741a2053338d910c4385d89af799af4fc2d01622d",
+    "version": "0.1.35",
+    "simulator_sha256": "b79842db0c5dcfa21040267add81f246cb688d64a111d6e9b6f863a08c8f4e7b",
+    "dag_sha256": "e30f2a5321b2a7e62384dbb88c41511dd01aa61135ed3710e813d83b16b7f590",
+    "case_sha256": "202122cb2a9f9e0d5f989270c82ae503fe157f26ffbffee43a36e406172babbc",
+    "algorithm_config_sha256": "2a7d4e208007ce7b1eab591075fa46d8a8dfba491538a1ae31d9250836a99af3"
+  },
+  "origin": "http://127.0.0.1:32816",
+  "process_host_pid": 1953046,
+  "initial_state": {
+    "speed_mps": 6.94,
+    "with_trailer": false,
+    "platoon_active": true
+  },
+  "recording_start": {
+    "error": "",
+    "safety_monitor": 0,
+    "inputs": 457,
+    "control": 0,
+    "planning": 11,
+    "finalized": false,
+    "truth": 11,
+    "enabled": true,
+    "safety": 0
+  },
+  "started_at": "2026-12-09T05:40:43.089Z",
+  "recording": {
+    "planning": 1511,
+    "finalized": true,
+    "truth": 1511,
+    "enabled": false,
+    "safety": 0,
+    "error": "",
+    "safety_monitor": 0,
+    "inputs": 61741,
+    "control": 0
+  },
+  "window_counts": {
+    "planning": 1500,
+    "truth": 1500,
+    "inputs": 61284
+  },
+  "cleaned": true,
+  "data_checks": {
+    "counts": {
+      "planning": 1511,
+      "control": 0,
+      "safety": 0,
+      "safety_monitor": 0,
+      "inputs": 61741,
+      "truth": 1511
+    },
+    "errors": [],
+    "sha256": {
+      "planning": "2d457ec41d5bbaba86cf468e004d41bc941e10083024f9b518d4302f9f347ed4",
+      "control": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "safety": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "safety_monitor": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "inputs": "e7922cbb27041d9b6bc5580ab07b2aaddec9d019b27dc67dc0523fc2a58e9016",
+      "truth": "e8690d3ba77825dc27459e7a3eda62ff2197569beeb63332dfeeb5ce898e27bf"
+    }
+  },
+  "finished_at": "2026-12-09T05:43:16.897Z",
+  "algorithm_result": "not_evaluated"
+}

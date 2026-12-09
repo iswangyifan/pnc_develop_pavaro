@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": 71,
+  "name": "platform_baseline_smoke",
+  "source_case_id": "",
+  "parameters_confirmed": true,
+  "notes": "平台功能验证，不是FMEA已确认场景",
+  "revision": 0,
+  "library_pbtxt": "scenario {id:71 name:\"platform_baseline_smoke\"}",
+  "environment": {
+    "road": "straight",
+    "road_length_m": 1000,
+    "lane_count": 3,
+    "lane_width_m": 3.75,
+    "ego_lane": 2,
+    "ego_s_m": 50,
+    "ego_speed_mps": 10,
+    "with_trailer": false,
+    "mass_ton": 17.964,
+    "control_mode": "p",
+    "lead_enabled": false,
+    "lead_gap_m": 40,
+    "lead_speed_mps": 10,
+    "platoon_speed_kph": 36,
+    "duration_sec": 3,
+    "initialization": "cold_start",
+    "algorithm_profile": "current_frozen",
+    "control": false,
+    "safety": false,
+    "safety_monitor": false
+  }
+}

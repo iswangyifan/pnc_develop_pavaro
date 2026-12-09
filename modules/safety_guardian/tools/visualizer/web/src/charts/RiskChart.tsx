@@ -3,9 +3,16 @@ import {
   useEffect,
   useRef,
   useState,
+  useMemo,
 } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
+import { ReviewTimeline } from "./ReviewTimeline";
+import { ReviewStory } from "./ReviewStory";
+import { reviewChapters, type ReviewChapter } from "./reviewStory";
+import { zoomTimelineRange } from "./timelineMath";
+import { ResolutionDistanceCurve, ResolutionStats, ResolutionVerdictBanner } from "./ResolutionReview";
+import { ReviewContext, frameTtc, globalOnlineMinGap, resolutionAnalysis, reviewWindows } from "./reviewAnalysis";
 
 import {
   SafetyGuardianDebugFrame,
@@ -21,6 +28,7 @@ export interface DebugCopyRange {
 }
 
 interface Props {
+  reviewContext?: ReviewContext;
   frames: SafetyGuardianDebugFrame[];
   currentIndex: number;
   copyRangeMode: boolean;
@@ -86,6 +94,7 @@ function integerSplits(max: number, maxTicks: number): number[] {
 }
 
 export function RiskChart({
+  reviewContext,
   frames,
   currentIndex,
   copyRangeMode,
@@ -103,6 +112,20 @@ export function RiskChart({
 }: Props): JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<uPlot | null>(null);
+  const windows = useMemo(() => reviewWindows(frames, reviewContext), [frames, reviewContext]);
+  const samples = useMemo(() => frames.map(frameTtc), [frames]);
+  const resolution = useMemo(() => resolutionAnalysis(frames, reviewContext), [frames, reviewContext]);
+  const chapters = useMemo(() => reviewChapters(frames, reviewContext, resolution), [frames, reviewContext, resolution]);
+  const [activeChapter, setActiveChapter] = useState<string | null>(null);
+  const [reviewExpanded, setReviewExpanded] = useState(false);
+  const globalGap = useMemo(() => globalOnlineMinGap(frames), [frames]);
+  const [selectedWindow, setSelectedWindow] = useState(-1);
+  const [visibleRange, setVisibleRange] = useState<{ min: number; max: number } | null>(null);
+  const [plotBounds, setPlotBounds] = useState({ left: 70, right: 70 });
+  const windowsRef = useRef(windows);
+  const selectedWindowRef = useRef(selectedWindow);
+  windowsRef.current = windows;
+  selectedWindowRef.current = selectedWindow;
   const [seriesVisible, setSeriesVisible] = useState(DEFAULT_SERIES_VISIBLE);
   const seriesVisibleRef = useRef(seriesVisible);
   seriesVisibleRef.current = seriesVisible;
@@ -141,6 +164,14 @@ export function RiskChart({
   const actualBefore = Math.max(0, currentIndex - rangeStartIndex);
   const actualAfter = Math.max(0, rangeEndIndex - currentIndex);
   const currentFrameNumber = frames[currentIndex]?.frame_index ?? 0;
+
+  const syncReviewBounds = () => {
+    const chart = chartRef.current, host = hostRef.current;
+    if (!chart || !host || !host.clientWidth) return;
+    const ratio = window.devicePixelRatio || 1;
+    setPlotBounds({ left: chart.bbox.left / ratio / host.clientWidth * 1000,
+      right: (host.clientWidth - (chart.bbox.left + chart.bbox.width) / ratio) / host.clientWidth * 1000 });
+  };
 
   const nearestFrameArrayIndex = (clientX: number): number | null => {
     const chart = chartRef.current;
@@ -252,46 +283,27 @@ export function RiskChart({
     updateSelectionOverlay();
   };
 
-  const zoomTimeline = (event: WheelEvent) => {
+  const zoomAtFrame = (value: number, delta: number) => {
     const chart = chartRef.current;
     const range = fullXRange();
     if (chart == null || range == null) {
       return;
     }
-    event.preventDefault();
-    const fullSpan = range.max - range.min;
     const scale = chart.scales.x;
     const currentMin =
       scale.min != null && Number.isFinite(scale.min) ? scale.min : range.min;
     const currentMax =
       scale.max != null && Number.isFinite(scale.max) ? scale.max : range.max;
-    const currentSpan = Math.max(0.001, currentMax - currentMin);
-    const zoomFactor = event.deltaY < 0 ? 0.82 : 1.18;
-    const minSpan = Math.max(2, fullSpan / 300);
-    const nextSpan = Math.min(fullSpan, Math.max(minSpan, currentSpan * zoomFactor));
-    const rect = chart.over.getBoundingClientRect();
-    const pointerValue = chart.posToVal(event.clientX - rect.left, "x");
-    const centerValue = Math.min(range.max, Math.max(range.min, pointerValue));
-    const anchorRatio = Math.min(
-      1,
-      Math.max(0, (centerValue - currentMin) / currentSpan),
-    );
-    let nextMin = centerValue - anchorRatio * nextSpan;
-    let nextMax = nextMin + nextSpan;
-    if (nextMin < range.min) {
-      nextMin = range.min;
-      nextMax = nextMin + nextSpan;
-    }
-    if (nextMax > range.max) {
-      nextMax = range.max;
-      nextMin = nextMax - nextSpan;
-    }
-    chart.setScale("x", {
-      min: nextMin,
-      max: nextMax,
-    });
+    chart.setScale("x", zoomTimelineRange(range, { min: currentMin, max: currentMax }, value, delta));
     updateCurrentLineOverlay();
     updateSelectionOverlay();
+  };
+
+  const zoomTimeline = (event: WheelEvent) => {
+    const chart = chartRef.current;
+    if (!chart || !fullXRange()) return;
+    event.preventDefault();
+    zoomAtFrame(chart.posToVal(event.clientX - chart.over.getBoundingClientRect().left, "x"), event.deltaY);
   };
 
   const syncCursorToFrame = (frameArrayIndex: number) => {
@@ -436,6 +448,20 @@ export function RiskChart({
         },
       },
       hooks: {
+        drawClear: [(chart) => {
+          const ctx = chart.ctx, box = chart.bbox;
+          ctx.save(); ctx.beginPath(); ctx.rect(box.left, box.top, box.width, box.height); ctx.clip();
+          windowsRef.current.forEach((window, i) => {
+            const a = chart.valToPos(frames[window.start].frame_index, "x", true);
+            const b = chart.valToPos(frames[window.end].frame_index, "x", true);
+            ctx.fillStyle = i === selectedWindowRef.current ? "rgba(37,99,235,.20)" : "rgba(217,154,0,.10)";
+            ctx.fillRect(a, box.top, Math.max(3, b - a), box.height);
+          });
+          ctx.restore();
+        }],
+        setScale: [(chart, key) => {
+          if (key === "x") setVisibleRange({ min: chart.scales.x.min!, max: chart.scales.x.max! });
+        }],
         setCursor: [
           (chart) => {
             if (
@@ -525,6 +551,7 @@ export function RiskChart({
 
     chartRef.current?.destroy();
     chartRef.current = new uPlot(options, data, host);
+    syncReviewBounds();
     updateCurrentLineOverlay();
     updateSelectionOverlay();
 
@@ -595,6 +622,7 @@ export function RiskChart({
         width: Math.max(320, host.clientWidth),
         height: CHART_HEIGHT,
       });
+      syncReviewBounds();
       updateCurrentLineOverlay();
       updateSelectionOverlay();
     };
@@ -613,6 +641,8 @@ export function RiskChart({
     host.addEventListener("click", handleClick);
     host.addEventListener("wheel", handleWheel, { passive: false });
     window.addEventListener("resize", handleResize);
+    const resizeObserver = new ResizeObserver(handleResize);
+    resizeObserver.observe(host);
 
     return () => {
       host.removeEventListener("pointerenter", handlePointerEnter);
@@ -624,6 +654,7 @@ export function RiskChart({
       host.removeEventListener("click", handleClick);
       host.removeEventListener("wheel", handleWheel);
       window.removeEventListener("resize", handleResize);
+      resizeObserver.disconnect();
       chartRef.current?.destroy();
       chartRef.current = null;
       previewSuppressedUntilLeaveRef.current = false;
@@ -679,6 +710,52 @@ export function RiskChart({
     updateSelectionOverlay();
   }, [seriesVisible]);
 
+  useEffect(() => {
+    setActiveChapter(null);
+    const index = windows.findIndex(window => window.kind === "nearest");
+    setSelectedWindow(index);
+    if (index >= 0) onSelectFrame(windows[index].anchor);
+  }, [frames]);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    // Initial auto-ranging is queued by uPlot. redraw() before it completes
+    // would explicitly reset x to null and leave an empty plot.
+    if (chart?.scales.x.min != null && chart.scales.x.max != null) chart.redraw(false);
+  }, [selectedWindow, windows]);
+
+  const focusWindow = (index: number) => {
+    const window = windows[index];
+    if (!window) return;
+    setActiveChapter(null);
+    setSelectedWindow(index);
+    onSelectFrame(window.anchor);
+    const left = frames[window.start].frame_index, right = frames[window.end].frame_index;
+    chartRef.current?.setScale("x", { min: left - 1, max: Math.max(left + 1, right + 1) });
+    updateCurrentLineOverlay();
+    updateSelectionOverlay();
+  };
+
+  const focusChapter = (chapter: ReviewChapter) => {
+    setReviewExpanded(true);
+    setActiveChapter(chapter.id);
+    setSelectedWindow(-1);
+    onSelectFrame(chapter.anchor);
+    const left = frames[chapter.start].frame_index, right = frames[chapter.end].frame_index;
+    chartRef.current?.setScale("x", { min: left - 1, max: Math.max(left + 1, right + 1) });
+    updateCurrentLineOverlay();
+    updateSelectionOverlay();
+    window.requestAnimationFrame(() => {
+      const panel = hostRef.current?.closest<HTMLElement>(".risk-chart");
+      const target = panel?.querySelector<HTMLElement>(chapter.id === "after" ? ".resolution-review" :
+        chapter.id === "approach" ? ".review-timeline" : ".risk-chart-plot");
+      if (panel && target) {
+        const headerHeight = panel.querySelector(".review-controls")?.getBoundingClientRect().height ?? 0;
+        panel.scrollTop += target.getBoundingClientRect().top - panel.getBoundingClientRect().top - headerHeight - 10;
+      }
+    });
+  };
+
   const toggleSeries = (key: SeriesKey) => {
     setSeriesVisible((previous) => ({
       ...previous,
@@ -688,6 +765,19 @@ export function RiskChart({
 
   return (
     <div className={`risk-chart${copyRangeMode ? " copy-mode" : ""}`}>
+      <div className="review-controls">
+        <div className="review-panel-heading">
+          <strong>事件分析</strong>
+          <span>悬停预览 · 点击固定帧 · 滚轮缩放</span>
+          <button type="button" className="review-expand-button" aria-expanded={reviewExpanded} aria-controls="sg-review-details"
+            onClick={() => {
+              onPreviewEnd();
+              setReviewExpanded(value => !value);
+              if (reviewExpanded) { const panel = hostRef.current?.closest(".risk-chart"); if (panel) panel.scrollTop = 0; }
+            }}>{reviewExpanded ? "收起详细分析" : "展开 TTC / 闭环复查"}</button>
+        </div>
+        <ReviewStory chapters={chapters} active={activeChapter} onSelect={focusChapter} compact={!reviewExpanded} />
+      </div>
       <div className="risk-chart-debug-toolbar">
         <div>
           <button
@@ -710,7 +800,7 @@ export function RiskChart({
             </>
           ) : (
             <span className="risk-chart-copy-hint">
-              wheel zoom · click selects frame
+              黄：建议区间 · 蓝：当前关注 · 滚轮缩放 / 点击选帧
             </span>
           )}
           {copyStatus === "" ? null : <span>{copyStatus}</span>}
@@ -741,6 +831,16 @@ export function RiskChart({
         ) : null}
         </div>
       </div>
+      {reviewContext?.summary && <div className="review-result-summary">历史评测 {reviewContext.status} · {reviewContext.summary}</div>}
+      {(reviewContext?.scheduledRun || reviewContext?.activationReason === "scheduled") && <div className="review-result-summary">
+        无人接管仿真 · 当前 PNC / SG 与录制交通轨迹。
+        {reviewContext.firstGuardianApplied != null
+          ? `模型首次采用 SG 指令：${new Date(reviewContext.firstGuardianApplied * 1000).toLocaleTimeString("zh-CN", {timeZone: "Asia/Shanghai", hour12: false})}（北京时间）。`
+          : reviewContext.firstGuardianRequest != null ? "有 SG 请求快照，未确认模型采用。" : "未记录 SG 请求或模型采用。"}
+      </div>}
+      {!chapters.length && (reviewContext?.status != null || reviewContext?.summary != null) && (
+        <ResolutionVerdictBanner analysis={resolution} status={reviewContext?.status} summary={reviewContext?.summary} />
+      )}
       <div className="risk-chart-plot" ref={hostRef}>
         <div className="risk-chart-current-line" ref={currentLineRef} />
         <div className="risk-chart-selection" ref={selectionRef}>
@@ -783,6 +883,33 @@ export function RiskChart({
           );
         })}
       </div>
+      {reviewExpanded && <div id="sg-review-details">
+      <ReviewTimeline frames={frames} samples={samples} windows={windows} currentIndex={currentIndex}
+        selected={selectedWindow} range={visibleRange} bounds={plotBounds} onFocus={focusWindow} onSelect={onSelectFrame}
+        onPreview={onPreviewFrame} onPreviewStart={onPreviewStart} onPreviewEnd={onPreviewEnd}
+        onZoom={zoomAtFrame} previewEnabled={!copyRangeMode} />
+      <div className="review-ttc-note">TTC 为预测值，不等同已发生碰撞；曲线上限 10 s，当前数值保留原值；关注区间含前后各 2 秒。</div>
+      {resolution != null && (
+        <section className="resolution-review" aria-label={reviewContext?.status === "WARN" ? "诊断净距" : "闭环化解复查"}>
+          <div className="resolution-review-caption">
+            {reviewContext?.status === "WARN" ? "未评成 · 曲线仅供诊断" : "闭环化解复查"}
+            {" · 切入后几何最小净距（自车 OBB ↔ 最近目标 OBB，负值为穿透）"}
+          </div>
+          <ResolutionDistanceCurve
+            frames={frames}
+            analysis={resolution}
+            distanceFrames={resolution.samples}
+            currentIndex={currentIndex}
+            range={visibleRange}
+            bounds={plotBounds}
+            onSelect={onSelectFrame}
+            onPreview={onPreviewFrame} onPreviewStart={onPreviewStart} onPreviewEnd={onPreviewEnd}
+            onZoom={zoomAtFrame} previewEnabled={!copyRangeMode}
+          />
+          {reviewContext?.status !== "WARN" && <ResolutionStats analysis={resolution} globalOnlineMinGap={globalGap} />}
+        </section>
+      )}
+      </div>}
     </div>
   );
 }

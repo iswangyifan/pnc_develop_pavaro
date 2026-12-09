@@ -87,6 +87,12 @@ add_executable(longitudinal_actuator_unit_test EXCLUDE_FROM_ALL
 )
 
 install(TARGETS safety_guardian_close_loop_component DESTINATION lib/)
+add_executable(switch_timing_unit_test EXCLUDE_FROM_ALL
+  tools/tests/switch_timing_unit_test.cc
+)
+target_link_libraries(switch_timing_unit_test
+  localization_msgs common_msgs ${PROTOBUF_LIBRARIES}
+)
 add_executable(coordinate_transform_unit_test EXCLUDE_FROM_ALL
   tools/tests/coordinate_transform_unit_test.cc
 )

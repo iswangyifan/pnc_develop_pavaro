@@ -42,6 +42,7 @@
 #include "common/interface/ros/safety_close_topic.h"
 #include "coordinate_transform.h"
 #include "hybrid_pnc_handoff.h"
+#include "switch_timing.h"
 #include "message_coordinate_transform.h"
 
 namespace deepway {
@@ -460,9 +461,13 @@ class CoordinateNormalizerComponent
         "/v2v/perception/em/inner/lidar_trailer_detection");
     if (hybrid_mode_) {
       InitHybridPncIo();
+      const char* scheduled = std::getenv("SAFETY_CLOSE_IGNORE_DRIVER_OVERRIDE");
+      // For a scheduled run, the first simulated pose is the model's reset
+      // acknowledgement. A live command cannot be overwritten by that reset.
+      const bool wait_for_model = scheduled && std::string(scheduled) == "true";
       reset_sub_ =
           _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
-              kDynamicModelResetTopic,
+              wait_for_model ? kModelLocalizationTopic : kDynamicModelResetTopic,
               [this](const auto&) { OnClosedLoopReset(); });
       AddTransformIo<planning_msgs::msg::Planning>(
           "/safety_replay/pnc/planning",
@@ -680,8 +685,12 @@ class CoordinateNormalizerComponent
         [planning](auto message) { planning->Publish(message); },
         [references](auto message) { references->Publish(message); },
         [control](auto message) { control->Publish(message); },
-        []() { AWARN << "Safety close hybrid handed off all PNC inputs to "
-                       "warmed-up live planning/control"; });
+        []() {
+          AWARN << "Safety close hybrid handed off all PNC inputs to "
+                   "warmed-up live planning/control";
+          AWARN << "Safety close live PNC gateway publish timestamp_sec="
+                << std::to_string(pnc::Time::NowInSeconds());
+        });
     AddLivePncIo<HybridPncHandoff::Planning>("/pnc/planning");
     AddLivePncIo<HybridPncHandoff::ReferenceLines>("/pnc/ref_lines");
     AddLivePncIo<HybridPncHandoff::Control>("/pnc/control");
@@ -690,6 +699,7 @@ class CoordinateNormalizerComponent
   }
 
   void OnClosedLoopReset() {
+    if (handoff_requested_.exchange(true)) return;
     const double now = pnc::Time::NowInSeconds();
     pnc_handoff_->RequestHandoff(now);
     const auto reason = pnc_handoff_->WaitingReason(now);
@@ -738,6 +748,7 @@ class CoordinateNormalizerComponent
   std::shared_ptr<apollo::os::computing::Subscriber<localization_msgs::msg::LocalizeOutput>> source_loc_sub_, target_loc_sub_;
   std::shared_ptr<apollo::os::computing::Subscriber<
       localization_msgs::msg::LocalizeOutput>> reset_sub_;
+  std::atomic<bool> handoff_requested_{false};
   std::vector<std::shared_ptr<void>> publishers_;
   std::vector<std::shared_ptr<void>> subscribers_;
   std::vector<std::shared_ptr<RelayStats>> relay_stats_;

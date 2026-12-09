@@ -1,0 +1,36 @@
+.case-drawer{display:none;background:#fff;padding:20px;}
+.scenario-workbench.case-open .case-drawer{display:block;}
+.scenario-workbench.case-open .virtual-scene-layout>aside{opacity:.55;}
+.case-execution header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;}
+.case-execution header strong{font-size:15px;}
+.case-execution>p{font-size:12px;line-height:1.6;color:#475467;}
+.case-execution a{color:#1d4ed8;font-size:12px;text-underline-offset:3px;}
+.case-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;}
+.case-fields label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:#475467;}
+.case-fields input,.case-fields select,.case-notes textarea{width:100%;min-width:0;padding:7px 9px;border:1px solid #d0d5dd;border-radius:6px;font-family:inherit;font-size:12px;color:#172033;background:white;}
+.case-checks{display:flex;gap:12px;flex-wrap:wrap;padding:14px 0;font-size:12px;}
+.case-checks label{display:flex;gap:5px;align-items:center;}
+.case-ebag{display:flex;align-items:flex-start;gap:8px;margin:0 0 16px;padding:12px;background:#f8fafc;border:1px solid #d6dce5;border-radius:6px;font-size:13px;}
+.case-ebag input{margin-top:3px;}
+.case-ebag small{display:block;margin-top:4px;font-size:12px;color:#475467;line-height:1.6;}
+.case-notes{display:flex;flex-direction:column;gap:5px;font-size:12px;}
+.case-notes textarea{height:65px;resize:vertical;}
+.case-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+.case-execution button{border:1px solid #c9d2df;background:white;color:#172033;padding:7px 10px;border-radius:6px;font:12px Inter,system-ui,sans-serif;cursor:pointer;}
+.case-execution button:disabled{opacity:.45;cursor:not-allowed;}
+.case-execution .case-primary{color:white;background:#2563eb;border-color:#2563eb;}
+.case-execution .case-error{color:#b42318;}
+@media(max-width:600px){.case-fields{grid-template-columns:1fr}.case-drawer{padding:14px}}
+/* P0a：抽屉头部关闭按钮 + 已保存用例一等列表。 */
+.case-execution .case-header-actions {display:flex;align-items:center;gap:10px;}
+.case-execution .case-close {border:1px solid #c9d2df;background:#fff;color:#475467;width:26px;height:26px;border-radius:6px;font-size:15px;line-height:1;cursor:pointer;padding:0;}
+.case-execution .case-close:hover {color:#b42318;border-color:#b42318;}
+.case-saved {border:1px solid #e4e9f0;border-radius:8px;padding:10px 12px;margin:10px 0;background:#f8fafc;}
+.case-saved>strong {font-size:12px;color:#172033;display:block;margin-bottom:6px;}
+.case-saved>strong small {color:#475467;font-weight:400;}
+.case-saved ul {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:180px;overflow:auto;}
+.case-saved li {display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:#172033;background:#fff;border:1px solid #e4e9f0;border-radius:6px;padding:6px 8px;}
+.case-saved li small {display:block;color:#475467;}
+.case-saved-actions {display:flex;gap:6px;flex:none;}
+.case-saved-actions button {padding:4px 8px;font-size:11px;}
+.case-saved-actions button[aria-pressed=true] {background:#eff4ff;color:#1d4ed8;border-color:#b2c9f6;}

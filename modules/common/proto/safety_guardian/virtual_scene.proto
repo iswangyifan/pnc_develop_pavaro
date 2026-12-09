@@ -65,6 +65,10 @@ message VirtualSceneMotion {
   optional double target_speed_mps = 7;
   optional double accel_mps2 = 8 [default = 1.5];
   optional Frame frame = 9 [default = VEHICLE];
+  // P2a: per-segment trigger. Previous segment completes -> this segment arms;
+  // while armed-and-waiting the object coasts in world at the boundary speed.
+  // TIME delay_sec counts from arm time (target-level TIME counts from scene start).
+  optional VirtualSceneCircleTrigger trigger = 10;
 }
 
 message VirtualSceneActionLine {
@@ -93,6 +97,67 @@ message VirtualSceneShape {
   optional sfixed32 fusion_state = 8;
 }
 
+// Per-object circular trigger (v1, synthetic closed-loop only).
+// The object waits at its spawn point until the watched subject enters the
+// circle; its action line then starts from that moment (delayed spawn with
+// the frame re-anchored to the current ego). Unset = legacy immediate start.
+// Center coordinates use the spawn-time ego frame, same as VirtualSceneSpawn,
+// and are anchored to world at scene start.
+message VirtualSceneCircleTrigger {
+  enum Subject {
+    EGO = 0;         // 自车进入圆触发（默认）
+    OBJECT = 1;      // subject_object_id 指定的目标进入圆触发
+    ANY_OBJECT = 2;  // 任意其他目标进入圆触发（排除自身）
+  }
+  enum WaitMode {
+    CRUISE = 0;  // 待命按第一段配置速度巡航（出生帧随动，动作线时钟冻结）
+    STATIC = 1;  // 待命冻结在出生点世界坐标，速度 0
+  }
+  optional double center_x_m = 1 [default = 0.0];
+  optional double center_y_m = 2 [default = 0.0];
+  // 0/unset = fixed center; -1 = follow the object itself; >0 = follow that
+  // object's live position (must exist in the same scene).
+  optional int32 follow_object_id = 3 [default = 0];
+  optional double radius_m = 4 [default = 30.0];
+  optional Subject subject = 5 [default = EGO];
+  // Required when subject == OBJECT; must reference another object.
+  optional int32 subject_object_id = 6 [default = 0];
+  optional WaitMode wait_mode = 7 [default = CRUISE];
+  // false = one-shot latch (default); true = re-arm at the current position
+  // after each action-line completion, fire again on the next entry edge.
+  optional bool repeat = 8 [default = false];
+  enum Effect {
+    START_ACTION_LINE = 0;  // v1: object waits at spawn point, line starts on fire
+    SPAWN = 1;              // P0: object absent until fire, then spawns at anchor
+  }
+  optional Effect effect = 9 [default = START_ACTION_LINE];
+  // Spawn anchor (effect=SPAWN only). spawn.x_m/y_m/heading_offset_rad are
+  // interpreted in the chosen frame at the trigger moment.
+  enum SpawnFrame {
+    SCENE_START_EGO = 0;   // scene-start ego frame -> fixed world point
+    TRIGGER_EGO = 1;       // ego frame at the trigger moment (closed-loop spawn)
+    RELATIVE_OBJECT = 2;   // frame of spawn_object_id at the trigger moment
+  }
+  optional SpawnFrame spawn_frame = 10 [default = SCENE_START_EGO];
+  // Required when spawn_frame == RELATIVE_OBJECT; must reference another object.
+  optional int32 spawn_object_id = 11 [default = 0];
+  // P1: trigger condition kind. CIRCLE keeps v1 spatial semantics.
+  enum ConditionKind {
+    CIRCLE = 0;
+    TIME = 1;   // scene-start delay_sec, or absolute at_sec when set
+    AFTER = 2;  // latest (after_object_id, after_kind) event + after_delay_sec
+  }
+  optional ConditionKind condition = 12 [default = CIRCLE];
+  optional double at_sec = 13;
+  optional double delay_sec = 14 [default = 0.0];
+  // 0 = self. kind: spawn / fire / line_done / rearm.
+  optional int32 after_object_id = 15 [default = 0];
+  optional string after_kind = 16 [default = "spawn"];
+  optional double after_delay_sec = 17 [default = 0.0];
+  // -1 = any segment; >=0 = only that segment's segment_done event.
+  optional int32 after_segment = 18 [default = -1];
+}
+
 message VirtualSceneObject {
   optional int32 id = 1 [default = 0];  // 0 = auto-assign from 99991
   optional VirtualSceneShape shape = 2;
@@ -107,6 +172,8 @@ message VirtualSceneObject {
   repeated VirtualSceneMotion action = 8;
   // Legacy: extra action lines. Engine flattens them after `action`.
   repeated VirtualSceneActionLine action_line = 9;
+  // Optional circular start trigger; unset keeps legacy behavior.
+  optional VirtualSceneCircleTrigger circle_trigger = 10;
 }
 
 message VirtualScene {

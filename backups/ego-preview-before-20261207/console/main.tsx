@@ -1,0 +1,95 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { VirtualSceneWindow } from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
+import { virtualSceneLibraryToPbTxt, type VirtualSceneConfig, type VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import '../../../safety_guardian/tools/visualizer/web/src/styles.css';
+import './style.css';
+
+type BatchCase = { id: number; name: string; status: string; duration_sec: number; elapsed_sec: number };
+type Batch = { active: boolean; status: string; paused: boolean; total: number; completed: number; current_index: number; error: string; cases: BatchCase[] };
+const labels: Record<string, string> = {idle: '未开始', pending: '待运行', preparing: '复位准备中', running: '运行中', completed: '已完成', stopped: '已停止', skipped: '未运行', failed: '执行失败'};
+
+function Editor() {
+  const [selection, setSelection] = useState<{library: VirtualSceneLibraryConfig; scene?: VirtualSceneConfig; loaded: boolean}>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('预览速度、路面仅作参照；运行将使用真实闭环的自车状态和路网。');
+  const [batch, setBatch] = useState<Batch | null>(null);
+  const [batchError, setBatchError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const response = await fetch('/api/virtual-scene/batch', {cache: 'no-store', signal: controller.signal});
+        if (!response.ok) throw new Error('暂时无法获取批跑状态，请检查仿真连接');
+        const data: Batch = await response.json();
+        if (!controller.signal.aborted) { setBatch(data); setBatchError(''); }
+      } catch (error) {
+        if (!controller.signal.aborted) setBatchError(error instanceof Error ? error.message : '批跑状态读取失败');
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(poll, 750);
+      }
+    }
+    void poll();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, []);
+  const select = useCallback((library: VirtualSceneLibraryConfig, scene: VirtualSceneConfig | undefined, loaded: boolean) => setSelection({library, scene, loaded}), []);
+  async function run() {
+    if (!selection?.scene || !selection.loaded || busy || batch?.active) return;
+    setBusy(true);
+    setMessage('正在将当前场景提交给合成闭环…');
+    try {
+      const response = await fetch(`/api/virtual-scene/run/${selection.scene.id}`, {
+        method: 'POST', headers: {'Content-Type': 'text/plain; charset=utf-8'},
+        body: virtualSceneLibraryToPbTxt(selection.library),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || `运行失败 (${response.status})`);
+      setMessage('场景已运行。当前编辑已用于本次运行；需保存 pb.txt 才能持久保留。');
+      window.parent.postMessage({type: 'synthetic-scene-running'}, window.location.origin);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '运行失败，请检查仿真连接后重试。');
+    } finally { setBusy(false); }
+  }
+  async function batchAction(stop = false) {
+    if (busy || (!stop && (!selection?.loaded || !batch || batch.active || batchError))) return;
+    setBusy(true);
+    try {
+      const response = await fetch(stop ? '/api/virtual-scene/batch/stop' : '/api/virtual-scene/batch', {
+        method: 'POST', headers: {'Content-Type': 'text/plain; charset=utf-8'},
+        body: stop ? undefined : virtualSceneLibraryToPbTxt(selection!.library),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || '批量操作失败');
+      setBatch(data);
+      setMessage(stop ? '批跑已停止；当前世界已暂停。' : '已按当前整库快照开始批跑，后续编辑不影响本批任务。');
+    } catch (error) { setMessage(error instanceof Error ? error.message : '批量操作失败'); }
+    finally { setBusy(false); }
+  }
+  return <>
+    <div className="synthetic-runbar">
+      <div><strong>场景编辑与运行</strong><span role="status">{selection?.loaded ? message : '正在读取合成闭环场景库；若加载失败，请连接仿真后刷新重试。'}</span></div>
+      <div className="synthetic-run-actions">
+        <button className="secondary" disabled={!selection?.loaded || !selection.scene || busy || batch?.active} onClick={() => void run()}>{`运行当前场景${selection?.scene ? ` #${selection.scene.id}` : ''}`}</button>
+        <button disabled={!selection?.loaded || !batch || !!batchError || busy || batch.active || selection.library.scenarios.length === 0} onClick={() => void batchAction()}>{busy ? '提交中…' : `一键运行整库（${selection?.library.scenarios.length ?? 0} 例）`}</button>
+      </div>
+    </div>
+    <section className="synthetic-batch" aria-label="批量执行进度">
+      <div className="synthetic-batch-heading">
+        <strong>批量执行 · {batch?.active && batch.paused && batch.status === 'running' ? '已暂停' : labels[batch?.status ?? 'idle']}</strong>
+        <span role="status">{batchError || batch?.error || `已完成 ${batch?.completed ?? 0} / ${batch?.total ?? 0} 例`}</span>
+        {batch?.active && <button disabled={busy} onClick={() => void batchAction(true)}>停止批跑</button>}
+      </div>
+      <p>按库中顺序执行；每例自动复位，运行最长动作时长 + 2 秒。刷新页面不中断；“已完成”仅表示执行结束，不是算法 PASS。</p>
+      {!!batch?.cases.length && <details open={batch.active}>
+        <summary>查看执行清单</summary>
+        <div className="synthetic-batch-table"><table><thead><tr><th>Case</th><th>名称</th><th>状态</th><th>仿真时间</th></tr></thead>
+          <tbody>{batch.cases.map(item => <tr key={item.id} aria-current={item.status === 'running' || item.status === 'preparing' ? 'step' : undefined}>
+            <td>#{item.id}</td><td>{item.name}</td><td>{item.status === 'running' && batch.paused ? '已暂停' : labels[item.status] ?? item.status}</td><td>{item.elapsed_sec.toFixed(1)} / {item.duration_sec.toFixed(1)} s</td>
+          </tr>)}</tbody></table></div>
+      </details>}
+    </section>
+    <VirtualSceneWindow onSelectionChange={select} />
+  </>;
+}
+createRoot(document.getElementById('root')!).render(<Editor />);

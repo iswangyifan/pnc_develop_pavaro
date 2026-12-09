@@ -65,6 +65,10 @@ bool OsmLaneSource::Init(const LaneSourceConfig& config) {
     lane.right_boundary = src.right_boundary;
     lane.successor_ids = src.successor_ids;
     lane.predecessor_ids = src.predecessor_ids;
+    // HDMap 用 unordered_map 推导拓扑，后继插入顺序不稳定；排序后
+    // GetContinuousLine 的“第一个后继”才是可复现的路线选择。
+    std::sort(lane.successor_ids.begin(), lane.successor_ids.end());
+    std::sort(lane.predecessor_ids.begin(), lane.predecessor_ids.end());
     lane.length = src.length > 0.0 ? src.length : PolylineLength(src.center_line);
     // 中心线是左右边界的逐点中点，所以宽度直接量同下标的两点距离
     const size_t n = std::min(src.left_boundary.size(), src.right_boundary.size());
@@ -152,6 +156,7 @@ int OsmLaneSource::SearchNearest(const std::vector<int>& candidates, double x,
                                  double y, double theta,
                                  double* best_lateral) const {
   int best_id = -1;
+  double best_distance = std::numeric_limits<double>::max();
   *best_lateral = std::numeric_limits<double>::max();
   for (int id : candidates) {
     const SimLane* lane = GetLane(id);
@@ -161,7 +166,8 @@ int OsmLaneSource::SearchNearest(const std::vector<int>& candidates, double x,
     pnc::LineSegments segs(lane->center_line);
     double s = 0.0;
     double l = 0.0;
-    if (!segs.GetProjection({x, y}, &s, &l)) {
+    double distance = 0.0;
+    if (!segs.GetProjection({x, y}, &s, &l, &distance)) {
       continue;
     }
     // 反向车道不参与匹配：OSM 里对向车道就在旁边，不判朝向会选错
@@ -179,7 +185,10 @@ int OsmLaneSource::SearchNearest(const std::vector<int>& candidates, double x,
         continue;
       }
     }
-    if (std::fabs(l) < *best_lateral) {
+    // 多段共线车道在端点外的横向投影可能相同，必须按真实距离选车道；
+    // 否则在 1100 上生成的目标会错误吸附到数百米外的 4100。
+    if (distance < best_distance) {
+      best_distance = distance;
       *best_lateral = std::fabs(l);
       best_id = lane->id;
     }

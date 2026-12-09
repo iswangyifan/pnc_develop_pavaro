@@ -238,6 +238,7 @@ void SimPublisher::PublishEmLanes(double now_sec, const EgoState& ego,
     msg->mutable_localize_state()->set_y(ego.y);
     msg->mutable_localize_state()->set_theta(ego.theta);
     msg->set_error_code(0);
+    if (recorder_) recorder_("/perception/em/lanes", *msg);
     em_lanes_pub_->Publish(msg);
     return;
   }
@@ -359,6 +360,7 @@ void SimPublisher::PublishEmLanes(double now_sec, const EgoState& ego,
     ++lane_order;
   }
 
+  if (recorder_) recorder_("/perception/em/lanes", *msg);
   em_lanes_pub_->Publish(msg);
 }
 
@@ -417,6 +419,7 @@ void SimPublisher::PublishLocalization(double now_sec, const EgoState& ego) {
   auto msg = std::make_shared<localization_msgs::msg::LocalizeOutput>();
   FillLocalizeOutput(now_sec, ++localization_seq_, ego.x, ego.y, ego.theta,
                      ego.v, ego.a, ego.v * ego.kappa, msg.get());
+  if (recorder_) recorder_("/localization/output", *msg);
   localization_pub_->Publish(msg);
 }
 
@@ -452,6 +455,7 @@ void SimPublisher::PublishChassis(double now_sec, const EgoState& ego,
     msg->set_front_right_speed(ego.v);
     msg->set_rear_left_speed(ego.v);
     msg->set_rear_right_speed(ego.v);
+    if (recorder_) recorder_("/data_interface/chassis/chassis_info", *msg);
     chassis_pub_->Publish(msg);
   }
 
@@ -465,6 +469,7 @@ void SimPublisher::PublishChassis(double now_sec, const EgoState& ego,
     msg->set_hnp_work_status(config_.ego().hnp_work_status());
     msg->set_manual_emergency_brake(false);
     msg->set_leader_vehicle_mode_req(leader_mode_req);
+    if (recorder_) recorder_("/data_interface/chassis/vehicle_body", *msg);
     vehicle_body_pub_->Publish(msg);
   }
 }
@@ -511,7 +516,8 @@ std::uint32_t LeadManeuverType(const Agent& lead) {
 }  // namespace
 
 void SimPublisher::PublishPrediction(double now_sec, const EgoState& ego,
-                                     const std::map<int, Agent>& agents) {
+                                     const std::map<int, Agent>& agents,
+                                     const perception_em_msgs::msg::PredictionObstacles* scripted) {
   if (prediction_pub_ == nullptr) {
     return;
   }
@@ -632,8 +638,31 @@ void SimPublisher::PublishPrediction(double now_sec, const EgoState& ego,
     }
   }
 
+  // 与普通合成目标由同一个发布者发出，避免多发布者交替覆盖 Planning 输入。
+  if (scripted != nullptr) {
+    for (const auto& item : scripted->prediction_obstacle()) {
+      auto* prediction = msg->add_prediction_obstacle();
+      prediction->CopyFrom(item);
+      prediction->mutable_perception_obstacle()->set_timestamp(now_sec);
+      auto* obs = em_msg->add_em_obstacle();
+      obs->CopyFrom(item.perception_obstacle());
+      obs->set_timestamp(now_sec);
+      using EmObstacle = perception_em_msgs::msg::EmObstacle;
+      const int slot = obs->type() == EmObstacle::VEHICLE ? 0
+          : (obs->type() == EmObstacle::PEDESTRIAN || obs->type() == EmObstacle::BICYCLE ? 1 : 2);
+      const double px = obs->position().x(), py = obs->position().y();
+      if (px > 0.0 && std::fabs(py) <= kSafetyLateralRange &&
+          (!has_nearest[slot] || px < nearest_x[slot])) {
+        has_nearest[slot] = true;
+        nearest_x[slot] = px;
+        nearest[slot].CopyFrom(*obs);
+      }
+    }
+  }
+  if (recorder_) recorder_("/perception/em/prediction", *msg);
   prediction_pub_->Publish(msg);
   if (em_obstacles_pub_ != nullptr) {
+    if (recorder_) recorder_("/perception/em/obstacles", *em_msg);
     em_obstacles_pub_->Publish(em_msg);
   }
   if (safety_obstacles_pub_ != nullptr) {
@@ -647,6 +676,7 @@ void SimPublisher::PublishPrediction(double now_sec, const EgoState& ego,
         slot->CopyFrom(nearest[i / 2]);
       }
     }
+    if (recorder_) recorder_("/perception/em/safety_related_obstacles", *safety_msg);
     safety_obstacles_pub_->Publish(safety_msg);
   }
 }
@@ -680,6 +710,7 @@ void SimPublisher::PublishLeadVehicles(double now_sec, const EgoState& ego,
 
   if (lead == nullptr) {
     // 空列表：planning 侧 ChooseLeadVehicle 失败 → reset，退回 autonomy
+    if (recorder_) recorder_("/perception/em/predictionleadervehicle", *msg);
     lead_vehicles_pub_->Publish(msg);
     return;
   }
@@ -789,6 +820,7 @@ void SimPublisher::PublishLeadVehicles(double now_sec, const EgoState& ego,
   po->set_is_static(lead->v < 1e-3);
   po->set_is_caution(true);
 
+  if (recorder_) recorder_("/perception/em/predictionleadervehicle", *msg);
   lead_vehicles_pub_->Publish(msg);
 }
 
@@ -818,6 +850,7 @@ void SimPublisher::PublishPlatoonState(double now_sec, const EgoState& ego,
     self->set_time_headway(ego.v > 0.1 ? gap / ego.v : 0.0);
   }
 
+  if (recorder_) recorder_("/psc/state_output", *msg);
   platoon_state_pub_->Publish(msg);
 }
 
@@ -828,6 +861,7 @@ void SimPublisher::PublishV2vLocalization(double now_sec, const Agent* lead) {
   auto msg = std::make_shared<localization_msgs::msg::LocalizeOutput>();
   FillLocalizeOutput(now_sec, ++v2v_localization_seq_, lead->x, lead->y,
                      lead->theta, lead->v, lead->a, 0.0, msg.get());
+  if (recorder_) recorder_("/v2v/localization/output", *msg);
   v2v_localization_pub_->Publish(msg);
 }
 
@@ -871,6 +905,7 @@ void SimPublisher::PublishOccObstacles(
       pt->set_y(py);
     }
   }
+  if (recorder_) recorder_("/perception/em/occ_polygons", *msg);
   occ_pub_->Publish(msg);
 }
 
@@ -880,21 +915,25 @@ void SimPublisher::PublishPlaceholders(double now_sec) {
   if (routing_pub_ != nullptr) {
     auto msg = std::make_shared<routing_msgs::msg::RoutingInfo>();
     FillCommonHeader(now_sec, seq, msg->mutable_common_header());
+    if (recorder_) recorder_("/map/routing", *msg);
     routing_pub_->Publish(msg);
   }
   if (trailer_pub_ != nullptr) {
     auto msg = std::make_shared<perception_em_msgs::msg::TrailerDetection>();
     FillCommonHeader(now_sec, seq, msg->mutable_common_header());
+    if (recorder_) recorder_("/perception/em/inner/lidar_trailer_detection", *msg);
     trailer_pub_->Publish(msg);
   }
   if (tlr_pub_ != nullptr) {
     auto msg = std::make_shared<perception_nn_msgs::msg::Objects>();
     FillCommonHeader(now_sec, seq, msg->mutable_common_header());
+    if (recorder_) recorder_("/perception/nn/tlr", *msg);
     tlr_pub_->Publish(msg);
   }
   if (toll_access_pub_ != nullptr) {
     auto msg = std::make_shared<perception_nn_msgs::msg::TollAccess>();
     FillCommonHeader(now_sec, seq, msg->mutable_common_header());
+    if (recorder_) recorder_("/perception/nn/tan", *msg);
     toll_access_pub_->Publish(msg);
   }
 }

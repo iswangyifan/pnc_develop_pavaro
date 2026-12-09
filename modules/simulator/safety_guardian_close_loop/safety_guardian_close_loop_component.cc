@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstdio>
+#include <fstream>
 #include <iomanip>
 #include <memory>
 #include <map>
@@ -28,6 +30,7 @@
 #include "control_arbitration.h"
 #include "longitudinal_actuator.h"
 #include "steering_actuator.h"
+#include "switch_timing.h"
 #include "common/logger/logger.h"
 #include "common/time/time.h"
 #include "common/interface/ros/safety_close_topic.h"
@@ -44,7 +47,6 @@ constexpr char kReplayVehicleBody[] =
 constexpr char kClosedLocalization[] = "/localization/output";
 constexpr char kClosedChassis[] = "/data_interface/chassis/chassis_info";
 constexpr char kClosedVehicleBody[] = "/data_interface/chassis/vehicle_body";
-constexpr char kSimLocalization[] = "/safety_sim/localization/output";
 constexpr char kSimChassis[] =
     "/safety_sim/data_interface/chassis/chassis_info";
 constexpr char kSimVehicleBody[] =
@@ -99,18 +101,33 @@ bool IsHnpControlActive(int32_t hnp_work_status) {
          hnp_work_status == chassis_msgs::msg::VehicleBodyInfo::HNP_MRM_3;
 }
 
+bool ShouldHoldHnp(int32_t status, bool enabled, bool preserve_failure) {
+  return enabled && !IsHnpControlActive(status) &&
+         !(preserve_failure && status == chassis_msgs::msg::VehicleBodyInfo::HNP_FAILURE);
+}
+
 // Optional (--hold-hnp / SAFETY_CLOSE_HOLD_HNP): after SG activates the
 // dynamic model, keep hnp_work_status in CONTROL so planning/control/SG
 // keep running. Default is passthrough: do not rewrite bag HNP.
 void HoldClosedLoopHnpStatus(chassis_msgs::msg::VehicleBodyInfo* body,
-                             bool enabled) {
-  if (!enabled || body == nullptr) {
-    return;
+                             bool enabled, bool preserve_failure) {
+  if (body != nullptr && ShouldHoldHnp(body->hnp_work_status(), enabled, preserve_failure)) {
+    body->set_hnp_work_status(chassis_msgs::msg::VehicleBodyInfo::HNP_CONTROL);
   }
-  if (IsHnpControlActive(body->hnp_work_status())) {
-    return;
-  }
-  body->set_hnp_work_status(chassis_msgs::msg::VehicleBodyInfo::HNP_CONTROL);
+}
+
+bool WriteModelEvidence(const char* setting, double now, const char* state = "active") {
+  const char* path = std::getenv(setting);
+  if (path == nullptr || !*path) return false;
+  const std::string temporary = std::string(path) + ".tmp";
+  std::ofstream stream(temporary);
+  stream << std::setprecision(17) << "{\"state\":\"" << state
+         << "\",\"source\":\"model_applied\",\"timestamp_sec\":" << now
+         << ",\"run_id\":\"" << SafetyCloseRunId() << "\"}\n";
+  stream.close();
+  if (stream && std::rename(temporary.c_str(), path) == 0) return true;
+  AERROR << "Failed to save closed-loop model evidence: " << path;
+  return false;
 }
 
 }  // namespace
@@ -153,6 +170,10 @@ class SafetyClosedLoopSwitchComponent
   bool Init(const std::string&) {
     switch_on_warning_ = EnvEnabled("SAFETY_CLOSE_SWITCH_ON_WARNING");
     hold_hnp_ = EnvEnabled("SAFETY_CLOSE_HOLD_HNP");
+    close_at_sec_ = EnvDouble("SAFETY_CLOSE_AT_SEC", -1.0);
+    if (const char* path = std::getenv("SAFETY_CLOSE_ACTIVATION_FILE")) {
+      activation_file_ = path;
+    }
     trigger_debounce_sec_ =
         std::max(0.0, EnvDouble("SAFETY_CLOSE_TRIGGER_DEBOUNCE_SEC", 0.0));
     localization_pub_ = _node->CreatePublisher<localization_msgs::msg::LocalizeOutput>(
@@ -201,7 +222,7 @@ class SafetyClosedLoopSwitchComponent
             });
     sim_localization_sub_ =
         _node->CreateSubscriber<localization_msgs::msg::LocalizeOutput>(
-            kSimLocalization, [this](const auto& msg) { OnSimLoc(msg); });
+            kModelLocalizationTopic, [this](const auto& msg) { OnSimLoc(msg); });
     sim_chassis_sub_ = _node->CreateSubscriber<chassis_msgs::msg::ChassisInfo>(
         kSimChassis, [this](const auto& msg) {
           std::lock_guard<std::mutex> lock(mutex_);
@@ -217,7 +238,7 @@ class SafetyClosedLoopSwitchComponent
               if (closed_loop_active_) {
                 auto output =
                     std::make_shared<chassis_msgs::msg::VehicleBodyInfo>(*msg);
-                HoldClosedLoopHnpStatus(output.get(), hold_hnp_);
+                HoldClosedLoopHnpStatus(output.get(), hold_hnp_, close_at_sec_ > 0.0);
                 vehicle_body_pub_->Publish(output);
               }
             });
@@ -251,6 +272,17 @@ class SafetyClosedLoopSwitchComponent
           std::make_shared<localization_msgs::msg::LocalizeOutput>(*msg);
       localization_pub_->Publish(output);
     }
+    if (closed_loop_active_ || !HasUsableResetPose(*msg)) return;
+    // Use bag UTC, not wall time or elapsed time since a seek/jump.
+    const double replay_time = ReplayLocalizationTime(*msg);
+    if (switch_pending_) {
+      if (close_at_sec_ > 0.0 && replay_time - last_reset_request_sec_ >= 0.15) {
+        RequestSwitchLocked(switch_reason_);
+      }
+    } else if (close_at_sec_ > 0.0 && replay_time >= close_at_sec_ &&
+               replay_time <= close_at_sec_ + 0.3) {
+      RequestSwitchLocked("scheduled");
+    }
   }
 
   void OnSimLoc(
@@ -259,7 +291,10 @@ class SafetyClosedLoopSwitchComponent
     if (switch_pending_) {
       closed_loop_active_ = true;
       switch_pending_ = false;
-      AWARN << "Safety closed loop activated after dynamic-model reset";
+      WriteActivationLocked(msg->utc_time_sec());
+      AWARN << "Safety closed loop activated after dynamic-model reset reason="
+            << switch_reason_ << " timestamp_sec=" << std::fixed
+            << std::setprecision(6) << msg->utc_time_sec();
     }
     if (closed_loop_active_) {
       auto output =
@@ -282,7 +317,8 @@ class SafetyClosedLoopSwitchComponent
       trigger_candidate_active_ = false;
       return;
     }
-    if (closed_loop_active_ || switch_pending_ || !has_replay_localization_) {
+    if (closed_loop_active_ || switch_pending_ || !has_replay_localization_ ||
+        (close_at_sec_ > 0.0 && !HasUsableResetPose(latest_replay_localization_))) {
       return;
     }
     const double now = pnc::Time::NowInSeconds();
@@ -298,11 +334,38 @@ class SafetyClosedLoopSwitchComponent
         return;
       }
     }
+    RequestSwitchLocked(warning && !brake && !steer ? "guardian_warning"
+                                                  : "guardian_command");
+  }
+
+  // Caller holds mutex_; the same reset drives the hybrid PNC gateway.
+  void RequestSwitchLocked(const std::string& reason) {
+    switch_reason_ = reason;
+    switch_pending_ = true;
+    last_reset_request_sec_ = ReplayLocalizationTime(latest_replay_localization_);
     auto reset = std::make_shared<localization_msgs::msg::LocalizeOutput>(
         latest_replay_localization_);
     reset_pub_->Publish(reset);
-    switch_pending_ = true;
-    AWARN << "Safety intervention triggered dynamic-model reset";
+    AWARN << "Safety intervention triggered dynamic-model reset reason=" << reason;
+  }
+
+  void WriteActivationLocked(double timestamp_sec) {
+    if (activation_file_.empty()) return;
+    const std::string temporary = activation_file_ + ".tmp";
+    std::ofstream stream(temporary);
+    stream << std::setprecision(17)
+           << "{\"schema\":\"safety_close.activation.v1\",\"state\":\"active\","
+           << "\"reason\":\"" << switch_reason_ << "\",\"timestamp_sec\":"
+           << timestamp_sec << ",\"requested_timestamp_sec\":" << close_at_sec_
+           << ",\"run_id\":\"" << SafetyCloseRunId() << "\""
+           << ",\"requires_live_handoff\":"
+           << ((close_at_sec_ > 0.0 && std::getenv("SAFETY_CLOSE_MODE") != nullptr &&
+                std::string(std::getenv("SAFETY_CLOSE_MODE")) == "hybrid") ? "true" : "false")
+           << "}\n";
+    stream.close();
+    if (!stream || std::rename(temporary.c_str(), activation_file_.c_str()) != 0) {
+      AERROR << "Failed to save closed-loop activation: " << activation_file_;
+    }
   }
 
   bool switch_on_warning_ = false;
@@ -311,6 +374,10 @@ class SafetyClosedLoopSwitchComponent
   bool switch_pending_ = false;
   bool has_replay_localization_ = false;
   bool trigger_candidate_active_ = false;
+  double close_at_sec_ = -1.0;
+  double last_reset_request_sec_ = 0.0;
+  std::string activation_file_;
+  std::string switch_reason_;
   double trigger_candidate_start_sec_ = 0.0;
   double trigger_debounce_sec_ = 0.0;
   std::mutex mutex_;
@@ -379,6 +446,11 @@ class SafetyControlArbitratorComponent
       output->set_steering_isvalid(true);
     }
     const bool guardian_selected = guardian_brake_selected || steer_overridden;
+    if (guardian_selected) {
+      output->mutable_common_header()->set_module_name(
+          base.common_header().module_name() == kHybridLiveControlSource
+              ? kHybridGuardianControlSource : kGuardianControlSource);
+    }
     if (guardian_selected != last_guardian_selected_ ||
         now - last_log_time_sec_ >= 1.0) {
       AINFO << "Safety arbitrator source="
@@ -421,6 +493,7 @@ class SafetyDynamicModelComponent
  public:
   bool Init(const std::string&) {
     hold_hnp_ = EnvEnabled("SAFETY_CLOSE_HOLD_HNP");
+    scheduled_run_ = EnvEnabled("SAFETY_CLOSE_IGNORE_DRIVER_OVERRIDE");
     const double configured_tau = EnvDouble(
         "SAFETY_CLOSE_LONGITUDINAL_TAU_SEC", kDefaultLongitudinalTimeConstantSec);
     longitudinal_tau_sec_ = std::isfinite(configured_tau) && configured_tau >= 0.0
@@ -436,7 +509,7 @@ class SafetyDynamicModelComponent
         EnvDouble("SAFETY_CLOSE_STEERING_T95_SEC", kDefaultSteeringT95Sec);
     steering_t95_sec_ = std::isfinite(configured_t95)
         ? configured_t95 : kDefaultSteeringT95Sec;
-    localization_pub_ = _node->CreatePublisher<localization_msgs::msg::LocalizeOutput>(kSimLocalization);
+    localization_pub_ = _node->CreatePublisher<localization_msgs::msg::LocalizeOutput>(kModelLocalizationTopic);
     chassis_pub_ = _node->CreatePublisher<chassis_msgs::msg::ChassisInfo>(kSimChassis);
     vehicle_body_pub_ = _node->CreatePublisher<chassis_msgs::msg::VehicleBodyInfo>(kSimVehicleBody);
     trailer_pub_ =
@@ -493,6 +566,9 @@ class SafetyDynamicModelComponent
       standstill_brake_command_ = msg->standstill_brake();
       last_acceleration_command_ = msg->acceleration();
       last_deceleration_command_ = msg->decelerate();
+      const auto& source = msg->common_header().module_name();
+      live_control_ = source == kHybridLiveControlSource || source == kHybridGuardianControlSource;
+      guardian_control_ = source == kGuardianControlSource || source == kHybridGuardianControlSource;
     });
     timer_ = apollo::os::computing::Timer::Instance()->AddTask(
         [this] { Step(); }, _node, std::chrono::milliseconds(10));
@@ -506,7 +582,10 @@ class SafetyDynamicModelComponent
  private:
   void Reset(const std::shared_ptr<localization_msgs::msg::LocalizeOutput>& msg) {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!msg->has_local_localize_result()) return;
+    if (initialized_ || time_rewound_ ||
+        !(scheduled_run_ ? HasUsableResetPose(*msg) : msg->has_local_localize_result())) {
+      return;
+    }
     replay_localization_template_ = *msg;
     has_replay_localization_template_ = true;
     const auto& result = msg->local_localize_result();
@@ -553,14 +632,29 @@ class SafetyDynamicModelComponent
 
   void Step() {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!initialized_) return;
     const double now = pnc::Time::NowInSeconds();
+    if (!initialized_) {
+      if (scheduled_run_ && waiting_for_clock_after_zero_ && now > 0.0) {
+        waiting_for_clock_after_zero_ = false;
+        WriteModelEvidence("SAFETY_CLOSE_HANDOFF_FILE", now, "clock_rewound");
+      }
+      return;
+    }
     const double dt = now - last_time_sec_;
     if (dt <= 0.0) {
       if (dt < -0.001) {
         // A replay loop/seek invalidates the integrated state.  A new reset
         // from the switch seeds the model from the corresponding replay pose.
         initialized_ = false;
+        time_rewound_ = true;
+        if (scheduled_run_) {
+          // PlayEbag clears the simulation clock at EOF. Preserve the completed
+          // handoff unless playback actually resumes after that zero.
+          waiting_for_clock_after_zero_ = now == 0.0;
+          if (!waiting_for_clock_after_zero_) {
+            WriteModelEvidence("SAFETY_CLOSE_HANDOFF_FILE", now, "clock_rewound");
+          }
+        }
         AWARN << "Safety dynamic model time moved backwards; waiting for reset";
         return;
       }
@@ -620,6 +714,12 @@ class SafetyDynamicModelComponent
         trailer_heading_ + motion_sign_ * speed_ * std::sin(articulation) / 8.0 * dt);
     last_time_sec_ = now;
     PublishLocked(now);
+    if (live_control_ && !live_control_recorded_) {
+      live_control_recorded_ = WriteModelEvidence("SAFETY_CLOSE_HANDOFF_FILE", now);
+    }
+    if (guardian_control_ && !guardian_control_recorded_) {
+      guardian_control_recorded_ = WriteModelEvidence("SAFETY_CLOSE_GUARDIAN_APPLIED_FILE", now);
+    }
   }
 
   void UpdateGearStateLocked() {
@@ -635,7 +735,7 @@ class SafetyDynamicModelComponent
         has_replay_vehicle_body_template_
             ? replay_vehicle_body_template_.hnp_work_status()
             : chassis_msgs::msg::VehicleBodyInfo::HNP_OFF;
-    if (hold_hnp_ && !IsHnpControlActive(hnp_work_status)) {
+    if (ShouldHoldHnp(hnp_work_status, hold_hnp_, scheduled_run_)) {
       hnp_work_status = chassis_msgs::msg::VehicleBodyInfo::HNP_CONTROL;
     }
     const bool hnp_active = IsHnpControlActive(hnp_work_status);
@@ -724,6 +824,17 @@ class SafetyDynamicModelComponent
     chassis->set_motor_torque_vaild(false); chassis->set_motor_torque_actual(0.0);
     chassis->set_deceleration_command(last_deceleration_command_);
     chassis->set_deceleration_actual(acceleration_);
+    if (scheduled_run_) {
+      // Counterfactual driver-free run only: preserve fault bits, remove the
+      // recorded driver's overrides rather than replaying the intervention.
+      chassis->set_throttle_override(false);
+      chassis->set_steer_override(false);
+      chassis->set_ebs_override(false);
+      chassis->set_epb_override(false);
+      chassis->set_gearbox_override(false);
+      chassis->set_pedal_actual(0.0);
+      chassis->set_pedal_output(0.0);
+    }
     chassis_pub_->Publish(chassis);
 
     auto body = std::make_shared<chassis_msgs::msg::VehicleBodyInfo>(
@@ -737,7 +848,8 @@ class SafetyDynamicModelComponent
     body->mutable_header()->mutable_stamp()->set_nanosec(
         static_cast<uint32_t>((now - std::floor(now)) * 1.0e9));
     if (!has_replay_vehicle_body_template_) body->set_is_trailer_jointed(true);
-    HoldClosedLoopHnpStatus(body.get(), hold_hnp_);
+    if (scheduled_run_) body->set_manual_emergency_brake(false);
+    HoldClosedLoopHnpStatus(body.get(), hold_hnp_, scheduled_run_);
     vehicle_body_pub_->Publish(body);
 
     auto trailer = std::make_shared<perception_em_msgs::msg::TrailerDetection>(
@@ -779,6 +891,13 @@ class SafetyDynamicModelComponent
   std::mutex mutex_;
   bool initialized_ = false;
   bool hold_hnp_ = false;
+  bool scheduled_run_ = false;
+  bool time_rewound_ = false;
+  bool waiting_for_clock_after_zero_ = false;
+  bool live_control_ = false;
+  bool guardian_control_ = false;
+  bool live_control_recorded_ = false;
+  bool guardian_control_recorded_ = false;
   uint64_t sequence_ = 0;
   double last_time_sec_ = 0.0;
   double longitudinal_tau_sec_ = kDefaultLongitudinalTimeConstantSec;

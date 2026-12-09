@@ -1,0 +1,3 @@
+{"wall_time":"2026-12-09T06:48:24.647Z","type":"preparing","initialization":"cold_start"}
+{"wall_time":"2026-12-09T06:48:26.495Z","type":"run_started","simulation_time":0}
+{"wall_time":"2026-12-09T06:51:01.751Z","type":"run_finished","status":"completed","error":"","elapsed_sec":150.05240869522095}

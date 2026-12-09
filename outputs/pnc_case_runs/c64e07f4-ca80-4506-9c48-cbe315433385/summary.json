@@ -1,0 +1,106 @@
+{
+  "id": "c64e07f4-ca80-4506-9c48-cbe315433385",
+  "scene_id": 505,
+  "name": "ADT-503-005 P2a段级链验收（进圆减速挤占→延时驶离）",
+  "source_case_id": "2",
+  "created_at": "2026-12-09T06:48:17.409Z",
+  "status": "completed",
+  "requested_duration_sec": 150,
+  "elapsed_sec": 150.05240869522095,
+  "stop_requested": false,
+  "environment": {
+    "road": "ramp",
+    "road_length_m": 2000,
+    "lane_count": 2,
+    "lane_width_m": 3.75,
+    "ego_lane": 1,
+    "ego_s_m": 50,
+    "ego_speed_mps": 6.94,
+    "with_trailer": false,
+    "mass_ton": 18,
+    "control_mode": "p",
+    "lead_enabled": true,
+    "lead_gap_m": 30,
+    "lead_speed_mps": 9.5,
+    "platoon_speed_kph": 25,
+    "duration_sec": 150,
+    "initialization": "cold_start",
+    "algorithm_profile": "current_frozen",
+    "control": false,
+    "safety": false,
+    "safety_monitor": false,
+    "record_ebag": false
+  },
+  "case_revision": 0,
+  "ebag": {
+    "enabled": false,
+    "status": "disabled",
+    "files": [],
+    "scope": "all_local_topics"
+  },
+  "software": {
+    "image": "sha256:e264d59bde2bf627800f722741a2053338d910c4385d89af799af4fc2d01622d",
+    "version": "0.1.35",
+    "simulator_sha256": "1d48269da547728d28a01ba26f7aa1f46fd59794e6b349c5e4a5e110809d10c0",
+    "dag_sha256": "e30f2a5321b2a7e62384dbb88c41511dd01aa61135ed3710e813d83b16b7f590",
+    "case_sha256": "27770d7bec08daa843e2fd3bb8fcf9d77147c2137ae4599423e1c8221339d976",
+    "algorithm_config_sha256": "2a7d4e208007ce7b1eab591075fa46d8a8dfba491538a1ae31d9250836a99af3"
+  },
+  "origin": "http://127.0.0.1:32818",
+  "process_host_pid": 2219015,
+  "initial_state": {
+    "speed_mps": 6.94,
+    "with_trailer": false,
+    "platoon_active": true
+  },
+  "recording_start": {
+    "finalized": false,
+    "truth": 11,
+    "enabled": true,
+    "safety": 0,
+    "error": "",
+    "safety_monitor": 0,
+    "inputs": 455,
+    "control": 0,
+    "planning": 11
+  },
+  "started_at": "2026-12-09T06:48:26.495Z",
+  "recording": {
+    "error": "",
+    "safety_monitor": 0,
+    "inputs": 61734,
+    "control": 0,
+    "planning": 1512,
+    "finalized": true,
+    "truth": 1512,
+    "enabled": false,
+    "safety": 0
+  },
+  "window_counts": {
+    "planning": 1501,
+    "truth": 1501,
+    "inputs": 61279
+  },
+  "cleaned": true,
+  "data_checks": {
+    "counts": {
+      "planning": 1512,
+      "control": 0,
+      "safety": 0,
+      "safety_monitor": 0,
+      "inputs": 61734,
+      "truth": 1512
+    },
+    "errors": [],
+    "sha256": {
+      "planning": "9a307fc4fcf1d242273770038a94049a3f6661a58a7b9070a336aa53f19d9c59",
+      "control": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "safety": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "safety_monitor": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "inputs": "d9838cfd44ff0c15e2aa08760d843176f03aef83d674eb4f155d43ecbc28247d",
+      "truth": "0fe7bcfb2e5ec21cfacfa9e0a4752af84ceaec606e8d1d049b45c3370eeb0022"
+    }
+  },
+  "finished_at": "2026-12-09T06:51:01.751Z",
+  "algorithm_result": "not_evaluated"
+}

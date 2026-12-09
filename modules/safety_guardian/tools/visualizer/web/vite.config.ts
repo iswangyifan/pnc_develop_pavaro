@@ -147,7 +147,14 @@ const logFilePlugin: Plugin = {
   },
 };
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  build: mode === "standalone" ? {
+    outDir: "dist-standalone",
+    cssCodeSplit: false,
+    modulePreload: false,
+    assetsInlineLimit: 100000000,
+    rollupOptions: { output: { inlineDynamicImports: true } },
+  } : undefined,
   define: {
     __SG_VIRTUAL_SCENE_LIBRARY_PATH__: JSON.stringify(virtualSceneLibraryPath),
   },
@@ -159,4 +166,4 @@ export default defineConfig({
   preview: {
     host: "127.0.0.1",
   },
-});
+}));

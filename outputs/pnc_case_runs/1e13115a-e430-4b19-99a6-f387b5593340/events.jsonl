@@ -1,0 +1,2 @@
+{"wall_time":"2026-12-09T05:31:15.195Z","type":"preparing","initialization":"cold_start"}
+{"wall_time":"2026-12-09T05:31:32.517Z","type":"run_finished","status":"failed","error":"仿真器启动失败","elapsed_sec":0}

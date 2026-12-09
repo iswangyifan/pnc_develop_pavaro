@@ -156,6 +156,14 @@ void HttpServer::HandleConnection(int fd) {
     ::close(fd);
     return;
   }
+  auto reject = [fd](int status, const std::string& message) {
+    const std::string head = "HTTP/1.1 " + std::to_string(status) +
+        " ERROR\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " +
+        std::to_string(message.size()) + "\r\nConnection: close\r\n\r\n";
+    SendAll(fd, head.data(), head.size());
+    SendAll(fd, message.data(), message.size());
+    ::close(fd);
+  };
 
   HttpRequest request;
   {
@@ -183,6 +191,12 @@ void HttpServer::HandleConnection(int fd) {
     }
   }
   const size_t body_begin = header_end + 4;
+  // 场景库是整文件覆盖：正文未收齐时绝不能将合法的 protobuf 前缀交给保存器。
+  if (body_begin > kMaxRequestSize ||
+      content_length > kMaxRequestSize - body_begin) {
+    reject(413, "request exceeds 1 MiB limit; file unchanged");
+    return;
+  }
   while (raw.size() - body_begin < content_length &&
          raw.size() < kMaxRequestSize) {
     const ssize_t n = ::recv(fd, buffer, sizeof(buffer), 0);
@@ -190,6 +204,10 @@ void HttpServer::HandleConnection(int fd) {
       break;
     }
     raw.append(buffer, static_cast<size_t>(n));
+  }
+  if (raw.size() - body_begin < content_length) {
+    reject(400, "incomplete request body; file unchanged");
+    return;
   }
   request.body = raw.substr(body_begin, content_length);
 

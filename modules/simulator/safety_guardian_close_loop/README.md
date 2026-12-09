@@ -1,5 +1,32 @@
 # Safety Guardian hybrid 闭环交接
 
+## 人工不接管的对照仿真
+
+可选参数 `--close-at 'YYYY-MM-DD HH:MM:SS'` 使用包内**北京时间**指定切入点。
+示例：`--mode hybrid --close-at '2026-08-07 10:17:24'`。
+此前回放实车并预热实时规划/控制，到点使用当帧定位 reset 动力学；SG 若先请求干预，
+仍可提前切入。留空保持原来的 SG 触发模式。旧包定位无 `utc_time_sec` 时使用
+`common_header.timestamp_sec`，不能使用墙钟或从跳播点重新累计的时间。
+
+指定切入会启用 `--hold-hnp`，仅支持单次播放。模拟底盘清除录制的人工 override、
+踏板输入和本车人工紧急制动，保留故障位与 MRM 状态；不修改 PNC/SG 风险等级或
+安全干预策略。该能力只用于离线仿真。
+
+运行日志目录中的 `safety_close_activation.json` 记录**实际动力学切入**及原因，
+`safety_close_handoff.json` 记录动力学首帧**采用实时 PNC 指令**的时间，网关发布时间另记运行日志。
+`safety_close_guardian_applied.json` 记录动力学首次采用 SG 仲裁指令，不等同于 SG 的请求快照。
+Workbench 将记录与调试日志按同一个运行 ID 校验归档。错过指定点超过 0.3 秒、时钟回拨、
+或实时 PNC 未及时交接时不出 PASS。指定切入记录丢失时不退回使用后续 SG 请求。
+
+碰撞评测对此前已确认、相邻帧出现且位置与尺寸连续的目标保留几何检查，不因其后来被 SG 标记为
+`filtered_radar_only` / `filtered_ego_body` 而漏掉实际相交；虚拟目标、无效尺寸及
+从未确认的纯雷达目标仍不参与。可视化区分指定切入与 SG 干预。
+
+结果只代表当前算法、车辆模型与录制交通参与者轨迹下的反事实表现，不等同于原版
+实车必然结果。没有目标不是安全裕量证明，预测 TTC 也不是已经发生碰撞的证据。
+
+## 原有 SG 触发模式
+
 启动仍使用 `script/safety_guardian_close_logsim.sh --mode hybrid -b <ebag>`。
 planning/control 随 DAG 提前启动，但安全介入前 Guardian 检查的是回放数据。
 planning/control 的代码、配置和原有发布/订阅 topic 保持不变。

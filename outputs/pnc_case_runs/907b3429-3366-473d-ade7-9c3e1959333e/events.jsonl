@@ -1,0 +1,2 @@
+{"wall_time":"2026-12-08T01:38:30.091Z","type":"preparing","initialization":"cold_start"}
+{"wall_time":"2026-12-08T01:38:30.285Z","type":"run_finished","status":"failed","error":"[libprotobuf ERROR google/protobuf/text_format.cc:307] Error parsing text-format deepway.safety_guardian.VirtualSceneLibrary: 6:120: Expected integer, got: false\ninvalid scene library","elapsed_sec":0}

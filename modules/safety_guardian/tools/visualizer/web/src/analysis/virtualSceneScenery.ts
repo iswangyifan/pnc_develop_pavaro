@@ -11,12 +11,15 @@ export interface VirtualSceneRoadConfig {
   left_lane_count: number;
   right_lane_count: number;
   has_non_motor_lane: boolean;
+  // straight=直道示意；sim=拉取当前仿真器 /api/map 的真实路网做参照
+  kind: "straight" | "sim";
 }
 
 export const DEFAULT_ROAD: VirtualSceneRoadConfig = {
   left_lane_count: 1,
   right_lane_count: 2,
   has_non_motor_lane: false,
+  kind: "straight",
 };
 
 export function clampLaneCount(value: number, min = 0): number {
@@ -38,6 +41,7 @@ export function roadDefaults(
       1,
     ),
     has_non_motor_lane: Boolean(partial.has_non_motor_lane),
+    kind: partial.kind === "sim" ? "sim" : "straight",
   };
 }
 

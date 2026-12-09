@@ -1,0 +1,66 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PNC 合成闭环 · 场景控制中心</title><link rel="stylesheet" href="/app.css"></head>
+<body><div id="app">
+<header id="topbar">
+  <div class="brand"><span class="logo">◈</span> PNC 合成闭环</div>
+  <nav class="tabs"><button id="tab-edit" class="tab active">场景库编辑</button><button id="tab-run" class="tab">运行监控</button><button id="btn-stop" class="tab danger">停止场景库目标</button></nav>
+  <div class="tb-right"><span id="batch-pill" class="pill idle">批跑空闲</span></div>
+</header>
+<div id="batchstrip">
+  <div class="bs-left">
+    <b>场景编辑与运行</b>
+    <span class="bs-note">预览速度、路面仅作参照；运行将使用真实闭环的自车状态和路网。</span>
+  </div>
+  <div class="bs-actions">
+    <button id="btn-run-current">运行当前场景</button>
+    <button id="btn-run-all" class="primary">一键运行整库</button>
+  </div>
+</div>
+<div id="execstrip">
+  <span id="exec-status" class="exec-status">批量执行 · 未运行</span>
+  <span class="bs-note">按库中顺序执行；每例自动复位。“已完成”仅表示执行结束，不是算法 PASS。</span>
+  <button id="btn-exec-list" class="link">▶ 查看执行清单</button>
+  <div id="exec-list" hidden></div>
+</div>
+<div id="main">
+  <aside id="lib" class="card">
+    <div class="lib-head"><span class="sec-head">场景库</span><span id="lib-count" class="count">0</span></div>
+    <input id="lib-search" class="search" placeholder="搜索场景…">
+    <div id="lib-list"></div>
+    <div id="meta-panel"></div>
+    <div class="lib-foot"><button id="btn-new" class="ghost wide">＋ 新建场景</button><button id="btn-save" class="wide">保存场景</button></div>
+  </aside>
+  <section id="center" class="card">
+    <div class="pv-head">
+      <b>自车系预览</b><span class="bs-note">二维俯视 · 场景编排</span>
+      <div class="zoomctl"><button id="z-out" class="mini">−</button><span id="z-pct" class="mono">100%</span><button id="z-in" class="mini">＋</button><button id="z-reset" class="mini">⟳</button><button id="z-fit" class="mini">⛶</button></div>
+    </div>
+    <canvas id="cv"></canvas>
+    <div class="pv-legend"><span id="legend"></span><span id="target-readout" class="mono"></span></div>
+    <div class="pv-play">
+      <button id="pb-play" class="playbtn">▶</button><button id="pb-reset" class="mini">⟲</button>
+      <span id="pb-t" class="mono">0.0 / 0.0 s</span>
+      <input id="pb-time" type="range" min="0" max="20" step="0.1" value="0">
+      <span class="bs-note">自车</span><input id="pb-ego" type="number" step="0.5" value="10" class="ego-in"><span class="bs-note">m/s</span>
+      <select id="pb-speed" class="mini-sel"><option>0.5</option><option selected>1</option><option>2</option><option>4</option></select>
+    </div>
+    <div class="pv-layers">
+      <label class="chk"><input type="checkbox" data-l="grid" checked>坐标网格</label>
+      <label class="chk"><input type="checkbox" data-l="predpath" checked>动作轨迹</label>
+      <label class="chk"><input type="checkbox" data-l="lanes" checked>车道线</label>
+      <label class="chk"><input type="checkbox" data-l="occbox" checked>占用框</label>
+      <span class="hint">滚轮缩放 · 拖动平移 · 点击目标查看 · 点空白放置</span>
+    </div>
+  </section>
+  <aside id="right" class="card">
+    <div id="pane-obj"><div class="sec-head">目标编辑</div><div id="object-panel"></div></div>
+    <div id="pane-run" hidden>
+      <div class="sec-head">运行监控</div>
+      <div id="run-status" class="run-status">未运行</div>
+      <div id="results"></div>
+      <div class="sec-head" style="margin-top:12px">日志</div><div id="runlog" class="log"></div>
+    </div>
+  </aside>
+</div>
+<footer id="bottombar"><span class="blabel">TELEMETRY</span><span id="telemetry" class="bmono"></span></footer>
+</div><script type="module" src="/app.js"></script></body></html>

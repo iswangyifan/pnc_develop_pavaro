@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P2b 故事板泳道 · 设计预览（mockup）</title>
+<style>
+:root{
+  --primary:#2563eb; --canvas:#eef2f6; --surface:#fff; --text:#172033; --muted:#475467;
+  --meta:#667085; --line:#d6dce5; --ctrl:#c9d2df; --card:#e4e7ec; --subtle:#f8fafc;
+  --sel:#eff4ff; --sel-text:#1d4ed8; --danger:#b42318; --warn:#9a6700; --ok:#157347;
+  --coast:#f5f0e6; --lat:#7e22ce; --lon:#0e7490;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:13px/1.5 Inter,ui-sans-serif,system-ui,"Segoe UI","PingFang SC",sans-serif;color:var(--text);background:var(--canvas)}
+.top{display:flex;align-items:center;gap:14px;background:var(--surface);border-bottom:1px solid var(--line);padding:10px 18px}
+.top h1{font-size:17px;font-weight:700}
+.tabs{display:flex;gap:6px}
+.tab{padding:6px 14px;border-radius:6px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer}
+.tab.on{background:var(--sel);color:var(--sel-text);border-color:var(--sel);font-weight:600}
+.case{margin-left:auto;color:var(--meta);font-size:12px}
+.case b{color:var(--text)}
+.wrap{display:grid;grid-template-columns:1fr 330px;gap:14px;padding:14px 18px}
+.panel{background:var(--surface);border:1px solid var(--card);border-radius:10px}
+.phead{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--card)}
+.phead h2{font-size:14px}
+.phead .hint{color:var(--meta);font-size:11px}
+.chip{font-size:11px;padding:2px 8px;border-radius:5px;border:1px solid var(--line);background:var(--subtle);color:var(--muted)}
+.chip.trig{border-color:#e7d9be;background:#fdf8ec;color:var(--warn)}
+.chip.evt{border-color:#cfe0f7;background:var(--sel);color:var(--sel-text)}
+.chip.stop{border-color:#f3c9c9;background:#fdf1f1;color:var(--danger)}
+/* canvas strip */
+.canvas{height:120px;background:#e8eeea;border-bottom:1px solid var(--card);position:relative;overflow:hidden}
+.canvas svg{width:100%;height:100%}
+/* storyboard */
+.sb{padding:12px 14px 16px;position:relative}
+.ruler{display:flex;margin-left:150px;border-bottom:1px solid var(--line);color:var(--meta);font-size:10px;height:18px;position:relative}
+.ruler span{position:absolute;transform:translateX(-50%)}
+.phase{border:1px solid var(--ctrl);border-radius:8px;margin-top:10px;background:var(--subtle)}
+.phase>header{display:flex;align-items:center;gap:8px;padding:7px 10px;font-size:12px;font-weight:600;border-bottom:1px dashed var(--line)}
+.phase>header .chip{font-weight:400}
+.row{display:flex;align-items:stretch;border-bottom:1px solid var(--card);min-height:44px}
+.row:last-child{border-bottom:none}
+.row .name{width:150px;flex:none;padding:8px 10px;font-size:12px;border-right:1px solid var(--card);display:flex;flex-direction:column;justify-content:center}
+.row .name small{color:var(--meta);font-size:10px}
+.track{position:relative;flex:1;margin:6px 8px}
+.blk{position:absolute;top:4px;height:26px;border-radius:5px;border:1px solid;display:flex;align-items:center;gap:5px;padding:0 7px;font-size:11px;cursor:pointer;overflow:hidden;white-space:nowrap}
+.blk:hover{filter:brightness(.97)}
+.blk.on{outline:2px solid var(--primary);outline-offset:1px}
+.blk.run{background:#fff;border-color:var(--ctrl)}
+.blk.ego{background:var(--sel);border-color:#bcd0f7;color:var(--sel-text)}
+.blk.coast{background:repeating-linear-gradient(45deg,var(--coast),var(--coast) 4px,#fff 4px,#fff 8px);border-color:#e0d4b8;color:var(--warn)}
+.blk.lat{background:#f7f0fc;border-color:#dcc3ef;color:var(--lat)}
+.blk.lon{background:#eef7fa;border-color:#bfe0ea;color:var(--lon)}
+.blk .tg{flex:none;font-size:10px;padding:0 4px;border-radius:4px;background:#fdf8ec;border:1px solid #e7d9be;color:var(--warn)}
+.blk .tg.t{background:var(--sel);border-color:#cfe0f7;color:var(--sel-text)}
+.blk .ax{flex:none;font-size:9px;padding:0 4px;border-radius:3px;background:#fff;border:1px solid currentColor}
+.spawn{position:absolute;top:0;width:0;border-left:2px solid var(--ok);height:34px}
+.spawn i{position:absolute;top:-2px;left:-5px;width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.spawn em{position:absolute;top:-14px;left:-14px;font-style:normal;font-size:9px;color:var(--ok)}
+.pgroup{position:absolute;top:0;bottom:0;border:1.5px dashed var(--lat);border-radius:6px;background:rgba(126,34,206,.04)}
+.pgroup b{position:absolute;top:-9px;left:6px;font-size:9px;font-weight:600;color:var(--lat);background:var(--surface);padding:0 4px;border-radius:3px}
+.arrows{position:absolute;inset:0;pointer-events:none;margin-left:150px}
+.playhead{position:absolute;top:0;bottom:0;width:0;border-left:1.5px solid var(--danger);pointer-events:none}
+.playhead i{position:absolute;top:-4px;left:-4px;width:7px;height:7px;background:var(--danger);border-radius:50%}
+.sbctl{display:flex;align-items:center;gap:10px;padding:8px 14px;border-top:1px solid var(--card);color:var(--meta);font-size:11px}
+.sbctl input[type=range]{flex:1}
+.legend{display:flex;gap:14px;flex-wrap:wrap;padding:8px 14px;border-top:1px solid var(--card);font-size:11px;color:var(--muted)}
+.legend i{display:inline-block;width:14px;height:10px;border-radius:3px;border:1px solid var(--ctrl);vertical-align:-1px;margin-right:4px}
+.legend .coast i{background:repeating-linear-gradient(45deg,var(--coast),var(--coast) 3px,#fff 3px,#fff 6px)}
+.endnode{margin:10px 0 0 150px;display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid #f3c9c9;background:#fdf1f1;border-radius:8px;font-size:12px;color:var(--danger)}
+/* right editor */
+.ed{padding:12px 14px}
+.ed h3{font-size:13px;margin-bottom:2px}
+.ed .sub{color:var(--meta);font-size:11px;margin-bottom:10px}
+.grp{border:1px solid var(--card);border-radius:8px;margin-bottom:10px}
+.grp>header{padding:6px 10px;font-size:11px;font-weight:700;letter-spacing:.4px;color:var(--muted);background:var(--subtle);border-bottom:1px solid var(--card);border-radius:8px 8px 0 0}
+.grp .body{padding:9px 10px;display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.f{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--muted)}
+.f.full{grid-column:1/-1}
+.f input,.f select{border:1px solid var(--ctrl);border-radius:6px;padding:5px 7px;font:12px inherit;color:var(--text);background:#fff}
+.note{grid-column:1/-1;font-size:11px;color:var(--warn);background:#fdf8ec;border:1px solid #e7d9be;border-radius:6px;padding:5px 8px}
+.note.blue{color:var(--sel-text);background:var(--sel);border-color:#cfe0f7}
+.foot{padding:8px 18px;color:var(--meta);font-size:11px}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>PNC 合成闭环</h1>
+  <div class="tabs"><button class="tab on">场景搭建</button><button class="tab">运行与回放</button></div>
+  <span class="chip">P2b 设计预览 · mockup（非运行界面）</span>
+  <span class="case"><b>adt_503_005_p2a_segment_chain · #505</b> · 磁盘场景库 · 数据取自真实运行留证</span>
+</div>
+<div class="wrap">
+  <div class="panel">
+    <div class="phead"><h2>场景预览</h2><span class="hint">真实地图参照 · 触发圆与待生成幽灵</span>
+      <span class="chip trig" style="margin-left:auto">⊙ 汇入接近圆 (620,0) R60</span><span class="chip trig">⊙ 挤占圆 (670,0) R40</span></div>
+    <div class="canvas"><svg viewBox="0 0 1000 120" preserveAspectRatio="none">
+      <rect x="0" y="38" width="1000" height="30" fill="#465462"/>
+      <line x1="0" y1="53" x2="1000" y2="53" stroke="#e6e9e9" stroke-dasharray="14 12"/>
+      <path d="M330 68 L430 96 L560 96 L660 68" fill="none" stroke="#465462" stroke-width="22"/>
+      <path d="M330 68 L430 96 L560 96 L660 68" fill="none" stroke="#e6e9e9" stroke-dasharray="10 10"/>
+      <circle cx="620" cy="53" r="46" fill="rgba(154,103,0,.07)" stroke="#9a6700" stroke-dasharray="6 4"/>
+      <circle cx="670" cy="53" r="31" fill="rgba(154,103,0,.07)" stroke="#9a6700" stroke-dasharray="6 4"/>
+      <rect x="560" y="46" width="26" height="13" rx="3" fill="#2563eb"/>
+      <text x="560" y="40" font-size="10" fill="#1d4ed8">自车</text>
+      <rect x="540" y="88" width="14" height="7" rx="2" fill="none" stroke="#b45309" stroke-dasharray="3 3"/>
+      <text x="520" y="112" font-size="10" fill="#b45309">#1 待生成→已生成</text>
+    </svg></div>
+    <div class="phead"><h2>行为故事板</h2><span class="hint">顺序由触发条件决定，不是泳道上下顺序 · 点击段块编辑</span>
+      <span class="chip evt" style="margin-left:auto">⚡ 事件依赖连线</span></div>
+    <div class="sb" id="sb">
+      <div class="ruler" id="ruler"></div>
+      <div class="phase">
+        <header>Phase · 汇入干扰 <span class="chip">Start: 场景启动时</span><span class="hint">演员：自车 / 领航 / 三轮车#1</span></header>
+        <div class="row"><div class="name">自车<small>ego · 参照</small></div><div class="track">
+          <div class="blk ego" style="left:0%;width:100%" data-ed="ego">巡航 25 kph（闭环）</div>
+          <div class="spawn" style="left:61.8%"><i></i><em>进⊙620</em></div>
+          <div class="spawn" style="left:69.7%"><i></i><em>进⊙670</em></div>
+        </div></div>
+        <div class="row"><div class="name">领航车<small>lead · 9.5 m/s</small></div><div class="track">
+          <div class="blk run" style="left:0%;width:51%" data-ed="lead">主路→匝道→先汇入 (t61)</div>
+        </div></div>
+        <div class="row"><div class="name">三轮车 #1<small>bicycle · 段级链</small></div><div class="track">
+          <div class="spawn" style="left:61.8%"><i></i><em>spawn 74.1</em></div>
+          <div class="blk run" style="left:61.8%;width:3.3%" data-ed="s0"><span class="tg t">⚡spawn</span>匀速8</div>
+          <div class="blk coast" style="left:65.1%;width:5.1%" data-ed="c1">滑行待⊙</div>
+          <div class="blk run" style="left:70.2%;width:2.5%" data-ed="s1"><span class="tg">⊙670</span>减速→3</div>
+          <div class="blk coast" style="left:72.7%;width:5%" data-ed="c2">滑行待⏱</div>
+          <div class="blk run" style="left:77.7%;width:16.7%" data-ed="s2"><span class="tg t">⏱+6s</span>恢复8驶离</div>
+        </div></div>
+      </div>
+      <div class="phase">
+        <header>Phase · 并行复合（示例） <span class="chip">Start: ⚡ after(三轮车#1 spawn, 2s)</span><span class="hint">同演员并发 = 横纵分解</span></header>
+        <div class="row"><div class="name">轿车 #2<small>并行组示例</small></div><div class="track">
+          <div class="pgroup" style="left:63.5%;width:12%"><b>并行组 · 横+纵</b></div>
+          <div class="blk lat" style="left:63.5%;width:12%;top:2px;height:15px" data-ed="lat"><span class="ax">横</span>CUT_IN 3s <span class="tg">⊙</span></div>
+          <div class="blk lon" style="left:63.5%;width:12%;top:19px;height:15px" data-ed="lon"><span class="ax">纵</span>DECEL 2→3 <span class="tg t">⏱0</span></div>
+        </div></div>
+      </div>
+      <div class="endnode">⛔ END CONDITIONS · 停止：after(三轮车#1 line_done, 5s) OR t ≥ 150s <span class="chip stop">StopTrigger</span></div>
+      <svg class="arrows" id="arrows" height="260"></svg>
+      <div class="playhead" id="ph" style="left:150px"><i></i></div>
+    </div>
+    <div class="sbctl"><span>播放头</span><input type="range" id="scrub" min="0" max="120" step="0.5" value="0"><span id="tlab">t = 0.0 s</span><span>· 拖拽段块右缘改时长 / 拖块重排（沿用现有能力）</span></div>
+    <div class="legend">
+      <span><i style="background:#fff"></i>执行段</span>
+      <span class="coast"><i></i>武装等待（世界系滑行）</span>
+      <span><i style="background:#fdf8ec;border-color:#e7d9be"></i>⊙ 空间圆触发</span>
+      <span><i style="background:#eff4ff;border-color:#cfe0f7"></i>⏱ 时间 / ⚡ 事件链触发</span>
+      <span><i style="background:#f7f0fc;border-color:#dcc3ef"></i>横向段</span>
+      <span><i style="background:#eef7fa;border-color:#bfe0ea"></i>纵向段</span>
+      <span style="color:var(--ok)">┃ spawn/进圆标记</span>
+      <span style="color:var(--sel-text)">→ 事件依赖（谁等谁）</span>
+    </div>
+  </div>
+  <div class="panel ed" id="ed"></div>
+</div>
+<div class="foot">mockup 数据 = 用例 #505 真实留证时刻（spawn 74.1 / seg0 完成 78.1 / 进⊙670 减速 84.2 / seg1 完成 87.2 / ⏱+6s 恢复 93.2 / line_done 113.2）。交互：点击段块切换右栏编辑器；拖播放头看时刻。实现时泳道由预览状态机实时驱动。</div>
+<script>
+const T=120;
+const ruler=document.getElementById('ruler');
+for(let t=0;t<=T;t+=20){const s=document.createElement('span');s.style.left=(t/T*100)+'%';s.textContent=t+'s';ruler.appendChild(s);}
+const ED={
+ s0:{t:'三轮车 #1 › 段0 · 匀速',s:'执行 74.1–78.1s',trig:['事件链','⚡ spawn（目标级圆 ⊙620 R60 进圆）'],act:['CONSTANT_VELOCITY','8 m/s · 4s · WORLD'],note:'段0 随目标级触发（延迟生成）启动；生成锚点=触发时刻自车系 (-25, +8.5)。'},
+ c1:{t:'三轮车 #1 › 段1 武装等待',s:'滑行 78.1–84.2s · 8 m/s',trig:['空间圆','⊙ (670,0) R40 · 主体自车'],act:['—','等待期间世界系匀速滑行'],note:'上段完成即武装；自车进圆才启动段1。等待区间在泳道画斜纹。'},
+ s1:{t:'三轮车 #1 › 段1 · 减速挤占',s:'执行 84.2–87.2s',trig:['空间圆','⊙ (670,0) R40 · 主体自车'],act:['DECELERATE','2 m/s² → 3 m/s · 3s · WORLD'],note:'武装条件：上段完成。触发条件：自车进圆。两者与运算。'},
+ c2:{t:'三轮车 #1 › 段2 武装等待',s:'滑行 87.2–93.2s · 3 m/s',trig:['时间','⏱ 武装后 +6s'],act:['—','等待期间保持 3 m/s 滑行'],note:'TIME 的 delay 从武装时刻（上段完成）起算，不是场景启动。'},
+ s2:{t:'三轮车 #1 › 段2 · 恢复驶离',s:'执行 93.2–113.2s',trig:['时间','⏱ 武装后 +6s'],act:['CONSTANT_VELOCITY','8 m/s · 20s · WORLD'],note:'段完成发 segment_done#2 → line_done → END CONDITIONS 计时。'},
+ lat:{t:'轿车 #2 › 并行·横向段',s:'CUT_IN 3s',trig:['空间圆','⊙ 汇入区 · 主体自车'],act:['CUT_IN','target_y 0 · 3s'],note:'并行组内横向段：只贡献横向偏移；与纵向段同时执行、位姿叠加。同轴并行会被校验拒绝。'},
+ lon:{t:'轿车 #2 › 并行·纵向段',s:'DECEL 2→3',trig:['时间','⏱ 组启动 +0s'],act:['DECELERATE','2 m/s² → 3 m/s'],note:'并行组内纵向段：只贡献纵向速度/位置。组 Start 条件满足后两轴同时武装。'},
+ ego:{t:'自车 › 参照',s:'闭环巡航',trig:['—','自车不接受触发（被测对象）'],act:['闭环','Planning+Control 真实响应'],note:'自车行只画参照与进圆标记，供依赖连线引用。'},
+ lead:{t:'领航车 › 先汇入',s:'0–61s',trig:['—','编队领航逻辑'],act:['巡航','9.5 m/s 主路→匝道→汇入'],note:'领航先汇入构成 ego 汇入窗口前提。'}
+};
+const ed=document.getElementById('ed');
+function show(k){const d=ED[k];ed.innerHTML=`<h3>${d.t}</h3><div class="sub">${d.s}</div>
+ <div class="grp"><header>TRIGGER · 触发条件</header><div class="body">
+   <div class="f full"><span>条件类型</span><select><option>${d.trig[0]}</option><option>空间圆</option><option>时间</option><option>事件链</option></select></div>
+   <div class="f full"><span>条件参数</span><input value="${d.trig[1]}"></div>
+   <div class="note blue">武装：上段完成后开始监听本条件（段0 随目标级触发）</div>
+ </div></div>
+ <div class="grp"><header>ACTION · 动作</header><div class="body">
+   <div class="f"><span>类型</span><input value="${d.act[0]}"></div>
+   <div class="f"><span>参数</span><input value="${d.act[1]}"></div>
+   <div class="note">${d.note}</div>
+ </div></div>
+ <div class="grp"><header>依赖 · 谁等谁</header><div class="body"><div class="note blue" style="grid-column:1/-1">${k==='s1'?'自车 进⊙670 (t≈83.6) → 本段启动':k==='s2'?'三轮车#1 segment_done#1 (87.2) + 6s → 本段启动':k==='lat'||k==='lon'?'Phase Start：after(三轮车#1 spawn, 2s) → 组内两轴同时武装':'见泳道箭头'}</div></div></div>`;
+ document.querySelectorAll('.blk').forEach(b=>b.classList.toggle('on',b.dataset.ed===k));}
+document.querySelectorAll('.blk').forEach(b=>b.addEventListener('click',()=>show(b.dataset.ed)));
+show('s1');
+const sb=document.getElementById('sb'),ph=document.getElementById('ph'),scrub=document.getElementById('scrub'),tlab=document.getElementById('tlab');
+function setT(t){const trackW=sb.clientWidth-150-16;ph.style.left=(150+8+t/T*trackW)+'px';tlab.textContent='t = '+t.toFixed(1)+' s';}
+scrub.addEventListener('input',()=>setT(+scrub.value));setT(0);
+window.addEventListener('resize',()=>setT(+scrub.value));
+/* dependency arrows */
+const svg=document.getElementById('arrows');
+function draw(){const r=sb.getBoundingClientRect();svg.setAttribute('width',r.width-150);svg.setAttribute('height',r.height);svg.innerHTML='';
+ const q=s=>{const e=document.querySelector(s);if(!e)return null;const b=e.getBoundingClientRect();return{x:b.left-r.left-150,y:b.top-r.top+b.height/2,x2:b.right-r.left-150};};
+ const links=[[ '[data-ed="c1"]','[data-ed="s1"]','⊙ 自车进圆' ],[ '[data-ed="c2"]','[data-ed="s2"]','⏱ +6s' ]];
+ for(const [a,b,lab] of links){const A=q(a),B=q(b);if(!A||!B)continue;
+  const p=document.createElementNS('http://www.w3.org/2000/svg','path');
+  p.setAttribute('d',`M ${A.x2} ${A.y} C ${A.x2+14} ${A.y}, ${B.x-14} ${B.y}, ${B.x-2} ${B.y}`);
+  p.setAttribute('fill','none');p.setAttribute('stroke','#2563eb');p.setAttribute('stroke-width','1.4');p.setAttribute('marker-end','url(#ah)');
+  svg.appendChild(p);}
+ const defs=document.createElementNS('http://www.w3.org/2000/svg','defs');
+ defs.innerHTML='<marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#2563eb"/></marker>';
+ svg.appendChild(defs);}
+draw();window.addEventListener('resize',draw);
+</script>
+</body>
+</html>

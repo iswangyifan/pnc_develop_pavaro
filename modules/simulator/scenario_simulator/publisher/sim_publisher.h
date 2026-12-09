@@ -9,6 +9,8 @@
 #include <map>
 #include <memory>
 #include <vector>
+#include <functional>
+#include <google/protobuf/message.h>
 
 #include "chassis_msgs/proto/ChassisInfo.pb.h"
 #include "chassis_msgs/proto/VehicleBodyInfo.pb.h"
@@ -39,6 +41,7 @@ namespace simulator {
 // 所有消息的时间戳由调用方传入的同一时钟源写入，避免各 topic 之间出现相对延迟。
 class SimPublisher {
  public:
+  void SetRecorder(std::function<void(const std::string&, const google::protobuf::Message&)> recorder) { recorder_ = std::move(recorder); }
   bool Init(const std::shared_ptr<::apollo::os::computing::Node>& node,
             const ScenarioConfig& config);
 
@@ -53,7 +56,8 @@ class SimPublisher {
   // 领航车走 V2V，例外。
   void SetPerceptionRange(const PerceptionRange& range) { range_ = range; }
   void PublishPrediction(double now_sec, const EgoState& ego,
-                         const std::map<int, Agent>& agents);
+                         const std::map<int, Agent>& agents,
+                         const perception_em_msgs::msg::PredictionObstacles* scripted = nullptr);
   // routing / trailer / tlr / tan：planning 侧要求存在，内容置空
   void PublishPlaceholders(double now_sec);
   // OCC 多边形：点转到车身坐标系，基准位姿写进 localize_state。
@@ -89,6 +93,7 @@ class SimPublisher {
 
  private:
   ScenarioConfig config_;
+  std::function<void(const std::string&, const google::protobuf::Message&)> recorder_;
   PerceptionRange range_;
 
   std::shared_ptr<::apollo::os::computing::Publisher<

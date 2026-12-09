@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "control_msgs/proto/Control.pb.h"
 #include "planning_msgs/proto/Planning.pb.h"
@@ -24,6 +25,8 @@
 #include "world/ego_dynamics.h"
 #include "world/lane_source.h"
 #include "world/world_state.h"
+#include "run_recorder.h"
+#include "trigger_scene_engine.h"
 
 namespace deepway {
 namespace simulator {
@@ -43,6 +46,7 @@ class ScenarioSimulator : public apollo::os::computing::Component<> {
   void ResetEgo();
   // 同上，但要求调用方已持有 ego_mutex_
   void ResetEgoLocked();
+  void ResetScenarioLocked(bool preserve_runtime_lead = true);
   // 生成领航车，要求调用方已持有 ego_mutex_。
   // use_pose 为真时用 (x, y) 指定位置（网页点击放置），否则按 init_gap 摆在自车正前方；
   // cruise_speed <= 0 时取自车当前速度，这样车距不会立刻被拉开。
@@ -70,6 +74,11 @@ class ScenarioSimulator : public apollo::os::computing::Component<> {
   // ---- 网页控制台 ----
   bool StartHttpServer();
   bool OnHttpRequest(const HttpRequest& request, HttpResponse* response);
+  bool OnVirtualSceneRequest(const HttpRequest& request, HttpResponse* response);
+  void PrepareLibraryBatchCaseLocked(double wall_time);
+  void AdvanceLibraryBatchLocked(double wall_time);
+  void StopLibraryBatchLocked();
+  std::string LibraryBatchStatusLocked() const;
   void BuildMap(SimMap* map) const;
   void BuildState(SimWorldState* state) const;
   // 以下三个拼面板文字，要求调用方已持有 input_mutex_
@@ -89,6 +98,7 @@ class ScenarioSimulator : public apollo::os::computing::Component<> {
  private:
   ScenarioConfig scenario_;
   std::unique_ptr<LaneSource> lane_source_;
+  RunRecorder run_recorder_;
   SimPublisher publisher_;
   EgoDynamics dynamics_;
   // 障碍物由 OnStep 写、发布回调读，与 ego 共用 ego_mutex_ 保证同一帧一致
@@ -116,6 +126,8 @@ class ScenarioSimulator : public apollo::os::computing::Component<> {
   mutable std::mutex input_mutex_;
   ControlInput control_input_;
   PlanningTrajectory planning_trajectory_;
+  // 复位后 perfect 模式短暂保持复位位姿，等 Planning 从新位姿重规划
+  double perfect_hold_until_sec_ = 0.0;
   // 原始消息留一份，供面板拼文字信息（对齐 debug_tool 的 overlay）
   planning_msgs::msg::Planning last_planning_;
   control_msgs::msg::Control last_control_;
@@ -125,6 +137,29 @@ class ScenarioSimulator : public apollo::os::computing::Component<> {
   bool has_safety_control_ = false;
   bool has_safety_monitor_ = false;
 
+  // 先于 HTTP 服务构造、后于服务析构，保证服务持有这些状态时其生命周期有效。
+  std::unique_ptr<TriggerSceneEngine> library_engine_;
+  // 触发器事件累积（与 library_engine_ 同锁）；停止/重跑时清空
+  std::vector<SimSceneEvent> scene_events_;
+  safety_guardian::VirtualSceneTick library_tick_;
+  mutable std::mutex library_file_mutex_;
+  struct LibraryBatchCase {
+    int id = 0;
+    std::string name;
+    double duration_sec = 0.0;
+    double elapsed_sec = 0.0;
+    std::string status = "pending";
+  };
+  struct LibraryBatch {
+    bool active = false;
+    std::string status = "idle";
+    std::string error;
+    size_t current = 0;
+    double prepare_wall_time = 0.0;
+    safety_guardian::VirtualSceneLibrary library;
+    std::vector<LibraryBatchCase> cases;
+  };
+  LibraryBatch library_batch_;  // 与 ego_ / 场景引擎同锁；不依赖网页计时。
   HttpServer http_server_;
   // 自车外形，供网页绘制
   double tractor_length_ = 7.9;

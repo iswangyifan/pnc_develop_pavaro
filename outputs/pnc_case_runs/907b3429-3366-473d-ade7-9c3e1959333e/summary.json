@@ -1,0 +1,35 @@
+{
+  "id": "907b3429-3366-473d-ade7-9c3e1959333e",
+  "scene_id": 902,
+  "name": "PLNTC-09-011-02 邻道保持对照(试拟)",
+  "source_case_id": "PLNTC-09-011-02",
+  "created_at": "2026-12-08T01:38:29.969Z",
+  "status": "failed",
+  "requested_duration_sec": 20,
+  "elapsed_sec": 0,
+  "stop_requested": false,
+  "queue_id": "615b59f6-b2f9-4b8f-92b2-45afbbc0ae9c",
+  "error": "[libprotobuf ERROR google/protobuf/text_format.cc:307] Error parsing text-format deepway.safety_guardian.VirtualSceneLibrary: 6:120: Expected integer, got: false\ninvalid scene library",
+  "cleaned": true,
+  "data_checks": {
+    "counts": {
+      "planning": 0,
+      "control": 0,
+      "safety": 0,
+      "safety_monitor": 0,
+      "inputs": 0,
+      "truth": 0
+    },
+    "errors": [
+      "planning 缺失",
+      "control 缺失",
+      "safety 缺失",
+      "safety_monitor 缺失",
+      "inputs 缺失",
+      "truth 缺失"
+    ],
+    "sha256": {}
+  },
+  "finished_at": "2026-12-08T01:38:30.285Z",
+  "algorithm_result": "not_evaluated"
+}

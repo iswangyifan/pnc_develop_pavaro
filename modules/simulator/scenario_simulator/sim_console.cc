@@ -132,6 +132,9 @@ bool ScenarioSimulator::StartHttpServer() {
 
 bool ScenarioSimulator::OnHttpRequest(const HttpRequest& request,
                                       HttpResponse* response) {
+  if (OnVirtualSceneRequest(request, response)) {
+    return true;
+  }
   if (request.path == "/api/map" && request.method == "GET") {
     SimMap map;
     BuildMap(&map);
@@ -194,6 +197,46 @@ void ScenarioSimulator::BuildState(SimWorldState* state) const {
     std::lock_guard<std::mutex> lock(ego_mutex_);
     ego = ego_;
     agents = agents_.agents();
+    // 引擎输出位于该帧自车系；用输出自带锚点转回 local，不能用稍后的自车位姿。
+    const auto& anchor = library_tick_.prediction.localization_pose();
+    const double c = std::cos(anchor.theta()), s = std::sin(anchor.theta());
+    std::map<int, bool> trigger_waiting;
+    if (library_engine_) {
+      for (const auto& status : library_engine_->TriggerStatus()) {
+        trigger_waiting[status.id] = status.waiting;
+      }
+    }
+    for (const auto& event : scene_events_) {
+      *state->add_scene_event() = event;
+    }
+    for (const auto& item : library_tick_.prediction.prediction_obstacle()) {
+      const auto& obs = item.perception_obstacle();
+      auto* box = state->add_obstacle();
+      box->set_id(obs.id());
+      box->set_type("scripted");
+      box->set_x(anchor.x() + c * obs.position().x() - s * obs.position().y());
+      box->set_y(anchor.y() + s * obs.position().x() + c * obs.position().y());
+      box->set_theta(anchor.theta() + obs.heading());
+      box->set_length(obs.length());
+      box->set_width(obs.width());
+      box->set_v(std::hypot(obs.velocity().x(), obs.velocity().y()));
+      box->set_a(std::hypot(obs.acceleration().x(), obs.acceleration().y()));
+      box->set_target_speed(box->v());
+      box->set_path_type("library");
+      // 运行时 id 加了 1000000，状态查询用原始 id
+      const auto trig = trigger_waiting.find(obs.id() - 1000000);
+      if (trig != trigger_waiting.end()) {
+        box->set_trigger_state(trig->second ? "waiting" : "running");
+      }
+      for (const auto& traj : item.prediction_trajectory()) {
+        for (const auto& sample : traj.trajectory().trajectory_point()) {
+          auto* pt = box->add_prediction_point();
+          const auto& pos = sample.path_point();
+          pt->set_x(anchor.x() + c * pos.x() - s * pos.y());
+          pt->set_y(anchor.y() + s * pos.x() + c * pos.y());
+        }
+      }
+    }
     platoon = platoon_;
     state->set_elapsed_sec(sim_elapsed_sec_);
     state->set_paused(paused_);
@@ -523,9 +566,44 @@ std::string ScenarioSimulator::BuildSafetyMonitorInfoLocked() const {
   return ss.str();
 }
 
+void ScenarioSimulator::ResetScenarioLocked(bool preserve_runtime_lead) {
+  const double now = pnc::Time::NowInSeconds();
+  ResetEgoLocked();
+  sim_elapsed_sec_ = 0.0;
+  if (library_engine_) library_engine_->Reset();
+  library_tick_ = safety_guardian::VirtualSceneTick{};
+  occ_polygons_.clear();
+  next_occ_id_ = 1;
+  agents_.Clear();
+  agents_.SpawnFromConfig(scenario_.obstacle(), now);
+  agents_.InitTraffic(scenario_.traffic_flow(), scenario_.perception_range());
+  const bool had_lead = preserve_runtime_lead && platoon_.vehicle_pos != 0;
+  RemoveLeadLocked();
+  if (!preserve_runtime_lead) {
+    const auto& config = scenario_.platoon();
+    platoon_.target_speed_kph = config.target_speed_kph();
+    platoon_.target_time_headway = config.target_time_headway();
+    platoon_.leader_vehicle_mode_req = config.leader_vehicle_mode_req();
+  }
+  if (scenario_.lead_vehicle().enable() || had_lead) {
+    std::string reason;
+    SpawnLeadLocked(false, 0.0, 0.0, 0.0, &reason);
+  }
+}
+
 void ScenarioSimulator::ApplyCommand(const SimCommand& command,
                                      SimCommandResponse* result) {
   std::lock_guard<std::mutex> lock(ego_mutex_);
+  if (library_batch_.active && command.type() != SimCommand::SET_PAUSED) {
+    result->set_ok(false);
+    result->set_message("批量运行中仅允许暂停/继续；请先停止批跑再修改运行环境");
+    return;
+  }
+  if (library_batch_.active && library_batch_.status == "preparing") {
+    result->set_ok(false);
+    result->set_message("正在复位准备下一例，请稍后暂停");
+    return;
+  }
   const double now = pnc::Time::NowInSeconds();
   bool ok = false;
 
@@ -571,21 +649,7 @@ void ScenarioSimulator::ApplyCommand(const SimCommand& command,
       ok = true;
       break;
     case SimCommand::RESET_SCENARIO: {
-      ResetEgoLocked();
-      sim_elapsed_sec_ = 0.0;
-      occ_polygons_.clear();
-      next_occ_id_ = 1;
-      agents_.Clear();
-      agents_.SpawnFromConfig(scenario_.obstacle(), now);
-      // 重新播种，固定 seed 的场景重置后能跑出同一批车流
-      agents_.InitTraffic(scenario_.traffic_flow(),
-                          scenario_.perception_range());
-      const bool had_lead = platoon_.vehicle_pos != 0;
-      RemoveLeadLocked();
-      if (scenario_.lead_vehicle().enable() || had_lead) {
-        std::string reason;
-        SpawnLeadLocked(false, 0.0, 0.0, 0.0, &reason);
-      }
+      ResetScenarioLocked();
       ok = true;
       break;
     }

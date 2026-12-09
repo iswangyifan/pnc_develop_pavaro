@@ -62,6 +62,8 @@ import {
 } from "./analysis/taskTimingChannel";
 import { taskTimingPopupFeatures } from "./analysis/taskTimingSettings";
 import { DebugCopyRange, RiskChart } from "./charts/RiskChart";
+import { replayStartIndex } from "./charts/reviewAnalysis";
+import { workbenchReplay } from "./data/workbenchReplay";
 import { CustomPlotPanel } from "./charts/CustomPlotPanel";
 import {
   createDefaultCoarseEnvelopeLayers,
@@ -296,7 +298,9 @@ function frameTimestampSec(
 function buildTimeline(frames: SafetyGuardianDebugFrame[]): TimelinePoint[] {
   const timeline: TimelinePoint[] = [];
   let lastTimeSec = -Infinity;
+  const start = replayStartIndex(frames);
   frames.forEach((frame, index) => {
+    if (index < start) return;
     const timeSec = frameTimestampSec(frame);
     if (timeSec == null || timeSec < lastTimeSec) {
       return;
@@ -338,8 +342,8 @@ function buildPlaybackTimeline(
   }
 
   const estimatedStepSec = estimateFrameStepSec(frames);
-  const timeline: TimelinePoint[] = new Array(frames.length);
-  let groupBegin = 0;
+  const timeline: TimelinePoint[] = [];
+  let groupBegin = replayStartIndex(frames);
   let previousOutputTimeSec = -Infinity;
 
   while (groupBegin < frames.length) {
@@ -370,7 +374,7 @@ function buildPlaybackTimeline(
 
     for (let index = groupBegin; index < groupEnd; ++index) {
       const timeSec = groupStartTimeSec + (index - groupBegin) * stepSec;
-      timeline[index] = { index, timeSec };
+      timeline.push({ index, timeSec });
       previousOutputTimeSec = timeSec;
     }
     groupBegin = groupEnd;
@@ -564,7 +568,7 @@ export function App(): JSX.Element {
   const [kinematicPredictSec, setKinematicPredictSec] = useState(
     () => loadEgoKinematicPredictSettings().horizonSec,
   );
-  const [showDebugInfo, setShowDebugInfo] = useState(true);
+  const [showDebugInfo, setShowDebugInfo] = useState(() => workbenchReplay() == null);
   const [accelerationObstacleId, setAccelerationObstacleId] = useState<number | null>(null);
   const [showCustomPlots, setShowCustomPlots] = useState(false);
   const [selectedLateralEscapeCandidateId, setSelectedLateralEscapeCandidateId] =
@@ -1139,7 +1143,7 @@ export function App(): JSX.Element {
   const firstLogTimeSec = timeline[0]?.timeSec ?? null;
   const lastLogTimeSec = timeline[timeline.length - 1]?.timeSec ?? null;
   const relativeLogTimeSec =
-    currentLogTimeSec != null && firstLogTimeSec != null
+    currentLogTimeSec != null && firstLogTimeSec != null && currentIndex >= (timeline[0]?.index ?? 0)
       ? currentLogTimeSec - firstLogTimeSec
       : null;
   const logDurationSec =
@@ -2107,6 +2111,7 @@ export function App(): JSX.Element {
             kinematicPredictOverlay={kinematicPredictOverlay}
           />
           <RiskChart
+            reviewContext={workbenchReplay()?.sourcePath === debugLogMetadata.sourcePath ? workbenchReplay() ?? undefined : undefined}
             copyRangeMode={copyRangeMode}
             copyStatus={copyStatus}
             currentIndex={currentIndex}

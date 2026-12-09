@@ -1,0 +1,351 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T09:22:44.352347+00:00",
+  "title": "Design System: PNC 合成闭环控制台",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "操作蓝",
+        "tonalRamp": [
+          "oklch(0.150 0.077 262.3)",
+          "oklch(0.260 0.119 262.3)",
+          "oklch(0.380 0.164 262.3)",
+          "oklch(0.490 0.206 262.3)",
+          "oklch(0.610 0.168 262.3)",
+          "oklch(0.720 0.126 262.3)",
+          "oklch(0.840 0.081 262.3)",
+          "oklch(0.950 0.039 262.3)"
+        ]
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "冷灰画布",
+        "tonalRamp": [
+          "oklch(0.150 0.007 247.9)",
+          "oklch(0.260 0.007 247.9)",
+          "oklch(0.380 0.007 247.9)",
+          "oklch(0.490 0.007 247.9)",
+          "oklch(0.610 0.007 247.9)",
+          "oklch(0.720 0.007 247.9)",
+          "oklch(0.840 0.007 247.9)",
+          "oklch(0.950 0.007 247.9)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "白色表面",
+        "tonalRamp": [
+          "oklch(0.150 0.000 89.9)",
+          "oklch(0.260 0.000 89.9)",
+          "oklch(0.380 0.000 89.9)",
+          "oklch(0.490 0.000 89.9)",
+          "oklch(0.610 0.000 89.9)",
+          "oklch(0.720 0.000 89.9)",
+          "oklch(0.840 0.000 89.9)",
+          "oklch(0.950 0.000 89.9)"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "正文深色",
+        "tonalRamp": [
+          "oklch(0.150 0.045 263.4)",
+          "oklch(0.260 0.045 263.4)",
+          "oklch(0.380 0.045 263.4)",
+          "oklch(0.490 0.045 263.4)",
+          "oklch(0.610 0.045 263.4)",
+          "oklch(0.720 0.045 263.4)",
+          "oklch(0.840 0.045 263.4)",
+          "oklch(0.950 0.039 263.4)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "次级文字",
+        "tonalRamp": [
+          "oklch(0.150 0.037 257.4)",
+          "oklch(0.260 0.037 257.4)",
+          "oklch(0.380 0.037 257.4)",
+          "oklch(0.490 0.037 257.4)",
+          "oklch(0.610 0.037 257.4)",
+          "oklch(0.720 0.037 257.4)",
+          "oklch(0.840 0.037 257.4)",
+          "oklch(0.950 0.037 257.4)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "分隔边线",
+        "tonalRamp": [
+          "oklch(0.150 0.014 258.3)",
+          "oklch(0.260 0.014 258.3)",
+          "oklch(0.380 0.014 258.3)",
+          "oklch(0.490 0.014 258.3)",
+          "oklch(0.610 0.014 258.3)",
+          "oklch(0.720 0.014 258.3)",
+          "oklch(0.840 0.014 258.3)",
+          "oklch(0.950 0.014 258.3)"
+        ]
+      },
+      "control-line": {
+        "role": "neutral",
+        "displayName": "运行控件边线",
+        "tonalRamp": [
+          "oklch(0.150 0.020 257.4)",
+          "oklch(0.260 0.020 257.4)",
+          "oklch(0.380 0.020 257.4)",
+          "oklch(0.490 0.020 257.4)",
+          "oklch(0.610 0.020 257.4)",
+          "oklch(0.720 0.020 257.4)",
+          "oklch(0.840 0.020 257.4)",
+          "oklch(0.950 0.020 257.4)"
+        ]
+      },
+      "editor-line": {
+        "role": "neutral",
+        "displayName": "编辑控件边线",
+        "tonalRamp": [
+          "oklch(0.150 0.012 259.8)",
+          "oklch(0.260 0.012 259.8)",
+          "oklch(0.380 0.012 259.8)",
+          "oklch(0.490 0.012 259.8)",
+          "oklch(0.610 0.012 259.8)",
+          "oklch(0.720 0.012 259.8)",
+          "oklch(0.840 0.012 259.8)",
+          "oklch(0.950 0.012 259.8)"
+        ]
+      },
+      "card-line": {
+        "role": "neutral",
+        "displayName": "编辑卡片边线",
+        "tonalRamp": [
+          "oklch(0.150 0.007 260.7)",
+          "oklch(0.260 0.007 260.7)",
+          "oklch(0.380 0.007 260.7)",
+          "oklch(0.490 0.007 260.7)",
+          "oklch(0.610 0.007 260.7)",
+          "oklch(0.720 0.007 260.7)",
+          "oklch(0.840 0.007 260.7)",
+          "oklch(0.950 0.007 260.7)"
+        ]
+      },
+      "subtle-surface": {
+        "role": "neutral",
+        "displayName": "编辑浅灰底",
+        "tonalRamp": [
+          "oklch(0.150 0.003 247.8)",
+          "oklch(0.260 0.003 247.8)",
+          "oklch(0.380 0.003 247.8)",
+          "oklch(0.490 0.003 247.8)",
+          "oklch(0.610 0.003 247.8)",
+          "oklch(0.720 0.003 247.8)",
+          "oklch(0.840 0.003 247.8)",
+          "oklch(0.950 0.003 247.8)"
+        ]
+      },
+      "selected": {
+        "role": "primary",
+        "displayName": "选中底色",
+        "tonalRamp": [
+          "oklch(0.150 0.015 266.2)",
+          "oklch(0.260 0.015 266.2)",
+          "oklch(0.380 0.015 266.2)",
+          "oklch(0.490 0.015 266.2)",
+          "oklch(0.610 0.015 266.2)",
+          "oklch(0.720 0.015 266.2)",
+          "oklch(0.840 0.015 266.2)",
+          "oklch(0.950 0.015 266.2)"
+        ]
+      },
+      "selected-text": {
+        "role": "primary",
+        "displayName": "选中文字",
+        "tonalRamp": [
+          "oklch(0.150 0.077 263.8)",
+          "oklch(0.260 0.119 263.8)",
+          "oklch(0.380 0.164 263.8)",
+          "oklch(0.490 0.206 263.8)",
+          "oklch(0.610 0.168 263.8)",
+          "oklch(0.720 0.126 263.8)",
+          "oklch(0.840 0.081 263.8)",
+          "oklch(0.950 0.039 263.8)"
+        ]
+      },
+      "danger": {
+        "role": "semantic",
+        "displayName": "危险状态",
+        "tonalRamp": [
+          "oklch(0.150 0.077 29.9)",
+          "oklch(0.260 0.119 29.9)",
+          "oklch(0.380 0.164 29.9)",
+          "oklch(0.490 0.187 29.9)",
+          "oklch(0.610 0.168 29.9)",
+          "oklch(0.720 0.126 29.9)",
+          "oklch(0.840 0.081 29.9)",
+          "oklch(0.950 0.039 29.9)"
+        ]
+      },
+      "warning": {
+        "role": "semantic",
+        "displayName": "告警状态",
+        "tonalRamp": [
+          "oklch(0.150 0.077 74.3)",
+          "oklch(0.260 0.118 74.3)",
+          "oklch(0.380 0.118 74.3)",
+          "oklch(0.490 0.118 74.3)",
+          "oklch(0.610 0.118 74.3)",
+          "oklch(0.720 0.118 74.3)",
+          "oklch(0.840 0.081 74.3)",
+          "oklch(0.950 0.039 74.3)"
+        ]
+      },
+      "success": {
+        "role": "semantic",
+        "displayName": "成功状态",
+        "tonalRamp": [
+          "oklch(0.150 0.077 156.5)",
+          "oklch(0.260 0.114 156.5)",
+          "oklch(0.380 0.114 156.5)",
+          "oklch(0.490 0.114 156.5)",
+          "oklch(0.610 0.114 156.5)",
+          "oklch(0.720 0.114 156.5)",
+          "oklch(0.840 0.081 156.5)",
+          "oklch(0.950 0.039 156.5)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "运行监控正文",
+        "purpose": "13px/1.5；编辑器使用自身继承字号。"
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": [
+      {
+        "name": "editor-runbar-stack",
+        "value": "640px"
+      },
+      {
+        "name": "runtime-navigation-wrap",
+        "value": "800px"
+      },
+      {
+        "name": "editor-stack",
+        "value": "900px"
+      },
+      {
+        "name": "runtime-hide-left-panel",
+        "value": "1050px"
+      },
+      {
+        "name": "runtime-compact-panels",
+        "value": "1400px"
+      }
+    ],
+    "provenance": {
+      "sources": [
+        "../web/sg-console.css",
+        "../web/sim.css",
+        "../web/index.html",
+        "./style.css",
+        "./main.tsx",
+        "../../../safety_guardian/tools/visualizer/web/src/styles.css"
+      ],
+      "scope": "仅本控制台的 SG 视觉扩展；非父项目或 SG 的全局设计规范。",
+      "tonalRamps": "仅为面板预览合成的 OKLCH 色阶，不是源码已有色阶或新增规范色值。",
+      "validation": "本记录步骤只校验源码提取与文档结构；ship 来自独立视觉 review 交接，不代表全部功能或视口验收。"
+    },
+    "egoPreview": {
+      "source": "./EgoPreview.tsx",
+      "style": "./ego-preview.css",
+      "mode": "operate",
+      "scope": "synthetic-console-only",
+      "geometry": "equal-aspect-world-units",
+      "labels": "fixed-pixel; compact lane summary below 21px spacing",
+      "measurements": {
+        "readout": "11px",
+        "annotation": "10px"
+      },
+      "controls": [
+        "zoom",
+        "pan",
+        "ego-focus",
+        "fit-all",
+        "target-readout",
+        "playback",
+        "layers"
+      ]
+    }
+  },
+  "components": [
+    {
+      "name": "运行按钮",
+      "kind": "button",
+      "description": "编辑页的主操作；示例无网络行为。",
+      "html": "<button class=\"ds-run\">运行当前场景</button>",
+      "css": ".ds-run{font-family:Inter,ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",\"PingFang SC\",sans-serif;background:#2563eb;color:white;border:1px solid #2563eb;border-radius:6px;padding:8px 14px;cursor:pointer}.ds-run:focus-visible{outline:2px solid #2563eb;outline-offset:3px}.ds-run:disabled{opacity:.5;cursor:not-allowed}",
+      "refersTo": "button-primary"
+    },
+    {
+      "name": "运行页次级按钮",
+      "kind": "button",
+      "description": "轻量操作与边线式反馈。",
+      "html": "<button class=\"ds-secondary\">重置</button>",
+      "css": ".ds-secondary{font-family:Inter,ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",\"PingFang SC\",sans-serif;background:white;color:#172033;border:1px solid #c9d2df;border-radius:6px;padding:4px 6px}.ds-secondary:hover{background:#f0f5ff;border-color:#93b4ee}.ds-secondary:focus-visible{outline:2px solid #2563eb;outline-offset:2px}"
+    },
+    {
+      "name": "工作区页签",
+      "kind": "nav",
+      "description": "选中与未选中状态并置；静态示例。",
+      "html": "<nav class=\"ds-tabs\" aria-label=\"控制台工作区\"><button aria-selected=\"true\">运行监控</button><button aria-selected=\"false\">场景库编辑</button></nav>",
+      "css": ".ds-tabs{display:flex;gap:10px}.ds-tabs button{font-family:Inter,ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",\"PingFang SC\",sans-serif;padding:7px 14px;border-radius:6px;border:1px solid #c9d2df;background:#fff;color:#172033}.ds-tabs button[aria-selected=\"true\"]{background:#eff4ff;border-color:#b2c9f6;color:#1d4ed8}.ds-tabs button:hover{background:#f0f5ff;border-color:#93b4ee}.ds-tabs button:focus-visible{outline:2px solid #2563eb;outline-offset:2px}",
+      "refersTo": "tab-selected"
+    },
+    {
+      "name": "编辑字段",
+      "kind": "input",
+      "description": "继承 SG 的标签与白底细边线输入。",
+      "html": "<label class=\"ds-field\">目标速度<input aria-label=\"目标速度\" value=\"5\"></label>",
+      "css": ".ds-field{font-family:Inter,ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",\"PingFang SC\",sans-serif;display:flex;flex-direction:column;gap:4px;font-size:12px;color:#172033}.ds-field input{font:inherit;min-width:0;max-width:100%;padding:6px 8px;border:1px solid #d0d5dd;border-radius:6px;background:#fff}",
+      "refersTo": "editor-input"
+    },
+    {
+      "name": "编辑面板",
+      "kind": "card",
+      "description": "边线分区，无新增阴影。",
+      "html": "<section class=\"ds-panel\"><strong>场景预览</strong><p>预览参数仅供参照</p></section>",
+      "css": ".ds-panel{font-family:Inter,ui-sans-serif,system-ui,-apple-system,\"Segoe UI\",\"PingFang SC\",sans-serif;background:#fff;color:#172033;border:1px solid #e4e7ec;border-radius:10px;padding:12px}.ds-panel p{font-size:13px;line-height:1.45;color:#475467;margin:8px 0 0}",
+      "refersTo": "editor-panel"
+    },
+    {
+      "name": "运行状态标签",
+      "kind": "chip",
+      "description": "中性状态标识与文字并用。",
+      "html": "<span class=\"ds-badge\">0</span>",
+      "css": ".ds-badge{display:inline-block;background:#eef2f6;color:#475467;border-radius:8px;padding:0 6px;font-weight:400;font-family:ui-monospace,\"SF Mono\",\"JetBrains Mono\",Menlo,Consolas,monospace;}"
+    }
+  ],
+  "narrative": {
+    "northStar": "SG 工程工作台的连续扩展",
+    "overview": "沿用 SG 回放页既有的浅色工程工作台：冷灰背景、白色面板、深色文字和克制的蓝色操作强调。保持信息密度与参数可读性，不创建新的品牌身份。",
+    "keyCharacteristics": [
+      "浅色、低装饰、边线分区",
+      "运行监控与场景库编辑共用视觉语言",
+      "桌面并列工作区，窄屏编辑纵向展开"
+    ],
+    "rules": [],
+    "dos": [
+      "Do 沿用 SG 既有浅色、字体与控件语汇。",
+      "Do 用明确的页签选中态和文字状态反馈表达当前工作区与运行结果。",
+      "Do 保留编辑预览与真实闭环的区别提示；窄屏优先保持字段可读和纵向访问。"
+    ],
+    "donts": [
+      "Don’t 为本控制台另建品牌、装饰性大标题或全新调色板。",
+      "Don’t 将编辑预览画面描述成真实闭环运行结果。",
+      "Don’t 因本地适配而修改父项目或 SG 共用设计文件。"
+    ]
+  }
+}

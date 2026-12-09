@@ -1,0 +1,80 @@
+{
+  "id": "b90be0a6-7d80-422d-91d6-16066d1b44d1",
+  "scene_id": 902,
+  "name": "PLNTC-09-011-02 邻道保持对照(试拟)",
+  "source_case_id": "PLNTC-09-011-02",
+  "created_at": "2026-12-08T02:05:44.994Z",
+  "status": "completed",
+  "requested_duration_sec": 20,
+  "elapsed_sec": 20.010117769241333,
+  "stop_requested": false,
+  "queue_id": "06652605-96df-4392-be7b-af9ca626b09d",
+  "software": {
+    "image": "sha256:e264d59bde2bf627800f722741a2053338d910c4385d89af799af4fc2d01622d",
+    "version": "0.1.35",
+    "simulator_sha256": "448c755cdf4126d821c09a9d44b6c18cfc6d545d83a2a7b3d7f101fe5a10ba3a",
+    "dag_sha256": "25d28e6a2068ea83abbaad681da5d015e525c01bacc93cfa14a7570f706cda5f",
+    "case_sha256": "a698d1655c1917680e7e18b09d1fe33b9335115d2f1810190a09f5643142b98e",
+    "algorithm_config_sha256": "2a7d4e208007ce7b1eab591075fa46d8a8dfba491538a1ae31d9250836a99af3"
+  },
+  "origin": "http://127.0.0.1:32799",
+  "process_host_pid": 400696,
+  "initial_state": {
+    "speed_mps": 16.667,
+    "with_trailer": true,
+    "platoon_active": true
+  },
+  "recording_start": {
+    "finalized": false,
+    "truth": 11,
+    "enabled": true,
+    "safety": 11,
+    "error": "",
+    "safety_monitor": 11,
+    "inputs": 457,
+    "control": 55,
+    "planning": 11
+  },
+  "started_at": "2026-12-08T02:05:46.701Z",
+  "recording": {
+    "error": "",
+    "safety_monitor": 212,
+    "inputs": 8682,
+    "control": 1060,
+    "planning": 212,
+    "finalized": true,
+    "truth": 212,
+    "enabled": false,
+    "safety": 212
+  },
+  "window_counts": {
+    "planning": 201,
+    "truth": 201,
+    "inputs": 8225,
+    "control": 1005,
+    "safety": 201,
+    "safety_monitor": 201
+  },
+  "cleaned": true,
+  "data_checks": {
+    "counts": {
+      "planning": 212,
+      "control": 1060,
+      "safety": 212,
+      "safety_monitor": 212,
+      "inputs": 8682,
+      "truth": 212
+    },
+    "errors": [],
+    "sha256": {
+      "planning": "2815c96cf5ed7302faa4aa5d2061cc0f032f4c7fc63a84af5df4c5764daa908a",
+      "control": "a610a17fe4c726e81edaa6a78033e363e5d7e28fbc0c26df02ae5d2f41021a01",
+      "safety": "f073863d6132ca93b9341d3860bab0c9b8a8803444c15b4ff75ee33043019c68",
+      "safety_monitor": "f4bdbbc107d21f107338018099225e18c65563c7f4992c5bed07dbf4ddc8fe12",
+      "inputs": "7c41177ae28870341650f190f861aa5f8840cf799c1faa8448edeb7604163b46",
+      "truth": "579dce52e7e742b0706b469f2f5d7a0114b4859e76871d526d7e1c93ef895d7b"
+    }
+  },
+  "finished_at": "2026-12-08T02:06:09.726Z",
+  "algorithm_result": "not_evaluated"
+}

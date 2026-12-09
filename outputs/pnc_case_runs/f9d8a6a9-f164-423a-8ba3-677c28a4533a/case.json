@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": 503,
+  "name": "ADT-503-005 匝道汇入左后三轮车挤占间隙（P0延迟生成）",
+  "source_case_id": "2",
+  "parameters_confirmed": true,
+  "notes": "匝道出口汇入主路；领航先汇入；三轮车触发前不存在，自车进汇入接近圆(世界620,0 R60)时在自车左后25m主路生成，8m/s世界系直行不变道；验收自车识别干扰减速让行后汇入。环境：ramp OSM、p模式、领航9.5m/s间距30、编队25kph、150s。",
+  "revision": 1,
+  "library_pbtxt": "scenario {\n  id: 503\n  name: \"adt_503_005_tricycle_merge_p0\"\n  category: \"ADT_503\"\n  object {\n    id: 1\n    shape { kind: PREDICTION type: 2 sub_type: 10 length: 2.5 width: 0.8 height: 1.6 }\n    spawn { x_m: -25 y_m: 8.5 heading_offset_rad: 0 }\n    speed { mode: ABSOLUTE absolute_mps: 8 }\n    action { type: CONSTANT_VELOCITY duration_sec: 160 frame: WORLD speed { mode: ABSOLUTE absolute_mps: 8 } }\n    lifetime_sec: 200\n    circle_trigger { center_x_m: 570 center_y_m: 0 follow_object_id: 0 radius_m: 60 subject: EGO subject_object_id: 0 wait_mode: CRUISE repeat: false effect: SPAWN spawn_frame: TRIGGER_EGO spawn_object_id: 0 }\n  }\n}",
+  "environment": {
+    "road": "ramp",
+    "road_length_m": 2000,
+    "lane_count": 2,
+    "lane_width_m": 3.75,
+    "ego_lane": 1,
+    "ego_s_m": 50,
+    "ego_speed_mps": 6.94,
+    "with_trailer": false,
+    "mass_ton": 18,
+    "control_mode": "p",
+    "lead_enabled": true,
+    "lead_gap_m": 30,
+    "lead_speed_mps": 9.5,
+    "platoon_speed_kph": 25,
+    "duration_sec": 150,
+    "initialization": "cold_start",
+    "algorithm_profile": "current_frozen",
+    "control": false,
+    "safety": false,
+    "safety_monitor": false,
+    "record_ebag": false
+  }
+}

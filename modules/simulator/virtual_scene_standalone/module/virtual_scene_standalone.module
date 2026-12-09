@@ -1,0 +1,9 @@
+library : "libvirtual_scene_standalone_component.so"
+
+component {
+  name : "virtual_scene_standalone"
+  class_name : "VirtualSceneStandaloneComponent"
+  config : "conf/pnc/"
+  log { name : "virtual_scene_standalone" level : INFO filesink : true }
+  sched { group : "sim" }
+}

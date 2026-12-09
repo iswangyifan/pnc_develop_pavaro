@@ -1,0 +1,80 @@
+{
+  "id": "0f6f3047-c34d-4ae1-a6a2-bce59de6c4e5",
+  "scene_id": 901,
+  "name": "PLNTC-09-011-02 切入组(试拟)",
+  "source_case_id": "PLNTC-09-011-02",
+  "created_at": "2026-12-08T01:39:01.963Z",
+  "status": "completed",
+  "requested_duration_sec": 20,
+  "elapsed_sec": 20.044100522994995,
+  "stop_requested": false,
+  "queue_id": "7325ee0d-5fb1-4196-b148-6ba72dba146a",
+  "software": {
+    "image": "sha256:e264d59bde2bf627800f722741a2053338d910c4385d89af799af4fc2d01622d",
+    "version": "0.1.35",
+    "simulator_sha256": "448c755cdf4126d821c09a9d44b6c18cfc6d545d83a2a7b3d7f101fe5a10ba3a",
+    "dag_sha256": "25d28e6a2068ea83abbaad681da5d015e525c01bacc93cfa14a7570f706cda5f",
+    "case_sha256": "278d9f8390495a85c2bd4b716da7d1cef62dbaef450d5e77116f88ee4bd9a838",
+    "algorithm_config_sha256": "2a7d4e208007ce7b1eab591075fa46d8a8dfba491538a1ae31d9250836a99af3"
+  },
+  "origin": "http://127.0.0.1:32795",
+  "process_host_pid": 299042,
+  "initial_state": {
+    "speed_mps": 16.667,
+    "with_trailer": true,
+    "platoon_active": true
+  },
+  "recording_start": {
+    "safety_monitor": 10,
+    "inputs": 434,
+    "control": 53,
+    "planning": 10,
+    "finalized": false,
+    "truth": 10,
+    "enabled": true,
+    "safety": 10,
+    "error": ""
+  },
+  "started_at": "2026-12-08T01:39:03.654Z",
+  "recording": {
+    "safety": 212,
+    "error": "",
+    "safety_monitor": 212,
+    "inputs": 8680,
+    "control": 1060,
+    "planning": 212,
+    "finalized": true,
+    "truth": 212,
+    "enabled": false
+  },
+  "window_counts": {
+    "planning": 202,
+    "truth": 202,
+    "inputs": 8246,
+    "control": 1007,
+    "safety": 202,
+    "safety_monitor": 202
+  },
+  "cleaned": true,
+  "data_checks": {
+    "counts": {
+      "planning": 212,
+      "control": 1060,
+      "safety": 212,
+      "safety_monitor": 212,
+      "inputs": 8680,
+      "truth": 212
+    },
+    "errors": [],
+    "sha256": {
+      "planning": "59be3b993b2b28b6cc30dc390a1f23580aeb25e9d86b9c0971028f62e3897c27",
+      "control": "454df78da6e178eb5a1cb91bd8062cd2dadc628ae81e95863cf29a08fe2c8839",
+      "safety": "47ce332f812ce3e445b32568423a6265205db7f465956cc79d359ed80b28929a",
+      "safety_monitor": "f176521c3cf1646bdfa09d84a6c4231e5bea8398253b6f57d9e0c2f1c0f9ab26",
+      "inputs": "e0a2fa06c5d98a29beb180ef05edb4af23245a21c68100061a51e6054154af31",
+      "truth": "31abc8570a3bf3ebdaf24c73d14494356ed4028a3f089782c8423d63b16a1a55"
+    }
+  },
+  "finished_at": "2026-12-08T01:39:25.553Z",
+  "algorithm_result": "not_evaluated"
+}

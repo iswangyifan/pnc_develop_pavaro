@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   DEBUG_OBSTACLE_OPTIONS,
@@ -10,10 +10,12 @@ import {
   VirtualSceneConfig,
   VirtualSceneLibraryConfig,
   VirtualSceneObjectConfig,
+  VirtualSceneCircleTriggerConfig,
   VirtualStaticMode,
   addLibraryCategory,
   casesInCategory,
   clampFusionState,
+  circleTriggerDefaults,
   createNextAction,
   createVirtualScene,
   createVirtualSceneObject,
@@ -28,6 +30,7 @@ import {
   isPbTxtToken,
   normalizePbTxtToken,
   objectActions,
+  usesSpeedOverride,
   objectDefaults,
   patchForKind,
   patchForPerceptionSubType,
@@ -118,6 +121,126 @@ function SelectField({
       </select>
     </label>
   );
+}
+
+function ActionMotionFields({
+  action,
+  onPatch,
+}: {
+  action: VirtualSceneActionConfig;
+  onPatch: (patch: Partial<VirtualSceneActionConfig>) => void;
+}): JSX.Element {
+  const duration = (
+    <NumberField
+      label="时长 (s)"
+      value={action.duration_sec}
+      step={0.1}
+      onChange={(value) => onPatch({ duration_sec: value })}
+    />
+  );
+  if (action.motion === "MOVE_TO") {
+    return (
+      <div className="virtual-scene-size-row">
+        <NumberField
+          label="目标 x 前 (m)"
+          value={action.target_x_m}
+          onChange={(value) => onPatch({ target_x_m: value })}
+        />
+        <NumberField
+          label="目标 y 左 (m)"
+          value={action.target_y_m}
+          onChange={(value) => onPatch({ target_y_m: value })}
+        />
+        {duration}
+      </div>
+    );
+  }
+  if (action.motion === "CUT_IN" || action.motion === "CUT_OUT") {
+    return (
+      <div className="virtual-scene-size-row">
+        <NumberField
+          label="目标 y 左 (m)"
+          value={action.target_y_m}
+          onChange={(value) => onPatch({ target_y_m: value })}
+        />
+        {duration}
+      </div>
+    );
+  }
+  if (
+    action.motion === "ACCELERATE" ||
+    action.motion === "BRAKE" ||
+    action.motion === "DECELERATE"
+  ) {
+    const accel = action.motion === "ACCELERATE";
+    return (
+      <div className="virtual-scene-size-row">
+        <NumberField
+          label={accel ? "加速度 (m/s²)" : "减速度 (m/s²)"}
+          value={accel ? action.accel_mps2 : action.decelerate_mps2}
+          onChange={(value) =>
+            onPatch(accel ? { accel_mps2: value } : { decelerate_mps2: value })
+          }
+        />
+        <label className="virtual-scene-field">
+          <span>限定目标速度</span>
+          <input
+            type="checkbox"
+            checked={!!action.has_target_speed}
+            onChange={(event) =>
+              onPatch({ has_target_speed: event.target.checked })
+            }
+          />
+        </label>
+        {action.has_target_speed && (
+          <NumberField
+            label="目标速度 (m/s)"
+            value={action.target_speed_mps}
+            onChange={(value) => onPatch({ target_speed_mps: value })}
+          />
+        )}
+        {duration}
+      </div>
+    );
+  }
+  if (usesSpeedOverride(action.motion)) {
+    return (
+      <div className="virtual-scene-size-row">
+        <SelectField
+          label="速度模式"
+          value={action.speed_mode}
+          options={[
+            { value: "ABSOLUTE", label: "绝对速度" },
+            { value: "EGO_PLUS_DELTA", label: "自车速+差值" },
+          ]}
+          onChange={(value) =>
+            onPatch({
+              speed_mode: value as VirtualSceneActionConfig["speed_mode"],
+            })
+          }
+        />
+        <NumberField
+          label={
+            action.speed_mode === "ABSOLUTE" ? "绝对速度 (m/s)" : "差值 (m/s)"
+          }
+          value={
+            action.speed_mode === "ABSOLUTE"
+              ? action.absolute_mps
+              : action.delta_mps
+          }
+          onChange={(value) =>
+            onPatch(
+              action.speed_mode === "ABSOLUTE"
+                ? { absolute_mps: value }
+                : { delta_mps: value },
+            )
+          }
+        />
+        {duration}
+      </div>
+    );
+  }
+  return duration;
 }
 
 function headingDeg(rad: number): number {
@@ -302,11 +425,15 @@ function VirtualSceneObjectCard({
   onPatchAction,
   onAddAction,
   onRemoveAction,
+  enableTriggers = false,
+  siblings = [],
 }: {
   object: VirtualSceneObjectConfig;
   index: number;
   onPatch: (index: number, patch: Partial<VirtualSceneObjectConfig>) => void;
   onRemove: (index: number) => void;
+  enableTriggers?: boolean;
+  siblings?: VirtualSceneObjectConfig[];
   onPatchAction: (
     objectIndex: number,
     actionIndex: number,
@@ -354,7 +481,7 @@ function VirtualSceneObjectCard({
         />
       </div>
       <section className="virtual-scene-block virtual-scene-block-perception">
-        <p className="virtual-scene-section-label">感知属性</p>
+        <p className="virtual-scene-section-label">它是谁 · 感知属性</p>
         <div className="virtual-scene-block-grid">
           <div className="virtual-scene-pair-row virtual-scene-type-row">
             <SelectField
@@ -438,7 +565,7 @@ function VirtualSceneObjectCard({
         </div>
       </section>
       <section className="virtual-scene-block virtual-scene-block-spawn">
-        <p className="virtual-scene-section-label">出生点（相对自车）</p>
+        <p className="virtual-scene-section-label">从哪开始 · 出生点（相对自车）</p>
         <div className="virtual-scene-size-row">
           <NumberField
             label="x 前 (m)"
@@ -462,8 +589,333 @@ function VirtualSceneObjectCard({
           />
         </div>
       </section>
+      {enableTriggers && object.kind === "PREDICTION" && (
+        <section className="virtual-scene-block virtual-scene-block-trigger">
+          <p className="virtual-scene-section-label">何时启动 · 圆形触发器</p>
+          <label className="virtual-scene-field">
+            <span>启用</span>
+            <input
+              type="checkbox"
+              checked={object.circle_trigger != null}
+              onChange={(event) =>
+                onPatch(index, {
+                  circle_trigger: event.target.checked
+                    ? circleTriggerDefaults({
+                        center_x_m: object.x_m,
+                        center_y_m: object.y_m,
+                      })
+                    : undefined,
+                })
+              }
+            />
+            <span>主体进圆后动作线才启动，否则随场景立即启动</span>
+          </label>
+          {object.circle_trigger != null && (
+            <>
+              <div className="virtual-scene-object-grid">
+                <SelectField
+                  label="触发条件"
+                  value={object.circle_trigger.condition}
+                  options={[
+                    { value: "CIRCLE", label: "空间圆（主体进圆）" },
+                    { value: "TIME", label: "时间（延迟/绝对时刻）" },
+                    { value: "AFTER", label: "事件链（某事件后+延时）" },
+                  ]}
+                  onChange={(value) =>
+                    onPatch(index, {
+                      circle_trigger: circleTriggerDefaults({
+                        ...object.circle_trigger,
+                        condition: value as VirtualSceneCircleTriggerConfig["condition"],
+                      }),
+                    })
+                  }
+                />
+                {object.circle_trigger.condition === "CIRCLE" && (<>
+                <SelectField
+                  label="圆心"
+                  value={object.circle_trigger.follow_object_id}
+                  options={[
+                    { value: 0, label: "固定坐标（场景启动自车系）" },
+                    { value: -1, label: "跟随自身（实时位置）" },
+                    ...siblings
+                      .filter((other) => other.id !== object.id && other.kind === "PREDICTION")
+                      .map((other) => ({
+                        value: other.id,
+                        label: `跟随目标 #${other.id}`,
+                      })),
+                  ]}
+                  onChange={(value) =>
+                    onPatch(index, {
+                      circle_trigger: circleTriggerDefaults({
+                        ...object.circle_trigger,
+                        follow_object_id: Number(value),
+                      }),
+                    })
+                  }
+                />
+                {object.circle_trigger.follow_object_id === 0 && (
+                  <>
+                    <NumberField
+                      label="圆心 x 前 (m)"
+                      value={object.circle_trigger.center_x_m}
+                      onChange={(value) =>
+                        onPatch(index, {
+                          circle_trigger: circleTriggerDefaults({
+                            ...object.circle_trigger,
+                            center_x_m: value,
+                          }),
+                        })
+                      }
+                    />
+                    <NumberField
+                      label="圆心 y 左 (m)"
+                      value={object.circle_trigger.center_y_m}
+                      onChange={(value) =>
+                        onPatch(index, {
+                          circle_trigger: circleTriggerDefaults({
+                            ...object.circle_trigger,
+                            center_y_m: value,
+                          }),
+                        })
+                      }
+                    />
+                  </>
+                )}
+                <NumberField
+                  label="半径 (m)"
+                  value={object.circle_trigger.radius_m}
+                  onChange={(value) =>
+                    onPatch(index, {
+                      circle_trigger: circleTriggerDefaults({
+                        ...object.circle_trigger,
+                        radius_m: value,
+                      }),
+                    })
+                  }
+                />
+                <SelectField
+                  label="主体（谁进圆触发）"
+                  value={object.circle_trigger.subject}
+                  options={[
+                    { value: "EGO", label: "自车" },
+                    { value: "OBJECT", label: "指定目标" },
+                    { value: "ANY_OBJECT", label: "任意其他目标" },
+                  ]}
+                  onChange={(value) =>
+                    onPatch(index, {
+                      circle_trigger: circleTriggerDefaults({
+                        ...object.circle_trigger,
+                        subject: value as VirtualSceneCircleTriggerConfig["subject"],
+                      }),
+                    })
+                  }
+                />
+                {object.circle_trigger.subject === "OBJECT" && (
+                  <SelectField
+                    label="主体目标"
+                    value={object.circle_trigger.subject_object_id}
+                    options={[
+                      { value: 0, label: "请选择" },
+                      ...siblings
+                        .filter((other) => other.id !== object.id && other.kind === "PREDICTION")
+                        .map((other) => ({ value: other.id, label: `目标 #${other.id}` })),
+                    ]}
+                    onChange={(value) =>
+                      onPatch(index, {
+                        circle_trigger: circleTriggerDefaults({
+                          ...object.circle_trigger,
+                          subject_object_id: Number(value),
+                        }),
+                      })
+                    }
+                  />
+                )}
+                </>)}
+                {object.circle_trigger.condition === "TIME" && (
+                  <>
+                    <SelectField
+                      label="时间模式"
+                      value={object.circle_trigger.has_at_sec ? "at" : "delay"}
+                      options={[
+                        { value: "delay", label: "场景启动后延迟 (s)" },
+                        { value: "at", label: "绝对仿真时刻 (s)" },
+                      ]}
+                      onChange={(value) =>
+                        onPatch(index, {
+                          circle_trigger: circleTriggerDefaults({
+                            ...object.circle_trigger,
+                            has_at_sec: value === "at",
+                          }),
+                        })
+                      }
+                    />
+                    <NumberField
+                      label={object.circle_trigger.has_at_sec ? "时刻 (s)" : "延迟 (s)"}
+                      value={object.circle_trigger.has_at_sec ? object.circle_trigger.at_sec : object.circle_trigger.delay_sec}
+                      onChange={(value) =>
+                        onPatch(index, {
+                          circle_trigger: circleTriggerDefaults({
+                            ...object.circle_trigger,
+                            ...(object.circle_trigger.has_at_sec ? { at_sec: value } : { delay_sec: value }),
+                          }),
+                        })
+                      }
+                    />
+                  </>
+                )}
+                {object.circle_trigger.condition === "AFTER" && (
+                  <>
+                    <SelectField
+                      label="事件来源目标"
+                      value={object.circle_trigger.after_object_id}
+                      options={[
+                        { value: 0, label: "自身" },
+                        ...siblings
+                          .filter((other) => other.id !== object.id && other.kind === "PREDICTION")
+                          .map((other) => ({ value: other.id, label: `目标 #${other.id}` })),
+                      ]}
+                      onChange={(value) =>
+                        onPatch(index, {
+                          circle_trigger: circleTriggerDefaults({
+                            ...object.circle_trigger,
+                            after_object_id: Number(value),
+                          }),
+                        })
+                      }
+                    />
+                    <SelectField
+                      label="事件类型"
+                      value={object.circle_trigger.after_kind}
+                      options={[
+                        { value: "spawn", label: "生成 (spawn)" },
+                        { value: "fire", label: "动作线启动 (fire)" },
+                        { value: "line_done", label: "动作线完成 (line_done)" },
+                        { value: "rearm", label: "再武装 (rearm)" },
+                      ]}
+                      onChange={(value) =>
+                        onPatch(index, {
+                          circle_trigger: circleTriggerDefaults({
+                            ...object.circle_trigger,
+                            after_kind: value as VirtualSceneCircleTriggerConfig["after_kind"],
+                          }),
+                        })
+                      }
+                    />
+                    <NumberField
+                      label="事件后延时 (s)"
+                      value={object.circle_trigger.after_delay_sec}
+                      onChange={(value) =>
+                        onPatch(index, {
+                          circle_trigger: circleTriggerDefaults({
+                            ...object.circle_trigger,
+                            after_delay_sec: value,
+                          }),
+                        })
+                      }
+                    />
+                  </>
+                )}
+                {object.circle_trigger.effect !== "SPAWN" && (
+                  <SelectField
+                    label="待命姿态"
+                    value={object.circle_trigger.wait_mode}
+                    options={[
+                      { value: "CRUISE", label: "巡航（按第一段配置速度）" },
+                      { value: "STATIC", label: "静止（冻结在出生点）" },
+                    ]}
+                    onChange={(value) =>
+                      onPatch(index, {
+                        circle_trigger: circleTriggerDefaults({
+                          ...object.circle_trigger,
+                          wait_mode: value as VirtualSceneCircleTriggerConfig["wait_mode"],
+                        }),
+                      })
+                    }
+                  />
+                )}
+                <SelectField
+                  label="触发效果"
+                  value={object.circle_trigger.effect}
+                  options={[
+                    { value: "START_ACTION_LINE", label: "启动动作线（出生点待命）" },
+                    { value: "SPAWN", label: "延迟生成（触发前不存在）" },
+                  ]}
+                  onChange={(value) =>
+                    onPatch(index, {
+                      circle_trigger: circleTriggerDefaults({
+                        ...object.circle_trigger,
+                        effect: value as VirtualSceneCircleTriggerConfig["effect"],
+                      }),
+                    })
+                  }
+                />
+                {object.circle_trigger.effect === "SPAWN" && (
+                  <>
+                    <SelectField
+                      label="生成锚点"
+                      value={object.circle_trigger.spawn_frame}
+                      options={[
+                        { value: "SCENE_START_EGO", label: "场景启动自车系（固定世界点）" },
+                        { value: "TRIGGER_EGO", label: "触发时刻自车系（跟随自车）" },
+                        { value: "RELATIVE_OBJECT", label: "相对目标（触发时刻）" },
+                      ]}
+                      onChange={(value) =>
+                        onPatch(index, {
+                          circle_trigger: circleTriggerDefaults({
+                            ...object.circle_trigger,
+                            spawn_frame: value as VirtualSceneCircleTriggerConfig["spawn_frame"],
+                          }),
+                        })
+                      }
+                    />
+                    {object.circle_trigger.spawn_frame === "RELATIVE_OBJECT" && (
+                      <SelectField
+                        label="锚点目标"
+                        value={object.circle_trigger.spawn_object_id}
+                        options={[
+                          { value: 0, label: "请选择" },
+                          ...siblings
+                            .filter((other) => other.id !== object.id && other.kind === "PREDICTION")
+                            .map((other) => ({ value: other.id, label: `目标 #${other.id}` })),
+                        ]}
+                        onChange={(value) =>
+                          onPatch(index, {
+                            circle_trigger: circleTriggerDefaults({
+                              ...object.circle_trigger,
+                              spawn_object_id: Number(value),
+                            }),
+                          })
+                        }
+                      />
+                    )}
+                  </>
+                )}
+              </div>
+              <label className="virtual-scene-field">
+                <span>重复</span>
+                <input
+                  type="checkbox"
+                  checked={object.circle_trigger.repeat}
+                  onChange={(event) =>
+                    onPatch(index, {
+                      circle_trigger: circleTriggerDefaults({
+                        ...object.circle_trigger,
+                        repeat: event.target.checked,
+                      }),
+                    })
+                  }
+                />
+                <span>动作线结束后原地再武装，主体出圆再进圆可再次触发；不勾选则一次锁存</span>
+              </label>
+              <p className="virtual-scene-hint">
+                固定圆心与出生点同坐标系（场景启动时刻自车系），启动后锚定在世界里不随自车动。启动动作线：触发时刻动作线从头启动并重锚定到当前自车；延迟生成：触发前目标不存在，触发时在生成锚点出现（出生点 x/y 按所选锚点坐标系解释；触发时刻自车系锚点的位置跟自车、航向按世界系，主路目标不随自车弯道偏转）。跟随自身+主体自车 = 自车距目标小于半径即触发（延迟生成不支持跟随自身）。
+              </p>
+            </>
+          )}
+        </section>
+      )}
       <section className="virtual-scene-block virtual-scene-block-motion">
-        <p className="virtual-scene-section-label">动作线</p>
+        <p className="virtual-scene-section-label">怎么动 · 动作线</p>
         <div className="virtual-scene-actions">
           {objectActions(object).map((action, actionIndex) => (
             <div className="virtual-scene-action-card" key={actionIndex}>
@@ -499,48 +951,141 @@ function VirtualSceneObjectCard({
                     })
                   }
                 />
-                {action.motion === "MOVE_TO" ? (
-                  <div className="virtual-scene-size-row">
-                    <NumberField
-                      label="目标 x 前 (m)"
-                      value={action.target_x_m}
-                      onChange={(value) =>
-                        onPatchAction(index, actionIndex, {
-                          target_x_m: value,
-                        })
-                      }
-                    />
-                    <NumberField
-                      label="目标 y 左 (m)"
-                      value={action.target_y_m}
-                      onChange={(value) =>
-                        onPatchAction(index, actionIndex, {
-                          target_y_m: value,
-                        })
-                      }
-                    />
-                    <NumberField
-                      label="时长 (s)"
-                      value={action.duration_sec}
-                      step={0.1}
-                      onChange={(value) =>
-                        onPatchAction(index, actionIndex, {
-                          duration_sec: value,
-                        })
-                      }
-                    />
-                  </div>
-                ) : (
-                  <NumberField
-                    label="时长 (s)"
-                    value={action.duration_sec}
-                    step={0.1}
-                    onChange={(value) =>
-                      onPatchAction(index, actionIndex, {
-                        duration_sec: value,
-                      })
-                    }
-                  />
+                <ActionMotionFields
+                  action={action}
+                  onPatch={(patch) => onPatchAction(index, actionIndex, patch)}
+                />
+                {enableTriggers && (
+                  <>
+                    <label className="virtual-scene-field">
+                      <span>段触发</span>
+                      <input
+                        type="checkbox"
+                        checked={action.trigger != null}
+                        onChange={(event) =>
+                          onPatchAction(index, actionIndex, {
+                            trigger: event.target.checked
+                              ? circleTriggerDefaults({})
+                              : undefined,
+                          })
+                        }
+                      />
+                      <span>上段完成后武装，条件满足才启动本段（待触发期间世界系滑行）</span>
+                    </label>
+                    {action.trigger != null && (
+                      <>
+                        <SelectField
+                          label="段条件"
+                          value={action.trigger.condition}
+                          options={[
+                            { value: "CIRCLE", label: "空间圆" },
+                            { value: "TIME", label: "武装后延迟/绝对时刻" },
+                            { value: "AFTER", label: "事件链" },
+                          ]}
+                          onChange={(value) =>
+                            onPatchAction(index, actionIndex, {
+                              trigger: circleTriggerDefaults({
+                                ...action.trigger,
+                                condition: value as VirtualSceneCircleTriggerConfig["condition"],
+                              }),
+                            })
+                          }
+                        />
+                        {action.trigger.condition === "CIRCLE" && (
+                          <>
+                            <NumberField
+                              label="圆心 x (m)"
+                              value={action.trigger.center_x_m}
+                              onChange={(value) =>
+                                onPatchAction(index, actionIndex, {
+                                  trigger: circleTriggerDefaults({ ...action.trigger, center_x_m: value }),
+                                })
+                              }
+                            />
+                            <NumberField
+                              label="圆心 y (m)"
+                              value={action.trigger.center_y_m}
+                              onChange={(value) =>
+                                onPatchAction(index, actionIndex, {
+                                  trigger: circleTriggerDefaults({ ...action.trigger, center_y_m: value }),
+                                })
+                              }
+                            />
+                            <NumberField
+                              label="半径 (m)"
+                              value={action.trigger.radius_m}
+                              onChange={(value) =>
+                                onPatchAction(index, actionIndex, {
+                                  trigger: circleTriggerDefaults({ ...action.trigger, radius_m: value }),
+                                })
+                              }
+                            />
+                          </>
+                        )}
+                        {action.trigger.condition === "TIME" && (
+                          <NumberField
+                            label={action.trigger.has_at_sec ? "绝对时刻 (s)" : "武装后延迟 (s)"}
+                            value={action.trigger.has_at_sec ? action.trigger.at_sec : action.trigger.delay_sec}
+                            onChange={(value) =>
+                              onPatchAction(index, actionIndex, {
+                                trigger: circleTriggerDefaults({
+                                  ...action.trigger,
+                                  ...(action.trigger.has_at_sec ? { at_sec: value } : { delay_sec: value }),
+                                }),
+                              })
+                            }
+                          />
+                        )}
+                        {action.trigger.condition === "AFTER" && (
+                          <>
+                            <SelectField
+                              label="事件目标"
+                              value={action.trigger.after_object_id}
+                              options={[
+                                { value: 0, label: "自身" },
+                                ...siblings
+                                  .filter((other) => other.id !== object.id && other.kind === "PREDICTION")
+                                  .map((other) => ({ value: other.id, label: `目标 #${other.id}` })),
+                              ]}
+                              onChange={(value) =>
+                                onPatchAction(index, actionIndex, {
+                                  trigger: circleTriggerDefaults({ ...action.trigger, after_object_id: Number(value) }),
+                                })
+                              }
+                            />
+                            <SelectField
+                              label="事件"
+                              value={action.trigger.after_kind}
+                              options={[
+                                { value: "spawn", label: "生成" },
+                                { value: "fire", label: "动作线启动" },
+                                { value: "line_done", label: "动作线完成" },
+                                { value: "segment_done", label: "段完成" },
+                                { value: "rearm", label: "再武装" },
+                              ]}
+                              onChange={(value) =>
+                                onPatchAction(index, actionIndex, {
+                                  trigger: circleTriggerDefaults({
+                                    ...action.trigger,
+                                    after_kind: value as VirtualSceneCircleTriggerConfig["after_kind"],
+                                  }),
+                                })
+                              }
+                            />
+                            <NumberField
+                              label="事件后延时 (s)"
+                              value={action.trigger.after_delay_sec}
+                              onChange={(value) =>
+                                onPatchAction(index, actionIndex, {
+                                  trigger: circleTriggerDefaults({ ...action.trigger, after_delay_sec: value }),
+                                })
+                              }
+                            />
+                          </>
+                        )}
+                      </>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -550,7 +1095,7 @@ function VirtualSceneObjectCard({
           </button>
         </div>
         <p className="virtual-scene-hint">
-          移动到：目标 (x,y) 写触发时刻自车系，按时长插值。坐标系选「自车系相对」时随触发时速滑移（(40,0)→(70,0) 用时 10s 即比自车快 3 m/s）；选「世界系绝对」时触发后一次转到世界系再走，自车刹停或转弯不再带动。世界坐标系静止：钉在该动作开始时的世界位置。同一物体建议整条动作线用同一坐标系。最后一段做完后障碍物消失。播放时长取本 case 所有动作最晚结束时间再加 2s。
+          移动到：目标 (x,y) 写触发时刻自车系，按时长插值。坐标系选「自车系相对」时随触发时速滑移（(40,0)→(70,0) 用时 10s 即比自车快 3 m/s）；选「世界系绝对」时触发后一次转到世界系再走，自车刹停或转弯不再带动。世界坐标系静止：钉在该动作开始时的世界位置。同一物体建议整条动作线用同一坐标系。最后一段做完后障碍物消失。切入/切出：横向按 smoothstep 过渡到目标 y、纵向保持自身速度；加速/制动/减速：纵向按设定加減速度变化，可限定目标速度；巡航/匀速/后方接近：保持设定速度（绝对或自车+差值）。播放时长取本 case 所有动作最晚结束时间再加 2s。
         </p>
       </section>
     </div>
@@ -591,11 +1136,41 @@ function TreeMark({
   );
 }
 
-export function VirtualSceneWindow(): JSX.Element {
+export interface VirtualScenePreviewProps {
+  scene: VirtualSceneConfig | undefined;
+  road: VirtualSceneLibraryConfig["road"];
+  egoSpeedMps: number;
+  timeSec: number;
+  durationSec: number;
+  playing: boolean;
+  onSpeed: (value: number) => void;
+  onTime: (value: number) => void;
+  onTogglePlay: () => void;
+  onReset: () => void;
+  onActionDuration?: (objectId: number, actionIndex: number, durationSec: number) => void;
+  onObjectMove?: (objectId: number, xM: number, yM: number) => void;
+  onActionReorder?: (objectId: number, fromIndex: number, toIndex: number) => void;
+  editLocked?: boolean;
+}
+
+export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPreview, workspace = false, activeObjectId, previewSpeed, externalLibrary, lockSceneControls = false }: {
+  onSelectionChange?: (library: VirtualSceneLibraryConfig, scene: VirtualSceneConfig | undefined, loaded: boolean) => void;
+  onLibrarySaved?: (path: string) => void;
+  renderPreview?: (props: VirtualScenePreviewProps) => ReactNode;
+  workspace?: boolean;
+  activeObjectId?: number | null;
+  previewSpeed?: number;
+  externalLibrary?: {token:number;text:string};
+  lockSceneControls?: boolean;
+} = {}): JSX.Element {
   const [library, setLibrary] = useState<VirtualSceneLibraryConfig>(
     () => loadVirtualSceneLibrary(),
   );
   const [egoSpeedMps, setEgoSpeedMps] = useState(() => loadEgoSpeed());
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  useEffect(() => {
+    if (workspace && previewSpeed != null && Number.isFinite(previewSpeed)) setEgoSpeedMps(Math.max(0, previewSpeed));
+  }, [workspace, previewSpeed]);
   const [simTimeSec, setSimTimeSec] = useState(0);
   const [playing, setPlaying] = useState(false);
   const playingRef = useRef(false);
@@ -645,7 +1220,10 @@ export function VirtualSceneWindow(): JSX.Element {
   const scene =
     currentCases.find((item) => item.id === library.active_scenario_id) ??
     currentCases[0];
-  const durationSec = sceneDurationSec(scene);
+  const durationSec = sceneDurationSec(scene, egoSpeedMps);
+  useEffect(() => {
+    onSelectionChange?.(library, scene, libraryLoaded);
+  }, [library, scene, libraryLoaded, onSelectionChange]);
   const duplicateIdGroups = useMemo(
     () => duplicateCaseIdGroups(library.scenarios),
     [library.scenarios],
@@ -961,12 +1539,18 @@ export function VirtualSceneWindow(): JSX.Element {
       parsed.scenarios.some((item) => item.id === preserveActiveId)
         ? preserveActiveId
         : parsed.active_scenario_id;
+    setLibraryLoaded(true);
     return commit({
       ...parsed,
       road: roadDefaults(library.road),
       active_scenario_id: keepId,
     });
   };
+  useEffect(() => {
+    if (!workspace || !externalLibrary) return;
+    try { commit(parseVirtualSceneLibraryPbTxt(externalLibrary.text));setLibraryLoaded(true);setCaseIdError(""); }
+    catch (error) { setCaseIdError(error instanceof Error ? error.message : "完整用例载入失败"); }
+  }, [externalLibrary, workspace]);
 
   useEffect(() => {
     let cancelled = false;
@@ -991,11 +1575,15 @@ export function VirtualSceneWindow(): JSX.Element {
           categories: libraryCategories({ ...parsed, scenarios }),
         };
         setLibrary((current) => {
-          const keepId = current.scenarios.some(
-            (item) => item.id === current.active_scenario_id,
-          )
-            ? current.active_scenario_id
-            : normalized.active_scenario_id;
+          // 磁盘显式 suggest 优先（库维护者的默认用例意图），否则保留本地上次选择
+          const explicitSuggest = /Suggested active_scenario_id:\s*-?\d+/.test(text);
+          const keepId = explicitSuggest
+            ? normalized.active_scenario_id
+            : current.scenarios.some(
+                  (item) => item.id === current.active_scenario_id,
+                )
+              ? current.active_scenario_id
+              : normalized.active_scenario_id;
           const next = {
             ...normalized,
             road: roadDefaults(current.road),
@@ -1008,6 +1596,7 @@ export function VirtualSceneWindow(): JSX.Element {
           saveVirtualSceneLibrary(next);
           return next;
         });
+        setLibraryLoaded(true);
       } catch {
         // Keep localStorage / built-in defaults if the disk file is unavailable.
       }
@@ -1184,6 +1773,46 @@ export function VirtualSceneWindow(): JSX.Element {
     setFocusedCategory(sceneCategory(scene));
   };
 
+  const changeActionDuration = (
+    objectId: number,
+    actionIndex: number,
+    durationSec: number,
+  ) => {
+    if (scene == null) return;
+    const objectIndex = scene.objects.findIndex((o) => o.id === objectId);
+    if (objectIndex < 0) return;
+    patchAction(objectIndex, actionIndex, { duration_sec: durationSec });
+  };
+  const moveObjectSpawn = (objectId: number, xM: number, yM: number) => {
+    if (scene == null) return;
+    const index = scene.objects.findIndex((o) => o.id === objectId);
+    if (index < 0) return;
+    patchObject(index, { ...scene.objects[index], x_m: xM, y_m: yM });
+  };
+  const reorderAction = (
+    objectId: number,
+    fromIndex: number,
+    toIndex: number,
+  ) => {
+    if (scene == null) return;
+    const objectIndex = scene.objects.findIndex((o) => o.id === objectId);
+    if (objectIndex < 0) return;
+    const object = scene.objects[objectIndex];
+    const actions = objectActions(object);
+    if (
+      fromIndex < 0 ||
+      fromIndex >= actions.length ||
+      toIndex < 0 ||
+      toIndex >= actions.length ||
+      fromIndex === toIndex
+    ) {
+      return;
+    }
+    const next = [...actions];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(toIndex, 0, moved);
+    patchObject(objectIndex, withActions(object, next));
+  };
   const patchAction = (
     objectIndex: number,
     actionIndex: number,
@@ -1278,6 +1907,7 @@ export function VirtualSceneWindow(): JSX.Element {
       if (savedPath) {
         setLibrarySavePath(savedPath);
       }
+      onLibrarySaved?.(savedPath ?? "");
       setSaveConfirmOpen(false);
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "保存失败");
@@ -1287,7 +1917,8 @@ export function VirtualSceneWindow(): JSX.Element {
   };
 
   return (
-    <div className="virtual-scene-page">
+    <div className="virtual-scene-page" aria-busy={workspace && !libraryLoaded}
+      ref={element => { if (element) element.inert = workspace && !libraryLoaded; }}>
       <header className="virtual-scene-header">
         <div>
           <h1>虚拟场景库</h1>
@@ -1296,8 +1927,10 @@ export function VirtualSceneWindow(): JSX.Element {
             <code className="virtual-scene-header-path"> {librarySavePath} </code>
             。
           </p>
+          <p className="virtual-scene-scope-hint">此处编辑<b>场景库条目</b>（目标与动作）；环境、独立运行与批量队列见「用例配置」。保存 pb.txt 写磁盘库，保存完整用例写用例快照，二者不同。</p>
         </div>
         <div className="virtual-scene-header-actions">
+          {workspace && <button type="button" aria-expanded={sceneTextOpen} onClick={() => setSceneTextOpen(open => !open)}>场景文本</button>}
           <button
             type="button"
             disabled={reloadingLibrary}
@@ -1324,6 +1957,7 @@ export function VirtualSceneWindow(): JSX.Element {
                 setSaveConfirmOpen(true);
               });
             }}
+            title="写磁盘场景库：当前世界快速运行/快速批跑读它；自动备份+原子替换。独立运行/队列读的是「保存完整用例」快照，不是这里。"
           >
             保存 pb.txt
           </button>
@@ -1612,7 +2246,7 @@ export function VirtualSceneWindow(): JSX.Element {
             : "virtual-scene-layout is-scene-text-collapsed"
         }
       >
-        <aside>
+        <aside ref={element => { if (element) element.inert = workspace && lockSceneControls; }}>
           <label className="virtual-scene-field">
             <span>场景大类</span>
             <select
@@ -1718,6 +2352,27 @@ export function VirtualSceneWindow(): JSX.Element {
             </>
           )}
           <p className="virtual-scene-section-label">路面参照</p>
+          <p className="virtual-scene-scope-hint">仅编排预览的路面参照，不改运行中的真实道路；独立运行道路在「用例配置」环境里设置。</p>
+          {workspace && (
+            <SelectField
+              label="参照类型"
+              value={road.kind ?? "straight"}
+              options={[
+                { value: "straight", label: "同向直道示意" },
+                { value: "sim", label: "仿真器真实地图（匝道/环道/城区）" },
+              ]}
+              onChange={(value) =>
+                commit({
+                  ...library,
+                  road: roadDefaults({ ...road, kind: value as "straight" | "sim" }),
+                })
+              }
+            />
+          )}
+          {workspace && (road.kind ?? "straight") === "sim" && (
+            <p className="virtual-scene-scope-hint">真实地图来自当前仿真器 /api/map，随预览车速滚动；匝道地图以自车起点 (50,0) 对齐，其余地图以世界原点对齐。目标预览仍为编排运动学，非闭环结果。</p>
+          )}
+          {(!workspace || (road.kind ?? "straight") === "straight") && (<>
           <NumberField
             label="左侧车道数（对向）"
             value={road.left_lane_count}
@@ -1766,8 +2421,19 @@ export function VirtualSceneWindow(): JSX.Element {
             />
             非机动车道
           </label>
+          </>)}
         </aside>
-        <section className="virtual-scene-preview">
+        {renderPreview ? renderPreview({
+          scene, road, egoSpeedMps, timeSec: simTimeSec, durationSec, playing,
+          onSpeed: setSpeed,
+          onTime: (value) => { setPlaying(false); setSimTimeSec(value); },
+          onTogglePlay: togglePlay,
+          onReset: () => { setPlaying(false); setSimTimeSec(0); },
+          onActionDuration: changeActionDuration,
+          onObjectMove: moveObjectSpawn,
+          onActionReorder: reorderAction,
+          editLocked: lockSceneControls,
+        }) : <section className="virtual-scene-preview">
           <div className="virtual-scene-sim-bar">
             <NumberField
               label="自车速度 (m/s)"
@@ -1965,7 +2631,7 @@ export function VirtualSceneWindow(): JSX.Element {
           <p className="virtual-scene-hint">
             自车系预览：右为前方，上为左侧。滚轮放大缩小，按住左键拖动平移。左侧=对向条数，右侧=同向条数（含自车）。默认对向 1 + 同向 2，即双向三车道。填 3 和 3 是双向六车道。标线画在路面上，树距 20 m。车道中心 y 可填到出生点。
           </p>
-        </section>
+        </section>}
         <section
           className={
             sceneTextOpen
@@ -2014,7 +2680,7 @@ export function VirtualSceneWindow(): JSX.Element {
         {scene?.objects.length === 0 && (
           <p className="virtual-scene-hint">还没有目标，先添加障碍物。</p>
         )}
-        {scene?.objects.map((object, index) => (
+        {scene?.objects.map((object, index) => !workspace || activeObjectId == null || activeObjectId === object.id ? (
           <VirtualSceneObjectCard
             key={`${object.id}-${index}`}
             object={object}
@@ -2024,8 +2690,10 @@ export function VirtualSceneWindow(): JSX.Element {
             onPatchAction={patchAction}
             onAddAction={addAction}
             onRemoveAction={removeAction}
+            enableTriggers={workspace}
+            siblings={scene?.objects ?? []}
           />
-        ))}
+        ) : null)}
       </section>
     </div>
   );

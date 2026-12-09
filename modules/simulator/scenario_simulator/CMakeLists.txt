@@ -22,6 +22,7 @@ include_directories(
         ${CMAKE_CURRENT_LIST_DIR}
         ${proto_gen_folder}
         ${PNC_SOURCE_DIR}
+        ${PNC_SOURCE_DIR}/safety_guardian
         ${PNC_SOURCE_DIR}/build-special/proto
 )
 
@@ -58,6 +59,12 @@ set(dependencies
 add_library(scenario_simulator_component SHARED
         scenario_simulator.cc
         sim_console.cc
+        sim_virtual_scene.cc
+        run_recorder.cc
+        trigger_scene_engine.cc
+        ../../safety_guardian/virtual_scene/virtual_scene_engine.cc
+        ../../safety_guardian/virtual_scene/virtual_scene_motion.cc
+        ../../safety_guardian/virtual_scene/virtual_scene_publish.cc
         server/http_server.cc
         world/lane_source.cc
         world/procedural_lane_source.cc
@@ -101,3 +108,22 @@ install(FILES ${MODULE_FILES} DESTINATION module/)
 # 网页控制台静态资源
 install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/web/
         DESTINATION conf/pnc/simulator/web/)
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/console/virtual_scene_library.pb.txt
+        DESTINATION conf/pnc/simulator/)
+add_executable(scene_case_setup EXCLUDE_FROM_ALL tools/case_setup.cc)
+target_link_libraries(scene_case_setup ${Protobuf_LIBRARIES} pnc_common)
+
+# 引擎级验证（无需 pavaro 运行时）：新旧引擎对拍 + 圆形触发器语义
+add_executable(trigger_scene_engine_test EXCLUDE_FROM_ALL
+        tools/trigger_scene_engine_test.cc
+        trigger_scene_engine.cc
+        ../../safety_guardian/virtual_scene/virtual_scene_engine.cc
+        ../../safety_guardian/virtual_scene/virtual_scene_motion.cc
+)
+target_link_libraries(trigger_scene_engine_test
+        ${Protobuf_LIBRARIES}
+        glog::glog
+        pnc_common
+        common_msgs
+        pthread
+)

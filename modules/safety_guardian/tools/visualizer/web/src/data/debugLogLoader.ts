@@ -3,6 +3,7 @@ import {
   SafetyGuardianDebugFrame,
   TrajectoryTrackingControlDebug,
 } from "./debugFrame";
+import { workbenchReplay, decompressWorkbenchLog } from "./workbenchReplay";
 
 export interface DebugLogMetadata {
   sourcePath: string;
@@ -244,6 +245,11 @@ async function fetchDebugLog(
 }
 
 export async function loadDefaultDebugLog(): Promise<LoadedDebugLog> {
+  const embedded = workbenchReplay();
+  if (embedded) {
+    return { frames: parseDebugJsonl(await decompressWorkbenchLog(embedded)),
+      metadata: { sourcePath: embedded.sourcePath, timestamp: null, timestampKind: "unknown" } };
+  }
   const full = await fetchDebugLog(DEFAULT_DEBUG_LOG_URL, DEFAULT_DEBUG_LOG_PATH);
   if (full != null) {
     return full;

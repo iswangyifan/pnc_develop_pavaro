@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": 504,
+  "name": "ADT-503-005 P1事件链验收（三轮车线完成2s后第二车生成）",
+  "source_case_id": "2",
+  "parameters_confirmed": true,
+  "notes": "P1 验收：事件链 AFTER(line_done of 三轮车, 2s) 延迟生成第二辆车；环境同 503。",
+  "revision": 1,
+  "library_pbtxt": "scenario {\n  id: 504\n  name: \"adt_503_005_p1_event_chain\"\n  category: \"ADT_503\"\n  object {\n    id: 1\n    shape { kind: PREDICTION type: 2 sub_type: 10 length: 2.5 width: 0.8 height: 1.6 }\n    spawn { x_m: -25 y_m: 8.5 heading_offset_rad: 0 }\n    speed { mode: ABSOLUTE absolute_mps: 8 }\n    action { type: CONSTANT_VELOCITY duration_sec: 4 frame: WORLD speed { mode: ABSOLUTE absolute_mps: 8 } }\n    lifetime_sec: 200\n    circle_trigger { center_x_m: 570 center_y_m: 0 radius_m: 60 subject: EGO effect: SPAWN spawn_frame: TRIGGER_EGO }\n  }\n  object {\n    id: 2\n    shape { kind: PREDICTION type: 1 sub_type: 1 length: 4.5 width: 1.8 height: 1.5 }\n    spawn { x_m: -40 y_m: 8.5 heading_offset_rad: 0 }\n    speed { mode: ABSOLUTE absolute_mps: 9 }\n    action { type: CONSTANT_VELOCITY duration_sec: 20 frame: WORLD speed { mode: ABSOLUTE absolute_mps: 9 } }\n    lifetime_sec: 200\n    circle_trigger { condition: AFTER after_object_id: 1 after_kind: \"line_done\" after_delay_sec: 2 effect: SPAWN spawn_frame: TRIGGER_EGO }\n  }\n}\n",
+  "environment": {
+    "road": "ramp",
+    "road_length_m": 2000,
+    "lane_count": 2,
+    "lane_width_m": 3.75,
+    "ego_lane": 1,
+    "ego_s_m": 50,
+    "ego_speed_mps": 6.94,
+    "with_trailer": false,
+    "mass_ton": 18,
+    "control_mode": "p",
+    "lead_enabled": true,
+    "lead_gap_m": 30,
+    "lead_speed_mps": 9.5,
+    "platoon_speed_kph": 25,
+    "duration_sec": 150,
+    "initialization": "cold_start",
+    "algorithm_profile": "current_frozen",
+    "control": false,
+    "safety": false,
+    "safety_monitor": false,
+    "record_ebag": false
+  }
+}

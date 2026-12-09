@@ -1,0 +1,17 @@
+# 运行时验证：合成仿真提供自车定位/底盘 + 独立 virtual_scene 组件
+modules {
+    module : "module/base/health_master.module"
+    module : "module/scenario_simulator.module"
+    module : "module/virtual_scene_standalone.module"
+}
+messages {
+    message : "message/message_buffer.config"
+}
+executor {
+    thread_pool_size : 16
+}
+executor {
+    group_name : "sim"
+    thread_pool_size : 6
+    nice : -1
+}

@@ -1,0 +1,38 @@
+/* 批量回归队列：用例抽屉内的创建/进度区 + 运行记录页的队列历史。沿用 SG 浅色工程风格。 */
+.queue-panel{margin-top:18px;border-top:1px solid #e4e9f0;padding-top:14px;}
+.queue-panel header{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;}
+.queue-panel header strong{font-size:14px;color:#172033;}
+.queue-panel>p{font-size:12px;color:#475467;line-height:1.6;margin:6px 0;}
+.queue-picks{list-style:none;padding:0;margin:10px 0;display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto;}
+.queue-picks label{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:#172033;cursor:pointer;}
+.queue-picks small{color:#475467;}
+.queue-actions{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0;align-items:center;}
+.queue-panel button{border:1px solid #c9d2df;background:white;color:#172033;padding:7px 10px;border-radius:6px;font:12px Inter,system-ui,sans-serif;cursor:pointer;}
+.queue-panel button:disabled{opacity:.45;cursor:not-allowed;}
+.queue-panel .queue-primary{color:white;background:#2563eb;border-color:#2563eb;}
+.queue-error{color:#b42318;font-size:12px;}
+.queue-note{color:#475467;font-size:12px;}
+.queue-progress>p{font-size:12px;color:#475467;margin:8px 0;}
+.queue-status{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;line-height:1.5;background:#f2f4f7;color:#475467;white-space:nowrap;}
+.queue-status[data-status=running],.queue-status[data-status=preparing],.queue-status[data-status=finalizing]{background:#eff6ff;color:#1d4ed8;}
+.queue-status[data-status=completed]{background:#ecfdf3;color:#067647;}
+.queue-status[data-status=failed],.queue-status[data-status=incomplete],.queue-status[data-status=interrupted]{background:#fef3f2;color:#b42318;}
+.queue-status[data-status=stopped],.queue-status[data-status=skipped],.queue-status[data-status=pending]{background:#f2f4f7;color:#475467;}
+.queue-table{overflow-x:auto;}
+.queue-items{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;}
+.queue-items th{text-align:left;color:#475467;font-weight:500;padding:6px 8px;border-bottom:1px solid #e4e9f0;white-space:nowrap;}
+.queue-items td{padding:6px 8px;border-bottom:1px solid #eef2f6;vertical-align:top;color:#172033;}
+.queue-items tr[aria-current=step]{background:#eff6ff;}
+.queue-items small{display:block;color:#475467;}
+.queue-items .queue-item-error{color:#b42318;}
+.queue-items td a{color:#1d4ed8;font-size:12px;text-underline-offset:3px;margin-right:8px;}
+.queue-link{border:none;background:none;color:#1d4ed8;cursor:pointer;font-size:12px;padding:0;margin-right:8px;text-decoration:underline;text-underline-offset:3px;}
+.run-center .queue-history{margin-bottom:22px;background:#fff;border:1px solid #d6dce5;border-radius:10px;padding:16px 18px;}
+.run-center .queue-history h2{font-size:16px;margin:0 0 10px;}
+.run-center .queue-history h2 small{color:#475467;font-weight:400;font-size:12px;}
+.run-center .queue-history ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px;}
+.queue-history-row{display:flex;gap:14px;align-items:center;width:100%;text-align:left;background:#f8fafc;border:1px solid #e4e9f0;border-radius:8px;padding:9px 12px;font-size:13px;cursor:pointer;color:#172033;font-variant-numeric:tabular-nums;}
+.queue-history-row:hover{border-color:#b8c4d5;}
+.queue-history-names{color:#475467;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.queue-history-detail{padding:10px 4px 4px;}
+@media(max-width:600px){.queue-history-row{flex-wrap:wrap;gap:6px 12px;}}

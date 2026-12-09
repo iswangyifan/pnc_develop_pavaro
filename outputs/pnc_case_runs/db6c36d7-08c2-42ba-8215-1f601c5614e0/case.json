@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": 901,
+  "name": "PLNTC-09-011-02 切入组(试拟)",
+  "source_case_id": "PLNTC-09-011-02",
+  "parameters_confirmed": true,
+  "notes": "来源 PLNTC-09-011-02（原表第102行）。数值参数为 2026-12-08 用户授权助手试拟的候选设计值，非原表给定：目标 50km/h、初始纵向+45m、横向+3.4m(原表给定)；切入 5s 触发、3.4s 时长（smoothstep 峰值横向速度 1.5m/s，原表候选值按峰值解释）；切入后 1.0m/s² 加速至 60km/h；领航间距 100m/60km/h；满载候选 40t（当前车型配置牵引+挂车质量上限）；时长 20s；t 模型+Control/Safety/Monitor。预测为当前状态匀速外推（引擎既有行为，切入期间横向速度非零、预测指向自车道）。对照组纵向时间线严格相同、横向始终 3.4m。用于试复现与机制验证，不是最终 FMEA 验收参数。",
+  "revision": 1,
+  "library_pbtxt": "scenario {\n  id: 901\n  name: \"PLNTC-09-011-02 切入组(试拟)\"\n  object {\n    id: 1\n    shape { kind: PREDICTION type: 1 sub_type: 0 length: 4.5 width: 1.8 height: 1.5 fusion_state: 0 is_debug_obstacle: false }\n    spawn { x_m: 45 y_m: 3.4 heading_offset_rad: 0 }\n    speed { mode: ABSOLUTE delta_mps: 0 absolute_mps: 13.889 }\n    action { type: CRUISE duration_sec: 5 speed { mode: ABSOLUTE delta_mps: 0 absolute_mps: 13.889 } }\n    action { type: CUT_IN duration_sec: 3.4 target_y_m: 0 }\n    action { type: ACCELERATE duration_sec: 11.6 accel_mps2: 1 target_speed_mps: 16.667 }\n    lifetime_sec: 25\n    is_static: false\n  }\n}",
+  "environment": {
+    "road": "straight",
+    "road_length_m": 3000,
+    "lane_count": 3,
+    "lane_width_m": 3.75,
+    "ego_lane": 2,
+    "ego_s_m": 50,
+    "ego_speed_mps": 16.667,
+    "with_trailer": true,
+    "mass_ton": 40,
+    "control_mode": "t",
+    "lead_enabled": true,
+    "lead_gap_m": 100,
+    "lead_speed_mps": 16.667,
+    "platoon_speed_kph": 60,
+    "duration_sec": 20,
+    "initialization": "cold_start",
+    "algorithm_profile": "current_frozen",
+    "control": true,
+    "safety": true,
+    "safety_monitor": true
+  }
+}

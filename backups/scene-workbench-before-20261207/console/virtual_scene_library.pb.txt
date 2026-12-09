@@ -1,0 +1,15 @@
+# 合成闭环独立场景库；不会覆盖 Safety Guardian 的场景库。
+category: "cut_in"
+scenario {
+  id: 1
+  name: "adjacent_cut_in"
+  category: "cut_in"
+  object {
+    id: 1
+    shape { type: 1 sub_type: 1 length: 4.5 width: 1.8 height: 1.5 is_debug_obstacle: 1 fusion_state: 5 }
+    spawn { x_m: 40 y_m: 3.5 }
+    action { type: MOVE_TO target_x_m: 85 target_y_m: 0 duration_sec: 3 frame: WORLD }
+    action { type: MOVE_TO target_x_m: 155 target_y_m: 0 duration_sec: 5 frame: WORLD }
+    lifetime_sec: 8
+  }
+}

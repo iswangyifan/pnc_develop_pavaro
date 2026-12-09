@@ -79,6 +79,9 @@ PLAY_SPEED="1.0"
 LOOPING="false"
 SWITCH_ON_WARNING="false"
 HOLD_HNP="false"
+CLOSE_AT=""
+CLOSE_AT_SEC="-1"
+RUN_ID=""
 LONGITUDINAL_TAU_SEC="${SAFETY_CLOSE_LONGITUDINAL_TAU_SEC:-0.13}"
 INJECT_GUARDIAN_BRAKE=""
 INJECT_GUARDIAN_STEER=""
@@ -90,6 +93,7 @@ STOP_NGINX_ON_EXIT="false"
 WEB_PORT="8082"
 WS_PORT="8765"
 CLEAN_STALE="true"
+RECORD="false"
 
 usage() {
   echo "Usage: bash script/safety_guardian_close_logsim.sh -b <ebag> [options]"
@@ -98,6 +102,8 @@ usage() {
   echo "  --input-frame vehicle|world   default: vehicle"
   echo "  --switch-on-warning"
   echo "  --hold-hnp                    after SG activation, keep HNP_CONTROL"
+  echo "  --close-at 'YYYY-MM-DD HH:MM:SS'  enter closed loop at Beijing bag time"
+  echo "  (SG may enter earlier; implies --hold-hnp and ignores recorded driver overrides)"
   echo "  --longitudinal-tau <seconds>   first-order time constant; default 0.13 (90% in ~0.3s), 0 disables"
   echo "  (steer/brake execute on first valid Guardian command; debounce default 0)"
   echo "  --inject-guardian-brake <m/s2>  Guardian deceleration injection"
@@ -114,6 +120,7 @@ usage() {
   echo "  --ws-port <port>              default: 8765"
   echo "  --clean-stale                 stop stale pavaro processes and clean shared memory before start (default)"
   echo "  --no-clean-stale              refuse to start when stale pavaro exists"
+  echo "  --record                      record all local topics to <repo>/_closed_loop_record (opt-in, full ebag)"
 }
 
 while [ $# -gt 0 ]; do
@@ -123,6 +130,15 @@ while [ $# -gt 0 ]; do
     --input-frame) INPUT_FRAME="$2"; shift 2 ;;
     --switch-on-warning) SWITCH_ON_WARNING="true"; shift ;;
     --hold-hnp) HOLD_HNP="true"; shift ;;
+    --close-at)
+      [ $# -ge 2 ] || { echo "--close-at requires Beijing date/time" >&2; exit 1; }
+      [ -n "$2" ] || { echo "--close-at requires Beijing date/time" >&2; exit 1; }
+      CLOSE_AT="$2"; shift 2 ;;
+    --run-id)
+      [ $# -ge 2 ] && [[ "$2" =~ ^[0-9a-f-]{32,36}$ ]] || {
+        echo "Invalid internal --run-id" >&2; exit 1;
+      }
+      RUN_ID="$2"; shift 2 ;;
     --longitudinal-tau) LONGITUDINAL_TAU_SEC="$2"; shift 2 ;;
     --inject-guardian-brake) INJECT_GUARDIAN_BRAKE="$2"; shift 2 ;;
     --inject-guardian-steer) INJECT_GUARDIAN_STEER="$2"; shift 2 ;;
@@ -138,10 +154,28 @@ while [ $# -gt 0 ]; do
     --ws-port) WS_PORT="$2"; shift 2 ;;
     --clean-stale) CLEAN_STALE="true"; shift ;;
     --no-clean-stale) CLEAN_STALE="false"; shift ;;
+    --record) RECORD="true"; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown option: $1"; usage; exit 1 ;;
   esac
 done
+
+if [ -n "$CLOSE_AT" ]; then
+  [[ "$CLOSE_AT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}[[:space:]][0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?$ ]] || {
+    echo "--close-at requires YYYY-MM-DD HH:MM:SS (Beijing time)" >&2; exit 1;
+  }
+  CLOSE_AT_SEC=$(TZ=Asia/Shanghai date -d "$CLOSE_AT" +%s.%N) || exit 1
+  CLOSE_AT_EPOCH=${CLOSE_AT_SEC%%.*}
+  if (( CLOSE_AT_EPOCH < 946684800 || CLOSE_AT_EPOCH >= 4102444800 )); then
+    echo "--close-at must be a bag timestamp between 2000 and 2099" >&2
+    exit 1
+  fi
+  if [ "$LOOPING" = "true" ]; then
+    echo "--close-at requires single playback; loop playback is not supported" >&2
+    exit 1
+  fi
+  HOLD_HNP="true"
+fi
 
 if [ -z "$EBAG_PATH" ] || [ ! -e "$EBAG_PATH" ]; then
   echo "A valid Pavaro ebag path is required."
@@ -203,6 +237,14 @@ NGINX_CONF="$MIDDLEWARE_ROOT/nginx/nginx.conf"
 FOXGLOVE_DIR="$MIDDLEWARE_ROOT/nginx/foxglove"
 DAG_NAME="safety_guardian_close_guardian.dag"
 [ "$MODE" = "full" ] && DAG_NAME="safety_guardian_close_full.dag"
+
+# Opt-in full-topic recording (--record). Staging dir lives at the repo root so the
+# host-side workbench can collect it; DAG/config are backed up and restored on exit.
+DAG_FILE="$PNC_HOME/dag/$DAG_NAME"
+DAG_BACKUP="${DAG_FILE}.record.bak"
+RECORD_CONFIG="$PNC_HOME/conf/base/record_ebag.config"
+RECORD_BACKUP="${RECORD_CONFIG}.record.bak"
+RECORD_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_closed_loop_record"
 
 REMAPPER_BIN="$PNC_HOME/bin/ebag_topic_remapper"
 if [ ! -x "$REMAPPER_BIN" ]; then
@@ -350,6 +392,19 @@ configure_message_buffer() {
   fi
 }
 
+enable_recording() {
+  mkdir -p "$RECORD_DIR"
+  cp "$DAG_FILE" "$DAG_BACKUP"
+  cp "$RECORD_CONFIG" "$RECORD_BACKUP"
+  if ! grep -q 'module/base/record_ebag.module' "$DAG_FILE"; then
+    sed -i '0,/^}/s//    module : "module\/base\/record_ebag.module"\n}/' "$DAG_FILE"
+  fi
+  sed -i -E "s|^([[:space:]]*ebag_name[[:space:]]*:).*|\1 \"closed_loop_record\"|" "$RECORD_CONFIG"
+  sed -i -E "s|^([[:space:]]*save_path[[:space:]]*:).*|\1 \"$RECORD_DIR\"|" "$RECORD_CONFIG"
+  sed -i -E "s|^([[:space:]]*time_threshold[[:space:]]*:).*|\1 3600|" "$RECORD_CONFIG"
+  echo "Recording all local topics to: $RECORD_DIR"
+}
+
 PAVARO_PID=""
 CLEANUP_DONE="false"
 
@@ -381,6 +436,14 @@ cleanup() {
   if [ -f "$MESSAGE_BACKUP" ]; then
     cp "$MESSAGE_BACKUP" "$MESSAGE_CONFIG"
     rm -f "$MESSAGE_BACKUP"
+  fi
+  if [ -f "$DAG_BACKUP" ]; then
+    cp "$DAG_BACKUP" "$DAG_FILE"
+    rm -f "$DAG_BACKUP"
+  fi
+  if [ -f "$RECORD_BACKUP" ]; then
+    cp "$RECORD_BACKUP" "$RECORD_CONFIG"
+    rm -f "$RECORD_BACKUP"
   fi
   if [ "$MANAGE_NGINX" = "true" ] && [ "$STOP_NGINX_ON_EXIT" = "true" ]; then
     sudo nginx -c "$NGINX_CONF" -s quit 2>/dev/null || true
@@ -443,6 +506,23 @@ export SAFETY_CLOSE_MODE="$MODE"
 export SAFETY_CLOSE_INPUT_FRAME="$INPUT_FRAME"
 export SAFETY_CLOSE_SWITCH_ON_WARNING="$SWITCH_ON_WARNING"
 export SAFETY_CLOSE_HOLD_HNP="$HOLD_HNP"
+SAFETY_CLOSE_RUN_ID="$RUN_ID"
+if [ -z "$SAFETY_CLOSE_RUN_ID" ]; then
+  SAFETY_CLOSE_RUN_ID=$(cat /proc/sys/kernel/random/uuid) || exit 1
+fi
+export SAFETY_CLOSE_RUN_ID
+export SAFETY_CLOSE_AT_SEC="$CLOSE_AT_SEC"
+export SAFETY_CLOSE_IGNORE_DRIVER_OVERRIDE="false"
+[ -n "$CLOSE_AT" ] && export SAFETY_CLOSE_IGNORE_DRIVER_OVERRIDE="true"
+export SAFETY_CLOSE_ACTIVATION_FILE="$SCRIPT_DIR/$PNC_HOME/log/safety_close_activation.json"
+export SAFETY_CLOSE_HANDOFF_FILE="$SCRIPT_DIR/$PNC_HOME/log/safety_close_handoff.json"
+export SAFETY_CLOSE_GUARDIAN_APPLIED_FILE="$SCRIPT_DIR/$PNC_HOME/log/safety_close_guardian_applied.json"
+printf '{"state":"pending","run_id":"%s"}\n' "$SAFETY_CLOSE_RUN_ID" > "$SAFETY_CLOSE_HANDOFF_FILE" || exit 1
+printf '{"state":"pending","run_id":"%s"}\n' "$SAFETY_CLOSE_RUN_ID" > "$SAFETY_CLOSE_GUARDIAN_APPLIED_FILE" || exit 1
+# A pending marker prevents a missed scheduled switch from falling back to a
+# later unrelated Guardian command during evaluation. Always replace stale data.
+printf '{"schema":"safety_close.activation.v1","state":"pending","requested_timestamp_sec":%s,"run_id":"%s"}\n' \
+  "$CLOSE_AT_SEC" "$SAFETY_CLOSE_RUN_ID" > "$SAFETY_CLOSE_ACTIVATION_FILE" || exit 1
 export SAFETY_CLOSE_LONGITUDINAL_TAU_SEC="$LONGITUDINAL_TAU_SEC"
 export SAFETY_CLOSE_TRIGGER_DEBOUNCE_SEC="${SAFETY_CLOSE_TRIGGER_DEBOUNCE_SEC:-0}"
 if [ -n "$INJECT_GUARDIAN_BRAKE" ]; then export SAFETY_CLOSE_INJECT_GUARDIAN_BRAKE="$INJECT_GUARDIAN_BRAKE"; fi
@@ -456,6 +536,7 @@ printf 'Closed-loop web visualization: \033]8;;%s\033\\%s\033]8;;\033\\\n' \
   "$WEB_URL" "$WEB_URL"
 echo "WebSocket source: ws://127.0.0.1:$WS_PORT"
 echo "Interactive controls: i/f/b/r/l/o/q; press Ctrl+C to force stop."
+[ "$RECORD" = "true" ] && enable_recording
 "$PNC_HOME/bin/pavaro" -c "dag/$DAG_NAME" <&0 &
 PAVARO_PID=$!
 wait "$PAVARO_PID"

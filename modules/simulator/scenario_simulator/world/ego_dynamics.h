@@ -90,6 +90,7 @@ class EgoDynamics {
   // 纵向动力学参数（TORQUE 模式）
   double wheel_radius_ = 0.525;
   double default_mass_ = 11446.0;
+  double physical_mass_override_ = 0.0;
   double rolling_resistance_ = 0.015;
   double drag_coefficient_ = 0.8;
   double frontal_area_ = 8.5;

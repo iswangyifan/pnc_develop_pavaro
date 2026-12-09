@@ -472,13 +472,23 @@ bool AgentManager::SetLateralOffset(int id, double offset) {
   return true;
 }
 
-bool AgentManager::MoveTo(int id, double x, double y) {
+bool AgentManager::MoveTo(int id, double x, double y, double theta,
+                           double speed) {
   auto it = agents_.find(id);
   if (it == agents_.end()) {
     return false;
   }
   it->second.x = x;
   it->second.y = y;
+  if (!std::isnan(theta)) {
+    it->second.theta = theta;
+  }
+  if (!std::isnan(speed)) {
+    // LINE path agent 会在注入间隙按 v 自走(位置平滑插值),
+    // target_speed 同步避免 Update 内部把 v 拉回目标值
+    it->second.v = speed;
+    it->second.target_speed = speed;
+  }
   if (lane_source_ != nullptr) {
     it->second.lane_id =
         lane_source_->GetNearestLaneId(x, y, it->second.theta, -1);
@@ -583,6 +593,15 @@ void AgentManager::UpdateAlongLane(Agent* agent, double dt,
       std::fabs(agent->lateral_error) < kLaneChangeDoneLateral) {
     agent->lane_id = agent->target_lane_id;
     agent->lane_change_direction = 0;
+  } else if (agent->target_lane_id == agent->lane_id && !geometry->is_loop) {
+    // OSM 车道是短片段。驶过片段边界后要推进 lane_id，否则代理一直使用
+    // 初始片段的有限拼接线，会在匝道中途把参考线末端当成道路终点停车。
+    const int nearest = lane_source_->GetNearestLaneId(
+        agent->x, agent->y, agent->theta, agent->lane_id);
+    if (nearest > 0 && nearest != agent->lane_id) {
+      agent->lane_id = nearest;
+      agent->target_lane_id = nearest;
+    }
   }
 
   PredictTrajectory(agent, *geometry);

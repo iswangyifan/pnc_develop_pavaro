@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": 1,
+  "name": "adjacent_cut_in",
+  "source_case_id": "",
+  "parameters_confirmed": false,
+  "notes": "",
+  "revision": 0,
+  "environment": {
+    "road": "straight",
+    "road_length_m": 3000,
+    "lane_count": 3,
+    "lane_width_m": 3.75,
+    "ego_lane": 2,
+    "ego_s_m": 50,
+    "ego_speed_mps": 0,
+    "with_trailer": false,
+    "mass_ton": 17.964,
+    "control_mode": "k",
+    "lead_enabled": true,
+    "lead_gap_m": 30,
+    "lead_speed_mps": 5,
+    "platoon_speed_kph": 79.2,
+    "duration_sec": 30,
+    "initialization": "cold_start",
+    "algorithm_profile": "current_frozen",
+    "control": true,
+    "safety": true,
+    "safety_monitor": true
+  },
+  "library_pbtxt": "# Safety Guardian virtual scene library.\n# Set virtual_scene.active_scenario_id and virtual_scene.trigger in\n# safety_guardian.conf. Suggested active_scenario_id: 1\n#\n# action.frame defaults to VEHICLE (relative, spawn-time vehicle frame).\n# Use WORLD frame for absolute world-frame motion after trigger.\n\ncategory: \"cut_in\"\n\nscenario {\n  id: 1\n  name: \"adjacent_cut_in\"\n  category: \"cut_in\"\n  object {\n    id: 1\n    shape { kind: PREDICTION type: 1 sub_type: 1 length: 4.5 width: 1.8 height: 1.5 fusion_state: 0 is_debug_obstacle: 1 }\n    spawn { x_m: 40 y_m: 3.5 heading_offset_rad: 0 }\n    speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }\n    action { type: MOVE_TO duration_sec: 3 target_x_m: 85 target_y_m: 0 frame: WORLD }\n    action { type: MOVE_TO duration_sec: 5 target_x_m: 155 target_y_m: 0 frame: WORLD }\n    lifetime_sec: 8\n  }\n}\n"
+}

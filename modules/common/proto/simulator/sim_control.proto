@@ -114,6 +114,17 @@ message SimBox {
   optional bool is_lead = 15 [default = false];
   // 贴线行驶方向：1=贴左侧车道线 -1=贴右侧 0=走中心线
   optional int32 lane_offset = 16 [default = 0];
+  // 场景库目标的圆形触发器状态：waiting=待命 running=已触发；空=无触发器
+  optional string trigger_state = 17;
+}
+
+// 场景库触发器事件（仿真时间），真值留证与运行画面用
+message SimSceneEvent {
+  optional double elapsed_sec = 1;
+  optional int32 object_id = 2;
+  // fire=进圆触发 rearm=repeat 再武装 spawn=延迟生成 line_done/segment_done=完成
+  optional string kind = 3;
+  optional int32 segment_index = 4 [default = -1];
 }
 
 message SimWorldState {
@@ -159,4 +170,6 @@ message SimWorldState {
   optional int32 traffic_count = 24 [default = 0];
   // 车流平均车速 m/s
   optional double traffic_speed = 25 [default = 0.0];
+  // 场景库触发器事件累积列表（本轮运行内）
+  repeated SimSceneEvent scene_event = 26;
 }

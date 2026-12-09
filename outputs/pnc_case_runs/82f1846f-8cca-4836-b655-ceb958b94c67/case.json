@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "id": 990,
+  "name": "ebag_platform_short_check",
+  "source_case_id": "",
+  "parameters_confirmed": true,
+  "notes": "平台录包功能验证",
+  "revision": 0,
+  "environment": {
+    "road": "straight",
+    "road_length_m": 1000,
+    "lane_count": 3,
+    "lane_width_m": 3.75,
+    "ego_lane": 2,
+    "ego_s_m": 50,
+    "ego_speed_mps": 8,
+    "with_trailer": false,
+    "mass_ton": 17.964,
+    "control_mode": "t",
+    "lead_enabled": false,
+    "lead_gap_m": 40,
+    "lead_speed_mps": 8,
+    "platoon_speed_kph": 28.8,
+    "duration_sec": 3,
+    "initialization": "cold_start",
+    "algorithm_profile": "current_frozen",
+    "control": true,
+    "safety": true,
+    "safety_monitor": true,
+    "record_ebag": true
+  },
+  "library_pbtxt": "# Safety Guardian virtual scene library.\n# Set virtual_scene.active_scenario_id and virtual_scene.trigger in\n# safety_guardian.conf. Suggested active_scenario_id: 990\n#\n# action.frame defaults to VEHICLE (relative, spawn-time vehicle frame).\n# Use WORLD frame for absolute world-frame motion after trigger.\n\ncategory: \"uncategorized\"\n\nscenario {\n  id: 990\n  name: \"ebag_platform_short_check\"\n  category: \"uncategorized\"\n  object {\n    id: 1\n    shape { kind: PREDICTION type: 1 sub_type: 1 length: 4.5 width: 1.8 height: 1.5 fusion_state: 5 is_debug_obstacle: 1 }\n    spawn { x_m: 50 y_m: 3.75 heading_offset_rad: 0 }\n    speed { mode: EGO_PLUS_DELTA delta_mps: 0 absolute_mps: 0 }\n    action { type: STATIC_WORLD duration_sec: 5 frame: WORLD }\n    lifetime_sec: 12\n  }\n}\n"
+}

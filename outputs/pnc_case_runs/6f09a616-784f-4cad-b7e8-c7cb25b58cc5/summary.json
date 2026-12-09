@@ -1,0 +1,106 @@
+{
+  "id": "6f09a616-784f-4cad-b7e8-c7cb25b58cc5",
+  "scene_id": 504,
+  "name": "ADT-503-005 P1事件链验收（三轮车线完成2s后第二车生成）",
+  "source_case_id": "2",
+  "created_at": "2026-12-09T06:20:11.810Z",
+  "status": "completed",
+  "requested_duration_sec": 150,
+  "elapsed_sec": 150.0815258026123,
+  "stop_requested": false,
+  "environment": {
+    "road": "ramp",
+    "road_length_m": 2000,
+    "lane_count": 2,
+    "lane_width_m": 3.75,
+    "ego_lane": 1,
+    "ego_s_m": 50,
+    "ego_speed_mps": 6.94,
+    "with_trailer": false,
+    "mass_ton": 18,
+    "control_mode": "p",
+    "lead_enabled": true,
+    "lead_gap_m": 30,
+    "lead_speed_mps": 9.5,
+    "platoon_speed_kph": 25,
+    "duration_sec": 150,
+    "initialization": "cold_start",
+    "algorithm_profile": "current_frozen",
+    "control": false,
+    "safety": false,
+    "safety_monitor": false,
+    "record_ebag": false
+  },
+  "case_revision": 1,
+  "ebag": {
+    "enabled": false,
+    "status": "disabled",
+    "files": [],
+    "scope": "all_local_topics"
+  },
+  "software": {
+    "image": "sha256:e264d59bde2bf627800f722741a2053338d910c4385d89af799af4fc2d01622d",
+    "version": "0.1.35",
+    "simulator_sha256": "27ccf59e6c2d695f04e0ccb2813097b7ba5f633e98b2323575db63c0cbd03c35",
+    "dag_sha256": "e30f2a5321b2a7e62384dbb88c41511dd01aa61135ed3710e813d83b16b7f590",
+    "case_sha256": "a285dc338f7c87eb7e7fa074fa84862d26a44a7c2f756f706bea8e8f431f0d98",
+    "algorithm_config_sha256": "2a7d4e208007ce7b1eab591075fa46d8a8dfba491538a1ae31d9250836a99af3"
+  },
+  "origin": "http://127.0.0.1:32817",
+  "process_host_pid": 2114482,
+  "initial_state": {
+    "speed_mps": 6.94,
+    "with_trailer": false,
+    "platoon_active": true
+  },
+  "recording_start": {
+    "error": "",
+    "safety_monitor": 0,
+    "inputs": 453,
+    "control": 0,
+    "planning": 10,
+    "finalized": false,
+    "truth": 11,
+    "enabled": true,
+    "safety": 0
+  },
+  "started_at": "2026-12-09T06:20:13.546Z",
+  "recording": {
+    "error": "",
+    "safety_monitor": 0,
+    "inputs": 61784,
+    "control": 0,
+    "planning": 1512,
+    "finalized": true,
+    "truth": 1512,
+    "enabled": false,
+    "safety": 0
+  },
+  "window_counts": {
+    "planning": 1502,
+    "truth": 1501,
+    "inputs": 61331
+  },
+  "cleaned": true,
+  "data_checks": {
+    "counts": {
+      "planning": 1512,
+      "control": 0,
+      "safety": 0,
+      "safety_monitor": 0,
+      "inputs": 61784,
+      "truth": 1512
+    },
+    "errors": [],
+    "sha256": {
+      "planning": "c0fbfc87e9d3c5f31d547e4e0e32997d281d03b3fc6577e2bc2bcb669a554855",
+      "control": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "safety": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "safety_monitor": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "inputs": "f69a82e50d20e92231734b2bb03ff623af24f1a3d77923de91b27a8db777bb1b",
+      "truth": "eaebcb2e3767aed7904799e298a533a97cc7bf8ecf2fec7a2af568ef6a5259ee"
+    }
+  },
+  "finished_at": "2026-12-09T06:22:47.373Z",
+  "algorithm_result": "not_evaluated"
+}

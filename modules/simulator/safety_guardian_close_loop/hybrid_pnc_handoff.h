@@ -16,6 +16,7 @@
 #include "control_msgs/proto/Control.pb.h"
 #include "planning_msgs/proto/Planning.pb.h"
 #include "planning_msgs/proto/ReferenceLines.pb.h"
+#include "switch_timing.h"
 
 namespace deepway {
 namespace simulator {
@@ -96,7 +97,7 @@ class HybridPncHandoff {
   void OnLive(const std::shared_ptr<Control>& message, double now) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (live_active_) {
-      publish_control_(message);
+      PublishLiveControl(message);
       return;
     }
     control_ = message;
@@ -184,11 +185,17 @@ class HybridPncHandoff {
     live_active_ = true;
     publish_reference_lines_(reference_lines_);
     publish_planning_(planning_);
-    publish_control_(control_);
+    PublishLiveControl(control_);
     if (on_switched_) on_switched_();
     planning_.reset();
     reference_lines_.reset();
     control_.reset();
+  }
+
+  void PublishLiveControl(const std::shared_ptr<Control>& message) {
+    auto tagged = std::make_shared<Control>(*message);
+    tagged->mutable_common_header()->set_module_name(kHybridLiveControlSource);
+    publish_control_(tagged);
   }
 
   mutable std::mutex mutex_;

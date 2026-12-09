@@ -3,8 +3,10 @@
  *****************************************************************************/
 
 #include "scenario_simulator.h"
+#include "safety_guardian/virtual_scene/virtual_scene_publish.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <chrono>
 #include <cmath>
 #include <iomanip>
@@ -35,6 +37,10 @@ bool ScenarioSimulator::Init(const std::string& mode) {
 
   FLAGS_truck_config_file = _node->config() + kTruckConfigFile;
   FLAGS_use_sim_time = false;
+  if (!run_recorder_.InitFromEnvironment()) return false;
+  publisher_.SetRecorder([this](const std::string& topic, const google::protobuf::Message& message) {
+    run_recorder_.Write("inputs", topic, message);
+  });
 
   if (!LoadScenario()) {
     return false;
@@ -56,7 +62,7 @@ bool ScenarioSimulator::Init(const std::string& mode) {
   // -platoon 用在原本非编队的场景上时，自车往往是 init_speed=0，而领航车一上来
   // 就按 cruise_speed 跑，几秒就把车距拉出 max(220, v*12) 窗口、编队根本进不去。
   // 跟随车本来也是加入一支已经在跑的队伍，所以让两者同速起步。
-  if (scenario_.lead_vehicle().enable() && scenario_.ego().init_speed() <= 0.1) {
+  if (!std::getenv("SIM_CASE_STRICT") && scenario_.lead_vehicle().enable() && scenario_.ego().init_speed() <= 0.1) {
     const double speed = scenario_.lead_vehicle().cruise_speed();
     scenario_.mutable_ego()->set_init_speed(speed);
     AINFO << "platoon enabled on a standstill scenario, ego init_speed raised to "
@@ -120,6 +126,7 @@ bool ScenarioSimulator::Init(const std::string& mode) {
   start_time_sec_ = pnc::Time::NowInSeconds();
   last_step_sec_ = start_time_sec_;
   inited_ = true;
+  paused_ = std::getenv("SIM_CASE_START_PAUSED") != nullptr;
 
   auto* timer = ::apollo::os::computing::Timer::Instance();
   auto add_task = [&](const char* name, int period_ms,
@@ -161,6 +168,11 @@ void ScenarioSimulator::ResetEgo() {
 void ScenarioSimulator::ResetEgoLocked() {
   const auto& cfg = scenario_.ego();
   ego_ = EgoState();
+  // perfect 模式按轨迹绝对插值写位姿；不清缓存，复位后的下一帧会被旧轨迹
+  // 拉回复位前的位置，复位在 perfect 模式下等于无效。
+  planning_trajectory_.points.clear();
+  planning_trajectory_.timestamp_sec = 0.0;
+  perfect_hold_until_sec_ = pnc::Time::NowInSeconds() + 0.5;
   ego_.with_trailer = cfg.with_trailer();
   ego_.v = cfg.init_speed();
 
@@ -208,7 +220,7 @@ bool ScenarioSimulator::SpawnLeadLocked(bool use_pose, double x, double y,
   LeadVehicleConfig config = scenario_.lead_vehicle();
   if (cruise_speed > 0.0) {
     config.set_cruise_speed(cruise_speed);
-  } else if (ego_.v > 0.1) {
+  } else if (!std::getenv("SIM_CASE_STRICT") && ego_.v > 0.1) {
     // 没指定速度就跟上自车当前车速，否则车距马上被拉开、领航车判无效
     config.set_cruise_speed(ego_.v);
   }
@@ -304,6 +316,7 @@ void ScenarioSimulator::RemoveLeadLocked() {
 
 void ScenarioSimulator::OnControl(
     const std::shared_ptr<control_msgs::msg::Control>& msg) {
+  run_recorder_.Write("control", "/pnc/control", *msg);
   std::lock_guard<std::mutex> lock(input_mutex_);
   control_input_.acceleration = msg->acceleration();
   control_input_.deceleration = msg->decelerate();
@@ -317,6 +330,7 @@ void ScenarioSimulator::OnControl(
 
 void ScenarioSimulator::OnPlanning(
     const std::shared_ptr<planning_msgs::msg::Planning>& msg) {
+  run_recorder_.Write("planning", "/pnc/planning", *msg);
   // 轨迹点是车身坐标系的，基准位姿由 Planning.localize_state 给出，
   // 这里统一转回 local 坐标，保持与仿真世界同一参考系。
   const double base_x = msg->localize_state().x();
@@ -349,6 +363,7 @@ void ScenarioSimulator::OnPlanning(
 
 void ScenarioSimulator::OnSafetyControl(
     const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg) {
+  run_recorder_.Write("safety", "/pnc/safety_control", *msg);
   std::lock_guard<std::mutex> lock(input_mutex_);
   last_safety_control_ = *msg;
   has_safety_control_ = true;
@@ -356,6 +371,7 @@ void ScenarioSimulator::OnSafetyControl(
 
 void ScenarioSimulator::OnSafetyMonitor(
     const std::shared_ptr<safety_msgs::msg::SafetyOutput>& msg) {
+  run_recorder_.Write("safety_monitor", "/pnc/safety_monitor", *msg);
   std::lock_guard<std::mutex> lock(input_mutex_);
   last_safety_monitor_ = *msg;
   has_safety_monitor_ = true;
@@ -435,6 +451,10 @@ void ScenarioSimulator::OnStep() {
     control = control_input_;
     if (perfect_mode) {
       trajectory = planning_trajectory_;
+      // 保持期内忽略轨迹（含复位前旧轨迹），自车钉在复位位姿。
+      if (now < perfect_hold_until_sec_) {
+        trajectory = PlanningTrajectory{};
+      }
     }
   }
 
@@ -505,11 +525,41 @@ void ScenarioSimulator::OnPublish10Hz() {
   EgoState ego;
   std::map<int, Agent> agents;
   PlatoonRuntime platoon;
+  perception_em_msgs::msg::PredictionObstacles scripted;
   {
     std::lock_guard<std::mutex> lock(ego_mutex_);
+    AdvanceLibraryBatchLocked(pnc::Time::NowInSeconds());
     ego = ego_;
     agents = agents_.agents();
     platoon = platoon_;
+    if (library_engine_) {
+      if (!paused_) {
+        safety_guardian::VirtualSceneEgoInput input;
+        input.loc_valid = true;
+        // 动作按仿真时间执行，暂停不会消耗动作时长。
+        input.timestamp_sec = sim_elapsed_sec_;
+        input.world_x = ego.x;
+        input.world_y = ego.y;
+        input.world_heading = ego.theta;
+        input.speed_mps = ego.v;
+        library_tick_ = library_engine_->Tick(input);
+        for (const auto& event : library_engine_->TakeEvents()) {
+          SimSceneEvent record;
+          record.set_elapsed_sec(event.timestamp_sec);
+          record.set_object_id(event.object_id);
+          record.set_kind(event.kind);
+          record.set_segment_index(event.segment_index);
+          scene_events_.push_back(std::move(record));
+        }
+        for (auto& item : *library_tick_.prediction.mutable_prediction_obstacle()) {
+          item.mutable_perception_obstacle()->set_id(
+              item.perception_obstacle().id() + 1000000);
+        }
+      }
+      safety_guardian::FillVirtualPredictionMsg(library_tick_, 0, &scripted,
+                                               "synthetic_scene_library");
+      scripted.mutable_common_header()->set_timestamp_sec(pnc::Time::NowInSeconds());
+    }
   }
   // 领航车同时也是 id 为 lead_vehicle_id() 的感知障碍物，两处都要发：
   // planning 的 LeadVehicle 走 PredictionLeadVehicles，
@@ -524,7 +574,7 @@ void ScenarioSimulator::OnPublish10Hz() {
 
   const double now = pnc::Time::NowInSeconds();
   publisher_.PublishEmLanes(now, ego, *lane_source_);
-  publisher_.PublishPrediction(now, ego, agents);
+  publisher_.PublishPrediction(now, ego, agents, &scripted);
   publisher_.PublishLeadVehicles(now, ego, lead, platoon);
   publisher_.PublishPlatoonState(now, ego, lead, platoon);
   std::vector<OccPolygon> occ;
@@ -537,6 +587,11 @@ void ScenarioSimulator::OnPublish10Hz() {
   }
   publisher_.PublishOccObstacles(now, ego, occ);
   publisher_.PublishPlaceholders(now);
+  if (run_recorder_.enabled()) {
+    SimWorldState truth;
+    BuildState(&truth);
+    run_recorder_.Write("truth", "simulator/world_truth", truth);
+  }
 }
 
 }  // namespace simulator

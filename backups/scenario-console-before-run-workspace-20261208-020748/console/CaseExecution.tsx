@@ -1,0 +1,70 @@
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import type { VirtualSceneConfig, VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import { virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import './case-execution.css';
+function navigateWorkspace(event:MouseEvent<HTMLAnchorElement>,panel:string){if(window.parent!==window){event.preventDefault();window.parent.postMessage({type:'synthetic-workspace',panel},location.origin);}}
+
+export type Environment={road:string;road_length_m:number;lane_count:number;lane_width_m:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean};
+type Draft={source_case_id:string;parameters_confirmed:boolean;notes:string;revision:number;environment:Environment};
+type Package=Draft & {schema_version:number;id:number;name:string;library_pbtxt:string};
+type Run={id:string;scene_id:number;name:string;status:string;elapsed_sec:number;requested_duration_sec:number;error?:string;cleanup_error?:string;cleaned?:boolean;legacy_evidence?:boolean;algorithm_result?:string;created_at:string;monitor_url:string;recording?:Record<string,number|string|boolean>;files:string[]};
+const labels:Record<string,string>={preparing:'校验并独立初始化',running:'运行与记录中',finalizing:'整理记录并清理进程',completed:'执行完成（未判算法结果）',stopped:'已停止',failed:'执行失败',incomplete:'证据或清理不完整',interrupted:'服务中断'};
+const request=async(path:string,options?:RequestInit)=>{const r=await fetch(path,options);const d=await r.json();if(!r.ok||d.ok===false)throw new Error(d.message||`请求失败 ${r.status}`);return d;};
+function RunList({runs,refresh}:{runs:Run[];refresh:()=>void}) {
+  return <div className="case-run-list">{!runs.length&&<p>暂无独立运行记录。运行后会持久保存，不依赖浏览器缓存。</p>}{runs.map(run=><article key={run.id}>
+    <header><strong>{run.name} · #{run.scene_id}</strong><span>{run.legacy_evidence?'早期实验记录（不含本版完整留证）':labels[run.status]??run.status}</span></header>
+    <p>{run.created_at}　仿真 {Number(run.elapsed_sec).toFixed(2)} / {run.requested_duration_sec} s</p>
+    {(run.error||run.cleanup_error)&&<p role="alert" className="case-error">{run.error||run.cleanup_error}</p>}
+    {run.cleanup_error&&!run.cleaned&&<button onClick={()=>{void request(`/api/case-runs/${run.id}/cleanup`,{method:'POST'}).then(refresh).catch(error=>alert(error.message));}}>重试清理归属进程</button>}
+    <div className="case-run-links"><a href={run.monitor_url} target="_blank" rel="noreferrer">查看独立监控/结束快照</a>{['preparing','running'].includes(run.status)&&<button onClick={()=>{void request(`/api/case-runs/${run.id}/stop`,{method:'POST'}).then(refresh).catch(error=>alert(error.message));}}>停止此任务</button>}</div>
+    <details><summary>记录与证据文件</summary><p>配置与软件快照、事件、必要输入、规控和已启用安全模块原始输出、10Hz世界真值；未自动评价碰撞或规控行为。</p><div className="case-file-links">{run.files.map(name=><a key={name} href={`/api/case-runs/${run.id}/files/${name}`}>{name}</a>)}</div>{run.recording&&<pre>{JSON.stringify(run.recording,null,2)}</pre>}</details>
+  </article>)}</div>;
+}
+function useRuns(){
+  const [runs,setRuns]=useState<Run[]>([]),[error,setError]=useState('');
+  const refresh=()=>{void request('/api/case-runs').then(setRuns).catch(error=>setError(error.message));};
+  useEffect(()=>{const controller=new AbortController();let timer:ReturnType<typeof setTimeout>;const poll=async()=>{try{const data=await request('/api/case-runs',{signal:controller.signal});if(!controller.signal.aborted){setRuns(data);setError('');}}catch(error){if(!controller.signal.aborted)setError(error instanceof Error?error.message:'读取失败');}finally{if(!controller.signal.aborted)timer=setTimeout(poll,1000);}};void poll();return()=>{controller.abort();clearTimeout(timer);};},[]);
+  return {runs,error,refresh};
+}
+export function RunCenter(){const {runs,error,refresh}=useRuns();return <main className="case-center"><header><h1>独立用例运行记录</h1><a href="/?panel=virtual-scene" onClick={event=>navigateWorkspace(event,'virtual-scene')}>继续搭建场景</a><button onClick={refresh}>刷新</button></header><p>查看独立运行状态、回放与证据文件。执行完成不代表算法行为通过，当前未自动判定 PASS / FAIL。</p>{error&&<p role="alert">{error}</p>}<RunList runs={runs} refresh={refresh}/></main>;}
+
+export function CaseExecution({selection,onEnvironment,onLoad}:{selection?:{library:VirtualSceneLibraryConfig;scene?:VirtualSceneConfig;loaded:boolean};onEnvironment:(e:Environment|null)=>void;onLoad:(p:Package)=>void}) {
+  const [defaults,setDefaults]=useState<Environment|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('');
+  const [saved,setSaved]=useState<Package[]>([]),[busy,setBusy]=useState(false);
+  const [drafts,setDrafts]=useState<Record<string,Draft>>(()=>{try{return JSON.parse(localStorage.getItem('pnc-complete-case-drafts')??'{}');}catch{return {};}});
+  const {runs,error:runError,refresh}=useRuns();
+  const activeIndependent=runs.some(r=>['preparing','running','finalizing'].includes(r.status)||!!r.cleanup_error&&!r.cleaned);
+  useEffect(()=>{void request('/api/case-defaults').then(d=>{
+    const e=d.scenario.ego??{},p=d.scenario.platoon??{},l=d.scenario.lead_vehicle??{},road=d.scenario.lane_source??{};
+    setDefaults({road:'straight',road_length_m:3000,lane_count:road.lane_num??3,lane_width_m:road.lane_width??3.75,ego_lane:e.init_lane_order??1,ego_s_m:e.init_s??20,ego_speed_mps:e.init_speed??0,with_trailer:e.with_trailer??false,mass_ton:d.truck.default_mass,control_mode:e.control_mode??'k',lead_enabled:false,lead_gap_m:l.init_gap??40,lead_speed_mps:l.cruise_speed??20,platoon_speed_kph:p.target_speed_kph??72,duration_sec:30,initialization:'cold_start',algorithm_profile:'current_frozen',control:true,safety:true,safety_monitor:true});
+  }).catch(error=>setError(error.message));void request('/api/case-packages').then(setSaved).catch(error=>setError(error.message));},[]);
+  const id=selection?.scene?.id;
+  const draft=useMemo(()=>id!=null?(drafts[id]??saved.find(p=>p.id===id)??(defaults?{source_case_id:'',parameters_confirmed:false,notes:'',revision:0,environment:defaults}:null)):null,[id,drafts,saved,defaults]);
+  useEffect(()=>onEnvironment(draft?.environment??null),[draft?.environment,onEnvironment]);
+  const update=(patch:Partial<Draft>)=>{if(id==null||!draft)return;setDrafts(current=>{const next={...current,[id]:{...draft,...patch}};localStorage.setItem('pnc-complete-case-drafts',JSON.stringify(next));return next;});};
+  const patch=(key:keyof Environment,value:number|string|boolean)=>{if(draft)update({environment:{...draft.environment,[key]:value}});};
+  const payload=():Package=>{if(!selection?.scene||!draft)throw new Error('场景尚未加载');return {schema_version:1,id:selection.scene.id,name:selection.scene.name,source_case_id:draft.source_case_id,parameters_confirmed:draft.parameters_confirmed,notes:draft.notes,revision:draft.revision,environment:draft.environment,library_pbtxt:virtualSceneLibraryToPbTxt(selection.library)};};
+  async function action(run:boolean){setBusy(true);setError('');try{const p=payload(),d=await request(run?'/api/case-runs':'/api/case-packages',{method:run?'POST':'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});if(run){setMessage('已创建隔离进程任务；原运行环境不受影响。可在下方查看独立监控。');refresh();}else{setSaved(current=>[...current.filter(c=>c.id!==p.id),d.case]);update({revision:d.case.revision});setMessage('完整用例已保存：环境与场景快照一并持久保留。');}}catch(error){setError(error instanceof Error?error.message:'操作失败');}finally{setBusy(false);}}
+  const number=(key:keyof Environment,label:string,options:{factor?:number;step?:number}={})=>{const factor=options.factor??1;return <label><span>{label}</span><input type="number" step={options.step??.5} value={draft?Number((Number(draft.environment[key])*factor).toFixed(4)):''} onChange={e=>patch(key,Number(e.target.value)/factor)}/></label>;};
+  return <section className="case-execution" aria-label="完整用例配置与执行"><header><strong>完整用例 · 独立初始化与留证</strong><a href="/?panel=case-runs" onClick={event=>navigateWorkspace(event,'case-runs')}>全部运行记录</a></header><p>将道路、自车、领航车及目标动作保存为完整用例，在新进程中独立运行并留证。暂只支持冷启动。</p>
+    {!draft&&<p>{error||'正在读取模板与车型默认配置…'}</p>}
+    {draft&&<><div className="case-fields">
+      <label><span>来源用例 ID（可留空作为平台样例）</span><input value={draft.source_case_id} onChange={e=>update({source_case_id:e.target.value,parameters_confirmed:false})}/></label>
+      <label><span>道路</span><select value={draft.environment.road} onChange={e=>patch('road',e.target.value)}><option value="straight">同向多车道直道</option><option value="oval">标准环道</option></select></label>
+      {number('road_length_m','直道长度 (m)',{step:100})}{number('lane_count','同向车道数量',{step:1})}{number('lane_width_m','车道宽度 (m)',{step:.05})}{number('ego_lane','自车起始车道（右起1）',{step:1})}{number('ego_s_m','自车初始里程 (m)')}{number('ego_speed_mps','真实自车初速 (km/h)',{factor:3.6})}{number('mass_ton','真实整车质量 (t)',{step:.1})}
+      <label><span>控制模型</span><select value={draft.environment.control_mode} onChange={e=>patch('control_mode',e.target.value)}><option value="p">理想轨迹跟随 p（不验动力学）</option><option value="k">运动学 k（不验载荷效能）</option><option value="t">轮扭矩动力学 t</option></select></label>
+      {number('duration_sec','独立运行时长 (s，1–600)',{step:1})}
+      <label><span>挂接</span><select value={String(draft.environment.with_trailer)} onChange={e=>patch('with_trailer',e.target.value==='true')}><option value="false">不带挂</option><option value="true">带挂</option></select></label>
+      <label><span>编队领航车</span><select value={String(draft.environment.lead_enabled)} onChange={e=>patch('lead_enabled',e.target.value==='true')}><option value="false">无领航</option><option value="true">启用真实领航对象</option></select></label>
+      {number('lead_gap_m','领航初始纵向间距 (m)')}{number('lead_speed_mps','领航初速 (km/h)',{factor:3.6})}{number('platoon_speed_kph','编队目标速度 (km/h)')}
+      <label><span>初始化</span><select value={draft.environment.initialization} onChange={e=>patch('initialization',e.target.value)}><option value="cold_start">新进程冷启动</option></select></label>
+      <label><span>算法配置</span><input readOnly value="当前已安装配置 · 逐轮冻结快照"/></label>
+    </div><div className="case-checks">{(['control','safety','safety_monitor'] as const).map(key=><label key={key}><input type="checkbox" checked={draft.environment[key]} onChange={e=>patch(key,e.target.checked)}/>{key}</label>)}<label><input type="checkbox" checked={draft.parameters_confirmed} onChange={e=>update({parameters_confirmed:e.target.checked})}/>来源用例参数已核对确认</label></div>
+    <label className="case-notes">场景假设 / 待确认项<textarea value={draft.notes} onChange={e=>update({notes:e.target.value})}/></label>
+    <p>车型几何沿用当前模型配置并记录哈希；质量在 p/k 模式不代表载荷动力学已验证。直道/车道参照与预览车速同步，真实挂车尺寸和弯道以独立运行的初态/地图记录为准。</p>
+    <div className="case-actions"><button disabled={busy||!selection?.loaded} onClick={()=>void action(false)}>保存完整用例</button><button disabled={!selection?.loaded} onClick={()=>{try{const blob=new Blob([JSON.stringify(payload(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`scene-case-${id}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){setError(error instanceof Error?error.message:'导出失败');}}}>导出完整用例</button><label>导入完整用例<input aria-label="导入完整用例" type="file" accept="application/json,.json" disabled={!selection?.loaded} onChange={event=>{const file=event.target.files?.[0];if(!file)return;void(async()=>{try{if(file.size>1024*1024)throw new Error('完整用例超过 1 MiB');const data=await request('/api/case-validate',{method:'POST',headers:{'Content-Type':'application/json'},body:await file.text()});const p:Package=data.case;onLoad(p);setDrafts(current=>({...current,[p.id]:p}));setMessage('完整用例已载入，尚未覆盖磁盘场景库。');}catch(error){setError(error instanceof Error?error.message:'导入失败');}})();}}/></label><button className="case-primary" disabled={busy||!selection?.loaded||activeIndependent||(!!draft.source_case_id&&!draft.parameters_confirmed)} onClick={()=>void action(true)}>独立运行并留证</button></div></>}
+    {error&&<p role="alert" className="case-error">{error}</p>}{message&&<p role="status">{message}</p>}
+    {!!saved.length&&<details><summary>载入已保存完整用例（将替换当前编辑稿）</summary>{saved.map(p=><button key={p.id} disabled={!selection?.loaded} onClick={()=>{try{if(selection)localStorage.setItem('pnc-case-before-import',virtualSceneLibraryToPbTxt(selection.library));onLoad(p);setDrafts(current=>({...current,[p.id]:p}));setMessage('已载入完整用例；磁盘目标场景库未覆盖，原编辑稿保存在本地导入备份。');}catch(error){setError(error instanceof Error?error.message:'载入失败');}}}>{p.name} · #{p.id} · 修订 {p.revision}</button>)}</details>}
+    <h3>独立运行记录</h3>{runError&&<p role="alert">{runError}</p>}<RunList runs={runs.slice(0,10)} refresh={refresh}/>
+  </section>;
+}

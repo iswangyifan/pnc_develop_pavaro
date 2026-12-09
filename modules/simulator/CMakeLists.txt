@@ -15,6 +15,7 @@ add_subdirectory(scenario_simulator)
 # Close-loop remapper is an x86 logsim host executable; aarch64 cross-link
 # fails on FastDDS/ncurses symbols that .so targets can leave unresolved.
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+  add_subdirectory(virtual_scene_standalone)
   add_subdirectory(safety_guardian_close_loop)
 else()
   message(STATUS

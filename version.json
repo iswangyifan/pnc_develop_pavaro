@@ -85,6 +85,12 @@
             "version":"0.1.9.*",
             "dest":"ros2_dep",
             "maturity":"{{artMat}}"
+          },
+          {
+            "base":"lichtblick-bridge",
+            "version":"0.1.14.*",
+            "dest":"lichtblick-bridge",
+            "maturity":"{{artMat}}"
           }
         ],
         "host_artifacts":[

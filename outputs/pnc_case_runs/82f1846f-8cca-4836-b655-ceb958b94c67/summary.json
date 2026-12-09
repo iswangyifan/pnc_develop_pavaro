@@ -1,0 +1,92 @@
+{
+  "id": "82f1846f-8cca-4836-b655-ceb958b94c67",
+  "scene_id": 990,
+  "name": "ebag_platform_short_check",
+  "source_case_id": "",
+  "created_at": "2026-12-08T05:44:22.248Z",
+  "status": "completed",
+  "requested_duration_sec": 3,
+  "elapsed_sec": 3.050539255142212,
+  "stop_requested": false,
+  "ebag": {
+    "enabled": true,
+    "status": "ready",
+    "files": [
+      {
+        "name": "ebag/case_record_0_2026-12-08-13:44:22_2026-12-08-13:44:28.ebag",
+        "size_bytes": 18208226,
+        "sha256": "0cf5385b31b880bede35a3786562749250a7bd9c5fffd5adc9d9ccaedbb09109"
+      }
+    ],
+    "scope": "all_local_topics"
+  },
+  "software": {
+    "image": "sha256:e264d59bde2bf627800f722741a2053338d910c4385d89af799af4fc2d01622d",
+    "version": "0.1.35",
+    "simulator_sha256": "276c9278fad327bdf0a846c5e14546a191e8e47888b3b57489d2bca23adee633",
+    "dag_sha256": "1afd47ae0f6333e2e0b46dcc2c3a1b851b7ecaf5f7a2714aeee0b998ff52041a",
+    "case_sha256": "a956a1692774f13a63f5ee1379e9fce701028b5f04e9746baebbe724bd94dd85",
+    "algorithm_config_sha256": "2a7d4e208007ce7b1eab591075fa46d8a8dfba491538a1ae31d9250836a99af3",
+    "ebag_config_sha256": "45155e3157df16a6a62edf394b6573f24b308d1775225776b30dca3a78e455fd"
+  },
+  "origin": "http://127.0.0.1:32811",
+  "process_host_pid": 942111,
+  "initial_state": {
+    "speed_mps": 8,
+    "with_trailer": false,
+    "platoon_active": false
+  },
+  "recording_start": {
+    "finalized": false,
+    "truth": 10,
+    "enabled": true,
+    "safety": 10,
+    "error": "",
+    "safety_monitor": 10,
+    "inputs": 322,
+    "control": 52,
+    "planning": 10
+  },
+  "started_at": "2026-12-08T05:44:23.953Z",
+  "recording": {
+    "finalized": true,
+    "truth": 42,
+    "enabled": false,
+    "safety": 42,
+    "error": "",
+    "safety_monitor": 42,
+    "inputs": 1313,
+    "control": 212,
+    "planning": 42
+  },
+  "window_counts": {
+    "planning": 32,
+    "truth": 32,
+    "inputs": 991,
+    "control": 160,
+    "safety": 32,
+    "safety_monitor": 32
+  },
+  "cleaned": true,
+  "data_checks": {
+    "counts": {
+      "planning": 42,
+      "control": 212,
+      "safety": 42,
+      "safety_monitor": 42,
+      "inputs": 1313,
+      "truth": 42
+    },
+    "errors": [],
+    "sha256": {
+      "planning": "01a00268247933c696e12fb43bb99f7779d90f029d76e3389e9e543f19e0c55c",
+      "control": "e82d92f6257c7ab7bf0bdb96079ee6bcdf9199bab51b2ca29c16ace803da7b67",
+      "safety": "17eedccf7022ec686de0cdf11adccc6b2581e8362b45dee3b4db06eb4db286a6",
+      "safety_monitor": "764bee621627ac754abb7ca580573ea4987c24512ac3fae3d53f1981072bab7d",
+      "inputs": "fab3967116421e808f82b65c37b95105a3603a1fa05b917085388c5d905f5e3f",
+      "truth": "5f974bf3025ce3dc0750eb8855ac3a9d9297a43540ff0c113cbcb080cae8e63d"
+    }
+  },
+  "finished_at": "2026-12-08T05:44:28.883Z",
+  "algorithm_result": "not_evaluated"
+}

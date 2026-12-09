@@ -1,0 +1,72 @@
+body { overflow: auto; }
+#root { display: flex; flex-direction: column; min-width: 0; }
+.virtual-scene-page { flex: 1; height: auto; }
+.virtual-scene-header > div:first-child { min-width: 0; }
+.virtual-scene-header-path { overflow-wrap: anywhere; }
+.synthetic-runbar { flex: none; }
+.synthetic-runbar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 12px 18px; background: #fff; border-bottom: 1px solid #d6dce5; }
+.synthetic-runbar div { display: flex; flex-direction: column; gap: 4px; }
+.synthetic-runbar strong { font-size: 14px; }
+.synthetic-runbar span { color: #475467; font-size: 12px; }
+.synthetic-runbar button { flex-shrink: 0; border: 1px solid #2563eb; background: #2563eb; color: white; border-radius: 6px; padding: 8px 14px; font: inherit; cursor: pointer; }
+.synthetic-runbar button:disabled { opacity: .5; cursor: not-allowed; }
+.synthetic-runbar .synthetic-run-actions { flex-direction: row; gap: 8px; }
+.synthetic-runbar button.secondary { background: #fff; color: #172033; border-color: #c9d2df; }
+.synthetic-batch { flex: none; padding: 10px 18px; background: #fff; border-bottom: 1px solid #d6dce5; font-size: 12px; }
+.synthetic-batch-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.synthetic-batch-heading span { color: #475467; }
+.synthetic-batch button { margin-left: auto; border: 1px solid #b42318; background: #fff; color: #b42318; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+.synthetic-batch p { margin: 6px 0; color: #475467; }
+.synthetic-batch summary { cursor: pointer; padding: 4px 0; }
+.synthetic-batch-table { max-height: 150px; overflow: auto; }
+.synthetic-batch table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+.synthetic-batch th, .synthetic-batch td { padding: 5px 8px; border-bottom: 1px solid #e4e7ec; overflow-wrap: anywhere; }
+.synthetic-batch tr[aria-current] { background: #eff4ff; }
+@media(max-width: 640px) { .synthetic-runbar .synthetic-run-actions { flex-direction: column; } }
+button:focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
+::selection { background: #dbeafe; color: #172033; }
+@media(max-width: 640px) { .synthetic-runbar { align-items: stretch; flex-direction: column; gap: 8px; } }
+@media(max-width: 900px) {
+  #root { height: auto; min-height: 100%; }
+  .virtual-scene-page { overflow: visible; padding: 12px; }
+  .virtual-scene-header { flex-direction: column; }
+  .virtual-scene-layout, .virtual-scene-layout.is-scene-text-collapsed { display: flex; flex-direction: column; }
+  .virtual-scene-page aside { max-height: none; }
+  .virtual-scene-preview { min-height: 320px; }
+  .virtual-scene-objects { flex-wrap: wrap; overflow: visible; }
+  .virtual-scene-objects > * { min-width: 0; max-width: 100%; }
+  .virtual-scene-objects .virtual-scene-object { width: 100%; min-width: 0; }
+}
+/* P0a：顶栏语义分级——上下文 / 视图开关 / 工作流 chips / 面板开关。 */
+.synthetic-runbar .runbar-context strong {max-width:34ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.synthetic-runbar .view-toggles {display:flex;gap:6px;padding-right:10px;border-right:1px solid #e4e9f0;}
+.synthetic-runbar .run-chip {border-color:#b2c9f6;background:#eff4ff;color:#1d4ed8;font-variant-numeric:tabular-nums;}
+.synthetic-runbar .run-chip.chip-queue {border-color:#9ec5f4;font-weight:600;}
+.synthetic-runbar .build-stamp {color:#98a2b3;font-size:10px;font-variant-numeric:tabular-nums;}
+/* G1 页内引导：帮助弹层 + 保存去向提示 */
+.workbench-help {position:fixed;inset:0;background:#17203355;display:flex;align-items:flex-start;justify-content:center;padding:60px 16px;z-index:60;}
+.workbench-help-card {background:#fff;border-radius:12px;max-width:640px;width:100%;padding:18px 22px;box-shadow:0 10px 30px #17203330;}
+.workbench-help-card header {display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;}
+.workbench-help-card header strong {font-size:15px;}
+.workbench-help-card header button {border:1px solid #c9d2df;background:#fff;border-radius:6px;width:26px;height:26px;cursor:pointer;}
+.workbench-help-card ol {margin:0;padding-left:20px;display:flex;flex-direction:column;gap:10px;font-size:12.5px;color:#475467;line-height:1.65;}
+.workbench-help-card ol b {color:#172033;}
+.case-save-hint {font-size:11px;color:#667085;margin:8px 0 0;line-height:1.5;}
+.case-save-hint b {color:#475467;}
+/* G1 升级：聚光灯分步引导（参考 FIT/FST 看板 guide，浅色适配） */
+.guide-overlay {position:fixed;inset:0;z-index:70;pointer-events:none;}
+.guide-svg {position:absolute;inset:0;width:100%;height:100%;overflow:visible;}
+.guide-shade {fill:rgba(23,32,51,.35);}
+.guide-frame {fill:rgba(37,99,235,.06);stroke:#2563eb;stroke-width:1.5;stroke-dasharray:7 5;vector-effect:non-scaling-stroke;}
+.guide-line {stroke:#93c5fd;stroke-width:1.2;vector-effect:non-scaling-stroke;}
+.guide-anchor {fill:#dbeafe;stroke:#172033;stroke-width:1.2;}
+.guide-card {position:absolute;width:280px;background:#fff;border:1px solid #b2c9f6;border-radius:12px;box-shadow:0 18px 46px rgba(23,32,51,.25);padding:13px 14px;pointer-events:auto;color:#172033;}
+.guide-kicker {display:flex;justify-content:space-between;font-size:10px;font-weight:700;color:#1d4ed8;margin-bottom:6px;}
+.guide-kicker span:last-child {color:#98a2b3;font-family:ui-monospace,Menlo,monospace;}
+.guide-title {font-size:13px;font-weight:700;margin-bottom:5px;}
+.guide-body {font-size:11.5px;line-height:1.6;color:#475467;}
+.guide-body b {color:#172033;}
+.guide-actions {display:flex;gap:6px;margin-top:12px;}
+.guide-actions button {height:26px;padding:0 10px;border-radius:7px;border:1px solid #c9d2df;background:#fff;color:#475467;font-size:11px;cursor:pointer;}
+.guide-actions button.primary {margin-left:auto;background:#2563eb;border-color:#2563eb;color:#fff;}
+.guide-actions button:disabled {opacity:.4;cursor:not-allowed;}

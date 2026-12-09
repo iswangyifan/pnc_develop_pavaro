@@ -453,4 +453,39 @@ assert.equal(clampFusionState(63), 63);
 assert.equal(clampFusionState(64), 63);
 assert.equal(clampFusionState(40.9), 40);
 
+// 引擎动作类型（CRUISE/CUT_IN/ACCELERATE 等）pbtxt 往返不得坍缩为 MOVE_TO 或丢字段。
+const engineTypesPb = `scenario {
+  id: 901
+  name: "engine_action_roundtrip"
+  object {
+    id: 1
+    shape { kind: PREDICTION type: 1 sub_type: 1 length: 4.5 width: 1.8 height: 1.5 fusion_state: 5 is_debug_obstacle: 1 }
+    spawn { x_m: 45 y_m: 3.4 heading_offset_rad: 0 }
+    speed { mode: ABSOLUTE delta_mps: 0 absolute_mps: 13.889 }
+    action { type: CRUISE duration_sec: 5 speed { mode: ABSOLUTE delta_mps: 0 absolute_mps: 13.889 } }
+    action { type: CUT_IN duration_sec: 3.4 target_y_m: 0 }
+    action { type: ACCELERATE duration_sec: 11.6 accel_mps2: 1 target_speed_mps: 16.667 }
+    lifetime_sec: 25
+    is_static: false
+  }
+}`;
+const rtLib = parseVirtualSceneLibraryPbTxt(engineTypesPb);
+const rtActions = objectActions(rtLib.scenarios[0].objects[0]);
+assert.deepEqual(rtActions.map((a) => a.motion), ["CRUISE", "CUT_IN", "ACCELERATE"]);
+assert.equal(rtActions[0].absolute_mps, 13.889);
+assert.equal(rtActions[1].target_y_m, 0);
+assert.equal(rtActions[1].duration_sec, 3.4);
+assert.equal(rtActions[2].accel_mps2, 1);
+assert.equal(rtActions[2].has_target_speed, true);
+assert.equal(rtActions[2].target_speed_mps, 16.667);
+const rtBack = parseVirtualSceneLibraryPbTxt(virtualSceneLibraryToPbTxt(rtLib));
+const rtBackActions = objectActions(rtBack.scenarios[0].objects[0]);
+assert.deepEqual(rtBackActions.map((a) => a.motion), ["CRUISE", "CUT_IN", "ACCELERATE"]);
+assert.equal(rtBackActions[0].absolute_mps, 13.889);
+assert.equal(rtBackActions[1].duration_sec, 3.4);
+assert.equal(rtBackActions[2].accel_mps2, 1);
+assert.equal(rtBackActions[2].target_speed_mps, 16.667);
+// 旧 MOVE_TO/STATIC_WORLD 库的序列化保持原样：不新增 speed 块。
+assert.doesNotMatch(virtualSceneToPbTxt(frontSlow), /action \{[^}]*speed \{/);
+
 console.log("virtual scene library tests passed.");

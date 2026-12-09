@@ -1,0 +1,106 @@
+{
+  "id": "f9d8a6a9-f164-423a-8ba3-677c28a4533a",
+  "scene_id": 503,
+  "name": "ADT-503-005 匝道汇入左后三轮车挤占间隙（P0延迟生成）",
+  "source_case_id": "2",
+  "created_at": "2026-12-09T05:32:27.452Z",
+  "status": "completed",
+  "requested_duration_sec": 150,
+  "elapsed_sec": 150.03149676322937,
+  "stop_requested": false,
+  "environment": {
+    "road": "ramp",
+    "road_length_m": 2000,
+    "lane_count": 2,
+    "lane_width_m": 3.75,
+    "ego_lane": 1,
+    "ego_s_m": 50,
+    "ego_speed_mps": 6.94,
+    "with_trailer": false,
+    "mass_ton": 18,
+    "control_mode": "p",
+    "lead_enabled": true,
+    "lead_gap_m": 30,
+    "lead_speed_mps": 9.5,
+    "platoon_speed_kph": 25,
+    "duration_sec": 150,
+    "initialization": "cold_start",
+    "algorithm_profile": "current_frozen",
+    "control": false,
+    "safety": false,
+    "safety_monitor": false,
+    "record_ebag": false
+  },
+  "case_revision": 1,
+  "ebag": {
+    "enabled": false,
+    "status": "disabled",
+    "files": [],
+    "scope": "all_local_topics"
+  },
+  "software": {
+    "image": "sha256:e264d59bde2bf627800f722741a2053338d910c4385d89af799af4fc2d01622d",
+    "version": "0.1.35",
+    "simulator_sha256": "b79842db0c5dcfa21040267add81f246cb688d64a111d6e9b6f863a08c8f4e7b",
+    "dag_sha256": "e30f2a5321b2a7e62384dbb88c41511dd01aa61135ed3710e813d83b16b7f590",
+    "case_sha256": "5de340dc2ba6229e6c13a4493e532dd3d96541a729b72e91c0ef0f1ecd747627",
+    "algorithm_config_sha256": "2a7d4e208007ce7b1eab591075fa46d8a8dfba491538a1ae31d9250836a99af3"
+  },
+  "origin": "http://127.0.0.1:32815",
+  "process_host_pid": 1929400,
+  "initial_state": {
+    "speed_mps": 6.94,
+    "with_trailer": false,
+    "platoon_active": true
+  },
+  "recording_start": {
+    "planning": 11,
+    "finalized": false,
+    "truth": 11,
+    "enabled": true,
+    "safety": 0,
+    "error": "",
+    "safety_monitor": 0,
+    "inputs": 457,
+    "control": 0
+  },
+  "started_at": "2026-12-09T05:32:34.529Z",
+  "recording": {
+    "finalized": true,
+    "truth": 1512,
+    "enabled": false,
+    "safety": 0,
+    "error": "",
+    "safety_monitor": 0,
+    "inputs": 61750,
+    "control": 0,
+    "planning": 1512
+  },
+  "window_counts": {
+    "planning": 1501,
+    "truth": 1501,
+    "inputs": 61293
+  },
+  "cleaned": true,
+  "data_checks": {
+    "counts": {
+      "planning": 1512,
+      "control": 0,
+      "safety": 0,
+      "safety_monitor": 0,
+      "inputs": 61750,
+      "truth": 1512
+    },
+    "errors": [],
+    "sha256": {
+      "planning": "9156f92304ae6f60ef9f06ecd7851af1ef9097f357234f8379d9da8fbe793fb6",
+      "control": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "safety": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "safety_monitor": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "inputs": "dfcbb1fa756896c76a81489e2f0fbadcd8a51608af2cd18ea430306f0665b38a",
+      "truth": "332612ab73b68596cb8bfb91dc132b4b74ee34ee64b0d104a9f1e6fe80e42020"
+    }
+  },
+  "finished_at": "2026-12-09T05:35:08.255Z",
+  "algorithm_result": "not_evaluated"
+}

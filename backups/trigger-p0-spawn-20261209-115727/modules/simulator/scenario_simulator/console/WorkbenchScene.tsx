@@ -1,0 +1,190 @@
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { VirtualScenePreviewProps } from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
+import { objectPathInScene, simulateVirtualScene, type VirtualSceneConfig, type VirtualSceneObjectConfig, type VirtualSimPose } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import { buildRoadLayout } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneScenery';
+import type { Environment } from './CaseExecution';
+import { SceneTimeline } from './SceneTimeline';
+
+const palette=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
+const visibleRangeM=100;
+// 预览瞬时运动学：模型 pose.speed 仅纵向自身速度，切入横移与航向不在其中。
+// 用世界系位置有限差分求瞬时速度矢量，速度大小与航向由它导出，画面与标签才自洽。
+function kinematicsAt(scene:VirtualSceneConfig,object:VirtualSceneObjectConfig,egoSpeedMps:number,t:number):VirtualSimPose{
+  // 整场景模拟：跟随圆心/主体引用需要其他目标的实时位姿
+  const pick=(sim:{objects:VirtualSimPose[]})=>sim.objects.find(o=>o.id===object.id)??sim.objects[0];
+  const pose=pick(simulateVirtualScene(scene,egoSpeedMps,t));
+  const eps=0.05;
+  const next=pick(simulateVirtualScene(scene,egoSpeedMps,t+eps));
+  const vx=(next.x-pose.x)/eps+egoSpeedMps,vy=(next.y-pose.y)/eps;
+  const speed=Math.hypot(vx,vy);
+  return {...pose,speed,heading:speed>1e-6?Math.atan2(vy,vx):pose.heading};
+}
+type Point={x:number;y:number};
+function ToolIcon({kind}:{kind:'play'|'pause'|'reset'|'fit'|'measure'|'home'|'plus'|'minus'}) {
+  const d={play:'M8 5l11 7-11 7z',pause:'M8 5v14M16 5v14',reset:'M4 10a8 8 0 1 1 1 8M4 4v6h6',fit:'M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5',measure:'M3 17L17 3l4 4L7 21zM8 12l3 3M12 8l3 3',home:'M3 12l9-9 9 9M6 10v10h12V10',plus:'M5 12h14M12 5v14',minus:'M5 12h14'}[kind];
+  return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d}/></svg>;
+}
+
+export function WorkbenchScene({selectedId,onSelect,caseEnvironment,onObjectMove,...props}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;caseEnvironment?:Environment|null}) {
+  const {scene,road,timeSec,egoSpeedMps}=props;
+  const [size,setSize]=useState({w:900,h:500});
+  const [camera,setCamera]=useState({zoom:1,x:30,y:0,follow:true});
+  const [grid,setGrid]=useState(true),[pathsOn,setPathsOn]=useState(true),[boxesOn,setBoxesOn]=useState(false);
+  const [measuring,setMeasuring]=useState(false),[measure,setMeasure]=useState<Point[]>([]);
+  const [hover,setHover]=useState<Point|null>(null);
+  const [focusedAction,setFocusedAction]=useState<{id:number;index:number}|null>(null);
+  const [egoGeometry,setEgoGeometry]=useState<{length:number;width:number;center:number}|null>(null);
+  const plot=useRef<SVGSVGElement>(null), drag=useRef<{id:number;start:Point;center:Point}|null>(null);
+  const id=useId().replace(/:/g,'');
+  const layout=useMemo(()=>{
+    if(!caseEnvironment)return buildRoadLayout(road);
+    const e=caseEnvironment,w=e.lane_width_m;
+    const left=(e.lane_count-e.ego_lane+.5)*w,right=(e.ego_lane-.5)*w;
+    return {...buildRoadLayout({left_lane_count:0,right_lane_count:e.lane_count}),leftEdge:left,rightEdge:right,motorLeftEdge:left,motorRightEdge:right,hasNonMotor:false,nonMotorRects:[],labels:Array.from({length:e.lane_count},(_,i)=>({y:(i+1-e.ego_lane)*w,text:`同向车道 ${i+1}`})),solidLines:[{y:left,color:'#fff',width:.16},{y:-right,color:'#fff',width:.16}],yellowLines:[],dashedYs:Array.from({length:Math.max(0,Math.min(5,e.lane_count-1))},(_,i)=>(i+1-e.ego_lane+.5)*w)};
+  },[road,caseEnvironment]);
+  const poses=useMemo(()=>scene?scene.objects.map(o=>kinematicsAt(scene,o,egoSpeedMps,timeSec)):[],[scene,egoSpeedMps,timeSec]);
+  const paths=useMemo(()=>scene?.objects.map(o=>objectPathInScene(scene,o,egoSpeedMps))??[],[scene,egoSpeedMps]);
+  const triggerViews=useMemo(()=>scene?simulateVirtualScene(scene,egoSpeedMps,timeSec).triggers:[],[scene,egoSpeedMps,timeSec]);
+  const current=poses.find(o=>o.id===selectedId);
+  const scale=Math.max(1,size.w/visibleRangeM)*camera.zoom;
+  const origin={x:size.w/2-camera.x*scale,y:size.h/2+camera.y*scale};
+  const point=(p:Point)=>({x:origin.x+p.x*scale,y:origin.y-p.y*scale});
+  const view=useRef({camera,size,scale,origin});view.current={camera,size,scale,origin};
+  const objDrag=useRef<{id:number;pointerId:number;startX:number;startY:number;origX:number;origY:number;moved:boolean}|null>(null);
+  const minX=-origin.x/scale,maxX=(size.w-origin.x)/scale,minY=(origin.y-size.h)/scale,maxY=origin.y/scale;
+  const step=scale>7?5:scale>3?10:20;
+  const xs=Array.from({length:Math.min(250,Math.ceil((maxX-minX)/step)+1)},(_,i)=>(Math.ceil(minX/step)+i)*step);
+  const ys=Array.from({length:Math.min(200,Math.ceil((maxY-minY)/step)+1)},(_,i)=>(Math.ceil(minY/step)+i)*step);
+  const pointer=(event:{clientX:number;clientY:number})=>{
+    const r=plot.current!.getBoundingClientRect(),v=view.current;
+    return {x:((event.clientX-r.left)/r.width*v.size.w-v.origin.x)/v.scale,y:(v.origin.y-(event.clientY-r.top)/r.height*v.size.h)/v.scale};
+  };
+  useEffect(()=>{setCamera({zoom:1,x:30,y:0,follow:true});setMeasure([]);setFocusedAction(null);},[scene?.id]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    void fetch('/api/case-defaults',{signal:controller.signal}).then(async response=>{
+      if(!response.ok)return;
+      const data=await response.json(),tractor=data.truck?.tractor_config;
+      if(tractor&&[tractor.length,tractor.width,tractor.rear_axle_to_center].every(Number.isFinite)&&tractor.length>0&&tractor.width>0){
+        setEgoGeometry({length:tractor.length,width:tractor.width,center:tractor.rear_axle_to_center});
+      }
+    }).catch(()=>{});
+    return()=>controller.abort();
+  },[]);
+  useEffect(()=>{
+    if(!focusedAction||focusedAction.id!==selectedId)return;
+    const handle=requestAnimationFrame(()=>{
+      const panel=plot.current?.closest('.scenario-workbench')?.querySelector('.virtual-scene-objects');
+      const card=panel?.querySelectorAll('.virtual-scene-action-card')[focusedAction.index];
+      if(card&&card.getClientRects().length){card.classList.add('timeline-focused-action');card.scrollIntoView({block:'nearest'});}
+    });
+    return()=>{cancelAnimationFrame(handle);plot.current?.closest('.scenario-workbench')?.querySelectorAll('.timeline-focused-action').forEach(card=>card.classList.remove('timeline-focused-action'));};
+  },[focusedAction,selectedId]);
+  useEffect(()=>{
+    const element=plot.current;if(!element)return;
+    const resize=()=>setSize({w:element.clientWidth,h:element.clientHeight});
+    resize();const observer=new ResizeObserver(resize);observer.observe(element);
+    const wheel=(event:WheelEvent)=>{
+      event.preventDefault();const p=pointer(event),v=view.current;
+      const zoom=Math.max(.25,Math.min(12,v.camera.zoom*Math.exp(-event.deltaY*.0015))),ratio=v.camera.zoom/zoom;
+      setCamera({zoom,x:p.x+(v.camera.x-p.x)*ratio,y:p.y+(v.camera.y-p.y)*ratio,follow:false});
+    };
+    element.addEventListener('wheel',wheel,{passive:false});
+    return()=>{observer.disconnect();element.removeEventListener('wheel',wheel);};
+  },[]);
+  const zoom=(factor:number)=>setCamera(v=>({...v,zoom:Math.max(.25,Math.min(12,v.zoom*factor))}));
+  const fit=()=>{
+    const pts=[{x:-12,y:-layout.rightEdge-2},{x:12,y:layout.leftEdge+2},...paths.flat()];
+    const x0=Math.min(...pts.map(p=>p.x))-8,x1=Math.max(...pts.map(p=>p.x))+8,y0=Math.min(...pts.map(p=>p.y))-3,y1=Math.max(...pts.map(p=>p.y))+3;
+    setCamera({zoom:Math.max(.25,Math.min(12,Math.min((size.w-100)/(x1-x0),(size.h-100)/(y1-y0))/(size.w/visibleRangeM))),x:(x0+x1)/2,y:(y0+y1)/2,follow:false});
+  };
+  const box=(x:number,y:number,heading:number,length:number,width:number,color:string,opacity=1,type=1)=>{
+    const p=point({x,y}),l=length*scale,w=width*scale;
+    const vehicle=type===1;
+    return <g transform={`translate(${p.x} ${p.y}) rotate(${-heading*180/Math.PI})`} opacity={opacity}>
+      <rect x={-l/2} y={-w/2} width={l} height={w} rx={vehicle?Math.min(w*.16,l*.08):Math.min(w*.3,l*.3)} fill={vehicle?'#f5f7fa':color} stroke={color} strokeWidth="1.7"/>
+      {vehicle&&length>6?<>
+        <rect x={-l*.45} y={-w*.39} width={l*.61} height={w*.78} rx={w*.06} fill="#dbe4ec" stroke={color} strokeWidth="1"/>
+        <path d={`M${-l*.35} ${-w*.28}h${l*.4}M${-l*.35} ${w*.28}h${l*.4}`} stroke="#a7bacb" strokeWidth=".7"/>
+        <rect x={l*.21} y={-w*.4} width={l*.24} height={w*.8} rx={w*.09} fill={color}/>
+        <path d={`M${l*.34} ${-w*.3}h${l*.07}v${w*.6}h-${l*.07}z`} fill="#293f53" stroke="#a3c6e6" strokeWidth=".8"/>
+        {[-1,1].flatMap(side=>[-.31,-.18,.3].map(axle=><rect key={`${side}-${axle}`} x={axle*l-l*.04} y={side<0?-w/2:w*.38} width={l*.08} height={w*.12} rx="1" fill="#172534"/>))}
+      </>:vehicle&&<>
+        {[-1,1].flatMap(side=>[-1,1].map(axle=><rect key={`${side}-${axle}`} x={axle*l*.29-l*.07} y={side<0?-w/2:w*.37} width={l*.14} height={w*.13} rx="1" fill="#172534"/>))}
+        <rect x={-l*.27} y={-w*.3} width={l*.46} height={w*.6} rx={w*.12} fill={color} fillOpacity=".34"/>
+        <path d={`M${l*.15} ${-w*.31}L${l*.28} ${-w*.24}v${w*.48}l-${l*.13} ${w*.07}z`} fill="#334b5e" stroke="#d4e6ed" strokeWidth=".8"/>
+        <path d={`M${-l*.28} ${-w*.27}h${l*.09}v${w*.54}h-${l*.09}z`} fill="#334b5e"/>
+        <path d={`M${-l*.03} ${-w*.3}v${w*.6}`} stroke={color} strokeWidth=".7" opacity=".6"/>
+        {[-1,1].map(side=><g key={side}><rect x={l*.46} y={side<0?-w*.36:w*.2} width={l*.035} height={w*.16} rx="1" fill="#fbe6a5"/><rect x={-l*.495} y={side<0?-w*.36:w*.2} width={l*.035} height={w*.16} rx="1" fill="#b93d44"/></g>)}
+      </>}
+    </g>;
+  };
+  const roadTop=point({x:0,y:layout.leftEdge}).y;
+  const roadBottom=point({x:0,y:-layout.rightEdge}).y;
+  const ego=egoGeometry??{length:8,width:2.55,center:2.8};
+  const routeMarks=Array.from({length:Math.min(40,Math.ceil((maxX-minX)/30)+2)},(_,i)=>(Math.floor((minX+egoSpeedMps*timeSec)/30)+i)*30-egoSpeedMps*timeSec);
+  const distance=measure.length===2?Math.hypot(measure[1].x-measure[0].x,measure[1].y-measure[0].y):null;
+  const rulerLength=[10,5,2,1,.5,.2,.1].find(length=>length*scale<=85)??.1;
+  return <section className="workbench-scene" aria-label="场景主视图">
+    <header className="scene-heading"><div><strong>场景预览</strong><span>{caseEnvironment?.road==='oval'?'局部直道参照 · 环道形状以闭环运行为准':'自车相对坐标 · 编排预览，非闭环结果'}</span></div><span>+X 向前 / +Y 向左</span></header>
+    <div className="scene-stage">
+      <svg ref={plot} viewBox={`0 0 ${size.w} ${size.h}`} role="img" aria-label="场景编排俯视图" className={measuring?'measure-mode':''}
+        onPointerDownCapture={e=>{if(measuring&&e.button===0){e.preventDefault();e.stopPropagation();const p=pointer(e);setMeasure(old=>old.length===1?[old[0],p]:[p]);}}}
+        onPointerDown={e=>{if(e.button!==0||measuring)return;drag.current={id:e.pointerId,start:pointer(e),center:{x:camera.x,y:camera.y}};e.currentTarget.setPointerCapture(e.pointerId);}}
+        onPointerMove={e=>{const p=pointer(e);setHover(p);if(drag.current?.id===e.pointerId){const d=drag.current;setCamera(v=>({...v,x:v.x+d.start.x-p.x,y:v.y+d.start.y-p.y,follow:false}));}}}
+        onPointerUp={e=>{drag.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}
+        onPointerCancel={()=>{drag.current=null;}} onPointerLeave={()=>setHover(null)}>
+        <defs>{palette.map((color,i)=><marker key={i} id={`${id}-${i}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1 1l8 4-8 4" fill="none" stroke={color} strokeWidth="1.6"/></marker>)}
+          <pattern id={`${id}-surface`} width="7" height="7" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="#465462"/><circle cx="1" cy="2" r=".45" fill="#76838e" opacity=".28"/><circle cx="5" cy="6" r=".5" fill="#263543" opacity=".3"/></pattern>
+        </defs>
+        <rect width={size.w} height={size.h} fill="#e8eeea"/>
+        {grid&&<g stroke="#c7d3cc" strokeWidth=".6" opacity=".6">{xs.map(x=><line key={`x${x}`} x1={point({x,y:0}).x} x2={point({x,y:0}).x} y1="0" y2={size.h}/>)}{ys.map(y=><line key={`y${y}`} x1="0" x2={size.w} y1={point({x:0,y}).y} y2={point({x:0,y}).y}/>)}</g>}
+        <rect x="0" y={roadTop-.8*scale} width={size.w} height={roadBottom-roadTop+1.6*scale} fill="#bcc5c2"/>
+        <rect className="scene-road-surface" x="0" y={roadTop} width={size.w} height={roadBottom-roadTop} fill={`url(#${id}-surface)`}/>
+        {layout.nonMotorRects.map((lane,i)=><rect key={i} x="0" y={point({x:0,y:lane.y+lane.height}).y} width={size.w} height={lane.height*scale} fill="#647d71"/>)}
+        {layout.solidLines.map((l,i)=><line key={`s${i}`} x1="0" x2={size.w} y1={point({x:0,y:l.y}).y} y2={point({x:0,y:l.y}).y} stroke="#f5f4e9" strokeWidth={Math.max(1,l.width*scale)}/>)}
+        {layout.yellowLines.map((l,i)=><line key={`y${i}`} x1="0" x2={size.w} y1={point({x:0,y:l.y}).y} y2={point({x:0,y:l.y}).y} stroke="#edcb67" strokeWidth={Math.max(1,l.width*scale)}/>)}
+        {layout.dashedYs.map(y=><line key={y} x1="0" x2={size.w} y1={point({x:0,y}).y} y2={point({x:0,y}).y} stroke="#e6e9e9" strokeDasharray={`${3*scale} ${6*scale}`} strokeDashoffset={egoSpeedMps*timeSec*scale} strokeWidth={Math.max(1,.14*scale)}/>)}
+        {layout.labels.filter(l=>!l.text.startsWith('非机')).map((lane,i)=><g key={i}>
+          {routeMarks.map(x=><path key={x} d="M-10 0H10M4-5l6 5-6 5" transform={`translate(${point({x,y:lane.y}).x} ${point({x,y:lane.y}).y}) rotate(${!caseEnvironment&&lane.y>0?180:0})`} fill="none" stroke="#dce4e8" strokeWidth="1.5" opacity=".28"/>)}
+        </g>)}
+        <g className="scene-distance-ticks">{xs.filter(x=>x%10===0).map(x=><g key={x}><line x1={point({x,y:0}).x} x2={point({x,y:0}).x} y1={roadBottom+6} y2={roadBottom+11} stroke="#77877e"/><text x={point({x,y:0}).x} y={roadBottom+24} textAnchor="middle" fill="#475467">{x} m</text></g>)}</g>
+        {pathsOn&&paths.map((path,i)=><g key={i} className="scene-action-path">
+          <polyline points={path.map(p=>{const q=point(p);return `${q.x},${q.y}`;}).join(' ')} fill="none" stroke="#fff" strokeWidth={selectedId===scene?.objects[i].id?5:3} opacity=".65"/>
+          <polyline points={path.map(p=>{const q=point(p);return `${q.x},${q.y}`;}).join(' ')} fill="none" stroke={palette[i%palette.length]} strokeWidth={selectedId===scene?.objects[i].id?2.2:1.4} opacity={selectedId===scene?.objects[i].id?1:.65} markerEnd={`url(#${id}-${i%palette.length})`}/>
+        </g>)}
+        {triggerViews.map(tv=>{const c=point({x:tv.center_x,y:tv.center_y});const color=tv.state==="waiting"?"#d97706":tv.state==="running"?"#15803d":"#98a2b3";return <g key={`trig-${tv.id}`} opacity={tv.state==="done"?0.35:0.9} pointerEvents="none">
+          <circle cx={c.x} cy={c.y} r={Math.max(1,tv.radius_m*scale)} fill={color} fillOpacity="0.06" stroke={color} strokeWidth="1.4" strokeDasharray={tv.state==="waiting"?"6 4":undefined}/>
+          <text x={c.x} y={c.y-Math.max(1,tv.radius_m*scale)-6} textAnchor="middle" fill={color} fontSize="11">#{tv.id} 触发 R={tv.radius_m}m · {tv.state==="waiting"?"待命":tv.state==="running"?"已触发":"已结束"}</text>
+        </g>;})}
+        {boxesOn&&scene?.objects.map((o,i)=>[1,2,3,4].map(dt=>{
+          const p=kinematicsAt(scene,o,egoSpeedMps,timeSec+dt);
+          return p.alive?<g key={`${o.id}-${dt}`}>{box(p.x,p.y,p.heading,p.length,p.width,palette[i%palette.length],.18,o.type)}</g>:null;
+        }))}
+        {box(ego.center,0,0,ego.length,ego.width,'#2563eb')}
+        <text className="scene-vehicle-label" x={point({x:ego.center,y:0}).x} y={point({x:0,y:0}).y-ego.width*scale/2-12} textAnchor="middle" fill="#1747a8">自车 · {(egoSpeedMps*3.6).toFixed(0)} km/h</text>
+        {poses.map((o,i)=>o.alive?<g key={o.id} data-object-id={o.id} data-x-m={o.x} data-y-m={o.y} data-length-m={o.length} data-width-m={o.width} role="button" tabIndex={0} aria-label={`选择目标 ${o.id}`} aria-pressed={selectedId===o.id} onKeyDown={e=>{if(e.key==='Enter'){onSelect(o.id);e.preventDefault();}}} onPointerDown={e=>{if(measuring||e.button!==0)return;e.stopPropagation();onSelect(o.id);const src=scene?.objects[i];if(!src||!onObjectMove)return;objDrag.current={id:o.id,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,origX:src.x_m,origY:src.y_m,moved:false};e.currentTarget.setPointerCapture(e.pointerId);}}
+          onPointerMove={e=>{const d=objDrag.current;if(!d||d.id!==o.id||d.pointerId!==e.pointerId)return;const dx=e.clientX-d.startX,dy=e.clientY-d.startY;if(!d.moved&&Math.hypot(dx,dy)<4)return;d.moved=true;onObjectMove?.(o.id,Math.round((d.origX+dx/scale)*100)/100,Math.round((d.origY-dy/scale)*100)/100);}}
+          onPointerUp={e=>{const d=objDrag.current;if(d&&d.pointerId===e.pointerId){objDrag.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}}
+          onPointerCancel={()=>{objDrag.current=null;}}
+          className="scene-object">
+          {selectedId===o.id&&<rect x={point(o).x-o.length*scale/2-5} y={point(o).y-o.width*scale/2-5} width={o.length*scale+10} height={o.width*scale+10} rx="5" transform={`rotate(${-o.heading*180/Math.PI} ${point(o).x} ${point(o).y})`} fill="none" stroke="#f2bf66" strokeWidth="1.5"/>}
+          {box(o.x,o.y,o.heading,o.length,o.width,palette[i%palette.length],1,scene?.objects[i].type)}
+          <text className="scene-vehicle-label" x={point(o).x} y={point(o).y-(o.length*Math.abs(Math.sin(o.heading))+o.width*Math.abs(Math.cos(o.heading)))*scale/2-12} textAnchor="middle" fill={palette[i%palette.length]}>#{o.id} · {(o.speed*3.6).toFixed(0)} km/h</text>
+        </g>:null)}
+        {measure.map((p,i)=><circle key={i} cx={point(p).x} cy={point(p).y} r="4" fill="#172033" stroke="#fff"/>)}
+        {measure.length===2&&<g><line x1={point(measure[0]).x} y1={point(measure[0]).y} x2={point(measure[1]).x} y2={point(measure[1]).y} stroke="#172033" strokeWidth="1.4"/><text x={(point(measure[0]).x+point(measure[1]).x)/2} y={(point(measure[0]).y+point(measure[1]).y)/2-8} fill="#172033" fontSize="12">{distance!.toFixed(2)} m</text></g>}
+        <g transform={`translate(${size.w-110} ${size.h-26})`} stroke="#667085" fill="#667085"><path d={`M0 -4v4h${rulerLength*scale}v-4`} fill="none"/><text x={rulerLength*scale/2} y="-8" textAnchor="middle" stroke="none" fontSize="10">{rulerLength} m</text></g>
+      </svg>
+      <div className="scene-floating scene-state"><strong>{current?`目标 #${current.id}`:'自车参照'}</strong>{current&&<span>{current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束'}</span>}<span>{egoGeometry?'自车车身尺寸来自当前车型配置':'自车车身为尺寸参照'}{caseEnvironment?.with_trailer?' · 挂车姿态见闭环运行':''}</span></div>
+      <div className="scene-floating scene-tools">
+        <button aria-label="放大场景" onClick={()=>zoom(1.25)}><ToolIcon kind="plus"/></button><span>{Math.round(camera.zoom*100)}%</span><button aria-label="缩小场景" onClick={()=>zoom(.8)}><ToolIcon kind="minus"/></button>
+        <button aria-label="回到自车" onClick={()=>setCamera({zoom:1,x:30,y:0,follow:true})}><ToolIcon kind="home"/></button><button aria-label="适应全部轨迹" onClick={fit}><ToolIcon kind="fit"/></button>
+        <button aria-label="测距" aria-pressed={measuring} onClick={()=>setMeasuring(v=>!v)}><ToolIcon kind="measure"/></button><button onClick={()=>setMeasure([])} disabled={!measure.length}>清除测距</button>
+      </div>
+      <div className="scene-floating scene-layers"><label><input type="checkbox" checked={grid} onChange={e=>setGrid(e.target.checked)}/>坐标网格</label><label><input type="checkbox" checked={pathsOn} onChange={e=>setPathsOn(e.target.checked)}/>动作轨迹</label><label><input type="checkbox" checked={boxesOn} onChange={e=>setBoxesOn(e.target.checked)}/>未来占用</label></div>
+      <div className="scene-coordinate">{measuring?'在画面上点选两点测量距离':hover?`x ${hover.x.toFixed(2)} m　y ${hover.y.toFixed(2)} m`:'滚轮缩放 · 拖动画布 · 点击目标检查属性'}</div>
+    </div>
+    <SceneTimeline {...props} selectedId={selectedId} onSelect={onSelect} onActionSelect={(id,index)=>setFocusedAction({id,index})}/>
+  </section>;
+}

@@ -5,6 +5,7 @@
 #ifndef SIMULATOR_SCENARIO_SIMULATOR_WORLD_AGENT_MANAGER_H_
 #define SIMULATOR_SCENARIO_SIMULATOR_WORLD_AGENT_MANAGER_H_
 
+#include <limits>
 #include <map>
 #include <memory>
 #include <random>
@@ -52,7 +53,12 @@ class AgentManager {
   bool SetLaneOffset(int id, int direction);
   // 直接给横向偏移量 m，正=左。可以超出车道线，用来做缓慢挤入。
   bool SetLateralOffset(int id, double offset);
-  bool MoveTo(int id, double x, double y);
+  // 拖拽/轨迹注入摆位。theta/speed 传 NaN 表示不修改对应字段；
+  // 逐帧注入时同时给 (x, y, theta, speed)：位置钉到查表值，速度供
+  // 注入间隙 LINE path 自走(平滑插值)且感知输出的 velocity 字段正确
+  bool MoveTo(int id, double x, double y,
+              double theta = std::numeric_limits<double>::quiet_NaN(),
+              double speed = std::numeric_limits<double>::quiet_NaN());
 
   void Update(double now_sec, double dt, const EgoState& ego);
 

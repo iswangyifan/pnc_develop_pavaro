@@ -3,6 +3,7 @@
  *****************************************************************************/
 
 #include "common/debug/debug_frame_jsonl_writer.h"
+#include <cstdlib>
 
 #include <cmath>
 #include <iomanip>
@@ -2643,6 +2644,12 @@ std::string DebugFrameToJson(const SafetyGuardianDebugFrame& frame) {
   std::ostringstream stream;
   stream << std::fixed << std::setprecision(6);
   stream << "{\"schema\":\"" << SafetyGuardianDebugFrame::Schema() << "\"";
+  if (const char* run_id = std::getenv("SAFETY_CLOSE_RUN_ID"); run_id && *run_id) {
+    const char* scheduled = std::getenv("SAFETY_CLOSE_IGNORE_DRIVER_OVERRIDE");
+    stream << ",\"safety_close_run_id\":\"" << JsonEscape(run_id) << "\""
+           << ",\"safety_close_scheduled\":"
+           << (scheduled && std::string(scheduled) == "true" ? "true" : "false");
+  }
   stream << ",\"frame_index\":" << frame.frame_index;
   stream << ",\"timestamp_sec\":";
   WriteNumber(frame.timestamp_sec, &stream);

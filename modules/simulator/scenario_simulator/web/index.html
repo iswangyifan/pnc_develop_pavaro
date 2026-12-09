@@ -5,9 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PNC 场景仿真控制台</title>
 <link rel="stylesheet" href="sim.css">
+<link rel="stylesheet" href="sg-console.css">
+<link rel="stylesheet" href="runtime-workbench.css">
 </head>
 <body>
 <div id="app">
+  <nav class="console-nav" aria-label="控制台工作区">
+    <strong>PNC 合成闭环</strong>
+    <div class="workspace-tabs" role="group" aria-label="工作区切换">
+      <button id="tab-library" aria-pressed="false">场景搭建</button>
+      <button id="tab-runs" aria-pressed="true">运行与回放</button>
+    </div>
+    <span id="console-connection" role="status">正在连接仿真…</span>
+  </nav>
+  <nav id="run-views" class="run-views" aria-label="运行与回放视图">
+    <button id="tab-records">运行记录</button>
+    <button id="tab-runtime" aria-current="page">临时调试</button>
+  </nav>
+  <div id="runtime-purpose" hidden>临时调试使用当前仿真环境，不修改已保存用例。重复执行和留证请在「场景搭建」配置并运行用例。</div>
+  <div id="library-workspace" hidden><iframe id="library-editor" title="完整虚拟场景库编辑器"></iframe></div>
 
   <header id="topbar">
     <div class="brand">
@@ -18,8 +34,11 @@
     </div>
     <!-- 最高频的两个操作放顶栏：不用滚面板、任何时候都点得到 -->
     <div class="tb-actions">
+      <button id="toggle-runtime-left" aria-pressed="false" title="展开临时障碍物、车流、OCC 和编队操作">临时修改场景</button>
+      <button id="toggle-runtime-right" aria-pressed="true">对象与图层</button>
       <button data-act="pause" id="btn-pause" title="空格">⏸ 暂停</button>
       <button data-act="reset" title="自车与障碍物回到场景初值">↺ 重置</button>
+      <button id="stop-library" class="danger" title="只停止场景库生成的目标，不停止独立用例任务">停止场景目标</button>
     </div>
     <div class="metrics">
       <div class="metric"><span class="m-label">运行</span><span class="m-value" id="tb-elapsed">-</span></div>
@@ -125,6 +144,7 @@
               <tr><td>车道</td><td id="sel-lane">-</td></tr>
               <tr><td>贴线</td><td id="sel-offset">-</td></tr>
             </table>
+            <div id="sel-edit">
             <div class="row">
               <label>设定速度</label>
               <input id="sel-set-speed" type="number" step="1" value="10">
@@ -145,6 +165,7 @@
             <div class="btns">
               <button data-act="remove" class="danger">删除</button>
             </div>
+            </div>
           </div>
         </div>
       </section>
@@ -152,6 +173,11 @@
 
     <div id="stage">
       <canvas id="view"></canvas>
+      <div id="map-legend" aria-label="场景图例">
+        <span><i class="legend-road"></i>车道边界</span>
+        <span><i class="legend-center"></i>车道中心线</span>
+        <span><i id="speed-legend"></i>规划轨迹 <small>0–<span id="legend-max">-</span></small></span>
+      </div>
       <div id="hint">右键空白处按下+拖动 = 放障碍物（按下定位置 · 拖动定朝向）　｜
         右键点车 = 删除 · 左键拖车 = 移动 · 选中后 ↑↓ 调速 / ←→ 变道　｜
         滚轮缩放 · 左键拖空白挪取景 · 中键拖拽旋转 · 空格暂停</div>
@@ -229,7 +255,7 @@
       </section>
 
       <section id="view-section">
-        <h2 class="sec-head">视图</h2>
+        <h2 class="sec-head">视图与图层</h2>
         <div class="sec-body">
           <div class="row">
             <label>跟随自车</label><input id="opt-follow" type="checkbox" checked>
@@ -241,16 +267,11 @@
             <button data-act="rot-zero" title="中键或 Shift+左键拖拽可旋转">复位 R</button>
           </div>
           <div class="row">
-            <label>预测轨迹</label><input id="opt-prediction" type="checkbox" checked>
+            <label for="opt-prediction">预测轨迹</label><input id="opt-prediction" type="checkbox" checked>
           </div>
           <div class="row">
-            <label title="中心线上标 id 与 lane_order（1=最右，向左递增）">车道编号</label>
+            <label for="opt-lane-label" title="中心线上标 id 与 lane_order（1=最右，向左递增）">车道编号</label>
             <input id="opt-lane-label" type="checkbox" checked>
-          </div>
-          <div class="legend">
-            <span>轨迹速度</span>
-            <i id="speed-legend"></i>
-            <span>0~<span id="legend-max">-</span></span>
           </div>
         </div>
       </section>
@@ -287,5 +308,7 @@
 
 </div>
 <script src="sim.js"></script>
+<script src="sg-console.js"></script>
+<script src="runtime-workbench.js"></script>
 </body>
 </html>

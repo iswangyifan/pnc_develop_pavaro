@@ -1,0 +1,53 @@
+{
+  "name": "场景_5",
+  "category": "默认",
+  "road": {
+    "left": 1,
+    "right": 2,
+    "non_motor": false
+  },
+  "egoSpeed": 10,
+  "duration": 15,
+  "lead": {
+    "enable": false,
+    "gap": 40
+  },
+  "objects": [
+    {
+      "id": 1,
+      "kind": "PREDICTION",
+      "type": 1,
+      "sub_type": 1,
+      "length": 4.5,
+      "width": 1.8,
+      "height": 1.5,
+      "is_debug_obstacle": 1,
+      "fusion_state": 5,
+      "spawn": {
+        "x_m": 30,
+        "y_m": 3.5,
+        "heading_offset_rad": 0
+      },
+      "speed": {
+        "mode": "ABSOLUTE",
+        "absolute_mps": 15,
+        "delta_mps": 0
+      },
+      "actions": [
+        {
+          "type": "CUT_IN",
+          "target_x_m": 40,
+          "target_y_m": 0,
+          "duration_sec": 3,
+          "decelerate_mps2": 1.5,
+          "accel_mps2": 1.5,
+          "target_speed_mps": 0,
+          "frame": "VEHICLE",
+          "speed": null
+        }
+      ],
+      "lifetime_sec": 20,
+      "is_static": null
+    }
+  ]
+}

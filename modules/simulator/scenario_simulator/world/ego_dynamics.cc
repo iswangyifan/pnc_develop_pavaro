@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "common/logger.h"
 #include "common/math/linear_interpolation.h"
@@ -42,6 +43,11 @@ bool EgoDynamics::Init(const std::string& control_mode, bool with_trailer) {
   wheel_radius_ = cfg.wheel_rolling_radius();
   default_mass_ = 0.5 * (tractor.tractor_mass_min_limit() +
                          tractor.tractor_mass_max_limit());
+  if (const char* mass = std::getenv("SIM_CASE_MASS_KG")) {
+    char* end = nullptr;
+    physical_mass_override_ = std::strtod(mass, &end);
+    if (!end || *end || !std::isfinite(physical_mass_override_) || physical_mass_override_ <= 0) return false;
+  }
 
   if (tractor_wheel_base_ < 1e-3 || steer_ratio_ < 1e-3 ||
       wheel_radius_ < 1e-3) {
@@ -77,7 +83,7 @@ void EgoDynamics::UpdateTrailerPose(EgoState* ego) const {
 }
 
 double EgoDynamics::AccFromTorque(double torque, double mass, double v) const {
-  const double m = mass > 1e-3 ? mass : default_mass_;
+  const double m = physical_mass_override_ > 0.0 ? physical_mass_override_ : (mass > 1e-3 ? mass : default_mass_);
   const double drive_force = torque / wheel_radius_;
   const double drag = 0.5 * drag_coefficient_ * air_density_ * frontal_area_ * v * v;
   const double grade = m * kGravity * std::sin(slope_);

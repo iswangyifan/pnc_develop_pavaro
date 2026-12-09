@@ -6,19 +6,20 @@
 const STATE_HZ = 20;
 const DRAG_THRESHOLD_PX = 4;
 // 初始视野的纵向可视距离，跟车/切入这些工况看这么远够用
-const VISIBLE_RANGE_M = 220;
+const VISIBLE_RANGE_M = 120;
 // 跟随自车时把镜头往前推，前方留的空间比后方多
 const FORWARD_BIAS = 0.18;
 
 // 橙色留给领航车独占，其余类型都避开橙/琥珀色系，
 // 也避开自车的绿(#39d98a)和规划轨迹的蓝(#4da3ff)
 const TYPE_COLOR = {
-  car: '#4dd9d0',        // 青
-  truck: '#c084fc',      // 紫
-  pedestrian: '#f472b6', // 粉
-  bicycle: '#818cf8',    // 靛
-  static: '#909399',     // 灰
-  unknown: '#909399',
+  car: '#0e7490',
+  truck: '#7e22ce',
+  pedestrian: '#be185d',
+  bicycle: '#4338ca',
+  static: '#475467',
+  unknown: '#475467',
+  scripted: '#b45309',
 };
 
 // 领航车不按类型着色：编队场景里唯一需要一眼找到的车
@@ -37,8 +38,7 @@ const PSM_STATE_NAME = {
 // traj 是 1.5m 宽的 LINE_STRIP 按点速度取色带、alpha 0.5；
 // path 是 0.35m 的 SPHERE_LIST，沿轨迹青→品红渐变、alpha 1.0。
 const TRAJ_WIDTH_M = 1.5;
-const TRAJ_ALPHA = 0.5;
-const PATH_DOT_M = 0.35;
+const TRAJ_ALPHA = 0.8;
 const SPEED_MAX = 28.0;   // 色带饱和速度，同 debug_tool 的 max_v_threshold
 
 // 车道编号标注沿中心线重复的间隔（屏幕像素）
@@ -53,6 +53,9 @@ const view = { cx: 0, cy: 0, offX: 0, offY: 0, rot: 0, scale: 4,
                follow: true, prediction: true, laneLabel: true };
 // 路网是固定几何（默认三车道环道），只在页面加载时拉一次
 const world = { map: null, state: null };
+const managedRun = new URLSearchParams(location.search).get('run');
+function apiPath(path) { return managedRun ? `/api/case-runs/${encodeURIComponent(managedRun)}/proxy${path}` : path; }
+function displayState() { return window.simInspectionState || world.state; }
 // placingLead：领航车要过合法性校验，仍走「放置领航车…」按钮武装。
 // 普通障碍物改成右键手势，不需要模式：placeFrom/placeTo 是右键按下点与当前
 // 光标（world 坐标），两点连线的方向就是障碍物朝向。
@@ -112,36 +115,59 @@ function resize() {
 
 // ---------------- 通信 ----------------
 
+let mapLoading = false;
 async function fetchMap() {
+  if (mapLoading) return;
+  mapLoading = true;
   try {
-    const resp = await fetch('/api/map');
-    world.map = await resp.json();
+    const resp = await fetch(apiPath('/api/map'));
+    const incoming = await resp.json();
+    if (!resp.ok || !Array.isArray(incoming.line)) throw new Error('map unavailable');
+    world.map = incoming;
     // 按画布宽度定初始缩放，横向大致看到 VISIBLE_RANGE_M 这么远
     view.scale = Math.min(12, Math.max(2, canvas.width / VISIBLE_RANGE_M));
   } catch (err) {
     world.map = null;
-  }
+  } finally { mapLoading = false; }
 }
 
+let stateLoading = false;
 async function fetchState() {
+  if (stateLoading) return;
+  stateLoading = true;
   try {
-    const resp = await fetch('/api/state');
-    world.state = await resp.json();
-    if (view.follow && world.state.ego) {
-      const ego = world.state.ego;
+    const resp = await fetch(apiPath('/api/state'));
+    const incoming = await resp.json();
+    if (!resp.ok || !incoming.ego || !Number.isFinite(incoming.elapsed_sec)) throw new Error('state unavailable');
+    world.state = incoming;
+    window.simReadOnlyRun = !!incoming.read_only_run;
+    if (!world.map) void fetchMap();
+    if (view.follow && displayState().ego) {
+      const ego = displayState().ego;
       const bias = FORWARD_BIAS * canvas.width / view.scale;
       view.cx = ego.x + bias * Math.cos(ego.theta) + view.offX;
       view.cy = ego.y + bias * Math.sin(ego.theta) + view.offY;
     }
     updatePanel();
+    window.dispatchEvent(new CustomEvent('sim-frame', {detail:world.state}));
   } catch (err) {
     setStatus('连接断开，仿真是否已退出？');
-  }
+    window.dispatchEvent(new CustomEvent('sim-disconnected'));
+  } finally { stateLoading = false; }
 }
 
 async function sendCommand(command) {
+  if (window.simReadOnlyRun) return {ok:false,message:'独立运行仅供只读监控，请在完整用例面板停止任务'};
+  if (window.simWorkbenchOffline) {
+    setHint('仿真器未连接，请等待重新连接后再操作', true);
+    return {ok:false,message:'仿真器未连接'};
+  }
+  if (window.simInspectionState) {
+    setHint('当前为历史帧回看；请返回实时后再操作仿真', true);
+    return {ok:false,message:'历史帧只读'};
+  }
   try {
-    const resp = await fetch('/api/cmd', {
+    const resp = await fetch(apiPath('/api/cmd'), {
       method: 'POST',
       body: JSON.stringify(command),
     });
@@ -195,9 +221,7 @@ function speedColor(v) {
   return 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
 }
 
-// 自车规划轨迹：1.5m 宽的实带，颜色按每点速度取色带。
-// 用一次 stroke + 线性渐变而不是逐段 stroke——逐段画会在接头处叠出双倍
-// 透明度，1.5m 的带宽下会明显发暗成色斑。
+// 自车规划轨迹：保持速度色标，对屏幕带宽设上限，避免近看时盖住道路信息。
 function drawPlanningTrajectory(points) {
   if (!points || points.length < 2) return;
   const a = toScreen(points[0].x || 0, points[0].y || 0);
@@ -226,9 +250,7 @@ function drawPlanningTrajectory(points) {
   }
 
   ctx.save();
-  ctx.globalAlpha = TRAJ_ALPHA;
-  ctx.strokeStyle = paint;
-  ctx.lineWidth = Math.max(2, TRAJ_WIDTH_M * view.scale);
+  const width = Math.min(5 * devicePixelRatio, Math.max(2 * devicePixelRatio, TRAJ_WIDTH_M * view.scale));
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   ctx.beginPath();
@@ -237,17 +259,21 @@ function drawPlanningTrajectory(points) {
     const p = toScreen(points[i].x || 0, points[i].y || 0);
     ctx.lineTo(p.x, p.y);
   }
+  ctx.strokeStyle = '#52667c';
+  ctx.lineWidth = width + 2 * devicePixelRatio;
+  ctx.stroke();
+  ctx.globalAlpha = TRAJ_ALPHA;
+  ctx.strokeStyle = paint;
+  ctx.lineWidth = width;
   ctx.stroke();
   ctx.restore();
 
-  // 轨迹点：青(#00FFFF) → 品红(#FF00FF)，看得出离散点的疏密与行进方向
-  const radius = Math.max(1.6, 0.5 * PATH_DOT_M * view.scale);
+  // 轨迹点与速度共用同一色标，位置仍使用原始规划点。
+  const radius = 1.3 * devicePixelRatio;
   for (let i = 0; i < points.length; i++) {
-    const ratio = i / Math.max(1, points.length - 1);
     const p = toScreen(points[i].x || 0, points[i].y || 0);
     ctx.beginPath();
-    ctx.fillStyle = 'rgb(' + Math.round(ratio * 255) + ','
-                  + Math.round((1 - ratio) * 255) + ',255)';
+    ctx.fillStyle = speedColor(points[i].v);
     ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
     ctx.fill();
   }
@@ -280,7 +306,7 @@ function drawBox(box, fill, stroke, label) {
     const off = box.width / 2 + 6 / view.scale;
     const anchor = toScreen(box.x - Math.sin(box.theta) * off,
                             box.y + Math.cos(box.theta) * off);
-    ctx.fillStyle = '#d6dde7';
+    ctx.fillStyle = '#24324a';
     ctx.font = '12px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -315,9 +341,9 @@ function drawLaneLabels(lines) {
       if (s.x - half - 3 < 0 || s.x + half + 3 > canvas.width ||
           s.y - 8 < 0 || s.y + 8 > canvas.height) continue;
       acc = 0;
-      ctx.fillStyle = '#10141ad0';
+      ctx.fillStyle = '#ffffffdd';
       ctx.fillRect(s.x - half - 3, s.y - 8, half * 2 + 6, 16);
-      ctx.fillStyle = '#7f93ab';
+      ctx.fillStyle = '#475467';
       ctx.fillText(text, s.x, s.y);
     }
   }
@@ -411,7 +437,7 @@ function drawPlacementGhost() {
     ctx.lineTo(q.x, q.y);
     ctx.stroke();
     ctx.setLineDash([]);
-    ctx.fillStyle = '#d6dde7';
+    ctx.fillStyle = '#24324a';
     ctx.font = '12px sans-serif';
     ctx.textAlign = 'left';
     ctx.fillText((theta * 180 / Math.PI).toFixed(0) + '°', q.x + 8, q.y - 8);
@@ -497,21 +523,22 @@ function occHitTest(x, y) {
 }
 
 function render() {
-  ctx.fillStyle = '#10141a';
+  ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  window.sceneWorkbench?.drawGrid(ctx);
 
   if (world.map && world.map.line) {
     for (const line of world.map.line) {
       if (line.kind === 'center') {
-        drawPolyline(line.point, '#2f3a48', 1, true);
+        drawPolyline(line.point, '#8798ad', devicePixelRatio, true);
       } else {
-        drawPolyline(line.point, '#5a6a7d', 2, false);
+        drawPolyline(line.point, '#52667c', 1.5 * devicePixelRatio, false);
       }
     }
     if (view.laneLabel) drawLaneLabels(world.map.line);
   }
 
-  const state = world.state;
+  const state = displayState();
   if (!state) return;
 
   if (ui.placingLead && state.ego) drawLeadPlacementZone(state.ego);
@@ -536,20 +563,21 @@ function render() {
     const hovered = obs.id === ui.hoverId;
     const label = (obs.is_lead ? 'LEAD  ' : 'id' + obs.id + '  ')
                 + obs.v.toFixed(1) + ' m/s';
-    drawBox(obs, color + (selected ? 'ff' : 'aa'),
-            selected ? '#ffffff' : (hovered ? '#d6dde7' : color), label);
+    drawBox(obs, color + (selected ? '32' : '14'),
+            selected || hovered ? color : color + 'bb', label);
   }
 
   if (state.trailer) {
     drawBox(state.trailer, '#2c7be5aa', '#2c7be5', null);
   }
   if (state.ego) {
-    drawBox(state.ego, '#39d98aaa', '#39d98a', 'EGO ' + state.ego.v.toFixed(1) + ' m/s');
+    drawBox(state.ego, '#2563eb18', '#1d4ed8', 'EGO ' + state.ego.v.toFixed(1) + ' m/s');
   }
 
   drawOccPolygons(state.occ_polygon);
   drawPlacementGhost();
   drawOccDraft();
+  window.sceneWorkbench?.drawOverlay(ctx);
 }
 
 function loop() {
@@ -560,7 +588,7 @@ function loop() {
 // ---------------- 命中测试 ----------------
 
 function hitTest(wx, wy) {
-  const state = world.state;
+  const state = displayState();
   if (!state) return 0;
   for (const obs of state.obstacle || []) {
     const dx = wx - obs.x;
@@ -581,8 +609,8 @@ function hitTest(wx, wy) {
 }
 
 function selectedObstacle() {
-  if (!world.state || !ui.selectedId) return null;
-  return (world.state.obstacle || []).find((o) => o.id === ui.selectedId) || null;
+  if (!displayState() || !ui.selectedId) return null;
+  return (displayState().obstacle || []).find((o) => o.id === ui.selectedId) || null;
 }
 
 // ---------------- 交互 ----------------
@@ -669,6 +697,7 @@ canvas.addEventListener('mousedown', (event) => {
   if (drag.id) {
     ui.selectedId = drag.id;
     updatePanel();
+    window.dispatchEvent(new CustomEvent('sim-select-target', {detail:drag.id}));
   }
 });
 
@@ -1052,7 +1081,7 @@ function updatePlatoon(state) {
 }
 
 function updatePanel() {
-  const state = world.state;
+  const state = displayState();
   if (!state) return;
 
   updateTopbar(state);

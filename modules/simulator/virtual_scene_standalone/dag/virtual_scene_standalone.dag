@@ -1,0 +1,19 @@
+# 独立 virtual_scene 组件 DAG（最小）：仅本组件，自车状态由外部回放/仿真提供
+modules {
+    module : "module/base/health_master.module"
+    module : "module/virtual_scene_standalone.module"
+}
+
+messages {
+    message : "message/message_buffer.config"
+}
+
+executor {
+    thread_pool_size : 8
+}
+
+executor {
+    group_name : "sim"
+    thread_pool_size : 4
+    nice : -1
+}
