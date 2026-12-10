@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-record-discovery-20261211` | 运行记录突出来源号及ebag状态，历史队列折叠 | [截图与验证](./record-discovery-20261211/README.md) |
 | `pnc-console-event-evidence-20261211` | 事件名称持久化、名称依赖、对照派生与真实ebag留证 | [截图与验证](./event-evidence-20261211/README.md) |
 | `pnc-console-event-graph-20261210` | 正式事件编排：紧凑时间轴 + 阶段角色事件，与右侧编辑联动 | [改前改后五张截图与回退 tag](./event-graph-20261210/README.md) |
 | `774843b6` | 新手简洁流程：四步入口、常用运行参数、折叠高级能力 | [版本说明与五张截图](./774843b6/README.md) |

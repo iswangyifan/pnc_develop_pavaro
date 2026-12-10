@@ -158,3 +158,9 @@
 .run-env-chips span {padding:2px 9px;border:1px solid #d6dce5;border-radius:999px;background:#f8fafc;color:#475467;font-size:11px;font-variant-numeric:tabular-nums;}
 .run-evidence h3 {display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
 .run-bundle {margin-left:auto;font-size:12px;}
+.run-queue-history {border:1px solid var(--run-line,#d6dce5);border-radius:6px;background:#fff;margin:0 0 14px;padding:10px 14px;}
+.run-queue-history>summary {cursor:pointer;color:#526780;font-size:12px;font-weight:600;}
+.run-queue-history .queue-history {margin:12px 0 0;border:0;padding:0;}
+.run-source-name {display:block;color:#627287;font-size:11px;overflow-wrap:anywhere;line-height:1.6;}
+.run-result-status {display:flex!important;align-items:center;gap:8px;flex-wrap:wrap;}
+.run-ebag-badge {color:#235ea2;background:#edf4ff;border:1px solid #c8d9f0;border-radius:4px;padding:2px 5px;font-size:10px;}

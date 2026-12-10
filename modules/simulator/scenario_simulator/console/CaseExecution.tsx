@@ -156,7 +156,7 @@ export function RunCenter(){
       <button className="run-button" onClick={refresh}>刷新</button>
     </header>
     {error&&<p className="run-load-error" role="alert">无法更新运行记录：{error}{runs.length?'。下方为上次获取的记录。':''}</p>}
-    <QueueHistory queues={queues} error={queueError} onSelectRun={id=>{setSelectedId(id);setQuery('');setFilter('all');}}/>
+    <details className="run-queue-history"><summary>批量队列历史 · {queues.length} 个{queueError?' · 读取异常':''}</summary><QueueHistory queues={queues} error={queueError} onSelectRun={id=>{setSelectedId(id);setQuery('');setFilter('all');}}/></details>
     <div className="run-layout">
       <section className="run-browser" aria-label="检索运行记录">
         <div className="run-filters">
@@ -170,9 +170,10 @@ export function RunCenter(){
         </div>
         <ul className="run-results">{visible.map(run=><li key={run.id}>
           <button className="run-result" aria-current={run.id===selected?.id?'true':undefined} onClick={()=>setSelectedId(run.id)}>
-            <strong>{run.name}</strong>
+            <strong>{run.source_case_id||run.name}</strong>
+            {run.source_case_id&&<small className="run-source-name">{run.name}</small>}
             <span>#{run.scene_id} · <time dateTime={run.created_at}>{formatDate(run.created_at)}</time></span>
-            <RunStatus status={run.status}/>
+            <span className="run-result-status"><RunStatus status={run.status}/>{run.ebag?.enabled&&<small className="run-ebag-badge">{run.ebag.status==='ready'?'ebag 可下载':run.ebag.status==='failed'?'录包失败':'录包处理中'}</small>}</span>
           </button>
         </li>)}</ul>
       </section>
