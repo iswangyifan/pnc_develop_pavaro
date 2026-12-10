@@ -45,9 +45,9 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
   const idealStep=70/scale,power=10**Math.floor(Math.log10(idealStep));
   const step=([1,2,5,10].find(value=>value*power>=idealStep)??10)*power;
   const ticks=Array.from({length:Math.min(2000,Math.floor(duration/step)+1)},(_,i)=>i*step);
-  useEffect(()=>{const node=viewport.current;if(!node)return;const observer=new ResizeObserver(()=>setWidth(node.clientWidth));observer.observe(node);setWidth(node.clientWidth);return()=>observer.disconnect();},[]);
+  useEffect(()=>{const node=viewport.current;if(!node)return;const observer=new ResizeObserver(()=>setWidth(w=>w===node.clientWidth?w:node.clientWidth));observer.observe(node);setWidth(node.clientWidth);return()=>observer.disconnect();},[]);
   useEffect(()=>{setSelection(null);setZoom(1);if(viewport.current)viewport.current.scrollLeft=0;},[scene?.id]);
-  useEffect(()=>{if(!playing||!viewport.current||dragging)return;const node=viewport.current,x=end*scale;if(x<node.scrollLeft||x>node.scrollLeft+node.clientWidth-labelWidth-24)node.scrollLeft=Math.max(0,x-40);},[playing,end,scale,dragging]);
+  useEffect(()=>{if(!playing||!viewport.current||dragging)return;const node=viewport.current;if(trackWidth<=node.clientWidth-labelWidth-8)return;const x=end*scale;if(x<node.scrollLeft||x>node.scrollLeft+node.clientWidth-labelWidth-24)node.scrollLeft=Math.max(0,x-40);},[playing,end,scale,dragging,trackWidth]);
   useEffect(()=>{
     if(!dragging)return;
     const move=(event:globalThis.PointerEvent)=>{if(dragPointer.current!==event.pointerId)return;const node=viewport.current;if(node)onTime(Math.max(0,Math.min(duration,(event.clientX-node.getBoundingClientRect().left+node.scrollLeft-labelWidth)/scale)));};
@@ -204,7 +204,7 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
                 <button aria-label="移除停止条件" onClick={()=>onStop?.(undefined)}>×</button>
               </div>
             : <button className="sb-end-add" style={{marginLeft:labelWidth}} onClick={()=>onStop?.(stopDefaults({}))}>+ END CONDITIONS（显式停止条件）</button>}
-          <svg className="sb-arrows" width={labelWidth+trackWidth+20} height={rowsBox.current?.scrollHeight??200} aria-hidden="true">
+          <svg className="sb-arrows" width={labelWidth+trackWidth+20} height={rowsBox.current?.offsetHeight??200} aria-hidden="true">
             <defs><marker id="sb-ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#2563eb"/></marker></defs>
             {arrows.map((a,i)=><g key={i}><path d={a.d} fill="none" stroke="#2563eb" strokeWidth="1.3" markerEnd="url(#sb-ah)"/><text x={a.x} y={a.y} fontSize="9" fill="#1d4ed8">{a.label}</text></g>)}
           </svg>
