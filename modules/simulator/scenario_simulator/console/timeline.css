@@ -58,3 +58,16 @@
 .scenario-workbench .clip-drop {position:absolute;top:4px;bottom:4px;width:2px;background:#2563eb;border-radius:1px;pointer-events:none;}
 .clip-timeline button:focus-visible {outline:2px solid #2563eb;outline-offset:2px;}
 @media(max-width:850px) {.clip-toolbar{gap:6px;}.clip-zoom{margin-left:0;}.clip-speed{margin-left:auto;}.clip-viewport{max-height:240px;}}
+
+/* P2b 故事板 */
+.sb-phase-head{display:flex;align-items:center;gap:8px;padding:5px 8px;font-size:11px;color:var(--muted,#475467);border:1px dashed #c9d2df;border-radius:6px;margin:4px 0 2px;background:#f8fafc}
+.sb-phase-head strong{font-size:11px;color:#172033}
+.sb-phase-head span{margin-left:auto;font-size:10px}
+.sb-tg{font-style:normal;font-size:9px;padding:0 4px;border-radius:4px;background:#fdf8ec;border:1px solid #e7d9be;color:#9a6700;margin-right:4px;flex:none}
+.sb-tg.t{background:#eff4ff;border-color:#cfe0f7;color:#1d4ed8}
+.behavior-clip.sb-coast{background:repeating-linear-gradient(45deg,#f5f0e6,#f5f0e6 4px,#fff 4px,#fff 8px);border-color:#e0d4b8;color:#9a6700}
+.behavior-clip.sb-wait{background:#fdf8ec;border-color:#e7d9be;color:#9a6700}
+.behavior-clip.sb-absent{background:#fff;border:1px dashed #b45309;color:#b45309}
+.sb-spawn{position:absolute;top:-2px;width:0;border-left:2px solid #157347;height:calc(100% + 4px);pointer-events:none}
+.sb-spawn i{position:absolute;top:-3px;left:-4px;width:7px;height:7px;border-radius:50%;background:#157347}
+.sb-arrows{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}

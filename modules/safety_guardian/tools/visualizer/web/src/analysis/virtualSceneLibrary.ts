@@ -1894,7 +1894,7 @@ function buildTriggerSchedules(
 ): Map<number, TriggerSchedule> {
   const v = Math.max(0, egoSpeedMps);
   const base = Math.max(0, ...scene.objects.map(objectActionEndSec));
-  const horizon = Math.max(30, base + 60);
+  const horizon = Math.max(60, base + 120);
   interface St {
     o: VirtualSceneObjectConfig;
     waiting: boolean;
@@ -2162,7 +2162,7 @@ function buildTriggerSchedules(
           if (s.cycles === 1) s.firstCycleEnd = end;
         } else {
           s.removed = true;
-          if (s.o.circle_trigger) s.firstCycleEnd = end;
+          s.firstCycleEnd = end;
         }
         continue;
       }
@@ -2187,7 +2187,7 @@ function buildTriggerSchedules(
         if (s.cycles === 1) s.firstCycleEnd = end;
       } else {
         s.removed = true;
-        if (s.o.circle_trigger) s.firstCycleEnd = end;
+        s.firstCycleEnd = end;
       }
     }
     // 待命目标进入边沿评估
@@ -2549,6 +2549,107 @@ export function previewObjectPath(
   samples = 12,
 ): Array<{ x: number; y: number }> {
   return virtualObjectPathInVehicle(object, egoSpeedMps, samples);
+}
+
+// ---- P2b 故事板数据（泳道 UI 驱动源，来自预览状态机分段）----
+
+export interface StoryboardClip {
+  kind: "run" | "coast" | "wait" | "absent";
+  index: number; // run=动作段索引；其余 -1
+  start: number;
+  end: number;
+  trigger?: VirtualSceneCircleTriggerConfig;
+  motion?: VirtualMotion;
+}
+export interface StoryboardRow {
+  objectId: number;
+  clips: StoryboardClip[];
+  spawnT: number | null;
+}
+export interface StoryboardDep {
+  fromObject: number; // 0=自车
+  fromKind: "spawn" | "segment_done" | "line_done" | "rearm" | "enter";
+  fromSeg: number;
+  toObject: number;
+  toSeg: number;
+  at: number;
+  label: string;
+}
+export interface Storyboard {
+  rows: StoryboardRow[];
+  deps: StoryboardDep[];
+  duration: number;
+}
+
+export function buildStoryboard(
+  scene: VirtualSceneConfig,
+  egoSpeedMps: number,
+): Storyboard {
+  const schedules = schedulesFor(scene, egoSpeedMps);
+  const rows: StoryboardRow[] = [];
+  const deps: StoryboardDep[] = [];
+  let duration = 0;
+  for (const object of scene.objects) {
+    const sched = schedules.get(object.id);
+    const acts = objectActions(object);
+    const clips: StoryboardClip[] = [];
+    let spawnT: number | null = null;
+    if (sched) {
+      for (const seg of sched.segments) {
+        if (seg.end <= seg.start + 1e-9 && seg.kind !== "run") continue;
+        const isRun = seg.kind === "run";
+        const idx = isRun ? seg.segIndex : -1;
+        const trigger = isRun
+          ? (acts[seg.segIndex]?.trigger ?? (seg.segIndex === 0 ? object.circle_trigger : undefined))
+          : (object.circle_trigger ?? acts[Math.max(0, seg.segIndex)]?.trigger);
+        clips.push({
+          kind: seg.kind,
+          index: idx,
+          start: seg.start,
+          end: seg.end,
+          trigger,
+          motion: isRun ? acts[seg.segIndex]?.motion : undefined,
+        });
+        duration = Math.max(duration, seg.end);
+        if (isRun && seg.segIndex === 0 && object.circle_trigger?.effect === "SPAWN") {
+          spawnT = seg.start;
+        }
+        if (isRun && trigger) {
+          if (trigger.condition === "AFTER") {
+            deps.push({
+              fromObject: trigger.after_object_id === 0 ? object.id : trigger.after_object_id,
+              fromKind: trigger.after_kind,
+              fromSeg: trigger.after_segment,
+              toObject: object.id,
+              toSeg: seg.segIndex,
+              at: seg.start,
+              label: `${trigger.after_kind}+${trigger.after_delay_sec}s`,
+            });
+          } else if (trigger.condition === "CIRCLE") {
+            deps.push({
+              fromObject: trigger.subject === "EGO" ? 0 : trigger.subject_object_id,
+              fromKind: "enter",
+              fromSeg: -1,
+              toObject: object.id,
+              toSeg: seg.segIndex,
+              at: seg.start,
+              label: `⊙R${trigger.radius_m}`,
+            });
+          }
+        }
+      }
+    } else {
+      let begin = 0;
+      acts.forEach((action, index) => {
+        const start = begin;
+        begin += Math.max(0, action.duration_sec);
+        clips.push({ kind: "run", index, start, end: begin, motion: action.motion, trigger: index === 0 ? object.circle_trigger : action.trigger });
+        duration = Math.max(duration, begin);
+      });
+    }
+    rows.push({ objectId: object.id, clips, spawnT });
+  }
+  return { rows, deps, duration };
 }
 
 export const SCENE_PLAYBACK_TAIL_SEC = 2;

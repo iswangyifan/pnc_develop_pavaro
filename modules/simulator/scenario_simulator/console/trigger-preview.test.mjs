@@ -18,6 +18,7 @@ const {
   sceneDurationSec,
   virtualSceneToPbTxt,
   parseVirtualSceneLibraryPbTxt,
+  buildStoryboard,
 } = await import(pathToFileURL(outfile).href);
 
 const mkObject = (id, x, y, motion, duration, { absolute = false, speed = 0, targetY = 0, frame = 'VEHICLE' } = {}) =>
@@ -283,6 +284,22 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a}
   const parsed = parseVirtualSceneLibraryPbTxt(virtualSceneToPbTxt(mkScene([o])));
   assert.deepEqual(parsed.scenarios[0].objects[0].actions[1].trigger, o.actions[1].trigger);
   console.log('[OK] 20 P2a pb.txt 段触发往返');
+}
+
+// 21) P2b 故事板数据：分段 kinds/时刻/依赖
+{
+  const o = mkObject(1, 40, 3.5, 'CONSTANT_VELOCITY', 3, { absolute: true, speed: 8, frame: 'WORLD' });
+  o.actions.push(actionDefaults({ motion: 'DECELERATE', duration_sec: 10, decelerate_mps2: 2, has_target_speed: true, target_speed_mps: 0, frame: 'WORLD',
+    trigger: circleTriggerDefaults({ center_x_m: 100, radius_m: 30 }) }));
+  const sb = buildStoryboard(mkScene([o]), 10);
+  const kinds = sb.rows[0].clips.map(c => c.kind).join(',');
+  assert.equal(kinds, 'run,coast,run', 'kinds: ' + kinds);
+  near(sb.rows[0].clips[1].start, 3, 0.05, 'coast start');
+  near(sb.rows[0].clips[2].start, 7, 0.1, 'run1 start');
+  assert.equal(sb.deps.length, 1);
+  assert.equal(sb.deps[0].fromObject, 0, 'dep from ego');
+  assert.equal(sb.deps[0].toSeg, 1);
+  console.log('[OK] 21 P2b 故事板数据');
 }
 
 console.log('PASS: trigger-preview.test.mjs 全部通过');
