@@ -107,3 +107,20 @@
   .scenario-workbench .runbar-context strong {grid-column:1/-1;}
   .scenario-workbench .synthetic-runbar {min-height:55px;padding-block:6px;}
 }
+
+/* Guided task flow: primary path first, maintenance on demand. */
+.workflow-nav {display:flex;flex:none;align-items:center;gap:8px;padding:8px 14px;background:#f8fafc;border-bottom:1px solid #d6dce5;flex-wrap:wrap;color:#667085;font-size:12px;}
+.workflow-nav button {border:0;background:transparent;color:#475467;padding:5px 8px;font:inherit;cursor:pointer;border-radius:4px;}
+.workflow-nav button[aria-current=step] {color:#1d4ed8;background:#eff4ff;font-weight:600;}
+.workflow-hint {margin-left:auto;font-size:11px;line-height:1.5;}
+.synthetic-runbar .synthetic-run-actions .workflow-primary {background:#2563eb;border-color:#2563eb;color:#fff;}
+.scene-maintenance,.scene-reference {margin-top:16px;padding-top:12px;border-top:1px solid #e4e7ec;}
+.scene-maintenance>summary,.scene-reference>summary {font-weight:600;color:#475467;cursor:pointer;margin-bottom:10px;line-height:1.6;}
+.advanced-mode .scene-maintenance,.advanced-mode .scene-reference {border-color:#c9d2df;}
+.scenario-workbench .virtual-scene-layout>aside::before {content:'选择场景';}
+.scenario-workbench.case-open {grid-template-rows:auto auto minmax(0,1fr);}
+.scenario-workbench.case-open>.workflow-nav {grid-column:1/-1;grid-row:2;}
+.scenario-workbench.case-open>.virtual-scene-page,.scenario-workbench.case-open>.case-drawer {grid-row:3;}
+.beginner-mode .build-stamp {display:none;}
+.beginner-mode .virtual-scene-header h1 {font-size:12px;color:#475467;}
+@media(max-width:1100px) {.workflow-hint{flex-basis:100%;margin-left:0;}.workflow-nav{gap:4px;padding:8px;}.workflow-nav button{padding:5px;}}

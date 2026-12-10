@@ -16,6 +16,7 @@ const labels: Record<string, string> = {idle: '未开始', pending: '待运行',
 
 function Editor() {
   const [selection, setSelection] = useState<{library: VirtualSceneLibraryConfig; scene?: VirtualSceneConfig; loaded: boolean}>();
+  const [advanced,setAdvanced]=useState(false);
   const [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [leftHidden, setLeftHidden] = useState(false);
@@ -94,7 +95,7 @@ function Editor() {
     finally { setBusy(false); }
   }
   const dirty=!!selection?.loaded&&!!baseline&&canon(selection.library)!==baseline.text;
-  return <div className={`scenario-workbench ${leftHidden ? 'left-hidden' : ''} ${rightHidden ? 'right-hidden' : ''} ${showBatch ? 'batch-open' : ''} ${showCase ? 'case-open' : ''}`}>
+  return <div className={`scenario-workbench ${advanced ? 'advanced-mode' : 'beginner-mode'} ${leftHidden ? 'left-hidden' : ''} ${rightHidden ? 'right-hidden' : ''} ${showBatch ? 'batch-open' : ''} ${showCase ? 'case-open' : ''}`}>
     <div className="synthetic-runbar">
       <div className="runbar-context"><strong>{selection?.scene?`${selection.scene.name} · #${selection.scene.id}`:'场景搭建'}</strong><span role="status">{selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'正在读取合成闭环场景库；若加载失败，请连接仿真后刷新重试。'}</span><small className="build-stamp" title="前端构建时间（UTC）；与最新构建不符请强刷">build {__BUILD_STAMP__}</small></div>
       <div className="synthetic-run-actions">
@@ -102,14 +103,22 @@ function Editor() {
         <button className="secondary" aria-pressed={!rightHidden} onClick={() => setRightHidden(v => !v)}>属性</button></span>}
         {batch?.active&&<button className="secondary run-chip" aria-expanded={showBatch} onClick={() => setShowBatch(v => !v)}>批跑 {batch.completed}/{batch.total}</button>}
         {activeQueue&&<button className="secondary run-chip chip-queue" title="查看批量队列进度与留证" onClick={()=>window.parent.postMessage({type:'synthetic-workspace',panel:'case-runs'},window.location.origin)}>队列 {activeQueue.items.filter(i=>!['pending','running'].includes(i.status)).length}/{activeQueue.total}</button>}
-        <button className="secondary" aria-pressed={showCase} aria-expanded={showCase} aria-controls="case-drawer" onClick={() => {setShowCase(v=>!v);setShowBatch(false);}}>用例配置</button>
+        <button className="workflow-primary" aria-pressed={showCase} aria-expanded={showCase} aria-controls="case-drawer" onClick={() => {setShowCase(v=>!v);setShowBatch(false);}}>{showCase?'返回编排':'下一步：配置并运行'}</button>
+        <button className="secondary" aria-pressed={advanced} onClick={()=>setAdvanced(v=>!v)}>{advanced?'简洁模式':'高级工具'}</button>
         <button className="secondary" aria-expanded={helpOpen} onClick={() => setHelpOpen(v=>!v)} title="如何读这个页面">? 帮助</button>
-        {!showCase&&<details className="quick-actions"><summary>当前世界调试</summary><div className="quick-menu"><p>使用当前世界，不应用独立用例配置；重复复现请使用“用例配置”。</p>
+        {advanced&&!showCase&&<details className="quick-actions"><summary>当前世界调试</summary><div className="quick-menu"><p>使用当前世界，不应用独立用例配置；重复复现请使用“用例配置”。</p>
         <button className="secondary" title="仅使用当前运行环境，不应用完整用例配置" disabled={!selection?.loaded || !selection.scene || busy || batch?.active} onClick={() => void run()}>{`快速运行${selection?.scene ? ` #${selection.scene.id}` : ''}`}</button>
         <button className="secondary" disabled={!selection?.loaded || !batch || !!batchError || busy || batch.active || selection.library.scenarios.length === 0} onClick={() => void batchAction()}>{busy ? '提交中…' : `快速批跑（当前环境，${selection?.library.scenarios.length ?? 0} 例）`}</button>
         </div></details>}
       </div>
     </div>
+    <nav className="workflow-nav" aria-label="场景任务流程">
+      <button aria-current={!showCase?'step':undefined} onClick={()=>{setShowCase(false);setLeftHidden(false);}}>1 选择场景</button><span aria-hidden="true">→</span>
+      <button onClick={()=>{setShowCase(false);setRightHidden(false);}}>2 编排动作</button><span aria-hidden="true">→</span>
+      <button aria-current={showCase?'step':undefined} onClick={()=>setShowCase(true)}>3 配置并运行</button><span aria-hidden="true">→</span>
+      <button onClick={()=>window.parent===window?location.assign('/?panel=case-runs'):window.parent.postMessage({type:'synthetic-workspace',panel:'case-runs'},location.origin)}>4 查看结果</button>
+      <span className="workflow-hint">{showCase?'运行使用当前编辑稿快照，不会自动覆盖已保存场景。':'选择场景后，点地图目标或故事板片段编辑；完成后配置运行。'}</span>
+    </nav>
     <section className="synthetic-batch" aria-label="批量执行进度">
       <div className="synthetic-batch-heading">
         <strong>批量执行 · {batch?.active && batch.paused && batch.status === 'running' ? '已暂停' : labels[batch?.status ?? 'idle']}</strong>

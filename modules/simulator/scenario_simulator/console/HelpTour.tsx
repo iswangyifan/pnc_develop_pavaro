@@ -2,13 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 type Step = { sel: string[]; title: string; body: string };
 const STEPS: Step[] = [
-  { sel: ['.runbar-context'], title: '顶栏上下文', body: '当前 <b>case · 来源</b>（磁盘库/已保存用例）与 <b>● 未保存</b>圆点。任何未落盘修改都会亮；保存后消失。' },
-  { sel: ['.virtual-scene-layout aside'], title: '左栏 · 场景库', body: '选<b>大类/case</b> 编辑目标与动作；<b>路面参照仅预览</b>、不改运行道路。「保存 pb.txt」写磁盘库（快速运行读它）。' },
-  { sel: ['.virtual-scene-objects', '.virtual-scene-section-label'], title: '右栏 · 目标定义', body: '三分组：<b>它是谁·感知属性</b> / <b>从哪开始·出生点</b> / <b>怎么动·动作线</b>。点画布或时间轴的目标/片段会联动到这里。' },
-  { sel: ['button[title^="写磁盘场景库"]'], title: '保存 pb.txt', body: '写<b>磁盘场景库</b>：快速运行/快速批跑读它；自动备份+原子替换。<b>独立运行/队列不读这里</b>，读「保存完整用例」快照。' },
-  { sel: ['button[aria-controls="case-drawer"]'], title: '用例配置', body: '抽屉填环境 + <b>保存完整用例</b>（独立运行/队列读的快照，修订+1）+ 独立运行/批量队列。与保存 pb.txt 是<b>两条路</b>；运行不自动保存。' },
-  { sel: ['.clip-timeline'], title: '行为时间轴', body: '<b>拖片段</b>重排、<b>拖右缘</b>改时长、<b>空格</b>播放/暂停、拖刻度/方向键定位；点击片段高亮右栏对应动作。' },
-  { sel: ['.scene-object'], title: '画布拖目标', body: '按住<b>目标车体</b>拖动 = 改出生点（整条轨迹平移）；拖空白 = 平移视图；测距模式下拖拽让位给测距。' },
+  { sel: ['.virtual-scene-layout aside'], title: '选择场景', body: '先选场景大类和具体场景。需要新建时点<b>添加 case</b>；分类、编号和名称收在<b>场景管理</b>里。' },
+  { sel: ['.clip-timeline'], title: '编排动作', body: '点击故事板中的动作片段，右侧直接编辑这一段。拖片段右缘改时长，空格播放或暂停。地图只是<b>编排预览</b>，不是闭环结果。' },
+  { sel: ['.virtual-scene-objects'], title: '编辑选中内容', body: '点击地图目标编辑属性，点击片段编辑动作。选中片段后可展开<b>目标属性、出生与目标级触发</b>，或用<b>全部动作</b>查看整条动作线。' },
+  { sel: ['button[aria-controls="case-drawer"]'], title: '配置并运行', body: '点<b>下一步：配置并运行</b>，填写道路、初速和时长。运行使用<b>当前编辑稿快照</b>，不用先保存。需要复用时再保存用例快照。' },
+  { sel: ['.workflow-nav'], title: '查看结果', body: '提交后自动定位本次任务，可查看进度、打开回放和下载录包。执行完成不等于算法通过。<b>高级工具</b>保留当前世界调试；新手一般不需要使用。' },
 ];
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 export function HelpTour({ open, onClose }: { open: boolean; onClose: () => void }) {

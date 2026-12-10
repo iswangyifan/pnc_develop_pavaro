@@ -1942,7 +1942,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
       ref={element => { if (element) element.inert = workspace && !libraryLoaded; }}>
       <header className="virtual-scene-header">
         <div>
-          <h1>虚拟场景库</h1>
+          <h1>{workspace ? "场景编排" : "虚拟场景库"}</h1>
           <p>
             打开时和点「重载 pb.txt」会读取磁盘上的完整库。点保存会把当前编辑写回
             <code className="virtual-scene-header-path"> {librarySavePath} </code>
@@ -2281,34 +2281,6 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
               ))}
             </select>
           </label>
-          <div className="virtual-scene-scene-actions">
-            <button type="button" onClick={openAddCategory}>
-              添加大类
-            </button>
-            <button
-              type="button"
-              disabled={!canDeleteCategory}
-              onClick={() => setDeleteCategoryOpen(true)}
-            >
-              删除大类
-            </button>
-          </div>
-          {scene != null && (
-            <>
-              <NumberField
-                label="case id"
-                value={scene.id}
-                step={1}
-                min={1}
-                onChange={changeSceneId}
-              />
-              {(caseIdError !== "" || duplicateIdMessage !== "") && (
-                <p className="virtual-scene-id-error">
-                  {caseIdError !== "" ? caseIdError : duplicateIdMessage}
-                </p>
-              )}
-            </>
-          )}
           <label className="virtual-scene-field">
             <span>具体 case</span>
             <select
@@ -2344,6 +2316,35 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
               删除 case
             </button>
           </div>
+          <details className="scene-maintenance" open={workspace ? undefined : true} style={!workspace?{display:'contents'}:undefined}><summary hidden={!workspace}>场景管理 · 分类、编号与名称</summary>
+          <div className="virtual-scene-scene-actions">
+            <button type="button" onClick={openAddCategory}>
+              添加大类
+            </button>
+            <button
+              type="button"
+              disabled={!canDeleteCategory}
+              onClick={() => setDeleteCategoryOpen(true)}
+            >
+              删除大类
+            </button>
+          </div>
+          {scene != null && (
+            <>
+              <NumberField
+                label="case id"
+                value={scene.id}
+                step={1}
+                min={1}
+                onChange={changeSceneId}
+              />
+              {(caseIdError !== "" || duplicateIdMessage !== "") && (
+                <p className="virtual-scene-id-error">
+                  {caseIdError !== "" ? caseIdError : duplicateIdMessage}
+                </p>
+              )}
+            </>
+          )}
           {scene != null && (
             <>
               <label className="virtual-scene-field">
@@ -2372,6 +2373,8 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
               </label>
             </>
           )}
+          </details>
+          <details className="scene-reference" open={workspace ? undefined : true} style={!workspace?{display:'contents'}:undefined}><summary hidden={!workspace}>预览道路参照</summary>
           <p className="virtual-scene-section-label">路面参照</p>
           <p className="virtual-scene-scope-hint">仅编排预览的路面参照，不改运行中的真实道路；独立运行道路在「用例配置」环境里设置。</p>
           {workspace && (
@@ -2443,6 +2446,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
             非机动车道
           </label>
           </>)}
+          </details>
         </aside>
         {renderPreview ? renderPreview({
           scene, road, egoSpeedMps, timeSec: simTimeSec, durationSec, playing,

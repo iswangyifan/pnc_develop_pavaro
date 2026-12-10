@@ -34,3 +34,13 @@
 .case-saved-actions {display:flex;gap:6px;flex:none;}
 .case-saved-actions button {padding:4px 8px;font-size:11px;}
 .case-saved-actions button[aria-pressed=true] {background:#eff4ff;color:#1d4ed8;border-color:#b2c9f6;}
+.case-more {margin:14px 0;padding:12px 0;border-top:1px solid #e4e7ec;}
+.case-more>summary {cursor:pointer;color:#344054;font-size:12px;font-weight:600;margin-bottom:12px;line-height:1.6;}
+.case-more>summary:focus-visible {outline:2px solid #2563eb;outline-offset:3px;}
+.case-current-snapshot {padding:10px 0;border-bottom:1px solid #e4e7ec;overflow-wrap:anywhere;}
+.case-basic-fields {margin:16px 0;}
+.case-basic-fields label {font-size:12px;}
+.case-confirm-source {display:flex;align-items:center;gap:6px;font-size:12px;margin-bottom:12px;}
+.case-blocked {color:#9a6700;background:#fffaeb;padding:10px;line-height:1.6;}
+.case-execution>.case-more .case-actions {margin-block:12px;}
+.case-execution>.case-actions {position:sticky;bottom:0;padding:12px 0;background:#fff;border-top:1px solid #d6dce5;z-index:2;}
