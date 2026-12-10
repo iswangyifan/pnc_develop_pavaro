@@ -170,7 +170,7 @@ export function WorkbenchScene({selectedId,onSelect,caseEnvironment,onObjectMove
     if(!focusedAction||focusedAction.id!==selectedId)return;
     const handle=requestAnimationFrame(()=>{
       const panel=plot.current?.closest('.scenario-workbench')?.querySelector('.virtual-scene-objects');
-      const card=panel?.querySelectorAll('.virtual-scene-action-card')[focusedAction.index];
+      const card=panel?.querySelector('.sb-event-editor');
       if(card&&card.getClientRects().length){card.classList.add('timeline-focused-action');card.scrollIntoView({block:'nearest'});}
     });
     return()=>{cancelAnimationFrame(handle);plot.current?.closest('.scenario-workbench')?.querySelectorAll('.timeline-focused-action').forEach(card=>card.classList.remove('timeline-focused-action'));};
@@ -317,7 +317,7 @@ export function WorkbenchScene({selectedId,onSelect,caseEnvironment,onObjectMove
         {measure.length===2&&<g><line x1={point(measure[0]).x} y1={point(measure[0]).y} x2={point(measure[1]).x} y2={point(measure[1]).y} stroke="#172033" strokeWidth="1.4"/><text x={(point(measure[0]).x+point(measure[1]).x)/2} y={(point(measure[0]).y+point(measure[1]).y)/2-8} fill="#172033" fontSize="12">{distance!.toFixed(2)} m</text></g>}
         <g transform={`translate(${size.w-110} ${size.h-26})`} stroke="#667085" fill="#667085"><path d={`M0 -4v4h${rulerLength*scale}v-4`} fill="none"/><text x={rulerLength*scale/2} y="-8" textAnchor="middle" stroke="none" fontSize="10">{rulerLength} m</text></g>
       </svg>
-      <div className="scene-floating scene-state"><strong>{current?`目标 #${current.id}`:'自车参照'}</strong>{current&&<span>{current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束'}</span>}<span>{egoGeometry?'自车车身尺寸来自当前车型配置':'自车车身为尺寸参照'}{caseEnvironment?.with_trailer?' · 挂车姿态见闭环运行':''}</span></div>
+      <div className="scene-floating scene-state"><strong>{current?`目标 #${current.id}`:'自车参照'}</strong>{current&&<span>{current.trigger_state==='waiting'?(current.alive?'待触发 · 目标已存在':'待生成 · 触发后出现'):current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束 · 目标已消失'}</span>}<span>{egoGeometry?'自车车身尺寸来自当前车型配置':'自车车身为尺寸参照'}{caseEnvironment?.with_trailer?' · 挂车姿态见闭环运行':''}</span></div>
       <div className="scene-floating scene-tools">
         <button aria-label="放大场景" onClick={()=>zoom(1.25)}><ToolIcon kind="plus"/></button><span>{Math.round(camera.zoom*100)}%</span><button aria-label="缩小场景" onClick={()=>zoom(.8)}><ToolIcon kind="minus"/></button>
         <button aria-label="回到自车" onClick={()=>setCamera({zoom:1,x:30,y:0,follow:true})}><ToolIcon kind="home"/></button><button aria-label="适应全部轨迹" onClick={fit}><ToolIcon kind="fit"/></button>

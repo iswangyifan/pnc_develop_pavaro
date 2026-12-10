@@ -13,7 +13,8 @@
 .clip-zoom>span {font-variant-numeric:tabular-nums;min-width:36px;text-align:center;color:#475467;}
 .clip-speed {display:flex;align-items:center;gap:5px;font-size:12px;color:#475467;white-space:nowrap;}
 .clip-speed input {width:54px;padding:5px;font:inherit;border:1px solid #c9d2df;border-radius:5px;caret-color:#2563eb;}
-.clip-viewport {max-height:250px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#b8c4d5 #f8fafc;}
+/* Reserve the gutter so auto-fit width and scrollbar visibility cannot oscillate. */
+.clip-viewport {max-height:250px;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#b8c4d5 #f8fafc;}
 .clip-timeline.expanded .clip-viewport {max-height:380px;}
 .clip-content {min-width:100%;position:relative;padding-bottom:8px;}
 .clip-ruler {display:flex;position:sticky;top:0;z-index:6;height:34px;background:#f8fafc;border-bottom:1px solid #d6dce5;}
@@ -94,3 +95,20 @@
 .sb-ee-grp .virtual-scene-field{padding:6px 8px}
 .sb-ee-note{margin:0;padding:5px 8px;font-size:11px;color:#9a6700;background:#fdf8ec}
 .sb-ee-note.blue{color:#1d4ed8;background:#eff4ff}
+
+/* Keep the selected segment's real editor, not a second summary form. */
+.scenario-workbench .sb-event-editor {border:0;border-bottom:1px solid #d6dce5;border-radius:0;background:#fff;padding:0 0 12px;margin:0 0 12px;outline:none;}
+.sb-event-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.sb-event-heading h4 {margin:0;font-size:14px;}
+.sb-event-editor p {margin:8px 0 0;line-height:1.6;color:#475467;}
+.sb-object-settings:not(.is-focused) {display:contents;}
+.sb-object-settings:not(.is-focused)>summary {display:none;}
+.sb-object-settings.is-focused {margin:0 0 14px;border-bottom:1px solid #e4e7ec;padding-bottom:12px;}
+.sb-object-settings.is-focused>summary {cursor:pointer;color:#344054;font-weight:600;padding:6px 0;}
+.sb-object-settings.is-focused>summary:focus-visible {outline:2px solid #2563eb;outline-offset:2px;}
+.scenario-workbench .sb-object-settings.is-focused+.virtual-scene-block-motion {border:0;padding:0;}
+.scenario-workbench .behavior-clip:has(.clip-compact) {padding:7px 2px;justify-content:center;}
+.behavior-clip .clip-compact {font-size:11px;line-height:16px;justify-content:center;overflow:hidden;}
+.sb-stop-note {margin:0;padding:6px 14px;color:#475467;font-size:11px;line-height:1.5;border-top:1px solid #e4e7ec;}
+.sb-end {flex-wrap:wrap;box-sizing:border-box;}
+.sb-legend {gap:8px 12px;padding:5px 14px;}

@@ -1,4 +1,4 @@
-.scenario-workbench {height:100%;display:flex;flex-direction:column;position:relative;overflow:hidden;background:#eef2f6;color:#172033;font:12px Inter,system-ui,sans-serif;--library-width:220px;--inspector-width:320px;}
+.scenario-workbench {height:100%;display:flex;flex-direction:column;position:relative;overflow:hidden;background:#eef2f6;color:#172033;font:12px Inter,system-ui,sans-serif;--library-width:200px;--inspector-width:320px;}
 .scenario-workbench .synthetic-runbar {position:static;min-height:55px;padding:8px 14px;gap:12px;}
 .scenario-workbench .synthetic-runbar strong {font-size:13px;}
 .scenario-workbench .synthetic-runbar span {font-size:11px;max-width:46ch;}
@@ -79,13 +79,13 @@
 .timeline-cursor {position:absolute;top:-3px;bottom:-3px;border-left:1px solid #2563eb;z-index:2;pointer-events:none;}
 .scene-empty {color:#667085;font-size:12px;}
 @media(max-width:1150px) {.scenario-workbench{--library-width:190px;--inspector-width:280px;}.synthetic-runbar>div:first-child{max-width:220px}.scenario-workbench .synthetic-runbar span{display:none;}}
-@media(max-width:850px) {.scenario-workbench{height:auto;min-height:100%;overflow:auto}.scenario-workbench .virtual-scene-page{display:flex;flex-direction:column;overflow:visible}.scenario-workbench .virtual-scene-layout{display:contents}.scenario-workbench .virtual-scene-layout>aside{max-height:220px;border-bottom:1px solid #d6dce5}.workbench-scene{min-height:560px;flex:none;order:1}.scenario-workbench .virtual-scene-header{order:-2}.scenario-workbench .virtual-scene-layout>aside{order:-1}.scenario-workbench .virtual-scene-objects{order:2;max-height:500px;flex:none}.scenario-workbench .synthetic-runbar{align-items:stretch;flex-direction:column}.scenario-workbench .synthetic-run-actions{flex-direction:row;flex-wrap:wrap}.scenario-workbench .virtual-scene-export{position:fixed;inset:20% 14px 10%;width:auto;}.scene-tools{right:8px;bottom:12px}.scene-layers{bottom:55px}.scene-state{max-width:calc(100% - 28px);}.timeline-toolbar label{margin-left:auto;}}
-@media(max-width:850px) {.scenario-workbench .virtual-scene-objects{width:100%;max-width:100%;flex-wrap:nowrap;}.scenario-workbench .virtual-scene-object{width:100%;max-width:100%;}}
+@media(max-width:1100px) {.scenario-workbench{height:auto;min-height:100%;overflow:auto}.scenario-workbench .virtual-scene-page{display:flex;flex-direction:column;overflow:visible}.scenario-workbench .virtual-scene-layout{display:contents}.scenario-workbench .virtual-scene-layout>aside{max-height:220px;border-bottom:1px solid #d6dce5}.workbench-scene{min-height:560px;flex:none;order:1}.scenario-workbench .virtual-scene-header{order:-2}.scenario-workbench .virtual-scene-layout>aside{order:-1}.scenario-workbench .virtual-scene-objects{order:2;max-height:500px;flex:none}.scenario-workbench .synthetic-runbar{align-items:stretch;flex-direction:column}.scenario-workbench .synthetic-run-actions{flex-direction:row;flex-wrap:wrap}.scenario-workbench .virtual-scene-export{position:fixed;inset:20% 14px 10%;width:auto;}.scene-tools{right:8px;bottom:12px}.scene-layers{bottom:55px}.scene-state{max-width:calc(100% - 28px);}.timeline-toolbar label{margin-left:auto;}}
+@media(max-width:1100px) {.scenario-workbench .virtual-scene-objects{width:100%;max-width:100%;flex-wrap:nowrap;}.scenario-workbench .virtual-scene-object{width:100%;max-width:100%;}}
 @media(max-width:1100px) {
   .scene-tools {top:110px;bottom:auto;right:14px;}
   .scene-heading>span {display:none;}
 }
-@media(max-width:850px) {
+@media(max-width:1100px) {
   .workbench-scene {min-height:700px;}
   .scene-stage {min-height:360px;}
   .scene-tools {top:110px;bottom:auto;right:14px;}
@@ -100,3 +100,10 @@
 }
 .scenario-workbench .scene-object {cursor:grab;}
 .scenario-workbench .scene-object:active {cursor:grabbing;}
+
+/* Keep context compact; reserve the workspace for the map and storyboard. */
+@media(min-width:1101px) {
+  .scenario-workbench .runbar-context {display:grid;grid-template-columns:auto auto;align-items:center;gap:2px 12px;}
+  .scenario-workbench .runbar-context strong {grid-column:1/-1;}
+  .scenario-workbench .synthetic-runbar {min-height:55px;padding-block:6px;}
+}

@@ -107,17 +107,16 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
     const box=rowsBox.current;if(!box||!story){setArrows([]);return;}
     const base=box.getBoundingClientRect();
     const pos=(obj:number,seg:number,kind:string,at:number)=>{
-      if(obj===0){const lane=box.querySelector('[data-row="ego"]') as HTMLElement|null;if(!lane)return null;const r=lane.getBoundingClientRect();return{x:at*scale,y:r.top-base.top+r.height/2};}
+      if(obj===0){const lane=box.querySelector('[data-row="ego"]') as HTMLElement|null;if(!lane)return null;const r=lane.getBoundingClientRect();return{x:r.left-base.left+at*scale,y:r.top-base.top+r.height/2};}
       const row=story.rows.find(r=>r.objectId===obj);if(!row)return null;
       let t=at;
       if(kind==='spawn')t=row.spawnT??at;
       else if(kind==='segment_done'){const c=row.clips.find(c=>c.kind==='run'&&c.index===seg);t=c?c.end:at;}
       else if(kind==='line_done'){const runs=row.clips.filter(c=>c.kind==='run');t=runs.length?runs[runs.length-1].end:at;}
-      const el=box.querySelector(`[data-clip="${obj}:${kind==='enter'?'enter':seg}"]`) as HTMLElement|null;
       const lane=box.querySelector(`[data-row="${obj}"]`) as HTMLElement|null;
       if(!lane)return null;
       const r=lane.getBoundingClientRect();
-      return{x:t*scale,y:r.top-base.top+r.height/2};
+      return{x:r.left-base.left+t*scale,y:r.top-base.top+r.height/2};
     };
     const out:{d:string;label:string;x:number;y:number}[]=[];
     for(const dep of story.deps){
@@ -159,7 +158,7 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
         <div className="clip-rows" ref={rowsBox} style={{position:'relative'}}>
           <div className="sb-phase" style={{marginLeft:labelWidth-132,width:trackWidth+132}}>
           <div className="sb-phase-head">
-            <strong>Phase · 场景</strong><em className="sb-tg t">Start: 场景启动时</em><span>顺序由触发条件决定，不是泳道上下顺序 · 点击段块编辑</span>
+            <strong>场景动作</strong><em className="sb-tg t">场景启动时武装</em><span>按触发依赖执行 · 点击段块编辑</span>
           </div>
           <div className="clip-row clip-ego-row">
             <div className="clip-track-label"><strong>自车参照</strong><span>恒定参考速度</span></div>
@@ -178,7 +177,7 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
                 const dur=gesturing&&drag?.kind==='resize'?drag.duration:clip.end-clip.start;
                 const nextRun=row.clips.find(c=>c.kind==='run'&&c.start>=clip.end-1e-9);
                 return <button key={ci} data-clip={`${row.object.id}:${isRun?clip.index:'enter'}`} className={`behavior-clip sb-${clip.kind} ${chosen?'selected-clip':''} ${active?'active-clip':''} ${isRun&&editable?'editable-clip':''} ${gesturing&&drag?.kind==='move'?'dragging':''}`} aria-pressed={chosen} aria-label={`目标 ${row.object.id} ${name} ${seconds(clip.start)}至${seconds(clip.start+dur)}`} title={`目标 #${row.object.id} · ${name}\n${seconds(clip.start)}–${seconds(clip.start+dur)}${isRun&&editable?'\n拖动本体重排 · 拖右缘改时长':''}`} style={{left:clip.start*scale,width:Math.max(2,dur*scale-2)}} onPointerDown={event=>{if(!isRun)return;event.stopPropagation();beginClipDrag(event,'move',row.object.id,clip.index,clip.end-clip.start);}} onClick={()=>{if(suppressClick.current){suppressClick.current=false;return;}setSelection({id:row.object.id,index:isRun?clip.index:(nextRun?.index??-1)});onSelect(row.object.id);onTime(clip.start);if(isRun||nextRun)onActionSelect(row.object.id,isRun?clip.index:nextRun!.index);}}>
-                  {isRun&&trigBadge(clip.trigger)}<strong>{name}<em>{seconds(dur)}</em></strong>
+                  {dur*scale>=90&&isRun&&trigBadge(clip.trigger)}<strong className={dur*scale<90?'clip-compact':''}>{dur*scale<32&&isRun?clip.index+1:dur*scale<90&&!isRun?'等待':name}{dur*scale>=90&&<em>{seconds(dur)}</em>}</strong>
                   {isRun&&editable&&<span className="clip-grip" title="拖动改时长" onPointerDown={event=>{event.stopPropagation();beginClipDrag(event,'resize',row.object.id,clip.index,clip.end-clip.start);}}/>}
                 </button>;
               })}
@@ -189,7 +188,7 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
           </div>
           {story?.stop
             ? <div className="sb-end" style={{marginLeft:labelWidth,width:trackWidth}}>
-                <strong>⛔ END CONDITIONS · 停止：</strong>
+                <strong>预览停止条件：</strong>
                 <select aria-label="停止条件类型" value={scene?.stop?.kind ?? 'after'} onChange={e=>onStop?.(stopDefaults({...scene?.stop, kind: e.target.value as 'after'|'time'}))}>
                   <option value="after">事件后</option><option value="time">绝对时刻</option>
                 </select>
@@ -200,10 +199,10 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
                       </select>
                       <input aria-label="事件后延时" type="number" step="0.5" value={scene?.stop?.after_delay_sec ?? 5} onChange={e=>onStop?.(stopDefaults({...scene?.stop, after_delay_sec:Number(e.target.value)}))}/>s</>
                   : <><input aria-label="停止时刻" type="number" step="1" value={scene?.stop?.at_sec ?? 60} onChange={e=>onStop?.(stopDefaults({...scene?.stop, at_sec:Number(e.target.value)}))}/>s</>}
-                <em className="sb-tg stop">StopTrigger</em>
+                <em className="sb-tg stop">仅预览</em>
                 <button aria-label="移除停止条件" onClick={()=>onStop?.(undefined)}>×</button>
               </div>
-            : <button className="sb-end-add" style={{marginLeft:labelWidth}} onClick={()=>onStop?.(stopDefaults({}))}>+ END CONDITIONS（显式停止条件）</button>}
+            : <button className="sb-end-add" style={{marginLeft:labelWidth}} onClick={()=>onStop?.(stopDefaults({}))}>+ 预览停止条件</button>}
           <svg className="sb-arrows" width={labelWidth+trackWidth+20} height={rowsBox.current?.offsetHeight??200} aria-hidden="true">
             <defs><marker id="sb-ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#2563eb"/></marker></defs>
             {arrows.map((a,i)=><g key={i}><path d={a.d} fill="none" stroke="#2563eb" strokeWidth="1.3" markerEnd="url(#sb-ah)"/><text x={a.x} y={a.y} fontSize="9" fill="#1d4ed8">{a.label}</text></g>)}
@@ -212,7 +211,7 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
         </div>
       </div>
     </div>
-    <div className="sb-bottom"><span>播放头</span><input aria-label="播放头" type="range" min={0} max={duration} step={0.5} value={end} onChange={e=>onTime(Number(e.target.value))}/><span>t = {end.toFixed(1)} s</span></div>
+    <p className="sb-stop-note">停止条件仅用于编排预览；真实任务仍按「用例配置 → 仿真时长」结束。</p>
     <div className="sb-legend">
       <span><i style={{background:'#fff'}}/>执行段</span>
       <span><i className="lg-coast"/>武装等待（世界系滑行）</span>
@@ -221,6 +220,6 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
       <span style={{color:'#157347'}}>┃ spawn/进圆标记</span>
       <span style={{color:'#1d4ed8'}}>→ 事件依赖（谁等谁）</span>
     </div>
-    <div className="clip-footer" role="status">{selected&&selection?<span>目标 #{selection.id} · 段 {selected.index+1} {names[selected.motion??'']??selected.motion} · {seconds(selected.start)}–{seconds(selected.end)}</span>:<span>{editLocked?'用例抽屉展开：拖拽已锁定':'点击段块编辑触发与动作 · 斜纹=武装等待滑行 · 拖右缘改时长 · 空格播放/暂停'}</span>}<span>⊙空间圆 ⏱时间 事件链 · 蓝箭头=事件依赖 · 编排预览非运行记录</span></div>
+    <div className="clip-footer" role="status">{selected&&selection?<span>目标 #{selection.id} · 段 {selected.index+1} {names[selected.motion??'']??selected.motion} · {seconds(selected.start)}–{seconds(selected.end)}</span>:<span>{editLocked?'用例抽屉展开：拖拽已锁定':'点击段块编辑 · 拖右缘改时长 · 空格播放/暂停'}</span>}<span>短段显示动作名或段序号 · 悬停查看完整信息</span></div>
   </section>;
 }

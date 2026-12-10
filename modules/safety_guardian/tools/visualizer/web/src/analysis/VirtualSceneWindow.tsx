@@ -430,6 +430,7 @@ function VirtualSceneObjectCard({
   enableTriggers = false,
   siblings = [],
   eventIndex = null,
+  onClearEvent,
 }: {
   object: VirtualSceneObjectConfig;
   index: number;
@@ -438,6 +439,7 @@ function VirtualSceneObjectCard({
   enableTriggers?: boolean;
   siblings?: VirtualSceneObjectConfig[];
   eventIndex?: number | null;
+  onClearEvent?: () => void;
   onPatchAction: (
     objectIndex: number,
     actionIndex: number,
@@ -447,27 +449,16 @@ function VirtualSceneObjectCard({
   onRemoveAction: (objectIndex: number, actionIndex: number) => void;
 }): JSX.Element {
   const evAct = eventIndex != null ? objectActions(object)[eventIndex] : undefined;
-  const evTrig = evAct ? (evAct.trigger ?? (eventIndex === 0 ? object.circle_trigger : undefined)) : undefined;
   return (
     <div className="virtual-scene-object">
       {enableTriggers && evAct && (
         <div className="sb-event-editor">
-          <h4>目标 #{object.id} › 段{(eventIndex ?? 0) + 1} · {evAct.motion}</h4>
-          <div className="sb-ee-grp"><header>TRIGGER · 触发条件</header>
-            <label className="virtual-scene-field"><span>条件类型</span>
-              <select value={evTrig?.condition ?? "CIRCLE"} onChange={(e) => onPatchAction(index, eventIndex!, { trigger: circleTriggerDefaults({ ...evTrig, condition: e.target.value as VirtualSceneCircleTriggerConfig["condition"] }) })}>
-                <option value="CIRCLE">空间圆</option><option value="TIME">时间</option><option value="AFTER">事件链</option>
-              </select></label>
-            <p className="sb-ee-note blue">武装：上段完成后开始监听本条件（段0 随目标级触发）</p>
-          </div>
-          <div className="sb-ee-grp"><header>ACTION · 动作</header>
-            <p className="sb-ee-note">{evAct.motion} · {evAct.duration_sec}s · {evAct.frame === "WORLD" ? "世界系" : "自车相对"}</p>
-          </div>
-          <div className="sb-ee-grp"><header>依赖 · 谁等谁</header>
-            <p className="sb-ee-note blue">{evTrig?.condition === "AFTER" ? `等 #${evTrig.after_object_id || object.id} 的 ${evTrig.after_kind} + ${evTrig.after_delay_sec}s` : evTrig?.condition === "TIME" ? (evTrig.has_at_sec ? `绝对时刻 ${evTrig.at_sec}s` : `武装后 +${evTrig.delay_sec}s`) : evTrig ? "主体进圆即启动" : "无条件（上段完成即启动）"}</p>
-          </div>
+          <div className="sb-event-heading"><h4>目标 #{object.id} · 段 {(eventIndex ?? 0) + 1}</h4><button type="button" onClick={onClearEvent}>全部动作</button></div>
+          <p>{evAct.trigger ? "本段在上段完成后武装，满足下方段触发条件后启动。" : eventIndex === 0 && object.circle_trigger ? "首段随目标级触发启动；目标触发条件在下方目标配置中编辑。" : "无额外段触发条件：上段完成后启动；首段随目标启动。"}</p>
         </div>
       )}
+      <details className={enableTriggers && evAct ? "sb-object-settings is-focused" : "sb-object-settings"} open={!enableTriggers || !evAct} style={!enableTriggers || !evAct ? {display: "contents"} : undefined}>
+        <summary hidden={!enableTriggers || !evAct}>目标属性、出生与目标级触发</summary>
       <div className="virtual-scene-object-head">
         <h3>
           目标 {index + 1} · id {object.id} ({object.kind})
@@ -938,10 +929,11 @@ function VirtualSceneObjectCard({
           )}
         </section>
       )}
+      </details>
       <section className="virtual-scene-block virtual-scene-block-motion">
         <p className="virtual-scene-section-label">怎么动 · 动作线</p>
         <div className="virtual-scene-actions">
-          {objectActions(object).map((action, actionIndex) => (
+          {objectActions(object).map((action, actionIndex) => !enableTriggers || !evAct || actionIndex === eventIndex ? (
             <div className="virtual-scene-action-card" key={actionIndex}>
               <div className="virtual-scene-action-head">
                 <span>动作 {actionIndex + 1}</span>
@@ -1113,8 +1105,8 @@ function VirtualSceneObjectCard({
                 )}
               </div>
             </div>
-          ))}
-          <button type="button" onClick={() => onAddAction(index)}>
+          ) : null)}
+          <button type="button" onClick={() => { onClearEvent?.(); onAddAction(index); }}>
             添加动作
           </button>
         </div>
@@ -2725,6 +2717,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
             enableTriggers={workspace}
             siblings={scene?.objects ?? []}
             eventIndex={activeObjectId === object.id && focusAction?.id === object.id ? focusAction.index : null}
+            onClearEvent={() => setFocusAction(null)}
           />
         ) : null)}
       </section>
