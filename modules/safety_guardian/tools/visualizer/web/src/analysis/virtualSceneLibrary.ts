@@ -1670,16 +1670,17 @@ function advanceLonSpeed(
   accel: number,
   vEnd: number,
   dt: number,
+  refSpeed = 0,
 ): SpawnPose {
   if (Math.abs(accel) < 1e-6 || dt <= 0) {
-    return translateAlongHeading(start, start.speed * dt);
+    return translateAlongHeading(start, (start.speed - refSpeed) * dt);
   }
   const tHit = (vEnd - start.speed) / accel;
   if (tHit < 0 || tHit > dt) {
     return {
       ...translateAlongHeading(
         start,
-        start.speed * dt + 0.5 * accel * dt * dt,
+        (start.speed - refSpeed) * dt + 0.5 * accel * dt * dt,
       ),
       speed: Math.max(0, start.speed + accel * dt),
     };
@@ -1730,7 +1731,7 @@ function vehicleXFromSpawnPose(
   if (action?.motion === "STATIC_WORLD") {
     return poseX;
   }
-  if (action?.frame === "WORLD" || !usesLiveVehicleFrame(object)) {
+  if (action?.frame === "WORLD") {
     return poseX - Math.max(0, egoSpeedMps) * Math.max(0, ageSec);
   }
   return poseX;
@@ -1777,6 +1778,7 @@ function advanceAction(
       Math.max(0, action.accel_mps2),
       Math.max(start.speed, target),
       dt,
+      egoSpeedMps,
     );
   }
   if (action.motion === "BRAKE" || action.motion === "DECELERATE") {
@@ -1786,6 +1788,7 @@ function advanceAction(
       -Math.max(0, action.decelerate_mps2),
       Math.min(start.speed, target),
       dt,
+      egoSpeedMps,
     );
   }
   if (action.motion === "CUT_IN" || action.motion === "CUT_OUT") {
@@ -1796,14 +1799,14 @@ function advanceAction(
         ? ((6 * x * (1 - x)) / duration) * (action.target_y_m - start.y)
         : 0;
     return {
-      x: start.x + start.speed * dt,
+      x: start.x + (start.speed - egoSpeedMps) * dt,
       y: start.y + ratio * (action.target_y_m - start.y),
       // 与 C++ 引擎一致：航向跟随瞬时速度方向，横移期间带转向偏航。
       heading: start.heading + Math.atan2(vy, Math.max(0.1, start.speed)),
       speed: start.speed,
     };
   }
-  return translateAlongHeading(start, start.speed * dt);
+  return translateAlongHeading(start, (start.speed - egoSpeedMps) * dt);
 }
 
 function spawnFramePose(
@@ -2122,11 +2125,8 @@ function buildTriggerSchedules(
     a: VirtualSceneActionConfig,
     ageTotal: number,
   ) => {
-    const live = objectActions(s.o).every(
-      (x) => x.frame !== "WORLD" && (x.motion === "MOVE_TO" || x.motion === "STATIC_WORLD"),
-    );
-    let x = pose.x;
-    if (a.motion !== "STATIC_WORLD" && (a.frame === "WORLD" || !live)) x = pose.x - v * ageTotal;
+    // 引擎语义：VEHICLE 帧 pose 已随滑行帧=自车系；WORLD 帧才扣自车位移
+    const x = a.frame === "WORLD" && a.motion !== "STATIC_WORLD" ? pose.x - v * ageTotal : pose.x;
     return { x, y: pose.y, h: pose.h, speed: pose.speed };
   };
   for (let step = 0; step * TRIGGER_SIM_DT <= horizon + 1e-9; step += 1) {
@@ -2347,7 +2347,7 @@ function schedulePose(
     }
   }
   const beyond = t >= last.end;
-  if (objectActions(object).some((a) => a.trigger != null)) {
+  if (object.circle_trigger != null || objectActions(object).some((a) => a.trigger != null)) {
     if (seg.kind === "coast") {
       const tt = beyond ? last.end : t;
       const dt = tt - seg.start;
@@ -2373,12 +2373,8 @@ function schedulePose(
         { x: seg.poseX, y: seg.poseY, heading: seg.poseH, speed: seg.poseSpeed },
         a, dur, age, a.frame === "WORLD" ? 0 : v,
       );
-      const live = acts.every(
-        (x) => x.frame !== "WORLD" && (x.motion === "MOVE_TO" || x.motion === "STATIC_WORLD"),
-      );
       const ageTotal = (beyond ? seg.end : t) - seg.anchorT;
-      let x = pose.x;
-      if (a.motion !== "STATIC_WORLD" && (a.frame === "WORLD" || !live)) x = pose.x - v * ageTotal;
+      const x = a.frame === "WORLD" && a.motion !== "STATIC_WORLD" ? pose.x - v * ageTotal : pose.x;
       return {
         id: object.id,
         kind: object.kind,
