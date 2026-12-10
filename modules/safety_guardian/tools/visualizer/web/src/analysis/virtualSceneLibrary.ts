@@ -292,6 +292,7 @@ export function patchForPerceptionSubType(
 }
 
 export interface VirtualSceneActionConfig {
+  name?: string; // Editor label; serialized in protobuf-compatible comment metadata.
   trigger?: VirtualSceneCircleTriggerConfig;
   has_speed: boolean;
   motion: VirtualMotion;
@@ -1086,6 +1087,7 @@ export function virtualSceneToPbTxt(scene: VirtualSceneConfig): string {
     shape { kind: ${kindToken(object.kind)} type: ${object.type} sub_type: ${object.sub_type} length: ${object.length} width: ${object.width} height: ${object.height} fusion_state: ${clampFusionState(object.fusion_state)} is_debug_obstacle: ${object.is_debug_obstacle} }
     spawn { x_m: ${object.x_m} y_m: ${object.y_m} heading_offset_rad: ${object.heading_offset_rad} }
     ${speedPb(first.speed_mode, first.delta_mps, first.absolute_mps)}
+    # console_event_names ${scene.id} ${object.id}: ${JSON.stringify(actions.map(a=>a.name??""))}
 ${actions.map(actionPb).join("\n")}
 ${object.circle_trigger ? circleTriggerPb(object.circle_trigger) : ""}
     lifetime_sec: ${object.lifetime_sec}${
@@ -1581,6 +1583,14 @@ export function parseVirtualSceneLibraryPbTxt(
   const scenarios = pbMessages(root.scenario).map(sceneFromPb);
   if (scenarios.length === 0) {
     throw new Error("pb.txt 里没有 scenario");
+  }
+  // Labels are editor metadata, not a native motion/ABI extension.
+  for(const match of text.matchAll(/^\s*# console_event_names (\d+) (\d+): ([^\r\n]+)$/gm)){
+    try{const labels=JSON.parse(match[3]);const object=scenarios.find(sc=>sc.id===Number(match[1]))?.objects.find(o=>o.id===Number(match[2]));
+      if(object&&Array.isArray(labels)&&labels.every(n=>typeof n==='string'&&n.length<=80)){
+        const updated=withActions(object,objectActions(object).map((a,i)=>({...a,name:labels[i]??''})));Object.assign(object,updated);
+      }
+    }catch{/* Ignore malformed optional editor metadata, never executable content. */}
   }
   const categories = pbValues(root.category).map((item) =>
     normalizePbTxtToken(pbString(item), ""),
@@ -2725,4 +2735,28 @@ export function sceneDurationSec(
     ...scene.objects.map((object) => objectActionEndSec(object)),
   );
   return latestActionEnd + SCENE_PLAYBACK_TAIL_SEC;
+}
+
+/** Reindex all explicit segment dependencies when a role's events move or disappear. */
+export function remapSceneEvents(scene:VirtualSceneConfig,objectId:number,order:number[]):VirtualSceneConfig{
+ const source=scene.objects.find(o=>o.id===objectId);if(!source)throw new Error('目标不存在');
+ const actions=objectActions(source);if(!order.length||new Set(order).size!==order.length||order.some(i=>!Number.isInteger(i)||i<0||i>=actions.length))throw new Error('事件顺序无效');
+ const mapping=new Map(order.map((old,i)=>[old,i]));
+ const trigger=(t:VirtualSceneCircleTriggerConfig|undefined,owner:number,index?:number)=>{
+   if(!t||t.condition!=='AFTER'||t.after_kind!=='segment_done'||(t.after_object_id||owner)!==objectId)return t;
+   const next=mapping.get(t.after_segment);if(next==null)throw new Error('该事件仍被依赖，请先修改后续事件的启动条件。');
+   if(owner===objectId&&index!=null&&next>=index)throw new Error('重排会让事件等待自身或后续事件，请先修改启动条件。');
+   return {...t,after_segment:next};
+ };
+ return {...scene,objects:scene.objects.map(o=>{
+   const list=o.id===objectId?order.map(i=>actions[i]):objectActions(o);
+   return {...withActions(o,list.map((a,i)=>({...a,trigger:trigger(a.trigger,o.id,i)}))),circle_trigger:trigger(o.circle_trigger,o.id)};
+ })};
+}
+export function deriveNeighborControl(scene:VirtualSceneConfig,id:number):VirtualSceneConfig{
+ const count=scene.objects.flatMap(objectActions).filter(a=>a.motion==='CUT_IN').length;
+ if(count!==1)throw new Error('当前仅支持含一个切入事件的对照派生；请先确认切入对象。');
+ if(scene.objects.flatMap(objectActions).some(a=>a.motion==='CUT_OUT'||a.motion==='MOVE_TO'))throw new Error('含其他横向移动，不能自动保证对照一致性。');
+ const copy=JSON.parse(JSON.stringify(scene)) as VirtualSceneConfig;
+ return {...copy,id,name:scene.name+'_neighbor_control',objects:copy.objects.map(o=>withActions(o,objectActions(o).map(a=>a.motion==='CUT_IN'?{...a,name:(a.name||'切入')+'（邻道保持对照）',motion:'CONSTANT_VELOCITY' as VirtualMotion}:a)))};
 }

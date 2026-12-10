@@ -12,7 +12,8 @@ const exec=promisify(execFile),here=fileURLToPath(new URL('.',import.meta.url));
 const repo=path.resolve(here,'../../../..');
 const base=path.resolve(process.env.SIM_CASE_BASE??path.join(repo,'output/acu-linux-x86_64/debug/pnc'));
 const root=path.resolve(process.env.SIM_CASE_RESULTS??path.join(repo,'outputs/pnc_case_runs'));
-const build=path.join(repo,'build/pavaro_alog/build/modules/simulator/scenario_simulator');
+// The generic build symlink may point to a J6 cross-build while x86 tests run.
+const build=path.resolve(process.env.SIM_CASE_NATIVE_BUILD??path.join(repo,'build_acu-linux-x86_64/pavaro_alog/build/modules/simulator/scenario_simulator'));
 const files={'planning.jsonl':'recording/planning.jsonl','control.jsonl':'recording/control.jsonl','safety.jsonl':'recording/safety.jsonl','safety_monitor.jsonl':'recording/safety_monitor.jsonl','truth.jsonl':'recording/truth.jsonl','inputs.jsonl':'recording/inputs.jsonl','case.json':'case.json','effective-config.json':'effective-config.json','initial-state.json':'initial-state.json','last-state.json':'last-state.json','events.jsonl':'events.jsonl','summary.json':'summary.json','software.json':'software.json','planning.log':'runtime/log/pnc.planning.log','runtime.log':'runtime/log/pnc.log'};
 files['diagnostic.log']='diagnostic.log';
 files['loaded-software.json']='loaded-software.json';

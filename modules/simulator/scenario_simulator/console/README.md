@@ -193,3 +193,9 @@ SG 全量 TypeScript 检查仍有未修改文件的报错，因此不宣称全�
 
 场景中心工作台改造前的源码、SG 原组件和安装页面保留在
 `backups/scene-workbench-before-20261207/`。
+
+## X86 录包与 J6 编译并行
+
+独立用例默认从仓库 `build_acu-linux-x86_64/pavaro_alog/build/modules/simulator/scenario_simulator` 读取原生配置工具和仿真组件，不跟随可能切到J6的通用 `build` 链接。自定义构建位置可通过 `SIM_CASE_NATIVE_BUILD` 指定；不会改动全局构建链接。
+
+事件名称作为 `# console_event_names` 注释元数据随场景快照保存，原生protobuf忽略这些注释；不新增proto字段或改变算法。通过原生工具重写文本时可能丢失编辑标签，平台导出/保存/载入会保留。

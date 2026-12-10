@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { VirtualSceneConfig, VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import './case-execution.css';
@@ -185,9 +185,10 @@ export function RunCenter(){
   </main>;
 }
 
-export function CaseExecution({selection,onEnvironment,onLoad,onClose}:{selection?:{library:VirtualSceneLibraryConfig;scene?:VirtualSceneConfig;loaded:boolean};onEnvironment:(e:Environment|null)=>void;onLoad:(p:Package)=>void;onClose?:()=>void}) {
+export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedScene,onSavedIds}:{onSavedIds?:(ids:number[])=>void;derivedScene?:{from:number;to:number;token:number};selection?:{library:VirtualSceneLibraryConfig;scene?:VirtualSceneConfig;loaded:boolean};onEnvironment:(e:Environment|null)=>void;onLoad:(p:Package)=>void;onClose?:()=>void}) {
   const [defaults,setDefaults]=useState<Environment|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [saved,setSaved]=useState<Package[]>([]),[busy,setBusy]=useState(false);
+  const [savedLoaded,setSavedLoaded]=useState(false);
   const [queueSel,setQueueSel]=useState<number[]>([]);
   const [drafts,setDrafts]=useState<Record<string,Draft>>(()=>{try{return JSON.parse(localStorage.getItem('pnc-complete-case-drafts')??'{}');}catch{return {};}});
   const {runs,error:runError,refresh}=useRuns();
@@ -196,10 +197,19 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose}:{selectio
   useEffect(()=>{void request('/api/case-defaults').then(d=>{
     const e=d.scenario.ego??{},p=d.scenario.platoon??{},l=d.scenario.lead_vehicle??{},road=d.scenario.lane_source??{};
     setDefaults({road:'straight',road_length_m:3000,lane_count:road.lane_num??3,lane_width_m:road.lane_width??3.75,ego_lane:e.init_lane_order??1,ego_s_m:e.init_s??20,ego_speed_mps:e.init_speed??0,with_trailer:e.with_trailer??false,mass_ton:d.truck.default_mass,control_mode:e.control_mode??'k',lead_enabled:false,lead_gap_m:l.init_gap??40,lead_speed_mps:l.cruise_speed??20,platoon_speed_kph:p.target_speed_kph??72,duration_sec:30,initialization:'cold_start',algorithm_profile:'current_frozen',control:true,safety:true,safety_monitor:true,record_ebag:true});
-  }).catch(error=>setError(error.message));void request('/api/case-packages').then(setSaved).catch(error=>setError(error.message));},[]);
+  }).catch(error=>setError(error.message));void request('/api/case-packages').then(data=>{setSaved(data);setSavedLoaded(true);}).catch(error=>setError(error.message));},[]);
   const id=selection?.scene?.id;
   const draft=useMemo(()=>id!=null?(drafts[id]??saved.find(p=>p.id===id)??(defaults?{source_case_id:'',parameters_confirmed:false,notes:'',revision:0,environment:defaults}:null)):null,[id,drafts,saved,defaults]);
   useEffect(()=>onEnvironment(draft?.environment??null),[draft?.environment,onEnvironment]);
+  useEffect(()=>{if(defaults&&savedLoaded)onSavedIds?.([...new Set([...saved.map(p=>p.id),...Object.keys(drafts).map(Number)])]);},[saved,drafts,defaults,savedLoaded,onSavedIds]);
+  const appliedClone=useRef<number>();
+  useEffect(()=>{
+    if(!derivedScene||!defaults||appliedClone.current===derivedScene.token)return;
+    const source=drafts[derivedScene.from]??saved.find(p=>p.id===derivedScene.from)??{source_case_id:'',parameters_confirmed:false,notes:'',revision:0,environment:defaults};
+    appliedClone.current=derivedScene.token;
+    setDrafts(current=>{const next={...current,[derivedScene.to]:{...source,revision:0,notes:source.notes+'\n邻道保持对照：从场景 #'+derivedScene.from+' 复制环境与初态，仅替换切入横向动作。',environment:{...source.environment}}};localStorage.setItem('pnc-complete-case-drafts',JSON.stringify(next));return next;});
+    setMessage('对照场景已派生，运行环境已复制；请复核并分别保存两组用例快照。');
+  },[derivedScene,defaults,saved,drafts]);
   const update=(patch:Partial<Draft>)=>{if(id==null||!draft)return;setDrafts(current=>{const next={...current,[id]:{...draft,...patch}};localStorage.setItem('pnc-complete-case-drafts',JSON.stringify(next));return next;});};
   const patch=(key:keyof Environment,value:number|string|boolean)=>{if(draft)update({environment:{...draft.environment,[key]:value}});};
   const payload=():Package=>{if(!selection?.scene||!draft)throw new Error('场景尚未加载');return {schema_version:1,id:selection.scene.id,name:selection.scene.name,source_case_id:draft.source_case_id,parameters_confirmed:draft.parameters_confirmed,notes:draft.notes,revision:draft.revision,environment:draft.environment,library_pbtxt:virtualSceneLibraryToPbTxt(selection.library)};};

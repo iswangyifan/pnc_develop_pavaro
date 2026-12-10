@@ -17,6 +17,8 @@ const labels: Record<string, string> = {idle: '未开始', pending: '待运行',
 function Editor() {
   const [selection, setSelection] = useState<{library: VirtualSceneLibraryConfig; scene?: VirtualSceneConfig; loaded: boolean}>();
   const [advanced,setAdvanced]=useState(false);
+  const [reservedSceneIds,setReservedSceneIds]=useState<number[]>();
+  const [derivedScene,setDerivedScene]=useState<{from:number;to:number;token:number}>();
   const [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [leftHidden, setLeftHidden] = useState(false);
@@ -135,9 +137,9 @@ function Editor() {
           </tr>)}</tbody></table></div>
       </details>}
     </section>
-    <div id="case-drawer" className="case-drawer"><CaseExecution selection={selection} onEnvironment={setEnvironment} onClose={()=>setShowCase(false)} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/></div>
+    <div id="case-drawer" className="case-drawer"><CaseExecution onSavedIds={setReservedSceneIds} derivedScene={derivedScene} selection={selection} onEnvironment={setEnvironment} onClose={()=>setShowCase(false)} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/></div>
     <HelpTour open={helpOpen} onClose={()=>setHelpOpen(false)}/>
-    <VirtualSceneWindow workspace lockSceneControls={false} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} previewSpeed={showCase?environment?.ego_speed_mps:undefined} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
+    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} previewSpeed={showCase?environment?.ego_speed_mps:undefined} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
       <WorkbenchScene {...props} caseEnvironment={showCase?environment:null} selectedId={selectedId} onSelect={id => {setSelectedId(id);setRightHidden(false);}} />
     } />
   </div>;

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
+  remapSceneEvents,
+  deriveNeighborControl,
   DEBUG_OBSTACLE_OPTIONS,
   FUSION_STATE_BITS,
   FUSION_STATE_MAX,
@@ -946,6 +948,12 @@ function VirtualSceneObjectCard({
                   </button>
                 )}
               </div>
+              {enableTriggers&&<div className="event-semantic-fields">
+                <label className="virtual-scene-field"><span>事件名称</span><input aria-label="事件名称" maxLength={80} value={action.name??''} placeholder={`事件 ${actionIndex+1}`} onChange={e=>onPatchAction(index,actionIndex,{name:e.target.value})}/></label>
+                {actionIndex>0&&<label className="virtual-scene-field"><span>前序事件完成后启动</span><select aria-label="前序事件依赖" value={action.trigger?.condition==='AFTER'&&action.trigger.after_kind==='segment_done'&&(action.trigger.after_object_id===0||action.trigger.after_object_id===object.id)?String(action.trigger.after_segment):'custom'} onChange={e=>{if(e.target.value==='custom')return;onPatchAction(index,actionIndex,{trigger:circleTriggerDefaults({condition:'AFTER',after_object_id:object.id,after_kind:'segment_done',after_segment:Number(e.target.value),after_delay_sec:0})});}}><option value="custom">保留当前触发配置（下方编辑）</option>{objectActions(object).slice(0,actionIndex).map((a,i)=><option value={i} key={i}>{a.name||`事件 ${i+1}`}</option>)}</select></label>}
+                {action.motion==='CUT_IN'&&<button type="button" onClick={()=>onPatchAction(index,actionIndex,{target_y_m:0})}>切入触发时自车中心线（y = 0）</button>}
+                {action.motion==='CUT_IN'&&<p className="virtual-scene-hint">适用于当前直道试点；目标为触发时刻自车系 y=0，不是持续跟随自车变道。</p>}
+              </div>}
               <div className="virtual-scene-object-grid">
                 <SelectField
                   label="类型"
@@ -1163,6 +1171,7 @@ export interface VirtualScenePreviewProps {
   onTime: (value: number) => void;
   onTogglePlay: () => void;
   onReset: () => void;
+  onDeriveControl?: () => void;
   onActionAdd?: (objectId: number) => void;
   onActionDuration?: (objectId: number, actionIndex: number, durationSec: number) => void;
   onObjectMove?: (objectId: number, xM: number, yM: number) => void;
@@ -1173,7 +1182,9 @@ export interface VirtualScenePreviewProps {
   onFocusAction?: (id: number | null, index: number | null) => void;
 }
 
-export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, externalLibrary, lockSceneControls = false }: {
+export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds }: {
+  reservedSceneIds?: number[];
+  onSceneDerived?: (from:number,to:number)=>void;
   onSelectionChange?: (library: VirtualSceneLibraryConfig, scene: VirtualSceneConfig | undefined, loaded: boolean) => void;
   onLibrarySaved?: (path: string) => void;
   renderPreview?: (props: VirtualScenePreviewProps) => ReactNode;
@@ -1833,7 +1844,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
     const next = [...actions];
     const [moved] = next.splice(fromIndex, 1);
     next.splice(toIndex, 0, moved);
-    patchObject(objectIndex, withActions(object, next));
+    try{const order=next.map(a=>actions.indexOf(a));const updated=remapSceneEvents(scene,objectId,order);commit({...library,scenarios:library.scenarios.map(sc=>sc.id===scene.id?updated:sc)});}catch(error){window.alert(error instanceof Error?error.message:'事件重排失败');}
   };
   const patchAction = (
     objectIndex: number,
@@ -1890,7 +1901,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
     if (actions.length === 0) {
       return;
     }
-    patchObject(objectIndex, withActions(object, actions));
+    try{const order=objectActions(object).map((_,i)=>i).filter(i=>i!==actionIndex);const updated=remapSceneEvents(scene,object.id,order);commit({...library,scenarios:library.scenarios.map(sc=>sc.id===scene.id?updated:sc)});}catch(error){window.alert(error instanceof Error?error.message:'删除事件失败');}
   };
 
   const setSpeed = (value: number) => {
@@ -2458,6 +2469,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
           onTime: (value) => { setPlaying(false); setSimTimeSec(value); },
           onTogglePlay: togglePlay,
           onReset: () => { setPlaying(false); setSimTimeSec(0); },
+          onDeriveControl: reservedSceneIds ? () => {if(!scene)return;try{const id=nextVirtualSceneId([...library.scenarios,...reservedSceneIds.map(id=>({id}))]),control=deriveNeighborControl(scene,id);onSceneDerived?.(scene.id,id);commit({...library,scenarios:[...library.scenarios,control],active_scenario_id:id});}catch(error){window.alert(error instanceof Error?error.message:'对照派生失败');}} : undefined,
           onActionAdd: (id) => { const index=scene?.objects.findIndex(o=>o.id===id) ?? -1; if(index>=0)addAction(index); },
           onActionDuration: changeActionDuration,
           onObjectMove: moveObjectSpawn,
