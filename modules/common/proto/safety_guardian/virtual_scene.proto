@@ -176,6 +176,20 @@ message VirtualSceneObject {
   optional VirtualSceneCircleTrigger circle_trigger = 10;
 }
 
+// P2b: explicit scenario stop condition (preview/editor; run duration still
+// governed by the case environment).
+message VirtualSceneStop {
+  enum Kind {
+    AFTER = 0;  // after_object_id's after_kind event + after_delay_sec
+    TIME = 1;   // absolute sim elapsed at_sec
+  }
+  optional Kind kind = 1 [default = AFTER];
+  optional int32 after_object_id = 2 [default = 0];
+  optional string after_kind = 3 [default = "line_done"];
+  optional double after_delay_sec = 4 [default = 0.0];
+  optional double at_sec = 5 [default = 60.0];
+}
+
 message VirtualScene {
   optional int32 id = 1;
   optional string name = 2;       // 具体 case 名称
@@ -183,6 +197,7 @@ message VirtualScene {
   reserved "trigger";
   repeated VirtualSceneObject object = 4;
   optional string category = 5;   // 场景大类，多个 case 从属于同一大类
+  optional VirtualSceneStop stop = 6;
 }
 
 message VirtualSceneLibrary {

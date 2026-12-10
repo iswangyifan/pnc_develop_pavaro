@@ -326,6 +326,6 @@ export function WorkbenchScene({selectedId,onSelect,caseEnvironment,onObjectMove
       <div className="scene-floating scene-layers"><label><input type="checkbox" checked={grid} onChange={e=>setGrid(e.target.checked)}/>坐标网格</label><label><input type="checkbox" checked={pathsOn} onChange={e=>setPathsOn(e.target.checked)}/>动作轨迹</label><label><input type="checkbox" checked={boxesOn} onChange={e=>setBoxesOn(e.target.checked)}/>未来占用</label></div>
       <div className="scene-coordinate">{measuring?'在画面上点选两点测量距离':hover?`x ${hover.x.toFixed(2)} m　y ${hover.y.toFixed(2)} m`:'滚轮缩放 · 拖动画布 · 点击目标检查属性'}</div>
     </div>
-    <SceneTimeline {...props} selectedId={selectedId} onSelect={onSelect} onActionSelect={(id,index)=>setFocusedAction({id,index})}/>
+    <SceneTimeline {...props} activeActionIndex={focusedAction&&focusedAction.id===selectedId?focusedAction.index:null} selectedId={selectedId} onSelect={onSelect} onActionSelect={(id,index)=>{setFocusedAction({id,index});props.onFocusAction?.(id,index);}}/>
   </section>;
 }

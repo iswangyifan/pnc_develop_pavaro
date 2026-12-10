@@ -16,6 +16,8 @@ import {
   casesInCategory,
   clampFusionState,
   circleTriggerDefaults,
+  stopDefaults,
+  type VirtualSceneStopConfig,
   createNextAction,
   createVirtualScene,
   createVirtualSceneObject,
@@ -427,6 +429,7 @@ function VirtualSceneObjectCard({
   onRemoveAction,
   enableTriggers = false,
   siblings = [],
+  eventIndex = null,
 }: {
   object: VirtualSceneObjectConfig;
   index: number;
@@ -434,6 +437,7 @@ function VirtualSceneObjectCard({
   onRemove: (index: number) => void;
   enableTriggers?: boolean;
   siblings?: VirtualSceneObjectConfig[];
+  eventIndex?: number | null;
   onPatchAction: (
     objectIndex: number,
     actionIndex: number,
@@ -442,8 +446,28 @@ function VirtualSceneObjectCard({
   onAddAction: (objectIndex: number) => void;
   onRemoveAction: (objectIndex: number, actionIndex: number) => void;
 }): JSX.Element {
+  const evAct = eventIndex != null ? objectActions(object)[eventIndex] : undefined;
+  const evTrig = evAct ? (evAct.trigger ?? (eventIndex === 0 ? object.circle_trigger : undefined)) : undefined;
   return (
     <div className="virtual-scene-object">
+      {enableTriggers && evAct && (
+        <div className="sb-event-editor">
+          <h4>目标 #{object.id} › 段{(eventIndex ?? 0) + 1} · {evAct.motion}</h4>
+          <div className="sb-ee-grp"><header>TRIGGER · 触发条件</header>
+            <label className="virtual-scene-field"><span>条件类型</span>
+              <select value={evTrig?.condition ?? "CIRCLE"} onChange={(e) => onPatchAction(index, eventIndex!, { trigger: circleTriggerDefaults({ ...evTrig, condition: e.target.value as VirtualSceneCircleTriggerConfig["condition"] }) })}>
+                <option value="CIRCLE">空间圆</option><option value="TIME">时间</option><option value="AFTER">事件链</option>
+              </select></label>
+            <p className="sb-ee-note blue">武装：上段完成后开始监听本条件（段0 随目标级触发）</p>
+          </div>
+          <div className="sb-ee-grp"><header>ACTION · 动作</header>
+            <p className="sb-ee-note">{evAct.motion} · {evAct.duration_sec}s · {evAct.frame === "WORLD" ? "世界系" : "自车相对"}</p>
+          </div>
+          <div className="sb-ee-grp"><header>依赖 · 谁等谁</header>
+            <p className="sb-ee-note blue">{evTrig?.condition === "AFTER" ? `等 #${evTrig.after_object_id || object.id} 的 ${evTrig.after_kind} + ${evTrig.after_delay_sec}s` : evTrig?.condition === "TIME" ? (evTrig.has_at_sec ? `绝对时刻 ${evTrig.at_sec}s` : `武装后 +${evTrig.delay_sec}s`) : evTrig ? "主体进圆即启动" : "无条件（上段完成即启动）"}</p>
+          </div>
+        </div>
+      )}
       <div className="virtual-scene-object-head">
         <h3>
           目标 {index + 1} · id {object.id} ({object.kind})
@@ -1151,14 +1175,18 @@ export interface VirtualScenePreviewProps {
   onObjectMove?: (objectId: number, xM: number, yM: number) => void;
   onActionReorder?: (objectId: number, fromIndex: number, toIndex: number) => void;
   editLocked?: boolean;
+  activeActionIndex?: number | null;
+  onStop?: (stop: VirtualSceneStopConfig | undefined) => void;
+  onFocusAction?: (id: number | null, index: number | null) => void;
 }
 
-export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPreview, workspace = false, activeObjectId, previewSpeed, externalLibrary, lockSceneControls = false }: {
+export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, externalLibrary, lockSceneControls = false }: {
   onSelectionChange?: (library: VirtualSceneLibraryConfig, scene: VirtualSceneConfig | undefined, loaded: boolean) => void;
   onLibrarySaved?: (path: string) => void;
   renderPreview?: (props: VirtualScenePreviewProps) => ReactNode;
   workspace?: boolean;
   activeObjectId?: number | null;
+  activeActionIndex?: number | null;
   previewSpeed?: number;
   externalLibrary?: {token:number;text:string};
   lockSceneControls?: boolean;
@@ -1202,6 +1230,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
   const [addCaseId, setAddCaseId] = useState(1);
   const [focusedCategory, setFocusedCategory] = useState("");
   const [addCategoryOpen, setAddCategoryOpen] = useState(false);
+  const [focusAction, setFocusAction] = useState<{ id: number; index: number } | null>(null);
   const [addCategoryDialogName, setAddCategoryDialogName] = useState("");
   const [deleteCategoryOpen, setDeleteCategoryOpen] = useState(false);
   const categories = useMemo(() => libraryCategories(library), [library]);
@@ -2425,6 +2454,9 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
         </aside>
         {renderPreview ? renderPreview({
           scene, road, egoSpeedMps, timeSec: simTimeSec, durationSec, playing,
+          activeActionIndex: null,
+          onFocusAction: (id, index) => setFocusAction(id == null || index == null ? null : { id, index }),
+          onStop: (stop) => commit({ ...library, scenarios: library.scenarios.map((sc) => sc.id === scene?.id ? { ...sc, stop } : sc) }),
           onSpeed: setSpeed,
           onTime: (value) => { setPlaying(false); setSimTimeSec(value); },
           onTogglePlay: togglePlay,
@@ -2692,6 +2724,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
             onRemoveAction={removeAction}
             enableTriggers={workspace}
             siblings={scene?.objects ?? []}
+            eventIndex={activeObjectId === object.id && focusAction?.id === object.id ? focusAction.index : null}
           />
         ) : null)}
       </section>

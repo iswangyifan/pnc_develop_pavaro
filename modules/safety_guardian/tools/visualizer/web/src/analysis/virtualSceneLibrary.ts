@@ -402,11 +402,22 @@ export interface VirtualSceneObjectConfig {
   circle_trigger?: VirtualSceneCircleTriggerConfig;
 }
 
+export interface VirtualSceneStopConfig {
+  kind: "after" | "time";
+  after_object_id: number;
+  after_kind: string;
+  after_delay_sec: number;
+  at_sec: number;
+}
+export function stopDefaults(partial: Partial<VirtualSceneStopConfig> = {}): VirtualSceneStopConfig {
+  return { kind: "after", after_object_id: 0, after_kind: "line_done", after_delay_sec: 5, at_sec: 60, ...partial };
+}
 export interface VirtualSceneConfig {
   id: number;
   name: string;
   category: string;
   objects: VirtualSceneObjectConfig[];
+  stop?: VirtualSceneStopConfig;
 }
 
 export interface VirtualSceneLibraryConfig {
@@ -1086,10 +1097,13 @@ ${object.circle_trigger ? circleTriggerPb(object.circle_trigger) : ""}
   }`;
     })
     .join("\n");
+  const stopPb = scene.stop
+    ? `\n  stop { kind: ${scene.stop.kind === "time" ? "TIME" : "AFTER"} after_object_id: ${scene.stop.after_object_id} after_kind: "${scene.stop.after_kind}" after_delay_sec: ${scene.stop.after_delay_sec} at_sec: ${scene.stop.at_sec} }`
+    : "";
   return `scenario {
   id: ${scene.id}
   name: ${pbQuote(normalizePbTxtToken(scene.name, `case_${scene.id}`))}
-  category: ${pbQuote(sceneCategory(scene))}
+  category: ${pbQuote(sceneCategory(scene))}${stopPb}
 ${objects}
 }`;
 }
@@ -1540,11 +1554,22 @@ function sceneFromPb(raw: PbMessage): VirtualSceneConfig {
   const objects = pbMessages(raw.object)
     .map(objectFromPb)
     .filter((object): object is VirtualSceneObjectConfig => object != null);
+  const stopRaw = pbMessages(raw.stop)[0];
+  const stop = stopRaw
+    ? stopDefaults({
+        kind: pbString(stopRaw.kind) === "TIME" ? "time" : "after",
+        after_object_id: Math.trunc(pbNumber(stopRaw.after_object_id, 0)),
+        after_kind: pbString(stopRaw.after_kind, "line_done"),
+        after_delay_sec: pbNumber(stopRaw.after_delay_sec, 0),
+        at_sec: pbNumber(stopRaw.at_sec, 60),
+      })
+    : undefined;
   return {
     id,
     name: normalizePbTxtToken(pbString(raw.name), `case_${id}`),
     category: normalizePbTxtToken(pbString(raw.category)),
     objects: withAssignedObjectIds(objects),
+    ...(stop ? { stop } : {}),
   };
 }
 
@@ -2579,6 +2604,7 @@ export interface Storyboard {
   rows: StoryboardRow[];
   deps: StoryboardDep[];
   duration: number;
+  stop: { t: number; label: string } | null;
 }
 
 export function buildStoryboard(
@@ -2648,11 +2674,37 @@ export function buildStoryboard(
       });
     }
     rows.push({ objectId: object.id, clips, spawnT });
+    for (let ci = 0; ci < clips.length; ci++) {
+      const c = clips[ci];
+      if (c.kind !== "coast") continue;
+      const next = clips.slice(ci + 1).find((x) => x.kind === "run");
+      const prev = clips.slice(0, ci).reverse().find((x) => x.kind === "run");
+      if (next && prev) {
+        deps.push({ fromObject: object.id, fromKind: "segment_done", fromSeg: prev.index, toObject: object.id, toSeg: next.index, at: next.start, label: "" });
+      }
+    }
   }
-  return { rows, deps, duration };
+  const stopT = stopTimeSec(scene, egoSpeedMps);
+  const stop = stopT != null && scene.stop
+    ? { t: stopT, label: scene.stop.kind === "time" ? `t ≥ ${scene.stop.at_sec}s` : `after(#${scene.stop.after_object_id || scene.objects[0]?.id} ${scene.stop.after_kind}, ${scene.stop.after_delay_sec}s)` }
+    : null;
+  return { rows, deps, duration, stop };
 }
 
 export const SCENE_PLAYBACK_TAIL_SEC = 2;
+
+export function stopTimeSec(scene: VirtualSceneConfig, egoSpeedMps: number): number | null {
+  if (!scene.stop) return null;
+  if (scene.stop.kind === "time") return Math.max(0, scene.stop.at_sec);
+  const schedules = schedulesFor(scene, egoSpeedMps);
+  const src = scene.stop.after_object_id === 0 ? scene.objects[0]?.id : scene.stop.after_object_id;
+  const sched = src != null ? schedules.get(src) : undefined;
+  const runs = sched?.segments.filter((x) => x.kind === "run") ?? [];
+  const base = scene.stop.after_kind === "line_done" || runs.length === 0
+    ? (runs.length ? runs[runs.length - 1].end : 0)
+    : (runs[Math.max(0, Math.min(runs.length - 1, 0))]?.end ?? 0);
+  return base + Math.max(0, scene.stop.after_delay_sec);
+}
 
 export function sceneDurationSec(
   scene: VirtualSceneConfig | undefined,
@@ -2669,7 +2721,8 @@ export function sceneDurationSec(
         (object) => schedules.get(object.id)?.firstCycleEnd ?? objectActionEndSec(object),
       ),
     );
-    return latest + SCENE_PLAYBACK_TAIL_SEC;
+    const stop = stopTimeSec(scene, egoSpeedMps);
+    return (stop != null ? Math.min(latest, stop) : latest) + SCENE_PLAYBACK_TAIL_SEC;
   }
   const latestActionEnd = Math.max(
     0,

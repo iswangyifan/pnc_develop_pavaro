@@ -19,6 +19,7 @@ const {
   virtualSceneToPbTxt,
   parseVirtualSceneLibraryPbTxt,
   buildStoryboard,
+  sceneDurationSec: M_sceneDuration,
 } = await import(pathToFileURL(outfile).href);
 
 const mkObject = (id, x, y, motion, duration, { absolute = false, speed = 0, targetY = 0, frame = 'VEHICLE' } = {}) =>
@@ -296,10 +297,28 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a}
   assert.equal(kinds, 'run,coast,run', 'kinds: ' + kinds);
   near(sb.rows[0].clips[1].start, 3, 0.05, 'coast start');
   near(sb.rows[0].clips[2].start, 7, 0.1, 'run1 start');
-  assert.equal(sb.deps.length, 1);
+  assert.equal(sb.deps.length, 2, 'enter dep + same-row coast dep');
   assert.equal(sb.deps[0].fromObject, 0, 'dep from ego');
   assert.equal(sb.deps[0].toSeg, 1);
+  assert.equal(sb.deps[1].fromKind, 'segment_done', 'same-row coast->run dep');
+  assert.equal(sb.deps[1].fromObject, 1);
   console.log('[OK] 21 P2b 故事板数据');
+}
+
+// 22) P2b stop 条件生效于预览时长
+{
+  const o = mkObject(1, 40, 3.5, 'CONSTANT_VELOCITY', 3, { absolute: true, speed: 8, frame: 'WORLD' });
+  o.actions.push(actionDefaults({ motion: 'DECELERATE', duration_sec: 10, decelerate_mps2: 2, has_target_speed: true, target_speed_mps: 0, frame: 'WORLD',
+    trigger: circleTriggerDefaults({ center_x_m: 100, radius_m: 30 }) }));
+  const scene = mkScene([o]);
+  const full = M_sceneDuration(scene);
+  scene.stop = { kind: 'time', after_object_id: 0, after_kind: 'line_done', after_delay_sec: 5, at_sec: 10 };
+  const capped = M_sceneDuration(scene);
+  assert.ok(capped < full, `stop caps duration: ${capped} < ${full}`);
+  near(capped, 12, 0.01, 'time stop 10 + tail 2');
+  const sb = buildStoryboard(scene, 10);
+  assert.ok(sb.stop && Math.abs(sb.stop.t - 10) < 1e-6, 'storyboard stop t');
+  console.log('[OK] 22 P2b stop 条件');
 }
 
 console.log('PASS: trigger-preview.test.mjs 全部通过');

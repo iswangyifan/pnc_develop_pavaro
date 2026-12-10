@@ -1,6 +1,6 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
 import type {VirtualScenePreviewProps} from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
-import {buildStoryboard, type StoryboardClip} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import {buildStoryboard, stopDefaults, type StoryboardClip} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import './timeline.css';
 
 const colors=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
@@ -18,7 +18,7 @@ function Icon({type}:{type:'play'|'pause'|'reset'|'plus'|'minus'|'previous'|'nex
   return <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[type]}/></svg>;
 }
 type ClipDrag={kind:'move'|'resize';objectId:number;index:number;pointerId:number;startX:number;origDuration:number;duration:number;insert:number;moved:boolean};
-export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void}){
+export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void}){
   const viewport=useRef<HTMLDivElement>(null);
   const rowsBox=useRef<HTMLDivElement>(null);
   const dragPointer=useRef<number|null>(null);
@@ -156,10 +156,11 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
             <span className="clip-playhead-cap" style={{left:end*scale}}/>
           </div>
         </div>
-        <div className="sb-phase-head" style={{marginLeft:labelWidth,width:trackWidth}}>
-          <strong>Phase · 场景</strong><em className="sb-tg t">Start: 场景启动时</em><span>顺序由触发条件决定，不是泳道上下顺序 · 点击段块编辑</span>
-        </div>
         <div className="clip-rows" ref={rowsBox} style={{position:'relative'}}>
+          <div className="sb-phase" style={{marginLeft:labelWidth-132,width:trackWidth+132}}>
+          <div className="sb-phase-head">
+            <strong>Phase · 场景</strong><em className="sb-tg t">Start: 场景启动时</em><span>顺序由触发条件决定，不是泳道上下顺序 · 点击段块编辑</span>
+          </div>
           <div className="clip-row clip-ego-row">
             <div className="clip-track-label"><strong>自车参照</strong><span>恒定参考速度</span></div>
             <div className="clip-lane" data-row="ego" style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={moveSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek}><div className="clip-ego-strip">{egoSpeedMps.toFixed(1)} m/s <span>· {(egoSpeedMps*3.6).toFixed(0)} km/h</span></div></div>
@@ -185,6 +186,24 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
             </div>
           </div>)}
           {!rows.length&&<p className="clip-empty">添加目标与动作后，故事板将在这里按触发因果展开。</p>}
+          </div>
+          {story?.stop
+            ? <div className="sb-end" style={{marginLeft:labelWidth,width:trackWidth}}>
+                <strong>⛔ END CONDITIONS · 停止：</strong>
+                <select aria-label="停止条件类型" value={scene?.stop?.kind ?? 'after'} onChange={e=>onStop?.(stopDefaults({...scene?.stop, kind: e.target.value as 'after'|'time'}))}>
+                  <option value="after">事件后</option><option value="time">绝对时刻</option>
+                </select>
+                {(scene?.stop?.kind ?? 'after')==='after'
+                  ? <><input aria-label="事件目标" type="number" value={scene?.stop?.after_object_id ?? 0} onChange={e=>onStop?.(stopDefaults({...scene?.stop, after_object_id:Number(e.target.value)}))}/>
+                      <select aria-label="事件类型" value={scene?.stop?.after_kind ?? 'line_done'} onChange={e=>onStop?.(stopDefaults({...scene?.stop, after_kind:e.target.value}))}>
+                        <option value="line_done">line_done</option><option value="spawn">spawn</option><option value="segment_done">segment_done</option>
+                      </select>
+                      <input aria-label="事件后延时" type="number" step="0.5" value={scene?.stop?.after_delay_sec ?? 5} onChange={e=>onStop?.(stopDefaults({...scene?.stop, after_delay_sec:Number(e.target.value)}))}/>s</>
+                  : <><input aria-label="停止时刻" type="number" step="1" value={scene?.stop?.at_sec ?? 60} onChange={e=>onStop?.(stopDefaults({...scene?.stop, at_sec:Number(e.target.value)}))}/>s</>}
+                <em className="sb-tg stop">StopTrigger</em>
+                <button aria-label="移除停止条件" onClick={()=>onStop?.(undefined)}>×</button>
+              </div>
+            : <button className="sb-end-add" style={{marginLeft:labelWidth}} onClick={()=>onStop?.(stopDefaults({}))}>+ END CONDITIONS（显式停止条件）</button>}
           <svg className="sb-arrows" width={labelWidth+trackWidth+20} height={rowsBox.current?.scrollHeight??200} aria-hidden="true">
             <defs><marker id="sb-ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#2563eb"/></marker></defs>
             {arrows.map((a,i)=><g key={i}><path d={a.d} fill="none" stroke="#2563eb" strokeWidth="1.3" markerEnd="url(#sb-ah)"/><text x={a.x} y={a.y} fontSize="9" fill="#1d4ed8">{a.label}</text></g>)}
@@ -192,6 +211,15 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
           <div className="clip-playhead" style={{left:labelWidth+end*scale}}/>
         </div>
       </div>
+    </div>
+    <div className="sb-bottom"><span>播放头</span><input aria-label="播放头" type="range" min={0} max={duration} step={0.5} value={end} onChange={e=>onTime(Number(e.target.value))}/><span>t = {end.toFixed(1)} s</span></div>
+    <div className="sb-legend">
+      <span><i style={{background:'#fff'}}/>执行段</span>
+      <span><i className="lg-coast"/>武装等待（世界系滑行）</span>
+      <span><i style={{background:'#fdf8ec',borderColor:'#e7d9be'}}/>⊙ 空间圆</span>
+      <span><i style={{background:'#eff4ff',borderColor:'#cfe0f7'}}/>⏱ 时间 / ⚡ 事件链</span>
+      <span style={{color:'#157347'}}>┃ spawn/进圆标记</span>
+      <span style={{color:'#1d4ed8'}}>→ 事件依赖（谁等谁）</span>
     </div>
     <div className="clip-footer" role="status">{selected&&selection?<span>目标 #{selection.id} · 段 {selected.index+1} {names[selected.motion??'']??selected.motion} · {seconds(selected.start)}–{seconds(selected.end)}</span>:<span>{editLocked?'用例抽屉展开：拖拽已锁定':'点击段块编辑触发与动作 · 斜纹=武装等待滑行 · 拖右缘改时长 · 空格播放/暂停'}</span>}<span>⊙空间圆 ⏱时间 事件链 · 蓝箭头=事件依赖 · 编排预览非运行记录</span></div>
   </section>;
