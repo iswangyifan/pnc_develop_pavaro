@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": 912,
+  "name": "PLNTC-09-011-02 对照组(编排重建)",
+  "source_case_id": "PLNTC-09-011-02",
+  "parameters_confirmed": true,
+  "revision": 2,
+  "library_pbtxt": "scenario {\n  id: 912\n  name: \"PLNTC-09-011-02 对照组(编排重建)\"\n  object {\n    id: 1\n    shape { kind: PREDICTION type: 1 sub_type: 1 length: 4.5 width: 1.8 height: 1.5 fusion_state: 5 is_debug_obstacle: 1 }\n    spawn { x_m: 45 y_m: 3.4 heading_offset_rad: 0 }\n    speed { mode: ABSOLUTE delta_mps: 0 absolute_mps: 13.889 }\n    action { type: CRUISE duration_sec: 5 speed { mode: ABSOLUTE absolute_mps: 13.889 } }\n    action { type: CRUISE duration_sec: 3.4 speed { mode: ABSOLUTE absolute_mps: 13.889 } trigger { condition: TIME delay_sec: 0 } }\n    action { type: ACCELERATE duration_sec: 11.6 accel_mps2: 1 target_speed_mps: 16.667 trigger { condition: AFTER after_object_id: 1 after_kind: \"segment_done\" after_segment: 1 after_delay_sec: 0 } }\n    lifetime_sec: 25\n    is_static: false\n  }\n}\n",
+  "environment": {
+    "road": "straight",
+    "road_length_m": 3000,
+    "lane_count": 3,
+    "lane_width_m": 3.75,
+    "ego_lane": 2,
+    "ego_s_m": 50,
+    "ego_speed_mps": 16.667,
+    "with_trailer": true,
+    "mass_ton": 40,
+    "control_mode": "t",
+    "lead_enabled": true,
+    "lead_gap_m": 100,
+    "lead_speed_mps": 16.667,
+    "platoon_speed_kph": 60,
+    "duration_sec": 20,
+    "initialization": "cold_start",
+    "algorithm_profile": "current_frozen",
+    "control": true,
+    "safety": true,
+    "safety_monitor": true
+  },
+  "notes": "编排引擎重建：段0稳态5s→段1(切入/邻道保持)挂TIME武装→段2加速挂AFTER段1完成；纵向时间线与901/902严格相同；试拟候选参数沿用901授权，待确认项见PLNTC-09-011-02_PENDING.md。"
+}
