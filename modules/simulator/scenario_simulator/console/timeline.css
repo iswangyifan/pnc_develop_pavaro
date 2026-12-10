@@ -112,3 +112,58 @@
 .sb-stop-note {margin:0;padding:6px 14px;color:#475467;font-size:11px;line-height:1.5;border-top:1px solid #e4e7ec;}
 .sb-end {flex-wrap:wrap;box-sizing:border-box;}
 .sb-legend {gap:8px 12px;padding:5px 14px;}
+
+/* Compact time overview above a causal event editor. Same scene, same selection. */
+.clip-timeline {max-height:60%;overflow:auto;scrollbar-gutter:stable;scrollbar-width:thin;}
+.clip-viewport {max-height:128px;flex:none;}
+.clip-timeline.expanded .clip-viewport {max-height:260px;}
+.clip-timeline .clip-ruler {height:25px;}
+.clip-timeline .sb-phase {border:0;border-radius:0;margin:0;overflow:visible;}
+.clip-timeline .sb-phase-head {display:none;}
+.clip-timeline .clip-row {height:28px;}
+.clip-timeline .clip-ego-row {height:25px;}
+.clip-timeline .clip-track-label {padding:4px 10px;gap:0;}
+.clip-timeline .clip-track-label>span {display:none;}
+.clip-timeline .clip-track-label strong {font-size:10px;}
+.clip-timeline .clip-ego-strip {inset:4px 2px 4px 0;padding:0 8px;font-size:10px;border:0;}
+.scenario-workbench .clip-timeline .behavior-clip {top:4px;height:20px;padding:1px 5px;gap:0;flex-direction:row;align-items:center;border-radius:3px;}
+.clip-timeline .behavior-clip strong,.clip-timeline .behavior-clip .clip-compact {font-size:10px;line-height:15px;gap:6px;}
+.clip-timeline .behavior-clip .sb-tg {display:none;}
+.clip-timeline .sb-arrows {display:none;}
+.clip-timeline .clip-content {padding-bottom:3px;}
+.clip-timeline .sb-legend {display:none;}
+.clip-timeline .sb-stop-note {font-size:10px;padding:6px 14px;}
+.event-graph {display:flex;align-items:flex-start;gap:24px;min-width:0;padding:18px 20px;background:#fff;border-top:1px solid #e1e7ef;overflow:auto;scrollbar-width:thin;}
+.logic-init,.logic-end {position:relative;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;width:115px;text-align:center;font-size:11px;margin-top:28px;}
+.logic-init::after,.logic-phase::after {content:'';position:absolute;height:1px;background:#bfcee5;top:44px;left:100%;width:25px;}
+.logic-init::after {top:16px;}
+.logic-node {display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;border:1px solid #afc3e7;color:#2563eb;background:#f8faff;}
+.logic-init small,.logic-end small {font-size:10px;color:#627287;line-height:1.5;}
+.logic-phase {position:relative;border:1px solid #d8dfe9;background:#f7f8fa;border-radius:7px;flex:none;min-width:270px;max-width:100%;padding:12px;}
+.logic-phase-title {display:flex;flex-direction:column;gap:5px;padding-bottom:10px;border-bottom:1px solid #e1e6ed;}
+.logic-phase-title strong {font-size:12px;color:#30435b;}
+.logic-phase-title>span {font-size:10px;color:#627287;}
+.logic-actors {display:flex;align-items:flex-start;gap:18px;}
+.logic-actor {width:240px;min-width:0;flex:none;}
+.scenario-workbench .logic-actor-name {background:none;border:0;border-radius:0;text-align:left;color:#36536f;padding:10px 0 8px;font-size:11px;font-weight:600;}
+.logic-actor-name small {font-size:10px;color:#627287;margin-left:8px;font-weight:400;}
+.logic-event-list {padding-left:18px;position:relative;display:flex;flex-direction:column;gap:10px;}
+.logic-event-list::before {content:'';position:absolute;width:1px;top:15px;bottom:18px;left:5px;background:#c4d1e5;}
+.scenario-workbench .logic-event {position:relative;display:flex;flex-direction:column;gap:5px;width:100%;text-align:left;background:white;border:1px solid #dce2ec;border-radius:6px;padding:9px 10px;color:#253b54;}
+.logic-event::before {content:'';position:absolute;left:-18px;top:17px;width:7px;height:7px;background:#fff;border:1px solid #b5c5de;border-radius:50%;}
+.logic-event::after {content:'';position:absolute;left:-10px;top:21px;width:9px;height:1px;background:#c4d1e5;}
+.scenario-workbench .logic-event[aria-pressed=true] {border-color:#89a9e7;background:#f1f5ff;}
+.logic-event[aria-pressed=true]::before {background:#2563eb;border-color:#2563eb;}
+.logic-event .logic-trigger {font-size:10px;line-height:1.5;color:#627287;white-space:normal;}
+.logic-event strong {font-size:12px;font-weight:600;line-height:1.5;}
+.logic-action-summary,.logic-event small {font-size:10px;line-height:1.5;color:#627287;}
+.logic-event small {color:#4b6994;}
+.logic-end details {margin-top:4px;text-align:left;}
+.logic-end summary {cursor:pointer;color:#345d9b;font-size:11px;}
+.logic-end .sb-end {margin:8px 0!important;width:230px!important;max-width:100%;color:#526780;background:#f8fafc;border-color:#d5dfed;}
+.logic-end .sb-end-add {margin:8px 0!important;color:#526780;font-size:11px;}
+.logic-empty {font-size:11px;color:#627287;padding:12px;}
+@media(max-width:1100px){.clip-timeline{max-height:none;overflow:visible}.event-graph{gap:18px;padding:14px}.logic-init{width:85px}.logic-phase::after{width:19px}.logic-init::after{width:19px}}
+.clip-timeline .clip-rows {min-height:0;}
+.scenario-workbench .logic-add-event {align-self:flex-start;border:1px dashed #c6d1e1;border-radius:5px;background:transparent;color:#526b8d;font-size:11px;padding:5px 8px;}
+.scenario-workbench .logic-add-event:disabled {opacity:.45;cursor:not-allowed;}

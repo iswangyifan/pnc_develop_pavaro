@@ -1163,6 +1163,7 @@ export interface VirtualScenePreviewProps {
   onTime: (value: number) => void;
   onTogglePlay: () => void;
   onReset: () => void;
+  onActionAdd?: (objectId: number) => void;
   onActionDuration?: (objectId: number, actionIndex: number, durationSec: number) => void;
   onObjectMove?: (objectId: number, xM: number, yM: number) => void;
   onActionReorder?: (objectId: number, fromIndex: number, toIndex: number) => void;
@@ -2457,6 +2458,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
           onTime: (value) => { setPlaying(false); setSimTimeSec(value); },
           onTogglePlay: togglePlay,
           onReset: () => { setPlaying(false); setSimTimeSec(0); },
+          onActionAdd: (id) => { const index=scene?.objects.findIndex(o=>o.id===id) ?? -1; if(index>=0)addAction(index); },
           onActionDuration: changeActionDuration,
           onObjectMove: moveObjectSpawn,
           onActionReorder: reorderAction,

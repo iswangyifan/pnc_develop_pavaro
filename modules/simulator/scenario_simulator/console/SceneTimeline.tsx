@@ -1,6 +1,6 @@
-import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
+import {useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
 import type {VirtualScenePreviewProps} from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
-import {buildStoryboard, stopDefaults, type StoryboardClip} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import {buildStoryboard, objectActions, stopDefaults, type StoryboardClip} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import './timeline.css';
 
 const colors=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
@@ -18,15 +18,13 @@ function Icon({type}:{type:'play'|'pause'|'reset'|'plus'|'minus'|'previous'|'nex
   return <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[type]}/></svg>;
 }
 type ClipDrag={kind:'move'|'resize';objectId:number;index:number;pointerId:number;startX:number;origDuration:number;duration:number;insert:number;moved:boolean};
-export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void}){
+export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void}){
   const viewport=useRef<HTMLDivElement>(null);
-  const rowsBox=useRef<HTMLDivElement>(null);
   const dragPointer=useRef<number|null>(null);
   const [width,setWidth]=useState(600),[zoom,setZoom]=useState(1),[expanded,setExpanded]=useState(false);
   const [selection,setSelection]=useState<{id:number;index:number}|null>(null);
   const [dragging,setDragging]=useState(false);
   const [drag,setDrag]=useState<ClipDrag|null>(null);
-  const [arrows,setArrows]=useState<{d:string;label:string;x:number;y:number}[]>([]);
   const dragRef=useRef<ClipDrag|null>(null);dragRef.current=drag;
   const suppressClick=useRef(false);
   const editable=!!onActionDuration&&!!onActionReorder&&!editLocked;
@@ -47,6 +45,7 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
   const ticks=Array.from({length:Math.min(2000,Math.floor(duration/step)+1)},(_,i)=>i*step);
   useEffect(()=>{const node=viewport.current;if(!node)return;const observer=new ResizeObserver(()=>setWidth(w=>w===node.clientWidth?w:node.clientWidth));observer.observe(node);setWidth(node.clientWidth);return()=>observer.disconnect();},[]);
   useEffect(()=>{setSelection(null);setZoom(1);if(viewport.current)viewport.current.scrollLeft=0;},[scene?.id]);
+  useEffect(()=>{if(selectedId!=null&&activeActionIndex!=null)setSelection({id:selectedId,index:activeActionIndex});},[selectedId,activeActionIndex]);
   useEffect(()=>{if(!playing||!viewport.current||dragging)return;const node=viewport.current;if(trackWidth<=node.clientWidth-labelWidth-8)return;const x=end*scale;if(x<node.scrollLeft||x>node.scrollLeft+node.clientWidth-labelWidth-24)node.scrollLeft=Math.max(0,x-40);},[playing,end,scale,dragging,trackWidth]);
   useEffect(()=>{
     if(!dragging)return;
@@ -102,46 +101,36 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
     window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
     return()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);};
   },[drag?.pointerId,drag?.kind,scale,rows,onActionDuration,onActionReorder,onSelect,onActionSelect,playing,onTogglePlay]);
-  // 依赖箭头：测量段块位置后画 SVG 连线
-  useLayoutEffect(()=>{
-    const box=rowsBox.current;if(!box||!story){setArrows([]);return;}
-    const base=box.getBoundingClientRect();
-    const pos=(obj:number,seg:number,kind:string,at:number)=>{
-      if(obj===0){const lane=box.querySelector('[data-row="ego"]') as HTMLElement|null;if(!lane)return null;const r=lane.getBoundingClientRect();return{x:r.left-base.left+at*scale,y:r.top-base.top+r.height/2};}
-      const row=story.rows.find(r=>r.objectId===obj);if(!row)return null;
-      let t=at;
-      if(kind==='spawn')t=row.spawnT??at;
-      else if(kind==='segment_done'){const c=row.clips.find(c=>c.kind==='run'&&c.index===seg);t=c?c.end:at;}
-      else if(kind==='line_done'){const runs=row.clips.filter(c=>c.kind==='run');t=runs.length?runs[runs.length-1].end:at;}
-      const lane=box.querySelector(`[data-row="${obj}"]`) as HTMLElement|null;
-      if(!lane)return null;
-      const r=lane.getBoundingClientRect();
-      return{x:r.left-base.left+t*scale,y:r.top-base.top+r.height/2};
-    };
-    const out:{d:string;label:string;x:number;y:number}[]=[];
-    for(const dep of story.deps){
-      const a=pos(dep.fromObject,dep.fromSeg,dep.fromKind,dep.at);
-      const toEl=box.querySelector(`[data-clip="${dep.toObject}:${dep.toSeg}"]`) as HTMLElement|null;
-      if(!a||!toEl)continue;
-      const b=toEl.getBoundingClientRect();
-      const bx=b.left-base.left,by=b.top-base.top+b.height/2;
-      out.push({d:`M ${a.x} ${a.y} C ${a.x+16} ${a.y}, ${bx-16} ${by}, ${bx-2} ${by}`,label:dep.label,x:(a.x+bx)/2,y:(a.y+by)/2-6});
-    }
-    setArrows(out);
-  },[story,scale,width,expanded]);
   function seek(event:PointerEvent<HTMLElement>){const node=viewport.current;if(!node)return;const x=event.clientX-node.getBoundingClientRect().left+node.scrollLeft-labelWidth;onTime(Math.max(0,Math.min(duration,x/scale)));}
   function startSeek(event:PointerEvent<HTMLElement>){if(event.button!==0)return;event.preventDefault();dragPointer.current=event.pointerId;event.currentTarget.setPointerCapture(event.pointerId);setDragging(true);seek(event);}
   function moveSeek(event:PointerEvent<HTMLElement>){if(dragPointer.current===event.pointerId)seek(event);}
   function stopSeek(event:PointerEvent<HTMLElement>){if(dragPointer.current===event.pointerId&&event.type!=='pointercancel')seek(event);dragPointer.current=null;if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);setDragging(false);}
   function changeZoom(next:number){const node=viewport.current;const current=zoom;setZoom(Math.max(1,Math.min(16,next)));if(node){const bounded=Math.max(1,Math.min(16,next));node.scrollLeft=node.scrollLeft*bounded/current;}}
   function stepTime(delta:number){if(playing)onTogglePlay();onTime(Math.max(0,Math.min(duration,end+delta)));}
+  function chooseEvent(id:number,index:number){
+    setSelection({id,index});onSelect(id);onActionSelect(id,index);
+    const clip=rows.find(r=>r.object.id===id)?.clips.find(c=>c.kind==='run'&&c.index===index);
+    if(clip)onTime(Math.min(duration,clip.start));
+  }
+  function dependency(id:number,index:number){
+    const object=scene?.objects.find(o=>o.id===id);if(!object)return '';
+    const trigger=objectActions(object)[index]?.trigger;
+    if(!trigger)return index===0?(object.circle_trigger?'等待目标级启动条件':'随场景启动'):'上一事件完成后';
+    if(trigger.condition==='TIME')return trigger.has_at_sec?'仿真时刻 '+seconds(trigger.at_sec):'上段完成并武装后 +'+seconds(trigger.delay_sec);
+    if(trigger.condition==='AFTER'){
+      const source=trigger.after_object_id||id;
+      const event=trigger.after_kind==='segment_done'?'事件 '+(trigger.after_segment+1)+' 完成':trigger.after_kind==='line_done'?'动作线完成':trigger.after_kind==='spawn'?'生成':trigger.after_kind;
+      return '目标 #'+source+' · '+event+' 后 +'+seconds(trigger.after_delay_sec);
+    }
+    return '等待空间圆条件 · 半径 '+trigger.radius_m+' m';
+  }
   const runCount=rows.reduce((sum,row)=>sum+row.clips.filter(c=>c.kind==='run').length,0);
   return <section className={`clip-timeline ${expanded?'expanded':''}`} style={{'--track-label-width':`${labelWidth}px`} as CSSProperties} aria-label="行为故事板">
     <div className="clip-toolbar">
-      <strong>行为故事板</strong>
+      <strong>事件与时间</strong>
       <div className="clip-transport"><button aria-label="复位预览" title="回到起点" onClick={onReset}><Icon type="reset"/></button><button aria-label="后退 0.1 秒" disabled={end<=0} onClick={()=>stepTime(-.1)}><Icon type="previous"/></button><button className="clip-play" aria-label={playing?'暂停预览':'播放预览'} aria-keyshortcuts="Space" title="播放/暂停（空格）" onClick={onTogglePlay}><Icon type={playing?'pause':'play'}/></button><button aria-label="前进 0.1 秒" disabled={end>=duration} onClick={()=>stepTime(.1)}><Icon type="next"/></button><output aria-label="当前预览时间">{end.toFixed(2)} <span>/ {duration.toFixed(2)} s</span></output></div>
       <div className="clip-zoom"><button aria-label="缩小时间轴" disabled={zoom<=1} onClick={()=>changeZoom(zoom/1.5)}><Icon type="minus"/></button><span>{Math.round(zoom*100)}%</span><button aria-label="放大时间轴" disabled={zoom>=16} onClick={()=>changeZoom(zoom*1.5)}><Icon type="plus"/></button><button onClick={()=>{changeZoom(1);if(viewport.current)viewport.current.scrollLeft=0;}}>适应全程</button></div>
-      <button aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?'收起轨道':'展开轨道'}</button>
+      <button aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?'收起时间轨道':'展开时间轨道'}</button>
       <label className="clip-speed">预览车速 <input aria-label="预览自车速度" type="number" min="0" step=".5" value={egoSpeedMps} onChange={event=>{const value=Number(event.target.value);if(Number.isFinite(value))onSpeed(Math.max(0,value));}}/> m/s</label>
     </div>
     <div className="clip-viewport" ref={viewport}>
@@ -155,7 +144,7 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
             <span className="clip-playhead-cap" style={{left:end*scale}}/>
           </div>
         </div>
-        <div className="clip-rows" ref={rowsBox} style={{position:'relative'}}>
+        <div className="clip-rows" style={{position:'relative'}}>
           <div className="sb-phase" style={{marginLeft:labelWidth-132,width:trackWidth+132}}>
           <div className="sb-phase-head">
             <strong>场景动作</strong><em className="sb-tg t">场景启动时武装</em><span>按触发依赖执行 · 点击段块编辑</span>
@@ -186,7 +175,38 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
           </div>)}
           {!rows.length&&<p className="clip-empty">添加目标与动作后，故事板将在这里按触发因果展开。</p>}
           </div>
-          {story?.stop
+          <div className="clip-playhead" style={{left:labelWidth+end*scale}}/>
+        </div>
+      </div>
+    </div>
+
+    <div className="event-graph" aria-label="事件逻辑编排">
+      <div className="logic-init"><span className="logic-node"><Icon type="play"/></span><strong>场景初态</strong><small>目标属性与出生点</small></div>
+      <section className="logic-phase" aria-label="场景动作阶段">
+        <div className="logic-phase-title"><strong>场景动作</strong><span>单阶段 · 目标按各自条件启动</span></div>
+        <div className="logic-actors">
+          {(scene?.objects??[]).map((object,ri)=><div className="logic-actor" key={object.id} style={{'--track-color':colors[ri%colors.length]} as CSSProperties}>
+            <button className="logic-actor-name" onClick={()=>onSelect(object.id)}>目标 #{object.id}<small>{objectActions(object).length} 个事件</small></button>
+            <div className="logic-event-list">
+              {objectActions(object).map((action,index)=>{
+                const clip=rows.find(r=>r.object.id===object.id)?.clips.find(c=>c.kind==='run'&&c.index===index);
+                const chosen=selection?.id===object.id&&selection.index===index;
+                const state=!clip?'预计时刻待定':end<clip.start?'示意待触发':end>=clip.end?'示意已完成':'示意执行中';
+                return <button className="logic-event" key={index} data-event={object.id+':'+index} aria-pressed={chosen} onClick={()=>chooseEvent(object.id,index)} title={dependency(object.id,index)}>
+                  <span className="logic-trigger">{dependency(object.id,index)}</span>
+                  <strong>事件 {index+1} · {names[action.motion]??action.motion}</strong>
+                  <span className="logic-action-summary">{seconds(action.duration_sec)}{action.motion==='CUT_IN'||action.motion==='CUT_OUT'?' · 横向目标 '+action.target_y_m+' m':''}{action.frame==='WORLD'?' · 世界系':' · 自车相对'}</span>
+                  <small>{state}{clip?' · 预计 '+seconds(clip.start)+'–'+seconds(clip.end):' · 检查启动条件'}</small>
+                </button>;
+              })}
+              {onActionAdd&&<button className="logic-add-event" disabled={editLocked} onClick={()=>{const index=objectActions(object).length;onActionAdd(object.id);setSelection({id:object.id,index});onSelect(object.id);onActionSelect(object.id,index);}}>+ 添加事件</button>}
+              {!objectActions(object).length&&<p className="logic-empty">尚无事件，请在目标属性中添加动作。</p>}
+            </div>
+          </div>)}
+          {!scene?.objects.length&&<p className="logic-empty">先添加目标，再编辑它的行为事件。</p>}
+        </div>
+      </section>
+      <div className="logic-end"><span className="logic-node"><Icon type="reset"/></span><strong>预览结束条件</strong><small>真实任务仍按配置时长结束</small><details><summary>编辑条件</summary>          {story?.stop
             ? <div className="sb-end" style={{marginLeft:labelWidth,width:trackWidth}}>
                 <strong>预览停止条件：</strong>
                 <select aria-label="停止条件类型" value={scene?.stop?.kind ?? 'after'} onChange={e=>onStop?.(stopDefaults({...scene?.stop, kind: e.target.value as 'after'|'time'}))}>
@@ -203,13 +223,7 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
                 <button aria-label="移除停止条件" onClick={()=>onStop?.(undefined)}>×</button>
               </div>
             : <button className="sb-end-add" style={{marginLeft:labelWidth}} onClick={()=>onStop?.(stopDefaults({}))}>+ 预览停止条件</button>}
-          <svg className="sb-arrows" width={labelWidth+trackWidth+20} height={rowsBox.current?.offsetHeight??200} aria-hidden="true">
-            <defs><marker id="sb-ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="#2563eb"/></marker></defs>
-            {arrows.map((a,i)=><g key={i}><path d={a.d} fill="none" stroke="#2563eb" strokeWidth="1.3" markerEnd="url(#sb-ah)"/><text x={a.x} y={a.y} fontSize="9" fill="#1d4ed8">{a.label}</text></g>)}
-          </svg>
-          <div className="clip-playhead" style={{left:labelWidth+end*scale}}/>
-        </div>
-      </div>
+</details></div>
     </div>
     <p className="sb-stop-note">停止条件仅用于编排预览；真实任务仍按「用例配置 → 仿真时长」结束。</p>
     <div className="sb-legend">
