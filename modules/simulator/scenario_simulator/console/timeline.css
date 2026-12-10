@@ -167,3 +167,68 @@
 .clip-timeline .clip-rows {min-height:0;}
 .scenario-workbench .logic-add-event {align-self:flex-start;border:1px dashed #c6d1e1;border-radius:5px;background:transparent;color:#526b8d;font-size:11px;padding:5px 8px;}
 .scenario-workbench .logic-add-event:disabled {opacity:.45;cursor:not-allowed;}
+
+/* Reference-inspired proportions; own SG palette, typography and supported semantics. */
+.clip-timeline {display:flex;flex-direction:column;height:470px;max-height:68%;min-height:260px;overflow:hidden;border-top:1px solid #c9d4e2;background:#fff;scrollbar-gutter:auto;}
+.logic-size-handle {flex:none;height:7px;cursor:ns-resize;touch-action:none;position:relative;background:#f7f9fc;border-bottom:1px solid #e2e7ee;}
+.logic-size-handle::after {content:'';position:absolute;left:calc(50% - 20px);top:2px;width:40px;height:2px;background:#b8c5d7;border-radius:2px;}
+.logic-size-handle:hover,.logic-size-handle:focus-visible {background:#eaf1fd;outline:0;}
+.clip-toolbar {flex:none;gap:8px;padding:7px 12px;min-height:46px;background:white;}
+.clip-toolbar>strong {font-size:12px;color:#39506c;letter-spacing:.1px;margin-right:8px;}
+.clip-toolbar output {font-size:12px;min-width:105px;}
+.clip-toolbar output span {font-size:10px;}
+.scenario-workbench .clip-toolbar button {font-size:11px;min-height:27px;min-width:27px;padding:4px 6px;}
+.clip-toolbar .clip-speed {font-size:10px;gap:4px;}
+.clip-speed input {width:48px;padding:4px;}
+.clip-timeline .clip-viewport {flex:none;max-height:94px;border-bottom:1px solid #dce4ee;background:#fafbfd;}
+.clip-timeline.expanded .clip-viewport {max-height:180px;}
+.clip-timeline .clip-ruler {height:22px;background:#f8fafc;}
+.clip-timeline .clip-row {height:24px;}
+.clip-timeline .clip-ego-row {height:23px;}
+.clip-timeline .clip-track-label {background:#f8fafc;padding:3px 9px;}
+.clip-timeline .clip-ruler-label {font-size:10px;}
+.scenario-workbench .clip-timeline .behavior-clip {top:4px;height:16px;border:0;border-radius:3px;padding:0 5px;background:#e8edf4;color:#526880;}
+.scenario-workbench .clip-timeline .behavior-clip.active-clip {background:#dbe7fb;color:#2858a5;}
+.scenario-workbench .clip-timeline .behavior-clip.selected-clip {outline:1px solid #4e7bd3;outline-offset:0;background:#e5edff;color:#2455b3;}
+.clip-timeline .clip-ego-strip {inset:4px 2px 3px 0;background:#eef2f7;}
+.event-graph {flex:1;min-height:0;gap:26px;padding:24px 22px 18px;overflow:auto;border-top:0;scrollbar-gutter:stable;align-items:flex-start;}
+.logic-init,.logic-end {width:102px;margin-top:24px;gap:7px;}
+.logic-node {width:30px;height:30px;background:white;border-color:#9fb8df;color:#3269bf;}
+.logic-init strong,.logic-end strong {font-size:11px;font-weight:600;color:#48607b;}
+.logic-init small,.logic-end small {font-size:10px;color:#738196;}
+.logic-phase {border:0;border-radius:0;background:none;padding:0;min-width:0;max-width:none;}
+.logic-phase-title {display:none;}
+.logic-phase::after {top:39px;width:27px;}
+.logic-init::after {top:15px;width:27px;}
+.logic-actors {gap:20px;align-items:flex-start;}
+.logic-actor {width:278px;padding:12px 12px 10px;border:1px solid #dce2ea;border-radius:10px;background:#f5f7fa;}
+.scenario-workbench .logic-actor-name {width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 3px 10px;color:#324c6b;font-size:12px;}
+.logic-actor-name small {font-size:10px;margin:0;}
+.logic-start-summary {display:flex;align-items:center;gap:6px;color:#667c99;font-size:10px;background:#fff;border:1px solid #e0e6ef;border-radius:5px;padding:5px 7px;margin-bottom:14px;}
+.logic-start-summary svg {width:12px;height:12px;color:#5e82bd;}
+.logic-event-list {padding-left:21px;gap:12px;}
+.logic-event-list::before {left:6px;top:18px;bottom:37px;background:#b7cbe6;}
+.scenario-workbench .logic-event {gap:4px;border-color:#dfe5ee;border-radius:7px;padding:9px 11px;background:#fff;box-shadow:0 1px 2px #21395504;}
+.scenario-workbench .logic-event:hover {background:#f9fbff;border-color:#b2c5e5;}
+.scenario-workbench .logic-event[aria-pressed=true] {border-color:#8faee7;background:#eaf1ff;}
+.logic-event::before {left:-21px;top:16px;width:13px;height:13px;border:1px solid #abc0e1;box-shadow:0 0 0 3px #f5f7fa;}
+.logic-event::after {left:-7px;top:23px;width:6px;}
+.logic-event[aria-pressed=true]::before {background:#d9e6ff;border:1px solid #4c79cb;}
+.logic-event strong {display:flex;align-items:flex-start;gap:8px;justify-content:space-between;line-height:1.5;font-size:12px;color:#304967;font-weight:600;overflow-wrap:anywhere;}
+.logic-event[aria-pressed=true] strong {color:#235ab7;}
+.logic-event-number {flex:none;color:#8a9bb3;font-size:10px;font-weight:400;line-height:18px;}
+.logic-event .logic-trigger {font-size:10px;color:#6a7f9b;line-height:1.5;}
+.logic-event small {font-size:10px;color:#7a8ba3;}
+.logic-action-summary {font-size:11px;color:#59718f;}
+.scenario-workbench .logic-add-event {font-size:10px;padding:4px 7px;color:#7890ac;border-color:#d7e0ec;border-radius:5px;}
+.clip-timeline .sb-stop-note {flex:none;font-size:10px;background:#f8fafc;color:#738196;padding:5px 12px;border-top:1px solid #e2e8f0;}
+.clip-timeline .clip-footer {flex:none;padding:5px 12px;font-size:10px;color:#667e9a;background:#fff;}
+@media(max-width:1100px){.clip-timeline{height:470px;max-height:none;min-height:260px;overflow:hidden}.logic-actor{width:260px}.event-graph{padding:18px 14px}.logic-init{width:80px}.clip-zoom{margin-left:0}}
+/* Execution state/time remain in the time overview and footer, not repeated per node. */
+.logic-event small {display:none;}
+.scenario-workbench .logic-event {gap:3px;padding:8px 10px;}
+.logic-event strong {line-height:18px;}
+.logic-event .logic-trigger {line-height:14px;}
+.logic-action-summary {line-height:15px;}
+.clip-timeline {height:530px;}
+@media(max-width:1100px){.clip-timeline{height:500px;}}

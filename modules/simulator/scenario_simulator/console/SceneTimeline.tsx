@@ -21,6 +21,8 @@ type ClipDrag={kind:'move'|'resize';objectId:number;index:number;pointerId:numbe
 export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd,onDeriveControl}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void}){
   const viewport=useRef<HTMLDivElement>(null);
   const dragPointer=useRef<number|null>(null);
+  const resizePanel=useRef<{pointer:number;y:number;height:number}|null>(null);
+  const [panelHeight,setPanelHeight]=useState<number>();
   const [width,setWidth]=useState(600),[zoom,setZoom]=useState(1),[expanded,setExpanded]=useState(false);
   const [selection,setSelection]=useState<{id:number;index:number}|null>(null);
   const [dragging,setDragging]=useState(false);
@@ -125,9 +127,14 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
     return '等待空间圆条件 · 半径 '+trigger.radius_m+' m';
   }
   const runCount=rows.reduce((sum,row)=>sum+row.clips.filter(c=>c.kind==='run').length,0);
-  return <section className={`clip-timeline ${expanded?'expanded':''}`} style={{'--track-label-width':`${labelWidth}px`} as CSSProperties} aria-label="行为故事板">
+  return <section className={`clip-timeline ${expanded?'expanded':''}`} style={{'--track-label-width':`${labelWidth}px`,...(panelHeight?{height:panelHeight}: {})} as CSSProperties} aria-label="行为故事板">
+    <div className="logic-size-handle" role="separator" aria-label="调整事件编排区高度" aria-orientation="horizontal" tabIndex={0}
+      onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();setPanelHeight(h=>Math.max(260,Math.min(900,(h??470)+(e.key==='ArrowUp'?30:-30))));}}}
+      onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);resizePanel.current={pointer:e.pointerId,y:e.clientY,height:e.currentTarget.parentElement!.getBoundingClientRect().height};}}
+      onPointerMove={e=>{const d=resizePanel.current;if(d?.pointer===e.pointerId)setPanelHeight(Math.max(260,Math.min(900,d.height+d.y-e.clientY)));}}
+      onPointerUp={()=>{resizePanel.current=null;}} onPointerCancel={()=>{resizePanel.current=null;}}/>
     <div className="clip-toolbar">
-      <strong>事件与时间</strong>
+      <strong>行为逻辑</strong>
       {onDeriveControl&&<button disabled={editLocked} onClick={onDeriveControl}>派生邻道保持对照</button>}
       <div className="clip-transport"><button aria-label="复位预览" title="回到起点" onClick={onReset}><Icon type="reset"/></button><button aria-label="后退 0.1 秒" disabled={end<=0} onClick={()=>stepTime(-.1)}><Icon type="previous"/></button><button className="clip-play" aria-label={playing?'暂停预览':'播放预览'} aria-keyshortcuts="Space" title="播放/暂停（空格）" onClick={onTogglePlay}><Icon type={playing?'pause':'play'}/></button><button aria-label="前进 0.1 秒" disabled={end>=duration} onClick={()=>stepTime(.1)}><Icon type="next"/></button><output aria-label="当前预览时间">{end.toFixed(2)} <span>/ {duration.toFixed(2)} s</span></output></div>
       <div className="clip-zoom"><button aria-label="缩小时间轴" disabled={zoom<=1} onClick={()=>changeZoom(zoom/1.5)}><Icon type="minus"/></button><span>{Math.round(zoom*100)}%</span><button aria-label="放大时间轴" disabled={zoom>=16} onClick={()=>changeZoom(zoom*1.5)}><Icon type="plus"/></button><button onClick={()=>{changeZoom(1);if(viewport.current)viewport.current.scrollLeft=0;}}>适应全程</button></div>
@@ -187,16 +194,17 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
         <div className="logic-phase-title"><strong>场景动作</strong><span>单阶段 · 目标按各自条件启动</span></div>
         <div className="logic-actors">
           {(scene?.objects??[]).map((object,ri)=><div className="logic-actor" key={object.id} style={{'--track-color':colors[ri%colors.length]} as CSSProperties}>
-            <button className="logic-actor-name" onClick={()=>onSelect(object.id)}>目标 #{object.id}<small>{objectActions(object).length} 个事件</small></button>
+            <button className="logic-actor-name" onClick={()=>onSelect(object.id)}><span>目标 #{object.id} · 动作线</span><small>{objectActions(object).length} 个事件</small></button>
+            <div className="logic-start-summary"><Icon type="reset"/><span>{object.circle_trigger?'启动：等待目标级条件':'启动：随场景开始'}</span></div>
             <div className="logic-event-list">
               {objectActions(object).map((action,index)=>{
                 const clip=rows.find(r=>r.object.id===object.id)?.clips.find(c=>c.kind==='run'&&c.index===index);
                 const chosen=selection?.id===object.id&&selection.index===index;
                 const state=!clip?'预计时刻待定':end<clip.start?'示意待触发':end>=clip.end?'示意已完成':'示意执行中';
                 return <button className="logic-event" key={index} data-event={object.id+':'+index} aria-pressed={chosen} onClick={()=>chooseEvent(object.id,index)} title={dependency(object.id,index)}>
-                  <span className="logic-trigger">{dependency(object.id,index)}</span>
-                  <strong>事件 {index+1} · {action.name||names[action.motion]||action.motion}</strong>
+                  <strong>{action.name||names[action.motion]||action.motion}<span className="logic-event-number">{String(index+1).padStart(2,'0')}</span></strong>
                   <span className="logic-action-summary">{seconds(action.duration_sec)}{action.motion==='CUT_IN'||action.motion==='CUT_OUT'?' · 横向目标 '+action.target_y_m+' m':''}{action.frame==='WORLD'?' · 世界系':' · 自车相对'}</span>
+                  <span className="logic-trigger">{dependency(object.id,index)}</span>
                   <small>{state}{clip?' · 预计 '+seconds(clip.start)+'–'+seconds(clip.end):' · 检查启动条件'}</small>
                 </button>;
               })}
