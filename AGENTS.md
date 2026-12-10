@@ -185,3 +185,11 @@ output/acu-linux-x86_64/debug/pnc/   # acu-linux-x86_64=平台, debug=构建类�
   - ①残留发布者：`pgrep -x pavaro`（**别用 `pgrep -f pavaro`**，会把自己的命令行也算进去）看有无残留进程，`pkill -9 pavaro`；FastDDS 共享内存残留由 `clean_stale_shm` 清 `/dev/shm/fastrtps_*`、`/dev/shm/pavaro_inter*`。
   - ②bag 与 live 模块**双发布**：某 topic 同时被①bag 回放录制值 + ②启用的 live 模块实时产出，且该 topic **没登记进 `filter_topics`** → rviz 在两份数据间跳变 → 闪烁。排查=`bag内容 ∩ live发布 ∩ 未过滤` 求交集：`strings <ebag> | grep -oE '/(pnc|debug_tool)[\w/]*' | sort -u` 得 bag topic；`grep -rhoE '"/(pnc|debug_tool)[\w/]*"' modules/simulator/debug_tool` 得 live 发布 topic；两者交集里凡不在 `filter_topics` 的即嫌疑。修法=把这些 topic 补进 `simulator_play_ebag.config` 的 `filter_topics`（源 `modules/configs/...` + output 副本都改；改 output 立即生效、改源保证重编不回退）。已知易漏：`/pnc/debug_marker`、`/pnc/control/predicted_trajectory_topic`。注意 `-b` 单跑不会重新注释 DAG，上次 `-p/-c` 启用的模块仍在 live 发布。
 - **RVIZ 弹出即退 = pavaro 崩溃**：看 `output/.../pnc/log/pnc_*.log_ERROR` 搜 `receive signal:`（11=SIGSEGV）。注意异常退出后 `ebag_name` 会被还原成旧值，不代表 `-b` 没生效。`ulimit -c` 默认 0 无 core，需定位先 `ulimit -c unlimited`。
+
+## Git 归档约定（2026-12-10 起）
+
+- 归档远程：`github` = git@github.com:iswangyifan/pnc_develop_pavaro.git（SSH 已认证）。公司 GitLab `origin` 不自动推。
+- **每轮开发完成并验证后（单测/预览测试/端到端按改动面跑），立即 commit + push 到 github 当前工作分支**，不等里程碑。提交信息描述实际变化与验证结果，不加 AI 署名。
+- 工作分支：`feature/trigger-p2b`（自归档点 `archive/trigger-p2a-20261209` = 631f3c45 起）。里程碑打 tag（如 `archive-p2a-20261209`）并推 tag。
+- 暂存只加本轮改动路径，不 `git add -A`；排除 build/、dependency/、thirdparty/、outputs 下 runtime/_software/二进制、>100MB telemetry（inputs/planning.jsonl）、*.so。backups/ 源码备份与 truth.jsonl 留证随轮提交。
+- 回溯：`git diff github/<branch> -- <路径>` 看改动；`git checkout github/<branch> -- <路径>` 单文件回滚。
