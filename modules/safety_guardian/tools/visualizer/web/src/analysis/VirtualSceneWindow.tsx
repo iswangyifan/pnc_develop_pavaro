@@ -1950,8 +1950,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
   };
 
   return (
-    <div className="virtual-scene-page" aria-busy={workspace && !libraryLoaded}
-      ref={element => { if (element) element.inert = workspace && !libraryLoaded; }}>
+    <div className="virtual-scene-page" aria-busy={workspace && !libraryLoaded}>
       <header className="virtual-scene-header">
         <div>
           <h1>{workspace ? "场景编排" : "虚拟场景库"}</h1>
@@ -1981,6 +1980,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
           </button>
           <button
             type="button"
+            disabled={workspace && !libraryLoaded}
             onClick={() => {
               setSaveError(duplicateIdMessage);
               void fetchVirtualSceneLibraryPath().then((path) => {
@@ -2273,6 +2273,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
         </div>
       )}
       <div
+        ref={element => { if (element) element.inert = workspace && !libraryLoaded; }}
         className={
           sceneTextOpen
             ? "virtual-scene-layout"
@@ -2706,7 +2707,8 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
           {sceneTextOpen && <textarea readOnly value={scenePbTxt} />}
         </section>
       </div>
-      <section className="virtual-scene-objects">
+      <section className="virtual-scene-objects"
+        ref={element => { if (element) element.inert = workspace && !libraryLoaded; }}>
         <div className="virtual-scene-add-column">
           <button
             type="button"
