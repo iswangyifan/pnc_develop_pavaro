@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
 import type {VirtualScenePreviewProps} from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
-import {buildStoryboard, objectActions, stopDefaults, type StoryboardClip} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import {buildStoryboard, objectActions, stopDefaults, type VirtualSceneActionConfig, type StoryboardClip} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import './timeline.css';
 
 const colors=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
@@ -17,12 +17,27 @@ function Icon({type}:{type:'play'|'pause'|'reset'|'plus'|'minus'|'previous'|'nex
   const paths={play:'M8 5l11 7-11 7z',pause:'M8 5v14M16 5v14',reset:'M4 10a8 8 0 1 1 1 8M4 4v6h6',plus:'M5 12h14M12 5v14',minus:'M5 12h14',previous:'M6 5v14M18 5l-9 7 9 7',next:'M18 5v14M6 5l9 7-9 7'};
   return <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[type]}/></svg>;
 }
+function ActionGlyph({motion}:{motion:string}){
+  const lane=motion==='CUT_IN'||motion==='CUT_OUT';
+  const speed=['CRUISE','CONSTANT_VELOCITY','ACCELERATE','BRAKE','DECELERATE','REAR_APPROACH'].includes(motion);
+  return <svg className="event-action-glyph" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {lane?<><path d="M4 3v18M20 3v18" strokeDasharray="2 3" opacity=".6"/><path d="M8 20v-4c0-4 8-4 8-8V4M12 7l4-4 4 4"/></>:speed?<><path d="M3.5 18a9 9 0 1 1 17 0M6 15l-1-.5M8 7l1 1M16 7l-1 1M18 15l1-.5"/><path d={motion==='BRAKE'||motion==='DECELERATE'?'M12 15l-5-3':'M12 15l5-5'}/><circle cx="12" cy="15" r="1.4" fill="currentColor" stroke="none"/></>:motion==='STATIC_WORLD'?<><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 9h6v6H9z" fill="currentColor" stroke="none"/></>:<><circle cx="5" cy="18" r="2"/><path d="M7 18h5a4 4 0 0 0 0-8h-1a3 3 0 0 1 0-6h7M15 1l3 3-3 3"/></>}
+  </svg>;
+}
+function actionCaption(a:VirtualSceneActionConfig){
+  const n=(v:number)=>Number(v.toFixed(2));
+  const speed=a.has_speed?(a.speed_mode==='ABSOLUTE'?n(a.absolute_mps)+' m/s':'自车 '+(a.delta_mps>=0?'+':'')+n(a.delta_mps)+' m/s'):'继承速度';
+  if(a.motion==='CUT_IN'||a.motion==='CUT_OUT')return 'y → '+n(a.target_y_m)+' m · '+seconds(a.duration_sec);
+  if(a.motion==='ACCELERATE')return (a.has_target_speed?n(a.target_speed_mps)+' m/s':'不限目标速度')+' · @'+n(a.accel_mps2)+' m/s²';
+  if(a.motion==='BRAKE'||a.motion==='DECELERATE')return (a.has_target_speed?n(a.target_speed_mps)+' m/s':'未设目标速度')+' · @−'+n(a.decelerate_mps2)+' m/s²';
+  if(a.motion==='STATIC_WORLD')return '世界系静止 · '+seconds(a.duration_sec);
+  if(a.motion==='MOVE_TO')return '('+n(a.target_x_m)+', '+n(a.target_y_m)+') m · '+seconds(a.duration_sec);
+  return speed+' · '+seconds(a.duration_sec);
+}
 type ClipDrag={kind:'move'|'resize';objectId:number;index:number;pointerId:number;startX:number;origDuration:number;duration:number;insert:number;moved:boolean};
 export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd,onDeriveControl}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void}){
   const viewport=useRef<HTMLDivElement>(null);
   const dragPointer=useRef<number|null>(null);
-  const resizePanel=useRef<{pointer:number;y:number;height:number}|null>(null);
-  const [panelHeight,setPanelHeight]=useState<number>();
   const [width,setWidth]=useState(600),[zoom,setZoom]=useState(1),[expanded,setExpanded]=useState(false);
   const [selection,setSelection]=useState<{id:number;index:number}|null>(null);
   const [dragging,setDragging]=useState(false);
@@ -127,14 +142,9 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
     return '等待空间圆条件 · 半径 '+trigger.radius_m+' m';
   }
   const runCount=rows.reduce((sum,row)=>sum+row.clips.filter(c=>c.kind==='run').length,0);
-  return <section className={`clip-timeline ${expanded?'expanded':''}`} style={{'--track-label-width':`${labelWidth}px`,...(panelHeight?{height:panelHeight}: {})} as CSSProperties} aria-label="行为故事板">
-    <div className="logic-size-handle" role="separator" aria-label="调整事件编排区高度" aria-orientation="horizontal" tabIndex={0}
-      onKeyDown={e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();setPanelHeight(h=>Math.max(260,Math.min(900,(h??470)+(e.key==='ArrowUp'?30:-30))));}}}
-      onPointerDown={e=>{if(e.button!==0)return;e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);resizePanel.current={pointer:e.pointerId,y:e.clientY,height:e.currentTarget.parentElement!.getBoundingClientRect().height};}}
-      onPointerMove={e=>{const d=resizePanel.current;if(d?.pointer===e.pointerId)setPanelHeight(Math.max(260,Math.min(900,d.height+d.y-e.clientY)));}}
-      onPointerUp={()=>{resizePanel.current=null;}} onPointerCancel={()=>{resizePanel.current=null;}}/>
+  return <section className={`clip-timeline ${expanded?'expanded':''}`} style={{'--track-label-width':`${labelWidth}px`} as CSSProperties} aria-label="行为故事板">
     <div className="clip-toolbar">
-      <strong>行为逻辑</strong>
+      <strong>事件与时间</strong>
       {onDeriveControl&&<button disabled={editLocked} onClick={onDeriveControl}>派生邻道保持对照</button>}
       <div className="clip-transport"><button aria-label="复位预览" title="回到起点" onClick={onReset}><Icon type="reset"/></button><button aria-label="后退 0.1 秒" disabled={end<=0} onClick={()=>stepTime(-.1)}><Icon type="previous"/></button><button className="clip-play" aria-label={playing?'暂停预览':'播放预览'} aria-keyshortcuts="Space" title="播放/暂停（空格）" onClick={onTogglePlay}><Icon type={playing?'pause':'play'}/></button><button aria-label="前进 0.1 秒" disabled={end>=duration} onClick={()=>stepTime(.1)}><Icon type="next"/></button><output aria-label="当前预览时间">{end.toFixed(2)} <span>/ {duration.toFixed(2)} s</span></output></div>
       <div className="clip-zoom"><button aria-label="缩小时间轴" disabled={zoom<=1} onClick={()=>changeZoom(zoom/1.5)}><Icon type="minus"/></button><span>{Math.round(zoom*100)}%</span><button aria-label="放大时间轴" disabled={zoom>=16} onClick={()=>changeZoom(zoom*1.5)}><Icon type="plus"/></button><button onClick={()=>{changeZoom(1);if(viewport.current)viewport.current.scrollLeft=0;}}>适应全程</button></div>
@@ -194,18 +204,18 @@ export function SceneTimeline({scene,timeSec,durationSec,egoSpeedMps,playing,onT
         <div className="logic-phase-title"><strong>场景动作</strong><span>单阶段 · 目标按各自条件启动</span></div>
         <div className="logic-actors">
           {(scene?.objects??[]).map((object,ri)=><div className="logic-actor" key={object.id} style={{'--track-color':colors[ri%colors.length]} as CSSProperties}>
-            <button className="logic-actor-name" onClick={()=>onSelect(object.id)}><span>目标 #{object.id} · 动作线</span><small>{objectActions(object).length} 个事件</small></button>
-            <div className="logic-start-summary"><Icon type="reset"/><span>{object.circle_trigger?'启动：等待目标级条件':'启动：随场景开始'}</span></div>
+            <button className="logic-actor-name" onClick={()=>onSelect(object.id)}>目标 #{object.id}<small>{objectActions(object).length} 个事件</small></button>
             <div className="logic-event-list">
               {objectActions(object).map((action,index)=>{
                 const clip=rows.find(r=>r.object.id===object.id)?.clips.find(c=>c.kind==='run'&&c.index===index);
                 const chosen=selection?.id===object.id&&selection.index===index;
                 const state=!clip?'预计时刻待定':end<clip.start?'示意待触发':end>=clip.end?'示意已完成':'示意执行中';
                 return <button className="logic-event" key={index} data-event={object.id+':'+index} aria-pressed={chosen} onClick={()=>chooseEvent(object.id,index)} title={dependency(object.id,index)}>
-                  <strong>{action.name||names[action.motion]||action.motion}<span className="logic-event-number">{String(index+1).padStart(2,'0')}</span></strong>
-                  <span className="logic-action-summary">{seconds(action.duration_sec)}{action.motion==='CUT_IN'||action.motion==='CUT_OUT'?' · 横向目标 '+action.target_y_m+' m':''}{action.frame==='WORLD'?' · 世界系':' · 自车相对'}</span>
+                  <span className="logic-event-clock" title={dependency(object.id,index)}><svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2"/></svg></span>
+                  <span className="logic-event-heading"><strong title={action.name||names[action.motion]||action.motion}>{action.name||names[action.motion]||action.motion}</strong><span className="logic-event-time" title="预计触发时刻，非实跑记录">{clip?'t≈'+Number(clip.start.toFixed(2))+'s':'t 待定'}</span></span>
+                  <span className="logic-action-summary" title={actionCaption(action)}><ActionGlyph motion={action.motion}/><span>{actionCaption(action)}</span></span>
                   <span className="logic-trigger">{dependency(object.id,index)}</span>
-                  <small>{state}{clip?' · 预计 '+seconds(clip.start)+'–'+seconds(clip.end):' · 检查启动条件'}</small>
+                  <small>{state}</small>
                 </button>;
               })}
               {onActionAdd&&<button className="logic-add-event" disabled={editLocked} onClick={()=>{const index=objectActions(object).length;onActionAdd(object.id);setSelection({id:object.id,index});onSelect(object.id);onActionSelect(object.id,index);}}>+ 添加事件</button>}

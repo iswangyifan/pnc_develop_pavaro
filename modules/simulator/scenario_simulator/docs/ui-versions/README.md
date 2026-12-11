@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-event-icons-20261211` | 恢复原分栏布局，仅精修事件动作图标、预计时刻与参数摘要 | [截图与验证范围](./event-icons-20261211/README.md) |
 | `pnc-console-logic-refinement-20261211` | 编排区精修、独立角色容器与可调高度 | [截图与验证](./logic-refinement-20261211/README.md) |
 | `pnc-console-record-discovery-20261211` | 运行记录突出来源号及ebag状态，历史队列折叠 | [截图与验证](./record-discovery-20261211/README.md) |
 | `pnc-console-event-evidence-20261211` | 事件名称持久化、名称依赖、对照派生与真实ebag留证 | [截图与验证](./event-evidence-20261211/README.md) |
