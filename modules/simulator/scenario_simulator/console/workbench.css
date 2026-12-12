@@ -193,3 +193,47 @@
   .workflow-nav b {display:none}
   .scenario-workbench .synthetic-runbar {padding:8px}
 }
+
+/* Scenario setup and time-indexed occupancy */
+.scenario-workbench .scene-heading {flex-wrap:wrap;gap:5px 12px;padding:6px 12px}
+.setup-tools label,.case-leader,.scenario-workbench .lead-toggle {display:flex;align-items:center;gap:7px}
+.setup-tools label {color:#526880}
+.setup-tools select,.scene-layers select {font:inherit;color:#20364e;background:white;border:1px solid #cedaea;border-radius:5px;padding:5px}
+.scenario-workbench .lead-toggle {font-weight:600;color:#00685f;background:#edf9f6;border:1px solid #b4ded6;border-radius:6px;padding:6px 10px}
+.scenario-workbench .lead-toggle:hover {background:#d5f2ec}
+.case-leader {margin:12px 0;color:#365568;flex-wrap:wrap}
+.scenario-workbench .lead-dialog {width:min(390px,92vw);border:0;border-radius:14px;padding:22px;color:#193250;box-shadow:0 20px 60px #0f23352b}
+.lead-dialog::backdrop {background:#10263d55}
+.lead-dialog h3 {font-size:17px;margin:0}
+.lead-dialog p {font-size:12px;color:#526880;line-height:1.7}
+.scenario-workbench .lead-dialog form label {display:grid;grid-template-columns:1fr 110px;align-items:center;margin:12px 0;font-size:13px}
+.scenario-workbench .lead-dialog input {width:100%;font:inherit;border-radius:6px;border:1px solid #cedaea;padding:8px}
+.lead-dialog footer {display:flex;gap:8px;justify-content:flex-end;border-top:1px solid #dee6ee;padding-top:14px}
+.scenario-workbench .lead-dialog button {padding:7px 12px;border-radius:6px;border:1px solid #cedaea;background:white;color:#263951}
+.scenario-workbench .lead-dialog button[type=submit] {background:#00766b;color:white;border-color:transparent}
+.scenario-workbench .lead-dialog button:first-child:nth-last-child(3) {margin-right:auto;color:#ac4137}
+.scene-stage .future-label,.scene-stage .gap-label {font:600 11px system-ui;fill:#ffda94;stroke:#263747;stroke-width:4px}
+.scene-stage .gap-label {fill:#acfff0}
+.scene-stage .scene-layers {align-items:center;bottom:25px;padding:4px 8px;gap:8px}
+.scene-stage .scene-layers button {font:inherit;color:#1556bc;background:#edf4ff;border:0;padding:5px 7px}
+.scene-stage .scene-layers select {padding:3px}
+.leader-track .clip-ego-strip {color:#02695c;background:#dff4ef}
+.leader-track strong {color:#007267}
+@container(max-width:640px){
+  .scene-stage .scene-tools {top:8px;right:8px;bottom:auto}
+  .scene-stage .scene-state {top:51px;left:8px;padding:4px 7px}
+  .scene-stage .scene-state strong,.scene-stage .scene-state span {display:inline;margin-right:5px;font-size:10px}
+  .setup-tools label {font-size:11px}
+  .scene-stage .scene-layers {left:6px;max-width:calc(100% - 12px)}
+}
+.scenario-workbench .workbench-scene.scene-large {position:fixed;inset:0;z-index:80;min-height:0}
+.scenario-workbench .scene-large .event-graph {display:none}
+.scenario-workbench .scene-large .scene-stage {min-height:0}
+.scene-stage .ego-trailer,.scene-stage .leader-vehicle,.scene-stage .scene-object {filter:drop-shadow(0 2px 2px #0c182955)}
+.scene-stage .scene-tools button {white-space:nowrap}
+@container(max-width:460px){
+  .scene-stage .scene-tools {left:6px;right:auto;max-width:calc(100% - 12px);gap:0}
+  .scenario-workbench .scene-tools button {padding:4px}
+  .scene-heading .setup-tools {gap:5px}
+  .setup-tools select {max-width:122px}
+}

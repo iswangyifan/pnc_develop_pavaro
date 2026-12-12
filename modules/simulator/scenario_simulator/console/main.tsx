@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VirtualSceneWindow } from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
 import { virtualSceneLibraryToPbTxt, parseVirtualSceneLibraryPbTxt, type VirtualSceneConfig, type VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
-import { CaseExecution, RunCenter, type Environment } from './CaseExecution';
+import type {SceneSetup} from './SceneSetup';
+import { CaseExecution, RunCenter } from './CaseExecution';
 import { useQueues } from './CaseQueue';
 import { HelpTour } from './HelpTour';
 import '../../../safety_guardian/tools/visualizer/web/src/styles.css';
@@ -27,7 +28,8 @@ function Editor() {
   const [showBatch, setShowBatch] = useState(false);
   const [showCase, setShowCase] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [environment, setEnvironment] = useState<Environment|null>(null);
+  const [setup, setSetup] = useState<SceneSetup|null>(null);
+  const environment=setup?.environment;
   const [imported, setImported] = useState<{token:number;text:string}>();
   const previousScene = useRef<VirtualSceneConfig | undefined>();
   const selectionRef = useRef<VirtualSceneLibraryConfig | undefined>();
@@ -140,10 +142,10 @@ function Editor() {
           </tr>)}</tbody></table></div>
       </details>}
     </section>
-    <div id="case-drawer" className="case-drawer"><CaseExecution onSavedIds={setReservedSceneIds} derivedScene={derivedScene} selection={selection} onEnvironment={setEnvironment} onClose={()=>setShowCase(false)} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/></div>
+    <div id="case-drawer" className="case-drawer"><CaseExecution onSavedIds={setReservedSceneIds} derivedScene={derivedScene} selection={selection} onEnvironment={setSetup} onClose={()=>setShowCase(false)} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/></div>
     <HelpTour open={helpOpen} onClose={()=>setHelpOpen(false)}/>
-    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} previewSpeed={showCase?environment?.ego_speed_mps:undefined} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
-      <WorkbenchScene {...props} caseEnvironment={showCase?environment:null} selectedId={selectedId} onSelect={id => {setSelectedId(id);setEditing(true);setRightHidden(false);}} />
+    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} previewSpeed={environment?.ego_speed_mps} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
+      <WorkbenchScene {...props} setup={setup} configuring={showCase} selectedId={selectedId} onSelect={id => {setSelectedId(id);setEditing(true);setRightHidden(false);}} />
     } />
   </div>;
 }

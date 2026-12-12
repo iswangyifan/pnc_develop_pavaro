@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { VirtualSceneConfig, VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import {RoadPicker, LeaderSetup, type SceneSetup} from './SceneSetup';
 import './case-execution.css';
 import './run-center.css';
 import { QueuePanel, QueueHistory, useQueues } from './CaseQueue';
@@ -186,7 +187,7 @@ export function RunCenter(){
   </main>;
 }
 
-export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedScene,onSavedIds}:{onSavedIds?:(ids:number[])=>void;derivedScene?:{from:number;to:number;token:number};selection?:{library:VirtualSceneLibraryConfig;scene?:VirtualSceneConfig;loaded:boolean};onEnvironment:(e:Environment|null)=>void;onLoad:(p:Package)=>void;onClose?:()=>void}) {
+export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedScene,onSavedIds}:{onSavedIds?:(ids:number[])=>void;derivedScene?:{from:number;to:number;token:number};selection?:{library:VirtualSceneLibraryConfig;scene?:VirtualSceneConfig;loaded:boolean};onEnvironment:(e:SceneSetup|null)=>void;onLoad:(p:Package)=>void;onClose?:()=>void}) {
   const [defaults,setDefaults]=useState<Environment|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [saved,setSaved]=useState<Package[]>([]),[busy,setBusy]=useState(false);
   const [savedLoaded,setSavedLoaded]=useState(false);
@@ -201,7 +202,7 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
   }).catch(error=>setError(error.message));void request('/api/case-packages').then(data=>{setSaved(data);setSavedLoaded(true);}).catch(error=>setError(error.message));},[]);
   const id=selection?.scene?.id;
   const draft=useMemo(()=>id!=null?(drafts[id]??saved.find(p=>p.id===id)??(defaults?{source_case_id:'',parameters_confirmed:false,notes:'',revision:0,environment:defaults}:null)):null,[id,drafts,saved,defaults]);
-  useEffect(()=>onEnvironment(draft?.environment??null),[draft?.environment,onEnvironment]);
+
   useEffect(()=>{if(defaults&&savedLoaded)onSavedIds?.([...new Set([...saved.map(p=>p.id),...Object.keys(drafts).map(Number)])]);},[saved,drafts,defaults,savedLoaded,onSavedIds]);
   const appliedClone=useRef<number>();
   useEffect(()=>{
@@ -213,6 +214,11 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
   },[derivedScene,defaults,saved,drafts]);
   const update=(patch:Partial<Draft>)=>{if(id==null||!draft)return;setDrafts(current=>{const next={...current,[id]:{...draft,...patch}};localStorage.setItem('pnc-complete-case-drafts',JSON.stringify(next));return next;});};
   const patch=(key:keyof Environment,value:number|string|boolean)=>{if(draft)update({environment:{...draft.environment,[key]:value}});};
+  const setup=useMemo<SceneSetup|null>(()=>draft&&savedLoaded?{
+    environment:draft.environment,
+    change:values=>update({environment:{...draft.environment,...values}})
+  }:null,[draft,id,savedLoaded]);
+  useLayoutEffect(()=>onEnvironment(setup),[setup,onEnvironment]);
   const payload=():Package=>{if(!selection?.scene||!draft)throw new Error('场景尚未加载');return {schema_version:1,id:selection.scene.id,name:selection.scene.name,source_case_id:draft.source_case_id,parameters_confirmed:draft.parameters_confirmed,notes:draft.notes,revision:draft.revision,environment:draft.environment,library_pbtxt:virtualSceneLibraryToPbTxt(selection.library)};};
   async function action(run:boolean){
     setBusy(true);setError('');
@@ -239,19 +245,19 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
   const number=(key:keyof Environment,label:string,options:{factor?:number;step?:number}={})=>{const factor=options.factor??1;return <label><span>{label}</span><input type="number" step={options.step??.5} value={draft?Number((Number(draft.environment[key])*factor).toFixed(4)):''} onChange={e=>patch(key,Number(e.target.value)/factor)}/></label>;};
   return <section className="case-execution" aria-label="完整用例配置与执行"><header><strong>配置并运行当前场景</strong><span className="case-header-actions"><a href="/?panel=case-runs" onClick={event=>navigateWorkspace(event,'case-runs')}>全部运行记录</a>{onClose&&<button className="case-close" aria-label="关闭用例配置" title="关闭（返回场景编辑）" onClick={onClose}>×</button>}</span></header><p className="case-current-snapshot">场景：<b>{selection?.scene?.name??'尚未选择'}</b>。本次使用当前编辑稿和下方环境创建独立任务；无需先保存场景库。</p>
     {!draft&&<p>{error||'正在读取模板与车型默认配置…'}</p>}
-    {draft&&<><div className="case-fields case-basic-fields">
-      <label><span>道路</span><select value={draft.environment.road} onChange={e=>patch('road',e.target.value)}><option value="straight">同向多车道直道</option><option value="oval">标准环道</option><option value="ramp">匝道汇入 OSM（synthetic_ramp）</option></select></label>
+    {draft&&!savedLoaded&&<p>{error||"正在读取已保存的用例环境…"}</p>}
+    {draft&&setup&&<><div className="case-fields case-basic-fields">
+      <label><span>道路</span><RoadPicker setup={setup}/></label>
       {number('ego_speed_mps','自车初速 (km/h)',{factor:3.6})}
       {number('duration_sec','运行时长 (s，1–600)',{step:1})}
     </div>
-    <details className="case-more"><summary>更多环境设置 · 车道、车型、编队与算法</summary><div className="case-fields">
+    <div className="case-leader"><LeaderSetup key={id} setup={setup}/><span>{draft.environment.lead_enabled?`巡航 ${(draft.environment.lead_speed_mps*3.6).toFixed(1)} km/h · 编队目标 ${draft.environment.platoon_speed_kph} km/h`:"单车运行"}</span></div>
+    <details className="case-more"><summary>更多环境设置 · 车道、车型与算法</summary><div className="case-fields">
       <label><span>来源用例 ID（可留空作为平台样例）</span><input value={draft.source_case_id} onChange={e=>update({source_case_id:e.target.value,parameters_confirmed:false})}/></label>
       {draft.environment.road==='ramp'&&<p className="case-hint">匝道为固定 OSM 地图：车道数/宽度/起始车道/里程/直道长度字段不适用；自车起点 (50,0)，领航车按初始间距放在自车前方主路。</p>}
       {number('road_length_m','直道长度 (m)',{step:100})}{number('lane_count','同向车道数量',{step:1})}{number('lane_width_m','车道宽度 (m)',{step:.05})}{number('ego_lane','自车起始车道（右起1）',{step:1})}{number('ego_s_m','自车初始里程 (m)')}{number('mass_ton','真实整车质量 (t)',{step:.1})}
       <label><span>控制模型</span><select value={draft.environment.control_mode} onChange={e=>patch('control_mode',e.target.value)}><option value="p">理想轨迹跟随 p（不验动力学）</option><option value="k">运动学 k（不验载荷效能）</option><option value="t">轮扭矩动力学 t</option></select></label>
       <label><span>挂接</span><select value={String(draft.environment.with_trailer)} onChange={e=>patch('with_trailer',e.target.value==='true')}><option value="false">不带挂</option><option value="true">带挂</option></select></label>
-      <label><span>编队领航车</span><select value={String(draft.environment.lead_enabled)} onChange={e=>patch('lead_enabled',e.target.value==='true')}><option value="false">无领航</option><option value="true">启用真实领航对象</option></select></label>
-      {number('lead_gap_m','领航初始纵向间距 (m)')}{number('lead_speed_mps','领航初速 (km/h)',{factor:3.6})}{number('platoon_speed_kph','编队目标速度 (km/h)')}
       <label><span>初始化</span><select value={draft.environment.initialization} onChange={e=>patch('initialization',e.target.value)}><option value="cold_start">新进程冷启动</option></select></label>
       <label><span>算法配置</span><input readOnly value="当前已安装配置 · 逐轮冻结快照"/></label>
     </div><div className="case-checks">{(['control','safety','safety_monitor'] as const).map(key=><label key={key}><input type="checkbox" checked={draft.environment[key]} onChange={e=>patch(key,e.target.checked)}/>{key}</label>)}<label><input type="checkbox" checked={draft.parameters_confirmed} onChange={e=>update({parameters_confirmed:e.target.checked})}/>来源用例参数已核对确认</label></div></details>

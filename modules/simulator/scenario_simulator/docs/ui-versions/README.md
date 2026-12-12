@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-leader-preview-20261213` | 编队领航车、未来占用跳转、大图和运行道路预设 | [界面与验证范围](./leader-preview-20261213/README.md) |
 | `pnc-console-scene-finder-20261213` | 跨分类搜索、车辆与动作编辑联动、简化属性面板 | [改前改后与操作截图](./scene-finder-20261213/README.md) |
 | `pnc-console-click-recovery-20261211` | 场景库断连时保留重载入口，恢复点击与真实载入 | [截图与复测范围](./click-recovery-20261211/README.md) |
 | `pnc-console-event-icons-20261211` | 恢复原分栏布局，仅精修事件动作图标、预计时刻与参数摘要 | [截图与验证范围](./event-icons-20261211/README.md) |
