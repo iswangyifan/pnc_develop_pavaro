@@ -16,6 +16,7 @@ const labels: Record<string, string> = {idle: '未开始', pending: '待运行',
 
 function Editor() {
   const [selection, setSelection] = useState<{library: VirtualSceneLibraryConfig; scene?: VirtualSceneConfig; loaded: boolean}>();
+  const [editing,setEditing]=useState(false);
   const [advanced,setAdvanced]=useState(false);
   const [reservedSceneIds,setReservedSceneIds]=useState<number[]>();
   const [derivedScene,setDerivedScene]=useState<{from:number;to:number;token:number}>();
@@ -59,7 +60,9 @@ function Editor() {
     selectionRef.current=library;
     if(loaded)setBaseline(current=>current??{text:canon(library),source:'磁盘场景库'});
     const previous=previousScene.current;
+    if(previous?.id!==scene?.id)setEditing(false);
     const added=previous?.id===scene?.id ? scene?.objects.find(o=>!previous?.objects.some(old=>old.id===o.id)) : undefined;
+    if(added){setEditing(true);setRightHidden(false);}
     setSelectedId(current => added?.id ?? (scene?.objects.some(o => o.id === current) ? current : scene?.objects[0]?.id ?? null));
     previousScene.current=scene;
   }, []);
@@ -99,13 +102,13 @@ function Editor() {
   const dirty=!!selection?.loaded&&!!baseline&&canon(selection.library)!==baseline.text;
   return <div className={`scenario-workbench ${advanced ? 'advanced-mode' : 'beginner-mode'} ${leftHidden ? 'left-hidden' : ''} ${rightHidden ? 'right-hidden' : ''} ${showBatch ? 'batch-open' : ''} ${showCase ? 'case-open' : ''}`}>
     <div className="synthetic-runbar">
-      <div className="runbar-context"><strong>{selection?.scene?`${selection.scene.name} · #${selection.scene.id}`:'场景搭建'}</strong><span role="status">{selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'正在读取合成闭环场景库；若加载失败，请连接仿真后刷新重试。'}</span><small className="build-stamp" title="前端构建时间（UTC）；与最新构建不符请强刷">build {__BUILD_STAMP__}</small></div>
+      <div className="runbar-context"><strong>{selection?.scene?`${selection.scene.name} · #${selection.scene.id}`:'场景搭建'}</strong><span role="status">{selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'}</span><small className="build-stamp" title="前端构建时间（UTC）；与最新构建不符请强刷">build {__BUILD_STAMP__}</small></div>
       <div className="synthetic-run-actions">
         {!showCase&&<span className="view-toggles"><button className="secondary" aria-pressed={!leftHidden} onClick={() => setLeftHidden(v => !v)}>场景库</button>
         <button className="secondary" aria-pressed={!rightHidden} onClick={() => setRightHidden(v => !v)}>属性</button></span>}
         {batch?.active&&<button className="secondary run-chip" aria-expanded={showBatch} onClick={() => setShowBatch(v => !v)}>批跑 {batch.completed}/{batch.total}</button>}
         {activeQueue&&<button className="secondary run-chip chip-queue" title="查看批量队列进度与留证" onClick={()=>window.parent.postMessage({type:'synthetic-workspace',panel:'case-runs'},window.location.origin)}>队列 {activeQueue.items.filter(i=>!['pending','running'].includes(i.status)).length}/{activeQueue.total}</button>}
-        <button className="workflow-primary" aria-pressed={showCase} aria-expanded={showCase} aria-controls="case-drawer" onClick={() => {setShowCase(v=>!v);setShowBatch(false);}}>{showCase?'返回编排':'下一步：配置并运行'}</button>
+        <button className="workflow-primary" aria-pressed={showCase} aria-expanded={showCase} aria-controls="case-drawer" onClick={() => {setShowCase(v=>!v);setShowBatch(false);}}>{showCase?'返回编排':'配置并运行 →'}</button>
         <button className="secondary" aria-pressed={advanced} onClick={()=>setAdvanced(v=>!v)}>{advanced?'简洁模式':'高级工具'}</button>
         <button className="secondary" aria-expanded={helpOpen} onClick={() => setHelpOpen(v=>!v)} title="如何读这个页面">? 帮助</button>
         {advanced&&!showCase&&<details className="quick-actions"><summary>当前世界调试</summary><div className="quick-menu"><p>使用当前世界，不应用独立用例配置；重复复现请使用“用例配置”。</p>
@@ -115,11 +118,11 @@ function Editor() {
       </div>
     </div>
     <nav className="workflow-nav" aria-label="场景任务流程">
-      <button aria-current={!showCase?'step':undefined} onClick={()=>{setShowCase(false);setLeftHidden(false);}}>1 选择场景</button><span aria-hidden="true">→</span>
-      <button onClick={()=>{setShowCase(false);setRightHidden(false);}}>2 编排动作</button><span aria-hidden="true">→</span>
-      <button aria-current={showCase?'step':undefined} onClick={()=>setShowCase(true)}>3 配置并运行</button><span aria-hidden="true">→</span>
-      <button onClick={()=>window.parent===window?location.assign('/?panel=case-runs'):window.parent.postMessage({type:'synthetic-workspace',panel:'case-runs'},location.origin)}>4 查看结果</button>
-      <span className="workflow-hint">{showCase?'运行使用当前编辑稿快照，不会自动覆盖已保存场景。':'选择场景后，点地图目标或故事板片段编辑；完成后配置运行。'}</span>
+      <button aria-current={!showCase&&!editing?'step':undefined} onClick={()=>{setShowCase(false);setEditing(false);setLeftHidden(false);requestAnimationFrame(()=>document.querySelector<HTMLInputElement>(".scene-finder input")?.focus());}}><b>1</b> 选择场景</button><span aria-hidden="true">→</span>
+      <button aria-current={editing&&!showCase?"step":undefined} onClick={()=>{setShowCase(false);setEditing(true);setRightHidden(false);requestAnimationFrame(()=>document.querySelector(".clip-timeline")?.scrollIntoView({block:"nearest"}));}}><b>2</b> 编排动作</button><span aria-hidden="true">→</span>
+      <button aria-current={showCase?'step':undefined} onClick={()=>setShowCase(true)}><b>3</b> 配置并运行</button><span aria-hidden="true">→</span>
+      <button onClick={()=>window.parent===window?location.assign('/?panel=case-runs'):window.parent.postMessage({type:'synthetic-workspace',panel:'case-runs'},location.origin)}><b>4</b> 查看结果</button>
+      <span className="workflow-hint">{showCase?'运行使用当前编辑稿快照，不会自动覆盖已保存场景。':'点击车辆编辑属性，点击时间轴片段编辑事件。'}</span>
     </nav>
     <section className="synthetic-batch" aria-label="批量执行进度">
       <div className="synthetic-batch-heading">
@@ -139,8 +142,8 @@ function Editor() {
     </section>
     <div id="case-drawer" className="case-drawer"><CaseExecution onSavedIds={setReservedSceneIds} derivedScene={derivedScene} selection={selection} onEnvironment={setEnvironment} onClose={()=>setShowCase(false)} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/></div>
     <HelpTour open={helpOpen} onClose={()=>setHelpOpen(false)}/>
-    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} previewSpeed={showCase?environment?.ego_speed_mps:undefined} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
-      <WorkbenchScene {...props} caseEnvironment={showCase?environment:null} selectedId={selectedId} onSelect={id => {setSelectedId(id);setRightHidden(false);}} />
+    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} previewSpeed={showCase?environment?.ego_speed_mps:undefined} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
+      <WorkbenchScene {...props} caseEnvironment={showCase?environment:null} selectedId={selectedId} onSelect={id => {setSelectedId(id);setEditing(true);setRightHidden(false);}} />
     } />
   </div>;
 }

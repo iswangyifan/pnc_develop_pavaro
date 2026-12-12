@@ -455,15 +455,15 @@ function VirtualSceneObjectCard({
     <div className="virtual-scene-object">
       {enableTriggers && evAct && (
         <div className="sb-event-editor">
-          <div className="sb-event-heading"><h4>目标 #{object.id} · 段 {(eventIndex ?? 0) + 1}</h4><button type="button" onClick={onClearEvent}>全部动作</button></div>
-          <p>{evAct.trigger ? "本段在上段完成后武装，满足下方段触发条件后启动。" : eventIndex === 0 && object.circle_trigger ? "首段随目标级触发启动；目标触发条件在下方目标配置中编辑。" : "无额外段触发条件：上段完成后启动；首段随目标启动。"}</p>
+          <div className="sb-event-heading"><h4>目标 #{object.id} · 动作 {(eventIndex ?? 0) + 1}</h4><button type="button" onClick={onClearEvent}>全部动作</button></div>
+          <p>{evAct.trigger ? "前一个动作完成后，等待下方触发条件满足再开始。" : eventIndex === 0 && object.circle_trigger ? "目标满足启动条件后开始，可在下方修改目标启动条件。" : eventIndex === 0 ? "目标出现时开始。" : "前一个动作完成后立即开始。"}</p>
         </div>
       )}
       <details className={enableTriggers && evAct ? "sb-object-settings is-focused" : "sb-object-settings"} open={!enableTriggers || !evAct} style={!enableTriggers || !evAct ? {display: "contents"} : undefined}>
-        <summary hidden={!enableTriggers || !evAct}>目标属性、出生与目标级触发</summary>
+        <summary hidden={!enableTriggers || !evAct}>目标属性、初始位置与启动条件</summary>
       <div className="virtual-scene-object-head">
         <h3>
-          目标 {index + 1} · id {object.id} ({object.kind})
+          {enableTriggers ? "目标 #" + object.id + " · 属性" : <>目标 {index + 1} · id {object.id} ({object.kind})</>}
         </h3>
         <button type="button" onClick={() => onRemove(index)}>
           删除
@@ -498,11 +498,11 @@ function VirtualSceneObjectCard({
         />
       </div>
       <section className="virtual-scene-block virtual-scene-block-perception">
-        <p className="virtual-scene-section-label">它是谁 · 感知属性</p>
+        <p className="virtual-scene-section-label">{enableTriggers ? "类型与尺寸" : "它是谁 · 感知属性"}</p>
         <div className="virtual-scene-block-grid">
           <div className="virtual-scene-pair-row virtual-scene-type-row">
             <SelectField
-              label="type"
+              label={enableTriggers ? "目标类型" : "type"}
               value={object.type}
               options={withNamedOption(typeOptionsForKind(object.kind), object.type)}
               onChange={(value) =>
@@ -510,7 +510,7 @@ function VirtualSceneObjectCard({
               }
             />
             <SelectField
-              label="sub_type"
+              label={enableTriggers ? "子类型" : "sub_type"}
               value={object.sub_type}
               options={withNamedOption(
                 subTypeOptionsForKind(object.kind),
@@ -541,6 +541,8 @@ function VirtualSceneObjectCard({
               onChange={(value) => onPatch(index, { height: value })}
             />
           </div>
+          <details className="perception-more" open={enableTriggers ? undefined : true} style={enableTriggers ? undefined : {display:"contents"}}>
+          <summary hidden={!enableTriggers}>高级感知参数</summary>
           {object.kind === "PREDICTION" && (
             <>
               <FusionStateField
@@ -579,10 +581,11 @@ function VirtualSceneObjectCard({
               onChange={(value) => onPatch(index, { fusion_state: value })}
             />
           )}
+          </details>
         </div>
       </section>
       <section className="virtual-scene-block virtual-scene-block-spawn">
-        <p className="virtual-scene-section-label">从哪开始 · 出生点（相对自车）</p>
+        <p className="virtual-scene-section-label">{enableTriggers ? "初始位置 · 相对自车" : "从哪开始 · 出生点（相对自车）"}</p>
         <div className="virtual-scene-size-row">
           <NumberField
             label="x 前 (m)"
@@ -608,7 +611,7 @@ function VirtualSceneObjectCard({
       </section>
       {enableTriggers && object.kind === "PREDICTION" && (
         <section className="virtual-scene-block virtual-scene-block-trigger">
-          <p className="virtual-scene-section-label">何时启动 · 圆形触发器</p>
+          <p className="virtual-scene-section-label">目标启动条件</p>
           <label className="virtual-scene-field">
             <span>启用</span>
             <input
@@ -933,7 +936,7 @@ function VirtualSceneObjectCard({
       )}
       </details>
       <section className="virtual-scene-block virtual-scene-block-motion">
-        <p className="virtual-scene-section-label">怎么动 · 动作线</p>
+        <p className="virtual-scene-section-label">{enableTriggers ? "行为事件" : "怎么动 · 动作线"}</p>
         <div className="virtual-scene-actions">
           {objectActions(object).map((action, actionIndex) => !enableTriggers || !evAct || actionIndex === eventIndex ? (
             <div className="virtual-scene-action-card" key={actionIndex}>
@@ -994,7 +997,7 @@ function VirtualSceneObjectCard({
                           })
                         }
                       />
-                      <span>上段完成后武装，条件满足才启动本段（待触发期间世界系滑行）</span>
+                      <span>前一动作结束后等待触发，等待期间目标继续滑行</span>
                     </label>
                     {action.trigger != null && (
                       <>
@@ -1003,7 +1006,7 @@ function VirtualSceneObjectCard({
                           value={action.trigger.condition}
                           options={[
                             { value: "CIRCLE", label: "空间圆" },
-                            { value: "TIME", label: "武装后延迟/绝对时刻" },
+                            { value: "TIME", label: "延迟或指定时刻" },
                             { value: "AFTER", label: "事件链" },
                           ]}
                           onChange={(value) =>
@@ -1048,7 +1051,7 @@ function VirtualSceneObjectCard({
                         )}
                         {action.trigger.condition === "TIME" && (
                           <NumberField
-                            label={action.trigger.has_at_sec ? "绝对时刻 (s)" : "武装后延迟 (s)"}
+                            label={action.trigger.has_at_sec ? "绝对时刻 (s)" : "等待时长 (s)"}
                             value={action.trigger.has_at_sec ? action.trigger.at_sec : action.trigger.delay_sec}
                             onChange={(value) =>
                               onPatchAction(index, actionIndex, {
@@ -1118,9 +1121,10 @@ function VirtualSceneObjectCard({
             添加动作
           </button>
         </div>
+        <details open={enableTriggers ? undefined : true}><summary hidden={!enableTriggers}>动作与坐标系说明</summary>
         <p className="virtual-scene-hint">
           移动到：目标 (x,y) 写触发时刻自车系，按时长插值。坐标系选「自车系相对」时随触发时速滑移（(40,0)→(70,0) 用时 10s 即比自车快 3 m/s）；选「世界系绝对」时触发后一次转到世界系再走，自车刹停或转弯不再带动。世界坐标系静止：钉在该动作开始时的世界位置。同一物体建议整条动作线用同一坐标系。最后一段做完后障碍物消失。切入/切出：横向按 smoothstep 过渡到目标 y、纵向保持自身速度；加速/制动/减速：纵向按设定加減速度变化，可限定目标速度；巡航/匀速/后方接近：保持设定速度（绝对或自车+差值）。播放时长取本 case 所有动作最晚结束时间再加 2s。
-        </p>
+        </p></details>
       </section>
     </div>
   );
@@ -1182,10 +1186,11 @@ export interface VirtualScenePreviewProps {
   onFocusAction?: (id: number | null, index: number | null) => void;
 }
 
-export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds }: {
+export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibraryReloaded, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds }: {
   reservedSceneIds?: number[];
   onSceneDerived?: (from:number,to:number)=>void;
   onSelectionChange?: (library: VirtualSceneLibraryConfig, scene: VirtualSceneConfig | undefined, loaded: boolean) => void;
+  onLibraryReloaded?: (library: VirtualSceneLibraryConfig) => void;
   onLibrarySaved?: (path: string) => void;
   renderPreview?: (props: VirtualScenePreviewProps) => ReactNode;
   workspace?: boolean;
@@ -1232,6 +1237,8 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
   const [addCategoryName, setAddCategoryName] = useState("");
   const [addCaseName, setAddCaseName] = useState("");
   const [addCaseId, setAddCaseId] = useState(1);
+  const sceneList = useRef<HTMLDivElement>(null);
+  const [sceneQuery, setSceneQuery] = useState("");
   const [focusedCategory, setFocusedCategory] = useState("");
   const [addCategoryOpen, setAddCategoryOpen] = useState(false);
   const [focusAction, setFocusAction] = useState<{ id: number; index: number } | null>(null);
@@ -1253,6 +1260,19 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
   const scene =
     currentCases.find((item) => item.id === library.active_scenario_id) ??
     currentCases[0];
+  const query = sceneQuery.trim().toLowerCase();
+  const matches = query ? library.scenarios.filter(item =>
+    [item.name, "#" + item.id, sceneCategory(item)].some(field => field.toLowerCase().includes(query))
+  ) : currentCases;
+  useEffect(() => { setFocusAction(null); }, [scene?.id]);
+  useEffect(() => {
+    const list = sceneList.current;
+    if (!list) return;
+    const active = list.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    if (query || !active) list.scrollTop = 0;
+    else if (active.offsetTop < list.scrollTop || active.offsetTop + active.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = active.offsetTop - (list.clientHeight - active.offsetHeight) / 2;
+  }, [scene?.id, query, currentCategory, libraryLoaded]);
   const durationSec = sceneDurationSec(scene, egoSpeedMps);
   useEffect(() => {
     onSelectionChange?.(library, scene, libraryLoaded);
@@ -1572,6 +1592,8 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
       parsed.scenarios.some((item) => item.id === preserveActiveId)
         ? preserveActiveId
         : parsed.active_scenario_id;
+    setFocusedCategory("");
+    setSceneQuery("");
     setLibraryLoaded(true);
     return commit({
       ...parsed,
@@ -1581,7 +1603,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
   };
   useEffect(() => {
     if (!workspace || !externalLibrary) return;
-    try { commit(parseVirtualSceneLibraryPbTxt(externalLibrary.text));setLibraryLoaded(true);setCaseIdError(""); }
+    try { commit(parseVirtualSceneLibraryPbTxt(externalLibrary.text));setFocusedCategory("");setSceneQuery("");setFocusAction(null);setLibraryLoaded(true);setCaseIdError(""); }
     catch (error) { setCaseIdError(error instanceof Error ? error.message : "完整用例载入失败"); }
   }, [externalLibrary, workspace]);
 
@@ -2037,7 +2059,9 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
                     setReloadingLibrary(true);
                     setReloadError("");
                     try {
-                      await loadLibraryFromPbTxt(library.active_scenario_id);
+                      const restored = await loadLibraryFromPbTxt(library.active_scenario_id);
+                      setFocusAction(null);
+                      onLibraryReloaded?.(restored);
                       setReloadConfirmOpen(false);
                     } catch (error) {
                       setReloadError(
@@ -2281,11 +2305,18 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
         }
       >
         <aside ref={element => { if (element) element.inert = workspace && lockSceneControls; }}>
+          {workspace && <div className="scene-finder">
+            <label><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
+              <input type="search" aria-label="搜索全部场景" placeholder="搜索名称、编号或分类" value={sceneQuery}
+                onChange={e=>setSceneQuery(e.target.value)}
+                onKeyDown={e=>{if(e.key==="Escape")setSceneQuery("");}}/>
+            </label>
+          </div>}
           <label className="virtual-scene-field">
             <span>场景大类</span>
             <select
               value={currentCategory}
-              onChange={(event) => selectCategory(event.target.value)}
+              onChange={(event) => {setSceneQuery("");selectCategory(event.target.value);}}
             >
               {categories.map((category) => (
                 <option key={category} value={category}>
@@ -2294,7 +2325,16 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
               ))}
             </select>
           </label>
-          <label className="virtual-scene-field">
+          {workspace ? <>
+            <div className="scene-count">{query ? "全部分类 · 搜索结果" : "当前分类"}<span>{matches.length} 个场景</span></div>
+            <div ref={sceneList} className="scene-picks" aria-label="场景列表">
+              {matches.map(item=><button type="button" key={item.id} aria-pressed={scene?.id===item.id}
+                onClick={()=>{setFocusedCategory(sceneCategory(item));setSceneQuery("");commit({...library,active_scenario_id:item.id});}}>
+                <strong>{item.name}</strong><small>#{item.id} · {query ? sceneCategory(item) + " · " : ""}{item.objects.length} 个目标</small>
+              </button>)}
+              {!matches.length && <p role="status">{query ? "没有匹配的场景" : "该分类暂无场景"}{query && <button type="button" onClick={()=>setSceneQuery("")}>清除搜索</button>}</p>}
+            </div>
+          </> : <label className="virtual-scene-field">
             <span>具体 case</span>
             <select
               value={scene?.id ?? ""}
@@ -2316,17 +2356,17 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, renderPr
                 ))
               )}
             </select>
-          </label>
+          </label>}
           <div className="virtual-scene-scene-actions">
-            <button type="button" onClick={openAddScene}>
-              添加 case
+            <button type="button" onClick={()=>{setSceneQuery("");openAddScene();}}>
+              {workspace ? "＋ 新建场景" : "添加 case"}
             </button>
             <button
               type="button"
               disabled={library.scenarios.length <= 1 || scene == null}
               onClick={removeScene}
             >
-              删除 case
+              {workspace ? "删除" : "删除 case"}
             </button>
           </div>
           <details className="scene-maintenance" open={workspace ? undefined : true} style={!workspace?{display:'contents'}:undefined}><summary hidden={!workspace}>场景管理 · 分类、编号与名称</summary>

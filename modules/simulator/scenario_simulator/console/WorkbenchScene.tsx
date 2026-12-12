@@ -48,6 +48,7 @@ export function WorkbenchScene({selectedId,onSelect,caseEnvironment,onObjectMove
   const [hover,setHover]=useState<Point|null>(null);
   const [focusedAction,setFocusedAction]=useState<{id:number;index:number}|null>(null);
   const [egoGeometry,setEgoGeometry]=useState<{length:number;width:number;center:number}|null>(null);
+  function selectVehicle(id:number){setFocusedAction(null);props.onFocusAction?.(null,null);onSelect(id);}
   const useRealMap=(props.road?.kind??'straight')==='sim'||caseEnvironment?.road==='ramp'||caseEnvironment?.road==='oval';
   const [mapLines,setMapLines]=useState<MapLine[]|null>(null);
   const [mapLaneWidth,setMapLaneWidth]=useState<number|null>(null);
@@ -304,12 +305,12 @@ export function WorkbenchScene({selectedId,onSelect,caseEnvironment,onObjectMove
           </g>
           <text x={p.x} y={p.y-w/2-8} textAnchor="middle" fill={color} fontSize="11">#{o.id} 待生成</text>
         </g>;})():null)}
-        {poses.map((o,i)=>o.alive?<g key={o.id} data-object-id={o.id} data-x-m={o.x} data-y-m={o.y} data-length-m={o.length} data-width-m={o.width} role="button" tabIndex={0} aria-label={`选择目标 ${o.id}`} aria-pressed={selectedId===o.id} onKeyDown={e=>{if(e.key==='Enter'){onSelect(o.id);e.preventDefault();}}} onPointerDown={e=>{if(measuring||e.button!==0)return;e.stopPropagation();onSelect(o.id);const src=scene?.objects[i];if(!src||!onObjectMove)return;objDrag.current={id:o.id,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,origX:src.x_m,origY:src.y_m,moved:false};e.currentTarget.setPointerCapture(e.pointerId);}}
+        {poses.map((o,i)=>o.alive?<g key={o.id} data-object-id={o.id} data-x-m={o.x} data-y-m={o.y} data-length-m={o.length} data-width-m={o.width} role="button" tabIndex={0} aria-label={`选择目标 ${o.id}`} aria-pressed={selectedId===o.id} onKeyDown={e=>{if(e.key==='Enter'){selectVehicle(o.id);e.preventDefault();}}} onPointerDown={e=>{if(measuring||e.button!==0)return;e.stopPropagation();selectVehicle(o.id);const src=scene?.objects[i];if(!src||!onObjectMove)return;objDrag.current={id:o.id,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,origX:src.x_m,origY:src.y_m,moved:false};e.currentTarget.setPointerCapture(e.pointerId);}}
           onPointerMove={e=>{const d=objDrag.current;if(!d||d.id!==o.id||d.pointerId!==e.pointerId)return;const dx=e.clientX-d.startX,dy=e.clientY-d.startY;if(!d.moved&&Math.hypot(dx,dy)<4)return;d.moved=true;onObjectMove?.(o.id,Math.round((d.origX+dx/scale)*100)/100,Math.round((d.origY-dy/scale)*100)/100);}}
           onPointerUp={e=>{const d=objDrag.current;if(d&&d.pointerId===e.pointerId){objDrag.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}}
           onPointerCancel={()=>{objDrag.current=null;}}
           className="scene-object">
-          {selectedId===o.id&&<rect x={point(o).x-o.length*scale/2-5} y={point(o).y-o.width*scale/2-5} width={o.length*scale+10} height={o.width*scale+10} rx="5" transform={`rotate(${-o.heading*180/Math.PI} ${point(o).x} ${point(o).y})`} fill="none" stroke="#f2bf66" strokeWidth="1.5"/>}
+          <rect x={point(o).x-o.length*scale/2-5} y={point(o).y-o.width*scale/2-5} width={o.length*scale+10} height={o.width*scale+10} rx="5" transform={`rotate(${-o.heading*180/Math.PI} ${point(o).x} ${point(o).y})`} fill="transparent" stroke={selectedId===o.id?"#f2bf66":"none"} strokeWidth="1.5"/>
           {box(o.x,o.y,o.heading,o.length,o.width,palette[i%palette.length],1,scene?.objects[i].type)}
           <text className="scene-vehicle-label" x={point(o).x} y={point(o).y-(o.length*Math.abs(Math.sin(o.heading))+o.width*Math.abs(Math.cos(o.heading)))*scale/2-12} textAnchor="middle" fill={palette[i%palette.length]}>#{o.id} · {(o.speed*3.6).toFixed(0)} km/h</text>
         </g>:null)}
