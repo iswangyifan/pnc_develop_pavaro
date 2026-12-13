@@ -4,6 +4,14 @@
   const app=document.getElementById('app'),stage=document.getElementById('stage');
   const left=document.getElementById('panel-left'),right=document.getElementById('panel-right');
   if(managedRun)app.classList.add('managed-runtime');
+  const trial=managedRun&&new URLSearchParams(location.search).get('trial')==='1';
+  const trace=document.createElement('div');
+  if(trial){
+    app.classList.add('runtime-right-hidden');
+    if(window.parent!==window)app.classList.add('trial-runtime');
+    trace.className='trial-trace';
+    app.insertBefore(trace,document.getElementById('telemetry'));
+  }
   const selectedEdits=document.getElementById('sel-edit');
   const platoon=document.getElementById('platoon-section');
   const selectedSection=document.getElementById('sel-section') || document.getElementById('sel-controls')?.closest('section');
@@ -26,11 +34,19 @@
   const SERIES=[
     {id:'chart-speed',color:'#2563eb',get:f=>f.ego?.v},
     {id:'chart-acc',color:'#b45309',get:f=>f.ego?.a},
-    {id:'chart-gap',color:'#0e7490',get:f=>{const t=analysisTarget(f);return t&&f.ego?t.x-f.ego.x:null;}},
-    {id:'chart-lat',color:'#7e22ce',get:f=>{const t=analysisTarget(f);return t&&f.ego?t.y-f.ego.y:null;}},
+    {id:'chart-gap',color:'#0e7490',get:f=>offset(f,false)},
+    {id:'chart-lat',color:'#7e22ce',get:f=>offset(f,true)},
   ];
+  let trialTarget=null;
+  function offset(frame,lateral){
+    const target=analysisTarget(frame),ego=frame.ego;
+    if(!target||!ego)return null;
+    const dx=target.x-ego.x,dy=target.y-ego.y,a=trial?(ego.theta||0):0;
+    return lateral?dy*Math.cos(a)-dx*Math.sin(a):dx*Math.cos(a)+dy*Math.sin(a);
+  }
   function analysisTarget(frame){
     const obs=frame?.obstacle||[];
+    if(trial)return obs.find(o=>o.id===trialTarget)||null;
     return obs.find(o=>o.id===ui.selectedId)||obs.find(o=>o.id>=1000000)||obs[0]||null;
   }
   function setPlaying(v){playing=v;const b=document.getElementById('runtime-play');b.textContent=v?'暂停':'播放';b.setAttribute('aria-pressed',String(v));}
@@ -65,6 +81,18 @@
     const ego=state.ego;
     const viewLabel=archived?'回放画面':selected?'历史画面':managed?(state.run_completed?'结束快照':'独立运行'):'实时画面';
     hud.innerHTML=`<strong>${viewLabel}${stale}</strong><dl><div><dt>车速</dt><dd>${Number(ego?.v??0).toFixed(2)} <small>m/s</small></dd></div><div><dt>加速度</dt><dd>${Number(ego?.a??0).toFixed(2)} <small>m/s²</small></dd></div></dl><span>仿真时间 ${Number(state.elapsed_sec).toFixed(2)} s · ${(state.obstacle||[]).length} 个目标</span>`;
+    if(trial){
+      if(ui.selectedId)trialTarget=ui.selectedId;
+      else if(trialTarget==null||trialTarget<1000000){
+        const targets=state.obstacle||[];
+        trialTarget=targets.find(o=>o.id>=1000000)?.id??trialTarget??targets[0]?.id;
+      }
+      const kinds={fire:'触发',spawn:'生成',segment_done:'动作完成',line_done:'动作线结束',rearm:'重新等待'};
+      const actual=state.scene_event||[];
+      trace.textContent='引擎事件 · '+(actual.slice(-5).map(ev=>
+        Number(ev.elapsed_sec).toFixed(2)+' s  #'+ev.object_id+' '+(ev.kind==='segment_done'?'动作 '+(Number(ev.segment_index)+1)+' 完成':kinds[ev.kind]||ev.kind)
+      ).join('   /   ')||'当前帧暂无事件上报');
+    }
     const targets=state.obstacle||[];
     const signature=targets.map(o=>`${o.id}:${o.id===ui.selectedId}`).join(',');
     list.hidden=!targets.length;
@@ -74,8 +102,8 @@
     const tgt=analysisTarget(state);
     document.getElementById('chart-gap-label').textContent='纵向间距'+(tgt?` · #${tgt.id}`:'');
     document.getElementById('chart-lat-label').textContent='横向偏移'+(tgt?` · #${tgt.id}`:'');
-    document.getElementById('chart-gap-value').textContent=tgt&&ego?(tgt.x-ego.x).toFixed(2)+' m':'—';
-    document.getElementById('chart-lat-value').textContent=tgt&&ego?(tgt.y-ego.y).toFixed(2)+' m':'—';
+    document.getElementById('chart-gap-value').textContent=tgt&&ego?offset(state,false).toFixed(2)+' m':'—';
+    document.getElementById('chart-lat-value').textContent=tgt&&ego?offset(state,true).toFixed(2)+' m':'—';
     document.getElementById('runtime-play').disabled=!archived;
     const banner=document.getElementById('runtime-target-banner');
     const anyVirtual=frames.some(f=>(f.obstacle||[]).some(o=>o.id>=1000000));
@@ -131,6 +159,12 @@
       frames=stored;archived=true;lastSample=frames.at(-1).elapsed_sec;
       document.getElementById('runtime-live').textContent='返回结束帧';
       timeline.querySelector('p').textContent='本轮落盘世界真值回放 · 播放/倍速/拖帧联动 · 黄带=切入/切出窗口 · 虚线=运行事件 · 不是高频原始消息评测';
+      if(trial){
+        timeline.querySelector('p').textContent='试运行真值回看 · 仅展示引擎实际记录的事件';
+        events=(stored.at(-1).scene_event||[]).map(ev=>({t:ev.elapsed_sec,label:'#'+ev.object_id+' '+ev.kind,color:'#096c61'}));
+        inspect(stored.find(f=>f.obstacle?.some(o=>o.id>=1000000))??stored[0]);
+        return;
+      }
       try{
         const caseResponse=await fetch(`/api/case-runs/${encodeURIComponent(managedRun)}/files/case.json`);
         if(caseResponse.ok){

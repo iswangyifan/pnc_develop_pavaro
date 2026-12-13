@@ -6,7 +6,9 @@
 const STATE_HZ = 20;
 const DRAG_THRESHOLD_PX = 4;
 // 初始视野的纵向可视距离，跟车/切入这些工况看这么远够用
-const VISIBLE_RANGE_M = 120;
+const trialGap=Number(new URLSearchParams(location.search).get('gap'));
+const VISIBLE_RANGE_M = new URLSearchParams(location.search).get('trial')==='1'&&trialGap>0
+  ? Math.max(120,(Math.min(200,trialGap)+22)/.68) : 120;
 // 跟随自车时把镜头往前推，前方留的空间比后方多
 const FORWARD_BIAS = 0.18;
 

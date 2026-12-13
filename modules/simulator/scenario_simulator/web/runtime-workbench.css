@@ -78,3 +78,18 @@
   .runtime-charts {grid-template-columns:1fr;gap:0;}
   .runtime-charts>div+div {border-left:0;border-top:1px solid #e4e7ec;}
 }
+
+/* Independent trial embedded in the scene editor. */
+#app.trial-runtime :is(.console-nav,#run-views,#topbar .brand) {display:none}
+#app.trial-runtime #topbar {min-height:38px;padding:4px 12px}
+.trial-runtime .trial-trace {padding:8px 14px;color:#184675;background:#f0f6fc;font-size:12px;white-space:pre;overflow:auto;flex:none}
+.trial-runtime #runtime-analysis {flex:none;max-height:none}
+.trial-runtime .runtime-charts {grid-template-columns:repeat(4,minmax(0,1fr))}
+.trial-runtime .runtime-charts>div {border-top:0;border-left:1px solid #dee7ef;padding:6px 10px}
+.trial-runtime #runtime-analysis>p {display:none}
+@media(max-height:610px),(max-width:850px){
+  .trial-runtime .runtime-charts {display:none}
+  #app.trial-runtime {overflow:auto}
+}
+.trial-runtime #runtime-back {display:none}
+.trial-runtime #runtime-rate {width:70px}

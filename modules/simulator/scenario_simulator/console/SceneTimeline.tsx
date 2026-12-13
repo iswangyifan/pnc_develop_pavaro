@@ -74,7 +74,7 @@ export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,ego
   },[dragging,duration,scale,onTime]);
   useEffect(()=>{
     const onKey=(event:KeyboardEvent)=>{
-      if(event.code!=='Space'||event.repeat||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
+      if(document.querySelector('dialog[open]')||event.code!=='Space'||event.repeat||event.ctrlKey||event.metaKey||event.altKey||event.shiftKey)return;
       const target=event.target as HTMLElement|null;
       if(target?.closest('input,textarea,select,[contenteditable="true"]'))return;
       event.preventDefault();

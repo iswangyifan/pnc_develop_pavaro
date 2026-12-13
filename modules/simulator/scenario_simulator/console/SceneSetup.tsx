@@ -1,7 +1,7 @@
 import {useRef} from 'react';
-import type {Environment} from './CaseExecution';
+import type {Environment,Package} from './CaseExecution';
 
-export type SceneSetup = {environment:Environment; change:(patch:Partial<Environment>)=>void};
+export type SceneSetup = {buildCase:()=>Package;environment:Environment; change:(patch:Partial<Environment>)=>void};
 
 const roads = [
   {name:'单车道 · 3.5 m', lanes:1, width:3.5, lane:1},

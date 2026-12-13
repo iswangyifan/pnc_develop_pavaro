@@ -101,7 +101,7 @@ export class CaseManager {
     const data={...job};delete data.last_state;
     const available=Object.entries(files).filter(([,file])=>fs.existsSync(path.join(root,job.id,file))).map(([name])=>name);
     if(job.ebag?.status==='ready')available.push(...job.ebag.files.map(file=>file.name));
-    return {...data,legacy_evidence:job.status==='completed'&&!job.data_checks,monitor_url:`/?run=${job.id}`,files:available};
+    return {...data,legacy_evidence:job.status==='completed'&&!job.data_checks,monitor_url:`/?run=${job.id}`+(job.trial?`&trial=1&gap=${job.environment.lead_enabled?job.environment.lead_gap_m:0}`:""),files:available};
   }
   async image(){const source=process.env.SIM_CASE_IMAGE??await command(['inspect',development,'--format','{{.Image}}']);return command(['image','inspect',source,'--format','{{.Id}}']);}
   async defaults(){
@@ -243,10 +243,20 @@ export class CaseManager {
       job.recording_start=await this.fetchWorker(job,'/api/recording/status');
       await this.fetchWorker(job,`/api/virtual-scene/run/${c.id}`,{method:'POST',body:c.library_pbtxt});
       job.status='running';job.started_at=new Date().toISOString();this.event(job,'run_started',{simulation_time:0});this.persist(job);
-      const deadline=Date.now()+e.duration_sec*5000+30000;let lastPersist=0;
+      let deadline=Date.now()+e.duration_sec*5000+30000,lastPersist=0,pausedSince=0;
       while(!job.stop_requested){
         state=await this.fetchWorker(job,'/api/state');job.elapsed_sec=state.elapsed_sec;job.last_state=state;
         if(Date.now()-lastPersist>500){write(path.join(dir,'last-state.json'),state);this.persist(job);lastPersist=Date.now();}
+        if(job.trial){
+          job.paused=!!state.paused;
+          if(job.paused){
+            pausedSince ||= Date.now();
+            // 暂停仍会发布 Topic，限制无人值守时占用独立实例和录制空间的时间。
+            if(Date.now()-pausedSince>=60000){job.stop_requested=true;job.error='试运行暂停已达 60 秒，已自动停止';break;}
+            await sleep(150);continue;
+          }
+          if(pausedSince){deadline+=Date.now()-pausedSince;pausedSince=0;}
+        }
         if(state.elapsed_sec>=e.duration_sec)break;
         if(Date.now()>deadline)throw new Error('仿真时间未按期推进，执行超时');await sleep(100);
       }
@@ -280,9 +290,9 @@ export class CaseManager {
     const counts={};for(const item of items)counts[item.status]=(counts[item.status]??0)+1;
     return {id:queue.id,created_at:queue.created_at,finished_at:queue.finished_at??null,status:queue.status,stop_requested:!!queue.stop_requested,error:queue.error??null,total:items.length,counts,items};
   }
-  startRun(c,queueId){
+  startRun(c,queueId,trial=false){
     if(!fs.existsSync(path.join(build,'scene_case_setup'))||!fs.existsSync(path.join(build,'libscenario_simulator_component.so')))throw new Error('原生组件/配置工具尚未构建');
-    const job={id:crypto.randomUUID(),scene_id:c.id,name:c.name,source_case_id:c.source_case_id,created_at:new Date().toISOString(),status:'preparing',requested_duration_sec:c.environment.duration_sec,elapsed_sec:0,stop_requested:false,environment:c.environment,case_revision:c.revision,ebag:{enabled:!!c.environment.record_ebag,status:c.environment.record_ebag?'recording':'disabled',files:[],scope:'all_local_topics'},...(queueId?{queue_id:queueId}:{})};
+    const job={id:crypto.randomUUID(),...(trial?{trial:true,paused:false}:{}),scene_id:c.id,name:c.name,source_case_id:c.source_case_id,created_at:new Date().toISOString(),status:'preparing',requested_duration_sec:c.environment.duration_sec,elapsed_sec:0,stop_requested:false,environment:c.environment,case_revision:c.revision,ebag:{enabled:!!c.environment.record_ebag,status:c.environment.record_ebag?'recording':'disabled',files:[],scope:'all_local_topics'},...(queueId?{queue_id:queueId}:{})};
     fs.mkdirSync(path.join(root,job.id),{recursive:true});write(path.join(root,job.id,'case.json'),c);this.jobs.set(job.id,job);this.active=job.id;this.persist(job);
     const task=this.execute(job,c).catch(async error=>{
       job.status='incomplete';job.error='收尾失败：'+error.message;
@@ -329,15 +339,18 @@ export class CaseManager {
         if(old)fs.copyFileSync(file,file+'.'+crypto.randomUUID()+'.bak');c.revision=(old?.revision??0)+1;write(file,c);json(res,{ok:true,case:c});return true;
       }
       if(p==='/api/case-runs'&&req.method==='GET'){json(res,[...this.jobs.values()].map(j=>this.public(j)).sort((a,b)=>b.created_at.localeCompare(a.created_at)));return true;}
-      if(p==='/api/case-runs'&&req.method==='POST'){
+      if((p==='/api/case-runs'||p==='/api/case-trials')&&req.method==='POST'){
+        const trial=p==='/api/case-trials';
         if(this.closing){json(res,{ok:false,message:'服务正在停止，不接受新任务'},503);return true;}
         if(this.activeQueue){json(res,{ok:false,message:'批量队列正在执行，请先停止队列'},409);return true;}
         if(this.active){json(res,{ok:false,message:'独立运行正在执行，请先停止'},409);return true;}
-        const c=validateCase(await body(req));if(c.source_case_id&&!c.parameters_confirmed)throw new Error('来源用例的场景参数尚未确认，禁止当作正式复现运行');
+        const c=validateCase(await body(req));
+        if(trial)c.environment.record_ebag=false;
+        if(!trial&&c.source_case_id&&!c.parameters_confirmed)throw new Error('来源用例的场景参数尚未确认，禁止当作正式复现运行');
         if(this.closing){json(res,{ok:false,message:'服务正在停止，不接受新任务'},503);return true;}
         if(this.activeQueue){json(res,{ok:false,message:'批量队列正在执行，请先停止队列'},409);return true;}
         if(this.active){json(res,{ok:false,message:'独立运行正在执行，请先停止'},409);return true;}
-        const {job}=this.startRun(c);
+        const {job}=this.startRun(c,undefined,trial);
         json(res,{ok:true,run:this.public(job)},202);return true;
       }
       if(p==='/api/case-queues'&&req.method==='GET'){json(res,[...this.queues.values()].map(q=>this.publicQueue(q)).sort((a,b)=>b.created_at.localeCompare(a.created_at)));return true;}
@@ -386,6 +399,16 @@ export class CaseManager {
       if(!match||!this.jobs.has(match[1])){json(res,{ok:false,message:'运行记录不存在'},404);return true;}
       const job=this.jobs.get(match[1]),dir=path.join(root,job.id),suffix=match[2];
       if(!suffix&&req.method==='GET'){json(res,this.public(job));return true;}
+      if((suffix==='pause'||suffix==='resume')&&req.method==='POST'){
+        if(!job.trial||job.id!==this.active||job.status!=='running'||job.stop_requested||!job.origin){
+          json(res,{ok:false,message:'仅允许暂停或继续正在执行的独立试运行'},409);return true;
+        }
+        const pause=suffix==='pause';
+        const result=await this.fetchWorker(job,'/api/cmd',{method:'POST',body:JSON.stringify({type:'SET_PAUSED',value:pause?1:0})});
+        if(!result.ok)throw new Error(result.message||'仿真器未接受暂停或继续请求');
+        this.event(job,suffix,{elapsed_sec:job.elapsed_sec});
+        json(res,{ok:true});return true;
+      }
       if(suffix==='stop'&&req.method==='POST'){if(['preparing','running'].includes(job.status)){job.stop_requested=true;this.persist(job);}json(res,{ok:true,run:this.public(job)});return true;}
       if(suffix==='cleanup'&&req.method==='POST'){
         if(['preparing','running','finalizing'].includes(job.status)){json(res,{ok:false,message:'请先停止运行并等待收尾'},409);return true;}

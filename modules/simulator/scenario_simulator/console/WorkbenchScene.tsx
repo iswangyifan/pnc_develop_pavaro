@@ -3,6 +3,7 @@ import type { VirtualScenePreviewProps } from '../../../safety_guardian/tools/vi
 import { objectPathInScene, simulateVirtualScene, type VirtualSceneConfig, type VirtualSceneObjectConfig, type VirtualSimPose } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { buildRoadLayout } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneScenery';
 import {RoadPicker, LeaderSetup, type SceneSetup} from './SceneSetup';
+import {TrialPanel} from './TrialPanel';
 import { SceneTimeline } from './SceneTimeline';
 
 const palette=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
@@ -299,10 +300,11 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,onObjectMo
   const rulerLength=[10,5,2,1,.5,.2,.1].find(length=>length*scale<=85)??.1;
   return <section className={large?'workbench-scene scene-large':'workbench-scene'} aria-label="场景主视图">
     <header className="scene-heading">
-      <div><strong>场景预览</strong><span>{caseEnvironment?.road==='oval'?'环道局部直线示意':useRealMap&&!mapLines?'地图不可用 · 仅显示目标':'自车相对运动 · 非实时 PNC'}</span></div>
+      <div><strong>快速编排</strong><span>{caseEnvironment?.road==='oval'?'环道局部直线示意':useRealMap&&!mapLines?'地图不可用 · 仅显示目标':'自车相对运动 · 非实时 PNC'}</span></div>
       {setup&&!configuring&&<div className="setup-tools">
         <label>{reference?"道路参照":"运行道路"} <RoadPicker setup={setup} reference={reference} onReference={setReference}/></label>
         <LeaderSetup key={scene?.id} setup={setup}/>
+        <TrialPanel setup={setup} onOpen={()=>{if(props.playing)props.onTogglePlay();}}/>
       </div>}
     </header>
     <div className="scene-stage">

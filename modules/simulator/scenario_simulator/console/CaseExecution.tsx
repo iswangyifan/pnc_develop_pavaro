@@ -18,8 +18,8 @@ function openRun(event:MouseEvent<HTMLAnchorElement>,url:string){
 
 export type Environment={road:string;road_length_m:number;lane_count:number;lane_width_m:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean;record_ebag?:boolean};
 type Draft={source_case_id:string;parameters_confirmed:boolean;notes:string;revision:number;environment:Environment};
-type Package=Draft & {schema_version:number;id:number;name:string;library_pbtxt:string};
-type Run={id:string;scene_id:number;name:string;source_case_id?:string;status:string;stop_requested?:boolean;elapsed_sec:number;requested_duration_sec:number;error?:string;cleanup_error?:string;data_error?:string;cleaned?:boolean;legacy_evidence?:boolean;created_at:string;finished_at?:string;monitor_url:string;recording?:Record<string,number|string|boolean>;files:string[];environment?:Environment;case_revision?:number;queue_id?:string;ebag?:{enabled:boolean;status:string;error?:string;files:{name:string;size_bytes:number;sha256:string}[]}};
+export type Package=Draft & {schema_version:number;id:number;name:string;library_pbtxt:string};
+type Run={id:string;trial?:boolean;scene_id:number;name:string;source_case_id?:string;status:string;stop_requested?:boolean;elapsed_sec:number;requested_duration_sec:number;error?:string;cleanup_error?:string;data_error?:string;cleaned?:boolean;legacy_evidence?:boolean;created_at:string;finished_at?:string;monitor_url:string;recording?:Record<string,number|string|boolean>;files:string[];environment?:Environment;case_revision?:number;queue_id?:string;ebag?:{enabled:boolean;status:string;error?:string;files:{name:string;size_bytes:number;sha256:string}[]}};
 const labels:Record<string,string>={preparing:'初始化',running:'运行中',finalizing:'收尾中',completed:'执行完成',stopped:'已停止',failed:'执行失败',incomplete:'留证或清理不完整',interrupted:'服务中断'};
 const activeStatuses=['preparing','running','finalizing'];
 const abnormalStatuses=['failed','incomplete','interrupted'];
@@ -82,7 +82,7 @@ function RunDetail({run,refresh}:{run:Run;refresh:()=>void}){
   return <article className="run-detail" aria-labelledby="run-detail-title">
     <header className="run-detail-heading">
       <div>
-        <div className="run-detail-title"><h2 id="run-detail-title">{run.name}</h2><RunStatus status={run.status}/></div>
+        <div className="run-detail-title"><h2 id="run-detail-title">{run.trial?"[试运行] ":""}{run.name}</h2><RunStatus status={run.status}/></div>
         <p>场景 #{run.scene_id}{run.source_case_id&&` · 来源 ${run.source_case_id}`}</p>
       </div>
       <a className="run-button run-primary" href={run.monitor_url} onClick={event=>openRun(event,run.monitor_url)}>{active?'查看独立监控':showReplay?'打开回放':'查看结束快照'}</a>
@@ -113,7 +113,7 @@ function RunDetail({run,refresh}:{run:Run;refresh:()=>void}){
     </div>}
     <section className="run-ebag" aria-label="ebag 录包">
       <h3>ebag 录包</h3>
-      {!run.ebag?.enabled?<p>本次未启用 ebag 录制。</p>:run.ebag.status==='ready'?<>
+      {!run.ebag?.enabled?<p>{run.trial?'试运行仅保留回看。如需交付 ebag，请返回场景搭建，选择「配置并运行」并勾选录制。':'本次未启用 ebag 录制。'}</p>:run.ebag.status==='ready'?<>
         <p>已生成本次仿真环境的 Topic 录包，包含初始化与收尾阶段。</p>
         <ul>{run.ebag.files.map(file=><li key={file.name}>
           <a className="run-button" href={`/api/case-runs/${encodeURIComponent(run.id)}/files/${encodeURIComponent(file.name)}`}>下载 ebag · {(file.size_bytes/1024/1024).toFixed(2)} MB</a>
@@ -171,7 +171,7 @@ export function RunCenter(){
         </div>
         <ul className="run-results">{visible.map(run=><li key={run.id}>
           <button className="run-result" aria-current={run.id===selected?.id?'true':undefined} onClick={()=>setSelectedId(run.id)}>
-            <strong>{run.source_case_id||run.name}</strong>
+            <strong>{run.trial?"[试运行] ":""}{run.source_case_id||run.name}</strong>
             {run.source_case_id&&<small className="run-source-name">{run.name}</small>}
             <span>#{run.scene_id} · <time dateTime={run.created_at}>{formatDate(run.created_at)}</time></span>
             <span className="run-result-status"><RunStatus status={run.status}/>{run.ebag?.enabled&&<small className="run-ebag-badge">{run.ebag.status==='ready'?'ebag 可下载':run.ebag.status==='failed'?'录包失败':'录包处理中'}</small>}</span>
@@ -214,12 +214,13 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
   },[derivedScene,defaults,saved,drafts]);
   const update=(patch:Partial<Draft>)=>{if(id==null||!draft)return;setDrafts(current=>{const next={...current,[id]:{...draft,...patch}};localStorage.setItem('pnc-complete-case-drafts',JSON.stringify(next));return next;});};
   const patch=(key:keyof Environment,value:number|string|boolean)=>{if(draft)update({environment:{...draft.environment,[key]:value}});};
-  const setup=useMemo<SceneSetup|null>(()=>draft&&savedLoaded?{
+  const payload=():Package=>{if(!selection?.scene||!draft)throw new Error('场景尚未加载');return {schema_version:1,id:selection.scene.id,name:selection.scene.name,source_case_id:draft.source_case_id,parameters_confirmed:draft.parameters_confirmed,notes:draft.notes,revision:draft.revision,environment:draft.environment,library_pbtxt:virtualSceneLibraryToPbTxt(selection.library)};};
+  const setup=useMemo<SceneSetup|null>(()=>draft&&savedLoaded&&selection?.loaded?{
+    buildCase:payload,
     environment:draft.environment,
     change:values=>update({environment:{...draft.environment,...values}})
-  }:null,[draft,id,savedLoaded]);
+  }:null,[draft,id,savedLoaded,selection]);
   useLayoutEffect(()=>onEnvironment(setup),[setup,onEnvironment]);
-  const payload=():Package=>{if(!selection?.scene||!draft)throw new Error('场景尚未加载');return {schema_version:1,id:selection.scene.id,name:selection.scene.name,source_case_id:draft.source_case_id,parameters_confirmed:draft.parameters_confirmed,notes:draft.notes,revision:draft.revision,environment:draft.environment,library_pbtxt:virtualSceneLibraryToPbTxt(selection.library)};};
   async function action(run:boolean){
     setBusy(true);setError('');
     try{
