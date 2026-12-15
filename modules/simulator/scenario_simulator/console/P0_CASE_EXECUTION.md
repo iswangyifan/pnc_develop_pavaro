@@ -141,6 +141,25 @@ SIM_CASE_QUEUE_LIFECYCLE_RESULTS="$PWD/tmp/queue-lifecycle-results" \
 已实测空基线、不同初速、带挂/领航、t+Control+Safety+Monitor、关闭后计数与文件一致、非法配置、并发/修订冲突、停止清理、服务强制中断恢复、正常退出及实际 Chrome 导入导出。
 严格类型检查存在共享场景库原有错误，不宣称全仓类型检查通过。
 
+## 录制空间保护
+
+常驻交互控制台启动前应 `unset SIM_CASE_RECORD_DIR`，不能沿用独立用例的录制环境。
+独立用例仍由 CaseManager 设置专属录制目录。JSONL 六类数据合计默认上限为 10 GiB，
+所在文件系统可用空间下限为 5 GiB；可用空间在初始化及写入时每秒检查一次。
+可在控制器启动环境设置 `SIM_CASE_RECORD_MAX_BYTES`、
+`SIM_CASE_RECORD_MIN_FREE_BYTES` 覆盖这两个值（正整数，单位字节；不接受 0 禁用保护）。
+这两个限制只保护 JSONL，不替代可选 ebag 及其他日志的容量管理。
+
+达到容量上限、空间不足或写入失败时，录制器关闭全部句柄，保留已录数据和首个错误。
+状态中的 `bytes_written` 为成功写入的 JSONL 字节数，`complete` 仅在正常完成关闭后为真。
+CaseManager 在运行中检查录制状态，保护触发后清理所属用例进程，结果标为 `incomplete`，
+不能将部分留证标为完整完成。恢复空间后需发起新运行，不自动删除旧证据或恢复追加。
+
+独立录制器回归使用 `tools/run_recorder_test.cc`，仅替换时钟与链接层磁盘空间查询，
+不实际耗尽磁盘；在开发容器中以 C++17、protobuf、pthread 编译，并加
+`-Wl,--wrap=statvfs`。管理端状态回归：
+`node --test modules/simulator/scenario_simulator/console/recording-status.test.mjs`。
+
 ## 试点状态
 
 [PLNTC-09-011-02 参数清单](./PLNTC-09-011-02_PENDING.md) 保留原表已给条件和待确认项。
