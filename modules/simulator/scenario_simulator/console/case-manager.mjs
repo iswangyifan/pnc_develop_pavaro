@@ -59,6 +59,16 @@ export function validateCase(c){
   return structuredClone(c);
 }
 
+// 关闭句柄不代表留证完整；保护触发后必须保留明确的不完整状态。
+export function requireRecording(status,{final=false}={}){
+  if(status?.error||(status?.complete===false&&final)||!status||
+     (final?!status.finalized:!status.enabled)){
+    const error=new Error(status?.error||'录制未开启或已提前停止，留证不完整');
+    error.code='RECORDING_INCOMPLETE';throw error;
+  }
+  return status;
+}
+
 export class CaseManager {
   jobs=new Map();active=null;defaultsPromise=null;tasks=new Map();closing=false;queues=new Map();activeQueue=null;
   constructor(){
@@ -242,7 +252,8 @@ export class CaseManager {
       fingerprint.simulator_sha256=hash(path.join(runtime,'lib/libscenario_simulator_component.so'));
       if(e.record_ebag)fingerprint.ebag_config_sha256=hash(path.join(runtime,'conf/base/record_ebag.config'));
       write(path.join(dir,'software.json'),{...fingerprint,files:frozen});job.software=fingerprint;this.persist(job);
-      await command(['run','-d','--name',`pnc-run-${job.id}`,'--label',`pnc.case_run=${job.id}`,'--network','bridge','--ipc','private','-p','127.0.0.1::8090','-v',`${repo}:/workspace`,'--workdir',containerPath(runtime),'-e','SIM_CASE_STRICT=1','-e','SIM_CASE_START_PAUSED=1','-e',`SIM_CASE_MASS_KG=${e.mass_ton*1000}`,'-e',`SIM_CASE_RECORD_DIR=${containerPath(path.join(dir,'recording'))}`,'--entrypoint','/bin/bash',image,'-lc','source setup.bash; exec bin/pavaro -c dag/case.dag']);
+      const recordingLimits=['SIM_CASE_RECORD_MAX_BYTES','SIM_CASE_RECORD_MIN_FREE_BYTES'].filter(key=>process.env[key]!==undefined).flatMap(key=>['-e',`${key}=${process.env[key]}`]);
+      await command(['run','-d','--name',`pnc-run-${job.id}`,'--label',`pnc.case_run=${job.id}`,'--network','bridge','--ipc','private','-p','127.0.0.1::8090','-v',`${repo}:/workspace`,'--workdir',containerPath(runtime),'-e','SIM_CASE_STRICT=1','-e','SIM_CASE_START_PAUSED=1','-e',`SIM_CASE_MASS_KG=${e.mass_ton*1000}`,'-e',`SIM_CASE_RECORD_DIR=${containerPath(path.join(dir,'recording'))}`,...recordingLimits,'--entrypoint','/bin/bash',image,'-lc','source setup.bash; exec bin/pavaro -c dag/case.dag']);
       const info=JSON.parse(await command(['inspect',`pnc-run-${job.id}`]));job.origin='http://127.0.0.1:'+info[0].NetworkSettings.Ports['8090/tcp'][0].HostPort;job.process_host_pid=info[0].State.Pid;
       let state;const startupDeadline=Date.now()+20000;for(let i=0;i<100&&Date.now()<startupDeadline;i++){if(job.stop_requested)throw new Error('用户停止');try{state=await this.fetchWorker(job,'/api/state');break;}catch{await sleep(100);}}
       if(!state?.ego)throw new Error('仿真器启动失败');
@@ -253,6 +264,7 @@ export class CaseManager {
       write(path.join(dir,'initial-state.json'),state);write(path.join(dir,'map.json'),await this.fetchWorker(job,'/api/map'));job.initial_state={speed_mps:state.ego.v,with_trailer:!!state.trailer,platoon_active:state.platoon_active};
       await sleep(1000);if(job.stop_requested)throw new Error('用户停止');
       job.recording_start=await this.fetchWorker(job,'/api/recording/status');
+      job.recording=job.recording_start;requireRecording(job.recording);
       await this.fetchWorker(job,`/api/virtual-scene/run/${c.id}`,{method:'POST',body:c.library_pbtxt});
       job.status='running';job.started_at=new Date().toISOString();this.event(job,'run_started',{simulation_time:0});this.persist(job);
       let deadline=Date.now()+e.duration_sec*5000+30000,lastPersist=0,pausedSince=0;
@@ -275,7 +287,10 @@ export class CaseManager {
             seen.commands++;
           }
         }
-        if(Date.now()-lastPersist>500){write(path.join(dir,'last-state.json'),state);this.persist(job);lastPersist=Date.now();}
+        if(Date.now()-lastPersist>500){
+          job.recording=await this.fetchWorker(job,'/api/recording/status');requireRecording(job.recording);
+          write(path.join(dir,'last-state.json'),state);this.persist(job);lastPersist=Date.now();
+        }
         if(job.trial){
           job.paused=!!state.paused;
           if(job.paused){
@@ -292,7 +307,7 @@ export class CaseManager {
       await this.fetchWorker(job,'/api/cmd',{method:'POST',body:JSON.stringify({type:'SET_PAUSED',value:1})});
       await sleep(150);
       job.recording=await this.fetchWorker(job,'/api/recording/finalize',{method:'POST'});
-      if(!job.recording.finalized||job.recording.error)throw new Error(job.recording.error||'记录器未完成落盘');
+      requireRecording(job.recording,{final:true});
       job.status=job.stop_requested?'stopped':'completed';
       job.window_counts={};
       for(const stream of ['planning','truth','inputs',...(e.control?['control']:[]),...(e.safety?['safety']:[]),...(e.safety_monitor?['safety_monitor']:[])]){
@@ -300,9 +315,10 @@ export class CaseManager {
         if(!job.stop_requested&&job.window_counts[stream]<=0){job.status='incomplete';job.error='正式运行窗口缺少启用的数据流：'+stream;}
       }
     }catch(error){
-      job.status=job.stop_requested?'stopped':'failed';
+      const recordingIncomplete=error.code==='RECORDING_INCOMPLETE';
+      job.status=recordingIncomplete?'incomplete':job.stop_requested?'stopped':'failed';
       write(path.join(dir,'diagnostic.log'),error.stack??error.message);
-      if(!job.stop_requested)job.error=(error.stderr?.trim()||error.message).slice(-900);
+      if(recordingIncomplete||!job.stop_requested)job.error=(error.stderr?.trim()||error.message).slice(-900);
     }
     finally{
       let terminal=job.status;job.status='finalizing';this.persist(job);
