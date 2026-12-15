@@ -3,6 +3,7 @@
 工程根：`asw/swcs/algorithm/pnc/`（宿主机，仓库根 `x86_platoon_pavaro` 下）。docker 容器内挂载到 `/workspace`，容器名 `x86_dev_pnc_container`，宿主机可用 `docker exec x86_dev_pnc_container ...` 执行。
 
 ## 快速参考（AI agent 先读这里）
+- **PNC 合成闭环控制中心双 Agent 协作规范（必读）**：在 `modules/simulator/scenario_simulator/` 开展开发、设计、验收工作前，必须先读 `modules/simulator/scenario_simulator/docs/DUAL_AGENT_COLLABORATION.md`（Antigravity 主 Agent + Codex `kimi-k3.1-pro` 执行 Agent；强制隔离于 `/home/deepway/devops/code-worktrees/pnc_develop_pavaro-antigravity` / 分支 `test/antigravity-sandbox-20261215`，严禁触碰原工作区 `/home/deepway/devops/code/pnc_develop_pavaro` 与 `feature/trigger-p2b`）。
 - **问题排查 / 回归**：用户给了 PingCode 问题号（`L4-xxxxx`）、bag，问"车为什么这样 / 分析一下 / 解决一下"，或要"回归测试 / 发版前回归"时，按下一节「问题排查与回归」用 `skills/` 下的流程和工具，不要从头摸索。
 - **相对路径基准**：本文所有相对路径均相对工程根 `asw/swcs/algorithm/pnc/`（= 容器内 `/workspace`）。
 - **容器**：`x86_dev_pnc_container`。宿主机跑一次性命令：`docker exec -u developer x86_dev_pnc_container bash -lc '<cmd>'`（需 root 权限用 `-u root`）。**编译 / 仿真必须在容器内跑**。
