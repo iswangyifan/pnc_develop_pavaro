@@ -44,6 +44,8 @@ function TemplateIcon({ id }: { id: FmeaTemplateId | 'blank' | 'copy' }) {
     pedestrian_crossing: 'M12 3a2 2 0 1 0 0 .01M10 8l4 1 2 4M10 8l-2 5-3 2M11 12l-1 5-3 4M12 13l4 4 1 4M3 21h18',
     ramp_merge: 'M4 21V3M20 21V3M12 21v-4M12 13V9M12 5V3M7 16c0-5 8-4 8-10M12 7l3-3 3 3',
     multi_vehicle_interaction: 'M2 18v-6h8v6M14 8V2h8v6M5 20h2M17 10h2M6 12V9h2M17 2V0M11 15l4-5M12 10l3 1 1 3',
+    platoon_lead_lane_change: 'M3 18v-7h8v7M14 8V2h7v6M5 20h2M16 10h2M6 11V8h3M4 3v4M4 3l3 2-3 2M12 16c1-5 7-4 8-9M17 8l3-3 2 3',
+    platoon_lane_change_merge: 'M3 19v-7h8v7M15 8V2h6v6M5 21h2M17 10h2M6 12V9h3M3 4h6M6 2l3 2-3 2M22 20v-5c0-4-8-3-9-9M10 8l3-3 2 3',
   };
   return <svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[id]} /></svg>;
 }

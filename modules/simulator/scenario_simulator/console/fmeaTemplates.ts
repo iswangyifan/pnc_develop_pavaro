@@ -22,7 +22,9 @@ export type FmeaTemplateId =
   | 'static_obstacle'
   | 'pedestrian_crossing'
   | 'ramp_merge'
-  | 'multi_vehicle_interaction';
+  | 'multi_vehicle_interaction'
+  | 'platoon_lead_lane_change'
+  | 'platoon_lane_change_merge';
 
 export type TemplateParamValue = number | boolean | string;
 export type TemplateParams = Record<string, TemplateParamValue>;
@@ -32,7 +34,7 @@ export interface TemplateParameterDefinition {
   label: string;
   kind: 'number' | 'boolean' | 'select';
   defaultValue: TemplateParamValue;
-  unit?: 'km/h' | 'm' | 's' | 'm/s²' | '°' | '个';
+  unit?: 'km/h' | 'm' | 's' | 'm/s' | 'm/s²' | '°' | '个';
   min?: number;
   max?: number;
   step?: number;
@@ -282,11 +284,42 @@ const FMEA_TEMPLATE_DEFINITIONS: FmeaTemplateDefinition[] = [
       direction, laneCount, laneWidth, egoLane, duration(),
     ],
   },
+  {
+    id: 'platoon_lead_lane_change', name: '编队领航换道与间隙变化', category: 'fmea_platoon_lane_change',
+    fmeaTag: 'S04',
+    description: '覆盖 PLNTC-08-013-01/013-02/014-01/015-01：领航换道、间隙开合与中途折返。',
+    parameters: [
+      egoSpeed(70),
+      selectParam('gap_scenario', '目标车道间隙模式', 'sufficient', [
+        { value: 'sufficient', label: '空间充足 · 45 / −35 m' },
+        { value: 'insufficient_then_open', label: '不足后恢复 · 30 / −12 m' },
+        { value: 'rear_closing', label: '后车接近 · +6 m/s' },
+        { value: 'cancel_and_recover', label: '变道取消折返后恢复' },
+      ]),
+      direction, leadGap(100), leadSpeed(70),
+      numberParam('lane_change_at_sec', '领航换道时刻', 5, 0.5, 590, 's', 0.1),
+      platoonSpeed(70), laneCount, laneWidth, egoLane, duration(25),
+    ],
+  },
+  {
+    id: 'platoon_lane_change_merge', name: '领航换道叠加侧后车汇入', category: 'fmea_platoon_lane_merge',
+    fmeaTag: 'S05',
+    description: '覆盖 PLNTC-08-009-01：领航换道同时，侧后方车辆加速汇入自车车道。',
+    parameters: [
+      egoSpeed(70), leadGap(100), leadSpeed(70), direction,
+      numberParam('lane_change_at_sec', '领航换道时刻', 4, 0.5, 590, 's', 0.1),
+      numberParam('merge_initial_longitudinal_m', '汇入车初始纵向位置', -18, -50, 20, 'm', 0.5),
+      numberParam('merge_initial_lateral_m', '汇入车初始横向偏移绝对值', 3.5, 0, 7.5, 'm', 0.05),
+      numberParam('merge_relative_speed_mps', '汇入车相对自车速度', 4, -10, 15, 'm/s', 0.5),
+      numberParam('merge_start_sec', '侧后车汇入开始时间', 4, 0.5, 590, 's', 0.1),
+      platoonSpeed(70), laneCount, laneWidth, egoLane, duration(22),
+    ],
+  },
 ];
 
 const FMEA_TEMPLATE_PRIORITY: FmeaTemplateId[] = [
-  'adjacent_cut_in', 'lead_hard_brake', 'workzone_borrow',
-  'workzone_narrow_corridor', 'trailer_side_interaction', 'platoon_follow',
+  'platoon_lead_lane_change', 'platoon_lane_change_merge', 'adjacent_cut_in', 'lead_hard_brake',
+  'workzone_borrow', 'workzone_narrow_corridor', 'trailer_side_interaction', 'platoon_follow',
   'ramp_merge', 'lead_cut_out', 'static_obstacle', 'pedestrian_crossing', 'multi_vehicle_interaction',
 ];
 
@@ -402,6 +435,19 @@ export function validateTemplateParams(templateId: FmeaTemplateId, input: Partia
     case 'pedestrian_crossing':
       if (end('crossing_start_sec', 'crossing_duration_sec') > n(params, 'duration_sec')) errors.push('行人横穿动作超出运行时长');
       break;
+    case 'platoon_lead_lane_change':
+      if (n(params, 'lane_change_at_sec') > n(params, 'duration_sec') - 0.5) errors.push('领航换道时刻必须早于运行结束前 0.5 s');
+      if (s(params, 'gap_scenario') === 'cancel_and_recover' && n(params, 'lane_change_at_sec') + 6 > n(params, 'duration_sec') - 0.5) errors.push('取消折返并恢复需要至少 6.5 s 的后续运行窗口');
+      if (s(params, 'gap_scenario') === 'insufficient_then_open' && n(params, 'lane_change_at_sec') + 3 > n(params, 'duration_sec') - 0.5) errors.push('间隙恢复需要至少 3.5 s 的后续运行窗口');
+      break;
+    case 'platoon_lane_change_merge': {
+      if (n(params, 'lane_change_at_sec') > n(params, 'duration_sec') - 0.5) errors.push('领航换道时刻必须早于运行结束前 0.5 s');
+      if (n(params, 'merge_start_sec') + 3.5 > n(params, 'duration_sec') - 0.5) errors.push('侧后车汇入必须给运行结束预留至少 0.5 s');
+      if (kph(n(params, 'ego_speed_kph')) + n(params, 'merge_relative_speed_mps') < 0) errors.push('汇入车绝对速度不能为负');
+      const lane = n(params, 'ego_lane') + (s(params, 'direction') === 'left' ? 1 : -1) * n(params, 'merge_initial_lateral_m') / n(params, 'lane_width_m');
+      if (lane < 0.5 || lane > n(params, 'lane_count') + 0.5) errors.push('汇入车初始中心超出道路范围');
+      break;
+    }
     case 'ramp_merge': {
       if (end('merge_start_sec', 'merge_duration_sec') > n(params, 'duration_sec') - 0.5) errors.push('汇入事件必须给运行结束预留至少 0.5 s');
       const mergeStartWorldX = 50 + n(params, 'merge_initial_distance_m') + kph(n(params, 'merge_initial_speed_kph')) * n(params, 'merge_start_sec');
@@ -680,6 +726,57 @@ export function buildSceneFromTemplate(templateId: FmeaTemplateId, input: Partia
       ], durationSec + 2)];
       Object.assign(env, { road: 'ramp', ego_s_m: 50, lead_enabled: false, lead_actions: [] });
       summary = `OSM 匝道汇入：${start} s 起 ${span} s 汇入，汇入速度 ${n(params, 'merge_speed_kph')} km/h`;
+      break;
+    }
+    case 'platoon_lead_lane_change': {
+      const mode = s(params, 'gap_scenario');
+      const start = n(params, 'lane_change_at_sec');
+      const side = s(params, 'direction') === 'left' ? 1 : -1;
+      const y = side * n(params, 'lane_width_m');
+      const egoKph = n(params, 'ego_speed_kph');
+      const frontX = mode === 'insufficient_then_open' ? 30 : 45;
+      const rearX = mode === 'insufficient_then_open' ? -12 : mode === 'rear_closing' ? -25 : -35;
+      const rearKph = mode === 'rear_closing' ? egoKph + 6 * 3.6 : egoKph;
+      const rearActions = mode === 'insufficient_then_open'
+        ? [
+            cruise('间隙不足时保持', egoKph, start),
+            actionDefaults({ name: '后车减速开放间隙', motion: 'BRAKE', duration_sec: 3, decelerate_mps2: 2, has_target_speed: true, target_speed_mps: kph(Math.max(0, egoKph - 36)) }),
+            cruise('间隙恢复后保持', Math.max(0, egoKph - 36), durationSec - start - 3),
+          ]
+        : [cruise(mode === 'rear_closing' ? '后车快速接近' : '目标车道后车保持', rearKph, durationSec)];
+      objects = [
+        vehicle(1, frontX, y, [cruise('目标车道前车保持', egoKph, durationSec)], durationSec + 2),
+        vehicle(2, rearX, y, rearActions, durationSec + 2),
+      ];
+      const laneAction = (at: number, laneDirection: 'left' | 'right') => ({ at, type: 'lane_change' as const, trigger: 'time' as const, direction: laneDirection });
+      const opposite = s(params, 'direction') === 'left' ? 'right' as const : 'left' as const;
+      const leadActions = mode === 'cancel_and_recover'
+        ? [laneAction(start, s(params, 'direction') as 'left' | 'right'), laneAction(start + 1.8, opposite), laneAction(start + 6, s(params, 'direction') as 'left' | 'right')]
+        : [laneAction(start, s(params, 'direction') as 'left' | 'right')];
+      Object.assign(env, {
+        lead_enabled: true, lead_gap_m: n(params, 'lead_gap_m'), lead_speed_mps: kph(n(params, 'lead_speed_kph')),
+        platoon_speed_kph: n(params, 'platoon_speed_kph'), lead_actions: leadActions,
+      });
+      const modeLabel = { sufficient: '空间充足', insufficient_then_open: '空间不足后恢复', rear_closing: '后车 +6 m/s 接近', cancel_and_recover: '变道取消折返后恢复' }[mode];
+      summary = `S04 ${modeLabel}，领航 ${start} s 向${s(params, 'direction') === 'left' ? '左' : '右'}换道，邻道前/后车 ${frontX} / ${rearX} m`;
+      break;
+    }
+    case 'platoon_lane_change_merge': {
+      const start = n(params, 'merge_start_sec'), span = 3.5;
+      const side = s(params, 'direction') === 'left' ? 1 : -1;
+      const y = side * n(params, 'merge_initial_lateral_m');
+      const mergeKph = (kph(n(params, 'ego_speed_kph')) + n(params, 'merge_relative_speed_mps')) * 3.6;
+      objects = [vehicle(1, n(params, 'merge_initial_longitudinal_m'), y, [
+        cruise('侧后方接近', mergeKph, start),
+        actionDefaults({ name: '汇入自车车道', motion: 'CUT_IN', duration_sec: span, target_y_m: 0, has_speed: true, speed_mode: 'ABSOLUTE', absolute_mps: kph(mergeKph) }),
+        cruise('汇入后保持', mergeKph, durationSec - start - span),
+      ], durationSec + 2)];
+      Object.assign(env, {
+        lead_enabled: true, lead_gap_m: n(params, 'lead_gap_m'), lead_speed_mps: kph(n(params, 'lead_speed_kph')),
+        platoon_speed_kph: n(params, 'platoon_speed_kph'),
+        lead_actions: [{ at: n(params, 'lane_change_at_sec'), type: 'lane_change' as const, trigger: 'time' as const, direction: s(params, 'direction') }],
+      });
+      summary = `S05 领航 ${n(params, 'lane_change_at_sec')} s 换道，侧后车 ${n(params, 'merge_initial_longitudinal_m')} m / ${Math.abs(y).toFixed(2)} m，相对速度 ${n(params, 'merge_relative_speed_mps')} m/s，${start} s 汇入`;
       break;
     }
     case 'multi_vehicle_interaction': {

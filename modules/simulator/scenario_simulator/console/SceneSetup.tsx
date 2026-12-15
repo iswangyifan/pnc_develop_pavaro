@@ -1,7 +1,10 @@
-import {useRef,useState} from 'react';
-import type {Environment,Package} from './CaseExecution';
+import {useMemo,useRef,useState} from 'react';
+import type {Environment,Package,LeadAction} from './CaseExecution';
+import type {VirtualSceneConfig} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import {objectActions} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import {normalizeLeadAction,validateLeadActions} from './lead-actions.mjs';
 
-export type SceneSetup = {warnings:string[];buildCase:()=>Package;environment:Environment; change:(patch:Partial<Environment>)=>void};
+export type SceneSetup = {warnings:string[];buildCase:()=>Package;environment:Environment;change:(patch:Partial<Environment>)=>void;scene?:VirtualSceneConfig};
 
 const roads = [
   {name:'单车道 · 3.5 m', lanes:1, width:3.5, lane:1},
@@ -31,44 +34,92 @@ export function RoadPicker({setup,reference,onReference}:{setup:SceneSetup;refer
   </select>;
 }
 
+type Row={type:'speed'|'emergency_brake'|'lane_change';trigger:'time'|'ego_gap'|'after_object_event';direction:'left'|'right';at:string;speed:string;accel:string;gapOp:'lte'|'gte';gap:string;minAt:string;objectId:string;eventName:string;actionIndex:string;delay:string};
+const toRow=(input:LeadAction):Row=>{
+  const a=normalizeLeadAction(input);
+  return {type:a.type,trigger:a.trigger,direction:a.direction??'left',at:String(a.at??5),speed:String(a.speed_kph??0),accel:a.accel_mps2==null?'':String(a.accel_mps2),gapOp:a.gap_op??'lte',gap:String(a.gap_m??40),minAt:String(a.min_at??.5),objectId:String(a.object_id??1),eventName:a.event_name??'segment_done',actionIndex:String(a.action_index??0),delay:String(a.delay_sec??0)};
+};
+const newRow=(rows:Row[],duration:number):Row=>({type:'speed',trigger:'time',direction:'left',at:String(Math.min(duration-.5,Math.max(.5,(Number(rows.at(-1)?.at??0)||0)+5))),speed:'0',accel:'',gapOp:'lte',gap:'40',minAt:'.5',objectId:'1',eventName:'segment_done',actionIndex:'0',delay:'0'});
+
 export function LeaderSetup({setup}:{setup:SceneSetup}){
   const {environment:e,change}=setup;
-  const [rows,setRows]=useState<{at:string;speed:string}[]>([]);
-  const actions=rows.map(r=>({at:Number(r.at),speed_kph:Number(r.speed)}));
-  const invalid=actions.some((a,i)=>a.at-(actions[i-1]?.at??0)<.5||a.at>e.duration_sec-.5);
+  const [rows,setRows]=useState<Row[]>([]);
   const dialog=useRef<HTMLDialogElement>(null);
+  const actions=useMemo(()=>rows.map(row=>{
+    const action:LeadAction={type:row.type,trigger:row.trigger};
+    if(row.type==='lane_change')action.direction=row.direction;
+    else{
+      action.speed_kph=Number(row.speed);
+      if(row.accel.trim())action.accel_mps2=Number(row.accel);
+    }
+    if(row.trigger==='time')action.at=Number(row.at);
+    else if(row.trigger==='ego_gap')Object.assign(action,{gap_op:row.gapOp,gap_m:Number(row.gap),min_at:Number(row.minAt)});
+    else{
+      Object.assign(action,{object_id:Number(row.objectId),event_name:row.eventName,delay_sec:Number(row.delay)});
+      if(['segment_start','segment_done'].includes(row.eventName))action.action_index=Number(row.actionIndex);
+    }
+    return action;
+  }),[rows]);
+  const invalid=useMemo(()=>{try{validateLeadActions(actions,e.duration_sec,true);return '';}catch(error){return error instanceof Error?error.message:'动作参数无效';}},[actions,e.duration_sec]);
+  const open=()=>{setRows((e.lead_actions??[]).map(toRow));dialog.current?.showModal();};
+  const update=(index:number,patch:Partial<Row>)=>setRows(current=>current.map((row,i)=>i===index?{...row,...patch}:row));
+  const objects=setup.scene?.objects??[];
   return <>
-    <button type="button" className="lead-toggle" aria-haspopup="dialog" onClick={()=>{setRows((e.lead_actions??[]).map(a=>({at:String(a.at),speed:String(a.speed_kph)})));dialog.current?.querySelector("form")?.reset();dialog.current?.showModal();}}>
+    <button type="button" className="lead-toggle" aria-haspopup="dialog" onClick={open}>
       <svg width="18" height="16" viewBox="0 0 24 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M2 15V4h12v11H7m7-8h4l4 5v3h-2m-4 0h-2"/><circle cx="5" cy="15" r="2"/><circle cx="18" cy="15" r="2"/></svg>
       {e.lead_enabled?'领航车 · '+e.lead_gap_m+' m':'添加领航车'}
     </button>
     <dialog className="lead-dialog" ref={dialog} aria-label="编队领航车">
-      <form key={[e.lead_enabled,e.lead_gap_m,e.lead_speed_mps,e.platoon_speed_kph].join('/')} onSubmit={event=>{
+      <form onSubmit={event=>{
         event.preventDefault();
         const data=new FormData(event.currentTarget);
         if(invalid)return;
         change({lead_enabled:true,lead_actions:actions,lead_gap_m:Number(data.get('gap')),lead_speed_mps:Number(data.get('speed'))/3.6,platoon_speed_kph:Number(data.get('target'))});
         dialog.current?.close();
       }}>
-        <h3>编队领航车</h3>
-        <p>前车有人驾驶，后车由 PNC 跟随。预览按目标速度分段估算，运行时由仿真器控制领航车。</p>
-        <label>初始纵向间距 (m)<input name="gap" type="number" min="8" max="200" step="any" required defaultValue={e.lead_gap_m}/></label>
-        <label>领航初始速度 (km/h)<input name="speed" type="number" min="0" max="100" step="any" required defaultValue={Number((e.lead_speed_mps*3.6).toFixed(5))}/></label>
-        <label>编队目标速度 (km/h)<input name="target" type="number" min="0" max="100" step="any" required defaultValue={e.platoon_speed_kph}/></label>
+        <h3>编队领航车与行为编排</h3>
+        <p>前车有人驾驶，后车由 PNC 跟随。预览按加速度与 3.5 s 变道过渡估算，运行时按相同动作语义下发。</p>
+        <div className="lead-initial-fields">
+          <label>初始纵向间距 (m)<input name="gap" type="number" min="8" max="200" step="any" required defaultValue={e.lead_gap_m}/></label>
+          <label>领航初始速度 (km/h)<input name="speed" type="number" min="0" max="100" step="any" required defaultValue={Number((e.lead_speed_mps*3.6).toFixed(5))}/></label>
+          <label>编队目标速度 (km/h)<input name="target" type="number" min="0" max="100" step="any" required defaultValue={e.platoon_speed_kph}/></label>
+        </div>
         <section className="lead-actions">
-          <strong>领航调速 · {e.duration_sec} s</strong>
-          <button type="button" disabled={rows.length>=32||(actions.at(-1)?.at??0)+1>e.duration_sec} onClick={()=>setRows([...rows,{at:String(Math.min(e.duration_sec-.5,(actions.at(-1)?.at??0)+5)),speed:'0'}])}>＋ 添加调速</button>
-          {rows.map((r,i)=><div key={i}>
-            <input aria-label={'第'+(i+1)+'次调速时间'} type="number" step="any" min=".5" max={e.duration_sec-.5} required value={r.at} onChange={ev=>setRows(rows.map(v=>v===r?{...v,at:ev.target.value}:v))}/>秒
-            <input aria-label={'第'+(i+1)+'次目标速度'} type="number" step="any" min="0" max="100" required value={r.speed} onChange={ev=>setRows(rows.map(v=>v===r?{...v,speed:ev.target.value}:v))}/>km/h
-            <button type="button" aria-label={'删除第'+(i+1)+'次调速'} onClick={()=>setRows(rows.filter(v=>v!==r))}>×</button>
-          </div>)}
-          {invalid?<p role="alert">按时间递增排列，与起止和相邻动作间隔至少 0.5 秒。</p>:<p>填 0 停车，下一次调速可恢复行驶。按仿真时间轮询下发。</p>}
+          <div className="lead-actions-heading"><strong>领航动作 · {e.duration_sec} s</strong><button type="button" disabled={rows.length>=32} onClick={()=>setRows(current=>[...current,newRow(current,e.duration_sec)])}>＋ 添加动作</button></div>
+          {!rows.length&&<p>尚无后续动作，领航车保持初始速度巡航。点击「添加动作」可从定时停车开始。</p>}
+          {rows.map((row,i)=><article className="lead-action-row" key={i}>
+            <header><strong>动作 {i+1}</strong><button type="button" aria-label={'删除第'+(i+1)+'个领航动作'} onClick={()=>setRows(current=>current.filter((_,index)=>index!==i))}>×</button></header>
+            <div className="lead-action-selects">
+              <label>动作类型<select aria-label={`动作 ${i+1} 类型`} value={row.type==='lane_change'?(row.direction==='left'?'lane_left':'lane_right'):row.type} onChange={event=>{
+                const value=event.target.value;
+                if(value==='lane_left'||value==='lane_right')update(i,{type:'lane_change',direction:value==='lane_left'?'left':'right'});
+                else update(i,{type:value as Row['type'],...(value==='emergency_brake'?{speed:'0',accel:'6'}:{})});
+              }}><option value="speed">调速 / 停车 / 起步</option><option value="emergency_brake">紧急制动</option><option value="lane_left">向左变道</option><option value="lane_right">向右变道</option></select></label>
+              <label>触发方式<select aria-label={`动作 ${i+1} 触发方式`} value={row.trigger} onChange={event=>update(i,{trigger:event.target.value as Row['trigger']})}><option value="time">定时</option><option value="ego_gap">与自车间距</option><option value="after_object_event">目标事件后</option></select></label>
+            </div>
+            <div className="lead-action-params">
+              {row.trigger==='time'&&<label>触发时刻 (s)<input aria-label={`动作 ${i+1} 触发时刻`} type="number" step="any" min=".5" max={e.duration_sec-.5} required value={row.at} onChange={event=>update(i,{at:event.target.value})}/></label>}
+              {row.type!=='lane_change'&&<label>目标速度 (km/h)<input aria-label={`动作 ${i+1} 目标速度`} type="number" step="any" min="0" max="100" required value={row.speed} onChange={event=>update(i,{speed:event.target.value})}/></label>}
+              {row.type!=='lane_change'&&<label>{row.type==='emergency_brake'?'制动减速度':'加/减速度'} (m/s²)<input aria-label={`动作 ${i+1} 加减速度`} type="number" step="any" min={row.type==='emergency_brake'?3:.2} max="10" placeholder="默认 2 / 3" value={row.accel} onChange={event=>update(i,{accel:event.target.value})}/></label>}
+              {row.trigger==='ego_gap'&&<>
+                <label>间距条件<select value={row.gapOp} onChange={event=>update(i,{gapOp:event.target.value as Row['gapOp']})}><option value="lte">间距 ≤ 阈值</option><option value="gte">间距 ≥ 阈值</option></select></label>
+                <label>间距阈值 (m)<input type="number" min="5" max="200" step="any" required value={row.gap} onChange={event=>update(i,{gap:event.target.value})}/></label>
+                <label>最早生效 (s)<input type="number" min=".5" max={e.duration_sec-.5} step="any" required value={row.minAt} onChange={event=>update(i,{minAt:event.target.value})}/></label>
+              </>}
+              {row.trigger==='after_object_event'&&<>
+                <label>事件目标{objects.length?<select value={row.objectId} onChange={event=>update(i,{objectId:event.target.value})}>{objects.map(object=><option key={object.id} value={object.id}>#{object.id}</option>)}</select>:<input type="number" min="1" step="1" required value={row.objectId} onChange={event=>update(i,{objectId:event.target.value})}/>}</label>
+                <label>事件<select value={row.eventName} onChange={event=>update(i,{eventName:event.target.value})}><option value="segment_done">动作段完成</option><option value="segment_start">动作段开始</option><option value="line_done">动作线完成</option><option value="spawn">目标生成</option><option value="fire">目标启动</option></select></label>
+                {['segment_start','segment_done'].includes(row.eventName)&&<label>目标动作段{objects.length?<select value={row.actionIndex} onChange={event=>update(i,{actionIndex:event.target.value})}>{objectActions(objects.find(object=>String(object.id)===row.objectId)??objects[0]).map((action,index)=><option key={index} value={index}>{index+1} · {action.name||action.motion}</option>)}</select>:<input type="number" min="0" step="1" value={row.actionIndex} onChange={event=>update(i,{actionIndex:event.target.value})}/>}</label>}
+                <label>事件后延时 (s)<input type="number" min="0" max="600" step="any" required value={row.delay} onChange={event=>update(i,{delay:event.target.value})}/></label>
+              </>}
+            </div>
+          </article>)}
+          {invalid?<p role="alert">{invalid}</p>:<p>速度填 0 停车，后续正速度恢复起步；变道途中下发反向动作即可折返。事件触发时刻来自当前场景预览。</p>}
         </section>
-        <p>自车初速 {(e.ego_speed_mps*3.6).toFixed(1)} km/h · 保存用例快照可保留编队和道路配置。</p>
+        <p>自车初速 {(e.ego_speed_mps*3.6).toFixed(1)} km/h · 保存用例快照可保留编队、动作和道路配置。</p>
         <footer>{e.lead_enabled&&<button type="button" onClick={()=>{change({lead_enabled:false,lead_actions:[]});dialog.current?.close()}}>移除领航车</button>}
           <button type="button" onClick={()=>dialog.current?.close()}>取消</button>
-          <button type="submit" disabled={invalid}>{e.lead_enabled?'应用修改':'添加到场景'}</button>
+          <button type="submit" disabled={!!invalid}>{e.lead_enabled?'应用修改':'添加到场景'}</button>
         </footer>
       </form>
     </dialog>

@@ -2,6 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { VirtualScenePreviewProps } from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
 import { objectPathInScene, simulateVirtualScene, type VirtualSceneConfig, type VirtualSceneObjectConfig, type VirtualSimPose } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { buildRoadLayout } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneScenery';
+import { buildStoryboard } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import { buildLeadPreview,sampleLeadPreview,storyboardEventTimes } from './lead-actions.mjs';
 import {RoadPicker, LeaderSetup, type SceneSetup} from './SceneSetup';
 import {ObjectPanel} from './ObjectPanel';
 import {TrialPanel} from './TrialPanel';
@@ -54,16 +56,11 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
     if(configuring&&env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001)props.onSpeed(env.ego_speed_mps);
   },[configuring,env?.ego_speed_mps]);
   const [leadSize,setLeadSize]=useState({length:16.5,width:2.5});
+  const leadEventTimes=useMemo(()=>scene?storyboardEventTimes(buildStoryboard(scene,egoSpeedMps),scene):{},[scene,egoSpeedMps]);
+  const leadPreview=useMemo(()=>env?.lead_enabled?buildLeadPreview({...env,ego_speed_mps:egoSpeedMps},env.lead_actions??[],leadEventTimes,{duration_sec:Math.max(env.duration_sec,props.durationSec)}):null,[env,egoSpeedMps,leadEventTimes,props.durationSec]);
   function leadAt(t:number){
-    if(!env?.lead_enabled)return;
-    let speed=env.lead_speed_mps,x=env.lead_gap_m-egoSpeedMps*t,previous=0;
-    for(const a of env.lead_actions??[]){
-      if(t<a.at)break;
-      x+=speed*(a.at-previous);
-      previous=a.at;
-      speed=a.speed_kph/3.6;
-    }
-    return {gap:env.lead_gap_m,speed,x:x+speed*(t-previous),initial:env.lead_speed_mps,actions:env.lead_actions??[]};
+    if(!env?.lead_enabled||!leadPreview)return;
+    return {...sampleLeadPreview(leadPreview,t),gap:env.lead_gap_m,initial:env.lead_speed_mps,actions:env.lead_actions??[],sections:leadPreview.sections};
   }
   const leader=leadAt(timeSec);
   const editLeader=()=>{
@@ -272,7 +269,7 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
   },[]);
   const zoom=(factor:number)=>setCamera(v=>({...v,zoom:Math.max(.25,Math.min(12,v.zoom*factor))}));
   const fit=()=>{
-    const pts=[{x:-12,y:-layout.rightEdge-2},{x:12,y:layout.leftEdge+2},...paths.flat(),...(leader?[{x:leader.x+leadSize.length/2,y:0},{x:leader.x-leadSize.length/2,y:0}]:[])];
+    const pts=[{x:-12,y:-layout.rightEdge-2},{x:12,y:layout.leftEdge+2},...paths.flat(),...(leader?[{x:leader.x+leadSize.length/2,y:leader.y},{x:leader.x-leadSize.length/2,y:leader.y}]:[])];
     const x0=Math.min(...pts.map(p=>p.x))-8,x1=Math.max(...pts.map(p=>p.x))+8,y0=Math.min(...pts.map(p=>p.y))-3,y1=Math.max(...pts.map(p=>p.y))+3;
     setCamera({zoom:Math.max(.25,Math.min(12,Math.min((size.w-100)/(x1-x0),(size.h-100)/(y1-y0))/(size.w/visibleRangeM))),x:(x0+x1)/2,y:(y0+y1)/2,follow:false});
   };
@@ -413,20 +410,21 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
             })}
           </g>)}
           {leader&&boxesOn&&(()=>{
-            const dt=Math.min(horizon,props.durationSec-timeSec),x=leadAt(timeSec+dt)!.x;
-            return Math.abs(x-leader.x)>leadSize.length*.5&&<g>
-              {box(x,0,0,leadSize.length,leadSize.width,'#0f9687',.42)}
-              <text className="future-label" x={point({x,y:0}).x} y={origin.y+leadSize.width*scale/2+14} textAnchor="middle">+{Number(dt.toFixed(1))} s</text>
+            const dt=Math.min(horizon,props.durationSec-timeSec),futureLeader=leadAt(timeSec+dt)!;
+            return Math.hypot(futureLeader.x-leader.x,futureLeader.y-leader.y)>leadSize.length*.5&&<g>
+              {box(futureLeader.x,futureLeader.y,futureLeader.heading,leadSize.length,leadSize.width,'#0f9687',.42)}
+              <text className="future-label" x={point(futureLeader).x} y={point(futureLeader).y+leadSize.width*scale/2+14} textAnchor="middle">+{Number(dt.toFixed(1))} s</text>
             </g>;
           })()}
         </g>
-        {leader&&<g className="leader-vehicle" data-gap={leader.x}>
+        {leader&&pathsOn&&<polyline className="leader-motion-path" pointerEvents="none" points={leadPreview!.samples.filter((_,index)=>index%5===0).map(p=>{const q=point(p);return `${q.x},${q.y}`;}).join(' ')} fill="none" stroke="#49c8b8" strokeWidth="2" strokeDasharray="7 5" opacity=".8"/>}
+        {leader&&<g className="leader-vehicle" data-gap={leader.x} data-lane={leader.lane}>
           <g role={configuring?undefined:'button'} tabIndex={configuring?undefined:0} aria-label="编辑领航车"
             style={{cursor:configuring?'default':'pointer'}} onKeyDown={e=>{if(e.key==='Enter')editLeader();}}
             onPointerDown={e=>{if(!measuring)e.stopPropagation();}} onClick={()=>{if(!measuring)editLeader();}}>
-          <rect x={point({x:leader.x-leadSize.length/2,y:0}).x-3} y={origin.y-leadSize.width*scale/2-12} width={leadSize.length*scale+6} height={leadSize.width*scale+16} fill="transparent"/>
-          {box(leader.x,0,0,leadSize.length,leadSize.width,'#079887')}
-          <text className="scene-vehicle-label" x={point({x:leader.x,y:0}).x} y={origin.y-leadSize.width*scale/2-10} textAnchor="middle" fill="#05685f">领航 · {(leader.speed*3.6).toFixed(0)} km/h</text>
+          <rect x={point({x:leader.x-leadSize.length/2,y:leader.y}).x-3} y={point({x:leader.x,y:leader.y}).y-leadSize.width*scale/2-12} width={leadSize.length*scale+6} height={leadSize.width*scale+16} fill="transparent"/>
+          {box(leader.x,leader.y,leader.heading,leadSize.length,leadSize.width,'#079887')}
+          <text className="scene-vehicle-label" x={point(leader).x} y={point(leader).y-leadSize.width*scale/2-10} textAnchor="middle" fill="#05685f">领航 · {(leader.speed*3.6).toFixed(0)} km/h{leader.lane_change_direction?` · ${leader.lane_change_direction>0?'左':'右'}变道`:''}</text>
           </g>
           {leader.x*scale>120&&<g transform={`translate(${origin.x} ${origin.y+leadSize.width*scale/2+30})`}>
             <path d={`M0 -4v8m0 -4H${leader.x*scale}m0 -4v8`} stroke="#81ecdc" strokeWidth="1.4"/>
@@ -460,7 +458,7 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
         {measure.length===2&&<g><line x1={point(measure[0]).x} y1={point(measure[0]).y} x2={point(measure[1]).x} y2={point(measure[1]).y} stroke="#172033" strokeWidth="1.4"/><text x={(point(measure[0]).x+point(measure[1]).x)/2} y={(point(measure[0]).y+point(measure[1]).y)/2-8} fill="#172033" fontSize="12">{distance!.toFixed(2)} m</text></g>}
         <g transform={`translate(${size.w-110} ${size.h-26})`} stroke="#667085" fill="#667085"><path d={`M0 -4v4h${rulerLength*scale}v-4`} fill="none"/><text x={rulerLength*scale/2} y="-8" textAnchor="middle" stroke="none" fontSize="10">{rulerLength} m</text></g>
       </svg>
-      <div className="scene-floating scene-state"><strong>{current?`目标 #${current.id}`:'自车参照'}</strong>{current&&<span>{current.trigger_state==='waiting'?(current.alive?'待触发 · 目标已存在':'待生成 · 触发后出现'):current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束 · 目标已消失'}</span>}{env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001&&<span>预览速度不同于运行初速 {(env.ego_speed_mps*3.6).toFixed(1)} km/h</span>}{leader&&<span>领航纵距 {leader.x.toFixed(1)} m · 目标速度估算</span>}</div>
+      <div className="scene-floating scene-state"><strong>{current?`目标 #${current.id}`:'自车参照'}</strong>{current&&<span>{current.trigger_state==='waiting'?(current.alive?'待触发 · 目标已存在':'待生成 · 触发后出现'):current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束 · 目标已消失'}</span>}{env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001&&<span>预览速度不同于运行初速 {(env.ego_speed_mps*3.6).toFixed(1)} km/h</span>}{leader&&<span>领航纵距 {leader.x.toFixed(1)} m · 横向 {leader.y.toFixed(1)} m · 运动学估算</span>}</div>
       <div className="scene-floating scene-tools">
         <button type="button" aria-pressed={large} onClick={()=>setLarge(v=>!v)}>{large?'退出大图':'大图'}</button>
         <button aria-label="放大场景" onClick={()=>zoom(1.25)}><ToolIcon kind="plus"/></button><span>{Math.round(camera.zoom*100)}%</span><button aria-label="缩小场景" onClick={()=>zoom(.8)}><ToolIcon kind="minus"/></button>

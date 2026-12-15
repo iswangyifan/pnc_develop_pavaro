@@ -254,3 +254,27 @@
 .scenario-workbench .object-edits button {flex:1;padding:4px 0;font-size:12px}
 .object-panel label {display:flex;gap:5px;align-items:center}
 .scene-notes {padding:8px;background:#fff5e5;color:#95460b;line-height:1.6;margin-top:10px;border-radius:6px}
+
+/* Lead behavior orchestration: dense engineering controls with progressive params. */
+.scenario-workbench .lead-dialog {width:min(760px,94vw);max-width:94vw;max-height:90vh;padding:20px;overflow:auto}
+.lead-initial-fields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.scenario-workbench .lead-dialog .lead-initial-fields label,
+.scenario-workbench .lead-dialog .lead-action-row label {display:grid;grid-template-columns:1fr;gap:5px;margin:0;font-size:11px;color:#526880}
+.lead-actions-heading {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.lead-actions>.lead-actions-heading {display:flex}
+.lead-action-row {margin-top:10px;padding:10px;border:1px solid #d6e6e2;border-radius:8px;background:#fff}
+.lead-action-row>header {display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.lead-action-row>header strong {font-size:12px}
+.scenario-workbench .lead-dialog .lead-action-row>header button {padding:1px 7px;font-size:16px;line-height:1.2}
+.lead-action-selects {display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.lead-action-params {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:9px}
+.scenario-workbench .lead-dialog select {width:100%;min-width:0;padding:7px;border:1px solid #cedaea;border-radius:6px;background:#fff;color:#20364e;font:11px system-ui}
+.lead-action-row input[placeholder] {color:#718297}
+.scenario-workbench .leader-track .lead-section {display:flex;align-items:center;gap:5px;padding:0 6px;border-left-width:2px}
+.lead-section>strong {overflow:hidden;text-overflow:ellipsis;font-size:10px}
+.lead-section>small {flex:none;font-size:9px;opacity:.75}
+.scenario-workbench .leader-track .lead-section[data-kind="speed"] {background:#e7f4ef;color:#087465;border-color:#20a486}
+.scenario-workbench .leader-track .lead-section[data-kind="stop"] {background:#f1f3f5;color:#586574;border-color:#8793a1}
+.scenario-workbench .leader-track .lead-section[data-kind="emergency"] {background:#fff0e9;color:#a84225;border-color:#e66b42}
+.scenario-workbench .leader-track .lead-section:is([data-kind="lane_left"],[data-kind="lane_right"]) {background:#eaf0ff;color:#2856a6;border-color:#527bd0}
+@media(max-width:640px){.lead-initial-fields,.lead-action-params{grid-template-columns:1fr 1fr}.lead-action-selects{grid-template-columns:1fr}}

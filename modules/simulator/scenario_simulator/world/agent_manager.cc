@@ -199,8 +199,15 @@ bool AgentManager::PurePursuitStep(const LaneGeometry& geometry, double dt,
   return true;
 }
 
-double AgentManager::CruiseAcceleration(double v, double target_speed) {
-  return std::max(-3.0, std::min(2.0, target_speed - v));
+double AgentManager::CruiseAcceleration(double v, double target_speed,
+                                        double max_accel, double max_decel) {
+  const double diff = target_speed - v;
+  if (std::fabs(diff) < 1e-3) {
+    return 0.0;
+  }
+  // 到达目标前保持声明的加/减速度；UpdateAlongLane 和预测步进会在
+  // 单步可能越过目标时吸附，避免 diff 小于限值后过早变慢或来回抖动。
+  return diff > 0.0 ? max_accel : -max_decel;
 }
 
 int AgentManager::SpawnFromConfig(
@@ -385,15 +392,27 @@ void AgentManager::Clear(bool keep_lead) {
   }
 }
 
-bool AgentManager::SetSpeed(int id, double target_speed) {
+bool AgentManager::SetSpeed(int id, double target_speed, double accel_limit) {
   auto it = agents_.find(id);
   if (it == agents_.end()) {
     return false;
   }
-  it->second.target_speed = std::max(0.0, target_speed);
-  // 未开 IDM 时速度不由加速度积分，直接生效
-  if (!it->second.use_idm) {
-    it->second.v = it->second.target_speed;
+  Agent& agent = it->second;
+  agent.target_speed = std::max(0.0, target_speed);
+  if (accel_limit > 0.0) {
+    if (agent.target_speed >= agent.v) {
+      agent.max_accel = accel_limit;
+    } else {
+      agent.max_decel = accel_limit;
+    }
+  } else {
+    agent.max_accel = 2.0;
+    agent.max_decel = 3.0;
+  }
+  // 领航车是队首。收到明确动作后按控制台指定的巡航律执行，避免
+  // IDM 内部参数再次限制急刹/恢复加速度；普通 IDM 障碍物保持原语义。
+  if (agent.is_lead) {
+    agent.use_idm = false;
   }
   return true;
 }
@@ -564,8 +583,15 @@ void AgentManager::UpdateAlongLane(Agent* agent, double dt,
 
   // 纵向：IDM 跟车 / 巡航
   const double acc = DesiredAcceleration(*agent, *geometry, ego);
-  agent->a = acc;
-  agent->v = std::max(0.0, agent->v + acc * dt);
+  const double previous_v = agent->v;
+  double next_v = std::max(0.0, previous_v + acc * dt);
+  if (!agent->use_idm &&
+      ((acc > 0.0 && next_v > agent->target_speed) ||
+       (acc < 0.0 && next_v < agent->target_speed))) {
+    next_v = agent->target_speed;
+  }
+  agent->v = next_v;
+  agent->a = dt > 0.0 ? (next_v - previous_v) / dt : 0.0;
 
   // 开放道路走到尽头就停住，避免冲出路网（环道会绕回来，不用管）
   double s_now = 0.0;
@@ -625,8 +651,13 @@ void AgentManager::PredictTrajectory(Agent* agent,
   for (double t = 0.0; t <= traj_time_; t += traj_resolution_) {
     agent->trajectory.emplace_back(x, y, theta, v, t, travelled);
 
-    v = std::max(0.0, v + CruiseAcceleration(v, agent->target_speed) *
-                              traj_resolution_);
+    const double cruise_acc = CruiseAcceleration(
+        v, agent->target_speed, agent->max_accel, agent->max_decel);
+    const double next_v = std::max(0.0, v + cruise_acc * traj_resolution_);
+    v = (cruise_acc > 0.0 && next_v > agent->target_speed) ||
+                (cruise_acc < 0.0 && next_v < agent->target_speed)
+            ? agent->target_speed
+            : next_v;
     const double px = x;
     const double py = y;
     double lateral = 0.0;
@@ -976,9 +1007,8 @@ double AgentManager::DesiredAcceleration(const Agent& agent,
                                          const LaneGeometry& geometry,
                                          const EgoState& ego) const {
   if (!agent.use_idm) {
-    // 不跟车时直接按目标速度巡航，用一个温和的加速度靠近
-    const double diff = agent.target_speed - agent.v;
-    return std::max(-3.0, std::min(2.0, diff));
+    return CruiseAcceleration(agent.v, agent.target_speed, agent.max_accel,
+                              agent.max_decel);
   }
 
   const pnc::LineSegments& segs = *geometry.segments;

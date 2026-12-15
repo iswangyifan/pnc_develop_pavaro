@@ -53,6 +53,8 @@ message SimCommand {
   optional double y = 7 [default = 0.0];
   // ADD_OCC_POLYGON 的顶点，local 坐标
   repeated SimPoint point = 8;
+  // SET_OBSTACLE_SPEED 可选加/减速度幅值 m/s^2；<=0 使用默认 2.0/3.0。
+  optional double accel = 9 [default = 0.0];
 }
 
 message SimCommandResponse {

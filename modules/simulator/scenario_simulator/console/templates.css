@@ -45,3 +45,6 @@
   .template-list {grid-template-columns:repeat(2,minmax(0,1fr))}
   .template-panel {margin-top:8px}
 }
+/* First-priority FMEA entries remain visually distinct without adding another card layer. */
+.scenario-workbench .template-list>button:nth-child(-n+2) {border-color:#d5e3f2;background:#f7faff}
+.scenario-workbench .template-list>button:nth-child(-n+2)>svg {color:#245fb1}

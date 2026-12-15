@@ -18,7 +18,7 @@ function duplicate(source:Target,objects:Target[]){
 export function sceneWarnings(objects:Target[],e:Environment){
   const notes:string[]=[];
   if(!objects.length&&!e.lead_enabled)notes.push('场景中只有自车');
-  if(e.lead_actions?.some(a=>a.at>e.duration_sec-.5))notes.push('领航调速超出运行时间，请调整时长');
+  if(e.lead_actions?.some(a=>(a.at??0)>e.duration_sec-.5))notes.push('领航调速超出运行时间，请调整时长');
   const initial=objects.filter(o=>o.circle_trigger?.effect!=='SPAWN');
   for(const [i,o] of initial.entries()){
     const lane=e.ego_lane+o.y_m/e.lane_width_m;

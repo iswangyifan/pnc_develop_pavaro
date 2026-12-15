@@ -618,7 +618,7 @@ void ScenarioSimulator::ApplyCommand(const SimCommand& command,
       ok = agents_.Remove(command.id());
       break;
     case SimCommand::SET_OBSTACLE_SPEED:
-      ok = agents_.SetSpeed(command.id(), command.value());
+      ok = agents_.SetSpeed(command.id(), command.value(), command.accel());
       break;
     case SimCommand::ACCELERATE_OBSTACLE:
       ok = agents_.Accelerate(command.id(), command.value());

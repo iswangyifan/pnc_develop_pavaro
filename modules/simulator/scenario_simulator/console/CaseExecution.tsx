@@ -17,7 +17,8 @@ function openRun(event:MouseEvent<HTMLAnchorElement>,url:string){
   window.parent.location.assign(url);
 }
 
-export type Environment={road:string;road_length_m:number;lane_count:number;lane_width_m:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_actions?:{at:number;speed_kph:number}[];lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean;record_ebag?:boolean};
+export type LeadAction={at?:number;speed_kph?:number;type?:'speed'|'emergency_brake'|'lane_change';accel_mps2?:number;trigger?:'time'|'ego_gap'|'after_object_event';direction?:'left'|'right';gap_op?:'lte'|'gte';gap_m?:number;min_at?:number;object_id?:number;event_name?:'spawn'|'fire'|'segment_start'|'segment_done'|'line_done';action_index?:number;delay_sec?:number};
+export type Environment={road:string;road_length_m:number;lane_count:number;lane_width_m:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_actions?:LeadAction[];lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean;record_ebag?:boolean};
 export type EnvironmentUpdate={token:number;id:number;patch:Partial<Environment>;sourceEnvironment?:Environment};
 import {sceneWarnings} from './ObjectPanel';
 import {Observation,type SceneCheck} from './Observation';
@@ -238,6 +239,7 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
     warnings:sceneWarnings(selection.scene?.objects??[],draft.environment),
     buildCase:payload,
     environment:draft.environment,
+    scene:selection.scene,
     change:values=>update({environment:{...draft.environment,...values}})
   }:null,[draft,id,savedLoaded,selection]);
   useLayoutEffect(()=>onEnvironment(setup),[setup,onEnvironment]);
@@ -273,7 +275,7 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
       {number('duration_sec','运行时长 (s，1–600)',{step:1})}
     </div>
     {!!setup.warnings.length&&<div className="scene-notes" role="status">搭建提醒 · {setup.warnings.join('，')}</div>}
-    <div className="case-leader"><LeaderSetup key={id} setup={setup}/><span>{draft.environment.lead_enabled?`初速 ${(draft.environment.lead_speed_mps*3.6).toFixed(1)} km/h · ${draft.environment.lead_actions?.length??0} 次调速 · 编队目标 ${draft.environment.platoon_speed_kph} km/h`:"单车运行"}</span></div>
+    <div className="case-leader"><LeaderSetup key={id} setup={setup}/><span>{draft.environment.lead_enabled?`初速 ${(draft.environment.lead_speed_mps*3.6).toFixed(1)} km/h · ${draft.environment.lead_actions?.length??0} 个动作 · 编队目标 ${draft.environment.platoon_speed_kph} km/h`:"单车运行"}</span></div>
     <details className="case-more"><summary>更多环境设置 · 车道、车型与算法</summary><div className="case-fields">
       <label><span>来源用例 ID（可留空作为平台样例）</span><input value={draft.source_case_id} onChange={e=>update({source_case_id:e.target.value,parameters_confirmed:false})}/></label>
       {draft.environment.road==='ramp'&&<p className="case-hint">匝道为固定 OSM 地图：车道数/宽度/起始车道/里程/直道长度字段不适用；自车起点 (50,0)，领航车按初始间距放在自车前方主路。</p>}

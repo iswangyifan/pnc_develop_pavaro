@@ -60,6 +60,9 @@ struct Agent {
   double life_time = -1.0;
   double spawn_time_sec = 0.0;
   bool use_idm = false;
+  // 非 IDM 巡航及领航动作的速度变化限值 m/s^2。
+  double max_accel = 2.0;
+  double max_decel = 3.0;
 
   // 运行时状态
   double x = 0.0;

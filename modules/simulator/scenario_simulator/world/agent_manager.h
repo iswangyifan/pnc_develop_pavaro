@@ -45,7 +45,8 @@ class AgentManager {
   void Clear(bool keep_lead = false);
 
   // 交互命令
-  bool SetSpeed(int id, double target_speed);
+  // accel_limit > 0 时限制本次加速/减速幅值；否则恢复默认 2.0/3.0。
+  bool SetSpeed(int id, double target_speed, double accel_limit = 0.0);
   bool Accelerate(int id, double delta);
   // direction: +1 左变道，-1 右变道
   bool ChangeLane(int id, int direction);
@@ -100,8 +101,9 @@ class AgentManager {
   // 用障碍物自身的纵横向控制律向前滚 traj_time_，写入 agent->trajectory。
   // 与真实步进跑同一个纯跟踪控制器，预测才不会和实际走的路不一致。
   void PredictTrajectory(Agent* agent, const LaneGeometry& geometry);
-  // 巡航律：向目标速度一阶收敛，预测外推用（不重跑邻车 IDM）
-  static double CruiseAcceleration(double v, double target_speed);
+  // 巡航律：按加/减速限值向目标速度收敛，预测外推用（不重跑邻车 IDM）
+  static double CruiseAcceleration(double v, double target_speed,
+                                    double max_accel, double max_decel);
 
   // 纯跟踪（pure pursuit）横向控制的一步：以 geometry 的中心线为参考路径，
   // 取前视点算转向曲率，再按单轮模型积分位姿。

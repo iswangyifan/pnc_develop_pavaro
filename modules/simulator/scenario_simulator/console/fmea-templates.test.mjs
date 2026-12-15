@@ -50,10 +50,12 @@ try {
     pedestrian_crossing: { ego_speed_kph: 40, pedestrian_distance_m: 60, start_side: 'right', crossing_start_sec: 4, crossing_duration_sec: 3 },
     ramp_merge: { merge_initial_distance_m: 440, merge_initial_speed_kph: 0, merge_start_sec: 50, merge_duration_sec: 18, merge_speed_kph: 30 },
     multi_vehicle_interaction: { front_distance_m: 100, front_speed_kph: 35, neighbor_distance_m: 55, neighbor_speed_kph: 45, cut_in_start_sec: 6, cut_in_duration_sec: 3, post_cut_in_speed_kph: 55, direction: 'right' },
+    platoon_lead_lane_change: { ego_speed_kph: 80, gap_scenario: 'rear_closing', direction: 'right', lead_gap_m: 110, lead_speed_kph: 75, lane_change_at_sec: 6, platoon_speed_kph: 75, duration_sec: 28 },
+    platoon_lane_change_merge: { ego_speed_kph: 75, direction: 'right', lane_change_at_sec: 4.5, merge_initial_longitudinal_m: -20, merge_initial_lateral_m: 3.75, merge_relative_speed_mps: 5, merge_start_sec: 5, duration_sec: 25 },
   };
-  assert.equal(templates.FMEA_TEMPLATES.length, 11);
+  assert.equal(templates.FMEA_TEMPLATES.length, 13);
   assert.deepEqual(templates.FMEA_TEMPLATES.map(item => item.id), [
-    'adjacent_cut_in', 'lead_hard_brake', 'workzone_borrow', 'workzone_narrow_corridor',
+    'platoon_lead_lane_change', 'platoon_lane_change_merge', 'adjacent_cut_in', 'lead_hard_brake', 'workzone_borrow', 'workzone_narrow_corridor',
     'trailer_side_interaction', 'platoon_follow', 'ramp_merge', 'lead_cut_out',
     'static_obstacle', 'pedestrian_crossing', 'multi_vehicle_interaction',
   ]);
@@ -90,8 +92,8 @@ try {
       assert.equal(completeCase.environment.duration_sec, result.environmentPatch.duration_sec);
     }
   }
-  assert.equal(generated, 22);
-  console.log('[OK] 11 个模板默认/自定义参数生成、告警检查及 pb.txt 往返（22 组）');
+  assert.equal(generated, 26);
+  console.log('[OK] 13 个模板默认/自定义参数生成、告警检查及 pb.txt 往返（26 组）');
 
   const plntcParams = {
     ego_speed_kph: 60, lead_enabled: true, lead_gap_m: 100, lead_speed_kph: 60,
@@ -262,6 +264,41 @@ try {
   assert.equal(slower.target_speed_mps, 40 / 3.6);
   console.log('[OK] 领航调速开关、匝道 OSM 运动、行人世界坐标、静止车生成与切入后减速');
 
+  const s04Defaults = templates.buildSceneFromTemplate('platoon_lead_lane_change', {}, {});
+  assert.deepEqual(s04Defaults.scene.objects.map(object => [object.x_m, object.y_m]), [[45, 3.75], [-35, 3.75]]);
+  assert.deepEqual(s04Defaults.environmentPatch.lead_actions, [{ at: 5, type: 'lane_change', trigger: 'time', direction: 'left' }]);
+  const s04Open = templates.buildSceneFromTemplate('platoon_lead_lane_change', { gap_scenario: 'insufficient_then_open' }, {});
+  assert.deepEqual(s04Open.scene.objects.map(object => object.x_m), [30, -12]);
+  assert.deepEqual(s04Open.scene.objects[1].actions.map(action => action.name), ['间隙不足时保持', '后车减速开放间隙', '间隙恢复后保持']);
+  assert.equal(s04Open.scene.objects[1].actions[1].motion, 'BRAKE');
+  assert.equal(s04Open.scene.objects[1].actions[1].target_speed_mps, (70 - 36) / 3.6);
+  const s04Closing = templates.buildSceneFromTemplate('platoon_lead_lane_change', { gap_scenario: 'rear_closing', ego_speed_kph: 80 }, {});
+  assert.equal(s04Closing.scene.objects[1].x_m, -25);
+  assert.ok(Math.abs(s04Closing.scene.objects[1].actions[0].absolute_mps - (80 / 3.6 + 6)) < 1e-9, '后车必须保持 +6 m/s 相对接近');
+  const s04Cancel = templates.buildSceneFromTemplate('platoon_lead_lane_change', { gap_scenario: 'cancel_and_recover', direction: 'right' }, {});
+  assert.deepEqual(s04Cancel.environmentPatch.lead_actions.map(action => [action.at, action.direction]), [[5, 'right'], [6.8, 'left'], [11, 'right']]);
+  for (const mode of ['sufficient', 'insufficient_then_open', 'rear_closing', 'cancel_and_recover']) {
+    const result = templates.buildSceneFromTemplate('platoon_lead_lane_change', { gap_scenario: mode }, {});
+    assert.deepEqual(sceneWarnings(result.scene.objects, environment(result.environmentPatch)), [], `S04 ${mode} 零告警`);
+  }
+  console.log('[OK] S04 四种间隙模式、+6 m/s 接近、1.8 s 折返及 6 s 后再换道');
+
+  const s05 = templates.buildSceneFromTemplate('platoon_lane_change_merge', {}, {});
+  const merge = s05.scene.objects[0];
+  assert.equal(s05.scene.objects.length, 1);
+  assert.equal(merge.x_m, -18);
+  assert.equal(merge.y_m, 3.5);
+  assert.deepEqual(merge.actions.map(action => action.name), ['侧后方接近', '汇入自车车道', '汇入后保持']);
+  assert.deepEqual(merge.actions.map(action => action.duration_sec), [4, 3.5, 14.5]);
+  assert.ok(Math.abs(merge.actions[0].absolute_mps - (70 / 3.6 + 4)) < 1e-9);
+  assert.equal(merge.actions[1].motion, 'CUT_IN');
+  assert.equal(merge.actions[1].target_y_m, 0);
+  assert.deepEqual(s05.environmentPatch.lead_actions, [{ at: 4, type: 'lane_change', trigger: 'time', direction: 'left' }]);
+  const s05Right = templates.buildSceneFromTemplate('platoon_lane_change_merge', { direction: 'right', merge_initial_lateral_m: 3.75 }, {});
+  assert.equal(s05Right.scene.objects[0].y_m, -3.75);
+  assert.deepEqual(sceneWarnings(s05Right.scene.objects, environment(s05Right.environmentPatch)), []);
+  console.log('[OK] S05 侧后车位置/相对速度/汇入事件链与领航换道联动');
+
   const allocated = templates.buildSceneFromTemplate('static_obstacle', {}, { existingScenes: [{ id: 1 }], reservedSceneIds: [2, 3] });
   assert.equal(allocated.scene.id, 4);
   const replaced = templates.buildSceneFromTemplate('static_obstacle', { obstacle_distance_m: 90 }, {
@@ -286,7 +323,7 @@ try {
   assert.match(templates.validateTemplateParams('platoon_follow', { lead_speed_change_enabled: true, lead_slow_at_sec: 10, lead_recovery_at_sec: 10 }).join(''), /至少 0.5 s/);
   console.log('[OK] 场景 ID 分配/更新、未知模板、非法数值/选项、时间与几何约束防御');
 
-  console.log(`PASS: ${generated} 组模板生成 + S03/S06/S07/S08/S10 专项 + #913/#914 + ID/序列化/非法参数防御全部通过。`);
+  console.log(`PASS: ${generated} 组模板生成 + S03/S04/S05/S06/S07/S08/S10 专项 + #913/#914 + ID/序列化/非法参数防御全部通过。`);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }
