@@ -6,6 +6,7 @@ import {RoadPicker, LeaderSetup, type SceneSetup} from './SceneSetup';
 import {ObjectPanel} from './ObjectPanel';
 import {TrialPanel} from './TrialPanel';
 import { SceneTimeline } from './SceneTimeline';
+import { TemplatePanel, type TemplateWorkflowProps } from './TemplatePanel';
 
 const palette=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
 const visibleRangeM=100;
@@ -41,7 +42,7 @@ function ToolIcon({kind}:{kind:'play'|'pause'|'reset'|'fit'|'measure'|'home'|'pl
   return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d}/></svg>;
 }
 
-export function WorkbenchScene({selectedId,onSelect,setup,configuring,onObjectMove,...props}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;setup:SceneSetup|null;configuring:boolean}) {
+export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWorkflow,onObjectMove,...props}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;setup:SceneSetup|null;configuring:boolean;templateWorkflow?:TemplateWorkflowProps}) {
   const {scene,road,timeSec,egoSpeedMps}=props;
   const [reference,setReference]=useState(false);
   const roadKey=JSON.stringify(road);
@@ -317,9 +318,12 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,onObjectMo
   const distance=measure.length===2?Math.hypot(measure[1].x-measure[0].x,measure[1].y-measure[0].y):null;
   const rulerLength=[10,5,2,1,.5,.2,.1].find(length=>length*scale<=85)??.1;
   return <section className={large?'workbench-scene scene-large':'workbench-scene'} aria-label="场景主视图">
-    {scene&&setup&&props.onReplaceObjects&&!configuring&&<ObjectPanel key={scene.id} scene={scene} env={setup.environment}
-      snap={snap} canSnap={caseEnvironment?.road==='straight'} setSnap={setSnap} dragging={objDrag}
-      selected={selectedId} select={selectVehicle} editLead={editLeader} replace={props.onReplaceObjects}/>}
+    {scene&&setup&&props.onReplaceObjects&&!configuring&&<>
+      {templateWorkflow&&<TemplatePanel {...templateWorkflow}/>}
+      <ObjectPanel key={scene.id} scene={scene} env={setup.environment}
+        snap={snap} canSnap={caseEnvironment?.road==='straight'} setSnap={setSnap} dragging={objDrag}
+        selected={selectedId} select={selectVehicle} editLead={editLeader} replace={props.onReplaceObjects}/>
+    </>}
     <header className="scene-heading">
       <div><strong>快速编排</strong><span>{caseEnvironment?.road==='oval'?'环道局部直线示意':useRealMap&&!mapLines?'地图不可用 · 仅显示目标':'自车相对运动 · 非实时 PNC'}</span></div>
       {setup&&!configuring&&<div className="setup-tools">

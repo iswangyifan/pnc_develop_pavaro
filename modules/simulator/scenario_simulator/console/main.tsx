@@ -1,15 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VirtualSceneWindow } from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
-import { virtualSceneLibraryToPbTxt, parseVirtualSceneLibraryPbTxt, type VirtualSceneConfig, type VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import { createVirtualScene, nextVirtualSceneId, virtualSceneLibraryToPbTxt, virtualSceneToPbTxt, parseVirtualSceneLibraryPbTxt, type VirtualSceneConfig, type VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import type {SceneSetup} from './SceneSetup';
-import { CaseExecution, RunCenter } from './CaseExecution';
+import { CaseExecution, RunCenter, type Environment, type EnvironmentUpdate } from './CaseExecution';
 import { useQueues } from './CaseQueue';
 import { HelpTour } from './HelpTour';
 import '../../../safety_guardian/tools/visualizer/web/src/styles.css';
 import './style.css';
 import { WorkbenchScene } from './WorkbenchScene';
 import './workbench.css';
+import { buildSceneFromTemplate, defaultTemplateParams, validateTemplateParams, type FmeaTemplateId, type TemplateParams } from './fmeaTemplates';
+import type { TemplateSessionView, TemplateWorkflowProps } from './TemplatePanel';
 
 type BatchCase = { id: number; name: string; status: string; duration_sec: number; elapsed_sec: number };
 type Batch = { active: boolean; status: string; paused: boolean; total: number; completed: number; current_index: number; error: string; cases: BatchCase[] };
@@ -29,16 +31,94 @@ function Editor() {
   const [showCase, setShowCase] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [setup, setSetup] = useState<SceneSetup|null>(null);
+  const [environmentUpdate,setEnvironmentUpdate]=useState<EnvironmentUpdate>();
+  const [templateSession,setTemplateSession]=useState<TemplateSessionView>();
+  const [templateError,setTemplateError]=useState('');
   const environment=setup?.environment;
   const [imported, setImported] = useState<{token:number;text:string}>();
   const previousScene = useRef<VirtualSceneConfig | undefined>();
   const selectionRef = useRef<VirtualSceneLibraryConfig | undefined>();
+  const generatedTemplateScene=useRef('');
+  const operationToken=useRef(0);
   const [baseline,setBaseline]=useState<{text:string;source:string}|null>(null);
   const canon=(lib:VirtualSceneLibraryConfig)=>virtualSceneLibraryToPbTxt({...lib,active_scenario_id:0});
   const {active:activeQueue}=useQueues();
   const [message, setMessage] = useState('预览速度、路面仅作参照；运行将使用真实闭环的自车状态和路网。');
   const [batch, setBatch] = useState<Batch | null>(null);
   const [batchError, setBatchError] = useState('');
+  function publishScene(scene:VirtualSceneConfig,environmentPatch?:Partial<Environment>,sourceEnvironment?:Environment){
+    const current=selectionRef.current;
+    if(!current)throw new Error('场景库尚未载入');
+    const exists=current.scenarios.some(item=>item.id===scene.id);
+    const next:VirtualSceneLibraryConfig={
+      ...current,
+      categories:[...new Set([...(current.categories??[]),scene.category])],
+      scenarios:exists?current.scenarios.map(item=>item.id===scene.id?scene:item):[...current.scenarios,scene],
+      active_scenario_id:scene.id,
+    };
+    selectionRef.current=next;
+    setImported({token:++operationToken.current,text:virtualSceneLibraryToPbTxt(next)});
+    if(environmentPatch)setEnvironmentUpdate({token:++operationToken.current,id:scene.id,patch:environmentPatch,sourceEnvironment});
+  }
+  function prepareNewDraft(){
+    setTemplateSession(undefined);generatedTemplateScene.current='';setTemplateError('');setShowCase(false);setLeftHidden(false);
+  }
+  function createBlank(){
+    if(!selection?.loaded||!setup||!reservedSceneIds)return;
+    try{
+      const current=selectionRef.current??selection.library;
+      const existing=[...current.scenarios,...reservedSceneIds.map(id=>({id}))];
+      const id=nextVirtualSceneId(existing);
+      const scene=createVirtualScene(existing,{id,name:`case_${id}`,category:selection.scene?.category??'uncategorized'});
+      prepareNewDraft();
+      publishScene(scene,{...setup.environment,lead_enabled:false,lead_actions:[]});
+    }catch(error){setTemplateError(error instanceof Error?error.message:'空白场景创建失败');}
+  }
+  function duplicateCurrent(){
+    if(!selection?.scene||!selection.loaded||!setup||!reservedSceneIds)return;
+    try{
+      const id=nextVirtualSceneId([...selection.library.scenarios,...reservedSceneIds.map(id=>({id}))]);
+      const scene=structuredClone(selection.scene);
+      scene.id=id;scene.name=`${selection.scene.name}_copy_${id}`;
+      prepareNewDraft();
+      publishScene(scene,{...setup.environment});
+    }catch(error){setTemplateError(error instanceof Error?error.message:'场景复制失败');}
+  }
+  function applyTemplate(templateId:FmeaTemplateId,params:TemplateParams,replaceSceneId?:number){
+    if(!selection?.loaded||!setup||!reservedSceneIds)return;
+    const errors=validateTemplateParams(templateId,params);
+    if(errors.length){setTemplateError(errors.join('；'));return;}
+    try{
+      const current=selectionRef.current??selection.library;
+      const result=buildSceneFromTemplate(templateId,params,replaceSceneId==null?{
+        existingScenes:current.scenarios,reservedSceneIds,
+      }:{replaceSceneId});
+      if(replaceSceneId==null)prepareNewDraft();
+      generatedTemplateScene.current=virtualSceneToPbTxt(result.scene);
+      setTemplateSession({templateId,sceneId:result.scene.id,params,summary:result.summary});
+      setTemplateError('');setShowCase(false);setLeftHidden(false);
+      publishScene(result.scene,result.environmentPatch,replaceSceneId==null?setup.environment:undefined);
+    }catch(error){setTemplateError(error instanceof Error?error.message:'模板场景生成失败');}
+  }
+  const templateWorkflow:TemplateWorkflowProps={
+    enabled:!!selection?.loaded&&!!setup&&!!reservedSceneIds,
+    hasScene:!!selection?.scene,
+    session:templateSession,
+    error:templateError,
+    onBlank:createBlank,
+    onDuplicate:duplicateCurrent,
+    onSelect:templateId=>applyTemplate(templateId,defaultTemplateParams(templateId)),
+    onParams:patch=>{if(templateSession){const params={...templateSession.params,...patch};setTemplateSession({...templateSession,params});applyTemplate(templateSession.templateId,params,templateSession.sceneId);}},
+    onReset:()=>{if(templateSession)applyTemplate(templateSession.templateId,defaultTemplateParams(templateSession.templateId),templateSession.sceneId);},
+    onEdit:()=>{setShowCase(false);setEditing(true);setRightHidden(false);},
+  };
+  useEffect(()=>{
+    if(!templateSession||!selection?.scene)return;
+    if(selection.scene.id!==templateSession.sceneId){setTemplateSession(undefined);setTemplateError('');generatedTemplateScene.current='';return;}
+    if(generatedTemplateScene.current&&virtualSceneToPbTxt(selection.scene)!==generatedTemplateScene.current){
+      setTemplateSession(undefined);setTemplateError('');generatedTemplateScene.current='';
+    }
+  },[selection?.scene]);
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -142,10 +222,10 @@ function Editor() {
           </tr>)}</tbody></table></div>
       </details>}
     </section>
-    <div id="case-drawer" className="case-drawer"><CaseExecution onSavedIds={setReservedSceneIds} derivedScene={derivedScene} selection={selection} onEnvironment={setSetup} onClose={()=>setShowCase(false)} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/></div>
+    <div id="case-drawer" className="case-drawer"><CaseExecution onSavedIds={setReservedSceneIds} derivedScene={derivedScene} environmentUpdate={environmentUpdate} selection={selection} onEnvironment={setSetup} onClose={()=>setShowCase(false)} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/></div>
     <HelpTour open={helpOpen} onClose={()=>setHelpOpen(false)}/>
-    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
-      <WorkbenchScene {...props} setup={setup} configuring={showCase} selectedId={selectedId} onSelect={id => {setSelectedId(id);setEditing(true);setRightHidden(false);}} />
+    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={templateSession&&selection?.scene?.id===templateSession.sceneId?environment?.duration_sec:environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
+      <WorkbenchScene {...props} setup={setup} configuring={showCase} templateWorkflow={templateWorkflow} selectedId={selectedId} onSelect={id => {setSelectedId(id);setEditing(true);setRightHidden(false);}} />
     } />
   </div>;
 }

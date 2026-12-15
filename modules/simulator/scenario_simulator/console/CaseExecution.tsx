@@ -18,6 +18,7 @@ function openRun(event:MouseEvent<HTMLAnchorElement>,url:string){
 }
 
 export type Environment={road:string;road_length_m:number;lane_count:number;lane_width_m:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_actions?:{at:number;speed_kph:number}[];lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean;record_ebag?:boolean};
+export type EnvironmentUpdate={token:number;id:number;patch:Partial<Environment>;sourceEnvironment?:Environment};
 import {sceneWarnings} from './ObjectPanel';
 import {Observation,type SceneCheck} from './Observation';
 type Draft={source_case_id:string;parameters_confirmed:boolean;notes:string;revision:number;environment:Environment};
@@ -192,7 +193,7 @@ export function RunCenter(){
   </main>;
 }
 
-export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedScene,onSavedIds}:{onSavedIds?:(ids:number[])=>void;derivedScene?:{from:number;to:number;token:number};selection?:{library:VirtualSceneLibraryConfig;scene?:VirtualSceneConfig;loaded:boolean};onEnvironment:(e:SceneSetup|null)=>void;onLoad:(p:Package)=>void;onClose?:()=>void}) {
+export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedScene,environmentUpdate,onSavedIds}:{onSavedIds?:(ids:number[])=>void;derivedScene?:{from:number;to:number;token:number};environmentUpdate?:EnvironmentUpdate;selection?:{library:VirtualSceneLibraryConfig;scene?:VirtualSceneConfig;loaded:boolean};onEnvironment:(e:SceneSetup|null)=>void;onLoad:(p:Package)=>void;onClose?:()=>void}) {
   const [defaults,setDefaults]=useState<Environment|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [saved,setSaved]=useState<Package[]>([]),[busy,setBusy]=useState(false);
   const [savedLoaded,setSavedLoaded]=useState(false);
@@ -217,6 +218,19 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
     setDrafts(current=>{const next={...current,[derivedScene.to]:{...source,revision:0,notes:source.notes+'\n邻道保持对照：从场景 #'+derivedScene.from+' 复制环境与初态，仅替换切入横向动作。',environment:{...source.environment}}};localStorage.setItem('pnc-complete-case-drafts',JSON.stringify(next));return next;});
     setMessage('对照场景已派生，运行环境已复制；请复核并分别保存两组用例快照。');
   },[derivedScene,defaults,saved,drafts]);
+  const appliedEnvironmentUpdate=useRef<number>();
+  useEffect(()=>{
+    if(!environmentUpdate||!defaults||!savedLoaded||appliedEnvironmentUpdate.current===environmentUpdate.token)return;
+    appliedEnvironmentUpdate.current=environmentUpdate.token;
+    const request=environmentUpdate;
+    setDrafts(current=>{
+      const existing=current[request.id]??saved.find(p=>p.id===request.id);
+      const base:Draft=existing??{source_case_id:'',parameters_confirmed:false,notes:'',revision:0,environment:request.sourceEnvironment??defaults};
+      const next={...current,[request.id]:{...base,environment:{...base.environment,...request.patch}}};
+      localStorage.setItem('pnc-complete-case-drafts',JSON.stringify(next));
+      return next;
+    });
+  },[environmentUpdate,defaults,saved,savedLoaded]);
   const update=(patch:Partial<Draft>)=>{if(id==null||!draft)return;setDrafts(current=>{const next={...current,[id]:{...draft,...patch}};localStorage.setItem('pnc-complete-case-drafts',JSON.stringify(next));return next;});};
   const patch=(key:keyof Environment,value:number|string|boolean)=>{if(draft)update({environment:{...draft.environment,[key]:value}});};
   const payload=():Package=>{if(!selection?.scene||!draft)throw new Error('场景尚未加载');return {schema_version:1,id:selection.scene.id,name:selection.scene.name,source_case_id:draft.source_case_id,parameters_confirmed:draft.parameters_confirmed,notes:draft.notes,revision:draft.revision,environment:draft.environment,library_pbtxt:virtualSceneLibraryToPbTxt(selection.library)};};
