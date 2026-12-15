@@ -1698,7 +1698,7 @@ function advanceLonSpeed(
   const distAccel = start.speed * tHit + 0.5 * accel * tHit * tHit;
   const distHold = vEnd * (dt - tHit);
   return {
-    ...translateAlongHeading(start, distAccel + distHold),
+    ...translateAlongHeading(start, distAccel + distHold - refSpeed * dt),
     speed: Math.max(0, vEnd),
   };
 }
@@ -1839,7 +1839,9 @@ function spawnFramePose(
     }
     const duration = Math.max(1e-3, action.duration_sec);
     const slice = Math.min(t, duration);
-    pose = advanceAction(pose, action, duration, slice, egoSpeedMps);
+    // WORLD 的自车位移由 vehicleXFromSpawnPose 扣除，避免重复计算。
+    const ref = action.frame === "WORLD" && action.motion !== "STATIC_WORLD" ? 0 : egoSpeedMps;
+    pose = advanceAction(pose, action, duration, slice, ref);
     if (t <= duration) {
       break;
     }

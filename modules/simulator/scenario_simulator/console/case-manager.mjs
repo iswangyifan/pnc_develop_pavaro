@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import readline from 'node:readline';
 import { freezeSoftware } from './frozen-software.mjs';
+import {observeBag} from './topic-observations.mjs';
 
 const exec=promisify(execFile),here=fileURLToPath(new URL('.',import.meta.url));
 const repo=path.resolve(here,'../../../..');
@@ -443,6 +444,7 @@ export class CaseManager {
         await this.cleanup(job);job.cleaned=true;delete job.cleanup_error;this.persist(job);
         if(this.active===job.id)this.active=null;json(res,{ok:true,run:this.public(job)});return true;
       }
+      if(suffix==='topic-observations'&&req.method==='GET'){json(res,await observeBag(job,dir));return true;}
       if(suffix==='bundle'&&req.method==='GET'){
         const entries=Object.entries(files).filter(([,file])=>fs.existsSync(path.join(dir,file)));
         if(!entries.length){json(res,{ok:false,message:'尚无证据文件可打包'},404);return true;}

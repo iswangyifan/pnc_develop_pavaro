@@ -1,3 +1,4 @@
+import {RunComparison} from './RunComparison';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { VirtualSceneConfig, VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
@@ -114,6 +115,7 @@ function RunDetail({run,refresh}:{run:Run;refresh:()=>void}){
       {canStop&&<button className="run-button" disabled={!!pending||!!run.stop_requested||stopRequested} onClick={()=>void act('stop')}>{run.stop_requested||stopRequested?'已请求停止':pending==='stop'?'正在提交…':'停止此任务'}</button>}
       {!active&&run.cleanup_error&&!run.cleaned&&<button className="run-button" disabled={!!pending} onClick={()=>void act('cleanup')}>{pending==='cleanup'?'正在清理…':'重试清理归属进程'}</button>}
     </div>}
+    {!active&&showReplay&&<RunComparison id={run.id} ready={run.ebag?.status==="ready"}/>}
     <section className="run-ebag" aria-label="ebag 录包">
       <h3>ebag 录包</h3>
       {!run.ebag?.enabled?<p>{run.trial?'试运行仅保留回看。如需交付 ebag，请返回场景搭建，选择「配置并运行」并勾选录制。':'本次未启用 ebag 录制。'}</p>:run.ebag.status==='ready'?<>

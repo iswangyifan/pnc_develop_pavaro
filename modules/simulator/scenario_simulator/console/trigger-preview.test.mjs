@@ -321,4 +321,14 @@ const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a}
   console.log('[OK] 22 P2b stop 条件');
 }
 
+// 达到目标速度后仍需扣除自车位移，参照 virtual_scene_motion.cc 的 AdvanceLonSpeed。
+for(const frame of ['VEHICLE','WORLD']){
+  for(const [motion,target,expected] of [['ACCELERATE',12,48],['DECELERATE',8,32]]){
+    const o=mkObject(1,40,0,'CRUISE',1,{absolute:true,speed:10,frame});
+    o.actions.push(actionDefaults({motion,frame,duration_sec:10,accel_mps2:1,decelerate_mps2:1,has_target_speed:true,target_speed_mps:target}));
+    const scene=mkScene([o]);
+    near(simulateVirtualScene(scene,10,6).objects[0].x,expected,.01,frame+' '+motion+' 达速后纵距');
+  }
+}
+
 console.log('PASS: trigger-preview.test.mjs 全部通过');

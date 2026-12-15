@@ -1,0 +1,17 @@
+.run-compare {margin:16px 0;border:1px solid #d0dfef;border-radius:10px;background:#f8fbff;padding:13px 16px;font-size:13px;color:#233d59;font-variant-numeric:tabular-nums}
+.run-compare summary {cursor:pointer;font-weight:650;font-size:15px;color:#15487e}
+.run-compare[open] summary {padding-bottom:12px}
+.run-compare .rc-row,.run-compare .rc-events {display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
+.run-compare button,.run-compare select {border:1px solid #d2dfed;background:white;color:#27486f;padding:6px 10px;border-radius:6px;font:inherit;cursor:pointer}
+.run-compare button[aria-pressed=true],.run-compare button:hover,.run-compare .rc-check {color:#154eba;background:#e7f0ff;border-color:#b4cdfb}
+.run-compare .rc-values {margin:14px 0 4px;gap:8px 20px}
+.rc-values span:first-of-type {color:#975108}
+.rc-values span+span {color:#125ec0}
+.run-compare svg {display:block;width:100%;cursor:crosshair;background:white;border-radius:6px;font-size:11px;fill:#50637c}
+.run-compare input {width:100%;accent-color:#225ecc;margin:4px 0}
+.run-compare p,.run-compare small {font-size:12px;color:#50637c;line-height:1.65}
+.run-compare .rc-events,.run-compare .rc-bag,.run-compare .rc-check {margin-top:12px}
+.rc-bag {padding-top:12px;border-top:1px solid #d7e3f0}
+.rc-bag>div {display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:6px;margin:8px 0}
+.rc-bag span {padding:8px;background:#eaf2fa;border-radius:6px;font-size:12px}
+.rc-bag b {display:block;margin-top:4px;font-size:14px}
