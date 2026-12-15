@@ -42,12 +42,23 @@ try {
     platoon_follow: { ego_speed_kph: 72, lead_gap_m: 80, lead_speed_kph: 50, platoon_speed_kph: 65, lead_speed_change_enabled: true, lead_slow_at_sec: 6, lead_slow_speed_kph: 35, lead_recovery_at_sec: 12 },
     adjacent_cut_in: { ego_speed_kph: 65, lead_enabled: false, lead_gap_m: 90, target_distance_m: 55, target_speed_kph: 55, cut_in_start_sec: 6, cut_in_duration_sec: 2.8, post_cut_in_speed_kph: 65, direction: 'right' },
     lead_hard_brake: { lead_enabled: true, lead_gap_m: 150, target_distance_m: 70, target_speed_kph: 55, brake_start_sec: 4, brake_duration_sec: 5, brake_target_speed_kph: 10, deceleration_mps2: 3 },
+    workzone_borrow: { ego_speed_kph: 45, passable_side: 'right_open', workzone_distance_m: 75, cone_count: 4, cone_spacing_m: 5, neighbor_vehicle_count: '2', neighbor_speed_kph: 50, lead_enabled: false, duration_sec: 30 },
+    workzone_narrow_corridor: { ego_speed_kph: 25, corridor_start_m: 65, min_clear_width_m: 2.8, cones_per_side: 5, cone_spacing_m: 6, front_vehicle_enabled: true, front_vehicle_speed_kph: 30, lead_enabled: true, duration_sec: 30 },
+    trailer_side_interaction: { ego_speed_kph: 65, interaction_mode: 'close_parallel', direction: 'right', target_longitudinal_m: 8, target_lateral_m: 3.9, target_speed_kph: 50, target_vehicle_type: 'car', lead_enabled: false, duration_sec: 22 },
     lead_cut_out: { target_distance_m: 55, target_speed_kph: 55, cut_out_start_sec: 4, cut_out_duration_sec: 2.5, direction: 'right', reveal_static_enabled: true, static_distance_m: 120 },
     static_obstacle: { ego_speed_kph: 50, obstacle_distance_m: 65, lateral_offset_m: 0.5, obstacle_type: 'barrier', obstacle_length_m: 3, obstacle_width_m: 0.5, obstacle_height_m: 1 },
     pedestrian_crossing: { ego_speed_kph: 40, pedestrian_distance_m: 60, start_side: 'right', crossing_start_sec: 4, crossing_duration_sec: 3 },
     ramp_merge: { merge_initial_distance_m: 440, merge_initial_speed_kph: 0, merge_start_sec: 50, merge_duration_sec: 18, merge_speed_kph: 30 },
     multi_vehicle_interaction: { front_distance_m: 100, front_speed_kph: 35, neighbor_distance_m: 55, neighbor_speed_kph: 45, cut_in_start_sec: 6, cut_in_duration_sec: 3, post_cut_in_speed_kph: 55, direction: 'right' },
   };
+  assert.equal(templates.FMEA_TEMPLATES.length, 11);
+  assert.deepEqual(templates.FMEA_TEMPLATES.map(item => item.id), [
+    'adjacent_cut_in', 'lead_hard_brake', 'workzone_borrow', 'workzone_narrow_corridor',
+    'trailer_side_interaction', 'platoon_follow', 'ramp_merge', 'lead_cut_out',
+    'static_obstacle', 'pedestrian_crossing', 'multi_vehicle_interaction',
+  ]);
+  assert.ok(templates.FMEA_TEMPLATES.every(item => item.fmeaTag.length > 0));
+  assert.equal(templates.defaultTemplateParams('adjacent_cut_in').behavior_mode, 'cut_in', '历史参数必须默认走原切入行为');
   let generated = 0;
   for (const definition of templates.FMEA_TEMPLATES) {
     for (const [mode, params] of [['default', {}], ['custom', custom[definition.id]]]) {
@@ -79,8 +90,8 @@ try {
       assert.equal(completeCase.environment.duration_sec, result.environmentPatch.duration_sec);
     }
   }
-  assert.equal(generated, 16);
-  console.log('[OK] 8 个模板默认/自定义参数生成、告警检查及 pb.txt 往返（16 组）');
+  assert.equal(generated, 22);
+  console.log('[OK] 11 个模板默认/自定义参数生成、告警检查及 pb.txt 往返（22 组）');
 
   const plntcParams = {
     ego_speed_kph: 60, lead_enabled: true, lead_gap_m: 100, lead_speed_kph: 60,
@@ -122,6 +133,115 @@ try {
   assert.equal(right.y_m, -3.75);
   console.log('[OK] PLNTC-09-011-02 / #913 坐标、领航、切入事件链及零告警；邻道中心对齐');
 
+  const keepLane = templates.buildSceneFromTemplate('adjacent_cut_in', { behavior_mode: 'keep_lane', lead_enabled: false }, { sceneId: 914 });
+  assert.equal(keepLane.scene.id, 914);
+  assert.deepEqual(keepLane.scene.objects[0].actions.map(action => action.name), ['邻道保持']);
+  assert.equal(keepLane.scene.objects[0].actions[0].motion, 'CRUISE');
+  assert.equal(keepLane.scene.objects[0].actions[0].duration_sec, 20);
+  assert.equal(keepLane.scene.objects[0].y_m, 3.75);
+  assert.deepEqual(sceneWarnings(keepLane.scene.objects, environment(keepLane.environmentPatch)), [], '#914 邻道保持零告警');
+  const driftAway = templates.buildSceneFromTemplate('adjacent_cut_in', { behavior_mode: 'drift_away' }, {});
+  assert.deepEqual(driftAway.scene.objects[0].actions.map(action => action.name), ['稳态行驶', '向外驶离', '邻道保持']);
+  assert.equal(driftAway.scene.objects[0].actions[1].motion, 'CUT_OUT');
+  assert.equal(driftAway.scene.objects[0].actions[1].duration_sec, 3.4);
+  assert.ok(Math.abs(driftAway.scene.objects[0].actions[1].target_y_m - 9.375) < 1e-9);
+  assert.deepEqual(sceneWarnings(driftAway.scene.objects, environment(driftAway.environmentPatch)), []);
+  console.log('[OK] S03 / #913 切入、#914 邻道保持、向外驶离三态事件链');
+
+  function assertNoInitialOverlap(objects, label) {
+    for (let i = 0; i < objects.length; ++i) {
+      for (let j = 0; j < i; ++j) {
+        const a = objects[i], b = objects[j];
+        assert.ok(Math.abs(a.x_m - b.x_m) >= (a.length + b.length) / 2 || Math.abs(a.y_m - b.y_m) >= (a.width + b.width) / 2,
+          `${label}: #${a.id} 与 #${b.id} 初始包围框重叠`);
+      }
+    }
+  }
+  function assertCone(cone, label) {
+    assert.equal(cone.type, 3, `${label}: BARRIER`);
+    assert.equal(cone.sub_type, 11, `${label}: ST_TRAFFIC_CONE`);
+    assert.equal(cone.length, 0.6);
+    assert.equal(cone.width, 0.6);
+    assert.equal(cone.height, 0.8);
+    assert.equal(cone.actions[0].motion, 'STATIC_WORLD');
+  }
+  for (const side of ['left_open', 'right_open', 'both_blocked']) {
+    const result = templates.buildSceneFromTemplate('workzone_borrow', {
+      passable_side: side, workzone_distance_m: 25, cone_count: 4, cone_spacing_m: 2,
+      neighbor_vehicle_count: '2', lead_enabled: false,
+    }, {});
+    const cones = result.scene.objects.filter(object => object.type === 3);
+    const neighbors = result.scene.objects.filter(object => object.type === 1);
+    assert.equal(cones.length, side === 'both_blocked' ? 12 : 4, `${side}: 锥桶排数`);
+    cones.forEach(cone => assertCone(cone, side));
+    assert.deepEqual(neighbors.map(object => object.x_m), [40, 80]);
+    assert.ok(neighbors.every(object => object.y_m === (side === 'right_open' ? -3.75 : 3.75)));
+    assert.deepEqual(cones.filter(cone => cone.y_m === 0).map(cone => cone.x_m), [25, 27, 29, 31]);
+    assertNoInitialOverlap(result.scene.objects, side);
+    assert.deepEqual(sceneWarnings(result.scene.objects, environment(result.environmentPatch)), [], `${side}: 零告警`);
+  }
+  console.log('[OK] S06/S08 左借道、右借道、双侧封堵的锥桶坐标、邻道车及零重叠');
+
+  for (const width of [3.4, 3.0, 2.8]) {
+    const result = templates.buildSceneFromTemplate('workzone_narrow_corridor', {
+      min_clear_width_m: width, front_vehicle_enabled: false,
+    }, {});
+    const cones = result.scene.objects;
+    assert.equal(cones.length, 8);
+    cones.forEach(cone => assertCone(cone, `净宽 ${width}`));
+    const clearWidths = [];
+    for (let i = 0; i < 4; ++i) {
+      const left = cones[i * 2], right = cones[i * 2 + 1];
+      assert.equal(left.x_m, 50 + i * 8);
+      assert.equal(right.x_m, left.x_m);
+      assert.ok(Math.abs(left.y_m + right.y_m) < 1e-9, `净宽 ${width}: 左右对称`);
+      clearWidths.push(Math.abs(left.y_m - right.y_m) - 0.6);
+    }
+    assert.ok(Math.abs(clearWidths[0] - (width + 0.8)) < 1e-9);
+    assert.ok(Math.abs(clearWidths[3] - width) < 1e-9, `净宽 ${width}: 末端实测净宽`);
+    assert.ok(clearWidths.every((value, index) => index === 0 || value < clearWidths[index - 1]), '通道应逐对收窄');
+    assertNoInitialOverlap(cones, `净宽 ${width}`);
+    assert.deepEqual(sceneWarnings(cones, environment(result.environmentPatch)), []);
+  }
+  const corridorFront = templates.buildSceneFromTemplate('workzone_narrow_corridor', {}, {}).scene.objects.at(-1);
+  assert.equal(corridorFront.type, 1);
+  assert.equal(corridorFront.x_m, 89);
+  assert.equal(corridorFront.actions[0].frame, 'WORLD');
+  console.log('[OK] S07 3.4 / 3.0 / 2.8 m 净宽、逐对对称收窄及出口前车');
+
+  const sideInteraction = templates.buildSceneFromTemplate('trailer_side_interaction', {}, {});
+  const sideTarget = sideInteraction.scene.objects[0];
+  const sideAction = sideTarget.actions[0];
+  const driftAngle = 4 * Math.PI / 180;
+  const driftTravel = 55 / 3.6 * 20;
+  assert.equal(sideInteraction.environmentPatch.with_trailer, true);
+  assert.equal(sideInteraction.environmentPatch.mass_ton, 49);
+  assert.equal(sideInteraction.environmentPatch.control_mode, 't');
+  assert.equal(sideTarget.sub_type, 5);
+  assert.equal(sideTarget.length, 12);
+  assert.equal(sideTarget.width, 2.55);
+  assert.equal(sideTarget.height, 3.8);
+  assert.equal(sideTarget.x_m, -4);
+  assert.equal(sideTarget.y_m, 3.6);
+  assert.ok(Math.abs(sideTarget.heading_offset_rad - driftAngle) < 1e-12);
+  assert.equal(sideAction.motion, 'MOVE_TO');
+  assert.equal(sideAction.frame, 'WORLD');
+  assert.ok(Math.abs((sideAction.target_x_m - sideTarget.x_m) - driftTravel * Math.cos(driftAngle)) < 1e-9);
+  assert.ok(Math.abs((sideAction.target_y_m - sideTarget.y_m) - driftTravel * Math.sin(driftAngle)) < 1e-9);
+  assert.ok(Math.abs(Math.atan2(sideAction.target_y_m - sideTarget.y_m, sideAction.target_x_m - sideTarget.x_m) - driftAngle) < 1e-12);
+  const driftEnd = library.simulateVirtualScene(sideInteraction.scene, sideInteraction.environmentPatch.ego_speed_mps, 20).objects[0];
+  assert.ok(Math.abs(driftEnd.y - sideAction.target_y_m) < 1e-9);
+  assert.ok(Math.abs(driftEnd.heading - driftAngle) < 1e-12);
+  assert.ok(Math.abs(driftEnd.speed - 55 / 3.6) < 1e-9);
+  const closeParallel = templates.buildSceneFromTemplate('trailer_side_interaction', {
+    interaction_mode: 'close_parallel', direction: 'right', target_vehicle_type: 'car',
+  }, {});
+  assert.equal(closeParallel.scene.objects[0].heading_offset_rad, 0);
+  assert.equal(closeParallel.scene.objects[0].sub_type, 1);
+  assert.equal(closeParallel.scene.objects[0].actions[0].motion, 'CRUISE');
+  assert.equal(closeParallel.scene.objects[0].y_m, -3.6);
+  console.log('[OK] S10 49 t 带挂、货运挂车尺寸、4° 航向/位移一致性与贴近并行');
+
   const platoon = templates.buildSceneFromTemplate('platoon_follow', {}, {});
   assert.deepEqual(platoon.environmentPatch.lead_actions, [], '未启用调速时不得自动生成恢复动作');
   const ramp = templates.buildSceneFromTemplate('ramp_merge', {}, {});
@@ -159,10 +279,14 @@ try {
   assert.throws(() => templates.buildSceneFromTemplate('static_obstacle', { lateral_offset_m: 1.5, obstacle_width_m: 1.8 }), /超出自车车道/);
   assert.throws(() => templates.buildSceneFromTemplate('pedestrian_crossing', { crossing_start_sec: 19, crossing_duration_sec: 2 }), /超出运行时长/);
   assert.throws(() => templates.buildSceneFromTemplate('ramp_merge', { merge_speed_kph: 60 }), /汇入结束点/);
+  assert.throws(() => templates.buildSceneFromTemplate('workzone_borrow', { cone_count: 3.5 }), /必须是整数/);
+  assert.throws(() => templates.buildSceneFromTemplate('workzone_borrow', { passable_side: 'both_blocked', ego_lane: 1 }), /左右均有邻车道/);
+  assert.throws(() => templates.buildSceneFromTemplate('workzone_narrow_corridor', { cones_per_side: 4.5 }), /必须是整数/);
+  assert.throws(() => templates.buildSceneFromTemplate('trailer_side_interaction', { target_lateral_m: 6 }), /超出道路范围/);
   assert.match(templates.validateTemplateParams('platoon_follow', { lead_speed_change_enabled: true, lead_slow_at_sec: 10, lead_recovery_at_sec: 10 }).join(''), /至少 0.5 s/);
   console.log('[OK] 场景 ID 分配/更新、未知模板、非法数值/选项、时间与几何约束防御');
 
-  console.log(`PASS: ${generated} 组模板生成 + #913 专项 + ID/序列化/非法参数防御全部通过。`);
+  console.log(`PASS: ${generated} 组模板生成 + S03/S06/S07/S08/S10 专项 + #913/#914 + ID/序列化/非法参数防御全部通过。`);
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

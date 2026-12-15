@@ -15,6 +15,9 @@ export type FmeaTemplateId =
   | 'platoon_follow'
   | 'adjacent_cut_in'
   | 'lead_hard_brake'
+  | 'workzone_borrow'
+  | 'workzone_narrow_corridor'
+  | 'trailer_side_interaction'
   | 'lead_cut_out'
   | 'static_obstacle'
   | 'pedestrian_crossing'
@@ -29,7 +32,7 @@ export interface TemplateParameterDefinition {
   label: string;
   kind: 'number' | 'boolean' | 'select';
   defaultValue: TemplateParamValue;
-  unit?: 'km/h' | 'm' | 's' | 'm/s²';
+  unit?: 'km/h' | 'm' | 's' | 'm/s²' | '°' | '个';
   min?: number;
   max?: number;
   step?: number;
@@ -41,6 +44,7 @@ export interface FmeaTemplateDefinition {
   id: FmeaTemplateId;
   name: string;
   category: string;
+  fmeaTag: string;
   description: string;
   parameters: TemplateParameterDefinition[];
 }
@@ -65,7 +69,7 @@ const numberParam = (
   defaultValue: number,
   min: number,
   max: number,
-  unit: TemplateParameterDefinition['unit'] = 'm',
+  unit?: TemplateParameterDefinition['unit'],
   step = 0.1,
   advanced = false,
 ): TemplateParameterDefinition => ({ key, label, kind: 'number', defaultValue, min, max, unit, step, advanced });
@@ -85,15 +89,16 @@ const direction = selectParam('direction', '变道方向', 'left', [
 ]);
 const leadEnabled = boolParam('lead_enabled', '启用编队领航车', true);
 const leadGap = (defaultValue = 100) => numberParam('lead_gap_m', '领航车初始距离', defaultValue, 8, 200, 'm', 1);
-const leadSpeed = numberParam('lead_speed_kph', '领航车速度', 60, 0, 100, 'km/h', 1);
-const platoonSpeed = numberParam('platoon_speed_kph', '编队目标速度', 60, 0, 100, 'km/h', 1, true);
+const leadSpeed = (defaultValue = 60) => numberParam('lead_speed_kph', '领航车速度', defaultValue, 0, 100, 'km/h', 1);
+const platoonSpeed = (defaultValue = 60) => numberParam('platoon_speed_kph', '编队目标速度', defaultValue, 0, 100, 'km/h', 1, true);
 
-export const FMEA_TEMPLATES: FmeaTemplateDefinition[] = [
+const FMEA_TEMPLATE_DEFINITIONS: FmeaTemplateDefinition[] = [
   {
     id: 'platoon_follow', name: '编队跟车', category: 'fmea_platoon',
+    fmeaTag: 'S01/S02',
     description: '直道自车与领航车，支持定时降速和恢复。',
     parameters: [
-      egoSpeed(), leadGap(), leadSpeed, { ...platoonSpeed, advanced: false },
+      egoSpeed(), leadGap(), leadSpeed(), { ...platoonSpeed(), advanced: false },
       boolParam('lead_speed_change_enabled', '启用领航定时调速', false),
       numberParam('lead_slow_at_sec', '领航降速时刻', 5, 0.5, 590, 's', 0.5),
       numberParam('lead_slow_speed_kph', '领航降速目标', 30, 0, 100, 'km/h', 1),
@@ -104,35 +109,103 @@ export const FMEA_TEMPLATES: FmeaTemplateDefinition[] = [
   },
   {
     id: 'adjacent_cut_in', name: '邻车切入', category: 'fmea_cut_in',
-    description: '邻道车稳态巡航后切入，可叠加编队领航。',
+    fmeaTag: 'S03',
+    description: '邻道车切入、保持或向外驶离，可叠加编队领航。',
     parameters: [
-      egoSpeed(), leadEnabled, leadGap(), leadSpeed,
+      selectParam('behavior_mode', '动作模式', 'cut_in', [
+        { value: 'cut_in', label: '切入自车道' },
+        { value: 'keep_lane', label: '邻道保持对照' },
+        { value: 'drift_away', label: '邻道向外驶离' },
+      ]),
+      egoSpeed(), leadEnabled, leadGap(), leadSpeed(),
       numberParam('target_distance_m', '目标车初始距离', 45, 10, 300, 'm', 1),
       numberParam('target_speed_kph', '目标车速度', 50, 0, 100, 'km/h', 1),
       numberParam('cut_in_start_sec', '切入开始时间', 5, 0.5, 590, 's', 0.1),
       numberParam('cut_in_duration_sec', '切入持续时间', 3.4, 0.2, 30, 's', 0.1),
       numberParam('post_cut_in_speed_kph', '切入后目标速度', 60, 0, 100, 'km/h', 1),
-      direction, platoonSpeed,
+      direction, platoonSpeed(),
       numberParam('initial_lateral_offset_m', '目标横向偏移绝对值（0=邻道中心）', 0, 0, 7.5, 'm', 0.05, true),
       laneCount, laneWidth, egoLane, duration(),
     ],
   },
   {
     id: 'lead_hard_brake', name: '前车急减速', category: 'fmea_brake',
+    fmeaTag: 'S02',
     description: '同车道前车按指定减速度制动至目标速度。',
     parameters: [
-      egoSpeed(), boolParam('lead_enabled', '叠加编队领航车', false), leadGap(150), leadSpeed,
+      egoSpeed(), boolParam('lead_enabled', '叠加编队领航车', false), leadGap(150), leadSpeed(),
       numberParam('target_distance_m', '前车初始距离', 60, 10, 300, 'm', 1),
       numberParam('target_speed_kph', '前车初始速度', 60, 0, 100, 'km/h', 1),
       numberParam('brake_start_sec', '制动开始时间', 5, 0.5, 590, 's', 0.1),
       numberParam('brake_duration_sec', '制动阶段时长', 5, 0.2, 60, 's', 0.1),
       numberParam('deceleration_mps2', '制动减速度', 4, 0.1, 12, 'm/s²', 0.1),
       numberParam('brake_target_speed_kph', '制动目标速度', 0, 0, 100, 'km/h', 1),
-      platoonSpeed, laneCount, laneWidth, egoLane, duration(),
+      platoonSpeed(), laneCount, laneWidth, egoLane, duration(),
+    ],
+  },
+  {
+    id: 'workzone_borrow', name: '施工占道借道', category: 'fmea_workzone_borrow',
+    fmeaTag: 'S06/S08',
+    description: '直道锥桶占道，支持左/右借道、双侧封堵与邻道车。',
+    parameters: [
+      numberParam('ego_speed_kph', '自车初始速度', 40, 10, 80, 'km/h', 1),
+      selectParam('passable_side', '可通行侧别', 'left_open', [
+        { value: 'left_open', label: '左侧可借道绕行' },
+        { value: 'right_open', label: '右侧可借道绕行' },
+        { value: 'both_blocked', label: '两侧均封堵停车' },
+      ]),
+      numberParam('workzone_distance_m', '占道起始距离', 60, 20, 250, 'm', 1),
+      numberParam('cone_count', '每排锥桶数量', 3, 3, 8, '个', 1),
+      numberParam('cone_spacing_m', '锥桶纵向间距', 6, 2, 20, 'm', 0.5),
+      selectParam('neighbor_vehicle_count', '邻道同向车数量', '1', [
+        { value: '0', label: '0 辆' }, { value: '1', label: '1 辆（40 m）' }, { value: '2', label: '2 辆（40 / 80 m）' },
+      ]),
+      numberParam('neighbor_speed_kph', '邻道车速度', 40, 0, 100, 'km/h', 1),
+      leadEnabled, leadGap(), leadSpeed(40),
+      platoonSpeed(40), laneCount, laneWidth, egoLane, duration(25),
+    ],
+  },
+  {
+    id: 'workzone_narrow_corridor', name: '施工收窄通道', category: 'fmea_workzone_corridor',
+    fmeaTag: 'S07',
+    description: '左右锥桶围挡逐渐收窄，支持 3.4 / 3.0 / 2.8 m 净宽。',
+    parameters: [
+      numberParam('ego_speed_kph', '自车初始速度', 20, 5, 60, 'km/h', 1),
+      numberParam('corridor_start_m', '通道起始距离', 50, 20, 250, 'm', 1),
+      numberParam('min_clear_width_m', '最小通行净宽', 3.0, 2.2, 4.0, 'm', 0.1),
+      numberParam('cones_per_side', '每侧锥桶数量', 4, 3, 6, '个', 1),
+      numberParam('cone_spacing_m', '锥桶纵向间距', 8, 3, 20, 'm', 0.5),
+      boolParam('front_vehicle_enabled', '启用通道出口前车', true),
+      numberParam('front_vehicle_speed_kph', '出口前车速度', 25, 0, 100, 'km/h', 1),
+      boolParam('lead_enabled', '启用编队领航车', false),
+      laneCount, laneWidth, egoLane, duration(25),
+    ],
+  },
+  {
+    id: 'trailer_side_interaction', name: '邻车侧向贴近/驶离', category: 'fmea_side_interaction',
+    fmeaTag: 'S10',
+    description: '满载带挂自车与邻道车辆贴近并行或小角度驶离。',
+    parameters: [
+      numberParam('ego_speed_kph', '自车初始速度', 60, 10, 100, 'km/h', 1),
+      selectParam('interaction_mode', '侧向交互模式', 'slow_drift_away', [
+        { value: 'slow_drift_away', label: '侧后方缓慢向外驶离' },
+        { value: 'close_parallel', label: '邻道贴近并行' },
+      ]),
+      direction,
+      numberParam('target_longitudinal_m', '目标初始纵向位置', -4, -25, 30, 'm', 0.5),
+      numberParam('target_lateral_m', '目标横向距离绝对值', 3.6, 2.8, 6.0, 'm', 0.05),
+      numberParam('target_speed_kph', '目标车速度', 55, 0, 100, 'km/h', 1),
+      numberParam('drift_angle_deg', '向外驶离偏角', 4, 1, 10, '°', 0.5),
+      selectParam('target_vehicle_type', '目标车辆类型', 'truck', [
+        { value: 'truck', label: '大型货运挂车' }, { value: 'car', label: '小汽车' },
+      ]),
+      leadEnabled, leadGap(), leadSpeed(),
+      platoonSpeed(), laneCount, laneWidth, egoLane, duration(),
     ],
   },
   {
     id: 'lead_cut_out', name: '前车切出', category: 'fmea_cut_out',
+    fmeaTag: '扩展',
     description: '同车道前车变道切出，可在切出后生成静止车。',
     parameters: [
       egoSpeed(),
@@ -148,6 +221,7 @@ export const FMEA_TEMPLATES: FmeaTemplateDefinition[] = [
   },
   {
     id: 'static_obstacle', name: '静止障碍物', category: 'fmea_static',
+    fmeaTag: '通用',
     description: '同车道或局部侵占车道的静止车辆/障碍物。',
     parameters: [
       egoSpeed(), numberParam('obstacle_distance_m', '障碍物初始距离', 80, 10, 500, 'm', 1),
@@ -165,6 +239,7 @@ export const FMEA_TEMPLATES: FmeaTemplateDefinition[] = [
   },
   {
     id: 'pedestrian_crossing', name: '行人横穿', category: 'fmea_pedestrian',
+    fmeaTag: '扩展',
     description: '行人实体从路侧定时横穿自车车道。',
     parameters: [
       egoSpeed(40), numberParam('pedestrian_distance_m', '行人初始纵向距离', 80, 10, 300, 'm', 1),
@@ -179,6 +254,7 @@ export const FMEA_TEMPLATES: FmeaTemplateDefinition[] = [
   },
   {
     id: 'ramp_merge', name: '匝道汇入', category: 'fmea_ramp',
+    fmeaTag: 'S17',
     description: '固定 OSM 匝道，汇入车从匝道等待点进入主路。',
     parameters: [
       egoSpeed(30),
@@ -192,6 +268,7 @@ export const FMEA_TEMPLATES: FmeaTemplateDefinition[] = [
   },
   {
     id: 'multi_vehicle_interaction', name: '多车交互', category: 'fmea_multi',
+    fmeaTag: '扩展',
     description: '同车道慢车与邻道切入车组合刺激。',
     parameters: [
       egoSpeed(),
@@ -206,6 +283,15 @@ export const FMEA_TEMPLATES: FmeaTemplateDefinition[] = [
     ],
   },
 ];
+
+const FMEA_TEMPLATE_PRIORITY: FmeaTemplateId[] = [
+  'adjacent_cut_in', 'lead_hard_brake', 'workzone_borrow',
+  'workzone_narrow_corridor', 'trailer_side_interaction', 'platoon_follow',
+  'ramp_merge', 'lead_cut_out', 'static_obstacle', 'pedestrian_crossing', 'multi_vehicle_interaction',
+];
+
+export const FMEA_TEMPLATES: FmeaTemplateDefinition[] = [...FMEA_TEMPLATE_DEFINITIONS]
+  .sort((a, b) => FMEA_TEMPLATE_PRIORITY.indexOf(a.id) - FMEA_TEMPLATE_PRIORITY.indexOf(b.id));
 
 export function getFmeaTemplate(templateId: string): FmeaTemplateDefinition {
   const template = FMEA_TEMPLATES.find(item => item.id === templateId);
@@ -282,6 +368,30 @@ export function validateTemplateParams(templateId: FmeaTemplateId, input: Partia
       if (n(params, 'brake_target_speed_kph') > n(params, 'target_speed_kph')) errors.push('制动目标速度不能高于前车初速');
       if (b(params, 'lead_enabled') && Math.abs(n(params, 'lead_gap_m') - n(params, 'target_distance_m')) < 12) errors.push('领航车与前车初始距离过近，请至少间隔 12 m');
       break;
+    case 'workzone_borrow': {
+      if (!Number.isInteger(n(params, 'cone_count'))) errors.push('每排锥桶数量必须是整数');
+      const side = s(params, 'passable_side');
+      const neighborCount = Number(s(params, 'neighbor_vehicle_count'));
+      if (side === 'both_blocked' && (n(params, 'ego_lane') <= 1 || n(params, 'ego_lane') >= n(params, 'lane_count'))) {
+        errors.push('两侧封堵需要自车左右均有邻车道');
+      }
+      const neighborSide = side === 'right_open' ? 'right' : 'left';
+      if (neighborCount > 0 && neighborSide === 'left' && n(params, 'ego_lane') >= n(params, 'lane_count')) errors.push('自车左侧没有可放置邻道车的车道');
+      if (neighborCount > 0 && neighborSide === 'right' && n(params, 'ego_lane') <= 1) errors.push('自车右侧没有可放置邻道车的车道');
+      break;
+    }
+    case 'workzone_narrow_corridor': {
+      if (!Number.isInteger(n(params, 'cones_per_side'))) errors.push('每侧锥桶数量必须是整数');
+      const symmetricRoadHalfWidth = (Math.min(n(params, 'ego_lane'), n(params, 'lane_count') - n(params, 'ego_lane') + 1) - 0.5) * n(params, 'lane_width_m');
+      if (n(params, 'min_clear_width_m') / 2 + 0.3 > symmetricRoadHalfWidth) errors.push('最小净宽所需锥桶中心超出道路范围，请调整车道或净宽');
+      break;
+    }
+    case 'trailer_side_interaction': {
+      const side = s(params, 'direction') === 'left' ? 1 : -1;
+      const targetLane = n(params, 'ego_lane') + side * n(params, 'target_lateral_m') / n(params, 'lane_width_m');
+      if (targetLane < 0.5 || targetLane > n(params, 'lane_count') + 0.5) errors.push('目标车初始中心超出道路范围，请减小横向距离或调整车道');
+      break;
+    }
     case 'lead_cut_out':
       if (end('cut_out_start_sec', 'cut_out_duration_sec') >= n(params, 'duration_sec')) errors.push('切出结束及静止车生成必须早于运行结束');
       if (b(params, 'reveal_static_enabled') && n(params, 'static_distance_m') < n(params, 'target_distance_m') + 15) errors.push('静止车必须位于切出前车前方至少 15 m');
@@ -333,6 +443,12 @@ function vehicle(id: number, x: number, y: number, actions: VirtualSceneActionCo
   return objectDefaults({
     id, kind: 'PREDICTION', type: 1, sub_type: 1, length: 4.5, width: 1.8, height: 1.5,
     fusion_state: 5, is_debug_obstacle: 1, x_m: x, y_m: y, actions, lifetime_sec: lifetimeSec, ...shape,
+  });
+}
+
+function trafficCone(id: number, x: number, y: number, durationSec: number): VirtualSceneObjectConfig {
+  return vehicle(id, x, y, [staticAction('世界系静止锥桶', durationSec)], durationSec + 2, {
+    type: 3, sub_type: 11, length: 0.6, width: 0.6, height: 0.8,
   });
 }
 
@@ -397,16 +513,34 @@ export function buildSceneFromTemplate(templateId: FmeaTemplateId, input: Partia
     case 'adjacent_cut_in': {
       const start = n(params, 'cut_in_start_sec'), span = n(params, 'cut_in_duration_sec');
       const y = lateralOffset(params);
-      objects = [vehicle(1, n(params, 'target_distance_m'), y, [
-        cruise('稳态行驶', n(params, 'target_speed_kph'), start),
-        actionDefaults({ name: '切入自车道', motion: 'CUT_IN', duration_sec: span, target_y_m: 0, has_speed: true, speed_mode: 'ABSOLUTE', absolute_mps: kph(n(params, 'target_speed_kph')) }),
-        speedAfterCutIn(n(params, 'post_cut_in_speed_kph'), n(params, 'target_speed_kph'), durationSec - start - span, 1),
-      ], durationSec + 2)];
+      const behavior = s(params, 'behavior_mode');
+      if (behavior === 'keep_lane') {
+        objects = [vehicle(1, n(params, 'target_distance_m'), y, [
+          cruise('邻道保持', n(params, 'target_speed_kph'), durationSec),
+        ], durationSec + 2)];
+      } else if (behavior === 'drift_away') {
+        const side = s(params, 'direction') === 'left' ? 1 : -1;
+        objects = [vehicle(1, n(params, 'target_distance_m'), y, [
+          cruise('稳态行驶', n(params, 'target_speed_kph'), start),
+          actionDefaults({ name: '向外驶离', motion: 'CUT_OUT', duration_sec: span, target_y_m: y + side * n(params, 'lane_width_m') * 1.5, has_speed: true, speed_mode: 'ABSOLUTE', absolute_mps: kph(n(params, 'target_speed_kph')) }),
+          cruise('邻道保持', n(params, 'target_speed_kph'), durationSec - start - span),
+        ], durationSec + 2)];
+      } else {
+        objects = [vehicle(1, n(params, 'target_distance_m'), y, [
+          cruise('稳态行驶', n(params, 'target_speed_kph'), start),
+          actionDefaults({ name: '切入自车道', motion: 'CUT_IN', duration_sec: span, target_y_m: 0, has_speed: true, speed_mode: 'ABSOLUTE', absolute_mps: kph(n(params, 'target_speed_kph')) }),
+          speedAfterCutIn(n(params, 'post_cut_in_speed_kph'), n(params, 'target_speed_kph'), durationSec - start - span, 1),
+        ], durationSec + 2)];
+      }
       Object.assign(env, {
         lead_enabled: b(params, 'lead_enabled'), lead_gap_m: n(params, 'lead_gap_m'), lead_speed_mps: kph(n(params, 'lead_speed_kph')),
         platoon_speed_kph: n(params, 'platoon_speed_kph'), with_trailer: true, mass_ton: 40, control_mode: 't',
       });
-      summary = `${s(params, 'direction') === 'left' ? '左' : '右'}侧邻车 ${n(params, 'target_distance_m')} m，${start} s 起 ${span} s 切入，随后加速至 ${n(params, 'post_cut_in_speed_kph')} km/h`;
+      summary = behavior === 'keep_lane'
+        ? `${s(params, 'direction') === 'left' ? '左' : '右'}侧邻车 ${n(params, 'target_distance_m')} m，全程保持邻道，不侵入自车道`
+        : behavior === 'drift_away'
+          ? `${s(params, 'direction') === 'left' ? '左' : '右'}侧邻车 ${n(params, 'target_distance_m')} m，${start} s 起 ${span} s 向外驶离 1.5 个车道宽`
+          : `${s(params, 'direction') === 'left' ? '左' : '右'}侧邻车 ${n(params, 'target_distance_m')} m，${start} s 起 ${span} s 切入，随后加速至 ${n(params, 'post_cut_in_speed_kph')} km/h`;
       break;
     }
     case 'lead_hard_brake': {
@@ -418,6 +552,86 @@ export function buildSceneFromTemplate(templateId: FmeaTemplateId, input: Partia
       ], durationSec + 2)];
       Object.assign(env, { lead_enabled: b(params, 'lead_enabled'), lead_gap_m: n(params, 'lead_gap_m'), lead_speed_mps: kph(n(params, 'lead_speed_kph')), platoon_speed_kph: n(params, 'platoon_speed_kph') });
       summary = `前车 ${n(params, 'target_distance_m')} m，${start} s 起以 ${n(params, 'deceleration_mps2')} m/s² 制动至 ${n(params, 'brake_target_speed_kph')} km/h`;
+      break;
+    }
+    case 'workzone_borrow': {
+      const start = n(params, 'workzone_distance_m');
+      const count = n(params, 'cone_count');
+      const spacing = n(params, 'cone_spacing_m');
+      const side = s(params, 'passable_side');
+      const neighborCount = Number(s(params, 'neighbor_vehicle_count'));
+      let objectId = 1;
+      for (let i = 0; i < count; ++i) objects.push(trafficCone(objectId++, start + i * spacing, 0, durationSec));
+      if (side === 'both_blocked') {
+        const lastNeighborX = neighborCount === 2 ? 80 : neighborCount === 1 ? 40 : 0;
+        const sideStart = neighborCount > 0 ? Math.max(start, lastNeighborX + 5) : start;
+        for (let i = 0; i < count; ++i) {
+          objects.push(trafficCone(objectId++, sideStart + i * spacing, n(params, 'lane_width_m'), durationSec));
+          objects.push(trafficCone(objectId++, sideStart + i * spacing, -n(params, 'lane_width_m'), durationSec));
+        }
+      }
+      const neighborY = (side === 'right_open' ? -1 : 1) * n(params, 'lane_width_m');
+      for (const x of [40, 80].slice(0, neighborCount)) {
+        objects.push(vehicle(objectId++, x, neighborY, [cruise('邻道同向巡航', n(params, 'neighbor_speed_kph'), durationSec)], durationSec + 2));
+      }
+      Object.assign(env, {
+        lead_enabled: b(params, 'lead_enabled'), lead_gap_m: n(params, 'lead_gap_m'), lead_speed_mps: kph(n(params, 'lead_speed_kph')),
+        platoon_speed_kph: n(params, 'platoon_speed_kph'),
+      });
+      const sideLabel = side === 'left_open' ? '左侧可借道' : side === 'right_open' ? '右侧可借道' : '两侧封堵停车';
+      summary = `${sideLabel}，本车道 ${count} 个锥桶自 ${start} m 起布置，邻道车 ${neighborCount} 辆`;
+      break;
+    }
+    case 'workzone_narrow_corridor': {
+      const start = n(params, 'corridor_start_m');
+      const count = n(params, 'cones_per_side');
+      const spacing = n(params, 'cone_spacing_m');
+      const minWidth = n(params, 'min_clear_width_m');
+      const roadCenterLimit = (Math.min(n(params, 'ego_lane'), n(params, 'lane_count') - n(params, 'ego_lane') + 1) - 0.5) * n(params, 'lane_width_m');
+      const entryCenter = Math.min(minWidth / 2 + 0.3 + 0.4, roadCenterLimit);
+      const finalCenter = minWidth / 2 + 0.3;
+      let objectId = 1;
+      for (let i = 0; i < count; ++i) {
+        const ratio = i / (count - 1);
+        const center = entryCenter + (finalCenter - entryCenter) * ratio;
+        const x = start + i * spacing;
+        objects.push(trafficCone(objectId++, x, center, durationSec));
+        objects.push(trafficCone(objectId++, x, -center, durationSec));
+      }
+      if (b(params, 'front_vehicle_enabled')) {
+        const exitX = start + (count - 1) * spacing;
+        objects.push(vehicle(objectId++, exitX + 15, 0, [cruise('驶离收窄通道', n(params, 'front_vehicle_speed_kph'), durationSec, 'WORLD')], durationSec + 2));
+      }
+      Object.assign(env, { lead_enabled: b(params, 'lead_enabled') });
+      summary = `收窄通道 ${start} m 起，入口净宽 ${(2 * entryCenter - 0.6).toFixed(1)} m，末端净宽 ${minWidth.toFixed(1)} m${b(params, 'front_vehicle_enabled') ? '，出口前车匀速驶离' : ''}`;
+      break;
+    }
+    case 'trailer_side_interaction': {
+      const side = s(params, 'direction') === 'left' ? 1 : -1;
+      const x = n(params, 'target_longitudinal_m');
+      const y = side * n(params, 'target_lateral_m');
+      const speedKph = n(params, 'target_speed_kph');
+      const drift = s(params, 'interaction_mode') === 'slow_drift_away';
+      const heading = drift ? side * n(params, 'drift_angle_deg') * Math.PI / 180 : 0;
+      const travelM = kph(speedKph) * durationSec;
+      const actions = drift
+        ? [actionDefaults({
+            name: '小角度向外驶离', motion: 'MOVE_TO', frame: 'WORLD', duration_sec: durationSec,
+            target_x_m: x + travelM * Math.cos(heading), target_y_m: y + travelM * Math.sin(heading),
+            has_speed: true, speed_mode: 'ABSOLUTE', absolute_mps: kph(speedKph),
+          })]
+        : [cruise('邻道贴近并行', speedKph, durationSec, 'WORLD')];
+      const truck = s(params, 'target_vehicle_type') === 'truck';
+      objects = [vehicle(1, x, y, actions, durationSec + 2, {
+        sub_type: truck ? 5 : 1,
+        length: truck ? 12 : 4.5, width: truck ? 2.55 : 1.8, height: truck ? 3.8 : 1.5,
+        heading_offset_rad: heading,
+      })];
+      Object.assign(env, {
+        lead_enabled: b(params, 'lead_enabled'), lead_gap_m: n(params, 'lead_gap_m'), lead_speed_mps: kph(n(params, 'lead_speed_kph')),
+        platoon_speed_kph: n(params, 'platoon_speed_kph'), with_trailer: true, mass_ton: 49, control_mode: 't',
+      });
+      summary = `${s(params, 'direction') === 'left' ? '左' : '右'}侧${truck ? '货运挂车' : '小汽车'}，横向距离 ${Math.abs(y).toFixed(2)} m，${drift ? `以 ${n(params, 'drift_angle_deg')}° 向外驶离` : '贴近并行'}；自车 49 t 带挂`;
       break;
     }
     case 'lead_cut_out': {

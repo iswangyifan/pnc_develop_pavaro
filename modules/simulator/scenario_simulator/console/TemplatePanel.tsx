@@ -36,6 +36,9 @@ function TemplateIcon({ id }: { id: FmeaTemplateId | 'blank' | 'copy' }) {
     platoon_follow: 'M3 16V9h7v7M14 7V3h7v4M5 19h3M16 10h3M10 12h4M6 9V6h3M17 3V1h2',
     adjacent_cut_in: 'M4 20V4M20 20V4M12 20v-4M12 12V8M12 4V2M7 15h7l3-5M14 10l3-3 2 4',
     lead_hard_brake: 'M3 17V9h11l4 4v4M6 19h2M16 19h2M7 9V6h5l2 3M18 3l3 3M21 3l-3 3M4 4h5',
+    workzone_borrow: 'M3 20V4M21 20V4M8 17l2-6h4l2 6M10 14h4M7 7h4l2-3M11 4l3 1-1 3',
+    workzone_narrow_corridor: 'M5 21L9 3M19 21L15 3M3 18l2-5h3l1 5M15 13h3l3 5M7 8h3M14 8h3',
+    trailer_side_interaction: 'M2 17V9h8v8M14 12V4h8v8M4 20h3M16 15h3M3 9V6h5l2 3M15 4V1h5l2 3M12 7h-2M12 10H9',
     lead_cut_out: 'M3 17V9h11l4 4v4M6 19h2M16 19h2M7 9V6h5l2 3M12 3h7M16 1l3 2-3 2',
     static_obstacle: 'M4 19h16M6 16l2-9h8l2 9M9 10h6M12 3v4M8 4l2 2M16 4l-2 2',
     pedestrian_crossing: 'M12 3a2 2 0 1 0 0 .01M10 8l4 1 2 4M10 8l-2 5-3 2M11 12l-1 5-3 4M12 13l4 4 1 4M3 21h18',
@@ -60,14 +63,24 @@ export function TemplatePanel(props: TemplateWorkflowProps) {
     const p = session.params;
     if (['lead_slow_at_sec', 'lead_slow_speed_kph', 'lead_recovery_enabled'].includes(param.key)) return p.lead_speed_change_enabled === true;
     if (param.key === 'lead_recovery_at_sec') return p.lead_speed_change_enabled === true && p.lead_recovery_enabled === true;
-    if (session.templateId === 'lead_hard_brake' && ['lead_gap_m', 'lead_speed_kph', 'platoon_speed_kph'].includes(param.key)) return p.lead_enabled === true;
+    if (template?.parameters.some(item => item.key === 'lead_enabled') && ['lead_gap_m', 'lead_speed_kph', 'platoon_speed_kph'].includes(param.key)) return p.lead_enabled === true;
+    if (session.templateId === 'adjacent_cut_in') {
+      if (param.key === 'post_cut_in_speed_kph') return p.behavior_mode === 'cut_in';
+      if (['cut_in_start_sec', 'cut_in_duration_sec'].includes(param.key)) return p.behavior_mode !== 'keep_lane';
+    }
+    if (param.key === 'neighbor_speed_kph') return p.neighbor_vehicle_count !== '0';
+    if (param.key === 'front_vehicle_speed_kph') return p.front_vehicle_enabled === true;
+    if (param.key === 'drift_angle_deg') return p.interaction_mode === 'slow_drift_away';
     if (param.key === 'static_distance_m') return p.reveal_static_enabled === true;
     return true;
   };
   const field = (param: TemplateParameterDefinition) => {
     if (!session) return null;
     const value = session.params[param.key];
-    const label = <span>{param.label}{param.unit && <small>{param.unit}</small>}</span>;
+    const dynamicLabel = session.templateId === 'adjacent_cut_in' && session.params.behavior_mode === 'drift_away'
+      ? ({ cut_in_start_sec: '驶离开始时间', cut_in_duration_sec: '驶离持续时间' } as Record<string, string>)[param.key] ?? param.label
+      : param.label;
+    const label = <span>{dynamicLabel}</span>;
     if (param.kind === 'boolean') return <label key={param.key} className="template-check"><input type="checkbox" checked={Boolean(value)} onChange={event => props.onParams({ [param.key]: event.target.checked })} /><span>{param.label}</span></label>;
     if (param.kind === 'select') return <label key={param.key} className="template-field">{label}<select value={String(value)} onChange={event => props.onParams({ [param.key]: event.target.value })}>{param.options!.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
     return <label key={param.key} className="template-field">{label}<span className="template-number"><input type="number" value={Number.isFinite(Number(value))?Number(value):''} min={param.min} max={param.max} step={param.step ?? 0.1} onChange={event => props.onParams({ [param.key]: event.target.valueAsNumber })} /><small>{param.unit}</small></span></label>;
@@ -83,7 +96,7 @@ export function TemplatePanel(props: TemplateWorkflowProps) {
     </div>
     <div className="template-library-heading"><strong>模板库</strong><span>{FMEA_TEMPLATES.length} 个 FMEA 模板</span></div>
     {session && !showLibrary && template ? <div className="template-editor">
-      <div className="template-current"><TemplateIcon id={template.id} /><div><strong>{template.name}</strong><small>草稿 #{session.sceneId} · 参数即时联动</small></div><button type="button" title="选择其他模板" onClick={() => setShowLibrary(true)}>更换</button></div>
+      <div className="template-current"><TemplateIcon id={template.id} /><div><span className="template-title-line"><strong>{template.name}</strong><em className="template-fmea-tag">{template.fmeaTag}</em></span><small>草稿 #{session.sceneId} · 参数即时联动</small></div><button type="button" title="选择其他模板" onClick={() => setShowLibrary(true)}>更换</button></div>
       <p className="template-description">{template.description}</p>
       <div className="template-fields">{core.map(field)}</div>
       {advanced.length > 0 && <details className="template-advanced"><summary>高级技术参数</summary><div className="template-fields">{advanced.map(field)}</div></details>}
@@ -91,7 +104,7 @@ export function TemplatePanel(props: TemplateWorkflowProps) {
       <div className="template-editor-actions"><button type="button" onClick={props.onReset}>恢复默认</button><button type="button" className="template-standard-edit" onClick={props.onEdit}>标准事件编辑 →</button></div>
       <p className="template-note">修改参数会重生成模板事件；进入标准编辑后的人工改动不会被模板自动覆盖。</p>
     </div> : <div className="template-list">
-      {FMEA_TEMPLATES.map(item => <button type="button" key={item.id} disabled={!props.enabled} onClick={() => props.onSelect(item.id)}><TemplateIcon id={item.id} /><span><strong>{item.name}</strong><small>{item.description}</small></span></button>)}
+      {FMEA_TEMPLATES.map(item => <button type="button" key={item.id} disabled={!props.enabled} onClick={() => props.onSelect(item.id)}><TemplateIcon id={item.id} /><span><span className="template-title-line"><strong>{item.name}</strong><em className="template-fmea-tag">{item.fmeaTag}</em></span><small>{item.description}</small></span></button>)}
     </div>}
   </section>, slot);
 }
