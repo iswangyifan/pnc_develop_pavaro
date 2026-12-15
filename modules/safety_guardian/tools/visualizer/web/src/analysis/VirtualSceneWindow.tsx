@@ -1178,6 +1178,7 @@ export interface VirtualScenePreviewProps {
   onDeriveControl?: () => void;
   onActionAdd?: (objectId: number) => void;
   onActionDuration?: (objectId: number, actionIndex: number, durationSec: number) => void;
+  onReplaceObjects?: (objects: VirtualSceneObjectConfig[]) => void;
   onObjectMove?: (objectId: number, xM: number, yM: number) => void;
   onActionReorder?: (objectId: number, fromIndex: number, toIndex: number) => void;
   editLocked?: boolean;
@@ -1186,7 +1187,7 @@ export interface VirtualScenePreviewProps {
   onFocusAction?: (id: number | null, index: number | null) => void;
 }
 
-export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibraryReloaded, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds }: {
+export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibraryReloaded, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, minimumPreviewSec = 0, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds }: {
   reservedSceneIds?: number[];
   onSceneDerived?: (from:number,to:number)=>void;
   onSelectionChange?: (library: VirtualSceneLibraryConfig, scene: VirtualSceneConfig | undefined, loaded: boolean) => void;
@@ -1197,6 +1198,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
   activeObjectId?: number | null;
   activeActionIndex?: number | null;
   previewSpeed?: number;
+  minimumPreviewSec?: number;
   externalLibrary?: {token:number;text:string};
   lockSceneControls?: boolean;
 } = {}): JSX.Element {
@@ -1273,7 +1275,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
     else if (active.offsetTop < list.scrollTop || active.offsetTop + active.offsetHeight > list.scrollTop + list.clientHeight)
       list.scrollTop = active.offsetTop - (list.clientHeight - active.offsetHeight) / 2;
   }, [scene?.id, query, currentCategory, libraryLoaded]);
-  const durationSec = sceneDurationSec(scene, egoSpeedMps);
+  const durationSec = Math.max(minimumPreviewSec, sceneDurationSec(scene, egoSpeedMps));
   useEffect(() => {
     onSelectionChange?.(library, scene, libraryLoaded);
   }, [library, scene, libraryLoaded, onSelectionChange]);
@@ -2369,6 +2371,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
               {workspace ? "删除" : "删除 case"}
             </button>
           </div>
+          {workspace && <div id="scene-object-slot" />}
           <details className="scene-maintenance" open={workspace ? undefined : true} style={!workspace?{display:'contents'}:undefined}><summary hidden={!workspace}>场景管理 · 分类、编号与名称</summary>
           <div className="virtual-scene-scene-actions">
             <button type="button" onClick={openAddCategory}>
@@ -2513,6 +2516,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
           onDeriveControl: reservedSceneIds ? () => {if(!scene)return;try{const id=nextVirtualSceneId([...library.scenarios,...reservedSceneIds.map(id=>({id}))]),control=deriveNeighborControl(scene,id);onSceneDerived?.(scene.id,id);commit({...library,scenarios:[...library.scenarios,control],active_scenario_id:id});}catch(error){window.alert(error instanceof Error?error.message:'对照派生失败');}} : undefined,
           onActionAdd: (id) => { const index=scene?.objects.findIndex(o=>o.id===id) ?? -1; if(index>=0)addAction(index); },
           onActionDuration: changeActionDuration,
+          onReplaceObjects: objects => { if (scene) commitScene({ ...scene, objects }); },
           onObjectMove: moveObjectSpawn,
           onActionReorder: reorderAction,
           editLocked: lockSceneControls,

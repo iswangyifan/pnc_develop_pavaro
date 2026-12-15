@@ -237,3 +237,20 @@
   .scene-heading .setup-tools {gap:5px}
   .setup-tools select {max-width:122px}
 }
+.lead-actions {padding:12px;background:#f0f8f7;border-radius:9px;color:#115d58}
+.lead-actions>button {margin-left:16px}
+.lead-actions>div {display:grid;grid-template-columns:1fr auto 1fr auto auto;align-items:center;gap:7px;margin-top:8px}
+.lead-actions p {margin-bottom:0}
+.lead-actions p[role=alert] {color:#a23e21}
+.scenario-workbench .leader-track .lead-section {position:absolute;overflow:hidden;white-space:nowrap;box-sizing:border-box;border-left:2px solid #059589;pointer-events:none}
+.object-panel {border-top:1px solid #dce4ef;margin-top:13px;padding-top:11px;color:#253e5d}
+.object-panel header,.object-rows>div,.scenario-workbench .object-rows button {display:flex;align-items:center;justify-content:space-between;width:100%}
+.object-panel span {color:#61758e;font-size:11px;font-variant-numeric:tabular-nums}
+.object-rows {margin:6px 0;max-height:155px;overflow:auto}
+.object-rows>div,.scenario-workbench .object-rows button {padding:7px 6px;gap:5px;background:white;border:0;border-radius:5px;color:#263c57;font-size:12px}
+.scenario-workbench .object-rows button.object-lead {color:#00786f}
+.scenario-workbench .object-rows button:hover,.scenario-workbench .object-rows button[aria-pressed=true] {background:#edf4ff;color:#215ad4}
+.object-edits {display:flex;gap:5px;margin-bottom:9px}
+.scenario-workbench .object-edits button {flex:1;padding:4px 0;font-size:12px}
+.object-panel label {display:flex;gap:5px;align-items:center}
+.scene-notes {padding:8px;background:#fff5e5;color:#95460b;line-height:1.6;margin-top:10px;border-radius:6px}

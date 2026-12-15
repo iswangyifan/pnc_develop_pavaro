@@ -2,7 +2,8 @@ import {useEffect,useRef,useState} from 'react';
 import type {SceneSetup} from './SceneSetup';
 import './trial.css';
 
-type Trial={id:string;status:string;elapsed_sec:number;paused?:boolean;stop_requested:boolean;error?:string;cleanup_error?:string;data_error?:string;trial:boolean;files:string[]};
+import {Observation,type SceneCheck} from './Observation';
+type Trial={scene_check?:SceneCheck;id:string;status:string;elapsed_sec:number;paused?:boolean;stop_requested:boolean;error?:string;cleanup_error?:string;data_error?:string;trial:boolean;files:string[]};
 const statusNames:Record<string,string>={preparing:'正在启动独立 PNC',running:'运行中',finalizing:'正在收尾',completed:'试运行结束',stopped:'已停止',failed:'启动或执行失败',incomplete:'记录不完整',interrupted:'已中断'};
 async function api(path:string,options?:RequestInit){
   const response=await fetch(path,{cache:'no-store',...options});
@@ -78,7 +79,9 @@ export function TrialPanel({setup,onOpen}:{setup:SceneSetup;onOpen:()=>void}){
           <span>{e.duration_sec} s · {({p:'理想轨迹跟随',k:'运动学',t:'轮扭矩动力学'} as Record<string,string>)[e.control_mode]}</span>
           <span>保留回看 · 不录 ebag</span>
         </div>
+        {!run&&!!setup.warnings.length&&<div className="scene-notes" role="status">搭建提醒 · {setup.warnings.join('，')}</div>}
         {(error||run?.error||run?.cleanup_error||run?.data_error)&&<p role="alert">{error||run?.cleanup_error||run?.error||run?.data_error}</p>}
+        {run?.scene_check&&!active&&<Observation check={run.scene_check} environment={e}/>}
         {hasView?<iframe title="独立 PNC 运行画面" key={id} src={'/?run='+id+'&trial=1&gap='+(e.lead_enabled?e.lead_gap_m:0)}/>:
           <div className="trial-empty"><strong>{run?statusNames[run.status]:'用当前编辑稿验证场景'}</strong>
             <p>{run?'仅显示本次任务的真实数据。':'启动独立 PNC 实例，检查跟车、切入和实际触发时刻。返回编排可修改场景，正式留证请用「配置并运行」。'}</p>

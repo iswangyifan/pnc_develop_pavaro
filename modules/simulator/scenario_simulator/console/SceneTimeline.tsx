@@ -35,7 +35,7 @@ function actionCaption(a:VirtualSceneActionConfig){
   return speed+' · '+seconds(a.duration_sec);
 }
 type ClipDrag={kind:'move'|'resize';objectId:number;index:number;pointerId:number;startX:number;origDuration:number;duration:number;insert:number;moved:boolean};
-export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd,onDeriveControl}:VirtualScenePreviewProps & {leader?:{speed:number;gap:number};onEditLeader?:()=>void;selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void}){
+export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd,onDeriveControl}:VirtualScenePreviewProps & {leader?:{speed:number;gap:number;initial:number;actions:{at:number;speed_kph:number}[]};onEditLeader?:()=>void;selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void}){
   const viewport=useRef<HTMLDivElement>(null);
   const dragPointer=useRef<number|null>(null);
   const [width,setWidth]=useState(600),[zoom,setZoom]=useState(1),[expanded,setExpanded]=useState(false);
@@ -172,9 +172,9 @@ export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,ego
             <div className="clip-lane" data-row="ego" style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={moveSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek}><div className="clip-ego-strip">{egoSpeedMps.toFixed(1)} m/s <span>· {(egoSpeedMps*3.6).toFixed(0)} km/h</span></div></div>
           </div>
           {leader&&<div className="clip-row clip-ego-row leader-track">
-            <button type="button" className="clip-track-label" disabled={!onEditLeader} onClick={onEditLeader}><strong>领航车 · 巡航</strong></button>
+            <button type="button" className="clip-track-label" disabled={!onEditLeader} onClick={onEditLeader}><strong>领航车 · {leader.actions.length?'调速':'巡航'}</strong></button>
             <div className="clip-lane" data-row="leader" style={{width:trackWidth}} onPointerDown={startSeek} onPointerMove={moveSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek}>
-              <div className="clip-ego-strip">{(leader.speed*3.6).toFixed(1)} km/h · 初始间距 {leader.gap} m</div>
+              {[{at:0,speed_kph:leader.initial*3.6},...leader.actions].map((a,i)=>a.at<duration&&<div key={i} className="clip-ego-strip lead-section" style={{left:a.at*scale,width:(Math.min(duration,leader.actions[i]?.at??duration)-a.at)*scale}} title={a.at+' s · '+a.speed_kph.toFixed(1)+' km/h'}>{a.speed_kph===0?'停车':Number(a.speed_kph.toFixed(1))+' km/h'} · {a.at} s</div>)}
             </div>
           </div>}
           {rows.map(row=><div key={row.object.id} className={`clip-row ${selectedId===row.object.id?'selected-track':''}`} style={{'--track-color':row.color} as CSSProperties}>

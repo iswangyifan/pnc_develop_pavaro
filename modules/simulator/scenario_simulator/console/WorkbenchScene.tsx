@@ -3,6 +3,7 @@ import type { VirtualScenePreviewProps } from '../../../safety_guardian/tools/vi
 import { objectPathInScene, simulateVirtualScene, type VirtualSceneConfig, type VirtualSceneObjectConfig, type VirtualSimPose } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { buildRoadLayout } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneScenery';
 import {RoadPicker, LeaderSetup, type SceneSetup} from './SceneSetup';
+import {ObjectPanel} from './ObjectPanel';
 import {TrialPanel} from './TrialPanel';
 import { SceneTimeline } from './SceneTimeline';
 
@@ -52,7 +53,18 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,onObjectMo
     if(configuring&&env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001)props.onSpeed(env.ego_speed_mps);
   },[configuring,env?.ego_speed_mps]);
   const [leadSize,setLeadSize]=useState({length:16.5,width:2.5});
-  const leader=env?.lead_enabled?{gap:env.lead_gap_m,speed:env.lead_speed_mps,x:env.lead_gap_m+(env.lead_speed_mps-egoSpeedMps)*timeSec}:undefined;
+  function leadAt(t:number){
+    if(!env?.lead_enabled)return;
+    let speed=env.lead_speed_mps,x=env.lead_gap_m-egoSpeedMps*t,previous=0;
+    for(const a of env.lead_actions??[]){
+      if(t<a.at)break;
+      x+=speed*(a.at-previous);
+      previous=a.at;
+      speed=a.speed_kph/3.6;
+    }
+    return {gap:env.lead_gap_m,speed,x:x+speed*(t-previous),initial:env.lead_speed_mps,actions:env.lead_actions??[]};
+  }
+  const leader=leadAt(timeSec);
   const editLeader=()=>{
     if(!configuring)plot.current?.closest('.workbench-scene')?.querySelector<HTMLButtonElement>('.lead-toggle')?.click();
   };
@@ -199,6 +211,12 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,onObjectMo
     return `${q.x},${q.y}`;
   }).join(' ');
   const view=useRef({camera,size,scale,origin});view.current={camera,size,scale,origin};
+  const [snap,setSnap]=useState(false);
+  const snapWidth=snap&&caseEnvironment?.road==='straight'?caseEnvironment.lane_width_m:0;
+  function lateral(y:number){
+    if(!snapWidth||!caseEnvironment)return Math.round(y*100)/100;
+    return Math.min(caseEnvironment.lane_count-caseEnvironment.ego_lane,Math.max(1-caseEnvironment.ego_lane,Math.round(y/snapWidth)))*snapWidth;
+  }
   const objDrag=useRef<{id:number;pointerId:number;startX:number;startY:number;origX:number;origY:number;moved:boolean}|null>(null);
   const minX=-origin.x/scale,maxX=(size.w-origin.x)/scale,minY=(origin.y-size.h)/scale,maxY=origin.y/scale;
   const step=scale>7?5:scale>3?10:20;
@@ -299,6 +317,9 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,onObjectMo
   const distance=measure.length===2?Math.hypot(measure[1].x-measure[0].x,measure[1].y-measure[0].y):null;
   const rulerLength=[10,5,2,1,.5,.2,.1].find(length=>length*scale<=85)??.1;
   return <section className={large?'workbench-scene scene-large':'workbench-scene'} aria-label="场景主视图">
+    {scene&&setup&&props.onReplaceObjects&&!configuring&&<ObjectPanel key={scene.id} scene={scene} env={setup.environment}
+      snap={snap} canSnap={caseEnvironment?.road==='straight'} setSnap={setSnap} dragging={objDrag}
+      selected={selectedId} select={selectVehicle} editLead={editLeader} replace={props.onReplaceObjects}/>}
     <header className="scene-heading">
       <div><strong>快速编排</strong><span>{caseEnvironment?.road==='oval'?'环道局部直线示意':useRealMap&&!mapLines?'地图不可用 · 仅显示目标':'自车相对运动 · 非实时 PNC'}</span></div>
       {setup&&!configuring&&<div className="setup-tools">
@@ -387,8 +408,8 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,onObjectMo
               </g>;
             })}
           </g>)}
-          {leader&&boxesOn&&Math.abs(leader.speed-egoSpeedMps)>.01&&(()=>{
-            const dt=Math.min(horizon,props.durationSec-timeSec),x=leader.x+(leader.speed-egoSpeedMps)*dt;
+          {leader&&boxesOn&&(()=>{
+            const dt=Math.min(horizon,props.durationSec-timeSec),x=leadAt(timeSec+dt)!.x;
             return Math.abs(x-leader.x)>leadSize.length*.5&&<g>
               {box(x,0,0,leadSize.length,leadSize.width,'#0f9687',.42)}
               <text className="future-label" x={point({x,y:0}).x} y={origin.y+leadSize.width*scale/2+14} textAnchor="middle">+{Number(dt.toFixed(1))} s</text>
@@ -422,11 +443,12 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,onObjectMo
           <text x={p.x} y={p.y-w/2-8} textAnchor="middle" fill={color} fontSize="11">#{o.id} 待生成</text>
         </g>;})():null)}
         {poses.map((o,i)=>o.alive?<g key={o.id} data-object-id={o.id} data-x-m={o.x} data-y-m={o.y} data-length-m={o.length} data-width-m={o.width} role="button" tabIndex={0} aria-label={`选择目标 ${o.id}`} aria-pressed={selectedId===o.id} onKeyDown={e=>{if(e.key==='Enter'){selectVehicle(o.id);e.preventDefault();}}} onPointerDown={e=>{if(measuring||e.button!==0)return;e.stopPropagation();selectVehicle(o.id);const src=scene?.objects[i];if(!src||!onObjectMove)return;objDrag.current={id:o.id,pointerId:e.pointerId,startX:e.clientX,startY:e.clientY,origX:src.x_m,origY:src.y_m,moved:false};e.currentTarget.setPointerCapture(e.pointerId);}}
-          onPointerMove={e=>{const d=objDrag.current;if(!d||d.id!==o.id||d.pointerId!==e.pointerId)return;const dx=e.clientX-d.startX,dy=e.clientY-d.startY;if(!d.moved&&Math.hypot(dx,dy)<4)return;d.moved=true;onObjectMove?.(o.id,Math.round((d.origX+dx/scale)*100)/100,Math.round((d.origY-dy/scale)*100)/100);}}
+          onPointerMove={e=>{const d=objDrag.current;if(!d||d.id!==o.id||d.pointerId!==e.pointerId)return;const dx=e.clientX-d.startX,dy=e.clientY-d.startY;if(!d.moved&&Math.hypot(dx,dy)<4)return;d.moved=true;onObjectMove?.(o.id,Math.round((d.origX+dx/scale)*100)/100,lateral(d.origY-dy/scale));}}
           onPointerUp={e=>{const d=objDrag.current;if(d&&d.pointerId===e.pointerId){objDrag.current=null;if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}}}
           onPointerCancel={()=>{objDrag.current=null;}}
           className="scene-object">
           <rect x={point(o).x-o.length*scale/2-5} y={point(o).y-o.width*scale/2-5} width={o.length*scale+10} height={o.width*scale+10} rx="5" transform={`rotate(${-o.heading*180/Math.PI} ${point(o).x} ${point(o).y})`} fill="transparent" stroke={selectedId===o.id?"#f2bf66":"none"} strokeWidth="1.5"/>
+          <rect x={point(o).x-Math.max(14,o.length*scale/2)} y={point(o).y-15} width={Math.max(28,o.length*scale)} height={30} fill="transparent"/>
           {box(o.x,o.y,o.heading,o.length,o.width,palette[i%palette.length],1,scene?.objects[i].type)}
           <text className="scene-vehicle-label" x={point(o).x} y={point(o).y-(o.length*Math.abs(Math.sin(o.heading))+o.width*Math.abs(Math.cos(o.heading)))*scale/2-12} textAnchor="middle" fill={palette[i%palette.length]}>#{o.id} · {(o.speed*3.6).toFixed(0)} km/h</text>
         </g>:null)}
@@ -434,7 +456,7 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,onObjectMo
         {measure.length===2&&<g><line x1={point(measure[0]).x} y1={point(measure[0]).y} x2={point(measure[1]).x} y2={point(measure[1]).y} stroke="#172033" strokeWidth="1.4"/><text x={(point(measure[0]).x+point(measure[1]).x)/2} y={(point(measure[0]).y+point(measure[1]).y)/2-8} fill="#172033" fontSize="12">{distance!.toFixed(2)} m</text></g>}
         <g transform={`translate(${size.w-110} ${size.h-26})`} stroke="#667085" fill="#667085"><path d={`M0 -4v4h${rulerLength*scale}v-4`} fill="none"/><text x={rulerLength*scale/2} y="-8" textAnchor="middle" stroke="none" fontSize="10">{rulerLength} m</text></g>
       </svg>
-      <div className="scene-floating scene-state"><strong>{current?`目标 #${current.id}`:'自车参照'}</strong>{current&&<span>{current.trigger_state==='waiting'?(current.alive?'待触发 · 目标已存在':'待生成 · 触发后出现'):current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束 · 目标已消失'}</span>}{env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001&&<span>预览速度不同于运行初速 {(env.ego_speed_mps*3.6).toFixed(1)} km/h</span>}{leader&&<span>领航纵距 {leader.x.toFixed(1)} m · 匀速估算</span>}</div>
+      <div className="scene-floating scene-state"><strong>{current?`目标 #${current.id}`:'自车参照'}</strong>{current&&<span>{current.trigger_state==='waiting'?(current.alive?'待触发 · 目标已存在':'待生成 · 触发后出现'):current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束 · 目标已消失'}</span>}{env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001&&<span>预览速度不同于运行初速 {(env.ego_speed_mps*3.6).toFixed(1)} km/h</span>}{leader&&<span>领航纵距 {leader.x.toFixed(1)} m · 目标速度估算</span>}</div>
       <div className="scene-floating scene-tools">
         <button type="button" aria-pressed={large} onClick={()=>setLarge(v=>!v)}>{large?'退出大图':'大图'}</button>
         <button aria-label="放大场景" onClick={()=>zoom(1.25)}><ToolIcon kind="plus"/></button><span>{Math.round(camera.zoom*100)}%</span><button aria-label="缩小场景" onClick={()=>zoom(.8)}><ToolIcon kind="minus"/></button>

@@ -33,7 +33,18 @@ export function validateCase(c){
   if(typeof c.library_pbtxt!=='string'||c.library_pbtxt.length===0||Buffer.byteLength(c.library_pbtxt)>900000)throw new Error('缺少合法场景库快照');
   if(typeof c.source_case_id!=='string'||c.source_case_id.length>100||typeof c.notes!=='string'||c.notes.length>4000||typeof c.parameters_confirmed!=='boolean')throw new Error('用例来源、参数确认或备注无效');
   const e=c.environment;
-  strictKeys(e,['road','road_length_m','lane_count','lane_width_m','ego_lane','ego_s_m','ego_speed_mps','with_trailer','mass_ton','control_mode','lead_enabled','lead_gap_m','lead_speed_mps','platoon_speed_kph','duration_sec','initialization','algorithm_profile','control','safety','safety_monitor','record_ebag'],'environment');
+  strictKeys(e,['road','road_length_m','lane_count','lane_width_m','ego_lane','ego_s_m','ego_speed_mps','with_trailer','mass_ton','control_mode','lead_enabled','lead_actions','lead_gap_m','lead_speed_mps','platoon_speed_kph','duration_sec','initialization','algorithm_profile','control','safety','safety_monitor','record_ebag'],'environment');
+  if(e.lead_actions!==undefined){
+    if(!Array.isArray(e.lead_actions)||e.lead_actions.length>32||(!e.lead_enabled&&e.lead_actions.length))throw new Error('领航车动作配置无效');
+    let previous=0;
+    for(const action of e.lead_actions){
+      strictKeys(action,['at','speed_kph'],'领航动作');
+      if(!Number.isFinite(action.at)||action.at-previous<0.5||action.at>e.duration_sec-0.5||
+         !Number.isFinite(action.speed_kph)||action.speed_kph<0||action.speed_kph>100)
+        throw new Error('领航动作需按时间顺序，距起止及前一动作至少 0.5 秒，速度 0–100 km/h');
+      previous=action.at;
+    }
+  }
   const numeric={road_length_m:[200,10000],lane_count:[1,6],lane_width_m:[2.5,5],ego_lane:[1,6],ego_s_m:[0,5000],ego_speed_mps:[0,100/3.6],mass_ton:[1,100],lead_gap_m:[8,200],lead_speed_mps:[0,100/3.6],platoon_speed_kph:[0,100],duration_sec:[1,600]};
   for(const [key,[min,max]] of Object.entries(numeric))if(typeof e[key]!=='number'||!Number.isFinite(e[key])||e[key]<min||e[key]>max)throw new Error(key+` 必须在 ${min}–${max} 范围内`);
   if(!Number.isInteger(e.lane_count)||!Number.isInteger(e.ego_lane)||e.ego_lane>e.lane_count)throw new Error('起始车道不在道路范围内');
@@ -244,8 +255,25 @@ export class CaseManager {
       await this.fetchWorker(job,`/api/virtual-scene/run/${c.id}`,{method:'POST',body:c.library_pbtxt});
       job.status='running';job.started_at=new Date().toISOString();this.event(job,'run_started',{simulation_time:0});this.persist(job);
       let deadline=Date.now()+e.duration_sec*5000+30000,lastPersist=0,pausedSince=0;
+      const schedule=e.lead_actions??[];
+      const seen=job.scene_check={samples:0,lead_samples:0,targets:[],commands:0};
       while(!job.stop_requested){
         state=await this.fetchWorker(job,'/api/state');job.elapsed_sec=state.elapsed_sec;job.last_state=state;
+        if(!state.paused){
+          seen.samples++;
+          const obstacles=state.obstacle??[];
+          if(obstacles.some(o=>o.is_lead))seen.lead_samples++;
+          for(const o of obstacles)if(!o.is_lead&&!seen.targets.includes(o.id))seen.targets.push(o.id);
+          const action=schedule[seen.commands];
+          if(action&&state.elapsed_sec>=action.at){
+            if(!obstacles.some(o=>o.is_lead&&o.id===leader.id)||state.elapsed_sec>=e.duration_sec||
+               state.elapsed_sec>=schedule[seen.commands+1]?.at)throw new Error('领航车缺失或错过动作窗口');
+            const response=await this.fetchWorker(job,'/api/cmd',{method:'POST',body:JSON.stringify({type:'SET_OBSTACLE_SPEED',id:leader.id,value:action.speed_kph/3.6})});
+            if(!response.ok)throw new Error(response.message||'领航调速失败');
+            this.event(job,'lead_speed',{simulation_time:state.elapsed_sec,...action,id:leader.id});
+            seen.commands++;
+          }
+        }
         if(Date.now()-lastPersist>500){write(path.join(dir,'last-state.json'),state);this.persist(job);lastPersist=Date.now();}
         if(job.trial){
           job.paused=!!state.paused;

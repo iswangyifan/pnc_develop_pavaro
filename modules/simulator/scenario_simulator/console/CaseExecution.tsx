@@ -16,10 +16,12 @@ function openRun(event:MouseEvent<HTMLAnchorElement>,url:string){
   window.parent.location.assign(url);
 }
 
-export type Environment={road:string;road_length_m:number;lane_count:number;lane_width_m:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean;record_ebag?:boolean};
+export type Environment={road:string;road_length_m:number;lane_count:number;lane_width_m:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_actions?:{at:number;speed_kph:number}[];lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean;record_ebag?:boolean};
+import {sceneWarnings} from './ObjectPanel';
+import {Observation,type SceneCheck} from './Observation';
 type Draft={source_case_id:string;parameters_confirmed:boolean;notes:string;revision:number;environment:Environment};
 export type Package=Draft & {schema_version:number;id:number;name:string;library_pbtxt:string};
-type Run={id:string;trial?:boolean;scene_id:number;name:string;source_case_id?:string;status:string;stop_requested?:boolean;elapsed_sec:number;requested_duration_sec:number;error?:string;cleanup_error?:string;data_error?:string;cleaned?:boolean;legacy_evidence?:boolean;created_at:string;finished_at?:string;monitor_url:string;recording?:Record<string,number|string|boolean>;files:string[];environment?:Environment;case_revision?:number;queue_id?:string;ebag?:{enabled:boolean;status:string;error?:string;files:{name:string;size_bytes:number;sha256:string}[]}};
+type Run={scene_check?:SceneCheck;id:string;trial?:boolean;scene_id:number;name:string;source_case_id?:string;status:string;stop_requested?:boolean;elapsed_sec:number;requested_duration_sec:number;error?:string;cleanup_error?:string;data_error?:string;cleaned?:boolean;legacy_evidence?:boolean;created_at:string;finished_at?:string;monitor_url:string;recording?:Record<string,number|string|boolean>;files:string[];environment?:Environment;case_revision?:number;queue_id?:string;ebag?:{enabled:boolean;status:string;error?:string;files:{name:string;size_bytes:number;sha256:string}[]}};
 const labels:Record<string,string>={preparing:'初始化',running:'运行中',finalizing:'收尾中',completed:'执行完成',stopped:'已停止',failed:'执行失败',incomplete:'留证或清理不完整',interrupted:'服务中断'};
 const activeStatuses=['preparing','running','finalizing'];
 const abnormalStatuses=['failed','incomplete','interrupted'];
@@ -92,6 +94,7 @@ function RunDetail({run,refresh}:{run:Run;refresh:()=>void}){
       <div><dt>创建时间</dt><dd><time dateTime={run.created_at}>{formatDate(run.created_at)}</time></dd></div>
       {run.finished_at&&<div><dt>结束时间</dt><dd><time dateTime={run.finished_at}>{formatDate(run.finished_at)}</time></dd></div>}
     </dl>
+    <Observation check={run.scene_check} environment={run.environment}/>
     {run.environment&&<div className="run-env-chips" aria-label="用例环境摘要">
       <span>{(run.environment.ego_speed_mps*3.6).toFixed(0)} km/h</span>
       <span>{run.environment.mass_ton} t</span>
@@ -216,6 +219,7 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
   const patch=(key:keyof Environment,value:number|string|boolean)=>{if(draft)update({environment:{...draft.environment,[key]:value}});};
   const payload=():Package=>{if(!selection?.scene||!draft)throw new Error('场景尚未加载');return {schema_version:1,id:selection.scene.id,name:selection.scene.name,source_case_id:draft.source_case_id,parameters_confirmed:draft.parameters_confirmed,notes:draft.notes,revision:draft.revision,environment:draft.environment,library_pbtxt:virtualSceneLibraryToPbTxt(selection.library)};};
   const setup=useMemo<SceneSetup|null>(()=>draft&&savedLoaded&&selection?.loaded?{
+    warnings:sceneWarnings(selection.scene?.objects??[],draft.environment),
     buildCase:payload,
     environment:draft.environment,
     change:values=>update({environment:{...draft.environment,...values}})
@@ -252,7 +256,8 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
       {number('ego_speed_mps','自车初速 (km/h)',{factor:3.6})}
       {number('duration_sec','运行时长 (s，1–600)',{step:1})}
     </div>
-    <div className="case-leader"><LeaderSetup key={id} setup={setup}/><span>{draft.environment.lead_enabled?`巡航 ${(draft.environment.lead_speed_mps*3.6).toFixed(1)} km/h · 编队目标 ${draft.environment.platoon_speed_kph} km/h`:"单车运行"}</span></div>
+    {!!setup.warnings.length&&<div className="scene-notes" role="status">搭建提醒 · {setup.warnings.join('，')}</div>}
+    <div className="case-leader"><LeaderSetup key={id} setup={setup}/><span>{draft.environment.lead_enabled?`初速 ${(draft.environment.lead_speed_mps*3.6).toFixed(1)} km/h · ${draft.environment.lead_actions?.length??0} 次调速 · 编队目标 ${draft.environment.platoon_speed_kph} km/h`:"单车运行"}</span></div>
     <details className="case-more"><summary>更多环境设置 · 车道、车型与算法</summary><div className="case-fields">
       <label><span>来源用例 ID（可留空作为平台样例）</span><input value={draft.source_case_id} onChange={e=>update({source_case_id:e.target.value,parameters_confirmed:false})}/></label>
       {draft.environment.road==='ramp'&&<p className="case-hint">匝道为固定 OSM 地图：车道数/宽度/起始车道/里程/直道长度字段不适用；自车起点 (50,0)，领航车按初始间距放在自车前方主路。</p>}
