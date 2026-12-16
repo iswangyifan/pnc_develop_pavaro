@@ -4,10 +4,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { validateCase } from './case-manager.mjs';
+import { CaseManager, validateCase } from './case-manager.mjs';
 import {
   normalizeLeadAction, validateLeadActions, leadActionCommand, storyboardEventTimes,
   resolveLeadActionAt, isLeadActionReady, buildLeadPreview, sampleLeadPreview,
+  egoRearAxleLongitudinalGap, findLeadActionSceneEvent, findInvalidLeadActionDependencies,
+  collectUntriggeredLeadActions,
 } from './lead-actions.mjs';
 import { resolveSceneEventTimes } from './scene-event-times.mjs';
 
@@ -65,8 +67,20 @@ try {
   const eventTimes = storyboardEventTimes(storyboard, scene);
   const after = { type: 'lane_change', trigger: 'after_object_event', object_id: 7, action_index: 0, direction: 'left', delay_sec: 0.5 };
   assert.equal(resolveLeadActionAt(after, eventTimes), 3.5);
-  assert.equal(isLeadActionReady(after, { elapsed_sec: 3.49 }, { x: 100, y: 0 }, eventTimes), false);
-  assert.equal(isLeadActionReady(after, { elapsed_sec: 3.5 }, { x: 100, y: 0 }, eventTimes), true);
+  assert.equal(isLeadActionReady(after, { elapsed_sec: 3.49 }, { x: 100, y: 0 }, { mode: 'preview', eventTimes }), false);
+  assert.equal(isLeadActionReady(after, { elapsed_sec: 3.5 }, { x: 100, y: 0 }, { mode: 'preview', eventTimes }), true);
+  const runtimeEvent = { elapsed_sec: 3, object_id: 7, kind: 'segment_done', segment_index: 0 };
+  assert.equal(isLeadActionReady(after, { elapsed_sec: 100, scene_event: [] }, { x: 100, y: 0 }, { mode: 'runtime', eventTimes }), false,
+    '真实运行即使预估时刻已过，没有 scene_event 也绝不能触发');
+  assert.equal(isLeadActionReady(after, { elapsed_sec: 3.49, scene_event: [runtimeEvent] }, { x: 100, y: 0 }, { mode: 'runtime' }), false);
+  assert.equal(isLeadActionReady(after, { elapsed_sec: 3.5, scene_event: [runtimeEvent] }, { x: 100, y: 0 }, { mode: 'runtime' }), true);
+  assert.deepEqual(findLeadActionSceneEvent(after, { scene_event: [runtimeEvent] }), runtimeEvent);
+  assert.equal(isLeadActionReady(after, { elapsed_sec: 100, scene_event: [{ ...runtimeEvent, segment_index: 1 }] }, { x: 100, y: 0 }, { mode: 'runtime' }), false);
+  const legacySegmentStart = { ...after, event_name: 'segment_start', action_index: 1, delay_sec: 0 };
+  assert.equal(isLeadActionReady(legacySegmentStart, { elapsed_sec: 3, scene_event: [runtimeEvent] }, { x: 100, y: 0 }, { mode: 'runtime' }), true,
+    '历史第二段开始应映射到第一段 segment_done');
+  assert.equal(isLeadActionReady({ ...legacySegmentStart, action_index: 0 }, { elapsed_sec: 3, scene_event: [{ elapsed_sec: 1, object_id: 7, kind: 'fire', segment_index: -1 }] }, { x: 100, y: 0 }, { mode: 'runtime' }), true,
+    '历史首段开始应映射到 fire');
   const pbtxt = lib.virtualSceneLibraryToPbTxt({ scenarios: [scene], active_scenario_id: 1, categories: ['test'] });
   assert.deepEqual(await resolveSceneEventTimes(pbtxt, 1, 70 / 3.6), eventTimes, 'Node 运行网关与前端故事板事件时刻一致');
 
@@ -87,7 +101,51 @@ try {
   assert.ok(preview.sections.some(section => section.kind === 'emergency'));
   assert.ok(preview.sections.some(section => section.kind === 'lane_left'));
   assert.ok(preview.sections.some(section => section.kind === 'lane_right'));
-  console.log('PASS: 旧/新领航 Schema、命令 accel/direction、ego_gap/after_object_event、Node/前端事件索引及加减速/折返预览');
+
+  const rearGapAction = { type: 'emergency_brake', trigger: 'ego_gap', gap_op: 'lte', gap_m: 48, min_at: 0.5 };
+  const runtimeEgo = { x: 2.5, y: 0, theta: 0 }, runtimeLeader = { x: 50, y: 0 };
+  assert.equal(egoRearAxleLongitudinalGap(runtimeEgo, runtimeLeader, 2.5), 50);
+  assert.equal(egoRearAxleLongitudinalGap({ x: 0, y: 0, theta: 0 }, runtimeLeader, 0), 50);
+  assert.equal(isLeadActionReady(rearGapAction, { elapsed_sec: 2, ego: runtimeEgo }, runtimeLeader, { mode: 'runtime', rearAxleOffset: 2.5 }), false,
+    '车中心 47.5 m 不得误触发，后轴纵距仍应为 50 m');
+
+  const missingAfter = { type: 'speed', speed_kph: 0, trigger: 'after_object_event', object_id: 999, event_name: 'segment_done', action_index: 0 };
+  const unresolvedEnv = { ...previewEnv, lead_actions: [missingAfter, { at: 2, speed_kph: 50 }] };
+  assert.throws(() => buildLeadPreview(unresolvedEnv), /无法解析/);
+  const tolerant = buildLeadPreview(unresolvedEnv, unresolvedEnv.lead_actions, {}, { allowUnresolved: true });
+  assert.equal(tolerant.unresolved.length, 1);
+  assert.equal(tolerant.unresolved[0].index, 0);
+  assert.deepEqual(tolerant.fired.map(item => item.index), [1], '失效动作跳过，后续合法动作仍正常执行');
+  const invalidDependencies = findInvalidLeadActionDependencies([missingAfter, { ...missingAfter, object_id: 7, action_index: 99 }], scene);
+  assert.equal(invalidDependencies.length, 2);
+  assert.match(invalidDependencies[0].reason, /目标 #999 不存在/);
+  assert.match(invalidDependencies[1].reason, /动作段 \[99\] 不存在/);
+  const libraryWithTarget = lib.virtualSceneLibraryToPbTxt({ scenarios: [scene], active_scenario_id: 1, categories: ['test'] });
+  const missingTargetCase = wrap([missingAfter]);
+  missingTargetCase.library_pbtxt = libraryWithTarget;
+  assert.throws(() => validateCase(missingTargetCase), /目标 #999 不存在/);
+  const missingSegmentCase = wrap([{ ...missingAfter, object_id: 7, action_index: 99 }]);
+  missingSegmentCase.library_pbtxt = libraryWithTarget;
+  assert.throws(() => validateCase(missingSegmentCase), /动作段 \[99\] 不存在/);
+  const validEventCase = wrap([{ ...missingAfter, object_id: 7 }]);
+  validEventCase.library_pbtxt = libraryWithTarget;
+  assert.doesNotThrow(() => validateCase(validEventCase));
+
+  const pending = collectUntriggeredLeadActions([after, rearGapAction], 0,
+    { elapsed_sec: 10, ego: runtimeEgo, scene_event: [] }, runtimeLeader, { mode: 'runtime', rearAxleOffset: 2.5 });
+  assert.equal(pending.length, 2);
+  assert.match(pending[0].reason, /未收到目标 #7.*segment_done\[0\]/);
+  assert.match(pending[1].reason, /自车后轴纵距未满足 <= 48 m/);
+  const recorder = Object.create(CaseManager.prototype);
+  const recorded = [];
+  recorder.event = (job, type, detail) => recorded.push({ type, ...detail });
+  const job = { scene_check: { commands: 0 } };
+  recorder.recordUntriggeredLeadActions(job, [after], { elapsed_sec: 10, scene_event: [] }, null, { mode: 'runtime' });
+  assert.equal(recorded[0].type, 'lead_action_untriggered');
+  assert.match(recorded[0].reason, /未收到/);
+  assert.equal(job.scene_check.untriggered_lead_actions.count, 1);
+  assert.match(job.scene_check.untriggered_lead_actions.items[0].reason, /未收到/);
+  console.log('PASS: 真实 scene_event 触发/延时/历史映射、后轴纵距、失效依赖容错与校验、未触发留证、加减速/折返预览');
 } finally {
   await rm(dir, { recursive: true, force: true });
 }

@@ -12,6 +12,7 @@ import { WorkbenchScene } from './WorkbenchScene';
 import './workbench.css';
 import { buildSceneFromTemplate, defaultTemplateParams, validateTemplateParams, type FmeaTemplateId, type TemplateParams } from './fmeaTemplates';
 import type { TemplateSessionView, TemplateWorkflowProps } from './TemplatePanel';
+import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
 
 type BatchCase = { id: number; name: string; status: string; duration_sec: number; elapsed_sec: number };
 type Batch = { active: boolean; status: string; paused: boolean; total: number; completed: number; current_index: number; error: string; cases: BatchCase[] };
@@ -34,6 +35,7 @@ function Editor() {
   const [environmentUpdate,setEnvironmentUpdate]=useState<EnvironmentUpdate>();
   const [templateSession,setTemplateSession]=useState<TemplateSessionView>();
   const [templateError,setTemplateError]=useState('');
+  const templateBlocked = Boolean(templateSession && templateError);
   const environment=setup?.environment;
   const [imported, setImported] = useState<{token:number;text:string}>();
   const previousScene = useRef<VirtualSceneConfig | undefined>();
@@ -149,7 +151,7 @@ function Editor() {
     previousScene.current=scene;
   }, []);
   async function run() {
-    if (!selection?.scene || !selection.loaded || busy || batch?.active) return;
+    if (!selection?.scene || !selection.loaded || busy || batch?.active || templateBlocked) return;
     setBusy(true);
     setMessage('正在将当前场景提交给合成闭环…');
     try {
@@ -166,7 +168,7 @@ function Editor() {
     } finally { setBusy(false); }
   }
   async function batchAction(stop = false) {
-    if (busy || (!stop && (!selection?.loaded || !batch || batch.active || batchError))) return;
+    if (busy || (!stop && (!selection?.loaded || !batch || batch.active || batchError || templateBlocked))) return;
     setBusy(true);
     try {
       const response = await fetch(stop ? '/api/virtual-scene/batch/stop' : '/api/virtual-scene/batch', {
@@ -194,8 +196,9 @@ function Editor() {
         <button className="secondary" aria-pressed={advanced} onClick={()=>setAdvanced(v=>!v)}>{advanced?'简洁模式':'高级工具'}</button>
         <button className="secondary" aria-expanded={helpOpen} onClick={() => setHelpOpen(v=>!v)} title="如何读这个页面">? 帮助</button>
         {advanced&&!showCase&&<details className="quick-actions"><summary>当前世界调试</summary><div className="quick-menu"><p>使用当前世界，不应用独立用例配置；重复复现请使用“用例配置”。</p>
-        <button className="secondary" title="仅使用当前运行环境，不应用完整用例配置" disabled={!selection?.loaded || !selection.scene || busy || batch?.active} onClick={() => void run()}>{`快速运行${selection?.scene ? ` #${selection.scene.id}` : ''}`}</button>
-        <button className="secondary" disabled={!selection?.loaded || !batch || !!batchError || busy || batch.active || selection.library.scenarios.length === 0} onClick={() => void batchAction()}>{busy ? '提交中…' : `快速批跑（当前环境，${selection?.library.scenarios.length ?? 0} 例）`}</button>
+        {templateBlocked&&<p role="alert" className="case-blocked">{TEMPLATE_BLOCKED_MESSAGE}</p>}
+        <button className="secondary" title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:"仅使用当前运行环境，不应用完整用例配置"} disabled={templateBlocked || !selection?.loaded || !selection.scene || busy || batch?.active} onClick={() => void run()}>{`快速运行${selection?.scene ? ` #${selection.scene.id}` : ''}`}</button>
+        <button className="secondary" title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} disabled={templateBlocked || !selection?.loaded || !batch || !!batchError || busy || batch.active || selection.library.scenarios.length === 0} onClick={() => void batchAction()}>{busy ? '提交中…' : `快速批跑（当前环境，${selection?.library.scenarios.length ?? 0} 例）`}</button>
         </div></details>}
       </div>
     </div>
@@ -222,10 +225,10 @@ function Editor() {
           </tr>)}</tbody></table></div>
       </details>}
     </section>
-    <div id="case-drawer" className="case-drawer"><CaseExecution onSavedIds={setReservedSceneIds} derivedScene={derivedScene} environmentUpdate={environmentUpdate} selection={selection} onEnvironment={setSetup} onClose={()=>setShowCase(false)} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/></div>
+    <div id="case-drawer" className="case-drawer"><CaseExecution templateBlocked={templateBlocked} onSavedIds={setReservedSceneIds} derivedScene={derivedScene} environmentUpdate={environmentUpdate} selection={selection} onEnvironment={setSetup} onClose={()=>setShowCase(false)} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/></div>
     <HelpTour open={helpOpen} onClose={()=>setHelpOpen(false)}/>
     <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={templateSession&&selection?.scene?.id===templateSession.sceneId?environment?.duration_sec:environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
-      <WorkbenchScene {...props} setup={setup} configuring={showCase} templateWorkflow={templateWorkflow} selectedId={selectedId} onSelect={id => {setSelectedId(id);setEditing(true);setRightHidden(false);}} />
+      <WorkbenchScene {...props} setup={setup} configuring={showCase} templateWorkflow={templateWorkflow} templateBlocked={templateBlocked} selectedId={selectedId} onSelect={id => {setSelectedId(id);setEditing(true);setRightHidden(false);}} />
     } />
   </div>;
 }

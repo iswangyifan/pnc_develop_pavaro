@@ -8,6 +8,7 @@ import {
   type TemplateParams,
 } from './fmeaTemplates';
 import './templates.css';
+import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
 
 export interface TemplateSessionView {
   templateId: FmeaTemplateId;
@@ -102,7 +103,7 @@ export function TemplatePanel(props: TemplateWorkflowProps) {
       <p className="template-description">{template.description}</p>
       <div className="template-fields">{core.map(field)}</div>
       {advanced.length > 0 && <details className="template-advanced"><summary>高级技术参数</summary><div className="template-fields">{advanced.map(field)}</div></details>}
-      {props.error ? <p className="template-error" role="alert">{props.error}</p> : <p className="template-summary" role="status">{session.summary}</p>}
+      {props.error ? <p className="template-error" role="alert">{props.error}{session&&<><br/>{TEMPLATE_BLOCKED_MESSAGE}</>}</p> : <p className="template-summary" role="status">{session.summary}</p>}
       <div className="template-editor-actions"><button type="button" onClick={props.onReset}>恢复默认</button><button type="button" className="template-standard-edit" onClick={props.onEdit}>标准事件编辑 →</button></div>
       <p className="template-note">修改参数会重生成模板事件；进入标准编辑后的人工改动不会被模板自动覆盖。</p>
     </div> : <div className="template-list">

@@ -22,6 +22,7 @@ export type Environment={road:string;road_length_m:number;lane_count:number;lane
 export type EnvironmentUpdate={token:number;id:number;patch:Partial<Environment>;sourceEnvironment?:Environment};
 import {sceneWarnings} from './ObjectPanel';
 import {Observation,type SceneCheck} from './Observation';
+import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
 type Draft={source_case_id:string;parameters_confirmed:boolean;notes:string;revision:number;environment:Environment};
 export type Package=Draft & {schema_version:number;id:number;name:string;library_pbtxt:string};
 type Run={scene_check?:SceneCheck;id:string;trial?:boolean;scene_id:number;name:string;source_case_id?:string;status:string;stop_requested?:boolean;elapsed_sec:number;requested_duration_sec:number;error?:string;cleanup_error?:string;data_error?:string;cleaned?:boolean;legacy_evidence?:boolean;created_at:string;finished_at?:string;monitor_url:string;recording?:Record<string,number|string|boolean>;files:string[];environment?:Environment;case_revision?:number;queue_id?:string;ebag?:{enabled:boolean;status:string;error?:string;files:{name:string;size_bytes:number;sha256:string}[]}};
@@ -194,7 +195,7 @@ export function RunCenter(){
   </main>;
 }
 
-export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedScene,environmentUpdate,onSavedIds}:{onSavedIds?:(ids:number[])=>void;derivedScene?:{from:number;to:number;token:number};environmentUpdate?:EnvironmentUpdate;selection?:{library:VirtualSceneLibraryConfig;scene?:VirtualSceneConfig;loaded:boolean};onEnvironment:(e:SceneSetup|null)=>void;onLoad:(p:Package)=>void;onClose?:()=>void}) {
+export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedScene,environmentUpdate,onSavedIds,templateBlocked=false}:{onSavedIds?:(ids:number[])=>void;derivedScene?:{from:number;to:number;token:number};environmentUpdate?:EnvironmentUpdate;selection?:{library:VirtualSceneLibraryConfig;scene?:VirtualSceneConfig;loaded:boolean};onEnvironment:(e:SceneSetup|null)=>void;onLoad:(p:Package)=>void;onClose?:()=>void;templateBlocked?:boolean}) {
   const [defaults,setDefaults]=useState<Environment|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [saved,setSaved]=useState<Package[]>([]),[busy,setBusy]=useState(false);
   const [savedLoaded,setSavedLoaded]=useState(false);
@@ -244,6 +245,7 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
   }:null,[draft,id,savedLoaded,selection]);
   useLayoutEffect(()=>onEnvironment(setup),[setup,onEnvironment]);
   async function action(run:boolean){
+    if(templateBlocked){setError(TEMPLATE_BLOCKED_MESSAGE);return;}
     setBusy(true);setError('');
     try{
       const p=payload();
@@ -267,6 +269,7 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
   function loadSaved(p:Package){try{if(selection)localStorage.setItem('pnc-case-before-import',virtualSceneLibraryToPbTxt(selection.library));onLoad(p);setDrafts(current=>({...current,[p.id]:p}));setMessage('已载入完整用例；磁盘目标场景库未覆盖，原编辑稿保存在本地导入备份。');}catch(error){setError(error instanceof Error?error.message:'载入失败');}}
   const number=(key:keyof Environment,label:string,options:{factor?:number;step?:number}={})=>{const factor=options.factor??1;return <label><span>{label}</span><input type="number" step={options.step??.5} value={draft?Number((Number(draft.environment[key])*factor).toFixed(4)):''} onChange={e=>patch(key,Number(e.target.value)/factor)}/></label>;};
   return <section className="case-execution" aria-label="完整用例配置与执行"><header><strong>配置并运行当前场景</strong><span className="case-header-actions"><a href="/?panel=case-runs" onClick={event=>navigateWorkspace(event,'case-runs')}>全部运行记录</a>{onClose&&<button className="case-close" aria-label="关闭用例配置" title="关闭（返回场景编辑）" onClick={onClose}>×</button>}</span></header><p className="case-current-snapshot">场景：<b>{selection?.scene?.name??'尚未选择'}</b>。本次使用当前编辑稿和下方环境创建独立任务；无需先保存场景库。</p>
+    {templateBlocked&&<p role="alert" className="case-blocked">{TEMPLATE_BLOCKED_MESSAGE}</p>}
     {!draft&&<p>{error||'正在读取模板与车型默认配置…'}</p>}
     {draft&&!savedLoaded&&<p>{error||"正在读取已保存的用例环境…"}</p>}
     {draft&&setup&&<><div className="case-fields case-basic-fields">
@@ -290,14 +293,14 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
     <details className="case-more"><summary>场景备注与模型说明</summary><label className="case-notes">场景假设 / 待确认项<textarea value={draft.notes} onChange={e=>update({notes:e.target.value})}/></label>
     <p>车型几何沿用当前模型配置并记录哈希；质量在 p/k 模式不代表载荷动力学已验证。直道/车道参照与预览车速同步，真实挂车尺寸和弯道以独立运行的初态/地图记录为准。</p>
     </details><p className="case-save-hint">运行会冻结当前场景和环境作为本次任务快照。可选「保存用例快照」用于以后载入或批跑；不会覆盖磁盘场景库。</p>
-    <div className="case-actions"><button disabled={busy||!selection?.loaded} title="写用例快照（库+环境+修订）：独立运行/批量队列读它。磁盘库/快速运行读的是顶栏「保存 pb.txt」。" onClick={()=>void action(false)}>保存用例快照</button><button className="case-primary" disabled={busy||!selection?.loaded||activeIndependent||!!activeQueue||(!!draft.source_case_id&&!draft.parameters_confirmed)} onClick={()=>void action(true)}>{busy?'正在提交…':'运行当前编辑稿'}</button></div></>}
+    <div className="case-actions"><button disabled={busy||templateBlocked||!selection?.loaded} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:"写用例快照（库+环境+修订）：独立运行/批量队列读它。磁盘库/快速运行读的是顶栏「保存 pb.txt」。"} onClick={()=>void action(false)}>保存用例快照</button><button className="case-primary" disabled={busy||templateBlocked||!selection?.loaded||activeIndependent||!!activeQueue||(!!draft.source_case_id&&!draft.parameters_confirmed)} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>void action(true)}>{busy?'正在提交…':'运行当前编辑稿'}</button></div></>}
     <details className="case-more"><summary>载入、导入导出与批量运行</summary>
     {!!saved.length&&<section className="case-saved" aria-label="已保存完整用例"><strong>已保存完整用例 <small>{saved.length} 个 · 载入替换编辑稿 / 排队加入批量队列</small></strong><ul>{saved.map(p=><li key={p.id}>
       <span>{p.name}<small>#{p.id} · 修订 {p.revision} · {(p.environment.ego_speed_mps*3.6).toFixed(0)}km/h · {p.environment.mass_ton}t · {p.environment.with_trailer?'带挂':'无挂'} · {p.environment.lead_enabled?'领航':'无领航'} · {p.environment.control_mode} · {p.environment.duration_sec}s{p.source_case_id?` · ${p.source_case_id}`:''}</small></span>
-      <span className="case-saved-actions"><button disabled={!selection?.loaded} onClick={()=>loadSaved(p)}>载入</button><button aria-pressed={queueSel.includes(p.id)} disabled={!!activeQueue} onClick={()=>setQueueSel(current=>current.includes(p.id)?current.filter(v=>v!==p.id):[...current,p.id])}>{queueSel.includes(p.id)?'已排队':'排队'}</button></span>
+      <span className="case-saved-actions"><button disabled={!selection?.loaded} onClick={()=>loadSaved(p)}>载入</button><button aria-pressed={queueSel.includes(p.id)} disabled={templateBlocked||!!activeQueue} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>setQueueSel(current=>current.includes(p.id)?current.filter(v=>v!==p.id):[...current,p.id])}>{queueSel.includes(p.id)?'已排队':'排队'}</button></span>
     </li>)}</ul></section>}
     <div className="case-actions"><button disabled={!selection?.loaded} onClick={()=>{try{const blob=new Blob([JSON.stringify(payload(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`scene-case-${id}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){setError(error instanceof Error?error.message:'导出失败');}}}>导出完整用例</button><label>导入完整用例<input aria-label="导入完整用例" type="file" accept="application/json,.json" disabled={!selection?.loaded} onChange={event=>{const file=event.target.files?.[0];if(!file)return;void(async()=>{try{if(file.size>1024*1024)throw new Error('完整用例超过 1 MiB');const data=await request('/api/case-validate',{method:'POST',headers:{'Content-Type':'application/json'},body:await file.text()});const p:Package=data.case;onLoad(p);setDrafts(current=>({...current,[p.id]:p}));setMessage('完整用例已载入，尚未覆盖磁盘场景库。');}catch(error){setError(error instanceof Error?error.message:'导入失败');}})();}}/></label></div>
-    <QueuePanel saved={saved} blocked={activeIndependent} queues={queues} error={queueError} refresh={refreshQueues} selected={queueSel} onSelectedChange={setQueueSel}/>
+    <QueuePanel saved={saved} blocked={activeIndependent||templateBlocked} blockedReason={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} queues={queues} error={queueError} refresh={refreshQueues} selected={queueSel} onSelectedChange={setQueueSel}/>
     </details>
     {draft&&(activeIndependent||activeQueue||!!draft.source_case_id&&!draft.parameters_confirmed)&&<p role="status" className="case-blocked">{activeIndependent?'已有任务执行中或尚未完成清理，请先到运行记录处理。':activeQueue?'批量队列正在执行，请等待队列结束。':'请核对并确认来源用例参数后运行。'}</p>}
     {error&&<p role="alert" className="case-error">{error}</p>}{message&&<p role="status">{message}</p>}

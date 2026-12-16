@@ -3,6 +3,7 @@ import type {SceneSetup} from './SceneSetup';
 import './trial.css';
 
 import {Observation,type SceneCheck} from './Observation';
+import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
 type Trial={scene_check?:SceneCheck;id:string;status:string;elapsed_sec:number;paused?:boolean;stop_requested:boolean;error?:string;cleanup_error?:string;data_error?:string;trial:boolean;files:string[]};
 const statusNames:Record<string,string>={preparing:'正在启动独立 PNC',running:'运行中',finalizing:'正在收尾',completed:'试运行结束',stopped:'已停止',failed:'启动或执行失败',incomplete:'记录不完整',interrupted:'已中断'};
 async function api(path:string,options?:RequestInit){
@@ -13,7 +14,7 @@ async function api(path:string,options?:RequestInit){
 }
 const message=(e:unknown)=>e instanceof Error?e.message:'请求失败';
 
-export function TrialPanel({setup,onOpen}:{setup:SceneSetup;onOpen:()=>void}){
+export function TrialPanel({setup,onOpen,blocked=false}:{setup:SceneSetup;onOpen:()=>void;blocked?:boolean}){
   const dialog=useRef<HTMLDialogElement>(null);
   const [run,setRun]=useState<Trial|null>(null);
   const [busy,setBusy]=useState(false);
@@ -38,7 +39,7 @@ export function TrialPanel({setup,onOpen}:{setup:SceneSetup;onOpen:()=>void}){
   },[active,id]);
 
   async function start(){
-    if(busy||active||!snapshot)return;
+    if(busy||active||!snapshot||blocked)return;
     setError('');setBusy(true);setOffline(false);
     try{
       const data=await api('/api/case-trials',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(snapshot)});
@@ -55,7 +56,8 @@ export function TrialPanel({setup,onOpen}:{setup:SceneSetup;onOpen:()=>void}){
   const e=snapshot?.environment;
   const hasView=run&&(run.status==='running'||run.files.includes('truth.jsonl'));
   return <>
-    <button className="trial-open" type="button" onClick={()=>{
+    <button className="trial-open" type="button" disabled={blocked} title={blocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>{
+      if(blocked)return;
       onOpen();
       const current=setup.buildCase();
       setSnapshot({...current,environment:{...current.environment,record_ebag:false}});
@@ -69,7 +71,7 @@ export function TrialPanel({setup,onOpen}:{setup:SceneSetup;onOpen:()=>void}){
             {run?.status==='running'&&!run.stop_requested&&<button disabled={busy||offline} onClick={()=>control(run.paused?'resume':'pause')}>{run.paused?'继续仿真':'暂停仿真'}</button>}
             {active&&<button disabled={busy||run.stop_requested||run?.status==='finalizing'} onClick={()=>control('stop')}>停止试运行</button>}
             {!active&&<button disabled={busy} onClick={()=>dialog.current?.close()}>返回编排</button>}
-            {!active&&<button className="trial-start" disabled={busy||!!run?.cleanup_error} onClick={start}>{busy?'提交中…':run?'重新试运行':'开始试运行'}</button>}
+            {!active&&<button className="trial-start" disabled={busy||blocked||!!run?.cleanup_error} title={blocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={start}>{busy?'提交中…':run?'重新试运行':'开始试运行'}</button>}
           </div>
         </header>
         <div className="trial-facts">
@@ -79,6 +81,7 @@ export function TrialPanel({setup,onOpen}:{setup:SceneSetup;onOpen:()=>void}){
           <span>{e.duration_sec} s · {({p:'理想轨迹跟随',k:'运动学',t:'轮扭矩动力学'} as Record<string,string>)[e.control_mode]}</span>
           <span>保留回看 · 不录 ebag</span>
         </div>
+        {blocked&&<p role="alert" className="case-blocked">{TEMPLATE_BLOCKED_MESSAGE}</p>}
         {!run&&!!setup.warnings.length&&<div className="scene-notes" role="status">搭建提醒 · {setup.warnings.join('，')}</div>}
         {(error||run?.error||run?.cleanup_error||run?.data_error)&&<p role="alert">{error||run?.cleanup_error||run?.error||run?.data_error}</p>}
         {run?.scene_check&&!active&&<Observation check={run.scene_check} environment={e}/>}

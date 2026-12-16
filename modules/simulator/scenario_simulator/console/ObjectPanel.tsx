@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {objectActions,type VirtualSceneConfig,type VirtualSceneObjectConfig as Target} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import type {Environment} from './CaseExecution';
+import {findInvalidLeadActionDependencies} from './lead-actions.mjs';
 
 function duplicate(source:Target,objects:Target[]){
   const copy=structuredClone(source);
@@ -19,6 +20,7 @@ export function sceneWarnings(objects:Target[],e:Environment){
   const notes:string[]=[];
   if(!objects.length&&!e.lead_enabled)notes.push('场景中只有自车');
   if(e.lead_actions?.some(a=>(a.at??0)>e.duration_sec-.5))notes.push('领航调速超出运行时间，请调整时长');
+  for(const item of findInvalidLeadActionDependencies(e.lead_actions,{objects}))notes.push(item.reason);
   const initial=objects.filter(o=>o.circle_trigger?.effect!=='SPAWN');
   for(const [i,o] of initial.entries()){
     const lane=e.ego_lane+o.y_m/e.lane_width_m;

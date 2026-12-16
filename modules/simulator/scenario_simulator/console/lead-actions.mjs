@@ -107,16 +107,109 @@ export function resolveLeadActionAt(input, eventTimes = {}) {
   return base + action.delay_sec;
 }
 
-export function isLeadActionReady(input, state, leader, eventTimes = {}) {
+// 预览、真实运行与回放统一使用“自车后轴纵距”，不能使用车中心欧氏距离。
+export function egoRearAxleLongitudinalGap(ego, leader, rearAxleOffset = 0) {
+  if (!ego || !leader) return Number.NaN;
+  const dx = leader.x - ego.x, dy = leader.y - ego.y, theta = ego.theta ?? 0;
+  return dx * Math.cos(theta) + dy * Math.sin(theta) + rearAxleOffset;
+}
+
+function runtimeEventSpec(input) {
+  const action = normalizeLeadAction(input);
+  if (action.trigger !== 'after_object_event') return null;
+  const kind = action.event_name ?? 'segment_done';
+  // 引擎不发布 segment_start。历史配置按真实语义映射：首段开始=fire，
+  // 后续段开始=前一段 segment_done，绝不退回故事板预估时间。
+  if (kind === 'segment_start') {
+    return action.action_index === 0
+      ? { object_id: action.object_id, kind: 'fire', segment_index: -1, requested_kind: kind, action_index: action.action_index }
+      : { object_id: action.object_id, kind: 'segment_done', segment_index: action.action_index - 1, requested_kind: kind, action_index: action.action_index };
+  }
+  return {
+    object_id: action.object_id, kind,
+    segment_index: kind === 'segment_done' ? action.action_index : -1,
+    requested_kind: kind, action_index: action.action_index,
+  };
+}
+
+export function findLeadActionSceneEvent(input, state) {
+  const spec = runtimeEventSpec(input);
+  if (!spec || !Array.isArray(state?.scene_event)) return undefined;
+  return state.scene_event.find(event => event && event.object_id === spec.object_id && event.kind === spec.kind &&
+    (spec.segment_index < 0 || event.segment_index === spec.segment_index) && Number.isFinite(event.elapsed_sec));
+}
+
+export function leadActionEventLabel(input) {
+  const spec = runtimeEventSpec(input);
+  if (!spec) return '';
+  const suffix = spec.kind === 'segment_done' ? `[${spec.segment_index}]` : '';
+  const mapped = spec.requested_kind === 'segment_start' ? `segment_start[${spec.action_index}]（映射为 ` : '';
+  return `目标 #${spec.object_id} 的 ${mapped}${spec.kind}${suffix}${mapped ? '）' : ''}真实事件`;
+}
+
+export function isLeadActionReady(input, state, leader, options = {}) {
   const action = normalizeLeadAction(input);
   const elapsed = state?.elapsed_sec;
   if (!Number.isFinite(elapsed)) return false;
   if (action.trigger === 'ego_gap') {
     if (!leader || !state.ego || elapsed < action.min_at) return false;
-    const gap = Math.hypot(leader.x - state.ego.x, leader.y - state.ego.y);
+    const gap = egoRearAxleLongitudinalGap(state.ego, leader, options.rearAxleOffset ?? 0);
+    if (!Number.isFinite(gap)) return false;
     return action.gap_op === 'lte' ? gap <= action.gap_m : gap >= action.gap_m;
   }
-  return elapsed >= resolveLeadActionAt(action, eventTimes);
+  if (action.trigger === 'time') return elapsed >= action.at;
+  if (options.mode === 'preview') return elapsed >= resolveLeadActionAt(action, options.eventTimes ?? {});
+  // 默认就是真实运行模式；没有匹配的引擎事件时必须保持未触发。
+  const event = findLeadActionSceneEvent(action, state);
+  return !!event && elapsed >= event.elapsed_sec + action.delay_sec;
+}
+
+export function findInvalidLeadActionDependencies(actions, scene) {
+  const invalid = [];
+  for (const [index, raw] of (actions ?? []).entries()) {
+    if (!raw || typeof raw !== 'object' || raw.trigger !== 'after_object_event') continue;
+    const action = normalizeLeadAction(raw);
+    const object = scene?.objects?.find(item => item.id === action.object_id);
+    if (!object) {
+      invalid.push({ index, object_id: action.object_id, action_index: action.action_index,
+        reason: `领航动作 #${index + 1} 引用的目标 #${action.object_id} 不存在，请重新选择目标、切换触发方式或移除该动作` });
+      continue;
+    }
+    const kind = action.event_name ?? 'segment_done';
+    if (!['segment_start', 'segment_done'].includes(kind)) continue;
+    const objectActions = object.actions?.length ? object.actions : object.action_lines?.flatMap(line => line.actions ?? []) ?? [];
+    if (!Number.isInteger(action.action_index) || action.action_index < 0 || action.action_index >= objectActions.length) {
+      invalid.push({ index, object_id: action.object_id, action_index: action.action_index,
+        reason: `领航动作 #${index + 1} 引用的目标 #${action.object_id} 动作段 [${action.action_index}] 不存在，请重新选择动作段、切换触发方式或移除该动作` });
+    }
+  }
+  return invalid;
+}
+
+export function collectUntriggeredLeadActions(schedule, cursor, state, leader, options = {}) {
+  const pending = [];
+  for (let index = cursor; index < (schedule?.length ?? 0); ++index) {
+    const action = normalizeLeadAction(schedule[index]);
+    let reason;
+    if (!Number.isFinite(state?.elapsed_sec)) reason = '运行结束前未获得有效仿真状态';
+    else if (action.trigger === 'after_object_event') {
+      const event = findLeadActionSceneEvent(action, state);
+      if (!event) reason = `未收到${leadActionEventLabel(action)}`;
+      else if (state.elapsed_sec < event.elapsed_sec + action.delay_sec)
+        reason = `运行窗口在${leadActionEventLabel(action)}后的 ${action.delay_sec} s 延时结束前结束`;
+    } else if (action.trigger === 'ego_gap') {
+      const gap = egoRearAxleLongitudinalGap(state.ego, leader, options.rearAxleOffset ?? 0);
+      if (state.elapsed_sec < action.min_at) reason = `运行窗口在最早生效时刻 ${action.min_at} s 前结束`;
+      else if (!leader || !Number.isFinite(gap)) reason = '未获得领航车状态，无法判断自车后轴纵距';
+      else {
+        const satisfied = action.gap_op === 'lte' ? gap <= action.gap_m : gap >= action.gap_m;
+        if (!satisfied) reason = `自车后轴纵距未满足 ${action.gap_op === 'lte' ? '<=' : '>='} ${action.gap_m} m（结束时 ${gap.toFixed(2)} m）`;
+      }
+    } else if (state.elapsed_sec < action.at) reason = `运行窗口在 ${action.at} s 定时触发前结束`;
+    reason ??= '触发条件已满足，但运行窗口在动作下发前结束';
+    pending.push({ action_index: index, action_type: action.type, trigger: action.trigger, reason, action: clone(action) });
+  }
+  return pending;
 }
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -134,7 +227,19 @@ function sectionFor(action, at, previousTarget) {
 export function buildLeadPreview(environment, inputActions = environment.lead_actions ?? [], eventTimes = {}, options = {}) {
   const duration = Math.max(0, options.duration_sec ?? environment.duration_sec);
   validateLeadActions(inputActions, duration, environment.lead_enabled ?? true);
-  const actions = inputActions.map(normalizeLeadAction);
+  const actions = [], unresolved = [];
+  for (const [index, raw] of inputActions.entries()) {
+    const action = normalizeLeadAction(raw);
+    if (action.trigger === 'after_object_event') {
+      try { resolveLeadActionAt(action, eventTimes); }
+      catch (error) {
+        if (!options.allowUnresolved) throw error;
+        unresolved.push({ index, action: clone(action), reason: error instanceof Error ? error.message : String(error) });
+        continue;
+      }
+    }
+    actions.push({ action, index });
+  }
   const dt = options.step_sec ?? 0.05;
   const laneWidth = environment.lane_width_m ?? 3.75;
   const minY = -(Math.max(1, environment.ego_lane ?? 1) - 1) * laneWidth;
@@ -152,13 +257,12 @@ export function buildLeadPreview(environment, inputActions = environment.lead_ac
       if (transition.elapsed >= 3.5) { y = transition.toY; transition = null; }
     }
     while (cursor < actions.length) {
-      const action = actions[cursor];
+      const { action, index } = actions[cursor];
       const previousTargetSpeed = targetSpeed;
-      let ready = false;
-      try { ready = isLeadActionReady(action, { elapsed_sec: t, ego: { x: 0, y: 0 } }, { x, y }, eventTimes); }
-      catch (error) { if (t >= duration) throw error; }
+      const ready = isLeadActionReady(action, { elapsed_sec: t, ego: { x: 0, y: 0, theta: 0 } }, { x, y },
+        { mode: 'preview', eventTimes, rearAxleOffset: 0 });
       if (!ready) break;
-      fired.push({ index: cursor, at: t, action: clone(action) });
+      fired.push({ index, at: t, action: clone(action) });
       if (action.type === 'lane_change') {
         const toY = clamp(targetY + (action.direction === 'left' ? laneWidth : -laneWidth), minY, maxY);
         transition = { fromY: y, toY, elapsed: 0 };
@@ -170,7 +274,7 @@ export function buildLeadPreview(environment, inputActions = environment.lead_ac
         } else { maxAccel = 2; maxDecel = 3; }
         targetSpeed = action.speed_kph / 3.6;
       }
-      sections.push({ at: t, ...sectionFor(action, t, previousTargetSpeed * 3.6), action_index: cursor });
+      sections.push({ at: t, ...sectionFor(action, t, previousTargetSpeed * 3.6), action_index: index });
       cursor++;
     }
     samples.push({ t, x, y, speed, target_speed: targetSpeed, lane: Math.round(y / laneWidth), lane_change_direction: transition ? Math.sign(transition.toY - transition.fromY) : 0 });
@@ -184,7 +288,7 @@ export function buildLeadPreview(environment, inputActions = environment.lead_ac
     if (transition && speed > 0.01) transition.elapsed += stepDt;
   }
   const timeline = sections.map((section, index) => ({ ...section, end: sections[index + 1]?.at ?? duration }));
-  return { samples, fired, sections: timeline, step_sec: dt, duration_sec: duration };
+  return { samples, fired, sections: timeline, step_sec: dt, duration_sec: duration, unresolved };
 }
 
 export function sampleLeadPreview(preview, timeSec) {

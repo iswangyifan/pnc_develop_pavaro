@@ -263,6 +263,9 @@
 .lead-actions-heading {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .lead-actions>.lead-actions-heading {display:flex}
 .lead-action-row {margin-top:10px;padding:10px;border:1px solid #d6e6e2;border-radius:8px;background:#fff}
+.lead-action-row.lead-action-invalid {border-color:#d92d20;background:#fff8f6;box-shadow:0 0 0 1px #d92d2026}
+.lead-action-row.lead-action-invalid>header strong::after {content:' · 依赖失效';color:#b42318}
+.template-run-blocked {flex:none;margin:0;padding:6px 16px;border-bottom:1px solid #fedf89;font-size:12px}
 .lead-action-row>header {display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 .lead-action-row>header strong {font-size:12px}
 .scenario-workbench .lead-dialog .lead-action-row>header button {padding:1px 7px;font-size:16px;line-height:1.2}

@@ -9,6 +9,7 @@ import {ObjectPanel} from './ObjectPanel';
 import {TrialPanel} from './TrialPanel';
 import { SceneTimeline } from './SceneTimeline';
 import { TemplatePanel, type TemplateWorkflowProps } from './TemplatePanel';
+import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
 
 const palette=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
 const visibleRangeM=100;
@@ -44,7 +45,7 @@ function ToolIcon({kind}:{kind:'play'|'pause'|'reset'|'fit'|'measure'|'home'|'pl
   return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d}/></svg>;
 }
 
-export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWorkflow,onObjectMove,...props}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;setup:SceneSetup|null;configuring:boolean;templateWorkflow?:TemplateWorkflowProps}) {
+export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWorkflow,templateBlocked=false,onObjectMove,...props}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;setup:SceneSetup|null;configuring:boolean;templateWorkflow?:TemplateWorkflowProps;templateBlocked?:boolean}) {
   const {scene,road,timeSec,egoSpeedMps}=props;
   const [reference,setReference]=useState(false);
   const roadKey=JSON.stringify(road);
@@ -57,7 +58,7 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
   },[configuring,env?.ego_speed_mps]);
   const [leadSize,setLeadSize]=useState({length:16.5,width:2.5});
   const leadEventTimes=useMemo(()=>scene?storyboardEventTimes(buildStoryboard(scene,egoSpeedMps),scene):{},[scene,egoSpeedMps]);
-  const leadPreview=useMemo(()=>env?.lead_enabled?buildLeadPreview({...env,ego_speed_mps:egoSpeedMps},env.lead_actions??[],leadEventTimes,{duration_sec:Math.max(env.duration_sec,props.durationSec)}):null,[env,egoSpeedMps,leadEventTimes,props.durationSec]);
+  const leadPreview=useMemo(()=>env?.lead_enabled?buildLeadPreview({...env,ego_speed_mps:egoSpeedMps},env.lead_actions??[],leadEventTimes,{duration_sec:Math.max(env.duration_sec,props.durationSec),allowUnresolved:true}):null,[env,egoSpeedMps,leadEventTimes,props.durationSec]);
   function leadAt(t:number){
     if(!env?.lead_enabled||!leadPreview)return;
     return {...sampleLeadPreview(leadPreview,t),gap:env.lead_gap_m,initial:env.lead_speed_mps,actions:env.lead_actions??[],sections:leadPreview.sections};
@@ -326,9 +327,10 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
       {setup&&!configuring&&<div className="setup-tools">
         <label>{reference?"道路参照":"运行道路"} <RoadPicker setup={setup} reference={reference} onReference={setReference}/></label>
         <LeaderSetup key={scene?.id} setup={setup}/>
-        <TrialPanel setup={setup} onOpen={()=>{if(props.playing)props.onTogglePlay();}}/>
+        <TrialPanel setup={setup} blocked={templateBlocked} onOpen={()=>{if(props.playing)props.onTogglePlay();}}/>
       </div>}
     </header>
+    {templateBlocked&&!configuring&&<p className="case-blocked template-run-blocked" role="alert">{TEMPLATE_BLOCKED_MESSAGE}</p>}
     <div className="scene-stage">
       <svg ref={plot} viewBox={`0 0 ${size.w} ${size.h}`} role="img" aria-label="场景编排俯视图" className={measuring?'measure-mode':''}
         onPointerDownCapture={e=>{if(measuring&&e.button===0){e.preventDefault();e.stopPropagation();const p=pointer(e);setMeasure(old=>old.length===1?[old[0],p]:[p]);}}}

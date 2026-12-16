@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from '../../../safety_guardian/tools/visualizer/web/node_modules/esbuild/lib/main.js';
 import { validateCase } from './case-manager.mjs';
+import { templateBlockState, TEMPLATE_BLOCKED_MESSAGE } from './run-blockers.mjs';
+import { findInvalidLeadActionDependencies } from './lead-actions.mjs';
 
 const dir = await mkdtemp(join(tmpdir(), 'pnc-fmea-templates-'));
 try {
@@ -94,6 +96,16 @@ try {
   }
   assert.equal(generated, 26);
   console.log('[OK] 13 个模板默认/自定义参数生成、告警检查及 pb.txt 往返（26 组）');
+
+  const blocked = templateBlockState({ templateId: 'static_obstacle' }, '速度超出范围');
+  assert.equal(blocked.blocked, true);
+  assert.equal(blocked.message, TEMPLATE_BLOCKED_MESSAGE);
+  assert.equal(templateBlockState(undefined, '旧错误').blocked, false, '没有模板会话时不得误阻断');
+  assert.equal(templateBlockState({ templateId: 'static_obstacle' }, '').blocked, false, '校验通过后必须解除阻断');
+  const dependent = { type: 'speed', speed_kph: 0, trigger: 'after_object_event', object_id: 999, event_name: 'segment_done', action_index: 0 };
+  assert.match(sceneWarnings([], environment({ lead_enabled: true, lead_actions: [dependent] })).join('；'), /领航动作 #1 引用的目标 #999 不存在/);
+  assert.equal(findInvalidLeadActionDependencies([dependent], { objects: [] })[0].index, 0);
+  console.log('[OK] P1-03 删除目标后的中文告警；P2-01 模板校验失败阻断与恢复');
 
   const plntcParams = {
     ego_speed_kph: 60, lead_enabled: true, lead_gap_m: 100, lead_speed_kph: 60,

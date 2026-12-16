@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url';
 import readline from 'node:readline';
 import { freezeSoftware } from './frozen-software.mjs';
 import {observeBag} from './topic-observations.mjs';
-import {validateLeadActions,normalizeLeadAction,leadActionCommand,isLeadActionReady,resolveLeadActionAt} from './lead-actions.mjs';
-import {resolveSceneEventTimes} from './scene-event-times.mjs';
+import {validateLeadActions,normalizeLeadAction,leadActionCommand,isLeadActionReady,findLeadActionSceneEvent,findInvalidLeadActionDependencies,collectUntriggeredLeadActions} from './lead-actions.mjs';
+import {parseCaseScene} from './scene-event-times.mjs';
 
 const exec=promisify(execFile),here=fileURLToPath(new URL('.',import.meta.url));
 const repo=path.resolve(here,'../../../..');
@@ -38,6 +38,11 @@ export function validateCase(c){
   const e=c.environment;
   strictKeys(e,['road','road_length_m','lane_count','lane_width_m','ego_lane','ego_s_m','ego_speed_mps','with_trailer','mass_ton','control_mode','lead_enabled','lead_actions','lead_gap_m','lead_speed_mps','platoon_speed_kph','duration_sec','initialization','algorithm_profile','control','safety','safety_monitor','record_ebag'],'environment');
   if(e.lead_actions!==undefined)validateLeadActions(e.lead_actions,e.duration_sec,e.lead_enabled);
+  if(e.lead_actions?.some(action=>action?.trigger==='after_object_event')){
+    const scene=parseCaseScene(c.library_pbtxt,c.id);
+    const invalid=findInvalidLeadActionDependencies(e.lead_actions,scene);
+    if(invalid.length)throw new Error(invalid.map(item=>item.reason).join('；'));
+  }
   const numeric={road_length_m:[200,10000],lane_count:[1,6],lane_width_m:[2.5,5],ego_lane:[1,6],ego_s_m:[0,5000],ego_speed_mps:[0,100/3.6],mass_ton:[1,100],lead_gap_m:[8,200],lead_speed_mps:[0,100/3.6],platoon_speed_kph:[0,100],duration_sec:[1,600]};
   for(const [key,[min,max]] of Object.entries(numeric))if(typeof e[key]!=='number'||!Number.isFinite(e[key])||e[key]<min||e[key]>max)throw new Error(key+` 必须在 ${min}–${max} 范围内`);
   if(!Number.isInteger(e.lane_count)||!Number.isInteger(e.ego_lane)||e.ego_lane>e.lane_count)throw new Error('起始车道不在道路范围内');
@@ -186,6 +191,13 @@ export class CaseManager {
     const response=await fetch(job.origin+p,{...options,signal:AbortSignal.timeout(5000)});
     const text=await response.text();if(!response.ok)throw new Error(`仿真接口 ${p}: ${response.status} ${text.slice(0,180)}`);return JSON.parse(text);
   }
+  recordUntriggeredLeadActions(job,schedule,state,leader,options={}){
+    const cursor=job.scene_check?.commands??0;
+    const pending=collectUntriggeredLeadActions(schedule,cursor,state,leader,options);
+    if(job.scene_check)job.scene_check.untriggered_lead_actions={count:pending.length,items:pending.map(({action_index,action_type,trigger,reason})=>({action_index,action_type,trigger,reason}))};
+    for(const item of pending)this.event(job,'lead_action_untriggered',{simulation_time:state?.elapsed_sec??job.elapsed_sec??0,...item});
+    return pending;
+  }
   async loadedSoftware(job,runtime,frozen){
     const maps=await command(['exec',`pnc-run-${job.id}`,'cat','/proc/1/maps']);
     const loaded=[];const prefix=containerPath(runtime)+'/';
@@ -205,6 +217,8 @@ export class CaseManager {
   }
   async execute(job,c){
     const dir=path.join(root,job.id),runtime=path.join(dir,'runtime'),e=c.environment;
+    const schedule=(e.lead_actions??[]).map(normalizeLeadAction);
+    let rearAxleOffset=0;
     try{
       const image=await this.image();
       for(const folder of ['conf','module','message'])fs.cpSync(path.join(base,folder),path.join(runtime,folder),{recursive:true,dereference:true});
@@ -240,6 +254,9 @@ export class CaseManager {
       await command(['run','--rm','--name',`pnc-setup-${job.id}`,'--label',`pnc.case_run=${job.id}`,'--network','none','--ipc','private','-v',`${repo}:/workspace`,'--workdir',containerPath(runtime),'--entrypoint','/bin/bash',image,'-lc',setup]);
       if(job.stop_requested)throw new Error('用户停止');
       fs.copyFileSync(path.join(runtime,'effective-config.json'),path.join(dir,'effective-config.json'));
+      const tractor=JSON.parse(fs.readFileSync(path.join(dir,'effective-config.json'))).truck?.tractor_config;
+      rearAxleOffset=tractor?.length/2-tractor?.back_overhang_length;
+      if(schedule.some(action=>action.trigger==='ego_gap')&&!Number.isFinite(rearAxleOffset))throw new Error('缺少自车后轴偏移，无法按统一纵距口径执行领航动作');
       const fingerprint={image,version:JSON.parse(fs.readFileSync(path.join(repo,'version.json'))).version,simulator_sha256:hash(simulator),dag_sha256:hash(path.join(runtime,'dag/case.dag')),case_sha256:hash(path.join(dir,'case.json')),algorithm_config_sha256:hash(path.join(runtime,'conf/pnc/planning/planning.conf'))};
       fingerprint.simulator_sha256=hash(path.join(runtime,'lib/libscenario_simulator_component.so'));
       if(e.record_ebag)fingerprint.ebag_config_sha256=hash(path.join(runtime,'conf/base/record_ebag.config'));
@@ -260,14 +277,6 @@ export class CaseManager {
       await this.fetchWorker(job,`/api/virtual-scene/run/${c.id}`,{method:'POST',body:c.library_pbtxt});
       job.status='running';job.started_at=new Date().toISOString();this.event(job,'run_started',{simulation_time:0});this.persist(job);
       let deadline=Date.now()+e.duration_sec*5000+30000,lastPersist=0,pausedSince=0;
-      const schedule=(e.lead_actions??[]).map(normalizeLeadAction);
-      const leadEventTimes=schedule.some(action=>action.trigger==='after_object_event')
-          ?await resolveSceneEventTimes(c.library_pbtxt,c.id,e.ego_speed_mps):{};
-      // 启动前解析全部事件依赖，避免运行到一半才发现目标事件无法映射。
-      for(const action of schedule)if(action.trigger==='after_object_event'){
-        const at=resolveLeadActionAt(action,leadEventTimes);
-        if(at>e.duration_sec-0.5)throw new Error('领航目标事件触发时刻超出运行窗口');
-      }
       const seen=job.scene_check={samples:0,lead_samples:0,targets:[],commands:0};
       while(!job.stop_requested){
         state=await this.fetchWorker(job,'/api/state');job.elapsed_sec=state.elapsed_sec;job.last_state=state;
@@ -276,14 +285,17 @@ export class CaseManager {
           const obstacles=state.obstacle??[];
           if(obstacles.some(o=>o.is_lead))seen.lead_samples++;
           for(const o of obstacles)if(!o.is_lead&&!seen.targets.includes(o.id))seen.targets.push(o.id);
-          const currentLeader=obstacles.find(o=>o.is_lead&&o.id===leader.id);
+          const currentLeader=obstacles.find(o=>o.is_lead&&o.id===leader?.id);
           let action=schedule[seen.commands];
-          while(action&&isLeadActionReady(action,state,currentLeader,leadEventTimes)){
+          while(action&&isLeadActionReady(action,state,currentLeader,{mode:'runtime',rearAxleOffset})){
             if(!currentLeader||state.elapsed_sec>=e.duration_sec)throw new Error('领航车缺失或错过动作窗口');
             const command=leadActionCommand(action,currentLeader);
             const response=await this.fetchWorker(job,'/api/cmd',{method:'POST',body:JSON.stringify(command)});
             if(!response.ok)throw new Error(response.message||'领航动作下发失败');
-            this.event(job,'lead_action',{simulation_time:state.elapsed_sec,action_index:seen.commands,action_type:action.type,trigger:action.trigger,action,command});
+            const matched=findLeadActionSceneEvent(action,state);
+            this.event(job,'lead_action',{simulation_time:state.elapsed_sec,action_index:seen.commands,action_type:action.type,trigger:action.trigger,
+              trigger_source:action.trigger==='after_object_event'?'scene_event':action.trigger,
+              ...(matched?{matched_scene_event:{elapsed_sec:matched.elapsed_sec,object_id:matched.object_id,kind:matched.kind,segment_index:matched.segment_index}}:{}),action,command});
             seen.commands++;
             action=schedule[seen.commands];
           }
@@ -323,6 +335,11 @@ export class CaseManager {
     }
     finally{
       let terminal=job.status;job.status='finalizing';this.persist(job);
+      try{
+        const state=job.last_state;
+        const currentLeader=state?.obstacle?.find(o=>o.is_lead);
+        this.recordUntriggeredLeadActions(job,schedule,state,currentLeader,{mode:'runtime',rearAxleOffset});
+      }catch(error){terminal='incomplete';job.error='领航未触发留证失败：'+error.message;}
       try{await this.cleanup(job);job.cleaned=true;}catch(error){job.cleaned=false;job.cleanup_error=error.message;terminal='incomplete';}
       try{job.data_checks=await this.checkFiles(job);if(job.data_checks.errors.length&&terminal==='completed')terminal='incomplete';}catch(error){job.data_error=error.message;terminal='incomplete';}
       job.finished_at=new Date().toISOString();job.algorithm_result='not_evaluated';

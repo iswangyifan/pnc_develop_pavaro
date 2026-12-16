@@ -47,7 +47,7 @@ function QueueItems({queue,onSelectRun}:{queue:Queue;onSelectRun?:(id:string)=>v
     </tr>)}</tbody></table></div>;
 }
 
-export function QueuePanel({saved,blocked,queues,error,refresh,selected,onSelectedChange}:{saved:SavedCase[];blocked:boolean;queues:Queue[];error:string;refresh:()=>void;selected:number[];onSelectedChange:(ids:number[])=>void}){
+export function QueuePanel({saved,blocked,blockedReason,queues,error,refresh,selected,onSelectedChange}:{saved:SavedCase[];blocked:boolean;blockedReason?:string;queues:Queue[];error:string;refresh:()=>void;selected:number[];onSelectedChange:(ids:number[])=>void}){
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [actionError,setActionError]=useState('');
@@ -55,6 +55,7 @@ export function QueuePanel({saved,blocked,queues,error,refresh,selected,onSelect
   const shown=active??queues[0];
   const toggle=(id:number)=>onSelectedChange(selected.includes(id)?selected.filter(value=>value!==id):[...selected,id]);
   async function create(){
+    if(blocked)return;
     setBusy(true);setActionError('');
     try{
       await request('/api/case-queues',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({package_ids:selected})});
@@ -75,14 +76,14 @@ export function QueuePanel({saved,blocked,queues,error,refresh,selected,onSelect
     <header><strong>批量回归队列 · 每例独立环境与留证</strong>{shown&&<span className="queue-status" data-status={shown.status}>{queueLabels[shown.status]??shown.status}</span>}</header>
     <p>按勾选顺序逐例冷启动执行，使用各用例保存时的环境与目标快照；区别于“快速批跑”。单例失败继续后续例；执行完成不是算法 PASS。</p>
     {saved.length?<ul className="queue-picks">{saved.map(p=><li key={p.id}>
-      <label><input type="checkbox" checked={selected.includes(p.id)} disabled={busy||!!active} onChange={()=>toggle(p.id)}/><span>{p.name} <small>#{p.id} · 修订 {p.revision} · {p.environment.duration_sec}s{p.source_case_id?` · ${p.source_case_id}`:''}</small></span></label>
+      <label><input type="checkbox" checked={selected.includes(p.id)} disabled={busy||blocked||!!active} onChange={()=>toggle(p.id)}/><span>{p.name} <small>#{p.id} · 修订 {p.revision} · {p.environment.duration_sec}s{p.source_case_id?` · ${p.source_case_id}`:''}</small></span></label>
     </li>)}</ul>:<p>还没有已保存的完整用例；先在上方保存后再建队列。</p>}
     <div className="queue-actions">
-      <button className="queue-primary" disabled={busy||blocked||!!active||!selected.length} onClick={()=>void create()}>{busy?'提交中…':`创建批量队列（${selected.length} 例）`}</button>
+      <button className="queue-primary" disabled={busy||blocked||!!active||!selected.length} title={blocked?blockedReason:undefined} onClick={()=>void create()}>{busy?'提交中…':`创建批量队列（${selected.length} 例）`}</button>
       {active&&<button disabled={busy||active.stop_requested} onClick={()=>void stop()}>{active.stop_requested?'已请求停止':'停止队列'}</button>}
       {!!selected.length&&!active&&<button disabled={busy} onClick={()=>onSelectedChange([])}>清空选择</button>}
     </div>
-    {blocked&&!active&&<p className="queue-note">当前有独立任务或待清理进程，处理完成后才能创建队列。</p>}
+    {blocked&&!active&&<p className="queue-note">{blockedReason??'当前有独立任务或待清理进程，处理完成后才能创建队列。'}</p>}
     {(actionError||error)&&<p role="alert" className="queue-error">{actionError||error}</p>}
     {message&&<p role="status">{message}</p>}
     {shown&&<div className="queue-progress">
