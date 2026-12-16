@@ -450,7 +450,15 @@ function VirtualSceneObjectCard({
   onAddAction: (objectIndex: number) => void;
   onRemoveAction: (objectIndex: number, actionIndex: number) => void;
 }): JSX.Element {
-  const evAct = eventIndex != null ? objectActions(object)[eventIndex] : undefined;
+  const actions = objectActions(object);
+  const evAct = eventIndex != null ? actions[eventIndex] : undefined;
+  const [propsOpen, setPropsOpen] = useState(!evAct);
+  const [actionsOpen, setActionsOpen] = useState(true);
+  useEffect(() => {
+    if (!enableTriggers) return;
+    setPropsOpen(!evAct);
+    setActionsOpen(true);
+  }, [enableTriggers, object.id, eventIndex]);
   return (
     <div className="virtual-scene-object">
       {enableTriggers && evAct && (
@@ -459,8 +467,26 @@ function VirtualSceneObjectCard({
           <p>{evAct.trigger ? "前一个动作完成后，等待下方触发条件满足再开始。" : eventIndex === 0 && object.circle_trigger ? "目标满足启动条件后开始，可在下方修改目标启动条件。" : eventIndex === 0 ? "目标出现时开始。" : "前一个动作完成后立即开始。"}</p>
         </div>
       )}
-      <details className={enableTriggers && evAct ? "sb-object-settings is-focused" : "sb-object-settings"} open={!enableTriggers || !evAct} style={!enableTriggers || !evAct ? {display: "contents"} : undefined}>
-        <summary hidden={!enableTriggers || !evAct}>目标属性、初始位置与启动条件</summary>
+      {enableTriggers && !evAct && (
+        <div className="virtual-scene-object-head">
+          <h3>目标 #{object.id}</h3>
+          <button type="button" onClick={() => onRemove(index)}>
+            删除
+          </button>
+        </div>
+      )}
+      <details
+        className={enableTriggers ? (evAct ? "sb-accordion sb-object-settings is-focused" : "sb-accordion sb-object-settings") : "sb-object-settings"}
+        open={!enableTriggers ? true : propsOpen}
+        onToggle={(event) => { if (enableTriggers) setPropsOpen(event.currentTarget.open); }}
+        style={!enableTriggers ? { display: "contents" } : undefined}
+      >
+        <summary hidden={!enableTriggers}>
+          <span>目标属性</span>
+          <small>{`${Number(object.x_m).toFixed(1)}m · y ${Number(object.y_m).toFixed(1)}m`}</small>
+        </summary>
+      <div className={enableTriggers ? "sb-accordion-body" : undefined}>
+      {(!enableTriggers || evAct) && (
       <div className="virtual-scene-object-head">
         <h3>
           {enableTriggers ? "目标 #" + object.id + " · 属性" : <>目标 {index + 1} · id {object.id} ({object.kind})</>}
@@ -469,6 +495,7 @@ function VirtualSceneObjectCard({
           删除
         </button>
       </div>
+      )}
       <div className="virtual-scene-pair-row">
         <SelectField
           label="来源"
@@ -934,11 +961,22 @@ function VirtualSceneObjectCard({
           )}
         </section>
       )}
+      </div>
       </details>
-      <section className="virtual-scene-block virtual-scene-block-motion">
-        <p className="virtual-scene-section-label">{enableTriggers ? "行为事件" : "怎么动 · 动作线"}</p>
+      <details
+        className={enableTriggers ? (evAct ? "sb-accordion sb-object-actions is-focused" : "sb-accordion sb-object-actions") : "sb-object-actions"}
+        open={!enableTriggers ? true : actionsOpen}
+        onToggle={(event) => { if (enableTriggers) setActionsOpen(event.currentTarget.open); }}
+        style={!enableTriggers ? { display: "contents" } : undefined}
+      >
+        <summary hidden={!enableTriggers}>
+          <span>行为事件</span>
+          <small>{evAct ? `动作 ${(eventIndex ?? 0) + 1} / ${actions.length}` : `${actions.length} 段`}</small>
+        </summary>
+      <section className={enableTriggers ? "virtual-scene-block virtual-scene-block-motion sb-accordion-body" : "virtual-scene-block virtual-scene-block-motion"}>
+        {!enableTriggers && <p className="virtual-scene-section-label">怎么动 · 动作线</p>}
         <div className="virtual-scene-actions">
-          {objectActions(object).map((action, actionIndex) => !enableTriggers || !evAct || actionIndex === eventIndex ? (
+          {actions.map((action, actionIndex) => !enableTriggers || !evAct || actionIndex === eventIndex ? (
             <div className="virtual-scene-action-card" key={actionIndex}>
               <div className="virtual-scene-action-head">
                 <span>动作 {actionIndex + 1}</span>
@@ -1126,6 +1164,7 @@ function VirtualSceneObjectCard({
           移动到：目标 (x,y) 写触发时刻自车系，按时长插值。坐标系选「自车系相对」时随触发时速滑移（(40,0)→(70,0) 用时 10s 即比自车快 3 m/s）；选「世界系绝对」时触发后一次转到世界系再走，自车刹停或转弯不再带动。世界坐标系静止：钉在该动作开始时的世界位置。同一物体建议整条动作线用同一坐标系。最后一段做完后障碍物消失。切入/切出：横向按 smoothstep 过渡到目标 y、纵向保持自身速度；加速/制动/减速：纵向按设定加減速度变化，可限定目标速度；巡航/匀速/后方接近：保持设定速度（绝对或自车+差值）。播放时长取本 case 所有动作最晚结束时间再加 2s。
         </p></details>
       </section>
+      </details>
     </div>
   );
 }

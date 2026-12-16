@@ -4,7 +4,7 @@ type Step = { sel: string[]; title: string; body: string };
 const STEPS: Step[] = [
   { sel: ['.virtual-scene-layout aside'], title: '选择场景', body: '可跨分类搜索名称或编号，点列表切换场景。需要新建时点<b>新建场景</b>；分类、编号和名称收在<b>场景管理</b>里。' },
   { sel: ['.clip-timeline'], title: '编排动作', body: '点击故事板中的动作片段，右侧直接编辑这一段。拖片段右缘改时长，空格播放或暂停。地图只是<b>编排预览</b>，不是闭环结果。' },
-  { sel: ['.virtual-scene-objects'], title: '编辑选中内容', body: '点击地图目标编辑属性，点击片段编辑动作。选中片段后可展开<b>目标属性、初始位置与启动条件</b>，或用<b>全部动作</b>查看整条动作线。' },
+  { sel: ['.virtual-scene-objects'], title: '编辑选中内容', body: '点击地图目标或时间轴片段后，右侧的<b>目标属性</b>与<b>行为事件</b>均可独立折叠展开；选中单段动作时可用<b>全部动作</b>切回整条动作线。' },
   { sel: ['button[aria-controls="case-drawer"]'], title: '配置并运行', body: '点<b>配置并运行</b>，填写道路、初速和时长。运行使用<b>当前编辑稿快照</b>，不用先保存。需要复用时再保存用例快照。' },
   { sel: ['.workflow-nav'], title: '查看结果', body: '提交后自动定位本次任务，可查看进度、打开回放和下载录包。执行完成不等于算法通过。<b>高级工具</b>保留当前世界调试；新手一般不需要使用。' },
 ];
