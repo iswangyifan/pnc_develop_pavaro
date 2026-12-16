@@ -225,7 +225,20 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
   useEffect(()=>{void request('/api/case-defaults').then(d=>{
     const e=d.scenario.ego??{},p=d.scenario.platoon??{},l=d.scenario.lead_vehicle??{},road=d.scenario.lane_source??{};
     setDefaults({road:'straight',road_length_m:3000,lane_count:road.lane_num??3,lane_width_m:road.lane_width??3.75,ego_lane:e.init_lane_order??1,ego_s_m:e.init_s??20,ego_speed_mps:e.init_speed??0,with_trailer:e.with_trailer??false,mass_ton:d.truck.default_mass,control_mode:e.control_mode??'k',lead_enabled:false,lead_gap_m:l.init_gap??40,lead_speed_mps:l.cruise_speed??20,platoon_speed_kph:p.target_speed_kph??72,duration_sec:30,initialization:'cold_start',algorithm_profile:'current_frozen',control:true,safety:true,safety_monitor:true,record_ebag:true});
-  }).catch(error=>setError(error.message));void request('/api/case-packages').then(data=>{setSaved(data);setSavedLoaded(true);}).catch(error=>setError(error.message));},[]);
+  }).catch(error=>setError(error.message));void request('/api/case-packages').then((data:Package[])=>{
+    setSaved(data);
+    setDrafts(current=>{
+      let changed=false;
+      const next={...current};
+      for(const pkg of data){
+        const local=next[pkg.id];
+        if(local&&(local.revision??0)<(pkg.revision??0)){delete next[pkg.id];changed=true;}
+      }
+      if(changed)localStorage.setItem('pnc-complete-case-drafts',JSON.stringify(next));
+      return changed?next:current;
+    });
+    setSavedLoaded(true);
+  }).catch(error=>setError(error.message));},[]);
   const id=selection?.scene?.id;
   const draft=useMemo(()=>id!=null?(drafts[id]??saved.find(p=>p.id===id)??(defaults?{source_case_id:'',parameters_confirmed:false,notes:'',revision:0,environment:defaults}:null)):null,[id,drafts,saved,defaults]);
 
