@@ -21,13 +21,13 @@ export type LeadAction={at?:number;speed_kph?:number;type?:'speed'|'emergency_br
 export type Environment={road:string;road_length_m:number;lane_count:number;lane_width_m:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_actions?:LeadAction[];lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean;record_ebag?:boolean};
 export type EnvironmentUpdate={token:number;id:number;patch:Partial<Environment>;sourceEnvironment?:Environment};
 import {sceneWarnings} from './ObjectPanel';
-import {Observation,type SceneCheck} from './Observation';
+import {runEvidence,type SceneCheck,type TopicObservationReport} from './Observation';
 import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
 type Draft={source_case_id:string;parameters_confirmed:boolean;notes:string;revision:number;environment:Environment};
 export type Package=Draft & {schema_version:number;id:number;name:string;library_pbtxt:string};
 type Run={scene_check?:SceneCheck;id:string;trial?:boolean;scene_id:number;name:string;source_case_id?:string;status:string;stop_requested?:boolean;elapsed_sec:number;requested_duration_sec:number;error?:string;cleanup_error?:string;data_error?:string;cleaned?:boolean;legacy_evidence?:boolean;created_at:string;finished_at?:string;monitor_url:string;recording?:Record<string,number|string|boolean>;files:string[];environment?:Environment;case_revision?:number;queue_id?:string;ebag?:{enabled:boolean;status:string;error?:string;files:{name:string;size_bytes:number;sha256:string}[]}};
-const labels:Record<string,string>={preparing:'初始化',running:'运行中',finalizing:'收尾中',completed:'执行完成',stopped:'已停止',failed:'执行失败',incomplete:'留证或清理不完整',interrupted:'服务中断'};
-const activeStatuses=['preparing','running','finalizing'];
+const labels:Record<string,string>={preparing:'初始化',running:'运行中',stopping:'停止中',finalizing:'收尾中',completed:'执行完成',stopped:'已停止',failed:'执行失败',incomplete:'留证或清理不完整',interrupted:'服务中断'};
+const activeStatuses=['preparing','running','stopping','finalizing'];
 const abnormalStatuses=['failed','incomplete','interrupted'];
 const runDate=new Intl.DateTimeFormat('zh-CN',{year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const formatDate=(value:string)=>Number.isFinite(Date.parse(value))?runDate.format(new Date(value)):'—';
@@ -68,10 +68,14 @@ function RunDetail({run,refresh}:{run:Run;refresh:()=>void}){
   const [pending,setPending]=useState('');
   const [actionError,setActionError]=useState('');
   const [stopRequested,setStopRequested]=useState(false);
+  const [topicReport,setTopicReport]=useState<TopicObservationReport>();
+  const [topicError,setTopicError]=useState('');
+  const [topicChecking,setTopicChecking]=useState(false);
   const active=activeStatuses.includes(run.status);
   const canStop=['preparing','running'].includes(run.status);
   const showReplay=run.files.includes('truth.jsonl');
   const evidenceFiles=run.files.filter(name=>!name.startsWith('ebag/'));
+  const evidence=runEvidence(run,{report:topicReport,error:topicError,checking:topicChecking});
   async function act(action:'stop'|'cleanup'){
     setPending(action);
     setActionError('');
@@ -85,20 +89,34 @@ function RunDetail({run,refresh}:{run:Run;refresh:()=>void}){
       setPending('');
     }
   }
+  async function checkTopics(){
+    setTopicChecking(true);setTopicError('');
+    try{setTopicReport(await request(`/api/case-runs/${encodeURIComponent(run.id)}/topic-observations`));}
+    catch(error){setTopicError(error instanceof Error?error.message:'核对失败');}
+    finally{setTopicChecking(false);}
+  }
   return <article className="run-detail" aria-labelledby="run-detail-title">
     <header className="run-detail-heading">
       <div>
         <div className="run-detail-title"><h2 id="run-detail-title">{run.trial?"[试运行] ":""}{run.name}</h2><RunStatus status={run.status}/></div>
         <p>场景 #{run.scene_id}{run.source_case_id&&` · 来源 ${run.source_case_id}`}</p>
       </div>
-      <a className="run-button run-primary" href={run.monitor_url} onClick={event=>openRun(event,run.monitor_url)}>{active?'查看独立监控':showReplay?'打开回放':'查看结束快照'}</a>
+      <div className="run-detail-actions">
+        {!active&&<a className="run-button run-delivery" href={`/api/case-runs/${encodeURIComponent(run.id)}/delivery-bundle`}>📦 导出交付包</a>}
+        <a className="run-button run-primary" href={run.monitor_url} onClick={event=>openRun(event,run.monitor_url)}>{active?'查看独立监控':showReplay?'打开回放':'查看结束快照'}</a>
+      </div>
     </header>
+    <section className="run-delivery-summary" aria-label="四态交付证据摘要">
+      {evidence.map(card=><article key={card.id} className="run-delivery-card" data-tone={card.tone}>
+        <h3>{card.title}</h3>{card.lines.map((line,index)=><p key={index}>{line}</p>)}
+        {card.id==='ebag'&&run.ebag?.status==='ready'&&!active&&<button className="run-evidence-check" disabled={topicChecking} onClick={()=>void checkTopics()}>{topicChecking?'正在核对…':topicReport?'重新核对 ebag 通道':'核对 ebag 通道'}</button>}
+      </article>)}
+    </section>
     <dl className="run-facts">
       <div><dt>仿真时长</dt><dd>{formatSeconds(run.elapsed_sec)} <small>/ {run.requested_duration_sec} s</small></dd></div>
       <div><dt>创建时间</dt><dd><time dateTime={run.created_at}>{formatDate(run.created_at)}</time></dd></div>
       {run.finished_at&&<div><dt>结束时间</dt><dd><time dateTime={run.finished_at}>{formatDate(run.finished_at)}</time></dd></div>}
     </dl>
-    <Observation check={run.scene_check} environment={run.environment}/>
     {run.environment&&<div className="run-env-chips" aria-label="用例环境摘要">
       <span>{(run.environment.ego_speed_mps*3.6).toFixed(0)} km/h</span>
       <span>{run.environment.mass_ton} t</span>

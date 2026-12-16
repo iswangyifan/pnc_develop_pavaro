@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-delivery-ux-20261216` | 快速搭建证据摘要与三通道核对、四态交付中心与交付包导出、时间轴关键跳转及快捷键指南 | [设计说明、真机核对与四张截图](./delivery-ux-20261216/README.md) |
 | `pnc-console-quick-run-20261216` | 快速搭建直接运行 PNC、查看进度与下载 ebag | [截图和实测](./quick-run-20261216/README.md) |
 | `pnc-console-mode-switch-20261216` | 快速搭建和专业编排同页切换、模板参数传递 | [截图及使用边界](./mode-switch-20261216/README.md) |
 | `pnc-console-quick-start-preview-20261216` | 快速搭建独立预览，按场景图选择并联动参数和时间轴 | [预览、边界与截图](./quick-start-20261216/README.md) |

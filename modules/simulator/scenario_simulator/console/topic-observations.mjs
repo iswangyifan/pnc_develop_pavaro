@@ -8,13 +8,17 @@ const exec=promisify(execFile);
 const here=path.dirname(fileURLToPath(import.meta.url));
 let pending;
 
+export function compareToolRoot(env=process.env){
+  return path.resolve(env.SIM_COMPARE_ROOT??env.SIM_EBAG_TOOL_ROOT??path.join(here,'../../../../../compare'));
+}
+
 export async function observeBag(job,dir){
   if(job.ebag?.status!=='ready'||!job.ebag.files?.length)throw new Error('没有已封包的 ebag');
   if(pending){
     if(pending.id===job.id)return pending.result;
     throw new Error('正在核对其他录包，请稍后重试');
   }
-  const compare=path.resolve(process.env.SIM_COMPARE_ROOT??path.join(here,'../../../../../compare'));
+  const compare=compareToolRoot();
   if(!fs.existsSync(path.join(compare,'ebag_tool/ebag_reader.py')))throw new Error('当前工作台未安装 ebag_tool');
   const bags=job.ebag.files.map(file=>{
     const bag=fs.realpathSync(path.resolve(dir,'recording',file.name));

@@ -9,5 +9,11 @@ if [[ $SIM_CONSOLE_PORT == 18190 ]]; then
   exit 1
 fi
 : "${SIM_CASE_IMAGE:?请通过 SIM_CASE_IMAGE 指定已安装的 PNC x86 开发镜像}"
-export SIM_CASE_RESULTS="$repo/outputs/pnc_isolated_runs_$SIM_CONSOLE_PORT"
+if [[ -z "${SIM_COMPARE_ROOT:-}" ]]; then
+  compare_root="$(cd "$repo/../.." && pwd -P)/code/compare"
+  if [[ -f "$compare_root/ebag_tool/ebag_reader.py" ]]; then
+    export SIM_COMPARE_ROOT="$compare_root"
+  fi
+fi
+export SIM_CASE_RESULTS="${SIM_CASE_RESULTS:-$repo/outputs/pnc_isolated_runs_$SIM_CONSOLE_PORT}"
 exec node serve.mjs

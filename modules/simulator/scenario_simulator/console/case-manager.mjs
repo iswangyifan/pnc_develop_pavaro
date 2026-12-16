@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { execFile } from 'node:child_process';
+import os from 'node:os';
+import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import readline from 'node:readline';
@@ -29,6 +30,65 @@ const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
 const containerPath=file=>{const relative=path.relative(repo,file);if(relative.startsWith('..')||path.isAbsolute(relative))throw new Error('用例文件必须位于仓库内');return '/workspace/'+relative.split(path.sep).join('/');};
 const command=async args=>(await exec('docker',args,{timeout:60000,maxBuffer:1024*1024})).stdout.trim();
 const body=async req=>{const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.length;if(bytes>1024*1024)throw new Error('完整用例超过 1 MiB');chunks.push(chunk);}return JSON.parse(Buffer.concat(chunks).toString('utf8'));};
+const activeRun=job=>['preparing','running','stopping','finalizing'].includes(job.status);
+const markdown=value=>String(value??'—').replace(/[\r\n]+/g,' ');
+export function deliveryDescription(job){
+  const e=job.environment??{},check=job.scene_check,targets=check?.targets??[],bags=job.ebag?.files??[];
+  const lines=[
+    '# 场景交付说明','',
+    '## 任务信息','',
+    `- 场景名称：${markdown(job.name)}`,
+    `- 场景 ID：#${markdown(job.scene_id)}`,
+    `- 来源用例：${markdown(job.source_case_id||'无（平台样例）')}`,
+    `- 运行 ID：${markdown(job.id)}`,
+    `- 运行类型：${job.trial?'试运行':'正式运行'}`,
+    `- 运行状态：${markdown(job.status)}`,
+    `- 创建时间：${markdown(job.created_at)}`,
+    `- 结束时间：${markdown(job.finished_at)}`,'',
+    '## 环境关键参数','',
+    `- 道路 / 车道：${markdown(e.road)} / ${markdown(e.lane_count)} 车道，宽 ${markdown(e.lane_width_m)} m`,
+    `- 自车：初速 ${markdown(Number.isFinite(e.ego_speed_mps)?(e.ego_speed_mps*3.6).toFixed(1):undefined)} km/h，${e.with_trailer?'带挂':'无挂'}，质量 ${markdown(e.mass_ton)} t`,
+    `- 控制模型：${markdown(e.control_mode)}；Control / Safety / SafetyMonitor：${e.control?'开':'关'} / ${e.safety?'开':'关'} / ${e.safety_monitor?'开':'关'}`,
+    `- 领航车：${e.lead_enabled?`启用，初始间距 ${markdown(e.lead_gap_m)} m，初速 ${markdown(Number.isFinite(e.lead_speed_mps)?(e.lead_speed_mps*3.6).toFixed(1):undefined)} km/h`:'未启用'}`,
+    `- 请求仿真时长：${markdown(job.requested_duration_sec??e.duration_sec)} s；实际仿真时长：${markdown(job.elapsed_sec)} s`,'',
+    '## 场景抽样与领航动作','',
+  ];
+  if(check){
+    lines.push(`- 仿真状态抽样：${check.samples??0} 帧；普通目标 ${targets.length} 个${targets.length?`（ID ${targets.join('、')}）`:''}`);
+    lines.push(`- 领航车抽样：${check.lead_samples??0} 帧；已下发动作 ${check.commands??0} 个`);
+    const pending=check.untriggered_lead_actions;
+    if(pending?.count){
+      lines.push(`- 未触发领航动作：${pending.count} 个`);
+      for(const item of pending.items??[])lines.push(`  - 动作 #${item.action_index+1}（${markdown(item.action_type)} / ${markdown(item.trigger)}）：${markdown(item.reason)}`);
+    }else lines.push('- 未记录未触发领航动作');
+  }else lines.push('- 本任务没有场景抽样记录');
+  lines.push('','## ebag 录包','');
+  if(job.ebag?.status==='ready'){
+    lines.push(`- 状态：ready；文件 ${bags.length} 个，总大小 ${(bags.reduce((sum,file)=>sum+file.size_bytes,0)/1048576).toFixed(2)} MB`);
+    for(const file of bags)lines.push(`  - recording/${markdown(file.name)}（${file.size_bytes} bytes，SHA256 ${markdown(file.sha256)}）`);
+  }else lines.push(`- 状态：${markdown(job.ebag?.status??'disabled')}${job.ebag?.error?`；${markdown(job.ebag.error)}`:''}`);
+  lines.push('','## 评价边界','','执行完成仅表示仿真与录包状态，不代表算法 PASS，算法表现由算法团队评判。','本交付包用于场景复现和证据核对，不包含平台自动算法结论。','');
+  return lines.join('\n');
+}
+function deliveryEntries(job,dir){
+  const entries=[];
+  for(const name of ['case.json','effective-config.json','events.jsonl','summary.json']){
+    const source=path.join(dir,name);if(fs.existsSync(source)&&fs.lstatSync(source).isFile())entries.push({name,source});
+  }
+  if(job.ebag?.status==='ready'){
+    const root=path.join(dir,'recording','ebag');
+    const visit=folder=>{
+      if(!fs.existsSync(folder))return;
+      for(const entry of fs.readdirSync(folder,{withFileTypes:true})){
+        const source=path.join(folder,entry.name);
+        if(entry.isDirectory())visit(source);
+        else if(entry.isFile()&&entry.name.endsWith('.ebag'))entries.push({name:path.relative(dir,source).split(path.sep).join('/'),source});
+      }
+    };
+    visit(root);
+  }
+  return entries.sort((a,b)=>a.name.localeCompare(b.name));
+}
 function strictKeys(value,keys,name){if(!value||typeof value!=='object'||Array.isArray(value))throw new Error(name+'格式错误');for(const key of Object.keys(value))if(!keys.includes(key))throw new Error(name+'包含当前未支持的字段 '+key);}
 export function validateCase(c){
   strictKeys(c,['schema_version','id','name','source_case_id','parameters_confirmed','notes','revision','library_pbtxt','environment'],'case');
@@ -385,6 +445,23 @@ export class CaseManager {
       if(this.activeQueue===queue.id)this.activeQueue=null;
     }
   }
+  deliveryBundle(job,dir,res){
+    const entries=deliveryEntries(job,dir),stage=fs.mkdtempSync(path.join(os.tmpdir(),'pnc-delivery-'));
+    for(const {name,source} of entries){
+      const target=path.join(stage,name);fs.mkdirSync(path.dirname(target),{recursive:true});fs.symlinkSync(source,target);
+    }
+    fs.writeFileSync(path.join(stage,'场景说明.md'),deliveryDescription(job));
+    const child=spawn('tar',['-czf','-','--dereference','-C',stage,'场景说明.md',...entries.map(entry=>entry.name)],{stdio:['ignore','pipe','pipe']});
+    let cleaned=false,stderr='';
+    const cleanup=()=>{if(!cleaned){cleaned=true;fs.rmSync(stage,{recursive:true,force:true});}};
+    child.stderr.on('data',chunk=>{stderr=(stderr+chunk.toString()).slice(-4000);});
+    res.writeHead(200,{'Content-Type':'application/gzip','Content-Disposition':`attachment; filename="delivery-${job.scene_id}-${job.id.slice(0,8)}.tar.gz"`,'Cache-Control':'no-store'});
+    res.on('close',()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGTERM');cleanup();});
+    child.on('error',error=>{cleanup();res.destroy(error);});
+    child.on('close',code=>{cleanup();if(code!==0&&!res.writableEnded)res.destroy(new Error(stderr||'交付包生成失败'));});
+    child.stdout.on('error',error=>{cleanup();res.destroy(error);});
+    child.stdout.pipe(res);
+  }
   async handle(req,res,url){
     const p=url.pathname;
     if(!p.startsWith('/api/case-'))return false;
@@ -484,6 +561,10 @@ export class CaseManager {
         if(this.active===job.id)this.active=null;json(res,{ok:true,run:this.public(job)});return true;
       }
       if(suffix==='topic-observations'&&req.method==='GET'){json(res,await observeBag(job,dir));return true;}
+      if(suffix==='delivery-bundle'&&req.method==='GET'){
+        if(activeRun(job)){json(res,{ok:false,message:'任务仍在执行或收尾，结束后才能导出交付包'},409);return true;}
+        this.deliveryBundle(job,dir,res);return true;
+      }
       if(suffix==='bundle'&&req.method==='GET'){
         const entries=Object.entries(files).filter(([,file])=>fs.existsSync(path.join(dir,file)));
         if(!entries.length){json(res,{ok:false,message:'尚无证据文件可打包'},404);return true;}

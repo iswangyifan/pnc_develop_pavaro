@@ -18,12 +18,12 @@ if(window!==window.top)document.documentElement.classList.add('embedded');
 <small>本地草稿</small></header>
 <main id="home">
 <div class="intro"><div><h1>选择一个场景开始</h1><p>选择模板，调整参数，预览后提交 PNC 闭环任务。草稿保存在当前浏览器。</p></div>
-<label class="search"><svg viewBox="0 0 24 24" width="20" stroke="currentColor" fill="none" stroke-width="2"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/></svg><input type="search" id="search" placeholder="搜索行为、模板或 FMEA 编号" aria-label="搜索场景"></label></div>
+<div class="intro-actions"><button class="guide-button" data-guide id="homeGuide">? 指南</button><label class="search"><svg viewBox="0 0 24 24" width="20" stroke="currentColor" fill="none" stroke-width="2"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/></svg><input type="search" id="search" placeholder="搜索行为、模板或 FMEA 编号" aria-label="搜索场景"></label></div></div>
 <div id="recent"></div>
 <div id="tabs"></div><div id="cards"></div>
 </main>
 <main id="edit" hidden>
-<div class="bar"><a href="#home">‹ 模板库</a><strong id="title"></strong><span id="save"></span><button id="reset">恢复默认</button><button id="latest" hidden>最近任务</button><button class="primary" id="run">运行 PNC →</button></div>
+<div class="bar"><a href="#home">‹ 模板库</a><strong id="title"></strong><span id="save"></span><button id="reset">恢复默认</button><button class="guide-button" data-guide id="guide" title="新手指南与快捷键（?）">? 指南</button><button id="latest" hidden>最近任务</button><button class="primary" id="run">运行 PNC →</button></div>
 <div class="workspace">
 <aside><h2>场景参数</h2><p id="summary"></p><div id="form"></div><div role="alert" id="error"></div></aside>
 <section>
@@ -33,10 +33,10 @@ if(window!==window.top)document.documentElement.classList.add('embedded');
 <div class="legend"><span>自车</span><span>领航车</span><span>目标</span><small>运动学预览 · 实际响应请看回放</small></div>
 </div>
 <div class="timeline">
-<div class="row"><button class="primary" id="play">▶ 播放预览</button><button id="start">回到起点</button><strong id="time"></strong><select id="rate" aria-label="播放速度"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></div>
+<div class="row"><button class="primary" id="play">▶ 播放预览</button><button id="start">回到起点</button><button id="jumpKey" title="跳至关键动作（K）">跳至关键动作</button><strong id="time"></strong><select id="rate" aria-label="播放速度"><option value=".5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></div>
 <input type="range" id="seek" min="0" step=".01" value="0" aria-label="预览时间">
 <div id="tracks"></div>
 </div></section></div></main>
 <dialog id="dialog"><form method="dialog"><button class="close" aria-label="关闭">×</button></form><div id="content"></div></dialog>
-<script src="engine.js"></script><script src="app.js"></script>
+<script src="engine.js"></script><script src="utils.js"></script><script src="app.js"></script>
 </html>
