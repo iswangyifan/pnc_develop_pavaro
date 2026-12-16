@@ -1947,6 +1947,7 @@ function buildTriggerSchedules(
     insidePrev: boolean;
     afterConsumed: number;
     segIndex: number;
+    emittedSegCount: number;
     segStartT: number;
     segWaiting: boolean;
     segArmT: number;
@@ -1975,6 +1976,7 @@ function buildTriggerSchedules(
     insidePrev: false,
     afterConsumed: -1,
     segIndex: 0,
+    emittedSegCount: 0,
     segStartT: 0,
     segWaiting: false,
     segArmT: 0,
@@ -2074,7 +2076,12 @@ function buildTriggerSchedules(
       const obj = trig.after_object_id === 0 ? s.o.id : trig.after_object_id;
       for (let i = simEvents.length - 1; i >= 0; i -= 1) {
         const e = simEvents[i];
-        if (e.id === obj && e.kind === trig.after_kind && e.t > s.afterConsumed + 1e-9) {
+        if (
+          e.id === obj &&
+          e.kind === trig.after_kind &&
+          (trig.after_segment < 0 || e.seg === trig.after_segment) &&
+          e.t > s.afterConsumed + 1e-9
+        ) {
           return { ready: t + 1e-9 >= e.t + trig.after_delay_sec, eventT: e.t };
         }
       }
@@ -2112,6 +2119,7 @@ function buildTriggerSchedules(
     s.waitX = w.x;
     s.waitY = w.y;
     s.segIndex = 0;
+    s.emittedSegCount = 0;
     s.segStartT = t;
     s.segWaiting = false;
     s.segAfterConsumed = -1;
@@ -2202,6 +2210,19 @@ function buildTriggerSchedules(
           s.firstCycleEnd = end;
         }
         continue;
+      }
+      const acts = objectActions(s.o);
+      let cum = 0;
+      for (let k = 0; k < acts.length; k += 1) {
+        cum += Math.max(0, acts[k].duration_sec);
+        if (k < s.emittedSegCount) continue;
+        const segEnd = s.anchorT + cum;
+        if (t > segEnd + 1e-9) {
+          simEvents.push({ id: s.o.id, kind: "segment_done", t: segEnd, seg: k });
+          s.emittedSegCount = k + 1;
+        } else {
+          break;
+        }
       }
       const end = s.anchorT + objectActionEndSec(s.o);
       if (t <= end + 1e-9) continue;
@@ -2615,6 +2636,25 @@ export interface Storyboard {
   stop: { t: number; label: string } | null;
 }
 
+function expandMergedRunSegment(
+  seg: { segIndex: number; start: number; end: number },
+  acts: VirtualSceneActionConfig[],
+): Array<{ index: number; start: number; end: number }> {
+  const merged = seg.segIndex === 0 && acts.length > 1 && acts.every((a) => !a.trigger);
+  if (!merged) {
+    return [{ index: seg.segIndex, start: seg.start, end: seg.end }];
+  }
+  const slices: Array<{ index: number; start: number; end: number }> = [];
+  let at = seg.start;
+  for (let i = 0; i < acts.length; i += 1) {
+    if (at >= seg.end - 1e-9) break;
+    const end = Math.min(seg.end, at + Math.max(0, acts[i].duration_sec));
+    slices.push({ index: i, start: at, end });
+    at = end;
+  }
+  return slices;
+}
+
 export function buildStoryboard(
   scene: VirtualSceneConfig,
   egoSpeedMps: number,
@@ -2646,19 +2686,8 @@ export function buildStoryboard(
         }
         // 显示层展开：无段级触发器时调度器把整条动作线合并为单个 run 区间
         // （中途无状态跳变），但故事板需按动作给条、给事件卡提供起始时刻。
-        // 这里仅拆 clip，与引擎逐段发 segment_done 的语义对齐；不改调度器与位姿求值。
-        const merged = seg.segIndex === 0 && acts.length > 1 && acts.every((a) => !a.trigger);
-        const slices: { index: number; start: number; end: number }[] = [];
-        if (merged) {
-          let at = seg.start;
-          acts.forEach((action, i) => {
-            const end = at + Math.max(0, action.duration_sec);
-            slices.push({ index: i, start: at, end });
-            at = end;
-          });
-        } else {
-          slices.push({ index: seg.segIndex, start: seg.start, end: seg.end });
-        }
+        // 展开严格截断在 seg.end 内，防止晚触发或 repeat 越过视界撑大总时长。
+        const slices = expandMergedRunSegment(seg, acts);
         for (const slice of slices) {
           const trigger = acts[slice.index]?.trigger ?? (slice.index === 0 ? object.circle_trigger : undefined);
           clips.push({
@@ -2732,11 +2761,17 @@ export function stopTimeSec(scene: VirtualSceneConfig, egoSpeedMps: number): num
   if (scene.stop.kind === "time") return Math.max(0, scene.stop.at_sec);
   const schedules = schedulesFor(scene, egoSpeedMps);
   const src = scene.stop.after_object_id === 0 ? scene.objects[0]?.id : scene.stop.after_object_id;
+  const srcObj = src != null ? scene.objects.find((o) => o.id === src) : undefined;
   const sched = src != null ? schedules.get(src) : undefined;
-  const runs = sched?.segments.filter((x) => x.kind === "run") ?? [];
+  const acts = srcObj ? objectActions(srcObj) : [];
+  const runs = (sched?.segments ?? [])
+    .filter((x) => x.kind === "run")
+    .flatMap((seg) => expandMergedRunSegment(seg, acts));
   const base = scene.stop.after_kind === "line_done" || runs.length === 0
     ? (runs.length ? runs[runs.length - 1].end : 0)
-    : (runs[Math.max(0, Math.min(runs.length - 1, 0))]?.end ?? 0);
+    : scene.stop.after_kind === "spawn"
+      ? runs[0].start
+      : runs[0].end;
   return base + Math.max(0, scene.stop.after_delay_sec);
 }
 

@@ -12,6 +12,13 @@ const defaults = {scenario:{ego:{control_mode:'k'}},truck:{default_mass:18}};
 for (const template of engine.FMEA_TEMPLATES) {
   const draft = engine.buildSceneFromTemplate(template.id, engine.defaultTemplateParams(template.id));
   const board = engine.buildStoryboard(draft.scene, draft.environmentPatch.ego_speed_mps);
+  draft.scene.objects.forEach((object, idx) => {
+    const acts = engine.objectActions(object);
+    if (acts.length > 1 && acts.every(action => !action.trigger)) {
+      const runs = board.rows[idx].clips.filter(clip => clip.kind === 'run');
+      assert.equal(runs.length, acts.length, `${template.id} #${object.id}: 无触发多动作应按动作拆条`);
+    }
+  });
   const lead = draft.environmentPatch.lead_enabled ? engine.buildLeadPreview(draft.environmentPatch, draft.environmentPatch.lead_actions, engine.storyboardEventTimes(board, draft.scene), {allowUnresolved:true}) : null;
   const times = [...utils.keyActionTimes(board, lead, draft.environmentPatch.duration_sec)];
   assert(times.every((at, index) => at > 0 && at < draft.environmentPatch.duration_sec && (!index || at > times[index - 1])), template.id + ': ordered key action times');

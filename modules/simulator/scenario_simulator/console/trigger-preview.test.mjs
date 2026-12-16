@@ -358,4 +358,64 @@ for(const frame of ['VEHICLE','WORLD']){
   console.log('[OK] 23 无触发故事板按动作拆条');
 }
 
+// 24) 无段级触发器 + 晚触发越过视界：按 seg.end 截断，不越界撑大总时长
+{
+  // horizon = max(60, base + 120) = max(60, 20 + 120) = 140
+  const o = mkObject(1, 45, 3.6, 'CRUISE', 4, { absolute: true, speed: 12 });
+  o.actions.push(actionDefaults({ motion: 'CUT_IN', target_y_m: 0, duration_sec: 6 }));
+  o.actions.push(actionDefaults({ motion: 'DECELERATE', decelerate_mps2: 1.5, duration_sec: 10 }));
+  o.circle_trigger = circleTriggerDefaults({ condition: 'TIME', has_at_sec: true, at_sec: 135 });
+  const sb = buildStoryboard(mkScene([o]), 10);
+  const runs = sb.rows[0].clips.filter(c => c.kind === 'run');
+  assert.equal(runs.length, 2, '越过 horizon(140) 仅展开前两段');
+  near(runs[0].start, 135, 1e-6, 'seg0 start');
+  near(runs[0].end, 139, 1e-6, 'seg0 end');
+  near(runs[1].start, 139, 1e-6, 'seg1 start');
+  near(runs[1].end, 140, 1e-6, 'seg1 clamped to horizon');
+  near(sb.duration, 140, 1e-6, 'duration 不被截断动作撑大');
+  console.log('[OK] 24 合并段展开按 seg.end 截断');
+}
+
+// 25) 跨目标 AFTER(segment_done)：源目标无段级触发器时也能按段触发目标 B
+{
+  const a = mkObject(1, 40, 3.5, 'CRUISE', 4, { absolute: true, speed: 8, frame: 'WORLD' });
+  a.actions.push(actionDefaults({ motion: 'CRUISE', duration_sec: 6, has_speed: true, speed_mode: 'ABSOLUTE', absolute_mps: 8, frame: 'WORLD' }));
+  // 目标 B：段级 AFTER 等 A.segment_done[0] + 1s (= 5s)
+  const b = mkObject(2, 60, -3.5, 'CONSTANT_VELOCITY', 2, { absolute: true, speed: 8, frame: 'WORLD' });
+  b.actions.push(actionDefaults({
+    motion: 'DECELERATE', duration_sec: 10, decelerate_mps2: 2, has_target_speed: true, target_speed_mps: 0, frame: 'WORLD',
+    trigger: circleTriggerDefaults({ condition: 'AFTER', after_object_id: 1, after_kind: 'segment_done', after_segment: 0, after_delay_sec: 1 }),
+  }));
+  // 目标 C：对象级 AFTER 等 A.segment_done[0] + 0.5s (= 4.5s)
+  const c = mkObject(3, 80, 0, 'CRUISE', 5, { absolute: true, speed: 8, frame: 'WORLD' });
+  c.circle_trigger = circleTriggerDefaults({
+    condition: 'AFTER', effect: 'SPAWN', after_object_id: 1, after_kind: 'segment_done', after_segment: 0, after_delay_sec: 0.5,
+  });
+  const scene = mkScene([a, b, c]);
+  const sb = buildStoryboard(scene, 10);
+  const bRun1 = sb.rows[1].clips.find(clip => clip.kind === 'run' && clip.index === 1);
+  assert.ok(bRun1, 'B 段 1 应触发');
+  near(bRun1.start, 5, 0.1, 'B 段 1 在 A.segment_done[0]+1s 触发');
+  const cRun0 = sb.rows[2].clips.find(clip => clip.kind === 'run' && clip.index === 0);
+  assert.ok(cRun0, 'C 应按对象级 segment_done[0] 生成');
+  near(cRun0.start, 4.5, 0.1, 'C 在 A.segment_done[0]+0.5s 生成');
+  near(simulateVirtualScene(scene, 10, 6).objects[1].speed, 6, 0.3, 'B 6s 已减速 1s');
+  console.log('[OK] 25 跨目标 AFTER(segment_done) 对无触发源目标生效');
+}
+
+// 26) stopTimeSec 对无触发多动作目标按展开后段边界解析 segment_done / spawn
+{
+  const a = mkObject(1, 45, 3.6, 'CRUISE', 5, { absolute: true, speed: 12 });
+  a.actions.push(actionDefaults({ motion: 'CUT_IN', target_y_m: 0, duration_sec: 3 }));
+  a.actions.push(actionDefaults({ motion: 'CRUISE', duration_sec: 12 }));
+  a.circle_trigger = circleTriggerDefaults({ condition: 'TIME', has_at_sec: true, at_sec: 2 });
+  const sceneSeg = { ...mkScene([a]), stop: { kind: 'after', after_object_id: 1, after_kind: 'segment_done', after_delay_sec: 1, at_sec: 60 } };
+  near(buildStoryboard(sceneSeg, 10).stop.t, 8, 1e-6, 'segment_done(2+5) + 1 = 8s');
+  const sceneSpawn = { ...mkScene([a]), stop: { kind: 'after', after_object_id: 1, after_kind: 'spawn', after_delay_sec: 1, at_sec: 60 } };
+  near(buildStoryboard(sceneSpawn, 10).stop.t, 3, 1e-6, 'spawn(2) + 1 = 3s');
+  const sceneLine = { ...mkScene([a]), stop: { kind: 'after', after_object_id: 1, after_kind: 'line_done', after_delay_sec: 1, at_sec: 60 } };
+  near(buildStoryboard(sceneLine, 10).stop.t, 23, 1e-6, 'line_done(2+20) + 1 = 23s');
+  console.log('[OK] 26 stopTimeSec 无触发多动作按段边界解析');
+}
+
 console.log('PASS: trigger-preview.test.mjs 全部通过');
