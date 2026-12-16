@@ -45,5 +45,14 @@
 ## 回退方式
 回退本提交即可（显示层单点改动 + 前端包重编）；`git checkout <prev> -- modules/safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary.ts modules/simulator/scenario_simulator/console/lead-actions.mjs` 后重编前端包。
 
+## 后续补齐（`bdaf1fba`）
+针对首版 `5f171c75` 审查出的 3 处遗留边界做了同步修补并重编两端产物：
+1. **视界截断保护**：`expandMergedRunSegment` 按 `seg.end` 截断合并段展开，防止晚触发或 `repeat` 越过 `horizon` 撑大总时长（单测 #24）。
+2. **跨目标 `AFTER(segment_done)` 与 `stopTimeSec` 对齐 C++ 引擎**：调度器为无段级触发目标补发逐段 `segment_done` 事件（不改既有区间与位姿），对象级 `AFTER` 补齐 `after_segment` 匹配，`stopTimeSec` 复用展开后的段边界（单测 #25、#26）。
+3. **同步重编快速搭建引擎 `web/design/quick-start/engine.js`**：修复 `platoon_lane_change_merge`、`lead_hard_brake`、`ramp_merge`、`lead_cut_out` 4 个内置模板在快速搭建页仍合并为 1 条的问题，并在 `quick-run.test.mjs` 新增 13 模板逐动作拆条回归断言。
+   - 快速搭建 `S02 前车急减速` 拆条后实页图（`制动前巡航` / `紧急制动` / `制动后保持` + `跳至关键动作 5.0 s`）：[`after-quick-start-s02-per-action.png`](./after-quick-start-s02-per-action.png)
+
 ## 对应提交与标签
-见索引行 `pnc-console-storyboard-per-action-20261216`。
+- 首版提交：`5f171c75`（Tag `pnc-console-storyboard-per-action-20261216`）
+- 遗留补齐：`bdaf1fba`
+- 见总索引 `docs/ui-versions/README.md`。

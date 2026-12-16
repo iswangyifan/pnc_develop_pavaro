@@ -4,7 +4,9 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
-| `pnc-console-storyboard-per-action-20261216` | 故事板无触发动作按动作拆条：时间轴逐段显示、事件卡时刻解析、逐段编辑可用 | [改前改后与回归截图](./storyboard-per-action-20261216/README.md) |
+| `pnc-console-storyboard-per-action-20261216`（含补齐 `bdaf1fba`） | 故事板无触发动作按动作拆条：专业编排与快速搭建双端逐段显示、视界截断、跨目标 `segment_done` 与 `stopTimeSec` 对齐 | [改前改后、快速搭建与回归截图](./storyboard-per-action-20261216/README.md) |
+| `d388abe2`（含 `4b5729d2`） | 右侧目标属性与行为事件对称可折叠区；载入已保存完整用例时自动淘汰旧修订本地草稿 | [改前改后对比与四张截图](./inspector-accordion-20261216/README.md) |
+| `3f7adbdc` | 运行记录页批量队列宽屏居中对齐、去双重边框与 4 态交付摘要 1×4 紧凑布局 | [修改原因与宽屏对照截图](./run-center-layout-fix-20261216/README.md) |
 | `pnc-console-delivery-ux-20261216` | 快速搭建证据摘要与三通道核对、四态交付中心与交付包导出、时间轴关键跳转及快捷键指南 | [设计说明、真机核对与四张截图](./delivery-ux-20261216/README.md) |
 | `pnc-console-quick-run-20261216` | 快速搭建直接运行 PNC、查看进度与下载 ebag | [截图和实测](./quick-run-20261216/README.md) |
 | `pnc-console-mode-switch-20261216` | 快速搭建和专业编排同页切换、模板参数传递 | [截图及使用边界](./mode-switch-20261216/README.md) |
