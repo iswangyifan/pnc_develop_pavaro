@@ -331,4 +331,31 @@ for(const frame of ['VEHICLE','WORLD']){
   }
 }
 
+// 23) 无段级触发器：故事板按动作拆条（显示层展开，调度器/位姿不变）
+{
+  const o = mkObject(1, 45, 3.6, 'ACCELERATE', 5.48, { absolute: true, speed: 16.6667 });
+  o.actions[0].accel_mps2 = 1.2; o.actions[0].has_target_speed = true; o.actions[0].target_speed_mps = 70;
+  o.actions.push(actionDefaults({ motion: 'CUT_IN', target_y_m: 1, duration_sec: 3 }));
+  o.actions.push(actionDefaults({ motion: 'DECELERATE', decelerate_mps2: 1.5, duration_sec: 20 }));
+  const sb = buildStoryboard(mkScene([o]), 16.6667);
+  const runs = sb.rows[0].clips.filter(c => c.kind === 'run');
+  assert.equal(runs.length, 3, '无触发三动作拆三条');
+  assert.deepEqual(runs.map(c => c.index), [0, 1, 2]);
+  near(runs[0].start, 0, 1e-9, 'seg0 start');
+  near(runs[1].start, 5.48, 1e-9, 'seg1 start');
+  near(runs[2].start, 8.48, 1e-9, 'seg2 start');
+  near(runs[2].end, 28.48, 1e-9, 'seg2 end');
+  assert.deepEqual(runs.map(c => c.motion), ['ACCELERATE', 'CUT_IN', 'DECELERATE']);
+  assert.equal(sb.deps.length, 0, '无触发无依赖');
+  const o2 = mkObject(2, 45, 3.6, 'CRUISE', 4, { absolute: true, speed: 12 });
+  o2.actions.push(actionDefaults({ motion: 'DECELERATE', decelerate_mps2: 1.5, duration_sec: 6 }));
+  o2.circle_trigger = circleTriggerDefaults({ center_x_m: 0, radius_m: 30 });
+  const sb2 = buildStoryboard(mkScene([o2]), 16.6667);
+  const runs2 = sb2.rows[0].clips.filter(c => c.kind === 'run');
+  assert.equal(runs2.length, 2, '对象级触发+无段级触发拆两条');
+  const enter = sb2.deps.find(d => d.fromKind === 'enter');
+  assert.ok(enter && enter.toSeg === 0, 'enter 依赖挂首条');
+  console.log('[OK] 23 无触发故事板按动作拆条');
+}
+
 console.log('PASS: trigger-preview.test.mjs 全部通过');

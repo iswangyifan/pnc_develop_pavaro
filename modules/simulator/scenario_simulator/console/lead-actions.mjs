@@ -80,18 +80,6 @@ export function storyboardEventTimes(storyboard, scene) {
       put(row.objectId, 'segment_start', clip.index, clip.start);
       put(row.objectId, 'segment_done', clip.index, clip.end);
     }
-    // 无段级触发器时故事板会把整条动作线合并显示，但引擎仍逐段发事件。
-    // 在合并段内按持久化动作时长展开，保持 action_index 的真实语义。
-    const object = scene?.objects?.find(item => item.id === row.objectId);
-    const actions = object ? (object.actions?.length ? object.actions : object.action_lines?.flatMap(line => line.actions ?? []) ?? []) : [];
-    if (runs.length === 1 && actions.length > 1 && actions.every(action => !action.trigger)) {
-      let at = runs[0].start;
-      actions.forEach((action, index) => {
-        put(row.objectId, 'segment_start', index, at);
-        at += Math.max(0, action.duration_sec);
-        put(row.objectId, 'segment_done', index, at);
-      });
-    }
   }
   return times;
 }

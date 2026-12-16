@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-storyboard-per-action-20261216` | 故事板无触发动作按动作拆条：时间轴逐段显示、事件卡时刻解析、逐段编辑可用 | [改前改后与回归截图](./storyboard-per-action-20261216/README.md) |
 | `pnc-console-delivery-ux-20261216` | 快速搭建证据摘要与三通道核对、四态交付中心与交付包导出、时间轴关键跳转及快捷键指南 | [设计说明、真机核对与四张截图](./delivery-ux-20261216/README.md) |
 | `pnc-console-quick-run-20261216` | 快速搭建直接运行 PNC、查看进度与下载 ebag | [截图和实测](./quick-run-20261216/README.md) |
 | `pnc-console-mode-switch-20261216` | 快速搭建和专业编排同页切换、模板参数传递 | [截图及使用边界](./mode-switch-20261216/README.md) |

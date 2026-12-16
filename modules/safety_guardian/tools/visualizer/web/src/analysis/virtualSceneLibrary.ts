@@ -2632,43 +2632,69 @@ export function buildStoryboard(
       for (const seg of sched.segments) {
         if (seg.end <= seg.start + 1e-9 && seg.kind !== "run") continue;
         const isRun = seg.kind === "run";
-        const idx = isRun ? seg.segIndex : -1;
-        const trigger = isRun
-          ? (acts[seg.segIndex]?.trigger ?? (seg.segIndex === 0 ? object.circle_trigger : undefined))
-          : (object.circle_trigger ?? acts[Math.max(0, seg.segIndex)]?.trigger);
-        clips.push({
-          kind: seg.kind,
-          index: idx,
-          start: seg.start,
-          end: seg.end,
-          trigger,
-          motion: isRun ? acts[seg.segIndex]?.motion : undefined,
-        });
-        duration = Math.max(duration, seg.end);
-        if (isRun && seg.segIndex === 0 && object.circle_trigger?.effect === "SPAWN") {
-          spawnT = seg.start;
+        if (!isRun) {
+          clips.push({
+            kind: seg.kind,
+            index: -1,
+            start: seg.start,
+            end: seg.end,
+            trigger: object.circle_trigger ?? acts[Math.max(0, seg.segIndex)]?.trigger,
+            motion: undefined,
+          });
+          duration = Math.max(duration, seg.end);
+          continue;
         }
-        if (isRun && trigger) {
-          if (trigger.condition === "AFTER") {
-            deps.push({
-              fromObject: trigger.after_object_id === 0 ? object.id : trigger.after_object_id,
-              fromKind: trigger.after_kind,
-              fromSeg: trigger.after_segment,
-              toObject: object.id,
-              toSeg: seg.segIndex,
-              at: seg.start,
-              label: `${trigger.after_kind}+${trigger.after_delay_sec}s`,
-            });
-          } else if (trigger.condition === "CIRCLE") {
-            deps.push({
-              fromObject: trigger.subject === "EGO" ? 0 : trigger.subject_object_id,
-              fromKind: "enter",
-              fromSeg: -1,
-              toObject: object.id,
-              toSeg: seg.segIndex,
-              at: seg.start,
-              label: `⊙R${trigger.radius_m}`,
-            });
+        // 显示层展开：无段级触发器时调度器把整条动作线合并为单个 run 区间
+        // （中途无状态跳变），但故事板需按动作给条、给事件卡提供起始时刻。
+        // 这里仅拆 clip，与引擎逐段发 segment_done 的语义对齐；不改调度器与位姿求值。
+        const merged = seg.segIndex === 0 && acts.length > 1 && acts.every((a) => !a.trigger);
+        const slices: { index: number; start: number; end: number }[] = [];
+        if (merged) {
+          let at = seg.start;
+          acts.forEach((action, i) => {
+            const end = at + Math.max(0, action.duration_sec);
+            slices.push({ index: i, start: at, end });
+            at = end;
+          });
+        } else {
+          slices.push({ index: seg.segIndex, start: seg.start, end: seg.end });
+        }
+        for (const slice of slices) {
+          const trigger = acts[slice.index]?.trigger ?? (slice.index === 0 ? object.circle_trigger : undefined);
+          clips.push({
+            kind: "run",
+            index: slice.index,
+            start: slice.start,
+            end: slice.end,
+            trigger,
+            motion: acts[slice.index]?.motion,
+          });
+          duration = Math.max(duration, slice.end);
+          if (slice.index === 0 && object.circle_trigger?.effect === "SPAWN") {
+            spawnT = slice.start;
+          }
+          if (trigger) {
+            if (trigger.condition === "AFTER") {
+              deps.push({
+                fromObject: trigger.after_object_id === 0 ? object.id : trigger.after_object_id,
+                fromKind: trigger.after_kind,
+                fromSeg: trigger.after_segment,
+                toObject: object.id,
+                toSeg: slice.index,
+                at: slice.start,
+                label: `${trigger.after_kind}+${trigger.after_delay_sec}s`,
+              });
+            } else if (trigger.condition === "CIRCLE") {
+              deps.push({
+                fromObject: trigger.subject === "EGO" ? 0 : trigger.subject_object_id,
+                fromKind: "enter",
+                fromSeg: -1,
+                toObject: object.id,
+                toSeg: slice.index,
+                at: slice.start,
+                label: `⊙R${trigger.radius_m}`,
+              });
+            }
           }
         }
       }
