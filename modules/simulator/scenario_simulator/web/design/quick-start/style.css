@@ -15,3 +15,10 @@ dialog{border:none;border-radius:16px;width:min(470px,94%);padding:28px;color:in
 .embedded header{display:none}
 .embedded .workspace{height:calc(100dvh - 62px)}
 @media(max-width:730px){.embedded .workspace{height:auto}}
+#content label{padding:12px;border:1px solid var(--line);border-radius:9px;cursor:pointer}
+#content label:has(:checked){background:#f1f6ff;border-color:#87acff;color:#194ec2}
+#content p{color:#52657c;overflow-wrap:anywhere}
+#content progress{width:100%;accent-color:var(--blue)}
+#content #issue{color:#b43527;font-size:13px;max-height:145px;overflow:auto}
+#content a.primary{padding:10px;border-radius:8px;color:white;background:var(--blue)}
+.bar{flex-wrap:wrap}

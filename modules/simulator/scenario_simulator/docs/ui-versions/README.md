@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-quick-run-20261216` | 快速搭建直接运行 PNC、查看进度与下载 ebag | [截图和实测](./quick-run-20261216/README.md) |
 | `pnc-console-mode-switch-20261216` | 快速搭建和专业编排同页切换、模板参数传递 | [截图及使用边界](./mode-switch-20261216/README.md) |
 | `pnc-console-quick-start-preview-20261216` | 快速搭建独立预览，按场景图选择并联动参数和时间轴 | [预览、边界与截图](./quick-start-20261216/README.md) |
 | `pnc-console-credibility-fixes-20261216` | 场景执行可信度专项修复：真实事件触发、核对统一、失效依赖防崩、后轴纵距同口径、错参阻断 | [修复明细、跨模块回归与截图](./credibility-fixes-20261216/README.md) |

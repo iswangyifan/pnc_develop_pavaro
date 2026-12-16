@@ -237,22 +237,113 @@ $('fit').onclick=()=>{zoom=1;draw()};
 $('in').onclick=()=>{zoom=Math.min(3,zoom*1.2);draw()};
 $('out').onclick=()=>{zoom=Math.max(.2,zoom/1.2);draw()};
 $('reset').onclick=()=>{if(confirm('恢复本模板默认参数？当前本地草稿会被替换。')){params=defaultTemplateParams(template.id);form();update()}};
+const content=$('content'), dialog=$('dialog');
+const states={preparing:'准备环境',running:'正在运行',finalizing:'整理证据',completed:'执行完成',stopped:'已停止',incomplete:'证据不完整',failed:'执行失败',interrupted:'运行中断'};
+const active=job=>['preparing','running','finalizing','stopping'].includes(job.status);
+let submitting=false, latestId='', timer, view=0;
+try{latestId=sessionStorage.getItem('quick-last-run')||''}catch{}
+$('latest').hidden=!latestId;
+
+async function request(path,body){
+  const res=await fetch('/api/'+path,body===undefined?{}:{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
+  });
+  if(path==='case-quick-defaults'&&res.status===404)throw Error('当前服务仍是预览版，需启动闭环运行服务');
+  const data=await res.json();
+  if(!res.ok||data.ok===false)throw Error(data.message||'任务服务请求失败');
+  return data;
+}
+function show(html){
+  clearTimeout(timer);
+  content.innerHTML=html;
+  if(!dialog.open)dialog.showModal();
+  return ++view;
+}
+const records='<a href="/?panel=case-runs">查看运行记录 →</a>';
+function showTask(job){
+  const token=show(`<h2></h2><p id="runName"></p><progress></progress>
+    <p id="elapsed"></p><div id="evidence"></div><p id="issue" role="alert"></p>
+    <div id="actions"></div>${records}`);
+  content.querySelector('h2').textContent=job.stop_requested&&active(job)?'正在停止':states[job.status]||job.status;
+  $('runName').textContent=(job.trial?'试运行':'正式运行')+' · '+job.name+' · '+job.id.slice(0,8);
+  const progress=content.querySelector('progress');
+  progress.max=job.requested_duration_sec;
+  progress.value=job.elapsed_sec;
+  $('elapsed').textContent=Number(job.elapsed_sec).toFixed(1)+' / '+progress.max+' s';
+  $('issue').textContent=[job.error,job.cleanup_error,job.data_error,job.ebag?.error,...(job.data_checks?.errors||[])].filter(Boolean).join(' · ');
+  if(!active(job)&&job.ebag?.status==='ready'){
+    for(const file of job.ebag.files){
+      const a=document.createElement('a');
+      a.href='/api/case-runs/'+job.id+'/files/'+encodeURIComponent(file.name);
+      a.textContent='下载 ebag · '+(file.size_bytes/1048576).toFixed(2)+' MB';
+      a.className='primary';a.download=file.name;
+      $('evidence').append(a);
+    }
+  }else $('evidence').textContent=job.trial?'试运行不录制 ebag':active(job)?'任务结束并封包后可下载 ebag':'暂无可下载的 ebag';
+  if(active(job)){
+    if(!job.stop_requested&&job.status!=='finalizing'){
+      $('actions').innerHTML='<button>停止任务</button>';
+      $('actions').firstChild.onclick=async e=>{
+        if(!confirm('停止本次任务并收尾？'))return;
+        clearTimeout(timer);
+        e.target.disabled=true;
+        await refreshTask(++view,true);
+      };
+    }
+    timer=setTimeout(()=>refreshTask(token),1200);
+  }else if(job.files?.includes('truth.jsonl')){
+    const a=document.createElement('a');
+    a.href=job.monitor_url;a.target='_blank';a.rel='noopener';a.textContent='打开回放 ↗';
+    $('actions').append(a);
+  }
+}
+async function refreshTask(token,stop=false){
+  if(token!==view||!dialog.open)return;
+  try{
+    const path='case-runs/'+encodeURIComponent(latestId);
+    const job=stop?(await request(path+'/stop',{})).run:await request(path);
+    if(token===view&&dialog.open)showTask(job);
+  }catch(err){
+    if(token!==view||!dialog.open)return;
+    show('<h2>无法更新任务</h2><p id="issue"></p><button id="retry">重新查询</button>'+records);
+    $('issue').textContent=err.message;
+    $('retry').onclick=$('latest').onclick;
+  }
+}
+$('latest').onclick=()=>{pause();refreshTask(show('<h2>正在查询最近任务…</h2>'))};
 $('run').onclick=()=>{
+  if(!valid||submitting)return;
   pause();
-  $('content').innerHTML=`<h2>运行设置 · 演示</h2>
+  const token=show(`<h2>运行 PNC 闭环</h2>
     <p>${template.name} · ${env.duration_sec} 秒 · ${scene.objects.length} 个目标 · ${lead?'含领航车':'无领航车'}</p>
-    <label><input name="mode" type="radio" checked> 正式运行，录制 ebag</label>
-    <label><input name="mode" type="radio"> PNC 试运行，只保留回看</label>
-    <p>本页只演示操作流程，不提交任务，也不会生成录包。</p>
-    <button id="continue" class="primary">查看交付步骤 →</button>`;
-  $('dialog').showModal();
-  $('continue').onclick=()=>{
-    const record=$('content').querySelector('input').checked;
-    $('content').innerHTML=`<h2>${record?'如何拿到 ebag':'如何查看试运行'}</h2>
-      <p>① 切到专业编排，核对「${template.name}」的参数。更改快速参数后会新建一份专业草稿，保留原场景。</p>
-      <p>② ${record?'核对参数，点击「配置并运行」，勾选「录制 ebag」，点击「运行当前编辑稿」。':'核对参数，点击「PNC 闭环试运行」，再点「开始试运行」。'}</p>
-      <p>③ ${record?'任务结束后打开「运行记录」，找到对应任务，等待封包完成后下载 ebag。':'在试运行窗口查看真实响应。试运行没有 ebag。'}</p>
-      <p>本次演示未启动仿真。</p><a class="primary" style="padding:10px;border-radius:7px" href="/?panel=virtual-scene" target="_blank" rel="noopener">切到专业编排 →</a><a href="/?panel=case-runs" target="_blank" rel="noopener">查看已有运行记录 →</a>`;
+    <label><input name="mode" type="radio" checked> 正式运行 · 录制并下载 ebag</label>
+    <label><input name="mode" type="radio"> 试运行 · 仅保留回放</label>
+    <p>使用当前快速草稿，独立冷启动。专业编排中的额外修改不参与本次运行。</p>
+    <p id="issue" role="alert"></p>
+    <button id="submitRun" class="primary">确认并启动</button>${records}`);
+  $('submitRun').onclick=async()=>{
+    if(submitting||!valid)return;
+    const record=content.querySelector('input').checked;
+    submitting=true;
+    $('submitRun').disabled=true;
+    $('submitRun').textContent='正在提交…';
+    content.querySelectorAll('input').forEach(el=>el.disabled=true);
+    try{
+      const defaults=await request('case-quick-defaults');
+      if(token!==view||!dialog.open)return;
+      const snapshot=Engine.quickSnapshot({scene,environmentPatch:env},defaults,record,template.name);
+      const {run}=await request(record?'case-runs':'case-trials',snapshot);
+      latestId=run.id;
+      try{sessionStorage.setItem('quick-last-run',latestId)}catch{}
+      $('latest').hidden=false;
+      if(token===view&&dialog.open)showTask(run);
+    }catch(err){
+      if(token!==view||!dialog.open)return;
+      $('issue').textContent=err.message+'。请先查看运行记录，确认任务状态。';
+      $('submitRun').disabled=false;
+      $('submitRun').textContent='重新提交';
+      content.querySelectorAll('input').forEach(el=>el.disabled=false);
+    }finally{submitting=false}
   };
 };
 function route(){

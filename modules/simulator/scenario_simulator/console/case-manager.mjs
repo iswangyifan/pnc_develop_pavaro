@@ -390,6 +390,11 @@ export class CaseManager {
     if(!p.startsWith('/api/case-'))return false;
     try{
       await this.ready;
+      if(p==='/api/case-quick-defaults'&&req.method==='GET'){
+        // 预览代理可能只提供示例默认值。独立运行必须能挂载实际结果目录。
+        containerPath(root);
+        json(res,await this.defaults());return true;
+      }
       if(p==='/api/case-defaults'&&req.method==='GET'){json(res,await this.defaults());return true;}
       if(p==='/api/case-validate'&&req.method==='POST'){json(res,{ok:true,case:validateCase(await body(req))});return true;}
       if(p==='/api/case-packages'&&req.method==='GET'){
