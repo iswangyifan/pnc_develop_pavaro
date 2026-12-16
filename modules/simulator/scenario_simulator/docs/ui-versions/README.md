@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-quick-start-preview-20261216` | 快速搭建独立预览，按场景图选择并联动参数和时间轴 | [预览、边界与截图](./quick-start-20261216/README.md) |
 | `pnc-console-credibility-fixes-20261216` | 场景执行可信度专项修复：真实事件触发、核对统一、失效依赖防崩、后轴纵距同口径、错参阻断 | [修复明细、跨模块回归与截图](./credibility-fixes-20261216/README.md) |
 | `pnc-console-lead-actions-s04-s05-20261216` | 领航车完整行为编排（加减速/急刹/变道/三触发）与 S04/S05 FMEA 模板（13 模板） | [设计原因、验证与四张截图](./lead-actions-s04-s05-20261216/README.md) |
 | `pnc-console-fmea-coverage-align-20261215` | 对齐真实 FMEA：扩充至 11 模板（S03 三态、S06/S07/S08 施工锥桶、S10 挂车侧向）与徽标排序 | [设计原因、验证与四张截图](./fmea-coverage-align-20261215/README.md) |
