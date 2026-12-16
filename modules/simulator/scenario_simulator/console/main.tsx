@@ -102,6 +102,28 @@ function Editor() {
       publishScene(result.scene,result.environmentPatch,replaceSceneId==null?setup.environment:undefined);
     }catch(error){setTemplateError(error instanceof Error?error.message:'模板场景生成失败');}
   }
+  // 保持编辑器挂载。只有快速参数实际改变时才生成新草稿，避免覆盖手工编辑。
+  const ready=!!selection?.loaded&&!!setup&&!!reservedSceneIds;
+  useEffect(()=>{
+    if(window.parent===window||!ready)return;
+    function receive(event:MessageEvent){
+      if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!=='quick-open')return;
+      const draft=event.data.draft;
+      if(!draft?.params||typeof draft.id!=='string')return;
+      applyTemplate(draft.id,draft.params);
+      setRightHidden(false);
+      setEditing(true);
+    }
+    window.addEventListener('message',receive);
+    window.parent.postMessage({type:'professional-ready'},location.origin);
+    return ()=>window.removeEventListener('message',receive);
+  },[ready,selection,setup,reservedSceneIds]);
+  useEffect(()=>{
+    if(window.parent===window||!ready)return;
+    const linked=templateSession&&selection?.scene?.id===templateSession.sceneId&&!templateBlocked;
+    const draft=linked?{id:templateSession.templateId,params:templateSession.params}:null;
+    window.parent.postMessage({type:'professional-template',draft},location.origin);
+  },[ready,templateSession,selection?.scene?.id,templateBlocked]);
   const templateWorkflow:TemplateWorkflowProps={
     enabled:!!selection?.loaded&&!!setup&&!!reservedSceneIds,
     hasScene:!!selection?.scene,

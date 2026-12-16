@@ -6,6 +6,32 @@
   const workspace = document.getElementById('library-workspace');
   const runViews = document.getElementById('run-views');
   const libraryTab = document.getElementById('tab-library');
+  const quick=document.getElementById('quick-editor');
+  const quickTab=document.getElementById('tab-quick');
+  let currentPanel='',editorReady=false,pendingDraft=null;
+  let professionalDraft=null;
+  function returnToQuick(){
+    if(currentPanel==='quick-start')quick.contentWindow.postMessage({type:'quick-show',draft:professionalDraft},location.origin);
+  }
+  function switchKey(e){
+    if(managedRun||!['quick-start','virtual-scene'].includes(currentPanel)||e.repeat||e.defaultPrevented||
+       e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||e.target.closest?.('input,textarea,select,[contenteditable]')||
+       e.target.ownerDocument?.querySelector('dialog[open]'))return;
+    if(e.key==='1'||e.key==='2'){
+      e.preventDefault();
+      tab(e.key==='1'?'quick-start':'virtual-scene');
+    }
+  }
+  window.addEventListener('keydown',switchKey);
+  for(const frame of [editor,quick])frame.addEventListener('load',()=>{
+    frame.contentWindow.addEventListener('keydown',switchKey);
+    if(frame===quick)returnToQuick();
+  });
+  function transfer(){
+    if(!pendingDraft||!editorReady||currentPanel!=='virtual-scene')return;
+    editor.contentWindow.postMessage({type:'quick-open',draft:pendingDraft},location.origin);
+    pendingDraft=null;
+  }
   const runsTab = document.getElementById('tab-runs');
   const runtimeTab = document.getElementById('tab-runtime');
   const recordsTab = document.getElementById('tab-records');
@@ -14,18 +40,32 @@
   workspace.append(records);
   const defaultPanel = managedRun ? 'runtime' : 'case-runs';
   function tab(panel=defaultPanel, updateHistory=true) {
-    const library=panel==='virtual-scene',recording=panel==='case-runs',embedded=library||recording;
+    const fast=panel==='quick-start',library=panel==='virtual-scene',recording=panel==='case-runs',embedded=fast||library||recording;
+    if(fast&&managedRun){location.href='/?panel=quick-start';return;}
+    if(currentPanel==='quick-start'&&!fast&&quick.getAttribute('src')){
+      quick.contentWindow.postMessage({type:'quick-hide',transfer:library},location.origin);
+    }
+    const returning=fast&&currentPanel==='virtual-scene'&&quick.hasAttribute('src');
+    currentPanel=panel;
+    if(returning)returnToQuick();
+    quick.hidden=!fast;
+    quickTab.setAttribute('aria-pressed',String(fast));
+    if(fast&&!quick.getAttribute('src')){
+      const template=new URLSearchParams(location.search).get('template');
+      quick.src='design/quick-start/index.html?embedded=1'+(template?'#'+encodeURIComponent(template):'');
+    }
     if (library && managedRun) {location.href='/?panel=virtual-scene';return;}
     app.classList.toggle('library-active', embedded);
     workspace.hidden = !embedded;
-    runViews.hidden = library;
+    runViews.hidden = library||fast;
     document.getElementById('runtime-purpose').hidden = embedded || !!managedRun;
     libraryTab.setAttribute('aria-pressed', String(library));
-    runsTab.setAttribute('aria-pressed', String(!library));
+    runsTab.setAttribute('aria-pressed', String(!library&&!fast));
     runtimeTab.setAttribute('aria-current', embedded ? 'false' : 'page');
     recordsTab.setAttribute('aria-current', recording ? 'page' : 'false');
     editor.hidden=!library;records.hidden=!recording;
     if (library && !editor.getAttribute('src')) editor.src = 'editor/index.html';
+    if(library)transfer();
     if (recording && !records.getAttribute('src')) records.src='editor/index.html?panel=case-runs';
     const url=new URL(location.href);if(embedded||!managedRun)url.searchParams.set('panel',panel);else url.searchParams.delete('panel');
     if(updateHistory && url.search !== location.search) history.pushState(null, '', url.pathname+url.search);
@@ -33,6 +73,7 @@
   }
   if (managedRun) runtimeTab.textContent = '独立监控与回看';
   runtimeTab.onclick = () => tab('runtime');
+  quickTab.onclick = () => tab('quick-start');
   libraryTab.onclick = () => tab('virtual-scene');
   runsTab.onclick = () => tab('case-runs');
   recordsTab.onclick = () => tab('case-runs');
@@ -46,7 +87,26 @@
     } catch (error) { connection.textContent = error.message || '停止失败，请检查仿真连接'; }
   };
   window.addEventListener('message', event => {
-    if (event.origin !== location.origin || ![editor.contentWindow,records.contentWindow].includes(event.source)) return;
+    if(event.origin!==location.origin)return;
+    const data=event.data;
+    if(event.source===quick.contentWindow){
+      if(data?.type==='quick-route'&&currentPanel==='quick-start'){
+        const url=new URL(location.href);
+        if(data.id)url.searchParams.set('template',data.id);else url.searchParams.delete('template');
+        history.replaceState(null,'',url);
+      }
+      if(data?.type==='quick-switch'&&currentPanel==='quick-start')tab(data.panel==='case-runs'?'case-runs':'virtual-scene');
+      if(data?.type==='quick-draft'&&currentPanel==='virtual-scene'){pendingDraft=data.draft;transfer();}
+      return;
+    }
+    if(event.source===editor.contentWindow&&data?.type==='professional-ready'){
+      editorReady=true;transfer();return;
+    }
+    if(event.source===editor.contentWindow&&data?.type==='professional-template'){
+      professionalDraft=data.draft;
+      return;
+    }
+    if(![editor.contentWindow,records.contentWindow].includes(event.source))return;
     if (event.data?.type === 'synthetic-scene-running') {window.sceneWorkbench?.live();tab('runtime');}
     if (event.data?.type === 'synthetic-run-created' && typeof event.data.id === 'string') {
       tab('case-runs');

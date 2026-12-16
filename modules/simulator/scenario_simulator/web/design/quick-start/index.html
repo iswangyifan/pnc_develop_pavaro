@@ -4,6 +4,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>合成闭环 · 快速搭建 V2</title>
 <link rel="stylesheet" href="style.css">
+<script>
+if(window===window.top&&location.protocol!=='file:'){
+  const url=new URL('/',location.origin);
+  url.searchParams.set('panel','quick-start');
+  if(location.hash)url.searchParams.set('template',location.hash.slice(1));
+  location.replace(url);
+}
+if(window!==window.top)document.documentElement.classList.add('embedded');
+</script>
 <header><a class="brand" href="#home"><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#376afa"/><path d="M7 24 13 8m6 0 6 16M16 9v5m0 4v6" stroke="white" stroke-width="2.5" fill="none"/></svg>PNC 合成闭环</a>
 <a href="#home" class="active">快速搭建</a><a href="/?panel=virtual-scene" target="_blank" rel="noopener">专业编排 ↗</a><a href="/?panel=case-runs" target="_blank" rel="noopener">运行记录 ↗</a>
 <small>V2 交互预览 · 本地草稿</small></header>

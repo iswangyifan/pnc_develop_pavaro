@@ -57,3 +57,7 @@ input[type="checkbox"] { accent-color: #2563eb; }
 .console-nav .workspace-tabs button[aria-pressed=true] {background:#213957;color:white;box-shadow:inset 0 -3px #76adff}
 .console-nav #console-connection {color:#c4d3e8}
 @media(max-width:660px){.console-nav{padding:8px 10px;gap:6px 12px}.console-nav .workspace-tabs button{padding:0 8px}.console-nav #console-connection{font-size:11px}}
+.console-nav .build-modes {display:flex;align-items:center;padding:3px;background:#fff;border-radius:8px;gap:2px}
+.console-nav .workspace-tabs .build-modes button {height:auto;min-height:30px;color:#526681;background:transparent;box-shadow:none;border-radius:6px;padding:5px 13px;font-size:13px;white-space:nowrap}
+.console-nav .workspace-tabs .build-modes button:hover {background:#edf2fa}
+.console-nav .workspace-tabs .build-modes button[aria-pressed=true] {background:#1d304b;color:white;box-shadow:0 1px 3px #192e4c25}

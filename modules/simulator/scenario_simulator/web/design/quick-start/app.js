@@ -47,6 +47,46 @@ function mini(i){
   <path d="M32 32h18l-6-5m6 5-6 5m256 68h18l-6-5m6 5-6 5" stroke="#97a9b8" fill="none"/>
   ${path?`<defs><marker id="ar${i}" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0 0L5 2.5 0 5Z" fill="${color}"/></marker></defs><path d="${path}" fill="none" stroke="${color}" stroke-width="3" stroke-dasharray="6 3" marker-end="url(#ar${i})"/>`:''}${shape}</svg>`;
 }
+let lastSent='';
+window.addEventListener('message',event=>{
+  if(event.origin!==location.origin||event.source!==parent)return;
+  if(event.data?.type==='quick-show'){
+    const draft=event.data.draft;
+    if(!draft){
+      if(lastSent&&template)$('save').textContent='专业编辑已保留 · 此处显示快速草稿';
+      return;
+    }
+    const next=cards.find(c=>c.id===draft.id);
+    if(!next||JSON.stringify(draft)===lastSent)return;
+    // 专业侧仅回传仍可用模板表达的参数。手工编辑的动作链不会被重新生成。
+    if(template&&(!valid||JSON.stringify({id:template.id,params})!==lastSent))return;
+    template=next;
+    params=draft.params;
+    lastSent=JSON.stringify(draft);
+    history.replaceState(null,'','#'+template.id);
+    $('home').hidden=true;$('edit').hidden=false;$('title').textContent=template.name+' · '+template.fmeaTag;
+    form();update();
+    parent.postMessage({type:'quick-route',id:template.id},location.origin);
+    return;
+  }
+  if(event.data?.type!=='quick-hide')return;
+  pause();$('dialog').close();
+  if(!event.data.transfer||!template||!valid)return;
+  const draft={id:template.id,params};
+  const key=JSON.stringify(draft);
+  if(key===lastSent)return;
+  parent.postMessage({type:'quick-draft',draft},location.origin);
+  lastSent=key;
+});
+document.addEventListener('click',event=>{
+  const a=event.target.closest('a[href^="/?panel="]');
+  if(!a||window===parent)return;
+  event.preventDefault();
+  parent.postMessage({type:'quick-switch',panel:new URL(a.href).searchParams.get('panel')},location.origin);
+});
+$('map').addEventListener('click',e=>{
+  if(e.target.closest('g[data-car]')&&parent!==window)parent.postMessage({type:'quick-switch',panel:'virtual-scene'},location.origin);
+});
 let group=0,template,params,scene,env,board,lead,t=0,zoom=1,playing=false,last=0,frame,valid=false;
 const storage='pnc.quick.v2.';
 function drafts(){try{return JSON.parse(localStorage.getItem(storage+'drafts')||'{}')}catch{return {}}}
@@ -173,7 +213,7 @@ function draw(){
   });
   for(const o of [{alive:true,x:0,y:0,heading:0,name:'自车',color:blue,speed:env.ego_speed_mps},...now]){
     if(!o.alive)continue;
-    html+=box(o);
+    html+='<g data-car style="cursor:pointer"><title>进入专业编排</title>'+box(o)+'</g>';
     if(o.type!==3)html+=tag(X(o.x),Y(o.y)-Math.max(18,scale*2.7),o.name+' · '+Math.round(o.speed*3.6)+' km/h',o.color===blue?'#1751bb':o.color===green?'#007768':'#aa5300');
   }
   $('map').innerHTML=html;
@@ -209,10 +249,10 @@ $('run').onclick=()=>{
   $('continue').onclick=()=>{
     const record=$('content').querySelector('input').checked;
     $('content').innerHTML=`<h2>${record?'如何拿到 ebag':'如何查看试运行'}</h2>
-      <p>① 打开专业编排，在左侧模板库选择「${template.name}」。本地预览草稿不会自动带入。</p>
+      <p>① 切到专业编排，核对「${template.name}」的参数。更改快速参数后会新建一份专业草稿，保留原场景。</p>
       <p>② ${record?'核对参数，点击「配置并运行」，勾选「录制 ebag」，点击「运行当前编辑稿」。':'核对参数，点击「PNC 闭环试运行」，再点「开始试运行」。'}</p>
       <p>③ ${record?'任务结束后打开「运行记录」，找到对应任务，等待封包完成后下载 ebag。':'在试运行窗口查看真实响应。试运行没有 ebag。'}</p>
-      <p>本次演示未启动仿真。</p><a class="primary" style="padding:10px;border-radius:7px" href="/?panel=virtual-scene" target="_blank" rel="noopener">打开专业编排 ↗</a><a href="/?panel=case-runs" target="_blank" rel="noopener">查看已有运行记录 ↗</a>`;
+      <p>本次演示未启动仿真。</p><a class="primary" style="padding:10px;border-radius:7px" href="/?panel=virtual-scene" target="_blank" rel="noopener">切到专业编排 →</a><a href="/?panel=case-runs" target="_blank" rel="noopener">查看已有运行记录 →</a>`;
   };
 };
 function route(){
@@ -226,6 +266,7 @@ function route(){
     $('form').innerHTML='';zoom=1;form();update();
     document.querySelector('aside').scrollTop=0;
   }
+  if(parent!==window)parent.postMessage({type:'quick-route',id:template?.id},location.origin);
   window.scrollTo(0,0);
 }
 window.onhashchange=route;route();
