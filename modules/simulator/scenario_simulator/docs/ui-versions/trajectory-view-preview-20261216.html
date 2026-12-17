@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>未来轨迹可视化方案对比预览（方案 A / B / C）</title>
+<style>
+  :root {
+    --bg: var(--background, transparent);
+    --fg: var(--foreground, #172033);
+    --muted-fg: var(--muted-foreground, #52637a);
+    --panel: var(--card, #ffffff);
+    --panel-sub: var(--secondary, #f4f7fb);
+    --line: var(--border, #d8e1ec);
+    --brand: var(--primary, #2563eb);
+    --brand-fg: var(--primary-foreground, #ffffff);
+    --ok: var(--success, #16a34a);
+    --warn: var(--warning, #d97706);
+    --rad: var(--radius, 10px);
+    --font: var(--font-sans, Inter, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    color: var(--fg);
+    font: 13px/1.5 var(--font);
+    font-variant-numeric: tabular-nums;
+  }
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 10px 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+  }
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    background: var(--panel-sub);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    gap: 2px;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--muted-fg);
+    padding: 5px 10px;
+    border-radius: 6px;
+    font: 600 12px/1.2 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg button.active {
+    background: var(--brand);
+    color: var(--brand-fg);
+  }
+  .ctrl-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 9px 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+  }
+  .btn {
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    padding: 4px 10px;
+    border-radius: 6px;
+    font: 600 12px/1.3 var(--font);
+    cursor: pointer;
+  }
+  .btn:hover { border-color: var(--brand); }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-fg); }
+  .slider-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 190px;
+  }
+  .slider-wrap input[type=range] {
+    flex: 1;
+    accent-color: var(--brand);
+    cursor: pointer;
+  }
+  .time-readout {
+    font: 600 12px/1 var(--mono);
+    min-width: 82px;
+    text-align: right;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+  }
+  .card-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: var(--panel-sub);
+    color: var(--muted-fg);
+    border: 1px solid var(--line);
+  }
+  .badge.rec {
+    background: rgba(37, 99, 235, 0.12);
+    color: var(--brand);
+    border-color: rgba(37, 99, 235, 0.35);
+  }
+  .badge.old {
+    background: rgba(217, 119, 6, 0.12);
+    color: var(--warn);
+    border-color: rgba(217, 119, 6, 0.35);
+  }
+  .card-desc {
+    margin: 0;
+    color: var(--muted-fg);
+    font-size: 12px;
+  }
+  .canvas-box {
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    background: #dbe3e0;
+  }
+  svg.scene-svg {
+    display: block;
+    width: 100%;
+    height: 188px;
+    user-select: none;
+  }
+  .foot-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 11px;
+    color: var(--muted-fg);
+  }
+  .foot-metrics b { color: var(--fg); font-weight: 600; }
+  .hidden { display: none !important; }
+  .hint-pill {
+    font-size: 11px;
+    color: var(--muted-fg);
+  }
+  .ghost-hit { cursor: pointer; }
+  .ghost-hit:hover rect.ghost-outline { stroke-width: 2.2; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="toolbar">
+    <div class="seg" role="tablist" aria-label="预览模式">
+      <button id="tab-all" class="active" onclick="setViewTab('all')">全方案对比（A / B / 现状）</button>
+      <button id="tab-c" onclick="setViewTab('c')">方案 C 实际体验（A/B 一键切换）</button>
+    </div>
+    <div class="seg" role="group" aria-label="测试工况">
+      <button id="sc-slow" class="active" onclick="setScenario('slow')">#913 慢车切入（50 vs 60 km/h）</button>
+      <button id="sc-fast" onclick="setScenario('fast')">快车超车切入（75 vs 60 km/h）</button>
+    </div>
+  </div>
+
+  <div class="ctrl-row">
+    <button id="btn-play" class="btn primary" onclick="togglePlay()">▶ 播放</button>
+    <button class="btn" onclick="resetTime()">↺ 重置</button>
+    <div class="slider-wrap">
+      <span class="hint-pill">时间</span>
+      <input id="time-slider" type="range" min="0" max="12" step="0.1" value="0" oninput="onSlide(this.value)" />
+      <span id="time-readout" class="time-readout">t = 0.0 s</span>
+    </div>
+    <div class="seg" aria-label="预测时长">
+      <button id="hz-6" onclick="setHorizon(6)">未来 6s</button>
+      <button id="hz-9" class="active" onclick="setHorizon(9)">未来 9s</button>
+    </div>
+  </div>
+
+  <!-- 方案 C 单画布真实切换体验 -->
+  <section id="panel-c" class="card hidden">
+    <div class="card-head">
+      <div class="card-title">
+        <span>方案 C：工作台集成双视角切换</span>
+        <span class="badge rec">A + B 组合 · 推荐</span>
+      </div>
+      <div class="seg">
+        <button id="c-ground" class="active" onclick="setCMode('ground')">地面前进视角（默认）</button>
+        <button id="c-ego" onclick="setCMode('ego')">自车相对视角（精调距离）</button>
+      </div>
+    </div>
+    <p id="c-desc" class="card-desc"></p>
+    <div class="canvas-box"><svg id="svg-c" class="scene-svg" viewBox="0 0 700 188"></svg></div>
+    <div id="c-metrics" class="foot-metrics"></div>
+  </section>
+
+  <!-- 方案 A -->
+  <section id="panel-a" class="card">
+    <div class="card-head">
+      <div class="card-title">
+        <span>方案 A：地面前进视角（世界轨迹 + 同步纵距连线）</span>
+        <span class="badge rec">最符合人眼直觉</span>
+      </div>
+      <span class="hint-pill">点击 +3s/+6s/+9s 残影可跳转时刻</span>
+    </div>
+    <p class="card-desc">自车（蓝）与目标车（橙）均顺着车头向右前方画出未来轨迹与残影；在末端时刻用标尺直接连出两车真实纵距，既无“倒车错觉”，又能看清切入间距。</p>
+    <div class="canvas-box"><svg id="svg-a" class="scene-svg" viewBox="0 0 700 188"></svg></div>
+    <div id="a-metrics" class="foot-metrics"></div>
+  </section>
+
+  <!-- 方案 B -->
+  <section id="panel-b" class="card">
+    <div class="card-head">
+      <div class="card-title">
+        <span>方案 B：自车相对视角优化版（防误解标注）</span>
+        <span class="badge">轻量改动</span>
+      </div>
+      <span class="hint-pill">保留自车居中，改虚线 + 相对速度 + 纵距标签</span>
+    </div>
+    <p class="card-desc">自车车头增加前进速度流线；慢车不再从车尾拖粗实线，改为细虚线并标明「相对 -10 km/h（自车追近）」，每个残影直标「+9s · 距自车 20.1m」。</p>
+    <div class="canvas-box"><svg id="svg-b" class="scene-svg" viewBox="0 0 700 188"></svg></div>
+    <div id="b-metrics" class="foot-metrics"></div>
+  </section>
+
+  <!-- 现状对照 -->
+  <section id="panel-old" class="card">
+    <div class="card-head">
+      <div class="card-title">
+        <span>当前现状对照（18297 现行画法）</span>
+        <span class="badge old">对照组</span>
+      </div>
+      <span class="hint-pill">车头朝右、粗橙线从车尾向左画，易看成倒车</span>
+    </div>
+    <p class="card-desc">自车静止在 0 m 无运动提示，目标车因比自车慢 10 km/h，相对轨迹从车尾向左弯向自车，第一眼容易与车头方向冲突。</p>
+    <div class="canvas-box"><svg id="svg-old" class="scene-svg" viewBox="0 0 700 188"></svg></div>
+  </section>
+</div>
+
+<script>
+const SCENARIOS = {
+  slow: {
+    name: '#913 慢车切入',
+    egoV: 60 / 3.6,     // 16.667 m/s
+    initX: 45,          // relative to ego at t=0
+    initY: 3.4,
+    v1: 50 / 3.6,       // 13.889 m/s (0..8.4s)
+    cutStart: 5.0,
+    cutDur: 3.4,
+    accel: 1.0,
+    vTarget: 60 / 3.6,
+  },
+  fast: {
+    name: '快车超车切入',
+    egoV: 60 / 3.6,     // 16.667 m/s
+    initX: -18,         // behind ego in left lane
+    initY: 3.4,
+    v1: 75 / 3.6,       // 20.833 m/s (+15 km/h faster than ego)
+    cutStart: 5.0,
+    cutDur: 3.4,
+    accel: 0.0,
+    vTarget: 75 / 3.6,
+  }
+};
+
+let state = {
+  tab: 'all',
+  cMode: 'ground',
+  scenario: 'slow',
+  t: 0,
+  horizon: 9,
+  playing: false,
+  raf: null,
+  lastTs: 0,
+};
+
+function smoothstep(u) {
+  const c = Math.max(0, Math.min(1, u));
+  return c * c * (3 - 2 * c);
+}
+
+// Compute world & ego-relative poses at time t for current scenario
+function sampleAt(sc, t) {
+  const egoX = sc.egoV * t;
+  const cutEnd = sc.cutStart + sc.cutDur;
+  let objWorldX, objV;
+  if (t <= cutEnd || sc.accel === 0) {
+    objWorldX = sc.initX + sc.v1 * t;
+    objV = sc.v1;
+  } else {
+    const dtA = t - cutEnd;
+    const tToTarget = sc.accel > 0 ? Math.max(0, (sc.vTarget - sc.v1) / sc.accel) : 0;
+    const xAtCutEnd = sc.initX + sc.v1 * cutEnd;
+    if (dtA <= tToTarget) {
+      objWorldX = xAtCutEnd + sc.v1 * dtA + 0.5 * sc.accel * dtA * dtA;
+      objV = sc.v1 + sc.accel * dtA;
+    } else {
+      const xReach = xAtCutEnd + sc.v1 * tToTarget + 0.5 * sc.accel * tToTarget * tToTarget;
+      objWorldX = xReach + sc.vTarget * (dtA - tToTarget);
+      objV = sc.vTarget;
+    }
+  }
+  let objY = sc.initY;
+  let vy = 0;
+  if (t > sc.cutStart && t < cutEnd) {
+    const u = (t - sc.cutStart) / sc.cutDur;
+    objY = sc.initY * (1 - smoothstep(u));
+    vy = sc.initY * (-6 * u * (1 - u)) / sc.cutDur;
+  } else if (t >= cutEnd) {
+    objY = 0;
+    vy = 0;
+  }
+  const heading = Math.atan2(vy, Math.max(0.5, objV));
+  return {
+    t,
+    egoX,
+    egoV: sc.egoV,
+    objWorldX,
+    objRelX: objWorldX - egoX,
+    objY,
+    objV,
+    heading,
+  };
+}
+
+function drawRoad(svgW, svgH, xMin, xMax, yCenter, pxPerM, tickOffset) {
+  const laneW = 3.75;
+  const toX = x => ((x - xMin) / (xMax - xMin)) * svgW;
+  const toY = y => yCenter - y * pxPerM;
+  const topY = toY(1.5 * laneW);
+  const botY = toY(-1.5 * laneW);
+  let out = '';
+  // Grass/verge
+  out += `<rect x="0" y="0" width="${svgW}" height="${svgH}" fill="#dde5e1"/>`;
+  // Asphalt
+  out += `<rect x="0" y="${topY}" width="${svgW}" height="${botY - topY}" fill="#36414d"/>`;
+  // Outer solid lines
+  out += `<line x1="0" y1="${topY + 2}" x2="${svgW}" y2="${topY + 2}" stroke="#e2e8f0" stroke-width="1.5"/>`;
+  out += `<line x1="0" y1="${botY - 2}" x2="${svgW}" y2="${botY - 2}" stroke="#e2e8f0" stroke-width="1.5"/>`;
+  // Lane dividers (dashed)
+  const dashShift = ((tickOffset * pxPerM) % 24 + 24) % 24;
+  for (const ly of [0.5 * laneW, -0.5 * laneW]) {
+    const py = toY(ly);
+    out += `<line x1="0" y1="${py}" x2="${svgW}" y2="${py}" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="10 14" stroke-dashoffset="${dashShift.toFixed(1)}" opacity="0.85"/>`;
+  }
+  // Subtle road arrows
+  const step = xMax - xMin > 140 ? 40 : 20;
+  const firstTick = Math.ceil(xMin / step) * step;
+  for (let x = firstTick; x <= xMax; x += step) {
+    const px = toX(x);
+    out += `<line x1="${px}" y1="${botY}" x2="${px}" y2="${botY + 5}" stroke="#64748b" stroke-width="1"/>`;
+    out += `<text x="${px}" y="${botY + 16}" text-anchor="middle" fill="#475569" font-size="10" font-family="ui-monospace,monospace">${Math.round(x)} m</text>`;
+    for (const ly of [laneW, 0, -laneW]) {
+      const py = toY(ly);
+      out += `<path d="M${px - 5} ${py}h10m-3 -2.5l3 2.5-3 2.5" stroke="#94a3b8" stroke-width="1" fill="none" opacity="0.35"/>`;
+    }
+  }
+  return out;
+}
+
+function drawTruck(cx, cy, lenPx, widPx, opacity = 1, dashed = false) {
+  const trailerL = lenPx * 0.68;
+  const cabL = lenPx * 0.30;
+  const x0 = cx - lenPx / 2;
+  const y0 = cy - widPx / 2;
+  let s = `<g opacity="${opacity}">`;
+  if (dashed) {
+    s += `<rect class="ghost-outline" x="${x0}" y="${y0}" width="${lenPx}" height="${widPx}" rx="3" fill="#3b82f6" fill-opacity="0.18" stroke="#60a5fa" stroke-width="1.4" stroke-dasharray="4 2"/>`;
+  } else {
+    // Trailer
+    s += `<rect x="${x0}" y="${y0}" width="${trailerL}" height="${widPx}" rx="2.5" fill="#dbeafe" stroke="#2563eb" stroke-width="1.3"/>`;
+    // Tractor cab
+    const cabX = x0 + trailerL + 1.5;
+    s += `<rect x="${cabX}" y="${y0}" width="${cabL}" height="${widPx}" rx="2.5" fill="#2563eb" stroke="#1d4ed8" stroke-width="1.3"/>`;
+    // Windshield
+    s += `<rect x="${cabX + cabL * 0.52}" y="${y0 + 2}" width="${cabL * 0.32}" height="${widPx - 4}" rx="1" fill="#93c5fd"/>`;
+  }
+  s += `</g>`;
+  return s;
+}
+
+function drawCar(cx, cy, headingRad, lenPx, widPx, opacity = 1, dashed = false) {
+  const deg = (-headingRad * 180) / Math.PI;
+  const x0 = -lenPx / 2, y0 = -widPx / 2;
+  let s = `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${deg.toFixed(1)})" opacity="${opacity}">`;
+  if (dashed) {
+    s += `<rect class="ghost-outline" x="${x0}" y="${y0}" width="${lenPx}" height="${widPx}" rx="3" fill="#f59e0b" fill-opacity="0.22" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="4 2"/>`;
+    // Front nose indicator (always clear which way car faces!)
+    s += `<path d="M${lenPx/2 - 5} ${-widPx/2 + 2} L${lenPx/2 - 1} 0 L${lenPx/2 - 5} ${widPx/2 - 2}" fill="none" stroke="#fde68a" stroke-width="1.4"/>`;
+  } else {
+    s += `<rect x="${x0}" y="${y0}" width="${lenPx}" height="${widPx}" rx="3" fill="#fff7ed" stroke="#ea580c" stroke-width="1.5"/>`;
+    s += `<rect x="${x0 + lenPx * 0.22}" y="${y0 + 2}" width="${lenPx * 0.48}" height="${widPx - 4}" rx="1.5" fill="#fed7aa"/>`;
+    // Headlights on right (front)
+    s += `<rect x="${lenPx/2 - 2}" y="${y0 + 1.5}" width="2" height="3" fill="#f97316"/>`;
+    s += `<rect x="${lenPx/2 - 2}" y="${y0 + widPx - 4.5}" width="2" height="3" fill="#f97316"/>`;
+  }
+  s += `</g>`;
+  return s;
+}
+
+function renderGround(svgId, sc) {
+  const W = 700, H = 188, yCenter = 96;
+  const cur = sampleAt(sc, state.t);
+  const hz = state.horizon;
+  const end = sampleAt(sc, state.t + hz);
+  // Fit ego(t) .. max(ego(t+hz), obj(t+hz)) cleanly with margins
+  const rawMin = Math.min(cur.egoX - 18, cur.objWorldX - 16);
+  const rawMax = Math.max(end.egoX + 26, end.objWorldX + 26);
+  const span = Math.max(115, rawMax - rawMin);
+  const xMin = rawMin;
+  const xMax = rawMin + span;
+  const pxPerM = W / span;
+  const toX = x => (x - xMin) * pxPerM;
+  const toY = y => yCenter - y * pxPerM * 2.4; // slightly expand lateral scale for readability
+  const latPxPerM = pxPerM * 2.4;
+
+  let out = drawRoad(W, H, xMin, xMax, yCenter, latPxPerM, 0);
+
+  // Sample trajectories t -> t + hz
+  const steps = 40;
+  let egoPts = [], objPts = [];
+  for (let i = 0; i <= steps; i++) {
+    const s = sampleAt(sc, state.t + (hz * i) / steps);
+    egoPts.push(`${toX(s.egoX).toFixed(1)},${toY(0).toFixed(1)}`);
+    objPts.push(`${toX(s.objWorldX).toFixed(1)},${toY(s.objY).toFixed(1)}`);
+  }
+
+  // Forward paths (both clearly extending RIGHT!)
+  out += `<polyline points="${egoPts.join(' ')}" fill="none" stroke="#60a5fa" stroke-width="3.2" stroke-linecap="round" opacity="0.85"/>`;
+  out += `<polyline points="${objPts.join(' ')}" fill="none" stroke="#fbbf24" stroke-width="3.4" stroke-linecap="round" opacity="0.92"/>`;
+
+  // Ghost vehicles at +3s, +6s, (+9s)
+  const marks = hz >= 9 ? [3, 6, 9] : [2, 4, 6];
+  const carL = Math.max(16, 4.5 * pxPerM);
+  const carW = Math.max(8.5, 1.9 * latPxPerM);
+  const truckL = Math.max(28, 16.5 * pxPerM);
+  const truckW = Math.max(11, 2.55 * latPxPerM);
+
+  for (const dt of marks) {
+    const s = sampleAt(sc, state.t + dt);
+    const ex = toX(s.egoX), ey = toY(0);
+    const ox = toX(s.objWorldX), oy = toY(s.objY);
+    const isLast = dt === marks[marks.length - 1];
+    out += `<g class="ghost-hit" onclick="jumpTo(${(state.t + dt).toFixed(2)})">`;
+    out += drawTruck(ex, ey, truckL, truckW, isLast ? 0.92 : 0.58, true);
+    out += `<text x="${ex}" y="${ey + truckW / 2 + 12}" text-anchor="middle" fill="#bfdbfe" font-size="9.5" font-weight="600">+${dt}s</text>`;
+    out += drawCar(ox, oy, s.heading, carL, carW, isLast ? 0.95 : 0.65, true);
+    out += `<text x="${ox}" y="${oy - carW / 2 - 5}" text-anchor="middle" fill="#fde68a" font-size="9.5" font-weight="600">+${dt}s</text>`;
+    out += `</g>`;
+
+    // At final horizon mark, draw synchronized gap bracket between ego(+hz) and obj(+hz)!
+    if (isLast) {
+      const gap = s.objWorldX - s.egoX;
+      const bracketY = toY(-3.45);
+      out += `<line x1="${ex}" y1="${ey + truckW/2 + 14}" x2="${ex}" y2="${bracketY + 4}" stroke="#34d399" stroke-width="1" stroke-dasharray="3 2" opacity="0.85"/>`;
+      out += `<line x1="${ox}" y1="${oy + carW/2 + 3}" x2="${ox}" y2="${bracketY + 4}" stroke="#34d399" stroke-width="1" stroke-dasharray="3 2" opacity="0.85"/>`;
+      out += `<line x1="${ex}" y1="${bracketY}" x2="${ox}" y2="${bracketY}" stroke="#34d399" stroke-width="1.8"/>`;
+      const midX = (ex + ox) / 2;
+      const label = `+${dt}s 纵距 ${gap.toFixed(1)} m`;
+      out += `<rect x="${midX - 48}" y="${bracketY - 8.5}" width="96" height="17" rx="4" fill="#064e3b" stroke="#34d399" stroke-width="1"/>`;
+      out += `<text x="${midX}" y="${bracketY + 3}" text-anchor="middle" fill="#a7f3d0" font-size="9.5" font-weight="700">${label}</text>`;
+    }
+  }
+
+  // Current solid vehicles
+  const curEX = toX(cur.egoX), curEY = toY(0);
+  const curOX = toX(cur.objWorldX), curOY = toY(cur.objY);
+  out += drawTruck(curEX, curEY, truckL, truckW, 1, false);
+  out += drawCar(curOX, curOY, cur.heading, carL, carW, 1, false);
+
+  // Vehicle labels
+  out += `<rect x="${curEX - 36}" y="${curEY - truckW/2 - 19}" width="72" height="15" rx="3" fill="#1e3a8a" opacity="0.9"/>`;
+  out += `<text x="${curEX}" y="${curEY - truckW/2 - 8.5}" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="700">自车 ${(cur.egoV*3.6).toFixed(0)} km/h</text>`;
+
+  out += `<rect x="${curOX - 34}" y="${curOY - carW/2 - 19}" width="68" height="15" rx="3" fill="#9a3412" opacity="0.92"/>`;
+  out += `<text x="${curOX}" y="${curOY - carW/2 - 8.5}" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="700">#1 ${(cur.objV*3.6).toFixed(0)} km/h</text>`;
+
+  // Top-left mode tag
+  out += `<rect x="8" y="7" width="166" height="20" rx="5" fill="#0f172a" fill-opacity="0.72"/>`;
+  out += `<text x="16" y="20.5" fill="#e2e8f0" font-size="10" font-weight="600">地面前进视角 · 两车均向右行驶</text>`;
+
+  document.getElementById(svgId).innerHTML = out;
+}
+
+function renderEgoRelative(svgId, sc, enhanced) {
+  const W = 700, H = 188, yCenter = 96;
+  const cur = sampleAt(sc, state.t);
+  const hz = state.horizon;
+  const xMin = -30, xMax = 70;
+  const pxPerM = W / (xMax - xMin);
+  const toX = x => (x - xMin) * pxPerM;
+  const toY = y => yCenter - y * pxPerM * 1.45;
+  const latPxPerM = pxPerM * 1.45;
+
+  let out = drawRoad(W, H, xMin, xMax, yCenter, latPxPerM, cur.egoX);
+
+  const carL = Math.max(20, 4.5 * pxPerM);
+  const carW = Math.max(10, 1.9 * latPxPerM);
+  const truckL = Math.max(46, 16.5 * pxPerM * 0.55);
+  const truckW = Math.max(13, 2.55 * latPxPerM);
+
+  const steps = 40;
+  let relPts = [];
+  for (let i = 0; i <= steps; i++) {
+    const s = sampleAt(sc, state.t + (hz * i) / steps);
+    relPts.push(`${toX(s.objRelX).toFixed(1)},${toY(s.objY).toFixed(1)}`);
+  }
+
+  const relKph = Math.round((cur.objV - cur.egoV) * 3.6);
+  const closing = relKph < 0;
+
+  if (enhanced) {
+    // Ego forward motion chevrons so human eye sees ego is moving fast to the right!
+    const exFront = toX(0) + truckL / 2 + 5;
+    const ey = toY(0);
+    for (let k = 0; k < 3; k++) {
+      const cx = exFront + k * 9;
+      out += `<path d="M${cx} ${ey - 5} L${cx + 5} ${ey} L${cx} ${ey + 5}" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round" opacity="${(0.85 - k * 0.22).toFixed(2)}"/>`;
+    }
+    // Dashed subtle relative approach curve instead of thick solid "driving path"
+    out += `<polyline points="${relPts.join(' ')}" fill="none" stroke="${closing ? '#fbbf24' : '#34d399'}" stroke-width="2" stroke-dasharray="5 4" opacity="0.9"/>`;
+
+    // Relative speed callout pill placed cleanly in top verge with a dashed leader
+    const midS = sampleAt(sc, state.t + hz * 0.55);
+    const mx = Math.max(255, Math.min(W - 90, toX(midS.objRelX)));
+    const my = 17;
+    const pillText = closing ? `相对 ${relKph} km/h（自车追近）` : `相对 +${relKph} km/h（目标更快）`;
+    const pillW = 148;
+    out += `<line x1="${toX(midS.objRelX).toFixed(1)}" y1="${toY(midS.objY) - 8}" x2="${mx}" y2="${my + 9}" stroke="${closing ? '#fbbf24' : '#34d399'}" stroke-width="1" stroke-dasharray="3 2" opacity="0.8"/>`;
+    out += `<rect x="${mx - pillW/2}" y="${my - 9}" width="${pillW}" height="18" rx="9" fill="${closing ? '#78350f' : '#064e3b'}" stroke="${closing ? '#fbbf24' : '#34d399'}" stroke-width="1"/>`;
+    out += `<text x="${mx}" y="${my + 3}" text-anchor="middle" fill="#fffbeb" font-size="9.5" font-weight="700">${pillText}</text>`;
+  } else {
+    // Current 18297 style: thick solid orange line going backwards out the rear
+    out += `<polyline points="${relPts.join(' ')}" fill="none" stroke="#ffca73" stroke-width="4.5" stroke-linecap="round" opacity="0.85"/>`;
+  }
+
+  // Ghosts
+  const marks = hz >= 9 ? [3, 6, 9] : [2, 4, 6];
+  for (const dt of marks) {
+    const s = sampleAt(sc, state.t + dt);
+    const ox = toX(s.objRelX), oy = toY(s.objY);
+    out += `<g class="ghost-hit" onclick="jumpTo(${(state.t + dt).toFixed(2)})">`;
+    out += drawCar(ox, oy, s.heading, carL, carW, 0.78, true);
+    const txt = enhanced ? `+${dt}s · ${s.objRelX.toFixed(0)}m` : `+${dt} s`;
+    out += `<text x="${ox}" y="${oy + carW/2 + 12}" text-anchor="middle" fill="#fde68a" font-size="9.5" font-weight="600">${txt}</text>`;
+    out += `</g>`;
+  }
+
+  // Ego fixed at x=0
+  const ex = toX(0), ey = toY(0);
+  out += drawTruck(ex, ey, truckL, truckW, 1, false);
+  out += `<rect x="${ex - 36}" y="${ey - truckW/2 - 19}" width="72" height="15" rx="3" fill="#1e3a8a" opacity="0.9"/>`;
+  out += `<text x="${ex}" y="${ey - truckW/2 - 8.5}" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="700">自车 ${(cur.egoV*3.6).toFixed(0)} km/h</text>`;
+
+  // Target #1
+  const ox = toX(cur.objRelX), oy = toY(cur.objY);
+  out += drawCar(ox, oy, cur.heading, carL, carW, 1, false);
+  out += `<rect x="${ox - 34}" y="${oy - carW/2 - 19}" width="68" height="15" rx="3" fill="#9a3412" opacity="0.92"/>`;
+  out += `<text x="${ox}" y="${oy - carW/2 - 8.5}" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="700">#1 ${(cur.objV*3.6).toFixed(0)} km/h</text>`;
+
+  out += `<rect x="8" y="7" width="${enhanced ? 186 : 140}" height="20" rx="5" fill="#0f172a" fill-opacity="0.72"/>`;
+  out += `<text x="16" y="20.5" fill="#e2e8f0" font-size="10" font-weight="600">${enhanced ? '自车相对视角（优化）· 自车锁定 0m' : '现行自车相对视角 · 0m'}</text>`;
+
+  document.getElementById(svgId).innerHTML = out;
+}
+
+function renderAll() {
+  const sc = SCENARIOS[state.scenario];
+  const cur = sampleAt(sc, state.t);
+  const end = sampleAt(sc, state.t + state.horizon);
+  document.getElementById('time-slider').value = state.t.toFixed(1);
+  document.getElementById('time-readout').textContent = `t = ${state.t.toFixed(1)} s`;
+
+  const metricsHtml =
+    `<span>当前纵距：<b>${cur.objRelX.toFixed(1)} m</b></span>` +
+    `<span>当前横向：<b>${cur.objY.toFixed(2)} m</b></span>` +
+    `<span>相对速度：<b>${((cur.objV - cur.egoV) * 3.6).toFixed(0)} km/h</b></span>` +
+    `<span>+${state.horizon}s 预计纵距：<b>${end.objRelX.toFixed(1)} m</b>（y = ${end.objY.toFixed(1)} m）</span>`;
+
+  if (state.tab === 'all') {
+    renderGround('svg-a', sc);
+    renderEgoRelative('svg-b', sc, true);
+    renderEgoRelative('svg-old', sc, false);
+    document.getElementById('a-metrics').innerHTML = metricsHtml;
+    document.getElementById('b-metrics').innerHTML = metricsHtml;
+  } else {
+    if (state.cMode === 'ground') {
+      renderGround('svg-c', sc);
+      document.getElementById('c-desc').textContent = '当前为【地面前进视角】：两车均顺车头方向往前跑，最符合人眼直觉；末端同步纵距标尺直接标出切入后间距。';
+    } else {
+      renderEgoRelative('svg-c', sc, true);
+      document.getElementById('c-desc').textContent = '当前为【自车相对视角（优化版）】：自车锁定 0 m 便于精调相对坐标，通过虚线 + 相对速度胶囊消除倒车错觉。';
+    }
+    document.getElementById('c-metrics').innerHTML = metricsHtml;
+  }
+}
+
+function setViewTab(tab) {
+  state.tab = tab;
+  document.getElementById('tab-all').classList.toggle('active', tab === 'all');
+  document.getElementById('tab-c').classList.toggle('active', tab === 'c');
+  document.getElementById('panel-c').classList.toggle('hidden', tab !== 'c');
+  document.getElementById('panel-a').classList.toggle('hidden', tab !== 'all');
+  document.getElementById('panel-b').classList.toggle('hidden', tab !== 'all');
+  document.getElementById('panel-old').classList.toggle('hidden', tab !== 'all');
+  renderAll();
+}
+
+function setCMode(mode) {
+  state.cMode = mode;
+  document.getElementById('c-ground').classList.toggle('active', mode === 'ground');
+  document.getElementById('c-ego').classList.toggle('active', mode === 'ego');
+  renderAll();
+}
+
+function setScenario(key) {
+  state.scenario = key;
+  state.t = 0;
+  document.getElementById('sc-slow').classList.toggle('active', key === 'slow');
+  document.getElementById('sc-fast').classList.toggle('active', key === 'fast');
+  renderAll();
+}
+
+function setHorizon(hz) {
+  state.horizon = hz;
+  document.getElementById('hz-6').classList.toggle('active', hz === 6);
+  document.getElementById('hz-9').classList.toggle('active', hz === 9);
+  renderAll();
+}
+
+function onSlide(val) {
+  state.t = Number(val);
+  renderAll();
+}
+
+function jumpTo(t) {
+  state.t = Math.max(0, Math.min(12, Number(t)));
+  renderAll();
+}
+
+function resetTime() {
+  state.playing = false;
+  document.getElementById('btn-play').textContent = '▶ 播放';
+  state.t = 0;
+  renderAll();
+}
+
+function tick(ts) {
+  if (!state.playing) return;
+  if (!state.lastTs) state.lastTs = ts;
+  const dt = (ts - state.lastTs) / 1000;
+  state.lastTs = ts;
+  state.t += dt;
+  if (state.t > 12) state.t = 0;
+  renderAll();
+  state.raf = requestAnimationFrame(tick);
+}
+
+function togglePlay() {
+  state.playing = !state.playing;
+  document.getElementById('btn-play').textContent = state.playing ? '⏸ 暂停' : '▶ 播放';
+  if (state.playing) {
+    state.lastTs = 0;
+    state.raf = requestAnimationFrame(tick);
+  } else if (state.raf) {
+    cancelAnimationFrame(state.raf);
+  }
+}
+
+renderAll();
+</script>
+</body>
+</html>

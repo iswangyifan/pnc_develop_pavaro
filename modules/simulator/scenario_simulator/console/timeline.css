@@ -189,3 +189,7 @@
 .event-action-glyph {flex:none;color:#70839b;}
 .logic-event[aria-pressed=true] .event-action-glyph {color:#3c6dbc;}
 .logic-action-summary>span {min-width:0;overflow-wrap:anywhere;}
+
+/* TASK-05 柔和橙红悬停光标，与蓝色正式播放头区分。 */
+.clip-hover-line {position:absolute;top:0;bottom:0;width:0;border-left:1px dashed #e87855;z-index:4;pointer-events:none}
+.clip-hover-cap {position:absolute;top:1px;z-index:5;transform:translateX(-50%);padding:1px 4px;border-radius:3px;background:#fff1ec;color:#b94f32;border:1px solid #f1b6a4;font:600 9px/12px ui-monospace,monospace;white-space:nowrap;pointer-events:none;font-variant-numeric:tabular-nums}

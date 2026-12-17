@@ -1,0 +1,935 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>未来轨迹 4 种可视化方案高保真预览（#913 plntc_09_011_02_event_cut）</title>
+<style>
+  :root {
+    --fg: var(--foreground, #172033);
+    --muted-fg: var(--muted-foreground, #52637a);
+    --panel: var(--card, #ffffff);
+    --panel-sub: var(--secondary, #f4f7fb);
+    --line: var(--border, #d8e1ec);
+    --brand: var(--primary, #2563eb);
+    --brand-fg: var(--primary-foreground, #ffffff);
+    --rad: var(--radius, 10px);
+    --font: var(--font-sans, Inter, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    color: var(--fg);
+    font: 12.5px/1.45 var(--font);
+    font-variant-numeric: tabular-nums;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .top-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    padding: 8px 12px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+    font-size: 12px;
+  }
+  .top-strip b { font-weight: 700; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--panel-sub);
+    border: 1px solid var(--line);
+    color: var(--muted-fg);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .chip.blue { background: rgba(37,99,235,.12); border-color: rgba(37,99,235,.32); color: #2563eb; }
+  .chip.orange { background: rgba(234,88,12,.12); border-color: rgba(234,88,12,.32); color: #c2410c; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+  }
+  .card-title {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .num-badge {
+    width: 20px; height: 20px;
+    border-radius: 6px;
+    background: var(--brand);
+    color: var(--brand-fg);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    flex: none;
+  }
+  .sub {
+    margin: 0;
+    color: var(--muted-fg);
+    font-size: 11.5px;
+  }
+  /* Mode 1: 2x2 Storyboard Grid */
+  .sb-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .sb-frame {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--panel-sub);
+    cursor: pointer;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .sb-frame:hover { border-color: var(--brand); }
+  .sb-frame.active {
+    border-color: var(--brand);
+    box-shadow: 0 0 0 2px rgba(37,99,235,.18);
+  }
+  .sb-frame-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 8px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    font-size: 11px;
+  }
+  .sb-frame-bar strong { font-size: 11.5px; }
+  .sb-frame-bar span {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--muted-fg);
+  }
+  .sb-frame svg { display: block; width: 100%; height: 108px; }
+  .sb-frame-foot {
+    padding: 4px 8px;
+    font-size: 10.5px;
+    color: var(--muted-fg);
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+  }
+  .sb-frame-foot b { color: var(--fg); }
+
+  /* Mode 2: Animated Flow Ribbon */
+  .svg-stage {
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    background: #2f3944;
+  }
+  .svg-stage svg { display: block; width: 100%; user-select: none; }
+  @keyframes flowRight {
+    from { stroke-dashoffset: 32; }
+    to { stroke-dashoffset: 0; }
+  }
+  .flow-anim {
+    animation: flowRight 0.9s linear infinite;
+  }
+  .flow-paused {
+    animation-play-state: paused;
+  }
+  @keyframes blinker {
+    0%, 49% { opacity: 1; }
+    50%, 100% { opacity: 0.15; }
+  }
+  .turn-blink {
+    animation: blinker 0.7s ease-in-out infinite;
+  }
+
+  /* Controls */
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    background: var(--panel-sub);
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    gap: 2px;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--muted-fg);
+    padding: 3px 8px;
+    border-radius: 5px;
+    font: 600 11px/1.2 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg button.active { background: var(--brand); color: var(--brand-fg); }
+
+  /* Mode 3: Interactive Hover Timeline */
+  .tl-box {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel-sub);
+    padding: 8px 10px;
+    position: relative;
+    cursor: ew-resize;
+    user-select: none;
+  }
+  .tl-ruler {
+    display: flex;
+    justify-content: space-between;
+    font: 600 10px/1 var(--mono);
+    color: var(--muted-fg);
+    margin-bottom: 5px;
+    padding-left: 62px;
+  }
+  .tl-row {
+    display: grid;
+    grid-template-columns: 58px 1fr;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .tl-row:last-of-type { margin-bottom: 0; }
+  .tl-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--muted-fg);
+    white-space: nowrap;
+  }
+  .tl-track {
+    position: relative;
+    height: 20px;
+    border-radius: 4px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .tl-seg {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    padding: 0 5px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .tl-cursor {
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    width: 2px;
+    background: #ef4444;
+    pointer-events: none;
+    z-index: 5;
+  }
+  .tl-cursor-tag {
+    position: absolute;
+    top: -3px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #ef4444;
+    color: #fff;
+    font: 700 9.5px/1.2 var(--mono);
+    padding: 1px 5px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .quick-jumps {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .q-btns { display: flex; flex-wrap: wrap; gap: 4px; }
+  .q-btn {
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    padding: 2px 7px;
+    border-radius: 5px;
+    font: 600 10.5px/1.3 var(--font);
+    cursor: pointer;
+  }
+  .q-btn:hover, .q-btn.active {
+    border-color: var(--brand);
+    background: rgba(37,99,235,.1);
+    color: var(--brand);
+  }
+  .readout-inline {
+    font-size: 11px;
+    color: var(--muted-fg);
+  }
+  .readout-inline b { color: var(--fg); }
+
+  /* Mode 4: Spatio-Temporal Charts */
+  .st-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .st-card {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--panel-sub);
+    padding: 7px 9px;
+  }
+  .st-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 4px;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .st-card-head span { font-weight: 500; color: var(--muted-fg); font-size: 10.5px; }
+  .st-card svg { display: block; width: 100%; height: 145px; cursor: crosshair; }
+
+  @media (max-width: 560px) {
+    .sb-grid, .st-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="stack">
+  <!-- 公共基准工况条 -->
+  <div class="top-strip">
+    <div><b>基准场景：#913 plntc_09_011_02_event_cut</b>（真实参数驱动 · 4 种视图同步联动）</div>
+    <div class="chips">
+      <span class="chip blue">自车 60 km/h · 带挂</span>
+      <span class="chip orange">#1 50 km/h → 5.0s 切入 → 8.4s 加速至 60</span>
+      <span class="chip">领航 100m · 60 km/h</span>
+    </div>
+  </div>
+
+  <!-- ================= 方式 1：关键瞬间分镜条 ================= -->
+  <section class="card">
+    <div class="card-head">
+      <div class="card-title"><span class="num-badge">1</span><span>关键瞬间分镜条（4 格高清快照 · 不压缩比例）</span></div>
+      <span class="chip blue">点击任一帧可联动下方时间光标</span>
+    </div>
+    <p class="sub">把整段过程自动拆成 4 个关键事件瞬间，每格保持正常车身比例与道路标尺，直接看懂“何时开始切、何时压线、切完离自车多近”。</p>
+    <div id="sb-grid" class="sb-grid"></div>
+  </section>
+
+  <!-- ================= 方式 2：动态流光轨迹带 + 节点旗标 ================= -->
+  <section class="card">
+    <div class="card-head">
+      <div class="card-title"><span class="num-badge">2</span><span>动态流光轨迹带 + 事件节点旗标（地面前进视角）</span></div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <div class="seg">
+          <button id="m2-anim-on" class="active" onclick="setFlowAnim(true)">流光开</button>
+          <button id="m2-anim-off" onclick="setFlowAnim(false)">静止</button>
+        </div>
+      </div>
+    </div>
+    <p class="sub">两车沿真实行驶方向投射半透明车宽扫描走廊 + 动态前进流光箭头，轨迹上直接插旗标明关键转折点与对应两车纵距。</p>
+    <div class="svg-stage">
+      <svg id="svg-mode2" viewBox="0 0 700 182" style="height:182px;"></svg>
+    </div>
+  </section>
+
+  <!-- ================= 方式 3：悬停时间同步光标 ================= -->
+  <section class="card">
+    <div class="card-head">
+      <div class="card-title"><span class="num-badge">3</span><span>悬停时间同步光标（鼠标滑过时间轴，两车未来位置同步高亮连线）</span></div>
+      <span id="m3-phase" class="chip orange">t = 6.7 s · 压线切入中</span>
+    </div>
+    <p class="sub">不用点播放，鼠标在下方时间轴左右滑动即可瞬间锁定任意时刻 `t*`：画布上自车与 `#1` 在该时刻的残影同时点亮，并拉出实时纵距标尺。</p>
+    <div class="svg-stage">
+      <svg id="svg-mode3" viewBox="0 0 700 166" style="height:166px;"></svg>
+    </div>
+    <div id="tl-box" class="tl-box" onmousemove="onTimelineHover(event)" onclick="onTimelineHover(event)">
+      <div class="tl-ruler">
+        <span>0s</span><span>2s</span><span>4s</span><span>6s</span><span>8s</span><span>10s</span><span>12s</span>
+      </div>
+      <div class="tl-row">
+        <div class="tl-label">自车参考</div>
+        <div class="tl-track">
+          <div class="tl-seg" style="left:0%;width:100%;background:rgba(37,99,235,.16);color:#1d4ed8;border:1px solid rgba(37,99,235,.32);">匀速巡航 60 km/h (16.67 m/s)</div>
+        </div>
+      </div>
+      <div class="tl-row">
+        <div class="tl-label">目标 #1</div>
+        <div class="tl-track">
+          <div class="tl-seg" style="left:0%;width:41.67%;background:#fef3c7;color:#92400e;border:1px solid #f59e0b;">稳态巡航 50 km/h · 5.0s</div>
+          <div class="tl-seg" style="left:41.67%;width:28.33%;background:#ffedd5;color:#9a3412;border:1px solid #ea580c;">切入自车道 3.4s</div>
+          <div class="tl-seg" style="left:70%;width:30%;background:#dcfce7;color:#166534;border:1px solid #16a34a;">加速至 60 km/h</div>
+        </div>
+      </div>
+      <div id="tl-cursor" class="tl-cursor" style="left:55%;">
+        <div id="tl-cursor-tag" class="tl-cursor-tag">6.7s</div>
+      </div>
+    </div>
+    <div class="quick-jumps">
+      <div class="q-btns" id="m3-jumps"></div>
+      <div id="m3-readout" class="readout-inline"></div>
+    </div>
+  </section>
+
+  <!-- ================= 方式 4：规控时空双图（纵距-时间 + 横向-时间） ================= -->
+  <section class="card">
+    <div class="card-head">
+      <div class="card-title"><span class="num-badge">4</span><span>规控时空双图（纵距变化曲线 + 横向切入车道曲线）</span></div>
+      <span class="chip">鼠标划过曲线与上方方式 3 双向联动</span>
+    </div>
+    <p class="sub">规控工程师最常用的定量视角：左图看两车纵距是否逼近安全阈值，右图看目标车哪一秒跨过车道线进入自车道，橙色底纹标出 5.0–8.4 s 切入窗口。</p>
+    <div class="st-grid">
+      <div class="st-card">
+        <div class="st-card-head"><b>纵向间距 Δx(t)</b><span>m · 相对自车</span></div>
+        <svg id="svg-st-gap" viewBox="0 0 330 145" onmousemove="onChartHover(event, 'gap')"></svg>
+      </div>
+      <div class="st-card">
+        <div class="st-card-head"><b>横向位置 y(t)</b><span>m · 车道线 y=1.88m</span></div>
+        <svg id="svg-st-lat" viewBox="0 0 330 145" onmousemove="onChartHover(event, 'lat')"></svg>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+// 真实 #913 参数：与 saved/913.json 严格一致
+const SC = {
+  egoV: 16.667,      // 60 km/h
+  initX: 45.0,       // m
+  initY: 3.4,        // m (左邻道)
+  v1: 13.889,        // 50 km/h
+  cutStart: 5.0,
+  cutDur: 3.4,       // 5.0 -> 8.4s
+  accel: 1.0,        // +1 m/s^2
+  vTarget: 16.667,   // 60 km/h
+  laneW: 3.75,
+  maxT: 12.0,
+};
+
+let activeT = 6.7; // 默认停在最直观的“压线切入中”时刻
+let flowAnim = true;
+
+function smoothstep(u) {
+  const c = Math.max(0, Math.min(1, u));
+  return c * c * (3 - 2 * c);
+}
+
+function sample(t) {
+  const egoX = SC.egoV * t;
+  const cutEnd = SC.cutStart + SC.cutDur; // 8.4
+  let objX, objV;
+  if (t <= cutEnd) {
+    objX = SC.initX + SC.v1 * t;
+    objV = SC.v1;
+  } else {
+    const dt = t - cutEnd;
+    const tAcc = (SC.vTarget - SC.v1) / SC.accel; // 2.778s -> 11.178s
+    const xEnd = SC.initX + SC.v1 * cutEnd;
+    if (dt <= tAcc) {
+      objX = xEnd + SC.v1 * dt + 0.5 * SC.accel * dt * dt;
+      objV = SC.v1 + SC.accel * dt;
+    } else {
+      const xReach = xEnd + SC.v1 * tAcc + 0.5 * SC.accel * tAcc * tAcc;
+      objX = xReach + SC.vTarget * (dt - tAcc);
+      objV = SC.vTarget;
+    }
+  }
+  let objY = SC.initY, vy = 0, phase = '稳态巡航（左邻道）', blinking = false;
+  if (t >= SC.cutStart && t < cutEnd) {
+    const u = (t - SC.cutStart) / SC.cutDur;
+    objY = SC.initY * (1 - smoothstep(u));
+    vy = SC.initY * (-6 * u * (1 - u)) / SC.cutDur;
+    blinking = true;
+    phase = objY > 1.88 ? '向右切入（左邻道侧）' : (objY > 0.6 ? '压线切入中' : '即将回正自车道');
+  } else if (t >= cutEnd) {
+    objY = 0;
+    phase = t < 11.18 ? '切入完成 · 加速至 60 km/h' : '同速稳定跟行（自车道）';
+  }
+  const heading = Math.atan2(vy, Math.max(1, objV));
+  return {
+    t, egoX, egoV: SC.egoV,
+    objX, relX: objX - egoX, objY, objV, heading, phase, blinking,
+  };
+}
+
+// 逼真半挂卡车 SVG（带挂车 + 牵引车头 + 挡风玻璃 + 车灯）
+function svgTruck(cx, cy, L, W, opts = {}) {
+  const { ghost = false, opacity = 1, label = '' } = opts;
+  const trailerL = L * 0.64;
+  const cabL = L * 0.33;
+  const x0 = cx - L / 2, y0 = cy - W / 2;
+  let s = `<g opacity="${opacity}">`;
+  if (ghost) {
+    s += `<rect x="${x0}" y="${y0}" width="${L}" height="${W}" rx="3" fill="#3b82f6" fill-opacity="0.22" stroke="#60a5fa" stroke-width="1.5" stroke-dasharray="4 2"/>`;
+    s += `<path d="M${cx + L/2 - 5} ${cy - W/2 + 2.5} L${cx + L/2 - 1} ${cy} L${cx + L/2 - 5} ${cy + W/2 - 2.5}" fill="none" stroke="#93c5fd" stroke-width="1.4"/>`;
+  } else {
+    // Drop shadow
+    s += `<rect x="${x0 + 1}" y="${y0 + 1.5}" width="${L}" height="${W}" rx="3" fill="#0f172a" opacity="0.35"/>`;
+    // Trailer
+    s += `<rect x="${x0}" y="${y0}" width="${trailerL}" height="${W}" rx="2" fill="#e0ecff" stroke="#2563eb" stroke-width="1.2"/>`;
+    s += `<line x1="${x0 + 3}" y1="${cy - W*0.26}" x2="${x0 + trailerL - 3}" y2="${cy - W*0.26}" stroke="#93c5fd" stroke-width="0.9"/>`;
+    s += `<line x1="${x0 + 3}" y1="${cy + W*0.26}" x2="${x0 + trailerL - 3}" y2="${cy + W*0.26}" stroke="#93c5fd" stroke-width="0.9"/>`;
+    // Taillights
+    s += `<rect x="${x0}" y="${y0 + 1.2}" width="1.8" height="2.6" fill="#ef4444"/>`;
+    s += `<rect x="${x0}" y="${y0 + W - 3.8}" width="1.8" height="2.6" fill="#ef4444"/>`;
+    // Hitch
+    s += `<rect x="${x0 + trailerL}" y="${cy - 1.5}" width="${L * 0.04}" height="3" fill="#1e293b"/>`;
+    // Tractor cab
+    const cabX = x0 + trailerL + L * 0.03;
+    s += `<rect x="${cabX}" y="${y0}" width="${cabL}" height="${W}" rx="2.5" fill="#2563eb" stroke="#1d4ed8" stroke-width="1.2"/>`;
+    s += `<rect x="${cabX + cabL*0.48}" y="${y0 + 1.8}" width="${cabL*0.34}" height="${W - 3.6}" rx="1.2" fill="#bfdbfe"/>`;
+    // Headlights
+    s += `<rect x="${cabX + cabL - 1.6}" y="${y0 + 1.3}" width="1.6" height="2.6" fill="#fef08a"/>`;
+    s += `<rect x="${cabX + cabL - 1.6}" y="${y0 + W - 3.9}" width="1.6" height="2.6" fill="#fef08a"/>`;
+  }
+  if (label) {
+    const bw = label.length * 6.2 + 12;
+    s += `<rect x="${cx - bw/2}" y="${y0 - 16}" width="${bw}" height="13.5" rx="3" fill="#1e3a8a" fill-opacity="0.92"/>`;
+    s += `<text x="${cx}" y="${y0 - 6.5}" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">${label}</text>`;
+  }
+  s += `</g>`;
+  return s;
+}
+
+// 逼真小汽车 SVG（带前挡风玻璃、车灯、右切入时亮转向灯）
+function svgCar(cx, cy, headingRad, L, W, opts = {}) {
+  const { ghost = false, opacity = 1, blinking = false, label = '', labelBelow = false } = opts;
+  const deg = (-headingRad * 180) / Math.PI;
+  const x0 = -L / 2, y0 = -W / 2;
+  let s = `<g opacity="${opacity}">`;
+  s += `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${deg.toFixed(1)})">`;
+  if (ghost) {
+    s += `<rect x="${x0}" y="${y0}" width="${L}" height="${W}" rx="3" fill="#f97316" fill-opacity="0.28" stroke="#fbbf24" stroke-width="1.6" stroke-dasharray="4 2"/>`;
+    s += `<path d="M${L/2 - 5} ${-W/2 + 2} L${L/2 - 1} 0 L${L/2 - 5} ${W/2 - 2}" fill="none" stroke="#fef08a" stroke-width="1.5"/>`;
+  } else {
+    s += `<rect x="${x0 + 1}" y="${y0 + 1.5}" width="${L}" height="${W}" rx="3" fill="#0f172a" opacity="0.38"/>`;
+    s += `<rect x="${x0}" y="${y0}" width="${L}" height="${W}" rx="3" fill="#fff7ed" stroke="#ea580c" stroke-width="1.4"/>`;
+    // Roof & windshield
+    s += `<rect x="${x0 + L*0.20}" y="${y0 + 1.8}" width="${L*0.48}" height="${W - 3.6}" rx="1.6" fill="#fed7aa"/>`;
+    s += `<rect x="${x0 + L*0.56}" y="${y0 + 2}" width="${L*0.18}" height="${W - 4}" rx="1" fill="#334155" opacity="0.72"/>`;
+    // Headlights & taillights
+    s += `<rect x="${L/2 - 1.8}" y="${y0 + 1.2}" width="1.8" height="2.4" fill="#fef08a"/>`;
+    s += `<rect x="${L/2 - 1.8}" y="${y0 + W - 3.6}" width="1.8" height="2.4" fill="#fef08a"/>`;
+    s += `<rect x="${x0}" y="${y0 + 1.2}" width="1.6" height="2.4" fill="#ef4444"/>`;
+    s += `<rect x="${x0}" y="${y0 + W - 3.6}" width="1.6" height="2.4" fill="#ef4444"/>`;
+    // Right turn blinker (bottom side of car since +y is left/up, -y is right/down)
+    if (blinking) {
+      s += `<circle class="turn-blink" cx="${L/2 - 1.5}" cy="${W/2 + 0.5}" r="2.7" fill="#f59e0b" stroke="#fef08a" stroke-width="0.9"/>`;
+      s += `<circle class="turn-blink" cx="${-L/2 + 1.5}" cy="${W/2 + 0.5}" r="2.2" fill="#f59e0b"/>`;
+    }
+  }
+  s += `</g>`;
+  if (label) {
+    const bw = label.length * 6.0 + 11;
+    const ly = labelBelow ? cy + W/2 + 4 : cy - W/2 - 16.5;
+    s += `<rect x="${cx - bw/2}" y="${ly}" width="${bw}" height="13.5" rx="3" fill="#9a3412" fill-opacity="0.92"/>`;
+    s += `<text x="${cx}" y="${ly + 9.8}" text-anchor="middle" fill="#fff" font-size="9" font-weight="700">${label}</text>`;
+  }
+  s += `</g>`;
+  return s;
+}
+
+function svgAsphalt(W, H, xMin, xMax, yCenter, latPxPerM, options = {}) {
+  const { tickStep = 20, showTicks = true, showArrows = true } = options;
+  const toX = x => ((x - xMin) / (xMax - xMin)) * W;
+  const toY = y => yCenter - y * latPxPerM;
+  const topY = toY(1.5 * SC.laneW);
+  const botY = toY(-1.5 * SC.laneW);
+  let s = `<rect x="0" y="0" width="${W}" height="${H}" fill="#d6dfdc"/>`;
+  s += `<rect x="0" y="${topY}" width="${W}" height="${botY - topY}" fill="#323d48"/>`;
+  // Subtle shoulder lines
+  s += `<line x1="0" y1="${topY + 2}" x2="${W}" y2="${topY + 2}" stroke="#e2e8f0" stroke-width="1.4"/>`;
+  s += `<line x1="0" y1="${botY - 2}" x2="${W}" y2="${botY - 2}" stroke="#e2e8f0" stroke-width="1.4"/>`;
+  // Lane dashed dividers
+  for (const ly of [0.5 * SC.laneW, -0.5 * SC.laneW]) {
+    const py = toY(ly);
+    s += `<line x1="0" y1="${py}" x2="${W}" y2="${py}" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="9 12" opacity="0.85"/>`;
+  }
+  const first = Math.ceil(xMin / tickStep) * tickStep;
+  for (let x = first; x <= xMax; x += tickStep) {
+    const px = toX(x);
+    if (showTicks) {
+      s += `<line x1="${px}" y1="${botY}" x2="${px}" y2="${botY + 4}" stroke="#64748b" stroke-width="1"/>`;
+      s += `<text x="${px}" y="${botY + 13.5}" text-anchor="middle" fill="#475569" font-size="9" font-family="ui-monospace,monospace">${Math.round(x)}m</text>`;
+    }
+    if (showArrows) {
+      for (const ly of [SC.laneW, 0, -SC.laneW]) {
+        const py = toY(ly);
+        s += `<path d="M${px - 4} ${py}h8m-2.5 -2l2.5 2-2.5 2" stroke="#94a3b8" stroke-width="0.9" fill="none" opacity="0.28"/>`;
+      }
+    }
+  }
+  return { s, toX, toY, topY, botY };
+}
+
+// ==================== 方式 1：关键瞬间 4 格分镜 ====================
+const STORYBOARD_FRAMES = [
+  { t: 0.0, tag: '帧 1 · 场景初态', note: '左邻道 50 km/h 稳态' },
+  { t: 5.0, tag: '帧 2 · 开始切入', note: '打右转向灯开始并线' },
+  { t: 6.7, tag: '帧 3 · 压线切入中', note: '跨左侧车道虚线' },
+  { t: 8.4, tag: '帧 4 · 切入完成', note: '进入自车道并开始加速' },
+];
+
+function renderMode1() {
+  const grid = document.getElementById('sb-grid');
+  grid.innerHTML = STORYBOARD_FRAMES.map((f, idx) => {
+    const st = sample(f.t);
+    const W = 336, H = 108, yCenter = 54;
+    const xMin = -18, xMax = 58;
+    const pxPerM = W / (xMax - xMin);
+    const latPx = 7.4;
+    const road = svgAsphalt(W, H, xMin, xMax, yCenter, latPx, { tickStep: 20, showTicks: false, showArrows: true });
+    let svg = road.s;
+
+    // 局部短前瞻箭头（只画未来 1.8 秒方向意向，完全顺车头、清晰不杂乱）
+    const pNow = st;
+    const pNext = sample(Math.min(SC.maxT, f.t + 1.8));
+    // Ego forward vector (blue arrow)
+    const ex = road.toX(0), ey = road.toY(0);
+    const ox = road.toX(pNow.relX), oy = road.toY(pNow.objY);
+    // Direction vector in world sense: ego goes right (+18px), obj goes forward+cut-in
+    svg += `<line x1="${ex + 22}" y1="${ey}" x2="${ex + 42}" y2="${ey}" stroke="#60a5fa" stroke-width="2.2" stroke-linecap="round"/>`;
+    svg += `<path d="M${ex + 38} ${ey - 3.5} L${ex + 44} ${ey} L${ex + 38} ${ey + 3.5}" fill="none" stroke="#60a5fa" stroke-width="2" stroke-linecap="round"/>`;
+
+    // Target #1 local forward path arrow (shows where #1 is heading next 1.8s in world direction!)
+    const dxVis = 26;
+    const dyVis = (pNext.objY - pNow.objY) * latPx;
+    const ctrlX = ox + dxVis * 0.55;
+    svg += `<path d="M${ox + 8} ${oy} Q${ctrlX} ${oy} ${ox + 8 + dxVis} ${oy - dyVis}" fill="none" stroke="#fbbf24" stroke-width="2.4" stroke-linecap="round" opacity="0.95"/>`;
+    svg += `<circle cx="${ox + 8 + dxVis}" cy="${oy - dyVis}" r="2.6" fill="#fbbf24"/>`;
+
+    // Distance bracket between ego front and #1
+    const gapY = road.toY(-1.95);
+    svg += `<line x1="${ex}" y1="${ey + 9}" x2="${ex}" y2="${gapY + 2}" stroke="#34d399" stroke-width="1" stroke-dasharray="2 2"/>`;
+    svg += `<line x1="${ox}" y1="${oy + 7}" x2="${ox}" y2="${gapY + 2}" stroke="#34d399" stroke-width="1" stroke-dasharray="2 2"/>`;
+    svg += `<line x1="${ex}" y1="${gapY}" x2="${ox}" y2="${gapY}" stroke="#34d399" stroke-width="1.6"/>`;
+    const midX = (ex + ox) / 2;
+    svg += `<rect x="${midX - 27}" y="${gapY - 7.5}" width="54" height="14" rx="3.5" fill="#064e3b" stroke="#34d399" stroke-width="0.9"/>`;
+    svg += `<text x="${midX}" y="${gapY + 2.5}" text-anchor="middle" fill="#a7f3d0" font-size="9" font-weight="700">${pNow.relX.toFixed(1)} m</text>`;
+
+    // Vehicles
+    svg += svgTruck(ex, ey, 44, 15, { label: '自车 60' });
+    svg += svgCar(ox, oy, pNow.heading, 22, 11.5, { blinking: pNow.blinking, label: `#1 ${(pNow.objV*3.6).toFixed(0)}` });
+
+    const isSelected = Math.abs(activeT - f.t) < 0.35;
+    return `
+      <div class="sb-frame ${isSelected ? 'active' : ''}" onclick="setActiveT(${f.t})">
+        <div class="sb-frame-bar"><strong>${f.tag}</strong><span>t = ${f.t.toFixed(1)} s</span></div>
+        <svg viewBox="0 0 ${W} ${H}">${svg}</svg>
+        <div class="sb-frame-foot"><span>${f.note}</span><span>纵距 <b>${st.relX.toFixed(1)}m</b> · y <b>${st.objY.toFixed(1)}m</b></span></div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ==================== 方式 2：动态流光轨迹带 + 节点旗标 ====================
+function renderMode2() {
+  const W = 700, H = 182, yCenter = 104;
+  const xMin = -18, xMax = 218;
+  const latPx = 9.2;
+  const road = svgAsphalt(W, H, xMin, xMax, yCenter, latPx, { tickStep: 40, showTicks: true, showArrows: false });
+  let s = road.s;
+
+  // Compute world trajectories 0 -> 11.5s
+  const steps = 60;
+  let egoPts = [], objPts = [];
+  for (let i = 0; i <= steps; i++) {
+    const st = sample((11.5 * i) / steps);
+    egoPts.push(`${road.toX(st.egoX).toFixed(1)},${road.toY(0).toFixed(1)}`);
+    objPts.push(`${road.toX(st.objX).toFixed(1)},${road.toY(st.objY).toFixed(1)}`);
+  }
+
+  // Swept translucent vehicle-width corridors (glowing ribbons!)
+  s += `<polyline points="${egoPts.join(' ')}" fill="none" stroke="#3b82f6" stroke-width="15" stroke-linecap="round" opacity="0.22"/>`;
+  s += `<polyline points="${objPts.join(' ')}" fill="none" stroke="#f97316" stroke-width="12" stroke-linecap="round" opacity="0.26"/>`;
+
+  // Crisp centerline + animated directional stream
+  const animCls = flowAnim ? 'flow-anim' : 'flow-anim flow-paused';
+  s += `<polyline points="${egoPts.join(' ')}" fill="none" stroke="#60a5fa" stroke-width="2.2" opacity="0.8"/>`;
+  s += `<polyline class="${animCls}" points="${egoPts.join(' ')}" fill="none" stroke="#dbeafe" stroke-width="2.6" stroke-dasharray="6 10" stroke-linecap="round"/>`;
+
+  s += `<polyline points="${objPts.join(' ')}" fill="none" stroke="#f59e0b" stroke-width="2.5" opacity="0.9"/>`;
+  s += `<polyline class="${animCls}" points="${objPts.join(' ')}" fill="none" stroke="#fef08a" stroke-width="2.8" stroke-dasharray="6 10" stroke-linecap="round"/>`;
+
+  // Event milestone pin flags right on the trajectory!
+  const flags = [
+    { t: 5.0, text: '5.0s 开始切入', sub: '距自车 31.1m', yOff: 22, color: '#f59e0b', bg: '#78350f' },
+    { t: 8.4, text: '8.4s 切入完成', sub: '距自车 21.7m', yOff: 44, color: '#fb923c', bg: '#7c2d12' },
+    { t: 11.2, text: '11.2s 加速同速', sub: '稳定 17.8m', yOff: 22, color: '#34d399', bg: '#064e3b' },
+  ];
+  for (const fl of flags) {
+    const st = sample(fl.t);
+    const ox = road.toX(st.objX), oy = road.toY(st.objY);
+    const ex = road.toX(st.egoX), ey = road.toY(0);
+    // Ghost cars at milestone
+    s += svgTruck(ex, ey, 28, 12, { ghost: true, opacity: 0.6 });
+    s += svgCar(ox, oy, st.heading, 15, 9, { ghost: true, opacity: 0.9 });
+    // Flag pole up into sky/verge
+    const fy = fl.yOff;
+    s += `<line x1="${ox}" y1="${oy - 5}" x2="${ox}" y2="${fy + 13}" stroke="${fl.color}" stroke-width="1.3" stroke-dasharray="2 2"/>`;
+    s += `<circle cx="${ox}" cy="${oy}" r="3.2" fill="${fl.color}" stroke="#fff" stroke-width="1"/>`;
+    const bw = 96;
+    const bx = Math.min(W - bw - 6, Math.max(6, ox - bw / 2));
+    s += `<rect x="${bx}" y="${fy - 10}" width="${bw}" height="24" rx="5" fill="${fl.bg}" stroke="${fl.color}" stroke-width="1"/>`;
+    s += `<text x="${bx + bw/2}" y="${fy}" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="700">${fl.text}</text>`;
+    s += `<text x="${bx + bw/2}" y="${fy + 10.5}" text-anchor="middle" fill="#fde68a" font-size="8.5">${fl.sub}</text>`;
+  }
+
+  // Starting vehicles at t=0
+  const s0 = sample(0);
+  s += svgTruck(road.toX(s0.egoX), road.toY(0), 34, 13.5, { label: '自车 60' });
+  s += svgCar(road.toX(s0.objX), road.toY(s0.objY), 0, 17, 10, { label: '#1 50' });
+
+  // Legend top-left
+  s += `<rect x="8" y="8" width="212" height="20" rx="5" fill="#0f172a" fill-opacity="0.78"/>`;
+  s += `<circle cx="19" cy="18" r="3.5" fill="#60a5fa"/><text x="27" y="21.5" fill="#e2e8f0" font-size="9.5">自车轨迹带</text>`;
+  s += `<circle cx="96" cy="18" r="3.5" fill="#fbbf24"/><text x="104" y="21.5" fill="#e2e8f0" font-size="9.5">#1 轨迹带（向右前进）</text>`;
+
+  document.getElementById('svg-mode2').innerHTML = s;
+}
+
+// ==================== 方式 3：悬停时间同步光标 ====================
+function renderMode3() {
+  const W = 700, H = 166, yCenter = 86;
+  const xMin = -18, xMax = 218;
+  const latPx = 9.0;
+  const road = svgAsphalt(W, H, xMin, xMax, yCenter, latPx, { tickStep: 40, showTicks: true, showArrows: true });
+  let s = road.s;
+
+  // Faint full paths
+  const steps = 50;
+  let egoPts = [], objPts = [];
+  for (let i = 0; i <= steps; i++) {
+    const st = sample((SC.maxT * i) / steps);
+    egoPts.push(`${road.toX(st.egoX).toFixed(1)},${road.toY(0).toFixed(1)}`);
+    objPts.push(`${road.toX(st.objX).toFixed(1)},${road.toY(st.objY).toFixed(1)}`);
+  }
+  s += `<polyline points="${egoPts.join(' ')}" fill="none" stroke="#60a5fa" stroke-width="2.2" opacity="0.45"/>`;
+  s += `<polyline points="${objPts.join(' ')}" fill="none" stroke="#fbbf24" stroke-width="2.4" opacity="0.5"/>`;
+
+  // Highlighted traversed path 0 -> activeT
+  let egoDone = [], objDone = [];
+  const dSteps = Math.max(2, Math.round(activeT * 5));
+  for (let i = 0; i <= dSteps; i++) {
+    const st = sample((activeT * i) / dSteps);
+    egoDone.push(`${road.toX(st.egoX).toFixed(1)},${road.toY(0).toFixed(1)}`);
+    objDone.push(`${road.toX(st.objX).toFixed(1)},${road.toY(st.objY).toFixed(1)}`);
+  }
+  s += `<polyline points="${egoDone.join(' ')}" fill="none" stroke="#3b82f6" stroke-width="4" stroke-linecap="round" opacity="0.9"/>`;
+  s += `<polyline points="${objDone.join(' ')}" fill="none" stroke="#f97316" stroke-width="4" stroke-linecap="round" opacity="0.95"/>`;
+
+  // Faint start outlines at t=0
+  const s0 = sample(0);
+  s += svgTruck(road.toX(s0.egoX), road.toY(0), 30, 12.5, { ghost: true, opacity: 0.38 });
+  s += svgCar(road.toX(s0.objX), road.toY(s0.objY), 0, 15, 9, { ghost: true, opacity: 0.38 });
+
+  // Synchronized glowing pair at activeT!
+  const st = sample(activeT);
+  const ex = road.toX(st.egoX), ey = road.toY(0);
+  const ox = road.toX(st.objX), oy = road.toY(st.objY);
+
+  // Sync gap connector right under them
+  const gy = road.toY(-2.35);
+  s += `<line x1="${ex}" y1="${ey + 8}" x2="${ex}" y2="${gy + 3}" stroke="#34d399" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+  s += `<line x1="${ox}" y1="${oy + 6}" x2="${ox}" y2="${gy + 3}" stroke="#34d399" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+  s += `<line x1="${ex}" y1="${gy}" x2="${ox}" y2="${gy}" stroke="#34d399" stroke-width="2"/>`;
+  const midX = (ex + ox) / 2;
+  const gText = `t=${activeT.toFixed(1)}s · 纵距 ${st.relX.toFixed(1)} m`;
+  const gw = gText.length * 6.0 + 14;
+  s += `<rect x="${midX - gw/2}" y="${gy - 8}" width="${gw}" height="16" rx="4" fill="#064e3b" stroke="#34d399" stroke-width="1"/>`;
+  s += `<text x="${midX}" y="${gy + 3}" text-anchor="middle" fill="#a7f3d0" font-size="9.5" font-weight="700">${gText}</text>`;
+
+  // Solid highlighted vehicles at activeT
+  s += svgTruck(ex, ey, 34, 13.5, { label: `自车 t=${activeT.toFixed(1)}s` });
+  s += svgCar(ox, oy, st.heading, 18, 10.5, { blinking: st.blinking, label: `#1 ${(st.objV*3.6).toFixed(0)}km/h` });
+
+  document.getElementById('svg-mode3').innerHTML = s;
+
+  // Update timeline cursor position (aligns to track right of 64px label)
+  const pct = activeT / SC.maxT;
+  const box = document.getElementById('tl-box');
+  const cursor = document.getElementById('tl-cursor');
+  // Track starts at 10px padding + 58px label + 6px gap = 74px, ends 10px from right
+  cursor.style.left = `calc(74px + (100% - 84px) * ${pct.toFixed(4)})`;
+  document.getElementById('tl-cursor-tag').textContent = `${activeT.toFixed(1)}s`;
+  document.getElementById('m3-phase').textContent = `t = ${activeT.toFixed(1)} s · ${st.phase}`;
+  document.getElementById('m3-readout').innerHTML =
+    `纵距 <b>${st.relX.toFixed(1)} m</b> · 横向 <b>${st.objY.toFixed(2)} m</b> · 目标车速 <b>${(st.objV*3.6).toFixed(1)} km/h</b>`;
+
+  // Quick jump buttons
+  const jumps = [
+    { t: 0, label: '0s 初态' },
+    { t: 5.0, label: '5.0s 开始切入' },
+    { t: 6.7, label: '6.7s 压线' },
+    { t: 8.4, label: '8.4s 切入完成' },
+    { t: 11.2, label: '11.2s 同速稳定' },
+  ];
+  document.getElementById('m3-jumps').innerHTML = jumps.map(j =>
+    `<button class="q-btn ${Math.abs(activeT - j.t) < 0.2 ? 'active' : ''}" onclick="setActiveT(${j.t})">${j.label}</button>`
+  ).join('');
+}
+
+// ==================== 方式 4：规控时空双图（Gap-t & Y-t） ====================
+function renderMode4() {
+  const W = 330, H = 145;
+  const pad = { l: 34, r: 12, t: 14, b: 22 };
+  const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+  const xOf = t => pad.l + (t / SC.maxT) * pw;
+
+  // --- Left Chart: Longitudinal Gap Δx(t) ---
+  {
+    const yMin = 10, yMax = 50;
+    const yOf = v => pad.t + ((yMax - v) / (yMax - yMin)) * ph;
+    let s = '';
+    // Cut-in shaded window 5.0 -> 8.4s
+    const cx1 = xOf(5.0), cx2 = xOf(8.4);
+    s += `<rect x="${cx1}" y="${pad.t}" width="${cx2 - cx1}" height="${ph}" fill="#f97316" fill-opacity="0.14"/>`;
+    s += `<text x="${(cx1+cx2)/2}" y="${pad.t + 10}" text-anchor="middle" fill="#c2410c" font-size="8.5" font-weight="700">切入窗口</text>`;
+
+    // Horizontal grid
+    for (const v of [10, 20, 30, 40, 50]) {
+      const y = yOf(v);
+      s += `<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="#cbd5e1" stroke-width="0.8" stroke-dasharray="${v===20?'4 3':''}"/>`;
+      s += `<text x="${pad.l - 4}" y="${y + 3}" text-anchor="end" fill="#64748b" font-size="9" font-family="ui-monospace,monospace">${v}</text>`;
+    }
+    // Time ticks
+    for (const t of [0, 3, 6, 9, 12]) {
+      const x = xOf(t);
+      s += `<text x="${x}" y="${H - 6}" text-anchor="middle" fill="#64748b" font-size="9" font-family="ui-monospace,monospace">${t}s</text>`;
+    }
+    // Curve
+    let pts = [];
+    for (let i = 0; i <= 60; i++) {
+      const st = sample((SC.maxT * i) / 60);
+      pts.push(`${xOf(st.t).toFixed(1)},${yOf(st.relX).toFixed(1)}`);
+    }
+    s += `<polyline points="${pts.join(' ')}" fill="none" stroke="#2563eb" stroke-width="2.2"/>`;
+
+    // Key points
+    const p84 = sample(8.4), p112 = sample(11.2);
+    s += `<circle cx="${xOf(8.4)}" cy="${yOf(p84.relX)}" r="3.2" fill="#ea580c"/>`;
+    s += `<text x="${xOf(8.4) + 3}" y="${yOf(p84.relX) - 6}" fill="#9a3412" font-size="8.5" font-weight="700">切完 21.7m</text>`;
+    s += `<circle cx="${xOf(11.2)}" cy="${yOf(p112.relX)}" r="3" fill="#16a34a"/>`;
+    s += `<text x="${xOf(11.2) - 4}" y="${yOf(p112.relX) + 12}" text-anchor="end" fill="#166534" font-size="8.5" font-weight="700">稳态 17.8m</text>`;
+
+    // Active hover cursor
+    const cur = sample(activeT);
+    const ax = xOf(activeT), ay = yOf(cur.relX);
+    s += `<line x1="${ax}" y1="${pad.t}" x2="${ax}" y2="${H - pad.b}" stroke="#ef4444" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+    s += `<circle cx="${ax}" cy="${ay}" r="4" fill="#ef4444" stroke="#fff" stroke-width="1.2"/>`;
+    s += `<rect x="${Math.min(W-68, Math.max(pad.l+2, ax - 28))}" y="${Math.max(pad.t+2, ay - 20)}" width="56" height="14" rx="3" fill="#0f172a"/>`;
+    s += `<text x="${Math.min(W-40, Math.max(pad.l+30, ax))}" y="${Math.max(pad.t+11.5, ay - 10.5)}" text-anchor="middle" fill="#fff" font-size="8.5" font-weight="700">${cur.relX.toFixed(1)} m</text>`;
+
+    document.getElementById('svg-st-gap').innerHTML = s;
+  }
+
+  // --- Right Chart: Lateral Position y(t) ---
+  {
+    const yMin = -0.5, yMax = 4.2;
+    const yOf = v => pad.t + ((yMax - v) / (yMax - yMin)) * ph;
+    let s = '';
+    // Cut-in shaded window
+    const cx1 = xOf(5.0), cx2 = xOf(8.4);
+    s += `<rect x="${cx1}" y="${pad.t}" width="${cx2 - cx1}" height="${ph}" fill="#f97316" fill-opacity="0.14"/>`;
+    // Ego lane band (-0.5..1.875)
+    s += `<rect x="${pad.l}" y="${yOf(1.875)}" width="${pw}" height="${yOf(-0.5) - yOf(1.875)}" fill="#3b82f6" fill-opacity="0.07"/>`;
+    // Lane boundary y = 1.875m
+    const yLine = yOf(1.875);
+    s += `<line x1="${pad.l}" y1="${yLine}" x2="${W - pad.r}" y2="${yLine}" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="5 3"/>`;
+    s += `<text x="${pad.l + 4}" y="${yLine - 3}" fill="#b45309" font-size="8.5" font-weight="600">车道线 y=1.88m</text>`;
+    // Ego center y=0
+    const yZero = yOf(0);
+    s += `<line x1="${pad.l}" y1="${yZero}" x2="${W - pad.r}" y2="${yZero}" stroke="#2563eb" stroke-width="1" stroke-dasharray="2 2"/>`;
+    s += `<text x="${pad.l + 4}" y="${yZero - 3}" fill="#1d4ed8" font-size="8.5">自车道中心 y=0</text>`;
+
+    for (const v of [0, 1.88, 3.4]) {
+      const y = yOf(v);
+      s += `<text x="${pad.l - 4}" y="${y + 3}" text-anchor="end" fill="#64748b" font-size="8.5" font-family="ui-monospace,monospace">${v}</text>`;
+    }
+    for (const t of [0, 3, 6, 9, 12]) {
+      s += `<text x="${xOf(t)}" y="${H - 6}" text-anchor="middle" fill="#64748b" font-size="9" font-family="ui-monospace,monospace">${t}s</text>`;
+    }
+
+    let pts = [];
+    for (let i = 0; i <= 60; i++) {
+      const st = sample((SC.maxT * i) / 60);
+      pts.push(`${xOf(st.t).toFixed(1)},${yOf(st.objY).toFixed(1)}`);
+    }
+    s += `<polyline points="${pts.join(' ')}" fill="none" stroke="#ea580c" stroke-width="2.2"/>`;
+
+    // Active hover cursor
+    const cur = sample(activeT);
+    const ax = xOf(activeT), ay = yOf(cur.objY);
+    s += `<line x1="${ax}" y1="${pad.t}" x2="${ax}" y2="${H - pad.b}" stroke="#ef4444" stroke-width="1.2" stroke-dasharray="3 2"/>`;
+    s += `<circle cx="${ax}" cy="${ay}" r="4" fill="#ef4444" stroke="#fff" stroke-width="1.2"/>`;
+    s += `<rect x="${Math.min(W-68, Math.max(pad.l+2, ax - 28))}" y="${Math.max(pad.t+2, ay - 20)}" width="56" height="14" rx="3" fill="#0f172a"/>`;
+    s += `<text x="${Math.min(W-40, Math.max(pad.l+30, ax))}" y="${Math.max(pad.t+11.5, ay - 10.5)}" text-anchor="middle" fill="#fff" font-size="8.5" font-weight="700">y=${cur.objY.toFixed(2)}m</text>`;
+
+    document.getElementById('svg-st-lat').innerHTML = s;
+  }
+}
+
+function setActiveT(t) {
+  activeT = Math.max(0, Math.min(SC.maxT, Number(t)));
+  renderMode1();
+  renderMode3();
+  renderMode4();
+}
+
+function setFlowAnim(on) {
+  flowAnim = on;
+  document.getElementById('m2-anim-on').classList.toggle('active', on);
+  document.getElementById('m2-anim-off').classList.toggle('active', !on);
+  renderMode2();
+}
+
+function onTimelineHover(ev) {
+  const box = document.getElementById('tl-box');
+  const rect = box.getBoundingClientRect();
+  const trackLeft = rect.left + 74;
+  const trackWidth = rect.width - 84;
+  if (trackWidth <= 0) return;
+  const ratio = Math.max(0, Math.min(1, (ev.clientX - trackLeft) / trackWidth));
+  setActiveT(Math.round(ratio * SC.maxT * 10) / 10);
+}
+
+function onChartHover(ev, which) {
+  const svg = document.getElementById(which === 'gap' ? 'svg-st-gap' : 'svg-st-lat');
+  const rect = svg.getBoundingClientRect();
+  const xSvg = ((ev.clientX - rect.left) / rect.width) * 330;
+  const ratio = Math.max(0, Math.min(1, (xSvg - 34) / (330 - 34 - 12)));
+  setActiveT(Math.round(ratio * SC.maxT * 10) / 10);
+}
+
+renderMode1();
+renderMode2();
+renderMode3();
+renderMode4();
+</script>
+</body>
+</html>

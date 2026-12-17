@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { VirtualScenePreviewProps } from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
 import { objectPathInScene, simulateVirtualScene, type VirtualSceneConfig, type VirtualSceneObjectConfig, type VirtualSimPose } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { buildRoadLayout } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneScenery';
-import { buildStoryboard } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import { buildStoryboard, objectActions } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { buildLeadPreview,sampleLeadPreview,storyboardEventTimes } from './lead-actions.mjs';
 import {RoadPicker, LeaderSetup, type SceneSetup} from './SceneSetup';
 import {ObjectPanel} from './ObjectPanel';
@@ -10,9 +10,12 @@ import {TrialPanel} from './TrialPanel';
 import { SceneTimeline } from './SceneTimeline';
 import { TemplatePanel, type TemplateWorkflowProps } from './TemplatePanel';
 import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
+import {sampleGroundFuture,extractTrajectoryMilestones,sampleSyncSnapshot,buildSpatioTemporalSeries} from './future-trajectory.mjs';
+import {SpatioTemporalPanel} from './SpatioTemporalPanel';
 
 const palette=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
 const visibleRangeM=100;
+const trajectoryDeps={simulateVirtualScene,buildStoryboard,objectActions};
 // 预览瞬时运动学：模型 pose.speed 仅纵向自身速度，切入横移与航向不在其中。
 // 用世界系位置有限差分求瞬时速度矢量，速度大小与航向由它导出，画面与标签才自洽。
 function kinematicsAt(scene:VirtualSceneConfig,object:VirtualSceneObjectConfig,egoSpeedMps:number,t:number):VirtualSimPose{
@@ -79,6 +82,12 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
   const [size,setSize]=useState({w:900,h:500});
   const [camera,setCamera]=useState({zoom:1,x:30,y:0,follow:true});
   const [grid,setGrid]=useState(true),[pathsOn,setPathsOn]=useState(true),[boxesOn,setBoxesOn]=useState(true);
+  const [viewMode,setViewMode]=useState<'ground'|'ego'>(()=>{
+    try{return localStorage.getItem('pnc-preview-traj-view')==='ego'?'ego':'ground';}catch{return 'ground';}
+  });
+  const [spatioOpen,setSpatioOpen]=useState(false);
+  const [hoverTimeSec,setHoverTimeSec]=useState<number|null>(null);
+  useEffect(()=>{try{localStorage.setItem('pnc-preview-traj-view',viewMode);}catch{/* 隐私模式下仅保持本次会话状态 */}},[viewMode]);
   const [measuring,setMeasuring]=useState(false),[measure,setMeasure]=useState<Point[]>([]);
   const [hover,setHover]=useState<Point|null>(null);
   const [focusedAction,setFocusedAction]=useState<{id:number;index:number}|null>(null);
@@ -175,7 +184,7 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
   const paths=useMemo(()=>scene?.objects.map(o=>objectPathInScene(scene,o,egoSpeedMps))??[],[scene,egoSpeedMps]);
   const triggerViews=useMemo(()=>scene?simulateVirtualScene(scene,egoSpeedMps,timeSec).triggers:[],[scene,egoSpeedMps,timeSec]);
   const future=useMemo(()=>{
-    if(!scene||!boxesOn)return [];
+    if(!scene||!boxesOn||viewMode==='ground')return [];
     const span=Math.min(horizon,Math.max(0,props.durationSec-timeSec));
     const frames=Array.from({length:Math.ceil(span*4)+1},(_,i)=>{
       const dt=Math.min(i/4,span);
@@ -200,11 +209,23 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
       });
       return {id:o.id,path,ghosts,type:o.type};
     });
-  },[scene,egoSpeedMps,timeSec,horizon,boxesOn,props.durationSec]);
+  },[scene,egoSpeedMps,timeSec,horizon,boxesOn,viewMode,props.durationSec]);
+  const groundFuture=useMemo(()=>scene&&boxesOn&&viewMode==='ground'?sampleGroundFuture(scene,egoSpeedMps,timeSec,horizon,props.durationSec,trajectoryDeps):{span:0,egoPath:[],tracks:[]},[scene,egoSpeedMps,timeSec,horizon,boxesOn,viewMode,props.durationSec]);
+  const milestones=useMemo(()=>scene&&boxesOn&&viewMode==='ground'?extractTrajectoryMilestones(scene,egoSpeedMps,timeSec,horizon,props.durationSec,selectedId,trajectoryDeps):[],[scene,egoSpeedMps,timeSec,horizon,boxesOn,viewMode,props.durationSec,selectedId]);
+  const syncSnapshot=useMemo(()=>scene&&hoverTimeSec!=null?sampleSyncSnapshot(scene,egoSpeedMps,hoverTimeSec,timeSec,viewMode,selectedId,trajectoryDeps):null,[scene,egoSpeedMps,hoverTimeSec,timeSec,viewMode,selectedId]);
+  const spatioSeries=useMemo(()=>spatioOpen?buildSpatioTemporalSeries(scene,egoSpeedMps,props.durationSec,selectedId,caseEnvironment?.lane_width_m??mapLaneWidth??3.75,trajectoryDeps):null,[scene,egoSpeedMps,props.durationSec,selectedId,caseEnvironment?.lane_width_m,mapLaneWidth,spatioOpen]);
   const current=poses.find(o=>o.id===selectedId);
   const scale=Math.max(1,size.w/visibleRangeM)*camera.zoom;
   const origin={x:size.w/2-camera.x*scale,y:size.h/2+camera.y*scale};
   const point=(p:Point)=>({x:origin.x+p.x*scale,y:origin.y-p.y*scale});
+  const screenPath=(points:Array<Point&{alive?:boolean}>)=>{
+    let d='',drawing=false;
+    for(const p of points){
+      if(p.alive===false){drawing=false;continue;}
+      const q=point(p);d+=`${drawing?'L':'M'}${q.x.toFixed(2)} ${q.y.toFixed(2)}`;drawing=true;
+    }
+    return d;
+  };
   const mapPoints=(points:Point[])=>points.map(p=>{
     const q=point({x:p.x-mapAnchor.x-egoSpeedMps*timeSec,y:p.y-mapAnchor.y});
     return `${q.x},${q.y}`;
@@ -227,8 +248,8 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
   };
   const homeX=Math.max(30,(leader?.gap??0)/2);
   const home={zoom:Math.min(1,visibleRangeM/(2*homeX+40)),x:homeX,y:0,follow:true};
-  useEffect(()=>{setCamera(home);},[scene?.id,leader?.gap]);
-  useEffect(()=>{setMeasure([]);setFocusedAction(null);},[scene?.id]);
+  useEffect(()=>{setCamera(home);},[scene?.id,leader?.gap,viewMode]);
+  useEffect(()=>{setMeasure([]);setFocusedAction(null);setHoverTimeSec(null);},[scene?.id]);
   useEffect(()=>{
     const controller=new AbortController();
     void fetch('/api/case-defaults',{signal:controller.signal}).then(async response=>{
@@ -270,7 +291,11 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
   },[]);
   const zoom=(factor:number)=>setCamera(v=>({...v,zoom:Math.max(.25,Math.min(12,v.zoom*factor))}));
   const fit=()=>{
-    const pts=[{x:-12,y:-layout.rightEdge-2},{x:12,y:layout.leftEdge+2},...paths.flat(),...(leader?[{x:leader.x+leadSize.length/2,y:leader.y},{x:leader.x-leadSize.length/2,y:leader.y}]:[])];
+    const groundPoints=viewMode==='ground'&&boxesOn?[
+      ...groundFuture.egoPath.map(p=>({x:p.x+ego.center,y:0})),
+      ...groundFuture.tracks.flatMap(track=>track.points.filter(p=>p.alive).map(p=>({x:p.worldX,y:p.y}))),
+    ]:[];
+    const pts=[{x:-12,y:-layout.rightEdge-2},{x:12,y:layout.leftEdge+2},...paths.flat(),...groundPoints,...(leader?[{x:leader.x+leadSize.length/2,y:leader.y},{x:leader.x-leadSize.length/2,y:leader.y}]:[])];
     const x0=Math.min(...pts.map(p=>p.x))-8,x1=Math.max(...pts.map(p=>p.x))+8,y0=Math.min(...pts.map(p=>p.y))-3,y1=Math.max(...pts.map(p=>p.y))+3;
     setCamera({zoom:Math.max(.25,Math.min(12,Math.min((size.w-100)/(x1-x0),(size.h-100)/(y1-y0))/(size.w/visibleRangeM))),x:(x0+x1)/2,y:(y0+y1)/2,follow:false});
   };
@@ -295,6 +320,13 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
       </>}
     </g>;
   };
+  const ghostBox=(x:number,y:number,heading:number,length:number,width:number,color:string,opacity=.45,type=1)=>{
+    const q=point({x,y});
+    return <g>
+      {box(x,y,heading,length,width,color,opacity,type)}
+      <rect x={q.x-length*scale/2} y={q.y-width*scale/2} width={length*scale} height={width*scale} rx="3" transform={`rotate(${-heading*180/Math.PI} ${q.x} ${q.y})`} fill={color} fillOpacity={opacity*.08} stroke={color} strokeWidth="1.5" strokeDasharray="5 3" opacity={Math.min(1,opacity+.25)}/>
+    </g>;
+  };
   const roadTop=point({x:0,y:layout.leftEdge}).y;
   const roadBottom=point({x:0,y:-layout.rightEdge}).y;
   const ego=egoGeometry??{length:8,width:2.55,center:2.8};
@@ -315,7 +347,7 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
   }),[mapLines,mapAnchor.x,mapAnchor.y,egoSpeedMps,timeSec,minX,maxX,step]);
   const distance=measure.length===2?Math.hypot(measure[1].x-measure[0].x,measure[1].y-measure[0].y):null;
   const rulerLength=[10,5,2,1,.5,.2,.1].find(length=>length*scale<=85)??.1;
-  return <section className={large?'workbench-scene scene-large':'workbench-scene'} aria-label="场景主视图">
+  return <section className={`workbench-scene${large?' scene-large':''}${spatioOpen?' spatio-open':''}`} aria-label="场景主视图">
     {scene&&setup&&props.onReplaceObjects&&!configuring&&<>
       {templateWorkflow&&<TemplatePanel {...templateWorkflow}/>}
       <ObjectPanel key={scene.id} scene={scene} env={setup.environment}
@@ -323,7 +355,7 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
         selected={selectedId} select={selectVehicle} editLead={editLeader} replace={props.onReplaceObjects}/>
     </>}
     <header className="scene-heading">
-      <div><strong>快速编排</strong><span>{caseEnvironment?.road==='oval'?'环道局部直线示意':useRealMap&&!mapLines?'地图不可用 · 仅显示目标':'自车相对运动 · 非实时 PNC'}</span></div>
+      <div><strong>快速编排</strong><span>{caseEnvironment?.road==='oval'?'环道局部直线示意':useRealMap&&!mapLines?'地图不可用 · 仅显示目标':viewMode==='ground'?'地面前进视角 · 非实时 PNC':'自车相对视角 · 非实时 PNC'}</span></div>
       {setup&&!configuring&&<div className="setup-tools">
         <label>{reference?"道路参照":"运行道路"} <RoadPicker setup={setup} reference={reference} onReference={setReference}/></label>
         <LeaderSetup key={scene?.id} setup={setup}/>
@@ -387,7 +419,7 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
             {mapDistanceTicks.map(p=><g key={p.x}><line x1={point(p).x} x2={point(p).x} y1={point(p).y+6} y2={point(p).y+11} stroke="#77877e"/><text x={point(p).x} y={point(p).y+24} textAnchor="middle" fill="#475467">{p.x} m</text></g>)}
           </g>
         </g>}
-        {pathsOn&&paths.map((path,i)=><g key={i} opacity={boxesOn ? .45 : 1} className="scene-action-path" pointerEvents="none">
+        {viewMode==='ego'&&pathsOn&&paths.map((path,i)=><g key={i} opacity={boxesOn ? .45 : 1} className="scene-action-path" pointerEvents="none">
           <polyline points={path.map(p=>{const q=point(p);return `${q.x},${q.y}`;}).join(' ')} fill="none" stroke="#fff" strokeWidth={selectedId===scene?.objects[i].id?5:3} opacity=".65"/>
           <polyline points={path.map(p=>{const q=point(p);return `${q.x},${q.y}`;}).join(' ')} fill="none" stroke={palette[i%palette.length]} strokeWidth={selectedId===scene?.objects[i].id?2.2:1.4} opacity={selectedId===scene?.objects[i].id?1:.65} markerEnd={`url(#${id}-${i%palette.length})`}/>
         </g>)}
@@ -395,19 +427,71 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
           <circle cx={c.x} cy={c.y} r={Math.max(1,tv.radius_m*scale)} fill={color} fillOpacity="0.06" stroke={color} strokeWidth="1.4" strokeDasharray={tv.state==="waiting"?"6 4":undefined}/>
           <text x={c.x} y={c.y-Math.max(1,tv.radius_m*scale)-6} textAnchor="middle" fill={color} fontSize="11">#{tv.id} 触发 R={tv.radius_m}m · {tv.state==="waiting"?"待命":tv.state==="running"?"已触发":"已结束"}</text>
         </g>;})}
-        <g pointerEvents="none" className="future-occupancy">
+        {viewMode==='ground'&&boxesOn&&scene&&<g className="ground-future" pointerEvents="none">
+          {groundFuture.egoPath.length>0&&(()=>{
+            const d=screenPath(groundFuture.egoPath.map(p=>({x:p.x+ego.center,y:p.y})));
+            return <g className="ego-flow-ribbon">
+              <path d={d} fill="none" stroke="#3b82f6" strokeWidth={Math.max(4,ego.width*scale)} strokeLinecap="round" opacity=".2"/>
+              <path d={d} fill="none" stroke="#60a5fa" strokeWidth="2.4" strokeLinecap="round" opacity=".85"/>
+              <path className="scene-flow-line" d={d} fill="none" stroke="#dbeafe" strokeWidth="2.8" strokeDasharray="7 11" strokeLinecap="round"/>
+            </g>;
+          })()}
+          {groundFuture.tracks.map((track,i)=>{
+            const d=screenPath(track.points.map(p=>({x:p.worldX,y:p.y,alive:p.alive})));
+            const color=palette[i%palette.length],config=scene.objects[i];
+            const endpoint=[...track.points].reverse().find(p=>p.alive);
+            return <g key={track.id} opacity={selectedId===track.id?1:.62}>
+              {d&&<><path d={d} fill="none" stroke={color} strokeWidth={Math.max(3,config.width*scale)} strokeLinecap="round" opacity=".23"/>
+                <path d={d} fill="none" stroke={color} strokeWidth={selectedId===track.id?2.8:2} strokeLinecap="round" opacity=".9"/>
+                <path className="scene-flow-line" d={d} fill="none" stroke="#fef3c7" strokeWidth={selectedId===track.id?3:2.3} strokeDasharray="7 11" strokeLinecap="round"/>
+              </>}
+              {endpoint&&endpoint.dt>.25&&<g>
+                {ghostBox(endpoint.worldX,endpoint.y,endpoint.heading,config.length,config.width,color,.24,track.type)}
+                {track.id===selectedId&&<text className="future-label" x={point({x:endpoint.worldX,y:endpoint.y}).x} y={point({x:endpoint.worldX,y:endpoint.y}).y+Math.max(18,config.width*scale/2+13)} textAnchor="middle">+{endpoint.dt.toFixed(1)}s · {endpoint.relX.toFixed(1)}m</text>}
+              </g>}
+            </g>;
+          })}
+          {groundFuture.span>.25&&groundFuture.egoPath.length>0&&(()=>{
+            const end=groundFuture.egoPath.at(-1)!,q=point({x:end.x+ego.center,y:0});
+            return <g>{ghostBox(end.x+ego.center,0,0,ego.length,ego.width,'#2563eb',.28)}<text className="ground-ego-end-label" x={q.x} y={q.y-ego.width*scale/2-11} textAnchor="middle">自车 +{end.dt.toFixed(1)}s</text></g>;
+          })()}
+          {milestones.map((m,index)=>{
+            const target=scene.objects.find(o=>o.id===(selectedId??scene.objects[0]?.id))??scene.objects[0];
+            if(!target)return null;
+            const targetIndex=scene.objects.findIndex(o=>o.id===target.id),color=palette[Math.max(0,targetIndex)%palette.length];
+            const q=point({x:m.worldX,y:m.worldY}),flagW=112,flagX=Math.min(size.w-flagW-6,Math.max(6,q.x-flagW/2));
+            const flagY=Math.max(48,roadTop-22-m.tier*42);
+            return <g key={`${m.t}-${index}`} className="trajectory-milestone" data-milestone-time={m.t} opacity={syncSnapshot?.selected?.alive?0.22:1} role="button" tabIndex={measuring?-1:0} aria-label={`跳到 ${m.t.toFixed(1)} 秒，${m.label}`}
+              pointerEvents={measuring?'none':'visiblePainted'} style={{cursor:'pointer'}}
+              onPointerDown={e=>{if(!measuring)e.stopPropagation();}} onClick={()=>{if(!measuring)props.onTime(m.t);}}
+              onKeyDown={e=>{if(e.key==='Enter'&&!measuring){props.onTime(m.t);e.preventDefault();}}}>
+              <title>{m.label} · {m.subLabel} · 点击跳转</title>
+              {ghostBox(m.egoWorldX+ego.center,0,0,ego.length,ego.width,'#2563eb',.22)}
+              {ghostBox(m.worldX,m.worldY,m.heading,target.length,target.width,color,.42,target.type)}
+              <line x1={q.x} y1={q.y-target.width*scale/2-3} x2={q.x} y2={flagY+16} stroke={color} strokeWidth="1.3" strokeDasharray="3 3"/>
+              <circle cx={q.x} cy={q.y} r="3.4" fill={color} stroke="#fff" strokeWidth="1"/>
+              <rect x={flagX} y={flagY-18} width={flagW} height="34" rx="5" fill="#fffaf2" stroke={color} strokeWidth="1.1"/>
+              <text className="milestone-title" x={flagX+flagW/2} y={flagY-3} textAnchor="middle">{m.label}</text>
+              <text className="milestone-sub" x={flagX+flagW/2} y={flagY+10} textAnchor="middle">{m.subLabel}</text>
+            </g>;
+          })}
+        </g>}
+        {viewMode==='ego'&&<g pointerEvents="none" className="future-occupancy">
           {future.map((track,i)=><g key={track.id} opacity={selectedId===track.id?1:.55}>
-            <path d={track.path} transform={`translate(${origin.x} ${origin.y}) scale(${scale})`} stroke={track.id===selectedId?'#ffca73':'#c6e7ff'} strokeWidth={5/scale} opacity=".85" strokeLinecap="round" fill="none"/>
+            <path d={track.path} transform={`translate(${origin.x} ${origin.y}) scale(${scale})`} stroke={track.id===selectedId?'#ffca73':'#c6e7ff'} strokeWidth={5/scale} opacity=".85" strokeLinecap="round" fill="none" strokeDasharray={(poses.find(p=>p.id===track.id)?.speed??egoSpeedMps)-egoSpeedMps<-.2?`${7/scale} ${5/scale}`:undefined}/>
             {track.ghosts.map((p,j)=>{
-              const q=point(p);
+              const q=point(p),slow=(poses.find(pose=>pose.id===track.id)?.speed??egoSpeedMps)-egoSpeedMps<-.2;
+              const nextGhost=j<track.ghosts.length-1?point(track.ghosts[j+1]):null;
+              const showLabel=track.id===selectedId&&(!nextGhost||Math.hypot(q.x-nextGhost.x,q.y-nextGhost.y)>=64);
               return <g key={j} data-future={p.dt} pointerEvents={measuring?'none':'visiblePainted'} style={{cursor:'pointer'}}
                 onPointerDown={e=>{if(!measuring)e.stopPropagation();}}
                 onClick={()=>{if(!measuring)props.onTime(timeSec+p.dt);}}>
-                <title>跳到 {(timeSec+p.dt).toFixed(2)} 秒 · 目标 #{track.id}</title>
+                <title>跳到 {(timeSec+p.dt).toFixed(2)} 秒 · 目标 #{track.id}{slow?' · 慢车相对自车后退':''}</title>
                 <rect x={q.x-p.length*scale/2} y={q.y-p.width*scale/2} width={p.length*scale} height={p.width*scale+10} fill="transparent"/>
                 {box(p.x,p.y,p.heading,p.length,p.width,palette[i%palette.length],.42,track.type)}
                 <rect x={q.x-p.length*scale/2} y={q.y-p.width*scale/2} width={p.length*scale} height={p.width*scale} rx="3" transform={`rotate(${-p.heading*180/Math.PI} ${q.x} ${q.y})`} stroke="#ffcf85" strokeWidth="1.4" strokeDasharray="4 2" fill="none"/>
-                {track.id===selectedId&&<text className="future-label" x={q.x} y={q.y+Math.max(18,p.width*scale/2+13)} textAnchor="middle">+{Number(p.dt.toFixed(1))} s</text>}
+                {showLabel&&<text className="future-label" x={q.x} y={q.y+Math.max(18,p.width*scale/2+13)} textAnchor="middle">+{Number(p.dt.toFixed(1))}s · {p.x.toFixed(1)}m</text>}
+                {track.id===selectedId&&slow&&j===track.ghosts.length-1&&<text className="future-label future-relative-speed" x={q.x} y={q.y+Math.max(31,p.width*scale/2+26)} textAnchor="middle">慢车 · Δv {((poses.find(pose=>pose.id===track.id)?.speed??egoSpeedMps)-egoSpeedMps).toFixed(1)}m/s</text>}
               </g>;
             })}
           </g>)}
@@ -418,8 +502,8 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
               <text className="future-label" x={point(futureLeader).x} y={point(futureLeader).y+leadSize.width*scale/2+14} textAnchor="middle">+{Number(dt.toFixed(1))} s</text>
             </g>;
           })()}
-        </g>
-        {leader&&pathsOn&&<polyline className="leader-motion-path" pointerEvents="none" points={leadPreview!.samples.filter((_,index)=>index%5===0).map(p=>{const q=point(p);return `${q.x},${q.y}`;}).join(' ')} fill="none" stroke="#49c8b8" strokeWidth="2" strokeDasharray="7 5" opacity=".8"/>}
+        </g>}
+        {viewMode==='ego'&&leader&&pathsOn&&<polyline className="leader-motion-path" pointerEvents="none" points={leadPreview!.samples.filter((_,index)=>index%5===0).map(p=>{const q=point(p);return `${q.x},${q.y}`;}).join(' ')} fill="none" stroke="#49c8b8" strokeWidth="2" strokeDasharray="7 5" opacity=".8"/>}
         {leader&&<g className="leader-vehicle" data-gap={leader.x} data-lane={leader.lane}>
           <g role={configuring?undefined:'button'} tabIndex={configuring?undefined:0} aria-label="编辑领航车"
             style={{cursor:configuring?'default':'pointer'}} onKeyDown={e=>{if(e.key==='Enter')editLeader();}}
@@ -456,25 +540,43 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
           {box(o.x,o.y,o.heading,o.length,o.width,palette[i%palette.length],1,scene?.objects[i].type)}
           <text className="scene-vehicle-label" x={point(o).x} y={point(o).y-(o.length*Math.abs(Math.sin(o.heading))+o.width*Math.abs(Math.cos(o.heading)))*scale/2-12} textAnchor="middle" fill={palette[i%palette.length]}>#{o.id} · {(o.speed*3.6).toFixed(0)} km/h</text>
         </g>:null)}
+        {syncSnapshot?.selected?.alive&&(()=>{
+          const target=syncSnapshot.selected!,egoPoint={x:syncSnapshot.ego.x+ego.center,y:0};
+          const a=point(egoPoint),b=point(target),midX=(a.x+b.x)/2;
+          const pillY=Math.min(size.h-56,Math.max(roadBottom+14,Math.max(a.y,b.y)+18));
+          const caption=`t=${syncSnapshot.t.toFixed(1)}s · 纵距 ${target.gapM.toFixed(1)}m · y=${target.yM.toFixed(1)}m`;
+          return <g className="time-sync-overlay" pointerEvents="none">
+            {ghostBox(egoPoint.x,0,0,ego.length,ego.width,'#2563eb',.52)}
+            {ghostBox(target.x,target.y,target.heading,target.length,target.width,'#f59e0b',.78,target.type)}
+            <line x1={a.x} y1={a.y} x2={a.x} y2={pillY} stroke="#10b981" strokeWidth="1.2" strokeDasharray="3 2" opacity=".8"/>
+            <line x1={b.x} y1={b.y} x2={b.x} y2={pillY} stroke="#10b981" strokeWidth="1.2" strokeDasharray="3 2" opacity=".8"/>
+            <line x1={a.x} y1={pillY} x2={b.x} y2={pillY} stroke="#10b981" strokeWidth="2"/>
+            <circle cx={a.x} cy={a.y} r="3" fill="#10b981"/><circle cx={b.x} cy={b.y} r="3" fill="#10b981"/>
+            <rect x={Math.min(size.w-202,Math.max(6,midX-98))} y={pillY-11} width="196" height="22" rx="11" fill="#ecfdf5" stroke="#10b981"/>
+            <text className="sync-gap-label" x={Math.min(size.w-104,Math.max(104,midX))} y={pillY+3.5} textAnchor="middle">{caption}</text>
+            <text className="sync-phase-label" x={b.x} y={b.y-target.width*scale/2-12} textAnchor="middle">#{target.id} · {target.phase}</text>
+          </g>;
+        })()}
         {measure.map((p,i)=><circle key={i} cx={point(p).x} cy={point(p).y} r="4" fill="#172033" stroke="#fff"/>)}
         {measure.length===2&&<g><line x1={point(measure[0]).x} y1={point(measure[0]).y} x2={point(measure[1]).x} y2={point(measure[1]).y} stroke="#172033" strokeWidth="1.4"/><text x={(point(measure[0]).x+point(measure[1]).x)/2} y={(point(measure[0]).y+point(measure[1]).y)/2-8} fill="#172033" fontSize="12">{distance!.toFixed(2)} m</text></g>}
         <g transform={`translate(${size.w-110} ${size.h-26})`} stroke="#667085" fill="#667085"><path d={`M0 -4v4h${rulerLength*scale}v-4`} fill="none"/><text x={rulerLength*scale/2} y="-8" textAnchor="middle" stroke="none" fontSize="10">{rulerLength} m</text></g>
       </svg>
-      <div className="scene-floating scene-state"><strong>{current?`目标 #${current.id}`:'自车参照'}</strong>{current&&<span>{current.trigger_state==='waiting'?(current.alive?'待触发 · 目标已存在':'待生成 · 触发后出现'):current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束 · 目标已消失'}</span>}{env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001&&<span>预览速度不同于运行初速 {(env.ego_speed_mps*3.6).toFixed(1)} km/h</span>}{leader&&<span>领航纵距 {leader.x.toFixed(1)} m · 横向 {leader.y.toFixed(1)} m · 运动学估算</span>}</div>
+      <div className="scene-floating scene-state"><strong>{current?`目标 #${current.id}`:'自车参照'}</strong>{current&&<span>{current.trigger_state==='waiting'?(current.alive?'待触发 · 目标已存在':'待生成 · 触发后出现'):current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束 · 目标已消失'}</span>}{env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001&&<span>预览速度不同于运行初速 {(env.ego_speed_mps*3.6).toFixed(1)} km/h</span>}{leader&&<span>领航纵距 {leader.x.toFixed(1)} m · 横向 {leader.y.toFixed(1)} m · 运动学估算</span>}{syncSnapshot?.selected&&<span>悬停 {syncSnapshot.t.toFixed(1)}s · {syncSnapshot.selected.phase} · 目标 {(syncSnapshot.selected.speedMps*3.6).toFixed(1)} km/h</span>}</div>
       <div className="scene-floating scene-tools">
         <button type="button" aria-pressed={large} onClick={()=>setLarge(v=>!v)}>{large?'退出大图':'大图'}</button>
         <button aria-label="放大场景" onClick={()=>zoom(1.25)}><ToolIcon kind="plus"/></button><span>{Math.round(camera.zoom*100)}%</span><button aria-label="缩小场景" onClick={()=>zoom(.8)}><ToolIcon kind="minus"/></button>
         <button aria-label="回到自车" onClick={()=>setCamera(home)}><ToolIcon kind="home"/></button><button aria-label="适应全部轨迹" onClick={fit}><ToolIcon kind="fit"/></button>
         <button aria-label="测距" aria-pressed={measuring} onClick={()=>setMeasuring(v=>!v)}><ToolIcon kind="measure"/></button><button onClick={()=>setMeasure([])} disabled={!measure.length}>清除测距</button>
       </div>
-      <div className="scene-floating scene-layers"><label><input type="checkbox" checked={grid} onChange={e=>setGrid(e.target.checked)}/>坐标网格</label><label><input type="checkbox" checked={pathsOn} onChange={e=>setPathsOn(e.target.checked)}/>动作轨迹</label><label><input type="checkbox" checked={boxesOn} onChange={e=>setBoxesOn(e.target.checked)}/>未来占用</label>
+      <div className="scene-floating scene-layers"><div className="scene-view-switch" role="group" aria-label="未来轨迹视角"><button type="button" aria-pressed={viewMode==='ground'} onClick={()=>setViewMode('ground')}>地面前进</button><button type="button" aria-pressed={viewMode==='ego'} onClick={()=>setViewMode('ego')}>自车相对</button></div><button type="button" className="spatio-toggle" aria-expanded={spatioOpen} onClick={()=>setSpatioOpen(value=>!value)}>时空曲线</button><label><input type="checkbox" checked={grid} onChange={e=>setGrid(e.target.checked)}/>坐标网格</label><label><input type="checkbox" checked={pathsOn} onChange={e=>setPathsOn(e.target.checked)}/>动作轨迹</label><label><input type="checkbox" checked={boxesOn} onChange={e=>setBoxesOn(e.target.checked)}/>未来占用</label>
         {boxesOn&&<select aria-label="未来占用时长" value={horizon} onChange={e=>setHorizon(Number(e.target.value))}>
           {[3,6,9,12].map(n=><option key={n} value={n}>{n} 秒</option>)}
         </select>}
         {boxesOn&&<button title="也可直接点选目标车残影跳到对应时刻" type="button" disabled={timeSec>=props.durationSec} onClick={()=>props.onTime(Math.min(props.durationSec,timeSec+horizon))}>跳至 +{horizon}s →</button>}
       </div>
-      <div className="scene-coordinate">{measuring?'在画面上点选两点测量距离':hover?`x ${hover.x.toFixed(2)} m　y ${hover.y.toFixed(2)} m`:boxesOn?'点击残影跳转时间 · 点击车辆编辑 · 滚轮缩放':'滚轮缩放 · 拖动画布 · 点击车辆编辑'}</div>
+      <div className="scene-coordinate">{measuring?'在画面上点选两点测量距离':hover?`x ${hover.x.toFixed(2)} m　y ${hover.y.toFixed(2)} m`:boxesOn?(viewMode==='ground'?'点击旗标/残影跳转 · 悬停时间轴或时空曲线联动':'点击残影跳转时间 · 慢车虚线为相对后退'):'滚轮缩放 · 拖动画布 · 点击车辆编辑'}</div>
     </div>
-    <SceneTimeline {...props} leader={leader} onEditLeader={configuring?undefined:editLeader} activeActionIndex={focusedAction&&focusedAction.id===selectedId?focusedAction.index:null} selectedId={selectedId} onSelect={onSelect} onActionSelect={(id,index)=>{setLarge(false);setFocusedAction({id,index});props.onFocusAction?.(id,index);}}/>
+    {spatioOpen&&<SpatioTemporalPanel series={spatioSeries} timeSec={timeSec} durationSec={props.durationSec} hoverTimeSec={hoverTimeSec} onTime={props.onTime} onHoverTime={setHoverTimeSec} onClose={()=>setSpatioOpen(false)}/>}
+    <SceneTimeline {...props} hoverTimeSec={hoverTimeSec} onHoverTime={setHoverTimeSec} leader={leader} onEditLeader={configuring?undefined:editLeader} activeActionIndex={focusedAction&&focusedAction.id===selectedId?focusedAction.index:null} selectedId={selectedId} onSelect={onSelect} onActionSelect={(id,index)=>{setLarge(false);setFocusedAction({id,index});props.onFocusAction?.(id,index);}}/>
   </section>;
 }

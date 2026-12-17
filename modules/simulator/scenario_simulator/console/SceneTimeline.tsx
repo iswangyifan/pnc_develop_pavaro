@@ -35,7 +35,7 @@ function actionCaption(a:VirtualSceneActionConfig){
   return speed+' · '+seconds(a.duration_sec);
 }
 type ClipDrag={kind:'move'|'resize';objectId:number;index:number;pointerId:number;startX:number;origDuration:number;duration:number;insert:number;moved:boolean};
-export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd,onDeriveControl}:VirtualScenePreviewProps & {leader?:{speed:number;gap:number;initial:number;actions:{at?:number;speed_kph?:number}[];sections?:{at:number;end:number;kind:string;label:string;action_index:number}[]};onEditLeader?:()=>void;selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void}){
+export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd,onDeriveControl,hoverTimeSec,onHoverTime}:VirtualScenePreviewProps & {leader?:{speed:number;gap:number;initial:number;actions:{at?:number;speed_kph?:number}[];sections?:{at:number;end:number;kind:string;label:string;action_index:number}[]};onEditLeader?:()=>void;selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void;hoverTimeSec?:number|null;onHoverTime?:(t:number|null)=>void}){
   const viewport=useRef<HTMLDivElement>(null);
   const dragPointer=useRef<number|null>(null);
   const [width,setWidth]=useState(600),[zoom,setZoom]=useState(1),[expanded,setExpanded]=useState(false);
@@ -47,6 +47,7 @@ export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,ego
   const editable=!!onActionDuration&&!!onActionReorder&&!editLocked;
   const duration=Math.max(.1,Number.isFinite(durationSec)?durationSec:.1);
   const end=Number.isFinite(timeSec)?Math.max(0,Math.min(timeSec,duration)):0;
+  const hoverEnd=hoverTimeSec!=null&&Number.isFinite(hoverTimeSec)?Math.max(0,Math.min(hoverTimeSec,duration)):null;
   const scale=Math.min(120000,Math.max(120,width-labelWidth-20)*zoom)/duration;
   const trackWidth=duration*scale;
   const story=useMemo(()=>scene?buildStoryboard(scene,egoSpeedMps):null,[scene,egoSpeedMps]);
@@ -118,7 +119,9 @@ export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,ego
     window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',up);
     return()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);window.removeEventListener('pointercancel',up);};
   },[drag?.pointerId,drag?.kind,scale,rows,onActionDuration,onActionReorder,onSelect,onActionSelect,playing,onTogglePlay]);
-  function seek(event:PointerEvent<HTMLElement>){const node=viewport.current;if(!node)return;const x=event.clientX-node.getBoundingClientRect().left+node.scrollLeft-labelWidth;onTime(Math.max(0,Math.min(duration,x/scale)));}
+  function pointerTime(event:PointerEvent<HTMLElement>){const node=viewport.current;if(!node)return 0;const x=event.clientX-node.getBoundingClientRect().left+node.scrollLeft-labelWidth;return Math.max(0,Math.min(duration,x/scale));}
+  function seek(event:PointerEvent<HTMLElement>){onTime(pointerTime(event));}
+  function hoverSeek(event:PointerEvent<HTMLElement>){moveSeek(event);onHoverTime?.(pointerTime(event));}
   function startSeek(event:PointerEvent<HTMLElement>){if(event.button!==0)return;event.preventDefault();dragPointer.current=event.pointerId;event.currentTarget.setPointerCapture(event.pointerId);setDragging(true);seek(event);}
   function moveSeek(event:PointerEvent<HTMLElement>){if(dragPointer.current===event.pointerId)seek(event);}
   function stopSeek(event:PointerEvent<HTMLElement>){if(dragPointer.current===event.pointerId&&event.type!=='pointercancel')seek(event);dragPointer.current=null;if(event.currentTarget.hasPointerCapture(event.pointerId))event.currentTarget.releasePointerCapture(event.pointerId);setDragging(false);}
@@ -156,10 +159,11 @@ export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,ego
         <div className="clip-ruler">
           <div className="clip-track-label clip-ruler-label">{rows.length} 个目标 · {runCount} 段</div>
           <div className="clip-ruler-scale" style={{width:trackWidth}} role="slider" aria-label="预览时间" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={end} aria-valuetext={seconds(end)} tabIndex={0}
-            onPointerDown={startSeek} onPointerMove={moveSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek}
+            onPointerDown={startSeek} onPointerMove={hoverSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek} onPointerLeave={()=>onHoverTime?.(null)}
             onKeyDown={event=>{const delta=event.shiftKey?1:.1;const value=event.key==='Home'?0:event.key==='End'?duration:event.key==='ArrowRight'?end+delta:event.key==='ArrowLeft'?end-delta:null;if(value!==null){event.preventDefault();onTime(Math.max(0,Math.min(duration,value)));}}}>
             {ticks.map(tick=><span className="clip-tick" key={tick} style={{left:tick*scale}}>{seconds(tick)}</span>)}
             <span className="clip-playhead-cap" style={{left:end*scale}}/>
+            {hoverEnd!=null&&<span className="clip-hover-cap" style={{left:hoverEnd*scale}}>{hoverEnd.toFixed(1)}s</span>}
           </div>
         </div>
         <div className="clip-rows" style={{position:'relative'}}>
@@ -169,17 +173,17 @@ export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,ego
           </div>
           <div className="clip-row clip-ego-row">
             <div className="clip-track-label"><strong>自车参照</strong><span>恒定参考速度</span></div>
-            <div className="clip-lane" data-row="ego" style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={moveSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek}><div className="clip-ego-strip">{egoSpeedMps.toFixed(1)} m/s <span>· {(egoSpeedMps*3.6).toFixed(0)} km/h</span></div></div>
+            <div className="clip-lane" data-row="ego" style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={hoverSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek} onPointerLeave={()=>onHoverTime?.(null)}><div className="clip-ego-strip">{egoSpeedMps.toFixed(1)} m/s <span>· {(egoSpeedMps*3.6).toFixed(0)} km/h</span></div></div>
           </div>
           {leader&&<div className="clip-row clip-ego-row leader-track">
             <button type="button" className="clip-track-label" disabled={!onEditLeader} onClick={onEditLeader}><strong>领航车 · {leader.actions.length?'行为编排':'巡航'}</strong><span>{leader.actions.length} 个动作 · 运动学预览</span></button>
-            <div className="clip-lane" data-row="leader" style={{width:trackWidth}} onPointerDown={startSeek} onPointerMove={moveSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek}>
+            <div className="clip-lane" data-row="leader" style={{width:trackWidth}} onPointerDown={startSeek} onPointerMove={hoverSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek} onPointerLeave={()=>onHoverTime?.(null)}>
               {(leader.sections??[{at:0,end:duration,kind:'cruise',label:Number((leader.initial*3.6).toFixed(1))+' km/h',action_index:-1}]).filter(section=>section.at<duration).map((section,i)=><div key={i} data-kind={section.kind} className="clip-ego-strip lead-section" style={{left:section.at*scale,width:Math.max(2,(Math.min(duration,section.end)-section.at)*scale-2)}} title={section.at.toFixed(2)+'–'+Math.min(duration,section.end).toFixed(2)+' s · '+section.label}><strong>{section.label}</strong><small>{Number(section.at.toFixed(1))} s</small></div>)}
             </div>
           </div>}
           {rows.map(row=><div key={row.object.id} className={`clip-row ${selectedId===row.object.id?'selected-track':''}`} style={{'--track-color':row.color} as CSSProperties}>
             <button className="clip-track-label" onClick={()=>onSelect(row.object.id)} aria-pressed={selectedId===row.object.id}><strong><i style={{background:row.color}}/>目标 #{row.object.id}</strong><span>{row.clips.filter(c=>c.kind==='run').length} 段 · {seconds(row.clips.at(-1)?.end??0)}</span></button>
-            <div className="clip-lane" data-row={row.object.id} style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={moveSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek}>
+            <div className="clip-lane" data-row={row.object.id} style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={hoverSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek} onPointerLeave={()=>onHoverTime?.(null)}>
               {row.spawnT!=null&&<span className="sb-spawn" style={{left:row.spawnT*scale}} title={`spawn ${seconds(row.spawnT)}`}><i/></span>}
               {row.clips.map((clip,ci)=>{
                 const isRun=clip.kind==='run';
@@ -200,6 +204,7 @@ export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,ego
           {!rows.length&&<p className="clip-empty">添加目标与动作后，故事板将在这里按触发因果展开。</p>}
           </div>
           <div className="clip-playhead" style={{left:labelWidth+end*scale}}/>
+          {hoverEnd!=null&&<div className="clip-hover-line" style={{left:labelWidth+hoverEnd*scale}}/>}
         </div>
       </div>
     </div>
