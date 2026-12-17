@@ -49,14 +49,10 @@ function ToolIcon({kind}:{kind:'play'|'pause'|'reset'|'fit'|'measure'|'home'|'pl
   return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d}/></svg>;
 }
 
-export function WorkbenchScene({selectedId,egoSelected=false,onSelect,onSelectEgo,setup,configuring,templateWorkflow,templateBlocked=false,onObjectMove,...props}:VirtualScenePreviewProps & {selectedId:number|null;egoSelected?:boolean;onSelect:(id:number)=>void;onSelectEgo?:()=>void;setup:SceneSetup|null;configuring:boolean;templateWorkflow?:TemplateWorkflowProps;templateBlocked?:boolean}) {
+export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,onSelect,onSelectEgo,onSelectRoad,setup,configuring,templateWorkflow,templateBlocked=false,onObjectMove,...props}:VirtualScenePreviewProps & {selectedId:number|null;egoSelected?:boolean;roadSelected?:boolean;onSelect:(id:number)=>void;onSelectEgo?:()=>void;onSelectRoad?:()=>void;setup:SceneSetup|null;configuring:boolean;templateWorkflow?:TemplateWorkflowProps;templateBlocked?:boolean}) {
   const {scene,road,timeSec,egoSpeedMps}=props;
-  const [reference,setReference]=useState(false);
-  const roadKey=JSON.stringify(road);
-  useEffect(()=>setReference(true),[roadKey]);
-  useEffect(()=>setReference(false),[scene?.id]);
   const env=setup?.environment;
-  const caseEnvironment=reference&&!configuring?null:env;
+  const caseEnvironment=env;
   useEffect(()=>{
     if(env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001)props.onSpeed(env.ego_speed_mps);
   },[env?.ego_speed_mps]);
@@ -353,12 +349,13 @@ export function WorkbenchScene({selectedId,egoSelected=false,onSelect,onSelectEg
       {templateWorkflow&&<TemplatePanel {...templateWorkflow}/>}
       <ObjectPanel key={scene.id} scene={scene} env={setup.environment}
         snap={snap} canSnap={caseEnvironment?.road==='straight'} setSnap={setSnap} dragging={objDrag}
-        selected={selectedId} egoSelected={egoSelected} select={selectVehicle} selectEgo={()=>{setLarge(false);onSelectEgo?.();}} editLead={editLeader} replace={props.onReplaceObjects}/>
+        selected={selectedId} egoSelected={egoSelected} roadSelected={roadSelected} select={selectVehicle} selectEgo={()=>{setLarge(false);onSelectEgo?.();}} selectRoad={()=>{setLarge(false);onSelectRoad?.();}} editLead={editLeader} replace={props.onReplaceObjects}/>
     </>}
     <header className="scene-heading">
       <div><strong>快速编排</strong><span>{caseEnvironment?.road==='oval'?'环道局部直线示意':useRealMap&&!mapLines?'地图不可用 · 仅显示目标':viewMode==='ground'?'地面前进视角 · 非实时 PNC':'自车相对视角 · 非实时 PNC'}</span></div>
       {setup&&!configuring&&<div className="setup-tools">
-        <label>{reference?"道路参照":"运行道路"} <RoadPicker setup={setup} reference={reference} onReference={setReference}/></label>
+        <label>运行道路 <RoadPicker setup={setup}/></label>
+        <button type="button" className={`road-toggle ${roadSelected?'is-selected':''}`} aria-pressed={roadSelected} onClick={()=>{setLarge(false);onSelectRoad?.();}}>道路设置</button>
         <button type="button" className={`ego-toggle ${egoSelected?'is-selected':''}`} aria-pressed={egoSelected} onClick={()=>{setLarge(false);onSelectEgo?.();}}>
           自车 · {formatKph(setup.environment.ego_speed_mps)} km/h · {setup.environment.with_trailer?'带挂':'无挂'}
         </button>

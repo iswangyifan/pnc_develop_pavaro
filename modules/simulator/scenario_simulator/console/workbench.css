@@ -357,3 +357,16 @@
 .scenario-workbench .ego-seg-grid button:hover {border-color:#60a5fa;color:#1d4ed8}
 .scenario-workbench .ego-seg-grid button.is-active {background:#eff6ff;border-color:#2563eb;color:#1d4ed8}
 .ego-ramp-hint {margin:0;padding:7px 9px;border-radius:6px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:11px;line-height:1.5}
+
+/* 道路设置入口与右侧面板 */
+.scenario-workbench .road-toggle {display:flex;align-items:center;gap:5px;font-weight:600;color:#334155;background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:6px 10px;white-space:nowrap}
+.scenario-workbench .road-toggle:hover,.scenario-workbench .road-toggle.is-selected {background:#eef2ff;border-color:#6366f1;color:#3730a3}
+.scenario-workbench .object-rows button.object-road {color:#334155;font-weight:600}
+.road-inspector {display:flex;flex-direction:column;gap:10px}
+.road-role-badge {display:inline-block;padding:2px 8px;border-radius:999px;background:#e0e7ff;color:#3730a3;font-size:11px;font-weight:700}
+.road-preset-grid {display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.scenario-workbench .road-preset-grid button {padding:6px 5px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;color:#334155;font-size:11px;font-weight:600;text-align:center}
+.scenario-workbench .road-preset-grid button:hover {border-color:#818cf8;color:#3730a3}
+.scenario-workbench .road-preset-grid button.is-active {background:#eef2ff;border-color:#6366f1;color:#3730a3}
+.scenario-workbench button.road-reset-limit {padding:1px 6px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;color:#475569;font-size:10.5px;font-weight:600}
+.scenario-workbench button.road-reset-limit:hover {border-color:#6366f1;color:#3730a3}

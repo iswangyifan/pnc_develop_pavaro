@@ -2470,29 +2470,10 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
             </>
           )}
           </details>
-          <details className="scene-reference" open={workspace ? undefined : true} style={!workspace?{display:'contents'}:undefined}><summary hidden={!workspace}>预览道路参照</summary>
+          {!workspace && (
+          <details className="scene-reference" open={true} style={{display:'contents'}}>
           <p className="virtual-scene-section-label">路面参照</p>
           <p className="virtual-scene-scope-hint">仅编排预览的路面参照，不改运行中的真实道路；独立运行道路在「用例配置」环境里设置。</p>
-          {workspace && (
-            <SelectField
-              label="参照类型"
-              value={road.kind ?? "straight"}
-              options={[
-                { value: "straight", label: "同向直道示意" },
-                { value: "sim", label: "仿真器真实地图（匝道/环道/城区）" },
-              ]}
-              onChange={(value) =>
-                commit({
-                  ...library,
-                  road: roadDefaults({ ...road, kind: value as "straight" | "sim" }),
-                })
-              }
-            />
-          )}
-          {workspace && (road.kind ?? "straight") === "sim" && (
-            <p className="virtual-scene-scope-hint">真实地图来自当前仿真器 /api/map，随预览车速滚动；匝道地图以自车起点 (50,0) 对齐，其余地图以世界原点对齐。目标预览仍为编排运动学，非闭环结果。</p>
-          )}
-          {(!workspace || (road.kind ?? "straight") === "straight") && (<>
           <NumberField
             label="左侧车道数（对向）"
             value={road.left_lane_count}
@@ -2541,8 +2522,8 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
             />
             非机动车道
           </label>
-          </>)}
           </details>
+          )}
         </aside>
         {renderPreview ? renderPreview({
           scene, road, egoSpeedMps, timeSec: simTimeSec, durationSec, playing,

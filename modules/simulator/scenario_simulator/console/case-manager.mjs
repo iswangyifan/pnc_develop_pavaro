@@ -46,7 +46,7 @@ export function deliveryDescription(job){
     `- 创建时间：${markdown(job.created_at)}`,
     `- 结束时间：${markdown(job.finished_at)}`,'',
     '## 环境关键参数','',
-    `- 道路 / 车道：${markdown(e.road)} / ${markdown(e.lane_count)} 车道，宽 ${markdown(e.lane_width_m)} m`,
+    `- 道路 / 车道：${markdown(e.road)} / ${markdown(e.lane_count)} 车道，宽 ${markdown(e.lane_width_m)} m，限速 ${markdown(Number.isFinite(e.max_speed_limit_kph)?e.max_speed_limit_kph:(e.road==='ramp'?30.2:80))} km/h`,
     `- 自车：初速 ${markdown(Number.isFinite(e.ego_speed_mps)?(e.ego_speed_mps*3.6).toFixed(1):undefined)} km/h，${e.with_trailer?'带挂':'无挂'}，质量 ${markdown(e.mass_ton)} t`,
     `- 控制模型：${markdown(e.control_mode)}；Control / Safety / SafetyMonitor：${e.control?'开':'关'} / ${e.safety?'开':'关'} / ${e.safety_monitor?'开':'关'}`,
     `- 领航车：${e.lead_enabled?`启用，初始间距 ${markdown(e.lead_gap_m)} m，初速 ${markdown(Number.isFinite(e.lead_speed_mps)?(e.lead_speed_mps*3.6).toFixed(1):undefined)} km/h`:'未启用'}`,
@@ -96,7 +96,7 @@ export function validateCase(c){
   if(typeof c.library_pbtxt!=='string'||c.library_pbtxt.length===0||Buffer.byteLength(c.library_pbtxt)>900000)throw new Error('缺少合法场景库快照');
   if(typeof c.source_case_id!=='string'||c.source_case_id.length>100||typeof c.notes!=='string'||c.notes.length>4000||typeof c.parameters_confirmed!=='boolean')throw new Error('用例来源、参数确认或备注无效');
   const e=c.environment;
-  strictKeys(e,['road','road_length_m','lane_count','lane_width_m','ego_lane','ego_s_m','ego_speed_mps','with_trailer','mass_ton','control_mode','lead_enabled','lead_actions','lead_gap_m','lead_speed_mps','platoon_speed_kph','duration_sec','initialization','algorithm_profile','control','safety','safety_monitor','record_ebag'],'environment');
+  strictKeys(e,['road','road_length_m','lane_count','lane_width_m','max_speed_limit_kph','ego_lane','ego_s_m','ego_speed_mps','with_trailer','mass_ton','control_mode','lead_enabled','lead_actions','lead_gap_m','lead_speed_mps','platoon_speed_kph','duration_sec','initialization','algorithm_profile','control','safety','safety_monitor','record_ebag'],'environment');
   if(e.lead_actions!==undefined)validateLeadActions(e.lead_actions,e.duration_sec,e.lead_enabled);
   if(e.lead_actions?.some(action=>action?.trigger==='after_object_event')){
     const scene=parseCaseScene(c.library_pbtxt,c.id);
@@ -105,6 +105,7 @@ export function validateCase(c){
   }
   const numeric={road_length_m:[200,10000],lane_count:[1,6],lane_width_m:[2.5,5],ego_lane:[1,6],ego_s_m:[0,5000],ego_speed_mps:[0,100/3.6],mass_ton:[1,100],lead_gap_m:[8,200],lead_speed_mps:[0,100/3.6],platoon_speed_kph:[0,100],duration_sec:[1,600]};
   for(const [key,[min,max]] of Object.entries(numeric))if(typeof e[key]!=='number'||!Number.isFinite(e[key])||e[key]<min||e[key]>max)throw new Error(key+` 必须在 ${min}–${max} 范围内`);
+  if(e.max_speed_limit_kph!==undefined&&(typeof e.max_speed_limit_kph!=='number'||!Number.isFinite(e.max_speed_limit_kph)||e.max_speed_limit_kph<5||e.max_speed_limit_kph>130))throw new Error('max_speed_limit_kph 必须在 5–130 范围内');
   if(!Number.isInteger(e.lane_count)||!Number.isInteger(e.ego_lane)||e.ego_lane>e.lane_count)throw new Error('起始车道不在道路范围内');
   for(const key of ['with_trailer','lead_enabled','control','safety','safety_monitor'])if(typeof e[key]!=='boolean')throw new Error(key+'必须明确选择');
   if(e.record_ebag!==undefined&&typeof e.record_ebag!=='boolean')throw new Error('record_ebag 必须为布尔值');
@@ -306,7 +307,8 @@ export class CaseManager {
       }
       write(path.join(runtime,'dag/case.dag'),dag);write(path.join(dir,'library.pb.txt'),c.library_pbtxt);
       const ramp=e.road==='ramp';
-      const overrides={road:e.road,road_length_m:e.road_length_m,mass_ton:e.mass_ton,scenario:{http_port:8090,web_root:'',lane_source:ramp?{type:'OSM',osm_file:'simulator/hdmap/synthetic_ramp.osm',max_speed_limit:8.4,min_speed_limit:0}:{type:'PROCEDURAL',lane_num:e.lane_count,lane_width:e.lane_width_m},ego:ramp?{use_init_pose:true,init_x:50,init_y:0,init_heading:0,init_speed:e.ego_speed_mps,with_trailer:e.with_trailer,control_mode:e.control_mode}:{use_init_pose:false,init_lane_order:e.ego_lane,init_s:e.ego_s_m,init_speed:e.ego_speed_mps,with_trailer:e.with_trailer,control_mode:e.control_mode},lead_vehicle:ramp?{enable:e.lead_enabled,use_pose:true,x:50+e.lead_gap_m,y:0,init_gap:e.lead_gap_m,cruise_speed:e.lead_speed_mps}:{enable:e.lead_enabled,init_gap:e.lead_gap_m,cruise_speed:e.lead_speed_mps,init_lane_order:0},platoon:{vehicle_pos:e.lead_enabled?1:0,target_speed_kph:e.platoon_speed_kph,vehicle_weight_ton:e.mass_ton}}};
+      const maxSpeedLimitMps=typeof e.max_speed_limit_kph==='number'&&Number.isFinite(e.max_speed_limit_kph)?e.max_speed_limit_kph/3.6:undefined;
+      const overrides={road:e.road,road_length_m:e.road_length_m,mass_ton:e.mass_ton,scenario:{http_port:8090,web_root:'',lane_source:ramp?{type:'OSM',osm_file:'simulator/hdmap/synthetic_ramp.osm',max_speed_limit:maxSpeedLimitMps??8.4,min_speed_limit:0}:{type:'PROCEDURAL',lane_num:e.lane_count,lane_width:e.lane_width_m,...(maxSpeedLimitMps!==undefined?{max_speed_limit:maxSpeedLimitMps}:{})},ego:ramp?{use_init_pose:true,init_x:50,init_y:0,init_heading:0,init_speed:e.ego_speed_mps,with_trailer:e.with_trailer,control_mode:e.control_mode}:{use_init_pose:false,init_lane_order:e.ego_lane,init_s:e.ego_s_m,init_speed:e.ego_speed_mps,with_trailer:e.with_trailer,control_mode:e.control_mode},lead_vehicle:ramp?{enable:e.lead_enabled,use_pose:true,x:50+e.lead_gap_m,y:0,init_gap:e.lead_gap_m,cruise_speed:e.lead_speed_mps}:{enable:e.lead_enabled,init_gap:e.lead_gap_m,cruise_speed:e.lead_speed_mps,init_lane_order:0},platoon:{vehicle_pos:e.lead_enabled?1:0,target_speed_kph:e.platoon_speed_kph,vehicle_weight_ton:e.mass_ton}}};
       overrides.scenario.name=c.name;
       write(path.join(dir,'overrides.json'),overrides);
       const setup=`source setup.bash; exec bin/scene_case_setup ${quote(containerPath(path.join(runtime,'conf/pnc/simulator/scenarios/oval_3lane.pb.txt')))} ${quote(containerPath(path.join(runtime,'conf/pnc/common/truck_config.pb.txt')))} ${quote(containerPath(path.join(dir,'overrides.json')))} ${quote(containerPath(path.join(dir,'library.pb.txt')))} ${quote(containerPath(runtime))} ${c.id}`;

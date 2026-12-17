@@ -3,6 +3,7 @@ import {createPortal} from 'react-dom';
 import {objectActions,type VirtualSceneConfig,type VirtualSceneObjectConfig as Target} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import type {Environment} from './CaseExecution';
 import {formatKph} from './EgoInspector';
+import {roadSummaryText} from './RoadInspector';
 import {findInvalidLeadActionDependencies} from './lead-actions.mjs';
 
 function duplicate(source:Target,objects:Target[]){
@@ -39,11 +40,11 @@ export function sceneWarnings(objects:Target[],e:Environment){
   return notes;
 }
 
-type Props={scene:VirtualSceneConfig;env:Environment;selected:number|null;egoSelected?:boolean;select:(id:number)=>void;selectEgo?:()=>void;
+type Props={scene:VirtualSceneConfig;env:Environment;selected:number|null;egoSelected?:boolean;roadSelected?:boolean;select:(id:number)=>void;selectEgo?:()=>void;selectRoad?:()=>void;
   snap:boolean;canSnap:boolean;setSnap:(on:boolean)=>void;editLead:()=>void;
   replace:(objects:Target[])=>void;dragging:{current:unknown}};
 
-export function ObjectPanel({scene,env,selected,egoSelected=false,select,selectEgo,snap,canSnap,setSnap,editLead,replace,dragging}:Props){
+export function ObjectPanel({scene,env,selected,egoSelected=false,roadSelected=false,select,selectEgo,selectRoad,snap,canSnap,setSnap,editLead,replace,dragging}:Props){
   const {objects}=scene;
   const current=objects.find(o=>o.id===selected);
   const history=useRef({past:[] as Target[][],future:[] as Target[][],last:objects,drag:null as unknown});
@@ -91,9 +92,10 @@ export function ObjectPanel({scene,env,selected,egoSelected=false,select,selectE
   return slot&&createPortal(<section className="object-panel">
     <header><strong>场景对象</strong><span>{objects.length} 个目标</span></header>
     <div className="object-rows">
+      <button type="button" className="object-road" aria-pressed={roadSelected} onClick={selectRoad}>道路 <span>{roadSummaryText(env)}</span></button>
       <button type="button" className="object-ego" aria-pressed={egoSelected} onClick={selectEgo}>自车 <span>{formatKph(env.ego_speed_mps)} km/h · {env.with_trailer?'带挂':'无挂'}</span></button>
       <button type="button" className="object-lead" onClick={editLead}>领航车 <span>{env.lead_enabled?env.lead_gap_m+' m · '+(env.lead_actions?.length??0)+' 次调速':'＋ 添加'}</span></button>
-      {objects.map(o=><button key={o.id} aria-pressed={!egoSelected&&selected===o.id} onClick={()=>select(o.id)}>
+      {objects.map(o=><button key={o.id} aria-pressed={!egoSelected&&!roadSelected&&selected===o.id} onClick={()=>select(o.id)}>
         目标 #{o.id}<span>{o.x_m.toFixed(1)} m · {objectActions(o).length} 段</span>
       </button>)}
     </div>

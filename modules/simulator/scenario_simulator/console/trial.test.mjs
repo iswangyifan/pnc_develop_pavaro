@@ -12,6 +12,9 @@ assert.deepEqual(scheduled([stop,resume]).environment.lead_actions,[stop,resume]
 for(const invalid of [[resume,stop],[stop,stop],[{...stop,at:10}],[{...stop,speed_kph:-1}],[{...stop,at:'2'}]])
   assert.throws(()=>scheduled(invalid),/领航/);
 assert.throws(()=>validateCase({...input,environment:{...input.environment,lead_enabled:false,lead_actions:[stop]}}),/领航/);
+assert.equal(validateCase({...input,environment:{...input.environment,max_speed_limit_kph:65}}).environment.max_speed_limit_kph,65);
+for(const badLimit of [0,4,131,'80',NaN])
+  assert.throws(()=>validateCase({...input,environment:{...input.environment,max_speed_limit_kph:badLimit}}),/max_speed_limit_kph/);
 const commands=[];
 const manager=Object.assign(Object.create(CaseManager.prototype),{
   jobs:new Map(),event(){},public:j=>j,
