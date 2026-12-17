@@ -332,3 +332,28 @@
 .st-empty {padding:18px 14px;color:#60748c;font-size:11px;text-align:center}
 @container(max-width:700px){.st-grid{grid-template-columns:1fr}.spatio-panel{max-height:390px;overflow:auto}.spatio-panel>header>div{gap:6px}.spatio-panel>header span{font-size:9px}}
 @media(prefers-reduced-motion:reduce){.scene-stage .scene-flow-line{animation:none}}
+
+/* 自车一等对象入口与右侧属性栏 */
+.scenario-workbench .ego-toggle {display:flex;align-items:center;gap:6px;font-weight:600;color:#1d4ed8;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:6px 10px;white-space:nowrap}
+.scenario-workbench .ego-toggle:hover,.scenario-workbench .ego-toggle.is-selected {background:#dbeafe;border-color:#3b82f6;color:#1e40af}
+.scenario-workbench .object-rows button.object-ego {color:#1d4ed8;font-weight:600}
+.scenario-workbench .clip-ego-row button.clip-track-label {color:#1d4ed8}
+.scenario-workbench .clip-ego-row .clip-ego-strip {cursor:pointer}
+.ego-inspector {display:flex;flex-direction:column;gap:10px}
+.ego-inspector-head {margin-bottom:0;align-items:flex-start}
+.ego-inspector-head h3 {margin:4px 0 0;font-size:14px;color:#172033}
+.ego-role-badge {display:inline-block;padding:2px 8px;border-radius:999px;background:#dbeafe;color:#1d4ed8;font-size:11px;font-weight:700}
+.ego-inspector-note {margin:0;padding:8px 10px;border-radius:7px;background:#f4f7fb;border:1px solid #e2e8f0;color:#526880;font-size:11.5px;line-height:1.5}
+.ego-field {display:flex;flex-direction:column;gap:5px;margin-bottom:10px}
+.ego-field:last-child {margin-bottom:0}
+.ego-field>label {display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:600;color:#3d536b}
+.ego-sync-tag {font-size:10.5px;font-weight:600;color:#1d4ed8}
+.ego-speed-combo {display:grid;grid-template-columns:1fr 74px;gap:8px;align-items:center}
+.ego-speed-combo input[type=range] {width:100%;accent-color:#2563eb;margin:0}
+.ego-field input[type=number],.ego-field select {width:100%;height:30px;padding:0 8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#172033;font:500 12px/1.2 system-ui}
+.ego-field-row {display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ego-seg-grid {display:grid;grid-template-columns:1fr 1fr;gap:5px}
+.scenario-workbench .ego-seg-grid button {padding:6px 4px;border:1px solid #cbd5e1;border-radius:6px;background:#f8fafc;color:#334155;font-size:11.5px;font-weight:600}
+.scenario-workbench .ego-seg-grid button:hover {border-color:#60a5fa;color:#1d4ed8}
+.scenario-workbench .ego-seg-grid button.is-active {background:#eff6ff;border-color:#2563eb;color:#1d4ed8}
+.ego-ramp-hint {margin:0;padding:7px 9px;border-radius:6px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:11px;line-height:1.5}

@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-ego-inspector-20261217` | 自车升级为一等可点选对象：右侧直改自车初速/车道/带挂/质量，统一预览车速与运行初速（km/h），第 3 步字段 100% 保留同步 | [改前改后与三张实页截图](./ego-inspector-20261217/README.md) |
 | `pnc-console-future-trajectory-v2-20261217` | 未来轨迹可视化升级：主画布方式 2+3 合体（默认地面前进视角、动态流光走廊、事件旗标、悬停同步纵距光标，支持切回自车相对）+ 辅助展开方式 4 规控时空双图 | [版本说明与五张实测截图](./future-trajectory-v2-20261217/README.md) |
 | `pnc-console-storyboard-per-action-20261216`（含补齐 `bdaf1fba`） | 故事板无触发动作按动作拆条：专业编排与快速搭建双端逐段显示、视界截断、跨目标 `segment_done` 与 `stopTimeSec` 对齐 | [改前改后、快速搭建与回归截图](./storyboard-per-action-20261216/README.md) |
 | `d388abe2`（含 `4b5729d2`） | 右侧目标属性与行为事件对称可折叠区；载入已保存完整用例时自动淘汰旧修订本地草稿 | [改前改后对比与四张截图](./inspector-accordion-20261216/README.md) |

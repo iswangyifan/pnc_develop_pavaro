@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>自车 / 领航 / 障碍物统一编排与运行交付分层预览</title>
+<style>
+  :root {
+    --fg: var(--foreground, #172033);
+    --muted-fg: var(--muted-foreground, #52637a);
+    --panel: var(--card, #ffffff);
+    --panel-sub: var(--secondary, #f4f7fb);
+    --line: var(--border, #d8e1ec);
+    --brand: var(--primary, #2563eb);
+    --brand-fg: var(--primary-foreground, #ffffff);
+    --lead: var(--success, #0d9488);
+    --target: var(--warning, #d97706);
+    --danger: var(--destructive, #dc2626);
+    --rad: var(--radius, 10px);
+    --font: var(--font-sans, Inter, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    color: var(--fg);
+    font: 12.5px/1.45 var(--font);
+    font-variant-numeric: tabular-nums;
+  }
+  .app {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  /* 顶部步骤导航 */
+  .stepbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+  }
+  .steps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .step-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted-fg);
+    font: 600 12px/1.2 var(--font);
+    cursor: pointer;
+  }
+  .step-btn:hover { background: var(--panel-sub); color: var(--fg); }
+  .step-btn.active {
+    background: color-mix(in srgb, var(--brand) 12%, transparent);
+    border-color: color-mix(in srgb, var(--brand) 42%, transparent);
+    color: var(--brand);
+  }
+  .step-btn i {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    font-style: normal;
+    font-size: 11px;
+    background: var(--panel-sub);
+    color: var(--muted-fg);
+  }
+  .step-btn.active i { background: var(--brand); color: var(--brand-fg); }
+  .step-sep { color: var(--muted-fg); opacity: .5; font-size: 11px; }
+  .step-cta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font: 600 12px/1.2 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--brand); }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-fg); }
+  .btn.soft { background: var(--panel-sub); }
+  .btn.active-pill {
+    border-color: var(--brand);
+    background: color-mix(in srgb, var(--brand) 10%, transparent);
+    color: var(--brand);
+  }
+  .btn.lead-pill {
+    border-color: color-mix(in srgb, var(--lead) 45%, var(--line));
+    color: var(--lead);
+  }
+  .btn.lead-pill.active-pill {
+    border-color: var(--lead);
+    background: color-mix(in srgb, var(--lead) 12%, transparent);
+  }
+
+  /* 舞台工具栏 */
+  .stage-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+  }
+  .stage-left, .stage-right {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .tag-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-fg);
+  }
+  select, input[type="number"] {
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font: 500 12px/1.2 var(--font);
+  }
+  select:focus, input:focus {
+    outline: 2px solid color-mix(in srgb, var(--brand) 30%, transparent);
+    border-color: var(--brand);
+  }
+
+  /* 主工作台布局：窄屏上下堆叠，宽屏左右分栏 */
+  .workbench {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    gap: 10px;
+    align-items: start;
+  }
+  @media (min-width: 1060px) {
+    .workbench {
+      grid-template-columns: 188px minmax(0, 1fr) 276px;
+    }
+  }
+  @media (max-width: 680px) {
+    .workbench { grid-template-columns: 1fr; }
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+    padding: 10px 12px;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .card-head strong { font-size: 12.5px; }
+  .card-head small { font-size: 11px; color: var(--muted-fg); }
+
+  /* 场景对象栏（窄屏横向胶囊，宽屏左侧列表） */
+  .objects-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  @media (max-width: 1059px) {
+    .objects-card { grid-column: 1 / -1; }
+    .obj-groups {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+  }
+  @media (max-width: 640px) {
+    .obj-groups { grid-template-columns: 1fr; }
+  }
+  .obj-group-title {
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    color: var(--muted-fg);
+    margin: 4px 0 3px;
+  }
+  @media (max-width: 1059px) {
+    .obj-group-title { margin-top: 0; }
+  }
+  .obj-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel-sub);
+    color: var(--fg);
+    font: 600 12px/1.25 var(--font);
+    cursor: pointer;
+    text-align: left;
+  }
+  .obj-item:hover { border-color: var(--brand); }
+  .obj-item.selected {
+    background: color-mix(in srgb, var(--brand) 10%, var(--panel));
+    border-color: var(--brand);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--brand) 25%, transparent);
+  }
+  .obj-item.selected[data-role="lead"] {
+    background: color-mix(in srgb, var(--lead) 10%, var(--panel));
+    border-color: var(--lead);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--lead) 25%, transparent);
+  }
+  .obj-item.selected[data-role="target"] {
+    background: color-mix(in srgb, var(--target) 10%, var(--panel));
+    border-color: var(--target);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--target) 25%, transparent);
+  }
+  .obj-item .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .obj-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .obj-meta {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted-fg);
+    white-space: nowrap;
+  }
+
+  /* 中间画布 + 时间轴 */
+  .center-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .canvas-wrap {
+    padding: 8px 10px;
+  }
+  .canvas-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .badge-sync {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--lead) 12%, transparent);
+    color: var(--lead);
+  }
+  .canvas-svg {
+    width: 100%;
+    height: 196px;
+    display: block;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: #eef3f8;
+    cursor: default;
+  }
+  .veh-click { cursor: pointer; }
+  .veh-click:hover .veh-halo { opacity: .9; }
+
+  /* 时间轴 */
+  .tl-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .tl-play {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tl-slider {
+    width: 130px;
+    accent-color: var(--brand);
+  }
+  .tl-time {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--fg);
+  }
+  .tl-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    position: relative;
+  }
+  .tl-row {
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+  }
+  .tl-label {
+    padding: 4px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--panel-sub);
+    color: var(--fg);
+    font: 600 11px/1.2 var(--font);
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tl-label.selected { border-color: var(--brand); color: var(--brand); }
+  .tl-track {
+    position: relative;
+    height: 24px;
+    border-radius: 6px;
+    background: var(--panel-sub);
+    border: 1px solid var(--line);
+    overflow: hidden;
+  }
+  .tl-bar {
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    padding: 0 6px;
+    font-size: 10.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .tl-bar.ego {
+    left: 0; width: 100%;
+    background: color-mix(in srgb, var(--brand) 14%, var(--panel));
+    color: var(--brand);
+    border: 1px solid color-mix(in srgb, var(--brand) 38%, transparent);
+  }
+  .tl-bar.lead {
+    left: 0; width: 100%;
+    background: color-mix(in srgb, var(--lead) 14%, var(--panel));
+    color: var(--lead);
+    border: 1px solid color-mix(in srgb, var(--lead) 38%, transparent);
+  }
+  .tl-bar.target {
+    background: color-mix(in srgb, var(--target) 14%, var(--panel));
+    color: #9a5404;
+    border: 1px solid color-mix(in srgb, var(--target) 45%, transparent);
+  }
+  .tl-playhead {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 2px;
+    background: var(--brand);
+    pointer-events: none;
+  }
+
+  /* 右侧同构属性栏 */
+  .inspector {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ins-banner {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  .ins-role {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    margin-bottom: 3px;
+  }
+  .ins-role.ego { background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); }
+  .ins-role.lead { background: color-mix(in srgb, var(--lead) 14%, transparent); color: var(--lead); }
+  .ins-role.target { background: color-mix(in srgb, var(--target) 16%, transparent); color: #9a5404; }
+  .ins-note {
+    margin: 0;
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: var(--panel-sub);
+    color: var(--muted-fg);
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  details.acc {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  details.acc > summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 9px;
+    background: var(--panel-sub);
+    font: 600 12px/1.2 var(--font);
+    cursor: pointer;
+    user-select: none;
+  }
+  details.acc > summary::-webkit-details-marker { display: none; }
+  details.acc > summary span.sum-val {
+    font-weight: 500;
+    font-size: 11px;
+    color: var(--muted-fg);
+  }
+  .acc-body {
+    padding: 8px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    background: var(--panel);
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .field-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .field label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-fg);
+  }
+  .speed-combo {
+    display: grid;
+    grid-template-columns: 1fr 68px;
+    gap: 6px;
+    align-items: center;
+  }
+  .speed-combo input[type="range"] { width: 100%; accent-color: var(--brand); }
+  .seg-mini {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+  }
+  .seg-mini button {
+    padding: 5px 6px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--panel-sub);
+    color: var(--fg);
+    font: 600 11.5px/1.2 var(--font);
+    cursor: pointer;
+  }
+  .seg-mini button.on {
+    border-color: var(--brand);
+    background: color-mix(in srgb, var(--brand) 12%, var(--panel));
+    color: var(--brand);
+  }
+  .act-chip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--panel-sub);
+    font-size: 11.5px;
+  }
+
+  /* 第 3 步：运行与交付面板 */
+  .run-panel {
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .run-panel.open { display: flex; }
+  .summary-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--panel-sub);
+    border: 1px solid var(--line);
+  }
+  .summary-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .s-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+  .s-pill:hover { border-color: var(--brand); color: var(--brand); }
+  .run-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 8px;
+  }
+  .check-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--panel-sub);
+  }
+  .check-row label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  /* 底部改前/改后对比 */
+  .diff-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  @media (max-width: 640px) {
+    .diff-strip { grid-template-columns: 1fr; }
+  }
+  .diff-box {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .diff-box strong { display: block; font-size: 11.5px; margin-bottom: 3px; }
+  .diff-box p { margin: 0; font-size: 11px; color: var(--muted-fg); }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- 顶部步骤导航 -->
+  <div class="stepbar">
+    <div class="steps" role="tablist" aria-label="场景流程">
+      <button class="step-btn" type="button" onclick="setView('build')"><i>1</i>选模板/场景</button>
+      <span class="step-sep">→</span>
+      <button id="tab-build" class="step-btn active" type="button" onclick="setView('build')"><i>2</i>搭场景</button>
+      <span class="step-sep">→</span>
+      <button id="tab-run" class="step-btn" type="button" onclick="setView('run')"><i>3</i>运行与交付</button>
+      <span class="step-sep">→</span>
+      <button class="step-btn" type="button" onclick="setView('run')"><i>4</i>查看结果</button>
+    </div>
+    <div class="step-cta">
+      <button id="btn-switch" class="btn primary" type="button" onclick="toggleView()">下一步：运行与交付 →</button>
+    </div>
+  </div>
+
+  <!-- 视图 A：第 2 步 搭场景 -->
+  <div id="view-build">
+    <!-- 舞台工具栏 -->
+    <div class="stage-bar" style="margin-bottom:10px;">
+      <div class="stage-left">
+        <span class="tag-label">场景舞台</span>
+        <select id="road-select" aria-label="运行道路" onchange="onRoadChange(this.value)">
+          <option value="straight3" selected>直道 · 3 车道 3.75m</option>
+          <option value="straight2">直道 · 2 车道 3.75m</option>
+          <option value="narrow2">窄路 · 2 车道 3.0m</option>
+          <option value="ramp">匝道汇入 · OSM</option>
+        </select>
+        <button id="pill-ego" class="btn active-pill" type="button" onclick="selectRole('ego')">自车 · 60 km/h · 带挂</button>
+        <button id="pill-lead" class="btn lead-pill" type="button" onclick="selectRole('lead')">领航车 · 100 m</button>
+      </div>
+      <div class="stage-right">
+        <button class="btn soft" type="button" onclick="setView('run')">▶ PNC 闭环试运行</button>
+      </div>
+    </div>
+
+    <!-- 主工作台三区 -->
+    <div class="workbench">
+      <!-- 场景对象（按搭建顺序分组） -->
+      <section class="card objects-card" aria-label="场景对象">
+        <div class="card-head" style="margin-bottom:2px;">
+          <strong>场景对象</strong>
+          <small>点击对象 → 右侧编辑</small>
+        </div>
+        <div class="obj-groups">
+          <div>
+            <div class="obj-group-title">① 自车（受测主角）</div>
+            <button id="obj-ego" class="obj-item selected" data-role="ego" type="button" onclick="selectRole('ego')">
+              <span class="obj-name"><i class="dot" style="background:var(--brand)"></i>自车</span>
+              <span id="obj-ego-meta" class="obj-meta">60 km/h · 带挂</span>
+            </button>
+          </div>
+          <div>
+            <div class="obj-group-title">② 领航车（编队头车）</div>
+            <button id="obj-lead" class="obj-item" data-role="lead" type="button" onclick="selectRole('lead')">
+              <span class="obj-name"><i class="dot" style="background:var(--lead)"></i>领航车</span>
+              <span id="obj-lead-meta" class="obj-meta">100m · 60 km/h</span>
+            </button>
+          </div>
+          <div>
+            <div class="obj-group-title">③ 障碍物（交通流）</div>
+            <button id="obj-target" class="obj-item" data-role="target" type="button" onclick="selectRole('target')">
+              <span class="obj-name"><i class="dot" style="background:var(--target)"></i>目标 #1</span>
+              <span class="obj-meta">45m · 3 段</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 中间画布 + 时间轴 -->
+      <div class="center-col">
+        <section class="card canvas-wrap" aria-label="场景画布">
+          <div class="canvas-top">
+            <div><strong>场景画布</strong> <small style="color:var(--muted-fg)">直接点击自车 / 领航车 / 目标 #1 切换属性</small></div>
+            <span id="sync-badge" class="badge-sync">● 预览已与自车初速 60 km/h 统一</span>
+          </div>
+          <svg id="scene-svg" class="canvas-svg" viewBox="0 0 680 196" role="img" aria-label="场景预览画布"></svg>
+        </section>
+
+        <section class="card" aria-label="事件与时间轴">
+          <div class="tl-head">
+            <div class="tl-play">
+              <button id="play-btn" class="btn primary" type="button" onclick="togglePlay()">▶ 播放</button>
+              <input id="time-slider" class="tl-slider" type="range" min="0" max="20" step="0.1" value="0" oninput="setTime(Number(this.value))" />
+              <span id="time-readout" class="tl-time">0.0 / 20.0 s</span>
+            </div>
+            <small id="tl-ego-hint" style="color:var(--muted-fg)">自车参照已锁定为自车初速（60 km/h），无独立预览速冲突</small>
+          </div>
+          <div class="tl-rows" id="tl-rows">
+            <div class="tl-row">
+              <button id="tl-ego-lbl" class="tl-label selected" type="button" onclick="selectRole('ego')">自车 · PNC</button>
+              <div class="tl-track" onclick="selectRole('ego')">
+                <div id="tl-ego-bar" class="tl-bar ego">初速 60 km/h · 启动后由 PNC 接管（点击改自车属性）</div>
+              </div>
+            </div>
+            <div class="tl-row" id="tl-lead-row">
+              <button id="tl-lead-lbl" class="tl-label" type="button" onclick="selectRole('lead')">领航车</button>
+              <div class="tl-track" onclick="selectRole('lead')">
+                <div id="tl-lead-bar" class="tl-bar lead">巡航 60 km/h · 纵距 100 m</div>
+              </div>
+            </div>
+            <div class="tl-row">
+              <button id="tl-target-lbl" class="tl-label" type="button" onclick="selectRole('target')">目标 #1</button>
+              <div class="tl-track" onclick="selectRole('target')">
+                <div class="tl-bar target" style="left:0%;width:25%;">巡航 5s</div>
+                <div class="tl-bar target" style="left:25.5%;width:17%;">切入 3.4s</div>
+                <div class="tl-bar target" style="left:43%;width:57%;">加速 11.6s</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <!-- 右侧同构属性栏 -->
+      <aside class="card inspector" id="inspector" aria-label="对象属性"></aside>
+    </div>
+  </div>
+
+  <!-- 视图 B：第 3 步 运行与交付（瘦身后） -->
+  <section id="view-run" class="card run-panel" aria-label="运行与交付">
+    <div class="card-head">
+      <div>
+        <strong>第 3 步：运行与交付策略</strong>
+        <small style="margin-left:6px;">不再与场景搭建混杂，只配本次怎么跑、录不录包、批不批跑</small>
+      </div>
+      <button class="btn soft" type="button" onclick="setView('build')">← 返回搭场景</button>
+    </div>
+
+    <!-- 顶部只读/可跳转场景核对条 -->
+    <div class="summary-strip">
+      <strong style="font-size:12px;">本次冻结的场景核对（点击可跳回微调）</strong>
+      <div class="summary-pills" id="run-summary-pills"></div>
+    </div>
+
+    <div class="run-grid">
+      <div class="field">
+        <label><span>仿真时长 (s)</span></label>
+        <input id="run-duration" type="number" min="5" max="600" value="20" onchange="state.duration=Math.max(5,Number(this.value)||20);render();" />
+      </div>
+      <div class="field">
+        <label><span>来源用例 ID（选填）</span></label>
+        <input type="text" value="PLNTC-09-011-02" style="height:28px;padding:0 8px;border-radius:6px;border:1px solid var(--line);background:var(--panel);color:var(--fg);font:500 12px var(--font);" />
+      </div>
+      <div class="field">
+        <label><span>初始化策略</span></label>
+        <select><option>独立容器冷启动（严格初态校验）</option></select>
+      </div>
+    </div>
+
+    <div class="check-row">
+      <label><input type="checkbox" checked /> 录制 ebag（任务结束自动封包，可一键导出交付包）</label>
+      <label><input type="checkbox" checked /> Control</label>
+      <label><input type="checkbox" checked /> Safety</label>
+      <label><input type="checkbox" checked /> Safety Monitor</label>
+    </div>
+
+    <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">
+      <small style="color:var(--muted-fg)">运行完成仅代表场景跑通并产出留证，不代表算法 PASS。</small>
+      <div style="display:flex;gap:6px;">
+        <button class="btn" type="button">保存用例快照</button>
+        <button class="btn" type="button">加入批量队列</button>
+        <button class="btn primary" type="button">正式提交独立运行 →</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 改前 vs 改后 3 点摘要 -->
+  <div class="diff-strip">
+    <div class="diff-box">
+      <strong>① 自车归位第 2 步（不再藏在抽屉）</strong>
+      <p>左侧对象列表、画布、时间轴均可点选「自车」，右侧直接改初速/车道/带挂/质量。</p>
+    </div>
+    <div class="diff-box">
+      <strong>② 消除“预览车速 vs 运行初速”打架</strong>
+      <p>改自车初速（km/h）即时驱动画布与时空预览，不再有独立的 m/s 预览速度误导。</p>
+    </div>
+    <div class="diff-box">
+      <strong>③ 第 3 步瘦身为纯“执行与交付”</strong>
+      <p>道路/自车/领航全在第 2 步定好；第 3 步只管时长、录 ebag、模块开关与批跑。</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const ROADS = {
+  straight3: { label: '直道 · 3 车道 3.75m', lanes: 3, width: 3.75 },
+  straight2: { label: '直道 · 2 车道 3.75m', lanes: 2, width: 3.75 },
+  narrow2:   { label: '窄路 · 2 车道 3.0m',  lanes: 2, width: 3.0 },
+  ramp:      { label: '匝道汇入 · OSM',      lanes: 2, width: 3.75, ramp: true }
+};
+
+const state = {
+  view: 'build',
+  selected: 'ego', // 'ego' | 'lead' | 'target'
+  roadKey: 'straight3',
+  egoSpeedKph: 60,
+  egoLane: 2, // 1=最右
+  egoS: 50,
+  withTrailer: true,
+  massTon: 40,
+  controlMode: 't',
+  leadEnabled: true,
+  leadGap: 100,
+  leadSpeedKph: 60,
+  platoonSpeedKph: 60,
+  targetX0: 45,
+  targetSpeedKph: 50,
+  duration: 20,
+  t: 0,
+  playing: false,
+  timer: null
+};
+
+function setView(v) {
+  state.view = v;
+  document.getElementById('view-build').classList.toggle('hidden', v !== 'build');
+  document.getElementById('view-run').classList.toggle('open', v === 'run');
+  document.getElementById('tab-build').classList.toggle('active', v === 'build');
+  document.getElementById('tab-run').classList.toggle('active', v === 'run');
+  document.getElementById('btn-switch').textContent = v === 'build' ? '下一步：运行与交付 →' : '← 返回搭场景';
+  render();
+}
+function toggleView() { setView(state.view === 'build' ? 'run' : 'build'); }
+
+function selectRole(role) {
+  state.selected = role;
+  if (state.view !== 'build') setView('build');
+  else render();
+}
+
+function onRoadChange(key) {
+  state.roadKey = key;
+  const maxLane = ROADS[key].lanes;
+  if (state.egoLane > maxLane) state.egoLane = maxLane;
+  render();
+}
+
+function setTime(t) {
+  state.t = Math.max(0, Math.min(state.duration, t));
+  renderCanvas();
+  renderTimelineHead();
+}
+
+function togglePlay() {
+  state.playing = !state.playing;
+  const btn = document.getElementById('play-btn');
+  btn.textContent = state.playing ? '⏸ 暂停' : '▶ 播放';
+  if (state.playing) {
+    state.timer = setInterval(() => {
+      state.t += 0.1;
+      if (state.t > state.duration) state.t = 0;
+      renderCanvas();
+      renderTimelineHead();
+    }, 80);
+  } else if (state.timer) {
+    clearInterval(state.timer);
+    state.timer = null;
+  }
+}
+
+function computeTargetPose(t) {
+  const ve = state.egoSpeedKph / 3.6;
+  const vt0 = state.targetSpeedKph / 3.6;
+  const laneW = ROADS[state.roadKey].width;
+  // 0-5s 巡航, 5-8.4s 切入(y: +laneW -> 0), 8.4-20s 加速至 60km/h
+  let x = state.targetX0;
+  let y = laneW;
+  let vt = vt0;
+  const t1 = Math.min(t, 5);
+  x += (vt0 - ve) * t1;
+  if (t > 5) {
+    const t2 = Math.min(t - 5, 3.4);
+    x += (vt0 - ve) * t2;
+    const u = t2 / 3.4;
+    const smooth = u * u * (3 - 2 * u);
+    y = laneW * (1 - smooth);
+  }
+  if (t > 8.4) {
+    const t3 = t - 8.4;
+    const vEnd = 60 / 3.6;
+    const a = 1.0;
+    const accelT = Math.min(t3, Math.max(0, (vEnd - vt0) / a));
+    const remT = Math.max(0, t3 - accelT);
+    const dx = vt0 * accelT + 0.5 * a * accelT * accelT + vEnd * remT - ve * t3;
+    x += dx;
+    vt = vt0 + a * accelT;
+    y = 0;
+  }
+  return { x, y, vKph: vt * 3.6 };
+}
+
+function renderCanvas() {
+  const svg = document.getElementById('scene-svg');
+  const road = ROADS[state.roadKey];
+  const W = 680, H = 196;
+  const pxPerM = 4.2;
+  const egoPxX = 155;
+  const lanePx = road.width * 9.6;
+  const roadH = road.lanes * lanePx;
+  const roadTop = (H - roadH) / 2;
+  // lane 1 is bottom-most (rightmost); higher lane index is upper (left)
+  const laneCenterY = (laneIdx) => roadTop + (road.lanes - laneIdx + 0.5) * lanePx;
+  const egoY = laneCenterY(state.egoLane);
+  const toX = (relX) => egoPxX + relX * pxPerM;
+  const toY = (relY) => egoY - (relY / road.width) * lanePx;
+
+  let out = '';
+  // 背景网格
+  out += `<rect x="0" y="0" width="${W}" height="${H}" fill="#edf2f7"/>`;
+  for (let gx = -30; gx <= 130; gx += 10) {
+    const x = toX(gx);
+    out += `<line x1="${x}" y1="0" x2="${x}" y2="${H}" stroke="#dde5ef" stroke-width="1"/>`;
+    if (gx % 20 === 0) out += `<text x="${x}" y="${H - 6}" text-anchor="middle" font-size="9.5" fill="#64748b">${gx}m</text>`;
+  }
+  // 沥青路面
+  out += `<rect x="0" y="${roadTop}" width="${W}" height="${roadH}" fill="#334155"/>`;
+  out += `<line x1="0" y1="${roadTop}" x2="${W}" y2="${roadTop}" stroke="#f8fafc" stroke-width="2"/>`;
+  out += `<line x1="0" y1="${roadTop + roadH}" x2="${W}" y2="${roadTop + roadH}" stroke="#f8fafc" stroke-width="2"/>`;
+  const dashOffset = (state.t * (state.egoSpeedKph / 3.6) * pxPerM) % 34;
+  for (let i = 1; i < road.lanes; i++) {
+    const y = roadTop + i * lanePx;
+    out += `<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="18 16" stroke-dashoffset="${dashOffset.toFixed(1)}"/>`;
+  }
+  if (road.ramp) {
+    out += `<text x="12" y="${roadTop + 14}" font-size="10" fill="#94a3b8">OSM 匝道汇入示意（限速 30.2 km/h）</text>`;
+  }
+
+  // 目标 #1 未来轨迹曲线
+  let pathD = '';
+  for (let s = 0; s <= 12; s += 0.4) {
+    const p = computeTargetPose(s);
+    pathD += (s === 0 ? 'M' : 'L') + `${toX(p.x).toFixed(1)} ${toY(p.y).toFixed(1)} `;
+  }
+  out += `<path d="${pathD}" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-dasharray="5 4" opacity=".8"/>`;
+
+  // 领航车
+  if (state.leadEnabled) {
+    const leadRelX = state.leadGap + ((state.leadSpeedKph - state.egoSpeedKph) / 3.6) * state.t;
+    const lx = toX(leadRelX);
+    const ly = egoY;
+    const sel = state.selected === 'lead';
+    // 纵距标注线
+    out += `<line x1="${egoPxX + 26}" y1="${egoY + 18}" x2="${lx - 26}" y2="${egoY + 18}" stroke="#5eead4" stroke-width="1.3" stroke-dasharray="4 3"/>`;
+    out += `<rect x="${(egoPxX + lx) / 2 - 40}" y="${egoY + 20}" width="80" height="15" rx="4" fill="#0f172a" opacity=".82"/>`;
+    out += `<text x="${(egoPxX + lx) / 2}" y="${egoY + 31}" text-anchor="middle" font-size="10" font-weight="600" fill="#5eead4">领航纵距 ${leadRelX.toFixed(0)} m</text>`;
+    out += `<g class="veh-click" onclick="selectRole('lead')">`;
+    out += `<rect class="veh-halo" x="${lx - 31}" y="${ly - 13}" width="62" height="26" rx="6" fill="none" stroke="#2dd4bf" stroke-width="2.5" opacity="${sel ? '1' : '0'}"/>`;
+    out += `<rect x="${lx - 26}" y="${ly - 9}" width="52" height="18" rx="4" fill="#0d9488" stroke="#ffffff" stroke-width="1.5"/>`;
+    out += `<rect x="${lx + 14}" y="${ly - 7}" width="9" height="14" rx="2" fill="#ccfbf1" opacity=".85"/>`;
+    out += `<rect x="${lx - 48}" y="${ly - 29}" width="96" height="16" rx="4" fill="#ffffff" stroke="#0d9488" stroke-width="1"/>`;
+    out += `<text x="${lx}" y="${ly - 18}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f766e">领航 · ${state.leadSpeedKph} km/h</text>`;
+    out += `</g>`;
+  }
+
+  // 自车（带挂 vs 单车造型联动）
+  {
+    const ex = egoPxX, ey = egoY;
+    const sel = state.selected === 'ego';
+    const w = state.withTrailer ? 66 : 36;
+    out += `<g class="veh-click" onclick="selectRole('ego')">`;
+    out += `<rect class="veh-halo" x="${ex - w + 10}" y="${ey - 13}" width="${w + 10}" height="26" rx="6" fill="none" stroke="#3b82f6" stroke-width="2.5" opacity="${sel ? '1' : '0'}"/>`;
+    if (state.withTrailer) {
+      out += `<rect x="${ex - 52}" y="${ey - 9}" width="42" height="18" rx="3" fill="#1d4ed8" stroke="#ffffff" stroke-width="1.4"/>`;
+      out += `<rect x="${ex - 10}" y="${ey - 3}" width="4" height="6" fill="#93c5fd"/>`;
+      out += `<rect x="${ex - 6}" y="${ey - 9}" width="22" height="18" rx="4" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"/>`;
+      out += `<rect x="${ex + 8}" y="${ey - 7}" width="6" height="14" rx="2" fill="#dbeafe"/>`;
+    } else {
+      out += `<rect x="${ex - 20}" y="${ey - 9}" width="36" height="18" rx="4" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"/>`;
+      out += `<rect x="${ex + 7}" y="${ey - 7}" width="6" height="14" rx="2" fill="#dbeafe"/>`;
+    }
+    const lxEgo = ex - (state.withTrailer ? 16 : 2);
+    out += `<rect x="${lxEgo - 48}" y="${ey - 29}" width="96" height="16" rx="4" fill="#ffffff" stroke="#2563eb" stroke-width="1"/>`;
+    out += `<text x="${lxEgo}" y="${ey - 18}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1d4ed8">自车 · ${state.egoSpeedKph} km/h</text>`;
+    out += `</g>`;
+  }
+
+  // 目标 #1
+  {
+    const tp = computeTargetPose(state.t);
+    const tx = toX(tp.x), ty = toY(tp.y);
+    const sel = state.selected === 'target';
+    out += `<g class="veh-click" onclick="selectRole('target')">`;
+    out += `<rect class="veh-halo" x="${tx - 16}" y="${ty - 12}" width="32" height="24" rx="5" fill="none" stroke="#f59e0b" stroke-width="2.5" opacity="${sel ? '1' : '0'}"/>`;
+    out += `<rect x="${tx - 12}" y="${ty - 8}" width="24" height="16" rx="4" fill="#d97706" stroke="#ffffff" stroke-width="1.4"/>`;
+    out += `<rect x="${tx - 44}" y="${ty - 28}" width="88" height="16" rx="4" fill="#ffffff" stroke="#d97706" stroke-width="1"/>`;
+    out += `<text x="${tx}" y="${ty - 17}" text-anchor="middle" font-size="10.5" font-weight="700" fill="#b45309">#1 · ${tp.vKph.toFixed(0)} km/h</text>`;
+    out += `</g>`;
+  }
+
+  svg.innerHTML = out;
+}
+
+function renderTimelineHead() {
+  document.getElementById('time-slider').max = state.duration;
+  document.getElementById('time-slider').value = state.t.toFixed(1);
+  document.getElementById('time-readout').textContent = `${state.t.toFixed(1)} / ${state.duration.toFixed(1)} s`;
+}
+
+function renderInspector() {
+  const el = document.getElementById('inspector');
+  const road = ROADS[state.roadKey];
+  if (state.selected === 'ego') {
+    let laneBtns = '';
+    for (let i = 1; i <= road.lanes; i++) {
+      laneBtns += `<button type="button" class="${state.egoLane === i ? 'on' : ''}" onclick="state.egoLane=${i};render()">车道 ${i}</button>`;
+    }
+    el.innerHTML = `
+      <div class="ins-banner">
+        <div>
+          <span class="ins-role ego">自车 · 受测主角</span>
+          <div><strong>自车属性与初态</strong></div>
+        </div>
+        <small style="color:var(--muted-fg)">第一步配置</small>
+      </div>
+      <p class="ins-note">自车只设初始状态与车体属性，启动后由真实 PNC 规划控制闭环接管，无需编排动作脚本。</p>
+      <details class="acc" open>
+        <summary><span>初态与车道</span><span class="sum-val">${state.egoSpeedKph} km/h · 车道 ${state.egoLane}</span></summary>
+        <div class="acc-body">
+          <div class="field">
+            <label><span>自车初速 (km/h)</span><span style="color:var(--brand)">同步预览与运行</span></label>
+            <div class="speed-combo">
+              <input type="range" min="0" max="100" step="1" value="${state.egoSpeedKph}" oninput="state.egoSpeedKph=Number(this.value);render()" />
+              <input type="number" min="0" max="100" step="1" value="${state.egoSpeedKph}" onchange="state.egoSpeedKph=Math.max(0,Math.min(100,Number(this.value)||0));render()" />
+            </div>
+          </div>
+          <div class="field">
+            <label><span>起始车道（右起 1）</span></label>
+            <div class="seg-mini" style="grid-template-columns:repeat(${road.lanes},1fr);">${laneBtns}</div>
+          </div>
+          <div class="field">
+            <label><span>初始里程 s (m)</span></label>
+            <input type="number" min="0" max="5000" step="5" value="${state.egoS}" onchange="state.egoS=Number(this.value)||0;render()" />
+          </div>
+        </div>
+      </details>
+      <details class="acc" open>
+        <summary><span>车型与动力学</span><span class="sum-val">${state.withTrailer ? '带挂' : '无挂'} · ${state.massTon} t</span></summary>
+        <div class="acc-body">
+          <div class="field">
+            <label><span>挂车配置</span></label>
+            <div class="seg-mini">
+              <button type="button" class="${state.withTrailer ? 'on' : ''}" onclick="state.withTrailer=true;render()">半挂牵引（带挂）</button>
+              <button type="button" class="${!state.withTrailer ? 'on' : ''}" onclick="state.withTrailer=false;render()">单车（不带挂）</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label><span>整车质量 (t)</span></label>
+              <input type="number" min="5" max="80" step="1" value="${state.massTon}" onchange="state.massTon=Number(this.value)||18;render()" />
+            </div>
+            <div class="field">
+              <label><span>控制模型</span></label>
+              <select onchange="state.controlMode=this.value;render()">
+                <option value="t" ${state.controlMode==='t'?'selected':''}>轮扭矩 t</option>
+                <option value="k" ${state.controlMode==='k'?'selected':''}>运动学 k</option>
+                <option value="p" ${state.controlMode==='p'?'selected':''}>理想跟随 p</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </details>
+    `;
+  } else if (state.selected === 'lead') {
+    el.innerHTML = `
+      <div class="ins-banner">
+        <div>
+          <span class="ins-role lead">领航车 · 编队头车</span>
+          <div><strong>领航车与编队设置</strong></div>
+        </div>
+        <label style="font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+          <input type="checkbox" ${state.leadEnabled ? 'checked' : ''} onchange="state.leadEnabled=this.checked;render()" /> 启用
+        </label>
+      </div>
+      <p class="ins-note">开启后自车自动进入编队模式；领航车支持调速、急刹、变道指令。</p>
+      <details class="acc" open>
+        <summary><span>编队初态</span><span class="sum-val">${state.leadEnabled ? `${state.leadGap} m · ${state.leadSpeedKph} km/h` : '未启用'}</span></summary>
+        <div class="acc-body">
+          <div class="field">
+            <label><span>初始后轴纵距 (m)</span></label>
+            <div class="speed-combo">
+              <input type="range" min="15" max="150" step="5" value="${state.leadGap}" ${state.leadEnabled?'':'disabled'} oninput="state.leadGap=Number(this.value);render()" />
+              <input type="number" min="8" max="200" value="${state.leadGap}" ${state.leadEnabled?'':'disabled'} onchange="state.leadGap=Number(this.value)||60;render()" />
+            </div>
+          </div>
+          <div class="field-row">
+            <div class="field">
+              <label><span>领航初速 (km/h)</span></label>
+              <input type="number" min="0" max="100" value="${state.leadSpeedKph}" ${state.leadEnabled?'':'disabled'} onchange="state.leadSpeedKph=Number(this.value)||0;render()" />
+            </div>
+            <div class="field">
+              <label><span>编队目标速 (km/h)</span></label>
+              <input type="number" min="0" max="100" value="${state.platoonSpeedKph}" ${state.leadEnabled?'':'disabled'} onchange="state.platoonSpeedKph=Number(this.value)||0;render()" />
+            </div>
+          </div>
+        </div>
+      </details>
+      <details class="acc" open>
+        <summary><span>头车行为指令</span><span class="sum-val">巡航保持</span></summary>
+        <div class="acc-body">
+          <div class="act-chip"><span>全程巡航保持</span><strong>${state.leadSpeedKph} km/h</strong></div>
+          <button class="btn soft" type="button" style="justify-content:center;">＋ 添加领航调速 / 变道动作</button>
+        </div>
+      </details>
+    `;
+  } else {
+    el.innerHTML = `
+      <div class="ins-banner">
+        <div>
+          <span class="ins-role target">目标 #1 · 障碍物</span>
+          <div><strong>目标属性与行为事件</strong></div>
+        </div>
+        <small style="color:var(--muted-fg)">对称折叠区</small>
+      </div>
+      <details class="acc" open>
+        <summary><span>目标属性</span><span class="sum-val">x ${state.targetX0}m · ${state.targetSpeedKph} km/h</span></summary>
+        <div class="acc-body">
+          <div class="field-row">
+            <div class="field">
+              <label><span>初始纵距 x (m)</span></label>
+              <input type="number" value="${state.targetX0}" onchange="state.targetX0=Number(this.value)||0;render()" />
+            </div>
+            <div class="field">
+              <label><span>初始速度 (km/h)</span></label>
+              <input type="number" value="${state.targetSpeedKph}" onchange="state.targetSpeedKph=Number(this.value)||0;render()" />
+            </div>
+          </div>
+        </div>
+      </details>
+      <details class="acc" open>
+        <summary><span>行为事件</span><span class="sum-val">3 段</span></summary>
+        <div class="acc-body">
+          <div class="act-chip"><span>1. 巡航保持</span><strong>5.0 s</strong></div>
+          <div class="act-chip"><span>2. 切入自车道</span><strong>3.4 s</strong></div>
+          <div class="act-chip"><span>3. 加速至 60 km/h</span><strong>11.6 s</strong></div>
+        </div>
+      </details>
+    `;
+  }
+}
+
+function render() {
+  const road = ROADS[state.roadKey];
+  // 顶栏状态回显
+  const pillEgo = document.getElementById('pill-ego');
+  pillEgo.textContent = `自车 · ${state.egoSpeedKph} km/h · ${state.withTrailer ? '带挂' : '无挂'}`;
+  pillEgo.classList.toggle('active-pill', state.selected === 'ego');
+
+  const pillLead = document.getElementById('pill-lead');
+  pillLead.textContent = state.leadEnabled ? `领航车 · ${state.leadGap} m` : '领航车 · 未启用';
+  pillLead.classList.toggle('active-pill', state.selected === 'lead');
+
+  // 左侧对象列表
+  ['ego', 'lead', 'target'].forEach(r => {
+    document.getElementById('obj-' + r).classList.toggle('selected', state.selected === r);
+    document.getElementById('tl-' + r + '-lbl').classList.toggle('selected', state.selected === r);
+  });
+  document.getElementById('obj-ego-meta').textContent = `${state.egoSpeedKph} km/h · ${state.withTrailer ? '带挂' : '无挂'}`;
+  document.getElementById('obj-lead-meta').textContent = state.leadEnabled ? `${state.leadGap}m · ${state.leadSpeedKph} km/h` : '未启用';
+
+  // 画布同步徽标与时间轴
+  document.getElementById('sync-badge').textContent = `● 预览已与自车初速 ${state.egoSpeedKph} km/h 统一`;
+  document.getElementById('tl-ego-hint').textContent = `自车参照已锁定为自车初速（${state.egoSpeedKph} km/h），无独立预览速冲突`;
+  document.getElementById('tl-ego-bar').textContent = `初速 ${state.egoSpeedKph} km/h · 车道 ${state.egoLane} · 启动后由 PNC 接管`;
+  document.getElementById('tl-lead-row').classList.toggle('hidden', !state.leadEnabled);
+  document.getElementById('tl-lead-bar').textContent = `巡航 ${state.leadSpeedKph} km/h · 纵距 ${state.leadGap} m · 编队目标 ${state.platoonSpeedKph} km/h`;
+
+  // 第 3 步摘要条
+  document.getElementById('run-summary-pills').innerHTML = `
+    <button type="button" class="s-pill" onclick="setView('build')">道路：<b>${road.label}</b></button>
+    <button type="button" class="s-pill" onclick="selectRole('ego')">自车：<b>${state.egoSpeedKph} km/h · 车道 ${state.egoLane} · ${state.withTrailer?'带挂':'无挂'} ${state.massTon}t · ${state.controlMode}</b></button>
+    <button type="button" class="s-pill" onclick="selectRole('lead')">领航车：<b>${state.leadEnabled ? `${state.leadGap}m · ${state.leadSpeedKph} km/h` : '单车无领航'}</b></button>
+    <button type="button" class="s-pill" onclick="selectRole('target')">障碍物：<b>1 个目标 · 3 段动作</b></button>
+  `;
+
+  renderCanvas();
+  renderTimelineHead();
+  renderInspector();
+}
+
+render();
+</script>
+</body>
+</html>

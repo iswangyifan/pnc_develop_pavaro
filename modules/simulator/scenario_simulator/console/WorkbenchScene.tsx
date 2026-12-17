@@ -5,6 +5,7 @@ import { buildRoadLayout } from '../../../safety_guardian/tools/visualizer/web/s
 import { buildStoryboard, objectActions } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { buildLeadPreview,sampleLeadPreview,storyboardEventTimes } from './lead-actions.mjs';
 import {RoadPicker, LeaderSetup, type SceneSetup} from './SceneSetup';
+import {formatKph} from './EgoInspector';
 import {ObjectPanel} from './ObjectPanel';
 import {TrialPanel} from './TrialPanel';
 import { SceneTimeline } from './SceneTimeline';
@@ -48,7 +49,7 @@ function ToolIcon({kind}:{kind:'play'|'pause'|'reset'|'fit'|'measure'|'home'|'pl
   return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d}/></svg>;
 }
 
-export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWorkflow,templateBlocked=false,onObjectMove,...props}:VirtualScenePreviewProps & {selectedId:number|null;onSelect:(id:number)=>void;setup:SceneSetup|null;configuring:boolean;templateWorkflow?:TemplateWorkflowProps;templateBlocked?:boolean}) {
+export function WorkbenchScene({selectedId,egoSelected=false,onSelect,onSelectEgo,setup,configuring,templateWorkflow,templateBlocked=false,onObjectMove,...props}:VirtualScenePreviewProps & {selectedId:number|null;egoSelected?:boolean;onSelect:(id:number)=>void;onSelectEgo?:()=>void;setup:SceneSetup|null;configuring:boolean;templateWorkflow?:TemplateWorkflowProps;templateBlocked?:boolean}) {
   const {scene,road,timeSec,egoSpeedMps}=props;
   const [reference,setReference]=useState(false);
   const roadKey=JSON.stringify(road);
@@ -57,8 +58,8 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
   const env=setup?.environment;
   const caseEnvironment=reference&&!configuring?null:env;
   useEffect(()=>{
-    if(configuring&&env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001)props.onSpeed(env.ego_speed_mps);
-  },[configuring,env?.ego_speed_mps]);
+    if(env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001)props.onSpeed(env.ego_speed_mps);
+  },[env?.ego_speed_mps]);
   const [leadSize,setLeadSize]=useState({length:16.5,width:2.5});
   const leadEventTimes=useMemo(()=>scene?storyboardEventTimes(buildStoryboard(scene,egoSpeedMps),scene):{},[scene,egoSpeedMps]);
   const leadPreview=useMemo(()=>env?.lead_enabled?buildLeadPreview({...env,ego_speed_mps:egoSpeedMps},env.lead_actions??[],leadEventTimes,{duration_sec:Math.max(env.duration_sec,props.durationSec),allowUnresolved:true}):null,[env,egoSpeedMps,leadEventTimes,props.durationSec]);
@@ -352,12 +353,15 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
       {templateWorkflow&&<TemplatePanel {...templateWorkflow}/>}
       <ObjectPanel key={scene.id} scene={scene} env={setup.environment}
         snap={snap} canSnap={caseEnvironment?.road==='straight'} setSnap={setSnap} dragging={objDrag}
-        selected={selectedId} select={selectVehicle} editLead={editLeader} replace={props.onReplaceObjects}/>
+        selected={selectedId} egoSelected={egoSelected} select={selectVehicle} selectEgo={()=>{setLarge(false);onSelectEgo?.();}} editLead={editLeader} replace={props.onReplaceObjects}/>
     </>}
     <header className="scene-heading">
       <div><strong>快速编排</strong><span>{caseEnvironment?.road==='oval'?'环道局部直线示意':useRealMap&&!mapLines?'地图不可用 · 仅显示目标':viewMode==='ground'?'地面前进视角 · 非实时 PNC':'自车相对视角 · 非实时 PNC'}</span></div>
       {setup&&!configuring&&<div className="setup-tools">
         <label>{reference?"道路参照":"运行道路"} <RoadPicker setup={setup} reference={reference} onReference={setReference}/></label>
+        <button type="button" className={`ego-toggle ${egoSelected?'is-selected':''}`} aria-pressed={egoSelected} onClick={()=>{setLarge(false);onSelectEgo?.();}}>
+          自车 · {formatKph(setup.environment.ego_speed_mps)} km/h · {setup.environment.with_trailer?'带挂':'无挂'}
+        </button>
         <LeaderSetup key={scene?.id} setup={setup}/>
         <TrialPanel setup={setup} blocked={templateBlocked} onOpen={()=>{if(props.playing)props.onTogglePlay();}}/>
       </div>}
@@ -517,13 +521,28 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
             <text className="gap-label" x={leader.x*scale/2} y="4" textAnchor="middle">纵距 {leader.x.toFixed(1)} m</text>
           </g>}
         </g>}
-        {box(ego.center,0,0,ego.length,ego.width,'#2563eb')}
-        {env?.with_trailer&&trailer&&<g className="ego-trailer" transform={`translate(${origin.x+trailer.center*scale} ${origin.y}) scale(${scale})`}>
-          <rect x={-trailer.length/2} y={-trailer.width/2} width={trailer.length} height={trailer.width} fill="#d6e5f9" stroke="#3265ca" strokeWidth=".15" rx=".14"/>
-          <path d={`M${-trailer.length/2+.3} -.92h${trailer.length-.6}M${-trailer.length/2+.3} .92h${trailer.length-.6}`} stroke="#90aed5" strokeWidth=".12"/>
-          {[-1,1].map(side=><rect key={side} x={-trailer.length/2} y={side*.85-.22} width=".18" height=".44" fill="#bd4348"/>)}
-        </g>}
-        <text className="scene-vehicle-label" x={point({x:ego.center,y:0}).x} y={point({x:0,y:0}).y-ego.width*scale/2-12} textAnchor="middle" fill="#1747a8">自车 · {(egoSpeedMps*3.6).toFixed(0)} km/h</text>
+        <g className={`ego-vehicle ${egoSelected?'is-selected':''}`} role={configuring?undefined:'button'} tabIndex={configuring?undefined:0} aria-label="编辑自车属性" aria-pressed={egoSelected}
+          style={{cursor:configuring||measuring?'default':'pointer'}}
+          onKeyDown={e=>{if(e.key==='Enter'&&!configuring&&!measuring){setLarge(false);onSelectEgo?.();e.preventDefault();}}}
+          onPointerDown={e=>{if(!measuring&&!configuring)e.stopPropagation();}}
+          onClick={()=>{if(!measuring&&!configuring){setLarge(false);onSelectEgo?.();}}}>
+          {(()=>{
+            const minX=env?.with_trailer&&trailer?trailer.center-trailer.length/2:ego.center-ego.length/2;
+            const maxX=ego.center+ego.length/2;
+            const x=point({x:minX,y:0}).x-5;
+            const y=point({x:0,y:0}).y-ego.width*scale/2-5;
+            const w=(maxX-minX)*scale+10;
+            const h=ego.width*scale+10;
+            return <rect x={x} y={y-12} width={w} height={h+12} rx="5" fill="transparent" stroke={egoSelected?'#3b82f6':'none'} strokeWidth="2"/>;
+          })()}
+          {box(ego.center,0,0,ego.length,ego.width,'#2563eb')}
+          {env?.with_trailer&&trailer&&<g className="ego-trailer" transform={`translate(${origin.x+trailer.center*scale} ${origin.y}) scale(${scale})`}>
+            <rect x={-trailer.length/2} y={-trailer.width/2} width={trailer.length} height={trailer.width} fill="#d6e5f9" stroke="#3265ca" strokeWidth=".15" rx=".14"/>
+            <path d={`M${-trailer.length/2+.3} -.92h${trailer.length-.6}M${-trailer.length/2+.3} .92h${trailer.length-.6}`} stroke="#90aed5" strokeWidth=".12"/>
+            {[-1,1].map(side=><rect key={side} x={-trailer.length/2} y={side*.85-.22} width=".18" height=".44" fill="#bd4348"/>)}
+          </g>}
+          <text className="scene-vehicle-label" x={point({x:ego.center,y:0}).x} y={point({x:0,y:0}).y-ego.width*scale/2-12} textAnchor="middle" fill="#1747a8">自车 · {formatKph(egoSpeedMps)} km/h</text>
+        </g>
         {poses.map((o,i)=>!o.alive&&o.trigger_state==="waiting"?(()=>{const p=point(o);const l=o.length*scale,w=o.width*scale;const color=palette[i%palette.length];return <g key={`ghost-${o.id}`} opacity=".6" pointerEvents="none">
           <g transform={`translate(${p.x} ${p.y}) rotate(${-o.heading*180/Math.PI})`}>
             <rect x={-l/2} y={-w/2} width={l} height={w} rx="3" fill={color} fillOpacity=".08" stroke={color} strokeWidth="1.4" strokeDasharray="5 4"/>
@@ -561,7 +580,7 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
         {measure.length===2&&<g><line x1={point(measure[0]).x} y1={point(measure[0]).y} x2={point(measure[1]).x} y2={point(measure[1]).y} stroke="#172033" strokeWidth="1.4"/><text x={(point(measure[0]).x+point(measure[1]).x)/2} y={(point(measure[0]).y+point(measure[1]).y)/2-8} fill="#172033" fontSize="12">{distance!.toFixed(2)} m</text></g>}
         <g transform={`translate(${size.w-110} ${size.h-26})`} stroke="#667085" fill="#667085"><path d={`M0 -4v4h${rulerLength*scale}v-4`} fill="none"/><text x={rulerLength*scale/2} y="-8" textAnchor="middle" stroke="none" fontSize="10">{rulerLength} m</text></g>
       </svg>
-      <div className="scene-floating scene-state"><strong>{current?`目标 #${current.id}`:'自车参照'}</strong>{current&&<span>{current.trigger_state==='waiting'?(current.alive?'待触发 · 目标已存在':'待生成 · 触发后出现'):current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束 · 目标已消失'}</span>}{env&&Math.abs(egoSpeedMps-env.ego_speed_mps)>.001&&<span>预览速度不同于运行初速 {(env.ego_speed_mps*3.6).toFixed(1)} km/h</span>}{leader&&<span>领航纵距 {leader.x.toFixed(1)} m · 横向 {leader.y.toFixed(1)} m · 运动学估算</span>}{syncSnapshot?.selected&&<span>悬停 {syncSnapshot.t.toFixed(1)}s · {syncSnapshot.selected.phase} · 目标 {(syncSnapshot.selected.speedMps*3.6).toFixed(1)} km/h</span>}</div>
+      <div className="scene-floating scene-state"><strong>{egoSelected?'自车（受测主角）':current?`目标 #${current.id}`:'自车参照'}</strong>{egoSelected&&env&&<span>初速 {formatKph(env.ego_speed_mps)} km/h · {env.road==='ramp'?'匝道起点':`车道 ${env.ego_lane}`} · {env.with_trailer?'带挂':'无挂'} {Number(env.mass_ton.toFixed(1))}t</span>}{!egoSelected&&current&&<span>{current.trigger_state==='waiting'?(current.alive?'待触发 · 目标已存在':'待生成 · 触发后出现'):current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束 · 目标已消失'}</span>}{leader&&<span>领航纵距 {leader.x.toFixed(1)} m · 横向 {leader.y.toFixed(1)} m · 运动学估算</span>}{syncSnapshot?.selected&&<span>悬停 {syncSnapshot.t.toFixed(1)}s · {syncSnapshot.selected.phase} · 目标 {(syncSnapshot.selected.speedMps*3.6).toFixed(1)} km/h</span>}</div>
       <div className="scene-floating scene-tools">
         <button type="button" aria-pressed={large} onClick={()=>setLarge(v=>!v)}>{large?'退出大图':'大图'}</button>
         <button aria-label="放大场景" onClick={()=>zoom(1.25)}><ToolIcon kind="plus"/></button><span>{Math.round(camera.zoom*100)}%</span><button aria-label="缩小场景" onClick={()=>zoom(.8)}><ToolIcon kind="minus"/></button>
@@ -577,6 +596,6 @@ export function WorkbenchScene({selectedId,onSelect,setup,configuring,templateWo
       <div className="scene-coordinate">{measuring?'在画面上点选两点测量距离':hover?`x ${hover.x.toFixed(2)} m　y ${hover.y.toFixed(2)} m`:boxesOn?(viewMode==='ground'?'点击旗标/残影跳转 · 悬停时间轴或时空曲线联动':'点击残影跳转时间 · 慢车虚线为相对后退'):'滚轮缩放 · 拖动画布 · 点击车辆编辑'}</div>
     </div>
     {spatioOpen&&<SpatioTemporalPanel series={spatioSeries} timeSec={timeSec} durationSec={props.durationSec} hoverTimeSec={hoverTimeSec} onTime={props.onTime} onHoverTime={setHoverTimeSec} onClose={()=>setSpatioOpen(false)}/>}
-    <SceneTimeline {...props} hoverTimeSec={hoverTimeSec} onHoverTime={setHoverTimeSec} leader={leader} onEditLeader={configuring?undefined:editLeader} activeActionIndex={focusedAction&&focusedAction.id===selectedId?focusedAction.index:null} selectedId={selectedId} onSelect={onSelect} onActionSelect={(id,index)=>{setLarge(false);setFocusedAction({id,index});props.onFocusAction?.(id,index);}}/>
+    <SceneTimeline {...props} hoverTimeSec={hoverTimeSec} onHoverTime={setHoverTimeSec} leader={leader} onEditLeader={configuring?undefined:editLeader} egoSelected={egoSelected} onSelectEgo={configuring?undefined:()=>{setLarge(false);onSelectEgo?.();}} onEgoSpeedKph={setup?kph=>{const clamped=Math.max(0,Math.min(100,kph));setup.change({ego_speed_mps:clamped/3.6});props.onSpeed(clamped/3.6);}:undefined} activeActionIndex={!egoSelected&&focusedAction&&focusedAction.id===selectedId?focusedAction.index:null} selectedId={egoSelected?null:selectedId} onSelect={onSelect} onActionSelect={(id,index)=>{setLarge(false);setFocusedAction({id,index});props.onFocusAction?.(id,index);}}/>
   </section>;
 }

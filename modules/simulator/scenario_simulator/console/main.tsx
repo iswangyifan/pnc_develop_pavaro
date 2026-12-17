@@ -9,6 +9,7 @@ import { HelpTour } from './HelpTour';
 import '../../../safety_guardian/tools/visualizer/web/src/styles.css';
 import './style.css';
 import { WorkbenchScene } from './WorkbenchScene';
+import { EgoInspector } from './EgoInspector';
 import './workbench.css';
 import { buildSceneFromTemplate, defaultTemplateParams, validateTemplateParams, type FmeaTemplateId, type TemplateParams } from './fmeaTemplates';
 import type { TemplateSessionView, TemplateWorkflowProps } from './TemplatePanel';
@@ -26,6 +27,7 @@ function Editor() {
   const [derivedScene,setDerivedScene]=useState<{from:number;to:number;token:number}>();
   const [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [egoSelected, setEgoSelected] = useState(false);
   const [leftHidden, setLeftHidden] = useState(false);
   const [rightHidden, setRightHidden] = useState(false);
   const [showBatch, setShowBatch] = useState(false);
@@ -166,9 +168,12 @@ function Editor() {
     selectionRef.current=library;
     if(loaded)setBaseline(current=>current??{text:canon(library),source:'磁盘场景库'});
     const previous=previousScene.current;
-    if(previous?.id!==scene?.id)setEditing(false);
+    if(previous?.id!==scene?.id){
+      setEditing(false);
+      setEgoSelected(!scene?.objects.length);
+    }
     const added=previous?.id===scene?.id ? scene?.objects.find(o=>!previous?.objects.some(old=>old.id===o.id)) : undefined;
-    if(added){setEditing(true);setRightHidden(false);}
+    if(added){setEditing(true);setRightHidden(false);setEgoSelected(false);}
     setSelectedId(current => added?.id ?? (scene?.objects.some(o => o.id === current) ? current : scene?.objects[0]?.id ?? null));
     previousScene.current=scene;
   }, []);
@@ -249,8 +254,8 @@ function Editor() {
     </section>
     <div id="case-drawer" className="case-drawer"><CaseExecution templateBlocked={templateBlocked} onSavedIds={setReservedSceneIds} derivedScene={derivedScene} environmentUpdate={environmentUpdate} selection={selection} onEnvironment={setSetup} onClose={()=>setShowCase(false)} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/></div>
     <HelpTour open={helpOpen} onClose={()=>setHelpOpen(false)}/>
-    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={templateSession&&selection?.scene?.id===templateSession.sceneId?environment?.duration_sec:environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
-      <WorkbenchScene {...props} setup={setup} configuring={showCase} templateWorkflow={templateWorkflow} templateBlocked={templateBlocked} selectedId={selectedId} onSelect={id => {setSelectedId(id);setEditing(true);setRightHidden(false);}} />
+    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} inspectorOverride={egoSelected&&setup?<EgoInspector setup={setup}/>:undefined} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={templateSession&&selection?.scene?.id===templateSession.sceneId?environment?.duration_sec:environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
+      <WorkbenchScene {...props} setup={setup} configuring={showCase} templateWorkflow={templateWorkflow} templateBlocked={templateBlocked} selectedId={selectedId} egoSelected={egoSelected} onSelectEgo={()=>{setEgoSelected(true);setEditing(true);setRightHidden(false);}} onSelect={id => {setEgoSelected(false);setSelectedId(id);setEditing(true);setRightHidden(false);}} />
     } />
   </div>;
 }

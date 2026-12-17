@@ -1226,7 +1226,7 @@ export interface VirtualScenePreviewProps {
   onFocusAction?: (id: number | null, index: number | null) => void;
 }
 
-export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibraryReloaded, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, minimumPreviewSec = 0, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds }: {
+export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibraryReloaded, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, minimumPreviewSec = 0, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds, inspectorOverride }: {
   reservedSceneIds?: number[];
   onSceneDerived?: (from:number,to:number)=>void;
   onSelectionChange?: (library: VirtualSceneLibraryConfig, scene: VirtualSceneConfig | undefined, loaded: boolean) => void;
@@ -1240,6 +1240,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
   minimumPreviewSec?: number;
   externalLibrary?: {token:number;text:string};
   lockSceneControls?: boolean;
+  inspectorOverride?: ReactNode;
 } = {}): JSX.Element {
   const [library, setLibrary] = useState<VirtualSceneLibraryConfig>(
     () => loadVirtualSceneLibrary(),
@@ -2801,28 +2802,34 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
             添加障碍物
           </button>
         </div>
-        {scene == null && (
-          <p className="virtual-scene-hint">该大类还没有 case，先添加 case。</p>
+        {workspace && inspectorOverride ? (
+          inspectorOverride
+        ) : (
+          <>
+            {scene == null && (
+              <p className="virtual-scene-hint">该大类还没有 case，先添加 case。</p>
+            )}
+            {scene?.objects.length === 0 && (
+              <p className="virtual-scene-hint">还没有目标，先添加障碍物。</p>
+            )}
+            {scene?.objects.map((object, index) => !workspace || activeObjectId == null || activeObjectId === object.id ? (
+              <VirtualSceneObjectCard
+                key={`${object.id}-${index}`}
+                object={object}
+                index={index}
+                onPatch={patchObject}
+                onRemove={removeObject}
+                onPatchAction={patchAction}
+                onAddAction={addAction}
+                onRemoveAction={removeAction}
+                enableTriggers={workspace}
+                siblings={scene?.objects ?? []}
+                eventIndex={activeObjectId === object.id && focusAction?.id === object.id ? focusAction.index : null}
+                onClearEvent={() => setFocusAction(null)}
+              />
+            ) : null)}
+          </>
         )}
-        {scene?.objects.length === 0 && (
-          <p className="virtual-scene-hint">还没有目标，先添加障碍物。</p>
-        )}
-        {scene?.objects.map((object, index) => !workspace || activeObjectId == null || activeObjectId === object.id ? (
-          <VirtualSceneObjectCard
-            key={`${object.id}-${index}`}
-            object={object}
-            index={index}
-            onPatch={patchObject}
-            onRemove={removeObject}
-            onPatchAction={patchAction}
-            onAddAction={addAction}
-            onRemoveAction={removeAction}
-            enableTriggers={workspace}
-            siblings={scene?.objects ?? []}
-            eventIndex={activeObjectId === object.id && focusAction?.id === object.id ? focusAction.index : null}
-            onClearEvent={() => setFocusAction(null)}
-          />
-        ) : null)}
       </section>
     </div>
   );

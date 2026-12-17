@@ -35,7 +35,7 @@ function actionCaption(a:VirtualSceneActionConfig){
   return speed+' · '+seconds(a.duration_sec);
 }
 type ClipDrag={kind:'move'|'resize';objectId:number;index:number;pointerId:number;startX:number;origDuration:number;duration:number;insert:number;moved:boolean};
-export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd,onDeriveControl,hoverTimeSec,onHoverTime}:VirtualScenePreviewProps & {leader?:{speed:number;gap:number;initial:number;actions:{at?:number;speed_kph?:number}[];sections?:{at:number;end:number;kind:string;label:string;action_index:number}[]};onEditLeader?:()=>void;selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void;hoverTimeSec?:number|null;onHoverTime?:(t:number|null)=>void}){
+export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo,onEgoSpeedKph,scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd,onDeriveControl,hoverTimeSec,onHoverTime}:VirtualScenePreviewProps & {leader?:{speed:number;gap:number;initial:number;actions:{at?:number;speed_kph?:number}[];sections?:{at:number;end:number;kind:string;label:string;action_index:number}[]};onEditLeader?:()=>void;egoSelected?:boolean;onSelectEgo?:()=>void;onEgoSpeedKph?:(kph:number)=>void;selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void;hoverTimeSec?:number|null;onHoverTime?:(t:number|null)=>void}){
   const viewport=useRef<HTMLDivElement>(null);
   const dragPointer=useRef<number|null>(null);
   const [width,setWidth]=useState(600),[zoom,setZoom]=useState(1),[expanded,setExpanded]=useState(false);
@@ -152,7 +152,9 @@ export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,ego
       <div className="clip-transport"><button aria-label="复位预览" title="回到起点" onClick={onReset}><Icon type="reset"/></button><button aria-label="后退 0.1 秒" disabled={end<=0} onClick={()=>stepTime(-.1)}><Icon type="previous"/></button><button className="clip-play" aria-label={playing?'暂停预览':'播放预览'} aria-keyshortcuts="Space" title="播放/暂停（空格）" onClick={onTogglePlay}><Icon type={playing?'pause':'play'}/></button><button aria-label="前进 0.1 秒" disabled={end>=duration} onClick={()=>stepTime(.1)}><Icon type="next"/></button><output aria-label="当前预览时间">{end.toFixed(2)} <span>/ {duration.toFixed(2)} s</span></output></div>
       <div className="clip-zoom"><button aria-label="缩小时间轴" disabled={zoom<=1} onClick={()=>changeZoom(zoom/1.5)}><Icon type="minus"/></button><span>{Math.round(zoom*100)}%</span><button aria-label="放大时间轴" disabled={zoom>=16} onClick={()=>changeZoom(zoom*1.5)}><Icon type="plus"/></button><button onClick={()=>{changeZoom(1);if(viewport.current)viewport.current.scrollLeft=0;}}>适应全程</button></div>
       <button aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>{expanded?'收起时间轨道':'展开时间轨道'}</button>
-      <label className="clip-speed">预览车速 <input aria-label="预览自车速度" type="number" min="0" step=".5" value={egoSpeedMps} onChange={event=>{const value=Number(event.target.value);if(Number.isFinite(value))onSpeed(Math.max(0,value));}}/> m/s</label>
+      {onEgoSpeedKph
+        ? <label className="clip-speed" title="修改自车初速，同步画布预览与闭环运行">自车初速 <input aria-label="自车初速 (km/h)" type="number" min="0" max="100" step="1" value={Number((egoSpeedMps*3.6).toFixed(2))} onChange={event=>{const value=Number(event.target.value);if(Number.isFinite(value))onEgoSpeedKph(Math.max(0,Math.min(100,value)));}}/> km/h</label>
+        : <label className="clip-speed">预览车速 <input aria-label="预览自车速度" type="number" min="0" step=".5" value={egoSpeedMps} onChange={event=>{const value=Number(event.target.value);if(Number.isFinite(value))onSpeed(Math.max(0,value));}}/> m/s</label>}
     </div>
     <div className="clip-viewport" ref={viewport}>
       <div className="clip-content" style={{width:labelWidth+trackWidth+20}}>
@@ -171,9 +173,11 @@ export function SceneTimeline({leader,onEditLeader,scene,timeSec,durationSec,ego
           <div className="sb-phase-head">
             <strong>场景动作</strong><em className="sb-tg t">场景启动时武装</em><span>按触发依赖执行 · 点击段块编辑</span>
           </div>
-          <div className="clip-row clip-ego-row">
-            <div className="clip-track-label"><strong>自车参照</strong><span>恒定参考速度</span></div>
-            <div className="clip-lane" data-row="ego" style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={hoverSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek} onPointerLeave={()=>onHoverTime?.(null)}><div className="clip-ego-strip">{egoSpeedMps.toFixed(1)} m/s <span>· {(egoSpeedMps*3.6).toFixed(0)} km/h</span></div></div>
+          <div className={`clip-row clip-ego-row ${egoSelected?'selected-track':''}`}>
+            {onSelectEgo
+              ? <button type="button" className="clip-track-label" aria-pressed={egoSelected} onClick={onSelectEgo}><strong>自车 · PNC</strong><span>点击编辑自车属性</span></button>
+              : <div className="clip-track-label"><strong>自车参照</strong><span>恒定参考速度</span></div>}
+            <div className="clip-lane" data-row="ego" style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={hoverSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek} onPointerLeave={()=>onHoverTime?.(null)}><div className="clip-ego-strip" onClick={()=>{if(onSelectEgo)onSelectEgo();}}>初速 {Number((egoSpeedMps*3.6).toFixed(1))} km/h <span>· {egoSpeedMps.toFixed(1)} m/s · 启动后由 PNC 接管</span></div></div>
           </div>
           {leader&&<div className="clip-row clip-ego-row leader-track">
             <button type="button" className="clip-track-label" disabled={!onEditLeader} onClick={onEditLeader}><strong>领航车 · {leader.actions.length?'行为编排':'巡航'}</strong><span>{leader.actions.length} 个动作 · 运动学预览</span></button>
