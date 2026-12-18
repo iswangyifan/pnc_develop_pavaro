@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-scene-manage-cd-20261218` | 场景管理与左栏布局优化（C+D 组合）：顶栏标题就地改名/改号/转大类、左栏大类旁 `⚙` 管理分类、13 套 FMEA 模板升级为宽屏筛选网格弹窗，左栏单屏零滚动 | [改前改后与六张实页截图](./scene-manage-cd-20261218/README.md) |
 | `pnc-console-step3-inline-resize-20261218` | 第 3 步核对卡片改为原地展开微调（不跳出抽屉），默认收窄至 `520px` 并支持左缘拖拽缩放与双击复原 | [改前改后与三张1920宽屏截图](./step3-inline-resize-20261218/README.md) |
 | `pnc-console-step3-delivery-slim-20261218` | 第 3 步「配置并运行」瘦身为纯运行与交付（4 张场景核对卡一键跳回第 2 步编辑、去重 11 个表单项、模块开关与录包前置） | [改前改后与两张实页截图](./step3-delivery-slim-20261218/README.md) |
 | `pnc-console-outliner-right-dock-20261218` | 方案 A：「场景对象」大纲迁至右栏顶部常驻（支持折叠、独立滚动、角色色点），收起左栏场景库仍全局可点 | [改前改后与三张实页截图](./outliner-right-dock-20261218/README.md) |

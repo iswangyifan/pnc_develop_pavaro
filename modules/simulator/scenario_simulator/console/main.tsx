@@ -245,7 +245,7 @@ function Editor() {
   }, [drawerWidth]);
   return <div className={`scenario-workbench ${advanced ? 'advanced-mode' : 'beginner-mode'} ${leftHidden ? 'left-hidden' : ''} ${rightHidden ? 'right-hidden' : ''} ${showBatch ? 'batch-open' : ''} ${showCase ? 'case-open' : ''} ${resizingDrawer ? 'is-resizing-drawer' : ''}`} style={{ '--case-drawer-width': `${drawerWidth}px` } as React.CSSProperties}>
     <div className="synthetic-runbar">
-      <div className="runbar-context"><strong>{selection?.scene?`${selection.scene.name} · #${selection.scene.id}`:'场景搭建'}</strong><span role="status">{selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'}</span><small className="build-stamp" title="前端构建时间（UTC）；与最新构建不符请强刷">build {__BUILD_STAMP__}</small></div>
+      <div className="runbar-context"><div className="runbar-title-slot" id="scene-meta-slot">{!selection?.scene&&<strong>场景搭建</strong>}</div><span role="status">{selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'}</span><small className="build-stamp" title="前端构建时间（UTC）；与最新构建不符请强刷">build {__BUILD_STAMP__}</small></div>
       <div className="synthetic-run-actions">
         {!showCase&&<span className="view-toggles"><button className="secondary" aria-pressed={!leftHidden} onClick={() => setLeftHidden(v => !v)}>场景库</button>
         <button className="secondary" aria-pressed={!rightHidden} onClick={() => setRightHidden(v => !v)}>属性</button></span>}

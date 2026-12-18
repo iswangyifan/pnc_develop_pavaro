@@ -48,3 +48,44 @@
 /* First-priority FMEA entries remain visually distinct without adding another card layer. */
 .scenario-workbench .template-list>button:nth-child(-n+2) {border-color:#d5e3f2;background:#f7faff}
 .scenario-workbench .template-list>button:nth-child(-n+2)>svg {color:#245fb1}
+
+/* 方案 D：左栏模板库入口按钮 + 宽屏网格弹窗 */
+.template-create-actions {margin:9px 0 8px}
+.scenario-workbench button.template-modal-trigger {display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:8px 10px;border:1px solid #93c5fd;border-radius:7px;background:linear-gradient(180deg,#f5f9ff 0%,#ebf3ff 100%);color:#1d4ed8;font-size:11.5px;transition:background .15s,border-color .15s,box-shadow .15s}
+.scenario-workbench button.template-modal-trigger:hover:not(:disabled) {border-color:#3b82f6;background:#e4efff;box-shadow:0 2px 8px rgba(37,99,235,.14)}
+.template-modal-trigger-main {display:inline-flex;align-items:center;gap:6px;min-width:0}
+.template-modal-trigger-main strong {font-size:12px;font-weight:650;white-space:nowrap}
+.template-modal-trigger-badge {flex:none;padding:1px 6px;border-radius:999px;background:#fff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:10px;font-weight:650;white-space:nowrap}
+.template-editor {margin-top:12px}
+
+.template-modal-backdrop {position:fixed;inset:0;z-index:90;background:rgba(15,23,42,.42);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:24px}
+.template-modal {width:min(860px,94vw);max-height:min(760px,88vh);background:#fff;border:1px solid #d6dce5;border-radius:12px;box-shadow:0 24px 64px rgba(15,23,42,.26);display:flex;flex-direction:column;overflow:hidden;color:#182b43;font:12px Inter,system-ui,sans-serif}
+.template-modal-head {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:16px 20px 12px;border-bottom:1px solid #e2e8f0;background:#fff}
+.template-modal-head h2 {margin:0;font-size:16px;font-weight:700;color:#0f172a}
+.template-modal-head p {margin:4px 0 0;font-size:12px;color:#64748b}
+.template-modal-close {flex:none;padding:6px 11px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#475569;font:600 12px/1.2 system-ui;cursor:pointer}
+.template-modal-close:hover {border-color:#94a3b8;background:#f8fafc;color:#0f172a}
+.template-modal-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:11px 20px;border-bottom:1px solid #e2e8f0;background:#f8fafc}
+.template-modal-chips {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.template-modal-chip {display:inline-flex;align-items:center;gap:5px;padding:5px 10px;border:1px solid #d5dee9;border-radius:999px;background:#fff;color:#475569;font:600 11.5px/1.2 system-ui;cursor:pointer;transition:all .12s}
+.template-modal-chip:hover {border-color:#93c5fd;color:#1d4ed8}
+.template-modal-chip.is-active {border-color:#2563eb;background:#eff6ff;color:#1d4ed8}
+.template-modal-chip span {font-size:10.5px;padding:0 5px;border-radius:999px;background:#f1f5f9;color:#64748b}
+.template-modal-chip.is-active span {background:#dbeafe;color:#1d4ed8}
+.template-modal-search {display:flex;align-items:center;gap:6px;min-width:220px;flex:0 1 260px;padding:0 10px;height:32px;border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#64748b}
+.template-modal-search:focus-within {border-color:#2563eb;box-shadow:0 0 0 2px #dbeafe}
+.template-modal-search input {width:100%;min-width:0;border:0;background:transparent;outline:none;font:12px system-ui;color:#0f172a}
+.template-modal-body {flex:1;min-height:0;overflow-y:auto;padding:16px 20px 20px;scrollbar-width:thin}
+.template-modal-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:860px){.template-modal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.template-modal-grid{grid-template-columns:1fr}}
+.template-modal-card {display:flex;align-items:flex-start;gap:11px;width:100%;min-width:0;padding:12px;border:1px solid #dce5f0;border-radius:9px;background:#fff;color:#233b56;text-align:left;cursor:pointer;transition:border-color .14s,background .14s,box-shadow .14s,transform .12s}
+.template-modal-card.is-featured {border-color:#c7dbf7;background:#f8fbff}
+.template-modal-card:hover:not(:disabled) {border-color:#3b82f6;background:#f0f6ff;box-shadow:0 6px 18px rgba(37,99,235,.1);transform:translateY(-1px)}
+.template-modal-card:disabled {opacity:.5;cursor:not-allowed}
+.template-modal-icon {flex:none;width:36px;height:36px;border-radius:8px;background:#eef4fc;color:#245fb1;display:inline-flex;align-items:center;justify-content:center}
+.template-modal-card:hover .template-modal-icon {background:#dbeafe;color:#1d4ed8}
+.template-modal-info {min-width:0;display:flex;flex-direction:column;gap:4px}
+.template-modal-info strong {font-size:12.5px;font-weight:650;color:#172033;line-height:1.35}
+.template-modal-info small {font-size:11px;line-height:1.5;color:#64748b}
+.template-modal-empty {margin:24px 0;text-align:center;color:#64748b;font-size:12.5px}

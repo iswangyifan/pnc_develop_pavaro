@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import {
   remapSceneEvents,
@@ -1286,6 +1287,42 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
   const [focusAction, setFocusAction] = useState<{ id: number; index: number } | null>(null);
   const [addCategoryDialogName, setAddCategoryDialogName] = useState("");
   const [deleteCategoryOpen, setDeleteCategoryOpen] = useState(false);
+  const [metaMenuOpen, setMetaMenuOpen] = useState(false);
+  const [catMenuOpen, setCatMenuOpen] = useState(false);
+  const [metaSlot, setMetaSlot] = useState<HTMLElement | null>(null);
+  const metaMenuRef = useRef<HTMLDivElement>(null);
+  const catMenuRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!workspace) {
+      setMetaSlot(null);
+      return;
+    }
+    setMetaSlot(document.getElementById("scene-meta-slot"));
+  }, [workspace]);
+  useEffect(() => {
+    if (!metaMenuOpen && !catMenuOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (metaMenuOpen && metaMenuRef.current && target && !metaMenuRef.current.contains(target)) {
+        setMetaMenuOpen(false);
+      }
+      if (catMenuOpen && catMenuRef.current && target && !catMenuRef.current.contains(target)) {
+        setCatMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMetaMenuOpen(false);
+        setCatMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [metaMenuOpen, catMenuOpen]);
   const categories = useMemo(() => libraryCategories(library), [library]);
   const derivedCategory = sceneCategory(
     library.scenarios.find((item) => item.id === library.active_scenario_id) ??
@@ -2338,6 +2375,80 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
           </div>
         </div>
       )}
+      {workspace && metaSlot != null && scene != null && createPortal(
+        <div className="scene-meta-editor" ref={metaMenuRef}>
+          <button
+            type="button"
+            className={`scene-meta-trigger${metaMenuOpen ? " is-open" : ""}`}
+            aria-expanded={metaMenuOpen}
+            aria-label="编辑当前场景名称、编号与所属大类"
+            onClick={() => {
+              setMetaMenuOpen((open) => !open);
+              setCatMenuOpen(false);
+            }}
+          >
+            <strong>{`${scene.name} · #${scene.id}`}</strong>
+            <span className="scene-meta-edit-pill">✎ 编辑信息</span>
+          </button>
+          {metaMenuOpen && (
+            <div
+              className="scene-meta-popover"
+              role="dialog"
+              aria-label="编辑当前场景信息"
+            >
+              <div className="scene-meta-popover-head">
+                <span>编辑当前场景信息</span>
+                <button
+                  type="button"
+                  className="scene-meta-popover-close"
+                  aria-label="关闭"
+                  onClick={() => setMetaMenuOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+              <label className="virtual-scene-field">
+                <span>case 名称</span>
+                <input
+                  value={scene.name}
+                  onChange={(event) => {
+                    if (acceptPbTxtDraft(event.target.value)) {
+                      commitScene({ ...scene, name: event.target.value });
+                    }
+                  }}
+                />
+              </label>
+              <NumberField
+                label="case id"
+                value={scene.id}
+                step={1}
+                min={1}
+                onChange={changeSceneId}
+              />
+              {(caseIdError !== "" || duplicateIdMessage !== "") && (
+                <p className="virtual-scene-id-error">
+                  {caseIdError !== "" ? caseIdError : duplicateIdMessage}
+                </p>
+              )}
+              <label className="virtual-scene-field">
+                <span>转移到大类</span>
+                <select
+                  value={sceneCategory(scene)}
+                  onChange={(event) => transferCase(event.target.value)}
+                >
+                  {categories.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p className="scene-meta-popover-hint">修改即时生效；如需持久写入磁盘请点「保存 pb.txt」。</p>
+            </div>
+          )}
+        </div>,
+        metaSlot,
+      )}
       <div
         ref={element => { if (element) element.inert = workspace && !libraryLoaded; }}
         className={
@@ -2354,19 +2465,93 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
                 onKeyDown={e=>{if(e.key==="Escape")setSceneQuery("");}}/>
             </label>
           </div>}
-          <label className="virtual-scene-field">
-            <span>场景大类</span>
-            <select
-              value={currentCategory}
-              onChange={(event) => {setSceneQuery("");selectCategory(event.target.value);}}
-            >
-              {categories.map((category) => (
-                <option key={category} value={category}>
-                  {category}
-                </option>
-              ))}
-            </select>
-          </label>
+          {workspace ? (
+            <div className="scene-category-wrap" ref={catMenuRef}>
+              <label className="virtual-scene-field">
+                <span>场景大类</span>
+                <div className="scene-category-row">
+                  <select
+                    value={currentCategory}
+                    onChange={(event) => {setSceneQuery("");selectCategory(event.target.value);}}
+                  >
+                    {categories.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className={`scene-cat-gear${catMenuOpen ? " is-open" : ""}`}
+                    aria-label="管理场景大类"
+                    aria-expanded={catMenuOpen}
+                    title="添加或删除场景大类"
+                    onClick={() => {
+                      setCatMenuOpen((open) => !open);
+                      setMetaMenuOpen(false);
+                    }}
+                  >
+                    ⚙
+                  </button>
+                </div>
+              </label>
+              {catMenuOpen && (
+                <div className="scene-cat-popover" role="region" aria-label="管理场景大类">
+                  <div className="scene-cat-popover-head">
+                    <span>管理场景大类</span>
+                    <button
+                      type="button"
+                      className="scene-meta-popover-close"
+                      aria-label="关闭"
+                      onClick={() => setCatMenuOpen(false)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <p className="scene-cat-popover-meta">
+                    当前大类：<b>{currentCategory}</b>（共 {categories.length} 个）
+                  </p>
+                  <div className="scene-cat-popover-actions">
+                    <button
+                      type="button"
+                      className="is-primary"
+                      onClick={() => {
+                        setCatMenuOpen(false);
+                        openAddCategory();
+                      }}
+                    >
+                      ＋ 添加大类
+                    </button>
+                    <button
+                      type="button"
+                      className="is-danger"
+                      disabled={!canDeleteCategory}
+                      onClick={() => {
+                        setCatMenuOpen(false);
+                        setDeleteCategoryOpen(true);
+                      }}
+                    >
+                      删除大类
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <label className="virtual-scene-field">
+              <span>场景大类</span>
+              <select
+                value={currentCategory}
+                onChange={(event) => {setSceneQuery("");selectCategory(event.target.value);}}
+              >
+                {categories.map((category) => (
+                  <option key={category} value={category}>
+                    {category}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {workspace ? <>
             <div className="scene-count">{query ? "全部分类 · 搜索结果" : "当前分类"}<span>{matches.length} 个场景</span></div>
             <div ref={sceneList} className="scene-picks" aria-label="场景列表">
@@ -2412,7 +2597,8 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
             </button>
           </div>
           {workspace && <div id="scene-object-slot" />}
-          <details className="scene-maintenance" open={workspace ? undefined : true} style={!workspace?{display:'contents'}:undefined}><summary hidden={!workspace}>场景管理 · 分类、编号与名称</summary>
+          {!workspace && (
+          <details className="scene-maintenance" open={true} style={{display:'contents'}}><summary hidden={true}>场景管理 · 分类、编号与名称</summary>
           <div className="virtual-scene-scene-actions">
             <button type="button" onClick={openAddCategory}>
               添加大类
@@ -2470,6 +2656,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
             </>
           )}
           </details>
+          )}
           {!workspace && (
           <details className="scene-reference" open={true} style={{display:'contents'}}>
           <p className="virtual-scene-section-label">路面参照</p>

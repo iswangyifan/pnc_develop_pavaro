@@ -51,15 +51,41 @@ function TemplateIcon({ id }: { id: FmeaTemplateId | 'blank' | 'copy' }) {
   return <svg viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[id]} /></svg>;
 }
 
+const TEMPLATE_GROUPS: Array<{ key: string; label: string; ids?: FmeaTemplateId[] }> = [
+  { key: 'all', label: '全部' },
+  { key: 'platoon', label: '编队', ids: ['platoon_lead_lane_change', 'platoon_lane_change_merge', 'platoon_follow'] },
+  { key: 'cut', label: '切入 / 变道', ids: ['adjacent_cut_in', 'trailer_side_interaction', 'lead_cut_out'] },
+  { key: 'workzone', label: '施工 / 制动', ids: ['lead_hard_brake', 'workzone_borrow', 'workzone_narrow_corridor', 'static_obstacle'] },
+  { key: 'extra', label: '匝道 / 交互', ids: ['ramp_merge', 'pedestrian_crossing', 'multi_vehicle_interaction'] },
+];
+
 export function TemplatePanel(props: TemplateWorkflowProps) {
   const slot = document.getElementById('scene-object-slot');
   const [, refresh] = useState(0);
-  const [showLibrary, setShowLibrary] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [groupKey, setGroupKey] = useState('all');
+  const [query, setQuery] = useState('');
   useEffect(() => refresh(value => value + 1), []);
-  useEffect(() => setShowLibrary(false), [props.session?.templateId, props.session?.sceneId]);
+  useEffect(() => setModalOpen(false), [props.session?.templateId, props.session?.sceneId]);
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setModalOpen(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen]);
   if (!slot) return null;
   const session = props.session;
   const template = session ? getFmeaTemplate(session.templateId) : undefined;
+
+  const activeGroup = TEMPLATE_GROUPS.find(g => g.key === groupKey) ?? TEMPLATE_GROUPS[0];
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredTemplates = FMEA_TEMPLATES.filter(item => {
+    if (activeGroup.ids && !activeGroup.ids.includes(item.id)) return false;
+    if (!normalizedQuery) return true;
+    return [item.name, item.fmeaTag, item.description, item.id].some(text => text.toLowerCase().includes(normalizedQuery));
+  });
 
   const visible = (param: TemplateParameterDefinition): boolean => {
     if (!session) return false;
@@ -91,23 +117,108 @@ export function TemplatePanel(props: TemplateWorkflowProps) {
   const core = template?.parameters.filter(param => !param.advanced && visible(param)) ?? [];
   const advanced = template?.parameters.filter(param => param.advanced && visible(param)) ?? [];
 
-  return createPortal(<section className="template-panel" aria-label="FMEA 场景模板工作流">
-    <header><strong>新建场景</strong><span>参数化草稿</span></header>
-    <div className="template-create-actions">
-      <button type="button" disabled={!props.enabled} onClick={props.onBlank}><TemplateIcon id="blank" />空白场景</button>
-      <button type="button" disabled={!props.enabled || !props.hasScene} onClick={props.onDuplicate}><TemplateIcon id="copy" />复制当前</button>
-    </div>
-    <div className="template-library-heading"><strong>模板库</strong><span>{FMEA_TEMPLATES.length} 个 FMEA 模板</span></div>
-    {session && !showLibrary && template ? <div className="template-editor">
-      <div className="template-current"><TemplateIcon id={template.id} /><div><span className="template-title-line"><strong>{template.name}</strong><em className="template-fmea-tag">{template.fmeaTag}</em></span><small>草稿 #{session.sceneId} · 参数即时联动</small></div><button type="button" title="选择其他模板" onClick={() => setShowLibrary(true)}>更换</button></div>
-      <p className="template-description">{template.description}</p>
-      <div className="template-fields">{core.map(field)}</div>
-      {advanced.length > 0 && <details className="template-advanced"><summary>高级技术参数</summary><div className="template-fields">{advanced.map(field)}</div></details>}
-      {props.error ? <p className="template-error" role="alert">{props.error}{session&&<><br/>{TEMPLATE_BLOCKED_MESSAGE}</>}</p> : <p className="template-summary" role="status">{session.summary}</p>}
-      <div className="template-editor-actions"><button type="button" onClick={props.onReset}>恢复默认</button><button type="button" className="template-standard-edit" onClick={props.onEdit}>标准事件编辑 →</button></div>
-      <p className="template-note">修改参数会重生成模板事件；进入标准编辑后的人工改动不会被模板自动覆盖。</p>
-    </div> : <div className="template-list">
-      {FMEA_TEMPLATES.map(item => <button type="button" key={item.id} disabled={!props.enabled} onClick={() => props.onSelect(item.id)}><TemplateIcon id={item.id} /><span><span className="template-title-line"><strong>{item.name}</strong><em className="template-fmea-tag">{item.fmeaTag}</em></span><small>{item.description}</small></span></button>)}
-    </div>}
-  </section>, slot);
+  return <>
+    {createPortal(<section className="template-panel" aria-label="FMEA 场景模板工作流">
+      <header><strong>新建场景</strong><span>草稿 / 模板</span></header>
+      <div className="template-create-actions">
+        <button type="button" disabled={!props.enabled} onClick={props.onBlank}><TemplateIcon id="blank" />空白场景</button>
+        <button type="button" disabled={!props.enabled || !props.hasScene} onClick={props.onDuplicate}><TemplateIcon id="copy" />复制当前</button>
+      </div>
+      <button
+        type="button"
+        className="template-modal-trigger"
+        disabled={!props.enabled}
+        aria-haspopup="dialog"
+        aria-expanded={modalOpen}
+        onClick={() => { setQuery(''); setModalOpen(true); }}
+      >
+        <span className="template-modal-trigger-main">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2" /><rect x="14" y="3" width="7" height="7" rx="1.2" /><rect x="3" y="14" width="7" height="7" rx="1.2" /><rect x="14" y="14" width="7" height="7" rx="1.2" /></svg>
+          <strong>从模板库新建</strong>
+        </span>
+        <span className="template-modal-trigger-badge">{FMEA_TEMPLATES.length} 套 FMEA</span>
+      </button>
+      {session && template && <div className="template-editor">
+        <div className="template-current"><TemplateIcon id={template.id} /><div><span className="template-title-line"><strong>{template.name}</strong><em className="template-fmea-tag">{template.fmeaTag}</em></span><small>草稿 #{session.sceneId} · 参数即时联动</small></div><button type="button" title="选择其他模板" onClick={() => setModalOpen(true)}>更换</button></div>
+        <p className="template-description">{template.description}</p>
+        <div className="template-fields">{core.map(field)}</div>
+        {advanced.length > 0 && <details className="template-advanced"><summary>高级技术参数</summary><div className="template-fields">{advanced.map(field)}</div></details>}
+        {props.error ? <p className="template-error" role="alert">{props.error}{session&&<><br/>{TEMPLATE_BLOCKED_MESSAGE}</>}</p> : <p className="template-summary" role="status">{session.summary}</p>}
+        <div className="template-editor-actions"><button type="button" onClick={props.onReset}>恢复默认</button><button type="button" className="template-standard-edit" onClick={props.onEdit}>标准事件编辑 →</button></div>
+        <p className="template-note">修改参数会重生成模板事件；进入标准编辑后的人工改动不会被模板自动覆盖。</p>
+      </div>}
+    </section>, slot)}
+    {modalOpen && createPortal(
+      <div className="template-modal-backdrop" onClick={() => setModalOpen(false)}>
+        <div className="template-modal" role="dialog" aria-modal="true" aria-labelledby="template-modal-title" onClick={event => event.stopPropagation()}>
+          <header className="template-modal-head">
+            <div>
+              <h2 id="template-modal-title">从 FMEA 模板新建场景</h2>
+              <p>共 {FMEA_TEMPLATES.length} 套参数化模板 · 选中任意模板即生成场景草稿并自动关闭窗口</p>
+            </div>
+            <button type="button" className="template-modal-close" aria-label="关闭模板库" onClick={() => setModalOpen(false)}>关闭 ✕</button>
+          </header>
+          <div className="template-modal-toolbar">
+            <div className="template-modal-chips" role="tablist" aria-label="模板分类筛选">
+              {TEMPLATE_GROUPS.map(group => {
+                const count = group.ids ? group.ids.length : FMEA_TEMPLATES.length;
+                return (
+                  <button
+                    type="button"
+                    key={group.key}
+                    role="tab"
+                    aria-selected={groupKey === group.key}
+                    className={`template-modal-chip${groupKey === group.key ? ' is-active' : ''}`}
+                    onClick={() => setGroupKey(group.key)}
+                  >
+                    {group.label}<span>{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <label className="template-modal-search">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m15.5 15.5 5.5 5.5" /></svg>
+              <input
+                type="search"
+                aria-label="搜索模板"
+                placeholder="搜索名称、编号（如 S04）或描述"
+                value={query}
+                onChange={event => setQuery(event.target.value)}
+              />
+            </label>
+          </div>
+          <div className="template-modal-body">
+            {filteredTemplates.length > 0 ? (
+              <div className="template-modal-grid">
+                {filteredTemplates.map(item => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    className={`template-modal-card${item.id === 'platoon_lead_lane_change' || item.id === 'platoon_lane_change_merge' ? ' is-featured' : ''}`}
+                    disabled={!props.enabled}
+                    onClick={() => {
+                      props.onSelect(item.id);
+                      setModalOpen(false);
+                    }}
+                  >
+                    <span className="template-modal-icon"><TemplateIcon id={item.id} /></span>
+                    <span className="template-modal-info">
+                      <span className="template-title-line">
+                        <strong>{item.name}</strong>
+                        <em className="template-fmea-tag">{item.fmeaTag}</em>
+                      </span>
+                      <small>{item.description}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="template-modal-empty">没有匹配的模板，可清空搜索词查看全部 {FMEA_TEMPLATES.length} 套模板。</p>
+            )}
+          </div>
+        </div>
+      </div>,
+      document.body,
+    )}
+  </>;
 }

@@ -397,3 +397,48 @@
 .scene-outliner-dock .object-snap {font-size:11px;color:#526880}
 .scene-outliner-dock .scene-notes {margin-top:6px;padding:6px 8px;font-size:11px}
 @media(max-width:1100px){.scenario-workbench .virtual-scene-objects{overflow:auto;max-height:none}.virtual-scene-inspector-body{overflow:visible}}
+
+/* 方案 C+D：顶栏标题就地编辑 + 左栏大类行内管理（⚙） */
+@media(min-width:1101px) {
+  .scenario-workbench .runbar-context {min-width:0;flex:1 1 auto}
+  .scenario-workbench .runbar-context .runbar-title-slot {grid-column:1/-1;display:block;min-width:0}
+}
+.scenario-workbench .synthetic-runbar .runbar-title-slot {display:block;position:relative;min-width:0}
+.scenario-workbench .synthetic-runbar .scene-meta-editor {display:inline-flex;flex-direction:row;align-items:center;position:relative;gap:0;max-width:100%}
+.scenario-workbench .synthetic-runbar button.scene-meta-trigger {display:inline-flex;align-items:center;gap:8px;width:max-content;max-width:min(560px,46vw);padding:3px 7px 3px 6px;margin:-3px 0 -1px -6px;border:1px solid transparent;border-radius:7px;background:transparent;color:#172033;font:inherit;text-align:left;transition:background .15s,border-color .15s,box-shadow .15s}
+.scenario-workbench .synthetic-runbar button.scene-meta-trigger:hover,
+.scenario-workbench .synthetic-runbar button.scene-meta-trigger.is-open {background:#f0f6ff;border-color:#93c5fd;box-shadow:0 0 0 2px #dbeafe80}
+.scenario-workbench .synthetic-runbar button.scene-meta-trigger strong {flex:0 1 auto;min-width:0;font-size:14px;color:#172033;max-width:44ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scenario-workbench .synthetic-runbar .scene-meta-edit-pill {flex:none;display:inline-flex;align-items:center;padding:1px 7px;border:1px solid #cbd5e1;border-radius:999px;background:#f8fafc;color:#475569;font-size:11px;font-weight:600;line-height:1.5;max-width:none}
+.scenario-workbench .synthetic-runbar button.scene-meta-trigger:hover .scene-meta-edit-pill,
+.scenario-workbench .synthetic-runbar button.scene-meta-trigger.is-open .scene-meta-edit-pill {background:#fff;border-color:#93c5fd;color:#1d4ed8}
+.scenario-workbench .synthetic-runbar .scene-meta-popover {position:absolute;top:calc(100% + 8px);left:0;z-index:60;width:300px;max-width:calc(100vw - 28px);display:flex;flex-direction:column;gap:10px;padding:13px 14px;background:#fff;border:1px solid #bfdbfe;border-radius:10px;box-shadow:0 14px 36px rgba(15,23,42,.18);color:#172033}
+.scenario-workbench .synthetic-runbar .scene-meta-popover-head {display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;padding-bottom:6px;border-bottom:1px solid #e2e8f0}
+.scenario-workbench .synthetic-runbar .scene-meta-popover-head span {font-size:12.5px;font-weight:700;color:#172033;max-width:none}
+.scenario-workbench .synthetic-runbar button.scene-meta-popover-close,
+.scenario-workbench .scene-cat-popover button.scene-meta-popover-close {width:24px;height:24px;min-height:0;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:6px;background:transparent;color:#64748b;font-size:16px;line-height:1}
+.scenario-workbench .synthetic-runbar button.scene-meta-popover-close:hover,
+.scenario-workbench .scene-cat-popover button.scene-meta-popover-close:hover {background:#f1f5f9;color:#0f172a;border-color:#e2e8f0}
+.scenario-workbench .synthetic-runbar .scene-meta-popover .virtual-scene-field {display:flex;flex-direction:column;gap:4px;margin:0}
+.scenario-workbench .synthetic-runbar .scene-meta-popover .virtual-scene-field>span {font-size:11.5px;font-weight:600;color:#475569;max-width:none}
+.scenario-workbench .synthetic-runbar .scene-meta-popover input,
+.scenario-workbench .synthetic-runbar .scene-meta-popover select {width:100%;height:32px;padding:0 9px;border:1px solid #cbd5e1;border-radius:6px;background:#fff;color:#172033;font:12px system-ui;box-sizing:border-box}
+.scenario-workbench .synthetic-runbar .scene-meta-popover input:focus,
+.scenario-workbench .synthetic-runbar .scene-meta-popover select:focus {outline:none;border-color:#2563eb;box-shadow:0 0 0 2px #dbeafe}
+.scenario-workbench .synthetic-runbar .scene-meta-popover-hint {margin:0;font-size:11px;color:#64748b;line-height:1.5}
+
+.scene-category-wrap {margin-bottom:10px}
+.scene-category-wrap .virtual-scene-field {margin-bottom:0}
+.scene-category-row {display:flex;align-items:center;gap:6px}
+.scene-category-row select {flex:1;min-width:0}
+.scenario-workbench button.scene-cat-gear {flex:none;width:32px;height:32px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid #d2dce9;border-radius:6px;background:#f8fafc;color:#475569;font-size:14px;line-height:1}
+.scenario-workbench button.scene-cat-gear:hover,
+.scenario-workbench button.scene-cat-gear.is-open {border-color:#60a5fa;background:#eff6ff;color:#1d4ed8}
+.scene-cat-popover {margin-top:6px;padding:9px 10px;border:1px solid #bfdbfe;border-radius:8px;background:#f8fbff;box-shadow:0 6px 16px rgba(15,23,42,.08);display:flex;flex-direction:column;gap:7px}
+.scene-cat-popover-head {display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:700;color:#1e3a5f}
+.scene-cat-popover-meta {margin:0;font-size:11px;color:#475569;line-height:1.45;overflow-wrap:anywhere}
+.scene-cat-popover-actions {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.scenario-workbench .scene-cat-popover-actions button {padding:5px 6px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid #cbd5e1;background:#fff;color:#334155}
+.scenario-workbench .scene-cat-popover-actions button.is-primary {border-color:#93c5fd;background:#eff6ff;color:#1d4ed8}
+.scenario-workbench .scene-cat-popover-actions button.is-primary:hover {background:#dbeafe}
+.scenario-workbench .scene-cat-popover-actions button.is-danger:not(:disabled):hover {border-color:#fca5a5;background:#fef2f2;color:#b91c1c}
