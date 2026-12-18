@@ -39,6 +39,10 @@
 
 ![改后整体界面（左栏单屏无滚动条）](./after-full.png)
 
+![顶栏整体浅蓝标题卡特写](./after-topbar-card-closeup.png)
+
+![左栏模板入口按钮特写](./after-template-btn-closeup.png)
+
 ![改后顶栏标题就地编辑气泡](./after-topbar-meta-popover.png)
 
 ![改后左栏大类行内管理卡片](./after-cat-gear-popover.png)

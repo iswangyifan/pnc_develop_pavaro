@@ -1227,7 +1227,7 @@ export interface VirtualScenePreviewProps {
   onFocusAction?: (id: number | null, index: number | null) => void;
 }
 
-export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibraryReloaded, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, minimumPreviewSec = 0, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds, inspectorOverride }: {
+export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibraryReloaded, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, minimumPreviewSec = 0, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds, inspectorOverride, sceneStatusText }: {
   reservedSceneIds?: number[];
   onSceneDerived?: (from:number,to:number)=>void;
   onSelectionChange?: (library: VirtualSceneLibraryConfig, scene: VirtualSceneConfig | undefined, loaded: boolean) => void;
@@ -1242,6 +1242,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
   externalLibrary?: {token:number;text:string};
   lockSceneControls?: boolean;
   inspectorOverride?: ReactNode;
+  sceneStatusText?: string;
 } = {}): JSX.Element {
   const [library, setLibrary] = useState<VirtualSceneLibraryConfig>(
     () => loadVirtualSceneLibrary(),
@@ -2387,7 +2388,10 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
               setCatMenuOpen(false);
             }}
           >
-            <strong>{`${scene.name} · #${scene.id}`}</strong>
+            <span className="scene-meta-text">
+              <strong>{`${scene.name} · #${scene.id}`}</strong>
+              <small role="status">{`${sceneCategory(scene)} · ${sceneStatusText ?? "磁盘场景库"}`}</small>
+            </span>
             <span className="scene-meta-edit-pill">✎ 编辑信息</span>
           </button>
           {metaMenuOpen && (

@@ -51,11 +51,10 @@
 
 /* 方案 D：左栏模板库入口按钮 + 宽屏网格弹窗 */
 .template-create-actions {margin:9px 0 8px}
-.scenario-workbench button.template-modal-trigger {display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;padding:8px 10px;border:1px solid #93c5fd;border-radius:7px;background:linear-gradient(180deg,#f5f9ff 0%,#ebf3ff 100%);color:#1d4ed8;font-size:11.5px;transition:background .15s,border-color .15s,box-shadow .15s}
-.scenario-workbench button.template-modal-trigger:hover:not(:disabled) {border-color:#3b82f6;background:#e4efff;box-shadow:0 2px 8px rgba(37,99,235,.14)}
-.template-modal-trigger-main {display:inline-flex;align-items:center;gap:6px;min-width:0}
-.template-modal-trigger-main strong {font-size:12px;font-weight:650;white-space:nowrap}
-.template-modal-trigger-badge {flex:none;padding:1px 6px;border-radius:999px;background:#fff;border:1px solid #bfdbfe;color:#1d4ed8;font-size:10px;font-weight:650;white-space:nowrap}
+.scenario-workbench button.template-modal-trigger {display:flex;align-items:center;justify-content:center;gap:6px;width:100%;padding:8px 8px;border:1px solid #93c5fd;border-radius:7px;background:#f3f7ff;color:#1d4ed8;font:600 11.5px/1.35 Inter,system-ui,sans-serif;white-space:nowrap;transition:background .15s,border-color .15s,box-shadow .15s}
+.scenario-workbench button.template-modal-trigger svg {flex:none}
+.scenario-workbench button.template-modal-trigger span {overflow:hidden;text-overflow:ellipsis}
+.scenario-workbench button.template-modal-trigger:hover:not(:disabled) {border-color:#2563eb;background:#e8f1ff;box-shadow:0 2px 8px rgba(37,99,235,.14)}
 .template-editor {margin-top:12px}
 
 .template-modal-backdrop {position:fixed;inset:0;z-index:90;background:rgba(15,23,42,.44);backdrop-filter:blur(2px);display:flex;align-items:center;justify-content:center;padding:20px}

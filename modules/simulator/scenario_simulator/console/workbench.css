@@ -400,18 +400,20 @@
 
 /* 方案 C+D：顶栏标题就地编辑 + 左栏大类行内管理（⚙） */
 @media(min-width:1101px) {
-  .scenario-workbench .runbar-context {min-width:0;flex:1 1 auto}
-  .scenario-workbench .runbar-context .runbar-title-slot {grid-column:1/-1;display:block;min-width:0}
+  .scenario-workbench .runbar-context {display:flex;flex-direction:row;align-items:center;gap:10px;min-width:0;flex:1 1 auto}
+  .scenario-workbench .runbar-context .runbar-title-slot {display:block;min-width:0}
 }
 .scenario-workbench .synthetic-runbar .runbar-title-slot {display:block;position:relative;min-width:0}
 .scenario-workbench .synthetic-runbar .scene-meta-editor {display:inline-flex;flex-direction:row;align-items:center;position:relative;gap:0;max-width:100%}
-.scenario-workbench .synthetic-runbar button.scene-meta-trigger {display:inline-flex;align-items:center;gap:8px;width:max-content;max-width:min(560px,46vw);padding:3px 7px 3px 6px;margin:-3px 0 -1px -6px;border:1px solid transparent;border-radius:7px;background:transparent;color:#172033;font:inherit;text-align:left;transition:background .15s,border-color .15s,box-shadow .15s}
+.scenario-workbench .synthetic-runbar button.scene-meta-trigger {display:inline-flex;align-items:center;gap:10px;width:max-content;max-width:min(580px,48vw);padding:5px 9px 5px 10px;margin:0;border:1px solid #b9d2fb;border-radius:8px;background:#f4f8ff;color:#172033;font:inherit;text-align:left;transition:background .15s,border-color .15s,box-shadow .15s}
 .scenario-workbench .synthetic-runbar button.scene-meta-trigger:hover,
-.scenario-workbench .synthetic-runbar button.scene-meta-trigger.is-open {background:#f0f6ff;border-color:#93c5fd;box-shadow:0 0 0 2px #dbeafe80}
-.scenario-workbench .synthetic-runbar button.scene-meta-trigger strong {flex:0 1 auto;min-width:0;font-size:14px;color:#172033;max-width:44ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.scenario-workbench .synthetic-runbar .scene-meta-edit-pill {flex:none;display:inline-flex;align-items:center;padding:1px 7px;border:1px solid #cbd5e1;border-radius:999px;background:#f8fafc;color:#475569;font-size:11px;font-weight:600;line-height:1.5;max-width:none}
+.scenario-workbench .synthetic-runbar button.scene-meta-trigger.is-open {background:#ebf3ff;border-color:#2563eb;box-shadow:0 0 0 2px #dbeafe}
+.scenario-workbench .synthetic-runbar .scene-meta-text {display:flex;flex-direction:column;gap:1px;min-width:0;max-width:none;color:inherit}
+.scenario-workbench .synthetic-runbar button.scene-meta-trigger strong {display:block;font-size:13px;font-weight:700;line-height:1.3;color:#0f172a;max-width:44ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scenario-workbench .synthetic-runbar .scene-meta-text small {display:block;font-size:11px;font-weight:450;line-height:1.35;color:#64748b;max-width:46ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scenario-workbench .synthetic-runbar .scene-meta-edit-pill {flex:none;display:inline-flex;align-items:center;padding:3px 8px;border:1px solid #bfdbfe;border-radius:5px;background:#fff;color:#2563eb;font-size:11px;font-weight:600;line-height:1.35;max-width:none;white-space:nowrap}
 .scenario-workbench .synthetic-runbar button.scene-meta-trigger:hover .scene-meta-edit-pill,
-.scenario-workbench .synthetic-runbar button.scene-meta-trigger.is-open .scene-meta-edit-pill {background:#fff;border-color:#93c5fd;color:#1d4ed8}
+.scenario-workbench .synthetic-runbar button.scene-meta-trigger.is-open .scene-meta-edit-pill {border-color:#60a5fa;background:#fff;color:#1d4ed8}
 .scenario-workbench .synthetic-runbar .scene-meta-popover {position:absolute;top:calc(100% + 8px);left:0;z-index:60;width:300px;max-width:calc(100vw - 28px);display:flex;flex-direction:column;gap:10px;padding:13px 14px;background:#fff;border:1px solid #bfdbfe;border-radius:10px;box-shadow:0 14px 36px rgba(15,23,42,.18);color:#172033}
 .scenario-workbench .synthetic-runbar .scene-meta-popover-head {display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;padding-bottom:6px;border-bottom:1px solid #e2e8f0}
 .scenario-workbench .synthetic-runbar .scene-meta-popover-head span {font-size:12.5px;font-weight:700;color:#172033;max-width:none}

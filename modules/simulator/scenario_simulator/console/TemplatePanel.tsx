@@ -133,11 +133,8 @@ export function TemplatePanel(props: TemplateWorkflowProps) {
         aria-expanded={modalOpen}
         onClick={() => { setQuery(''); setModalOpen(true); }}
       >
-        <span className="template-modal-trigger-main">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2" /><rect x="14" y="3" width="7" height="7" rx="1.2" /><rect x="3" y="14" width="7" height="7" rx="1.2" /><rect x="14" y="14" width="7" height="7" rx="1.2" /></svg>
-          <strong>从模板库新建</strong>
-        </span>
-        <span className="template-modal-trigger-badge">{FMEA_TEMPLATES.length} 套 FMEA</span>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2" /><rect x="14" y="3" width="7" height="7" rx="1.2" /><rect x="3" y="14" width="7" height="7" rx="1.2" /><rect x="14" y="14" width="7" height="7" rx="1.2" /></svg>
+        <span>从模板库新建（{FMEA_TEMPLATES.length} 套 FMEA）…</span>
       </button>
       {session && template && <div className="template-editor">
         <div className="template-current"><TemplateIcon id={template.id} /><div><span className="template-title-line"><strong>{template.name}</strong><em className="template-fmea-tag">{template.fmeaTag}</em></span><small>草稿 #{session.sceneId} · 参数即时联动</small></div><button type="button" title="选择其他模板" onClick={() => setModalOpen(true)}>更换</button></div>
