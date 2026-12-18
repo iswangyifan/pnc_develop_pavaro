@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>第 3 步「配置并运行」瘦身重构预览（改前 vs 改后）</title>
+<style>
+  :root {
+    --fg: var(--foreground, #172033);
+    --muted-fg: var(--muted-foreground, #52637a);
+    --panel: var(--card, #ffffff);
+    --panel-sub: var(--secondary, #f4f7fb);
+    --line: var(--border, #d8e1ec);
+    --brand: var(--primary, #2563eb);
+    --brand-fg: var(--primary-foreground, #ffffff);
+    --road: #4f46e5;
+    --lead: var(--success, #0d9488);
+    --warn: var(--warning, #d97706);
+    --danger: var(--destructive, #dc2626);
+    --rad: var(--radius, 10px);
+    --font: var(--font-sans, Inter, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    color: var(--fg);
+    font: 12.5px/1.45 var(--font);
+    font-variant-numeric: tabular-nums;
+  }
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ctrl {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+  }
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    background: var(--panel-sub);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    gap: 2px;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--muted-fg);
+    padding: 5px 11px;
+    border-radius: 6px;
+    font: 600 12px/1.2 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg button.active {
+    background: var(--brand);
+    color: var(--brand-fg);
+  }
+  .stat-badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--lead) 12%, transparent);
+    color: var(--lead);
+  }
+  .stat-badge.old {
+    background: color-mix(in srgb, var(--warn) 16%, transparent);
+    color: #9a5404;
+  }
+
+  /* 抽屉卡片本体 */
+  .drawer {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .drawer-head strong { font-size: 15px; }
+  .drawer-head small { display: block; font-size: 11.5px; color: var(--muted-fg); margin-top: 2px; }
+  .head-links { display: flex; align-items: center; gap: 8px; }
+  .link-btn {
+    border: 0;
+    background: transparent;
+    color: var(--brand);
+    font: 600 12px/1.2 var(--font);
+    cursor: pointer;
+    padding: 4px 6px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 12px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font: 600 12px/1.25 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--brand); }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: var(--brand-fg); }
+
+  /* 顶部场景核对摘要（新版核心） */
+  .summary-card {
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: var(--panel-sub);
+    border: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .summary-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .summary-top strong { font-size: 12px; }
+  .summary-top small { font-size: 11px; color: var(--muted-fg); }
+  .pill-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  @media (max-width: 540px) { .pill-grid { grid-template-columns: 1fr; } }
+  .s-pill {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font: 500 11.5px/1.3 var(--font);
+    cursor: pointer;
+    text-align: left;
+  }
+  .s-pill:hover { border-color: var(--brand); }
+  .s-pill .left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .s-pill .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .s-pill .edit-hint { font-size: 10.5px; font-weight: 600; color: var(--brand); white-space: nowrap; }
+  .toast {
+    padding: 6px 10px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--brand) 10%, var(--panel));
+    border: 1px solid color-mix(in srgb, var(--brand) 32%, transparent);
+    color: var(--brand);
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .warn-banner {
+    padding: 7px 10px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--warn) 14%, var(--panel));
+    border: 1px solid color-mix(in srgb, var(--warn) 38%, transparent);
+    color: #92400e;
+    font-size: 11.5px;
+  }
+
+  /* 表单区块 */
+  .section-box {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .section-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--fg);
+  }
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 520px) { .form-grid { grid-template-columns: 1fr; } }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .field label { font-size: 11.5px; font-weight: 600; color: var(--muted-fg); }
+  .field input, .field select, .field textarea {
+    width: 100%;
+    padding: 6px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font: 500 12px/1.3 var(--font);
+  }
+  .field input[readonly] { background: var(--panel-sub); color: var(--muted-fg); }
+
+  /* 录制 ebag 主卡片 */
+  .ebag-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--brand) 32%, var(--line));
+    background: color-mix(in srgb, var(--brand) 5%, var(--panel));
+    cursor: pointer;
+  }
+  .ebag-card input { margin-top: 2px; accent-color: var(--brand); }
+  .ebag-card strong { display: block; font-size: 12.5px; }
+  .ebag-card small { display: block; font-size: 11px; color: var(--muted-fg); margin-top: 2px; }
+
+  /* 模块开关行 */
+  .module-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: var(--panel-sub);
+    border: 1px solid var(--line);
+  }
+  .checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .checks label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .meta-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .meta-tag {
+    font-size: 11px;
+    color: var(--muted-fg);
+    padding: 2px 7px;
+    border-radius: 5px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+  }
+
+  details.fold {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  details.fold > summary {
+    padding: 7px 10px;
+    background: var(--panel-sub);
+    font: 600 12px/1.25 var(--font);
+    cursor: pointer;
+    user-select: none;
+  }
+  .fold-body {
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .dup-tag {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--danger);
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .old-dup {
+    border: 1px dashed color-mix(in srgb, var(--danger) 45%, var(--line));
+    background: color-mix(in srgb, var(--danger) 3%, var(--panel));
+    border-radius: 8px;
+    padding: 9px 10px;
+  }
+  .actions-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+  .actions-bar small { color: var(--muted-fg); font-size: 11px; }
+  .actions-right { display: flex; gap: 8px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="ctrl">
+    <div class="seg" role="tablist" aria-label="视图对比">
+      <button id="tab-new" class="active" type="button" onclick="setMode('new')">新版（推荐）：纯运行与交付</button>
+      <button id="tab-old" type="button" onclick="setMode('old')">旧版（现状）：与第 2 步重复</button>
+    </div>
+    <span id="stat-badge" class="stat-badge">零重复表单 · 聚焦时长 / 录包 / 模块 / 批跑</span>
+  </div>
+
+  <!-- 新版：纯「运行与交付」 -->
+  <section id="view-new" class="drawer" aria-label="新版配置并运行">
+    <div class="drawer-head">
+      <div>
+        <strong>配置并运行当前场景</strong>
+        <small>场景：<b>plntc_09_011_02_event_cut · #913</b>（冻结当前编辑稿并启动独立容器，不覆盖磁盘场景库）</small>
+      </div>
+      <div class="head-links">
+        <button class="link-btn" type="button">全部运行记录</button>
+        <button class="btn" style="padding:4px 8px;" type="button">返回编排</button>
+      </div>
+    </div>
+
+    <!-- 1. 只读场景核对摘要（可一键跳回第 2 步） -->
+    <div class="summary-card">
+      <div class="summary-top">
+        <strong>本次运行的场景核对</strong>
+        <small>场景与车辆参数均在第 2 步编辑，点击任意项可一键跳回微调</small>
+      </div>
+      <div class="pill-grid">
+        <button class="s-pill" type="button" onclick="jumpTo('道路设置')">
+          <span class="left"><i class="dot" style="background:var(--road)"></i><span><b>道路</b> · 三车道 3.75m · 3000m · 限速 80</span></span>
+          <span class="edit-hint">去修改 →</span>
+        </button>
+        <button class="s-pill" type="button" onclick="jumpTo('自车属性')">
+          <span class="left"><i class="dot" style="background:var(--brand)"></i><span><b>自车</b> · 60 km/h · 车道 2 · 带挂 40t · t</span></span>
+          <span class="edit-hint">去修改 →</span>
+        </button>
+        <button class="s-pill" type="button" onclick="jumpTo('领航车编排')">
+          <span class="left"><i class="dot" style="background:var(--lead)"></i><span><b>领航车</b> · 纵距 100m · 60 km/h · 0 动作</span></span>
+          <span class="edit-hint">去修改 →</span>
+        </button>
+        <button class="s-pill" type="button" onclick="jumpTo('障碍物与事件')">
+          <span class="left"><i class="dot" style="background:var(--warn)"></i><span><b>障碍物</b> · 1 个目标 · 3 段动作</span></span>
+          <span class="edit-hint">去修改 →</span>
+        </button>
+      </div>
+      <div id="jump-toast" class="toast hidden"></div>
+    </div>
+
+    <!-- 2. 本次任务怎么跑、怎么交付 -->
+    <div class="section-box">
+      <div class="section-title">运行与交付设置</div>
+      <div class="form-grid">
+        <div class="field">
+          <label>运行时长 (s，1–600)</label>
+          <input type="number" min="1" max="600" value="20" />
+        </div>
+        <div class="field">
+          <label>来源用例 ID（选填，留空作为平台样例）</label>
+          <input id="src-id" type="text" placeholder="如 PLNTC-09-011-02" value="PLNTC-09-011-02" oninput="toggleConfirm()" />
+        </div>
+      </div>
+
+      <label id="src-confirm" style="display:flex;align-items:center;gap:6px;padding:7px 10px;border-radius:7px;background:var(--panel-sub);border:1px solid var(--line);font-size:12px;font-weight:600;cursor:pointer;">
+        <input type="checkbox" checked style="accent-color:var(--brand);" />
+        已核对来源用例 <span id="src-id-label">PLNTC-09-011-02</span> 的场景参数（填写来源 ID 时运行前必选）
+      </label>
+
+      <label class="ebag-card">
+        <input type="checkbox" checked />
+        <div>
+          <strong>录制 ebag（交付算法团队核对用）</strong>
+          <small>记录本次独立容器的完整 Topic，任务结束后在「运行与回放」自动核对三通道并支持一键导出 .tar.gz 交付包。</small>
+        </div>
+      </label>
+
+      <div class="module-bar">
+        <div class="checks">
+          <label><input type="checkbox" checked /> Control</label>
+          <label><input type="checkbox" checked /> Safety</label>
+          <label><input type="checkbox" checked /> Safety Monitor</label>
+        </div>
+        <div class="meta-tags">
+          <span class="meta-tag">冷启动独立容器</span>
+          <span class="meta-tag">当前已安装算法快照</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. 备注 & 复用批跑 -->
+    <details class="fold">
+      <summary>场景备注与模型说明</summary>
+      <div class="fold-body">
+        <div class="field">
+          <label>场景假设 / 待确认项</label>
+          <textarea rows="2" placeholder="可选：记录本次回归背景或边界说明"></textarea>
+        </div>
+      </div>
+    </details>
+
+    <details class="fold">
+      <summary>已保存用例、导入导出与批量队列（9 个已保存用例）</summary>
+      <div class="fold-body">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;font-size:11.5px;color:var(--muted-fg);">
+          <span>支持载入历史完整用例、JSON 导入导出、勾选多个用例排队批跑（全部保留）。</span>
+          <div style="display:flex;gap:6px;"><button class="btn" type="button">导出 JSON</button><button class="btn" type="button">导入 JSON</button></div>
+        </div>
+      </div>
+    </details>
+
+    <div class="actions-bar">
+      <small>提示：执行完成仅代表场景跑通并产出留证，不代表算法 PASS。</small>
+      <div class="actions-right">
+        <button class="btn" type="button">保存用例快照</button>
+        <button class="btn primary" type="button">运行当前编辑稿</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 旧版（现状）：标注哪些是重复表单 -->
+  <section id="view-old" class="drawer hidden" aria-label="旧版重复项标注">
+    <div class="drawer-head">
+      <div>
+        <strong>现状：第 3 步与第 2 步重复项标注</strong>
+        <small>红框内 11 个字段均已在第 2 步右侧「道路设置 / 自车属性」和顶栏「领航车」中存在</small>
+      </div>
+    </div>
+
+    <div class="old-dup">
+      <div class="section-title" style="margin-bottom:6px;">顶部基础区<span class="dup-tag">3 项与第 2 步重复</span></div>
+      <div class="form-grid">
+        <div class="field"><label>道路下拉（重复）</label><input readonly value="三车道 · 3.75 m" /></div>
+        <div class="field"><label>自车初速 km/h（重复）</label><input readonly value="60" /></div>
+      </div>
+      <div style="margin-top:6px;font-size:11.5px;color:var(--muted-fg);">领航车 · 100 m 入口按钮（重复）</div>
+    </div>
+
+    <div class="old-dup">
+      <div class="section-title" style="margin-bottom:6px;">「更多环境设置」折叠区<span class="dup-tag">8 项道路/自车字段全部重复</span></div>
+      <div class="form-grid">
+        <div class="field"><label>直道长度 / 车道数 / 车宽 / 限速</label><input readonly value="已在第 2 步「道路设置」编辑" /></div>
+        <div class="field"><label>起始车道 / 里程 / 质量 / 控制模型 / 挂接</label><input readonly value="已在第 2 步「自车属性」编辑" /></div>
+      </div>
+    </div>
+
+    <div class="warn-banner">
+      现状痛点：真正属于第 3 步的「来源用例 ID」「Control / Safety / Safety Monitor 开关」反而和 8 个重复字段混塞在同一个折叠区里，既难找又容易误改。
+    </div>
+  </section>
+</div>
+
+<script>
+function setMode(m) {
+  const isNew = m === 'new';
+  document.getElementById('tab-new').classList.toggle('active', isNew);
+  document.getElementById('tab-old').classList.toggle('active', !isNew);
+  document.getElementById('view-new').classList.toggle('hidden', !isNew);
+  document.getElementById('view-old').classList.toggle('hidden', isNew);
+  const badge = document.getElementById('stat-badge');
+  badge.textContent = isNew ? '零重复表单 · 聚焦时长 / 录包 / 模块 / 批跑' : '现状：11 个道路/自车/领航字段与第 2 步重复';
+  badge.classList.toggle('old', !isNew);
+}
+function jumpTo(target) {
+  const t = document.getElementById('jump-toast');
+  t.textContent = `已演示跳转：关闭第 3 步抽屉 → 自动回到第 2 步并打开「${target}」编辑面板`;
+  t.classList.remove('hidden');
+}
+function toggleConfirm() {
+  const val = document.getElementById('src-id').value.trim();
+  document.getElementById('src-confirm').classList.toggle('hidden', !val);
+  document.getElementById('src-id-label').textContent = val;
+}
+</script>
+</body>
+</html>

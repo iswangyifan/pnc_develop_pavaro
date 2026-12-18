@@ -1,8 +1,10 @@
 import {RunComparison} from './RunComparison';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { VirtualSceneConfig, VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
-import { virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
-import {RoadPicker, LeaderSetup, type SceneSetup} from './SceneSetup';
+import { objectActions, virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import type { SceneSetup } from './SceneSetup';
+import { formatKph } from './EgoInspector';
+import { effectiveRoadSpeedLimitKph } from './RoadInspector';
 import './case-execution.css';
 import './run-center.css';
 import { QueuePanel, QueueHistory, useQueues } from './CaseQueue';
@@ -213,7 +215,7 @@ export function RunCenter(){
   </main>;
 }
 
-export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedScene,environmentUpdate,onSavedIds,templateBlocked=false}:{onSavedIds?:(ids:number[])=>void;derivedScene?:{from:number;to:number;token:number};environmentUpdate?:EnvironmentUpdate;selection?:{library:VirtualSceneLibraryConfig;scene?:VirtualSceneConfig;loaded:boolean};onEnvironment:(e:SceneSetup|null)=>void;onLoad:(p:Package)=>void;onClose?:()=>void;templateBlocked?:boolean}) {
+export function CaseExecution({selection,onEnvironment,onLoad,onClose,onJumpToScene,derivedScene,environmentUpdate,onSavedIds,templateBlocked=false}:{onSavedIds?:(ids:number[])=>void;derivedScene?:{from:number;to:number;token:number};environmentUpdate?:EnvironmentUpdate;selection?:{library:VirtualSceneLibraryConfig;scene?:VirtualSceneConfig;loaded:boolean};onEnvironment:(e:SceneSetup|null)=>void;onLoad:(p:Package)=>void;onClose?:()=>void;onJumpToScene?:(target:'road'|'ego'|'lead'|'object')=>void;templateBlocked?:boolean}) {
   const [defaults,setDefaults]=useState<Environment|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('');
   const [saved,setSaved]=useState<Package[]>([]),[busy,setBusy]=useState(false);
   const [savedLoaded,setSavedLoaded]=useState(false);
@@ -303,29 +305,61 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,derivedSce
     {templateBlocked&&<p role="alert" className="case-blocked">{TEMPLATE_BLOCKED_MESSAGE}</p>}
     {!draft&&<p>{error||'正在读取模板与车型默认配置…'}</p>}
     {draft&&!savedLoaded&&<p>{error||"正在读取已保存的用例环境…"}</p>}
-    {draft&&setup&&<><div className="case-fields case-basic-fields">
-      <label><span>道路</span><RoadPicker setup={setup}/></label>
-      {number('ego_speed_mps','自车初速 (km/h)',{factor:3.6})}
-      {number('duration_sec','运行时长 (s，1–600)',{step:1})}
-    </div>
-    {!!setup.warnings.length&&<div className="scene-notes" role="status">搭建提醒 · {setup.warnings.join('，')}</div>}
-    <div className="case-leader"><LeaderSetup key={id} setup={setup}/><span>{draft.environment.lead_enabled?`初速 ${(draft.environment.lead_speed_mps*3.6).toFixed(1)} km/h · ${draft.environment.lead_actions?.length??0} 个动作 · 编队目标 ${draft.environment.platoon_speed_kph} km/h`:"单车运行"}</span></div>
-    <details className="case-more"><summary>更多环境设置 · 车道、车型与算法</summary><div className="case-fields">
-      <label><span>来源用例 ID（可留空作为平台样例）</span><input value={draft.source_case_id} onChange={e=>update({source_case_id:e.target.value,parameters_confirmed:false})}/></label>
-      {draft.environment.road==='ramp'&&<p className="case-hint">匝道为固定 OSM 地图：车道数/宽度/起始车道/里程/直道长度字段不适用；自车起点 (50,0)，领航车按初始间距放在自车前方主路。</p>}
-      {number('road_length_m','直道长度 (m)',{step:100})}{number('lane_count','同向车道数量',{step:1})}{number('lane_width_m','车道宽度 (m)',{step:.05})}<label><span>道路限速 (km/h，留空默认)</span><input type="number" min={5} max={130} step={1} placeholder={draft.environment.road==='ramp'?'默认 30.2':'默认 80'} value={typeof draft.environment.max_speed_limit_kph==='number'?Number(draft.environment.max_speed_limit_kph.toFixed(1)):''} onChange={e=>{const raw=e.target.value.trim();patch('max_speed_limit_kph',raw===''?undefined:Number(raw));}}/></label>{number('ego_lane','自车起始车道（右起1）',{step:1})}{number('ego_s_m','自车初始里程 (m)')}{number('mass_ton','真实整车质量 (t)',{step:.1})}
-      <label><span>控制模型</span><select value={draft.environment.control_mode} onChange={e=>patch('control_mode',e.target.value)}><option value="p">理想轨迹跟随 p（不验动力学）</option><option value="k">运动学 k（不验载荷效能）</option><option value="t">轮扭矩动力学 t</option></select></label>
-      <label><span>挂接</span><select value={String(draft.environment.with_trailer)} onChange={e=>patch('with_trailer',e.target.value==='true')}><option value="false">不带挂</option><option value="true">带挂</option></select></label>
-      <label><span>初始化</span><select value={draft.environment.initialization} onChange={e=>patch('initialization',e.target.value)}><option value="cold_start">新进程冷启动</option></select></label>
-      <label><span>算法配置</span><input readOnly value="当前已安装配置 · 逐轮冻结快照"/></label>
-    </div><div className="case-checks">{(['control','safety','safety_monitor'] as const).map(key=><label key={key}><input type="checkbox" checked={draft.environment[key]} onChange={e=>patch(key,e.target.checked)}/>{key}</label>)}<label><input type="checkbox" checked={draft.parameters_confirmed} onChange={e=>update({parameters_confirmed:e.target.checked})}/>来源用例参数已核对确认</label></div></details>
-    {!!draft.source_case_id&&!draft.parameters_confirmed&&<label className="case-confirm-source"><input type="checkbox" checked={draft.parameters_confirmed} onChange={e=>update({parameters_confirmed:e.target.checked})}/>已核对来源用例 {draft.source_case_id} 的参数（运行前必选）</label>}
-    <label className="case-ebag"><input type="checkbox" checked={!!draft.environment.record_ebag} onChange={e=>patch('record_ebag',e.target.checked)}/><span>录制 ebag<small>记录本次仿真环境的 Topic；结束后在运行记录下载。保留现有 JSONL 留证。</small></span></label>
-    <details className="case-more"><summary>场景备注与模型说明</summary><label className="case-notes">场景假设 / 待确认项<textarea value={draft.notes} onChange={e=>update({notes:e.target.value})}/></label>
-    <p>车型几何沿用当前模型配置并记录哈希；质量在 p/k 模式不代表载荷动力学已验证。直道/车道参照与预览车速同步，真实挂车尺寸和弯道以独立运行的初态/地图记录为准。</p>
-    </details><p className="case-save-hint">运行会冻结当前场景和环境作为本次任务快照。可选「保存用例快照」用于以后载入或批跑；不会覆盖磁盘场景库。</p>
-    <div className="case-actions"><button disabled={busy||templateBlocked||!selection?.loaded} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:"写用例快照（库+环境+修订）：独立运行/批量队列读它。磁盘库/快速运行读的是顶栏「保存 pb.txt」。"} onClick={()=>void action(false)}>保存用例快照</button><button className="case-primary" disabled={busy||templateBlocked||!selection?.loaded||activeIndependent||!!activeQueue||(!!draft.source_case_id&&!draft.parameters_confirmed)} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>void action(true)}>{busy?'正在提交…':'运行当前编辑稿'}</button></div></>}
-    <details className="case-more"><summary>载入、导入导出与批量运行</summary>
+    {draft&&setup&&(()=>{
+      const env=draft.environment;
+      const limitKph=effectiveRoadSpeedLimitKph(env.road,env.max_speed_limit_kph);
+      const roadDesc=env.road==='ramp'?`匝道 OSM · 限速 ${limitKph}`:env.road==='oval'?`标准环道 ${env.lane_count}道 · 限速 ${limitKph}`:`直道 ${env.lane_count}道 ${env.lane_width_m}m · ${Math.round(env.road_length_m)}m · 限速 ${limitKph}`;
+      const egoDesc=`${formatKph(env.ego_speed_mps)} km/h · ${env.road==='ramp'?'匝道起点':`车道 ${env.ego_lane}`} · ${env.with_trailer?'带挂':'无挂'} ${Number(env.mass_ton.toFixed(1))}t · ${env.control_mode}`;
+      const leadDesc=env.lead_enabled?`纵距 ${env.lead_gap_m}m · ${formatKph(env.lead_speed_mps)} km/h · ${env.lead_actions?.length??0} 动作`:'单车无领航';
+      const objs=selection?.scene?.objects??[];
+      const segTotal=objs.reduce((sum,o)=>sum+objectActions(o).length,0);
+      const objDesc=`${objs.length} 个目标 · ${segTotal} 段动作`;
+      const jump=(target:'road'|'ego'|'lead'|'object')=>{if(onJumpToScene)onJumpToScene(target);else onClose?.();};
+      return <>
+        <section className="case-summary-card" aria-label="本次运行的场景核对">
+          <div className="case-summary-top">
+            <strong>本次运行的场景核对</strong>
+            <small>道路、自车、领航与障碍物均在第 2 步编辑，点任意项可一键跳回微调</small>
+          </div>
+          <div className="case-summary-grid">
+            <button type="button" className="case-summary-pill" data-jump="road" onClick={()=>jump('road')}>
+              <span className="pill-main"><i className="obj-dot dot-road"/><span><b>道路</b> · {roadDesc}</span></span>
+              <span className="pill-go">去修改 →</span>
+            </button>
+            <button type="button" className="case-summary-pill" data-jump="ego" onClick={()=>jump('ego')}>
+              <span className="pill-main"><i className="obj-dot dot-ego"/><span><b>自车</b> · {egoDesc}</span></span>
+              <span className="pill-go">去修改 →</span>
+            </button>
+            <button type="button" className="case-summary-pill" data-jump="lead" onClick={()=>jump('lead')}>
+              <span className="pill-main"><i className="obj-dot dot-lead"/><span><b>领航车</b> · {leadDesc}</span></span>
+              <span className="pill-go">去修改 →</span>
+            </button>
+            <button type="button" className="case-summary-pill" data-jump="object" onClick={()=>jump('object')}>
+              <span className="pill-main"><i className="obj-dot dot-target"/><span><b>障碍物</b> · {objDesc}</span></span>
+              <span className="pill-go">去修改 →</span>
+            </button>
+          </div>
+        </section>
+        {!!setup.warnings.length&&<div className="scene-notes" role="status">搭建提醒 · {setup.warnings.join('，')}</div>}
+
+        <div className="case-section-title">运行与交付设置</div>
+        <div className="case-fields case-basic-fields">
+          {number('duration_sec','运行时长 (s，1–600)',{step:1})}
+          <label><span>来源用例 ID（选填，留空作为平台样例）</span><input value={draft.source_case_id} placeholder="如 PLNTC-09-011-02" onChange={e=>update({source_case_id:e.target.value,parameters_confirmed:false})}/></label>
+        </div>
+        {!!draft.source_case_id&&<label className={`case-confirm-source ${draft.parameters_confirmed?'is-confirmed':''}`}><input type="checkbox" checked={draft.parameters_confirmed} onChange={e=>update({parameters_confirmed:e.target.checked})}/>已核对来源用例 {draft.source_case_id} 的场景参数（运行前必选）</label>}
+        <label className="case-ebag"><input type="checkbox" checked={!!env.record_ebag} onChange={e=>patch('record_ebag',e.target.checked)}/><span>录制 ebag（交付算法团队核对用）<small>记录本次独立容器的完整 Topic；任务结束后在「运行与回放」自动核对三通道并支持一键导出 .tar.gz 交付包。同时保留 JSONL 留证。</small></span></label>
+        <div className="case-module-bar">
+          <div className="case-checks">{(['control','safety','safety_monitor'] as const).map(key=><label key={key}><input type="checkbox" checked={env[key]} onChange={e=>patch(key,e.target.checked)}/>{key}</label>)}</div>
+          <div className="case-meta-tags"><span>新进程冷启动</span><span>当前已安装算法快照</span></div>
+        </div>
+        <details className="case-more"><summary>场景备注与模型说明</summary><label className="case-notes">场景假设 / 待确认项<textarea value={draft.notes} onChange={e=>update({notes:e.target.value})}/></label>
+        <p>车型几何沿用当前模型配置并记录哈希；质量在 p/k 模式不代表载荷动力学已验证。直道/车道参照与自车初速同步，真实挂车尺寸和弯道以独立运行的初态/地图记录为准。</p>
+        </details><p className="case-save-hint">运行会冻结当前场景和环境作为本次任务快照。可选「保存用例快照」用于以后载入或批跑；不会覆盖磁盘场景库。执行完成仅代表场景跑通，不代表算法 PASS。</p>
+        <div className="case-actions"><button disabled={busy||templateBlocked||!selection?.loaded} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:"写用例快照（库+环境+修订）：独立运行/批量队列读它。磁盘库/快速运行读的是顶栏「保存 pb.txt」。"} onClick={()=>void action(false)}>保存用例快照</button><button className="case-primary" disabled={busy||templateBlocked||!selection?.loaded||activeIndependent||!!activeQueue||(!!draft.source_case_id&&!draft.parameters_confirmed)} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>void action(true)}>{busy?'正在提交…':'运行当前编辑稿'}</button></div>
+      </>;
+    })()}
+    <details className="case-more"><summary>已保存用例、导入导出与批量运行队列{saved.length?`（${saved.length} 个已保存用例）`:''}</summary>
     {!!saved.length&&<section className="case-saved" aria-label="已保存完整用例"><strong>已保存完整用例 <small>{saved.length} 个 · 载入替换编辑稿 / 排队加入批量队列</small></strong><ul>{saved.map(p=><li key={p.id}>
       <span>{p.name}<small>#{p.id} · 修订 {p.revision} · {(p.environment.ego_speed_mps*3.6).toFixed(0)}km/h · {p.environment.mass_ton}t · {p.environment.with_trailer?'带挂':'无挂'} · {p.environment.lead_enabled?'领航':'无领航'} · {p.environment.control_mode} · {p.environment.duration_sec}s{p.source_case_id?` · ${p.source_case_id}`:''}</small></span>
       <span className="case-saved-actions"><button disabled={!selection?.loaded} onClick={()=>loadSaved(p)}>载入</button><button aria-pressed={queueSel.includes(p.id)} disabled={templateBlocked||!!activeQueue} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>setQueueSel(current=>current.includes(p.id)?current.filter(v=>v!==p.id):[...current,p.id])}>{queueSel.includes(p.id)?'已排队':'排队'}</button></span>
