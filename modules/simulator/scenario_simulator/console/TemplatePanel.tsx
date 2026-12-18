@@ -7,6 +7,7 @@ import {
   type TemplateParameterDefinition,
   type TemplateParams,
 } from './fmeaTemplates';
+import { TemplateDiagram } from './TemplateDiagram';
 import './templates.css';
 import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
 
@@ -154,7 +155,13 @@ export function TemplatePanel(props: TemplateWorkflowProps) {
           <header className="template-modal-head">
             <div>
               <h2 id="template-modal-title">从 FMEA 模板新建场景</h2>
-              <p>共 {FMEA_TEMPLATES.length} 套参数化模板 · 选中任意模板即生成场景草稿并自动关闭窗口</p>
+              <p className="template-modal-legend">
+                <span>共 {FMEA_TEMPLATES.length} 套参数化模板 · 选中即生成草稿</span>
+                <span className="legend-dot dot-ego"><i></i>自车</span>
+                <span className="legend-dot dot-lead"><i></i>领航车</span>
+                <span className="legend-dot dot-obj"><i></i>目标车 / 锥桶</span>
+                <span className="legend-dot dot-warn"><i></i>制动 / 静止风险</span>
+              </p>
             </div>
             <button type="button" className="template-modal-close" aria-label="关闭模板库" onClick={() => setModalOpen(false)}>关闭 ✕</button>
           </header>
@@ -201,7 +208,7 @@ export function TemplatePanel(props: TemplateWorkflowProps) {
                       setModalOpen(false);
                     }}
                   >
-                    <span className="template-modal-icon"><TemplateIcon id={item.id} /></span>
+                    <span className="template-modal-diagram"><TemplateDiagram id={item.id} /></span>
                     <span className="template-modal-info">
                       <span className="template-title-line">
                         <strong>{item.name}</strong>

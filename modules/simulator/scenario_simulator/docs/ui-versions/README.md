@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-template-modal-diagrams-20261218` | 模板库宽屏弹窗示意图升级：新增 13 套俯视三车道/匝道彩色示意图（含车身角色标、轨迹箭头、锥桶/斑马线与顶部 4 色图例），卡片改为上图下文宽卡 | [改前改后与四张实页截图](./template-modal-diagrams-20261218/README.md) |
 | `pnc-console-scene-manage-cd-20261218` | 场景管理与左栏布局优化（C+D 组合）：顶栏标题就地改名/改号/转大类、左栏大类旁 `⚙` 管理分类、13 套 FMEA 模板升级为宽屏筛选网格弹窗，左栏单屏零滚动 | [改前改后与六张实页截图](./scene-manage-cd-20261218/README.md) |
 | `pnc-console-step3-inline-resize-20261218` | 第 3 步核对卡片改为原地展开微调（不跳出抽屉），默认收窄至 `520px` 并支持左缘拖拽缩放与双击复原 | [改前改后与三张1920宽屏截图](./step3-inline-resize-20261218/README.md) |
 | `pnc-console-step3-delivery-slim-20261218` | 第 3 步「配置并运行」瘦身为纯运行与交付（4 张场景核对卡一键跳回第 2 步编辑、去重 11 个表单项、模块开关与录包前置） | [改前改后与两张实页截图](./step3-delivery-slim-20261218/README.md) |
