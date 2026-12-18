@@ -2,9 +2,9 @@ import {RunComparison} from './RunComparison';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { VirtualSceneConfig, VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { objectActions, virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
-import type { SceneSetup } from './SceneSetup';
-import { formatKph } from './EgoInspector';
-import { effectiveRoadSpeedLimitKph } from './RoadInspector';
+import { LeaderSetup, type SceneSetup } from './SceneSetup';
+import { EgoInspector, formatKph } from './EgoInspector';
+import { RoadInspector, effectiveRoadSpeedLimitKph } from './RoadInspector';
 import './case-execution.css';
 import './run-center.css';
 import { QueuePanel, QueueHistory, useQueues } from './CaseQueue';
@@ -220,6 +220,8 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,onJumpToSc
   const [saved,setSaved]=useState<Package[]>([]),[busy,setBusy]=useState(false);
   const [savedLoaded,setSavedLoaded]=useState(false);
   const [queueSel,setQueueSel]=useState<number[]>([]);
+  const [inlineEdit,setInlineEdit]=useState<'road'|'ego'|'object'|null>(null);
+  const leadWrapRef=useRef<HTMLSpanElement>(null);
   const [drafts,setDrafts]=useState<Record<string,Draft>>(()=>{try{return JSON.parse(localStorage.getItem('pnc-complete-case-drafts')??'{}');}catch{return {};}});
   const {runs,error:runError,refresh}=useRuns();
   const {queues,error:queueError,active:activeQueue,refresh:refreshQueues}=useQueues();
@@ -315,30 +317,56 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,onJumpToSc
       const segTotal=objs.reduce((sum,o)=>sum+objectActions(o).length,0);
       const objDesc=`${objs.length} 个目标 · ${segTotal} 段动作`;
       const jump=(target:'road'|'ego'|'lead'|'object')=>{if(onJumpToScene)onJumpToScene(target);else onClose?.();};
+      const toggleInline=(target:'road'|'ego'|'object')=>setInlineEdit(cur=>cur===target?null:target);
+      const openLeadDialog=()=>leadWrapRef.current?.querySelector<HTMLButtonElement>('.lead-toggle')?.click();
       return <>
         <section className="case-summary-card" aria-label="本次运行的场景核对">
           <div className="case-summary-top">
             <strong>本次运行的场景核对</strong>
-            <small>道路、自车、领航与障碍物均在第 2 步编辑，点任意项可一键跳回微调</small>
+            <small>点任意项原地核对或微调，无需反复退出抽屉</small>
           </div>
+          <span ref={leadWrapRef} className="case-lead-host" aria-hidden="true"><LeaderSetup key={id} setup={setup}/></span>
           <div className="case-summary-grid">
-            <button type="button" className="case-summary-pill" data-jump="road" onClick={()=>jump('road')}>
+            <button type="button" className={`case-summary-pill ${inlineEdit==='road'?'is-open':''}`} aria-expanded={inlineEdit==='road'} data-jump="road" onClick={()=>toggleInline('road')}>
               <span className="pill-main"><i className="obj-dot dot-road"/><span><b>道路</b> · {roadDesc}</span></span>
-              <span className="pill-go">去修改 →</span>
+              <span className="pill-go">{inlineEdit==='road'?'收起 ▴':'微调 ▾'}</span>
             </button>
-            <button type="button" className="case-summary-pill" data-jump="ego" onClick={()=>jump('ego')}>
+            <button type="button" className={`case-summary-pill ${inlineEdit==='ego'?'is-open':''}`} aria-expanded={inlineEdit==='ego'} data-jump="ego" onClick={()=>toggleInline('ego')}>
               <span className="pill-main"><i className="obj-dot dot-ego"/><span><b>自车</b> · {egoDesc}</span></span>
-              <span className="pill-go">去修改 →</span>
+              <span className="pill-go">{inlineEdit==='ego'?'收起 ▴':'微调 ▾'}</span>
             </button>
-            <button type="button" className="case-summary-pill" data-jump="lead" onClick={()=>jump('lead')}>
+            <button type="button" className="case-summary-pill" data-jump="lead" onClick={openLeadDialog}>
               <span className="pill-main"><i className="obj-dot dot-lead"/><span><b>领航车</b> · {leadDesc}</span></span>
-              <span className="pill-go">去修改 →</span>
+              <span className="pill-go">弹窗改 ↗</span>
             </button>
-            <button type="button" className="case-summary-pill" data-jump="object" onClick={()=>jump('object')}>
+            <button type="button" className={`case-summary-pill ${inlineEdit==='object'?'is-open':''}`} aria-expanded={inlineEdit==='object'} data-jump="object" onClick={()=>toggleInline('object')}>
               <span className="pill-main"><i className="obj-dot dot-target"/><span><b>障碍物</b> · {objDesc}</span></span>
-              <span className="pill-go">去修改 →</span>
+              <span className="pill-go">{inlineEdit==='object'?'收起 ▴':'核对 ▾'}</span>
             </button>
           </div>
+          {inlineEdit&&(
+            <div className="case-inline-editor" data-inline-editor={inlineEdit}>
+              <div className="case-inline-head">
+                <strong>{inlineEdit==='road'?'原地微调 · 道路设置':inlineEdit==='ego'?'原地微调 · 自车属性':'障碍物动作概览'}</strong>
+                <div className="case-inline-actions">
+                  {inlineEdit==='object'&&<button type="button" className="case-inline-jump" onClick={()=>jump('object')}>返回画布编排动作 →</button>}
+                  <button type="button" onClick={()=>setInlineEdit(null)}>收起</button>
+                </div>
+              </div>
+              {inlineEdit==='road'&&<RoadInspector setup={setup}/>}
+              {inlineEdit==='ego'&&<EgoInspector setup={setup}/>}
+              {inlineEdit==='object'&&(
+                <div className="case-inline-objects">
+                  {objs.length===0?<p className="case-inline-empty">当前场景暂无障碍物，可点击上方「返回画布编排动作」添加。</p>:objs.map(o=>(
+                    <div key={o.id} className="case-inline-obj-row">
+                      <strong>目标 #{o.id}</strong>
+                      <span>出生 ({o.x_m.toFixed(1)}m, {o.y_m.toFixed(1)}m) · {objectActions(o).map(a=>`${a.name||a.motion} ${Number(a.duration_sec.toFixed(1))}s`).join(' → ')}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </section>
         {!!setup.warnings.length&&<div className="scene-notes" role="status">搭建提醒 · {setup.warnings.join('，')}</div>}
 

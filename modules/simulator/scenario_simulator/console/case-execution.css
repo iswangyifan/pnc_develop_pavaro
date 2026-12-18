@@ -51,9 +51,29 @@
 .case-summary-top strong {font-size:12.5px;color:#172033;}
 .case-summary-top small {font-size:11px;color:#526880;}
 .case-summary-grid {display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+@container(max-width:480px){.case-summary-grid{grid-template-columns:1fr;}}
 @media(max-width:680px){.case-summary-grid{grid-template-columns:1fr;}}
 .case-execution .case-summary-pill {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:7px;border:1px solid #dbe3ed;background:#fff;color:#172033;font-size:11.5px;text-align:left;line-height:1.35;}
 .case-execution .case-summary-pill:hover {border-color:#60a5fa;background:#f8fbff;}
+.case-execution .case-summary-pill.is-open {border-color:#2563eb;background:#eff6ff;}
+.case-lead-host {display:contents;}
+.scenario-workbench .case-lead-host .lead-toggle {display:none;}
+.case-inline-editor {margin-top:4px;padding:10px 11px;border-radius:8px;border:1px solid #bfd3f5;background:#fff;display:flex;flex-direction:column;gap:8px;}
+.case-inline-head {display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:6px;border-bottom:1px solid #e4e9f0;}
+.case-inline-head strong {font-size:12px;color:#1d4ed8;}
+.case-inline-actions {display:flex;align-items:center;gap:6px;}
+.case-execution .case-inline-head button {padding:3px 8px;font-size:11px;}
+.case-execution .case-inline-jump {border-color:#93c5fd;background:#eff6ff;color:#1d4ed8;font-weight:600;}
+.case-inline-editor .ego-inspector-head,.case-inline-editor .ego-inspector-note {display:none;}
+.case-inline-objects {display:flex;flex-direction:column;gap:6px;}
+.case-inline-obj-row {display:flex;flex-direction:column;gap:2px;padding:6px 8px;border-radius:6px;background:#f8fafc;border:1px solid #e4e9f0;font-size:11.5px;}
+.case-inline-obj-row span {color:#526880;font-size:11px;}
+.case-inline-empty {margin:0;color:#526880;font-size:11.5px;}
+.case-drawer-scroll {flex:1;min-height:0;overflow:auto;padding:18px;scrollbar-width:thin;}
+.case-drawer-resizer {position:absolute;left:0;top:0;bottom:0;width:7px;cursor:col-resize;z-index:20;touch-action:none;}
+.case-drawer-resizer::after {content:'';position:absolute;left:2px;top:0;bottom:0;width:3px;border-radius:2px;background:transparent;transition:background .15s;}
+.case-drawer-resizer:hover::after,.scenario-workbench.is-resizing-drawer .case-drawer-resizer::after {background:#3b82f6;}
+@media(max-width:1100px){.case-drawer-resizer{display:none;}.case-drawer-scroll{padding:14px;}}
 .case-summary-pill .pill-main {display:flex;align-items:center;gap:6px;min-width:0;}
 .case-summary-pill .pill-main span {overflow-wrap:anywhere;}
 .case-summary-pill .pill-go {flex:none;font-size:11px;font-weight:600;color:#2563eb;white-space:nowrap;}

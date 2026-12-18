@@ -33,6 +33,13 @@ function Editor() {
   const [rightHidden, setRightHidden] = useState(false);
   const [showBatch, setShowBatch] = useState(false);
   const [showCase, setShowCase] = useState(false);
+  const [drawerWidth, setDrawerWidth] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('pnc-case-drawer-width'));
+      return Number.isFinite(saved) && saved >= 380 && saved <= 920 ? saved : 520;
+    } catch { return 520; }
+  });
+  const [resizingDrawer, setResizingDrawer] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [setup, setSetup] = useState<SceneSetup|null>(null);
   const [environmentUpdate,setEnvironmentUpdate]=useState<EnvironmentUpdate>();
@@ -212,7 +219,31 @@ function Editor() {
     finally { setBusy(false); }
   }
   const dirty=!!selection?.loaded&&!!baseline&&canon(selection.library)!==baseline.text;
-  return <div className={`scenario-workbench ${advanced ? 'advanced-mode' : 'beginner-mode'} ${leftHidden ? 'left-hidden' : ''} ${rightHidden ? 'right-hidden' : ''} ${showBatch ? 'batch-open' : ''} ${showCase ? 'case-open' : ''}`}>
+  function beginDrawerResize(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startX = event.clientX;
+    const startW = drawerWidth;
+    setResizingDrawer(true);
+    const onMove = (e: PointerEvent) => {
+      const maxW = Math.min(920, Math.max(420, Math.round(window.innerWidth * 0.72)));
+      const next = Math.max(380, Math.min(maxW, Math.round(startW + (startX - e.clientX))));
+      setDrawerWidth(next);
+    };
+    const onUp = () => {
+      setResizingDrawer(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }
+  useEffect(() => {
+    try { localStorage.setItem('pnc-case-drawer-width', String(drawerWidth)); } catch {}
+  }, [drawerWidth]);
+  return <div className={`scenario-workbench ${advanced ? 'advanced-mode' : 'beginner-mode'} ${leftHidden ? 'left-hidden' : ''} ${rightHidden ? 'right-hidden' : ''} ${showBatch ? 'batch-open' : ''} ${showCase ? 'case-open' : ''} ${resizingDrawer ? 'is-resizing-drawer' : ''}`} style={{ '--case-drawer-width': `${drawerWidth}px` } as React.CSSProperties}>
     <div className="synthetic-runbar">
       <div className="runbar-context"><strong>{selection?.scene?`${selection.scene.name} · #${selection.scene.id}`:'场景搭建'}</strong><span role="status">{selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'}</span><small className="build-stamp" title="前端构建时间（UTC）；与最新构建不符请强刷">build {__BUILD_STAMP__}</small></div>
       <div className="synthetic-run-actions">
@@ -253,7 +284,12 @@ function Editor() {
           </tr>)}</tbody></table></div>
       </details>}
     </section>
-    <div id="case-drawer" className="case-drawer"><CaseExecution templateBlocked={templateBlocked} onSavedIds={setReservedSceneIds} derivedScene={derivedScene} environmentUpdate={environmentUpdate} selection={selection} onEnvironment={setSetup} onClose={()=>setShowCase(false)} onJumpToScene={target=>{setShowCase(false);setEditing(true);setRightHidden(false);if(target==='lead'){setInspectMode('object');requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.setup-tools .lead-toggle')?.click());}else{setInspectMode(target);}}} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/></div>
+    <div id="case-drawer" className="case-drawer">
+      <div className="case-drawer-resizer" role="separator" aria-orientation="vertical" aria-label="拖动调整配置并运行面板宽度" title="左右拖动调整宽度 · 双击恢复默认 (520px)" onPointerDown={beginDrawerResize} onDoubleClick={()=>setDrawerWidth(520)}/>
+      <div className="case-drawer-scroll">
+        <CaseExecution templateBlocked={templateBlocked} onSavedIds={setReservedSceneIds} derivedScene={derivedScene} environmentUpdate={environmentUpdate} selection={selection} onEnvironment={setSetup} onClose={()=>setShowCase(false)} onJumpToScene={target=>{setShowCase(false);setEditing(true);setRightHidden(false);if(target==='lead'){setInspectMode('object');requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.setup-tools .lead-toggle')?.click());}else{setInspectMode(target);}}} onLoad={p=>{const library=parseVirtualSceneLibraryPbTxt(p.library_pbtxt);if(!library.scenarios.some(scene=>scene.id===p.id))throw new Error('完整用例 ID 与场景库不匹配');setBaseline({text:canon(library),source:`已保存用例 #${p.id}`});setImported({token:Date.now(),text:virtualSceneLibraryToPbTxt({...library,active_scenario_id:p.id})});}}/>
+      </div>
+    </div>
     <HelpTour open={helpOpen} onClose={()=>setHelpOpen(false)}/>
     <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} inspectorOverride={setup?(inspectMode==='ego'?<EgoInspector setup={setup}/>:inspectMode==='road'?<RoadInspector setup={setup}/>:undefined):undefined} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={templateSession&&selection?.scene?.id===templateSession.sceneId?environment?.duration_sec:environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
       <WorkbenchScene {...props} setup={setup} configuring={showCase} templateWorkflow={templateWorkflow} templateBlocked={templateBlocked} selectedId={selectedId} egoSelected={inspectMode==='ego'} roadSelected={inspectMode==='road'} onSelectEgo={()=>{setInspectMode('ego');setEditing(true);setRightHidden(false);}} onSelectRoad={()=>{setInspectMode('road');setEditing(true);setRightHidden(false);}} onSelect={id => {setInspectMode('object');setSelectedId(id);setEditing(true);setRightHidden(false);}} />
