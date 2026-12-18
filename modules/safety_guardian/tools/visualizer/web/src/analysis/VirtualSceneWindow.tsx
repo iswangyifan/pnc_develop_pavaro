@@ -2774,26 +2774,69 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
       </div>
       <section className="virtual-scene-objects"
         ref={element => { if (element) element.inert = workspace && !libraryLoaded; }}>
-        <div className="virtual-scene-add-column">
-          <button
-            type="button"
-            disabled={scene == null}
-            onClick={() => addObject("PREDICTION")}
-          >
-            添加障碍物
-          </button>
-        </div>
-        {workspace && inspectorOverride ? (
-          inspectorOverride
+        {workspace ? (
+          <>
+            <div className="scene-outliner-dock">
+              <div id="scene-outliner-slot" />
+              <div className="virtual-scene-add-column">
+                <button
+                  type="button"
+                  disabled={scene == null}
+                  onClick={() => addObject("PREDICTION")}
+                >
+                  ＋ 添加障碍物
+                </button>
+              </div>
+            </div>
+            <div className="virtual-scene-inspector-body">
+              {inspectorOverride ? (
+                inspectorOverride
+              ) : (
+                <>
+                  {scene == null && (
+                    <p className="virtual-scene-hint">该大类还没有 case，先添加 case。</p>
+                  )}
+                  {scene?.objects.length === 0 && (
+                    <p className="virtual-scene-hint">还没有目标，先添加障碍物。</p>
+                  )}
+                  {scene?.objects.map((object, index) => activeObjectId == null || activeObjectId === object.id ? (
+                    <VirtualSceneObjectCard
+                      key={`${object.id}-${index}`}
+                      object={object}
+                      index={index}
+                      onPatch={patchObject}
+                      onRemove={removeObject}
+                      onPatchAction={patchAction}
+                      onAddAction={addAction}
+                      onRemoveAction={removeAction}
+                      enableTriggers={workspace}
+                      siblings={scene?.objects ?? []}
+                      eventIndex={activeObjectId === object.id && focusAction?.id === object.id ? focusAction.index : null}
+                      onClearEvent={() => setFocusAction(null)}
+                    />
+                  ) : null)}
+                </>
+              )}
+            </div>
+          </>
         ) : (
           <>
+            <div className="virtual-scene-add-column">
+              <button
+                type="button"
+                disabled={scene == null}
+                onClick={() => addObject("PREDICTION")}
+              >
+                添加障碍物
+              </button>
+            </div>
             {scene == null && (
               <p className="virtual-scene-hint">该大类还没有 case，先添加 case。</p>
             )}
             {scene?.objects.length === 0 && (
               <p className="virtual-scene-hint">还没有目标，先添加障碍物。</p>
             )}
-            {scene?.objects.map((object, index) => !workspace || activeObjectId == null || activeObjectId === object.id ? (
+            {scene?.objects.map((object, index) => (
               <VirtualSceneObjectCard
                 key={`${object.id}-${index}`}
                 object={object}
@@ -2803,12 +2846,12 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
                 onPatchAction={patchAction}
                 onAddAction={addAction}
                 onRemoveAction={removeAction}
-                enableTriggers={workspace}
+                enableTriggers={false}
                 siblings={scene?.objects ?? []}
-                eventIndex={activeObjectId === object.id && focusAction?.id === object.id ? focusAction.index : null}
+                eventIndex={null}
                 onClearEvent={() => setFocusAction(null)}
               />
-            ) : null)}
+            ))}
           </>
         )}
       </section>

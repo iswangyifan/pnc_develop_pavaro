@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>场景对象全局落位方案对比预览（方案 A vs 方案 B）</title>
+<style>
+  :root {
+    --fg: var(--foreground, #172033);
+    --muted-fg: var(--muted-foreground, #52637a);
+    --panel: var(--card, #ffffff);
+    --panel-sub: var(--secondary, #f4f7fb);
+    --line: var(--border, #d8e1ec);
+    --brand: var(--primary, #2563eb);
+    --brand-fg: var(--primary-foreground, #ffffff);
+    --road: #4f46e5;
+    --lead: var(--success, #0d9488);
+    --target: var(--warning, #d97706);
+    --rad: var(--radius, 10px);
+    --font: var(--font-sans, Inter, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif);
+    --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    color: var(--fg);
+    font: 12px/1.45 var(--font);
+    font-variant-numeric: tabular-nums;
+  }
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  /* 顶栏控制条 */
+  .ctrl {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+  }
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    background: var(--panel-sub);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    gap: 2px;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--muted-fg);
+    padding: 5px 10px;
+    border-radius: 6px;
+    font: 600 11.5px/1.2 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .seg button.active {
+    background: var(--brand);
+    color: var(--brand-fg);
+  }
+  .toggles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 9px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font: 600 11.5px/1.25 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--brand); }
+  .btn.on {
+    background: color-mix(in srgb, var(--brand) 11%, var(--panel));
+    border-color: var(--brand);
+    color: var(--brand);
+  }
+  .btn.primary {
+    background: var(--brand);
+    border-color: var(--brand);
+    color: var(--brand-fg);
+  }
+
+  /* 模拟工作台外壳 */
+  .shell {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--rad);
+    overflow: hidden;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 11px;
+    background: var(--panel-sub);
+    border-bottom: 1px solid var(--line);
+  }
+  .topbar strong { font-size: 12px; }
+  .topbar small { color: var(--muted-fg); font-size: 11px; margin-left: 6px; }
+
+  /* 三栏布局 */
+  .grid {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr) 244px;
+    min-height: 410px;
+  }
+  .grid.left-collapsed {
+    grid-template-columns: minmax(0, 1fr) 256px;
+  }
+  @media (max-width: 640px) {
+    .grid, .grid.left-collapsed { grid-template-columns: 1fr; }
+  }
+
+  /* 左栏：纯场景库与模板库 */
+  .left-pane {
+    border-right: 1px solid var(--line);
+    padding: 8px;
+    background: color-mix(in srgb, var(--panel-sub) 55%, var(--panel));
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pane-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted-fg);
+  }
+  .scene-item {
+    padding: 5px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 11px;
+  }
+  .scene-item.cur {
+    border-color: var(--brand);
+    background: color-mix(in srgb, var(--brand) 9%, var(--panel));
+    color: var(--brand);
+    font-weight: 600;
+  }
+  .tpl-chip {
+    padding: 5px 7px;
+    border-radius: 6px;
+    border: 1px dashed var(--line);
+    background: var(--panel);
+    font-size: 10.5px;
+    color: var(--muted-fg);
+  }
+  .left-note {
+    margin-top: auto;
+    padding: 6px 7px;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--lead) 10%, transparent);
+    color: var(--lead);
+    font-size: 10.5px;
+    line-height: 1.4;
+  }
+
+  /* 中栏：画布 + 时间轴 */
+  .mid-pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .canvas-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .canvas-bar-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+  /* 方案 B：全局横向对象胶囊条 */
+  .global-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 10px;
+    background: color-mix(in srgb, var(--brand) 5%, var(--panel-sub));
+    border-bottom: 1px solid var(--line);
+  }
+  .strip-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--line);
+    margin: 0 2px;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font: 600 11px/1.25 var(--font);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .pill:hover { border-color: var(--brand); }
+  .pill .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .pill.active[data-role="road"] { border-color: var(--road); background: color-mix(in srgb, var(--road) 11%, var(--panel)); color: var(--road); }
+  .pill.active[data-role="ego"] { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 12%, var(--panel)); color: var(--brand); }
+  .pill.active[data-role="lead"] { border-color: var(--lead); background: color-mix(in srgb, var(--lead) 12%, var(--panel)); color: var(--lead); }
+  .pill.active[data-role="target"] { border-color: var(--target); background: color-mix(in srgb, var(--target) 14%, var(--panel)); color: #9a5404; }
+  .pill.add-pill {
+    border-style: dashed;
+    border-color: var(--brand);
+    color: var(--brand);
+  }
+
+  .stage-box {
+    padding: 8px 10px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .stage-svg {
+    width: 100%;
+    height: 172px;
+    display: block;
+    border-radius: 7px;
+    border: 1px solid var(--line);
+    background: #edf2f7;
+  }
+  .mini-tl {
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 6px 8px;
+    background: var(--panel-sub);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .mini-tl-row {
+    display: grid;
+    grid-template-columns: 62px minmax(0, 1fr);
+    gap: 6px;
+    align-items: center;
+    font-size: 10.5px;
+  }
+  .mini-tl-bar {
+    height: 16px;
+    border-radius: 4px;
+    padding: 0 6px;
+    display: flex;
+    align-items: center;
+    font-weight: 600;
+    font-size: 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 右栏：大纲 + 检视器 */
+  .right-pane {
+    border-left: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    background: var(--panel);
+    min-width: 0;
+  }
+  /* 方案 A：顶部常驻场景对象大纲 */
+  .outliner {
+    border-bottom: 2px solid var(--line);
+    padding: 8px 9px;
+    background: color-mix(in srgb, var(--panel-sub) 65%, var(--panel));
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .outliner-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .outliner-head strong { font-size: 11.5px; }
+  .outliner-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 152px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  .out-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 5px;
+    padding: 4px 7px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: var(--panel);
+    color: var(--fg);
+    font: 600 11px/1.25 var(--font);
+    cursor: pointer;
+    text-align: left;
+  }
+  .out-row:hover { border-color: var(--line); }
+  .out-row .name { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+  .out-row .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .out-row .meta { font-size: 10px; font-weight: 500; color: var(--muted-fg); white-space: nowrap; }
+  .out-row.active[data-role="road"] { border-color: var(--road); background: color-mix(in srgb, var(--road) 10%, var(--panel)); color: var(--road); }
+  .out-row.active[data-role="ego"] { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 10%, var(--panel)); color: var(--brand); }
+  .out-row.active[data-role="lead"] { border-color: var(--lead); background: color-mix(in srgb, var(--lead) 10%, var(--panel)); color: var(--lead); }
+  .out-row.active[data-role="target"] { border-color: var(--target); background: color-mix(in srgb, var(--target) 12%, var(--panel)); color: #9a5404; }
+  .out-tools {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+  .out-tools button {
+    padding: 3px 0;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--muted-fg);
+    font: 600 10.5px/1.2 var(--font);
+    cursor: pointer;
+  }
+  .out-tools button:hover { border-color: var(--brand); color: var(--brand); }
+  .out-extra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: var(--muted-fg);
+  }
+  .warn-chip {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--target) 15%, transparent);
+    color: #9a5404;
+    font-weight: 600;
+    font-size: 10px;
+  }
+
+  /* 下方详细属性面板 */
+  .inspector {
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    flex: 1;
+  }
+  .role-badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    margin-bottom: 2px;
+  }
+  .role-badge.road { background: color-mix(in srgb, var(--road) 14%, transparent); color: var(--road); }
+  .role-badge.ego { background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--brand); }
+  .role-badge.lead { background: color-mix(in srgb, var(--lead) 14%, transparent); color: var(--lead); }
+  .role-badge.target { background: color-mix(in srgb, var(--target) 16%, transparent); color: #9a5404; }
+  .ins-box {
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 7px 8px;
+    background: var(--panel-sub);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .ins-kv {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+  }
+  .ins-kv span { color: var(--muted-fg); }
+
+  /* 底部对比说明 */
+  .compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  @media (max-width: 600px) { .compare { grid-template-columns: 1fr; } }
+  .cmp-card {
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .cmp-card.hi { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 4%, var(--panel)); }
+  .cmp-card strong { display: block; font-size: 11.5px; margin-bottom: 3px; }
+  .cmp-card p { margin: 0; font-size: 11px; color: var(--muted-fg); line-height: 1.45; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <!-- 方案与模拟状态切换 -->
+  <div class="ctrl">
+    <div class="seg" role="tablist" aria-label="布局方案">
+      <button id="btn-plan-a" class="active" type="button" onclick="setPlan('A')">方案 A（推荐）：右栏顶部常驻大纲</button>
+      <button id="btn-plan-b" type="button" onclick="setPlan('B')">方案 B：画布顶栏全局对象条</button>
+    </div>
+    <div class="toggles">
+      <button id="btn-left" class="btn on" type="button" onclick="toggleLeft()">左栏场景库：已收起</button>
+      <button id="btn-many" class="btn" type="button" onclick="toggleMany()">模拟多目标（6 个）</button>
+    </div>
+  </div>
+
+  <!-- 模拟工作台 -->
+  <div class="shell">
+    <div class="topbar">
+      <div><strong>plntc_09_011_02_event_cut · #913</strong><small id="mode-caption">方案 A：右栏顶部常驻「场景对象」，点上面、改下面</small></div>
+      <div style="display:flex;gap:5px;">
+        <button class="btn" type="button" onclick="toggleLeft()">场景库</button>
+        <button class="btn primary" type="button">配置并运行 →</button>
+      </div>
+    </div>
+
+    <div id="wb-grid" class="grid left-collapsed">
+      <!-- 左栏：纯场景库与模板库（不再藏场景对象） -->
+      <aside id="left-pane" class="left-pane hidden" aria-label="场景库与模板库">
+        <div class="pane-title"><span>场景库</span><span>8 例</span></div>
+        <div class="scene-item cur">#913 切入事件链</div>
+        <div class="scene-item">#914 邻道保持对照</div>
+        <div class="scene-item">#930 自定义加速切入</div>
+        <div class="pane-title" style="margin-top:4px;"><span>FMEA 模板库</span><span>13 套</span></div>
+        <div class="tpl-chip">S04 编队领航换道…</div>
+        <div class="tpl-chip">S05 侧后车汇入…</div>
+        <div class="tpl-chip">S03 邻车切入…</div>
+        <div class="left-note">左栏只管“选场景 / 建模板”；选完随时收起，场景对象绝不丢失。</div>
+      </aside>
+
+      <!-- 中栏：画布 + 时间轴 -->
+      <div class="mid-pane">
+        <!-- 方案 A 的清爽顶栏 -->
+        <div id="bar-plan-a" class="canvas-bar">
+          <div class="canvas-bar-left">
+            <strong style="font-size:11.5px;">场景画布</strong>
+            <span style="font-size:11px;color:var(--muted-fg)">三车道 3.75m · 限速 80 · 自车 60 km/h · 领航 100m</span>
+          </div>
+          <button class="btn primary" type="button">▶ PNC 闭环试运行</button>
+        </div>
+
+        <!-- 方案 B 的全局横向对象条 -->
+        <div id="bar-plan-b" class="global-strip hidden" aria-label="全局对象条"></div>
+
+        <div class="stage-box">
+          <svg id="stage-svg" class="stage-svg" viewBox="0 0 560 172" role="img" aria-label="道路与车辆画布"></svg>
+          <div class="mini-tl">
+            <div class="mini-tl-row">
+              <strong>自车 · PNC</strong>
+              <div class="mini-tl-bar" style="background:#dbeafe;color:#1d4ed8;">初速 60 km/h · 车道 2 · 启动后由 PNC 接管</div>
+            </div>
+            <div class="mini-tl-row">
+              <strong style="color:var(--lead)">领航车</strong>
+              <div class="mini-tl-bar" style="background:#ccfbf1;color:#0f766e;">巡航 60 km/h · 纵距 100 m</div>
+            </div>
+            <div class="mini-tl-row">
+              <strong style="color:#9a5404">目标 #1</strong>
+              <div style="display:grid;grid-template-columns:25% 17% 58%;gap:2px;">
+                <div class="mini-tl-bar" style="background:#fef3c7;color:#9a5404;">巡航 5s</div>
+                <div class="mini-tl-bar" style="background:#fde68a;color:#9a5404;">切入</div>
+                <div class="mini-tl-bar" style="background:#fef3c7;color:#9a5404;">加速 11.6s</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右栏 -->
+      <aside class="right-pane" aria-label="对象大纲与属性">
+        <!-- 方案 A：常驻场景对象大纲 -->
+        <div id="outliner-a" class="outliner">
+          <div class="outliner-head">
+            <strong id="out-title">场景对象（1 个目标）</strong>
+            <button class="btn on" style="padding:2px 7px;font-size:10.5px;" type="button" onclick="addTarget()">＋ 添加障碍物</button>
+          </div>
+          <div id="out-list" class="outliner-list"></div>
+          <div class="out-tools">
+            <button type="button">复制</button>
+            <button type="button">撤销</button>
+            <button type="button">重做</button>
+          </div>
+          <div class="out-extra">
+            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" checked /> 拖动吸附中心线</label>
+            <span class="warn-chip">0 告警</span>
+          </div>
+        </div>
+
+        <!-- 详细属性检视器（方案 A/B 共用） -->
+        <div id="inspector" class="inspector"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 方案对比要点 -->
+  <div class="compare">
+    <div id="cmp-a" class="cmp-card hi">
+      <strong>方案 A（推荐）：右栏顶部常驻大纲 + 下方属性</strong>
+      <p>① 收起左栏也能随时切道路/自车/领航/全部目标；② 点上面、改下面动线最短；③ 目标多到 6–15 个（施工锥桶/多车）可内部滚动，绝不挤占画布；④ 复制/撤销/吸附/提醒自然归位。</p>
+    </div>
+    <div id="cmp-b" class="cmp-card">
+      <strong>方案 B：画布顶栏全局横向对象条</strong>
+      <p>① 1–2 个目标时非常直观；② 但点一下上方「模拟多目标（6 个）」可以看到，目标一多就会在画布上方折成两行吃掉视野，且复制/撤销/吸附工具不好归位。</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const state = {
+  plan: 'A',
+  leftOpen: false,
+  many: false,
+  selected: 'ego', // 'road' | 'ego' | 'lead' | 't1'..'t6'
+};
+
+function targetsList() {
+  const base = [{ id: 't1', num: 1, x: 45, y: 3.75, segs: 3, desc: '邻道切入车' }];
+  if (!state.many) return base;
+  return [
+    ...base,
+    { id: 't2', num: 2, x: 72, y: 0, segs: 2, desc: '同道慢车' },
+    { id: 't3', num: 3, x: 25, y: -3.75, segs: 1, desc: '右后跟车' },
+    { id: 't4', num: 4, x: 85, y: 3.75, segs: 1, desc: '施工锥桶 1' },
+    { id: 't5', num: 5, x: 92, y: 3.75, segs: 1, desc: '施工锥桶 2' },
+    { id: 't6', num: 6, x: 99, y: 3.75, segs: 1, desc: '施工锥桶 3' },
+  ];
+}
+
+function setPlan(p) {
+  state.plan = p;
+  render();
+}
+function toggleLeft() {
+  state.leftOpen = !state.leftOpen;
+  render();
+}
+function toggleMany() {
+  state.many = !state.many;
+  if (!state.many && state.selected.startsWith('t') && state.selected !== 't1') state.selected = 't1';
+  render();
+}
+function addTarget() {
+  if (!state.many) { state.many = true; state.selected = 't2'; }
+  else { state.selected = 't6'; }
+  render();
+}
+function select(id) {
+  state.selected = id;
+  render();
+}
+
+function renderSvg() {
+  const svg = document.getElementById('stage-svg');
+  const targets = targetsList();
+  const roadTop = 34, laneH = 34, roadH = laneH * 3;
+  const egoX = 118, egoY = roadTop + laneH * 1.5;
+  const px = (x) => egoX + x * 3.6;
+  const py = (y) => egoY - (y / 3.75) * laneH;
+
+  let out = `<rect x="0" y="0" width="560" height="172" fill="#edf2f7"/>`;
+  out += `<rect x="0" y="${roadTop}" width="560" height="${roadH}" fill="#334155"/>`;
+  out += `<line x1="0" y1="${roadTop}" x2="560" y2="${roadTop}" stroke="#f8fafc" stroke-width="2"/>`;
+  out += `<line x1="0" y1="${roadTop+roadH}" x2="560" y2="${roadTop+roadH}" stroke="#f8fafc" stroke-width="2"/>`;
+  for (let i = 1; i < 3; i++) {
+    out += `<line x1="0" y1="${roadTop+i*laneH}" x2="560" y2="${roadTop+i*laneH}" stroke="#cbd5e1" stroke-width="1.3" stroke-dasharray="16 14"/>`;
+  }
+  // 道路选中高亮边框
+  if (state.selected === 'road') {
+    out += `<rect x="2" y="${roadTop+2}" width="556" height="${roadH-4}" fill="none" stroke="#818cf8" stroke-width="2.5" stroke-dasharray="6 4"/>`;
+  }
+  // 领航车
+  const lx = px(100), ly = egoY;
+  out += `<g style="cursor:pointer" onclick="select('lead')">`;
+  if (state.selected === 'lead') out += `<rect x="${lx-27}" y="${ly-12}" width="54" height="24" rx="5" fill="none" stroke="#2dd4bf" stroke-width="2.2"/>`;
+  out += `<rect x="${lx-22}" y="${ly-8}" width="44" height="16" rx="4" fill="#0d9488" stroke="#fff" stroke-width="1.3"/>`;
+  out += `<rect x="${lx-36}" y="${ly-25}" width="72" height="14" rx="3" fill="#fff" stroke="#0d9488"/>`;
+  out += `<text x="${lx}" y="${ly-15}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#0f766e">领航 · 60</text></g>`;
+  // 自车
+  out += `<g style="cursor:pointer" onclick="select('ego')">`;
+  if (state.selected === 'ego') out += `<rect x="${egoX-48}" y="${egoY-12}" width="68" height="24" rx="5" fill="none" stroke="#60a5fa" stroke-width="2.2"/>`;
+  out += `<rect x="${egoX-44}" y="${egoY-8}" width="34" height="16" rx="3" fill="#1d4ed8" stroke="#fff" stroke-width="1.2"/>`;
+  out += `<rect x="${egoX-8}" y="${egoY-8}" width="22" height="16" rx="4" fill="#2563eb" stroke="#fff" stroke-width="1.3"/>`;
+  out += `<rect x="${egoX-42}" y="${egoY-25}" width="72" height="14" rx="3" fill="#fff" stroke="#2563eb"/>`;
+  out += `<text x="${egoX-6}" y="${egoY-15}" text-anchor="middle" font-size="9.5" font-weight="700" fill="#1d4ed8">自车 · 60</text></g>`;
+  // 目标们
+  for (const t of targets) {
+    const tx = px(t.x), ty = py(t.y), sel = state.selected === t.id;
+    out += `<g style="cursor:pointer" onclick="select('${t.id}')">`;
+    if (sel) out += `<rect x="${tx-14}" y="${ty-11}" width="28" height="22" rx="5" fill="none" stroke="#fbbf24" stroke-width="2.2"/>`;
+    out += `<rect x="${tx-10}" y="${ty-7}" width="20" height="14" rx="3" fill="#d97706" stroke="#fff" stroke-width="1.2"/>`;
+    out += `<rect x="${tx-18}" y="${ty-23}" width="36" height="13" rx="3" fill="#fff" stroke="#d97706"/>`;
+    out += `<text x="${tx}" y="${ty-14}" text-anchor="middle" font-size="9" font-weight="700" fill="#9a5404">#${t.num}</text></g>`;
+  }
+  svg.innerHTML = out;
+}
+
+function renderInspector() {
+  const el = document.getElementById('inspector');
+  const s = state.selected;
+  if (s === 'road') {
+    el.innerHTML = `
+      <div><span class="role-badge road">舞台 · 运行道路</span><div><strong>道路设置与几何参数</strong></div></div>
+      <div class="ins-box">
+        <div class="ins-kv"><span>道路类型</span><strong>同向直道</strong></div>
+        <div class="ins-kv"><span>同向车道数</span><strong>3 车道（1–6 可调）</strong></div>
+        <div class="ins-kv"><span>车道宽 / 长度</span><strong>3.75 m / 3000 m</strong></div>
+        <div class="ins-kv"><span>道路限速</span><strong>80 km/h</strong></div>
+      </div>`;
+  } else if (s === 'ego') {
+    el.innerHTML = `
+      <div><span class="role-badge ego">自车 · 受测主角</span><div><strong>自车属性与初态</strong></div></div>
+      <div class="ins-box">
+        <div class="ins-kv"><span>自车初速</span><strong>60 km/h（同步预览）</strong></div>
+        <div class="ins-kv"><span>起始车道 / 里程</span><strong>车道 2 / 50 m</strong></div>
+        <div class="ins-kv"><span>车型 / 质量</span><strong>带挂 · 40 t</strong></div>
+        <div class="ins-kv"><span>控制模型</span><strong>轮扭矩动力学 t</strong></div>
+      </div>`;
+  } else if (s === 'lead') {
+    el.innerHTML = `
+      <div><span class="role-badge lead">领航车 · 编队头车</span><div><strong>领航车与行为编排</strong></div></div>
+      <div class="ins-box">
+        <div class="ins-kv"><span>初始纵距</span><strong>100 m</strong></div>
+        <div class="ins-kv"><span>领航初速</span><strong>60 km/h</strong></div>
+        <div class="ins-kv"><span>编队目标速</span><strong>60 km/h</strong></div>
+        <div class="ins-kv"><span>头车动作</span><strong>巡航保持（可添加）</strong></div>
+      </div>`;
+  } else {
+    const t = targetsList().find(x => x.id === s) || targetsList()[0];
+    el.innerHTML = `
+      <div><span class="role-badge target">目标 #${t.num} · 障碍物</span><div><strong>${t.desc}</strong></div></div>
+      <div class="ins-box">
+        <div class="ins-kv"><span>出生点</span><strong>x ${t.x} m · y ${t.y} m</strong></div>
+        <div class="ins-kv"><span>动作段数</span><strong>${t.segs} 段（可折叠编辑）</strong></div>
+      </div>`;
+  }
+}
+
+function render() {
+  const isA = state.plan === 'A';
+  const targets = targetsList();
+  document.getElementById('btn-plan-a').classList.toggle('active', isA);
+  document.getElementById('btn-plan-b').classList.toggle('active', !isA);
+  document.getElementById('cmp-a').classList.toggle('hi', isA);
+  document.getElementById('cmp-b').classList.toggle('hi', !isA);
+
+  document.getElementById('btn-left').textContent = state.leftOpen ? '左栏场景库：已展开' : '左栏场景库：已收起';
+  document.getElementById('btn-left').classList.toggle('on', !state.leftOpen);
+  document.getElementById('btn-many').textContent = state.many ? '当前：多目标（6 个）' : '模拟多目标（6 个）';
+  document.getElementById('btn-many').classList.toggle('on', state.many);
+
+  document.getElementById('left-pane').classList.toggle('hidden', !state.leftOpen);
+  document.getElementById('wb-grid').classList.toggle('left-collapsed', !state.leftOpen);
+
+  document.getElementById('bar-plan-a').classList.toggle('hidden', !isA);
+  document.getElementById('bar-plan-b').classList.toggle('hidden', isA);
+  document.getElementById('outliner-a').classList.toggle('hidden', !isA);
+
+  document.getElementById('mode-caption').textContent = isA
+    ? '右栏顶部常驻大纲，收起左栏也随时可点'
+    : '画布顶栏横向胶囊条，多目标时会折行';
+
+  // 渲染方案 A 右栏大纲
+  document.getElementById('out-title').textContent = `场景对象（${targets.length} 个目标）`;
+  const items = [
+    { id: 'road', role: 'road', color: 'var(--road)', label: '道路', meta: '3道 3.75m · 限速 80' },
+    { id: 'ego',  role: 'ego',  color: 'var(--brand)', label: '自车', meta: '60 km/h · 带挂' },
+    { id: 'lead', role: 'lead', color: 'var(--lead)', label: '领航车', meta: '100m · 60 km/h' },
+    ...targets.map(t => ({ id: t.id, role: 'target', color: 'var(--target)', label: `目标 #${t.num}`, meta: `${t.x}m · ${t.segs} 段` })),
+  ];
+  document.getElementById('out-list').innerHTML = items.map(it =>
+    `<button type="button" class="out-row ${state.selected===it.id?'active':''}" data-role="${it.role}" onclick="select('${it.id}')">
+      <span class="name"><i class="dot" style="background:${it.color}"></i>${it.label}</span>
+      <span class="meta">${it.meta}</span>
+    </button>`
+  ).join('');
+
+  // 渲染方案 B 顶栏胶囊条
+  document.getElementById('bar-plan-b').innerHTML =
+    items.slice(0, 3).map(it =>
+      `<button type="button" class="pill ${state.selected===it.id?'active':''}" data-role="${it.role}" onclick="select('${it.id}')"><i class="dot" style="background:${it.color}"></i>${it.label} · ${it.meta.split('·')[0].trim()}</button>`
+    ).join('') +
+    `<span class="strip-sep"></span>` +
+    items.slice(3).map(it =>
+      `<button type="button" class="pill ${state.selected===it.id?'active':''}" data-role="${it.role}" onclick="select('${it.id}')"><i class="dot" style="background:${it.color}"></i>${it.label}</button>`
+    ).join('') +
+    `<button type="button" class="pill add-pill" onclick="addTarget()">＋ 添加</button>` +
+    `<button class="btn primary" style="margin-left:auto;" type="button">▶ 试运行</button>`;
+
+  renderSvg();
+  renderInspector();
+}
+
+render();
+</script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {objectActions,type VirtualSceneConfig,type VirtualSceneObjectConfig as Target} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import type {Environment} from './CaseExecution';
@@ -87,24 +87,37 @@ export function ObjectPanel({scene,env,selected,egoSelected=false,roadSelected=f
     window.addEventListener('keydown',key);
     return ()=>window.removeEventListener('keydown',key);
   });
-  const slot=document.getElementById('scene-object-slot');
+  const [slot,setSlot]=useState<HTMLElement|null>(null);
+  const [collapsed,setCollapsed]=useState(false);
+  useLayoutEffect(()=>{
+    setSlot(document.getElementById('scene-outliner-slot'));
+  },[]);
+  const targetSlot=slot??(typeof document!=='undefined'?document.getElementById('scene-outliner-slot'):null);
   const notes=sceneWarnings(objects,env);
-  return slot&&createPortal(<section className="object-panel">
-    <header><strong>场景对象</strong><span>{objects.length} 个目标</span></header>
-    <div className="object-rows">
-      <button type="button" className="object-road" aria-pressed={roadSelected} onClick={selectRoad}>道路 <span>{roadSummaryText(env)}</span></button>
-      <button type="button" className="object-ego" aria-pressed={egoSelected} onClick={selectEgo}>自车 <span>{formatKph(env.ego_speed_mps)} km/h · {env.with_trailer?'带挂':'无挂'}</span></button>
-      <button type="button" className="object-lead" onClick={editLead}>领航车 <span>{env.lead_enabled?env.lead_gap_m+' m · '+(env.lead_actions?.length??0)+' 次调速':'＋ 添加'}</span></button>
-      {objects.map(o=><button key={o.id} aria-pressed={!egoSelected&&!roadSelected&&selected===o.id} onClick={()=>select(o.id)}>
-        目标 #{o.id}<span>{o.x_m.toFixed(1)} m · {objectActions(o).length} 段</span>
-      </button>)}
-    </div>
-    <div className="object-edits">
-      <button disabled={!current} title="复制选中目标 Ctrl+D" onClick={copy}>复制</button>
-      <button disabled={!h.past.length} title="撤销目标编辑 Ctrl+Z" onClick={()=>restore(true)}>撤销</button>
-      <button disabled={!h.future.length} title="重做目标编辑 Ctrl+Y" onClick={()=>restore(false)}>重做</button>
-    </div>
-    {canSnap&&<label><input type="checkbox" checked={snap} onChange={e=>setSnap(e.target.checked)}/>拖动吸附直道中心线</label>}
+  return targetSlot&&createPortal(<section className={`object-panel ${collapsed?'is-collapsed':''}`} aria-label="场景对象大纲">
+    <header>
+      <strong>场景对象</strong>
+      <div className="object-head-right">
+        <span>{objects.length} 个目标</span>
+        <button type="button" className="object-collapse-btn" aria-expanded={!collapsed} onClick={()=>setCollapsed(v=>!v)}>{collapsed?'展开':'收起'}</button>
+      </div>
+    </header>
+    {!collapsed&&<>
+      <div className="object-rows">
+        <button type="button" className="object-road" aria-pressed={roadSelected} onClick={selectRoad}><span className="obj-row-name"><i className="obj-dot dot-road"/>道路</span><span>{roadSummaryText(env)}</span></button>
+        <button type="button" className="object-ego" aria-pressed={egoSelected} onClick={selectEgo}><span className="obj-row-name"><i className="obj-dot dot-ego"/>自车</span><span>{formatKph(env.ego_speed_mps)} km/h · {env.with_trailer?'带挂':'无挂'}</span></button>
+        <button type="button" className="object-lead" onClick={editLead}><span className="obj-row-name"><i className="obj-dot dot-lead"/>领航车</span><span>{env.lead_enabled?env.lead_gap_m+' m · '+(env.lead_actions?.length??0)+' 次调速':'＋ 添加'}</span></button>
+        {objects.map(o=><button key={o.id} aria-pressed={!egoSelected&&!roadSelected&&selected===o.id} onClick={()=>select(o.id)}>
+          <span className="obj-row-name"><i className="obj-dot dot-target"/>目标 #{o.id}</span><span>{o.x_m.toFixed(1)} m · {objectActions(o).length} 段</span>
+        </button>)}
+      </div>
+      <div className="object-edits">
+        <button type="button" disabled={!current} title="复制选中目标 Ctrl+D" onClick={copy}>复制</button>
+        <button type="button" disabled={!h.past.length} title="撤销目标编辑 Ctrl+Z" onClick={()=>restore(true)}>撤销</button>
+        <button type="button" disabled={!h.future.length} title="重做目标编辑 Ctrl+Y" onClick={()=>restore(false)}>重做</button>
+      </div>
+      {canSnap&&<label className="object-snap"><input type="checkbox" checked={snap} onChange={e=>setSnap(e.target.checked)}/>拖动吸附直道中心线</label>}
+    </>}
     {notes.length>0&&<div className="scene-notes" role="status"><b>搭建提醒</b>{notes.map(n=><div key={n}>{n}</div>)}</div>}
-  </section>,slot);
+  </section>,targetSlot);
 }
