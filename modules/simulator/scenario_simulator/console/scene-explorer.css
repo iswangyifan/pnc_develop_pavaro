@@ -20,7 +20,7 @@
 }
 .xp-head {
   gap: 7px;
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
   padding: 10px 12px 6px;
   color: #1c3657;
@@ -28,7 +28,7 @@
 }
 .xp-head small {
   margin-right: auto;
-  font: 500 12px system-ui;
+  font: 500 12.5px system-ui;
   color: #657890;
   font-variant-numeric: tabular-nums;
 }
@@ -36,6 +36,9 @@
 .scenario-workbench.has-scene-explorer .scene-finder {
   margin: 2px 12px 8px;
   flex: none;
+}
+.scenario-workbench.has-scene-explorer .scene-finder input[type='search'] {
+  font-size: 13px;
 }
 
 .xp-tabs {
@@ -49,7 +52,7 @@
 .legend22 {
   padding: 0 14px 6px;
   color: #6b7c94;
-  font-size: 11px;
+  font-size: 11.5px;
   flex: none;
 }
 
@@ -75,7 +78,7 @@
   color: #37516e;
   cursor: pointer;
   border-radius: 6px;
-  font: 12px Inter, system-ui, sans-serif;
+  font: 13px Inter, system-ui, sans-serif;
   min-height: 0;
 }
 .scenario-workbench :is(.xp-head, .xp-tabs, .xp-list) button:hover,
@@ -87,7 +90,8 @@
 .scenario-workbench .xp-tabs button {
   flex: 1;
   justify-content: center;
-  padding: 4px 6px;
+  padding: 5px 6px;
+  font-size: 13px;
   white-space: nowrap;
 }
 .scenario-workbench .xp-tabs button.chosen {
@@ -112,8 +116,8 @@
 }
 .xp-list .folderline .xp-cat {
   width: 100%;
-  height: 31px;
-  font-size: 12.5px;
+  height: 34px;
+  font-size: 13.5px;
   font-weight: 560;
   flex: 1;
   min-width: 0;
@@ -175,12 +179,12 @@
   padding-left: 4px;
 }
 .subgroup .folderline .xp-cat {
-  height: 28px;
-  font: 600 12px Inter, system-ui, sans-serif;
+  height: 31px;
+  font: 600 13px Inter, system-ui, sans-serif;
   gap: 5px;
 }
 .subgroup .folderline .xp-cat svg + svg {
-  width: 14px;
+  width: 15px;
   color: #5374ba;
 }
 
@@ -188,7 +192,7 @@
   position: relative;
   padding: 0 2px 0 4px;
   border-radius: 6px;
-  margin: 1px 0;
+  margin: 1.5px 0;
 }
 .xp-leaf.on {
   background: #eaf1ff;
@@ -197,13 +201,13 @@
 .xp-leaf button.xp-main {
   flex: 1;
   min-width: 0;
-  padding: 4.5px 5px;
+  padding: 5.5px 5px;
   background: transparent !important;
 }
 .xp-main svg {
   flex: none;
   color: #7d92af;
-  width: 14px;
+  width: 15px;
   stroke-width: 1.65;
 }
 .xp-main span {
@@ -218,14 +222,14 @@
   white-space: nowrap;
 }
 .xp-main b {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 560;
   color: #203957;
 }
 .xp-main small {
-  font-size: 10.5px;
+  font-size: 11.5px;
   color: #697f98;
-  margin-top: 1px;
+  margin-top: 2px;
   font-variant-numeric: tabular-nums;
 }
 .xp-leaf.on b,
@@ -252,15 +256,15 @@
 
 .xp-list button.empty22 {
   color: #2961d4;
-  font-size: 11.5px;
+  font-size: 12.5px;
   margin-left: 10px;
-  padding: 4px 7px;
+  padding: 5px 7px;
 }
 .xp-empty-note {
   margin: 14px 10px;
   text-align: center;
   color: #75869e;
-  font-size: 11.5px;
+  font-size: 12.5px;
 }
 
 /* 左侧底部固定模板入口槽位（与三级树分离） */
@@ -291,13 +295,13 @@
   border-radius: 9px;
   flex-direction: column;
   align-items: stretch;
-  width: 196px;
+  width: 204px;
   padding: 5px;
-  font: 12px Inter, system-ui, sans-serif;
+  font: 13px Inter, system-ui, sans-serif;
 }
 .xp-menu b {
   padding: 7px 10px;
-  font-size: 12px;
+  font-size: 12.5px;
   color: #0f172a;
   border-bottom: 1px solid #edf1f6;
   overflow-wrap: anywhere;
@@ -312,7 +316,7 @@
 }
 .xp-menu small {
   padding: 5px 10px 6px;
-  font-size: 11px;
+  font-size: 11.5px;
   line-height: 1.45;
   color: #64748b;
 }
