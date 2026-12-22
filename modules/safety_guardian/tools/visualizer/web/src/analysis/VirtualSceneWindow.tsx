@@ -1227,13 +1227,30 @@ export interface VirtualScenePreviewProps {
   onFocusAction?: (id: number | null, index: number | null) => void;
 }
 
-export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibraryReloaded, renderPreview, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, minimumPreviewSec = 0, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds, inspectorOverride, sceneStatusText }: {
+export interface VirtualSceneSidebarProps {
+  library: VirtualSceneLibraryConfig;
+  scene: VirtualSceneConfig | undefined;
+  loaded: boolean;
+  categories: string[];
+  caseIdError: string;
+  duplicateIdMessage: string;
+  sceneStatusText?: string;
+  metaSlot: HTMLElement | null;
+  onSelectScene: (sceneId: number, category: string) => void;
+  onCommitLibrary: (next: VirtualSceneLibraryConfig) => void;
+  onCommitScene: (next: VirtualSceneConfig) => void;
+  onChangeSceneId: (nextId: number) => void;
+  onRemoveSceneById: (sceneId: number) => void;
+}
+
+export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibraryReloaded, renderPreview, renderSidebar, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, minimumPreviewSec = 0, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds, inspectorOverride, sceneStatusText }: {
   reservedSceneIds?: number[];
   onSceneDerived?: (from:number,to:number)=>void;
   onSelectionChange?: (library: VirtualSceneLibraryConfig, scene: VirtualSceneConfig | undefined, loaded: boolean) => void;
   onLibraryReloaded?: (library: VirtualSceneLibraryConfig) => void;
   onLibrarySaved?: (path: string) => void;
   renderPreview?: (props: VirtualScenePreviewProps) => ReactNode;
+  renderSidebar?: (props: VirtualSceneSidebarProps) => ReactNode;
   workspace?: boolean;
   activeObjectId?: number | null;
   activeActionIndex?: number | null;
@@ -1886,15 +1903,19 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
     setDeleteCategoryOpen(false);
   };
 
-  const removeScene = () => {
-    if (library.scenarios.length <= 1 || scene == null) {
+  const removeSceneById = (sceneId: number) => {
+    if (library.scenarios.length <= 1) {
       return;
     }
-    const index = library.scenarios.findIndex((item) => item.id === scene.id);
-    const remaining = library.scenarios.filter((item) => item.id !== scene.id);
+    const target = library.scenarios.find((item) => item.id === sceneId);
+    if (target == null) {
+      return;
+    }
+    const index = library.scenarios.findIndex((item) => item.id === target.id);
+    const remaining = library.scenarios.filter((item) => item.id !== target.id);
     const sameCategory = casesInCategory(
       { scenarios: remaining },
-      sceneCategory(scene),
+      sceneCategory(target),
     );
     const fallback =
       sameCategory[Math.max(0, sameCategory.length - 1)] ??
@@ -1903,9 +1924,20 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
     commit({
       ...library,
       scenarios: remaining,
-      active_scenario_id: fallback?.id ?? 1,
+      active_scenario_id:
+        library.active_scenario_id === target.id
+          ? (fallback?.id ?? remaining[0]?.id ?? 1)
+          : library.active_scenario_id,
     });
-    setFocusedCategory(sceneCategory(scene));
+    if (library.active_scenario_id === target.id && fallback != null) {
+      setFocusedCategory(sceneCategory(fallback));
+    }
+  };
+
+  const removeScene = () => {
+    if (scene != null) {
+      removeSceneById(scene.id);
+    }
   };
 
   const changeActionDuration = (
@@ -2376,7 +2408,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
           </div>
         </div>
       )}
-      {workspace && metaSlot != null && scene != null && createPortal(
+      {workspace && !renderSidebar && metaSlot != null && scene != null && createPortal(
         <div className="scene-meta-editor" ref={metaMenuRef}>
           <button
             type="button"
@@ -2462,6 +2494,29 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
         }
       >
         <aside ref={element => { if (element) element.inert = workspace && lockSceneControls; }}>
+          {renderSidebar ? renderSidebar({
+            library,
+            scene,
+            loaded: libraryLoaded,
+            categories,
+            caseIdError,
+            duplicateIdMessage,
+            sceneStatusText,
+            metaSlot,
+            onSelectScene: (sceneId, category) => {
+              setFocusedCategory(category);
+              setSceneQuery("");
+              commit({ ...library, active_scenario_id: sceneId });
+            },
+            onCommitLibrary: (next) => {
+              const active = next.scenarios.find((item) => item.id === next.active_scenario_id) ?? next.scenarios[0];
+              if (active) setFocusedCategory(sceneCategory(active));
+              commit(next);
+            },
+            onCommitScene: commitScene,
+            onChangeSceneId: changeSceneId,
+            onRemoveSceneById: removeSceneById,
+          }) : <>
           {workspace && <div className="scene-finder">
             <label><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
               <input type="search" aria-label="搜索全部场景" placeholder="搜索名称、编号或分类" value={sceneQuery}
@@ -2715,6 +2770,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
           </label>
           </details>
           )}
+          </>}
         </aside>
         {renderPreview ? renderPreview({
           scene, road, egoSpeedMps, timeSec: simTimeSec, durationSec, playing,

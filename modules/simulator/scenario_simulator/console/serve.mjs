@@ -1,17 +1,63 @@
 // 独立工作台入口：静态资源来自源码构建目录，API 透传至已有合成仿真器。
 import http from 'node:http';
-import { createReadStream, statSync } from 'node:fs';
-import { resolve, extname, sep } from 'node:path';
+import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import crypto from 'node:crypto';
 import { CaseManager } from './case-manager.mjs';
+import { normalizeCatalogPayload } from './scene-catalog.mjs';
 const root = fileURLToPath(new URL('../web/', import.meta.url));
+const repo = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../..');
+const resultsRoot = resolve(process.env.SIM_CASE_RESULTS ?? resolve(repo, 'outputs/pnc_case_runs'));
+const catalogFile = resolve(resultsRoot, 'scene-catalog.json');
 const upstream = new URL(process.env.SIM_CONSOLE_UPSTREAM ?? 'http://127.0.0.1:18090');
 const port = Number(process.env.SIM_CONSOLE_PORT ?? 18190);
 const caseManager = new CaseManager();
 const types = {'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
+const sendJson = (res, data, status = 200) => {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(data));
+};
 const server=http.createServer(async (req,res) => {
   const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
+  if (pathname === '/api/scene-catalog') {
+    try {
+      if (req.method === 'GET') {
+        if (!existsSync(catalogFile)) {
+          sendJson(res, { ok: true, exists: false, catalog: null });
+          return;
+        }
+        const parsed = JSON.parse(readFileSync(catalogFile, 'utf8'));
+        sendJson(res, { ok: true, exists: true, catalog: normalizeCatalogPayload(parsed) });
+        return;
+      }
+      if (req.method === 'PUT') {
+        const chunks = [];
+        let bytes = 0;
+        for await (const chunk of req) {
+          bytes += chunk.length;
+          if (bytes > 256 * 1024) {
+            sendJson(res, { ok: false, message: '目录配置超过 256 KiB 上限' }, 413);
+            return;
+          }
+          chunks.push(chunk);
+        }
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        const normalized = normalizeCatalogPayload(parsed?.catalog ?? parsed);
+        mkdirSync(dirname(catalogFile), { recursive: true });
+        const tmp = `${catalogFile}.${crypto.randomUUID()}.tmp`;
+        writeFileSync(tmp, JSON.stringify(normalized, null, 2), 'utf8');
+        renameSync(tmp, catalogFile);
+        sendJson(res, { ok: true, catalog: normalized });
+        return;
+      }
+      sendJson(res, { ok: false, message: 'Method Not Allowed' }, 405);
+    } catch (error) {
+      sendJson(res, { ok: false, message: error instanceof Error ? error.message : '目录配置读写失败' }, 400);
+    }
+    return;
+  }
   if (await caseManager.handle(req,res,url)) return;
   if (pathname.startsWith('/api/') || pathname.startsWith('/virtual-scene-library')) {
     const proxy = http.request(new URL(req.url,upstream), {method:req.method,headers:{...req.headers,host:upstream.host}}, response => {

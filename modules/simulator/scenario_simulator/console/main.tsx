@@ -11,6 +11,7 @@ import './style.css';
 import { WorkbenchScene } from './WorkbenchScene';
 import { EgoInspector } from './EgoInspector';
 import { RoadInspector } from './RoadInspector';
+import { SceneExplorer } from './SceneExplorer';
 import './workbench.css';
 import { buildSceneFromTemplate, defaultTemplateParams, validateTemplateParams, type FmeaTemplateId, type TemplateParams } from './fmeaTemplates';
 import type { TemplateSessionView, TemplateWorkflowProps } from './TemplatePanel';
@@ -243,7 +244,7 @@ function Editor() {
   useEffect(() => {
     try { localStorage.setItem('pnc-case-drawer-width', String(drawerWidth)); } catch {}
   }, [drawerWidth]);
-  return <div className={`scenario-workbench ${advanced ? 'advanced-mode' : 'beginner-mode'} ${leftHidden ? 'left-hidden' : ''} ${rightHidden ? 'right-hidden' : ''} ${showBatch ? 'batch-open' : ''} ${showCase ? 'case-open' : ''} ${resizingDrawer ? 'is-resizing-drawer' : ''}`} style={{ '--case-drawer-width': `${drawerWidth}px` } as React.CSSProperties}>
+  return <div className={`scenario-workbench has-scene-explorer ${advanced ? 'advanced-mode' : 'beginner-mode'} ${leftHidden ? 'left-hidden' : ''} ${rightHidden ? 'right-hidden' : ''} ${showBatch ? 'batch-open' : ''} ${showCase ? 'case-open' : ''} ${resizingDrawer ? 'is-resizing-drawer' : ''}`} style={{ '--case-drawer-width': `${drawerWidth}px` } as React.CSSProperties}>
     <div className="synthetic-runbar">
       <div className="runbar-context"><div className="runbar-title-slot" id="scene-meta-slot">{!selection?.scene&&<><strong>场景搭建</strong><span role="status">{selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'}</span></>}</div><small className="build-stamp" title="前端构建时间（UTC）；与最新构建不符请强刷">build {__BUILD_STAMP__}</small></div>
       <div className="synthetic-run-actions">
@@ -291,7 +292,18 @@ function Editor() {
       </div>
     </div>
     <HelpTour open={helpOpen} onClose={()=>setHelpOpen(false)}/>
-    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} sceneStatusText={selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} inspectorOverride={setup?(inspectMode==='ego'?<EgoInspector setup={setup}/>:inspectMode==='road'?<RoadInspector setup={setup}/>:undefined):undefined} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={templateSession&&selection?.scene?.id===templateSession.sceneId?environment?.duration_sec:environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderPreview={props =>
+    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} sceneStatusText={selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} inspectorOverride={setup?(inspectMode==='ego'?<EgoInspector setup={setup}/>:inspectMode==='road'?<RoadInspector setup={setup}/>:undefined):undefined} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={templateSession&&selection?.scene?.id===templateSession.sceneId?environment?.duration_sec:environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderSidebar={sidebarProps =>
+      <SceneExplorer {...sidebarProps} reservedSceneIds={reservedSceneIds} onSceneCreated={(sceneId, mode) => {
+        prepareNewDraft();
+        if (setup) {
+          setEnvironmentUpdate({
+            token: ++operationToken.current,
+            id: sceneId,
+            patch: mode === 'blank' ? { ...setup.environment, lead_enabled: false, lead_actions: [] } : { ...setup.environment },
+          });
+        }
+      }} />
+    } renderPreview={props =>
       <WorkbenchScene {...props} setup={setup} configuring={showCase} templateWorkflow={templateWorkflow} templateBlocked={templateBlocked} selectedId={selectedId} egoSelected={inspectMode==='ego'} roadSelected={inspectMode==='road'} onSelectEgo={()=>{setInspectMode('ego');setEditing(true);setRightHidden(false);}} onSelectRoad={()=>{setInspectMode('road');setEditing(true);setRightHidden(false);}} onSelect={id => {setInspectMode('object');setSelectedId(id);setEditing(true);setRightHidden(false);}} />
     } />
   </div>;

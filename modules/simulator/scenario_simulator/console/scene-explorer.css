@@ -1,0 +1,427 @@
+/* 三级场景库（大类 / 小类·FMEA / 场景）—— 左栏全高展示，「场景对象」继续常驻右栏顶部 */
+.scenario-workbench.has-scene-explorer:not(.left-hidden):not(.case-open) {
+  --library-width: clamp(256px, 19.2vw, 296px);
+}
+.scenario-workbench.has-scene-explorer:not(.left-hidden):not(.case-open) .virtual-scene-layout > aside {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  min-height: 0;
+  background: #fff;
+}
+.scenario-workbench.has-scene-explorer .virtual-scene-layout > aside::before {
+  display: none;
+}
+
+.xp-head, .xp-tabs, .xp-leaf, .xp-menu {
+  display: flex;
+  align-items: center;
+}
+.xp-head {
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 10px 12px 6px;
+  color: #1c3657;
+  flex: none;
+}
+.xp-head small {
+  margin-right: auto;
+  font: 500 12px system-ui;
+  color: #657890;
+  font-variant-numeric: tabular-nums;
+}
+
+.scenario-workbench.has-scene-explorer .scene-finder {
+  margin: 2px 12px 8px;
+  flex: none;
+}
+
+.xp-tabs {
+  padding: 3px;
+  background: #eef2f7;
+  border-radius: 7px;
+  margin: 0 12px 8px;
+  flex: none;
+}
+
+.legend22 {
+  padding: 0 14px 6px;
+  color: #6b7c94;
+  font-size: 11px;
+  flex: none;
+}
+
+.xp-list {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 120px;
+  scrollbar-width: thin;
+  padding: 0 7px 8px;
+  position: relative;
+}
+
+.scenario-workbench :is(.xp-head, .xp-tabs, .xp-list) button,
+.xp-menu button {
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 6px;
+  padding: 5px;
+  color: #37516e;
+  cursor: pointer;
+  border-radius: 6px;
+  font: 12px Inter, system-ui, sans-serif;
+  min-height: 0;
+}
+.scenario-workbench :is(.xp-head, .xp-tabs, .xp-list) button:hover,
+.xp-leaf:hover,
+.xp-menu button:hover:not(:disabled) {
+  color: #205bce;
+  background: #eef4fe;
+}
+.scenario-workbench .xp-tabs button {
+  flex: 1;
+  justify-content: center;
+  padding: 4px 6px;
+  white-space: nowrap;
+}
+.scenario-workbench .xp-tabs button.chosen {
+  background: #fff;
+  color: #215bdc;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(23, 45, 73, 0.1);
+}
+
+.folderline {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+}
+.folderline:hover,
+.folderline.drop {
+  background: #eaf3ff;
+}
+.folderline.drop {
+  outline: 1.5px solid #5689e9;
+}
+.xp-list .folderline .xp-cat {
+  width: 100%;
+  height: 31px;
+  font-size: 12.5px;
+  font-weight: 560;
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+}
+.xp-cat svg {
+  flex: none;
+}
+.xp-cat svg:first-child {
+  width: 12px;
+  transition: transform 0.12s ease;
+}
+.xp-cat svg + svg {
+  color: #627da1;
+}
+.xp-cat[aria-expanded='true'] svg:first-child {
+  transform: rotate(90deg);
+}
+.xp-cat[aria-expanded='true'] svg + svg {
+  color: #285de2;
+}
+.xp-cat b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 580;
+}
+.folderline.current > .xp-cat b {
+  color: #1d4ed8;
+}
+.xp-cat small {
+  margin-left: auto;
+  font-weight: 450;
+  color: #7889a0;
+  padding-right: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.xp-list .folderline .more22,
+.xp-leaf button.xp-more-leaf {
+  opacity: 0.72;
+  color: #657997;
+  padding: 4px;
+  flex: none;
+}
+.folderline:hover .more22,
+.xp-leaf:hover .xp-more-leaf,
+.xp-leaf.on .xp-more-leaf {
+  opacity: 1;
+}
+.xp-list .folderline .more22 svg,
+.xp-menu svg {
+  stroke-width: 2.8;
+}
+
+.nest {
+  margin-left: 10px;
+  border-left: 1px solid #dee6f3;
+  padding-left: 4px;
+}
+.subgroup .folderline .xp-cat {
+  height: 28px;
+  font: 600 12px Inter, system-ui, sans-serif;
+  gap: 5px;
+}
+.subgroup .folderline .xp-cat svg + svg {
+  width: 14px;
+  color: #5374ba;
+}
+
+.xp-leaf {
+  position: relative;
+  padding: 0 2px 0 4px;
+  border-radius: 6px;
+  margin: 1px 0;
+}
+.xp-leaf.on {
+  background: #eaf1ff;
+  box-shadow: inset 3px 0 #326ae7;
+}
+.xp-leaf button.xp-main {
+  flex: 1;
+  min-width: 0;
+  padding: 4.5px 5px;
+  background: transparent !important;
+}
+.xp-main svg {
+  flex: none;
+  color: #7d92af;
+  width: 14px;
+  stroke-width: 1.65;
+}
+.xp-main span {
+  min-width: 0;
+  flex: 1;
+}
+.xp-main b,
+.xp-main small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xp-main b {
+  font-size: 12px;
+  font-weight: 560;
+  color: #203957;
+}
+.xp-main small {
+  font-size: 10.5px;
+  color: #697f98;
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.xp-leaf.on b,
+.xp-leaf.on svg {
+  color: #1e54cf;
+}
+.xp-leaf button:not(.xp-main) {
+  padding: 3px;
+}
+.xp-tool {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.xp-leaf:hover .xp-tool,
+.xp-leaf:focus-within .xp-tool,
+.xp-leaf.on .xp-tool,
+.xp-leaf .xp-tool.gold {
+  opacity: 1;
+}
+.xp-leaf .gold svg {
+  fill: #fdae27;
+  color: #e7980c;
+}
+
+.xp-list button.empty22 {
+  color: #2961d4;
+  font-size: 11.5px;
+  margin-left: 10px;
+  padding: 4px 7px;
+}
+.xp-empty-note {
+  margin: 14px 10px;
+  text-align: center;
+  color: #75869e;
+  font-size: 11.5px;
+}
+
+/* 左侧底部固定模板入口槽位（与三级树分离） */
+.scenario-workbench.has-scene-explorer #scene-object-slot {
+  flex: none;
+  max-height: 46%;
+  overflow-y: auto;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+.scenario-workbench.has-scene-explorer #scene-object-slot .template-panel {
+  margin: 0;
+  padding: 9px 11px;
+  border: 0;
+}
+.scenario-workbench.has-scene-explorer #scene-object-slot .template-panel > header,
+.scenario-workbench.has-scene-explorer #scene-object-slot .template-create-actions {
+  display: none;
+}
+
+/* 悬浮上下文菜单 */
+.xp-menu {
+  position: fixed;
+  z-index: 9999;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(23, 49, 88, 0.18);
+  border: 1px solid #dbe4ee;
+  border-radius: 9px;
+  flex-direction: column;
+  align-items: stretch;
+  width: 196px;
+  padding: 5px;
+  font: 12px Inter, system-ui, sans-serif;
+}
+.xp-menu b {
+  padding: 7px 10px;
+  font-size: 12px;
+  color: #0f172a;
+  border-bottom: 1px solid #edf1f6;
+  overflow-wrap: anywhere;
+}
+.xp-menu button {
+  padding: 7px 10px;
+  overflow-wrap: anywhere;
+}
+.xp-menu button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.xp-menu small {
+  padding: 5px 10px 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #64748b;
+}
+
+/* 弹窗对话框 */
+.shade22 {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 10000;
+  background: rgba(16, 37, 66, 0.36);
+  backdrop-filter: blur(1.5px);
+  padding: 16px;
+}
+.form22 {
+  width: min(392px, 94vw);
+  background: #fff;
+  padding: 20px 22px;
+  border-radius: 11px;
+  border: 1px solid #d6dce5;
+  box-shadow: 0 18px 56px rgba(16, 32, 60, 0.24);
+  font: 13px Inter, system-ui, sans-serif;
+  color: #152d4b;
+}
+.form22 strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.form22 > p {
+  color: #64748b;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  margin: 6px 0 14px;
+  line-height: 1.5;
+}
+.form22-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+.form22 label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+}
+.form22 input,
+.form22 select {
+  width: 100%;
+  box-sizing: border-box;
+  font: 400 12.5px Inter, system-ui, sans-serif;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 7px 9px;
+  background: #fff;
+  color: #0f172a;
+}
+.form22 input:focus,
+.form22 select:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px #dbeafe;
+}
+.form22-warn {
+  color: #475569;
+  font-size: 12.5px;
+  line-height: 1.6;
+  margin: 4px 0 0;
+}
+.form22 [role='alert'] {
+  color: #be3221;
+  font-size: 12px;
+  margin: 10px 0 0;
+}
+.form22 footer {
+  margin-top: 18px;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.form22 footer button {
+  font: 600 12.5px Inter, system-ui, sans-serif;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 7px 15px;
+  background: #fff;
+  color: #334155;
+  cursor: pointer;
+}
+.form22 footer button:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+}
+.form22 footer button[type='submit'] {
+  background: #2563eb;
+  color: #fff;
+  border-color: #2563eb;
+}
+.form22 footer button[type='submit']:hover {
+  background: #1d4ed8;
+}
+
+@media (max-width: 1100px) {
+  .scenario-workbench.has-scene-explorer:not(.left-hidden):not(.case-open) .virtual-scene-layout > aside {
+    max-height: 360px;
+  }
+}
