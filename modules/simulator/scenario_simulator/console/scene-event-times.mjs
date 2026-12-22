@@ -30,8 +30,16 @@ function librarySync() {
   return libraryValue;
 }
 
+export function parseLibraryPbTxt(libraryPbtxt) {
+  return librarySync().parseVirtualSceneLibraryPbTxt(libraryPbtxt);
+}
+
+export function serializeLibraryPbTxt(libraryConfig) {
+  return librarySync().virtualSceneLibraryToPbTxt(libraryConfig);
+}
+
 export function parseCaseScene(libraryPbtxt, sceneId) {
-  const scene = librarySync().parseVirtualSceneLibraryPbTxt(libraryPbtxt).scenarios.find(item => item.id === sceneId);
+  const scene = parseLibraryPbTxt(libraryPbtxt).scenarios.find(item => item.id === sceneId);
   if (!scene) throw new Error('完整用例快照中找不到当前场景 #' + sceneId);
   return scene;
 }

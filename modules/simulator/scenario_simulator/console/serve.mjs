@@ -5,6 +5,7 @@ import { dirname, resolve, extname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { CaseManager } from './case-manager.mjs';
+import { createIsolatedLibrary } from './isolated-library.mjs';
 import { normalizeCatalogPayload } from './scene-catalog.mjs';
 const root = fileURLToPath(new URL('../web/', import.meta.url));
 const repo = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../..');
@@ -12,7 +13,25 @@ const resultsRoot = resolve(process.env.SIM_CASE_RESULTS ?? resolve(repo, 'outpu
 const catalogFile = resolve(resultsRoot, 'scene-catalog.json');
 const upstream = new URL(process.env.SIM_CONSOLE_UPSTREAM ?? 'http://127.0.0.1:18090');
 const port = Number(process.env.SIM_CONSOLE_PORT ?? 18190);
-const caseManager = new CaseManager();
+const isolatedLibraryEnabled = process.env.SIM_ISOLATED_LIBRARY === '1' || (process.env.SIM_ISOLATED_LIBRARY !== '0' && port !== 18190);
+const isolatedLibrary = isolatedLibraryEnabled
+  ? createIsolatedLibrary({
+      resultsRoot,
+      fetchUpstreamText: async () => {
+        const response = await fetch(new URL('/virtual-scene-library', upstream), {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!response.ok) {
+          throw new Error(`上游场景库读取失败 (${response.status})`);
+        }
+        return response.text();
+      },
+    })
+  : null;
+const caseManager = new CaseManager({
+  onPackageSaved: isolatedLibrary ? (c) => isolatedLibrary.upsertSceneFromPackage(c) : null,
+});
 const types = {'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 const sendJson = (res, data, status = 200) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -55,6 +74,59 @@ const server=http.createServer(async (req,res) => {
       sendJson(res, { ok: false, message: 'Method Not Allowed' }, 405);
     } catch (error) {
       sendJson(res, { ok: false, message: error instanceof Error ? error.message : '目录配置读写失败' }, 400);
+    }
+    return;
+  }
+  if (isolatedLibrary && pathname === '/virtual-scene-library-path') {
+    if (req.method !== 'GET') {
+      sendJson(res, { ok: false, message: 'Method Not Allowed' }, 405);
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-SG-Library-Path': isolatedLibrary.libraryFile,
+    });
+    res.end(isolatedLibrary.libraryFile);
+    return;
+  }
+  if (isolatedLibrary && pathname === '/virtual-scene-library') {
+    try {
+      if (req.method === 'GET') {
+        const text = await isolatedLibrary.readLibrary();
+        res.writeHead(200, {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-SG-Library-Path': isolatedLibrary.libraryFile,
+        });
+        res.end(text);
+        return;
+      }
+      if (req.method === 'PUT') {
+        const chunks = [];
+        let bytes = 0;
+        for await (const chunk of req) {
+          bytes += chunk.length;
+          if (bytes > 2 * 1024 * 1024) {
+            sendJson(res, { ok: false, message: '场景库超过 2 MiB 上限' }, 413);
+            return;
+          }
+          chunks.push(chunk);
+        }
+        const body = Buffer.concat(chunks).toString('utf8');
+        const result = await isolatedLibrary.writeLibrary(body);
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-SG-Library-Path': isolatedLibrary.libraryFile,
+        });
+        res.end(JSON.stringify(result));
+        return;
+      }
+      sendJson(res, { ok: false, message: 'Method Not Allowed' }, 405);
+    } catch (error) {
+      const status = Number.isInteger(error?.status) ? error.status : (req.method === 'GET' ? 502 : 400);
+      sendJson(res, { ok: false, message: error instanceof Error ? error.message : '隔离场景库操作失败' }, status);
     }
     return;
   }

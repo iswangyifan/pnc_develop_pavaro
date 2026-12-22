@@ -129,7 +129,8 @@ export function requireRecording(status,{final=false}={}){
 
 export class CaseManager {
   jobs=new Map();active=null;defaultsPromise=null;tasks=new Map();closing=false;queues=new Map();activeQueue=null;
-  constructor(){
+  constructor(options={}){
+    this.onPackageSaved=typeof options?.onPackageSaved==='function'?options.onPackageSaved:null;
     fs.mkdirSync(path.join(root,'saved'),{recursive:true});
     this.lock=path.join(root,'.controller.lock');this.nonce=crypto.randomUUID();
     try{fs.mkdirSync(this.lock);}catch(error){
@@ -483,7 +484,9 @@ export class CaseManager {
         const c=validateCase(await body(req)),file=path.join(root,'saved',c.id+'.json');
         const old=fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):null;
         if(old&&(c.revision??0)!==old.revision){json(res,{ok:false,message:'该完整用例已被其他页面更新，请重载后再保存'},409);return true;}
-        if(old)fs.copyFileSync(file,file+'.'+crypto.randomUUID()+'.bak');c.revision=(old?.revision??0)+1;write(file,c);json(res,{ok:true,case:c});return true;
+        if(old)fs.copyFileSync(file,file+'.'+crypto.randomUUID()+'.bak');c.revision=(old?.revision??0)+1;write(file,c);
+        if(this.onPackageSaved){try{await this.onPackageSaved(c);}catch(error){console.error('同步隔离场景库失败：',error instanceof Error?error.message:error);}}
+        json(res,{ok:true,case:c});return true;
       }
       if(p==='/api/case-runs'&&req.method==='GET'){json(res,[...this.jobs.values()].map(j=>this.public(j)).sort((a,b)=>b.created_at.localeCompare(a.created_at)));return true;}
       if((p==='/api/case-runs'||p==='/api/case-trials')&&req.method==='POST'){
