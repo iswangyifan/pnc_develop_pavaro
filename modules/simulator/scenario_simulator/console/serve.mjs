@@ -30,6 +30,7 @@ const isolatedLibrary = isolatedLibraryEnabled
     })
   : null;
 const caseManager = new CaseManager({
+  prewarm: true,
   onPackageSaved: isolatedLibrary ? (c) => isolatedLibrary.upsertSceneFromPackage(c) : null,
 });
 const types = {'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};

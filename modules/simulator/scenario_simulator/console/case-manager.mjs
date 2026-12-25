@@ -7,7 +7,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import readline from 'node:readline';
-import { freezeSoftware } from './frozen-software.mjs';
+import { freezeSoftwareAsync, prewarmSoftwareCache } from './frozen-software.mjs';
 import {observeBag} from './topic-observations.mjs';
 import {validateLeadActions,normalizeLeadAction,leadActionCommand,isLeadActionReady,findLeadActionSceneEvent,findInvalidLeadActionDependencies,collectUntriggeredLeadActions} from './lead-actions.mjs';
 import {parseCaseScene} from './scene-event-times.mjs';
@@ -25,6 +25,7 @@ const development=process.env.SIM_CASE_DEV_CONTAINER??`x86_dev_${path.basename(r
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const json=(res,data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data));};
 const write=(file,data)=>{fs.mkdirSync(path.dirname(file),{recursive:true});const tmp=file+'.'+crypto.randomUUID()+'.tmp';fs.writeFileSync(tmp,typeof data==='string'?data:JSON.stringify(data,null,2));fs.renameSync(tmp,file);};
+const writeAsync=async (file,data)=>{await fs.promises.mkdir(path.dirname(file),{recursive:true});const tmp=file+'.'+crypto.randomUUID()+'.tmp';await fs.promises.writeFile(tmp,typeof data==='string'?data:JSON.stringify(data,null,2));await fs.promises.rename(tmp,file);};
 const hash=file=>crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const quote=s=>"'"+s.replaceAll("'","'\\''")+"'";
 const containerPath=file=>{const relative=path.relative(repo,file);if(relative.startsWith('..')||path.isAbsolute(relative))throw new Error('用例文件必须位于仓库内');return '/workspace/'+relative.split(path.sep).join('/');};
@@ -145,6 +146,9 @@ export class CaseManager {
     }
     write(path.join(this.lock,'owner.json'),{pid:process.pid,nonce:this.nonce});
     this.ready=this.recover();
+    if(options?.prewarm&&process.env.SIM_DISABLE_PREWARM!=='1'){
+      this.prewarmTask=prewarmSoftwareCache(root,base,build,{shouldStop:()=>this.closing}).catch(error=>{console.error('软件缓存预热未完成：',error instanceof Error?error.message:error);});
+    }
   }
   async recover(){
     for(const id of fs.readdirSync(root).filter(id=>/^[a-f0-9-]{36}$/.test(id))){
@@ -176,10 +180,11 @@ export class CaseManager {
       queue.finished_at=new Date().toISOString();this.persistQueue(queue);
     }
   }
-  persist(job){write(path.join(root,job.id,'run.json'),job);}
+  persist(job){const data={...job};delete data.last_state;delete data.last_state_at;write(path.join(root,job.id,'run.json'),data);}
+  persistAsync(job){const data={...job};delete data.last_state;delete data.last_state_at;return writeAsync(path.join(root,job.id,'run.json'),data);}
   event(job,type,detail={}){fs.appendFileSync(path.join(root,job.id,'events.jsonl'),JSON.stringify({wall_time:new Date().toISOString(),type,...detail})+'\n');}
   public(job){
-    const data={...job};delete data.last_state;
+    const data={...job};delete data.last_state;delete data.last_state_at;
     const available=Object.entries(files).filter(([,file])=>fs.existsSync(path.join(root,job.id,file))).map(([name])=>name);
     if(job.ebag?.status==='ready')available.push(...job.ebag.files.map(file=>file.name));
     return {...data,legacy_evidence:job.status==='completed'&&!job.data_checks,monitor_url:`/?run=${job.id}`+(job.trial?`&trial=1&gap=${job.environment.lead_enabled?job.environment.lead_gap_m:0}`:""),files:available};
@@ -229,7 +234,7 @@ export class CaseManager {
     this.closing=true;await this.ready;
     for(const job of this.jobs.values())if(['preparing','running'].includes(job.status)){job.stop_requested=true;this.persist(job);}
     for(const queue of this.queues.values())if(queue.status==='running'){queue.stop_requested=true;this.persistQueue(queue);}
-    await Promise.allSettled([...this.tasks.values()]);
+    await Promise.allSettled([...this.tasks.values(),...(this.prewarmTask?[this.prewarmTask]:[])]);
     for(const job of this.jobs.values())if(!job.cleaned&&job.cleanup_error){await this.cleanup(job);job.cleaned=true;delete job.cleanup_error;this.persist(job);}
     const owner=JSON.parse(fs.readFileSync(path.join(this.lock,'owner.json')));
     if(owner.pid!==process.pid||owner.nonce!==this.nonce)throw new Error('控制器锁归属变化，未移除');
@@ -238,9 +243,16 @@ export class CaseManager {
   async checkFiles(job){
     const counts={},errors=[],sha256={};
     if(job.ebag?.enabled&&job.ebag.status!=='ready')errors.push('ebag: '+(job.ebag.error||'未完成落盘'));
+    const fullCheckStreams=job.trial?new Set(['planning','truth']):null;
     for(const name of ['planning','control','safety','safety_monitor','inputs','truth']){
       const file=path.join(root,job.id,'recording',name+'.jsonl');counts[name]=0;
       if(!fs.existsSync(file)){errors.push(name+' 缺失');continue;}
+      if(fullCheckStreams&&!fullCheckStreams.has(name)){
+        const stat=await fs.promises.stat(file);
+        if(stat.size<=0)errors.push(name+' 文件为空');
+        counts[name]=Number(job.recording?.[name]??0);
+        continue;
+      }
       const stream=fs.createReadStream(file),digest=crypto.createHash('sha256');stream.on('data',chunk=>digest.update(chunk));
       for await(const line of readline.createInterface({input:stream,crlfDelay:Infinity})){
         try{const data=JSON.parse(line);if(!Number.isFinite(data.receive_time_sec)||typeof data.topic!=='string'||!data.message)throw new Error('invalid envelope');++counts[name];}catch{errors.push(name+' JSONL 记录不完整');}
@@ -283,8 +295,8 @@ export class CaseManager {
     let rearAxleOffset=0;
     try{
       const image=await this.image();
-      for(const folder of ['conf','module','message'])fs.cpSync(path.join(base,folder),path.join(runtime,folder),{recursive:true,dereference:true});
-      const frozen=freezeSoftware(root,base,runtime,build,containerPath);
+      for(const folder of ['conf','module','message'])await fs.promises.cp(path.join(base,folder),path.join(runtime,folder),{recursive:true,dereference:true});
+      const frozen=await freezeSoftwareAsync(root,base,runtime,build);
       const simulator=path.join(runtime,'lib/libscenario_simulator_component.so');
       fs.copyFileSync(path.join(base,'setup.bash'),path.join(runtime,'setup.bash'));
       fs.mkdirSync(path.join(runtime,'dag'),{recursive:true});fs.mkdirSync(path.join(dir,'recording'),{recursive:true});
@@ -327,22 +339,32 @@ export class CaseManager {
       const recordingLimits=['SIM_CASE_RECORD_MAX_BYTES','SIM_CASE_RECORD_MIN_FREE_BYTES'].filter(key=>process.env[key]!==undefined).flatMap(key=>['-e',`${key}=${process.env[key]}`]);
       await command(['run','-d','--name',`pnc-run-${job.id}`,'--label',`pnc.case_run=${job.id}`,'--network','bridge','--ipc','private','-p','127.0.0.1::8090','-v',`${repo}:/workspace`,'--workdir',containerPath(runtime),'-e','SIM_CASE_STRICT=1','-e','SIM_CASE_START_PAUSED=1','-e',`SIM_CASE_MASS_KG=${e.mass_ton*1000}`,'-e',`SIM_CASE_RECORD_DIR=${containerPath(path.join(dir,'recording'))}`,...recordingLimits,'--entrypoint','/bin/bash',image,'-lc','source setup.bash; exec bin/pavaro -c dag/case.dag']);
       const info=JSON.parse(await command(['inspect',`pnc-run-${job.id}`]));job.origin='http://127.0.0.1:'+info[0].NetworkSettings.Ports['8090/tcp'][0].HostPort;job.process_host_pid=info[0].State.Pid;
-      let state;const startupDeadline=Date.now()+20000;for(let i=0;i<100&&Date.now()<startupDeadline;i++){if(job.stop_requested)throw new Error('用户停止');try{state=await this.fetchWorker(job,'/api/state');break;}catch{await sleep(100);}}
+      let state;const startupDeadline=Date.now()+30000;while(Date.now()<startupDeadline){if(job.stop_requested)throw new Error('用户停止');try{state=await this.fetchWorker(job,'/api/state');break;}catch{await sleep(150);}}
       if(!state?.ego)throw new Error('仿真器启动失败');
       await this.loadedSoftware(job,runtime,frozen);
       if(state.paused!==true||state.elapsed_sec!==0||Math.abs(state.ego.v-e.ego_speed_mps)>1e-6||!!state.trailer!==e.with_trailer||!!state.platoon_active!==e.lead_enabled)throw new Error('实际初态与请求不一致，运行已阻断');
       const leader=(state.obstacle??[]).find(o=>o.is_lead);
       if(e.lead_enabled&&(!leader||Math.abs(leader.v-e.lead_speed_mps)>1e-6))throw new Error('实际领航初速与请求不一致');
+      job.last_state=state;job.last_state_at=Date.now();
       write(path.join(dir,'initial-state.json'),state);write(path.join(dir,'map.json'),await this.fetchWorker(job,'/api/map'));job.initial_state={speed_mps:state.ego.v,with_trailer:!!state.trailer,platoon_active:state.platoon_active};
-      await sleep(1000);if(job.stop_requested)throw new Error('用户停止');
-      job.recording_start=await this.fetchWorker(job,'/api/recording/status');
+      const recordReadyDeadline=Date.now()+1500,recordMinWait=Date.now()+250;
+      let recStart;
+      while(true){
+        if(job.stop_requested)throw new Error('用户停止');
+        recStart=await this.fetchWorker(job,'/api/recording/status');
+        if(recStart?.enabled&&Date.now()>=recordMinWait&&((recStart.planning??0)>0&&(recStart.truth??0)>0||Date.now()>=recordReadyDeadline))break;
+        if(Date.now()>=recordReadyDeadline)break;
+        await sleep(100);
+      }
+      job.recording_start=recStart;
       job.recording=job.recording_start;requireRecording(job.recording);
       await this.fetchWorker(job,`/api/virtual-scene/run/${c.id}`,{method:'POST',body:c.library_pbtxt});
       job.status='running';job.started_at=new Date().toISOString();this.event(job,'run_started',{simulation_time:0});this.persist(job);
       let deadline=Date.now()+e.duration_sec*5000+30000,lastPersist=0,pausedSince=0;
+      const persistIntervalMs=job.trial?1500:1000;
       const seen=job.scene_check={samples:0,lead_samples:0,targets:[],commands:0};
       while(!job.stop_requested){
-        state=await this.fetchWorker(job,'/api/state');job.elapsed_sec=state.elapsed_sec;job.last_state=state;
+        state=await this.fetchWorker(job,'/api/state');job.elapsed_sec=state.elapsed_sec;job.last_state=state;job.last_state_at=Date.now();
         if(!state.paused){
           seen.samples++;
           const obstacles=state.obstacle??[];
@@ -363,9 +385,9 @@ export class CaseManager {
             action=schedule[seen.commands];
           }
         }
-        if(Date.now()-lastPersist>500){
+        if(Date.now()-lastPersist>persistIntervalMs){
           job.recording=await this.fetchWorker(job,'/api/recording/status');requireRecording(job.recording);
-          write(path.join(dir,'last-state.json'),state);this.persist(job);lastPersist=Date.now();
+          await Promise.all([writeAsync(path.join(dir,'last-state.json'),state),this.persistAsync(job)]);lastPersist=Date.now();
         }
         if(job.trial){
           job.paused=!!state.paused;
@@ -407,7 +429,7 @@ export class CaseManager {
       try{job.data_checks=await this.checkFiles(job);if(job.data_checks.errors.length&&terminal==='completed')terminal='incomplete';}catch(error){job.data_error=error.message;terminal='incomplete';}
       job.finished_at=new Date().toISOString();job.algorithm_result='not_evaluated';
       this.event(job,'run_finished',{status:terminal,error:job.error??'',elapsed_sec:job.elapsed_sec??0});
-      const summary={...job,status:terminal};delete summary.last_state;write(path.join(dir,'summary.json'),summary);job.status=terminal;this.persist(job);if(job.cleaned)this.active=null;
+      const summary={...job,status:terminal};delete summary.last_state;delete summary.last_state_at;if(job.last_state)write(path.join(dir,'last-state.json'),job.last_state);write(path.join(dir,'summary.json'),summary);job.status=terminal;this.persist(job);if(job.cleaned)this.active=null;
     }
   }
   persistQueue(queue){write(path.join(root,'queues',queue.id,'queue.json'),queue);}
@@ -614,7 +636,11 @@ export class CaseManager {
         if(req.method!=='GET'){json(res,{ok:false,message:'独立运行的监控只读；请在用例面板停止任务'},409);return true;}
         if(!['/api/state','/api/map','/api/virtual-scene/status','/api/virtual-scene/batch'].includes(target)){json(res,{ok:false,message:'独立监控不提供该接口'},404);return true;}
         if(target==='/api/state'){
-          let state;if(['running','preparing'].includes(job.status)&&job.origin)state=await this.fetchWorker(job,target);else if(fs.existsSync(path.join(dir,'last-state.json')))state=JSON.parse(fs.readFileSync(path.join(dir,'last-state.json')));else if(fs.existsSync(path.join(dir,'initial-state.json')))state=JSON.parse(fs.readFileSync(path.join(dir,'initial-state.json')));
+          let state;
+          if(['running','preparing'].includes(job.status)&&job.last_state&&Date.now()-(job.last_state_at??0)<500)state=job.last_state;
+          else if(['running','preparing'].includes(job.status)&&job.origin)state=await this.fetchWorker(job,target);
+          else if(fs.existsSync(path.join(dir,'last-state.json')))state=JSON.parse(fs.readFileSync(path.join(dir,'last-state.json')));
+          else if(fs.existsSync(path.join(dir,'initial-state.json')))state=JSON.parse(fs.readFileSync(path.join(dir,'initial-state.json')));
           if(!state)throw new Error('独立运行尚无状态');json(res,{...state,read_only_run:true,run_completed:!['running','preparing'].includes(job.status),run_context_id:job.id});return true;
         }
         if(target==='/api/map'){if(!fs.existsSync(path.join(dir,'map.json')))throw new Error('地图尚未生成');json(res,JSON.parse(fs.readFileSync(path.join(dir,'map.json'))));return true;}

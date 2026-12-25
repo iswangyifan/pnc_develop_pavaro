@@ -167,6 +167,7 @@ try {
       SIM_CONSOLE_PORT: String(servePort),
       SIM_CONSOLE_UPSTREAM: `http://127.0.0.1:${upstreamPort}`,
       SIM_CASE_RESULTS: httpRoot,
+      SIM_DISABLE_PREWARM: '1',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });

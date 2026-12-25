@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {Readable} from 'node:stream';
 import {CaseManager,validateCase} from './case-manager.mjs';
+import {freezeSoftware,freezeSoftwareAsync,prewarmSoftwareCache} from './frozen-software.mjs';
 
 // Exercise the HTTP contract without acquiring a controller lock or spawning a worker.
 const id='11223344-1234-5678-1234-000000000000';
@@ -41,4 +45,48 @@ const formal=await post('case-runs');
 assert.equal(formal.body.run.environment.record_ebag,true);
 assert.equal((await post(prefix+'pause')).status,409);
 assert.equal(commands.length,2);
-console.log('PASS trial isolation, pause/resume, concurrency and formal recording settings');
+
+// 1. Verify /proxy/api/state reuses fresh in-memory job.last_state without hammering worker HTTP
+let stateFetchCount=0;
+const proxyManager=Object.assign(Object.create(CaseManager.prototype),{
+  jobs:new Map([[id,{id,trial:true,status:'running',origin:'isolated',last_state:{elapsed_sec:3.2,ego:{x:100,v:15}},last_state_at:Date.now()}]]),
+  async fetchWorker(job,url){stateFetchCount++;return {elapsed_sec:3.5,ego:{x:105,v:15}};},
+});
+async function getProxy(pathname){
+  const req=Readable.from([]);req.method='GET';
+  const res={writeHead(n){this.status=n;},end(s){this.body=JSON.parse(s);}};
+  await proxyManager.handle(req,res,{pathname});return res;
+}
+const freshState=await getProxy('/api/case-runs/'+id+'/proxy/api/state');
+assert.equal(freshState.status,200);
+assert.equal(freshState.body.elapsed_sec,3.2);
+assert.equal(freshState.body.read_only_run,true);
+assert.equal(stateFetchCount,0,'新鲜内存态不应重复穿透容器 HTTP');
+proxyManager.jobs.get(id).last_state_at=Date.now()-1000;
+const staleState=await getProxy('/api/case-runs/'+id+'/proxy/api/state');
+assert.equal(staleState.status,200);
+assert.equal(staleState.body.elapsed_sec,3.5);
+assert.equal(stateFetchCount,1,'过期内存态应回退拉取容器 HTTP');
+
+// 2. Verify prewarmSoftwareCache + freezeSoftwareAsync parity with sync freezeSoftware
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'pnc-freeze-async-'));
+try{
+  const fakeBase=path.join(tmp,'base'),fakeBuild=path.join(tmp,'build'),fakeRoot=path.join(tmp,'root');
+  fs.mkdirSync(path.join(fakeBase,'bin'),{recursive:true});
+  fs.mkdirSync(path.join(fakeBase,'lib'),{recursive:true});
+  fs.mkdirSync(fakeBuild,{recursive:true});
+  fs.writeFileSync(path.join(fakeBase,'bin','pavaro'),'pavaro-bin');
+  fs.writeFileSync(path.join(fakeBase,'lib','libplanning_component.so'),'plan-so');
+  fs.writeFileSync(path.join(fakeBuild,'libscenario_simulator_component.so.0.1'),'sim-so');
+  fs.writeFileSync(path.join(fakeBuild,'scene_case_setup'),'setup-bin');
+  const pre=await prewarmSoftwareCache(fakeRoot,fakeBase,fakeBuild);
+  assert.equal(pre.skipped,false);
+  assert.ok(fs.existsSync(path.join(fakeRoot,'_software','index.json')));
+  const rtAsync=path.join(tmp,'rt-async'),rtSync=path.join(tmp,'rt-sync');
+  const mAsync=await freezeSoftwareAsync(fakeRoot,fakeBase,rtAsync,fakeBuild);
+  const mSync=freezeSoftware(fakeRoot,fakeBase,rtSync,fakeBuild);
+  assert.deepEqual(mAsync,mSync,'异步软件快照清单必须与同步版逐字段一致');
+  assert.equal(fs.statSync(path.join(rtAsync,'bin','pavaro')).ino,fs.statSync(path.join(rtSync,'bin','pavaro')).ino,'硬链接应命中同一只读缓存 inode');
+}finally{fs.rmSync(tmp,{recursive:true,force:true});}
+
+console.log('PASS trial isolation, pause/resume, concurrency, memory proxy cache, async prewarm and formal recording settings');

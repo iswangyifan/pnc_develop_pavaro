@@ -3,7 +3,8 @@
 // PNC 场景仿真控制台：/api/map 取一次静态路网，/api/state 轮询动态状态，
 // /api/cmd 下发交互命令。坐标系为仿真的 local 坐标（x 前、y 左）。
 
-const STATE_HZ = 20;
+// 独立运行只读监控（?run=）与 Planning 10 Hz 同频，减少代理与重绘抖动；原生直连保持 20 Hz。
+const STATE_HZ = new URLSearchParams(location.search).get('run') ? 10 : 20;
 const DRAG_THRESHOLD_PX = 4;
 // 初始视野的纵向可视距离，跟车/切入这些工况看这么远够用
 const trialGap=Number(new URLSearchParams(location.search).get('gap'));
