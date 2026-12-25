@@ -20,9 +20,18 @@ export function TrialPanel({setup,onOpen,blocked=false}:{setup:SceneSetup;onOpen
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [offline,setOffline]=useState(false);
+  const [waitSec,setWaitSec]=useState(0);
   const [snapshot,setSnapshot]=useState<ReturnType<SceneSetup['buildCase']>>();
   const active=!!run&&['preparing','running','finalizing'].includes(run.status);
+  const starting=busy||run?.status==='preparing';
   const id=run?.id;
+  useEffect(()=>{
+    if(!starting){setWaitSec(0);return;}
+    const startedAt=Date.now();
+    setWaitSec(0);
+    const timer=setInterval(()=>setWaitSec((Date.now()-startedAt)/1000),200);
+    return()=>clearInterval(timer);
+  },[starting]);
   useEffect(()=>{
     if(!active||!id)return;
     const controller=new AbortController();
@@ -38,11 +47,11 @@ export function TrialPanel({setup,onOpen,blocked=false}:{setup:SceneSetup;onOpen
     return()=>{controller.abort();clearTimeout(timer);};
   },[active,id]);
 
-  async function start(){
-    if(busy||active||!snapshot||blocked)return;
-    setError('');setBusy(true);setOffline(false);
+  async function start(target=snapshot){
+    if(busy||active||!target||blocked)return;
+    setError('');setBusy(true);setOffline(false);setRun(null);
     try{
-      const data=await api('/api/case-trials',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(snapshot)});
+      const data=await api('/api/case-trials',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(target)});
       if(!data.run?.trial)throw Error('未获得独立试运行编号，请检查运行记录');
       setRun(data.run);
     }catch(e){setError(message(e));}finally{setBusy(false);}
@@ -56,22 +65,25 @@ export function TrialPanel({setup,onOpen,blocked=false}:{setup:SceneSetup;onOpen
   const e=snapshot?.environment;
   const hasView=run&&(run.status==='running'||run.files.includes('truth.jsonl'));
   return <>
-    <button className="trial-open" type="button" disabled={blocked} title={blocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>{
-      if(blocked)return;
+    <button className="trial-open" type="button" disabled={blocked||busy} title={blocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>{
+      if(blocked||busy)return;
       onOpen();
       const current=setup.buildCase();
-      setSnapshot({...current,environment:{...current.environment,record_ebag:false}});
-      setRun(null);setError('');setOffline(false);dialog.current?.showModal();
+      const nextSnapshot={...current,environment:{...current.environment,record_ebag:false}};
+      setSnapshot(nextSnapshot);
+      setRun(null);setError('');setOffline(false);
+      dialog.current?.showModal();
+      void start(nextSnapshot);
     }}>▷ PNC 闭环试运行</button>
-    <dialog className="trial-dialog" ref={dialog} aria-label="PNC 闭环试运行" onCancel={ev=>{if(active||busy)ev.preventDefault();}} onClose={()=>{setSnapshot(undefined);setRun(null)}}>
+    <dialog className="trial-dialog" ref={dialog} aria-label="PNC 闭环试运行" onCancel={ev=>{if(active||busy)ev.preventDefault();}} onClose={()=>{setSnapshot(undefined);setRun(null);setError('');setOffline(false);setWaitSec(0);}}>
       {snapshot&&e&&<div className="trial-body">
         <header><div><strong>PNC 闭环试运行</strong><span title={snapshot.name}>#{snapshot.id} · {snapshot.name}</span></div>
           <div>
-            {run&&<b role="status">{offline?'状态断开 · 重连中':run.stop_requested&&active?'正在停止':run.paused&&run.status==='running'?'已暂停':statusNames[run.status]} · {run.elapsed_sec.toFixed(1)} / {e.duration_sec} s</b>}
+            {(run||busy)&&<b role="status">{offline?'状态断开 · 重连中':run?.stop_requested&&active?'正在停止':run?.paused&&run?.status==='running'?'已暂停':run?statusNames[run.status]:'正在提交试运行'}{run?` · ${run.elapsed_sec.toFixed(1)} / ${e.duration_sec} s`:''}</b>}
             {run?.status==='running'&&!run.stop_requested&&<button disabled={busy||offline} onClick={()=>control(run.paused?'resume':'pause')}>{run.paused?'继续仿真':'暂停仿真'}</button>}
             {active&&<button disabled={busy||run.stop_requested||run?.status==='finalizing'} onClick={()=>control('stop')}>停止试运行</button>}
-            {!active&&<button disabled={busy} onClick={()=>dialog.current?.close()}>返回编排</button>}
-            {!active&&<button className="trial-start" disabled={busy||blocked||!!run?.cleanup_error} title={blocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={start}>{busy?'提交中…':run?'重新试运行':'开始试运行'}</button>}
+            {!active&&!busy&&<button onClick={()=>dialog.current?.close()}>返回编排</button>}
+            {!active&&!busy&&<button className="trial-start" disabled={blocked||!!run?.cleanup_error} title={blocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>void start()}>{run||error?'重新试运行':'开始试运行'}</button>}
           </div>
         </header>
         <div className="trial-facts">
@@ -82,12 +94,16 @@ export function TrialPanel({setup,onOpen,blocked=false}:{setup:SceneSetup;onOpen
           <span>保留回看 · 不录 ebag</span>
         </div>
         {blocked&&<p role="alert" className="case-blocked">{TEMPLATE_BLOCKED_MESSAGE}</p>}
-        {!run&&!!setup.warnings.length&&<div className="scene-notes" role="status">搭建提醒 · {setup.warnings.join('，')}</div>}
+        {!run&&!busy&&!!setup.warnings.length&&<div className="scene-notes" role="status">搭建提醒 · {setup.warnings.join('，')}</div>}
         {(error||run?.error||run?.cleanup_error||run?.data_error)&&<p role="alert">{error||run?.cleanup_error||run?.error||run?.data_error}</p>}
         {run?.scene_check&&!active&&<Observation check={run.scene_check} environment={e}/>}
         {hasView?<iframe title="独立 PNC 运行画面" key={id} src={'/?run='+id+'&trial=1&gap='+(e.lead_enabled?e.lead_gap_m:0)}/>:
-          <div className="trial-empty"><strong>{run?statusNames[run.status]:'用当前编辑稿验证场景'}</strong>
-            <p>{run?'仅显示本次任务的真实数据。':'启动独立 PNC 实例，检查跟车、切入和实际触发时刻。返回编排可修改场景，正式留证请用「配置并运行」。'}</p>
+          <div className="trial-empty">
+            {starting&&<div className="trial-spinner" aria-hidden="true"/>}
+            <strong>{starting?'正在启动独立 PNC 闭环实例…':run?statusNames[run.status]:'试运行未启动'}</strong>
+            <p>{starting
+              ? `正在加载独立仿真容器与真实算法模块并校验初态（已等待 ${waitSec.toFixed(1)} s，通常 4–6 s）。就绪后将自动切入实时俯视画面。`
+              : '返回编排可修改场景，或点击右上角「重新试运行」再次启动；正式留证请用「配置并运行」。'}</p>
           </div>}
         <footer>{active?'拖动回看不会暂停仿真。单次暂停满 60 秒自动停止。':'执行状态仅反映任务进度，算法表现由测试人员判断。'} {id&&<span>试运行 ID · {id}</span>}</footer>
       </div>}
