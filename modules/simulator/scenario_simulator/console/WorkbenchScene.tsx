@@ -13,6 +13,7 @@ import { TemplatePanel, type TemplateWorkflowProps } from './TemplatePanel';
 import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
 import {sampleGroundFuture,extractTrajectoryMilestones,sampleSyncSnapshot,buildSpatioTemporalSeries} from './future-trajectory.mjs';
 import {SpatioTemporalPanel} from './SpatioTemporalPanel';
+import {buildProceduralPreviewMap,isCurvedProceduralRoad,isOsmRoad,resolveOsmRoadConfig} from './road-models.mjs';
 
 const palette=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
 const visibleRangeM=100;
@@ -90,23 +91,35 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
   const [focusedAction,setFocusedAction]=useState<{id:number;index:number}|null>(null);
   const [egoGeometry,setEgoGeometry]=useState<{length:number;width:number;center:number}|null>(null);
   function selectVehicle(id:number){setLarge(false);setFocusedAction(null);props.onFocusAction?.(null,null);onSelect(id);}
-  const useRealMap=caseEnvironment?caseEnvironment.road==='ramp':road?.kind==='sim';
-  const [mapLines,setMapLines]=useState<MapLine[]|null>(null);
-  const [mapLaneWidth,setMapLaneWidth]=useState<number|null>(null);
+  const isOsm=caseEnvironment?isOsmRoad(caseEnvironment.road):false;
+  const isCurvedProcedural=caseEnvironment?isCurvedProceduralRoad(caseEnvironment.road):false;
+  const useRealMap=caseEnvironment?(isOsm||isCurvedProcedural):road?.kind==='sim';
+  const osmCfg=useMemo(()=>caseEnvironment&&isOsm?resolveOsmRoadConfig(caseEnvironment):null,[caseEnvironment,isOsm]);
+  const proceduralMap=useMemo(()=>caseEnvironment&&isCurvedProcedural?buildProceduralPreviewMap(caseEnvironment):null,[caseEnvironment,isCurvedProcedural]);
+  const [fetchedMapLines,setFetchedMapLines]=useState<MapLine[]|null>(null);
+  const [fetchedMapLaneWidth,setFetchedMapLaneWidth]=useState<number|null>(null);
   useEffect(()=>{
-    if(!useRealMap){setMapLines(null);setMapLaneWidth(null);return;}
-    setMapLines(null);
+    if(!useRealMap||isCurvedProcedural){setFetchedMapLines(null);setFetchedMapLaneWidth(null);return;}
+    setFetchedMapLines(null);
     const controller=new AbortController();
-    void fetch('/api/map',{signal:controller.signal}).then(async r=>{
+    const url=osmCfg
+      ? `/api/road-map?osm=${encodeURIComponent(osmCfg.file)}&x=${osmCfg.init_x}&y=${osmCfg.init_y}&heading=${osmCfg.init_heading}&range=550`
+      : '/api/map';
+    void fetch(url,{signal:controller.signal,cache:'no-store'}).then(async r=>{
       if(!r.ok)return;
       const m=await r.json();
-      if(caseEnvironment?.road==='ramp'&&!m.line?.some((l:MapLine)=>l.id===2100))return;
-      setMapLines((m.line??[]).map((l:{id:number;kind:string;point:{x:number;y:number}[]})=>({id:l.id,kind:l.kind,pts:l.point??[]})));
-      setMapLaneWidth(Number.isFinite(m.lane_width)&&m.lane_width>0?m.lane_width:null);
+      setFetchedMapLines((m.line??[]).map((l:{id:number;kind:string;point:{x:number;y:number}[]})=>({id:l.id,kind:l.kind,pts:l.point??[]})));
+      setFetchedMapLaneWidth(Number.isFinite(m.lane_width)&&m.lane_width>0?m.lane_width:null);
     }).catch(()=>{});
     return()=>controller.abort();
-  },[useRealMap,caseEnvironment?.road]);
-  const mapAnchor=mapLines&&mapLines.some(l=>l.id===2100)?{x:50,y:0}:{x:0,y:0};
+  },[useRealMap,isCurvedProcedural,osmCfg?.file,osmCfg?.init_x,osmCfg?.init_y,osmCfg?.init_heading]);
+  const mapLines=useMemo<MapLine[]|null>(()=>{
+    if(proceduralMap)return proceduralMap.line.map((l:{id:number;kind:string;point:Point[]})=>({id:l.id,kind:l.kind,pts:l.point}));
+    return fetchedMapLines;
+  },[proceduralMap,fetchedMapLines]);
+  const mapLaneWidth=proceduralMap?proceduralMap.lane_width:fetchedMapLaneWidth;
+  // 本地 /api/road-map 与程序化弯道已统一对齐到自车初始系（起点即 (0,0)、车头朝 +X）
+  const mapAnchor={x:0,y:0};
   const mapDecorations=useMemo(()=>{
     const markings:MapMarking[]=[],arrows:{id:number;point:Point;angle:number}[]=[];
     const centers=(mapLines??[]).filter(line=>line.kind==='center'&&line.pts.length>1);

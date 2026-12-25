@@ -51,9 +51,20 @@ int main(int argc,char**argv) {
     // 路面按用例生成；交通实体全部来自当前场景库/显式领航，排除模板残留。
     config.clear_obstacle();config.mutable_traffic_flow()->set_enable(false);
     config.mutable_lane_source()->clear_segment();
-    if(values.at("road").string_value()=="straight"){
+    const std::string road=values.at("road").string_value();
+    if(road=="straight"){
       auto* segment=config.mutable_lane_source()->add_segment();segment->set_length(values.at("road_length_m").number_value());segment->set_curvature(0);
-    } else if(values.at("road").string_value()!="oval"&&values.at("road").string_value()!="ramp")throw std::runtime_error("unsupported road");
+    } else if(road=="curve"||road=="s_curve"){
+      if(patch.lane_source().segment_size()==0)throw std::runtime_error("curve road requires at least one segment");
+      for(const auto& seg:patch.lane_source().segment()){
+        if(!std::isfinite(seg.length())||seg.length()<=0||!std::isfinite(seg.curvature()))throw std::runtime_error("invalid road segment");
+        *config.mutable_lane_source()->add_segment()=seg;
+      }
+    } else if(road=="osm"||road=="ramp"){
+      if(config.lane_source().osm_file().empty())throw std::runtime_error("osm road requires osm_file");
+    } else if(road!="oval"){
+      throw std::runtime_error("unsupported road");
+    }
     const double mass=values.at("mass_ton").number_value();
     if(!Finite(config)||!std::isfinite(mass)||mass<=0)throw std::runtime_error("non-finite configuration");
     truck.set_default_mass(mass);config.mutable_platoon()->set_vehicle_weight_ton(mass);

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { SceneSetup } from './SceneSetup';
+import { isOsmRoad } from './road-models.mjs';
 
 export function formatKph(mps: number): number {
   if (!Number.isFinite(mps)) return 0;
@@ -11,7 +12,7 @@ export function EgoInspector({ setup }: { setup: SceneSetup }) {
   const [initOpen, setInitOpen] = useState(true);
   const [vehicleOpen, setVehicleOpen] = useState(true);
   const kph = formatKph(e.ego_speed_mps);
-  const isRamp = e.road === 'ramp';
+  const isRamp = isOsmRoad(e.road);
   const laneCount = Math.max(1, Math.min(6, Math.round(e.lane_count || 3)));
   const setSpeedKph = (raw: number) => {
     if (!Number.isFinite(raw)) return;
@@ -37,7 +38,7 @@ export function EgoInspector({ setup }: { setup: SceneSetup }) {
       >
         <summary>
           <span>初态与车道</span>
-          <small>{isRamp ? `${kph} km/h · 匝道起点` : `${kph} km/h · 车道 ${e.ego_lane}`}</small>
+          <small>{isRamp ? `${kph} km/h · OSM 起点` : `${kph} km/h · 车道 ${e.ego_lane}`}</small>
         </summary>
         <div className="sb-accordion-body">
           <div className="ego-field">

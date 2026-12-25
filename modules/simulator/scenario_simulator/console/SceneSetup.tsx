@@ -3,6 +3,7 @@ import type {Environment,Package,LeadAction} from './CaseExecution';
 import type {VirtualSceneConfig} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import {objectActions} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import {findInvalidLeadActionDependencies,normalizeLeadAction,validateLeadActions} from './lead-actions.mjs';
+import {OSM_MAP_CATALOG,isOsmRoad,resolveOsmRoadConfig} from './road-models.mjs';
 
 export type SceneSetup = {warnings:string[];buildCase:()=>Package;environment:Environment;change:(patch:Partial<Environment>)=>void;scene?:VirtualSceneConfig};
 
@@ -17,20 +18,39 @@ const roads = [
 export function RoadPicker({setup,reference,onReference}:{setup:SceneSetup;reference?:boolean;onReference?:(v:boolean)=>void}){
   const {environment:e,change}=setup;
   const preset=roads.find(r=>r.lanes===e.lane_count&&r.width===e.lane_width_m);
-  const value=reference?'reference':e.road==='straight'?preset?.name??'straight':e.road;
+  const osmCfg=isOsmRoad(e.road)?resolveOsmRoadConfig(e):null;
+  const value=reference?'reference':e.road==='straight'?(preset?.name??'straight'):osmCfg?`osm:${osmCfg.file}`:e.road;
   return <select aria-label="道路预设" value={value} onChange={event=>{
     const next=event.target.value;
     onReference?.(next==='reference');
     if(next==='reference')return;
+    if(next.startsWith('osm:')){
+      const file=next.slice(4);
+      const info=OSM_MAP_CATALOG.find(item=>item.file===file)??OSM_MAP_CATALOG[0];
+      const sp=info.spawns[0];
+      change({road:file==='synthetic_ramp.osm'?'ramp':'osm',osm_map:info.file,ego_init_x:sp.x,ego_init_y:sp.y,ego_init_heading:sp.heading,max_speed_limit_kph:undefined});
+      return;
+    }
+    if(next==='curve'||next==='s_curve'){
+      change({road:next,curve_entry_m:e.curve_entry_m??120,curve_radius_m:e.curve_radius_m??100,curve_angle_deg:next==='s_curve'?60:90,curve_direction:e.curve_direction??'left',curve_mid_m:e.curve_mid_m??80,curve_exit_m:e.curve_exit_m??400});
+      return;
+    }
     const r=roads.find(item=>item.name===next);
     change(r?{road:'straight',lane_count:r.lanes,lane_width_m:r.width,ego_lane:r.lane}:{road:next});
   }}>
     {onReference&&<option value="reference">仅预览 · 左侧道路参照</option>}
-    <optgroup label="运行道路 · 同向直道">
-      {!preset&&<option value="straight">自定义 · {e.lane_count} 车道 / {e.lane_width_m} m</option>}
+    <optgroup label="程序化道路 · 同向直道">
+      {!preset&&e.road==='straight'&&<option value="straight">自定义 · {e.lane_count} 车道 / {e.lane_width_m} m</option>}
       {roads.map(r=><option key={r.name}>{r.name}</option>)}
     </optgroup>
-    <option value="oval">标准环道</option><option value="ramp">匝道汇入 · OSM</option>
+    <optgroup label="程序化道路 · 弯道与环道">
+      <option value="curve">单弯道 · R{Math.round(e.curve_radius_m??100)}</option>
+      <option value="s_curve">连续 S 弯 · R{Math.round(e.curve_radius_m??100)}</option>
+      <option value="oval">标准环道 · R500</option>
+    </optgroup>
+    <optgroup label="OSM 拓扑地图">
+      {OSM_MAP_CATALOG.map(m=><option key={m.file} value={`osm:${m.file}`}>{m.label}</option>)}
+    </optgroup>
   </select>;
 }
 

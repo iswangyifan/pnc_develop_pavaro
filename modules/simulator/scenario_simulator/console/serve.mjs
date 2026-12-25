@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { CaseManager } from './case-manager.mjs';
 import { createIsolatedLibrary } from './isolated-library.mjs';
+import { listAvailableOsmMaps, queryOsmPreviewMap } from './road-map.mjs';
 import { normalizeCatalogPayload } from './scene-catalog.mjs';
 const root = fileURLToPath(new URL('../web/', import.meta.url));
 const repo = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../..');
@@ -41,6 +42,27 @@ const sendJson = (res, data, status = 200) => {
 const server=http.createServer(async (req,res) => {
   const url = new URL(req.url, 'http://localhost');
   const pathname = url.pathname;
+  if (pathname === '/api/road-maps' && req.method === 'GET') {
+    sendJson(res, { ok: true, maps: listAvailableOsmMaps(repo) });
+    return;
+  }
+  if (pathname === '/api/road-map' && req.method === 'GET') {
+    try {
+      const file = url.searchParams.get('osm') ?? 'synthetic_ramp.osm';
+      const x = Number(url.searchParams.get('x') ?? 0);
+      const y = Number(url.searchParams.get('y') ?? 0);
+      const heading = Number(url.searchParams.get('heading') ?? 0);
+      const range = Number(url.searchParams.get('range') ?? 550);
+      if (![x, y, heading, range].every(Number.isFinite)) {
+        sendJson(res, { ok: false, message: '地图查询坐标参数无效' }, 400);
+        return;
+      }
+      sendJson(res, queryOsmPreviewMap(repo, { file, x, y, heading, range }));
+    } catch (error) {
+      sendJson(res, { ok: false, message: error instanceof Error ? error.message : 'OSM 地图读取失败' }, 400);
+    }
+    return;
+  }
   if (pathname === '/api/scene-catalog') {
     try {
       if (req.method === 'GET') {

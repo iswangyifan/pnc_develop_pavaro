@@ -4,7 +4,7 @@ import type { VirtualSceneConfig, VirtualSceneLibraryConfig } from '../../../saf
 import { objectActions, virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { LeaderSetup, type SceneSetup } from './SceneSetup';
 import { EgoInspector, formatKph } from './EgoInspector';
-import { RoadInspector, effectiveRoadSpeedLimitKph } from './RoadInspector';
+import { RoadInspector, roadSummaryText } from './RoadInspector';
 import './case-execution.css';
 import './run-center.css';
 import { QueuePanel, QueueHistory, useQueues } from './CaseQueue';
@@ -20,7 +20,7 @@ function openRun(event:MouseEvent<HTMLAnchorElement>,url:string){
 }
 
 export type LeadAction={at?:number;speed_kph?:number;type?:'speed'|'emergency_brake'|'lane_change';accel_mps2?:number;trigger?:'time'|'ego_gap'|'after_object_event';direction?:'left'|'right';gap_op?:'lte'|'gte';gap_m?:number;min_at?:number;object_id?:number;event_name?:'spawn'|'fire'|'segment_start'|'segment_done'|'line_done';action_index?:number;delay_sec?:number};
-export type Environment={road:string;road_length_m:number;lane_count:number;lane_width_m:number;max_speed_limit_kph?:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_actions?:LeadAction[];lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean;record_ebag?:boolean};
+export type Environment={road:string;road_length_m:number;lane_count:number;lane_width_m:number;max_speed_limit_kph?:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_actions?:LeadAction[];lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean;record_ebag?:boolean;osm_map?:string;ego_init_x?:number;ego_init_y?:number;ego_init_heading?:number;curve_entry_m?:number;curve_radius_m?:number;curve_angle_deg?:number;curve_direction?:'left'|'right';curve_mid_m?:number;curve_exit_m?:number};
 export type EnvironmentUpdate={token:number;id:number;patch:Partial<Environment>;sourceEnvironment?:Environment};
 import {sceneWarnings} from './ObjectPanel';
 import {runEvidence,type SceneCheck,type TopicObservationReport} from './Observation';
@@ -309,9 +309,8 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,onJumpToSc
     {draft&&!savedLoaded&&<p>{error||"正在读取已保存的用例环境…"}</p>}
     {draft&&setup&&(()=>{
       const env=draft.environment;
-      const limitKph=effectiveRoadSpeedLimitKph(env.road,env.max_speed_limit_kph);
-      const roadDesc=env.road==='ramp'?`匝道 OSM · 限速 ${limitKph}`:env.road==='oval'?`标准环道 ${env.lane_count}道 · 限速 ${limitKph}`:`直道 ${env.lane_count}道 ${env.lane_width_m}m · ${Math.round(env.road_length_m)}m · 限速 ${limitKph}`;
-      const egoDesc=`${formatKph(env.ego_speed_mps)} km/h · ${env.road==='ramp'?'匝道起点':`车道 ${env.ego_lane}`} · ${env.with_trailer?'带挂':'无挂'} ${Number(env.mass_ton.toFixed(1))}t · ${env.control_mode}`;
+      const roadDesc=roadSummaryText(env);
+      const egoDesc=`${formatKph(env.ego_speed_mps)} km/h · ${(env.road==='ramp'||env.road==='osm')?'OSM 起点':`车道 ${env.ego_lane}`} · ${env.with_trailer?'带挂':'无挂'} ${Number(env.mass_ton.toFixed(1))}t · ${env.control_mode}`;
       const leadDesc=env.lead_enabled?`纵距 ${env.lead_gap_m}m · ${formatKph(env.lead_speed_mps)} km/h · ${env.lead_actions?.length??0} 动作`:'单车无领航';
       const objs=selection?.scene?.objects??[];
       const segTotal=objs.reduce((sum,o)=>sum+objectActions(o).length,0);

@@ -3,6 +3,7 @@ import type {SceneSetup} from './SceneSetup';
 import './trial.css';
 
 import {Observation,type SceneCheck} from './Observation';
+import {roadSummaryText} from './RoadInspector';
 import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
 type Trial={scene_check?:SceneCheck;id:string;status:string;elapsed_sec:number;paused?:boolean;stop_requested:boolean;error?:string;cleanup_error?:string;data_error?:string;trial:boolean;files:string[]};
 const statusNames:Record<string,string>={preparing:'正在启动独立 PNC',running:'运行中',finalizing:'正在收尾',completed:'试运行结束',stopped:'已停止',failed:'启动或执行失败',incomplete:'记录不完整',interrupted:'已中断'};
@@ -87,7 +88,7 @@ export function TrialPanel({setup,onOpen,blocked=false}:{setup:SceneSetup;onOpen
           </div>
         </header>
         <div className="trial-facts">
-          <span>{e.road==='ramp'?'匝道汇入':(e.road==='oval'?'标准环道':'同向直道')+' · '+e.lane_count+' 车道'}</span>
+          <span>{roadSummaryText(e)}</span>
           <span>自车初速 {(e.ego_speed_mps*3.6).toFixed(1)} km/h · {e.with_trailer?'带挂':'无挂'}</span>
           <span>{e.lead_enabled?'领航车 '+e.lead_gap_m+' m · '+(e.lead_speed_mps*3.6).toFixed(1)+' km/h':'无领航车'}</span>
           <span>{e.duration_sec} s · {({p:'理想轨迹跟随',k:'运动学',t:'轮扭矩动力学'} as Record<string,string>)[e.control_mode]}</span>
