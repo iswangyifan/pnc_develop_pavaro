@@ -120,6 +120,7 @@ void ScenarioSimulator::AdvanceLibraryBatchLocked(double wall_time) {
     // 暂停积分但继续发布定位/底盘，给 Planning 一秒重新接收复位后的输入。
     if (wall_time - library_batch_.prepare_wall_time < 1.0) return;
     auto engine = std::make_unique<TriggerSceneEngine>();
+    engine->set_ego_geometry(tractor_length_, tractor_rear_to_back_);
     std::string error;
     if (!engine->Init(library_batch_.library, current.id,
                       safety_guardian::VirtualSceneTrigger::ON_TIME, 0.0, &error)) {
@@ -341,6 +342,7 @@ bool ScenarioSimulator::OnVirtualSceneRequest(const HttpRequest& request,
     }
   }
   auto engine = std::make_unique<TriggerSceneEngine>();
+  engine->set_ego_geometry(tractor_length_, tractor_rear_to_back_);
   std::string error;
   if (!engine->Init(library, id, safety_guardian::VirtualSceneTrigger::ON_TIME, 0.0, &error)) {
     result(false, error, 400);

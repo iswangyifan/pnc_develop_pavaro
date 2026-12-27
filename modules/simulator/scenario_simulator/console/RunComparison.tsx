@@ -5,7 +5,8 @@ import './runComparison.css';
 type Report={counts:Record<string,number>;targets:Record<number,Record<string,number>>};
 const fixed=(v:number,n:number)=>Number(v.toFixed(n)).toFixed(n);
 const channels=['prediction','obstacles','safety_related_obstacles'];
-const eventNames:Record<string,string>={spawn:'生成',fire:'触发',segment_done:'完成',line_done:'动作线结束',rearm:'重新等待',enter:'进入'};
+const eventNames:Record<string,string>={spawn:'生成',fire:'触发',segment_done:'完成',segment_interrupted:'提前打断',line_done:'动作线结束',rearm:'重新等待',enter:'进入'};
+const isSegmentEnd=(kind:string)=>kind==='segment_done'||kind==='segment_interrupted';
 function Chart({samples,metric,index,seek}:{samples:Sample[];metric:'x'|'y';index:number;seek:(i:number)=>void}){
   const {paths,labels,x}=useMemo(()=>{
     let lo=0,hi=0;
@@ -45,7 +46,7 @@ function CompareBody({data,bag}:{data:Comparison;bag?:Report}){
   if(!target)return <p>本次没有可对比的目标。</p>;
   const s=rows[index],events=target.lead?[]:data.events.filter(ev=>ev.object_id===target.id-1000000);
   const names=data.names.get(target.id-1000000)??[];
-  const missing=names.filter((_,i)=>!events.some(ev=>ev.kind==='segment_done'&&ev.segment_index===i));
+  const missing=names.filter((_,i)=>!events.some(ev=>isSegmentEnd(ev.kind)&&ev.segment_index===i));
   const count=bag?.targets[target.id];
   const meters=(v?:number)=>v==null?'未出现':fixed(v,2)+' m';
   return <>
@@ -64,7 +65,7 @@ function CompareBody({data,bag}:{data:Comparison;bag?:Report}){
     {!target.lead&&<div className="rc-events"><strong>引擎事件</strong>
       {!events.length&&' 未记录到该目标的引擎事件'}
       {events.map((ev,i)=><button key={i} onClick={()=>seek(rows.reduce((best,r,j)=>Math.abs(r.t-ev.elapsed_sec)<Math.abs(rows[best].t-ev.elapsed_sec)?j:best,0))}>
-        {ev.elapsed_sec.toFixed(2)} s · {ev.kind==='segment_done'?(names[ev.segment_index]||'动作 '+(ev.segment_index+1))+' ':''}{eventNames[ev.kind]??ev.kind}
+        {ev.elapsed_sec.toFixed(2)} s · {isSegmentEnd(ev.kind)?(names[ev.segment_index]||'动作 '+(ev.segment_index+1))+' ':''}{eventNames[ev.kind]??ev.kind}
       </button>)}
     </div>}
     {!target.lead&&missing.length>0&&<p>未记录到完成事件 · {missing.join('、')}。可能仍在执行、未触发或运行已结束。</p>}

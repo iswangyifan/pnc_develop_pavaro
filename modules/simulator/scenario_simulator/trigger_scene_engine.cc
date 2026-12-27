@@ -41,6 +41,15 @@ using safety_guardian::VirtualSceneShape;
 using safety_guardian::VirtualSceneSpeed;
 using safety_guardian::VirtualSceneTrigger;
 
+namespace {
+using Trigger = VirtualSceneCircleTrigger;
+
+bool ExtendedTrigger(const Trigger& tr) {
+  return tr.condition() == Trigger::RELATIVE || tr.relative_size() > 0 ||
+         tr.interrupt_prev();
+}
+}  // namespace
+
 bool TriggerSceneEngine::Init(const VirtualSceneLibrary& library,
                               int32_t active_scenario_id,
                               VirtualSceneTrigger::Type trigger,
@@ -111,6 +120,14 @@ void TriggerSceneEngine::set_on_time_delay_sec(double delay_sec) {
   Reset();
 }
 
+void TriggerSceneEngine::set_ego_geometry(double length, double back_overhang) {
+  if (std::isfinite(length) && std::isfinite(back_overhang) &&
+      length > 0.0 && back_overhang >= 0.0 && back_overhang < length) {
+    ego_length_ = length;
+    ego_back_overhang_ = back_overhang;
+  }
+}
+
 const safety_guardian::VirtualScene* TriggerSceneEngine::FindScene(
     int32_t scenario_id) const {
   for (const auto& scene : library_.scenario()) {
@@ -141,22 +158,58 @@ bool TriggerSceneEngine::ValidateTriggers(std::string* error_message) const {
     }
     return false;
   };
-  for (const auto& object : active_scene_->object()) {
-    if (!object.has_circle_trigger()) {
-      continue;
+  const auto validate = [&](const VirtualSceneObject& object,
+                            const Trigger& trigger, int segment) {
+    const std::string tag = "目标 " + std::to_string(object.id()) +
+        (segment < 0 ? "" : " 第 " + std::to_string(segment + 1) + " 段") +
+        " 的触发器：";
+    if (segment == 0) {
+      return fail(tag + "首段请用目标启动条件，不能提前打断");
     }
-    const auto& trigger = object.circle_trigger();
-    const std::string tag = "目标 " + std::to_string(object.id()) + " 的触发器：";
-    if (!std::isfinite(trigger.radius_m()) || trigger.radius_m() <= 0.0) {
-      return fail(tag + "半径必须为正的有限值");
+    if (object.shape().kind() == VirtualSceneShape::OCC && ExtendedTrigger(trigger)) {
+      return fail(tag + "OCC 目标不支持相对条件或提前打断");
     }
-    if (!std::isfinite(trigger.center_x_m()) ||
-        !std::isfinite(trigger.center_y_m())) {
-      return fail(tag + "圆心坐标必须为有限值");
+    if (segment < 0 && trigger.interrupt_prev()) {
+      return fail(tag + "只有后续动作段可打断上一段");
     }
+    if (segment >= 0 && (trigger.repeat() || trigger.effect() == Trigger::SPAWN)) {
+      return fail(tag + "动作段不支持重复或延迟生成");
+    }
+    if (trigger.condition() == Trigger::RELATIVE && !trigger.relative_size()) {
+      return fail(tag + "至少需要一条相对条件");
+    }
+    if (trigger.relative_size() > 0 && trigger.effect() == Trigger::SPAWN) {
+      return fail(tag + "生成前没有目标状态，不能使用相对条件");
+    }
+    for (const auto& row : trigger.relative()) {
+      if (!row.has_value() || !std::isfinite(row.value()) ||
+          (row.metric() != Trigger::RELATIVE_SPEED && row.value() < 0.0)) {
+        return fail(tag + "相对条件需指定有限阈值，只有相对速度允许负值");
+      }
+      if (row.metric() != Trigger::RELATIVE_SPEED) {
+        const bool lateral = row.metric() == Trigger::LATERAL_DISTANCE;
+        if (lateral != (row.direction() == Trigger::LEFT ||
+                        row.direction() == Trigger::RIGHT)) {
+          return fail(tag + "横距使用左/右，纵距、TTC、THW 使用前/后");
+        }
+      }
+    }
+    // 切换到相对条件后，编辑器仍可保留隐藏的旧圆参数。仅在圆参与
+    // 组合时检查它们；不含相对条件的旧触发器沿用原校验规则。
+    const bool check_circle =
+        trigger.condition() == Trigger::CIRCLE || trigger.relative_size() == 0;
     const int32_t follow = trigger.follow_object_id();
-    if (follow != 0 && follow != -1 && FindObject(follow) == nullptr) {
-      return fail(tag + "跟随目标 " + std::to_string(follow) + " 不存在");
+    if (check_circle) {
+      if (!std::isfinite(trigger.radius_m()) || trigger.radius_m() <= 0.0) {
+        return fail(tag + "半径必须为正的有限值");
+      }
+      if (!std::isfinite(trigger.center_x_m()) ||
+          !std::isfinite(trigger.center_y_m())) {
+        return fail(tag + "圆心坐标必须为有限值");
+      }
+      if (follow != 0 && follow != -1 && FindObject(follow) == nullptr) {
+        return fail(tag + "跟随目标 " + std::to_string(follow) + " 不存在");
+      }
     }
     if (trigger.condition() == VirtualSceneCircleTrigger::TIME) {
       if (trigger.has_at_sec() &&
@@ -174,7 +227,7 @@ bool TriggerSceneEngine::ValidateTriggers(std::string* error_message) const {
       const std::string kind = trigger.after_kind();
       if (kind != "spawn" && kind != "fire" && kind != "line_done" &&
           kind != "rearm" && kind != "segment_done") {
-        return fail(tag + "after_kind 只能是 spawn/fire/line_done/rearm");
+        return fail(tag + "after_kind 只能是 spawn/fire/line_done/rearm/segment_done");
       }
       if (trigger.after_object_id() != 0 &&
           FindObject(trigger.after_object_id()) == nullptr) {
@@ -200,7 +253,7 @@ bool TriggerSceneEngine::ValidateTriggers(std::string* error_message) const {
         }
       }
     }
-    if (trigger.subject() == VirtualSceneCircleTrigger::OBJECT) {
+    if (check_circle && trigger.subject() == VirtualSceneCircleTrigger::OBJECT) {
       const int32_t subject = trigger.subject_object_id();
       if (subject <= 0 || subject == object.id()) {
         return fail(tag + "主体不能是自身，且必须指定其他目标");
@@ -208,6 +261,19 @@ bool TriggerSceneEngine::ValidateTriggers(std::string* error_message) const {
       if (FindObject(subject) == nullptr) {
         return fail(tag + "主体目标 " + std::to_string(subject) + " 不存在");
       }
+    }
+    return true;
+  };
+  for (const auto& object : active_scene_->object()) {
+    if (object.has_circle_trigger() &&
+        !validate(object, object.circle_trigger(), -1)) {
+      return false;
+    }
+    const auto acts = CollectActions(object);
+    for (int i = 0; i < static_cast<int>(acts.size()); ++i) {
+      // 旧段触发器没有统一校验，保留旧库加载行为。
+      const auto& tr = acts[i]->trigger();
+      if (ExtendedTrigger(tr) && !validate(object, tr, i)) return false;
     }
   }
   return true;
@@ -257,6 +323,7 @@ void TriggerSceneEngine::Spawn(const VirtualSceneEgoInput& ego) {
   };
   const double cos_h = std::cos(ego.world_heading);
   const double sin_h = std::sin(ego.world_heading);
+  bool check_initial = false;
   for (const auto& object : active_scene_->object()) {
     if (object.shape().kind() == VirtualSceneShape::OCC) {
       continue;
@@ -282,6 +349,11 @@ void TriggerSceneEngine::Spawn(const VirtualSceneEgoInput& ego) {
                             0.0, 0.0};
     {
       const auto acts = CollectActions(object);
+      agent.has_interrupt = std::any_of(
+          acts.begin(), acts.end(), [](const VirtualSceneMotion* act) {
+            return act->trigger().interrupt_prev();
+          });
+      check_initial |= agent.has_interrupt || object.circle_trigger().relative_size() > 0;
       if (!acts.empty() && UsesSpeedOverride(*acts[0])) {
         agent.seg_start_pose.speed = ResolveActionSpeed(
             *acts[0], agent.spawn_ego_speed_mps, agent.seg_start_pose.speed);
@@ -305,6 +377,8 @@ void TriggerSceneEngine::Spawn(const VirtualSceneEgoInput& ego) {
     }
     agents_.push_back(agent);
   }
+  // 首帧即可能满足相对条件；旧触发器仍在下一 tick 开始求值。
+  if (check_initial) StepAgents(ego, true);
 }
 
 // P2a：运行态位姿 = 当前段从段初态积分（段 cursor）。
@@ -372,12 +446,12 @@ void TriggerSceneEngine::StartSegment(
     double wh, double wvx, double wvy, double at_sec) {
   const auto acts = CollectActions(agent->config);
   const VirtualSceneMotion& act = *acts[agent->seg_index];
-  // 与旧引擎 carry-over 坐标quirk 对齐：反变换锚点看上一段坐标系
-  // （上一段 WORLD → 坐标即世界，锚 0；上一段 VEHICLE → 扣滑行帧原点）。
-  const bool prev_world =
-      agent->seg_index > 0 && IsWorldFrame(*acts[agent->seg_index - 1]);
-  const double frame_age =
-      prev_world ? 0.0 : (at_sec - agent->spawn_time_sec);
+  // 新触发段从当前世界位姿转到下一段坐标系，跨系切换时位置连续。
+  // 旧段仍沿用原引擎按上一段坐标系反变换的约定，保留对拍结果。
+  const bool extended = ExtendedTrigger(act.trigger());
+  const bool world = extended ? IsWorldFrame(act)
+      : agent->seg_index > 0 && IsWorldFrame(*acts[agent->seg_index - 1]);
+  const double frame_age = world ? 0.0 : (at_sec - agent->spawn_time_sec);
   double fx = 0.0, fy = 0.0, fh = 0.0;
   VirtualEgoWorldPose(agent->spawn_ego_x, agent->spawn_ego_y,
                       agent->spawn_ego_heading, agent->spawn_ego_speed_mps,
@@ -386,40 +460,15 @@ void TriggerSceneEngine::StartSegment(
   pnc::TransformLocalToVehicleCoord(fx, fy, fh, &px, &py, &ph);
   // 出生帧表示下 pose.speed 即世界纵向速度（ref 只在积分时扣除），
   // 因此段初态速度直接取世界速度在航向方向的投影，不扣帧速度。
+  const double yaw = extended ? wh : ph;
   SpawnFramePose pose{px, py, ph,
-                      std::max(0.0, wvx * std::cos(ph) + wvy * std::sin(ph)),
+                      std::max(0.0, wvx * std::cos(yaw) + wvy * std::sin(yaw)),
                       0.0, 0.0};
   if (UsesSpeedOverride(act)) {
     pose.speed = ResolveActionSpeed(act, agent->spawn_ego_speed_mps, pose.speed);
   }
   agent->seg_start_pose = pose;
   agent->seg_start_sec = at_sec;
-}
-
-bool TriggerSceneEngine::SegmentConditionReady(
-    const LiveAgent& agent, const VirtualSceneEgoInput& ego,
-    double* event_time) const {
-  *event_time = 0.0;
-  const auto acts = CollectActions(agent.config);
-  const auto& tr = acts[agent.seg_index]->trigger();
-  if (tr.condition() == VirtualSceneCircleTrigger::TIME) {
-    return tr.has_at_sec()
-               ? (ego.timestamp_sec - run_origin_sec_ + 1e-9 >= tr.at_sec())
-               : (ego.timestamp_sec - agent.seg_arm_sec + 1e-9 >=
-                  tr.delay_sec());
-  }
-  if (tr.condition() == VirtualSceneCircleTrigger::AFTER) {
-    const int32_t object_id =
-        tr.after_object_id() == 0 ? agent.id : tr.after_object_id();
-    double t_e = 0.0;
-    if (!LatestEvent(object_id, tr.after_kind(), agent.seg_after_consumed, &t_e,
-                     tr.after_segment())) {
-      return false;
-    }
-    *event_time = t_e;
-    return ego.timestamp_sec + 1e-9 >= t_e + tr.after_delay_sec();
-  }
-  return EvaluateInside(agent, ego, tr, false);
 }
 
 // 待命位姿：CRUISE 按第一段配置速度在出生帧随动（动作线时钟冻结）；
@@ -651,30 +700,85 @@ bool TriggerSceneEngine::LatestEvent(int32_t object_id, const std::string& kind,
   return false;
 }
 
-bool TriggerSceneEngine::EvaluateCondition(const LiveAgent& agent,
-                                           const VirtualSceneEgoInput& ego,
-                                           double* event_time) const {
-  *event_time = 0.0;
-  const auto& trigger = agent.config.circle_trigger();
-  if (trigger.condition() == VirtualSceneCircleTrigger::TIME) {
-    const double elapsed = ego.timestamp_sec - run_origin_sec_;
-    const double threshold =
-        trigger.has_at_sec() ? trigger.at_sec() : trigger.delay_sec();
-    return elapsed + 1e-9 >= threshold;
-  }
-  if (trigger.condition() == VirtualSceneCircleTrigger::AFTER) {
-    const int32_t object_id = trigger.after_object_id() == 0
-                                  ? agent.id
-                                  : trigger.after_object_id();
-    double t_e = 0.0;
-    if (!LatestEvent(object_id, trigger.after_kind(), agent.after_consumed_sec,
-                     &t_e, trigger.after_segment())) {
-      return false;
+bool TriggerSceneEngine::EvaluateRelative(
+    const LiveAgent& agent, const VirtualSceneEgoInput& ego,
+    const Trigger& tr) const {
+  if (agent.absent || tr.relative_size() == 0) return false;
+  const double c = std::cos(ego.world_heading);
+  const double s = std::sin(ego.world_heading);
+  const double dx = agent.world_x - ego.world_x;
+  const double dy = agent.world_y - ego.world_y;
+  const double x = dx * c + dy * s - (ego_length_ * 0.5 - ego_back_overhang_);
+  const double y = dy * c - dx * s;
+  const bool front = x >= 0.0;
+  const auto& shape = agent.config.shape();
+  const double length = shape.length() > 0.0 ? shape.length() : 4.5;
+  const double width = shape.width() > 0.0 ? shape.width() : 1.8;
+  const double yaw = agent.world_heading - ego.world_heading;
+  const double extent = (length * std::fabs(std::cos(yaw)) +
+                         width * std::fabs(std::sin(yaw))) * 0.5;
+  const double gap = std::max(0.0, std::fabs(x) - ego_length_ * 0.5 - extent);
+  const double target_v = agent.world_vx * c + agent.world_vy * s;
+  const double dv = target_v - ego.speed_mps;
+  if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(extent) ||
+      !std::isfinite(dv)) return false;
+
+  // 每次使用同一帧的几何和速度，不缓存之前满足过的单项条件。
+  const auto matches = [&](const Trigger::RelativeCondition& row) {
+    double value;
+    if (row.metric() == Trigger::RELATIVE_SPEED) {
+      value = dv;
+    } else if (row.metric() == Trigger::LATERAL_DISTANCE) {
+      if (row.direction() != (y >= 0.0 ? Trigger::LEFT : Trigger::RIGHT)) return false;
+      value = std::fabs(y);
+    } else {
+      if (row.direction() != (front ? Trigger::FRONT : Trigger::REAR)) return false;
+      value = gap;
+      // 纵向 TTC 不推定两车同车道；THW 使用后车向前的速度。
+      if (row.metric() == Trigger::TTC || row.metric() == Trigger::THW) {
+        const double speed = row.metric() == Trigger::TTC
+            ? (front ? -dv : dv) : (front ? ego.speed_mps : target_v);
+        if (speed <= 1e-6) return false;
+        value /= speed;
+      }
     }
-    *event_time = t_e;
-    return ego.timestamp_sec + 1e-9 >= t_e + trigger.after_delay_sec();
+    return row.op() == Trigger::LTE ? value <= row.value() + 1e-9
+                                   : value + 1e-9 >= row.value();
+  };
+  for (const auto& row : tr.relative()) {
+    if (matches(row) == tr.match_any()) return tr.match_any();
   }
-  return EvaluateInside(agent, ego, trigger, true);
+  return !tr.match_any();
+}
+
+bool TriggerSceneEngine::EvaluateCondition(
+    const LiveAgent& agent, const VirtualSceneEgoInput& ego,
+    const Trigger& tr, bool target_level, double* event_time) const {
+  *event_time = -1.0;
+  bool ready = false;
+  if (tr.condition() == Trigger::RELATIVE) {
+    return EvaluateRelative(agent, ego, tr);
+  } else if (tr.condition() == Trigger::TIME) {
+    double origin = run_origin_sec_;
+    if (!target_level && !tr.has_at_sec()) {
+      // 允许打断时从上一段启动计时，自然完成转待命不重置。
+      origin = tr.interrupt_prev() ? agent.seg_start_sec : agent.seg_arm_sec;
+    }
+    ready = ego.timestamp_sec - origin + 1e-9 >=
+            (tr.has_at_sec() ? tr.at_sec() : tr.delay_sec());
+  } else if (tr.condition() == Trigger::AFTER) {
+    const int32_t id = tr.after_object_id() == 0 ? agent.id : tr.after_object_id();
+    const double consumed = target_level ? agent.after_consumed_sec : -1.0;
+    double time = 0.0;
+    ready = LatestEvent(id, tr.after_kind(), consumed, &time, tr.after_segment()) &&
+            ego.timestamp_sec + 1e-9 >= time + tr.after_delay_sec();
+    if (ready) *event_time = time;
+  } else {
+    ready = EvaluateInside(agent, ego, tr, target_level);
+  }
+  if (tr.relative_size() == 0) return ready;
+  return tr.match_any() ? ready || EvaluateRelative(agent, ego, tr)
+                        : ready && EvaluateRelative(agent, ego, tr);
 }
 
 bool TriggerSceneEngine::EvaluateInside(
@@ -705,7 +809,32 @@ bool TriggerSceneEngine::EvaluateInside(
   return std::hypot(sx - cx, sy - cy) <= radius;
 }
 
-void TriggerSceneEngine::StepAgents(const VirtualSceneEgoInput& ego) {
+void TriggerSceneEngine::CheckInterrupt(
+    LiveAgent* agent, const VirtualSceneEgoInput& ego) {
+  if (!agent->has_interrupt || agent->waiting || agent->seg_waiting) return;
+  const auto acts = CollectActions(agent->config);
+  const int next = agent->seg_index + 1;
+  if (next >= static_cast<int>(acts.size())) return;
+  const auto& tr = acts[next]->trigger();
+  if (!tr.interrupt_prev()) return;
+  const double duration =
+      std::max(1e-3, acts[agent->seg_index]->duration_sec());
+  // 正常结束的边界不抢占；segment_done 仍由原来的段结束逻辑发出。
+  if (ego.timestamp_sec - agent->seg_start_sec + 1e-9 >= duration) return;
+  // 本帧可能刚启动了上一段，须取切换后的真实位姿和速度。
+  AgentWorldPose(*agent, ego, &agent->world_x, &agent->world_y,
+                 &agent->world_heading, &agent->world_vx, &agent->world_vy);
+  double event_time = 0.0;
+  if (!EvaluateCondition(*agent, ego, tr, false, &event_time)) return;
+  RecordEvent(agent->id, ego.timestamp_sec, "segment_interrupted",
+              agent->seg_index);
+  agent->seg_index = next;
+  StartSegment(agent, ego, agent->world_x, agent->world_y, agent->world_heading,
+               agent->world_vx, agent->world_vy, ego.timestamp_sec);
+}
+
+void TriggerSceneEngine::StepAgents(const VirtualSceneEgoInput& ego,
+                                    bool initial) {
   const double now = ego.timestamp_sec;
   // 第一遍：缓存所有目标当前世界位姿（跟随圆心/主体引用要用）。
   for (auto& agent : agents_) {
@@ -722,21 +851,31 @@ void TriggerSceneEngine::StepAgents(const VirtualSceneEgoInput& ego) {
       const auto acts = CollectActions(agent.config);
       const double dur = std::max(1.0e-3, acts[agent.seg_index]->duration_sec());
       const double age_seg = now - agent.seg_start_sec;
-      if (age_seg > dur) {
+      const bool last = agent.seg_index + 1 >= static_cast<int>(acts.size());
+      const bool extended = !last && ExtendedTrigger(acts[agent.seg_index + 1]->trigger());
+      // 新条件在上一段自然结束的同一帧也要评估，不能漏掉只持续一帧的窗口。
+      if (age_seg > dur || (extended && age_seg + 1e-9 >= dur)) {
         const double end_sec = agent.seg_start_sec + dur;
+        // 新触发段等待期间从上段精确结束位置滑行，避免自车滑动帧重复位移。
+        auto boundary = ego;
+        if (extended) boundary.timestamp_sec = end_sec;
         double bx = 0, by = 0, bh = 0, bvx = 0, bvy = 0;
-        RunningWorldPose(agent, ego, dur, &bx, &by, &bh, &bvx, &bvy);
+        RunningWorldPose(agent, boundary, dur, &bx, &by, &bh, &bvx, &bvy);
+        if (extended && std::hypot(bvx, bvy) > 1e-6) {
+          bh = std::atan2(bvy, bvx);  // 与运行中障碍物的实际朝向一致。
+        }
         RecordEvent(agent.id, end_sec, "segment_done", agent.seg_index);
         agent.hold_wx = bx; agent.hold_wy = by; agent.hold_wh = bh;
         agent.hold_wvx = bvx; agent.hold_wvy = bvy;
-              const bool last = agent.seg_index + 1 >= static_cast<int>(acts.size());
         if (!last) {
           agent.seg_index += 1;
           agent.seg_arm_sec = end_sec;
           if (acts[agent.seg_index]->has_trigger()) {
             agent.seg_waiting = true;
-            agent.seg_inside_prev = false;
-            agent.seg_after_consumed = -1.0;
+            if (extended) {
+              AgentWorldPose(agent, ego, &agent.world_x, &agent.world_y,
+                             &agent.world_heading, &agent.world_vx, &agent.world_vy);
+            }
           } else {
             StartSegment(&agent, ego, bx, by, bh, bvx, bvy, end_sec);
           }
@@ -760,8 +899,6 @@ void TriggerSceneEngine::StepAgents(const VirtualSceneEgoInput& ego) {
         agent.waiting = true;
         agent.seg_index = 0;
         agent.seg_waiting = false;
-        agent.seg_after_consumed = -1.0;
-        agent.seg_inside_prev = false;
         agent.seg_start_sec = now;
         agent.seg_start_pose = {agent.spawn_veh_x, agent.spawn_veh_y,
                                 agent.spawn_heading_offset_rad,
@@ -774,12 +911,15 @@ void TriggerSceneEngine::StepAgents(const VirtualSceneEgoInput& ego) {
                 agent.seg_start_pose.speed);
           }
         }
-        // 再武装：圆条件记录当前内外状态（须出圆再进圆）；时间/事件条件靠 consumed 去重。
-        agent.inside_prev =
-            agent.config.circle_trigger().condition() ==
-                    VirtualSceneCircleTrigger::CIRCLE
-                ? EvaluateInside(agent, ego, agent.config.circle_trigger(), true)
-                : false;
+        // 再武装时记录整个条件组的值，持续满足不能反复启动动作线。
+        const auto& tr = agent.config.circle_trigger();
+        if (tr.relative_size() > 0) {
+          AgentWorldPose(agent, ego, &agent.world_x, &agent.world_y,
+                         &agent.world_heading, &agent.world_vx, &agent.world_vy);
+        }
+        double ignored = 0.0;
+        agent.inside_prev = (tr.condition() == Trigger::CIRCLE || tr.relative_size() > 0) &&
+                            EvaluateCondition(agent, ego, tr, true, &ignored);
         RecordEvent(agent.id, now, "rearm");
         kept.push_back(agent);
       }
@@ -794,21 +934,14 @@ void TriggerSceneEngine::StepAgents(const VirtualSceneEgoInput& ego) {
     const auto acts = CollectActions(agent.config);
     const auto& tr = acts[agent.seg_index]->trigger();
     double ev_t = 0.0;
-    const bool ready = SegmentConditionReady(agent, ego, &ev_t);
-    const bool is_circle =
-        tr.condition() == VirtualSceneCircleTrigger::CIRCLE;
-    const bool edge = is_circle ? (ready && !agent.seg_inside_prev) : ready;
-    if (edge) {
+    // 段等待在首次满足条件时结束，未满足时不会记住任何单项条件。
+    if (EvaluateCondition(agent, ego, tr, false, &ev_t)) {
       const double dt = now - agent.seg_arm_sec;
       StartSegment(&agent, ego, agent.hold_wx + agent.hold_wvx * dt,
                    agent.hold_wy + agent.hold_wvy * dt, agent.hold_wh,
                    agent.hold_wvx, agent.hold_wvy, now);
       agent.seg_waiting = false;
-      if (tr.condition() == VirtualSceneCircleTrigger::AFTER) {
-        agent.seg_after_consumed = ev_t;
-      }
     }
-    if (is_circle) agent.seg_inside_prev = ready;
   }
   // 第三遍 b：待命目标的进入边沿评估与触发。
   for (auto& agent : agents_) {
@@ -816,12 +949,12 @@ void TriggerSceneEngine::StepAgents(const VirtualSceneEgoInput& ego) {
       continue;
     }
     const auto& cond = agent.config.circle_trigger();
+    if (initial && cond.relative_size() == 0) continue;
     double event_time = 0.0;
-    const bool ready = EvaluateCondition(agent, ego, &event_time);
-    const bool is_circle =
-        cond.condition() == VirtualSceneCircleTrigger::CIRCLE;
-    const bool edge = is_circle ? (ready && !agent.inside_prev) : ready;
-    if (edge) {
+    const bool ready = EvaluateCondition(agent, ego, cond, true, &event_time);
+    const bool needs_edge = cond.condition() == Trigger::CIRCLE ||
+                            cond.relative_size() > 0;
+    if (ready && (!needs_edge || !agent.inside_prev)) {
       const bool spawn_mode =
           agent.config.circle_trigger().effect() ==
           VirtualSceneCircleTrigger::SPAWN;
@@ -851,13 +984,17 @@ void TriggerSceneEngine::StepAgents(const VirtualSceneEgoInput& ego) {
                 agent.seg_start_pose.speed);
           }
         }
-        if (cond.condition() == VirtualSceneCircleTrigger::AFTER) {
+        if (event_time >= 0.0) {
           agent.after_consumed_sec = event_time;
         }
         RecordEvent(agent.id, now, spawn_mode ? "spawn" : "fire");
       }
     }
-    if (is_circle) agent.inside_prev = ready;
+    if (needs_edge) agent.inside_prev = ready;
+  }
+  // 每目标只检查紧邻的下一段，每帧最多提前切换一次。
+  for (auto& agent : agents_) {
+    CheckInterrupt(&agent, ego);
   }
   if (agents_.empty()) {
     running_ = false;

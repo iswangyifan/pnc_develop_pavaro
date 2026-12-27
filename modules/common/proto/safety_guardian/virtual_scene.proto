@@ -65,7 +65,7 @@ message VirtualSceneMotion {
   optional double target_speed_mps = 7;
   optional double accel_mps2 = 8 [default = 1.5];
   optional Frame frame = 9 [default = VEHICLE];
-  // P2a: per-segment trigger. Previous segment completes -> this segment arms;
+  // By default this segment arms when the previous segment completes;
   // while armed-and-waiting the object coasts in world at the boundary speed.
   // TIME delay_sec counts from arm time (target-level TIME counts from scene start).
   optional VirtualSceneCircleTrigger trigger = 10;
@@ -146,6 +146,7 @@ message VirtualSceneCircleTrigger {
     CIRCLE = 0;
     TIME = 1;   // scene-start delay_sec, or absolute at_sec when set
     AFTER = 2;  // latest (after_object_id, after_kind) event + after_delay_sec
+    RELATIVE = 3;  // only the relative conditions below
   }
   optional ConditionKind condition = 12 [default = CIRCLE];
   optional double at_sec = 13;
@@ -156,6 +157,40 @@ message VirtualSceneCircleTrigger {
   optional double after_delay_sec = 17 [default = 0.0];
   // -1 = any segment; >=0 = only that segment's segment_done event.
   optional int32 after_segment = 18 [default = -1];
+
+  // Relative to the current ego tractor, in its heading frame. FRONT/REAR
+  // select the side by center, then measure the projected bumper gap (>= 0).
+  enum Metric {
+    LONGITUDINAL_GAP = 0;  // m
+    LATERAL_DISTANCE = 1;  // m, absolute center offset on the selected side
+    RELATIVE_SPEED = 2;    // m/s, target minus ego longitudinal speed
+    TTC = 3;               // s, gap / positive closing speed
+    THW = 4;               // s, gap / positive trailing vehicle speed
+  }
+  enum Direction {
+    FRONT = 0;
+    REAR = 1;
+    LEFT = 2;
+    RIGHT = 3;
+  }
+  enum Comparison {
+    LTE = 0;
+    GTE = 1;
+  }
+  message RelativeCondition {
+    optional Metric metric = 1 [default = LONGITUDINAL_GAP];
+    // LEFT/RIGHT for lateral distance, ignored for relative speed.
+    optional Direction direction = 2 [default = FRONT];
+    optional Comparison op = 3 [default = LTE];
+    optional double value = 4;
+  }
+  // Evaluate all rows in the same tick, including the base CIRCLE/TIME/AFTER
+  // condition if present. Requires an existing object (no delayed SPAWN).
+  repeated RelativeCondition relative = 19;
+  optional bool match_any = 20 [default = false];  // false = AND, true = OR
+  // Segment only. Arm when the predecessor starts, allowing an early switch
+  // at the current pose. TIME delay_sec counts from this earlier arm time.
+  optional bool interrupt_prev = 21 [default = false];
 }
 
 message VirtualSceneObject {

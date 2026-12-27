@@ -25,6 +25,20 @@ function sha256FileAsync(filePath) {
   });
 }
 
+// 场景工具和组件使用同一次构建的协议。安装目录里的旧描述符不认识新触发字段。
+function nativeLibraries(build) {
+  const libraries = [];
+  const add = (dir, pattern) => {
+    if (!fs.existsSync(dir)) return;
+    for (const name of fs.readdirSync(dir).filter(name => pattern.test(name))) {
+      libraries.push({ name, source: path.join(dir, name) });
+    }
+  };
+  add(build, /^libscenario_simulator_component\.so(?:\.|$)/);
+  add(path.resolve(build, '../../common/proto'), /^libpnc_proto\.so(?:\.|$)/);
+  return libraries;
+}
+
 function collectSoftwareEntries(base, runtime, build) {
   const entries = [];
   function walk(source, destination, relative, parents = new Set()) {
@@ -49,9 +63,9 @@ function collectSoftwareEntries(base, runtime, build) {
     }
   }
   if (fs.existsSync(build)) {
-    for (const name of fs.readdirSync(build).filter(n => /^libscenario_simulator_component\.so/.test(n))) {
+    for (const { name, source } of nativeLibraries(build)) {
       entries.push({
-        real: fs.realpathSync(path.join(build, name)),
+        real: fs.realpathSync(source),
         destination: runtime ? path.join(runtime, 'lib', name) : null,
         relative: 'lib/' + name,
       });
@@ -113,7 +127,7 @@ export function freezeSoftware(root, base, runtime, build, toContainerPath) {
     else throw new Error('不支持的软件文件类型：' + source);
   }
   for (const folder of ['bin', 'proto', 'lib']) if (fs.existsSync(path.join(base, folder))) tree(path.join(base, folder), path.join(runtime, folder), folder);
-  for (const name of fs.readdirSync(build).filter(name => /^libscenario_simulator_component\.so/.test(name))) freezeFile(path.join(build, name), path.join(runtime, 'lib', name), 'lib/' + name);
+  for (const { name, source } of nativeLibraries(build)) freezeFile(source, path.join(runtime, 'lib', name), 'lib/' + name);
   freezeFile(path.join(build, 'scene_case_setup'), path.join(runtime, 'bin/scene_case_setup'), 'bin/scene_case_setup');
   for (const [file, signature] of captured) { const stat = fs.statSync(file); if (signature !== [stat.dev, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(':')) throw new Error('软件快照期间检测到安装/编译变化，请稍后重试'); }
   const temporary = indexFile + '.' + crypto.randomUUID() + '.tmp';

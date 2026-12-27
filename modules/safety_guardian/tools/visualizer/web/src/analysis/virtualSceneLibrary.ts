@@ -323,6 +323,20 @@ export type VirtualTriggerSpawnFrame =
   | "TRIGGER_EGO"
   | "RELATIVE_OBJECT";
 
+export type RelativeCondition = {
+  metric: "LONGITUDINAL_GAP" | "LATERAL_DISTANCE" | "RELATIVE_SPEED" | "TTC" | "THW";
+  direction: "FRONT" | "REAR" | "LEFT" | "RIGHT";
+  op: "LTE" | "GTE";
+  value: number;
+};
+
+export function relativeConditionDefaults(
+  metric: RelativeCondition["metric"] = "LONGITUDINAL_GAP",
+): RelativeCondition {
+  const values = { LONGITUDINAL_GAP: 20, LATERAL_DISTANCE: 4, RELATIVE_SPEED: 0, TTC: 3, THW: 1.5 };
+  return { metric, direction: metric === "LATERAL_DISTANCE" ? "LEFT" : "FRONT", op: "LTE", value: values[metric] };
+}
+
 export interface VirtualSceneCircleTriggerConfig {
   center_x_m: number;
   center_y_m: number;
@@ -338,8 +352,11 @@ export interface VirtualSceneCircleTriggerConfig {
   // SPAWN 生成锚点：场景启动自车系(固定世界点)/触发时刻自车系/相对目标
   spawn_frame: VirtualTriggerSpawnFrame;
   spawn_object_id: number;
-  // P1 条件：CIRCLE 空间圆 / TIME 时间 / AFTER 事件链
-  condition: "CIRCLE" | "TIME" | "AFTER";
+  // RELATIVE 只判相对条件，其余类型可附加相对条件，在同一帧组合。
+  condition: "CIRCLE" | "TIME" | "AFTER" | "RELATIVE";
+  relative?: RelativeCondition[];
+  match_any?: boolean;
+  interrupt_prev?: boolean;
   has_at_sec: boolean;
   at_sec: number;
   delay_sec: number;
@@ -365,6 +382,9 @@ export function circleTriggerDefaults(
     spawn_frame: "SCENE_START_EGO",
     spawn_object_id: 0,
     condition: "CIRCLE",
+    relative: [],
+    match_any: false,
+    interrupt_prev: false,
     has_at_sec: false,
     at_sec: 0,
     delay_sec: 0,
@@ -614,7 +634,7 @@ export function caseSceneLabel(
   scene: { id?: number; name?: string; category?: string },
 ): string {
   const id = scene.id ?? 0;
-  const name = normalizePbTxtToken(scene.name, `case_${id}`);
+  const name = normalizePbTxtToken(scene.name ?? "", `case_${id}`);
   const category = sceneCategory(scene);
   return `${category}/${name}`;
 }
@@ -1051,6 +1071,61 @@ function actionPb(action: VirtualSceneActionConfig): string {
   return `    action { ${parts.join(" ")} }`;
 }
 
+function extendedTrigger(tr?: VirtualSceneCircleTriggerConfig): boolean {
+  return Boolean(tr && (tr.condition === "RELATIVE" || tr.relative?.length || tr.interrupt_prev));
+}
+
+// 输入框允许暂时不完整，导入、保存和试运行时再拒绝无效组合。
+export function validateRelativeTriggers(scene: VirtualSceneConfig): void {
+  const exists = (id: number) => id > 0 && scene.objects.some((object) => object.id === id);
+  const validTime = (t: number) => Number.isFinite(t) && t >= 0;
+  for (const object of scene.objects) {
+    const check = (tr: VirtualSceneCircleTriggerConfig | undefined, index: number) => {
+      if (!tr || !extendedTrigger(tr)) return;
+      const tag = `目标 #${object.id}${index < 0 ? "" : ` 第 ${index + 1} 段`}`;
+      if (index === 0) throw new Error(`${tag} 请使用目标启动条件，首段不能打断`);
+      if (object.kind === "OCC") throw new Error(`${tag} 不支持相对条件或提前打断`);
+      if (index < 0 && tr.interrupt_prev) throw new Error(`${tag} 只有后续动作段可打断上一段`);
+      if (tr.effect === "SPAWN") throw new Error(`${tag} 生成前没有目标状态，不能使用相对条件或提前打断`);
+      if ((index >= 0 || tr.condition === "TIME") && tr.repeat) {
+        throw new Error(`${tag} 动作段或时间触发不支持重复`);
+      }
+      if (tr.condition === "TIME" && (!validTime(tr.delay_sec) || (tr.has_at_sec && !validTime(tr.at_sec)))) {
+        throw new Error(`${tag} 时间触发的时刻及延时须为非负有限值`);
+      }
+      if (tr.condition === "AFTER") {
+        if (!validTime(tr.after_delay_sec)) throw new Error(`${tag} 事件延时须为非负有限值`);
+        if (tr.after_object_id !== 0 && !exists(tr.after_object_id)) throw new Error(`${tag} 引用的事件目标不存在`);
+      }
+      if (tr.condition === "CIRCLE" || !tr.relative?.length) {
+        if (![tr.center_x_m, tr.center_y_m, tr.radius_m].every(Number.isFinite) || tr.radius_m <= 0) {
+          throw new Error(`${tag} 圆心和半径须为有限值，且半径须为正`);
+        }
+        if (![0, -1].includes(tr.follow_object_id) && !exists(tr.follow_object_id)) throw new Error(`${tag} 圆心跟随目标不存在`);
+        if (tr.subject === "OBJECT" && (tr.subject_object_id === object.id || !exists(tr.subject_object_id))) {
+          throw new Error(`${tag} 圆形触发主体须为其他有效目标`);
+        }
+      }
+      if (tr.condition === "RELATIVE" && !tr.relative?.length) throw new Error(`${tag} 至少需要一条相对条件`);
+      for (const row of tr.relative ?? []) {
+        if (!["LONGITUDINAL_GAP", "LATERAL_DISTANCE", "RELATIVE_SPEED", "TTC", "THW"].includes(row.metric) ||
+            !["LTE", "GTE"].includes(row.op) || !["FRONT", "REAR", "LEFT", "RIGHT"].includes(row.direction)) {
+          throw new Error(`${tag} 相对条件的指标、方向或比较符无效`);
+        }
+        if (!Number.isFinite(row.value) || (row.metric !== "RELATIVE_SPEED" && row.value < 0)) {
+          throw new Error(`${tag} 阈值须为有限数，只有相对速度允许负值`);
+        }
+        if (row.metric !== "RELATIVE_SPEED" &&
+            (row.metric === "LATERAL_DISTANCE") !== (row.direction === "LEFT" || row.direction === "RIGHT")) {
+          throw new Error(`${tag} 横距使用左/右，纵距、TTC、THW 使用前/后`);
+        }
+      }
+    };
+    check(object.circle_trigger, -1);
+    objectActions(object).forEach((action, index) => check(action.trigger, index));
+  }
+}
+
 function circleTriggerPb(trigger: VirtualSceneCircleTriggerConfig): string {
   const t = circleTriggerDefaults(trigger);
   const parts = [
@@ -1072,6 +1147,11 @@ function circleTriggerPb(trigger: VirtualSceneCircleTriggerConfig): string {
     `after_kind: "${t.after_kind}"`,
     `after_delay_sec: ${t.after_delay_sec}`,
     `after_segment: ${t.after_segment}`,
+    ...(t.relative ?? []).map((r) =>
+      `relative { metric: ${r.metric} direction: ${r.direction} op: ${r.op} value: ${r.value} }`,
+    ),
+    ...(t.match_any ? ["match_any: true"] : []),
+    ...(t.interrupt_prev ? ["interrupt_prev: true"] : []),
   ];
   return `    circle_trigger { ${parts.join(" ")} }`;
 }
@@ -1266,7 +1346,8 @@ function tokenizeProtoText(text: string): PbToken[] {
       }
       const raw = text.slice(start, i);
       const value = Number(raw);
-      tokens.push({ kind: "number", value: Number.isFinite(value) ? value : 0 });
+      // 保留非有限值，交给各字段的 pbNumber 处理，避免非法触发阈值被当成 0。
+      tokens.push({ kind: "number", value });
       continue;
     }
     i += 1;
@@ -1424,6 +1505,11 @@ function speedFromPb(raw: PbMessage | undefined): Pick<
 
 function triggerFromPb(raw: PbMessage | undefined): VirtualSceneCircleTriggerConfig | undefined {
   if (!raw) return undefined;
+  const relative = pbMessages(raw.relative);
+  if (relative.length !== pbValues(raw.relative).length) throw new Error("相对条件必须是 relative { ... }");
+  for (const key of ["match_any", "interrupt_prev"]) {
+    if (raw[key] != null && pbBool(raw[key]) == null) throw new Error(`${key} 必须为 true 或 false`);
+  }
   return circleTriggerDefaults({
     center_x_m: pbNumber(raw.center_x_m, 0),
     center_y_m: pbNumber(raw.center_y_m, 0),
@@ -1438,8 +1524,16 @@ function triggerFromPb(raw: PbMessage | undefined): VirtualSceneCircleTriggerCon
     spawn_frame: (["SCENE_START_EGO", "TRIGGER_EGO", "RELATIVE_OBJECT"] as string[]).includes(pbString(raw.spawn_frame))
       ? (pbString(raw.spawn_frame) as VirtualTriggerSpawnFrame) : "SCENE_START_EGO",
     spawn_object_id: Math.trunc(pbNumber(raw.spawn_object_id, 0)),
-    condition: (["CIRCLE", "TIME", "AFTER"] as string[]).includes(pbString(raw.condition))
+    condition: (["CIRCLE", "TIME", "AFTER", "RELATIVE"] as string[]).includes(pbString(raw.condition))
       ? (pbString(raw.condition) as VirtualSceneCircleTriggerConfig["condition"]) : "CIRCLE",
+    relative: relative.map((row) => ({
+      metric: pbString(row.metric ?? "LONGITUDINAL_GAP") as RelativeCondition["metric"],
+      direction: pbString(row.direction ?? "FRONT") as RelativeCondition["direction"],
+      op: pbString(row.op ?? "LTE") as RelativeCondition["op"],
+      value: pbNumber(row.value, NaN),
+    })),
+    match_any: pbBool(raw.match_any) ?? false,
+    interrupt_prev: pbBool(raw.interrupt_prev) ?? false,
     has_at_sec: raw.at_sec != null,
     at_sec: pbNumber(raw.at_sec, 0),
     delay_sec: pbNumber(raw.delay_sec, 0),
@@ -1484,51 +1578,19 @@ function objectFromPb(raw: PbMessage): VirtualSceneObjectConfig | null {
   const shape = pbMessages(raw.shape)[0] ?? {};
   const spawn = pbMessages(raw.spawn)[0] ?? {};
   const speed = speedFromPb(pbMessages(raw.speed)[0]);
-  if (pbString(shape.kind) === "OCC") {
-    return null;
-  }
   const actions = [
     ...pbMessages(raw.action),
     ...pbMessages(raw.action_line).flatMap((line) => pbMessages(line.action)),
     ...pbMessages(raw.motion),
   ].map((action) => actionFromPb(action, speed));
   const isStatic = pbBool(raw.is_static);
-  const triggerRaw = pbMessages(raw.circle_trigger)[0];
-  const circle_trigger = triggerRaw
-    ? circleTriggerDefaults({
-        center_x_m: pbNumber(triggerRaw.center_x_m, 0),
-        center_y_m: pbNumber(triggerRaw.center_y_m, 0),
-        follow_object_id: Math.trunc(pbNumber(triggerRaw.follow_object_id, 0)),
-        radius_m: pbNumber(triggerRaw.radius_m, 30),
-        subject: (["EGO", "OBJECT", "ANY_OBJECT"] as string[]).includes(
-          pbString(triggerRaw.subject),
-        )
-          ? (pbString(triggerRaw.subject) as VirtualTriggerSubject)
-          : "EGO",
-        subject_object_id: Math.trunc(pbNumber(triggerRaw.subject_object_id, 0)),
-        wait_mode: pbString(triggerRaw.wait_mode) === "STATIC" ? "STATIC" : "CRUISE",
-        repeat: pbBool(triggerRaw.repeat) ?? false,
-        effect: pbString(triggerRaw.effect) === "SPAWN" ? "SPAWN" : "START_ACTION_LINE",
-        spawn_frame: (["SCENE_START_EGO", "TRIGGER_EGO", "RELATIVE_OBJECT"] as string[]).includes(
-          pbString(triggerRaw.spawn_frame),
-        )
-          ? (pbString(triggerRaw.spawn_frame) as VirtualTriggerSpawnFrame)
-          : "SCENE_START_EGO",
-        spawn_object_id: Math.trunc(pbNumber(triggerRaw.spawn_object_id, 0)),
-        condition: (["CIRCLE", "TIME", "AFTER"] as string[]).includes(pbString(triggerRaw.condition))
-          ? (pbString(triggerRaw.condition) as VirtualSceneCircleTriggerConfig["condition"])
-          : "CIRCLE",
-        has_at_sec: triggerRaw.at_sec != null,
-        at_sec: pbNumber(triggerRaw.at_sec, 0),
-        delay_sec: pbNumber(triggerRaw.delay_sec, 0),
-        after_object_id: Math.trunc(pbNumber(triggerRaw.after_object_id, 0)),
-        after_kind: (["spawn", "fire", "line_done", "rearm"] as string[]).includes(pbString(triggerRaw.after_kind))
-          ? (pbString(triggerRaw.after_kind) as VirtualSceneCircleTriggerConfig["after_kind"])
-          : "spawn",
-        after_delay_sec: pbNumber(triggerRaw.after_delay_sec, 0),
-        after_segment: Math.trunc(pbNumber(triggerRaw.after_segment, -1)),
-      })
-    : undefined;
+  const circle_trigger = triggerFromPb(pbMessages(raw.circle_trigger)[0]);
+  if (pbString(shape.kind) === "OCC") {
+    if (extendedTrigger(circle_trigger) || actions.some((act) => extendedTrigger(act.trigger))) {
+      throw new Error(`OCC 目标 #${pbNumber(raw.id, 0)} 不支持相对条件或提前打断`);
+    }
+    return null;
+  }
   return objectDefaults({
     id: pbNumber(raw.id, 0),
     kind: "PREDICTION",
@@ -1584,6 +1646,7 @@ export function parseVirtualSceneLibraryPbTxt(
   if (scenarios.length === 0) {
     throw new Error("pb.txt 里没有 scenario");
   }
+  scenarios.forEach(validateRelativeTriggers);
   // Labels are editor metadata, not a native motion/ABI extension.
   for(const match of text.matchAll(/^\s*# console_event_names (\d+) (\d+): ([^\r\n]+)$/gm)){
     try{const labels=JSON.parse(match[3]);const object=scenarios.find(sc=>sc.id===Number(match[1]))?.objects.find(o=>o.id===Number(match[2]));
@@ -1889,6 +1952,7 @@ export interface VirtualTriggerView {
 }
 
 interface TriggerSegment {
+  interrupted?: boolean;
   kind: "wait" | "run" | "absent" | "coast";
   start: number;
   end: number;
@@ -1905,6 +1969,7 @@ interface TriggerSegment {
   poseSpeed: number;
   holdX: number;
   holdY: number;
+  holdH: number;
   holdVX: number;
   holdVY: number;
 }
@@ -1915,10 +1980,68 @@ interface TriggerSchedule {
 }
 
 const TRIGGER_SIM_DT = 0.05;
-const triggerScheduleCache = new WeakMap<
+let triggerScheduleCache = new WeakMap<
   VirtualSceneConfig,
   Map<number, Map<number, TriggerSchedule>>
 >();
+
+// 与引擎默认牵引车尺寸相同，控制台加载车辆配置后按实际参数覆盖。
+let previewEgoLength = 7.975;
+let previewEgoBackOverhang = 1.454;
+export function setPreviewEgoGeometry(length: number, backOverhang: number): void {
+  if (!Number.isFinite(length) || !Number.isFinite(backOverhang) ||
+      length <= 0 || backOverhang < 0 || backOverhang >= length) return;
+  if (length === previewEgoLength && backOverhang === previewEgoBackOverhang) return;
+  previewEgoLength = length;
+  previewEgoBackOverhang = backOverhang;
+  triggerScheduleCache = new WeakMap();
+}
+
+interface TriggerWorldPose {
+  x: number;
+  y: number;
+  heading: number;
+  vx: number;
+  vy: number;
+}
+
+// 输入纵距从自车后轴量至目标中心。画布读数和触发判断共用同一投影。
+export function previewLongitudinalGap(x: number, heading: number, length: number, width: number) {
+  const dx = x - (previewEgoLength / 2 - previewEgoBackOverhang);
+  const projectedLength = Math.abs(Math.cos(heading)) * (length > 0 ? length : 4.5) +
+    Math.abs(Math.sin(heading)) * (width > 0 ? width : 1.8);
+  return { front: dx >= 0, gap: Math.max(0, Math.abs(dx) - (previewEgoLength + projectedLength) / 2) };
+}
+
+// 预览自车沿世界 x 轴匀速运动。
+function relativeMatches(
+  row: RelativeCondition,
+  object: VirtualSceneObjectConfig,
+  pose: TriggerWorldPose,
+  egoX: number,
+  egoSpeed: number,
+): boolean {
+  const deltaV = pose.vx - egoSpeed;
+  let value: number;
+  if (row.metric === "RELATIVE_SPEED") {
+    value = deltaV;
+  } else if (row.metric === "LATERAL_DISTANCE") {
+    if (row.direction !== (pose.y >= 0 ? "LEFT" : "RIGHT")) return false;
+    value = Math.abs(pose.y);
+  } else {
+    const { front, gap } = previewLongitudinalGap(pose.x - egoX, pose.heading, object.length, object.width);
+    if (row.direction !== (front ? "FRONT" : "REAR")) return false;
+    value = gap;
+    if (row.metric === "TTC" || row.metric === "THW") {
+      const denominator = row.metric === "TTC"
+        ? (front ? -deltaV : deltaV)
+        : (front ? egoSpeed : pose.vx);
+      if (denominator <= 1e-6) return false;
+      value /= denominator;
+    }
+  }
+  return row.op === "LTE" ? value <= row.value + 1e-9 : value + 1e-9 >= row.value;
+}
 
 function sceneHasTriggers(scene: VirtualSceneConfig): boolean {
   return scene.objects.some(
@@ -1926,6 +2049,10 @@ function sceneHasTriggers(scene: VirtualSceneConfig): boolean {
       object.circle_trigger != null ||
       objectActions(object).some((a) => a.trigger != null),
   );
+}
+
+function usesSegmentSchedule(object: VirtualSceneObjectConfig): boolean {
+  return Boolean(object.circle_trigger?.relative?.length) || objectActions(object).some((a) => a.trigger != null);
 }
 
 function buildTriggerSchedules(
@@ -1937,6 +2064,8 @@ function buildTriggerSchedules(
   const horizon = Math.max(60, base + 120);
   interface St {
     o: VirtualSceneObjectConfig;
+    actions: VirtualSceneActionConfig[];
+    segmented: boolean;
     waiting: boolean;
     absent: boolean;
     anchorT: number;
@@ -1951,10 +2080,9 @@ function buildTriggerSchedules(
     segStartT: number;
     segWaiting: boolean;
     segArmT: number;
-    segAfterConsumed: number;
-    segInsidePrev: boolean;
     holdX: number;
     holdY: number;
+    holdH: number;
     holdVX: number;
     holdVY: number;
     segPose: { x: number; y: number; heading: number; speed: number };
@@ -1966,6 +2094,8 @@ function buildTriggerSchedules(
   }
   const states: St[] = scene.objects.map((o) => ({
     o,
+    actions: objectActions(o),
+    segmented: usesSegmentSchedule(o),
     waiting: o.circle_trigger != null,
     absent: o.circle_trigger?.effect === "SPAWN",
     anchorT: 0,
@@ -1980,10 +2110,9 @@ function buildTriggerSchedules(
     segStartT: 0,
     segWaiting: false,
     segArmT: 0,
-    segAfterConsumed: -1,
-    segInsidePrev: false,
     holdX: 0,
     holdY: 0,
+    holdH: 0,
     holdVX: 0,
     holdVY: 0,
     segPose: { x: o.x_m, y: o.y_m, heading: o.heading_offset_rad, speed: 0 },
@@ -1993,40 +2122,57 @@ function buildTriggerSchedules(
     firstCycleEnd: objectActionEndSec(o),
     cycles: 0,
   }));
-  const cruiseWorld = (s: St, t: number): { x: number; y: number } => {
-    const trig = s.o.circle_trigger!;
-    if (trig.wait_mode === "STATIC") return { x: s.waitX, y: s.waitY };
-    const first = objectActions(s.o)[0];
-    const vWait = usesSpeedOverride(first.motion)
+  const cruiseWorld = (s: St, t: number): TriggerWorldPose => {
+    const heading = s.segPose.heading;
+    if (s.o.circle_trigger!.wait_mode === "STATIC") {
+      return { x: s.waitX, y: s.waitY, heading, vx: 0, vy: 0 };
+    }
+    const first = s.actions[0];
+    const speed = usesSpeedOverride(first.motion) && first.has_speed
       ? resolveVirtualSpeed(first, v)
       : resolveVirtualSpeed(s.o, v);
-    const worldFirst = first.frame === "WORLD";
-    const ref = worldFirst ? 0 : v;
+    const ref = first.frame === "WORLD" ? 0 : v;
+    const vx = ref + (speed - ref) * Math.cos(heading);
+    const vy = (speed - ref) * Math.sin(heading);
     const age = Math.max(0, t - s.anchorT);
-    const frameX = worldFirst ? v * s.anchorT : v * t;
-    const h = s.o.heading_offset_rad;
-    return {
-      x: frameX + s.spawnX + (vWait - ref) * age * Math.cos(h),
-      y: s.spawnY + (vWait - ref) * age * Math.sin(h),
-    };
+    return { x: s.waitX + vx * age, y: s.waitY + vy * age, heading, vx, vy };
   };
-  const worldPose = (s: St, t: number): { x: number; y: number } => {
-    if (s.waiting) return cruiseWorld(s, t);
-    if (hasSegTrigger(s.o)) {
-      if (s.segWaiting) {
-        const dt = t - s.segArmT;
-        return { x: s.holdX + s.holdVX * dt, y: s.holdY + s.holdVY * dt };
-      }
-      const acts = objectActions(s.o);
-      const a = acts[s.segIndex];
-      const dur = Math.max(1e-3, a.duration_sec);
-      const pose = advanceAction(s.segPose, a, dur, t - s.segStartT, segRef(a));
-      const ego = segEgo(s, pose, a, t - s.anchorT);
-      return { x: ego.x + v * t, y: ego.y };
+  const segmentedWorld = (s: St, t: number, useVelocityHeading = true): TriggerWorldPose => {
+    if (s.segWaiting) {
+      const dt = t - s.segArmT;
+      return {
+        x: s.holdX + s.holdVX * dt, y: s.holdY + s.holdVY * dt,
+        heading: s.holdH, vx: s.holdVX, vy: s.holdVY,
+      };
     }
+    const a = s.actions[s.segIndex];
+    const dur = Math.max(1e-3, a.duration_sec);
+    const age = t - s.segStartT;
+    const ref = a.frame === "WORLD" ? 0 : v;
+    const pose = advanceAction(s.segPose, a, dur, age, ref);
+    const x = pose.x + v * (a.frame === "WORLD" ? s.anchorT : t);
+    let vx = ref + (pose.speed - ref) * Math.cos(pose.heading);
+    let vy = (pose.speed - ref) * Math.sin(pose.heading);
+    if (a.motion === "STATIC_WORLD") {
+      vx = vy = 0;
+    } else if (a.motion === "MOVE_TO") {
+      vx = ref + (a.target_x_m - s.segPose.x) / dur;
+      vy = (a.target_y_m - s.segPose.y) / dur;
+    } else if (a.motion === "CUT_IN" || a.motion === "CUT_OUT") {
+      const ratio = clamp01(age / dur);
+      vx = pose.speed;
+      vy = 6 * ratio * (1 - ratio) * (a.target_y_m - s.segPose.y) / dur;
+    }
+    const heading = useVelocityHeading && Math.hypot(vx, vy) > 1e-6
+      ? Math.atan2(vy, vx) : pose.heading;
+    return { x, y: pose.y, heading, vx, vy };
+  };
+  const worldPose = (s: St, t: number): { x: number; y: number; heading?: number } => {
+    if (s.waiting) return cruiseWorld(s, t);
+    if (s.segmented) return segmentedWorld(s, t);
     const shifted = { ...s.o, x_m: s.spawnX, y_m: s.spawnY };
     const pose = virtualObjectPoseInVehicle(shifted, v, t - s.anchorT);
-    return { x: pose.x + v * t, y: pose.y };
+    return { x: pose.x + v * t, y: pose.y, heading: pose.heading };
   };
   const inside = (
     s: St,
@@ -2066,32 +2212,41 @@ function buildTriggerSchedules(
     s: St,
     t: number,
     poses: Map<number, { x: number; y: number }>,
+    trig = s.o.circle_trigger!,
+    armT = 0,
+    consumed = s.afterConsumed,
   ): { ready: boolean; eventT: number } => {
-    const trig = s.o.circle_trigger!;
+    let base = false;
+    let eventT = -1;
     if (trig.condition === "TIME") {
-      const th = trig.has_at_sec ? trig.at_sec : trig.delay_sec;
-      return { ready: t + 1e-9 >= th, eventT: 0 };
-    }
-    if (trig.condition === "AFTER") {
+      base = t + 1e-9 >= (trig.has_at_sec ? trig.at_sec : armT + trig.delay_sec);
+    } else if (trig.condition === "AFTER") {
       const obj = trig.after_object_id === 0 ? s.o.id : trig.after_object_id;
       for (let i = simEvents.length - 1; i >= 0; i -= 1) {
         const e = simEvents[i];
-        if (
-          e.id === obj &&
-          e.kind === trig.after_kind &&
-          (trig.after_segment < 0 || e.seg === trig.after_segment) &&
-          e.t > s.afterConsumed + 1e-9
-        ) {
-          return { ready: t + 1e-9 >= e.t + trig.after_delay_sec, eventT: e.t };
+        if (e.id === obj && e.kind === trig.after_kind &&
+            (trig.after_segment < 0 || e.seg === trig.after_segment) && e.t > consumed + 1e-9) {
+          base = t + 1e-9 >= e.t + trig.after_delay_sec;
+          // OR 的另一条件可能先满足，此时尚未到期的 AFTER 事件不能被消费。
+          if (base) eventT = e.t;
+          break;
         }
       }
-      return { ready: false, eventT: 0 };
+    } else if (trig.condition === "CIRCLE") {
+      base = inside(s, t, poses, trig);
     }
-    return { ready: inside(s, t, poses), eventT: 0 };
+    if (!trig.relative?.length) return { ready: base, eventT };
+    const pose = s.waiting ? cruiseWorld(s, t) : segmentedWorld(s, t);
+    const matches = (row: RelativeCondition) => relativeMatches(row, s.o, pose, v * t, v);
+    const ready = trig.match_any
+      ? base || trig.relative.some(matches)
+      : (trig.condition === "RELATIVE" || base) && trig.relative.every(matches);
+    return { ready, eventT };
   };
-  const closeSegment = (s: St, end: number, kind: "wait" | "run" | "absent" | "coast") => {
+  const closeSegment = (s: St, end: number, kind: TriggerSegment["kind"], interrupted = false) => {
     s.segments.push({
       kind,
+      interrupted,
       start: s.segStart,
       end,
       anchorT: s.anchorT,
@@ -2107,12 +2262,13 @@ function buildTriggerSchedules(
       poseSpeed: s.segPose.speed,
       holdX: s.holdX,
       holdY: s.holdY,
+      holdH: s.holdH,
       holdVX: s.holdVX,
       holdVY: s.holdVY,
     });
     s.segStart = end;
   };
-  const reanchor = (s: St, t: number, w: { x: number; y: number }) => {
+  const reanchor = (s: St, t: number, w: { x: number; y: number; heading?: number }) => {
     s.anchorT = t;
     s.spawnX = w.x - v * t;
     s.spawnY = w.y;
@@ -2122,32 +2278,29 @@ function buildTriggerSchedules(
     s.emittedSegCount = 0;
     s.segStartT = t;
     s.segWaiting = false;
-    s.segAfterConsumed = -1;
-    s.segInsidePrev = false;
-    const first = objectActions(s.o)[0];
+    const first = s.actions[0];
     const sp0 = usesSpeedOverride(first.motion) && first.has_speed
       ? resolveVirtualSpeed(first, v)
       : resolveVirtualSpeed(s.o, v);
-    s.segPose = { x: s.spawnX, y: s.spawnY, heading: s.o.heading_offset_rad, speed: sp0 };
+    s.segPose = { x: s.spawnX, y: s.spawnY, heading: w.heading ?? s.o.heading_offset_rad, speed: sp0 };
   };
   for (const s of states) {
-    const first = objectActions(s.o)[0];
+    const first = s.actions[0];
     s.segPose.speed = usesSpeedOverride(first.motion) && first.has_speed
       ? resolveVirtualSpeed(first, v)
       : resolveVirtualSpeed(s.o, v);
   }
-  const hasSegTrigger = (o: VirtualSceneObjectConfig) =>
-    objectActions(o).some((a) => a.trigger != null);
-  const segRef = (a: VirtualSceneActionConfig) => (a.frame === "WORLD" ? 0 : v);
-  const segEgo = (
-    s: St,
-    pose: { x: number; y: number; h: number; speed: number; vx?: number; vy?: number },
-    a: VirtualSceneActionConfig,
-    ageTotal: number,
-  ) => {
-    // 引擎语义：VEHICLE 帧 pose 已随滑行帧=自车系；WORLD 帧才扣自车位移
-    const x = a.frame === "WORLD" && a.motion !== "STATIC_WORLD" ? pose.x - v * ageTotal : pose.x;
-    return { x, y: pose.y, h: pose.h, speed: pose.speed };
+  // 新条件切段时以即将启动的动作坐标系重投影，旧触发器沿用旧坐标约定。
+  const startSegment = (s: St, t: number, w: TriggerWorldPose) => {
+    const a = s.actions[s.segIndex];
+    const useNextFrame = extendedTrigger(a.trigger);
+    const world = (useNextFrame ? a : s.actions[s.segIndex - 1]).frame === "WORLD";
+    const speed = usesSpeedOverride(a.motion) && a.has_speed
+      ? resolveVirtualSpeed(a, v)
+      : Math.max(0, w.vx * Math.cos(w.heading) + w.vy * Math.sin(w.heading));
+    s.segPose = { x: w.x - v * (world ? s.anchorT : t), y: w.y, heading: w.heading, speed };
+    s.segStartT = t;
+    s.segWaiting = false;
   };
   for (let step = 0; step * TRIGGER_SIM_DT <= horizon + 1e-9; step += 1) {
     const t = step * TRIGGER_SIM_DT;
@@ -2158,22 +2311,21 @@ function buildTriggerSchedules(
     // 动作线结束：once/无触发器回收；repeat 原地再武装
     for (const s of states) {
       if (s.removed || s.waiting) continue;
-      if (hasSegTrigger(s.o)) {
+      if (s.segmented) {
         if (s.segWaiting) continue;
-        const acts = objectActions(s.o);
+        const acts = s.actions;
         const a = acts[s.segIndex];
         const dur = Math.max(1e-3, a.duration_sec);
-        if (t - s.segStartT <= dur + 1e-9) continue;
         const end = s.segStartT + dur;
-        const bPose = advanceAction(s.segPose, a, dur, dur, segRef(a));
-        const bEgo = segEgo(s, bPose, a, end - s.anchorT);
-        s.holdX = bEgo.x + v * end;
-        s.holdY = bEgo.y;
-        const eps = 0.05;
-        const bPose2 = advanceAction(s.segPose, a, dur, Math.max(0, dur - eps), segRef(a));
-        const bEgo2 = segEgo(s, bPose2, a, end - eps - s.anchorT);
-        s.holdVX = (bEgo.x + v * end - (bEgo2.x + v * (end - eps))) / eps;
-        s.holdVY = (bEgo.y - bEgo2.y) / eps;
+        const extended = extendedTrigger(acts[s.segIndex + 1]?.trigger);
+        // 恰好到期先自然结束，允许新触发器在同一帧判断。旧段沿用原边界。
+        if (extended ? t + 1e-9 < end : t <= end + 1e-9) continue;
+        const boundary = segmentedWorld(s, end, extended);
+        s.holdX = boundary.x;
+        s.holdY = boundary.y;
+        s.holdH = boundary.heading;
+        s.holdVX = boundary.vx;
+        s.holdVY = boundary.vy;
         simEvents.push({ id: s.o.id, kind: "segment_done", t: end, seg: s.segIndex });
         closeSegment(s, end, "run");
         const last = s.segIndex + 1 >= acts.length;
@@ -2183,15 +2335,8 @@ function buildTriggerSchedules(
           const next = acts[s.segIndex];
           if (next.trigger) {
             s.segWaiting = true;
-            s.segInsidePrev = false;
-            s.segAfterConsumed = -1;
-            closeSegment(s, end, "coast");
           } else {
-            const sp = usesSpeedOverride(next.motion) && next.has_speed
-              ? resolveVirtualSpeed(next, v)
-              : bPose.speed;
-            s.segPose = { x: bPose.x, y: bPose.y, heading: bPose.heading, speed: sp };
-            s.segStartT = end;
+            startSegment(s, end, boundary);
           }
           continue;
         }
@@ -2199,9 +2344,11 @@ function buildTriggerSchedules(
         const canRepeat = s.o.circle_trigger?.repeat && s.o.circle_trigger.condition !== "TIME";
         if (canRepeat) {
           if (s.o.circle_trigger!.effect === "SPAWN") s.absent = true;
-          else reanchor(s, end, { x: s.holdX, y: s.holdY });
+          else reanchor(s, end, boundary);
           s.waiting = true;
-          s.insidePrev = s.o.circle_trigger!.condition === "CIRCLE" ? inside(s, end, poses) : false;
+          const trigger = s.o.circle_trigger!;
+          s.insidePrev = trigger.condition === "CIRCLE" || trigger.relative?.length
+            ? conditionReady(s, t, poses).ready : false;
           simEvents.push({ id: s.o.id, kind: "rearm", t: end });
           s.cycles += 1;
           if (s.cycles === 1) s.firstCycleEnd = end;
@@ -2211,7 +2358,7 @@ function buildTriggerSchedules(
         }
         continue;
       }
-      const acts = objectActions(s.o);
+      const acts = s.actions;
       let cum = 0;
       for (let k = 0; k < acts.length; k += 1) {
         cum += Math.max(0, acts[k].duration_sec);
@@ -2248,53 +2395,22 @@ function buildTriggerSchedules(
         s.firstCycleEnd = end;
       }
     }
-    // 待命目标进入边沿评估
+    // 自然结束后按末速度滑行。允许提前打断时，延时仍从上一段启动算起。
     for (const s of states) {
       if (s.removed || !s.segWaiting) continue;
-      const tr = objectActions(s.o)[s.segIndex].trigger!;
-      let ready = false;
-      let evT = 0;
-      if (tr.condition === "TIME") {
-        ready = tr.has_at_sec ? t + 1e-9 >= tr.at_sec : t - s.segArmT + 1e-9 >= tr.delay_sec;
-      } else if (tr.condition === "AFTER") {
-        const obj = tr.after_object_id === 0 ? s.o.id : tr.after_object_id;
-        for (let i = simEvents.length - 1; i >= 0; i -= 1) {
-          const e = simEvents[i];
-          if (e.id === obj && e.kind === tr.after_kind && (tr.after_segment < 0 || e.seg === tr.after_segment) && e.t > s.segAfterConsumed + 1e-9) {
-            evT = e.t;
-            ready = t + 1e-9 >= e.t + tr.after_delay_sec;
-            break;
-          }
-        }
-      } else {
-        ready = inside(s, t, poses, tr);
-      }
-      const isC = tr.condition === "CIRCLE";
-      const edge = isC ? ready && !s.segInsidePrev : ready;
-      if (edge) {
-        const dt = t - s.segArmT;
-        const wx = s.holdX + s.holdVX * dt;
-        const wy = s.holdY + s.holdVY * dt;
-        const prevWorld = s.segIndex > 0 && objectActions(s.o)[s.segIndex - 1].frame === "WORLD";
-        const px = prevWorld ? wx : wx - v * t;
-        const a = objectActions(s.o)[s.segIndex];
-        const sp = usesSpeedOverride(a.motion) && a.has_speed
-          ? resolveVirtualSpeed(a, v)
-          : Math.max(0, s.holdVX);
-        s.segPose = { x: px, y: wy, heading: 0, speed: sp };
-        s.segStartT = t;
-        s.segWaiting = false;
-        if (tr.condition === "AFTER") s.segAfterConsumed = evT;
+      const tr = s.actions[s.segIndex].trigger!;
+      const armT = tr.interrupt_prev ? s.segStartT : s.segArmT;
+      if (conditionReady(s, t, poses, tr, armT, -1).ready) {
         closeSegment(s, t, "coast");
+        startSegment(s, t, segmentedWorld(s, t));
       }
-      if (isC) s.segInsidePrev = ready;
     }
     for (const s of states) {
       if (s.removed || !s.waiting || !s.o.circle_trigger) continue;
       const trig = s.o.circle_trigger!;
       const { ready, eventT } = conditionReady(s, t, poses);
-      const isCircle = trig.condition === "CIRCLE";
-      const edge = isCircle ? ready && !s.insidePrev : ready;
+      const needsEdge = trig.condition === "CIRCLE" || Boolean(trig.relative?.length);
+      const edge = ready && !(needsEdge && s.insidePrev);
       if (edge) {
         let w = worldPose(s, t);
         let blocked = false;
@@ -2325,7 +2441,7 @@ function buildTriggerSchedules(
           reanchor(s, t, w);
           s.waiting = false;
           s.absent = false;
-          if (trig.condition === "AFTER") s.afterConsumed = eventT;
+          if (trig.condition === "AFTER" && eventT >= 0) s.afterConsumed = eventT;
           simEvents.push({
             id: s.o.id,
             kind: trig.effect === "SPAWN" ? "spawn" : "fire",
@@ -2333,14 +2449,27 @@ function buildTriggerSchedules(
           });
         }
       }
-      if (isCircle) s.insidePrev = ready;
+      if (needsEdge) s.insidePrev = ready;
+    }
+    // 含目标启动当帧。每帧每个目标最多打断一次，不发 segment_done。
+    for (const s of states) {
+      if (!s.segmented || s.removed || s.waiting || s.segWaiting) continue;
+      const next = s.actions[s.segIndex + 1]?.trigger;
+      if (!next?.interrupt_prev) continue;
+      const dur = Math.max(1e-3, s.actions[s.segIndex].duration_sec);
+      if (t - s.segStartT + 1e-9 >= dur) continue;
+      if (!conditionReady(s, t, poses, next, s.segStartT, -1).ready) continue;
+      const w = segmentedWorld(s, t);
+      closeSegment(s, t, "run", true);
+      s.segIndex += 1;
+      startSegment(s, t, w);
     }
   }
   const result = new Map<number, TriggerSchedule>();
   for (const s of states) {
     if (!s.removed && s.segStart < horizon)
       closeSegment(s, horizon, s.waiting ? (s.absent ? "absent" : "wait") : (s.segWaiting ? "coast" : "run"));
-    if (s.o.circle_trigger && s.waiting) s.firstCycleEnd = horizon;
+    if (s.cycles === 0 && (s.waiting || s.segWaiting)) s.firstCycleEnd = horizon;
     result.set(s.o.id, { segments: s.segments, firstCycleEnd: s.firstCycleEnd });
   }
   return result;
@@ -2380,7 +2509,7 @@ function schedulePose(
     }
   }
   const beyond = t >= last.end;
-  if (object.circle_trigger != null || objectActions(object).some((a) => a.trigger != null)) {
+  if (usesSegmentSchedule(object)) {
     if (seg.kind === "coast") {
       const tt = beyond ? last.end : t;
       const dt = tt - seg.start;
@@ -2389,7 +2518,7 @@ function schedulePose(
         kind: object.kind,
         x: seg.holdX + seg.holdVX * dt - v * tt,
         y: seg.holdY + seg.holdVY * dt,
-        heading: 0,
+        heading: seg.holdH,
         speed: Math.hypot(seg.holdVX, seg.holdVY),
         length: object.length,
         width: object.width,
@@ -2407,7 +2536,7 @@ function schedulePose(
         a, dur, age, a.frame === "WORLD" ? 0 : v,
       );
       const ageTotal = (beyond ? seg.end : t) - seg.anchorT;
-      const x = a.frame === "WORLD" && a.motion !== "STATIC_WORLD" ? pose.x - v * ageTotal : pose.x;
+      const x = a.frame === "WORLD" ? pose.x - v * ageTotal : pose.x;
       return {
         id: object.id,
         kind: object.kind,
@@ -2460,13 +2589,13 @@ function schedulePose(
   let speed = 0;
   if (trig.wait_mode === "CRUISE") {
     const first = objectActions(object)[0];
-    const vWait = usesSpeedOverride(first.motion)
+    const vWait = usesSpeedOverride(first.motion) && first.has_speed
       ? resolveVirtualSpeed(first, v)
       : resolveVirtualSpeed(object, v);
     const worldFirst = first.frame === "WORLD";
     const ref = worldFirst ? 0 : v;
     const frameX = worldFirst ? v * seg.anchorT : v * tt;
-    const h = object.heading_offset_rad;
+    const h = seg.poseH;
     wx = frameX + seg.spawnX + (vWait - ref) * age * Math.cos(h);
     wy = seg.spawnY + (vWait - ref) * age * Math.sin(h);
     speed = vWait;
@@ -2476,7 +2605,7 @@ function schedulePose(
     kind: object.kind,
     x: wx - v * tt,
     y: wy,
-    heading: object.heading_offset_rad,
+    heading: seg.poseH,
     speed,
     length: object.length,
     width: object.width,
@@ -2492,7 +2621,7 @@ export function objectPathInScene(
   egoSpeedMps: number,
   samples = 24,
 ): Array<{ x: number; y: number }> {
-  if (!object.circle_trigger || !sceneHasTriggers(scene)) {
+  if (!object.circle_trigger && !usesSegmentSchedule(object)) {
     return virtualObjectPathInVehicle(object, egoSpeedMps, samples);
   }
   const sched = schedulesFor(scene, egoSpeedMps).get(object.id);
@@ -2551,7 +2680,7 @@ export function simulateVirtualScene(
   const triggers: VirtualTriggerView[] = [];
   for (const object of scene.objects) {
     const trig = object.circle_trigger;
-    if (!trig) continue;
+    if (!trig || trig.condition !== "CIRCLE") continue;
     const pose = byId.get(object.id);
     let cx = trig.center_x_m - v * age;
     let cy = trig.center_y_m;
@@ -2608,6 +2737,7 @@ export function previewObjectPath(
 // ---- P2b 故事板数据（泳道 UI 驱动源，来自预览状态机分段）----
 
 export interface StoryboardClip {
+  interrupted?: boolean;
   kind: "run" | "coast" | "wait" | "absent";
   index: number; // run=动作段索引；其余 -1
   start: number;
@@ -2622,7 +2752,7 @@ export interface StoryboardRow {
 }
 export interface StoryboardDep {
   fromObject: number; // 0=自车
-  fromKind: "spawn" | "segment_done" | "line_done" | "rearm" | "enter";
+  fromKind: "spawn" | "fire" | "segment_done" | "line_done" | "rearm" | "enter";
   fromSeg: number;
   toObject: number;
   toSeg: number;
@@ -2678,7 +2808,7 @@ export function buildStoryboard(
             index: -1,
             start: seg.start,
             end: seg.end,
-            trigger: object.circle_trigger ?? acts[Math.max(0, seg.segIndex)]?.trigger,
+            trigger: seg.kind === "coast" ? acts[seg.segIndex]?.trigger : object.circle_trigger,
             motion: undefined,
           });
           duration = Math.max(duration, seg.end);
@@ -2689,7 +2819,7 @@ export function buildStoryboard(
         // 展开严格截断在 seg.end 内，防止晚触发或 repeat 越过视界撑大总时长。
         const slices = expandMergedRunSegment(seg, acts);
         for (const slice of slices) {
-          const trigger = acts[slice.index]?.trigger ?? (slice.index === 0 ? object.circle_trigger : undefined);
+          const trigger = slice.index === 0 ? object.circle_trigger : acts[slice.index]?.trigger;
           clips.push({
             kind: "run",
             index: slice.index,
@@ -2697,6 +2827,7 @@ export function buildStoryboard(
             end: slice.end,
             trigger,
             motion: acts[slice.index]?.motion,
+            ...(seg.interrupted ? { interrupted: true } : {}),
           });
           duration = Math.max(duration, slice.end);
           if (slice.index === 0 && object.circle_trigger?.effect === "SPAWN") {
@@ -2765,10 +2896,13 @@ export function stopTimeSec(scene: VirtualSceneConfig, egoSpeedMps: number): num
   const sched = src != null ? schedules.get(src) : undefined;
   const acts = srcObj ? objectActions(srcObj) : [];
   const runs = (sched?.segments ?? [])
-    .filter((x) => x.kind === "run")
+    .filter((x) => x.kind === "run" && !(x.interrupted && scene.stop?.after_kind === "segment_done"))
     .flatMap((seg) => expandMergedRunSegment(seg, acts));
-  const base = scene.stop.after_kind === "line_done" || runs.length === 0
-    ? (runs.length ? runs[runs.length - 1].end : 0)
+  if (!runs.length) return null;
+  // 下一段若一直未触发，上一段的结束时刻不能算作整条动作线完成。
+  if (scene.stop.after_kind === "line_done" && runs[runs.length - 1].index !== acts.length - 1) return null;
+  const base = scene.stop.after_kind === "line_done"
+    ? runs[runs.length - 1].end
     : scene.stop.after_kind === "spawn"
       ? runs[0].start
       : runs[0].end;
@@ -2804,6 +2938,7 @@ export function sceneDurationSec(
 export function remapSceneEvents(scene:VirtualSceneConfig,objectId:number,order:number[]):VirtualSceneConfig{
  const source=scene.objects.find(o=>o.id===objectId);if(!source)throw new Error('目标不存在');
  const actions=objectActions(source);if(!order.length||new Set(order).size!==order.length||order.some(i=>!Number.isInteger(i)||i<0||i>=actions.length))throw new Error('事件顺序无效');
+ if(extendedTrigger(actions[order[0]].trigger))throw new Error('首段不能使用段级相对条件或提前打断，请先将条件移至目标启动条件或移除后再调整顺序。');
  const mapping=new Map(order.map((old,i)=>[old,i]));
  const trigger=(t:VirtualSceneCircleTriggerConfig|undefined,owner:number,index?:number)=>{
    if(!t||t.condition!=='AFTER'||t.after_kind!=='segment_done'||(t.after_object_id||owner)!==objectId)return t;

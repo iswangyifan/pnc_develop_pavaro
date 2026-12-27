@@ -28,7 +28,7 @@ class TriggerSceneEngine {
   struct TriggerEvent {
     int32_t object_id = 0;
     double timestamp_sec = 0.0;
-    std::string kind;  // fire | spawn | rearm | line_done | segment_done
+    std::string kind;  // fire | spawn | rearm | line_done | segment_done | segment_interrupted
     int segment_index = -1;
   };
   struct AgentStatus {
@@ -50,6 +50,8 @@ class TriggerSceneEngine {
   void set_active_scenario_id(int32_t scenario_id);
   void set_trigger(safety_guardian::VirtualSceneTrigger::Type trigger);
   void set_on_time_delay_sec(double delay_sec);
+  // 输入定位在后轴，纵向净距使用牵引车车身（不含挂车）的投影边缘。
+  void set_ego_geometry(double length, double back_overhang);
   int32_t active_scenario_id() const { return active_scenario_id_; }
   safety_guardian::VirtualSceneTrigger::Type trigger() const { return trigger_; }
   bool has_scenario() const { return active_scene_ != nullptr; }
@@ -96,8 +98,7 @@ class TriggerSceneEngine {
     double seg_start_sec = 0.0;
     bool seg_waiting = false;
     double seg_arm_sec = 0.0;
-    double seg_after_consumed = -1.0;
-    bool seg_inside_prev = false;
+    bool has_interrupt = false;
     double hold_wx = 0.0, hold_wy = 0.0, hold_wh = 0.0;
     double hold_wvx = 0.0, hold_wvy = 0.0;
     safety_guardian::SpawnFramePose seg_start_pose;
@@ -119,7 +120,7 @@ class TriggerSceneEngine {
   bool ValidateTriggers(std::string* error_message) const;
   bool ShouldStart(const VirtualSceneEgoInput& ego) const;
   void Spawn(const VirtualSceneEgoInput& ego);
-  void StepAgents(const VirtualSceneEgoInput& ego);
+  void StepAgents(const VirtualSceneEgoInput& ego, bool initial = false);
   void FillOutput(const VirtualSceneEgoInput& ego, VirtualSceneTick* tick);
   void AgentPoseInVehicle(const LiveAgent& agent,
                           const VirtualSceneEgoInput& ego, double age_sec,
@@ -137,10 +138,13 @@ class TriggerSceneEngine {
                       const VirtualSceneEgoInput& ego,
                       const safety_guardian::VirtualSceneCircleTrigger& tr,
                       bool target_level) const;
-  // P1 条件分发：CIRCLE/TIME/AFTER；AFTER 命中时回写事件时刻。
+  // 目标和动作段共用条件求值；仅 AFTER 命中时回写事件时刻。
   bool EvaluateCondition(const LiveAgent& agent,
                          const VirtualSceneEgoInput& ego,
-                         double* event_time) const;
+                         const safety_guardian::VirtualSceneCircleTrigger& trigger,
+                         bool target_level, double* event_time) const;
+  bool EvaluateRelative(const LiveAgent& agent, const VirtualSceneEgoInput& ego,
+                        const safety_guardian::VirtualSceneCircleTrigger& trigger) const;
   bool LatestEvent(int32_t object_id, const std::string& kind,
                    double after_sec, double* time,
                    int segment = -1) const;
@@ -154,9 +158,7 @@ class TriggerSceneEngine {
                         const VirtualSceneEgoInput& ego, double age_in_seg,
                         double* x, double* y, double* h, double* vx,
                         double* vy) const;
-  bool SegmentConditionReady(const LiveAgent& agent,
-                             const VirtualSceneEgoInput& ego,
-                             double* event_time) const;
+  void CheckInterrupt(LiveAgent* agent, const VirtualSceneEgoInput& ego);
   // SPAWN 锚点世界位姿（触发时刻解析）；RELATIVE_OBJECT 引用不存在返回 false。
   bool SpawnWorldPose(const LiveAgent& agent,
                       const VirtualSceneEgoInput& ego, double* x, double* y,
@@ -176,6 +178,8 @@ class TriggerSceneEngine {
   safety_guardian::VirtualSceneTrigger::Type trigger_ =
       safety_guardian::VirtualSceneTrigger::HAZARD_RISING;
   double on_time_delay_sec_ = 0.0;
+  double ego_length_ = 7.975;
+  double ego_back_overhang_ = 1.454;
   const safety_guardian::VirtualScene* active_scene_ = nullptr;
   bool prev_hazard_on_ = false;
   bool running_ = false;

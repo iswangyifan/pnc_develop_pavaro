@@ -1,14 +1,25 @@
 import {useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent} from 'react';
 import type {VirtualScenePreviewProps} from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
-import {buildStoryboard, objectActions, stopDefaults, type VirtualSceneActionConfig, type StoryboardClip} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import {buildStoryboard, objectActions, stopDefaults, type VirtualSceneActionConfig, type StoryboardClip, type VirtualSceneCircleTriggerConfig, type RelativeCondition} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import './timeline.css';
 
 const colors=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
 const names:Record<string,string>={MOVE_TO:'移动到',STATIC_WORLD:'世界静止',CUT_IN:'切入',CUT_OUT:'切出',CONSTANT_VELOCITY:'匀速',DECELERATE:'减速',ACCELERATE:'加速',BRAKE:'制动',CRUISE:'巡航',REAR_APPROACH:'后方接近'};
 const labelWidth=132;
 const seconds=(value:number)=>`${Number(value.toFixed(2))} s`;
-function trigBadge(t?:{condition:string;radius_m:number;delay_sec:number;has_at_sec:boolean;at_sec:number;after_kind:string;after_delay_sec:number}){
+const metrics={LONGITUDINAL_GAP:'净距',LATERAL_DISTANCE:'横向中心距',RELATIVE_SPEED:'相对速度',TTC:'TTC',THW:'THW'};
+function relativeCaption(row:RelativeCondition){
+  const direction=row.metric==='RELATIVE_SPEED'?'':{FRONT:'前方',REAR:'后方',LEFT:'左侧',RIGHT:'右侧'}[row.direction];
+  const unit=row.metric==='RELATIVE_SPEED'?'m/s':row.metric==='TTC'||row.metric==='THW'?'s':'m';
+  return `${direction}${metrics[row.metric]} ${row.op==='LTE'?'≤':'≥'} ${row.value} ${unit}`;
+}
+function trigBadge(t?:VirtualSceneCircleTriggerConfig){
   if(!t)return null;
+  if(t.relative?.length||t.interrupt_prev){
+    const count=(t.relative?.length??0)+(t.condition==='RELATIVE'?0:1);
+    const label=count>1?(t.match_any?'任一':'全部')+count:t.relative?.length?metrics[t.relative[0].metric]:'';
+    return <em className="sb-tg sb-relative-badge">{t.interrupt_prev?'可打断':label}</em>;
+  }
   if(t.condition==='TIME')return <em className="sb-tg t">⏱{t.has_at_sec?`@${t.at_sec}`:`+${t.delay_sec}s`}</em>;
   if(t.condition==='AFTER')return <em className="sb-tg t">⚡{t.after_kind}+{t.after_delay_sec}s</em>;
   return <em className="sb-tg">⊙R{t.radius_m}</em>;
@@ -134,15 +145,22 @@ export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo
   }
   function dependency(id:number,index:number){
     const object=scene?.objects.find(o=>o.id===id);if(!object)return '';
-    const trigger=objectActions(object)[index]?.trigger;
-    if(!trigger)return index===0?(object.circle_trigger?'等待目标级启动条件':'随场景启动'):'上一事件完成后';
-    if(trigger.condition==='TIME')return trigger.has_at_sec?'仿真时刻 '+seconds(trigger.at_sec):'上段完成并武装后 +'+seconds(trigger.delay_sec);
+    const trigger=index===0?object.circle_trigger:objectActions(object)[index]?.trigger;
+    if(!trigger)return index===0?'随场景启动':'上一事件完成后';
+    const parts:string[]=[];
+    if(trigger.condition==='TIME'){
+      const base=index===0?'场景启动':trigger.interrupt_prev?'上段启动':'上段完成';
+      parts.push(trigger.has_at_sec?'仿真时刻 '+seconds(trigger.at_sec):base+'后 +'+seconds(trigger.delay_sec));
+    }
     if(trigger.condition==='AFTER'){
       const source=trigger.after_object_id||id;
-      const event=trigger.after_kind==='segment_done'?(objectActions(scene!.objects.find(o=>o.id===source)??object)[trigger.after_segment]?.name||'事件 '+(trigger.after_segment+1))+' 完成':trigger.after_kind==='line_done'?'动作线完成':trigger.after_kind==='spawn'?'生成':trigger.after_kind;
-      return '目标 #'+source+' · '+event+' 后 +'+seconds(trigger.after_delay_sec);
+      const event=trigger.after_kind==='segment_done'?(trigger.after_segment<0?'任意段':objectActions(scene!.objects.find(o=>o.id===source)??object)[trigger.after_segment]?.name||'事件 '+(trigger.after_segment+1))+' 完成':trigger.after_kind==='line_done'?'动作线完成':trigger.after_kind==='spawn'?'生成':trigger.after_kind;
+      parts.push('目标 #'+source+' · '+event+' 后 +'+seconds(trigger.after_delay_sec));
     }
-    return '等待空间圆条件 · 半径 '+trigger.radius_m+' m';
+    if(trigger.condition==='CIRCLE')parts.push('进入空间圆 · 半径 '+trigger.radius_m+' m');
+    parts.push(...(trigger.relative??[]).map(relativeCaption));
+    const mode=trigger.interrupt_prev?'可打断上段 · ':index>0&&trigger.relative?.length?'上段完成后 · ':'';
+    return mode+parts.join(trigger.match_any?' 或 ':' 且 ');
   }
   const runCount=rows.reduce((sum,row)=>sum+row.clips.filter(c=>c.kind==='run').length,0);
   return <section className={`clip-timeline ${expanded?'expanded':''}`} style={{'--track-label-width':`${labelWidth}px`} as CSSProperties} aria-label="行为故事板">
@@ -197,8 +215,10 @@ export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo
                 const gesturing=drag?.objectId===row.object.id&&drag.index===clip.index&&drag.moved&&isRun;
                 const dur=gesturing&&drag?.kind==='resize'?drag.duration:clip.end-clip.start;
                 const nextRun=row.clips.find(c=>c.kind==='run'&&c.start>=clip.end-1e-9);
-                return <button key={ci} data-clip={`${row.object.id}:${isRun?clip.index:'enter'}`} className={`behavior-clip sb-${clip.kind} ${chosen?'selected-clip':''} ${active?'active-clip':''} ${isRun&&editable?'editable-clip':''} ${gesturing&&drag?.kind==='move'?'dragging':''}`} aria-pressed={chosen} aria-label={`目标 ${row.object.id} ${name} ${seconds(clip.start)}至${seconds(clip.start+dur)}`} title={`目标 #${row.object.id} · ${name}\n${seconds(clip.start)}–${seconds(clip.start+dur)}${isRun&&editable?'\n拖动本体重排 · 拖右缘改时长':''}`} style={{left:clip.start*scale,width:Math.max(2,dur*scale-2)}} onPointerDown={event=>{if(!isRun)return;event.stopPropagation();beginClipDrag(event,'move',row.object.id,clip.index,clip.end-clip.start);}} onClick={()=>{if(suppressClick.current){suppressClick.current=false;return;}setSelection({id:row.object.id,index:isRun?clip.index:(nextRun?.index??-1)});onSelect(row.object.id);onTime(clip.start);if(isRun||nextRun)onActionSelect(row.object.id,isRun?clip.index:nextRun!.index);}}>
-                  {dur*scale>=90&&isRun&&trigBadge(clip.trigger)}<strong className={dur*scale<90?'clip-compact':''}>{dur*scale<32&&isRun?clip.index+1:dur*scale<90&&!isRun?'等待':name}{dur*scale>=90&&<em>{seconds(dur)}</em>}</strong>
+                const triggerSummary=isRun&&clip.trigger?dependency(row.object.id,clip.index):'';
+                const interruption=clip.interrupted?' · 预览中被打断':'';
+                return <button key={ci} data-clip={`${row.object.id}:${isRun?clip.index:'enter'}`} className={`behavior-clip sb-${clip.kind} ${chosen?'selected-clip':''} ${active?'active-clip':''} ${isRun&&editable?'editable-clip':''} ${gesturing&&drag?.kind==='move'?'dragging':''}`} aria-pressed={chosen} aria-label={`目标 ${row.object.id} ${name}${interruption} ${seconds(clip.start)}至${seconds(clip.start+dur)}`} title={`目标 #${row.object.id} · ${name}${interruption}\n${seconds(clip.start)}–${seconds(clip.start+dur)}${triggerSummary?'\n'+triggerSummary:''}${isRun&&editable?'\n拖动本体重排 · 拖右缘改时长':''}`} style={{left:clip.start*scale,width:Math.max(2,dur*scale-2)}} onPointerDown={event=>{if(!isRun)return;event.stopPropagation();beginClipDrag(event,'move',row.object.id,clip.index,clip.end-clip.start);}} onClick={()=>{if(suppressClick.current){suppressClick.current=false;return;}setSelection({id:row.object.id,index:isRun?clip.index:(nextRun?.index??-1)});onSelect(row.object.id);onTime(clip.start);if(isRun||nextRun)onActionSelect(row.object.id,isRun?clip.index:nextRun!.index);}}>
+                  {dur*scale>=130&&isRun&&trigBadge(clip.trigger)}<strong className={dur*scale<90?'clip-compact':''}>{dur*scale<32&&isRun?clip.index+1:dur*scale<90&&!isRun?'等待':name}{dur*scale>=90&&<em>{seconds(dur)}</em>}</strong>
                   {isRun&&editable&&<span className="clip-grip" title="拖动改时长" onPointerDown={event=>{event.stopPropagation();beginClipDrag(event,'resize',row.object.id,clip.index,clip.end-clip.start);}}/>}
                 </button>;
               })}
@@ -224,12 +244,13 @@ export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo
               {objectActions(object).map((action,index)=>{
                 const clip=rows.find(r=>r.object.id===object.id)?.clips.find(c=>c.kind==='run'&&c.index===index);
                 const chosen=selection?.id===object.id&&selection.index===index;
-                const state=!clip?'预计时刻待定':end<clip.start?'示意待触发':end>=clip.end?'示意已完成':'示意执行中';
-                return <button className="logic-event" key={index} data-event={object.id+':'+index} aria-pressed={chosen} onClick={()=>chooseEvent(object.id,index)} title={dependency(object.id,index)}>
-                  <span className="logic-event-clock" title={dependency(object.id,index)}><svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2"/></svg></span>
+                const triggerSummary=dependency(object.id,index);
+                const state=!clip?'预计时刻待定':end<clip.start?'示意待触发':end<clip.end?'示意执行中':clip.interrupted?'示意已打断':'示意已完成';
+                return <button className="logic-event" key={index} data-event={object.id+':'+index} aria-pressed={chosen} onClick={()=>chooseEvent(object.id,index)} title={triggerSummary}>
+                  <span className="logic-event-clock" title={triggerSummary}><svg viewBox="0 0 20 20" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M10 5.5V10l3 2"/></svg></span>
                   <span className="logic-event-heading"><strong title={action.name||names[action.motion]||action.motion}>{action.name||names[action.motion]||action.motion}</strong><span className="logic-event-time" title="预计触发时刻，非实跑记录">{clip?'t≈'+Number(clip.start.toFixed(2))+'s':'t 待定'}</span></span>
                   <span className="logic-action-summary" title={actionCaption(action)}><ActionGlyph motion={action.motion}/><span>{actionCaption(action)}</span></span>
-                  <span className="logic-trigger">{dependency(object.id,index)}</span>
+                  <span className="logic-trigger">{triggerSummary}</span>
                   <small>{state}</small>
                 </button>;
               })}
@@ -268,6 +289,6 @@ export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo
       <span style={{color:'#157347'}}>┃ spawn/进圆标记</span>
       <span style={{color:'#1d4ed8'}}>→ 事件依赖（谁等谁）</span>
     </div>
-    <div className="clip-footer" role="status">{selected&&selection?<span>目标 #{selection.id} · 段 {selected.index+1} {names[selected.motion??'']??selected.motion} · {seconds(selected.start)}–{seconds(selected.end)}</span>:<span>{editLocked?'用例抽屉展开：拖拽已锁定':'点击段块编辑 · 拖右缘改时长 · 空格播放/暂停'}</span>}<span>短段显示动作名或段序号 · 悬停查看完整信息</span></div>
+    <div className="clip-footer" role="status">{selected&&selection?<span>目标 #{selection.id} · 段 {selected.index+1} {names[selected.motion??'']??selected.motion} · {seconds(selected.start)}–{seconds(selected.end)}{selected.interrupted?' · 预览已打断':''}</span>:<span>{editLocked?'用例抽屉展开：拖拽已锁定':'点击段块编辑 · 拖右缘改时长 · 空格播放/暂停'}</span>}<span>短段显示动作名或段序号 · 悬停查看完整信息</span></div>
   </section>;
 }

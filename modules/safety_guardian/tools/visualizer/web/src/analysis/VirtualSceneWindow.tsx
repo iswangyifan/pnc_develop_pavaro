@@ -19,6 +19,9 @@ import {
   casesInCategory,
   clampFusionState,
   circleTriggerDefaults,
+  relativeConditionDefaults,
+  validateRelativeTriggers,
+  type RelativeCondition,
   stopDefaults,
   type VirtualSceneStopConfig,
   createNextAction,
@@ -111,7 +114,7 @@ function SelectField({
 }: {
   label: string;
   value: string | number;
-  options: Array<{ value: string | number; label: string }>;
+  options: Array<{ value: string | number; label: string; disabled?: boolean }>;
   onChange: (value: string) => void;
 }): JSX.Element {
   return (
@@ -119,7 +122,7 @@ function SelectField({
       <span>{label}</span>
       <select value={String(value)} onChange={(event) => onChange(event.target.value)}>
         {options.map((option) => (
-          <option key={String(option.value)} value={String(option.value)}>
+          <option key={String(option.value)} value={String(option.value)} disabled={option.disabled}>
             {option.label}
           </option>
         ))}
@@ -354,6 +357,114 @@ function NumberField({
   );
 }
 
+function setTriggerKind(trigger: VirtualSceneCircleTriggerConfig, value: string) {
+  const condition = value as VirtualSceneCircleTriggerConfig["condition"];
+  const relative = trigger.relative ?? [];
+  return circleTriggerDefaults({
+    ...trigger,
+    condition,
+    relative: condition === "RELATIVE" && !relative.length ? [relativeConditionDefaults()] : relative,
+    repeat: condition === "TIME" ? false : trigger.repeat,
+  });
+}
+
+const relativeMetrics = [
+  { value: "LONGITUDINAL_GAP", label: "纵向净距" },
+  { value: "LATERAL_DISTANCE", label: "横向中心距" },
+  { value: "RELATIVE_SPEED", label: "相对速度" },
+  { value: "TTC", label: "纵向 TTC" },
+  { value: "THW", label: "车头时距 THW" },
+];
+
+function RelativeTriggerFields({
+  trigger,
+  onChange,
+}: {
+  trigger: VirtualSceneCircleTriggerConfig;
+  onChange: (trigger: VirtualSceneCircleTriggerConfig) => void;
+}): JSX.Element {
+  const rows = trigger.relative ?? [];
+  const relativeOnly = trigger.condition === "RELATIVE";
+  const count = rows.length + (relativeOnly ? 0 : 1);
+  const patch = (values: Partial<VirtualSceneCircleTriggerConfig>) =>
+    onChange(circleTriggerDefaults({ ...trigger, ...values }));
+  const update = (index: number, condition: RelativeCondition) =>
+    patch({ relative: rows.map((row, i) => i === index ? condition : row) });
+  if (trigger.effect === "SPAWN") {
+    return <p className="virtual-scene-hint">延迟生成前目标不存在，切换到「启动动作线」后才能添加相对条件。</p>;
+  }
+  return (
+    <div className="sb-relative">
+      {count > 1 && (
+        <SelectField
+          label={relativeOnly ? "组合方式" : "组合方式（含上方主条件）"}
+          value={trigger.match_any ? "any" : "all"}
+          options={[
+            { value: "all", label: "同帧全部满足 (AND)" },
+            { value: "any", label: "满足任一项 (OR)" },
+          ]}
+          onChange={(value) => patch({ match_any: value === "any" })}
+        />
+      )}
+      {rows.map((row, i) => {
+        const speed = row.metric === "RELATIVE_SPEED";
+        const lateral = row.metric === "LATERAL_DISTANCE";
+        const unit = speed ? "m/s" : row.metric === "TTC" || row.metric === "THW" ? "s" : "m";
+        return (
+          <div className={speed ? "sb-relative-row speed" : "sb-relative-row"} key={i} role="group" aria-label={`相对自车条件 ${i+1}`}>
+            <SelectField
+              label={`指标 ${i+1}`}
+              value={row.metric}
+              options={relativeMetrics}
+              onChange={(value) => update(i, relativeConditionDefaults(value as RelativeCondition["metric"]))}
+            />
+            {!speed && (
+              <SelectField
+                label="目标方向"
+                value={row.direction}
+                options={lateral
+                  ? [{ value: "LEFT", label: "左侧" }, { value: "RIGHT", label: "右侧" }]
+                  : [{ value: "FRONT", label: "前方" }, { value: "REAR", label: "后方" }]}
+                onChange={(value) => update(i, { ...row, direction: value as RelativeCondition["direction"] })}
+              />
+            )}
+            <SelectField
+              label="比较"
+              value={row.op}
+              options={[{ value: "LTE", label: "≤" }, { value: "GTE", label: "≥" }]}
+              onChange={(value) => update(i, { ...row, op: value as RelativeCondition["op"] })}
+            />
+            <NumberField
+              label={`阈值 (${unit})`}
+              value={row.value}
+              step={0.1}
+              min={speed ? undefined : 0}
+              onChange={(value) => update(i, { ...row, value: speed ? value : Math.max(0, value) })}
+            />
+            <button type="button" aria-label={`移除相对条件 ${i+1}`}
+              disabled={count === 1}
+              title={count === 1 ? "相对触发至少保留一项，可更换触发方式或关闭触发" : "移除该条件"}
+              onClick={() => patch({ relative: rows.filter((_, j) => j !== i), match_any: count > 2 && !!trigger.match_any })}>
+              移除
+            </button>
+          </div>
+        );
+      })}
+      <button type="button" onClick={() => patch({ relative: [...rows, relativeConditionDefaults()] })}>
+        + 添加相对条件
+      </button>
+      {rows.length > 0 && <p className="virtual-scene-hint">
+        相对自车实时判断。
+        {rows.some(row => row.metric === "LONGITUDINAL_GAP" || row.metric === "TTC" || row.metric === "THW") &&
+          "净距取牵引车与目标车框沿自车前向的间隔，不含挂车。"}
+        {rows.some(row => row.metric === "RELATIVE_SPEED") && "相对速度为目标前向分量减自车速度。"}
+        {rows.some(row => row.metric === "TTC") && "TTC 仅在相互接近时有效。"}
+        {rows.some(row => row.metric === "THW") && "THW 取净距除以后车前向速度，速度非正时不触发。"}
+      </p>}
+    </div>
+  );
+}
+
 function FusionStateField({
   value,
   onChange,
@@ -453,6 +564,7 @@ function VirtualSceneObjectCard({
 }): JSX.Element {
   const actions = objectActions(object);
   const evAct = eventIndex != null ? actions[eventIndex] : undefined;
+  const targetTriggerRef = useRef<HTMLElement>(null);
   const [propsOpen, setPropsOpen] = useState(!evAct);
   const [actionsOpen, setActionsOpen] = useState(true);
   useEffect(() => {
@@ -465,7 +577,9 @@ function VirtualSceneObjectCard({
       {enableTriggers && evAct && (
         <div className="sb-event-editor">
           <div className="sb-event-heading"><h4>目标 #{object.id} · 动作 {(eventIndex ?? 0) + 1}</h4><button type="button" onClick={onClearEvent}>全部动作</button></div>
-          <p>{evAct.trigger ? "前一个动作完成后，等待下方触发条件满足再开始。" : eventIndex === 0 && object.circle_trigger ? "目标满足启动条件后开始，可在下方修改目标启动条件。" : eventIndex === 0 ? "目标出现时开始。" : "前一个动作完成后立即开始。"}</p>
+          <p>{eventIndex === 0 ? (object.circle_trigger ? "满足目标启动条件后开始。" : "目标出现时开始。")
+            : evAct.trigger?.interrupt_prev ? "从上一段开始时检查，满足条件即可切换到本段。"
+            : evAct.trigger ? "前一个动作完成后，等待下方触发条件满足再开始。" : "前一个动作完成后立即开始。"}</p>
         </div>
       )}
       {enableTriggers && !evAct && (
@@ -638,7 +752,7 @@ function VirtualSceneObjectCard({
         </div>
       </section>
       {enableTriggers && object.kind === "PREDICTION" && (
-        <section className="virtual-scene-block virtual-scene-block-trigger">
+        <section ref={targetTriggerRef} className="virtual-scene-block virtual-scene-block-trigger">
           <p className="virtual-scene-section-label">目标启动条件</p>
           <label className="virtual-scene-field">
             <span>启用</span>
@@ -656,7 +770,7 @@ function VirtualSceneObjectCard({
                 })
               }
             />
-            <span>主体进圆后动作线才启动，否则随场景立即启动</span>
+            <span>启用后等待条件满足，关闭时随场景启动。</span>
           </label>
           {object.circle_trigger != null && (
             <>
@@ -668,13 +782,11 @@ function VirtualSceneObjectCard({
                     { value: "CIRCLE", label: "空间圆（主体进圆）" },
                     { value: "TIME", label: "时间（延迟/绝对时刻）" },
                     { value: "AFTER", label: "事件链（某事件后+延时）" },
+                    { value: "RELATIVE", label: "相对自车", disabled: object.circle_trigger.effect === "SPAWN" },
                   ]}
                   onChange={(value) =>
                     onPatch(index, {
-                      circle_trigger: circleTriggerDefaults({
-                        ...object.circle_trigger,
-                        condition: value as VirtualSceneCircleTriggerConfig["condition"],
-                      }),
+                      circle_trigger: setTriggerKind(object.circle_trigger!, value),
                     })
                   }
                 />
@@ -804,7 +916,7 @@ function VirtualSceneObjectCard({
                         onPatch(index, {
                           circle_trigger: circleTriggerDefaults({
                             ...object.circle_trigger,
-                            ...(object.circle_trigger.has_at_sec ? { at_sec: value } : { delay_sec: value }),
+                            ...(object.circle_trigger?.has_at_sec ? { at_sec: value } : { delay_sec: value }),
                           }),
                         })
                       }
@@ -863,6 +975,8 @@ function VirtualSceneObjectCard({
                     />
                   </>
                 )}
+                <RelativeTriggerFields trigger={object.circle_trigger}
+                  onChange={(circle_trigger) => onPatch(index, { circle_trigger })} />
                 {object.circle_trigger.effect !== "SPAWN" && (
                   <SelectField
                     label="待命姿态"
@@ -886,7 +1000,8 @@ function VirtualSceneObjectCard({
                   value={object.circle_trigger.effect}
                   options={[
                     { value: "START_ACTION_LINE", label: "启动动作线（出生点待命）" },
-                    { value: "SPAWN", label: "延迟生成（触发前不存在）" },
+                    { value: "SPAWN", label: "延迟生成（触发前不存在）",
+                      disabled: object.circle_trigger.condition === "RELATIVE" || !!object.circle_trigger.relative?.length },
                   ]}
                   onChange={(value) =>
                     onPatch(index, {
@@ -944,6 +1059,7 @@ function VirtualSceneObjectCard({
                 <input
                   type="checkbox"
                   checked={object.circle_trigger.repeat}
+                  disabled={object.circle_trigger.condition === "TIME" && !object.circle_trigger.repeat}
                   onChange={(event) =>
                     onPatch(index, {
                       circle_trigger: circleTriggerDefaults({
@@ -953,11 +1069,11 @@ function VirtualSceneObjectCard({
                     })
                   }
                 />
-                <span>动作线结束后原地再武装，主体出圆再进圆可再次触发；不勾选则一次锁存</span>
+                <span>{object.circle_trigger.condition === "TIME" ? "时间条件仅触发一次。" : "动作线结束后重新等待触发。"}</span>
               </label>
-              <p className="virtual-scene-hint">
+              {(object.circle_trigger.condition === "CIRCLE" || object.circle_trigger.effect === "SPAWN") && <p className="virtual-scene-hint">
                 固定圆心与出生点同坐标系（场景启动时刻自车系），启动后锚定在世界里不随自车动。启动动作线：触发时刻动作线从头启动并重锚定到当前自车；延迟生成：触发前目标不存在，触发时在生成锚点出现（出生点 x/y 按所选锚点坐标系解释；触发时刻自车系锚点的位置跟自车、航向按世界系，主路目标不随自车弯道偏转）。跟随自身+主体自车 = 自车距目标小于半径即触发（延迟生成不支持跟随自身）。
-              </p>
+              </p>}
             </>
           )}
         </section>
@@ -992,7 +1108,24 @@ function VirtualSceneObjectCard({
               </div>
               {enableTriggers&&<div className="event-semantic-fields">
                 <label className="virtual-scene-field"><span>事件名称</span><input aria-label="事件名称" maxLength={80} value={action.name??''} placeholder={`事件 ${actionIndex+1}`} onChange={e=>onPatchAction(index,actionIndex,{name:e.target.value})}/></label>
-                {actionIndex>0&&<label className="virtual-scene-field"><span>前序事件完成后启动</span><select aria-label="前序事件依赖" value={action.trigger?.condition==='AFTER'&&action.trigger.after_kind==='segment_done'&&(action.trigger.after_object_id===0||action.trigger.after_object_id===object.id)?String(action.trigger.after_segment):'custom'} onChange={e=>{if(e.target.value==='custom')return;onPatchAction(index,actionIndex,{trigger:circleTriggerDefaults({condition:'AFTER',after_object_id:object.id,after_kind:'segment_done',after_segment:Number(e.target.value),after_delay_sec:0})});}}><option value="custom">保留当前触发配置（下方编辑）</option>{objectActions(object).slice(0,actionIndex).map((a,i)=><option value={i} key={i}>{a.name||`事件 ${i+1}`}</option>)}</select></label>}
+                {actionIndex > 0 && <label className="virtual-scene-field">
+                  <span>前序事件完成后启动</span>
+                  <select aria-label="前序事件依赖"
+                    value={action.trigger?.condition === "AFTER" && action.trigger.after_kind === "segment_done"
+                      && (action.trigger.after_object_id === 0 || action.trigger.after_object_id === object.id)
+                      ? String(action.trigger.after_segment) : "custom"}
+                    onChange={e => {
+                      if (e.target.value === "custom") return;
+                      onPatchAction(index, actionIndex, { trigger: circleTriggerDefaults({
+                        ...action.trigger,
+                        condition: "AFTER", after_object_id: object.id, after_kind: "segment_done",
+                        after_segment: Number(e.target.value),
+                      }) });
+                    }}>
+                    <option value="custom">保留当前触发配置（下方编辑）</option>
+                    {actions.slice(0, actionIndex).map((a, i) => <option value={i} key={i}>{a.name || `事件 ${i + 1}`}</option>)}
+                  </select>
+                </label>}
                 {action.motion==='CUT_IN'&&<button type="button" onClick={()=>onPatchAction(index,actionIndex,{target_y_m:0})}>切入触发时自车中心线（y = 0）</button>}
                 {action.motion==='CUT_IN'&&<p className="virtual-scene-hint">适用于当前直道试点；目标为触发时刻自车系 y=0，不是持续跟随自车变道。</p>}
               </div>}
@@ -1021,10 +1154,18 @@ function VirtualSceneObjectCard({
                   action={action}
                   onPatch={(patch) => onPatchAction(index, actionIndex, patch)}
                 />
-                {enableTriggers && (
+                {enableTriggers && actionIndex === 0 && object.kind === "PREDICTION" && (
+                  <button type="button" className="sb-trigger-link" onClick={() => {
+                    setPropsOpen(true);
+                    requestAnimationFrame(() => {
+                      targetTriggerRef.current?.scrollIntoView({ block: "nearest" });
+                      targetTriggerRef.current?.querySelector("input")?.focus({ preventScroll: true });
+                    });
+                  }}>首段 · 编辑目标启动条件</button>
+                )}
+                {enableTriggers && (actionIndex > 0 || action.trigger) && (
                   <>
-                    <label className="virtual-scene-field">
-                      <span>段触发</span>
+                    <label className="virtual-scene-field sb-trigger-toggle">
                       <input
                         type="checkbox"
                         checked={action.trigger != null}
@@ -1036,10 +1177,22 @@ function VirtualSceneObjectCard({
                           })
                         }
                       />
-                      <span>前一动作结束后等待触发，等待期间目标继续滑行</span>
+                      <span>{actionIndex > 0 ? "段触发" : "旧首段触发未生效，取消勾选可移除"}</span>
                     </label>
-                    {action.trigger != null && (
+                    {actionIndex > 0 && action.trigger != null && (
                       <>
+                        {object.kind === "PREDICTION" && (
+                          <label className="virtual-scene-field sb-trigger-toggle">
+                            <input type="checkbox" checked={!!action.trigger.interrupt_prev}
+                              onChange={(event) => onPatchAction(index, actionIndex, {
+                                trigger: circleTriggerDefaults({ ...action.trigger, interrupt_prev: event.target.checked }),
+                              })} />
+                            <span>允许提前打断上一段</span>
+                          </label>
+                        )}
+                        <p className="virtual-scene-hint">{action.trigger.interrupt_prev
+                          ? "从上一段启动时检查。若上一段先结束，目标继续滑行等待。"
+                          : "上一段完成后开始检查，等待期间目标继续滑行。"}</p>
                         <SelectField
                           label="段条件"
                           value={action.trigger.condition}
@@ -1047,13 +1200,11 @@ function VirtualSceneObjectCard({
                             { value: "CIRCLE", label: "空间圆" },
                             { value: "TIME", label: "延迟或指定时刻" },
                             { value: "AFTER", label: "事件链" },
+                            ...(object.kind === "PREDICTION" ? [{ value: "RELATIVE", label: "相对自车" }] : []),
                           ]}
                           onChange={(value) =>
                             onPatchAction(index, actionIndex, {
-                              trigger: circleTriggerDefaults({
-                                ...action.trigger,
-                                condition: value as VirtualSceneCircleTriggerConfig["condition"],
-                              }),
+                              trigger: setTriggerKind(action.trigger!, value),
                             })
                           }
                         />
@@ -1089,18 +1240,31 @@ function VirtualSceneObjectCard({
                           </>
                         )}
                         {action.trigger.condition === "TIME" && (
-                          <NumberField
-                            label={action.trigger.has_at_sec ? "绝对时刻 (s)" : "等待时长 (s)"}
-                            value={action.trigger.has_at_sec ? action.trigger.at_sec : action.trigger.delay_sec}
-                            onChange={(value) =>
-                              onPatchAction(index, actionIndex, {
-                                trigger: circleTriggerDefaults({
-                                  ...action.trigger,
-                                  ...(action.trigger.has_at_sec ? { at_sec: value } : { delay_sec: value }),
-                                }),
-                              })
-                            }
-                          />
+                          <>
+                            <SelectField
+                              label="段时间模式"
+                              value={action.trigger.has_at_sec ? "at" : "delay"}
+                              options={[
+                                { value: "delay", label: action.trigger.interrupt_prev ? "从上一段启动时延迟" : "从上一段完成时延迟" },
+                                { value: "at", label: "绝对仿真时刻" },
+                              ]}
+                              onChange={(value) => onPatchAction(index, actionIndex, {
+                                trigger: circleTriggerDefaults({ ...action.trigger, has_at_sec: value === "at" }),
+                              })}
+                            />
+                            <NumberField
+                              label={action.trigger.has_at_sec ? "绝对时刻 (s)" : "等待时长 (s)"}
+                              value={action.trigger.has_at_sec ? action.trigger.at_sec : action.trigger.delay_sec}
+                              onChange={(value) =>
+                                onPatchAction(index, actionIndex, {
+                                  trigger: circleTriggerDefaults({
+                                    ...action.trigger,
+                                    ...(action.trigger?.has_at_sec ? { at_sec: value } : { delay_sec: value }),
+                                  }),
+                                })
+                              }
+                            />
+                          </>
                         )}
                         {action.trigger.condition === "AFTER" && (
                           <>
@@ -1148,6 +1312,10 @@ function VirtualSceneObjectCard({
                               }
                             />
                           </>
+                        )}
+                        {object.kind === "PREDICTION" && (
+                          <RelativeTriggerFields trigger={action.trigger}
+                            onChange={(trigger) => onPatchAction(index, actionIndex, { trigger })} />
                         )}
                       </>
                     )}
@@ -2062,6 +2230,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
     setSavingLibrary(true);
     setSaveError("");
     try {
+      library.scenarios.forEach(validateRelativeTriggers);
       const response = await fetch("/virtual-scene-library", {
         method: "PUT",
         headers: { "Content-Type": "text/plain; charset=utf-8" },

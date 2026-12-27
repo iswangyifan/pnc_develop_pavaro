@@ -1,7 +1,7 @@
 import {RunComparison} from './RunComparison';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { VirtualSceneConfig, VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
-import { objectActions, virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import { objectActions, validateRelativeTriggers, virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { LeaderSetup, type SceneSetup } from './SceneSetup';
 import { EgoInspector, formatKph } from './EgoInspector';
 import { RoadInspector, roadSummaryText } from './RoadInspector';
@@ -270,7 +270,11 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,onJumpToSc
   },[environmentUpdate,defaults,saved,savedLoaded]);
   const update=(patch:Partial<Draft>)=>{if(id==null||!draft)return;setDrafts(current=>{const next={...current,[id]:{...draft,...patch}};localStorage.setItem('pnc-complete-case-drafts',JSON.stringify(next));return next;});};
   const patch=(key:keyof Environment,value:number|string|boolean)=>{if(draft)update({environment:{...draft.environment,[key]:value}});};
-  const payload=():Package=>{if(!selection?.scene||!draft)throw new Error('场景尚未加载');return {schema_version:1,id:selection.scene.id,name:selection.scene.name,source_case_id:draft.source_case_id,parameters_confirmed:draft.parameters_confirmed,notes:draft.notes,revision:draft.revision,environment:draft.environment,library_pbtxt:virtualSceneLibraryToPbTxt(selection.library)};};
+  const payload=():Package=>{
+    if(!selection?.scene||!draft)throw new Error('场景尚未加载');
+    selection.library.scenarios.forEach(validateRelativeTriggers);
+    return {schema_version:1,id:selection.scene.id,name:selection.scene.name,source_case_id:draft.source_case_id,parameters_confirmed:draft.parameters_confirmed,notes:draft.notes,revision:draft.revision,environment:draft.environment,library_pbtxt:virtualSceneLibraryToPbTxt(selection.library)};
+  };
   const setup=useMemo<SceneSetup|null>(()=>draft&&savedLoaded&&selection?.loaded?{
     warnings:sceneWarnings(selection.scene?.objects??[],draft.environment),
     buildCase:payload,

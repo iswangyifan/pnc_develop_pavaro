@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { VirtualScenePreviewProps } from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
 import { objectPathInScene, simulateVirtualScene, type VirtualSceneConfig, type VirtualSceneObjectConfig, type VirtualSimPose } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { buildRoadLayout } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneScenery';
-import { buildStoryboard, objectActions } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import { buildStoryboard, objectActions, previewLongitudinalGap, setPreviewEgoGeometry } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { buildLeadPreview,sampleLeadPreview,storyboardEventTimes } from './lead-actions.mjs';
 import {RoadPicker, LeaderSetup, type SceneSetup} from './SceneSetup';
 import {formatKph} from './EgoInspector';
@@ -51,7 +51,10 @@ function ToolIcon({kind}:{kind:'play'|'pause'|'reset'|'fit'|'measure'|'home'|'pl
 }
 
 export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,onSelect,onSelectEgo,onSelectRoad,setup,configuring,templateWorkflow,templateBlocked=false,onObjectMove,...props}:VirtualScenePreviewProps & {selectedId:number|null;egoSelected?:boolean;roadSelected?:boolean;onSelect:(id:number)=>void;onSelectEgo?:()=>void;onSelectRoad?:()=>void;setup:SceneSetup|null;configuring:boolean;templateWorkflow?:TemplateWorkflowProps;templateBlocked?:boolean}) {
-  const {scene,road,timeSec,egoSpeedMps}=props;
+  const {road,timeSec,egoSpeedMps}=props;
+  const [egoGeometry,setEgoGeometry]=useState<{length:number;width:number;center:number}|null>(null);
+  // 车型异步到达后，让画布与时间轴都重新计算依赖车身净距的触发时刻。
+  const scene=useMemo(()=>props.scene&&egoGeometry?{...props.scene}:props.scene,[props.scene,egoGeometry]);
   const env=setup?.environment;
   const caseEnvironment=env;
   useEffect(()=>{
@@ -89,7 +92,6 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
   const [measuring,setMeasuring]=useState(false),[measure,setMeasure]=useState<Point[]>([]);
   const [hover,setHover]=useState<Point|null>(null);
   const [focusedAction,setFocusedAction]=useState<{id:number;index:number}|null>(null);
-  const [egoGeometry,setEgoGeometry]=useState<{length:number;width:number;center:number}|null>(null);
   function selectVehicle(id:number){setLarge(false);setFocusedAction(null);props.onFocusAction?.(null,null);onSelect(id);}
   const isOsm=caseEnvironment?isOsmRoad(caseEnvironment.road):false;
   const isCurvedProcedural=caseEnvironment?isCurvedProceduralRoad(caseEnvironment.road):false;
@@ -225,6 +227,11 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
   const syncSnapshot=useMemo(()=>scene&&hoverTimeSec!=null?sampleSyncSnapshot(scene,egoSpeedMps,hoverTimeSec,timeSec,viewMode,selectedId,trajectoryDeps):null,[scene,egoSpeedMps,hoverTimeSec,timeSec,viewMode,selectedId]);
   const spatioSeries=useMemo(()=>spatioOpen?buildSpatioTemporalSeries(scene,egoSpeedMps,props.durationSec,selectedId,caseEnvironment?.lane_width_m??mapLaneWidth??3.75,trajectoryDeps):null,[scene,egoSpeedMps,props.durationSec,selectedId,caseEnvironment?.lane_width_m,mapLaneWidth,spatioOpen]);
   const current=poses.find(o=>o.id===selectedId);
+  const selectedObject=scene?.objects.find(o=>o.id===selectedId);
+  const usesRelative=selectedObject&&(selectedObject.circle_trigger?.relative?.length||
+    objectActions(selectedObject).some(action=>action.trigger?.relative?.length));
+  const clearance=usesRelative&&current?.alive
+    ?previewLongitudinalGap(current.x,current.heading,current.length,current.width):null;
   const scale=Math.max(1,size.w/visibleRangeM)*camera.zoom;
   const origin={x:size.w/2-camera.x*scale,y:size.h/2+camera.y*scale};
   const point=(p:Point)=>({x:origin.x+p.x*scale,y:origin.y-p.y*scale});
@@ -273,7 +280,9 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
       const lead=data.scenario?.lead_vehicle;
       if(lead?.length>0&&lead?.width>0)setLeadSize({length:lead.length,width:lead.width});
       if(tractor&&[tractor.length,tractor.width,tractor.rear_axle_to_center].every(Number.isFinite)&&tractor.length>0&&tractor.width>0){
-        setEgoGeometry({length:tractor.length,width:tractor.width,center:tractor.rear_axle_to_center});
+        const back=tractor.back_overhang_length??(tractor.length/2-tractor.rear_axle_to_center);
+        setPreviewEgoGeometry(tractor.length,back);
+        setEgoGeometry({length:tractor.length,width:tractor.width,center:tractor.length/2-back});
       }
     }).catch(()=>{});
     return()=>controller.abort();
@@ -339,7 +348,7 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
   };
   const roadTop=point({x:0,y:layout.leftEdge}).y;
   const roadBottom=point({x:0,y:-layout.rightEdge}).y;
-  const ego=egoGeometry??{length:8,width:2.55,center:2.8};
+  const ego=egoGeometry??{length:7.975,width:2.55,center:2.5335};
   const routeMarks=Array.from({length:Math.min(40,Math.ceil((maxX-minX)/30)+2)},(_,i)=>(Math.floor((minX+egoSpeedMps*timeSec)/30)+i)*30-egoSpeedMps*timeSec);
   const mapDistanceTicks=useMemo(()=>xs.filter(x=>x%10===0).flatMap(x=>{
     const worldX=x+mapAnchor.x+egoSpeedMps*timeSec;
@@ -590,7 +599,13 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
         {measure.length===2&&<g><line x1={point(measure[0]).x} y1={point(measure[0]).y} x2={point(measure[1]).x} y2={point(measure[1]).y} stroke="#172033" strokeWidth="1.4"/><text x={(point(measure[0]).x+point(measure[1]).x)/2} y={(point(measure[0]).y+point(measure[1]).y)/2-8} fill="#172033" fontSize="12">{distance!.toFixed(2)} m</text></g>}
         <g transform={`translate(${size.w-110} ${size.h-26})`} stroke="#667085" fill="#667085"><path d={`M0 -4v4h${rulerLength*scale}v-4`} fill="none"/><text x={rulerLength*scale/2} y="-8" textAnchor="middle" stroke="none" fontSize="10">{rulerLength} m</text></g>
       </svg>
-      <div className="scene-floating scene-state"><strong>{egoSelected?'自车（受测主角）':current?`目标 #${current.id}`:'自车参照'}</strong>{egoSelected&&env&&<span>初速 {formatKph(env.ego_speed_mps)} km/h · {env.road==='ramp'?'匝道起点':`车道 ${env.ego_lane}`} · {env.with_trailer?'带挂':'无挂'} {Number(env.mass_ton.toFixed(1))}t</span>}{!egoSelected&&current&&<span>{current.trigger_state==='waiting'?(current.alive?'待触发 · 目标已存在':'待生成 · 触发后出现'):current.alive?`纵向 ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束 · 目标已消失'}</span>}{leader&&<span>领航纵距 {leader.x.toFixed(1)} m · 横向 {leader.y.toFixed(1)} m · 运动学估算</span>}{syncSnapshot?.selected&&<span>悬停 {syncSnapshot.t.toFixed(1)}s · {syncSnapshot.selected.phase} · 目标 {(syncSnapshot.selected.speedMps*3.6).toFixed(1)} km/h</span>}</div>
+      <div className="scene-floating scene-state">
+        <strong>{egoSelected?'自车（受测主角）':current?`目标 #${current.id}`:'自车参照'}{!egoSelected&&clearance&&` · ${clearance.front?'前方':'后方'}净距 ${clearance.gap.toFixed(1)} m`}</strong>
+        {egoSelected&&env&&<span>初速 {formatKph(env.ego_speed_mps)} km/h · {env.road==='ramp'?'匝道起点':`车道 ${env.ego_lane}`} · {env.with_trailer?'带挂':'无挂'} {Number(env.mass_ton.toFixed(1))}t</span>}
+        {!egoSelected&&current&&<span>{current.trigger_state==='waiting'?(current.alive?'待触发 · 目标已存在':'待生成 · 触发后出现'):current.alive?`${clearance?'后轴纵距':'纵向'} ${current.x.toFixed(1)} m / 横向 ${current.y.toFixed(1)} m`:'动作已结束 · 目标已消失'}</span>}
+        {leader&&<span>领航纵距 {leader.x.toFixed(1)} m · 横向 {leader.y.toFixed(1)} m · 运动学估算</span>}
+        {syncSnapshot?.selected&&<span>悬停 {syncSnapshot.t.toFixed(1)}s · {syncSnapshot.selected.phase} · 目标 {(syncSnapshot.selected.speedMps*3.6).toFixed(1)} km/h</span>}
+      </div>
       <div className="scene-floating scene-tools">
         <button type="button" aria-pressed={large} onClick={()=>setLarge(v=>!v)}>{large?'退出大图':'大图'}</button>
         <button aria-label="放大场景" onClick={()=>zoom(1.25)}><ToolIcon kind="plus"/></button><span>{Math.round(camera.zoom*100)}%</span><button aria-label="缩小场景" onClick={()=>zoom(.8)}><ToolIcon kind="minus"/></button>
@@ -606,6 +621,6 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
       <div className="scene-coordinate">{measuring?'在画面上点选两点测量距离':hover?`x ${hover.x.toFixed(2)} m　y ${hover.y.toFixed(2)} m`:boxesOn?(viewMode==='ground'?'点击旗标/残影跳转 · 悬停时间轴或时空曲线联动':'点击残影跳转时间 · 慢车虚线为相对后退'):'滚轮缩放 · 拖动画布 · 点击车辆编辑'}</div>
     </div>
     {spatioOpen&&<SpatioTemporalPanel series={spatioSeries} timeSec={timeSec} durationSec={props.durationSec} hoverTimeSec={hoverTimeSec} onTime={props.onTime} onHoverTime={setHoverTimeSec} onClose={()=>setSpatioOpen(false)}/>}
-    <SceneTimeline {...props} hoverTimeSec={hoverTimeSec} onHoverTime={setHoverTimeSec} leader={leader} onEditLeader={configuring?undefined:editLeader} egoSelected={egoSelected} onSelectEgo={configuring?undefined:()=>{setLarge(false);onSelectEgo?.();}} onEgoSpeedKph={setup?kph=>{const clamped=Math.max(0,Math.min(100,kph));setup.change({ego_speed_mps:clamped/3.6});props.onSpeed(clamped/3.6);}:undefined} activeActionIndex={!egoSelected&&focusedAction&&focusedAction.id===selectedId?focusedAction.index:null} selectedId={egoSelected?null:selectedId} onSelect={onSelect} onActionSelect={(id,index)=>{setLarge(false);setFocusedAction({id,index});props.onFocusAction?.(id,index);}}/>
+    <SceneTimeline {...props} scene={scene} hoverTimeSec={hoverTimeSec} onHoverTime={setHoverTimeSec} leader={leader} onEditLeader={configuring?undefined:editLeader} egoSelected={egoSelected} onSelectEgo={configuring?undefined:()=>{setLarge(false);onSelectEgo?.();}} onEgoSpeedKph={setup?kph=>{const clamped=Math.max(0,Math.min(100,kph));setup.change({ego_speed_mps:clamped/3.6});props.onSpeed(clamped/3.6);}:undefined} activeActionIndex={!egoSelected&&focusedAction&&focusedAction.id===selectedId?focusedAction.index:null} selectedId={egoSelected?null:selectedId} onSelect={onSelect} onActionSelect={(id,index)=>{setLarge(false);setFocusedAction({id,index});props.onFocusAction?.(id,index);}}/>
   </section>;
 }

@@ -69,7 +69,9 @@ export function TrialPanel({setup,onOpen,blocked=false}:{setup:SceneSetup;onOpen
     <button className="trial-open" type="button" disabled={blocked||busy} title={blocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>{
       if(blocked||busy)return;
       onOpen();
-      const current=setup.buildCase();
+      let current:ReturnType<SceneSetup['buildCase']>;
+      try{current=setup.buildCase();}
+      catch(err){setError(message(err));dialog.current?.showModal();return;}
       const nextSnapshot={...current,environment:{...current.environment,record_ebag:false}};
       setSnapshot(nextSnapshot);
       setRun(null);setError('');setOffline(false);
@@ -77,6 +79,10 @@ export function TrialPanel({setup,onOpen,blocked=false}:{setup:SceneSetup;onOpen
       void start(nextSnapshot);
     }}>▷ PNC 闭环试运行</button>
     <dialog className="trial-dialog" ref={dialog} aria-label="PNC 闭环试运行" onCancel={ev=>{if(active||busy)ev.preventDefault();}} onClose={()=>{setSnapshot(undefined);setRun(null);setError('');setOffline(false);setWaitSec(0);}}>
+      {!snapshot&&error&&<div className="trial-body">
+        <header><strong>触发条件需要调整</strong><button onClick={()=>dialog.current?.close()}>返回编排</button></header>
+        <p role="alert">{error}</p>
+      </div>}
       {snapshot&&e&&<div className="trial-body">
         <header><div><strong>PNC 闭环试运行</strong><span title={snapshot.name}>#{snapshot.id} · {snapshot.name}</span></div>
           <div>

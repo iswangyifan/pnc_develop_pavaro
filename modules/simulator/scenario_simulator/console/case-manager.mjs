@@ -100,8 +100,9 @@ export function validateCase(c){
   const e=c.environment;
   strictKeys(e,['road','road_length_m','lane_count','lane_width_m','max_speed_limit_kph','ego_lane','ego_s_m','ego_speed_mps','with_trailer','mass_ton','control_mode','lead_enabled','lead_actions','lead_gap_m','lead_speed_mps','platoon_speed_kph','duration_sec','initialization','algorithm_profile','control','safety','safety_monitor','record_ebag','osm_map','ego_init_x','ego_init_y','ego_init_heading','curve_entry_m','curve_radius_m','curve_angle_deg','curve_direction','curve_mid_m','curve_exit_m'],'environment');
   if(e.lead_actions!==undefined)validateLeadActions(e.lead_actions,e.duration_sec,e.lead_enabled);
+  // 入口统一解析，直接提交快照也能在冷启动前拒绝无效的触发组合。
+  const scene=parseCaseScene(c.library_pbtxt,c.id);
   if(e.lead_actions?.some(action=>action?.trigger==='after_object_event')){
-    const scene=parseCaseScene(c.library_pbtxt,c.id);
     const invalid=findInvalidLeadActionDependencies(e.lead_actions,scene);
     if(invalid.length)throw new Error(invalid.map(item=>item.reason).join('；'));
   }

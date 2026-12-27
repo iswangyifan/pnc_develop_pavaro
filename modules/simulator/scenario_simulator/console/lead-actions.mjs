@@ -75,10 +75,13 @@ export function storyboardEventTimes(storyboard, scene) {
     const first = runs[0], last = runs.at(-1);
     put(row.objectId, 'spawn', -1, row.spawnT ?? first?.start);
     put(row.objectId, 'fire', -1, first?.start);
-    put(row.objectId, 'line_done', -1, last?.end);
+    const actions = scene?.objects?.find(object => object.id === row.objectId)?.actions;
+    if (last && !last.interrupted && (!actions?.length || last.index === actions.length - 1)) {
+      put(row.objectId, 'line_done', -1, last.end);
+    }
     for (const clip of runs) {
       put(row.objectId, 'segment_start', clip.index, clip.start);
-      put(row.objectId, 'segment_done', clip.index, clip.end);
+      if (!clip.interrupted) put(row.objectId, 'segment_done', clip.index, clip.end);
     }
   }
   return times;
@@ -107,7 +110,7 @@ function runtimeEventSpec(input) {
   if (action.trigger !== 'after_object_event') return null;
   const kind = action.event_name ?? 'segment_done';
   // 引擎不发布 segment_start。历史配置按真实语义映射：首段开始=fire，
-  // 后续段开始=前一段 segment_done，绝不退回故事板预估时间。
+  // 后续段沿用前一段完成的映射，提前切换时也接受明确的打断事件。
   if (kind === 'segment_start') {
     return action.action_index === 0
       ? { object_id: action.object_id, kind: 'fire', segment_index: -1, requested_kind: kind, action_index: action.action_index }
@@ -123,7 +126,9 @@ function runtimeEventSpec(input) {
 export function findLeadActionSceneEvent(input, state) {
   const spec = runtimeEventSpec(input);
   if (!spec || !Array.isArray(state?.scene_event)) return undefined;
-  return state.scene_event.find(event => event && event.object_id === spec.object_id && event.kind === spec.kind &&
+  const allowInterrupted = spec.requested_kind === 'segment_start' && spec.segment_index >= 0;
+  return state.scene_event.find(event => event && event.object_id === spec.object_id &&
+    (event.kind === spec.kind || (allowInterrupted && event.kind === 'segment_interrupted')) &&
     (spec.segment_index < 0 || event.segment_index === spec.segment_index) && Number.isFinite(event.elapsed_sec));
 }
 

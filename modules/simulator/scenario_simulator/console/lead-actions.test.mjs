@@ -77,6 +77,14 @@ try {
   assert.deepEqual(findLeadActionSceneEvent(after, { scene_event: [runtimeEvent] }), runtimeEvent);
   assert.equal(isLeadActionReady(after, { elapsed_sec: 100, scene_event: [{ ...runtimeEvent, segment_index: 1 }] }, { x: 100, y: 0 }, { mode: 'runtime' }), false);
   const legacySegmentStart = { ...after, event_name: 'segment_start', action_index: 1, delay_sec: 0 };
+  const interrupted = { ...runtimeEvent, kind: 'segment_interrupted' };
+  assert.equal(findLeadActionSceneEvent(legacySegmentStart,{scene_event:[interrupted]}),interrupted);
+  assert.equal(findLeadActionSceneEvent(after,{scene_event:[interrupted]}),undefined);
+  const truncated = storyboardEventTimes({rows:[{objectId:7,clips:[{kind:'run',index:0,start:0,end:1,interrupted:true}]}]},scene);
+  assert.equal(truncated['7:segment_done:0'],undefined);
+  assert.equal(truncated['7:line_done:-1'],undefined);
+  const waiting = storyboardEventTimes({rows:[{objectId:7,clips:[{kind:'run',index:0,start:0,end:3}]}]},scene);
+  assert.equal(waiting['7:line_done:-1'],undefined);
   assert.equal(isLeadActionReady(legacySegmentStart, { elapsed_sec: 3, scene_event: [runtimeEvent] }, { x: 100, y: 0 }, { mode: 'runtime' }), true,
     '历史第二段开始应映射到第一段 segment_done');
   assert.equal(isLeadActionReady({ ...legacySegmentStart, action_index: 0 }, { elapsed_sec: 3, scene_event: [{ elapsed_sec: 1, object_id: 7, kind: 'fire', segment_index: -1 }] }, { x: 100, y: 0 }, { mode: 'runtime' }), true,

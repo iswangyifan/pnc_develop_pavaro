@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VirtualSceneWindow } from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
-import { createVirtualScene, nextVirtualSceneId, virtualSceneLibraryToPbTxt, virtualSceneToPbTxt, parseVirtualSceneLibraryPbTxt, type VirtualSceneConfig, type VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import { createVirtualScene, nextVirtualSceneId, validateRelativeTriggers, virtualSceneLibraryToPbTxt, virtualSceneToPbTxt, parseVirtualSceneLibraryPbTxt, type VirtualSceneConfig, type VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import type {SceneSetup} from './SceneSetup';
 import { CaseExecution, RunCenter, type Environment, type EnvironmentUpdate } from './CaseExecution';
 import { useQueues } from './CaseQueue';
@@ -191,6 +191,7 @@ function Editor() {
     setBusy(true);
     setMessage('正在将当前场景提交给合成闭环…');
     try {
+      selection.library.scenarios.forEach(validateRelativeTriggers);
       const response = await fetch(`/api/virtual-scene/run/${selection.scene.id}`, {
         method: 'POST', headers: {'Content-Type': 'text/plain; charset=utf-8'},
         body: virtualSceneLibraryToPbTxt(selection.library),
@@ -207,6 +208,7 @@ function Editor() {
     if (busy || (!stop && (!selection?.loaded || !batch || batch.active || batchError || templateBlocked))) return;
     setBusy(true);
     try {
+      if (!stop) selection!.library.scenarios.forEach(validateRelativeTriggers);
       const response = await fetch(stop ? '/api/virtual-scene/batch/stop' : '/api/virtual-scene/batch', {
         method: 'POST', headers: {'Content-Type': 'text/plain; charset=utf-8'},
         body: stop ? undefined : virtualSceneLibraryToPbTxt(selection!.library),

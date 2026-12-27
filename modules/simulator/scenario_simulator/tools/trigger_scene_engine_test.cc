@@ -4,6 +4,7 @@
 //    一次锁存、repeat 再武装、校验拒绝、事件记录
 #include <cmath>
 #include <iostream>
+#include <limits>
 #include <string>
 
 #include "glog/logging.h"
@@ -81,7 +82,7 @@ VirtualSceneEgoInput Ego(double t, double x, double v, double heading = 0.0) {
 
 using Motion = ::deepway::safety_guardian::VirtualSceneMotion;
 using Speed = ::deepway::safety_guardian::VirtualSceneSpeed;
-using Speed = ::deepway::safety_guardian::VirtualSceneSpeed;
+using Trigger = VirtualSceneCircleTrigger;
 
 // ---- 1) 新旧引擎字节级对拍 ----
 void TestLegacyEquivalence(const std::string& lib_path) {
@@ -920,6 +921,273 @@ void TestAfterSegmentIndex() {
   std::cout << "[OK] T21 after_segment 精度 fb=" << fb << std::endl;
 }
 
+void AddRelative(Trigger* tr, Trigger::Metric metric, Trigger::Direction side,
+                 Trigger::Comparison op, double value) {
+  auto* row = tr->add_relative();
+  row->set_metric(metric);
+  row->set_direction(side);
+  row->set_op(op);
+  row->set_value(value);
+}
+
+// 自车长 6 m、后悬 1 m，后轴坐标系占 [-1, 5]；目标长 4 m、宽 2 m。
+void TestRelativeMetrics() {
+  auto fires = [](Trigger::Metric metric, Trigger::Direction side,
+                  Trigger::Comparison op, double value, double x, double y,
+                  double v, double ego_v, double yaw = 0.0) {
+    VirtualSceneLibrary lib;
+    auto* sc = lib.add_scenario();
+    sc->set_id(1);
+    auto* obj = AddObject(sc, 1, x, y, Motion::CRUISE, 2.0, true, v);
+    obj->mutable_shape()->set_length(4);
+    obj->mutable_shape()->set_width(2);
+    obj->mutable_spawn()->set_heading_offset_rad(yaw);
+    obj->mutable_action(0)->set_frame(Motion::WORLD);
+    auto* tr = obj->mutable_circle_trigger();
+    tr->set_condition(Trigger::RELATIVE);
+    AddRelative(tr, metric, side, op, value);
+    TriggerSceneEngine engine;
+    engine.set_ego_geometry(6.0, 1.0);
+    std::string err;
+    ExpectTrue(engine.Init(lib, 1, VirtualSceneTrigger::ON_TIME, &err),
+               "T22 相对条件初始化");
+    engine.Tick(Ego(0, 100, ego_v, 0.4));
+    const auto events = engine.TakeEvents();
+    return events.size() == 1 && events.front().kind == "fire";
+  };
+  ExpectTrue(fires(Trigger::LONGITUDINAL_GAP, Trigger::FRONT, Trigger::LTE,
+                   9, 16, 3, 7, 10), "T22 车头至前车尾净距，包含等号");
+  ExpectTrue(!fires(Trigger::LONGITUDINAL_GAP, Trigger::FRONT, Trigger::LTE,
+                    8.9, 16, 3, 7, 10), "T22 净距超过阈值");
+  ExpectTrue(fires(Trigger::LONGITUDINAL_GAP, Trigger::REAR, Trigger::GTE,
+                   9, -12, -3, 13, 10), "T22 后车头至自车尾净距");
+  ExpectTrue(!fires(Trigger::LONGITUDINAL_GAP, Trigger::FRONT, Trigger::LTE,
+                    20, -12, 3, 7, 10), "T22 方向不符");
+  ExpectTrue(fires(Trigger::LONGITUDINAL_GAP, Trigger::REAR, Trigger::LTE,
+                   0, 1, 3, 0, 10), "T22 按中心区分前后，投影重叠为零");
+  const double half_pi = std::acos(0.0);
+  ExpectTrue(fires(Trigger::LONGITUDINAL_GAP, Trigger::FRONT, Trigger::GTE,
+                   10, 16, 3, 7, 10, half_pi), "T22 垂直目标按半宽投影");
+  ExpectTrue(fires(Trigger::LATERAL_DISTANCE, Trigger::LEFT, Trigger::LTE,
+                   3, 16, 3, 7, 10), "T22 左侧中心距");
+  ExpectTrue(fires(Trigger::LATERAL_DISTANCE, Trigger::RIGHT, Trigger::GTE,
+                   3, 16, -3, 7, 10), "T22 右侧中心距");
+  ExpectTrue(!fires(Trigger::LATERAL_DISTANCE, Trigger::RIGHT, Trigger::GTE,
+                    1, 16, 3, 7, 10), "T22 横向方向不符");
+  ExpectTrue(fires(Trigger::RELATIVE_SPEED, Trigger::REAR, Trigger::LTE,
+                   -10, 16, 3, 7, 10, half_pi), "T22 速度朝车头投影后减自车速度");
+  ExpectTrue(fires(Trigger::TTC, Trigger::FRONT, Trigger::LTE,
+                   3, 16, 3, 7, 10), "T22 追上前车的纵向 TTC");
+  ExpectTrue(fires(Trigger::TTC, Trigger::REAR, Trigger::LTE,
+                   3, -12, 3, 13, 10), "T22 后车追上自车的纵向 TTC");
+  ExpectTrue(!fires(Trigger::TTC, Trigger::FRONT, Trigger::GTE,
+                    0, 16, 3, 10, 10), "T22 同速 TTC 无效，GTE 也不可命中");
+  ExpectTrue(!fires(Trigger::TTC, Trigger::REAR, Trigger::LTE,
+                    5, -12, 3, 7, 10), "T22 后车远离时 TTC 无效");
+  ExpectTrue(fires(Trigger::THW, Trigger::FRONT, Trigger::LTE,
+                   0.9, 16, 3, 7, 10), "T22 前车 THW 取自车速度");
+  ExpectTrue(fires(Trigger::THW, Trigger::REAR, Trigger::LTE,
+                   9.0 / 13.0, -12, 3, 13, 10), "T22 后车 THW 取后车速度");
+  ExpectTrue(!fires(Trigger::THW, Trigger::FRONT, Trigger::GTE,
+                    0, 16, 3, 7, 0), "T22 自车静止前车 THW 无效");
+  std::cout << "[OK] T22 五种实时相对指标、方向、几何投影和无效分母" << std::endl;
+}
+
+void TestRelativeCombination() {
+  VirtualSceneLibrary lib;
+  auto* sc = lib.add_scenario();
+  sc->set_id(1);
+  auto* obj = AddObject(sc, 1, 16, 3, Motion::CRUISE, 1.0, true, 10);
+  obj->mutable_shape()->set_length(4);
+  auto* tr = obj->mutable_circle_trigger();
+  tr->set_condition(Trigger::TIME);
+  tr->set_at_sec(2);
+  AddRelative(tr, Trigger::LONGITUDINAL_GAP, Trigger::FRONT, Trigger::LTE, 10);
+  AddRelative(tr, Trigger::LATERAL_DISTANCE, Trigger::LEFT, Trigger::GTE, 3);
+  TriggerSceneEngine engine;
+  engine.set_ego_geometry(6, 1);
+  std::string err;
+  ExpectTrue(engine.Init(lib, 1, VirtualSceneTrigger::ON_TIME, &err), "T23 AND");
+  engine.Tick(Ego(0, 0, 10));     // 净距 9 m，时间未到
+  engine.Tick(Ego(2, 15, 5));     // 时间到，净距 14 m
+  ExpectTrue(engine.TakeEvents().empty(), "T23 不允许跨帧凑齐条件");
+  engine.Tick(Ego(3, 29, 14));    // 净距 10 m
+  ExpectTrue(engine.TakeEvents().size() == 1, "T23 时间和相对条件同帧成立");
+
+  tr->set_match_any(true);
+  ExpectTrue(engine.Init(lib, 1, VirtualSceneTrigger::ON_TIME, &err), "T23 OR");
+  engine.Tick(Ego(0, 0, 10));
+  ExpectTrue(engine.TakeEvents().size() == 1, "T23 相对条件可先于时间命中");
+  tr->set_condition(Trigger::RELATIVE);
+  tr->mutable_relative(0)->set_value(1);
+  tr->set_repeat(true);
+  ExpectTrue(engine.Init(lib, 1, VirtualSceneTrigger::ON_TIME, &err), "T23 repeat");
+  engine.Tick(Ego(0, 0, 10));
+  engine.Tick(Ego(1.1, 11, 10));
+  engine.Tick(Ego(2, 20, 10));
+  const auto events = engine.TakeEvents();
+  ExpectTrue(events.size() == 4 && events[0].kind == "fire" &&
+             events[1].kind == "segment_done" && events[2].kind == "line_done" &&
+             events[3].kind == "rearm", "T23 OR 持续满足时不连发");
+  auto ego = Ego(3, 30, 10);
+  ego.world_y = 1;
+  engine.Tick(ego);
+  engine.Tick(Ego(4, 40, 10));
+  ExpectTrue(engine.TakeEvents().size() == 1, "T23 整组条件退出再进入");
+  std::cout << "[OK] T23 同帧 AND/OR 与重复触发" << std::endl;
+}
+
+// 目标 8 m/s，自车 10 m/s，纵向净距恰好在 2 s 达到 10 m。
+// 用上下界同时卡住同一帧，验证未打断、提前切换和自然结束三条路径。
+void TestRelativeSegment() {
+  VirtualSceneLibrary lib;
+  auto* sc = lib.add_scenario();
+  sc->set_id(1);
+  auto* obj = AddObject(sc, 1, 21, 3, Motion::CRUISE, 5, true, 8);
+  obj->mutable_shape()->set_length(4);
+  auto* cut = obj->add_action();
+  cut->set_type(Motion::CUT_IN);
+  cut->set_frame(Motion::WORLD);  // 上一段为 VEHICLE，切换不能跳位置
+  cut->set_duration_sec(2);
+  cut->set_target_y_m(0);
+  auto* tr = cut->mutable_trigger();
+  tr->set_condition(Trigger::RELATIVE);
+  AddRelative(tr, Trigger::LONGITUDINAL_GAP, Trigger::FRONT, Trigger::LTE, 10);
+  AddRelative(tr, Trigger::LONGITUDINAL_GAP, Trigger::FRONT, Trigger::GTE, 10);
+  auto* dependent = AddObject(sc, 2, 60, -3, Motion::CRUISE, 5, true, 5);
+  auto* after = dependent->mutable_circle_trigger();
+  after->set_condition(Trigger::AFTER);
+  after->set_after_object_id(1);
+  after->set_after_kind("segment_done");
+  after->set_after_segment(0);
+  after->set_effect(Trigger::SPAWN);
+
+  auto check = [&](bool interrupt, int duration) {
+    obj->mutable_action(0)->set_duration_sec(duration);
+    tr->set_interrupt_prev(interrupt);
+    TriggerSceneEngine engine;
+    engine.set_ego_geometry(6, 1);
+    std::string err;
+    ExpectTrue(engine.Init(lib, 1, VirtualSceneTrigger::ON_TIME, &err),
+               "T24 相对条件段初始化");
+    engine.Tick(Ego(0, 0, 10));
+    engine.Tick(Ego(1, 10, 10));
+    ExpectTrue(engine.TakeEvents().empty(), "T24 净距未达标不触发");
+    auto tick = engine.Tick(Ego(2, 20, 10));
+    double x = 0, y = 0, speed = 0;
+    ExpectTrue(FindObs(tick, 1, &x, &y, &speed), "T24 目标存在");
+    ExpectNear(x, 37, 1e-6, "T24 切段纵向位置连续");
+    ExpectNear(y, 3, 1e-6, "T24 切段横向位置连续");
+    ExpectNear(speed, 8, 1e-6, "T24 继承速度");
+    const bool natural = duration == 2;
+    const auto events = engine.TakeEvents();
+    if (natural || interrupt) {
+      ExpectTrue(events.size() == (natural ? 2u : 1u) &&
+                 events[0].kind == (natural ? "segment_done" : "segment_interrupted") &&
+                 events[0].segment_index == 0 && events[0].object_id == 1,
+                 "T24 到期正常结束，提前退出只发中断");
+    } else {
+      ExpectTrue(events.empty(), "T24 默认等待上一段完成");
+    }
+    ExpectTrue(FindObs(tick, 2, &x, &y, &speed) == natural,
+               "T24 只有真正完成才满足后续 AFTER 依赖");
+    tick = engine.Tick(Ego(3, 30, 10));
+    ExpectTrue(FindObs(tick, 1, &x, &y, &speed), "T24 切段后目标存在");
+    ExpectNear(x, 45, 1e-6, "T24 继承速度向前运动");
+    ExpectNear(y, natural || interrupt ? 1.5 : 3.0, 1e-6, "T24 切入进度");
+    ExpectTrue(engine.TakeEvents().empty(), "T24 同一段不会二次切换");
+  };
+  check(false, 5);
+  check(true, 5);
+  check(true, 2);
+  check(false, 2);
+  std::cout << "[OK] T24 相对条件、自然完成、提前打断和 AFTER 依赖" << std::endl;
+}
+
+void TestInterruptDelay() {
+  VirtualSceneLibrary lib;
+  auto* sc = lib.add_scenario();
+  sc->set_id(1);
+  auto* obj = AddObject(sc, 1, 20, 3, Motion::CRUISE, 2, true, 8);
+  obj->mutable_action(0)->set_frame(Motion::WORLD);
+  auto* brake = obj->add_action();
+  brake->set_type(Motion::BRAKE);
+  brake->set_duration_sec(5);
+  brake->set_decelerate_mps2(2);
+  auto* tr = brake->mutable_trigger();
+  tr->set_condition(Trigger::TIME);
+  tr->set_interrupt_prev(true);
+  for (int delay : {0, 1, 3}) {
+    tr->set_delay_sec(delay);
+    TriggerSceneEngine engine;
+    std::string err;
+    ExpectTrue(engine.Init(lib, 1, VirtualSceneTrigger::ON_TIME, &err), "T25 init");
+    for (int i = 0; i <= delay; ++i) engine.Tick(Ego(i, 10 * i, 10));
+    const auto events = engine.TakeEvents();
+    ExpectTrue(events.size() == 1 &&
+               events[0].kind == (delay < 2 ? "segment_interrupted" : "segment_done"),
+               "T25 首帧、执行中及自然结束后延时均从上一段开始算起");
+    auto tick = engine.Tick(Ego(delay + 0.5, 10 * delay + 5, 10));
+    double x = 0, y = 0, speed = 0;
+    ExpectTrue(FindObs(tick, 1, &x, &y, &speed), "T25 目标存在");
+    ExpectNear(x, 20 + delay * 8 + 3.75, 1e-6, "T25 切换到 VEHICLE 后位置连续");
+    ExpectNear(speed, 7, 1e-6, "T25 延时后制动");
+  }
+  std::cout << "[OK] T25 提前打断的延时起点和跨系切换" << std::endl;
+}
+
+void TestRelativeValidation() {
+  VirtualSceneLibrary lib;
+  auto* sc = lib.add_scenario();
+  sc->set_id(1);
+  auto* obj = AddObject(sc, 1, 20, 3, Motion::CRUISE, 2, true, 8);
+  auto valid = [&]() {
+    TriggerSceneEngine engine;
+    std::string err;
+    return engine.Init(lib, 1, VirtualSceneTrigger::ON_TIME, &err);
+  };
+  auto* tr = obj->mutable_circle_trigger();
+  tr->set_condition(Trigger::RELATIVE);
+  ExpectTrue(!valid(), "T26 相对条件不能为空");
+  auto* row = tr->add_relative();
+  ExpectTrue(!valid(), "T26 阈值必填");
+  row->set_value(10);
+  ExpectTrue(valid(), "T26 指标、方向和比较符沿用协议默认值");
+  tr->set_follow_object_id(999);
+  tr->set_subject(Trigger::OBJECT);
+  tr->set_subject_object_id(999);
+  tr->set_radius_m(0);
+  ExpectTrue(valid(), "T26 纯相对条件忽略已隐藏的圆参数");
+  tr->set_condition(Trigger::TIME);
+  ExpectTrue(valid(), "T26 时间和相对条件组合忽略已隐藏的圆参数");
+  tr->set_condition(Trigger::CIRCLE);
+  ExpectTrue(!valid(), "T26 空间圆参与组合时仍需校验圆参数");
+  tr->set_condition(Trigger::RELATIVE);
+  tr->clear_follow_object_id();
+  tr->clear_subject();
+  tr->clear_subject_object_id();
+  tr->clear_radius_m();
+  row->set_value(std::numeric_limits<double>::infinity());
+  ExpectTrue(!valid(), "T26 非有限数拒绝");
+  row->set_value(-1);
+  ExpectTrue(!valid(), "T26 净距不能为负");
+  row->set_metric(Trigger::RELATIVE_SPEED);
+  ExpectTrue(valid(), "T26 相对速度允许负值");
+  row->set_metric(Trigger::LATERAL_DISTANCE);
+  row->set_value(3);
+  ExpectTrue(!valid(), "T26 横距方向必须为左右");
+  row->set_direction(Trigger::LEFT);
+  tr->set_effect(Trigger::SPAWN);
+  ExpectTrue(!valid(), "T26 延迟生成前无相对状态");
+  tr->set_effect(Trigger::START_ACTION_LINE);
+  tr->set_interrupt_prev(true);
+  ExpectTrue(!valid(), "T26 目标不能打断");
+  obj->mutable_action(0)->mutable_trigger()->CopyFrom(*tr);
+  obj->clear_circle_trigger();
+  ExpectTrue(!valid(), "T26 首段不能打断");
+  std::cout << "[OK] T26 相对条件校验和默认值" << std::endl;
+}
+
 int main(int argc, char** argv) {
   google::InitGoogleLogging(argv[0]);
   const std::string lib_path =
@@ -949,6 +1217,11 @@ int main(int argc, char** argv) {
   TestSegmentTimeFromArm();
   TestSegmentAfterCross();
   TestAfterSegmentIndex();
+  TestRelativeMetrics();
+  TestRelativeCombination();
+  TestRelativeSegment();
+  TestInterruptDelay();
+  TestRelativeValidation();
   if (g_failures == 0) {
     std::cout << "PASS: trigger_scene_engine_test 全部通过" << std::endl;
     return 0;

@@ -82,11 +82,12 @@
 
 软件缓存位于同一结果目录的 `_software/`，重复版本去重。不要在运行/准备期间编译或安装同一套软件；检测到变化会拒绝启动。
 
-软件来源约定（对齐核实结论）：`freezeSoftware` 的模拟器组件与 `scene_case_setup` **始终取自构建树**
-（`build/pavaro_alog/build/modules/simulator/scenario_simulator/`），算法组件（Planning/Control/Safety/
-SafetyMonitor/common/proto）取自安装目录 `output/.../pnc`。因此模拟器"构建通过"即等于"用例执行使用最新"；
-安装目录里的模拟器副本与正在运行的原仿真实例**不会**因构建自动更新——原仿真若从构建树加载，
-也要等其下次自然重启才换用新 inode。核实对齐时按此区分，不要把安装目录副本哈希当成用例执行的实际软件。
+独立运行从 x86 构建树 `modules/simulator/scenario_simulator/` 取模拟器组件和 `scene_case_setup`。
+同一构建树的 `modules/common/proto/` 有 `libpnc_proto.so*` 时，快照也使用这套协议库，保证两个入口能读取新增的触发字段。
+独立提供原生工具目录且缺少同树协议库时，仍使用安装包中的协议库，需保证版本匹配。协议变更后请一起构建
+`pnc_proto`、`scenario_simulator_component` 和 `scene_case_setup`。
+Planning、Control、Safety、SafetyMonitor 和 common 仍取自安装目录 `output/.../pnc`。
+快照不覆盖安装目录，也不更新已运行的原仿真实例。核对实际版本请查看该轮 `software.json` 和 `loaded-software.json`。
 同一结果目录只允许一个控制器，锁归属不匹配不会覆盖或接管。
 
 ## 状态与完整性
