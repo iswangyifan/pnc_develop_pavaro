@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-relative-trigger-20261227` · `ba33dc83` | 按自车实时状态触发目标和动作段，同帧 AND/OR，可选提前打断 | [用法、截图与真实闭环核对](./relative-trigger-20261227/README.md) |
 | `pnc-console-scene-explorer-v3-20261222` | 左栏升级为三级场景库（大类 / 小类·FMEA / 场景 + 全部/最近/收藏 + 拖拽与行内菜单 + 伴生 JSON 持久化中文显示名与目录），保留「场景对象」常驻右栏顶部与宽屏模板弹窗 | [改前改后与六张实页截图](./scene-explorer-v3-20261222/README.md) |
 | `pnc-console-template-modal-diagrams-20261218` | 模板库宽屏弹窗示意图升级：新增 13 套俯视三车道/匝道彩色示意图（含车身角色标、轨迹箭头、锥桶/斑马线与顶部 4 色图例），卡片改为上图下文宽卡 | [改前改后与四张实页截图](./template-modal-diagrams-20261218/README.md) |
 | `pnc-console-scene-manage-cd-20261218` | 场景管理与左栏布局优化（C+D 组合）：顶栏标题就地改名/改号/转大类、左栏大类旁 `⚙` 管理分类、13 套 FMEA 模板升级为宽屏筛选网格弹窗，左栏单屏零滚动 | [改前改后与六张实页截图](./scene-manage-cd-20261218/README.md) |
