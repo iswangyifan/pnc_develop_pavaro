@@ -12,6 +12,7 @@ import {observeBag} from './topic-observations.mjs';
 import {validateLeadActions,normalizeLeadAction,leadActionCommand,isLeadActionReady,findLeadActionSceneEvent,findInvalidLeadActionDependencies,collectUntriggeredLeadActions} from './lead-actions.mjs';
 import {parseCaseScene} from './scene-event-times.mjs';
 import {ALL_ROAD_TYPES,isOsmRoad,resolveOsmRoadConfig,buildProceduralSegments,totalProceduralLength,defaultRoadSpeedLimitKph} from './road-models.mjs';
+import {buildCompactObjectCheck,buildRunOverlay} from './scene-validity.mjs';
 
 const exec=promisify(execFile),here=fileURLToPath(new URL('.',import.meta.url));
 const repo=path.resolve(here,'../../../..');
@@ -439,7 +440,13 @@ export class CaseManager {
       try{job.data_checks=await this.checkFiles(job);if(job.data_checks.errors.length&&terminal==='completed')terminal='incomplete';}catch(error){job.data_error=error.message;terminal='incomplete';}
       job.finished_at=new Date().toISOString();job.algorithm_result='not_evaluated';
       this.event(job,'run_finished',{status:terminal,error:job.error??'',elapsed_sec:job.elapsed_sec??0});
-      const summary={...job,status:terminal};delete summary.last_state;delete summary.last_state_at;if(job.last_state)write(path.join(dir,'last-state.json'),job.last_state);write(path.join(dir,'summary.json'),summary);job.status=terminal;this.persist(job);if(job.cleaned)this.active=null;
+      if(job.last_state)write(path.join(dir,'last-state.json'),job.last_state);
+      try{
+        const overlay=buildRunOverlay(dir,{...job,status:terminal});
+        write(path.join(dir,'overlay.json'),overlay);
+        if(job.scene_check)job.scene_check.object_check=buildCompactObjectCheck(overlay);
+      }catch{}
+      const summary={...job,status:terminal};delete summary.last_state;delete summary.last_state_at;write(path.join(dir,'summary.json'),summary);job.status=terminal;this.persist(job);if(job.cleaned)this.active=null;
     }
   }
   persistQueue(queue){write(path.join(root,'queues',queue.id,'queue.json'),queue);}
@@ -598,6 +605,16 @@ export class CaseManager {
         if(this.active===job.id)this.active=null;json(res,{ok:true,run:this.public(job)});return true;
       }
       if(suffix==='topic-observations'&&req.method==='GET'){json(res,await observeBag(job,dir));return true;}
+      if(suffix==='overlay'&&req.method==='GET'){
+        const cached=path.join(dir,'overlay.json');
+        const done=!activeRun(job);
+        if(done&&fs.existsSync(cached)){
+          try{json(res,JSON.parse(fs.readFileSync(cached,'utf8')));return true;}catch{}
+        }
+        const overlay=buildRunOverlay(dir,job);
+        if(done){try{write(cached,overlay);}catch{}}
+        json(res,overlay);return true;
+      }
       if(suffix==='delivery-bundle'&&req.method==='GET'){
         if(activeRun(job)){json(res,{ok:false,message:'任务仍在执行或收尾，结束后才能导出交付包'},409);return true;}
         this.deliveryBundle(job,dir,res);return true;

@@ -1012,7 +1012,11 @@ export function saveVirtualSceneLibrary(library: VirtualSceneLibraryConfig): voi
   if (typeof window === "undefined") {
     return;
   }
-  window.localStorage.setItem(VIRTUAL_SCENE_STORAGE_KEY, JSON.stringify(library));
+  try {
+    window.localStorage.setItem(VIRTUAL_SCENE_STORAGE_KEY, JSON.stringify(library));
+  } catch {
+    // 隐私模式或受限沙箱下跳过持久化
+  }
 }
 
 function kindToken(kind: VirtualKind): string {

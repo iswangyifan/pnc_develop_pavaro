@@ -7,8 +7,10 @@ import { buildLeadPreview,sampleLeadPreview,storyboardEventTimes } from './lead-
 import {RoadPicker, LeaderSetup, type SceneSetup} from './SceneSetup';
 import {formatKph} from './EgoInspector';
 import {ObjectPanel} from './ObjectPanel';
-import {TrialPanel} from './TrialPanel';
+import './trial.css';
 import { SceneTimeline } from './SceneTimeline';
+import { useWorkbenchTrial } from './WorkbenchTrialContext';
+import { RealTrialCharts } from './RealTrialCharts';
 import { TemplatePanel, type TemplateWorkflowProps } from './TemplatePanel';
 import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
 import {sampleGroundFuture,extractTrajectoryMilestones,sampleSyncSnapshot,buildSpatioTemporalSeries} from './future-trajectory.mjs';
@@ -52,6 +54,39 @@ function ToolIcon({kind}:{kind:'play'|'pause'|'reset'|'fit'|'measure'|'home'|'pl
 
 export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,onSelect,onSelectEgo,onSelectRoad,setup,configuring,templateWorkflow,templateBlocked=false,onObjectMove,...props}:VirtualScenePreviewProps & {selectedId:number|null;egoSelected?:boolean;roadSelected?:boolean;onSelect:(id:number)=>void;onSelectEgo?:()=>void;onSelectRoad?:()=>void;setup:SceneSetup|null;configuring:boolean;templateWorkflow?:TemplateWorkflowProps;templateBlocked?:boolean}) {
   const {road,timeSec,egoSpeedMps}=props;
+  const {
+    expandedEventIndex,
+    showRealOverlay,
+    setShowRealOverlay,
+    showTriggerZone,
+    setShowTriggerZone,
+    showRealCharts,
+    setShowRealCharts,
+    activeOverlay,
+    isOverlayStale,
+    runningTrial,
+    trialError,
+    clearTrialError,
+    trialBusy,
+    startTrial,
+    controlTrial,
+    setRightTab,
+    jumpToRule,
+    replayModal,
+    openReplayModal,
+    seekRef,
+  } = useWorkbenchTrial();
+  const replayDialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    seekRef.current = props.onTime;
+    return () => { if (seekRef.current === props.onTime) seekRef.current = null; };
+  }, [props.onTime, seekRef]);
+  useEffect(() => {
+    const dlg = replayDialogRef.current;
+    if (!dlg) return;
+    if (replayModal && !dlg.open) dlg.showModal();
+    if (!replayModal && dlg.open) dlg.close();
+  }, [replayModal]);
   const [egoGeometry,setEgoGeometry]=useState<{length:number;width:number;center:number}|null>(null);
   // 车型异步到达后，让画布与时间轴都重新计算依赖车身净距的触发时刻。
   const scene=useMemo(()=>props.scene&&egoGeometry?{...props.scene}:props.scene,[props.scene,egoGeometry]);
@@ -366,7 +401,81 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
   }),[mapLines,mapAnchor.x,mapAnchor.y,egoSpeedMps,timeSec,minX,maxX,step]);
   const distance=measure.length===2?Math.hypot(measure[1].x-measure[0].x,measure[1].y-measure[0].y):null;
   const rulerLength=[10,5,2,1,.5,.2,.1].find(length=>length*scale<=85)??.1;
-  return <section className={`workbench-scene${large?' scene-large':''}${spatioOpen?' spatio-open':''}`} aria-label="场景主视图">
+  const cmbTrial = activeOverlay(scene?.id);
+  const cmbStale = isOverlayStale(scene);
+  const cmbRunning = runningTrial && runningTrial.sceneId === scene?.id ? runningTrial : null;
+  const otherRunning = runningTrial && runningTrial.sceneId !== scene?.id ? runningTrial : null;
+
+  const activeTrigMeta = useMemo(() => {
+    if (!selectedObject) return null;
+    const acts = objectActions(selectedObject);
+    const idx = expandedEventIndex != null && acts[expandedEventIndex] ? expandedEventIndex : (acts.length > 1 ? 1 : 0);
+    const trig = idx === 0 ? selectedObject.circle_trigger : acts[idx]?.trigger;
+    const rels = trig?.relative ?? [];
+    const gapRule = rels.find(r => r.metric === 'LONGITUDINAL_GAP');
+    const latRule = rels.find(r => r.metric === 'LATERAL_DISTANCE');
+    return { idx, name: acts[idx]?.name || `事件 ${idx + 1}`, gapRule, latRule };
+  }, [selectedObject, expandedEventIndex]);
+
+  const realAtNow = useMemo(() => {
+    if (!cmbTrial || !cmbTrial.samples.length) return null;
+    const s = cmbTrial.samples;
+    let i = 0;
+    while (i < s.length - 1 && s[i + 1][0] < timeSec) i++;
+    const a = s[i], b = s[Math.min(s.length - 1, i + 1)];
+    const span = Math.max(1e-6, b[0] - a[0]);
+    const frac = Math.max(0, Math.min(1, (timeSec - a[0]) / span));
+    const lerp = (x: number, y: number) => x + (y - x) * frac;
+    const realEgoX = lerp(a[1], b[1]);
+    const realEgoV = lerp(a[2], b[2]);
+    const estEgoX = egoSpeedMps * timeSec;
+    const relShiftX = realEgoX - estEgoX;
+    const realObjX = a[3] != null && b[3] != null ? lerp(a[3], b[3]) - estEgoX : null;
+    const realObjY = a[4] != null && b[4] != null ? lerp(a[4], b[4]) : null;
+    const realGap = a[6] != null && b[6] != null ? lerp(a[6], b[6]) : null;
+    return { realEgoX, realEgoV, relShiftX, realObjX, realObjY, realGap };
+  }, [cmbTrial, timeSec, egoSpeedMps]);
+
+  const realTriggerPin = useMemo(() => {
+    if (!cmbTrial || cmbTrial.trigger_t == null || !cmbTrial.samples.length) return null;
+    const tt = cmbTrial.trigger_t;
+    let best = cmbTrial.samples[0];
+    for (const row of cmbTrial.samples) {
+      if (Math.abs(row[0] - tt) < Math.abs(best[0] - tt)) best = row;
+    }
+    if (best[3] == null || best[4] == null) return null;
+    const estEgoX = egoSpeedMps * timeSec;
+    return {
+      t: tt,
+      x: viewMode === 'ground' ? best[3] - estEgoX : best[3] - best[1],
+      y: best[4],
+      gap: best[6],
+    };
+  }, [cmbTrial, egoSpeedMps, timeSec, viewMode]);
+
+  const realEgoHorizonPath = useMemo(() => {
+    if (!cmbTrial || !cmbTrial.samples.length || viewMode !== 'ground') return '';
+    const estEgoX = egoSpeedMps * timeSec;
+    const pts = cmbTrial.samples
+      .filter(row => row[0] >= timeSec - 0.1 && row[0] <= timeSec + horizon + 0.1)
+      .map(row => ({ x: row[1] - estEgoX + ego.center, y: 0 }));
+    return pts.length >= 2 ? screenPath(pts) : '';
+  }, [cmbTrial, egoSpeedMps, timeSec, horizon, viewMode, ego.center, origin.x, origin.y, scale]);
+
+  const runStatusLabel: Record<string, string> = {
+    preparing: '正在冷启动独立 PNC',
+    running: '真实 PNC 闭环运行中',
+    finalizing: '正在汇总核对数据',
+  };
+  const runningPct = cmbRunning
+    ? cmbRunning.status === 'preparing'
+      ? Math.min(28, Math.round(8 + cmbRunning.waitSec * 3.5))
+      : cmbRunning.status === 'finalizing'
+        ? 95
+        : Math.max(30, Math.min(92, Math.round(30 + (cmbRunning.elapsedSec / Math.max(1, cmbRunning.durationSec)) * 62)))
+    : 0;
+
+  return <section className={`workbench-scene${large?' scene-large':''}${spatioOpen?' spatio-open':''}${showRealCharts&&cmbTrial?' real-charts-open':''}`} aria-label="场景主视图">
     {scene&&setup&&props.onReplaceObjects&&!configuring&&<>
       {templateWorkflow&&<TemplatePanel {...templateWorkflow}/>}
       <ObjectPanel key={scene.id} scene={scene} env={setup.environment}
@@ -382,9 +491,101 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
           自车 · {formatKph(setup.environment.ego_speed_mps)} km/h · {setup.environment.with_trailer?'带挂':'无挂'}
         </button>
         <LeaderSetup key={scene?.id} setup={setup}/>
-        <TrialPanel setup={setup} blocked={templateBlocked} onOpen={()=>{if(props.playing)props.onTogglePlay();}}/>
+        <button
+          type="button"
+          className="trial-open"
+          disabled={templateBlocked || trialBusy || !!runningTrial}
+          title={templateBlocked ? TEMPLATE_BLOCKED_MESSAGE : otherRunning ? `场景 #${otherRunning.sceneId} 正在试运行` : '非模态启动独立冷启动 PNC 闭环试运行（不遮挡画布，不录 ebag）'}
+          onClick={() => {
+            if (props.playing) props.onTogglePlay();
+            void startTrial(setup);
+          }}
+        >
+          {cmbRunning ? `试运行中 ${runningPct}%` : '▷ PNC 闭环试运行'}
+        </button>
       </div>}
     </header>
+    {!configuring && scene && (
+      cmbRunning ? (
+        <div className="cmb-trial-strip is-running" role="status">
+          <div className="cmb-strip-left">
+            <span className="cmb-strip-dot" />
+            <strong>{cmbRunning.offline ? '状态断开 · 重连中' : cmbRunning.stopRequested ? '正在停止试运行' : cmbRunning.paused ? '试运行已暂停' : runStatusLabel[cmbRunning.status] ?? '试运行中'}</strong>
+            <span>
+              {cmbRunning.status === 'preparing'
+                ? `冷启动隔离实例（已等待 ${cmbRunning.waitSec.toFixed(1)} s）`
+                : `${cmbRunning.elapsedSec.toFixed(1)} / ${cmbRunning.durationSec} s · 画布可继续查看`}
+            </span>
+            <span className="cmb-prog"><i style={{ width: `${runningPct}%` }} /></span>
+          </div>
+          <div className="cmb-strip-right">
+            {cmbRunning.hasView && (
+              <button
+                type="button"
+                className="cmb-chip-btn blue"
+                onClick={() => openReplayModal({ runId: cmbRunning.id, sceneId: cmbRunning.sceneId, leadGapM: cmbRunning.leadGapM, title: `#${cmbRunning.sceneId} · 实时独立画面` })}
+              >
+                实时画面 ↗
+              </button>
+            )}
+            {cmbRunning.status === 'running' && !cmbRunning.stopRequested && (
+              <button type="button" className="cmb-chip-btn blue" disabled={trialBusy} onClick={() => void controlTrial(cmbRunning.paused ? 'resume' : 'pause')}>
+                {cmbRunning.paused ? '继续' : '暂停'}
+              </button>
+            )}
+            <button type="button" className="cmb-chip-btn blue" disabled={trialBusy || cmbRunning.stopRequested || cmbRunning.status === 'finalizing'} onClick={() => void controlTrial('stop')}>
+              停止试跑
+            </button>
+          </div>
+        </div>
+      ) : trialError ? (
+        <div className="cmb-trial-strip is-invalid" role="alert">
+          <div className="cmb-strip-left">
+            <span className="cmb-strip-dot" />
+            <span><b>试运行提示</b> · {trialError}</span>
+          </div>
+          <div className="cmb-strip-right">
+            <button type="button" className="cmb-chip-btn err" onClick={clearTrialError}>关闭提示</button>
+          </div>
+        </div>
+      ) : cmbTrial ? (
+        <div className={`cmb-trial-strip ${cmbStale ? 'is-stale' : cmbTrial.valid ? '' : 'is-invalid'}`} role="status">
+          <div className="cmb-strip-left">
+            <span className="cmb-strip-dot" />
+            {cmbStale ? (
+              <span><b>编排已修改 · 叠画参考过期</b>（上次 run {cmbTrial.run_id}，建议重新试运行复核）</span>
+            ) : cmbTrial.valid ? (
+              <span>
+                <b>真实 PNC 闭环已核对</b> · run {cmbTrial.run_id} · {cmbTrial.segments.length}/{cmbTrial.segments.length} 段命中
+                {cmbTrial.trigger_t != null ? ` · 切入 ${cmbTrial.trigger_t.toFixed(2)}s` : ''} · 最小净距 {cmbTrial.min_gap.gap.toFixed(1)}m · PNC 最低 {cmbTrial.min_ego_kph.v.toFixed(1)} km/h
+              </span>
+            ) : (
+              <span>
+                <b>场景未演到位</b> · run {cmbTrial.run_id} · {cmbTrial.untriggered} 段未触发{cmbTrial.diag?.summary ? ` · ${cmbTrial.diag.summary}` : ''}
+              </span>
+            )}
+          </div>
+          <div className="cmb-strip-right">
+            {cmbStale && setup && (
+              <button type="button" className="cmb-chip-btn warn" disabled={templateBlocked || trialBusy || !!runningTrial} onClick={() => void startTrial(setup)}>
+                立即重新试跑
+              </button>
+            )}
+            {!cmbStale && !cmbTrial.valid && cmbTrial.diag && (
+              <button type="button" className="cmb-chip-btn err" onClick={() => jumpToRule(cmbTrial.diag!.eventIndex, cmbTrial.diag!.ruleIndex)}>
+                定位未触发条件 →
+              </button>
+            )}
+            <button type="button" className={`cmb-chip-btn ${showRealCharts ? 'active' : ''}`} onClick={() => setShowRealCharts(v => !v)}>
+              {showRealCharts ? '收起曲线' : '实跑曲线'}
+            </button>
+            <button type="button" className="cmb-chip-btn" onClick={() => setRightTab('verify')}>
+              核对详情
+            </button>
+          </div>
+        </div>
+      ) : null
+    )}
     {templateBlocked&&!configuring&&<p className="case-blocked template-run-blocked" role="alert">{TEMPLATE_BLOCKED_MESSAGE}</p>}
     <div className="scene-stage">
       <svg ref={plot} viewBox={`0 0 ${size.w} ${size.h}`} role="img" aria-label="场景编排俯视图" className={measuring?'measure-mode':''}
@@ -540,6 +741,86 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
             <text className="gap-label" x={leader.x*scale/2} y="4" textAnchor="middle">纵距 {leader.x.toFixed(1)} m</text>
           </g>}
         </g>}
+        {showTriggerZone && activeTrigMeta && (activeTrigMeta.gapRule || activeTrigMeta.latRule) && (() => {
+          const objLen = selectedObject?.length ?? 4.5;
+          const egoFront = ego.center + ego.length / 2;
+          const egoBack = ego.center - ego.length / 2;
+          const gr = activeTrigMeta.gapRule;
+          const lr = activeTrigMeta.latRule;
+          const items: React.ReactNode[] = [];
+          if (gr) {
+            const isFront = gr.direction !== 'REAR';
+            const lineX = isFront ? egoFront + gr.value + objLen / 2 : egoBack - gr.value - objLen / 2;
+            const xStart = point({ x: isFront ? egoFront : lineX, y: 0 }).x;
+            const xEnd = point({ x: isFront ? lineX : egoBack, y: 0 }).x;
+            const pLine = point({ x: lineX, y: 0 });
+            const bandX = Math.min(xStart, xEnd);
+            const bandW = Math.max(2, Math.abs(xEnd - xStart));
+            const opStr = gr.op === 'LTE' ? '≤' : '≥';
+            items.push(
+              <g key="gap-zone" className="cmb-trigger-zone" pointerEvents="none">
+                {gr.op === 'LTE' && (
+                  <rect x={bandX} y={roadTop} width={bandW} height={Math.max(10, roadBottom - roadTop)} fill="#f59e0b" fillOpacity="0.11" />
+                )}
+                <line x1={pLine.x} x2={pLine.x} y1={roadTop - 6} y2={roadBottom + 28} stroke="#d97706" strokeWidth="1.8" strokeDasharray="6 4" />
+                <rect x={pLine.x - 68} y={roadBottom + 26} width="136" height="19" rx="4" fill="#fffbeb" stroke="#f59e0b" strokeWidth="1.1" />
+                <text x={pLine.x} y={roadBottom + 39} textAnchor="middle" fill="#92400e" fontSize="10.5" fontWeight="650">
+                  触发线 · {isFront ? '前方' : '后方'}净距 {opStr} {Number(gr.value.toFixed(1))} m
+                </text>
+              </g>
+            );
+          }
+          if (lr) {
+            const ly = lr.direction === 'RIGHT' ? -lr.value : lr.value;
+            const py = point({ x: 0, y: ly }).y;
+            items.push(
+              <g key="lat-zone" pointerEvents="none">
+                <line x1={0} x2={size.w} y1={py} y2={py} stroke="#d97706" strokeWidth="1.4" strokeDasharray="5 4" opacity="0.85" />
+                <text x={size.w - 110} y={py - 4} fill="#92400e" fontSize="10" fontWeight="600">
+                  {lr.direction === 'RIGHT' ? '右侧' : '左侧'}横距 {lr.op === 'LTE' ? '≤' : '≥'} {lr.value} m
+                </text>
+              </g>
+            );
+          }
+          return <g className="cmb-trigger-zones-root">{items}</g>;
+        })()}
+        {showRealOverlay && cmbTrial && realAtNow && (
+          <g className="cmb-real-pnc-overlay" opacity={cmbStale ? 0.52 : 0.94} pointerEvents="none">
+            {realEgoHorizonPath && (
+              <path d={realEgoHorizonPath} fill="none" stroke="#0d9488" strokeWidth="2.6" strokeDasharray="7 4" />
+            )}
+            {(() => {
+              const rx = viewMode === 'ground' ? realAtNow.relShiftX + ego.center : ego.center;
+              const q = point({ x: rx, y: 0 });
+              const lag = realAtNow.relShiftX;
+              return (
+                <g>
+                  {ghostBox(rx, 0, 0, ego.length, ego.width, '#0d9488', 0.42)}
+                  {Math.abs(lag) >= 0.4 && viewMode === 'ground' && (
+                    <line x1={point({ x: ego.center, y: 0 }).x} y1={q.y + ego.width * scale / 2 + 12} x2={q.x} y2={q.y + ego.width * scale / 2 + 12} stroke="#0d9488" strokeWidth="1.6" strokeDasharray="3 2" />
+                  )}
+                  <rect x={q.x - 64} y={q.y + ego.width * scale / 2 + 15} width="128" height="18" rx="4" fill="#ecfdf5" stroke="#0d9488" strokeWidth="1" />
+                  <text x={q.x} y={q.y + ego.width * scale / 2 + 27} textAnchor="middle" fill="#065f46" fontSize="10" fontWeight="650">
+                    真实 PNC · {(realAtNow.realEgoV * 3.6).toFixed(1)} km/h{Math.abs(lag) >= 0.5 && viewMode === 'ground' ? ` (${lag > 0 ? '+' : ''}${lag.toFixed(1)}m)` : ''}
+                  </text>
+                </g>
+              );
+            })()}
+            {realTriggerPin && (() => {
+              const qp = point({ x: realTriggerPin.x, y: realTriggerPin.y });
+              return (
+                <g>
+                  <line x1={qp.x} y1={qp.y} x2={qp.x} y2={roadTop - 22} stroke="#0d9488" strokeWidth="1.6" />
+                  <circle cx={qp.x} cy={qp.y} r="4.5" fill="#0d9488" stroke="#fff" strokeWidth="1.5" />
+                  <rect x={qp.x - 64} y={roadTop - 40} width="128" height="19" rx="4" fill="#ecfdf5" stroke="#0d9488" strokeWidth="1.1" />
+                  <text x={qp.x} y={roadTop - 27} textAnchor="middle" fill="#065f46" fontSize="10" fontWeight="700">
+                    实跑触发 {realTriggerPin.t.toFixed(2)}s{realTriggerPin.gap != null ? ` · ${realTriggerPin.gap.toFixed(1)}m` : ''}
+                  </text>
+                </g>
+              );
+            })()}
+          </g>
+        )}
         <g className={`ego-vehicle ${egoSelected?'is-selected':''}`} role={configuring?undefined:'button'} tabIndex={configuring?undefined:0} aria-label="编辑自车属性" aria-pressed={egoSelected}
           style={{cursor:configuring||measuring?'default':'pointer'}}
           onKeyDown={e=>{if(e.key==='Enter'&&!configuring&&!measuring){setLarge(false);onSelectEgo?.();e.preventDefault();}}}
@@ -612,7 +893,11 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
         <button aria-label="回到自车" onClick={()=>setCamera(home)}><ToolIcon kind="home"/></button><button aria-label="适应全部轨迹" onClick={fit}><ToolIcon kind="fit"/></button>
         <button aria-label="测距" aria-pressed={measuring} onClick={()=>setMeasuring(v=>!v)}><ToolIcon kind="measure"/></button><button onClick={()=>setMeasure([])} disabled={!measure.length}>清除测距</button>
       </div>
-      <div className="scene-floating scene-layers"><div className="scene-view-switch" role="group" aria-label="未来轨迹视角"><button type="button" aria-pressed={viewMode==='ground'} onClick={()=>setViewMode('ground')}>地面前进</button><button type="button" aria-pressed={viewMode==='ego'} onClick={()=>setViewMode('ego')}>自车相对</button></div><button type="button" className="spatio-toggle" aria-expanded={spatioOpen} onClick={()=>setSpatioOpen(value=>!value)}>时空曲线</button><label><input type="checkbox" checked={grid} onChange={e=>setGrid(e.target.checked)}/>坐标网格</label><label><input type="checkbox" checked={pathsOn} onChange={e=>setPathsOn(e.target.checked)}/>动作轨迹</label><label><input type="checkbox" checked={boxesOn} onChange={e=>setBoxesOn(e.target.checked)}/>未来占用</label>
+      <div className="scene-floating scene-layers"><div className="scene-view-switch" role="group" aria-label="未来轨迹视角"><button type="button" aria-pressed={viewMode==='ground'} onClick={()=>setViewMode('ground')}>地面前进</button><button type="button" aria-pressed={viewMode==='ego'} onClick={()=>setViewMode('ego')}>自车相对</button></div><button type="button" className="spatio-toggle" aria-expanded={spatioOpen} onClick={()=>setSpatioOpen(value=>!value)}>时空曲线</button>
+        <span className="cmb-layer-sep" />
+        <button type="button" className="cmb-layer-toggle amber" aria-pressed={showTriggerZone} onClick={() => setShowTriggerZone(v => !v)}>触发热区</button>
+        {cmbTrial && <button type="button" className="cmb-layer-toggle" aria-pressed={showRealOverlay} onClick={() => setShowRealOverlay(v => !v)}>真实 PNC 叠画</button>}
+        {cmbTrial && <button type="button" className="cmb-layer-toggle" aria-pressed={showRealCharts} onClick={() => setShowRealCharts(v => !v)}>实跑曲线</button>}<label><input type="checkbox" checked={grid} onChange={e=>setGrid(e.target.checked)}/>坐标网格</label><label><input type="checkbox" checked={pathsOn} onChange={e=>setPathsOn(e.target.checked)}/>动作轨迹</label><label><input type="checkbox" checked={boxesOn} onChange={e=>setBoxesOn(e.target.checked)}/>未来占用</label>
         {boxesOn&&<select aria-label="未来占用时长" value={horizon} onChange={e=>setHorizon(Number(e.target.value))}>
           {[3,6,9,12].map(n=><option key={n} value={n}>{n} 秒</option>)}
         </select>}
@@ -621,6 +906,29 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
       <div className="scene-coordinate">{measuring?'在画面上点选两点测量距离':hover?`x ${hover.x.toFixed(2)} m　y ${hover.y.toFixed(2)} m`:boxesOn?(viewMode==='ground'?'点击旗标/残影跳转 · 悬停时间轴或时空曲线联动':'点击残影跳转时间 · 慢车虚线为相对后退'):'滚轮缩放 · 拖动画布 · 点击车辆编辑'}</div>
     </div>
     {spatioOpen&&<SpatioTemporalPanel series={spatioSeries} timeSec={timeSec} durationSec={props.durationSec} hoverTimeSec={hoverTimeSec} onTime={props.onTime} onHoverTime={setHoverTimeSec} onClose={()=>setSpatioOpen(false)}/>}
+    {showRealCharts && cmbTrial && scene && (
+      <RealTrialCharts
+        scene={scene}
+        egoSpeedMps={egoSpeedMps}
+        trial={cmbTrial}
+        stale={cmbStale}
+        timeSec={timeSec}
+        gapThresholdM={activeTrigMeta?.gapRule?.value ?? null}
+        onTime={props.onTime}
+        onClose={() => setShowRealCharts(false)}
+      />
+    )}
+    <dialog ref={replayDialogRef} className="cmb-replay-dialog" aria-label="独立 PNC 运行画面回放" onClose={() => openReplayModal(null)}>
+      {replayModal && (
+        <div className="cmb-replay-body">
+          <header>
+            <strong>独立 PNC 运行画面 · {replayModal.title}</strong>
+            <button type="button" onClick={() => openReplayModal(null)}>关闭回放</button>
+          </header>
+          <iframe title="独立 PNC 运行画面" key={replayModal.runId} src={`/?run=${encodeURIComponent(replayModal.runId)}&trial=1&gap=${replayModal.leadGapM}`} />
+        </div>
+      )}
+    </dialog>
     <SceneTimeline {...props} scene={scene} hoverTimeSec={hoverTimeSec} onHoverTime={setHoverTimeSec} leader={leader} onEditLeader={configuring?undefined:editLeader} egoSelected={egoSelected} onSelectEgo={configuring?undefined:()=>{setLarge(false);onSelectEgo?.();}} onEgoSpeedKph={setup?kph=>{const clamped=Math.max(0,Math.min(100,kph));setup.change({ego_speed_mps:clamped/3.6});props.onSpeed(clamped/3.6);}:undefined} activeActionIndex={!egoSelected&&focusedAction&&focusedAction.id===selectedId?focusedAction.index:null} selectedId={egoSelected?null:selectedId} onSelect={onSelect} onActionSelect={(id,index)=>{setLarge(false);setFocusedAction({id,index});props.onFocusAction?.(id,index);}}/>
   </section>;
 }

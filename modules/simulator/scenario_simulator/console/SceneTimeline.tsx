@@ -2,6 +2,7 @@ import {useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEv
 import type {VirtualScenePreviewProps} from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
 import {buildStoryboard, objectActions, stopDefaults, type VirtualSceneActionConfig, type StoryboardClip, type VirtualSceneCircleTriggerConfig, type RelativeCondition} from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import './timeline.css';
+import { useWorkbenchTrial } from './WorkbenchTrialContext';
 
 const colors=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
 const names:Record<string,string>={MOVE_TO:'移动到',STATIC_WORLD:'世界静止',CUT_IN:'切入',CUT_OUT:'切出',CONSTANT_VELOCITY:'匀速',DECELERATE:'减速',ACCELERATE:'加速',BRAKE:'制动',CRUISE:'巡航',REAR_APPROACH:'后方接近'};
@@ -48,6 +49,9 @@ function actionCaption(a:VirtualSceneActionConfig){
 type ClipDrag={kind:'move'|'resize';objectId:number;index:number;pointerId:number;startX:number;origDuration:number;duration:number;insert:number;moved:boolean};
 export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo,onEgoSpeedKph,scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd,onDeriveControl,hoverTimeSec,onHoverTime}:VirtualScenePreviewProps & {leader?:{speed:number;gap:number;initial:number;actions:{at?:number;speed_kph?:number}[];sections?:{at:number;end:number;kind:string;label:string;action_index:number}[]};onEditLeader?:()=>void;egoSelected?:boolean;onSelectEgo?:()=>void;onEgoSpeedKph?:(kph:number)=>void;selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void;hoverTimeSec?:number|null;onHoverTime?:(t:number|null)=>void}){
   const viewport=useRef<HTMLDivElement>(null);
+  const { activeOverlay, isOverlayStale } = useWorkbenchTrial();
+  const cmbTrial = activeOverlay(scene?.id);
+  const cmbStale = isOverlayStale(scene);
   const dragPointer=useRef<number|null>(null);
   const [width,setWidth]=useState(600),[zoom,setZoom]=useState(1),[expanded,setExpanded]=useState(false);
   const [selection,setSelection]=useState<{id:number;index:number}|null>(null);
@@ -195,7 +199,9 @@ export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo
             {onSelectEgo
               ? <button type="button" className="clip-track-label" aria-pressed={egoSelected} onClick={onSelectEgo}><strong>自车 · PNC</strong><span>点击编辑自车属性</span></button>
               : <div className="clip-track-label"><strong>自车参照</strong><span>恒定参考速度</span></div>}
-            <div className="clip-lane" data-row="ego" style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={hoverSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek} onPointerLeave={()=>onHoverTime?.(null)}><div className="clip-ego-strip" onClick={()=>{if(onSelectEgo)onSelectEgo();}}>初速 {Number((egoSpeedMps*3.6).toFixed(1))} km/h <span>· {egoSpeedMps.toFixed(1)} m/s · 启动后由 PNC 接管</span></div></div>
+            <div className="clip-lane" data-row="ego" style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={hoverSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek} onPointerLeave={()=>onHoverTime?.(null)}><div className="clip-ego-strip" onClick={()=>{if(onSelectEgo)onSelectEgo();}}>初速 {Number((egoSpeedMps*3.6).toFixed(1))} km/h <span>· {egoSpeedMps.toFixed(1)} m/s · 启动后由 PNC 接管</span></div>
+              {cmbTrial?.brake_window && <span className="cmb-tl-brake-span" style={{left: cmbTrial.brake_window[0]*scale, width: Math.max(8, (Math.min(duration, cmbTrial.brake_window[1]) - cmbTrial.brake_window[0])*scale)}} title={`真实 PNC 减速窗 ${cmbTrial.brake_window[0]}–${cmbTrial.brake_window[1]}s · 最低 ${cmbTrial.min_ego_kph.v} km/h`} />}
+            </div>
           </div>
           {leader&&<div className="clip-row clip-ego-row leader-track">
             <button type="button" className="clip-track-label" disabled={!onEditLeader} onClick={onEditLeader}><strong>领航车 · {leader.actions.length?'行为编排':'巡航'}</strong><span>{leader.actions.length} 个动作 · 运动学预览</span></button>
@@ -207,6 +213,12 @@ export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo
             <button className="clip-track-label" onClick={()=>onSelect(row.object.id)} aria-pressed={selectedId===row.object.id}><strong><i style={{background:row.color}}/>目标 #{row.object.id}</strong><span>{row.clips.filter(c=>c.kind==='run').length} 段 · {seconds(row.clips.at(-1)?.end??0)}</span></button>
             <div className="clip-lane" data-row={row.object.id} style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={hoverSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek} onPointerLeave={()=>onHoverTime?.(null)}>
               {row.spawnT!=null&&<span className="sb-spawn" style={{left:row.spawnT*scale}} title={`spawn ${seconds(row.spawnT)}`}><i/></span>}
+              {cmbTrial && row.object.id === (scene?.objects[0]?.id ?? 1) && cmbTrial.trigger_t != null && (
+                <span className={`cmb-tl-real-pin ${cmbStale ? 'stale' : ''}`} style={{left: cmbTrial.trigger_t * scale}} data-label={cmbStale ? `旧实跑 ${cmbTrial.trigger_t.toFixed(2)}s` : `实跑 ${cmbTrial.trigger_t.toFixed(2)}s`} />
+              )}
+              {cmbTrial && row.object.id === (scene?.objects[0]?.id ?? 1) && cmbTrial.untriggered > 0 && (
+                <span className={`cmb-tl-real-pin miss ${cmbStale ? 'stale' : ''}`} style={{left: Math.min(duration - 1, 5) * scale}} data-label={`实跑未触发 (${cmbTrial.untriggered}段)`} />
+              )}
               {row.clips.map((clip,ci)=>{
                 const isRun=clip.kind==='run';
                 const name=isRun?(names[clip.motion??'']??clip.motion):clip.kind==='coast'?'滑行待触发':clip.kind==='absent'?'待生成':'待命';
@@ -252,6 +264,16 @@ export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo
                   <span className="logic-action-summary" title={actionCaption(action)}><ActionGlyph motion={action.motion}/><span>{actionCaption(action)}</span></span>
                   <span className="logic-trigger">{triggerSummary}</span>
                   <small>{state}</small>
+                  {(() => {
+                    const seg = cmbTrial && object.id === (scene?.objects[0]?.id ?? 1) ? cmbTrial.segments[index] : undefined;
+                    if (!seg) return null;
+                    const txt = seg.status === 'untriggered'
+                      ? '✕ 实跑未触发'
+                      : seg.status === 'interrupted'
+                        ? `⚡ 实跑 ${seg.end_t?.toFixed(2)}s 打断`
+                        : `✓ 实跑 ${seg.real_t?.toFixed(2)}s`;
+                    return <span className={`cmb-ev-pill ${seg.status} ${cmbStale ? 'stale' : ''}`}>{txt}{cmbStale ? '·过期' : ''}</span>;
+                  })()}
                 </button>;
               })}
               {onActionAdd&&<button className="logic-add-event" disabled={editLocked} onClick={()=>{const index=objectActions(object).length;onActionAdd(object.id);setSelection({id:object.id,index});onSelect(object.id);onActionSelect(object.id,index);}}>+ 添加事件</button>}

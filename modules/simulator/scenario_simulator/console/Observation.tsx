@@ -1,6 +1,7 @@
 import type {Environment} from './CaseExecution';
 
-export type SceneCheck={samples:number;lead_samples:number;targets:number[];commands:number;untriggered_lead_actions?:{count:number;items:{action_index:number;action_type:string;trigger:string;reason:string}[]}};
+export type ObjectSceneCheck={valid:boolean;total_segments:number;triggered_segments:number;untriggered_segments:number;trigger_t:number|null;min_gap:{gap:number;t:number;ego_kph:number}|null;min_ego_kph:{v:number;t:number}|null;diag_summary:string|null};
+export type SceneCheck={samples:number;lead_samples:number;targets:number[];commands:number;untriggered_lead_actions?:{count:number;items:{action_index:number;action_type:string;trigger:string;reason:string}[]};object_check?:ObjectSceneCheck};
 export type TopicObservationReport={counts:Record<string,number>;targets:Record<string,{only:number;missing_normal:number;missing_safety:number;trajectory:number}>};
 type EvidenceRun={status:string;cleaned?:boolean;trial?:boolean;scene_check?:SceneCheck;environment?:Environment;ebag?:{enabled:boolean;status:string;error?:string;files:{name:string;size_bytes:number}[]}};
 export type EvidenceCard={id:'execution'|'scene'|'ebag'|'algorithm';title:string;tone:'success'|'warning'|'error'|'active'|'neutral';lines:string[]};
@@ -8,11 +9,16 @@ const statusLabels:Record<string,string>={preparing:'准备中',running:'运行�
 export function runEvidence(run:EvidenceRun,check:{report?:TopicObservationReport;error?:string;checking?:boolean}={}):EvidenceCard[]{
   const active=['preparing','running','stopping','finalizing'].includes(run.status);
   const executionTone:EvidenceCard['tone']=run.status==='completed'?'success':active?'active':['failed','incomplete','interrupted'].includes(run.status)?'error':run.status==='stopped'?'warning':'neutral';
-  const scene=run.scene_check,targets=scene?.targets??[],untriggered=scene?.untriggered_lead_actions;
+  const scene=run.scene_check,targets=scene?.targets??[],untriggered=scene?.untriggered_lead_actions,objCheck=scene?.object_check;
   const sceneLines=scene?[
     `观测普通目标 ${targets.length} 个${targets.length?` · ID ${targets.join('、')}`:''}`,
     `领航车抽样 ${scene.lead_samples}/${scene.samples} 帧 · 已下发动作 ${scene.commands}/${run.environment?.lead_actions?.length??scene.commands} 个`,
   ]:['暂无场景抽样，无法确认目标与领航动作执行情况'];
+  if(objCheck&&objCheck.total_segments>0){
+    sceneLines.push(objCheck.valid
+      ? `目标事件段 ${objCheck.triggered_segments}/${objCheck.total_segments} 命中${objCheck.trigger_t!=null?` · 触发 ${objCheck.trigger_t.toFixed(2)}s`:''}${objCheck.min_gap?` · 最小净距 ${objCheck.min_gap.gap.toFixed(1)}m`:''}`
+      : `目标事件段未演到位 · ${objCheck.untriggered_segments}/${objCheck.total_segments} 段未触发${objCheck.diag_summary?`（${objCheck.diag_summary}）`:''}`);
+  }
   if(untriggered?.count)sceneLines.push(`未触发领航动作 ${untriggered.count} 个 · ${untriggered.items.map(item=>'#'+(item.action_index+1)+' '+item.reason).join('；')}`);
   const files=run.ebag?.files??[],bytes=files.reduce((sum,file)=>sum+file.size_bytes,0);
   const ebagLines:string[]=[];
@@ -43,7 +49,7 @@ export function runEvidence(run:EvidenceRun,check:{report?:TopicObservationRepor
   }
   return [
     {id:'execution',title:'任务执行',tone:executionTone,lines:[`运行状态：${statusLabels[run.status]??run.status}`,run.cleaned?'容器已清理':'待清理']},
-    {id:'scene',title:'场景有效性',tone:untriggered?.count?'warning':scene?'success':active?'active':'warning',lines:sceneLines},
+    {id:'scene',title:'场景有效性',tone:(untriggered?.count||objCheck?.untriggered_segments)?'warning':scene?'success':active?'active':'warning',lines:sceneLines},
     {id:'ebag',title:'ebag 完整性',tone:ebagTone,lines:ebagLines},
     {id:'algorithm',title:'算法评价',tone:'neutral',lines:['交由算法团队判断（本平台不自动判定 PASS/FAIL）']},
   ];
@@ -54,6 +60,7 @@ export function Observation({check:c,environment:e}:{check?:SceneCheck;environme
     <strong>运行抽样 · {c.samples} 帧</strong>
     <span>{c.targets.length?'观测到目标 ID '+c.targets.join('、'):'未观测到普通目标'}</span>
     {e?.lead_enabled&&<span>领航车出现 {c.lead_samples}/{c.samples} 帧 · 调速已下发 {c.commands}/{e.lead_actions?.length??0}</span>}
+    {!!c.object_check&&c.object_check.total_segments>0&&<span>{c.object_check.valid?`目标事件 ${c.object_check.triggered_segments}/${c.object_check.total_segments} 命中`:`目标事件缺触发 ${c.object_check.untriggered_segments} 段`}</span>}
     {!!c.untriggered_lead_actions?.count&&<span role="alert">未触发领航动作 {c.untriggered_lead_actions.count} 个 · {c.untriggered_lead_actions.items.map(item=>'#'+(item.action_index+1)+' '+item.reason).join('；')}</span>}
     <span>仅统计仿真状态，不代表 ebag 完整性或算法结论</span>
   </div>;

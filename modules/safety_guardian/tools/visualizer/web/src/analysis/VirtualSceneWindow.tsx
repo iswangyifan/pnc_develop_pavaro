@@ -81,16 +81,24 @@ function loadEgoSpeed(): number {
   if (typeof window === "undefined") {
     return 10;
   }
-  const raw = window.localStorage.getItem(EGO_SPEED_STORAGE_KEY);
-  const value = raw == null ? 10 : Number(raw);
-  return Number.isFinite(value) ? Math.max(0, value) : 10;
+  try {
+    const raw = window.localStorage.getItem(EGO_SPEED_STORAGE_KEY);
+    const value = raw == null ? 10 : Number(raw);
+    return Number.isFinite(value) ? Math.max(0, value) : 10;
+  } catch {
+    return 10;
+  }
 }
 
 function saveEgoSpeed(value: number): void {
   if (typeof window === "undefined") {
     return;
   }
-  window.localStorage.setItem(EGO_SPEED_STORAGE_KEY, String(value));
+  try {
+    window.localStorage.setItem(EGO_SPEED_STORAGE_KEY, String(value));
+  } catch {
+    // 隐私模式或受限沙箱下跳过持久化
+  }
 }
 
 function updateScenario(
@@ -1411,7 +1419,7 @@ export interface VirtualSceneSidebarProps {
   onRemoveSceneById: (sceneId: number) => void;
 }
 
-export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibraryReloaded, renderPreview, renderSidebar, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, minimumPreviewSec = 0, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds, inspectorOverride, sceneStatusText }: {
+export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibraryReloaded, renderPreview, renderSidebar, renderObjectInspector, workspace = false, activeObjectId, activeActionIndex = null, previewSpeed, minimumPreviewSec = 0, externalLibrary, lockSceneControls = false, onSceneDerived, reservedSceneIds, inspectorOverride, sceneStatusText }: {
   reservedSceneIds?: number[];
   onSceneDerived?: (from:number,to:number)=>void;
   onSelectionChange?: (library: VirtualSceneLibraryConfig, scene: VirtualSceneConfig | undefined, loaded: boolean) => void;
@@ -1419,6 +1427,20 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
   onLibrarySaved?: (path: string) => void;
   renderPreview?: (props: VirtualScenePreviewProps) => ReactNode;
   renderSidebar?: (props: VirtualSceneSidebarProps) => ReactNode;
+  renderObjectInspector?: (props: {
+    scene: VirtualSceneConfig;
+    egoSpeedMps: number;
+    object: VirtualSceneObjectConfig;
+    index: number;
+    siblings: VirtualSceneObjectConfig[];
+    eventIndex: number | null;
+    onFocusAction: (id: number | null, idx: number | null) => void;
+    onSeek: (t: number) => void;
+    onPatch: (index: number, patch: Partial<VirtualSceneObjectConfig>) => void;
+    onRemove: (index: number) => void;
+    onPatchAction: (objectIndex: number, actionIndex: number, patch: Partial<VirtualSceneActionConfig>) => void;
+    onRemoveAction: (objectIndex: number, actionIndex: number) => void;
+  }) => ReactNode;
   workspace?: boolean;
   activeObjectId?: number | null;
   activeActionIndex?: number | null;
@@ -3216,6 +3238,24 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
                     <p className="virtual-scene-hint">还没有目标，先添加障碍物。</p>
                   )}
                   {scene?.objects.map((object, index) => activeObjectId == null || activeObjectId === object.id ? (
+                    renderObjectInspector ? (
+                      <div key={`insp-${object.id}-${index}`} style={{ display: "contents" }}>
+                        {renderObjectInspector({
+                          scene,
+                          egoSpeedMps,
+                          object,
+                          index,
+                          siblings: scene.objects,
+                          eventIndex: activeObjectId === object.id && focusAction?.id === object.id ? focusAction.index : null,
+                          onFocusAction: (id, idx) => setFocusAction(id == null || idx == null ? null : { id, index: idx }),
+                          onSeek: (t) => { setPlaying(false); setSimTimeSec(t); },
+                          onPatch: patchObject,
+                          onRemove: removeObject,
+                          onPatchAction: patchAction,
+                          onRemoveAction: removeAction,
+                        })}
+                      </div>
+                    ) : (
                     <VirtualSceneObjectCard
                       key={`${object.id}-${index}`}
                       object={object}
@@ -3230,6 +3270,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
                       eventIndex={activeObjectId === object.id && focusAction?.id === object.id ? focusAction.index : null}
                       onClearEvent={() => setFocusAction(null)}
                     />
+                    )
                   ) : null)}
                 </>
               )}

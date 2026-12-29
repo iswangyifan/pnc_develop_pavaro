@@ -13,6 +13,9 @@ import { EgoInspector } from './EgoInspector';
 import { RoadInspector } from './RoadInspector';
 import { SceneExplorer } from './SceneExplorer';
 import './workbench.css';
+import './event-inspector.css';
+import { WorkbenchTrialProvider, useWorkbenchTrial } from './WorkbenchTrialContext';
+import { EventInspector } from './EventInspector';
 import { buildSceneFromTemplate, defaultTemplateParams, validateTemplateParams, type FmeaTemplateId, type TemplateParams } from './fmeaTemplates';
 import type { TemplateSessionView, TemplateWorkflowProps } from './TemplatePanel';
 import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
@@ -22,6 +25,7 @@ type Batch = { active: boolean; status: string; paused: boolean; total: number; 
 const labels: Record<string, string> = {idle: '未开始', pending: '待运行', preparing: '复位准备中', running: '运行中', completed: '已完成', stopped: '已停止', skipped: '未运行', failed: '执行失败'};
 
 function Editor() {
+  const { refreshSceneOverlay } = useWorkbenchTrial();
   const [selection, setSelection] = useState<{library: VirtualSceneLibraryConfig; scene?: VirtualSceneConfig; loaded: boolean}>();
   const [editing,setEditing]=useState(false);
   const [advanced,setAdvanced]=useState(false);
@@ -180,12 +184,13 @@ function Editor() {
     if(previous?.id!==scene?.id){
       setEditing(false);
       setInspectMode(!scene?.objects.length?'ego':'object');
+      if(scene?.id)refreshSceneOverlay(scene.id);
     }
     const added=previous?.id===scene?.id ? scene?.objects.find(o=>!previous?.objects.some(old=>old.id===o.id)) : undefined;
     if(added){setEditing(true);setRightHidden(false);setInspectMode('object');}
     setSelectedId(current => added?.id ?? (scene?.objects.some(o => o.id === current) ? current : scene?.objects[0]?.id ?? null));
     previousScene.current=scene;
-  }, []);
+  }, [refreshSceneOverlay]);
   async function run() {
     if (!selection?.scene || !selection.loaded || busy || batch?.active || templateBlocked) return;
     setBusy(true);
@@ -294,7 +299,7 @@ function Editor() {
       </div>
     </div>
     <HelpTour open={helpOpen} onClose={()=>setHelpOpen(false)}/>
-    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} sceneStatusText={selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} inspectorOverride={setup?(inspectMode==='ego'?<EgoInspector setup={setup}/>:inspectMode==='road'?<RoadInspector setup={setup}/>:undefined):undefined} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={templateSession&&selection?.scene?.id===templateSession.sceneId?environment?.duration_sec:environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderSidebar={sidebarProps =>
+    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} sceneStatusText={selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} inspectorOverride={setup?(inspectMode==='ego'?<EgoInspector setup={setup}/>:inspectMode==='road'?<RoadInspector setup={setup}/>:undefined):undefined} renderObjectInspector={inspProps => <EventInspector {...inspProps} setup={setup} templateBlocked={templateBlocked} />} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={templateSession&&selection?.scene?.id===templateSession.sceneId?environment?.duration_sec:environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderSidebar={sidebarProps =>
       <SceneExplorer {...sidebarProps} reservedSceneIds={reservedSceneIds} onSceneCreated={(sceneId, mode) => {
         prepareNewDraft();
         if (setup) {
@@ -310,4 +315,4 @@ function Editor() {
     } />
   </div>;
 }
-createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).get('panel')==='case-runs'?<RunCenter/>:<Editor />);
+createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).get('panel')==='case-runs'?<RunCenter/>:<WorkbenchTrialProvider><Editor /></WorkbenchTrialProvider>);
