@@ -13,6 +13,7 @@ const repo = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../..'
 const resultsRoot = resolve(process.env.SIM_CASE_RESULTS ?? resolve(repo, 'outputs/pnc_case_runs'));
 const catalogFile = resolve(resultsRoot, 'scene-catalog.json');
 const upstream = new URL(process.env.SIM_CONSOLE_UPSTREAM ?? 'http://127.0.0.1:18090');
+const host = process.env.SIM_CONSOLE_HOST || '127.0.0.1';
 const port = Number(process.env.SIM_CONSOLE_PORT ?? 18190);
 const isolatedLibraryEnabled = process.env.SIM_ISOLATED_LIBRARY === '1' || (process.env.SIM_ISOLATED_LIBRARY !== '0' && port !== 18190);
 const isolatedLibrary = isolatedLibraryEnabled
@@ -169,7 +170,7 @@ const server=http.createServer(async (req,res) => {
     res.writeHead(200,{'Content-Type':types[extname(file)]??'application/octet-stream','Cache-Control':'no-store'});
     if(req.method==='HEAD')res.end();else createReadStream(file).pipe(res);
   } catch {res.writeHead(404);res.end('not found');}
-}).listen(port,'127.0.0.1',()=>console.log(`Scene workbench: http://127.0.0.1:${port}/ ; upstream ${upstream.origin}`));
+}).listen(port,host,()=>console.log(`Scene workbench: http://${host}:${port}/ ; upstream ${upstream.origin}`));
 let stopping=false;
 for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{
   if(stopping)return;stopping=true;server.close();
