@@ -636,10 +636,10 @@ export class CaseManager {
         const cached=path.join(dir,'overlay.json');
         const done=!activeRun(job);
         if(done&&fs.existsSync(cached)){
-          try{const data=JSON.parse(fs.readFileSync(cached,'utf8'));if(data.check_version===3){json(res,data);return true;}}catch{}
+          try{const data=JSON.parse(fs.readFileSync(cached,'utf8'));if(data.check_version===4){json(res,data);return true;}}catch{}
         }
         const overlay=buildRunOverlay(dir,job);
-        if(done&&!fs.existsSync(cached)){try{write(cached,overlay);}catch{}}
+        if(done){try{write(cached,overlay);}catch{}}
         json(res,overlay);return true;
       }
       if(suffix==='delivery-bundle'&&req.method==='GET'){

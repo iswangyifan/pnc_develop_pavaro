@@ -30,6 +30,8 @@ import { fusionStateLabel } from '../../../safety_guardian/tools/visualizer/web/
 import type { SceneSetup } from './SceneSetup';
 import { useWorkbenchTrial } from './WorkbenchTrialContext';
 
+const TARGET_COLORS = ['#b45309', '#0e7490', '#7e22ce', '#be185d', '#15803d'];
+
 const METRIC_LABELS: Record<string, string> = {
   LONGITUDINAL_GAP: '纵向净距',
   RELATIVE_SPEED: '相对速度',
@@ -166,6 +168,7 @@ export interface EventInspectorProps {
   eventIndex: number | null;
   setup: SceneSetup | null;
   templateBlocked?: boolean;
+  onSelectObject?: (id: number) => void;
   onFocusAction: (id: number | null, idx: number | null) => void;
   onSeek: (t: number) => void;
   onPatch: (index: number, patch: Partial<VirtualSceneObjectConfig>) => void;
@@ -183,6 +186,7 @@ export function EventInspector({
   eventIndex,
   setup,
   templateBlocked = false,
+  onSelectObject,
   onFocusAction,
   onSeek,
   onPatch,
@@ -324,15 +328,18 @@ export function EventInspector({
     if (t != null) onSeek(t);
   }
 
+  const laneW = round2(setup?.environment.lane_width_m ?? 3.75);
+  const defaultCutOutY = object.y_m < -0.5 ? -laneW : object.y_m > 0.5 ? laneW : laneW;
+
   function addSegmentWithMotion(motion: VirtualMotion) {
     const nextAction = createNextAction({
       motion,
       name: MOTION_SHORT_NAMES[motion] || MOTION_OPTIONS.find((o) => o.value === motion)?.label.split('（')[0],
-      duration_sec: motion === 'CUT_IN' || motion === 'CUT_OUT' ? 3.4 : 4,
+      duration_sec: motion === 'CUT_IN' || motion === 'CUT_OUT' ? 3.5 : 4,
       frame: 'VEHICLE',
       has_target_speed: motion === 'ACCELERATE' || motion === 'BRAKE' || motion === 'DECELERATE',
       target_speed_mps: motion === 'BRAKE' || motion === 'DECELERATE' ? 0 : 16.667,
-      target_y_m: motion === 'CUT_OUT' ? 3.4 : 0,
+      target_y_m: motion === 'CUT_OUT' ? defaultCutOutY : 0,
       accel_mps2: 1,
       decelerate_mps2: 2.5,
       has_speed: usesSpeedOverride(motion),
@@ -423,7 +430,7 @@ export function EventInspector({
       ...(usesSpeedOverride(nextMotion) && !cur.has_speed
         ? { has_speed: true, speed_mode: 'ABSOLUTE', absolute_mps: effectiveSpeedMps(cur) }
         : {}),
-      ...(nextMotion === 'CUT_IN' ? { target_y_m: 0 } : nextMotion === 'CUT_OUT' ? { target_y_m: 3.4 } : {}),
+      ...(nextMotion === 'CUT_IN' ? { target_y_m: 0 } : nextMotion === 'CUT_OUT' ? { target_y_m: defaultCutOutY } : {}),
     });
   }
 
@@ -437,7 +444,7 @@ export function EventInspector({
     <div className="cmb-inspector" data-object-id={object.id}>
       <div className="cmb-obj-head">
         <div className="cmb-obj-title">
-          <span className="cmb-obj-dot" />
+          <span className="cmb-obj-dot" style={{ background: TARGET_COLORS[index % TARGET_COLORS.length] }} />
           <strong>目标 #{object.id}</strong>
           <small>
             ({round2(object.x_m)}m, y {round2(object.y_m)}m) · {round2((object.speed_mode === 'ABSOLUTE' ? object.absolute_mps : egoSpeedMps + object.delta_mps) * 3.6)} km/h
@@ -871,7 +878,7 @@ export function EventInspector({
                           })}
 
                           <div className="ruleTop">
-                            {rels.length > 1 ? (
+                            {rels.length > 1 || (cond !== 'RELATIVE' && rels.length > 0) ? (
                               <div className="cmb-logic-toggle" role="group" aria-label="多条件组合方式">
                                 <button
                                   type="button"
@@ -910,6 +917,27 @@ export function EventInspector({
                           </div>
                         </div>
                       )}
+
+                      {trig &&
+                        cond !== 'RELATIVE' &&
+                        rels.length === 0 &&
+                        !isSimplePrev &&
+                        object.kind === 'PREDICTION' &&
+                        trig.effect !== 'SPAWN' && (
+                          <div className="cmb-attach-rel">
+                            <button
+                              type="button"
+                              className="cmb-add-rule"
+                              onClick={() =>
+                                patchTriggerFor(idx, {
+                                  relative: [relativeConditionDefaults({ metric: 'LONGITUDINAL_GAP', direction: 'FRONT', op: 'LTE', value: 30 })],
+                                })
+                              }
+                            >
+                              ＋ 叠加相对自车条件（AND / OR）
+                            </button>
+                          </div>
+                        )}
 
                       {idx === 0 && trig && (
                         <div className="matrix cmb-first-opts">
@@ -1001,15 +1029,32 @@ export function EventInspector({
                             <div>
                               <span className="cmb-label-row">
                                 目标横向 y
-                                {action.target_y_m !== 0 && (
+                                <span className="cmb-y-presets">
                                   <button
                                     type="button"
                                     className="cmb-zero-btn"
+                                    title={`左邻道中心 (+${laneW} m)`}
+                                    onClick={() => onPatchAction(index, idx, { target_y_m: laneW })}
+                                  >
+                                    左邻
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="cmb-zero-btn"
+                                    title="自车道中心 (0 m)"
                                     onClick={() => onPatchAction(index, idx, { target_y_m: 0 })}
                                   >
-                                    归零
+                                    本道
                                   </button>
-                                )}
+                                  <button
+                                    type="button"
+                                    className="cmb-zero-btn"
+                                    title={`右邻道中心 (-${laneW} m)`}
+                                    onClick={() => onPatchAction(index, idx, { target_y_m: -laneW })}
+                                  >
+                                    右邻
+                                  </button>
+                                </span>
                               </span>
                               <NumUnit
                                 label="目标横向位置"
@@ -1492,13 +1537,36 @@ export function EventInspector({
                   </strong>
                   <span className="cmb-run-tag">run {trial.run_id}</span>
                 </div>
-                <div style={{display:'grid',gap:4,marginTop:6}}>
-                    {overlay?.object_checks?.map(c=><span key={c.object_id}>
-                      {c.valid?'✓':'✕'} 目标 #{c.object_id} · {c.observed?`${c.segments.length-c.untriggered}/${c.segments.length} 段命中`:'无轨迹'}
-                    </span>)}
-                    {overlay?.lead_checks?.map(a=><span key={'lead'+a.index}>{a.valid?'✓':'✕'} 领航动作 {a.index+1} · {a.reason}</span>)}
+                {overlay?.object_checks && overlay.object_checks.length > 0 && (
+                  <div className="cmb-verify-obj-chips" role="group" aria-label="切换查看各目标实跑核对">
+                    {overlay.object_checks.map((c, ci) => {
+                      const active = c.object_id === object.id;
+                      const dotColor = TARGET_COLORS[ci % TARGET_COLORS.length];
+                      return (
+                        <button
+                          type="button"
+                          key={c.object_id}
+                          className={`cmb-vobj-chip ${active ? 'is-active' : ''} ${c.valid ? 'ok' : 'err'}`}
+                          onClick={() => onSelectObject?.(c.object_id)}
+                        >
+                          <i style={{ background: dotColor }} />
+                          <span>#{c.object_id}</span>
+                          <b>{c.observed ? `${c.segments.length - c.untriggered}/${c.segments.length}` : '缺轨迹'}</b>
+                        </button>
+                      );
+                    })}
                   </div>
-                  <div className="cmb-hero-subrow">
+                )}
+                {overlay?.lead_checks && overlay.lead_checks.length > 0 && (
+                  <div className="cmb-verify-lead-list">
+                    {overlay.lead_checks.map((a) => (
+                      <span key={'lead' + a.index}>
+                        {a.valid ? '✓' : '✕'} 领航动作 {a.index + 1} · {a.reason}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="cmb-hero-subrow">
                   <small>{trial.source_label}</small>
                   <button
                     type="button"
@@ -1517,8 +1585,8 @@ export function EventInspector({
                 </div>
                 <div className="cmb-kpi-grid">
                   <div>
-                    <span>实跑切入</span>
-                    <b>{trial.trigger_t != null ? `${trial.trigger_t.toFixed(2)} s` : '未触发'}</b>
+                    <span>实跑触发</span>
+                    <b>{trial.trigger_t != null ? `${trial.trigger_t.toFixed(2)} s` : '无相对触发'}</b>
                   </div>
                   <div>
                     <span>最小净距</span>
@@ -1531,6 +1599,41 @@ export function EventInspector({
                 </div>
               </div>
 
+              {overlay?.planning_stats?.latency_ms && (
+                <div className="cmb-timing-card" aria-label="Planning 耗时与输出时效观测">
+                  <div className="cmb-timing-head">
+                    <strong>Planning 时效观测（事实记录）</strong>
+                    <span>{overlay.planning_stats.frames} 帧</span>
+                  </div>
+                  <div className="cmb-timing-grid">
+                    <div>
+                      <span>单帧耗时（均值 / P95 / 最大）</span>
+                      <b>
+                        {overlay.planning_stats.latency_ms.mean} / {overlay.planning_stats.latency_ms.p95} /{' '}
+                        {overlay.planning_stats.latency_ms.max} ms
+                      </b>
+                      <small>&gt;100ms 帧数：{overlay.planning_stats.latency_ms.over_100ms}</small>
+                    </div>
+                    {overlay.planning_stats.publish_gap_ms && (
+                      <div>
+                        <span>发布间隔（均值 / P95 / 最大）</span>
+                        <b>
+                          {overlay.planning_stats.publish_gap_ms.mean} / {overlay.planning_stats.publish_gap_ms.p95} /{' '}
+                          {overlay.planning_stats.publish_gap_ms.max} ms
+                        </b>
+                        <small>
+                          &gt;150ms：{overlay.planning_stats.publish_gap_ms.over_150ms} · 时间戳
+                          {overlay.planning_stats.publish_gap_ms.monotonic_ok ? '单调' : '存在回退'}
+                        </small>
+                      </div>
+                    )}
+                  </div>
+                  <div className="cmb-timing-foot">
+                    降级帧：{overlay.planning_stats.fallback_frames} · EStop 帧：{overlay.planning_stats.estop_frames}
+                  </div>
+                </div>
+              )}
+
               {trial.diag && !stale && (
                 <div className="cmb-diag-card" role="alert">
                   <div className="cmb-diag-title">未触发自动诊断</div>
@@ -1539,7 +1642,7 @@ export function EventInspector({
                   <button
                     type="button"
                     className="cmb-diag-jump"
-                    onClick={() => jumpToRule(trial.diag!.eventIndex, trial.diag!.ruleIndex)}
+                    onClick={() => jumpToRule(trial.diag!.eventIndex, trial.diag!.ruleIndex, trial.diag!.objectId ?? object.id)}
                   >
                     定位并修改此条件 →
                   </button>

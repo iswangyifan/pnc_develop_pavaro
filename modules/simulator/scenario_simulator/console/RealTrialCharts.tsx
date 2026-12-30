@@ -10,6 +10,7 @@ interface RealTrialChartsProps {
   scene: VirtualSceneConfig;
   egoSpeedMps: number;
   trial: TrialOverlayRecord;
+  selectedObjectId?: number | null;
   stale: boolean;
   timeSec: number;
   gapThresholdM: number | null;
@@ -21,12 +22,19 @@ export function RealTrialCharts({
   scene,
   egoSpeedMps,
   trial,
+  selectedObjectId,
   stale,
   timeSec,
   gapThresholdM,
   onTime,
   onClose,
 }: RealTrialChartsProps) {
+  const targetObj = scene.objects.find((o) => o.id === selectedObjectId) ?? scene.objects[0] ?? null;
+  const objCheck = targetObj ? trial.object_checks?.find((c) => c.object_id === targetObj.id) : null;
+  const activeSamples = objCheck?.samples?.length ? objCheck.samples : trial.samples;
+  const activeTriggerT = objCheck ? objCheck.trigger_t : trial.trigger_t;
+  const activeMinGap = objCheck?.min_gap ?? trial.min_gap;
+
   const maxT = Math.max(8, trial.duration_sec || 12);
   const W = 320;
   const H = 82;
@@ -40,7 +48,7 @@ export function RealTrialCharts({
   const xOf = (t: number) => padL + (Math.max(0, Math.min(maxT, t)) / maxT) * innerW;
 
   const estGapPts = useMemo(() => {
-    const obj = scene.objects[0];
+    const obj = targetObj;
     if (!obj) return [];
     const pts: Array<{ t: number; gap: number }> = [];
     for (let i = 0; i <= 60; i++) {
@@ -53,24 +61,24 @@ export function RealTrialCharts({
       }
     }
     return pts;
-  }, [scene, egoSpeedMps, maxT]);
+  }, [scene, targetObj, egoSpeedMps, maxT]);
 
   const estVKph = egoSpeedMps * 3.6;
-  const realVs = trial.samples.map((s) => s[2] * 3.6);
+  const realVs = activeSamples.map((s) => s[2] * 3.6);
   const vMin = Math.max(0, Math.floor((Math.min(estVKph, ...realVs, 45) - 6) / 5) * 5);
   const vMax = Math.max(vMin + 20, Math.ceil((Math.max(estVKph, ...realVs, 68) + 6) / 5) * 5);
   const yOfV = (kph: number) => padT + innerH - ((Math.max(vMin, Math.min(vMax, kph)) - vMin) / (vMax - vMin)) * innerH;
 
-  const realGs = trial.samples.filter((s) => s[6] != null).map((s) => s[6]!);
+  const realGs = activeSamples.filter((s) => s[6] != null).map((s) => s[6]!);
   const allGs = [...realGs, ...estGapPts.map((p) => p.gap), ...(gapThresholdM != null ? [gapThresholdM] : [])];
   const gMin = Math.min(-5, Math.floor((Math.min(0, ...allGs) - 4) / 5) * 5);
   const gMax = Math.max(45, Math.ceil((Math.max(35, ...allGs) + 5) / 5) * 5);
   const yOfG = (m: number) => padT + innerH - ((Math.max(gMin, Math.min(gMax, m)) - gMin) / (gMax - gMin)) * innerH;
 
-  const realVPath = trial.samples
+  const realVPath = activeSamples
     .map((s, i) => `${i === 0 ? 'M' : 'L'}${xOf(s[0]).toFixed(1)} ${yOfV(s[2] * 3.6).toFixed(1)}`)
     .join(' ');
-  const realGPath = trial.samples
+  const realGPath = activeSamples
     .filter((s) => s[6] != null)
     .map((s, i) => `${i === 0 ? 'M' : 'L'}${xOf(s[0]).toFixed(1)} ${yOfG(s[6]!).toFixed(1)}`)
     .join(' ');
@@ -86,13 +94,13 @@ export function RealTrialCharts({
   };
 
   const curSample = useMemo(() => {
-    if (!trial.samples.length) return null;
-    let best = trial.samples[0];
-    for (const s of trial.samples) {
+    if (!activeSamples.length) return null;
+    let best = activeSamples[0];
+    for (const s of activeSamples) {
       if (Math.abs(s[0] - timeSec) < Math.abs(best[0] - timeSec)) best = s;
     }
     return best;
-  }, [trial.samples, timeSec]);
+  }, [activeSamples, timeSec]);
 
   const vTicks = [vMin, Math.round((vMin + vMax) / 2), vMax];
   const gTicks = [0, Math.round(gMax / 2), gMax];
@@ -148,10 +156,10 @@ export function RealTrialCharts({
               strokeDasharray="4 3"
               opacity="0.85"
             />
-            {trial.trigger_t != null && (
+            {activeTriggerT != null && (
               <line
-                x1={xOf(trial.trigger_t)}
-                x2={xOf(trial.trigger_t)}
+                x1={xOf(activeTriggerT)}
+                x2={xOf(activeTriggerT)}
                 y1={padT}
                 y2={H - padB}
                 stroke="#0d9488"
@@ -171,10 +179,10 @@ export function RealTrialCharts({
 
         <div className="cmb-rc-card">
           <header>
-            <b>纵向净距 Δs(t)</b>
+            <b>{targetObj ? `目标 #${targetObj.id} 纵向净距 Δs(t)` : '纵向净距 Δs(t)'}</b>
             <span>
               t={timeSec.toFixed(1)}s · 实跑 {curSample?.[6] != null ? `${curSample[6].toFixed(1)} m` : '—'} · 最小{' '}
-              {trial.min_gap.gap.toFixed(1)} m
+              {activeMinGap.gap.toFixed(1)} m
             </span>
           </header>
           <svg viewBox={`0 0 ${W} ${H}`} onClick={handleSvgClick} role="img" aria-label="纵向净距对比曲线">
@@ -197,10 +205,10 @@ export function RealTrialCharts({
                 strokeDasharray="5 3"
               />
             )}
-            {trial.trigger_t != null && (
+            {activeTriggerT != null && (
               <line
-                x1={xOf(trial.trigger_t)}
-                x2={xOf(trial.trigger_t)}
+                x1={xOf(activeTriggerT)}
+                x2={xOf(activeTriggerT)}
                 y1={padT}
                 y2={H - padB}
                 stroke="#0d9488"

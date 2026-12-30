@@ -20,12 +20,26 @@ export interface TrialSegmentCheck {
   note: string;
 }
 
+export interface PlanningTimingStats {
+  frames: number;
+  latency_ms: { mean: number; p95: number; max: number; over_100ms: number } | null;
+  publish_gap_ms: { mean: number; p95: number; max: number; over_150ms: number; monotonic_ok: boolean } | null;
+  fallback_frames: number;
+  estop_frames: number;
+}
+
 export interface TrialOverlayRecord {
   environment?: SceneSetup["environment"];
-  object_checks?: Array<Pick<TrialOverlayRecord,'segments'|'diag'|'untriggered'|'valid'|'min_gap'|'trigger_t'> & {object_id:number;observed:boolean}>;
+  object_checks?: Array<
+    Pick<TrialOverlayRecord, 'segments' | 'diag' | 'untriggered' | 'valid' | 'min_gap' | 'trigger_t' | 'samples'> & {
+      object_id: number;
+      observed: boolean;
+    }
+  >;
   failures?: string[];
   total_segments?: number;
   lead_checks?: {index:number;reason:string;valid:boolean}[];
+  planning_stats?: PlanningTimingStats | null;
   run_id: string;
   full_run_id: string;
   scene_id: number;
@@ -42,7 +56,7 @@ export interface TrialOverlayRecord {
   min_ego_kph: { v: number; t: number };
   dv_range: [number, number] | null;
   brake_window: [number, number] | null;
-  diag: { eventIndex: number; ruleIndex: number; summary: string; suggestion: string } | null;
+  diag: { objectId?: number; eventIndex: number; ruleIndex: number; summary: string; suggestion: string } | null;
   segments: TrialSegmentCheck[];
   samples: Array<[number, number, number, number | null, number | null, number | null, number | null]>;
   library_pbtxt?: string;
@@ -69,8 +83,9 @@ export interface WorkbenchTrialContextValue {
   setRightTab: (tab: 'events' | 'props' | 'verify') => void;
   expandedEventIndex: number | null;
   setExpandedEventIndex: (idx: number | null) => void;
-  highlightTarget: { eventIndex: number; ruleIndex: number; token: number } | null;
-  jumpToRule: (eventIndex: number, ruleIndex: number) => void;
+  highlightTarget: { objectId?: number; eventIndex: number; ruleIndex: number; token: number } | null;
+  jumpToRule: (eventIndex: number, ruleIndex: number, objectId?: number) => void;
+  selectObjectRef: React.MutableRefObject<((id: number) => void) | null>;
   showRealOverlay: boolean;
   setShowRealOverlay: React.Dispatch<React.SetStateAction<boolean>>;
   showTriggerZone: boolean;
@@ -123,7 +138,8 @@ function canonicalScenePbTxt(libraryPbTxt: string | undefined, sceneId: number):
 export function WorkbenchTrialProvider({ children }: { children: React.ReactNode }) {
   const [rightTab, setRightTab] = useState<'events' | 'props' | 'verify'>('events');
   const [expandedEventIndex, setExpandedEventIndex] = useState<number | null>(null);
-  const [highlightTarget, setHighlightTarget] = useState<{ eventIndex: number; ruleIndex: number; token: number } | null>(null);
+  const [highlightTarget, setHighlightTarget] = useState<{ objectId?: number; eventIndex: number; ruleIndex: number; token: number } | null>(null);
+  const selectObjectRef = useRef<((id: number) => void) | null>(null);
   const [showRealOverlay, setShowRealOverlay] = useState(true);
   const [showTriggerZone, setShowTriggerZone] = useState(true);
   const [showRealCharts, setShowRealCharts] = useState(false);
@@ -323,10 +339,13 @@ export function WorkbenchTrialProvider({ children }: { children: React.ReactNode
     [overlaysByScene],
   );
 
-  const jumpToRule = useCallback((eventIndex: number, ruleIndex: number) => {
+  const jumpToRule = useCallback((eventIndex: number, ruleIndex: number, objectId?: number) => {
+    if (objectId != null) {
+      selectObjectRef.current?.(objectId);
+    }
     setRightTab('events');
     setExpandedEventIndex(eventIndex);
-    setHighlightTarget({ eventIndex, ruleIndex, token: Date.now() });
+    setHighlightTarget({ objectId, eventIndex, ruleIndex, token: Date.now() });
   }, []);
 
   const seekToTime = useCallback((t: number) => {
@@ -342,6 +361,7 @@ export function WorkbenchTrialProvider({ children }: { children: React.ReactNode
         setExpandedEventIndex,
         highlightTarget,
         jumpToRule,
+        selectObjectRef,
         showRealOverlay,
         setShowRealOverlay,
         showTriggerZone,

@@ -291,6 +291,101 @@ function checkLeadActions(dir, env, rows) {
   });
 }
 
+function percentile(sorted, p) {
+  if (!sorted.length) return null;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return round2(sorted[idx]);
+}
+
+export function computePlanningTimingStats(runDir) {
+  const planningPath = path.join(runDir, 'recording', 'planning.jsonl');
+  if (!fs.existsSync(planningPath)) return null;
+  const latencies = [];
+  const timestamps = [];
+  let frames = 0;
+  let fallbackFrames = 0;
+  let estopFrames = 0;
+  const fd = fs.openSync(planningPath, 'r');
+  try {
+    const buf = Buffer.allocUnsafe(262144);
+    let leftover = '';
+    const processLine = (line) => {
+      if (!line || !line.trim()) return;
+      frames++;
+      const ml = line.match(/"total_time_ms"\s*:\s*(-?\d+(?:\.\d+)?)/);
+      if (ml) {
+        const v = Number(ml[1]);
+        if (Number.isFinite(v) && v >= 0) latencies.push(v);
+      }
+      const mt = line.match(/"common_header"\s*:\s*\{[^}]*"timestamp_sec"\s*:\s*(-?\d+(?:\.\d+)?)/);
+      if (mt) {
+        const t = Number(mt[1]);
+        if (Number.isFinite(t) && t > 0) timestamps.push(t);
+      }
+      const mtt = line.match(/"trajectory_type"\s*:\s*(?:"([^"]+)"|(\d+))/);
+      if (mtt) {
+        const v = mtt[1] ?? mtt[2];
+        if (v !== '0' && v !== 'NORMAL') fallbackFrames++;
+      }
+      if (/"is_estop"\s*:\s*true\b/.test(line)) estopFrames++;
+    };
+    let n;
+    while ((n = fs.readSync(fd, buf, 0, buf.length, null)) > 0) {
+      const chunk = leftover + buf.toString('utf8', 0, n);
+      const lines = chunk.split('\n');
+      leftover = lines.pop() || '';
+      for (const line of lines) processLine(line);
+    }
+    if (leftover) processLine(leftover);
+  } finally {
+    fs.closeSync(fd);
+  }
+  if (!frames) return null;
+
+  let latency_ms = null;
+  if (latencies.length) {
+    const sorted = [...latencies].sort((a, b) => a - b);
+    const mean = latencies.reduce((a, b) => a + b, 0) / latencies.length;
+    latency_ms = {
+      mean: round2(mean),
+      p95: percentile(sorted, 95),
+      max: round2(sorted[sorted.length - 1]),
+      over_100ms: latencies.filter((v) => v > 100).length,
+    };
+  }
+
+  let publish_gap_ms = null;
+  if (timestamps.length >= 2) {
+    const gaps = [];
+    let nonMonotonic = 0;
+    for (let i = 1; i < timestamps.length; i++) {
+      const dtMs = (timestamps[i] - timestamps[i - 1]) * 1000;
+      if (dtMs <= 0) {
+        nonMonotonic++;
+      } else {
+        gaps.push(dtMs);
+      }
+    }
+    const sorted = [...gaps].sort((a, b) => a - b);
+    const mean = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : 0;
+    publish_gap_ms = {
+      mean: gaps.length ? round2(mean) : null,
+      p95: percentile(sorted, 95),
+      max: sorted.length ? round2(sorted[sorted.length - 1]) : null,
+      over_150ms: gaps.filter((v) => v > 150).length,
+      monotonic_ok: nonMonotonic === 0,
+    };
+  }
+
+  return {
+    frames,
+    latency_ms,
+    publish_gap_ms,
+    fallback_frames: fallbackFrames,
+    estop_frames: estopFrames,
+  };
+}
+
 export function buildRunOverlay(runDir, job = {}) {
   const casePath = path.join(runDir, 'case.json');
   const lastStatePath = path.join(runDir, 'last-state.json');
@@ -310,6 +405,7 @@ export function buildRunOverlay(runDir, job = {}) {
   const checks = objects.map(obj => checkObject(context,obj));
   const first = checks[0] ?? checkObject(context,null);
   const lead = checkLeadActions(runDir, env, truthRows);
+  const planning_stats = computePlanningTimingStats(runDir);
   const missing = checks.filter(c => !c.observed).map(c => c.object_id);
   const failures = [
     ...(job.status && job.status!=='completed' ? ['运行未完整结束'] : []),
@@ -318,11 +414,33 @@ export function buildRunOverlay(runDir, job = {}) {
     ...checks.filter(c => c.untriggered).map(c => '目标 #' + c.object_id + ' 有 ' + c.untriggered + ' 段未触发'),
     ...lead.filter(a => !a.valid).map(a => '领航动作 ' + (a.index+1) + ' ' + a.reason),
   ];
+  const firstFailedCheck = checks.find((c) => c.diag) ?? null;
+  const topDiag = first.diag
+    ? { ...first.diag, objectId: first.object_id }
+    : firstFailedCheck?.diag
+      ? { ...firstFailedCheck.diag, objectId: firstFailedCheck.object_id }
+      : null;
   return {
-    ...first, environment:env, check_version: 3, valid: failures.length === 0,
-    failures, lead_checks: lead,
-    object_checks: checks.map(({object_id,observed,valid,segments,diag,untriggered,trigger_t,min_gap}) =>
-      ({object_id,observed,valid,segments,diag,untriggered,trigger_t,min_gap})),
+    ...first,
+    diag: topDiag,
+    environment:env,
+    check_version: 4,
+    valid: failures.length === 0,
+    failures,
+    lead_checks: lead,
+    planning_stats,
+    object_checks: checks.map(({object_id,observed,valid,segments,diag,untriggered,trigger_t,min_gap,samples}) =>
+      ({
+        object_id,
+        observed,
+        valid,
+        segments,
+        diag: diag ? { ...diag, objectId: object_id } : null,
+        untriggered,
+        trigger_t,
+        min_gap,
+        samples,
+      })),
     total_segments: checks.reduce((n,c) => n+c.segments.length,0),
     untriggered: checks.reduce((n,c) => n+c.untriggered,0),
   };
@@ -570,14 +688,28 @@ function checkObject({runDir,job,lastState,sceneId,egoV0Mps,libraryPbTxt,truthRo
 export function buildCompactObjectCheck(overlay) {
   if (!overlay) return null;
   const total = overlay.total_segments ?? overlay.segments?.length ?? 0;
+  const checks = Array.isArray(overlay.object_checks) ? overlay.object_checks : [];
+  let globalMinGap = overlay.min_gap ?? null;
+  let firstTriggerT = overlay.trigger_t ?? null;
+  for (const c of checks) {
+    if (c.observed && c.min_gap && Number.isFinite(c.min_gap.gap)) {
+      if (!globalMinGap || c.min_gap.gap < globalMinGap.gap) {
+        globalMinGap = c.min_gap;
+      }
+    }
+    if (c.trigger_t != null && (firstTriggerT == null || c.trigger_t < firstTriggerT)) {
+      firstTriggerT = c.trigger_t;
+    }
+  }
   return {
     valid: !!overlay.valid,
     total_segments: total,
     triggered_segments: total - (overlay.untriggered ?? 0),
     untriggered_segments: overlay.untriggered ?? 0,
-    trigger_t: overlay.trigger_t ?? null,
-    min_gap: overlay.min_gap ?? null,
+    trigger_t: firstTriggerT,
+    min_gap: globalMinGap,
     min_ego_kph: overlay.min_ego_kph ?? null,
     diag_summary: overlay.diag?.summary ?? (overlay.failures?.join("，") || null),
+    planning_stats: overlay.planning_stats ?? null,
   };
 }

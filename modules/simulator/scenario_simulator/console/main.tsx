@@ -25,7 +25,7 @@ type Batch = { active: boolean; status: string; paused: boolean; total: number; 
 const labels: Record<string, string> = {idle: '未开始', pending: '待运行', preparing: '复位准备中', running: '运行中', completed: '已完成', stopped: '已停止', skipped: '未运行', failed: '执行失败'};
 
 function Editor() {
-  const { refreshSceneOverlay } = useWorkbenchTrial();
+  const { refreshSceneOverlay, selectObjectRef } = useWorkbenchTrial();
   const [selection, setSelection] = useState<{library: VirtualSceneLibraryConfig; scene?: VirtualSceneConfig; loaded: boolean}>();
   const [editing,setEditing]=useState(false);
   const [advanced,setAdvanced]=useState(false);
@@ -251,6 +251,18 @@ function Editor() {
   useEffect(() => {
     try { localStorage.setItem('pnc-case-drawer-width', String(drawerWidth)); } catch {}
   }, [drawerWidth]);
+  const selectTargetObject = useCallback((id: number) => {
+    setInspectMode('object');
+    setSelectedId(id);
+    setEditing(true);
+    setRightHidden(false);
+  }, []);
+  useEffect(() => {
+    selectObjectRef.current = selectTargetObject;
+    return () => {
+      if (selectObjectRef.current === selectTargetObject) selectObjectRef.current = null;
+    };
+  }, [selectObjectRef, selectTargetObject]);
   return <div className={`scenario-workbench has-scene-explorer ${advanced ? 'advanced-mode' : 'beginner-mode'} ${leftHidden ? 'left-hidden' : ''} ${rightHidden ? 'right-hidden' : ''} ${showBatch ? 'batch-open' : ''} ${showCase ? 'case-open' : ''} ${resizingDrawer ? 'is-resizing-drawer' : ''}`} style={{ '--case-drawer-width': `${drawerWidth}px` } as React.CSSProperties}>
     <div className="synthetic-runbar">
       <div className="runbar-context"><div className="runbar-title-slot" id="scene-meta-slot">{!selection?.scene&&<><strong>场景搭建</strong><span role="status">{selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'}</span></>}</div><small className="build-stamp" title="前端构建时间（UTC）；与最新构建不符请强刷">build {__BUILD_STAMP__}</small></div>
@@ -299,7 +311,7 @@ function Editor() {
       </div>
     </div>
     <HelpTour open={helpOpen} onClose={()=>setHelpOpen(false)}/>
-    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} sceneStatusText={selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} inspectorOverride={setup?(inspectMode==='ego'?<EgoInspector setup={setup}/>:inspectMode==='road'?<RoadInspector setup={setup}/>:undefined):undefined} renderObjectInspector={inspProps => <EventInspector {...inspProps} setup={setup} templateBlocked={templateBlocked} />} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={templateSession&&selection?.scene?.id===templateSession.sceneId?environment?.duration_sec:environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderSidebar={sidebarProps =>
+    <VirtualSceneWindow reservedSceneIds={reservedSceneIds} onSceneDerived={(from,to)=>setDerivedScene({from,to,token:Date.now()})} workspace lockSceneControls={false} sceneStatusText={selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'} onLibraryReloaded={library=>{setBaseline({text:canon(library),source:"磁盘场景库"});setEditing(false);}} onLibrarySaved={()=>{if(selectionRef.current)setBaseline({text:canon(selectionRef.current),source:'磁盘场景库（已保存）'});}} activeObjectId={selectedId} inspectorOverride={setup?(inspectMode==='ego'?<EgoInspector setup={setup}/>:inspectMode==='road'?<RoadInspector setup={setup}/>:undefined):undefined} renderObjectInspector={inspProps => <EventInspector {...inspProps} setup={setup} templateBlocked={templateBlocked} onSelectObject={selectTargetObject} />} previewSpeed={environment?.ego_speed_mps} minimumPreviewSec={templateSession&&selection?.scene?.id===templateSession.sceneId?environment?.duration_sec:environment?.lead_enabled&&environment.lead_actions?.length?environment.duration_sec:0} externalLibrary={imported} onSelectionChange={select} renderSidebar={sidebarProps =>
       <SceneExplorer {...sidebarProps} reservedSceneIds={reservedSceneIds} onSceneCreated={(sceneId, mode) => {
         prepareNewDraft();
         if (setup) {

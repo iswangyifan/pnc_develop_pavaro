@@ -1,6 +1,7 @@
 import type {Environment} from './CaseExecution';
 
-export type ObjectSceneCheck={valid:boolean;total_segments:number;triggered_segments:number;untriggered_segments:number;trigger_t:number|null;min_gap:{gap:number;t:number;ego_kph:number}|null;min_ego_kph:{v:number;t:number}|null;diag_summary:string|null};
+export type PlanningTimingSummary={frames:number;latency_ms:{mean:number;p95:number;max:number;over_100ms:number}|null;publish_gap_ms:{mean:number;p95:number;max:number;over_150ms:number;monotonic_ok:boolean}|null;fallback_frames:number;estop_frames:number};
+export type ObjectSceneCheck={valid:boolean;total_segments:number;triggered_segments:number;untriggered_segments:number;trigger_t:number|null;min_gap:{gap:number;t:number;ego_kph:number}|null;min_ego_kph:{v:number;t:number}|null;diag_summary:string|null;planning_stats?:PlanningTimingSummary|null};
 export type SceneCheck={samples:number;lead_samples:number;targets:number[];commands:number;untriggered_lead_actions?:{count:number;items:{action_index:number;action_type:string;trigger:string;reason:string}[]};object_check?:ObjectSceneCheck};
 export type TopicObservationReport={counts:Record<string,number>;targets:Record<string,{only:number;missing_normal:number;missing_safety:number;trajectory:number}>};
 type EvidenceRun={status:string;cleaned?:boolean;trial?:boolean;scene_check?:SceneCheck;environment?:Environment;ebag?:{enabled:boolean;status:string;error?:string;files:{name:string;size_bytes:number}[]}};
@@ -18,6 +19,11 @@ export function runEvidence(run:EvidenceRun,check:{report?:TopicObservationRepor
     sceneLines.push(objCheck.valid
       ? `目标事件段 ${objCheck.triggered_segments}/${objCheck.total_segments} 命中${objCheck.trigger_t!=null?` · 触发 ${objCheck.trigger_t.toFixed(2)}s`:''}${objCheck.min_gap?` · 最小净距 ${objCheck.min_gap.gap.toFixed(1)}m`:''}`
       : `场景核对未通过 · ${objCheck.triggered_segments}/${objCheck.total_segments} 段命中${objCheck.diag_summary?`（${objCheck.diag_summary}）`:''}`);
+  }
+  const ps=objCheck?.planning_stats;
+  if(ps?.latency_ms){
+    const gapPart=ps.publish_gap_ms?` · 发布间隔 P95 ${ps.publish_gap_ms.p95} / 最大 ${ps.publish_gap_ms.max} ms（>150ms: ${ps.publish_gap_ms.over_150ms}）`:'';
+    sceneLines.push(`Planning 观测 ${ps.frames} 帧 · 耗时均值 ${ps.latency_ms.mean} / P95 ${ps.latency_ms.p95} / 最大 ${ps.latency_ms.max} ms（>100ms: ${ps.latency_ms.over_100ms}）${gapPart}`);
   }
   if(untriggered?.count)sceneLines.push(`未触发领航动作 ${untriggered.count} 个 · ${untriggered.items.map(item=>'#'+(item.action_index+1)+' '+item.reason).join('；')}`);
   const files=run.ebag?.files??[],bytes=files.reduce((sum,file)=>sum+file.size_bytes,0);
@@ -61,6 +67,7 @@ export function Observation({check:c,environment:e}:{check?:SceneCheck;environme
     <span>{c.targets.length?'观测到目标 ID '+c.targets.join('、'):'未观测到普通目标'}</span>
     {e?.lead_enabled&&<span>领航车出现 {c.lead_samples}/{c.samples} 帧 · 调速已下发 {c.commands}/{e.lead_actions?.length??0}</span>}
     {!!c.object_check&&c.object_check.total_segments>0&&<span>{c.object_check.valid?`目标事件 ${c.object_check.triggered_segments}/${c.object_check.total_segments} 命中`:`场景核对未通过 · ${c.object_check.diag_summary || "请核对运行记录"}`}</span>}
+    {!!c.object_check?.planning_stats?.latency_ms&&<span>Planning 耗时 均值 {c.object_check.planning_stats.latency_ms.mean} / P95 {c.object_check.planning_stats.latency_ms.p95} / 最大 {c.object_check.planning_stats.latency_ms.max} ms{c.object_check.planning_stats.publish_gap_ms?` · 间隔最大 ${c.object_check.planning_stats.publish_gap_ms.max} ms`:''}</span>}
     {!!c.untriggered_lead_actions?.count&&<span role="alert">未触发领航动作 {c.untriggered_lead_actions.count} 个 · {c.untriggered_lead_actions.items.map(item=>'#'+(item.action_index+1)+' '+item.reason).join('；')}</span>}
     <span>仅统计仿真状态，不代表 ebag 完整性或算法结论</span>
   </div>;

@@ -438,22 +438,31 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
     return { realEgoX, realEgoV, relShiftX, realObjX, realObjY, realGap };
   }, [cmbTrial, timeSec, egoSpeedMps]);
 
+  const selectedObjCheck = useMemo(() => {
+    if (!cmbTrial) return null;
+    const targetId = selectedObject?.id ?? scene?.objects[0]?.id;
+    return cmbTrial.object_checks?.find((c) => c.object_id === targetId) ?? null;
+  }, [cmbTrial, selectedObject?.id, scene?.objects]);
+
   const realTriggerPin = useMemo(() => {
-    if (!cmbTrial || cmbTrial.trigger_t == null || !cmbTrial.samples.length) return null;
-    const tt = cmbTrial.trigger_t;
-    let best = cmbTrial.samples[0];
-    for (const row of cmbTrial.samples) {
+    const activeSamples = selectedObjCheck?.samples?.length ? selectedObjCheck.samples : cmbTrial?.samples;
+    const activeTriggerT = selectedObjCheck ? selectedObjCheck.trigger_t : cmbTrial?.trigger_t;
+    if (!cmbTrial || activeTriggerT == null || !activeSamples?.length) return null;
+    const tt = activeTriggerT;
+    let best = activeSamples[0];
+    for (const row of activeSamples) {
       if (Math.abs(row[0] - tt) < Math.abs(best[0] - tt)) best = row;
     }
     if (best[3] == null || best[4] == null) return null;
     const estEgoX = egoSpeedMps * timeSec;
     return {
       t: tt,
+      objectId: selectedObjCheck?.object_id ?? selectedObject?.id ?? scene?.objects[0]?.id ?? 1,
       x: viewMode === 'ground' ? best[3] - estEgoX : best[3] - best[1],
       y: best[4],
       gap: best[6],
     };
-  }, [cmbTrial, egoSpeedMps, timeSec, viewMode]);
+  }, [cmbTrial, selectedObjCheck, selectedObject?.id, scene?.objects, egoSpeedMps, timeSec, viewMode]);
 
   const realEgoHorizonPath = useMemo(() => {
     if (!cmbTrial || !cmbTrial.samples.length || viewMode !== 'ground') return '';
@@ -558,8 +567,8 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
               <span><b>编排已修改 · 叠画参考过期</b>（上次 run {cmbTrial.run_id}，建议重新试运行复核）</span>
             ) : cmbTrial.valid ? (
               <span>
-                <b>真实 PNC 闭环已核对</b> · run {cmbTrial.run_id} · {cmbTrial.total_segments ?? cmbTrial.segments.length}/{cmbTrial.total_segments ?? cmbTrial.segments.length} 段命中 · 轨迹指标为目标 #{scene?.objects[0]?.id}
-                {cmbTrial.trigger_t != null ? ` · 切入 ${cmbTrial.trigger_t.toFixed(2)}s` : ''} · 最小净距 {cmbTrial.min_gap.gap.toFixed(1)}m · PNC 最低 {cmbTrial.min_ego_kph.v.toFixed(1)} km/h
+                <b>真实 PNC 闭环已核对</b> · run {cmbTrial.run_id} · {cmbTrial.total_segments ?? cmbTrial.segments.length}/{cmbTrial.total_segments ?? cmbTrial.segments.length} 段命中 · 目标 #{selectedObjCheck?.object_id ?? selectedObject?.id ?? scene?.objects[0]?.id}
+                {(selectedObjCheck ? selectedObjCheck.trigger_t : cmbTrial.trigger_t) != null ? ` · 触发 ${(selectedObjCheck ? selectedObjCheck.trigger_t : cmbTrial.trigger_t)!.toFixed(2)}s` : ''} · 最小净距 {(selectedObjCheck?.min_gap ?? cmbTrial.min_gap).gap.toFixed(1)}m · PNC 最低 {cmbTrial.min_ego_kph.v.toFixed(1)} km/h
               </span>
             ) : (
               <span>
@@ -574,7 +583,7 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
               </button>
             )}
             {!cmbStale && !cmbTrial.valid && cmbTrial.diag && (
-              <button type="button" className="cmb-chip-btn err" onClick={() => jumpToRule(cmbTrial.diag!.eventIndex, cmbTrial.diag!.ruleIndex)}>
+              <button type="button" className="cmb-chip-btn err" onClick={() => jumpToRule(cmbTrial.diag!.eventIndex, cmbTrial.diag!.ruleIndex, cmbTrial.diag!.objectId)}>
                 定位未触发条件 →
               </button>
             )}
@@ -814,9 +823,9 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
                 <g>
                   <line x1={qp.x} y1={qp.y} x2={qp.x} y2={roadTop - 22} stroke="#0d9488" strokeWidth="1.6" />
                   <circle cx={qp.x} cy={qp.y} r="4.5" fill="#0d9488" stroke="#fff" strokeWidth="1.5" />
-                  <rect x={qp.x - 64} y={roadTop - 40} width="128" height="19" rx="4" fill="#ecfdf5" stroke="#0d9488" strokeWidth="1.1" />
+                  <rect x={qp.x - 74} y={roadTop - 40} width="148" height="19" rx="4" fill="#ecfdf5" stroke="#0d9488" strokeWidth="1.1" />
                   <text x={qp.x} y={roadTop - 27} textAnchor="middle" fill="#065f46" fontSize="10" fontWeight="700">
-                    实跑触发 {realTriggerPin.t.toFixed(2)}s{realTriggerPin.gap != null ? ` · ${realTriggerPin.gap.toFixed(1)}m` : ''}
+                    #{realTriggerPin.objectId} 实跑触发 {realTriggerPin.t.toFixed(2)}s{realTriggerPin.gap != null ? ` · ${realTriggerPin.gap.toFixed(1)}m` : ''}
                   </text>
                 </g>
               );
@@ -913,6 +922,7 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
         scene={scene}
         egoSpeedMps={egoSpeedMps}
         trial={cmbTrial}
+        selectedObjectId={selectedObject?.id ?? null}
         stale={cmbStale}
         timeSec={timeSec}
         gapThresholdM={activeTrigMeta?.gapRule?.value ?? null}

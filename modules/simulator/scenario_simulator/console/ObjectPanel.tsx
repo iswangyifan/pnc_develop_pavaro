@@ -6,6 +6,8 @@ import {formatKph} from './EgoInspector';
 import {roadSummaryText} from './RoadInspector';
 import {findInvalidLeadActionDependencies} from './lead-actions.mjs';
 
+const TARGET_COLORS=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
+
 function duplicate(source:Target,objects:Target[]){
   const copy=structuredClone(source);
   copy.id=Math.max(0,...objects.map(o=>o.id))+1;
@@ -107,8 +109,8 @@ export function ObjectPanel({scene,env,selected,egoSelected=false,roadSelected=f
         <button type="button" className="object-road" aria-pressed={roadSelected} onClick={selectRoad}><span className="obj-row-name"><i className="obj-dot dot-road"/>道路</span><span>{roadSummaryText(env)}</span></button>
         <button type="button" className="object-ego" aria-pressed={egoSelected} onClick={selectEgo}><span className="obj-row-name"><i className="obj-dot dot-ego"/>自车</span><span>{formatKph(env.ego_speed_mps)} km/h · {env.with_trailer?'带挂':'无挂'}</span></button>
         <button type="button" className="object-lead" onClick={editLead}><span className="obj-row-name"><i className="obj-dot dot-lead"/>领航车</span><span>{env.lead_enabled?env.lead_gap_m+' m · '+(env.lead_actions?.length??0)+' 次调速':'＋ 添加'}</span></button>
-        {objects.map(o=><button key={o.id} aria-pressed={!egoSelected&&!roadSelected&&selected===o.id} onClick={()=>select(o.id)}>
-          <span className="obj-row-name"><i className="obj-dot dot-target"/>目标 #{o.id}</span><span>{o.x_m.toFixed(1)} m · {objectActions(o).length} 段</span>
+        {objects.map((o,oi)=><button key={o.id} aria-pressed={!egoSelected&&!roadSelected&&selected===o.id} onClick={()=>select(o.id)}>
+          <span className="obj-row-name"><i className="obj-dot dot-target" style={{background:TARGET_COLORS[oi%TARGET_COLORS.length]}}/>目标 #{o.id}</span><span>{o.x_m.toFixed(1)} m · {objectActions(o).length} 段</span>
         </button>)}
       </div>
       <div className="object-edits">

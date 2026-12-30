@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildCompactObjectCheck, buildRunOverlay, parseSceneFromPbTxt } from './scene-validity.mjs';
+import { buildCompactObjectCheck, buildRunOverlay, computePlanningTimingStats, parseSceneFromPbTxt } from './scene-validity.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '../../../..');
 
@@ -124,5 +124,33 @@ test('首车成功不能掩盖第二辆车和领航动作缺失',()=>{
     assert.equal(check.lead_checks[0].valid,false);
     assert.equal(buildCompactObjectCheck(check).total_segments,2);
     assert.equal(buildCompactObjectCheck(check).triggered_segments,1);
+    assert.ok(Array.isArray(check.object_checks[0].samples));
+    assert.ok(Array.isArray(check.object_checks[1].samples));
   } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});
+
+test('computePlanningTimingStats aggregates latency, publish gaps, fallback and estop factually', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planning-stats-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'recording'), { recursive: true });
+    const rows = [
+      { message: { common_header: { timestamp_sec: 100.0 }, latency_stats: { total_time_ms: 12.5 }, trajectory_type: 0, estop: { is_estop: false } } },
+      { message: { common_header: { timestamp_sec: 100.1 }, latency_stats: { total_time_ms: 20.0 }, trajectory_type: 0, estop: { is_estop: false } } },
+      { message: { common_header: { timestamp_sec: 100.28 }, latency_stats: { total_time_ms: 112.4 }, trajectory_type: 2, estop: { is_estop: true } } },
+      { message: { common_header: { timestamp_sec: 100.38 }, latency_stats: { total_time_ms: 15.1 }, trajectory_type: 0, estop: { is_estop: false } } },
+    ];
+    fs.writeFileSync(path.join(dir, 'recording', 'planning.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const st = computePlanningTimingStats(dir);
+    assert.ok(st);
+    assert.equal(st.frames, 4);
+    assert.equal(st.latency_ms.max, 112.4);
+    assert.equal(st.latency_ms.over_100ms, 1);
+    assert.equal(st.publish_gap_ms.max, 180);
+    assert.equal(st.publish_gap_ms.over_150ms, 1);
+    assert.equal(st.publish_gap_ms.monotonic_ok, true);
+    assert.equal(st.fallback_frames, 1);
+    assert.equal(st.estop_frames, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
