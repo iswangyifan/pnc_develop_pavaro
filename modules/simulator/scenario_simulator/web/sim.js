@@ -1345,7 +1345,9 @@ window.addEventListener('resize', resize);
 resize();
 buildSpeedLegend();
 setViewRotation(0);
-fetchMap();
-fetchState();
-setInterval(fetchState, 1000 / STATE_HZ);
-loop();
+function startSimulationView() {
+  fetchMap();
+  fetchState();
+  setInterval(fetchState, 1000 / STATE_HZ);
+  loop();
+}

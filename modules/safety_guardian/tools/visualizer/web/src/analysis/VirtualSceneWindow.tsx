@@ -2315,7 +2315,7 @@ export function VirtualSceneWindow({ onSelectionChange, onLibrarySaved, onLibrar
                 setSaveConfirmOpen(true);
               });
             }}
-            title="写磁盘场景库：当前世界快速运行/快速批跑读它；自动备份+原子替换。独立运行/队列读的是「保存完整用例」快照，不是这里。"
+            title="保存到磁盘场景库，自动备份并原子替换。不会更新已保存的用例快照。"
           >
             保存 pb.txt
           </button>

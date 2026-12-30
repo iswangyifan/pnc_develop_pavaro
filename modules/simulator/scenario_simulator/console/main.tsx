@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { VirtualSceneWindow } from '../../../safety_guardian/tools/visualizer/web/src/analysis/VirtualSceneWindow';
-import { createVirtualScene, nextVirtualSceneId, validateRelativeTriggers, virtualSceneLibraryToPbTxt, virtualSceneToPbTxt, parseVirtualSceneLibraryPbTxt, type VirtualSceneConfig, type VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import { createVirtualScene, nextVirtualSceneId, virtualSceneLibraryToPbTxt, virtualSceneToPbTxt, parseVirtualSceneLibraryPbTxt, type VirtualSceneConfig, type VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import type {SceneSetup} from './SceneSetup';
 import { CaseExecution, RunCenter, type Environment, type EnvironmentUpdate } from './CaseExecution';
 import { useQueues } from './CaseQueue';
@@ -18,25 +18,17 @@ import { WorkbenchTrialProvider, useWorkbenchTrial } from './WorkbenchTrialConte
 import { EventInspector } from './EventInspector';
 import { buildSceneFromTemplate, defaultTemplateParams, validateTemplateParams, type FmeaTemplateId, type TemplateParams } from './fmeaTemplates';
 import type { TemplateSessionView, TemplateWorkflowProps } from './TemplatePanel';
-import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
-
-type BatchCase = { id: number; name: string; status: string; duration_sec: number; elapsed_sec: number };
-type Batch = { active: boolean; status: string; paused: boolean; total: number; completed: number; current_index: number; error: string; cases: BatchCase[] };
-const labels: Record<string, string> = {idle: '未开始', pending: '待运行', preparing: '复位准备中', running: '运行中', completed: '已完成', stopped: '已停止', skipped: '未运行', failed: '执行失败'};
 
 function Editor() {
   const { refreshSceneOverlay, selectObjectRef } = useWorkbenchTrial();
   const [selection, setSelection] = useState<{library: VirtualSceneLibraryConfig; scene?: VirtualSceneConfig; loaded: boolean}>();
   const [editing,setEditing]=useState(false);
-  const [advanced,setAdvanced]=useState(false);
   const [reservedSceneIds,setReservedSceneIds]=useState<number[]>();
   const [derivedScene,setDerivedScene]=useState<{from:number;to:number;token:number}>();
-  const [busy, setBusy] = useState(false);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [inspectMode, setInspectMode] = useState<'object'|'ego'|'road'>('object');
   const [leftHidden, setLeftHidden] = useState(false);
   const [rightHidden, setRightHidden] = useState(false);
-  const [showBatch, setShowBatch] = useState(false);
   const [showCase, setShowCase] = useState(false);
   const [drawerWidth, setDrawerWidth] = useState<number>(() => {
     try {
@@ -60,9 +52,6 @@ function Editor() {
   const [baseline,setBaseline]=useState<{text:string;source:string}|null>(null);
   const canon=(lib:VirtualSceneLibraryConfig)=>virtualSceneLibraryToPbTxt({...lib,active_scenario_id:0});
   const {active:activeQueue}=useQueues();
-  const [message, setMessage] = useState('预览速度、路面仅作参照；运行将使用真实闭环的自车状态和路网。');
-  const [batch, setBatch] = useState<Batch | null>(null);
-  const [batchError, setBatchError] = useState('');
   function publishScene(scene:VirtualSceneConfig,environmentPatch?:Partial<Environment>,sourceEnvironment?:Environment){
     const current=selectionRef.current;
     if(!current)throw new Error('场景库尚未载入');
@@ -158,24 +147,6 @@ function Editor() {
       setTemplateSession(undefined);setTemplateError('');generatedTemplateScene.current='';
     }
   },[selection?.scene]);
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const response = await fetch('/api/virtual-scene/batch', {cache: 'no-store', signal: controller.signal});
-        if (!response.ok) throw new Error('暂时无法获取批跑状态，请检查仿真连接');
-        const data: Batch = await response.json();
-        if (!controller.signal.aborted) { setBatch(data); setBatchError(''); }
-      } catch (error) {
-        if (!controller.signal.aborted) setBatchError(error instanceof Error ? error.message : '批跑状态读取失败');
-      } finally {
-        if (!controller.signal.aborted) timer = setTimeout(poll, 750);
-      }
-    }
-    void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, []);
   const select = useCallback((library: VirtualSceneLibraryConfig, scene: VirtualSceneConfig | undefined, loaded: boolean) => {
     setSelection({library, scene, loaded});
     selectionRef.current=library;
@@ -191,41 +162,6 @@ function Editor() {
     setSelectedId(current => added?.id ?? (scene?.objects.some(o => o.id === current) ? current : scene?.objects[0]?.id ?? null));
     previousScene.current=scene;
   }, [refreshSceneOverlay]);
-  async function run() {
-    if (!selection?.scene || !selection.loaded || busy || batch?.active || templateBlocked) return;
-    setBusy(true);
-    setMessage('正在将当前场景提交给合成闭环…');
-    try {
-      selection.library.scenarios.forEach(validateRelativeTriggers);
-      const response = await fetch(`/api/virtual-scene/run/${selection.scene.id}`, {
-        method: 'POST', headers: {'Content-Type': 'text/plain; charset=utf-8'},
-        body: virtualSceneLibraryToPbTxt(selection.library),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.message || `运行失败 (${response.status})`);
-      setMessage('场景已运行。当前编辑已用于本次运行；需保存 pb.txt 才能持久保留。');
-      window.parent.postMessage({type: 'synthetic-scene-running'}, window.location.origin);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '运行失败，请检查仿真连接后重试。');
-    } finally { setBusy(false); }
-  }
-  async function batchAction(stop = false) {
-    if (busy || (!stop && (!selection?.loaded || !batch || batch.active || batchError || templateBlocked))) return;
-    setBusy(true);
-    try {
-      if (!stop) selection!.library.scenarios.forEach(validateRelativeTriggers);
-      const response = await fetch(stop ? '/api/virtual-scene/batch/stop' : '/api/virtual-scene/batch', {
-        method: 'POST', headers: {'Content-Type': 'text/plain; charset=utf-8'},
-        body: stop ? undefined : virtualSceneLibraryToPbTxt(selection!.library),
-      });
-      const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.message || '批量操作失败');
-      setBatch(data);
-      setShowBatch(true);
-      setMessage(stop ? '批跑已停止；当前世界已暂停。' : '已按当前整库快照开始批跑，后续编辑不影响本批任务。');
-    } catch (error) { setMessage(error instanceof Error ? error.message : '批量操作失败'); }
-    finally { setBusy(false); }
-  }
   const dirty=!!selection?.loaded&&!!baseline&&canon(selection.library)!==baseline.text;
   function beginDrawerResize(event: React.PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
@@ -263,22 +199,15 @@ function Editor() {
       if (selectObjectRef.current === selectTargetObject) selectObjectRef.current = null;
     };
   }, [selectObjectRef, selectTargetObject]);
-  return <div className={`scenario-workbench has-scene-explorer ${advanced ? 'advanced-mode' : 'beginner-mode'} ${leftHidden ? 'left-hidden' : ''} ${rightHidden ? 'right-hidden' : ''} ${showBatch ? 'batch-open' : ''} ${showCase ? 'case-open' : ''} ${resizingDrawer ? 'is-resizing-drawer' : ''}`} style={{ '--case-drawer-width': `${drawerWidth}px` } as React.CSSProperties}>
+  return <div className={`scenario-workbench has-scene-explorer ${leftHidden ? 'left-hidden' : ''} ${rightHidden ? 'right-hidden' : ''} ${showCase ? 'case-open' : ''} ${resizingDrawer ? 'is-resizing-drawer' : ''}`} style={{ '--case-drawer-width': `${drawerWidth}px` } as React.CSSProperties}>
     <div className="synthetic-runbar">
-      <div className="runbar-context"><div className="runbar-title-slot" id="scene-meta-slot">{!selection?.scene&&<><strong>场景搭建</strong><span role="status">{selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'}</span></>}</div><small className="build-stamp" title="前端构建时间（UTC）；与最新构建不符请强刷">build {__BUILD_STAMP__}</small></div>
+      <div className="runbar-context"><div className="runbar-title-slot" id="scene-meta-slot">{!selection?.scene&&<><strong>场景搭建</strong><span role="status">{selection?.loaded?`${baseline?.source??'磁盘场景库'}${dirty?' · ● 未保存修改':''}`:'场景库尚未载入，连接恢复后请点「重载 pb.txt」。'}</span></>}</div></div>
       <div className="synthetic-run-actions">
         {!showCase&&<span className="view-toggles"><button className="secondary" aria-pressed={!leftHidden} onClick={() => setLeftHidden(v => !v)}>场景库</button>
         <button className="secondary" aria-pressed={!rightHidden} onClick={() => setRightHidden(v => !v)}>属性</button></span>}
-        {batch?.active&&<button className="secondary run-chip" aria-expanded={showBatch} onClick={() => setShowBatch(v => !v)}>批跑 {batch.completed}/{batch.total}</button>}
         {activeQueue&&<button className="secondary run-chip chip-queue" title="查看批量队列进度与留证" onClick={()=>window.parent.postMessage({type:'synthetic-workspace',panel:'case-runs'},window.location.origin)}>队列 {activeQueue.items.filter(i=>!['pending','running'].includes(i.status)).length}/{activeQueue.total}</button>}
-        <button className="workflow-primary" aria-pressed={showCase} aria-expanded={showCase} aria-controls="case-drawer" onClick={() => {setShowCase(v=>!v);setShowBatch(false);}}>{showCase?'返回编排':'配置并运行 →'}</button>
-        <button className="secondary" aria-pressed={advanced} onClick={()=>setAdvanced(v=>!v)}>{advanced?'简洁模式':'高级工具'}</button>
+        <button className="workflow-primary" aria-pressed={showCase} aria-expanded={showCase} aria-controls="case-drawer" onClick={() => setShowCase(v=>!v)}>{showCase?'返回编排':'配置并运行 →'}</button>
         <button className="secondary" aria-expanded={helpOpen} onClick={() => setHelpOpen(v=>!v)} title="如何读这个页面">? 帮助</button>
-        {advanced&&!showCase&&<details className="quick-actions"><summary>当前世界调试</summary><div className="quick-menu"><p>使用当前世界，不应用独立用例配置；重复复现请使用“用例配置”。</p>
-        {templateBlocked&&<p role="alert" className="case-blocked">{TEMPLATE_BLOCKED_MESSAGE}</p>}
-        <button className="secondary" title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:"仅使用当前运行环境，不应用完整用例配置"} disabled={templateBlocked || !selection?.loaded || !selection.scene || busy || batch?.active} onClick={() => void run()}>{`快速运行${selection?.scene ? ` #${selection.scene.id}` : ''}`}</button>
-        <button className="secondary" title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} disabled={templateBlocked || !selection?.loaded || !batch || !!batchError || busy || batch.active || selection.library.scenarios.length === 0} onClick={() => void batchAction()}>{busy ? '提交中…' : `快速批跑（当前环境，${selection?.library.scenarios.length ?? 0} 例）`}</button>
-        </div></details>}
       </div>
     </div>
     <nav className="workflow-nav" aria-label="场景任务流程">
@@ -288,22 +217,6 @@ function Editor() {
       <button onClick={()=>window.parent===window?location.assign('/?panel=case-runs'):window.parent.postMessage({type:'synthetic-workspace',panel:'case-runs'},location.origin)}><b>4</b> 查看结果</button>
       <span className="workflow-hint">{showCase?'运行使用当前编辑稿快照，不会自动覆盖已保存场景。':'点击车辆编辑属性，点击时间轴片段编辑事件。'}</span>
     </nav>
-    <section className="synthetic-batch" aria-label="批量执行进度">
-      <div className="synthetic-batch-heading">
-        <strong>批量执行 · {batch?.active && batch.paused && batch.status === 'running' ? '已暂停' : labels[batch?.status ?? 'idle']}</strong>
-        <span role="status">{batchError || batch?.error || `已完成 ${batch?.completed ?? 0} / ${batch?.total ?? 0} 例`}</span>
-        {batch?.active && <button disabled={busy} onClick={() => void batchAction(true)}>停止批跑</button>}
-      </div>
-      {message&&<p role="status">{message}</p>}
-      <p>快速批跑使用当前环境，不应用完整用例配置或独立留证。按库中顺序复位执行，运行最长动作时长 + 2 秒；“已完成”不是算法 PASS。</p>
-      {!!batch?.cases.length && <details open={batch.active}>
-        <summary>查看执行清单</summary>
-        <div className="synthetic-batch-table"><table><thead><tr><th>Case</th><th>名称</th><th>状态</th><th>仿真时间</th></tr></thead>
-          <tbody>{batch.cases.map(item => <tr key={item.id} aria-current={item.status === 'running' || item.status === 'preparing' ? 'step' : undefined}>
-            <td>#{item.id}</td><td>{item.name}</td><td>{item.status === 'running' && batch.paused ? '已暂停' : labels[item.status] ?? item.status}</td><td>{item.elapsed_sec.toFixed(1)} / {item.duration_sec.toFixed(1)} s</td>
-          </tr>)}</tbody></table></div>
-      </details>}
-    </section>
     <div id="case-drawer" className="case-drawer">
       <div className="case-drawer-resizer" role="separator" aria-orientation="vertical" aria-label="拖动调整配置并运行面板宽度" title="左右拖动调整宽度 · 双击恢复默认 (520px)" onPointerDown={beginDrawerResize} onDoubleClick={()=>setDrawerWidth(520)}/>
       <div className="case-drawer-scroll">

@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-simplify-toolbar-20261230` | 专业编排移除当前世界调试菜单和旧批跑轮询，构建时间移入帮助 | [顶栏前后对照与验证](./simplify-toolbar-20261230/README.md) |
 | `pnc-console-plntc01-multi-cutin-20261230` | `PLNTC-01-002-01` 多目标 60 s 切入实战搭建反哺：`AFTER/TIME/CIRCLE` 支持叠加相对条件（AND/OR）、多车实跑曲线与触发钉跟随选中目标、可点击多目标核对胶囊、Planning 耗时/发布间隔客观统计与 5 色辨识度对齐 | [实战搭建反哺说明、0/1/2/4 组真实闭环数据与四张实页截图](./plntc01-multi-cutin-20261230/README.md) |
 | `pnc-console-scene-check-lane-transition-20261230` · `855835ef4` | 批跑版本核对、多目标和领航动作核对、直道车道渐变 | [截图与复验](./scene-check-lane-transition-20261230/README.md) |
 | `pnc-console-event-ux-validity-20261229` · `1c62148c` | 事件编排合体重构（三 Tab、纵向手风琴链、统一首段与后续段 WHEN→DO、单行融合规则、FMEA 预设与语义翻译）+ 画布触发热区 + 非模态试运行、真实 PNC 轨迹/曲线叠画与场景有效性自动核对 | [事件编排改造对比、实跑核对与四张实页截图](./event-ux-validity-20261229/README.md) |

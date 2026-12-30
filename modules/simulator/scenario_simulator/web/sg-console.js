@@ -38,6 +38,7 @@
   const records=document.createElement('iframe');
   records.id='run-records';records.title='独立用例运行记录';records.hidden=true;
   workspace.append(records);
+  let runtimeStarted = false;
   const defaultPanel = managedRun ? 'runtime' : 'case-runs';
   function tab(panel=defaultPanel, updateHistory=true) {
     const fast=panel==='quick-start',library=panel==='virtual-scene',recording=panel==='case-runs',embedded=fast||library||recording;
@@ -57,6 +58,8 @@
     if (library && managedRun) {location.href='/?panel=virtual-scene';return;}
     app.classList.toggle('library-active', embedded);
     workspace.hidden = !embedded;
+    connection.hidden = embedded && !managedRun;
+    if (!embedded || managedRun) startRuntime();
     runViews.hidden = library||fast;
     document.getElementById('runtime-purpose').hidden = embedded || !!managedRun;
     libraryTab.setAttribute('aria-pressed', String(library));
@@ -108,7 +111,6 @@
       return;
     }
     if(![editor.contentWindow,records.contentWindow].includes(event.source))return;
-    if (event.data?.type === 'synthetic-scene-running') {window.sceneWorkbench?.live();tab('runtime');}
     if (event.data?.type === 'synthetic-run-created' && typeof event.data.id === 'string') {
       tab('case-runs');
       const focusRun = () => records.contentWindow.postMessage({type:'synthetic-select-run',id:event.data.id}, location.origin);
@@ -123,19 +125,15 @@
       if (!response.ok) throw new Error();
       const data = await response.json();
       if (managedRun) {connection.textContent=data.running?'独立运行 · 只读监控':'独立记录 · 只读查看';return;}
-      const batchResponse = await fetch(apiPath('/api/virtual-scene/batch'), {cache: 'no-store'});
-      if (batchResponse.ok) {
-        const batch = await batchResponse.json();
-        if (batch.active) {
-          const item = batch.cases[batch.current_index];
-          connection.textContent = `批跑 ${batch.completed}/${batch.total} · #${item.id} · ${batch.status === 'preparing' ? '复位准备' : batch.paused ? '已暂停' : '运行中'} · ${item.elapsed_sec.toFixed(1)}/${item.duration_sec.toFixed(1)}s`;
-          return;
-        }
-      }
       connection.textContent = data.active ? `场景 #${data.id} · ${data.count} 个目标 · ${data.running ? '运行中' : '已结束'}` : '合成闭环已连接 · 未运行场景库';
     } catch { connection.textContent = '仿真未连接或组件待更新'; }
   }
   tab(new URLSearchParams(location.search).get('panel')||defaultPanel,false);
-  void status();
-  setInterval(status, 1500);
+  function startRuntime() {
+    if (runtimeStarted) return;
+    runtimeStarted = true;
+    startSimulationView();
+    void status();
+    setInterval(status, 1500);
+  }
 })();

@@ -6,7 +6,7 @@ const STEPS: Step[] = [
   { sel: ['.clip-timeline'], title: '编排动作', body: '点击故事板中的动作片段，右侧直接编辑这一段。拖片段右缘改时长，空格播放或暂停。地图只是<b>编排预览</b>，不是闭环结果。' },
   { sel: ['.virtual-scene-objects'], title: '场景对象大纲与属性编辑', body: '右侧顶部常驻<b>场景对象</b>大纲（道路、自车、领航车、全部目标及复制/撤销/吸附），收起左侧场景库也随时可点；下方紧贴当前选中对象的详细属性与行为事件。' },
   { sel: ['button[aria-controls="case-drawer"]'], title: '配置并运行', body: '点<b>配置并运行</b>，填写道路、初速和时长。运行使用<b>当前编辑稿快照</b>，不用先保存。需要复用时再保存用例快照。' },
-  { sel: ['.workflow-nav'], title: '查看结果', body: '提交后自动定位本次任务，可查看进度、打开回放和下载录包。执行完成不等于算法通过。<b>高级工具</b>保留当前世界调试；新手一般不需要使用。' },
+  { sel: ['.workflow-nav'], title: '查看结果', body: '提交后自动定位本次任务，可查看进度、打开回放和下载录包。执行完成不等于算法通过。' },
 ];
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 export function HelpTour({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -63,6 +63,7 @@ export function HelpTour({ open, onClose }: { open: boolean; onClose: () => void
         <button onClick={onClose}>跳过</button>
         <button className="primary" onClick={() => idx >= STEPS.length - 1 ? onClose() : setIdx(i => i + 1)}>{idx >= STEPS.length - 1 ? '完成' : '下一步'}</button>
       </div>
+      <small className="build-stamp">前端构建时间（UTC）　{__BUILD_STAMP__}</small>
     </div>
   </div>;
 }

@@ -75,7 +75,7 @@ export function QueuePanel({saved,checkSelection,blocked,blockedReason,queues,er
   }
   return <section className="queue-panel" aria-label="完整用例批量队列">
     <header><strong>批量回归队列 · 每例独立环境与留证</strong>{shown&&<span className="queue-status" data-status={shown.status}>{queueLabels[shown.status]??shown.status}</span>}</header>
-    <p>按勾选顺序逐例冷启动执行，使用各用例保存时的环境与目标快照；区别于“快速批跑”。单例失败继续后续例；执行完成不是算法 PASS。</p>
+    <p>按勾选顺序逐例冷启动执行，使用各用例保存时的环境与目标快照。单例失败继续后续例；执行完成不是算法 PASS。</p>
     {saved.length?<ul className="queue-picks">{saved.map(p=><li key={p.id}>
       <label><input type="checkbox" checked={selected.includes(p.id)} disabled={busy||blocked||!!active} onChange={()=>toggle(p.id)}/><span>{p.name} <small>#{p.id} · 修订 {p.revision} · {p.environment.duration_sec}s{p.source_case_id?` · ${p.source_case_id}`:''}</small></span></label>
     </li>)}</ul>:<p>还没有已保存的完整用例；先在上方保存后再建队列。</p>}
