@@ -72,6 +72,7 @@
     if (!embedded) window.dispatchEvent(new Event('resize'));
   }
   if (managedRun) runtimeTab.textContent = '独立监控与回看';
+  else runtimeTab.remove();
   runtimeTab.onclick = () => tab('runtime');
   quickTab.onclick = () => tab('quick-start');
   libraryTab.onclick = () => tab('virtual-scene');
