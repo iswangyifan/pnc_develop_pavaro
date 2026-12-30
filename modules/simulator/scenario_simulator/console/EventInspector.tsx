@@ -53,6 +53,13 @@ const MOTION_SHORT_NAMES: Record<string, string> = {
   REAR_APPROACH: '后方接近',
 };
 
+function makeRelRule(
+  metric: RelativeCondition['metric'] = 'LONGITUDINAL_GAP',
+  patch: Partial<RelativeCondition> = {},
+): RelativeCondition {
+  return { ...relativeConditionDefaults(metric), ...patch };
+}
+
 const FMEA_PRESETS: Array<{
   id: string;
   label: string;
@@ -68,8 +75,8 @@ const FMEA_PRESETS: Array<{
     interrupt: true,
     matchAny: false,
     rules: [
-      relativeConditionDefaults({ metric: 'LONGITUDINAL_GAP', direction: 'FRONT', op: 'LTE', value: 30 }),
-      relativeConditionDefaults({ metric: 'RELATIVE_SPEED', direction: 'FRONT', op: 'LTE', value: -1 }),
+      makeRelRule('LONGITUDINAL_GAP', { direction: 'FRONT', op: 'LTE', value: 30 }),
+      makeRelRule('RELATIVE_SPEED', { direction: 'FRONT', op: 'LTE', value: -1 }),
     ],
   },
   {
@@ -78,7 +85,7 @@ const FMEA_PRESETS: Array<{
     desc: '按碰撞时间自适应自车车速，高风险 FMEA 常用',
     interrupt: true,
     matchAny: false,
-    rules: [relativeConditionDefaults({ metric: 'TTC', direction: 'FRONT', op: 'LTE', value: 3.0 })],
+    rules: [makeRelRule('TTC', { direction: 'FRONT', op: 'LTE', value: 3.0 })],
   },
   {
     id: 'close_brake',
@@ -86,7 +93,7 @@ const FMEA_PRESETS: Array<{
     desc: '前车逼近临界间距立刻触发制动段',
     interrupt: true,
     matchAny: false,
-    rules: [relativeConditionDefaults({ metric: 'LONGITUDINAL_GAP', direction: 'FRONT', op: 'LTE', value: 20 })],
+    rules: [makeRelRule('LONGITUDINAL_GAP', { direction: 'FRONT', op: 'LTE', value: 20 })],
   },
   {
     id: 'gap_or_thw',
@@ -95,13 +102,13 @@ const FMEA_PRESETS: Array<{
     interrupt: true,
     matchAny: true,
     rules: [
-      relativeConditionDefaults({ metric: 'LONGITUDINAL_GAP', direction: 'FRONT', op: 'LTE', value: 25 }),
-      relativeConditionDefaults({ metric: 'THW', direction: 'FRONT', op: 'LTE', value: 1.5 }),
+      makeRelRule('LONGITUDINAL_GAP', { direction: 'FRONT', op: 'LTE', value: 25 }),
+      makeRelRule('THW', { direction: 'FRONT', op: 'LTE', value: 1.5 }),
     ],
   },
 ];
 
-const round2 = (v: number) => Number(v.toFixed(2));
+const round2 = (v: number) => (Number.isFinite(v) ? Number(v.toFixed(2)) : 0);
 const metricUnit = (metric: string) => (metric === 'RELATIVE_SPEED' ? 'm/s' : metric === 'TTC' || metric === 'THW' ? 's' : 'm');
 const pad2 = (i: number) => String(i + 1).padStart(2, '0');
 
@@ -332,7 +339,8 @@ export function EventInspector({
   const defaultCutOutY = object.y_m < -0.5 ? -laneW : object.y_m > 0.5 ? laneW : laneW;
 
   function addSegmentWithMotion(motion: VirtualMotion) {
-    const nextAction = createNextAction({
+    const nextAction: VirtualSceneActionConfig = {
+      ...createNextAction(actions.at(-1), object),
       motion,
       name: MOTION_SHORT_NAMES[motion] || MOTION_OPTIONS.find((o) => o.value === motion)?.label.split('（')[0],
       duration_sec: motion === 'CUT_IN' || motion === 'CUT_OUT' ? 3.5 : 4,
@@ -345,7 +353,7 @@ export function EventInspector({
       has_speed: usesSpeedOverride(motion),
       speed_mode: 'ABSOLUTE',
       absolute_mps: effectiveSpeedMps(actions.at(-1) ?? actions[0]),
-    });
+    };
     const nextIdx = actions.length;
     onPatch(index, withActions(object, [...actions, nextAction]));
     setAddOpen(false);
@@ -818,7 +826,7 @@ export function EventInspector({
                                     const nextD = (opt.dataset.d || 'FRONT') as RelativeCondition['direction'];
                                     patchTriggerFor(idx, {
                                       relative: rels.map((item, j) =>
-                                        j === ri ? relativeConditionDefaults({ metric: nextM, direction: nextD }) : item,
+                                        j === ri ? makeRelRule(nextM, { direction: nextD }) : item,
                                       ),
                                     });
                                   }}
@@ -905,9 +913,7 @@ export function EventInspector({
                                 patchTriggerFor(idx, {
                                   relative: [
                                     ...rels,
-                                    relativeConditionDefaults({
-                                      metric: rels.some((r) => r.metric === 'RELATIVE_SPEED') ? 'TTC' : 'RELATIVE_SPEED',
-                                    }),
+                                    makeRelRule(rels.some((r) => r.metric === 'RELATIVE_SPEED') ? 'TTC' : 'RELATIVE_SPEED'),
                                   ],
                                 })
                               }
@@ -930,7 +936,7 @@ export function EventInspector({
                               className="cmb-add-rule"
                               onClick={() =>
                                 patchTriggerFor(idx, {
-                                  relative: [relativeConditionDefaults({ metric: 'LONGITUDINAL_GAP', direction: 'FRONT', op: 'LTE', value: 30 })],
+                                  relative: [makeRelRule('LONGITUDINAL_GAP', { direction: 'FRONT', op: 'LTE', value: 30 })],
                                 })
                               }
                             >
@@ -1322,7 +1328,7 @@ export function EventInspector({
               <select
                 aria-label="来源"
                 value={object.kind}
-                onChange={(e) => onPatch(index, patchForKind(object, e.target.value as VirtualSceneObjectConfig['kind']))}
+                onChange={(e) => onPatch(index, patchForKind(e.target.value as VirtualSceneObjectConfig['kind']))}
               >
                 <option value="PREDICTION">障碍物 Prediction</option>
                 {object.kind === 'OCC' && <option value="OCC">占用 OCC</option>}
@@ -1334,7 +1340,7 @@ export function EventInspector({
                 <select
                   aria-label="类型"
                   value={object.type}
-                  onChange={(e) => onPatch(index, patchForPerceptionType(object, Number(e.target.value)))}
+                  onChange={(e) => onPatch(index, patchForPerceptionType(Number(e.target.value)))}
                 >
                   {typeOpts.map((o) => (
                     <option key={o.value} value={o.value}>
@@ -1348,7 +1354,7 @@ export function EventInspector({
                 <select
                   aria-label="子类型"
                   value={object.sub_type}
-                  onChange={(e) => onPatch(index, patchForPerceptionSubType(object, Number(e.target.value)))}
+                  onChange={(e) => onPatch(index, patchForPerceptionSubType(Number(e.target.value)))}
                 >
                   {subTypeOpts.map((o) => (
                     <option key={o.value} value={o.value}>
@@ -1435,8 +1441,8 @@ export function EventInspector({
                 静态标记
                 <select
                   aria-label="静态标记"
-                  value={object.static_mode}
-                  onChange={(e) => onPatch(index, { static_mode: e.target.value as VirtualStaticMode })}
+                  value={object.is_static_mode}
+                  onChange={(e) => onPatch(index, { is_static_mode: e.target.value as VirtualStaticMode })}
                 >
                   <option value="auto">自动</option>
                   <option value="dynamic">动态目标</option>
