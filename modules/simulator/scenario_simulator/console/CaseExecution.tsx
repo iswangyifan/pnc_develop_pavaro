@@ -1,7 +1,7 @@
 import {RunComparison} from './RunComparison';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { VirtualSceneConfig, VirtualSceneLibraryConfig } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
-import { objectActions, validateRelativeTriggers, virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
+import { parseVirtualSceneLibraryPbTxt, virtualSceneToPbTxt, objectActions, validateRelativeTriggers, virtualSceneLibraryToPbTxt } from '../../../safety_guardian/tools/visualizer/web/src/analysis/virtualSceneLibrary';
 import { LeaderSetup, type SceneSetup } from './SceneSetup';
 import { EgoInspector, formatKph } from './EgoInspector';
 import { RoadInspector, roadSummaryText } from './RoadInspector';
@@ -20,7 +20,7 @@ function openRun(event:MouseEvent<HTMLAnchorElement>,url:string){
 }
 
 export type LeadAction={at?:number;speed_kph?:number;type?:'speed'|'emergency_brake'|'lane_change';accel_mps2?:number;trigger?:'time'|'ego_gap'|'after_object_event';direction?:'left'|'right';gap_op?:'lte'|'gte';gap_m?:number;min_at?:number;object_id?:number;event_name?:'spawn'|'fire'|'segment_start'|'segment_done'|'line_done';action_index?:number;delay_sec?:number};
-export type Environment={road:string;road_length_m:number;lane_count:number;lane_width_m:number;max_speed_limit_kph?:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_actions?:LeadAction[];lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean;record_ebag?:boolean;osm_map?:string;ego_init_x?:number;ego_init_y?:number;ego_init_heading?:number;curve_entry_m?:number;curve_radius_m?:number;curve_angle_deg?:number;curve_direction?:'left'|'right';curve_mid_m?:number;curve_exit_m?:number};
+export type Environment={road:string;lane_transition?:{side:'left'|'right';start_m:number;length_m:number;end_width_m:number};road_length_m:number;lane_count:number;lane_width_m:number;max_speed_limit_kph?:number;ego_lane:number;ego_s_m:number;ego_speed_mps:number;with_trailer:boolean;mass_ton:number;control_mode:string;lead_enabled:boolean;lead_actions?:LeadAction[];lead_gap_m:number;lead_speed_mps:number;platoon_speed_kph:number;duration_sec:number;initialization:string;algorithm_profile:string;control:boolean;safety:boolean;safety_monitor:boolean;record_ebag?:boolean;osm_map?:string;ego_init_x?:number;ego_init_y?:number;ego_init_heading?:number;curve_entry_m?:number;curve_radius_m?:number;curve_angle_deg?:number;curve_direction?:'left'|'right';curve_mid_m?:number;curve_exit_m?:number};
 export type EnvironmentUpdate={token:number;id:number;patch:Partial<Environment>;sourceEnvironment?:Environment};
 import {sceneWarnings} from './ObjectPanel';
 import {runEvidence,type SceneCheck,type TopicObservationReport} from './Observation';
@@ -280,7 +280,7 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,onJumpToSc
     buildCase:payload,
     environment:draft.environment,
     scene:selection.scene,
-    change:values=>update({environment:{...draft.environment,...values}})
+    change:values=>update({environment:{...draft.environment,...(values.road && values.road!=='straight'?{lane_transition:undefined}:{}),...values}})
   }:null,[draft,id,savedLoaded,selection]);
   useLayoutEffect(()=>onEnvironment(setup),[setup,onEnvironment]);
   async function action(run:boolean){
@@ -386,8 +386,8 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,onJumpToSc
         </div>
         <details className="case-more"><summary>场景备注与模型说明</summary><label className="case-notes">场景假设 / 待确认项<textarea value={draft.notes} onChange={e=>update({notes:e.target.value})}/></label>
         <p>车型几何沿用当前模型配置并记录哈希；质量在 p/k 模式不代表载荷动力学已验证。直道/车道参照与自车初速同步，真实挂车尺寸和弯道以独立运行的初态/地图记录为准。</p>
-        </details><p className="case-save-hint">运行会冻结当前场景和环境作为本次任务快照。可选「保存用例快照」用于以后载入或批跑；不会覆盖磁盘场景库。执行完成仅代表场景跑通，不代表算法 PASS。</p>
-        <div className="case-actions"><button disabled={busy||templateBlocked||!selection?.loaded} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:"写用例快照（库+环境+修订）：独立运行/批量队列读它。磁盘库/快速运行读的是顶栏「保存 pb.txt」。"} onClick={()=>void action(false)}>保存用例快照</button><button className="case-primary" disabled={busy||templateBlocked||!selection?.loaded||activeIndependent||!!activeQueue||(!!draft.source_case_id&&!draft.parameters_confirmed)} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>void action(true)}>{busy?'正在提交…':'运行当前编辑稿'}</button></div>
+        </details><p className="case-save-hint">运行会冻结当前场景和环境作为本次任务快照。可选「保存用例快照」用于以后载入或批跑；隔离模式会同步当前场景到磁盘场景库。执行完成仅代表场景跑通，不代表算法 PASS。</p>
+        <div className="case-actions"><button disabled={busy||templateBlocked||!selection?.loaded} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:"保存场景、环境与修订版本，隔离模式同步当前场景。"} onClick={()=>void action(false)}>保存用例快照</button><button className="case-primary" disabled={busy||templateBlocked||!selection?.loaded||activeIndependent||!!activeQueue||(!!draft.source_case_id&&!draft.parameters_confirmed)} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>void action(true)}>{busy?'正在提交…':'运行当前编辑稿'}</button></div>
       </>;
     })()}
     <details className="case-more"><summary>已保存用例、导入导出与批量运行队列{saved.length?`（${saved.length} 个已保存用例）`:''}</summary>
@@ -396,7 +396,17 @@ export function CaseExecution({selection,onEnvironment,onLoad,onClose,onJumpToSc
       <span className="case-saved-actions"><button disabled={!selection?.loaded} onClick={()=>loadSaved(p)}>载入</button><button aria-pressed={queueSel.includes(p.id)} disabled={templateBlocked||!!activeQueue} title={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} onClick={()=>setQueueSel(current=>current.includes(p.id)?current.filter(v=>v!==p.id):[...current,p.id])}>{queueSel.includes(p.id)?'已排队':'排队'}</button></span>
     </li>)}</ul></section>}
     <div className="case-actions"><button disabled={!selection?.loaded} onClick={()=>{try{const blob=new Blob([JSON.stringify(payload(),null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`scene-case-${id}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(error){setError(error instanceof Error?error.message:'导出失败');}}}>导出完整用例</button><label>导入完整用例<input aria-label="导入完整用例" type="file" accept="application/json,.json" disabled={!selection?.loaded} onChange={event=>{const file=event.target.files?.[0];if(!file)return;void(async()=>{try{if(file.size>1024*1024)throw new Error('完整用例超过 1 MiB');const data=await request('/api/case-validate',{method:'POST',headers:{'Content-Type':'application/json'},body:await file.text()});const p:Package=data.case;onLoad(p);setDrafts(current=>({...current,[p.id]:p}));setMessage('完整用例已载入，尚未覆盖磁盘场景库。');}catch(error){setError(error instanceof Error?error.message:'导入失败');}})();}}/></label></div>
-    <QueuePanel saved={saved} blocked={activeIndependent||templateBlocked} blockedReason={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} queues={queues} error={queueError} refresh={refreshQueues} selected={queueSel} onSelectedChange={setQueueSel}/>
+    <QueuePanel saved={saved} checkSelection={ids=>{
+      for(const c of saved.filter(c=>ids.includes(c.id))){
+        const scene=selection?.library.scenarios.find(s=>s.id===c.id);
+        const snapshot=parseVirtualSceneLibraryPbTxt(c.library_pbtxt).scenarios.find(s=>s.id===c.id);
+        const local=drafts[c.id];
+        if(!scene||!snapshot||virtualSceneToPbTxt(scene)!==virtualSceneToPbTxt(snapshot)||
+           (local && JSON.stringify(local.environment)!==JSON.stringify(c.environment))){
+          throw new Error('场景 #'+c.id+' 与完整用例不同，请核对编排和环境，点击「保存用例快照」后再入队。');
+        }
+      }
+    }} blocked={activeIndependent||templateBlocked} blockedReason={templateBlocked?TEMPLATE_BLOCKED_MESSAGE:undefined} queues={queues} error={queueError} refresh={refreshQueues} selected={queueSel} onSelectedChange={setQueueSel}/>
     </details>
     {draft&&(activeIndependent||activeQueue||!!draft.source_case_id&&!draft.parameters_confirmed)&&<p role="status" className="case-blocked">{activeIndependent?'已有任务执行中或尚未完成清理，请先到运行记录处理。':activeQueue?'批量队列正在执行，请等待队列结束。':'请核对并确认来源用例参数后运行。'}</p>}
     {error&&<p role="alert" className="case-error">{error}</p>}{message&&<p role="status">{message}</p>}

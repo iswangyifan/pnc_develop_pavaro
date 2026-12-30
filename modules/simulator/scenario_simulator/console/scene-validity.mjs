@@ -262,6 +262,35 @@ function formatMetricRuleName(rule) {
   return `${name} ${op} ${rule.value} ${unit}`;
 }
 
+// 指令成功仅代表已接收，还需在下一条同类指令前找到真值响应。
+function checkLeadActions(dir, env, rows) {
+  if (!env.lead_actions?.length) return [];
+  const file = path.join(dir,'events.jsonl');
+  const sent = new Map();
+  if (fs.existsSync(file)) for (const line of fs.readFileSync(file,'utf8').split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const e = JSON.parse(line);
+    if (e.type === 'lead_action') sent.set(e.action_index,e);
+  }
+  const track = rows.map(r => ({t:r.elapsed_sec, car:r.obstacle?.find(o=>o.is_lead)})).filter(r=>r.car);
+  return env.lead_actions.map((action,index) => {
+    const event = sent.get(index);
+    const lane = action.type === 'lane_change';
+    const next = env.lead_actions.findIndex((a,i)=>i>index && (a.type==='lane_change')===lane && sent.has(i));
+    const end = sent.get(next)?.simulation_time ?? Infinity;
+    const t = event?.simulation_time;
+    const before = track.findLast(r=>r.t<=t)?.car;
+    const valid = !!event && !!before && track.some(({t:time,car}) => {
+      if (time<=t || time>=end || car.id!==before.id) return false;
+      if (!lane) return Math.abs(car.v-(action.speed_kph??0)/3.6)<0.3;
+      const dy=(car.y-before.y)*Math.cos(before.theta??0)-(car.x-before.x)*Math.sin(before.theta??0);
+      return car.lane_id!=null && before.lane_id!=null && car.lane_id!==before.lane_id && car.lane_id===car.target_lane_id &&
+        dy*(action.direction==='left'?1:-1)>0.5;
+    });
+    return {index,valid,reason:valid?'真值已响应':event?'已下发，未确认真值响应':'未下发'};
+  });
+}
+
 export function buildRunOverlay(runDir, job = {}) {
   const casePath = path.join(runDir, 'case.json');
   const lastStatePath = path.join(runDir, 'last-state.json');
@@ -275,11 +304,35 @@ export function buildRunOverlay(runDir, job = {}) {
   const libraryPbTxt = caseData?.library_pbtxt ?? '';
 
   const parsedScene = parseSceneFromPbTxt(libraryPbTxt, sceneId);
-  const primaryObj = parsedScene?.objects?.[0] ?? null;
+  const truthRows = readTruthRows(truthPath);
+  const objects = parsedScene?.objects ?? [];
+  const context = {runDir,job,lastState,sceneId,egoV0Mps,libraryPbTxt,truthRows,env};
+  const checks = objects.map(obj => checkObject(context,obj));
+  const first = checks[0] ?? checkObject(context,null);
+  const lead = checkLeadActions(runDir, env, truthRows);
+  const missing = checks.filter(c => !c.observed).map(c => c.object_id);
+  const failures = [
+    ...(job.status && job.status!=='completed' ? ['运行未完整结束'] : []),
+    ...(!parsedScene || !truthRows.length ? ['缺少场景或真值'] : []),
+    ...missing.map(id => '目标 #' + id + ' 无轨迹'),
+    ...checks.filter(c => c.untriggered).map(c => '目标 #' + c.object_id + ' 有 ' + c.untriggered + ' 段未触发'),
+    ...lead.filter(a => !a.valid).map(a => '领航动作 ' + (a.index+1) + ' ' + a.reason),
+  ];
+  return {
+    ...first, environment:env, check_version: 3, valid: failures.length === 0,
+    failures, lead_checks: lead,
+    object_checks: checks.map(({object_id,observed,valid,segments,diag,untriggered,trigger_t,min_gap}) =>
+      ({object_id,observed,valid,segments,diag,untriggered,trigger_t,min_gap})),
+    total_segments: checks.reduce((n,c) => n+c.segments.length,0),
+    untriggered: checks.reduce((n,c) => n+c.untriggered,0),
+  };
+
+}
+
+function checkObject({runDir,job,lastState,sceneId,egoV0Mps,libraryPbTxt,truthRows,env},primaryObj) {
   const rawSceneEvents = Array.isArray(lastState?.scene_event) ? lastState.scene_event : [];
   const objEvents = primaryObj ? rawSceneEvents.filter((ev) => Number(ev.object_id) === primaryObj.id) : [];
 
-  const truthRows = readTruthRows(truthPath);
   const x0 = truthRows[0]?.ego?.x ?? 0;
   const y0 = truthRows[0]?.ego?.y ?? 0;
 
@@ -486,9 +539,11 @@ export function buildRunOverlay(runDir, job = {}) {
   }
 
   const runIdShort = String(job.id ?? path.basename(runDir)).slice(0, 8);
-  const valid = actions.length === 0 ? true : untriggered === 0;
+  const observed = computedFrames.some(f => f.oxRel != null);
+  const valid = observed && untriggered === 0;
 
   return {
+    object_id: primaryObj?.id, observed,
     run_id: runIdShort,
     full_run_id: job.id ?? path.basename(runDir),
     scene_id: sceneId,
@@ -514,7 +569,7 @@ export function buildRunOverlay(runDir, job = {}) {
 
 export function buildCompactObjectCheck(overlay) {
   if (!overlay) return null;
-  const total = overlay.segments?.length ?? 0;
+  const total = overlay.total_segments ?? overlay.segments?.length ?? 0;
   return {
     valid: !!overlay.valid,
     total_segments: total,
@@ -523,6 +578,6 @@ export function buildCompactObjectCheck(overlay) {
     trigger_t: overlay.trigger_t ?? null,
     min_gap: overlay.min_gap ?? null,
     min_ego_kph: overlay.min_ego_kph ?? null,
-    diag_summary: overlay.diag?.summary ?? null,
+    diag_summary: overlay.diag?.summary ?? (overlay.failures?.join("，") || null),
   };
 }

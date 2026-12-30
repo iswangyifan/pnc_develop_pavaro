@@ -107,3 +107,22 @@ test('buildRunOverlay diagnoses synthetic untriggered relative gap condition', (
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('首车成功不能掩盖第二辆车和领航动作缺失',()=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'multi-check-'));
+  const put=(file,value)=>fs.writeFileSync(path.join(dir,file),JSON.stringify(value));
+  try {
+    fs.mkdirSync(path.join(dir,'recording'));
+    put('case.json',{id:51,environment:{lead_actions:[{type:'lane_change',direction:'left',at:1}]},
+      library_pbtxt:'scenario { id: 51 object { id: 1 action { type: CRUISE duration_sec: 5 } } object { id: 2 action { type: CUT_IN duration_sec: 2 } } }'});
+    put('recording/truth.jsonl',{message:{elapsed_sec:0,ego:{x:0,y:0,v:10},obstacle:[{id:1000001,x:25,y:0,v:10}]}});
+    put('last-state.json',{scene_event:[{object_id:1,kind:'segment_done',segment_index:0,elapsed_sec:5}]});
+    const check=buildRunOverlay(dir);
+    assert.equal(check.valid,false);
+    assert.equal(check.object_checks[0].valid,true);
+    assert.equal(check.object_checks[1].observed,false);
+    assert.equal(check.lead_checks[0].valid,false);
+    assert.equal(buildCompactObjectCheck(check).total_segments,2);
+    assert.equal(buildCompactObjectCheck(check).triggered_segments,1);
+  } finally {fs.rmSync(dir,{recursive:true,force:true});}
+});

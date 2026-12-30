@@ -15,6 +15,7 @@ import { TemplatePanel, type TemplateWorkflowProps } from './TemplatePanel';
 import {TEMPLATE_BLOCKED_MESSAGE} from './run-blockers.mjs';
 import {sampleGroundFuture,extractTrajectoryMilestones,sampleSyncSnapshot,buildSpatioTemporalSeries} from './future-trajectory.mjs';
 import {SpatioTemporalPanel} from './SpatioTemporalPanel';
+import {transitionError,transitionMap} from './lane-transition.mjs';
 import {buildProceduralPreviewMap,isCurvedProceduralRoad,isOsmRoad,resolveOsmRoadConfig} from './road-models.mjs';
 
 const palette=['#b45309','#0e7490','#7e22ce','#be185d','#15803d'];
@@ -129,10 +130,11 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
   const [focusedAction,setFocusedAction]=useState<{id:number;index:number}|null>(null);
   function selectVehicle(id:number){setLarge(false);setFocusedAction(null);props.onFocusAction?.(null,null);onSelect(id);}
   const isOsm=caseEnvironment?isOsmRoad(caseEnvironment.road):false;
-  const isCurvedProcedural=caseEnvironment?isCurvedProceduralRoad(caseEnvironment.road):false;
+  const tapered=!!caseEnvironment?.lane_transition&&!transitionError(caseEnvironment);
+  const isCurvedProcedural=tapered||!!caseEnvironment&&isCurvedProceduralRoad(caseEnvironment.road);
   const useRealMap=caseEnvironment?(isOsm||isCurvedProcedural):road?.kind==='sim';
   const osmCfg=useMemo(()=>caseEnvironment&&isOsm?resolveOsmRoadConfig(caseEnvironment):null,[caseEnvironment,isOsm]);
-  const proceduralMap=useMemo(()=>caseEnvironment&&isCurvedProcedural?buildProceduralPreviewMap(caseEnvironment):null,[caseEnvironment,isCurvedProcedural]);
+  const proceduralMap=useMemo(()=>caseEnvironment&&isCurvedProcedural?(tapered?transitionMap(caseEnvironment):buildProceduralPreviewMap(caseEnvironment)):null,[caseEnvironment,isCurvedProcedural]);
   const [fetchedMapLines,setFetchedMapLines]=useState<MapLine[]|null>(null);
   const [fetchedMapLaneWidth,setFetchedMapLaneWidth]=useState<number|null>(null);
   useEffect(()=>{
@@ -402,7 +404,7 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
   const distance=measure.length===2?Math.hypot(measure[1].x-measure[0].x,measure[1].y-measure[0].y):null;
   const rulerLength=[10,5,2,1,.5,.2,.1].find(length=>length*scale<=85)??.1;
   const cmbTrial = activeOverlay(scene?.id);
-  const cmbStale = isOverlayStale(scene);
+  const cmbStale = isOverlayStale(scene,env);
   const cmbRunning = runningTrial && runningTrial.sceneId === scene?.id ? runningTrial : null;
   const otherRunning = runningTrial && runningTrial.sceneId !== scene?.id ? runningTrial : null;
 
@@ -556,12 +558,12 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
               <span><b>编排已修改 · 叠画参考过期</b>（上次 run {cmbTrial.run_id}，建议重新试运行复核）</span>
             ) : cmbTrial.valid ? (
               <span>
-                <b>真实 PNC 闭环已核对</b> · run {cmbTrial.run_id} · {cmbTrial.segments.length}/{cmbTrial.segments.length} 段命中
+                <b>真实 PNC 闭环已核对</b> · run {cmbTrial.run_id} · {cmbTrial.total_segments ?? cmbTrial.segments.length}/{cmbTrial.total_segments ?? cmbTrial.segments.length} 段命中 · 轨迹指标为目标 #{scene?.objects[0]?.id}
                 {cmbTrial.trigger_t != null ? ` · 切入 ${cmbTrial.trigger_t.toFixed(2)}s` : ''} · 最小净距 {cmbTrial.min_gap.gap.toFixed(1)}m · PNC 最低 {cmbTrial.min_ego_kph.v.toFixed(1)} km/h
               </span>
             ) : (
               <span>
-                <b>场景未演到位</b> · run {cmbTrial.run_id} · {cmbTrial.untriggered} 段未触发{cmbTrial.diag?.summary ? ` · ${cmbTrial.diag.summary}` : ''}
+                <b>场景未演到位</b> · run {cmbTrial.run_id} · {cmbTrial.failures?.join('，') || cmbTrial.untriggered+' 段未触发'}{cmbTrial.diag?.summary ? ` · ${cmbTrial.diag.summary}` : ''}
               </span>
             )}
           </div>
@@ -929,6 +931,6 @@ export function WorkbenchScene({selectedId,egoSelected=false,roadSelected=false,
         </div>
       )}
     </dialog>
-    <SceneTimeline {...props} scene={scene} hoverTimeSec={hoverTimeSec} onHoverTime={setHoverTimeSec} leader={leader} onEditLeader={configuring?undefined:editLeader} egoSelected={egoSelected} onSelectEgo={configuring?undefined:()=>{setLarge(false);onSelectEgo?.();}} onEgoSpeedKph={setup?kph=>{const clamped=Math.max(0,Math.min(100,kph));setup.change({ego_speed_mps:clamped/3.6});props.onSpeed(clamped/3.6);}:undefined} activeActionIndex={!egoSelected&&focusedAction&&focusedAction.id===selectedId?focusedAction.index:null} selectedId={egoSelected?null:selectedId} onSelect={onSelect} onActionSelect={(id,index)=>{setLarge(false);setFocusedAction({id,index});props.onFocusAction?.(id,index);}}/>
+    <SceneTimeline overlayStale={cmbStale} {...props} scene={scene} hoverTimeSec={hoverTimeSec} onHoverTime={setHoverTimeSec} leader={leader} onEditLeader={configuring?undefined:editLeader} egoSelected={egoSelected} onSelectEgo={configuring?undefined:()=>{setLarge(false);onSelectEgo?.();}} onEgoSpeedKph={setup?kph=>{const clamped=Math.max(0,Math.min(100,kph));setup.change({ego_speed_mps:clamped/3.6});props.onSpeed(clamped/3.6);}:undefined} activeActionIndex={!egoSelected&&focusedAction&&focusedAction.id===selectedId?focusedAction.index:null} selectedId={egoSelected?null:selectedId} onSelect={onSelect} onActionSelect={(id,index)=>{setLarge(false);setFocusedAction({id,index});props.onFocusAction?.(id,index);}}/>
   </section>;
 }

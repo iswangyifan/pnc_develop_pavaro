@@ -8,7 +8,7 @@ import { CaseManager } from './case-manager.mjs';
 import { createIsolatedLibrary } from './isolated-library.mjs';
 import { listAvailableOsmMaps, queryOsmPreviewMap } from './road-map.mjs';
 import { normalizeCatalogPayload } from './scene-catalog.mjs';
-const root = fileURLToPath(new URL('../web/', import.meta.url));
+const root = process.env.SIM_WEB_ROOT ?? fileURLToPath(new URL('../web/', import.meta.url));
 const repo = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../..');
 const resultsRoot = resolve(process.env.SIM_CASE_RESULTS ?? resolve(repo, 'outputs/pnc_case_runs'));
 const catalogFile = resolve(resultsRoot, 'scene-catalog.json');
@@ -32,6 +32,7 @@ const isolatedLibrary = isolatedLibraryEnabled
   : null;
 const caseManager = new CaseManager({
   prewarm: true,
+  libraryFile: isolatedLibrary?.libraryFile,
   onPackageSaved: isolatedLibrary ? (c) => isolatedLibrary.upsertSceneFromPackage(c) : null,
 });
 const types = {'.html':'text/html; charset=utf-8','.js':'application/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};

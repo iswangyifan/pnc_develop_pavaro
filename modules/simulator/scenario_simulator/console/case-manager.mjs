@@ -1,3 +1,4 @@
+import {transitionError,transitionOsm} from './lane-transition.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -56,6 +57,10 @@ export function deliveryDescription(job){
     `- 请求仿真时长：${markdown(job.requested_duration_sec??e.duration_sec)} s；实际仿真时长：${markdown(job.elapsed_sec)} s`,'',
     '## 场景抽样与领航动作','',
   ];
+  if(e.lane_transition){
+    const t=e.lane_transition;
+    lines.push(`- ${t.side==='left'?'左':'右'}侧车道自前方 ${t.start_m} m 起，经过 ${t.length_m} m ${t.end_width_m===0?'消失':'收窄至 '+t.end_width_m+' m'}`);
+  }
   if(check){
     lines.push(`- 仿真状态抽样：${check.samples??0} 帧；普通目标 ${targets.length} 个${targets.length?`（ID ${targets.join('、')}）`:''}`);
     lines.push(`- 领航车抽样：${check.lead_samples??0} 帧；已下发动作 ${check.commands??0} 个`);
@@ -93,13 +98,24 @@ function deliveryEntries(job,dir){
   return entries.sort((a,b)=>a.name.localeCompare(b.name));
 }
 function strictKeys(value,keys,name){if(!value||typeof value!=='object'||Array.isArray(value))throw new Error(name+'格式错误');for(const key of Object.keys(value))if(!keys.includes(key))throw new Error(name+'包含当前未支持的字段 '+key);}
+export function requireCurrentScene(c, libraryFile) {
+  if (!libraryFile) return;
+  const saved = parseCaseScene(c.library_pbtxt, c.id);
+  const current = parseCaseScene(fs.readFileSync(libraryFile, 'utf8'), c.id);
+  if (JSON.stringify(current) !== JSON.stringify(saved)) {
+    throw new Error('场景 #' + c.id + ' 与磁盘场景库版本不一致。请核对事件和参数，点击「保存用例快照」后重新运行。');
+  }
+}
+
 export function validateCase(c){
   strictKeys(c,['schema_version','id','name','source_case_id','parameters_confirmed','notes','revision','library_pbtxt','environment'],'case');
   if(c.schema_version!==1||!Number.isInteger(c.id)||c.id<=0||typeof c.name!=='string'||!c.name.trim()||c.name.length>120)throw new Error('用例版本、ID 或名称无效');
   if(typeof c.library_pbtxt!=='string'||c.library_pbtxt.length===0||Buffer.byteLength(c.library_pbtxt)>900000)throw new Error('缺少合法场景库快照');
   if(typeof c.source_case_id!=='string'||c.source_case_id.length>100||typeof c.notes!=='string'||c.notes.length>4000||typeof c.parameters_confirmed!=='boolean')throw new Error('用例来源、参数确认或备注无效');
   const e=c.environment;
-  strictKeys(e,['road','road_length_m','lane_count','lane_width_m','max_speed_limit_kph','ego_lane','ego_s_m','ego_speed_mps','with_trailer','mass_ton','control_mode','lead_enabled','lead_actions','lead_gap_m','lead_speed_mps','platoon_speed_kph','duration_sec','initialization','algorithm_profile','control','safety','safety_monitor','record_ebag','osm_map','ego_init_x','ego_init_y','ego_init_heading','curve_entry_m','curve_radius_m','curve_angle_deg','curve_direction','curve_mid_m','curve_exit_m'],'environment');
+  strictKeys(e,['road','lane_transition','road_length_m','lane_count','lane_width_m','max_speed_limit_kph','ego_lane','ego_s_m','ego_speed_mps','with_trailer','mass_ton','control_mode','lead_enabled','lead_actions','lead_gap_m','lead_speed_mps','platoon_speed_kph','duration_sec','initialization','algorithm_profile','control','safety','safety_monitor','record_ebag','osm_map','ego_init_x','ego_init_y','ego_init_heading','curve_entry_m','curve_radius_m','curve_angle_deg','curve_direction','curve_mid_m','curve_exit_m'],'environment');
+  if(e.lane_transition)strictKeys(e.lane_transition,['side','start_m','length_m','end_width_m'],'lane_transition');
+  if(transitionError(e))throw new Error(transitionError(e));
   if(e.lead_actions!==undefined)validateLeadActions(e.lead_actions,e.duration_sec,e.lead_enabled);
   // 入口统一解析，直接提交快照也能在冷启动前拒绝无效的触发组合。
   const scene=parseCaseScene(c.library_pbtxt,c.id);
@@ -140,6 +156,7 @@ export function requireRecording(status,{final=false}={}){
 export class CaseManager {
   jobs=new Map();active=null;defaultsPromise=null;tasks=new Map();closing=false;queues=new Map();activeQueue=null;
   constructor(options={}){
+    this.libraryFile=options.libraryFile;
     this.onPackageSaved=typeof options?.onPackageSaved==='function'?options.onPackageSaved:null;
     fs.mkdirSync(path.join(root,'saved'),{recursive:true});
     this.lock=path.join(root,'.controller.lock');this.nonce=crypto.randomUUID();
@@ -333,6 +350,15 @@ export class CaseManager {
       const isCurveRoad=e.road==='curve'||e.road==='s_curve';
       const maxSpeedLimitMps=typeof e.max_speed_limit_kph==='number'&&Number.isFinite(e.max_speed_limit_kph)?e.max_speed_limit_kph/3.6:undefined;
       const overrides={road:e.road,road_length_m:e.road_length_m,mass_ton:e.mass_ton,scenario:{http_port:8090,web_root:'',lane_source:osmRoad?{type:'OSM',osm_file:osmCfg.osm_file,max_speed_limit:maxSpeedLimitMps??(osmCfg.entry.defaultSpeedLimitKph/3.6),min_speed_limit:0}:{type:'PROCEDURAL',lane_num:e.lane_count,lane_width:e.lane_width_m,...(isCurveRoad?{segment:buildProceduralSegments(e)}:{}),...(maxSpeedLimitMps!==undefined?{max_speed_limit:maxSpeedLimitMps}:{})},ego:osmRoad?{use_init_pose:true,init_x:osmCfg.init_x,init_y:osmCfg.init_y,init_heading:osmCfg.init_heading,init_speed:e.ego_speed_mps,with_trailer:e.with_trailer,control_mode:e.control_mode}:{use_init_pose:false,init_lane_order:e.ego_lane,init_s:e.ego_s_m,init_speed:e.ego_speed_mps,with_trailer:e.with_trailer,control_mode:e.control_mode},lead_vehicle:osmRoad?(osmCfg.file==='synthetic_ramp.osm'&&osmCfg.init_heading===0?{enable:e.lead_enabled,use_pose:true,x:osmCfg.init_x+e.lead_gap_m,y:osmCfg.init_y,init_gap:e.lead_gap_m,cruise_speed:e.lead_speed_mps}:{enable:e.lead_enabled,use_pose:false,init_gap:e.lead_gap_m,cruise_speed:e.lead_speed_mps,init_lane_order:0}):{enable:e.lead_enabled,init_gap:e.lead_gap_m,cruise_speed:e.lead_speed_mps,init_lane_order:0},platoon:{vehicle_pos:e.lead_enabled?1:0,target_speed_kph:e.platoon_speed_kph,vehicle_weight_ton:e.mass_ton}}};
+      if(e.lane_transition){
+        const file='simulator/hdmap/lane_transition.osm';
+        const map=transitionOsm(e);
+        write(path.join(runtime,'conf/pnc',file),map);
+        write(path.join(dir,'lane_transition.osm'),map);
+        overrides.road='osm';
+        overrides.scenario.lane_source={type:'OSM',osm_file:file,min_speed_limit:0,max_speed_limit:maxSpeedLimitMps??defaultRoadSpeedLimitKph(e)/3.6};
+        overrides.scenario.ego={use_init_pose:true,init_x:e.ego_s_m,init_y:0,init_heading:0,init_speed:e.ego_speed_mps,with_trailer:e.with_trailer,control_mode:e.control_mode};
+      }
       overrides.scenario.name=c.name;
       write(path.join(dir,'overrides.json'),overrides);
       const setup=`source setup.bash; exec bin/scene_case_setup ${quote(containerPath(path.join(runtime,'conf/pnc/simulator/scenarios/oval_3lane.pb.txt')))} ${quote(containerPath(path.join(runtime,'conf/pnc/common/truck_config.pb.txt')))} ${quote(containerPath(path.join(dir,'overrides.json')))} ${quote(containerPath(path.join(dir,'library.pb.txt')))} ${quote(containerPath(runtime))} ${c.id}`;
@@ -524,7 +550,7 @@ export class CaseManager {
         const old=fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):null;
         if(old&&(c.revision??0)!==old.revision){json(res,{ok:false,message:'该完整用例已被其他页面更新，请重载后再保存'},409);return true;}
         if(old)fs.copyFileSync(file,file+'.'+crypto.randomUUID()+'.bak');c.revision=(old?.revision??0)+1;write(file,c);
-        if(this.onPackageSaved){try{await this.onPackageSaved(c);}catch(error){console.error('同步隔离场景库失败：',error instanceof Error?error.message:error);}}
+        if(this.onPackageSaved){try{await this.onPackageSaved(c);}catch(error){if(old)write(file,old);else fs.unlinkSync(file);throw new Error('同步隔离场景库失败，快照已回退：'+error.message);}}
         json(res,{ok:true,case:c});return true;
       }
       if(p==='/api/case-runs'&&req.method==='GET'){json(res,[...this.jobs.values()].map(j=>this.public(j)).sort((a,b)=>b.created_at.localeCompare(a.created_at)));return true;}
@@ -556,6 +582,7 @@ export class CaseManager {
           if(!fs.existsSync(file))throw new Error('已保存完整用例不存在：#'+id);
           const c=validateCase(JSON.parse(fs.readFileSync(file)));
           if(c.source_case_id&&!c.parameters_confirmed)throw new Error('用例 #'+id+' 的来源参数尚未确认，禁止进入正式队列');
+          requireCurrentScene(c,this.libraryFile);
           return c;
         });
         if(this.closing){json(res,{ok:false,message:'服务正在停止，不接受新任务'},503);return true;}
@@ -609,10 +636,10 @@ export class CaseManager {
         const cached=path.join(dir,'overlay.json');
         const done=!activeRun(job);
         if(done&&fs.existsSync(cached)){
-          try{json(res,JSON.parse(fs.readFileSync(cached,'utf8')));return true;}catch{}
+          try{const data=JSON.parse(fs.readFileSync(cached,'utf8'));if(data.check_version===3){json(res,data);return true;}}catch{}
         }
         const overlay=buildRunOverlay(dir,job);
-        if(done){try{write(cached,overlay);}catch{}}
+        if(done&&!fs.existsSync(cached)){try{write(cached,overlay);}catch{}}
         json(res,overlay);return true;
       }
       if(suffix==='delivery-bundle'&&req.method==='GET'){

@@ -21,6 +21,11 @@ export interface TrialSegmentCheck {
 }
 
 export interface TrialOverlayRecord {
+  environment?: SceneSetup["environment"];
+  object_checks?: Array<Pick<TrialOverlayRecord,'segments'|'diag'|'untriggered'|'valid'|'min_gap'|'trigger_t'> & {object_id:number;observed:boolean}>;
+  failures?: string[];
+  total_segments?: number;
+  lead_checks?: {index:number;reason:string;valid:boolean}[];
   run_id: string;
   full_run_id: string;
   scene_id: number;
@@ -73,7 +78,7 @@ export interface WorkbenchTrialContextValue {
   showRealCharts: boolean;
   setShowRealCharts: React.Dispatch<React.SetStateAction<boolean>>;
   activeOverlay: (sceneId?: number) => TrialOverlayRecord | null;
-  isOverlayStale: (scene?: VirtualSceneConfig) => boolean;
+  isOverlayStale: (scene?: VirtualSceneConfig, environment?: SceneSetup["environment"]) => boolean;
   refreshSceneOverlay: (sceneId: number) => void;
   runningTrial: ActiveTrialJob | null;
   trialError: string;
@@ -300,13 +305,22 @@ export function WorkbenchTrialProvider({ children }: { children: React.ReactNode
   );
 
   const isOverlayStale = useCallback(
-    (scene?: VirtualSceneConfig): boolean => {
+    (scene?: VirtualSceneConfig, environment?: SceneSetup["environment"]): boolean => {
       if (!scene) return false;
+      const previous=overlaysByScene[scene.id]?.environment;
+      if (environment && previous) {
+        const keys = new Set([...Object.keys(previous), ...Object.keys(environment)]);
+        keys.delete('record_ebag');
+        for (const key of keys) {
+          const k=key as keyof typeof previous;
+          if (JSON.stringify(previous[k]) !== JSON.stringify(environment[k])) return true;
+        }
+      }
       const snap = overlayCanonRef.current[scene.id];
       if (!snap) return false;
       return virtualSceneToPbTxt(scene) !== snap;
     },
-    [],
+    [overlaysByScene],
   );
 
   const jumpToRule = useCallback((eventIndex: number, ruleIndex: number) => {

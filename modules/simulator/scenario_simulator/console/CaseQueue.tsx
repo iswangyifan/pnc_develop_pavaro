@@ -47,7 +47,7 @@ function QueueItems({queue,onSelectRun}:{queue:Queue;onSelectRun?:(id:string)=>v
     </tr>)}</tbody></table></div>;
 }
 
-export function QueuePanel({saved,blocked,blockedReason,queues,error,refresh,selected,onSelectedChange}:{saved:SavedCase[];blocked:boolean;blockedReason?:string;queues:Queue[];error:string;refresh:()=>void;selected:number[];onSelectedChange:(ids:number[])=>void}){
+export function QueuePanel({saved,checkSelection,blocked,blockedReason,queues,error,refresh,selected,onSelectedChange}:{saved:SavedCase[];checkSelection:(ids:number[])=>void;blocked:boolean;blockedReason?:string;queues:Queue[];error:string;refresh:()=>void;selected:number[];onSelectedChange:(ids:number[])=>void}){
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState('');
   const [actionError,setActionError]=useState('');
@@ -58,6 +58,7 @@ export function QueuePanel({saved,blocked,blockedReason,queues,error,refresh,sel
     if(blocked)return;
     setBusy(true);setActionError('');
     try{
+      checkSelection(selected);
       await request('/api/case-queues',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({package_ids:selected})});
       setMessage('批量队列已创建：逐例独立冷启动并留证，进度见下方与运行记录。');
       onSelectedChange([]);

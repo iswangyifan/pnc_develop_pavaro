@@ -265,9 +265,10 @@ export function EventInspector({
   );
   const clipStart = (idx: number) => runClips.find((c) => c.index === idx)?.start;
 
-  const isPrimaryTarget = object.id === (scene.objects[0]?.id ?? object.id);
-  const trial = isPrimaryTarget ? activeOverlay(scene.id) : null;
-  const stale = isOverlayStale(scene);
+  const overlay = activeOverlay(scene.id);
+  const check = overlay?.object_checks?.find(c=>c.object_id===object.id);
+  const trial = overlay && check ? {...overlay,...check} : object.id===scene.objects[0]?.id ? overlay : null;
+  const stale = isOverlayStale(scene,setup?.environment);
   const isRunning = runningTrial?.sceneId === scene.id;
 
   const actionTitle = (a: VirtualSceneActionConfig, idx: number) =>
@@ -1482,16 +1483,22 @@ export function EventInspector({
                 </div>
               )}
 
-              <div className={`cmb-verify-hero ${trial.valid ? 'ok' : 'err'}`}>
+              <div className={`cmb-verify-hero ${overlay?.valid ? 'ok' : 'err'}`}>
                 <div className="cmb-hero-top">
                   <strong>
                     {trial.valid
-                      ? `场景演到位 · ${trial.segments.length}/${trial.segments.length} 段执行`
-                      : `场景未演到位 · ${trial.untriggered} 段未触发`}
+                      ? `目标 #${object.id} · ${trial.segments.length}/${trial.segments.length} 段执行`
+                      : `目标 #${object.id} · ${check?.observed===false?"未检出轨迹":trial.untriggered+" 段未触发"}`}
                   </strong>
                   <span className="cmb-run-tag">run {trial.run_id}</span>
                 </div>
-                <div className="cmb-hero-subrow">
+                <div style={{display:'grid',gap:4,marginTop:6}}>
+                    {overlay?.object_checks?.map(c=><span key={c.object_id}>
+                      {c.valid?'✓':'✕'} 目标 #{c.object_id} · {c.observed?`${c.segments.length-c.untriggered}/${c.segments.length} 段命中`:'无轨迹'}
+                    </span>)}
+                    {overlay?.lead_checks?.map(a=><span key={'lead'+a.index}>{a.valid?'✓':'✕'} 领航动作 {a.index+1} · {a.reason}</span>)}
+                  </div>
+                  <div className="cmb-hero-subrow">
                   <small>{trial.source_label}</small>
                   <button
                     type="button"

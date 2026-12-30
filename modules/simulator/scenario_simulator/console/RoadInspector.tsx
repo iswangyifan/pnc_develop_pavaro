@@ -1,3 +1,4 @@
+import {transitionError} from './lane-transition.mjs';
 import { useEffect, useState } from 'react';
 import type { SceneSetup } from './SceneSetup';
 import {
@@ -27,6 +28,10 @@ export function effectiveRoadSpeedLimitKph(road: string, configured?: number, en
 }
 
 export function roadSummaryText(e: SceneSetup['environment']): string {
+  if (e.lane_transition) {
+    const t=e.lane_transition;
+    return `${e.lane_count}道 · ${t.side==='left'?'左':'右'}侧${t.end_width_m===0?'车道消失':'收窄至 '+t.end_width_m+' m'} · 前方 ${t.start_m} m`;
+  }
   const limit = effectiveRoadSpeedLimitKph(e.road, e.max_speed_limit_kph, e);
   if (isOsmRoad(e.road)) {
     const osm = resolveOsmRoadConfig(e);
@@ -66,6 +71,7 @@ export function RoadInspector({ setup }: { setup: SceneSetup }) {
   }, []);
 
   const isOsm = isOsmRoad(e.road);
+  const taper=e.lane_transition;
   const isStraight = e.road === 'straight';
   const isCurve = e.road === 'curve';
   const isSCurve = e.road === 's_curve';
@@ -305,6 +311,29 @@ export function RoadInspector({ setup }: { setup: SceneSetup }) {
                 )}
               </div>
 
+              {isStraight && <div className="ego-field">
+                <label>外侧车道变化 · 自车初始位置起算</label>
+                <div className="ego-seg-grid" style={{gridAutoFlow:"column"}}>
+                  {['保持','收窄','消失'].map((label,i)=><button key={label} type="button"
+                    aria-pressed={(taper?taper.end_width_m===0?2:1:0)===i}
+                    className={(taper?taper.end_width_m===0?2:1:0)===i?'is-active':''}
+                    disabled={i===2&&e.lane_count<2}
+                    onClick={()=>change({lane_transition:i===0?undefined:{
+                      side:taper?.side??'right',start_m:taper?.start_m??60,length_m:taper?.length_m??50,
+                      end_width_m:i===2?0:taper?.end_width_m||Math.min(3,e.lane_width_m-0.25)}})}>{label}</button>)}
+                </div>
+                {taper && <>
+                  <div className="ego-seg-grid" style={{gridAutoFlow:"column"}}>{(['left','right'] as const).map(side=>
+                    <button type="button" key={side} className={taper.side===side?'is-active':''} aria-pressed={taper.side===side}
+                      onClick={()=>change({lane_transition:{...taper,side}})}>{side==='left'?'最左车道':'最右车道'}</button>)}</div>
+                  {(['start_m','length_m','end_width_m'] as const).map((key,i)=>key==='end_width_m'&&!taper.end_width_m?null:
+                    <label key={key}><span>{['起点距离 (m)','渐变长度 (m)','末端宽度 (m)'][i]}</span>
+                      <input type="number" step={i===2?0.05:1} min={[5,10,2][i]} value={taper[key]}
+                        onChange={ev=>change({lane_transition:{...taper,[key]:i===2?Math.max(2,Number(ev.target.value)):Number(ev.target.value)}})}/>
+                    </label>)}
+                  <small role="status">{transitionError(e)||`前方 ${taper.start_m}–${taper.start_m+taper.length_m} m 渐变 · ${e.lane_count} → ${e.lane_count-(taper.end_width_m===0?1:0)} 车道`}</small>
+                </>}
+              </div>}
               {isCurveLike && (
                 <>
                   <div className="ego-field">

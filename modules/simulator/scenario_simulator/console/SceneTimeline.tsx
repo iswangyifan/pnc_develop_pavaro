@@ -47,11 +47,13 @@ function actionCaption(a:VirtualSceneActionConfig){
   return speed+' · '+seconds(a.duration_sec);
 }
 type ClipDrag={kind:'move'|'resize';objectId:number;index:number;pointerId:number;startX:number;origDuration:number;duration:number;insert:number;moved:boolean};
-export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo,onEgoSpeedKph,scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd,onDeriveControl,hoverTimeSec,onHoverTime}:VirtualScenePreviewProps & {leader?:{speed:number;gap:number;initial:number;actions:{at?:number;speed_kph?:number}[];sections?:{at:number;end:number;kind:string;label:string;action_index:number}[]};onEditLeader?:()=>void;egoSelected?:boolean;onSelectEgo?:()=>void;onEgoSpeedKph?:(kph:number)=>void;selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void;hoverTimeSec?:number|null;onHoverTime?:(t:number|null)=>void}){
+export function SceneTimeline({overlayStale,leader,onEditLeader,egoSelected=false,onSelectEgo,onEgoSpeedKph,scene,timeSec,durationSec,egoSpeedMps,playing,onTime,onTogglePlay,onReset,onSpeed,selectedId,onSelect,onActionSelect,onActionDuration,onActionReorder,editLocked,onStop,activeActionIndex,onActionAdd,onDeriveControl,hoverTimeSec,onHoverTime}:VirtualScenePreviewProps & {overlayStale?:boolean;leader?:{speed:number;gap:number;initial:number;actions:{at?:number;speed_kph?:number}[];sections?:{at:number;end:number;kind:string;label:string;action_index:number}[]};onEditLeader?:()=>void;egoSelected?:boolean;onSelectEgo?:()=>void;onEgoSpeedKph?:(kph:number)=>void;selectedId:number|null;onSelect:(id:number)=>void;onActionSelect:(id:number,index:number)=>void;hoverTimeSec?:number|null;onHoverTime?:(t:number|null)=>void}){
   const viewport=useRef<HTMLDivElement>(null);
   const { activeOverlay, isOverlayStale } = useWorkbenchTrial();
   const cmbTrial = activeOverlay(scene?.id);
-  const cmbStale = isOverlayStale(scene);
+  const checkFor = (id:number) => cmbTrial?.object_checks?.find(c=>c.object_id===id)
+    ?? (scene?.objects[0]?.id===id ? cmbTrial : null);
+  const cmbStale = overlayStale ?? isOverlayStale(scene);
   const dragPointer=useRef<number|null>(null);
   const [width,setWidth]=useState(600),[zoom,setZoom]=useState(1),[expanded,setExpanded]=useState(false);
   const [selection,setSelection]=useState<{id:number;index:number}|null>(null);
@@ -209,15 +211,17 @@ export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo
               {(leader.sections??[{at:0,end:duration,kind:'cruise',label:Number((leader.initial*3.6).toFixed(1))+' km/h',action_index:-1}]).filter(section=>section.at<duration).map((section,i)=><div key={i} data-kind={section.kind} className="clip-ego-strip lead-section" style={{left:section.at*scale,width:Math.max(2,(Math.min(duration,section.end)-section.at)*scale-2)}} title={section.at.toFixed(2)+'–'+Math.min(duration,section.end).toFixed(2)+' s · '+section.label}><strong>{section.label}</strong><small>{Number(section.at.toFixed(1))} s</small></div>)}
             </div>
           </div>}
-          {rows.map(row=><div key={row.object.id} className={`clip-row ${selectedId===row.object.id?'selected-track':''}`} style={{'--track-color':row.color} as CSSProperties}>
+          {rows.map(row=>{
+            const result = checkFor(row.object.id);
+            return <div key={row.object.id} className={`clip-row ${selectedId===row.object.id?'selected-track':''}`} style={{'--track-color':row.color} as CSSProperties}>
             <button className="clip-track-label" onClick={()=>onSelect(row.object.id)} aria-pressed={selectedId===row.object.id}><strong><i style={{background:row.color}}/>目标 #{row.object.id}</strong><span>{row.clips.filter(c=>c.kind==='run').length} 段 · {seconds(row.clips.at(-1)?.end??0)}</span></button>
             <div className="clip-lane" data-row={row.object.id} style={{width:trackWidth,backgroundSize:`${step*scale}px 100%`}} onPointerDown={startSeek} onPointerMove={hoverSeek} onPointerUp={stopSeek} onPointerCancel={stopSeek} onPointerLeave={()=>onHoverTime?.(null)}>
               {row.spawnT!=null&&<span className="sb-spawn" style={{left:row.spawnT*scale}} title={`spawn ${seconds(row.spawnT)}`}><i/></span>}
-              {cmbTrial && row.object.id === (scene?.objects[0]?.id ?? 1) && cmbTrial.trigger_t != null && (
-                <span className={`cmb-tl-real-pin ${cmbStale ? 'stale' : ''}`} style={{left: cmbTrial.trigger_t * scale}} data-label={cmbStale ? `旧实跑 ${cmbTrial.trigger_t.toFixed(2)}s` : `实跑 ${cmbTrial.trigger_t.toFixed(2)}s`} />
+              {result && result.trigger_t != null && (
+                <span className={`cmb-tl-real-pin ${cmbStale ? 'stale' : ''}`} style={{left: result.trigger_t * scale}} data-label={cmbStale ? `旧实跑 ${result.trigger_t.toFixed(2)}s` : `实跑 ${result.trigger_t.toFixed(2)}s`} />
               )}
-              {cmbTrial && row.object.id === (scene?.objects[0]?.id ?? 1) && cmbTrial.untriggered > 0 && (
-                <span className={`cmb-tl-real-pin miss ${cmbStale ? 'stale' : ''}`} style={{left: Math.min(duration - 1, 5) * scale}} data-label={`实跑未触发 (${cmbTrial.untriggered}段)`} />
+              {result && result.untriggered > 0 && (
+                <span className={`cmb-tl-real-pin miss ${cmbStale ? 'stale' : ''}`} style={{left: Math.min(duration - 1, 5) * scale}} data-label={`实跑未触发 (${result.untriggered}段)`} />
               )}
               {row.clips.map((clip,ci)=>{
                 const isRun=clip.kind==='run';
@@ -236,7 +240,7 @@ export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo
               })}
               {drag?.moved&&drag.kind==='move'&&drag.objectId===row.object.id&&(()=>{const others=row.clips.filter(clip=>clip.kind==='run'&&clip.index!==drag.index);const boundary=others.slice(0,drag.insert).reduce((sum,clip)=>sum+clip.end-clip.start,0);return <span className="clip-drop" style={{left:boundary*scale}}/>;})()}
             </div>
-          </div>)}
+          </div>;})}
           {!rows.length&&<p className="clip-empty">添加目标与动作后，故事板将在这里按触发因果展开。</p>}
           </div>
           <div className="clip-playhead" style={{left:labelWidth+end*scale}}/>
@@ -265,7 +269,7 @@ export function SceneTimeline({leader,onEditLeader,egoSelected=false,onSelectEgo
                   <span className="logic-trigger">{triggerSummary}</span>
                   <small>{state}</small>
                   {(() => {
-                    const seg = cmbTrial && object.id === (scene?.objects[0]?.id ?? 1) ? cmbTrial.segments[index] : undefined;
+                    const seg = checkFor(object.id)?.segments[index];
                     if (!seg) return null;
                     const txt = seg.status === 'untriggered'
                       ? '✕ 实跑未触发'

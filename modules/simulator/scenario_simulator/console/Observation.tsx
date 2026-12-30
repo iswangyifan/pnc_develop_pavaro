@@ -14,10 +14,10 @@ export function runEvidence(run:EvidenceRun,check:{report?:TopicObservationRepor
     `观测普通目标 ${targets.length} 个${targets.length?` · ID ${targets.join('、')}`:''}`,
     `领航车抽样 ${scene.lead_samples}/${scene.samples} 帧 · 已下发动作 ${scene.commands}/${run.environment?.lead_actions?.length??scene.commands} 个`,
   ]:['暂无场景抽样，无法确认目标与领航动作执行情况'];
-  if(objCheck&&objCheck.total_segments>0){
+  if(objCheck&&(objCheck.total_segments>0||!objCheck.valid)){
     sceneLines.push(objCheck.valid
       ? `目标事件段 ${objCheck.triggered_segments}/${objCheck.total_segments} 命中${objCheck.trigger_t!=null?` · 触发 ${objCheck.trigger_t.toFixed(2)}s`:''}${objCheck.min_gap?` · 最小净距 ${objCheck.min_gap.gap.toFixed(1)}m`:''}`
-      : `目标事件段未演到位 · ${objCheck.untriggered_segments}/${objCheck.total_segments} 段未触发${objCheck.diag_summary?`（${objCheck.diag_summary}）`:''}`);
+      : `场景核对未通过 · ${objCheck.triggered_segments}/${objCheck.total_segments} 段命中${objCheck.diag_summary?`（${objCheck.diag_summary}）`:''}`);
   }
   if(untriggered?.count)sceneLines.push(`未触发领航动作 ${untriggered.count} 个 · ${untriggered.items.map(item=>'#'+(item.action_index+1)+' '+item.reason).join('；')}`);
   const files=run.ebag?.files??[],bytes=files.reduce((sum,file)=>sum+file.size_bytes,0);
@@ -49,7 +49,7 @@ export function runEvidence(run:EvidenceRun,check:{report?:TopicObservationRepor
   }
   return [
     {id:'execution',title:'任务执行',tone:executionTone,lines:[`运行状态：${statusLabels[run.status]??run.status}`,run.cleaned?'容器已清理':'待清理']},
-    {id:'scene',title:'场景有效性',tone:(untriggered?.count||objCheck?.untriggered_segments)?'warning':scene?'success':active?'active':'warning',lines:sceneLines},
+    {id:'scene',title:'场景有效性',tone:(untriggered?.count||objCheck?.valid===false)?'warning':scene?'success':active?'active':'warning',lines:sceneLines},
     {id:'ebag',title:'ebag 完整性',tone:ebagTone,lines:ebagLines},
     {id:'algorithm',title:'算法评价',tone:'neutral',lines:['交由算法团队判断（本平台不自动判定 PASS/FAIL）']},
   ];
@@ -60,7 +60,7 @@ export function Observation({check:c,environment:e}:{check?:SceneCheck;environme
     <strong>运行抽样 · {c.samples} 帧</strong>
     <span>{c.targets.length?'观测到目标 ID '+c.targets.join('、'):'未观测到普通目标'}</span>
     {e?.lead_enabled&&<span>领航车出现 {c.lead_samples}/{c.samples} 帧 · 调速已下发 {c.commands}/{e.lead_actions?.length??0}</span>}
-    {!!c.object_check&&c.object_check.total_segments>0&&<span>{c.object_check.valid?`目标事件 ${c.object_check.triggered_segments}/${c.object_check.total_segments} 命中`:`目标事件缺触发 ${c.object_check.untriggered_segments} 段`}</span>}
+    {!!c.object_check&&c.object_check.total_segments>0&&<span>{c.object_check.valid?`目标事件 ${c.object_check.triggered_segments}/${c.object_check.total_segments} 命中`:`场景核对未通过 · ${c.object_check.diag_summary || "请核对运行记录"}`}</span>}
     {!!c.untriggered_lead_actions?.count&&<span role="alert">未触发领航动作 {c.untriggered_lead_actions.count} 个 · {c.untriggered_lead_actions.items.map(item=>'#'+(item.action_index+1)+' '+item.reason).join('；')}</span>}
     <span>仅统计仿真状态，不代表 ebag 完整性或算法结论</span>
   </div>;
