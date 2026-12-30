@@ -4,6 +4,7 @@
 
 | 代码提交 | 版本 | 预览 |
 | --- | --- | --- |
+| `pnc-console-scene-check-lane-transition-20261230` · `855835ef4` | 批跑版本核对、多目标和领航动作核对、直道车道渐变 | [截图与复验](./scene-check-lane-transition-20261230/README.md) |
 | `pnc-console-event-ux-validity-20261229` · `1c62148c` | 事件编排合体重构（三 Tab、纵向手风琴链、统一首段与后续段 WHEN→DO、单行融合规则、FMEA 预设与语义翻译）+ 画布触发热区 + 非模态试运行、真实 PNC 轨迹/曲线叠画与场景有效性自动核对 | [事件编排改造对比、实跑核对与四张实页截图](./event-ux-validity-20261229/README.md) |
 | `pnc-console-relative-trigger-20261227` · `ba33dc83` | 按自车实时状态触发目标和动作段，同帧 AND/OR，可选提前打断 | [用法、截图与真实闭环核对](./relative-trigger-20261227/README.md) |
 | `pnc-console-scene-explorer-v3-20261222` | 左栏升级为三级场景库（大类 / 小类·FMEA / 场景 + 全部/最近/收藏 + 拖拽与行内菜单 + 伴生 JSON 持久化中文显示名与目录），保留「场景对象」常驻右栏顶部与宽屏模板弹窗 | [改前改后与六张实页截图](./scene-explorer-v3-20261222/README.md) |
