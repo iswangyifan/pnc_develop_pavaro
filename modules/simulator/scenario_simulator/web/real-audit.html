@@ -1,0 +1,221 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>合成闭环 · 功能取舍评审</title>
+<style id="shell">
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#172c45;font:14px/1.55 system-ui,sans-serif}main{margin:auto;width:min(96%,1760px);padding:14px 0 40px}header,.bar,nav,.modes,.group,.info{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header,.bar{justify-content:space-between}h1{font-size:19px;margin:0}small{color:#63738a;font-size:12px}button,a{font:inherit;cursor:pointer;color:inherit;background:white;border:1px solid #dbe2ec;padding:6px 12px;border-radius:7px;text-decoration:none}button:hover,a:hover{border-color:#406baf}button.active{background:#153b68;color:white;border-color:#153b68}.stats,.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0}.stat,.entry{border:1px solid #dce4ee;border-radius:10px;background:white;text-align:left;padding:10px 15px;border-left:4px solid var(--c)}.stat{display:flex;align-items:center;justify-content:space-between;gap:10px}.stat strong{font-size:21px;color:var(--c)}.stat.chosen,.entry.chosen{outline:2px solid var(--c);outline-offset:-2px}.stat span{font-weight:650}.bar{margin-bottom:10px}.group button{font-size:13px}.group button.active{background:var(--c);border-color:var(--c)}.stage{position:relative;background:white;border-radius:10px;overflow:hidden;box-shadow:0 2px 7px #213e5c13;border:1px solid #ccd9ea}iframe{display:block;transform-origin:0 0;border:0}#marks{pointer-events:none;position:absolute;inset:0;overflow:hidden}.box{border:2px solid var(--c);position:absolute;border-radius:5px;background:color-mix(in srgb,var(--c) 4%,transparent)}.box.sel{background:color-mix(in srgb,var(--c) 10%,transparent);box-shadow:0 0 0 2px white,0 0 0 4px var(--c);z-index:8}.box button{position:absolute;left:-2px;top:-2px;background:var(--c);color:white;border:0;font-size:12px;line-height:1.6;white-space:nowrap;pointer-events:auto;padding:1px 7px;font-weight:650;border-radius:4px;box-shadow:0 1px 5px #14223c25}.box button:hover{filter:brightness(.85)}.info{margin-top:12px;background:white;border-radius:10px;border:1px solid #dde5ee;padding:13px 16px;align-items:start;flex-wrap:nowrap}.info b{white-space:nowrap;color:var(--c)}.entry{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#53657b}.entry b{color:var(--c);font-size:14px}.entry:hover{background:#fafdff}.modes{gap:4px}#loading{position:absolute;inset:0;background:#f7fafef5;display:grid;place-content:center;font-weight:600}#loading:empty{display:none}#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#132e4b;color:white;padding:10px 18px;border-radius:9px;z-index:100}#toast:empty{display:none}body.big main{width:100%;padding:0}body.big header,body.big .stats,body.big .cards,body.big footer{display:none}body.big .bar{padding:5px;margin:0}.stage:fullscreen{background:#f3f6fa} @media(max-width:900px){.cards{grid-template-columns:1fr}.stat small{display:none}.stat{padding:6px}.stat strong{font-size:16px}.info{display:block}.box button{font-size:10px}.bar button{padding:4px 8px}main{width:98%}}
+.stats{grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.stat strong{white-space:nowrap;font-size:19px}
+.stat small{display:block;line-height:1.5;margin-top:3px}
+.stat.done{background:#eff6ff;color:#184b9b}
+.stat.done small{color:#385e8b}
+#changes{margin:-2px 0 12px;background:#eff6ff;border:1px solid #c9ddfc;border-radius:10px;padding:10px 14px;color:#203e66}
+#changes p{margin:3px 0}
+#changes code{margin-right:10px;color:#1d58b3}
+.scope{margin-top:6px;color:#425872}
+body.big .scope,body.big #changes{display:none}
+@media(max-width:1000px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat small{display:none}.stat{padding:8px}.stat strong{font-size:16px}}
+</style></head><body>
+<script>
+const query=new URLSearchParams(location.search);
+if(query.has('embedded'))boot();
+async function boot(){
+ document.querySelector('#shell').remove();
+ const store=()=>{const d=new Map();return {getItem:k=>d.get(k)??null,setItem:(k,v)=>d.set(k,String(v)),removeItem:k=>d.delete(k),clear:()=>d.clear(),key:i=>[...d.keys()][i]??null,get length(){return d.size}}};
+ for(const k of ['localStorage','sessionStorage'])Object.defineProperty(window,k,{value:store()});
+ const read=window.fetch.bind(window);
+ window.fetch=async(input,options={})=>{
+ const method=(options.method||input.method||'GET').toUpperCase();
+ if(!['GET','HEAD'].includes(method)){parent.postMessage('review-block',location.origin);return Response.json({ok:false,message:'评审模式不写入数据'},{status:403})}
+ return read(input,options)};
+ const page=new DOMParser().parseFromString(await (await fetch('/editor/index.html')).text(),'text/html');
+ document.body.innerHTML='<div id="root"></div>';
+ const base=document.createElement('base');base.href='/editor/';document.head.append(base);
+ for(const style of page.querySelectorAll('link[rel=stylesheet]'))document.head.append(style.cloneNode());
+ const extra=document.createElement('style');extra.textContent=`
+ html.slim .cmb-strip-left [data-short]{font-size:0}
+ html.slim .cmb-strip-left [data-short] b{display:none}
+ html.slim .cmb-strip-left [data-short]:after{content:attr(data-short);font-size:12px}
+ html.slim .virtual-scene-header-actions:not(.opened) button:not(.review-files){display:none!important}
+ html:not(.slim) .review-files{display:none!important}
+ html:not(.slim) .audit-toggle{display:none!important}
+ html.slim .audit-toggle{flex:none;display:block;width:100%;background:#f1f6fc;color:#234f80;padding:7px 12px;font-size:12px;text-align:left;border:1px solid #cbdced;border-radius:5px;cursor:pointer}
+ html.slim .cmb-timing-card:not(.audit-open),html.slim .event-graph:not(.audit-open),html.slim .cmb-tl-brake-span,html.slim .run-delivery-card:last-child,html.slim .run-delivery-card[data-hide],html.slim [data-trim],html.slim .run-compare .rc-check[data-checked]{display:none!important}
+ html.slim .clip-timeline:not(:has(.event-graph.audit-open)) .clip-viewport{max-height:440px!important;flex:1 1 auto!important}
+ html.slim .run-delivery-summary{grid-template-columns:1fr 1.3fr 1.3fr!important}
+ html.slim .cmb-kpi-grid>div:last-child{opacity:.8}
+ html.slim .run-evidence{max-height:260px;overflow:auto}
+ html.slim .run-detail:has(.run-detail-heading h2[data-trial]) .run-delivery{font-size:0!important}
+ html.slim .run-detail:has(.run-detail-heading h2[data-trial]) .run-delivery:after{content:'导出调试记录';font-size:13px}
+ `;document.head.append(extra)
+ const s=document.createElement('script');s.type='module';s.src=page.querySelector('script[type=module]').getAttribute('src');document.head.append(s)
+}
+</script>
+<template id="tpl"><main>
+<header><div><h1>合成闭环控制中心 · 功能取舍</h1><small>评审基线 2a4336cea　/　实时加载控制中心与运行记录　/　只读预览</small></div>
+<nav id="views"></nav></header>
+<div class="scope">平台负责场景复现和标准 ebag 交付，算法评价离线完成。蓝色显示全站已完成的改动，其余三项统计当前视图。点「精简效果」预览建议。</div>
+<div class="stats" id="stats"></div>
+<section id="changes" hidden aria-label="已完成的改动">
+<p><code>469a81049</code><b>运行与回放</b>　移除「临时调试」入口。从运行记录打开独立任务，仍可监控与回看。</p>
+<p><code>2a4336cea</code><b>专业编排</b>　移除「高级工具 / 简洁模式」和「当前世界调试」菜单，停止快速批跑轮询。构建时间移入「帮助」。保留 PNC 闭环试运行、独立运行与批量队列。</p>
+</section>
+<div class="bar"><div class="group" id="filters"></div><div class="modes" id="modes"></div></div>
+<div class="stage" id="stage"><iframe id="app" title="合成闭环真实工作台" sandbox="allow-scripts allow-same-origin allow-downloads"></iframe><div id="marks"></div><div id="loading">正在载入控制中心…</div></div>
+<div id="info" class="info"></div><div class="cards" id="cards"></div>
+<footer><small>红框仅移除误导或重复展示，不删除数据。点彩色标签或下方条目定位。框内可操作原控件，切换目标、拖动时间轴、打开曲线或核对录包。精简模式仅模拟前端布局，后台统计逻辑保持原样。</small></footer></main><div id="toast"></div></template>
+<script>
+if(!query.has('embedded')){
+document.body.append(document.querySelector('#tpl').content.cloneNode(true));
+const $=id=>document.getElementById(id),app=$('app'),colors=['#c33146','#ad6108','#087965'],types=['建议删除','建议优化','确认保留'],names=['移','改','留'];
+const editor=[
+[1,'时效诊断','.cmb-timing-card','折叠 Planning 诊断，先保留数据','试运行没有 ebag，时效信息有助于排查仿真卡顿。正式性能结论交给离线系统。先从场景核对主视图收起，暂不删除采集与计算。'],
+[1,'多车总览','.event-graph','保留多车总览，默认展开时间轴','时间轴回答“何时发生”，卡片回答“依赖谁、为什么还没发生”。这里还可添加事件、编辑预览停止条件。精简模式下点时间轴下方按钮恢复。'],
+[2,'最低速','.cmb-kpi-grid>div:last-child','保留最低速作为调试参考','闭环自车降速会改变触发条件。最低速可提示排查方向，但需结合触发时刻和曲线，不能作为让行是否合格的结论。'],
+[0,'减速窗','.cmb-tl-brake-span','移除容易误读的连续减速色带','当前把车速低于初速 1.2 km/h 的首次和末次时刻连成一段，可能跨越多次恢复。只去掉这条推断色带，真实速度曲线和触发点继续保留。'],
+[1,'曲线开关','@curve','合并两个实跑曲线开关','顶部与画布图层都能打开同一组实跑曲线。精简时只保留顶部入口；时空曲线展示不同信息，仍然保留。'],
+[1,'文件工具','.virtual-scene-header-actions','收起场景文本和重载工具','把 pb.txt 操作放进「文件工具」，明确「保存 pb.txt」和「保存用例快照」的区别。两种保存的数据范围不同。'],
+[1,'核对摘要','.cmb-trial-strip','减少顶部重复数字','顶部保留运行编号、对象和未触发原因。全程最低车速、最小净距放进曲线详情，避免把全程极值看成触发瞬间。'],
+[2,'逐车核对','.cmb-verify-obj-chips','保留逐车核对与异常定位','点击目标编号切换事件执行详情，核对每辆车的动作。事件命中仅说明场景执行情况。'],
+[2,'时间轴','.clip-viewport','保留一车一行时间轴','可以拖动时间并定位每次切入。切到精简效果，观察腾出的区域能否容纳完整车队。'],
+[2,'轨迹叠画','.scene-stage','保留真实轨迹、触发线和热区','切换目标和播放时刻，检查事件发生时的真实相对位置，判断是否形成测试要求的交互。'],
+[2,'场景模板','.template-modal-trigger','保留模板库','模板用于快速生成交通参与者和事件链。FMEA 的预期结果仍由离线系统计算。'],
+[2,'试运行','.trial-open','保留独立闭环试运行','相对触发依赖自车真实响应。评审页禁止新建任务，需要实跑时请使用原控制中心。']];
+const results=[
+[0,'算法评价','.run-delivery-card:nth-child(4)','删除静态算法评价卡','这里只说明评价归属。把说明写进交付文档，运行结果保留任务、场景、数据三项。'],
+[0,'性能指标','@stats','删除场景卡里重复的性能摘要','只移除这段重复文案。完整统计仍可从编辑器的诊断区展开，场景核对卡集中展示目标和事件。'],
+[1,'交付内容','.run-delivery','按实际内容命名导出入口','正式包需要清楚列出录包、配置、真值和事件记录的覆盖范围。试运行没有 ebag，只应标注为导出调试记录。'],
+[1,'录包核对','.run-delivery-card:nth-child(3)','区分封包完成与通道核对','文件非空不能说明必要消息齐全。点击这里可实际核对三条障碍物通道，不等于全部 Topic 已验证。'],
+[1,'重复核对','.rc-check','统一录包核对结果','展开轨迹对比后这里还有一个核对入口。改为复用上方结果，避免重复解析。'],
+[2,'轨迹对比','.run-compare summary','保留编排与真值对照','展开后选择目标和纵横向视图。差异用于定位场景执行问题，不直接判定算法好坏。'],
+[2,'下载录包','.run-ebag','保留标准 ebag 单独下载','让离线评价直接使用原始数据。运行日志和调试文件可独立下载。']];
+const trial=results.filter((_,i)=>![4,6].includes(i)).map(a=>a.slice());
+trial[2][1]='无包导出';trial[2][3]='改为导出调试记录';trial[2][4]='该试运行没有录制 ebag，但仍可导出说明和配置。切换精简效果查看建议按钮名称。';
+trial[3][3]='明确当前试运行未录包';trial[3][4]='建议显示“试运行 · 无 ebag”，并说明需要启用录制后正式运行。';
+const pages=[editor,results,trial],titles=['专业编排 · #964','正式交付 · #964','试运行 · #988'];
+let page=0,mode=0,filter=-1,selected=0,k=1,seq=0,d,ready=false,toastTimer;
+function toast(s){$('toast').textContent=s;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').textContent='',2800)}
+function size(){
+const W=$('stage').clientWidth,w=Math.max(W,1650),h=document.body.classList.contains('big')?Math.max(920,Math.floor((innerHeight-55)*w/W)):1030;
+k=W/w;app.style.cssText='width:'+w+'px;height:'+h+'px;transform:scale('+k+')';$('stage').style.height=h*k+2+'px'
+}
+function button(parent,title,handler,cl='',color=''){let e=document.createElement('button');e.textContent=title;e.className=cl;e.onclick=handler;if(color)e.style.setProperty('--c',color);$(parent).append(e);return e}
+function render(){
+for(const id of ['stats','filters','modes','cards','views'])$(id).replaceChildren();
+titles.forEach((v,i)=>button('views',v,()=>load(i),page===i?'active':''));
+button('filters','全部标注',()=>choose(-1),filter===-1?'active':'','#153b68');
+const rows=pages[page];
+const changes=$('changes');
+const done=button('stats','',()=>{changes.hidden=!changes.hidden;syncChanges()},'stat done','#2463ce');
+done.setAttribute('aria-controls','changes');
+function syncChanges(){
+ done.setAttribute('aria-expanded',String(!changes.hidden));
+ done.classList.toggle('chosen',!changes.hidden);
+ done.innerHTML='<div><span>已完成 · 全站 '+(changes.hidden?'▾':'▴')+'</span><small>临时调试 · 当前世界调试</small></div><strong>'+changes.children.length+' 项</strong>';
+}
+syncChanges();
+types.forEach((v,i)=>{
+let subset=rows.filter(a=>a[0]===i);
+let stat=button('stats','',()=>choose(i),'stat '+(filter===i?'chosen':''),colors[i]);
+stat.innerHTML='<div><span>'+v+'</span><br><small>'+subset.map(x=>x[1]).join(' · ')+'</small></div><strong>'+subset.length+' 处</strong>';
+button('filters',v,()=>choose(i),filter===i?'active':'',colors[i]);
+});
+['看标注','精简效果','当前界面'].forEach((v,i)=>button('modes',v,()=>{mode=i;render()},mode===i?'active':''));
+button('modes',document.body.classList.contains('big')?'退出大屏':'大屏',()=>{document.body.classList.toggle('big');render();scrollTo(0,0)});
+button('modes','重置',()=>load(page));
+for(let cat=0;cat<3;cat++)rows.forEach(([c,label,selector,title,desc],i)=>{
+ if(cat!==c||filter!==-1&&filter!==c)return;
+ const el=button('cards','',()=>focusItem(i,true),'entry '+(i===selected?'chosen':''),colors[c]);
+ el.innerHTML='<b>'+String(i+1).padStart(2,'0')+'　'+title+'</b><span>'+desc+'</span>'
+});
+const [c,l,s,t,x]=rows[selected];$('info').style.setProperty('--c',colors[c]);$('info').innerHTML='<b>'+types[c]+'　/　'+t+'</b><span>'+x+'</span>';
+if(ready)d.documentElement.classList.toggle('slim',mode===1);
+size();repaint()
+}
+function choose(i){mode=0;filter=i;selected=Math.max(0,pages[page].findIndex(a=>a[0]===i));render()}
+function locate(s){
+ if(s==='@curve')return [...d.querySelectorAll('.scene-layers button')].find(e=>/实跑曲线|收起曲线/.test(e.innerText));
+ if(s==='@stats')return [...d.querySelectorAll('.run-delivery-card p')].find(e=>e.textContent.startsWith('Planning 观测'));
+ return d.querySelector(s)
+}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+function byText(s){return [...d.querySelectorAll('button')].find(e=>e.offsetWidth&&e.innerText.includes(s))}
+async function focusItem(i,scroll=false){
+ if(!ready)return;mode=0;selected=i;render();
+ const s=pages[page][i][2];
+ if(!page&&s.startsWith('.cmb-')&&!locate(s))byText('实跑核对')?.click();
+ if(s==='.rc-check'&&!d.querySelector('.run-compare[open]'))d.querySelector('.run-compare summary')?.click();
+ await wait(s==='.rc-check'?600:130);
+ const el=locate(s);
+ if(el)el.scrollIntoView({block:'nearest',inline:'nearest'});else toast('当前场景没有这项内容，可点重置恢复示例。');
+ if(scroll)$('stage').scrollIntoView({block:'start',behavior:'smooth'});
+ else toast(pages[page][i][3]+' · '+pages[page][i][4]);
+ repaint()
+}
+let previous='';
+function repaint(){
+ if(ready){
+ const check=d.querySelector('.rc-check');
+ if(check)check.toggleAttribute('data-checked',!!d.querySelector('.run-evidence-check')?.textContent.includes('重新核对'));
+ for(const [selector,label] of [['.event-graph','多车事件总览 · 触发依赖 / 添加事件 / 预览停止条件'],['.cmb-timing-card','Planning 诊断 · 仅供调试']]){
+ const target=d.querySelector(selector);if(!target)continue;
+ if(!target.previousElementSibling?.classList.contains('audit-toggle')){
+ const btn=d.createElement('button');btn.type='button';btn.className='audit-toggle';
+ const paint=()=>{let open=target.classList.contains('audit-open');btn.textContent=(open?'▾ 收起　':'▸ 展开　')+label;btn.setAttribute('aria-expanded',String(open))};
+ btn.onclick=()=>{target.classList.toggle('audit-open');paint();if(target.classList.contains('audit-open'))btn.scrollIntoView({block:'nearest'})};paint();target.before(btn)
+ }
+ }
+ const header=d.querySelector('.virtual-scene-header-actions');
+ if(header&&!header.querySelector('.review-files')){
+ const btn=d.createElement('button');btn.className='review-files';btn.textContent='文件工具 ▾';btn.onclick=()=>{btn.textContent=header.classList.toggle('opened')?'收起工具':'文件工具 ▾'};header.prepend(btn)}
+ const line=d.querySelector('.cmb-strip-left span:last-child');
+ if(line&&line.textContent.includes(' · 最小净距'))line.dataset.short=line.textContent.split(' · 最小净距')[0];
+ for(const sel of ['@curve','@stats']){const el=locate(sel);if(el)el.dataset.trim='1'}
+ }
+ if(!ready||mode!==0){$('marks').replaceChildren();previous='';return}
+ const boxes=[];
+ pages[page].forEach(([c,label,s],i)=>{
+ const el=locate(s);if(!el)return;
+
+ if(filter!==-1&&filter!==c||!el.offsetWidth)return;
+ let {left,top,right,bottom}=el.getBoundingClientRect();
+ for(let p=el.parentElement;p;p=p.parentElement){
+ const style=d.defaultView.getComputedStyle(p);
+ if(style.overflowY!=='visible'){const r=p.getBoundingClientRect();top=Math.max(top,r.top);bottom=Math.min(bottom,r.bottom)}
+ if(style.overflowX!=='visible'){const r=p.getBoundingClientRect();left=Math.max(left,r.left);right=Math.min(right,r.right)}
+ }
+ left=Math.max(2,left*k);right=Math.min(app.clientWidth*k-2,right*k);top=Math.max(2,top*k);bottom=Math.min(app.clientHeight*k-2,bottom*k);
+ if(right-left<10||bottom-top<6)return;
+ const y=top<24?0:-19;
+ boxes.push('<div class="box '+(i===selected?'sel':'')+'" style="--c:'+colors[c]+';left:'+left+'px;top:'+top+'px;width:'+(right-left)+'px;height:'+(bottom-top)+'px"><button data-i="'+i+'" style="top:'+y+'px;'+(left>app.clientWidth*k-170?'left:auto;right:0':'')+'">'+(i+1)+' '+names[c]+' · '+label+'</button></div>')
+ });
+ const html=boxes.join('');if(html!==previous){$('marks').innerHTML=html;previous=html}
+}
+$('marks').onclick=e=>{if(e.target.dataset.i)focusItem(+e.target.dataset.i)};
+async function load(i){
+ const version=++seq;page=i;filter=-1;selected=i===2?2:i===0?1:0;ready=false;mode=0;render();$('loading').textContent='正在读取 '+titles[i]+' …';
+ app.src=location.pathname+'?embedded=1'+(i?'&panel=case-runs':'')+'&v='+version;
+ try{
+ async function until(fn){for(let n=0;n<110;n++){await wait(100);if(version!==seq)throw Error('cancel');const r=fn();if(r)return r}throw Error('timeout')}
+ await until(()=>app.contentWindow.location.search.includes('v='+version)&&app.contentDocument.querySelector('#root')?.children.length);
+ d=app.contentDocument;
+ if(!i){
+ const search=await until(()=>d.querySelector('input[placeholder*="搜索名称"]'));
+ await until(()=>d.body.innerText.includes('磁盘场景库')||d.querySelector('.template-modal-trigger'));
+ Object.getOwnPropertyDescriptor(app.contentWindow.HTMLInputElement.prototype,'value').set.call(search,'964');
+ search.dispatchEvent(new app.contentWindow.Event('input',{bubbles:true}));
+ (await until(()=>[...d.querySelectorAll('small')].find(x=>x.offsetWidth&&x.innerText.startsWith('#964 ·')))).click();
+ (await until(()=>d.querySelector('.clip-lane[data-row="2"]')?.parentElement.querySelector('button'))).click();
+ (await until(()=>byText('实跑核对'))).click();await until(()=>d.querySelector('.cmb-timing-card'));
+ }else{
+ const run=await until(()=>[...d.querySelectorAll('.run-result')].find(e=>e.innerText.includes(i===1?'#964':'#988')&&(i===2||e.innerText.includes('ebag 可下载'))));
+ run.click();await wait(300)
+ }
+ }catch(e){if(version!==seq)return;toast('未找到示例，可在实际界面手动选择记录。')}
+ if(seq!==version)return;
+ d=app.contentDocument;
+ d.addEventListener('click',event=>{const a=event.target.closest('a');if(a&&!a.href.includes('/files/')&&!a.href.includes('/delivery-bundle')&&!a.href.includes('evidence')){event.preventDefault();event.stopPropagation();toast('请在原控制中心打开独立页面。')}},true);
+ ready=true;$('loading').textContent='';render();
+}
+addEventListener('message',e=>{if(e.source!==app.contentWindow||e.origin!==location.origin)return;if(e.data==='review-block')toast('评审模式已拦截写入或运行请求。');if(e.data?.type==='synthetic-workspace'&&e.data.panel==='case-runs')load(1)});
+addEventListener('resize',size);setInterval(()=>{if(ready){const h=d.querySelector('.run-detail-heading h2');if(h)h.toggleAttribute('data-trial',h.innerText.includes('试运行'));repaint()}},200);
+load(0)
+}
+</script></body></html>
